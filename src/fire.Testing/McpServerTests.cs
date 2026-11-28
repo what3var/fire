@@ -1,9 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using fire.Compiler;
+using fire.Tooling;
 using fire.Projects.Mcp;
-using fire.Runtime;
-using fire.Values;
 
 /// <summary>The MCP server of C# (fire.Project/Mcp/McpServer.cs - the one of spark, docs/tools/spark-mcp.md) with the client of the fire package `mcp` in the VM: Streamable
 /// HTTP, the token, sessions, tools, resources, a subscription and the stream of notifications (GET), errors.</summary>
@@ -19,11 +17,8 @@ static class McpServerTests
 
     private static string Vm(string source)
     {
-        var lines = new List<string>();
-        var session = RuntimeSession.Build(new[] { source }, VmExecutionMode.Release, args => { lines.Add(args[0].ToString()!); return Value.MakeUndefined(); });
-        session.Run();
-        Value.SingleFloats = false; Value.Ints32 = false; Value.Ints16 = false;
-        return string.Join("\n", lines);
+        // (in the VM in C: docs/ROADMAP_C_PORT.md, M1)
+        return CVmTest.Output(source, ended: false);
     }
 
     public static void Run()

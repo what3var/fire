@@ -57,7 +57,7 @@ tests ran will of course complain when only some of them run.
 `-m`, `-f`, `-D`, `--types`, `--config` and `--toolchain` work as with `run`/`build`. The tests run in the virtual machine unless `--engine native` is given.
 
 While the tests run, a console shows a spinner (`\ - / |`) with the test that is running and the count so far. At the end comes the list of the tests:
-`ok`, `FAILED` (an `Assertion`: a check did not hold) or `ERROR` (any other exception, or a `[CleanTest]` that threw), with the message, the description of the
+`ok`, `FAILED` (an `Assertion`: a check did not hold) or `ERROR` (any other exception, or a `[CleanTest]` that threw), with the message and its stack trace (docs/spec/STACKTRACE.md: from the test on - the frames of `Assert` and of the driver are left out, so a `FAILED` starts at the line of the `Assert`), the description of the
 test and what the test printed. Problems that are not a single test (an attribute in the wrong place, a class whose object could not be made, a `[PrepareTesting]`
 that threw) are listed as `PROBLEM`. The exit code is 0 when everything passed, otherwise 1.
 
@@ -135,50 +135,43 @@ Stop ends the run at the next instruction of the VM; the test that was running i
 not run at the same time - stop the program first.
 
 
-## The test suite of the compiler (`src/fire.Testing`)
+## The tests of fire itself
 
-The compiler, the VM, the native backend and the libraries are checked by `fire.Testing` (`dotnet build -c Release`, then `dotnet bin/Release/net10.0/linux-x64/fire.Testing.dll`).
-A full run takes a while, most of it the native backend: every case is built with gcc and AddressSanitizer/UBSan and compared with the VM (in parallel, see below). To check a change
-quickly:
+Since milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md) forge and the VM are C programs and their tests are **data**: the cases of `tests/cases`
+(below), run by **`forge conformance`** without .NET. The checks in C# that tested the C# forge - the native backend against the VM with its sanitizer runs,
+windows, FreeRTOS and Wine, the linkages, the C# frontend (`DiagnosticTests`, `TypeTests`, `SyntaxTests`), the program file, the stack traces, the packer,
+the registry of the C# ember, BIOS under QEMU, scene3d, the AI programs - went with it; most of what they checked is data again: the sanitizer runs,
+`-Werror`, the patterns in the generated C, Wine and the cases whose source the test program made are options and cases of `conformance`, the linkages,
+plugins and programs for Windows are its suites (`tests/linkage`, `tests/wine`, below), debugging across modules is part of the group `debugger`. What is
+still missing is listed in [FORGE_C.md](../spec/FORGE_C.md#phase-d-schritt-6-conformance-und-die-distribution-ohne-net) ("Was in fire.Testing blieb").
 
-| Switch | Effect |
+### The test program of spark (`src/fire.Testing`)
+
+`fire.Testing` checks spark and the C# libraries it keeps (`fire.Tooling`, `fire.Project`, `fire.Git`, `fire.Imaging`, `fire.UI.Markup`): its build puts forge,
+the VM, `native/`, `Source/` and ember next to it (`src/ForgeDist.targets`; `FIRE_FORGE` names another forge), it installs the standard packages into a store
+of its own for the run (`forge install-standard`, `FIRE_PACKAGES`) and runs its groups - all of them, or one with `FIRE_TESTS_ONLY=<group>`:
+
+| Group | What it checks |
 |---|---|
-| `FIRE_TESTS_ONLY=<group>` | only one group: `native` (the native backend: cases against the VM, windows, FreeRTOS, toolchains), `ui` (the UI library in the VM), `types`, `completion` (the completion of the editor: visibility, the type of `x.`, the order), `syntax`, `diagnostics`, `projects`, `registry` (ember against a package index on the web: a local HTTP server, checksums, yanked versions; seconds, no compiler), `testing`, `windows`, `dialogs`, `docking`, `circuiteditor`, `scene3d`, `snippets`, `notes`, `explorer` (the filter, Sync and Show All Files of spark's solution explorer; seconds), `drivers` (the device drivers of the packages in spark's driver agent, as plugins and through `#import`), `debugger` (the debugger without a window: the stepping run of the VM, the debug targets of `fire.Debugging` - the VM, and the native one against a fake agent - and spark's `DebugSession`), `packer` (the packer and the wasm target: with Emscripten on the PATH a program under node and a window in headless Chromium), `callbacks` (the host callbacks in the VM), `graphics` (graphics from fire in the VM: colour modes, images, `Framebuffer.FromFile` against the host's IoPolicy, drawing functions) |
-| ESP32 | with `IDF_PATH` set (ESP-IDF) the native group builds a program for the ESP32 and runs it in Espressif's QEMU (`FIRE_TESTS_FILTER="ESP32 (ESP-IDF"`; the project is kept in ~/.cache/fire-tests/esp32) |
-| `FIRE_TESTS_FILTER=<text>` | of the checks listed as cases (the native cases, the native window and device cases, the UI checks) only those whose name contains the text; several texts separated by `\|`, case does not matter |
-| `FIRE_S3D_GPU` | the test program sets it to `cpu` unless it is set already: the scene3d hardware checks then draw on a Vulkan device that is a CPU (lavapipe) and compare with software, instead of only seeing the fallback. Set it to `0` to test the fallback (no GPU at all). Without `XDG_RUNTIME_DIR` the program makes a private one for Vulkan |
-| Native debugger | the native group drives debug builds over the debug protocol (`NativeDebugTests.cs`, [Debug-Protokoll nativer Programme](../spec/NATIVE_DEBUG_PROTOCOL.md)) and compares them with the VM: `FIRE_TESTS_ONLY=native FIRE_TESTS_FILTER="Native-Debugger"` (gdb, clang, tcc, MinGW and Wine are used when they are there); the framed transports: `"Native-Debugger: stdio"`, `"Native-Debugger: FreeRTOS"` (the simulator), and with `IDF_PATH` an ESP32 debug build on QEMU: `"Native-Debugger: ESP32"` (project in ~/.cache/fire-tests/esp32-dbg; the first build of ESP-IDF takes minutes) |
-| `FIRE_TESTS_ONLY=linkage` | (`FIRE_TESTS_FILTER=plugin`: only the fire plugins, `=plugindebug`: only debugging a plugin, `=library`: only `Library.Load`/`Get`, `=vmgraphics`: only the VM's library of graphics and windows - built for Windows with MinGW, for Linux with `--no-undefined`, `new Window` without a display throws why; with `FIRE_TEST_WIN_FORGE=<folder with forge.exe for win-x64>` the VM of Windows opens a ui window under Wine, with release:) linkage "static" of native builds (ROADMAP 9): a program with several packages from the cache, the second build without a compile of a library, a project whose library changes, the interface files, the classes of the program and of the libraries meeting (every module serves its own, the others through the tables of the runtime) and the size of the program's C, the stripping levels 2 and 3 with static libraries (the program strips like with source, a library keeps its API), a breakpoint in a static library, TinyCC, MinGW/Wine when there, `ember cache clean` |
-| `FIRE_MODULES=1` | every native build is generated from modules in one file (the libraries as linkage "static" would build them, ROADMAP 9 phase A): run the native group with it to check that the modules behave like the whole program; `FIRE_MODULES_LOG=<file>` lists the programs that could not be split |
-| `FIRE_TEST_NO_NATIVE=1` | everything but the native backend |
-| `FIRE_TEST_CCACHE=0` | no compiler cache |
-| `FIRE_TEST_JOBS=<n>` | how many native builds and test programs at a time (default: the cores of the machine); `1` builds and runs one case after the other |
-| `FIRE_TEST_SANITIZE=0` | the native cases without AddressSanitizer/UBSan (by default they run under them when the compiler has them): the paths the runtime keeps for the sanitizers' own checks then run - the pool of small objects (fire_rt.h objMemAlloc) instead of malloc per object |
-| `FIRE_TEST_OPT=<flags>` | the optimization of the native test builds (default `-O1`; e.g. `-O2` for a run that looks for the warnings only `-O2` finds) |
+| `resume` | the key and the records of resume and shards (a second, nothing built) |
+| `startproject` | the start project of a solution, the order of Build Solution and Clean |
+| `explorer` | the filter, Sync and Show All Files of the solution explorer (the folders of a project: forge compiles it) |
+| `forgereport` | spark's runner of `forge build --report json`: the report written and read, a fake forge with Cancel, the real forge on a library |
+| `editorchecks` | how spark checks documents in the background (debounce, cancellation, stale results, the gate) and the protocol of `forge serve` |
+| `cvmrun` | spark's Run and Debug in `fire`: a fake `fire`, then forge and `fire` (an overlay, an error, a console and a window program, the debugger) |
+| `previews` | the design view of markup and the block preview, drawn by programs forge compiles and `fire` runs |
+| `projects` | projects, solutions, templates, samples, packing a library and installing it (forge and ember), the analysis of a project's documents (forge serve) |
+| `serve`, `completion` | the language services over `forge serve`: diagnostics of cases and of projects (what each must say), the completion (visibility, the type of `x.`, the order) |
+| `notes`, `git`, `circuiteditor`, `blocks`, `mesh`, `setupwizard`, `mcpserver`, `aimodels`, `image` | the notes, git and the git panel, the circuit editor (its view in `fire`), the block and mesh models, the setup wizard (its downloads are `forge toolchain-setup`), the MCP server, the model catalog, the image codecs |
+| `debugger` | spark's `DebugSession` against a fake agent and on programs in `fire` (and natively built by forge, when there is a C compiler); across modules: a plugin debugged natively and in `fire` (its sources, a breakpoint by file in it, Step Into/Out), a breakpoint in a static library, `profile`, `pause` and `terminate` of the agent |
+| `drivers` | the device drivers of the installed packages in spark's driver agent (compiled by forge) |
 
-The window cases of the native group (filter `Fenster`) run every window program with fire's own display without a screen (`FIRE_DISPLAY=headless`) and on Wayland (`weston`); the
-clipboard of X11 needs `xvfb-run` (one program, two programs, the VM as the other one), the Windows cases MinGW and Wine; the VM's Windows clipboard a `dotnet publish -r win-x64` (the runtime
-pack for win-x64 comes from NuGet once). Drag-out on Wayland needs `weston` (it runs with its X11 backend under Xvfb). A case whose tools are missing is skipped with a note.
-
-When `ccache` is installed, the native builds of the tests go through it: a case whose generated program did not change is not compiled again (a run of the native group
-with an unchanged program takes seconds per case instead of a minute). Example: `FIRE_TESTS_ONLY=native FIRE_TESTS_FILTER="Drop|Compression:"` runs the native checks of
-two topics in under a minute.
-
-**In parallel.** The native group builds and runs its cases on all cores (`FIRE_TEST_JOBS`). First the VM runs all cases, one after the other and alone (the
-precision of `float` and the handlers of `terminate` are process-wide while a program runs, and some thread cases depend on timing that a machine busy with
-compilers upsets); then the C of the cases is generated in parallel and handed to workers that compile (at most `FIRE_TEST_JOBS` compilers at a time - with
-AddressSanitizer a compiler needs hundreds of MB; the biggest program first, a case with the ui library compiles for minutes) and run the programs.
-The parts after that - the debugger, the devices, the windows with the UI, the cases under Wine, FreeRTOS - run at the same time, too. The output does not change: every
-part prints its checks in the order of its cases, a part's lines are held back until the parts before it are done, and `OK:`/`FEHLER:` come in the same order as with
-`FIRE_TEST_JOBS=1`. What cannot run at the same time takes turns: the cases under Wine share one prefix, every `xvfb-run` gets an X server of its own (`-n`, a number
-far from those of `-a`), a test program gets its variables (`FIRE_DISPLAY`, `LSAN_OPTIONS`) per process. The cases are built with `-O1` (`FIRE_TEST_OPT`) - with
-the sanitizers 20-30 % less compile time than `-O2` (a case of 1.3 MB C: 33 s instead of 48 s) and the same memory errors; a few warnings of gcc appear only with
-`-O2` (`FIRE_TEST_OPT=-O2` looks for them), the checks that are about `-O2` itself name it.
+`FIRE_TESTS_RESUME`, `FIRE_TESTS_SHARD`, `FIRE_TESTS_FILTER` (where a group reads it) and the progress lines are as they were (below).
 
 ### The cases as files (`tests/cases`)
 
-The cases "native == VM" - a program that must print the same in the VM and as a native program - are files, not text in the test program
-(`TestCases.cs`; [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md), L5: the same files will check the VM and the compiler in C):
+The cases "native == VM" - a program that must print the same in the VM and as a native program - are files ([ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md), L5:
+the same files check the VM and the compiler in C; `forge conformance` runs them):
 
 ```
 tests/cases/native/0420-records-gleichheit-nach-inhalt.fire        the source, exactly; then lines about the case
@@ -198,8 +191,8 @@ prints what the VM printed, and - as before - the special runs (sanitizers, Free
 **A new case:** write `<number>-<name>.fire` with its title line, then record what the VM prints and look at it before you check it in:
 
 ```
-FIRE_TESTS_ONLY=native FIRE_TESTS_UPDATE=1 dotnet fire.Testing.dll     # writes the .expected (and .unhandled) of new and changed cases, runs nothing else
-FIRE_TESTS_ONLY=native FIRE_TESTS_FILTER="<title>" dotnet fire.Testing.dll
+tests/tools/cases.py record <forge> tests/cases/native       # writes what forge and the VM say of the cases (M3: the C# test program is gone)
+forge conformance native --filter "<title>" --engine all
 ```
 
 A case without an expected output is a failed check that says so, and so is a case the compiler refuses (`WIRD NICHT UEBERSETZT: <errors>`).
@@ -228,6 +221,141 @@ and a VM in C will be measured with, and a quick one for the ones in C# (all 630
 program says so: `//# skip: forge run - <why>`. `tests/reference.sh <forge> <folder>` writes what the compiler makes of every case (the program as
 text, the program file, the C) to compare two compilers.
 
+**Exceptions of package natives:** `tests/package-native-errors.sh <forge> [--vm-only]` installs a package of its own whose natives fail into a
+temporary store and checks that the VM in C and the native build throw the same catchable exception (class, message, index and length; [VM_C.md](../spec/VM_C.md)).
+
+**With the VM in C:** `tests/run-cases-vm.sh <forge> [<group>...] [--cache <dir>] [--fire <fire>]` compiles every case with the forge to a program file
+(`forge bytecode`, in each mode of the case) and runs it with the VM in C (`native/vm`, built with `cc` unless `--fire` names one), by the same rules -
+the measure of phase B of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md); `--cache` keeps the program files between runs ([VM_C.md](../spec/VM_C.md)). The
+libraries of the packages' natives come from the folder of the forge (its `Packages/` and `Prebuilt/`: `FIRE_PKG_PATH`).
+
+**Without .NET at all: `forge-c conformance`** (`native/forge/tools/conformance.c`, [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md) phase D step 6) is the same
+runner inside the forge in C - the core of this test program that is data: the cases of `tests/cases` by the rules of the two scripts (and of `TestCasesVm`),
+and with `--engine native` the cases "native == VM" of the group native built as native programs and compared the way `Program.cs` compares them
+(`Abbruch:` with its exit code 1 and the line on stderr, `(Meldung auf stderr)`, `(Http.Pages-Zeile auf stderr)`, `Threads:` with `terminate(n)`; a case with
+`//# output: varies` against what the VM prints of it).
+
+```
+forge-c conformance                                   every group in the VM in C (the six variants of the VM are built into the user's cache once)
+forge-c conformance smoke vm-gl native/04 -j 2        groups, or the cases of a group whose names start so; two jobs at a time
+forge-c conformance native --engine native            the group native as native programs (the C compiler forge chooses; --toolchain gcc)
+forge-c conformance --engine all --filter "Records"   both engines, only the cases whose title or name contains the text (| between several)
+forge-c conformance --cache ~/.cache/fire-cases       keeps the program files; a second run only runs the VM
+```
+
+Every case is compiled by forge-c in a process of its own (`forge-c bytecode`, `forge-c build --engine native`) in the folder of the case, and run as a
+process with a timeout (the VM: 20 s, `VM_TIMEOUT`; a native program: 120 s), so a case that crashes or hangs takes only itself along. The default is half
+the cores, at most 4 (`-j`). A case that is wrong runs once more alone at the end (`--no-retry`: not). The output lists what is not right with the first line
+that differs (`--list`: every case), then the counts per group and engine; the exit code is 0 when every case that ran is right. forge-c finds the cases in
+`--cases`, `FIRE_CASES` or the nearest `tests/cases` above the working folder, the VM with `--fire` or `FIRE_VM_EXE` (its variants next to it), otherwise it
+builds the VM of its own sources (`forge-c build-vm`). On 23.11.2026: 1173 of 1173 cases right, the same verdicts as `tests/run-cases-vm.sh` with forge-c.
+
+**More lines about a case, for `conformance`:** `//# needs: <need>...` - what the machine must have, else the case is not run and the list says why:
+`linux`, `windows`, `macos`, `posix` (the system), `mingw` (x86_64-w64-mingw32-gcc and -g++), `wine`, `watcom` (Open Watcom, where a build finds it), `asan`/`tsan` (gcc builds and runs a program with
+the sanitizer), `env:NAME` (a variable is set - a database server of the machine: `FIRE_TEST_MYSQL`, `FIRE_TEST_SQLSERVER`, `FIRE_TEST_POSTGRES`), `file:PATH`,
+any other word a program on the PATH. `//# windows: <why>` - the output differs on Windows by the nature of the system (`--wine` counts the case apart when
+it differs); `//# windows: not run - <why>`: it cannot end there (it waits for `/bin/sh`), `--wine` leaves it out. The files a case reads with
+`new Resource("resources/...")` (and the fonts of "the system", `FIRE_FONT_DIRS`) are in `tests/cases/native/resources/`.
+
+**The generated C of a case:** `<case>.cgen-contains` next to a case of the group native holds patterns the C that `forge native` writes for it must hold
+(the checks of the generator that were code in `Program.cs`): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match
+starts a word), `!<text>` one it does not, `=<n> <text>` one it contains exactly n times; `@<text>` makes the lines that follow look only at the function
+whose definition starts there (to its `}`), `/<text>` leaves the lines with that text out of what they look at (the rare paths a function keeps), `@` alone
+goes back to the whole C. The check runs with the case (`[cgen]` in the list):
+
+```
+# the call through the interface: its own dispatcher over the implementing classes
+= icall_IShape_Area_1(s*, s*);
+@static Value icall_IShape_Area_1(Value self, Value a0)
+!accessDenied
+=2 return f
+```
+
+**The native quality runs** (`--engine native` with another build; the cases of the group native):
+
+```
+forge-c conformance native --sanitize address -j 2   the builds with AddressSanitizer, UBSan and LeakSanitizer (gcc -O1 -g): a report on stderr is wrong
+forge-c conformance native --sanitize thread -j 2    the cases "Threads:" with ThreadSanitizer: a data race is wrong (their output is not compared)
+forge-c conformance native --werror -j 2             the builds with gcc -Wall -Wextra -Werror: a warning in the generated C or the runtime is wrong
+forge-c conformance native --engine native --toolchain tcc --filter "Threads:"   the cases of threads with TinyCC (tasks without the GIL)
+```
+
+A sanitizer build costs memory: two jobs at a time on a machine of 15 GB is safe, four were not (the OOM killer).
+
+**Windows under Wine:** `forge-c conformance native --wine` runs the cases in the VM for Windows: `fire.exe` and its five variants are built with MinGW
+(`x86_64-w64-mingw32-gcc`) from `native/vm`, the libraries of the packages for Windows (`fire_pkg_*.dll`, `fire_gfx.dll`) from the wrappers forge generates
+for the target windows, then every program file runs as `wine fire.exe Z:\...\x.fbc` (120 s each) in a Wine prefix of the run's own (`WINEPREFIX`, else in the
+cache). `--fire <fire.exe>` takes a VM for Windows that is there; `--engine native` builds the cases for Windows (MinGW) and runs them under Wine. The Wine
+of Ubuntu (9.0) aborts every program with "free(): invalid pointer" while `TMPDIR` is set: `conformance` starts wine without it (and so should anyone by hand:
+`env -u TMPDIR WINEPREFIX=... wine ...`).
+
+**The suites** - checks that are more than one program and its output: projects and solutions built with a linkage, plugins loaded by programs, C libraries,
+programs for Windows. A suite is a folder next to `tests/cases` (`tests/linkage`, `tests/wine`), a case a folder in it with its sources and a file `steps`;
+a suite runs only when it is named:
+
+```
+forge-c conformance linkage -j 2            every case of tests/linkage
+forge-c conformance linkage/plugins wine    one case, and the suite wine
+```
+
+`steps` is a list of steps, one per line (`#` a comment): the processes - `forge <arguments>` (this forge-c), `run <program> <arguments>`,
+`vm <arguments>` (the VM), `wine <program.exe> <arguments>` (the prefix of the run, the libraries of the packages for Windows), `sh <command line>` (copying,
+editing a copy of a source, building a C library) - each must end with 0 (`forge!`: with anything else, `run=70`: with that code); the checks of the last
+process - `expect <file>`, `expect-text "<text>"`, `contains "<text>"`, `lacks "<text>"`, `err-contains "<text>"`, `count "<text>" >=5`, `under <seconds>`,
+`save <name>`/`same <name>`; `env NAME=VALUE`, `winenv NAME=VALUE` (only for the programs under Wine), `unenv NAME`, `cd <folder>`, `input "<text>"` (the
+standard input of the next process), `timeout <seconds>`, `pack <out.exe> <vm> <program.fbc> <library>...` (a packed program with its DLLs), `when <need>...`
+... `end` (steps only for a machine that meets the needs). `title:` and `needs:` lines say what the case is and needs. The variables: `$CASE`, `$OUT` (a fresh
+folder of the case in the cache), `$FORGE`, `$FIRE`, `$WINFIRE`, `$WINLIBS`, `$WINEPREFIX`, `$MINGW`, `$EXE`, `$SO` and the environment; `win:<path>` is a path as
+Wine sees it (`Z:\...`). A step that ends otherwise than it should ends the case, a check that does not hold is noted and the steps go on; the folder of a
+case that is wrong stays in the cache (`--cache` keeps it). For example (`tests/linkage/cli/steps`):
+
+```
+title: Linkage: das CLI-Programm ... mit source, static (der zweite Bau aus dem Cache ...) und shared wie die VM
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static1 $OUT/static2
+forge build cli.fire --engine native --toolchain gcc --linkage static -o $OUT/static1/cli
+count ": built in " >=5
+run $OUT/static1/cli
+expect cli.expected
+forge build cli.fire --engine native --toolchain gcc --linkage static -o $OUT/static2/cli
+count ": built in " =0
+```
+
+`tests/linkage`: the CLI program with source, static (the cache, the interfaces) and shared, the classes of program and libraries meeting, stripping with
+static, values across modules (arrays of classes, JSON into a class of the program, `FIRE_MODULES=1`), channel ends in libraries, modules without the GIL
+(threads in natives, 400 sleeping threads under 10 s, 300000 global writes under 5 s; gcc static/shared, TinyCC), a project whose library changes (code,
+interface) and its shared libraries (another interface: exit code 70), the fallback to source, TinyCC (static, shared falls back), `Library.Load`/`Get` with
+`release:` (also under ASan), the plugins (interface hashes, units, natives in C++ and C, JSON, the errors; in threads, `Unload`, packed objects; twice in one
+VM process under ASan), `Tls.Engine` on OpenSSL and mbedTLS. `tests/wine`: the command line of `fire.exe` (Unicode arguments and paths, two programs, the
+variant of 32-bit ints, the input), packed programs (with their DLLs in the cache of the user), forge-c.exe (MinGW) under Wine (bytecode byte for byte the one
+of Linux, dump, run, build, test), the linkages, `Library.Load`, the plugins and `Tls.Engine` (SChannel) for Windows.
+
+**The retro targets** (`tests/retro`): the programs for `dos16`, `dos32`, `win16`, `bios16` and `bios16-dos`, built with Open Watcom and run where they belong -
+DOS in DOSBox-X, Windows 3.x under Wine (its 32-bit part) in Xvfb, a PC without an operating system booted from its floppy in QEMU (the output over COM1, the end
+through `isa-debug-exit`), the long mode under FreeDOS in QEMU. The small scripts in `tests/retro/tools` start them (`dosbox.sh`, `win16.sh`, `qemu-bios.sh`,
+`freedos.sh`) and print what the program wrote; the case compares it with its `prog.expected`. `needs: watcom` is Open Watcom where a build finds it (the
+PATH, `WATCOM`, `Toolchain/watcom` next to forge, `/opt/watcom`). **`tools/setup-retro.sh`** installs and sets up all of it on Ubuntu 24.04 or Debian
+(packages, the snapshot of Open Watcom v2 into `/opt/watcom`, the prefix of Wine in `~/.cache/fire/retro-wine`; `--check` only reports, `--freedos` also loads
+the image of FreeDOS 1.4 - the two cases under FreeDOS run when `FIRE_FREEDOS_IMAGE` names it):
+
+```
+tools/setup-retro.sh --forge ~/fire-forge    once (as root or with sudo): the tools, and forge-c of this checkout with native/, Source/ and Packages/ beside it
+~/fire-forge/forge-c conformance retro -j 4  the whole suite (about 5 minutes with 4 jobs: every case is a build with Open Watcom)
+~/fire-forge/forge-c conformance retro/dos16-console      one case
+```
+
+A forge-c without its distribution around it (`cc native/forge/forge.c`) does not find the standard packages: `FIRE_PACKAGES` is the *store* they are installed
+into (from `Source/` next to forge-c, `forge-c install-standard`), not the folder `packages/` of the repository - `--forge` lays that out.
+
+The cases: the program of objects, strings, units, exceptions, `word` and a fire thread on each target (the widths of the target: `word` has 16 bits on dos16,
+win16 and bios16); DOS paths, arrays and buffers over 64 KB, scene3d, `machine`, `dos` and `xms`, `x86` (the protected mode; the long mode under FreeDOS and
+the stubs booted without DOS), the serial and the parallel port (into files of DOSBox-X), graphics (checksums of the framebuffers, PNG), `windows` in Mode 13h
+and VESA, `#intwidth 16`, the console through the BIOS with keys from its keyboard buffer, `--stats` with the map of Open Watcom; on dos32 the same through
+DPMI; on win16 the huge model, scene3d, a window over GDI read back with `GetPixel`, the clipboard and `ui`; on bios16 the boot sector (byte for byte the one
+nasm makes of `fire_bios16_boot.asm`), the timer of the BIOS that switches threads, and the mini-DOS that reads files from the floppy (which `fsck.fat` and
+`mtype` read as well).
+
 **Cases that master adds.** As long as master holds these cases as text in `Program.cs`, `tests/tools/merge-master.sh` merges it: the cases master added
 or changed go into the files (`tests/tools/cases.py`: a new case gets a number between its neighbours, a changed one loses its expected output, a case
 keeps its file as long as it keeps its title), the rest of `Program.cs` is merged as usual. Then build, record with `FIRE_TESTS_UPDATE=1`, look, commit.
@@ -239,3 +367,51 @@ server of the machine) stay in `Program.cs` (`natCases`), next to the place that
 `OK: [123/530] Native == VM: ...`, `FEHLER: [124/530] ...` (`?` on the first run; the counts are kept in `~/.cache/fire-tests/totals.json`). The status word stays first,
 so `grep '^OK:'`, `grep -c FEHLER` and the like keep working. Every line is written at once (a log of a run in the background grows line by line), and while a long
 phase prints no check, a line `[ .. ] native Faelle gebaut und gelaufen 37/212 (120 s)` appears every 10 seconds.
+
+### Resume and shards
+
+A full run of the native group takes hours on a small machine. Two switches let it be stopped and continued, and split:
+
+**`FIRE_TESTS_RESUME=<dir>`** (or `1` for `~/.cache/fire-tests/resume`) records every check line in `<dir>/<time>-<pid>.jsonl` the moment it is printed -
+one JSON object per line, flushed per line: the title, OK or FEHLER (with the lines after it), the **unit** the check belongs to and the unit's **key**.
+When a unit has printed all its checks, a line marks it finished (synced to the disk). A run that is killed (a restart of the session, a full disk) keeps
+everything finished so far. The next run with the same folder skips every unit whose last finished run with the same key had only OK checks and prints
+its checks again as `OK (fortgesetzt): [n/total] title` (counted like `OK:`; `grep '^OK'` finds both); a unit that failed, did not finish or whose key
+changed runs again. At the end: `[ resume ] 412 Einheit(en) fortgesetzt (830 Pruefung(en) 'OK (fortgesetzt)'), 17 gelaufen`.
+
+The units are where the work is, not every single check:
+
+| Unit | Key (besides the build, below) |
+|---|---|
+| a case "native == VM" (`Native == VM: <title>`, with its `VM: <title>: die erwartete Ausgabe`) | its source, `.expected`, `.unhandled`, `output: varies`, the sanitizer flags |
+| a debugger case (`Native-Debugger: <case>`, `VM-Debugger: <case>`), a check of the protocol | the script, breakpoints and plan; the title |
+| a window case (`Fenster: <title>`, also Wayland), a device case (`Geraete nativ: <title>`), FreeRTOS and green threads per case | what is built and run, the expected lines (for FreeRTOS: what the VM printed) |
+| the checks of the native group that stand under a title of their own (ThreadSanitizer, TinyCC, Teilen, Weglassen, console, the clipboard under Xvfb/Wayland/Wine, UI nativ == VM, ESP32) | the title |
+| a group of a test class (`ProjectTests`, `TypeTests`, ... - in the full run and with `FIRE_TESTS_ONLY`) | the files of `tests/cases` |
+
+The key of every unit also holds a hash of **the build**: the MVID of `fire.Testing.dll` and the contents of the files next to it (the fire assemblies,
+forge, the standard packages as `Source/` - not the .NET runtime), the files of `native/` and `packages/` of the repository, the variables `FIRE_TESTS_ONLY`,
+`FIRE_SPLIT`, `FIRE_SPLIT_UNIT_KB`, `FIRE_MODULES`, `FIRE_TEST_OPT`, `FIRE_TEST_SANITIZE`, `FIRE_TEST_NO_NATIVE`, `FIRE_TEST_GIL`, `FIRE_S3D_GPU`, `FIRE_GFX_GPU`,
+`FIRE_TEST_WIN_FORGE`, `IDF_PATH`, `CC`, `CXX`, and the compilers on the PATH (gcc, g++, clang, tcc, MinGW, wine, ccache: the file each resolves to, its size
+and time). So a rebuilt test program or compiler runs everything again, while a changed `.expected` reruns only its case. `FIRE_TESTS_FILTER` is not part
+of the key: a run with a filter continues a full one and the other way round; `FIRE_TESTS_ONLY` is, so `FIRE_TESTS_ONLY=native` does not continue a full run.
+The checks that stand alone in `Program.cs` (no unit) always run - their work is done before the check line is printed, so there is nothing to skip; they
+are recorded (unit `""`, for the reader of the file) but never resumed. With a narrow filter they are most of the time of a resumed run (about a minute). `FIRE_TESTS_UPDATE=1` ignores the records.
+
+**`FIRE_TESTS_SHARD=<i>/<n>`** runs only the units whose title hash (SHA-256 of the title, modulo n) is part i: `1/2` and `2/2` together run every unit
+once, on two machines or in two sessions (the parts are as big as the hash makes them, not balanced by time); the checks outside units run in every part. A unit inside a unit (a group) is not split again. Combined with
+resume, every part records into the same folder (each run its own file) and a later run without a shard continues from all of them. At the end:
+`[ shard ] Teil 1/2: 214 Einheit(en) hier, 209 in den anderen Teilen (Einheiten je Teil - 1/2: 214, 2/2: 209)`.
+
+```
+FIRE_TESTS_ONLY=native FIRE_TESTS_RESUME=1 dotnet fire.Testing.dll                          # stop it any time, start it again: it goes on
+FIRE_TESTS_ONLY=native FIRE_TESTS_RESUME=1 FIRE_TESTS_SHARD=1/2 dotnet fire.Testing.dll     # session A
+FIRE_TESTS_ONLY=native FIRE_TESTS_RESUME=1 FIRE_TESTS_SHARD=2/2 dotnet fire.Testing.dll     # session B
+```
+
+The folder is never cleaned by the test program: delete it (or a file of an old run) to start from zero. The VM part of the "native == VM" cases runs for
+every case even when its unit is skipped - the sections after it take their expected outputs from there; it is the cheap part.
+
+**Disk.** The native group deletes the program, objects and sources of a case as soon as it passed (unless `FIRE_TESTS_KEEP=1`), and the object files of
+every build once it ran (only the ones its own commands wrote); a failed case keeps its files in `/tmp/fire-native-test-*` for a look. Before a build it checks the free space
+(`FIRE_TESTS_MIN_FREE_MB`, `FIRE_TESTS_DISK_WAIT`) and waits for space rather than letting every build fail.

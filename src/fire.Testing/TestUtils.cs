@@ -1,40 +1,11 @@
-using fire.Runtime;
+using fire.Tooling;
 using System;
 
-sealed class LoggingDestructRunner : IDestructRunner
-{
-    public void RunDestructor(ObjectInstance instance) =>
-        Console.WriteLine($"  destruct() aufgerufen für Instanz von '{instance.ClassName}'");
-}
-
-sealed class RaceDemoRunner : IDestructRunner
-{
-    private readonly ObjectInstance _watchFor;
-    private readonly ObjectInstance _transferSource;
-    private readonly IDestructRunner _inner;
-
-    public RaceDemoRunner(ObjectInstance watchFor, ObjectInstance transferSource, IDestructRunner inner)
-    {
-        _watchFor = watchFor;
-        _transferSource = transferSource;
-        _inner = inner;
-    }
-
-    public void RunDestructor(ObjectInstance instance)
-    {
-        _inner.RunDestructor(instance);
-        if (ReferenceEquals(instance, _watchFor))
-        {
-            Console.WriteLine("  (simuliert: waehrend destruct() wird TakeTo auf das gerade zerstoerte Objekt aufgerufen)");
-            _transferSource.TakeTo(_watchFor, this);
-        }
-    }
-}
-
-/// <summary>Builds a generated native program for the tests: the program (C) with the C compiler that belongs to <c>cxx</c>, and - when it has natives in C++ -
-/// those with <c>cxx</c>, linked together. The files are <c>name.c</c> and <c>name_natives.cpp</c> in <c>dir</c> (next to the runtime files).</summary>
 static class NativeTestBuild
 {
+    /// <summary>How long the program of a case of the group native may run (FIRE_TEST_CASE_TIMEOUT in seconds; default 20 minutes: with ASan, on a busy machine).</summary>
+    public static readonly int CaseTimeoutMs = int.TryParse(Environment.GetEnvironmentVariable("FIRE_TEST_CASE_TIMEOUT"), out int s) && s > 0 ? s * 1000 : 20 * 60 * 1000;
+
     /// <summary>ccache when it is on this machine (FIRE_TEST_CCACHE=0 switches it off): the programs of an unchanged case are not compiled again. It only caches
     /// compiling (not linking), keys on the preprocessed text and the flags - the paths below the temporary folder are made relative (CCACHE_BASEDIR), the
     /// file of the program is named after its content (a filter that numbers the cases differently still finds them).</summary>
@@ -60,6 +31,50 @@ static class NativeTestBuild
         return "p" + Convert.ToHexString(hash, 0, 10).ToLowerInvariant();
     }
 
+    /// <summary>FIRE_TESTS_KEEP=1: <see cref="Clean"/> deletes nothing (the programs and objects of every case stay in the temporary folder).</summary>
+    public static readonly bool Keep = Environment.GetEnvironmentVariable("FIRE_TESTS_KEEP") == "1";
+
+    // the files named after their content (shared by builds of the same program) with the builds that use them, and how many builds use each
+    static readonly Dictionary<string, List<string>> _contentOf = new();
+    static readonly Dictionary<string, int> _users = new();
+
+    static void Use(string dir, string name, string path)
+    {
+        lock (_users)
+        {
+            string build = Path.Combine(dir, name);
+            if (!_contentOf.TryGetValue(build, out var list)) _contentOf[build] = list = new();
+            if (list.Contains(path)) return;
+            list.Add(path);
+            _users[path] = _users.GetValueOrDefault(path) + 1;
+        }
+    }
+
+    /// <summary>Deletes what a build of <see cref="Commands"/> left in <paramref name="dir"/>: the program, its objects and sources (a file named after its content
+    /// only when no other build uses it) - for a case that passed: hundreds of programs with the sanitizers fill the disk. Nothing with FIRE_TESTS_KEEP=1.</summary>
+    public static void Clean(string dir, string name, string? exe = null)
+    {
+        if (Keep) return;
+        void Delete(string path)
+        {
+            try { if (Directory.Exists(path)) Directory.Delete(path, true); else File.Delete(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        if (!string.IsNullOrEmpty(exe)) Delete(exe);
+        foreach (string suffix in new[] { ".bin", ".exe", ".c", "_natives.cpp", ".o", "_natives.o", ".split", ".sh", ".out", ".xdg" }) Delete(Path.Combine(dir, name + suffix));
+        // (the objects of a split program's units: name_fire_*.o - not name_*.o, which would take those of another build "name_w")
+        try { foreach (string obj in Directory.EnumerateFiles(dir, name + "_fire_*.o").ToList()) Delete(obj); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        List<string>? content;
+        lock (_users)
+        {
+            if (!_contentOf.Remove(Path.Combine(dir, name), out content)) return;
+            content = content.Where(path => (_users[path] = _users[path] - 1) == 0).ToList();
+            foreach (string path in content) _users.Remove(path);
+        }
+        foreach (string path in content) Delete(path);
+    }
+
     /// <summary>(writes a file atomically: two cases with the same program write the same file at the same time)</summary>
     static void WriteAtomically(string path, string text)
     {
@@ -69,65 +84,8 @@ static class NativeTestBuild
         File.Move(temp, path, true);
     }
 
-    /// <summary>Writes the sources and returns the command lines, in order (each: the program, its arguments).</summary>
-    public static List<(string Tool, string Arguments)> Commands(string cxx, fire.Native.NativeSources sources, string dir, string name, string flags, string exe, string tail = "")
-    {
-        string cc = fire.Native.ToolchainDef.CCompilerFor(cxx);
-        var commands = new List<(string, string)>();
-        if (Ccache != null)
-        {
-            // with the cache: every unit compiled on its own (-c, through ccache), then linked
-            string cName = ContentName(sources.Program, cc + " " + flags);
-            string cFile = Path.Combine(dir, cName + ".c");
-            WriteAtomically(cFile, sources.Program);
-            string cObj = Path.Combine(dir, name + ".o");
-            commands.Add((Ccache, $"{cc} -std=c11 {flags} -c \"{cFile}\" -I\"{dir}\" -o \"{cObj}\""));
-            if (sources.Natives == null)
-            {
-                commands.Add((cc, $"{flags} \"{cObj}\" -o \"{exe}\"{tail} -lm"));
-                return commands;
-            }
-            string nName = ContentName(sources.Natives, cxx + " " + flags);
-            string nFile = Path.Combine(dir, nName + "_natives.cpp");
-            WriteAtomically(nFile, sources.Natives);
-            string nObj = Path.Combine(dir, name + "_natives.o");
-            commands.Add((Ccache, $"{cxx} -std=c++17 {flags} -c \"{nFile}\" -I\"{dir}\" -o \"{nObj}\""));
-            commands.Add((cxx, $"{flags} \"{nObj}\" \"{cObj}\" -o \"{exe}\"{tail} -lm"));
-            return commands;
-        }
-        {
-            string cFile = Path.Combine(dir, name + ".c");
-            File.WriteAllText(cFile, sources.Program);
-            if (sources.Natives == null)
-            {
-                commands.Add((cc, $"-std=c11 {flags} \"{cFile}\" -I\"{dir}\" -o \"{exe}\"{tail} -lm"));
-                return commands;
-            }
-            string nativesFile = Path.Combine(dir, name + "_natives.cpp");
-            File.WriteAllText(nativesFile, sources.Natives);
-            string obj = Path.Combine(dir, name + ".o");
-            commands.Add((cc, $"-std=c11 {flags} -c \"{cFile}\" -I\"{dir}\" -o \"{obj}\""));
-            commands.Add((cxx, $"-std=c++17 {flags} \"{nativesFile}\" \"{obj}\" -I\"{dir}\" -o \"{exe}\"{tail}"));
-            return commands;
-        }
-    }
 
-    /// <summary>Runs the commands of <see cref="Commands"/> with <paramref name="run"/> (tool, arguments -> output, exit code); the output of all, the exit code of the first that failed.
-    /// (each command as one of the compiler processes that <see cref="TestJobs.Compiler"/> allows at a time)</summary>
-    public static string Build(Func<string, string, (string Output, int Exit)> run, string cxx, fire.Native.NativeSources sources, string dir, string name, string flags, string exe, out int exit, string tail = "")
-    {
-        var output = new System.Text.StringBuilder();
-        exit = 0;
-        foreach (var (tool, arguments) in Commands(cxx, sources, dir, name, flags, exe, tail))
-        {
-            var (text, code) = TestJobs.Compiler(() => run(tool, arguments));
-            output.Append(text);
-            if ((exit = code) != 0) break;
-        }
-        return output.ToString();
-    }
-
-    /// <summary>A program for <see cref="Build"/>: runs the tool in <paramref name="dir"/>.</summary>
+    /// <summary>A program: runs the tool in <paramref name="dir"/>.</summary>
     public static Func<string, string, (string, int)> In(string dir) => (tool, arguments) =>
     {
         using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tool, arguments)
@@ -139,12 +97,66 @@ static class NativeTestBuild
     };
 }
 
+/// <summary>The free space of the disk the builds write to: below FIRE_TESTS_MIN_FREE_MB (default 1024) a build waits - up to FIRE_TESTS_DISK_WAIT seconds
+/// (default 600) with a line every minute - for the space to come back (another run that cleans up, a person who deletes something), instead of failing with
+/// "No space left on device" and every build after it. After the wait it goes on anyway (the builds that need more fail) and warns only once a minute
+/// until there is space again.</summary>
+static class TestDisk
+{
+    public static readonly long MinFree = (long.TryParse(Environment.GetEnvironmentVariable("FIRE_TESTS_MIN_FREE_MB"), out long mb) && mb >= 0 ? mb : 1024) << 20;
+    static readonly int MaxWait = int.TryParse(Environment.GetEnvironmentVariable("FIRE_TESTS_DISK_WAIT"), out int s) && s >= 0 ? s : 600;
+    static readonly object _gate = new();
+    static DateTime _lastCheck = DateTime.MinValue, _lastWarning = DateTime.MinValue;
+    static bool _gaveUp;
+
+    /// <summary>The free bytes for <paramref name="dir"/> (statvfs of its file system); -1: unknown.</summary>
+    public static long Free(string dir)
+    {
+        try { return new DriveInfo(Directory.Exists(dir) ? dir : Path.GetTempPath()).AvailableFreeSpace; }
+        catch (Exception) { return -1; }
+    }
+
+    public static void WaitForSpace(string dir)
+    {
+        if (MinFree == 0) return;
+        lock (_gate)
+        {
+            // (once every few seconds is enough: the builds of a run start every second)
+            if (DateTime.UtcNow - _lastCheck < TimeSpan.FromSeconds(5)) return;
+            long free = Free(dir);
+            _lastCheck = DateTime.UtcNow;
+            if (free < 0 || free >= MinFree) { _gaveUp = false; return; }
+            if (_gaveUp)
+            {
+                if (DateTime.UtcNow - _lastWarning > TimeSpan.FromMinutes(1)) { _lastWarning = DateTime.UtcNow; TestProgress.Note($"[ disk ] nur {free >> 20} MB frei fuer {dir} - die Builds laufen trotzdem weiter"); }
+                return;
+            }
+            var started = DateTime.UtcNow;
+            TestProgress.Note($"[ disk ] nur {free >> 20} MB frei fuer {dir} (weniger als FIRE_TESTS_MIN_FREE_MB={MinFree >> 20}): die Builds warten bis zu {MaxWait} s auf Platz");
+            while ((free = Free(dir)) >= 0 && free < MinFree)
+            {
+                double waited = (DateTime.UtcNow - started).TotalSeconds;
+                if (waited >= MaxWait)
+                {
+                    _gaveUp = true;
+                    _lastWarning = DateTime.UtcNow;
+                    TestProgress.Note($"[ disk ] nach {MaxWait} s noch immer nur {free >> 20} MB frei - es geht weiter (Builds koennen fehlschlagen)");
+                    return;
+                }
+                Thread.Sleep(TimeSpan.FromSeconds(Math.Min(15, Math.Max(1, MaxWait - waited))));
+                if ((int)(DateTime.UtcNow - started).TotalSeconds % 60 < 15) TestProgress.Note($"[ disk ] wartet auf Platz: {free >> 20} MB frei ({(int)(DateTime.UtcNow - started).TotalSeconds} s)");
+            }
+            TestProgress.Note($"[ disk ] wieder {free >> 20} MB frei - weiter");
+        }
+    }
+}
+
 /// <summary>Runs a program of a test and waits for it: its output, its errors and its exit code. Variables for the program go in <paramref name="environment"/>
 /// (null removes one) - never through Environment.SetEnvironmentVariable, which other cases running at the same time would see.</summary>
 static class TestProcess
 {
     public static (string Stdout, string Stderr, int Exit) Run(string tool, string arguments, string dir, string? input = null,
-        IReadOnlyDictionary<string, string?>? environment = null, int timeoutMs = -1)
+        IReadOnlyDictionary<string, string?>? environment = null, int timeoutMs = -1, bool stacksOnTimeout = false)
     {
         var info = new System.Diagnostics.ProcessStartInfo(tool, arguments)
         { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = input != null, UseShellExecute = false, WorkingDirectory = dir };
@@ -157,12 +169,33 @@ static class TestProcess
         var output = p.StandardOutput.ReadToEndAsync();
         if (!p.WaitForExit(timeoutMs))
         {
+            // (stacksOnTimeout: where its threads stand, before it is killed - gdb, when the machine has it: a hang names its place)
+            string stacks = stacksOnTimeout ? Stacks(p.Id) : "";
             try { p.Kill(true); } catch (Exception) { }
             p.WaitForExit();
-            return (output.Result, err.Result + "(Zeitueberschreitung)", -1);
+            return (output.Result, err.Result + $"(Zeitueberschreitung nach {timeoutMs / 1000} s)" + stacks, -1);
         }
         p.WaitForExit();
         return (output.Result, err.Result, p.ExitCode);
+    }
+
+    /// <summary>The stacks of all threads of a process that hangs (gdb -p; "" without gdb or on Windows).</summary>
+    public static string Stacks(int pid)
+    {
+        if (OperatingSystem.IsWindows()) return "";
+        try
+        {
+            var info = new System.Diagnostics.ProcessStartInfo("gdb") { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
+            foreach (var a in new[] { "-batch", "-nx", "-p", pid.ToString(), "-ex", "thread apply all bt 25" }) info.ArgumentList.Add(a);
+            using var g = System.Diagnostics.Process.Start(info)!;
+            g.StandardInput.Close();
+            var err = g.StandardError.ReadToEndAsync();
+            string text = g.StandardOutput.ReadToEnd();
+            if (!g.WaitForExit(60000)) try { g.Kill(true); } catch (Exception) { }
+            var lines = text.Split('\n').Where(l => l.StartsWith("#", StringComparison.Ordinal) || l.StartsWith("Thread ", StringComparison.Ordinal)).Take(400);
+            return "\n  Stapel (gdb):\n  " + string.Join("\n  ", lines);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { return ""; }
     }
 }
 
@@ -379,6 +412,10 @@ static class TestProgress
     /// <summary>The checks counted so far.</summary>
     public static int Count => Volatile.Read(ref _count);
 
+    static int _failures;
+    /// <summary>The checks that failed so far (their lines "FEHLER: ...").</summary>
+    public static int Failures => Volatile.Read(ref _failures);
+
     /// <summary>Puts the counting writer in front of the console and saves the count when the process ends.</summary>
     public static void Install()
     {
@@ -387,9 +424,12 @@ static class TestProgress
             + (Environment.GetEnvironmentVariable("FIRE_TEST_NO_NATIVE") == "1" ? "|no-native" : "");
         if (ReadTotals().TryGetValue(_key, out int known) && known > 0) _total = known.ToString();
         Console.SetOut(new ProgressWriter(Console.Out));
+        // (FIRE_TESTS_RESUME, FIRE_TESTS_SHARD: TestResume.cs)
+        TestResume.Announce();
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             Console.Out.Flush();
+            foreach (string line in TestResume.Summary()) _out.Write(line + "\n");
             _out.Flush();
             if (Count == 0) return;
             try
@@ -417,10 +457,12 @@ static class TestProgress
     {
         string status;
         if (line.StartsWith("OK: ", StringComparison.Ordinal)) status = "OK: ";
+        else if (line.StartsWith(TestResume.ResumedPrefix, StringComparison.Ordinal)) status = TestResume.ResumedPrefix;
         else if (line.StartsWith("FEHLER: ", StringComparison.Ordinal)) status = "FEHLER: ";
         else return null;
         if (status == "FEHLER: " && line.Length > 8 && char.IsDigit(line[8]) && line.EndsWith("fehlgeschlagen.", StringComparison.Ordinal)) return null;
         int n = Interlocked.Increment(ref _count);
+        if (status == "FEHLER: ") Interlocked.Increment(ref _failures);
         return $"{status}[{n}/{_total}] {line.Substring(status.Length)}";
     }
 
@@ -491,6 +533,7 @@ static class TestProgress
             if (c != '\n') { line.Append(c); return; }
             string text = line.ToString();
             line.Clear();
+            TestResume.Observe(text);
             Emit(section, text);
         }
     }

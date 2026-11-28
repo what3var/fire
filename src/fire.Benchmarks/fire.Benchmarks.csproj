@@ -13,8 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\fire.Compiler\fire.Compiler.csproj" />
-    <ProjectReference Include="..\fire.Runtime\fire.Runtime.csproj" />
+    <!-- the way to forge and to fire (C programs: the benchmarks are compiled by forge and run in fire) -->
+    <ProjectReference Include="..\fire.Tooling\fire.Tooling.csproj" />
   </ItemGroup>
-
 </Project>

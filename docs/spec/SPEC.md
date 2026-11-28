@@ -11,7 +11,7 @@ architecture AND language syntax).
 
 Two statements must be separated by a `;` **or** a line break – if both are missing, that is a parse error (instead of silent misbehavior in which the parser ambiguously keeps reading across a line). The end of a block (`}`) and the end of the file also count as a valid termination, which allows one-line blocks such as `{ return x }`.
 
-Consequence for the parser: every "optional keep reading" decision (binary operators, assignment `=`, the postfix chain including the coercion suffixes `:`/`!`) stops at a line break instead of greedily reaching into the next line. This does not apply inside an open `(` or `[` – multi-line function calls, argument lists and conditions work as usual, because the bracket makes it clear anyway that the expression continues. An expression can still span several lines if the operator is at the **end** of the first line (`var x = a +\n    b`), since parsing the right operand after an already consumed operator is no longer an "optional keep reading" but is mandatory. The same for a token that cannot start a statement at the **start** of the next line: `.`, `?.`, `??.`, the binary operators `+ - / % ^ | == != < <= > >= && || and or` and the `?` of a condition continue the expression of the line before (`Parser.ContinuesAtLineStart`) - fluent chains (`list\n    .Where(...)\n    .Count`). Not so `++`/`--`, `*` (a write through a pointer `*p = 1`), `&`, `!`, `~`, `(`, `[`, `#` and the assignments: they start a statement. A line that starts with a unary `-`/`+` therefore belongs to the statement before. In the body of a `with` block a `.` at the start of a line is the member of the block (`.x = 10`), a new statement.
+Consequence for the parser: every "optional keep reading" decision (binary operators, assignment `=`, the postfix chain including the coercion suffixes `:`/`!`) stops at a line break instead of greedily reaching into the next line. This does not apply inside an open `(` or `[` – multi-line function calls, argument lists and conditions work as usual, because the bracket makes it clear anyway that the expression continues. An expression can still span several lines if the operator is at the **end** of the first line (`var x = a +\n    b`), since parsing the right operand after an already consumed operator is no longer an "optional keep reading" but is mandatory. The same for a token that cannot start a statement at the **start** of the next line: `.`, `?.`, `??.`, the binary operators `+ - / % ^ | == != < <= > >= && || and or ??` and the `?` of a condition continue the expression of the line before (`Parser.ContinuesAtLineStart`) - fluent chains (`list\n    .Where(...)\n    .Count`). Not so `++`/`--`, `*` (a write through a pointer `*p = 1`), `&`, `!`, `~`, `(`, `[`, `#` and the assignments: they start a statement. A line that starts with a unary `-`/`+` therefore belongs to the statement before. In the body of a `with` block a `.` at the start of a line is the member of the block (`.x = 10`), a new statement.
 
 **Explicit continuation with `_`:** If a lone `_` is the last "word" of a line (optionally followed by a line comment), the following line break is not counted as a statement separator – the next line continues the current statement as if there were no line break. The `_` itself produces no token (it is swallowed by the lexer) and in every other position remains a perfectly normal, valid identifier (e.g. as a variable name).
 
@@ -57,7 +57,8 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
   native code - an exception it throws propagates -, otherwise `<object Name>`; a byte buffer its bytes as characters). `undefined` stays undefined
   (`defined string`: the `ArgumentException`). A value the type checker knows to be a string is not checked (no instruction); a parameter that every
   call of the program gives a string is not checked either (derived like `defined`, 8.10b). Strict mode reports a value that is certainly no string
-  as the warning `TC034`. DECISIONS D14.
+  as the warning `TC034`; a number, a char or a bool passed to a `string` parameter (an argument, an indexer, an operator, a setter, a typed lambda, a
+  default value) is the warning `TC037` in both modes. DECISIONS D14.
 - **Every value but `undefined` has `ToString()`**, and every object (a class without one gives `<object Name>`); it is the text of `"" + x`, except
   for a byte buffer (`ToString()` decodes it, `"" + buffer` is `<buffer n bytes>`).
 - A **local variable** declared with int/float/bool, a class, an interface or a type parameter holds the same: a value the type checker cannot
@@ -1691,7 +1692,7 @@ Registers several related native functions at once, all
 under the same name prefix - the name actually registered for each
 entry is `prefix + suffix`. A pure convenience/naming scheme for
 self-contained API groups (e.g. a graphics/console bridge, see
-`fire.Terminal.Bridge`, [fire.Terminal – Framebuffer, Zeichnen und Fenster](GRAPHICS_LAYER.md)) - equivalent to several
+[Grafik – Framebuffer, Zeichnen und Fenster](GRAPHICS_LAYER.md)) - equivalent to several
 individual `Register(...)` calls, and additionally returns the list of the
 names created.
 
@@ -1845,7 +1846,7 @@ as the same 32-bit float (`0.1 + 0.2` is `0.3`, `1.0 / 3` is `0.33333334`). The 
 with `float` instead of `double`.
 
 The build can override the directive: `fire.Compiler run|build|native ... -f 32|64` (and `floatWidth:` / `floatWidthOverride:` for
-hosts that call `RuntimeSession.Build` / `Linker.CompileAndLink`). Any other value is an error. The precision is process-wide while a
+hosts that call `Linker.CompileAndLink`). Any other value is an error. The precision is process-wide while a
 program runs (`Value.SingleFloats`); explicit widths (`float[16]`, `float[64]`) keep their meaning.
 
 #### 8.2.2 Program-wide int width (`#intwidth`)
@@ -2042,7 +2043,8 @@ with the first value of the enum; `defined Dog d[]` has no zero, so it only take
 same (ArrayElem.Class, natively E_CLASS/TU_CLASS with a table of checks, g_arrClasses). JSON types what it reads for such a field like any other
 assignment. Generic code does the same by the type argument: `T items[]` and `new T[n]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
 strings for a `Bag<string>`, of the enum for a `Bag<Color>` (so `List<Dog>`, `Dictionary<string, Dog>`, `List<Color>` hold typed arrays; with an
-enum as the type argument a `T item` takes only a value of that enum or `undefined`).
+enum as the type argument a `T item` takes only a value of that enum or `undefined`). A class whose name is a type parameter of some other generic class or method
+(`class A` next to `class Pair<A, B>`) is typed like any class outside of that class or method: only where the type parameter is in scope does the name mean it.
 
 **Arrays of lambdas.** `lambda<int, int> fs[]` (and `int lambda<int> fs[]`) types the array, too: an element is a lambda with that many parameters or
 `undefined` - what a single `lambda<...>` declaration checks (the types of a signature are hints for the type checker). Anything else is an
@@ -2703,8 +2705,8 @@ host policy), otherwise `IO.IOException` (1 invalid argument, 8 not supported,
 access modifiers.
 
 **Security: the HOST decides.** The script cannot restrict or relax anything:
-`RuntimeSession.Build(..., ioPolicy)` receives an `IoPolicy` (`AllowAll` = default, `DenyAll`,
-`Rooted(directory, readOnly)` or a derivation of your own). Every path is fully normalized before opening
+the host of the library is asked before every access (`fire_host`, `native/abi/fire_pkg_abi.h`; until M1 the C# VM took an `IoPolicy`: `AllowAll` = default, `DenyAll`,
+`Rooted(directory, readOnly)` or a derivation of your own; `fire`, the VM in C, allows everything). Every path is fully normalized before opening
 (`Path.GetFullPath`, i.e. without `..`) and checked; a rejected access
 becomes `IO.PermissionException`. Symbolic links are not resolved (a link inside
 a permitted directory that points outward leads out). `MemoryStream` is not affected by the
@@ -2772,7 +2774,7 @@ suggests them, and the types of the results (`Trim()` → string, `Split()` → 
 ### 8.13 Reflection (`#import "reflection"`)
 
 Classes and their members can be described at run time and used via their **name**. The library is pure fire source text over a few native functions
-(`fire.Standard.ReflectionPrelude`, `fire.Runtime.ReflectionNatives`); programs without the import incur no overhead, and the compiler only writes the type metadata (`ClassMeta`)
+(`fire.Standard.ReflectionPrelude`; the natives in the VM in C: `native/vm/vm_reflect.c`); programs without the import incur no overhead, and the compiler only writes the type metadata (`ClassMeta`)
 when it needs it.
 
 ```
@@ -2869,7 +2871,7 @@ silence cfg.*            // all probes of the object (likewise: silence cfg)
 
 ### 8.15 `DateTime`, `TimeSpan` and `Sleep` (`#import "time"`)
 
-Time is counted in **ticks** of 100 ns (as in .NET); `DateTime` counts from 0001-01-01. The classes are written in fire (`fire.Standard.TimePrelude`) over a few native functions (`fire.Runtime.TimeNatives`); errors are catchable **`TimeException`**s.
+Time is counted in **ticks** of 100 ns (as in .NET); `DateTime` counts from 0001-01-01. The classes are written in fire (`fire.Standard.TimePrelude`) over a few native functions (the package `time`); errors are catchable **`TimeException`**s.
 
 ```
 #import "time"

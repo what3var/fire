@@ -10,7 +10,7 @@ using Avalonia.Threading;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
-using fire.Compiler;
+using fire.Tooling;
 using fire.UI.Markup;
 
 namespace fire.Editor
@@ -141,6 +141,13 @@ namespace fire.Editor
         }
 
         private List<int> _problemLines = new();
+
+        /// <summary>The standard packages are installed now (spark's first start installs them in the background - a document opened before has the error that
+        /// fire-graphics is missing): the design view draws again (<paramref name="always"/>: also when it shows a picture - the packages changed).</summary>
+        public void PackagesInstalled(bool always)
+        {
+            if (always || PreviewError.IsVisible) Refresh();
+        }
 
         private int _previewVersion;
         private static readonly object PreviewLock = new();
@@ -315,7 +322,8 @@ namespace fire.Editor
         private void ShowOrUpdateCompletion(bool closeIfEmpty)
         {
             int offset = Editor.CaretOffset;
-            var result = MarkupCompletion.Suggest(Editor.Text, offset);
+            // over `forge serve` when the server has the markup schema (docs/spec/FORGE_SERVE.md), else in this process
+            var result = ServeDocuments.CompleteMarkup(ServeDocuments.PathOf(FilePath, this), Editor.Text, offset) ?? MarkupCompletion.Suggest(Editor.Text, offset);
             if (result.Items.Count == 0)
             {
                 if (closeIfEmpty) _completionWindow?.Close();

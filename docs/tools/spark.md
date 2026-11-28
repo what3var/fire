@@ -3,6 +3,15 @@
 spark is the IDE of fire (C#, Avalonia - Windows, Linux, macOS). **First Steps** (*Help > First Steps*,
 [source](../../src/fire.Editor/Help/First%20Steps.md)) walks through it; this page shows what is where.
 
+**spark has no compiler** (milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)): forge (`native/forge`, a C program) compiles, builds and tests, and
+answers the editor's questions (`forge serve`: completion, live errors, hover, signature, definition, the tests of a file - [FORGE_SERVE.md](../spec/FORGE_SERVE.md));
+programs run in `fire` (`native/vm`); the Package Manager runs `ember` (`tools/ember`). They are next to spark - the build and the publish of spark put the
+folder of `forge package-dist` there (forge, fire, `native/`, `Source/`, `Prebuilt/`) and ember (`src/ForgeDist.targets`; the solution builds forge-c and that folder
+before spark - [Building on Windows with Visual Studio](../BUILDING.md#building-on-windows-with-visual-studio)); `FIRE_FORGE` names another forge,
+and without one spark builds forge-c from `native/forge` of the repository it runs in. What spark keeps in C# without a compiler is `src/fire.Tooling`: the
+way to these programs, the data of their reports, the debugger's client, the child processes of the previews, the models of the editors, the lexer of the
+syntax colours.
+
 ![The code editor](../images/spark-code.png)
 
 - **Code editor:** completion (`Ctrl+Space`), go to definition (`F12`, also into the libraries), live errors while typing, the error list with codes
@@ -15,11 +24,16 @@ spark is the IDE of fire (C#, Avalonia - Windows, Linux, macOS). **First Steps**
   variables of the method around a lambda; the class of an `.fxml` (in the project or `#include`d) and the libraries it imports are known in the
   code-behind. The class's own members come first, then the inherited ones, the names that start with what was typed in the same case before the
   others, and the lower-case state of a library (`cw`, `styled` of `UI.Element`) last. When the type is unknown, the members of the program's own
-  classes are offered (those of the libraries only after a first letter).
+  classes are offered (those of the libraries only after a first letter). All of it comes from `forge serve` (without a forge there is no completion and no
+  live analysis - a build still reports the errors).
 - **Run and debug:** `F5` starts (and continues to the next breakpoint), `Ctrl+F5` starts without debugging (breakpoints are ignored), `Ctrl+Shift+F5`
   compiles again and starts, `Shift+F5` stops; `F9` sets a breakpoint, `F10`/`F11` step; the panels *Threads*, *Scope* and *Stack* show the paused program.
   *Run > Run Engine* chooses *Virtual Machine* (the default) or *Native* (a native build that runs) - saved in the `engine` setting of the project that
   Start runs, for a single script in spark's settings; native programs are debugged the same way, an ESP32 over its serial port ([targets](../targets/README.md)).
+  The virtual machine is the VM in C: forge compiles the program file (`forge bytecode --report json`), spark runs `fire run x.fbc` as a child process - its
+  output in the *Output* panel, the line below it is its input, *Stop* ends it - and debugs it like a native program; a crash of the program does not take
+  spark with it. (The C# VM, inside spark and as the project `fire.Runtime` with its graphics `fire.Terminal`, is gone with milestone M1,
+  [VM_C.md](../spec/VM_C.md#spark-auf-der-c-vm-schritt-9).)
 - **The start project:** *Start* runs the **start project** of the solution from every file that belongs to the solution - a file of any of its projects
   (also of a library), a project file, the solution file, the notes; without a solution the project itself. Only a script that belongs to no project runs
   on its own. The box next to the mode in the *Run* tool strip lists the programs of the solution and chooses the start project; so does *Set as Start
@@ -41,11 +55,32 @@ spark is the IDE of fire (C#, Avalonia - Windows, Linux, macOS). **First Steps**
   published as its package. It is a build job like Build Solution: the *Build log* says per project what was built and what was copied, errors go into
   the *Error list*, *Cancel Build* stops it, the status bar ends with the summary ("2 projects published to ..."). *Publish* of a project with publishing
   off opens its properties on the *Publish* page instead ([projects](projects.md#publish)).
+- **spark builds with forge:** every build - *Build*, *Build virtual*, *Build Solution*, the build of a native *Run* or *Debug* (also for the ESP32),
+  *Publish*, *Pack Library* and *Install* of a library - runs `forge build`/`forge publish` with `--report json` as a child process
+  ([the report](forge.md#the-report-for-tools)): what spark shows in the *Build log*, the build window, the status bar and the *Error list* is what
+  forge reports, and *Cancel Build* asks forge to stop (it ends its compilers and deletes what it had begun and its temporary folders; a forge that has not
+  ended after ten seconds is killed with its process tree). **Unsaved text is built as it is in the editor**, without saving: each changed document goes to
+  forge as an overlay (`--overlay <file>=<copy>`), a script that was never saved as a temporary file - the same as when spark built in its own process
+  (Visual Studio saves first; spark leaves saving to you, so a build never writes your files). spark still decides what it decided before: the target of
+  the tool strip (`-t`), the mode of the run (`-m`), where the program goes (`-o`), the statistics switch (`--stats`), the hare (`--quick`); a missing compiler is asked for
+  in spark before forge starts. Clean builds nothing and stays in spark. `FIRE_FORGE` names another forge. *Build virtual* only writes the program now;
+  *Start* compiles for the VM itself (`forge bytecode --report json`).
 - **Build action of a file:** the *Properties* window of a file of a project has the category *Build* - *Build action*: *Build* (the default), *Ignore*,
   *Copy if newer*, *Copy always* - and *Set by* (the file itself, a pattern or the default). Several files selected in the Solution Explorer (Ctrl+click,
   Shift+click) are changed at once (the window shows "(mixed)" when they differ); the context menu of a file has the same as *Build Action*. An ignored
   file is shown pale with "ignored", a copied one with "copy" ([projects](projects.md#build-actions)).
-- **Build tool strip:** target, *Build* (native), *Publish*, and the *Statistics* switch: when it is on, *Build*
+- **Quick build (the hare):** the hare left of *Build* and *Publish* in the *Build* tool strip (also *Run > Quick Build*; kept in the settings of spark)
+  makes every native build and publish spark starts - *Build*, *Build Solution*, the build of a native *Run* or *Debug*, *Publish* - a **quick build for
+  tests**: forge gets `--quick` ([forge](forge.md#options)), the C compiler works without optimisation (-O0; msvc /Od) and the program is compiled in
+  units side by side wherever the toolchain can split (gcc, clang, MinGW, Emscripten - also for *Publish*, which otherwise stays one file;
+  [NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild)). The mode stays what it is (Debug, Release, Performance: asserts and checks as before); the natives of
+  the packages keep their optimisation, so does everything built for the VM. While it is on the hare glows amber - a quick build is no release: a quick
+  *Publish* says "Schnellbuild (-O0, geteilt)" in the build log, in the summary of the status bar and in the `.firepublish` mark of the publish folder,
+  and it is not "up to date" for a normal *Publish* (nor the other way round). *Tools > Options > Compilers* chooses its level: -O0 (the default, the
+  shortest build) or -O1 (about twice the compile time of -O0, a program almost as fast as a normal build; measured in
+  [NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild): a test publish of the assistant 273 s -> 73 s with -O0, 151 s with -O1). TinyCC - the automatic Build compiler - is quick anyway: with it the
+  hare changes nothing; it matters for the Publish compiler (GCC) and for a Build compiler gcc or clang.
+- **Build tool strip:** target, the hare (quick build), *Build* (native), *Publish*, and the *Statistics* switch: when it is on, *Build*
   writes the statistics of the native build (`forge build --stats`, [forge](forge.md)) and opens them in a tab - the size of the program and what it takes
   to load, the code by origin (the C of the packages, the runtime, the C library, the generated fire code by module), the data, how much of the generated
   functions are C numbers, the biggest functions. A `.stats.json` next to a program opens in the same viewer.
@@ -70,7 +105,8 @@ spark is the IDE of fire (C#, Avalonia - Windows, Linux, macOS). **First Steps**
   A project's own toolchain goes first (*Project Properties > Native & Toolchain*, `toolchain` in `fire.native.json`, a target that names one, `--toolchain`);
   both dialogs say so. Debug, Release and Performance stay the build *modes* - the compiler no longer depends on them. TinyCC compiles only C: when a
   program has natives in C++ and Build is TinyCC (chosen or automatic), the build hands it to the next compiler (GCC, else Clang or MSVC) and the build log
-  says so in one line ([natives](../packages/natives.md#0-c-or-c)).
+  says so in one line ([natives](../packages/natives.md#0-c-or-c)). Below the grid, *Quick build (the hare)* chooses the optimisation level of a quick build:
+  -O0 or -O1.
 - **Setup wizard** (at the first start, *? > Setup Wizard*): its page *Compilers* is the same grid with the same checkbox (and, on Windows, Open Watcom for
   the old PC targets); Start saves the choice and downloads what it lists.
 - **Panels:** Output, Build log, Error list, Solution Explorer, Test Explorer ([testing](testing.md)), Todo ([notes](notes.md)), Devices
@@ -155,5 +191,6 @@ points clicked in a 2D view, *Extrude* pulls faces out to a body, *Mirror* copie
 ## More
 
 - [Projects and solutions](projects.md), [templates](templates.md) (*File > New*), [git](git.md), [notes](notes.md)
-- *Tools > Package Manager (ember)*, *Tools > Toolchain Settings* (the targets and toolchains of `fire.native.json`), *Tools > Options*, *Tools > Open the Standard Libraries (Source)*
-- The Markdown viewer and editor (`.md`), the raster editor for pictures, the packet viewer (`.fplog`) of the device traces
+- *Tools > Package Manager (ember)* - it runs `ember find --json`, `ember list --json`, `ember install`, `ember remove` ([ember](ember.md)), *Tools > Toolchain Settings* (the targets and toolchains of `fire.native.json`), *Tools > Options*, *Tools > Open the Standard Libraries (Source)*
+- The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; its codecs and drawing area are `src/fire.Imaging`, the images of
+  spark only - a program draws with the C library of `graphics`), the packet viewer (`.fplog`) of the device traces

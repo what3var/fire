@@ -35,6 +35,19 @@
 /* The platform layer (docs/spec/NATIVE_BACKEND.md, "Plattformschicht"): everything that depends on the operating system or the board - exit, clock, and for fire
  * threads the mutex, the condition variable, the thread and where the per-thread state lives - is one header per platform package. The generated file names
  * it (FIRE_PLATFORM_HEADER, from the target configuration); without a name the host's own is taken. */
+/* What the platform layer keeps once per program (the scheduler of fire, the coroutine of a worker, the key of the thread slots of TinyCC): a static of the one
+ * file - a program in several translation units (FIRE_SPLIT, docs/spec/NATIVE_SPLIT.md) defines it in unit 0 (FIRE_RT_IMPLEMENTATION), the others declare it.
+ * `FIRE_ONCE T name FIRE_ONCE_INIT(value);` */
+#if !defined(FIRE_SPLIT)
+#define FIRE_ONCE static
+#define FIRE_ONCE_INIT(value) = value
+#elif defined(FIRE_RT_IMPLEMENTATION)
+#define FIRE_ONCE
+#define FIRE_ONCE_INIT(value) = value
+#else
+#define FIRE_ONCE extern
+#define FIRE_ONCE_INIT(value)
+#endif
 #ifndef FIRE_PLATFORM_HEADER
 #if defined(_WIN32)
 #define FIRE_PLATFORM_HEADER "platform/windows/fire_platform.h"
@@ -46,11 +59,12 @@
 
 /* Without the GIL (docs/ROADMAP_TASKS.md step 1): fire code runs on all cores, the shared parts have locks of their own (the slot table, the tables of the
  * threads, the lock of the globals, a lock per package; strings are copied where they cross to another thread). The default where the threads of the
- * platform are real ones (FIRE_PLAT_PARALLEL: posix, windows) and the compiler has atomics; a scheduler of fire itself (dos, win16, wasm), FreeRTOS
- * (FIRE_TLS_STRUCT), the modules (FIRE_MODULES, FIRE_DLL) and a debug build (the debugger stops the threads at the GIL) keep it. FIRE_GIL keeps it
- * anywhere. */
-#if defined(FIRE_THREADS) && defined(FIRE_PLAT_PARALLEL) && !defined(FIRE_GIL) && !defined(FIRE_NO_GIL) && !defined(FIRE_DEBUG) && !defined(FIRE_MODULES) \
-    && !defined(FIRE_DLL) && !defined(FIRE_TLS_STRUCT) && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER) || defined(FIRE_PLAT_ASM_ATOMICS))
+ * platform are real ones (FIRE_PLAT_PARALLEL: posix, windows) and the compiler has atomics - also a program of modules (linkage static/shared,
+ * FIRE_MODULES: the locks of the packages by name, FIRE_PKG_NAMED; the DLLs of Windows, FIRE_DLL: tasks too, see below) and a debug build (the
+ * debugger has a stopped thread read the values it shows itself, under its own locks - fire_debug.h "without the GIL"); a scheduler of fire itself (dos,
+ * win16, wasm) and FreeRTOS (FIRE_TLS_STRUCT) keep it. FIRE_GIL keeps it anywhere. */
+#if defined(FIRE_THREADS) && defined(FIRE_PLAT_PARALLEL) && !defined(FIRE_GIL) && !defined(FIRE_NO_GIL) \
+    && !defined(FIRE_TLS_STRUCT) && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER) || defined(FIRE_PLAT_ASM_ATOMICS))
 #define FIRE_NO_GIL 1
 #endif
 #if defined(FIRE_GIL) && defined(FIRE_NO_GIL)
@@ -60,8 +74,12 @@
  * may go on on another worker after a switch, so its state is a structure of its own and the worker holds only the current one (fire_curTask, one pointer of
  * thread-local storage - a pointer read before a switch is still the task's after it, unlike the address of a thread-local variable). The default without
  * the GIL; FIRE_TLS_VARS keeps the thread-local variables. FIRE_TLS_STRUCT (no thread-local storage of the compiler: FreeRTOS, TinyCC, the scheduler of
- * fire itself) and FIRE_DLL have structures of their own already. */
-#if defined(FIRE_NO_GIL) && !defined(FIRE_TLS_STRUCT) && !defined(FIRE_DLL) && !defined(FIRE_TLS_VARS)
+ * fire itself) have structures of their own already. FIRE_DLL (linkage "shared" on Windows) has tasks too: the functions of this header are compiled into
+ * every DLL (static inline), but the data of the scheduler is the runtime DLL's (FIRE_RT_DATA) and the pointers that are per system thread - the running
+ * task, the worker, the worker's coroutine - are slots of one block per thread in the runtime DLL (FIRE_TLS_DLL, fire_platform_win32.h: __declspec(thread)
+ * cannot be imported, and a variable of every DLL would be another one); with the GIL or TinyCC it keeps one system thread per fire thread and the state of a
+ * thread is the runtime DLL's block of the calling thread (fire_tl()). */
+#if defined(FIRE_NO_GIL) && !defined(FIRE_TLS_STRUCT) && (!defined(FIRE_DLL) || defined(FIRE_TLS_DLL)) && !defined(FIRE_TLS_VARS)
 #define FIRE_TASK_STATE 1
 #endif
 /* Tasks (docs/ROADMAP_TASKS.md step 3): a fire thread is a task - a coroutine with a stack of its own - on a pool of workers (as many as the machine has
@@ -143,6 +161,12 @@ typedef double Real;
 #ifdef FIRE_DEBUG
 FIRE_RT_FN void fire_dbgExited(int code);   /* the debugger hears that the program ends (fire_debug.h) */
 #endif
+#ifdef FIRE_VM
+/* The VM in C (native/vm, docs/spec/VM_SPIKE.md): what would end the process ends the running script only - the VM goes back to the code that started it
+ * (ROADMAP_C_PORT L6: no exit, no fatal for the host). */
+FIRE_NORETURN void fire_vmExit(int code);
+void fire_vmNoteError(const char* message);   /* (an error of the runtime as data for the host of libfirevm, fire_embed.h; before it is printed) */
+#endif
 /* Ends the process. With threads the other threads must not run static destructors under their feet: no cleanup, only the streams are flushed. */
 FIRE_NORETURN FIRE_FN void exitNow(int code) {
 #ifdef FIRE_DEBUG
@@ -150,6 +174,9 @@ FIRE_NORETURN FIRE_FN void exitNow(int code) {
 #endif
     fflush(stdout);
     fflush(stderr);
+#ifdef FIRE_VM
+    fire_vmExit(code);
+#endif
     fire_plat_exit(code);
 }
 
@@ -193,6 +220,19 @@ typedef uint64_t FireUInt;
 /* `word` (SPEC 8.10): the machine word of the target, unsigned, without a unit - K_Word, its bits in `w` (zero above the width). The generator defines
  * FIRE_WORD_BITS from the target (`wordWidth`); without it (a package library for the VM) the width of a pointer. An operation on words wraps at the
  * width (wordOp). */
+#if defined(FIRE_WORD_DYNAMIC)
+/* (the VM in C: the width of the program it runs - `wordWidth` of the program file, set by fireSetWordBits before it starts, as the C# VM's Value.WordBits;
+ * a word is kept in 64 bits, its bits above the width zero) */
+typedef uint64_t FireWord;
+static int g_fireWordBits = 64;
+static uint64_t g_fireWordMask = 0xFFFFFFFFFFFFFFFFull;
+#define FIRE_WORD_BITS g_fireWordBits
+#define FIRE_WORD_MASK g_fireWordMask
+static void fireSetWordBits(int bits) {
+    g_fireWordBits = bits == 16 || bits == 32 ? bits : 64;
+    g_fireWordMask = g_fireWordBits == 64 ? 0xFFFFFFFFFFFFFFFFull : (1ull << g_fireWordBits) - 1;
+}
+#else
 #ifndef FIRE_WORD_BITS
 #if UINTPTR_MAX > 0xFFFFFFFFu
 #define FIRE_WORD_BITS 64
@@ -211,6 +251,7 @@ typedef uint64_t FireWord;
 #define FIRE_WORD_MASK 0xFFFFFFFFFFFFFFFFull
 #else
 #error "FIRE_WORD_BITS must be 16, 32 or 64"
+#endif
 #endif
 
 /* A runtime value, trivially copyable, 16 bytes on every target: it holds whatever a variable of type `any` can hold - an int of 64 bits too (docs/spec/TYPES.md:
@@ -353,6 +394,9 @@ typedef struct RecInit { struct Obj* o; struct RecInit* next; } RecInit;
 /* The debugger (fire_debug.h): the top of the shadow stack of this thread, the depth of the code the VM would run nested, the thread for the debugger. */
 typedef struct DbgFrame DbgFrame;
 typedef struct DbgThread DbgThread;
+/* Stack traces of the native build (docs/spec/STACKTRACE.md section 13): the frame a fire function keeps on the chain of its strand (see FireTFrame). */
+typedef struct FireTFrame FireTFrame;
+typedef struct FireFnInfo FireFnInfo;
 #ifdef FIRE_DEBUG
 extern FIRE_RT_DATA volatile int g_dbgArmed;     /* a debugger is attached */
 #define FIRE_DEBUG_THREAD_VARS(X) \
@@ -418,7 +462,11 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(BridgeError, g_deviceError, FIRE_ZERO_INIT)  /* the device bridge */ \
     X(BridgeError, g_gfxError, FIRE_ZERO_INIT)     /* the graphics bridge: the message of the last failed image function */ \
     X(AccState, g_acc, FIRE_ZERO_INIT)             /* property accessors: what their `this` took over, the hand-over to a setter */ \
-    X(RecInit*, g_recInit, NULL)                   /* the records that are being constructed (step 9) */
+    X(RecInit*, g_recInit, NULL)                   /* the records that are being constructed (step 9) */ \
+    X(FireTFrame*, g_traceTop, NULL)               /* stack traces: the innermost frame of a fire function on this strand (NULL: none, or `#stacktrace off`) */ \
+    X(char*, g_traceTrailer, NULL)                 /* ... a fire thread: the line that ends its traces (`in thread 'Fire #1', started at main.fire:40`) */ \
+    X(const char*, g_traceStartAt, NULL)           /* ... where the `fire` that starts a thread right now stands (set right before fireThread) */ \
+    X(const FireFnInfo*, g_traceNat, NULL)         /* ... the native of a package or a bridge that runs right now (its callbacks: `at __GRPHWinTick (native)`) */
 
 #if defined(FIRE_THREADS) && (defined(FIRE_TLS_STRUCT) || defined(FIRE_DLL) || defined(FIRE_TASK_STATE))
 typedef struct ThreadLocals {
@@ -426,8 +474,8 @@ typedef struct ThreadLocals {
     FIRE_THREAD_VARS(FIRE_X)
 #undef FIRE_X
 } ThreadLocals;
-#ifdef FIRE_DLL
-/* Linkage "shared" on Windows: a DLL cannot hand out its thread-local variables (__declspec(thread) cannot be imported) - the runtime DLL keeps them in one block per
+#if defined(FIRE_DLL) && !defined(FIRE_TASK_STATE)
+/* Linkage "shared" on Windows with the GIL (or with TinyCC): a DLL cannot hand out its thread-local variables (__declspec(thread) cannot be imported) - the runtime DLL keeps them in one block per
  * thread, the program and the modules ask it for the block of the calling thread (the same block for the whole life of a thread: FIRE_CONST_FN lets the compiler
  * ask once per function). */
 #ifdef FIRE_DLL_RUNTIME
@@ -534,6 +582,10 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_gfxError FIRE_TLV(g_gfxError)
 #define g_acc FIRE_TLV(g_acc)
 #define g_recInit FIRE_TLV(g_recInit)
+#define g_traceTop FIRE_TLV(g_traceTop)
+#define g_traceTrailer FIRE_TLV(g_traceTrailer)
+#define g_traceStartAt FIRE_TLV(g_traceStartAt)
+#define g_traceNat FIRE_TLV(g_traceNat)
 #if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
 #define g_slotCache FIRE_TLV(g_slotCache)
 #define g_domReader FIRE_TLV(g_domReader)
@@ -653,16 +705,21 @@ FIRE_FN void gilRelease(void) { fire_pkgUnlock(); }
 #endif
 #else
 FIRE_NORETURN FIRE_COLD FIRE_FN void fatal(const char* message) {
+#ifdef FIRE_VM
+    fire_vmNoteError(message);
+#endif
     fflush(stdout);
     fprintf(stderr, "fire runtime error: %s\n", message);
     exitNow(1);
 }
 
+FIRE_FN void fire_tracePrintHere(void);
 /* An exception of the language that nothing catches (a program without exceptions ends at the first one): the text and the exit code of the VM's command line
  * runner (UncaughtScriptException: "Unhandled exception of type 'Class': message", exit code 1). */
 FIRE_NORETURN FIRE_COLD FIRE_FN void fatalException(const char* cls, const char* message) {
     fflush(stdout);
     fprintf(stderr, "Unhandled exception of type '%s': %s\n", cls, message);
+    fire_tracePrintHere();   /* (the stack trace of the place where it ends, docs/spec/STACKTRACE.md) */
     exitNow(1);
 }
 
@@ -685,6 +742,11 @@ FIRE_FN int64_t fire_natI(Value v) { return v.kind == K_Float ? (int64_t)v.f : (
 #define FIRE_NATR(v) ((v).kind == K_Float ? (v).f : (Real)(v).i)
 
 /* The fewest digits (`%.*e`) that read back as the same number: `digits` is d.ddde+XX. `single`: the number is a float32. */
+/* (the precision is at most 16; where gcc inlines this into a small caller - a unit of a split program - it does not see that and warns about truncation) */
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-truncation"
+#endif
 FIRE_FN void fire_shortestE(double v, bool single, char* sci, size_t cap) {
     int lo = 0, hi = single ? 8 : 16;
     /* (more digits never read back worse: the smallest precision that works is found by bisection) */
@@ -698,6 +760,9 @@ FIRE_FN void fire_shortestE(double v, bool single, char* sci, size_t cap) {
     }
     snprintf(sci, cap, "%.*e", lo, v);
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 /* Real -> text like .NET Core 3.0+ `double.ToString()` / `float.ToString()`: shortest round-trip digits, positional notation for 1E-4 <= |x| < 1E17 (double)
  * or 1E9 (float), otherwise `d.dddE+XX`. */
@@ -1401,7 +1466,9 @@ typedef struct Str {
 /* `arrClass`: for a class, an interface or `string` (arrElem is E_CLASS + 1 then) the 1-based index of the entry in g_arrClasses (ROADMAP 19). */
 /* `isA`: for a class the names of the types it is (itself, its bases, their interfaces; NULL-terminated) - a `List<Dog>` goes where a `List<Animal>` is
  * declared (typeNameIn); NULL for anything else. */
-typedef struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t kind; Value (*adapt)(Value); uint8_t arrElem; uint32_t arrClass; const char* const* isA; } TArg;
+/* `arrMap`: a TArg of a library module (linkage static/shared, FIRE_MODULES): `arrClass` is the module's number, the entry is `arrMap[arrClass]` (the
+ * program's table fire_arrc_M - g_arrClasses has the entries of every module); NULL: `arrClass` is the entry. */
+typedef struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t kind; Value (*adapt)(Value); uint8_t arrElem; uint32_t arrClass; const char* const* isA; const uint32_t* arrMap; } TArg;
 /* The type arguments of an object or a call, one per type parameter (null: not known); interned, never freed. */
 typedef const TArg* const* TArgs;
 
@@ -1508,6 +1575,7 @@ enum { E_CLASS = 13 };
 /* (`isA`: like TArg.isA - a Dog array goes where an Animal array is declared and keeps its element type) */
 typedef struct ArrClass { bool (*fits)(Value v); const char* display; Value (*zero)(void); const char* const* isA; } ArrClass;
 extern FIRE_RT_DATA const ArrClass* g_arrClasses;
+extern FIRE_RT_DATA uint32_t g_arrClassCount;   /* (its entries: set by a program that can load plugins - a plugin adds its own) */
 
 /* What a typed array has more than an untyped one. Its elements are usually packed: one C number per element (int8_t ... int64_t, float, Real, bool as
  * uint8_t, char as uint16_t) instead of a Value. `undefined` is a rarely used value of the type (the hint: INT8_MIN ..., a NaN with a fixed payload, 0xFF for
@@ -1558,7 +1626,7 @@ typedef struct Buf {
     Owned h;
     uint32_t length;   /* the number of elements: bytes, or the words of a buffer of machine words */
     uint8_t little;    /* the byte order the buffer is tagged with (metadata only: the bytes never change by themselves) */
-    uint8_t elem;      /* the bytes of an element: 1, or sizeof(FireWord) for `word a[]` (SPEC 8.10; the words in the byte order of the machine) */
+    uint8_t elem;      /* the bytes of an element: 1, or the width of `word` for `word a[]` (FIRE_WORD_ELEM: sizeof(FireWord), in the VM the width of its program; SPEC 8.10; the words in the byte order of the machine) */
     uint8_t* data;     /* the bytes: right behind the header - or, in a package library, the memory of the buffer of the VM (see allocBufExternal) */
 #ifdef __cplusplus
     uint8_t* bytes() { return data; }
@@ -1951,6 +2019,26 @@ FIRE_FN Arr* arrOf(Value v) { return (Arr*)leafOf(v); }
 #else
 #define FIRE_BUF_LD(p) (*(p))
 #define FIRE_BUF_ST(p, x) ((void)(*(p) = (x)))
+#endif
+/* The bytes of an element of a buffer of machine words: the width of `word` - sizeof(FireWord) in a native build; in the VM (FIRE_WORD_DYNAMIC, a word kept
+ * in 64 bits) the width of the program it runs, 2, 4 or 8 bytes, so a word buffer has the size and the bytes of the native build of that target (and of the
+ * C# VM: width/8) - `ToLittleEndian`, `ToString`, JSON see the same bytes. */
+#if defined(FIRE_WORD_DYNAMIC)
+#define FIRE_WORD_ELEM ((uint8_t)(FIRE_WORD_BITS / 8))
+FIRE_FN uint64_t bufWordGet(Buf* b, uint32_t i) {
+    if (b->elem == 2) return (uint64_t)FIRE_BUF_LD(&((uint16_t*)(void*)b->data)[i]);
+    if (b->elem == 4) return (uint64_t)FIRE_BUF_LD(&((uint32_t*)(void*)b->data)[i]);
+    return (uint64_t)FIRE_BUF_LD(&((uint64_t*)(void*)b->data)[i]);
+}
+FIRE_FN void bufWordSet(Buf* b, uint32_t i, uint64_t w) {
+    if (b->elem == 2) FIRE_BUF_ST(&((uint16_t*)(void*)b->data)[i], (uint16_t)w);
+    else if (b->elem == 4) FIRE_BUF_ST(&((uint32_t*)(void*)b->data)[i], (uint32_t)w);
+    else FIRE_BUF_ST(&((uint64_t*)(void*)b->data)[i], w);
+}
+#else
+#define FIRE_WORD_ELEM ((uint8_t)sizeof(FireWord))
+FIRE_FN uint64_t bufWordGet(Buf* b, uint32_t i) { return (uint64_t)FIRE_BUF_LD(&bufWords(b)[i]); }
+FIRE_FN void bufWordSet(Buf* b, uint32_t i, uint64_t w) { FIRE_BUF_ST(&bufWords(b)[i], (FireWord)w); }
 #endif
 /* (no FIRE_DOM_TOUCH: a buffer of the shared domain is shared memory - its elements are read and written without the lock of the globals, by any thread;
  * its memory lives on until no thread can be in an access any more - see "Global buffers" at bufRetire) */
@@ -2986,12 +3074,36 @@ FIRE_FN void rawSetAt(char* r, uint8_t raw, Value v) {
 FIRE_FN void rawSet(Obj* o, uint8_t raw, uint16_t off, Value v) { rawSetAt(objRaw(o) + off, raw, v); }
 /* `&obj.n` of a field declared `defined` (SPEC 8.10b): a K_PtrField - its payload is the address of the number (a packed C number, or the Value slot), `unit` the
  * number of the descriptor of the field (its name, how it is stored, its declaration; each module has its own, the runtime numbers them when they are first
- * used - under the GIL), `reserved` the offset of pointer arithmetic (only 0 can be used). What goes through it is checked like an assignment to the field. */
+ * used - under the GIL, without it under g_registryM), `reserved` the offset of pointer arithmetic (only 0 can be used). What goes through it is checked like an assignment to the field. */
 typedef struct FireFieldPtr { const char* name; uint8_t raw; uint8_t declared; uint8_t unitless; uint8_t hasUnit; uint32_t unit; Value text; uint32_t id; } FireFieldPtr;   /* (unit: the one it demands - hasUnit; text: that unit for the messages) */
 extern FIRE_RT_DATA FireFieldPtr** g_fieldPtrs;
 extern FIRE_RT_DATA uint32_t g_fieldPtrCount, g_fieldPtrCap;
+#ifdef FIRE_NO_GIL
+/* (without the GIL: what the runtime numbers when it is first used - the descriptors of field pointers, the locks of the packages of a program of
+ * modules - is numbered under this lock) */
+extern FIRE_RT_DATA fire_mutex g_registryM;
+#endif
+#if defined(FIRE_NO_GIL) && defined(FIRE_MODULES)
+extern FIRE_RT_DATA fire_mutex g_pluginM;   /* (one plugin registers at a time: fireRegisterPlugin) */
+#endif
 FIRE_FN uint32_t fieldPtrId(FireFieldPtr* d) {
     if (FIRE_UNLIKELY(d->id == 0)) {
+#ifdef FIRE_NO_GIL
+        /* (two threads may number the same descriptor: the second finds it numbered; the old table stays - another thread may read it) */
+        fire_mutex_lock(&g_registryM);
+        if (d->id != 0) { fire_mutex_unlock(&g_registryM); return d->id; }
+        if (g_fieldPtrCount == g_fieldPtrCap) {
+            uint32_t cap = g_fieldPtrCap ? g_fieldPtrCap * 2 : 16;
+            FireFieldPtr** items = (FireFieldPtr**)malloc(cap * sizeof(FireFieldPtr*));
+            if (!items) outOfMemory();
+            if (g_fieldPtrCount) memcpy(items, g_fieldPtrs, g_fieldPtrCount * sizeof(FireFieldPtr*));
+            g_fieldPtrs = items;
+            g_fieldPtrCap = cap;
+        }
+        g_fieldPtrs[g_fieldPtrCount] = d;
+        d->id = ++g_fieldPtrCount;
+        fire_mutex_unlock(&g_registryM);
+#else
         if (g_fieldPtrCount == g_fieldPtrCap) {
             uint32_t cap = g_fieldPtrCap ? g_fieldPtrCap * 2 : 16;
             FireFieldPtr** items = (FireFieldPtr**)realloc(g_fieldPtrs, cap * sizeof(FireFieldPtr*));
@@ -3001,6 +3113,7 @@ FIRE_FN uint32_t fieldPtrId(FireFieldPtr* d) {
         }
         g_fieldPtrs[g_fieldPtrCount++] = d;
         d->id = g_fieldPtrCount;
+#endif
     }
     return d->id;
 }
@@ -3013,15 +3126,26 @@ FIRE_FN Value placeGet(Obj* o, const FirePlace* p) {
 }
 
 /* The part of an object that most objects never need: the list of what it owns and its type arguments. */
-typedef struct ObjExt { OwnList owned; TArgs targs; } ObjExt;
+/* `trace`: the stack trace of an exception (its first throw, docs/spec/STACKTRACE.md; counted, shared by its copies; NULL: none) - not a field, reflection
+ * and `==` do not see it. */
+struct FireTrace;
+FIRE_FN void fire_traceRelease(struct FireTrace* t);
+typedef struct ObjExt { OwnList owned; TArgs targs; struct FireTrace* trace; } ObjExt;
 FIRE_FN ObjExt* objExt(Obj* o) {
     if (FIRE_UNLIKELY(!o->ext)) {
         o->ext = (ObjExt*)malloc(sizeof(ObjExt));
         if (FIRE_UNLIKELY(!o->ext)) fatal("Out of memory.");
         ownListInit(&o->ext->owned, 0, &o->h);
         o->ext->targs = NULL;
+        o->ext->trace = NULL;
     }
     return o->ext;
+}
+FIRE_FN void fire_traceShare(Obj* to, const Obj* from);
+/* The extension of an object as its memory goes (its trace is released). */
+FIRE_FN void objExtFree(Obj* o) {
+    if (o->ext && o->ext->trace) fire_traceRelease(o->ext->trace);
+    free(o->ext);
 }
 /* The list of what the object owns - made now if it has none yet (8 % of the objects of the test programs own something: 40 bytes saved on the others). */
 FIRE_FN OwnList* objOwned(Obj* o) { return &objExt(o)->owned; }
@@ -3067,7 +3191,7 @@ typedef struct FireClassDesc {
     const FireMembers* const* members;   /* the tables of its members, the class first, then its bases (NULL-terminated; NULL: none) */
     const TArg* (*targOf)(Obj* o, const char* cls, int k);   /* the k-th type argument of its generic base `cls` (NULL: no generic class in its chain) */
 #endif
-    uint32_t flags;   /* 1: `[NoCopy]` on the class or a base class - flat/copy refuse to duplicate it */
+    uint32_t flags;   /* 1: `[NoCopy]` on the class or a base class - flat/copy refuse to duplicate it; 2: `Exception` or derived from it (its text, STACKTRACE.md) */
     /* a record (step 9, NULL: no record): `==` by content, the hash of a key by content, the check at the end of its construction (what it holds) */
     bool (*recEq)(Value a, Value b);
     int64_t (*recHash)(Value a);
@@ -3096,7 +3220,7 @@ FIRE_RT_FN Value fireProbeRawGet(Value obj, const char* name, OwnList* list);
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
  * modules it needs - ROADMAP 9.6: the hashes only), gives its classes the next ids (g_classDescs grows), maps its catch types and enums to the program's by name and
  * runs its static initialisers. Only a program with linkage "shared" can load one: it fills g_pluginHost. ---- */
-#define FIRE_PLUGIN_FORMAT 5
+#define FIRE_PLUGIN_FORMAT 7
 /* A plugin that calls a native in C of the program (`fire_cn_<function>`) the program does not export: what Load says (the function: %.*s). */
 #define FIRE_PLUGIN_CNATIVE "it calls the native function '%.*s' in C, which this program does not export to plugins (natives in C are the program's: build the program again with the package of the native; of graphics and windows it exports only those its libraries call)."
 typedef struct FirePlugin {
@@ -3147,6 +3271,15 @@ typedef struct FirePlugin {
     const char* const* srcHashes;
     int32_t* srcMap;
     const void* (*dbgClass)(uint32_t k);
+    /* its arrays of a class (`string a[]`, `List<Dog>`): its entries of g_arrClasses - the program's of the same name, the others added - in arrMap
+     * (fire_arrc_<p>[k + 1]) */
+    uint32_t narr;
+    const ArrClass* arrClasses;
+    uint32_t* arrMap;
+    /* the first `fire` (the program's fire_shareGlobals, firePluginShareGlobals) - or its registration after it: refShare on its static fields (NULL: it has none) */
+    void (*shareGlobals)(void);
+    /* lib.Unload() and the end of the program (firePluginsEnd): its own scope goes, its static fields are undefined (docs/spec/PLUGINS.md) */
+    void (*unload)(void);
 } FirePlugin;
 /* What a program that can load plugins tells the runtime (linkage "shared"; NULL: it cannot). */
 typedef struct FirePluginHost {
@@ -3162,12 +3295,18 @@ extern FIRE_RT_DATA const void** g_pluginRf;
 extern FIRE_RT_DATA uint32_t g_pluginRfCount;
 /* Registers a plugin (once; again: the same answer): an array of the names of its classes, or a string that says why it does not fit. */
 FIRE_RT_FN Value fireRegisterPlugin(const FirePlugin* p, OwnList* list);
+/* lib.Unload() of a registered plugin (undefined; again: nothing), and the end of the program after its global scope: the plugins' own scopes (PLUGINS.md). */
+FIRE_RT_FN Value firePluginUnload(const FirePlugin* p, OwnList* list);
+FIRE_RT_FN void firePluginsEnd(void);
 /* JSON of the classes of the plugins (the program's jsonClassAt, ... ask here for what is not in its tables): the JsonClassInfo of a class id (NULL: no class of a
  * plugin, or none with JSON), the id of a class name (-1: none), the text of a type argument of a plugin and back (NULL: none). */
 FIRE_RT_FN const void* firePluginJsonAt(uint32_t cls);
 FIRE_RT_FN int32_t firePluginJsonNamed(const char* name);
 FIRE_RT_FN const char* firePluginTArgText(const TArg* t);
 FIRE_RT_FN const TArg* firePluginTArgFor(const char* text);
+/* The first `fire` of a program that loads plugins (its fire_shareGlobals): what the static fields of the plugins it registered hold is shared with the fire
+ * threads from then on (FirePlugin.shareGlobals). */
+FIRE_RT_FN void firePluginShareGlobals(void);
 #endif
 /* The catch type `Exception` (catches every exception object): always type id 0. */
 #define FIRE_EXC_ANY 0
@@ -3467,7 +3606,7 @@ FIRE_FN void batchEnd(void) {
         for (i = 0; i < obj->nfields; i++) release(f[i]);
         slotRelease(&obj->h);   /* from now on a Value of this object is dead: using it is a DestroyedException */
 #ifndef FIRE_KEEP_DESTROYED
-        free(obj->ext);
+        objExtFree(obj);
         objMemFree(obj, objMemSize(obj));
 #endif
         o = next;
@@ -3478,8 +3617,17 @@ FIRE_FN void batchEnd(void) {
  * `taking`); its fields and what it owns are freed as usual. */
 FIRE_FN void ctorEnd(Value o) { if (FIRE_UNLIKELY(g_unwind.active) && o.kind == K_Class) asObj(o)->h.flags |= 16; }
 
+#ifdef FIRE_VM
+/* The VM in C, Debug mode: an object that a field or an array was given only a reference to dies - the VM looks at who still points to it (vm_dangle.c;
+ * g_vmDangling: the objects it watches). */
+extern uint32_t g_vmDangling;
+void fire_vmDangling(Obj* o, OwnList* owner);
+#endif
 FIRE_FN void destroy(Obj* o) {
     if (o->h.flags & 1) return;
+#ifdef FIRE_VM
+    if (FIRE_UNLIKELY(g_vmDangling != 0)) fire_vmDangling(o, o->h.owner);
+#endif
     FIRE_FLAGS_OR(&o->h, 1);
 #ifdef FIRE_SLOT_SEGMENTS
     /* (from now on an older Value - the sender's of a `fire handover` - says "destroyed", not "handed over": another thread may look before the slot is
@@ -3519,6 +3667,9 @@ FIRE_FN void destroyList(OwnList* list) {
     while (o) {
         Owned* next = o->next;
         if (o->okind == O_Object) {
+#ifdef FIRE_VM
+            if (FIRE_UNLIKELY(g_vmDangling != 0) && !(o->flags & 1)) fire_vmDangling((Obj*)o, list);   /* (before it leaves its owner) */
+#endif
             o->owner = NULL;
             destroy((Obj*)o);
         } else {
@@ -3944,6 +4095,10 @@ FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list)
 /* A lambda that the runtime or a native calls (a probe, a job, a callback): in a debug build the VM runs it nested - no stops inside. */
 #ifdef FIRE_NO_GIL
 extern FIRE_RT_DATA int32_t g_awayDepth;
+extern FIRE_RT_DATA int32_t g_mainOut;   /* (the main program's: it serves sections out of the globals - drainQueue) */
+extern FIRE_RT_DATA fire_atomic32 g_sectServing;   /* (... and meanwhile a thread that asks for a section takes it itself - fire_sectionGrantedAway) */
+extern FIRE_RT_DATA int64_t g_drainRest;   /* (the main program's: until when its loops serve no sections - it served FIRE_DRAIN_MS long, now it is its turn) */
+extern FIRE_RT_DATA fire_atomic32 g_sectHeld, g_sectWaiters;   /* (a section of the globals is granted and has not ended: one at a time - sectClaim; the threads that wait for one) */
 FIRE_FN int32_t fire_awayPause(void);
 FIRE_FN void fire_awayResume(int32_t depth);
 #endif
@@ -3973,6 +4128,14 @@ FIRE_FN Value callLam(Value callee, int argc, const Value* args, OwnList* list) 
 #ifdef FIRE_TASKS
 FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnList* list);
 #endif
+/* (a call that runs here, not in a task: its trace ends at its lambda all the same - the waiting one's frames are the section `--- awaited at ---` that
+ * __Await.All gives the exception, docs/spec/STACKTRACE.md section 4) */
+#ifdef FIRE_VM
+void fire_vmTraceCut(int on);
+#define FIRE_TRACE_CUT(call) do { fire_vmTraceCut(1); call; fire_vmTraceCut(0); } while (0)
+#else
+#define FIRE_TRACE_CUT(call) do { FireTFrame* const tcut_ = g_traceTop; g_traceTop = NULL; call; g_traceTop = tcut_; } while (0)
+#endif
 FIRE_FN Value awaitRun(Value items, Value res, Value fails, OwnList* list) {
     Arr* a;
     Value* lams;
@@ -3989,7 +4152,7 @@ FIRE_FN Value awaitRun(Value items, Value res, Value fails, OwnList* list) {
         Value args[3];
         if (lams[i].kind != K_Lambda) continue;
         args[0] = res; args[1] = fails; args[2] = Int((int64_t)i);
-        callLam(lams[i], 3, args, list);
+        FIRE_TRACE_CUT(callLam(lams[i], 3, args, list));
         if (g_unwind.active) return Undef();   /* (leave, terminate: the lambdas catch the exceptions of their calls) */
     }
     return Undef();
@@ -4180,7 +4343,7 @@ FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat
 /* The byte order of the machine, found out at run time (a 16-bit 1 starts with its low byte in little-endian memory). */
 FIRE_FN bool hostLittle(void) { uint16_t one = 1; return *(uint8_t*)&one == 1; }
 
-/* A buffer of `length` elements of `elem` bytes (1: a byte buffer; sizeof(FireWord): a buffer of machine words), all 0. The data is aligned for a word. */
+/* A buffer of `length` elements of `elem` bytes (1: a byte buffer; FIRE_WORD_ELEM: a buffer of machine words), all 0. The data is aligned for a word. */
 FIRE_FN Buf* allocBufOf(uint32_t length, uint8_t elem, OwnList* list) {
     size_t head = (sizeof(Buf) + 7u) & ~(size_t)7u;
     Buf* b = (Buf*)dataAllocZero(head, length, elem);
@@ -4303,6 +4466,9 @@ FIRE_FN uint32_t int64ToChars(int64_t value, fire_char16* out) {
     return k;
 }
 
+/* An object of `Exception` or a class derived from it (FireClassDesc.flags 2), and its text `Class: message` (a string of `list`). */
+FIRE_FN bool fire_isExceptionObj(const Obj* o);
+FIRE_FN Value fire_exceptionText(Value v, OwnList* list);
 FIRE_FN void pieceOf(Value v, Piece* out, OwnList* list) {
     char tmp[64];
     switch (v.kind) {
@@ -4327,6 +4493,10 @@ FIRE_FN void pieceOf(Value v, Piece* out, OwnList* list) {
                 out->p = strOf(text)->data; out->n = strOf(text)->length;
             }
             else if (!leafAlive(v)) { destroyedError(v); out->p = out->buf; out->n = 0; return; }   /* (a destroyed object: the DestroyedException, like every other use of it) */
+            else if (fire_isExceptionObj(asObj(v))) {   /* an exception: `Class: message` (docs/spec/STACKTRACE.md - without its trace) */
+                Value text2 = fire_exceptionText(v, list);
+                out->p = strOf(text2)->data; out->n = strOf(text2)->length;
+            }
             else {
                 char t[80];
                 int n = snprintf(t, sizeof t, "<object %s>", className(asObj(v)->cls));
@@ -4813,6 +4983,20 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
                 if (s[i] != charsPtr(&v)[i]) return Int(s[i] < charsPtr(&v)[i] ? -1 : 1);
             return Int(len < v.n ? -1 : (len > v.n ? 1 : 0));
         }
+        case 23: case 24: {  /* CompareIgnoreCase(other), EqualsIgnoreCase(other): ordinal, every character as its upper case (OrdinalIgnoreCase) */
+            Chars v;
+            uint32_t n, i;
+            if (method == 24 && a0.kind == K_Undefined) return Bool(false);
+            v = charsOf(a0);
+            n = len < v.n ? len : v.n;
+            if (method == 24 && len != v.n) return Bool(false);
+            for (i = 0; i < n; i++) {
+                uint32_t x = toUpperC(s[i]), y = toUpperC(charsPtr(&v)[i]);
+                if (x != y) return method == 24 ? Bool(false) : Int(x < y ? -1 : 1);
+            }
+            if (method == 24) return Bool(true);
+            return Int(len < v.n ? -1 : (len > v.n ? 1 : 0));
+        }
         default: fatal("Unknown string method.");
     }
 }
@@ -4947,10 +5131,20 @@ FIRE_FN bool fire_envName(Value v, char* out, uint32_t cap) {
     return out[0] != 0 && strchr(out, '=') == NULL;
 }
 
+FIRE_FN Value fire_exc_trace(Value e, OwnList* list);
+FIRE_FN Value fire_exc_frames(Value e, Value index, Value part, OwnList* list);
+FIRE_FN void fire_exc_awaited(Value e);
 FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
     char name[1024];
     char text[1200];
     switch ((int)id) {
+        case 9: return fire_exc_trace(a, list);   /* e.StackTrace (docs/spec/STACKTRACE.md) */
+        case 11:   /* `await [ ... ]` (__Await.All): the exception of a task thrown again here gets the section of the waiting one (`--- awaited at ---`) */
+            fire_exc_awaited(a);
+            return Undef();
+        case 10:   /* e.Frames: b -1 the number of frames, else frame b / 4, part b % 4 */
+            if (b.kind != K_Int || b.i < 0) return fire_exc_frames(a, Int(-1), Int(0), list);
+            return fire_exc_frames(a, Int(b.i / 4), Int(b.i % 4), list);
         case 1: {   /* Args */
             FireEnvList l;
             Arr* arr;
@@ -5613,6 +5807,217 @@ FIRE_FN void takeGlobal(Obj* o) {
 
 /* The index of the field `message` of an object of the class, -1 when the class has none (the descriptor of the class). */
 FIRE_RT_FN int32_t excMessageIndex(uint32_t cls);
+
+/* ---- Stack traces (docs/spec/STACKTRACE.md): the frames of the first throw of an exception, innermost first, as (function, line) pairs - the function a
+ * static descriptor (its name, its file as the trace shows it: relative to the folder of the program's first source, NULL for the prelude). Taken where the
+ * exception is thrown (throwValueR: the VM in C walks its frames, fire_vmTraceThrow), kept on the object (ObjExt.trace) and formatted only when someone reads
+ * it - the same text as the VM in C# (ExceptionTrace.Format): `   at Store.Find (main.fire:16)`, `(main.fire)` without lines (`calls`) or with line 0,
+ * `(prelude)`; at most 64 frames (48 innermost, `   ... N more frames ...`, 16 outermost); a section of a thread ends with its line (`in thread 'Fire #1',
+ * started at main.fire:40`), the section of a wait follows `   --- awaited at ---`. */
+struct FireFnInfo { const char* name; const char* file; };
+/* The file of the frame of a native that calls back into fire (fire_cbCall): `   at __GRPHWinTick (native)`; e.Frames: the file "(native)", line 0. */
+#define FIRE_TRACE_NATIVE_FILE "\001native"
+#define FIRE_TRACE_IS_NATIVE(file) ((file) != NULL && (file)[0] == '\001')
+/* The native build (docs/spec/STACKTRACE.md section 13): every fire function that can throw keeps a frame on the C stack - its descriptor and the line it
+ * is at (stored where a line begins and at every jump target, the places of the line table) - linked to the frame of its caller (g_traceTop, a value of
+ * the strand). The function pushes it at its start (FIRE_TF_ENTER) and takes it off at every return (FIRE_TF_LEAVE); a catch block makes the frame of the
+ * function that owns its `try` the top while it runs (FIRE_TF_CATCH ... FIRE_TF_CATCH_END), so a throw in it does not show the frames of the first throw
+ * site. throwValueR walks the chain at the first throw of an exception. */
+struct FireTFrame { struct FireTFrame* prev; const FireFnInfo* fn; int32_t line; };
+#define FIRE_TF_ENTER(f, d) ((f).prev = g_traceTop, (f).fn = (d), g_traceTop = &(f))   /* (the line: the code stores it before its first instruction where it is read - in a file, with lines) */
+#define FIRE_TF_LEAVE(f) (g_traceTop = (f).prev)
+#define FIRE_TF_CATCH(f) FireTFrame* const tfTop_ = g_traceTop; const FireFnInfo* const tfFn_ = (f).fn; int32_t const tfLine_ = (f).line; g_traceTop = &(f); \
+    (void)tfTop_; (void)tfFn_; (void)tfLine_
+#define FIRE_TF_CATCH_END(f) ((f).fn = tfFn_, (f).line = tfLine_, g_traceTop = tfTop_)
+/* Around the call of a native of a package or a bridge (generated): the native whose callbacks get its frame (fire_cbCall). */
+#define FIRE_TF_NAT(n) do { static const FireFnInfo nI_ = { n, FIRE_TRACE_NATIVE_FILE }; g_traceNat = &nI_; } while (0)
+#define FIRE_TF_NAT_END() (g_traceNat = NULL)
+typedef struct FireTraceFrame { const FireFnInfo* fn; int32_t line; } FireTraceFrame;
+typedef struct FireTrace {
+    fire_atomic32 refs;
+    uint32_t n;              /* the frames kept */
+    uint32_t omitted;        /* the frames left out between frames[FIRE_TRACE_INNER - 1] and frames[FIRE_TRACE_INNER] */
+    char* trailer;           /* the line that ends the section (a thread's), malloc'ed; NULL: none */
+    struct FireTrace* next;  /* the section of a wait (`--- awaited at ---`) */
+    FireTraceFrame frames[1];
+} FireTrace;
+#define FIRE_TRACE_MAX 64
+#define FIRE_TRACE_INNER 48
+#define FIRE_TRACE_OUTER 16
+#define FIRE_TRACE_SECTIONS 4
+enum { FIRE_TRACE_OFF, FIRE_TRACE_CALLS, FIRE_TRACE_LINES };
+/* What the program shows (`#stacktrace`): FIRE_TRACE_*. */
+extern FIRE_RT_DATA int g_stackTrace;
+
+/* A trace for a stack of `total` frames (the caller fills frames[0..n), see fire_traceSlot). */
+FIRE_FN FireTrace* fire_traceNew(uint32_t total, const char* trailer) {
+    uint32_t n = total > FIRE_TRACE_MAX ? FIRE_TRACE_MAX : total;
+    FireTrace* t = (FireTrace*)malloc(sizeof(FireTrace) + (n > 0 ? n - 1 : 0) * sizeof(FireTraceFrame));
+    if (FIRE_UNLIKELY(!t)) fatal("Out of memory.");
+    t->refs.v = 1;
+    t->n = n;
+    t->omitted = total - n;
+    t->trailer = NULL;
+    if (trailer) {
+        size_t len = strlen(trailer);
+        t->trailer = (char*)malloc(len + 1);
+        if (t->trailer) memcpy(t->trailer, trailer, len + 1);
+    }
+    t->next = NULL;
+    return t;
+}
+/* Where frame `i` of a stack of `total` frames (0: the throw site) goes in the trace; NULL: it is one of those left out. */
+FIRE_FN FireTraceFrame* fire_traceSlot(FireTrace* t, uint32_t i) {
+    if (t->omitted == 0) return i < t->n ? &t->frames[i] : NULL;
+    if (i < FIRE_TRACE_INNER) return &t->frames[i];
+    if (i >= FIRE_TRACE_INNER + t->omitted) return &t->frames[i - t->omitted];
+    return NULL;
+}
+FIRE_FN void fire_traceRetain(FireTrace* t) { if (t) fire_atomic_add(&t->refs, 1); }
+FIRE_FN void fire_traceRelease(FireTrace* t) {
+    while (t && fire_atomic_addAcqRel(&t->refs, (uint32_t)-1) == 1) {
+        FireTrace* next = t->next;
+        free(t->trailer);
+        free(t);
+        t = next;
+    }
+}
+FIRE_FN FireTrace* fire_traceOf(const Obj* o) { return o->ext ? o->ext->trace : NULL; }
+/* A copy of an exception shares the trace of the original. */
+FIRE_FN void fire_traceShare(Obj* to, const Obj* from) {
+    FireTrace* t = fire_traceOf(from);
+    if (!t || fire_traceOf(to) == t) return;
+    fire_traceRetain(t);
+    if (objExt(to)->trace) fire_traceRelease(to->ext->trace);
+    to->ext->trace = t;
+}
+/* The first throw gives the exception its trace (takes `t`; an exception that has one keeps it - a rethrow, a finally). */
+FIRE_FN void fire_traceSet(Obj* o, FireTrace* t) {
+    if (fire_traceOf(o)) { fire_traceRelease(t); return; }
+    objExt(o)->trace = t;
+}
+/* The exception of a task thrown again where it is awaited: its trace gets `t` as a section behind its last one (at most FIRE_TRACE_SECTIONS); without a trace
+ * `t` is its trace. The sections are shared with the copies: the chain is copied, not changed. */
+FIRE_FN void fire_traceAwaited(Obj* o, FireTrace* t) {
+    FireTrace* old = fire_traceOf(o);
+    FireTrace *head = NULL, **tail = &head, *s;
+    uint32_t depth = 0;
+    if (!old) { objExt(o)->trace = t; return; }
+    for (s = old; s; s = s->next) depth++;
+    if (depth >= FIRE_TRACE_SECTIONS) { fire_traceRelease(t); return; }
+    for (s = old; s; s = s->next) {   /* (a new chain: each section copied, the frames point to the same descriptors) */
+        FireTrace* c = fire_traceNew(s->n + s->omitted, s->trailer);
+        memcpy(c->frames, s->frames, s->n * sizeof(FireTraceFrame));
+        c->n = s->n; c->omitted = s->omitted;
+        *tail = c; tail = &c->next;
+    }
+    *tail = t;
+    fire_traceRelease(old);
+    o->ext->trace = head;
+}
+
+/* A growing text (the formatted trace). */
+typedef struct FireTraceText { char* p; size_t n, cap; } FireTraceText;
+FIRE_FN void fire_traceAdd(FireTraceText* b, const char* s, size_t len) {
+    if (b->n + len + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap * 2 : 256;
+        char* p;
+        while (cap < b->n + len + 1) cap *= 2;
+        p = (char*)realloc(b->p, cap);
+        if (!p) return;
+        b->p = p; b->cap = cap;
+    }
+    memcpy(b->p + b->n, s, len);
+    b->n += len;
+    b->p[b->n] = 0;
+}
+FIRE_FN void fire_traceAddS(FireTraceText* b, const char* s) { fire_traceAdd(b, s, strlen(s)); }
+/* What stands in the brackets of a frame: `main.fire:16`, `main.fire` (without lines, or line 0), `prelude`. A negative line is a frame on entry (the code a
+ * function runs before its first line, the checks of its parameters): the first line of the function - fire_traceFormat writes `(entry)` before it. */
+FIRE_FN void fire_traceWhere(FireTraceText* b, const char* file, int32_t line, int mode) {
+    char num[24];
+    if (!file) { fire_traceAddS(b, "prelude"); return; }
+    if (FIRE_TRACE_IS_NATIVE(file)) { fire_traceAddS(b, file + 1); return; }
+    fire_traceAddS(b, file);
+    if (line < 0) line = -line;
+    if (mode == FIRE_TRACE_LINES && line > 0) { snprintf(num, sizeof num, ":%ld", (long)line); fire_traceAddS(b, num); }
+}
+/* The lines of the trace, each ended by a line feed (malloc'ed; NULL: no trace, or `#stacktrace off`). */
+FIRE_FN char* fire_traceFormat(const FireTrace* t, int mode) {
+    FireTraceText b = { NULL, 0, 0 };
+    const FireTrace* s;
+    uint32_t i;
+    char num[64];
+    if (!t || mode == FIRE_TRACE_OFF) return NULL;
+    for (s = t; s; s = s->next) {
+        if (s != t) fire_traceAddS(&b, "   --- awaited at ---\n");
+        for (i = 0; i < s->n; i++) {
+            if (s->omitted > 0 && i == FIRE_TRACE_INNER) { snprintf(num, sizeof num, "   ... %lu more frames ...\n", (unsigned long)s->omitted); fire_traceAddS(&b, num); }
+            fire_traceAddS(&b, "   at ");
+            fire_traceAddS(&b, s->frames[i].fn && s->frames[i].fn->name ? s->frames[i].fn->name : "?");
+            if (s->frames[i].line < 0) fire_traceAddS(&b, " (entry)");   /* (thrown on entry, before its first line: `at Runner.Execute (entry) (main.fire:3)`) */
+            fire_traceAddS(&b, " (");
+            fire_traceWhere(&b, s->frames[i].fn ? s->frames[i].fn->file : NULL, s->frames[i].line, mode);
+            fire_traceAddS(&b, ")\n");
+        }
+        if (s->trailer) { fire_traceAddS(&b, "   "); fire_traceAddS(&b, s->trailer); fire_traceAddS(&b, "\n"); }
+    }
+    if (!b.p) fire_traceAddS(&b, "");
+    return b.p;
+}
+/* The frames of a trace, all sections together (`e.Frames`). */
+FIRE_FN uint32_t fire_traceCount(const FireTrace* t) { uint32_t n = 0; for (; t; t = t->next) n += t->n; return n; }
+FIRE_FN const FireTraceFrame* fire_traceFrameAt(const FireTrace* t, uint32_t i) {
+    for (; t; t = t->next) { if (i < t->n) return &t->frames[i]; i -= t->n; }
+    return NULL;
+}
+#ifdef FIRE_VM
+/* The VM in C: the throw of `o` - it takes the stack of the VM as the trace of `o` if `o` has none (vm_run.c). */
+void fire_vmTraceThrow(Obj* o);
+/* The exception of a task thrown again where it is awaited (a Completion, the reply of an actor or a job): the stack of the waiting one as a section. */
+void fire_vmTraceAwaited(Obj* o);
+#define fire_traceAwaitedHere(o) fire_vmTraceAwaited(o)
+FIRE_FN void fire_tracePrintHere(void) { }
+#else
+/* The native build: the frames of this strand as a trace (innermost first; the thread's line at its end). */
+FIRE_COLD FIRE_FN FireTrace* fire_traceCapture(void) {
+    const FireTFrame* const top = g_traceTop;
+    const FireTFrame* f;
+    uint32_t total = 0, k = 0;
+    bool lines = g_stackTrace == FIRE_TRACE_LINES;
+    FireTrace* t;
+    for (f = top; f; f = f->prev) if (f->fn) total++;   /* (no descriptor: the cut base of a handler of the group that waited - fire_groupCall) */
+    t = fire_traceNew(total, g_traceTrailer);
+    for (f = top; f; f = f->prev) {
+        FireTraceFrame* slot;
+        if (!f->fn) continue;
+        slot = total <= FIRE_TRACE_MAX ? &t->frames[k] : fire_traceSlot(t, k);
+        k++;
+        if (!slot) continue;
+        slot->fn = f->fn;
+        slot->line = lines && f->fn && f->fn->file ? f->line : 0;   /* (read only where the code stores it: in a file, with lines) */
+    }
+    return t;
+}
+/* A program without exceptions ends at a run-time error (fatalException): its frames to stderr. */
+FIRE_COLD FIRE_FN void fire_tracePrintHere(void) {
+    FireTrace* t;
+    char* text;
+    if (!g_traceTop) return;
+    t = fire_traceCapture();
+    text = fire_traceFormat(t, g_stackTrace);
+    if (text) { fputs(text, stderr); free(text); }
+    fire_traceRelease(t);
+}
+/* The first throw of `o`: the frames as its trace (without frames - `#stacktrace off`, code built without them - none). */
+FIRE_FN void fire_traceThrowHere(Obj* o) {
+    if (FIRE_UNLIKELY(g_traceTop != NULL) && !fire_traceOf(o)) fire_traceSet(o, fire_traceCapture());
+}
+/* The exception of a task thrown again where it is awaited: the frames of the waiting one as a section of its trace. */
+FIRE_FN void fire_traceAwaitedHere(Obj* o) {
+    if (g_traceTop) fire_traceAwaited(o, fire_traceCapture());
+}
+#endif
 /* An exception that nothing catches: the text of the VM (UncaughtScriptException) - the class and the text of the field `message`. */
 FIRE_COLD FIRE_FN void reportUnhandledIn(Value exception, const char* before, const char* after) {
     Obj* o = asObj(exception);
@@ -5630,8 +6035,78 @@ FIRE_COLD FIRE_FN void reportUnhandledIn(Value exception, const char* before, co
     }
     fflush(stdout);
     fprintf(stderr, "%sUnhandled exception of type '%s': %s%s\n", before, className(o->cls), text, after);
+    if (!*before) {   /* (an exception that ends the program or a thread: its trace below the line; a callback's report is one line) */
+        char* trace = fire_traceFormat(fire_traceOf(o), g_stackTrace);
+        if (trace) { fputs(trace, stderr); free(trace); }
+    }
 }
 FIRE_COLD FIRE_FN void reportUnhandled(Value exception) { reportUnhandledIn(exception, "", ""); }
+
+/* A text of the traces (UTF-8) as a string of `list` (the runtime's other helpers for it are not in every build: a package's library has only these). */
+FIRE_FN Value fire_traceStr(const char* utf8, OwnList* list) {
+    size_t n = strlen(utf8), i = 0;
+    uint32_t k = 0;
+    fire_char16 small[256];
+    fire_char16* d = n <= 256 ? small : (fire_char16*)malloc(n * sizeof(fire_char16));
+    Value r;
+    if (!d) fatal("Out of memory.");
+    while (i < n) {
+        uint32_t c = (unsigned char)utf8[i++];
+        if (c >= 0xC0 && c < 0xE0 && i < n) c = ((c & 0x1F) << 6) | ((unsigned char)utf8[i++] & 0x3F);
+        else if (c >= 0xE0 && c < 0xF0 && i + 1 < n) { c = ((c & 0x0F) << 12) | (((unsigned char)utf8[i] & 0x3F) << 6) | ((unsigned char)utf8[i + 1] & 0x3F); i += 2; }
+        else if (c >= 0xF0 && i + 2 < n) {
+            c = ((c & 0x07) << 18) | (((unsigned char)utf8[i] & 0x3F) << 12) | (((unsigned char)utf8[i + 1] & 0x3F) << 6) | ((unsigned char)utf8[i + 2] & 0x3F);
+            i += 3;
+            c -= 0x10000;
+            d[k++] = (fire_char16)(0xD800 + (c >> 10));
+            c = 0xDC00 + (c & 0x3FF);
+        }
+        d[k++] = (fire_char16)c;
+    }
+    r = newStrFrom(d, k, list);
+    if (d != small) free(d);
+    return r;
+}
+FIRE_FN bool fire_isExceptionObj(const Obj* o) { return o->cls < g_classDescCount && (g_classDescs[o->cls].flags & 2u) != 0; }
+FIRE_FN Value fire_exceptionText(Value v, OwnList* list) {
+    Obj* o = asObj(v);
+    int32_t index = excMessageIndex(o->cls);
+    const char* cls = className(o->cls);
+    Value m = index >= 0 ? objFields(o)[index] : Undef();
+    Value msg = m.kind == K_String ? m : index >= 0 ? toStringValue(m, list) : fire_traceStr("", list);
+    uint32_t cn = (uint32_t)strlen(cls), mn = strOf(msg)->length;
+    Str* s = allocStr(cn + 2 + mn, list);
+    fire_char16* d = strChars(s);
+    widenAscii(cls, cn, d);
+    d[cn] = (fire_char16)':'; d[cn + 1] = (fire_char16)' ';
+    memcpy(d + cn + 2, strOf(msg)->data, mn * sizeof(fire_char16));
+    return StrV(s);
+}
+/* `__EnvCall(9, e)`: the text of `e.StackTrace` ("" without a trace or with `#stacktrace off`). */
+FIRE_FN Value fire_exc_trace(Value e, OwnList* list) {
+    char* text = e.kind == K_Class && leafAlive(e) ? fire_traceFormat(fire_traceOf(asObj(e)), g_stackTrace) : NULL;
+    Value r;
+    if (text && *text) text[strlen(text) - 1] = 0;   /* (the lines without the last line feed) */
+    r = fire_traceStr(text ? text : "", list);
+    free(text);
+    return r;
+}
+/* `__EnvCall(11, e)`: `await [ ... ]` throws the exception of a task again - its trace gets the section of the waiting one. */
+FIRE_FN void fire_exc_awaited(Value e) {
+    if (e.kind == K_Class && leafAlive(e) && g_stackTrace != FIRE_TRACE_OFF) fire_traceAwaitedHere(asObj(e));
+}
+/* `__EnvCall(10, e, ...)`: (e, -1) the number of frames of `e.Frames`; (e, i, part) of frame i the function (0), the file (1, "" for the prelude), the line (2,
+ * 0 without lines). */
+FIRE_FN Value fire_exc_frames(Value e, Value index, Value part, OwnList* list) {
+    const FireTrace* t = e.kind == K_Class && leafAlive(e) && g_stackTrace != FIRE_TRACE_OFF ? fire_traceOf(asObj(e)) : NULL;
+    const FireTraceFrame* f;
+    if (index.kind != K_Int || index.i < 0) return Int((int64_t)fire_traceCount(t));
+    f = fire_traceFrameAt(t, (uint32_t)index.i);
+    if (!f) return Undef();
+    if (part.kind == K_Int && part.i == 1) return fire_traceStr(f->fn && f->fn->file ? (FIRE_TRACE_IS_NATIVE(f->fn->file) ? "(native)" : f->fn->file) : "", list);
+    if (part.kind == K_Int && part.i == 2) return Int(g_stackTrace == FIRE_TRACE_LINES && f->fn && f->fn->file && !FIRE_TRACE_IS_NATIVE(f->fn->file) ? (f->line < 0 ? -f->line : f->line) : 0);
+    return fire_traceStr(f->fn && f->fn->name ? f->fn->name : "?", list);
+}
 
 #ifdef FIRE_THREADS
 FIRE_FN Value threadUnhandled(Value exception);
@@ -5665,6 +6140,11 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
     if (FIRE_UNLIKELY(exception.kind != K_Class)) return kindError("throw on a value of type %s which is not an object.", exception.kind);   /* (the VM's ArgumentException) */
     if (FIRE_UNLIKELY(!leafAlive(exception))) return destroyedError(exception);   /* (a destroyed object: what is thrown is the DestroyedException, like in the VM) */
     takeGlobal(asObj(exception));
+#ifdef FIRE_VM
+    fire_vmTraceThrow(asObj(exception));   /* (the stack of its first throw, docs/spec/STACKTRACE.md) */
+#else
+    fire_traceThrowHere(asObj(exception));
+#endif
 #ifdef FIRE_DEBUG
     /* a debugger: an exception that nothing catches stops at the throw, before anything is unwound; `resume` ignores it (the throw gives undefined) */
     if (FIRE_UNLIKELY(g_dbgArmed) && !wouldBeCaught(exception) && fire_dbgUnhandled(exception)) return Undef();
@@ -5771,6 +6251,25 @@ FIRE_FN void fire_cbCatch(void* ctx, uint32_t index, Value exception) {
 FIRE_FN void fire_cbDefer(Value exception) {
     g_unwind.active = 1; g_unwind.kind = UW_DEFER; g_unwind.target = NULL; g_unwind.value = exception; g_unwind.label = 0;
 }
+/* The lambda of a callback; during a native (g_traceNat, set at its call site) with the frame of the native below it - `at __GRPHWinTick (native)`
+ * (docs/spec/STACKTRACE.md section 4). (The VM in C pushes its own: vm_pkg.c vmPkgRunLambda.) */
+FIRE_FN Value fire_cbLam(Value lam, int argc, const Value* args, OwnList* list) {
+#ifndef FIRE_VM
+    const FireFnInfo* nat = g_traceNat;
+    if (FIRE_UNLIKELY(nat != NULL) && g_traceTop != NULL) {
+        FireTFrame nf;
+        Value r;
+        nf.line = 0;
+        FIRE_TF_ENTER(nf, nat);
+        g_traceNat = NULL;   /* (a callback of the lambda's own code is no callback of this native) */
+        r = callLam(lam, argc, args, list);
+        g_traceNat = nat;
+        g_traceTop = nf.prev;
+        return r;
+    }
+#endif
+    return callLam(lam, argc, args, list);
+}
 FIRE_FN Value fire_cbCall(Value lam, int argc, const Value* args, OwnList* list) {
 #ifdef FIRE_EXCEPTIONS
     CbCatch c;
@@ -5784,7 +6283,7 @@ FIRE_FN Value fire_cbCall(Value lam, int argc, const Value* args, OwnList* list)
     c.h.fn = fire_cbCatch;
     c.h.ctx = &c;
     pushHandler(&c.h);
-    r = callLam(lam, argc, args, list);
+    r = fire_cbLam(lam, argc, args, list);
     if (g_handlers == &c.h) popHandler();
     if (c.caught) {
         if (g_unwind.active && g_unwind.kind == UW_JUMP && g_unwind.target == &c.h) clearUnwind();
@@ -5793,7 +6292,7 @@ FIRE_FN Value fire_cbCall(Value lam, int argc, const Value* args, OwnList* list)
     }
     return r;
 #else
-    return callLam(lam, argc, args, list);
+    return fire_cbLam(lam, argc, args, list);
 #endif
 }
 /* At the call site of a native (generated, when g_unwind.active after it): the exception of its callback is thrown here. */
@@ -6642,7 +7141,8 @@ FIRE_ALWAYS_INLINE FIRE_FN bool typeArray(Value v, uint8_t elem, int rank, uint3
 }
 /* `T items[]`, `new T[n]` (OpCode.TypeArrayOfParam): the array typed by a type argument that types arrays (TArg.arrElem; a class by TArg.arrClass). */
 FIRE_FN bool typeArrayOfArg(Value v, const TArg* ta) {
-    return typeArray(v, (uint8_t)(ta->arrElem - 1), 1, ta->arrClass, ta->arrClass ? TU_CLASS : 0, Undef(), 1);
+    uint32_t ac = ta->arrClass && ta->arrMap ? ta->arrMap[ta->arrClass] : ta->arrClass;
+    return typeArray(v, (uint8_t)(ta->arrElem - 1), 1, ac, ac ? TU_CLASS : 0, Undef(), 1);
 }
 FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8_t flags, Value unitText, int depth) {
     Arr* a;
@@ -6737,8 +7237,8 @@ FIRE_FN bool bufFromArray(Value v, int rank, int depth, OwnList* list, Value* ou
     }
     if (words) {
         /* a buffer of machine words (SPEC 8.10; the VM: BufferFromArrayValue): an int or a word cut to the width, `undefined` 0 */
-        b = allocBufOf(a->length, (uint8_t)sizeof(FireWord), a->h.owner ? a->h.owner : list);
-        for (i = 0; i < a->length; i++) { Value e = arrElemGet(a, i); bufWords(b)[i] = e.kind == K_Int ? (FireWord)(uint64_t)(int64_t)e.i : e.kind == K_Word ? (FireWord)e.w : 0; }
+        b = allocBufOf(a->length, FIRE_WORD_ELEM, a->h.owner ? a->h.owner : list);
+        for (i = 0; i < a->length; i++) { Value e = arrElemGet(a, i); bufWordSet(b, i, e.kind == K_Int ? (uint64_t)(int64_t)e.i & FIRE_WORD_MASK : e.kind == K_Word ? e.w : 0); }
         *out = BufV(b);
         return true;
     }
@@ -6773,7 +7273,7 @@ FIRE_FN Value newWordBuffer(Value size, OwnList* list) {
     if (FIRE_UNLIKELY(size.kind == K_Int && size.i < 0)) return sizeError(size.i, false);
     if (FIRE_UNLIKELY(size.kind != K_Int)) return kindError("An array size must be an int, not %s.", size.kind);   /* (the VM's ArgumentException, OpNewArray) */
     if (size.i > 0x7FFFFFFF) fatal("A buffer size must be a non-negative int.");
-    return BufV(allocBufOf((uint32_t)size.i, (uint8_t)sizeof(FireWord), list));
+    return BufV(allocBufOf((uint32_t)size.i, FIRE_WORD_ELEM, list));
 }
 
 /* `int[8] a[] = new int[n]` (NewArray right before TypeArray): the packed array made at once - header, ArrTyped and the numbers in one block. */
@@ -6941,7 +7441,7 @@ FIRE_FN Value arrayGet(Value a, Value i) {
         if (FIRE_UNLIKELY(!leafAlive(a))) return destroyedError(a);
         b = bufOf(a);
         if ((uint64_t)i.i >= b->length) return indexError("Array index", i.i, b->length);
-        if (FIRE_UNLIKELY(b->elem != 1)) return WordV((uint64_t)FIRE_BUF_LD(&bufWords(b)[i.i]));   /* (a buffer of machine words) */
+        if (FIRE_UNLIKELY(b->elem != 1)) return WordV(bufWordGet(b, (uint32_t)i.i));   /* (a buffer of machine words) */
         return Int(FIRE_BUF_LD(&b->data[i.i]));
     }
     if (a.kind == K_String) {
@@ -7003,7 +7503,7 @@ FIRE_FN Value arraySet(Value a, Value i, Value v) {
             }
             if ((uint64_t)i.i >= b->length) { indexError("Array index", i.i, b->length); return v; }
             stored = wordOf(v, true);
-            FIRE_BUF_ST(&bufWords(b)[i.i], (FireWord)stored.w);
+            bufWordSet(b, (uint32_t)i.i, stored.w);
             return stored;
         }
         if (v.kind == K_Word) v = Int((int64_t)(uint64_t)v.w);   /* (a word into a byte buffer: cut like an int) */
@@ -7277,10 +7777,27 @@ FIRE_FN bool wordsArg(Value v, const char* what, FireWords* out) {
         Buf* b;
         if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return false; }
         b = bufOf(v);
-        if (FIRE_UNLIKELY(b->elem != sizeof(FireWord))) {
+        if (FIRE_UNLIKELY(b->elem == 1)) {
             snprintf(text, sizeof text, "%s expects words (a word buffer or an array of ints), not a byte buffer.", what);
             fireError("ArgumentException", text);
             return false;
+        }
+        if (FIRE_UNLIKELY(b->elem != sizeof(FireWord))) {
+            /* (the VM running a program with narrower words: its words, widened - a copy, as for an array) */
+            TempBytes* t;
+            FireWord* words;
+            size_t head = (sizeof(TempBytes) + 7u) & ~(size_t)7u;
+            uint32_t i;
+            t = (TempBytes*)malloc(blockSize(head + 1, b->length, sizeof(FireWord)));
+            if (FIRE_UNLIKELY(!t)) allocFailed();
+            words = (FireWord*)(void*)((uint8_t*)t + head);
+            for (i = 0; i < b->length; i++) words[i] = (FireWord)bufWordGet(b, i);
+            t->h.type = R_Bytes;
+            t->length = b->length;
+            registerTemp(&t->h, NULL);
+            out->data = words;
+            out->length = b->length;
+            return true;
         }
         out->data = bufWords(b);
         out->length = b->length;
@@ -8348,6 +8865,7 @@ FIRE_FN Value flatCopy(Value v, OwnList* owner) {
             c = newObjectR(src->cls, src->nfields, src->nraw, owner);
             dst = asObj(c);
             objSetTArgs(dst, objTArgs(src));
+            fire_traceShare(dst, src);
             for (i = 0; i < src->nfields; i++) { objFields(dst)[i] = objFields(src)[i]; retain(objFields(dst)[i]); }
             if (src->nraw) memcpy(objRaw(dst), objRaw(src), src->nraw);   /* (the packed fields: numbers) */
             return c;
@@ -8523,6 +9041,7 @@ FIRE_FN Value copierMaterialize(DeepCopier* c, Obj* o) {
     }
     copy = newObjectR(o->cls, o->nfields, o->nraw, target);
     objSetTArgs(asObj(copy), objTArgs(o));
+    fire_traceShare(asObj(copy), o);
     if (c->taking) asObj(copy)->h.flags |= 16;   /* a copy for a thread: its destructor does not run when the thread ends */
     *copyMapFind(&c->objects, o) = copy;   /* replaces the "found" marker */
     return copy;
@@ -8994,6 +9513,16 @@ FIRE_FN Value libCall(Value id, Value a, Value b, Value c, Value d, OwnList* lis
             return Int(-1);   /* (this program cannot load fire plugins: not built with modules) */
 #endif
         }
+        case 8: {
+            /* lib.Unload() of a fire plugin (the prelude asks only for one) */
+            const void* info = a.kind == K_Int ? fire_plat_dlsym((void*)(intptr_t)a.i, "fire_module_info") : NULL;
+            if (!info) { static const char t[] = "The library is no fire plugin: only a fire plugin can be unloaded."; return newStrFromUtf8((const uint8_t*)t, sizeof t - 1, list); }
+#ifdef FIRE_MODULES
+            return firePluginUnload((const FirePlugin*)info, list);
+#else
+            return Undef();
+#endif
+        }
         case 6:
             if (!fire_libSigNorm(a, text, sizeof text) || fire_libSigArity(text) < 0) return Int(0);
             return Int(fire_libSigShape(text));
@@ -9131,7 +9660,7 @@ FIRE_FN void lentFree(Owned* h) {
         for (i = 0; i < o->nfields; i++) release(f[i]);   /* (its strings are counted atomically: lentMark) */
         slotRelease(&o->h);
 #ifndef FIRE_KEEP_DESTROYED
-        free(o->ext);
+        objExtFree(o);
         objMemFree(o, objMemSize(o));
 #endif
     }
@@ -9370,7 +9899,15 @@ FIRE_FN bool bufRetire(Owned* o) {
 #endif
 
 /* ---- the GIL ---- */
-typedef struct Gil { fire_mutex m; fire_cond cv; uint64_t next, serving; } Gil;
+/* (a ticket lock: a waiter waits on the condition of its ticket's slot, a release wakes the slot of the next ticket only - one condition for all of
+ * them woke every waiting thread at each hand-over, with dozens of fire threads the GIL went round in the kernel: 30 parallel requests of
+ * Http.AppServer took 0.9 s in futex calls instead of 0.1 s) */
+#ifdef FIRE_PLAT_PARALLEL
+#define FIRE_GIL_SLOTS 64
+#else
+#define FIRE_GIL_SLOTS 1
+#endif
+typedef struct Gil { fire_mutex m; fire_cond cv[FIRE_GIL_SLOTS]; uint64_t next, serving; } Gil;
 extern FIRE_RT_DATA Gil g_gil;
 extern FIRE_RT_DATA fire_atomic32 g_gilWaiting;
 
@@ -9578,6 +10115,21 @@ FIRE_FN void pkgLeave(fire_mutex* m, fire_mutex* prev) {
 }
 #define FIRE_PKG_ENTER(m) fire_mutex* pkPrev_ = pkgEnter(&(m));
 #define FIRE_PKG_LEAVE(m) pkgLeave(&(m), pkPrev_);
+#ifdef FIRE_MODULES
+/* A program of modules (linkage static/shared, a plugin): the natives of a package may be called from several modules, each built for itself (and cached
+ * across programs) - none can number the packages for the others. So the lock of a package is the runtime's, by the import key: the first call of a module
+ * looks it up (fire_pkgLockIndex: one entry per key, under g_registryM, never moved) and keeps its number (1-based) in a word of its own
+ * (`static fire_atomic32 <module>fire_pkgL[n]` of the generated file); every later call reads the word. `FIRE_PKG_ENTER(FIRE_PKG_NAMED(word, "key"))`. */
+#define FIRE_PKG_LOCKS 256
+extern FIRE_RT_DATA fire_mutex g_pkgLocks[FIRE_PKG_LOCKS];
+FIRE_RT_FN uint32_t fire_pkgLockIndex(const char* key);
+FIRE_FN fire_mutex* pkgLockNamed(fire_atomic32* word, const char* key) {
+    uint32_t i = fire_atomic_loadAcquire(word);
+    if (FIRE_UNLIKELY(i == 0)) { i = fire_pkgLockIndex(key); fire_atomic_storeRelease(word, i); }
+    return &g_pkgLocks[i - 1];
+}
+#define FIRE_PKG_NAMED(word, key) (*pkgLockNamed(&(word), (key)))
+#endif
 #ifdef FIRE_TASKS
 FIRE_FN void taskYield(void);
 FIRE_FN bool taskRunning(void);
@@ -9590,12 +10142,14 @@ FIRE_FN bool fire_taskSliced(void);
 #endif
 /* (what a strand lets go of while it waits, and takes again - without the counting of a native that waits, see gilRelease) */
 FIRE_FN void strandAcquire(void) {
+    if (!g_isThread && g_mainOut) return;   /* (the main program serves sections out of the globals: it stays out until drainQueue ends) */
     if (!g_isThread) domMainEnter();
     else if (g_natDom && g_domReader == 1) domReadTake(NULL);   /* (the native that waited reads the domain: the read side first, then its package's lock) */
     if (g_pkgHeld) fire_mutex_lock(g_pkgHeld);
     FIRE_LENT_SAFE();
 }
 FIRE_FN void strandRelease(void) {
+    if (!g_isThread && g_mainOut) return;
     FIRE_LENT_QUIET();
     if (g_pkgHeld) fire_mutex_unlock(g_pkgHeld);
     if (!g_isThread) domMainLeave(); else domReadLeave();
@@ -9657,7 +10211,7 @@ FIRE_FN void gilAcquire(void) {
     ticket = g_gil.next++;
     if (g_gil.serving != ticket) {
         fire_atomic_add(&g_gilWaiting, 1);
-        while (g_gil.serving != ticket) fire_cond_wait(&g_gil.cv, &g_gil.m);
+        while (g_gil.serving != ticket) fire_cond_wait(&g_gil.cv[ticket % FIRE_GIL_SLOTS], &g_gil.m);
         fire_atomic_add(&g_gilWaiting, (uint32_t)-1);
     }
     fire_mutex_unlock(&g_gil.m);
@@ -9665,7 +10219,7 @@ FIRE_FN void gilAcquire(void) {
 FIRE_FN void gilRelease(void) {
     fire_mutex_lock(&g_gil.m);
     g_gil.serving++;
-    fire_cond_notifyAll(&g_gil.cv);
+    fire_cond_notifyAll(&g_gil.cv[g_gil.serving % FIRE_GIL_SLOTS]);
     fire_mutex_unlock(&g_gil.m);
 }
 #define FIRE_PKG_ENTER(m)
@@ -10659,6 +11213,7 @@ FIRE_FN bool fire_isMainProgram(void) {
 #define FIRE_THREAD_STACK_BYTES 0   /* 0: the platform's own default */
 #endif
 extern FIRE_RT_DATA fire_atomic32 g_threadsLive;   /* fire threads that have not ended */
+extern FIRE_RT_DATA fire_atomic32 g_traceThreads;  /* stack traces of the native build: the fire threads started so far with a trace (`Fire #1`, ...) */
 extern FIRE_RT_DATA PtrVec g_threadList;     /* fire_thread* */
 /* unhandled exceptions of fire threads that wait for the main program */
 typedef struct ValueQueue { Value* items; uint32_t count, cap; } ValueQueue;
@@ -10697,7 +11252,23 @@ typedef struct ThreadStart {
     uint32_t n;
     OwnList* travel;   /* the copies that `taking` made for the thread (it adopts them into its global scope) */
     struct CancelNode* token;   /* `fire ... until x` */
+    char* trailer;              /* stack traces: the line that ends the traces of the thread (malloc'ed; NULL: none) */
 } ThreadStart;
+/* The line that ends the traces of the thread that the `fire` at `at` (g_traceStartAt: `main.fire:40`, set by the generated code right before it starts the
+ * thread; NULL: no trace) starts now: `in thread 'Fire #1', started at main.fire:40` - numbered in the order of the starts (docs/spec/STACKTRACE.md). */
+FIRE_FN char* fire_traceThreadLine(void) {
+    const char* at = g_traceStartAt;
+    char text[640];
+    size_t n;
+    char* r;
+    if (!at) return NULL;
+    g_traceStartAt = NULL;
+    snprintf(text, sizeof text, "in thread 'Fire #%u', started at %s", (unsigned)fire_atomic_add(&g_traceThreads, 1) + 1u, at);
+    n = strlen(text);
+    r = (char*)malloc(n + 1);
+    if (r) memcpy(r, text, n + 1);
+    return r;
+}
 FIRE_FN void sectionAbort(void);   /* the end of a thread that is still inside a section */
 
 #ifdef FIRE_DEBUG
@@ -10726,6 +11297,7 @@ FIRE_FN void threadEntry(ThreadStart st) {
     g_tick = 4096;
     g_travel = st.travel;
     g_token = st.token;   /* (its count is the thread's now) */
+    g_traceTrailer = st.trailer;
 #ifdef FIRE_DEBUG
     fire_dbgThreadBegin();
 #endif
@@ -10747,6 +11319,8 @@ FIRE_FN void threadEntry(ThreadStart st) {
     free(st.args);
     free(g_pool.items);
     g_pool.items = NULL; g_pool.top = 0; g_pool.cap = 0;
+    free(g_traceTrailer);
+    g_traceTrailer = NULL;
 #ifdef FIRE_SLOT_SEGMENTS
     slotSpill(0);   /* (the free slots this thread kept go back to the others) */
 #endif
@@ -10779,7 +11353,9 @@ FIRE_FN void threadMain(void* boxed) {
 #ifdef FIRE_TASKS
 #define FIRE_RT_GROUP_CALL 1
 /* (sync: the caller - fire_groupCall - still waits for the member; done/exc: it ended, with the exception of the handler, which goes to the caller - SPEC 8.1.4) */
-typedef struct GroupCall { Value lam; Value args[8]; int argc; OwnList* globalOwn; uint32_t attn; uint8_t sync, done, failed; Value exc; } GroupCall;
+/* (nf: the frame of the native below the handler's frames, linked to the caller's frames while the caller waits - a trace of the member goes on with them, as
+ * the VMs' nested callbacks do; cut when the member first waits: its traces then begin at the handler) */
+typedef struct GroupCall { Value lam; Value args[8]; int argc; OwnList* globalOwn; uint32_t attn; uint8_t sync, done, failed; Value exc; FireTFrame nf; } GroupCall;
 FIRE_FN void groupCallMain(void* p) {
     GroupCall* c = (GroupCall*)p;
     OwnList scratch;
@@ -10792,7 +11368,9 @@ FIRE_FN void groupCallMain(void* p) {
     ownListInit(&scratch, poolMark(), NULL);
     for (i = 0; i < c->argc; i++) adopt(c->args[i], &scratch);   /* (what came with it: its own now) */
     g_handlers = NULL;
+    if (c->nf.fn) g_traceTop = &c->nf;
     fire_cbCall(c->lam, c->argc, c->args, &scratch);
+    g_traceTop = NULL;
     if (g_unwind.active && g_unwind.kind == UW_DEFER && c->sync) {
         /* (the handler ended before it waited: its exception goes to the native that called it, like a callback that is no member) */
         c->exc = g_unwind.value;
@@ -10831,6 +11409,7 @@ FIRE_FN bool fire_groupCall(Value lam, int argc, const Value* args) {
     }
     c->globalOwn = g_globalOwn;
     c->attn = g_attnMask;
+    if (g_traceNat && g_traceTop) { c->nf.prev = g_traceTop; c->nf.fn = g_traceNat; }
     t->fn = groupCallMain;
     t->arg = c;
     t->heapAt = -1;
@@ -10848,6 +11427,7 @@ FIRE_FN bool fire_groupCall(Value lam, int argc, const Value* args) {
     homeRun(t);
     strandAcquire();
     c->sync = 0;
+    c->nf.prev = NULL; c->nf.fn = NULL;   /* (the caller goes on: the member's frames end at the handler) */
     if (c->done) {
         if (c->failed) fire_cbDefer(c->exc);
         free(c);
@@ -10924,6 +11504,7 @@ FIRE_FN void fireThreadStart(void (*fn)(const Value*), const Value* args, uint32
     boxed->travel = travel;
     boxed->token = g_fireToken;   /* (`fire ... until x`: the thread follows it; a thread never follows its caller) */
     g_fireToken = NULL;
+    boxed->trailer = fire_traceThreadLine();
     if (!boxed->args) allocFailed();
     for (i = 0; i < n; i++) boxed->args[i] = args[i];
     fire_atomic_add(&g_threadsLive, 1);
@@ -11107,6 +11688,7 @@ FIRE_FN Value actorAwait(Value self, MsgFn fn, const Value* args, uint32_t n) {
     if (o && o->owner == &reply->travel) ownUnlink(o);   /* (travels to the caller like a returned value: its adopt takes it) */
     destroyList(&reply->travel);
     free(reply);
+    if (failed && r.kind == K_Class) fire_traceAwaitedHere(asObj(r));   /* (where it is awaited: a section of its trace) */
     if (failed) return throwValueR(r, false);
     return r;
 }
@@ -11243,7 +11825,10 @@ FIRE_FN Value fire_completion_wait(Value h, Value limit, OwnList* list) {
     r = complCopy(n->value, list);
     fire_mutex_unlock(&g_cancelM);
     if (r.kind == K_String && refOf(r)->rc != IMMORTAL) { retain(r); poolPush(refOf(r)); }
-    if (fire_atomic_loadAcquire(&n->done) == 2 && r.kind == K_Class) return throwValueR(r, false);
+    if (fire_atomic_loadAcquire(&n->done) == 2 && r.kind == K_Class) {
+        fire_traceAwaitedHere(asObj(r));   /* (where it is awaited: a section of its trace) */
+        return throwValueR(r, false);
+    }
     return r;
 }
 
@@ -11710,9 +12295,64 @@ FIRE_FN uint32_t reqCount(void) {
 
 FIRE_FN bool fire_sectionGranted(void* ctx) { return fire_atomic_loadAcquire(&((SectionReq*)ctx)->granted) != 0; }
 /* (... or the main program is away in a native: the thread takes the section itself - the request stays in the queue, the main program finds it done) */
+#if defined(FIRE_VM) && !defined(FIRE_NO_GIL)
+/* (the VM with the GIL lets go of it while its main program is in a native of a package that gets nothing of the shared domain: then a thread may take
+ * its section itself, one at a time - native/vm/vm_pkg.c) */
+FIRE_FN bool fire_vmGrantAway(SectionReq* r);
+#endif
+#ifdef FIRE_NO_GIL
+/* Without the GIL a section of the globals is granted only while no other one runs (g_sectHeld, given back by sectionRelease) - whether the main program
+ * grants it (drainQueue) or a thread takes it itself (fire_sectionGrantedAway): the others wait parked in blockUntil, like a task that waits for anything,
+ * not at the lock of the globals. Without it every thread that asked while the main program served took its section at once and waited in domWriterEnter
+ * - on the condition variable of the lock, with its system thread: a worker of the pool (or the main program's thread) that runs no task meanwhile and is
+ * not counted as blocked. When the task in the section gave its worker away (the end of a time slice at a safe point inside the section, the main program
+ * wanting its thread back), the workers were all waiting for it in domWriterEnter, none was left to run it: a deadlock (native/3510, 30 threads). */
+FIRE_FN void sectFree(void);
+FIRE_FN bool sectClaim(SectionReq* r) {
+    if (fire_atomic_loadAcquire(&r->granted)) return true;
+    if (lentLoadSC(&g_sectHeld) || !fire_domCas(&g_sectHeld, 0, 1)) return false;
+    /* (the grant itself is a compare-and-swap: the main program and the thread may both claim the same request - the thread took it, ran its section and
+     * gave the token back between the main program's look at `granted` and its claim of the token; the token would stay taken for a section that is over) */
+    if (!fire_domCas(&r->granted, 0, 1)) sectFree();
+    return true;
+}
+/* (the main program grants a request of the queue - unless its thread took it already) */
+FIRE_FN bool fire_sectionGrantMain(void* ctx) {
+    if (fire_atomic_loadAcquire(&((SectionReq*)ctx)->granted)) return true;
+    if (!sectClaim((SectionReq*)ctx)) return false;
+    notifyKey(ctx);
+    return true;
+}
+/* (the section has ended: the next one may be granted - the oldest request that waits is woken when it may take it itself; else the main program grants
+ * it at its next safe point, or a wait of the main program for the token looks again - notifyKey wakes the system threads. Only when a thread waits: the
+ * queue holds the requests that the main program has not taken out yet - done ones too, thousands when a thread writes in a loop. Sequentially
+ * consistent, both sides - the store here before the look at the waiters, a waiter's count before its look at the token (sectClaim): a thread that
+ * counts itself after the look here finds the section free) */
+FIRE_FN void sectFree(void) {
+    SectionReq* next = NULL;
+    uint32_t i;
+    lentStoreSC(&g_sectHeld, 0);
+    if (!lentLoadSC(&g_sectWaiters)) return;
+    if (!fire_mainAway() && !fire_atomic_loadAcquire(&g_sectServing)) return;
+    fire_mutex_lock(&g_reqM);
+    for (i = 0; i < g_reqs.count && !next; i++) {
+        SectionReq* q = g_reqs.items[(g_reqs.head + i) % g_reqs.cap].sec;
+        if (q && !fire_atomic_loadAcquire(&q->granted)) next = q;
+    }
+    fire_mutex_unlock(&g_reqM);
+    if (next) notifyKey(next);   /* (only the address as the key: the request may be gone by now - then nobody waits for it) */
+}
+#endif
 FIRE_FN bool fire_sectionGrantedAway(void* ctx) {
     if (fire_sectionGranted(ctx)) return true;
+#if defined(FIRE_VM) && !defined(FIRE_NO_GIL)
+    if (!fire_vmGrantAway((SectionReq*)ctx)) return false;
+#elif defined(FIRE_NO_GIL)
+    if (!fire_mainAway() && !fire_atomic_loadAcquire(&g_sectServing)) return false;
+    return sectClaim((SectionReq*)ctx);
+#else
     if (!fire_mainAway()) return false;
+#endif
     fire_atomic_storeRelease(&((SectionReq*)ctx)->granted, 1);
     return true;
 }
@@ -11728,9 +12368,13 @@ FIRE_FN void sectionAcquire(void) {
     reqPush(q);
     fire_atomic_or(&g_attn, ATTN_SECT);
     notifyEvent();
-    blockUntil(fire_sectionGrantedAway, r, false, 0);
 #ifdef FIRE_NO_GIL
+    lentAddSC(&g_sectWaiters, 1);
+    blockUntil(fire_sectionGrantedAway, r, false, 0);
+    fire_atomic_add(&g_sectWaiters, (uint32_t)-1);
     domWriterEnter();
+#else
+    blockUntil(fire_sectionGrantedAway, r, false, 0);
 #endif
     g_curSection = r;
 }
@@ -11740,8 +12384,11 @@ FIRE_FN void sectionRelease(void) {
     if (!r) return;
 #ifdef FIRE_NO_GIL
     domWriterLeave();
-#endif
     fire_atomic_storeRelease(&r->done, 1);
+    sectFree();   /* (before the notification: the main program that waits for the end grants the next one at once) */
+#else
+    fire_atomic_storeRelease(&r->done, 1);
+#endif
     notifyKey(r);
     sectionReqDrop(r);
 }
@@ -12019,7 +12666,7 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
         /* (the last one here, on the caller's strand) */
         Value args[3];
         args[0] = res; args[1] = fails; args[2] = Int((int64_t)(n - 1));
-        callLam(lams[n - 1], 3, args, list);
+        FIRE_TRACE_CUT(callLam(lams[n - 1], 3, args, list));
     }
     {
         /* (waiting for the others even when the last one left: they use the caller's objects) */
@@ -12235,6 +12882,7 @@ FIRE_FN Value awaitReplyOf(ActorReply* reply) {
     if (o && o->owner == &reply->travel) ownUnlink(o);
     destroyList(&reply->travel);
     free(reply);
+    if (failed && r.kind == K_Class) fire_traceAwaitedHere(asObj(r));   /* (where it is awaited: a section of its trace) */
     if (failed) return throwValueR(r, false);
     return r;
 }
@@ -12311,21 +12959,63 @@ FIRE_FN void jobFail(JobReq* j) {
     jobFree(j);
 }
 
-/* The main program serves the queue: each section is granted in turn (it waits until it ends), each job runs. Returns how many entries it handled. */
+/* The main program serves the queue: each section is granted in turn (it waits until it ends), each job runs. Returns how many entries it handled.
+ * Without the GIL the main program lets go of the globals for the sections it serves - once, not for each - and meanwhile (g_sectServing) a
+ * thread that asks for the next section takes it itself (fire_sectionGrantedAway) and reads the globals without waiting for the main program's next safe
+ * point. A thread that writes a global in a loop paid four or five sleeps and wake-ups of the kernel per write (the read side at the main program's tick,
+ * its grant, the main program letting go, the end), ~50 us; now about one. Not longer than FIRE_DRAIN_MS: then the main program goes on (and serves the
+ * rest at its next safe point). */
+#ifdef FIRE_NO_GIL
+/* (not fire_awayBegin: away, a thread's call of a method of an object of the globals would run in the thread instead of as a job of the main program -
+ * only the sections are taken; the threads that wait for one already look again) */
+FIRE_FN void sectServingSet(uint32_t on) {
+    fire_atomic_storeRelease(&g_sectServing, on);
+    if (on && (fire_atomic_load(&g_attn) & ATTN_SECT)) notifyEventAll();
+}
+#endif
+#ifndef FIRE_DRAIN_MS
+#define FIRE_DRAIN_MS 2
+#endif
 FIRE_FN int drainQueue(void) {
     int handled = 0;
     Req r;
+#ifdef FIRE_NO_GIL
+    bool out = false;
+    int64_t until = 0;
+#endif
     while (reqPop(&r)) {
         handled++;
         if (r.sec) {
             SectionReq* sec = r.sec;
+#ifdef FIRE_NO_GIL
+            /* (out of the globals for the sections: the main program only waits here - unless it is away in a native already, or serves for a thread) */
+            if (!out && !g_isThread && g_awayDepth == 0) { strandRelease(); g_mainOut = 1; sectServingSet(1); out = true; until = steadyMs() + FIRE_DRAIN_MS; }
+#endif
+#ifdef FIRE_NO_GIL
+            blockUntil(fire_sectionGrantMain, sec, false, 0);   /* (one at a time: after the one that runs - sectClaim) */
+#else
             fire_atomic_storeRelease(&sec->granted, 1);
             notifyKey(sec);
+#endif
             blockUntil(fire_sectionDone, sec, false, 0);
             sectionReqDrop(sec);
-        } else runJob(r.job);
+#ifdef FIRE_NO_GIL
+            if (out && steadyMs() >= until) { g_drainRest = steadyMs() + FIRE_DRAIN_MS; break; }   /* (the main program's turn: the rest after it) */
+#endif
+        } else {
+#ifdef FIRE_NO_GIL
+            if (out) { sectServingSet(0); g_mainOut = 0; strandAcquire(); out = false; }   /* (a job is fire code of the main program: in the globals again) */
+#endif
+            runJob(r.job);
+        }
     }
+#ifdef FIRE_NO_GIL
+    if (out) { sectServingSet(0); g_mainOut = 0; strandAcquire(); }
+#endif
     fire_atomic_and(&g_attn, ~(uint32_t)ATTN_SECT);
+    /* (asked after the last look, or left for the next safe point: the flag again - a thread that pushed its request between the look and the clearing set
+     * it before the clearing, and would wait for a grant nobody looks for) */
+    if (reqCount() > 0) fire_atomic_or(&g_attn, ATTN_SECT);
     return handled;
 }
 
@@ -13356,12 +14046,16 @@ FIRE_FN void hostHold(int32_t delta) {
 /* The main program: runs the host services if one was asked for. */
 FIRE_FN void hostServe(void) {
     uint32_t i;
+    const FireFnInfo* nat;
     if (fire_atomic_exchange(&g_hostPending, 0) == 0) return;
     g_noSyncDepth++;   /* (what a service runs - a window's event handler - runs for itself: its own safe points do not serve the queue) */
+    nat = g_traceNat;
+    g_traceNat = NULL;   /* (no native waits for its callbacks: they get no frame of one - a wait in a native runs it too) */
     for (i = 0; i < g_hostServiceCount; i++) {
         g_hostServices[i]();
         fire_cbReport();   /* (an exception of a callback in it: nobody waits for it here - SPEC 8.1.4) */
     }
+    g_traceNat = nat;
     g_noSyncDepth--;
 }
 
@@ -13392,7 +14086,16 @@ FIRE_FN void mainPoll(bool waiting) {
     if (!(g_globalJobs == GJ_SAFEPOINTS || (waiting && g_globalJobs == GJ_SLEEP))) return;
     /* (not inside a running job: its own safe points would run the next jobs nested, before it ends - out of order; not in a destructor, a host service, a
      * `catch threads` handler; the VM does not either) */
-    if (!g_unwind.active && g_jobDepth == 0 && g_noSyncDepth == 0) { drainQueue(); hostServe(); }
+    if (!g_unwind.active && g_jobDepth == 0 && g_noSyncDepth == 0) {
+#ifdef FIRE_NO_GIL
+        /* (a loop's safe point right after the main program served the threads FIRE_DRAIN_MS long: first its own turn as long - a thread that writes
+         * the globals without a pause gets half of the time, not all of it; a wait serves at once) */
+        if (waiting || g_drainRest == 0 || steadyMs() >= g_drainRest) { g_drainRest = 0; drainQueue(); }
+#else
+        drainQueue();
+#endif
+        hostServe();
+    }
 }
 
 FIRE_COLD FIRE_FN bool pollSlow(bool loop) {
@@ -13610,7 +14313,7 @@ FIRE_FN void fire_threadsInit(void) {
     g_homeState = fire_curTask;
 #endif
     fire_mutex_init(&g_gil.m);
-    fire_cond_init(&g_gil.cv);
+    { int i; for (i = 0; i < FIRE_GIL_SLOTS; i++) fire_cond_init(&g_gil.cv[i]); }
     fire_mutex_init(&g_evM);
     fire_cond_init(&g_evCv);
 #ifdef FIRE_SLOT_SEGMENTS
@@ -13625,6 +14328,10 @@ FIRE_FN void fire_threadsInit(void) {
     fire_mutex_init(&g_mainChansM);
 #ifdef FIRE_NO_GIL
     fire_mutex_init(&g_targsM);
+    fire_mutex_init(&g_registryM);
+#endif
+#if defined(FIRE_NO_GIL) && defined(FIRE_MODULES)
+    fire_mutex_init(&g_pluginM);
 #endif
 #ifdef FIRE_NO_GIL
     fire_mutex_init(&g_dom.m);
@@ -13666,8 +14373,12 @@ uint32_t g_hostServiceCount = 0;
 fire_atomic32 g_hostPending;
 #endif
 #endif
-#if defined(FIRE_THREADS) && defined(FIRE_DLL)
+#if defined(FIRE_THREADS) && defined(FIRE_DLL) && !defined(FIRE_TASK_STATE)
 ThreadLocals* fire_tl(void) { return &fire_tlsBlock; }   /* (linkage "shared" on Windows: the block of the calling thread) */
+#elif defined(FIRE_THREADS) && defined(FIRE_TLS_DLL)
+/* (linkage "shared" on Windows with tasks: the slots of the calling system thread - the running task, the worker, its coroutine - for every DLL) */
+static __thread FireTlsSlots fire_dllSlotsBlock;
+__declspec(dllexport) FireTlsSlots* fire_dllSlots(void) { return &fire_dllSlotsBlock; }
 #elif defined(FIRE_THREADS) && defined(FIRE_TASK_STATE)
 #ifndef FIRE_TLS_EMULATED
 FIRE_TLS ThreadLocals* fire_curTask = NULL;
@@ -13699,6 +14410,7 @@ bool g_domainOn = false;
 const ResEntry* g_resources = NULL;
 const FireEnum* g_enums = NULL;
 const ArrClass* g_arrClasses = NULL;
+uint32_t g_arrClassCount = 0;
 uint32_t g_enumCount = 0;
 int g_resourceCount = 0;
 int g_argc = 0;
@@ -13728,6 +14440,10 @@ fire_mutex g_thrM, g_reqM, g_mailboxM, g_cancelM;
 #ifdef FIRE_NO_GIL
 DomLock g_dom;
 int32_t g_awayDepth;
+int32_t g_mainOut;
+fire_atomic32 g_sectServing;
+int64_t g_drainRest;
+fire_atomic32 g_sectHeld, g_sectWaiters;
 fire_atomic32 g_lentEpoch = {1}, g_lentGraveN, g_lentReaderN, g_domChanges;
 LentReader* g_lentReaders = NULL;
 LentGrave* g_lentGraves = NULL;
@@ -13743,6 +14459,26 @@ fire_atomic32 g_fdWaiters;
 int64_t g_endWaitMs = 60000;
 #ifdef FIRE_NO_GIL
 fire_mutex g_targsM;
+fire_mutex g_registryM;
+#endif
+#if defined(FIRE_NO_GIL) && defined(FIRE_MODULES)
+fire_mutex g_pkgLocks[FIRE_PKG_LOCKS];
+static const char* g_pkgLockKeys[FIRE_PKG_LOCKS];
+static uint32_t g_pkgLockCount = 0;
+fire_mutex g_pluginM;
+uint32_t fire_pkgLockIndex(const char* key) {
+    uint32_t i;
+    fire_mutex_lock(&g_registryM);
+    for (i = 0; i < g_pkgLockCount && strcmp(g_pkgLockKeys[i], key) != 0; i++) { }
+    if (i == g_pkgLockCount) {
+        if (i == FIRE_PKG_LOCKS) fatal("more than 256 packages with natives call for a lock");
+        fire_mutex_init(&g_pkgLocks[i]);
+        g_pkgLockKeys[i] = key;   /* (a literal of the module's file: modules and plugins stay loaded) */
+        g_pkgLockCount++;
+    }
+    fire_mutex_unlock(&g_registryM);
+    return i + 1;
+}
 #endif
 fire_atomic32 g_lentCount;
 #ifdef FIRE_TASKS
@@ -13761,6 +14497,7 @@ void (*g_domShareGlobals)(void) = NULL;
 #endif
 OwnList g_terminateOwn;
 fire_atomic32 g_threadsLive;
+fire_atomic32 g_traceThreads;
 PtrVec g_threadList;
 ValueQueue g_pendingExc;
 PtrVec g_graveyard;
@@ -13796,6 +14533,7 @@ uint8_t g_globalJobs = GJ_SAFEPOINTS;
 #if defined(FIRE_RT_IMPLEMENTATION) && !defined(FIRE_LIBRARY) && !defined(__cplusplus)
 const FireClassDesc* g_classDescs = NULL;
 uint32_t g_classDescCount = 0;
+int g_stackTrace = FIRE_TRACE_LINES;
 #ifdef FIRE_MODULES
 const FirePluginHost* g_pluginHost = NULL;
 const void** g_pluginRf = NULL;
@@ -14083,6 +14821,10 @@ static Value firePluginClassNames(const FirePlugin* p, OwnList* list) {
     return ArrV(names);
 }
 
+void firePluginShareGlobals(void) {
+    uint32_t i;
+    for (i = 0; i < g_pluginCount; i++) if (g_plugins[i]->shareGlobals) g_plugins[i]->shareGlobals();
+}
 const void* firePluginJsonAt(uint32_t cls) {
     uint32_t i, n = g_pluginCount;
     for (i = 0; i < n; i++) {
@@ -14236,7 +14978,7 @@ static void firePluginUnits(const FirePlugin* p) {
     }
 }
 
-Value fireRegisterPlugin(const FirePlugin* p, OwnList* list) {
+static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fresh) {
     uint32_t i, j, base;
     int32_t places[FIRE_NDIMS];
     FireClassDesc* rows;
@@ -14299,6 +15041,21 @@ Value fireRegisterPlugin(const FirePlugin* p, OwnList* list) {
     for (i = 0; i < p->nexc; i++) p->excMap[i] = firePluginExcId(p->excNames[i]);
     p->enumMap[0] = 0;
     for (i = 0; i < p->nenums; i++) p->enumMap[i + 1] = firePluginEnum(&p->enums[i]);
+    /* its arrays of a class: the program's entry of the same name, a new one for what the program does not have (the table copied - it is the program's) */
+    if (p->narr > 0) {
+        ArrClass* t = (ArrClass*)malloc((g_arrClassCount + p->narr) * sizeof(ArrClass));
+        uint32_t n = g_arrClassCount, k, j;
+        if (!t) fatal("out of memory");
+        if (n > 0) memcpy(t, g_arrClasses, n * sizeof(ArrClass));
+        p->arrMap[0] = 0;
+        for (k = 0; k < p->narr; k++) {
+            for (j = 0; j < n && strcmp(t[j].display, p->arrClasses[k].display) != 0; j++) { }
+            if (j == n) t[n++] = p->arrClasses[k];
+            p->arrMap[k + 1] = j + 1;
+        }
+        g_arrClasses = t;
+        g_arrClassCount = n;
+    }
     /* its classes: the next ids */
     base = g_classDescCount;
     rows = (FireClassDesc*)calloc(base + p->nclasses + 1, sizeof *rows);
@@ -14339,8 +15096,89 @@ Value fireRegisterPlugin(const FirePlugin* p, OwnList* list) {
 #ifdef FIRE_DEBUG
     fire_dbgPlugin(p);   /* (its sources get their indexes and the debugger hears of them before its first line runs) */
 #endif
-    if (p->init) p->init();
+    *fresh = true;
     return firePluginClassNames(p, list);
+}
+/* (lib.Unload() destroyed its scope: a Load runs its init again - docs/spec/PLUGINS.md) */
+static bool g_pluginUnloaded[64];
+#ifdef FIRE_THREADS
+/* (its init runs - on the thread whose g_isThread lives at g_pluginIniter: another Library.Load of it waits until its static fields are set, as in the VMs) */
+static fire_atomic32 g_pluginIniting[64];
+static const void* g_pluginIniter[64];
+static bool firePluginInited(void* ctx) { return fire_atomic_loadAcquire((fire_atomic32*)ctx) == 0; }
+/* (another thread runs its init right now: this one waits for it, serving the sections and jobs of the threads meanwhile - not its own init that loads it
+ * again) */
+static void firePluginWaitInit(uint32_t at) {
+    if (!firePluginInited(&g_pluginIniting[at]) && g_pluginIniter[at] != (const void*)&g_isThread)
+        (void)(g_isThread ? blockUntil(firePluginInited, &g_pluginIniting[at], true, 0) : blockUntilServing(firePluginInited, &g_pluginIniting[at], true, 0));
+}
+#endif
+/* (without the GIL one thread registers at a time - g_pluginM; what the plugin runs first, its init, runs after, outside the lock: it is fire code) */
+Value fireRegisterPlugin(const FirePlugin* p, OwnList* list) {
+    bool fresh = false, run;
+    Value r;
+    uint32_t at = 0;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_pluginM);
+#endif
+    r = fireRegisterPluginHeld(p, list, &fresh);
+    while (at < g_pluginCount && g_plugins[at] != p) at++;
+#ifdef FIRE_THREADS
+    if (!fresh && at < g_pluginCount) {
+#ifdef FIRE_NO_GIL
+        fire_mutex_unlock(&g_pluginM);
+#endif
+        firePluginWaitInit(at);
+#ifdef FIRE_NO_GIL
+        fire_mutex_lock(&g_pluginM);
+#endif
+    }
+#endif
+    /* (registered now, or loaded again after lib.Unload(): its init runs) */
+    run = fresh || (at < g_pluginCount && g_pluginUnloaded[at]);
+    if (run && at < g_pluginCount) g_pluginUnloaded[at] = false;
+#ifdef FIRE_THREADS
+    if (run && at < g_pluginCount) { g_pluginIniter[at] = (const void*)&g_isThread; fire_atomic_storeRelease(&g_pluginIniting[at], 1); }
+#endif
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_pluginM);
+#endif
+    if (run && p->init) p->init();
+#ifdef FIRE_THREADS
+    /* (registered after the first `fire`: what its static initialisers made is shared at once - before, the program's fire_shareGlobals shares it) */
+    if (run && g_domainOn && p->shareGlobals) p->shareGlobals();
+    if (run && at < g_pluginCount) fire_atomic_storeRelease(&g_pluginIniting[at], 0);
+#endif
+    return r;
+}
+/* `__LibCall(8, handle)`: lib.Unload() of a fire plugin - its own scope is destroyed (its destructors run), its static fields are undefined, its code stays
+ * (docs/spec/PLUGINS.md); undefined, or a string: why not. */
+FIRE_RT_FN Value firePluginUnload(const FirePlugin* p, OwnList* list) {
+    uint32_t at = 0;
+    while (at < g_pluginCount && g_plugins[at] != p) at++;
+    if (at >= g_pluginCount || g_pluginUnloaded[at]) return Undef();
+#ifdef FIRE_THREADS
+    firePluginWaitInit(at);
+#endif
+    if (g_pluginUnloaded[at]) return Undef();
+    g_pluginUnloaded[at] = true;
+    if (p->unload) {
+#ifdef FIRE_THREADS
+        bool ss = sectionScopeEnter(g_isThread);   /* (the threads see its scope whole or gone) */
+        p->unload();
+        sectionScopeExit(ss);
+#else
+        p->unload();
+#endif
+    }
+    (void)list;
+    return Undef();
+}
+/* The end of a program that loads plugins, after its global scope: the scopes of the plugins in the order they were registered. */
+FIRE_RT_FN void firePluginsEnd(void) {
+    uint32_t i;
+    for (i = 0; i < g_pluginCount; i++)
+        if (!g_pluginUnloaded[i]) { g_pluginUnloaded[i] = true; if (g_plugins[i]->unload) g_plugins[i]->unload(); }
 }
 #endif
 #endif

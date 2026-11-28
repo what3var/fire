@@ -5,12 +5,13 @@
 | **This page** | using packages: `ember`, sources, the standard libraries, the cache |
 | [Building a package](building.md) | a package in fire only - from a library project or from a description |
 | [Packages with natives](natives.md) | C or C++ code in a package: how to write it and connect it to fire |
+| [forge](forge.md) and [script](script.md) | the compiler in your program, and fire scripts run in your program |
 
 fire can import more than the libraries that come with the compiler (`graphics`, `io`, `time`, ...): a **package** brings one or more imports of its own, for example the
 interface to a sensor, a protocol or an operating system API. `#import "name"` finds the imports of the installed packages like the built-in ones.
 
-`ember` is the package manager (the library `fire.Package.Manager`, used by fire.Native and fire.Project, and the command line program `ember` in `src/fire.Ember`). The editor has a small window for it
-(*Tools > Package Manager (ember)...*).
+`ember` is the package manager (a fire program, `tools/ember`; [its command line](../tools/ember.md)). The editor has a small window for it
+(*Tools > Package Manager (ember)...*) that runs it.
 
 ## Using packages
 
@@ -205,13 +206,14 @@ ember cache clean    empty it
 
 ## Where it is in the code
 
-* `src/fire.Package.Manager`: the manifest (`PackageManifest`), the package file (`Fpk`), the installed packages (`PackageStore`), the sources (`FolderSource`, `IndexSource`),
-  install/remove/update (`PackageManagerService`), packages straight from GitHub (`GitHubSpec`, `GitHubSource`) and the lock file (`PackageLock`). The tests:
-  `FIRE_TESTS_ONLY=registry` (`src/fire.Testing/RegistryTests*.cs`; `FIRE_TESTS_FILTER=github` only the GitHub part, against a fake GitHub on this machine). A library: fire.Native and fire.Project reference it (the compiler and the editor get it from them). The command line is `src/fire.Ember` (`Program`), an executable that only uses the library.
+* `tools/ember/` (fire): the manifest, the package file, the installed packages, the sources, install/remove/update, packages straight from GitHub and the lock
+  file ([ember on the command line](../tools/ember.md)). What forge needs of packages to build (the manifest, the store, `.fpk`) is C in `native/forge/project`;
+  what spark reads (the manifest, the natives, the store, the manifest of an `.fpk`) is `src/fire.Project/PackageModel`. The C# ember (`src/fire.Ember`,
+  `src/fire.Package.Manager`) is gone with milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md).
 * The compiler keeps the imports of packages in its set of imports under the key `pkg:name` (`PackageStore.KeyPrefix`): `ImportedPreludes` resolves `#import`, inserts the prelude
   and registers the names of the natives; `LinkedProgram.PackageNatives` carries those names so that a run in the virtual machine (also of a packed program) keeps the
   indexes of the native calls right.
 * The native generator (`CppGenerator.CollectPackages`) checks the platforms, puts the C++ sources of the target into the generated file and calls the functions.
 * For the virtual machine `PackageLibrary` (fire.Compiler) builds the shared library of an import (generated wrapper + `native/abi/` + the runtime in library mode, `FIRE_LIBRARY`) or
-  finds the prebuilt one; `PackageNativeBinding` (fire.Runtime) loads it and marshals the values. `LinkedProgram.PackageNativeLibraries` names the library of each native; a packed program carries
-  the libraries in its payload (`PackagePlan`).
+  finds the prebuilt one; `fire`, the VM in C, loads it and marshals the values (`native/vm/vm_pkg.c`). `LinkedProgram.PackageNativeLibraries` names the library of each native; a packed program carries
+  the libraries in its payload (`CVm.Pack`).

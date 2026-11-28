@@ -119,7 +119,7 @@ namespace fire.Editor
                 return;
             }
             string script = Path.Combine(AppContext.BaseDirectory, "Assistant", "assistant.fire");
-            string forge = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "forge.exe" : "forge");
+            string forge = Forge.Locate(out _) ?? Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "forge.exe" : "forge");
             if (!File.Exists(script) || !File.Exists(forge))
             {
                 UpdateStatus("The assistant is not installed with this spark (Assistant/assistant.fire, forge).");
@@ -132,8 +132,8 @@ namespace fire.Editor
                 var native = AssistantWantsVm ? default : await Task.Run(() => AssistantNative.Look(script, AppContext.BaseDirectory, folder));
                 if (!_settings.Assistant || _assistant is { HasExited: false }) return;   // (switched off meanwhile)
                 if (native.Binary != null && LaunchAssistant(native.Binary, Array.Empty<string>(), true)) return;
-                // the native build is due: build it now and start the assistant natively when it is done (the VM is far too slow for it) - with TinyCC
-                // as the Build toolchain that takes seconds; only when no native build is possible does it run in the VM
+                // the native build is due: build it now and start the assistant natively when it is done (the VM is far too slow for it) - with GCC
+                // about a minute (AssistantNative.BuildToolchain); only when no native build is possible does it run in the VM
                 if (!AssistantWantsVm && native.Error == null && !native.FailedBefore && native.Toolchain && native.Key != null)
                 {
                     BuildAssistantNatively(forge, script, folder, native.Key, startAfter: true);
@@ -156,8 +156,8 @@ namespace fire.Editor
             _assistantBuildCancel = cancel;
             Task.Run(() =>
             {
-                using var work = fire.Native.BackgroundWork.Begin("Building the assistant as a native program - it starts when the build is done");
-                return AssistantNative.Build(forge, script, folder, key, p => _assistantBuild = p, null, cancel.Token);
+                using var work = fire.Tooling.BackgroundWork.Begin("Building the assistant as a native program - it starts when the build is done");
+                return AssistantNative.Build(forge, script, folder, key, p => _assistantBuild = p, null, cancel.Token, AssistantNative.BuildToolchain());
             }).ContinueWith(t => Dispatcher.UIThread.Post(() =>
             {
                 if (_assistantBuildCancel == cancel) _assistantBuildCancel = null;
@@ -197,10 +197,11 @@ namespace fire.Editor
             try
             {
                 var info = new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-                info.Environment[fire.Native.BackgroundWork.LinesVariable] = "1";   // (forge builds the packages at the first start: the status bar shows it)
+                info.Environment[fire.Tooling.BackgroundWork.LinesVariable] = "1";   // (forge builds the packages at the first start: the status bar shows it)
                 foreach (string a in arguments) info.ArgumentList.Add(a);
                 var p = Process.Start(info);
                 if (p == null) return false;
+                fire.Debugging.ChildProcesses.Add(p);
                 p.EnableRaisingEvents = true;
                 // what it writes goes into the log of the status bar only when it fails
                 var output = new System.Text.StringBuilder();

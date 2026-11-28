@@ -15,7 +15,6 @@ Welcome to **spark**, the editor for the **fire** scripting language. This page 
 - [Talking to devices](#talking-to-devices)
 - [Documenting your code](#documenting-your-code)
 - [Writing documentation](#writing-documentation)
-- [Going further](#going-further)
 
 ## The editor at a glance
 
@@ -450,6 +449,8 @@ Every build spark starts - `F5` when the VM compiles the program, a native build
 
 Every line of the build window's log is written into the **Build log** as it comes (the window only mirrors it), so it can be read and copied after the window has closed; a failed build also says so in the **Output**. When the build succeeds the window closes by itself (the log stays in the **Build log**). When it fails, the window stays open with the error under the log; **Close** (or `Escape`) closes it. Only one build runs at a time: while one runs, `F5` and the build commands say so in the status bar. Closing spark during a build cancels it first.
 
+spark does not build in its own process: every build except the compile for a run in the VM is `forge` (the command line) as a child process, and what the window, the log and the error list show is what forge reports. The text of the editor is built as it is - spark does not save before a build, changed documents go to forge as they are in the editor. **Cancel** asks forge to stop (it ends its compilers and deletes what it had begun); a forge that has not stopped after ten seconds is ended with everything it started.
+
 ## Talking to devices
 
 Scripts reach hardware through the `devices` library:
@@ -493,7 +494,3 @@ The text appears as a tooltip when you select the symbol in the completion list,
 Markdown documents are first-class citizens in spark: **File → New Markdown Document** creates one with a live preview. You can also open documents *read-only* or as a pure *viewer* (this page is open as a viewer): links to other local Markdown files load in the same tab, `Ctrl+Click` opens them in a new tab, and `Alt+Left` / `Alt+Right` go back and forward.
 
 Fenced code blocks marked with ` ```fire ` are colored just like in the code editor.
-
-## Going further
-
-To run fire scripts from your own .NET application, see [Embedding fire in your application](Embedding.md).

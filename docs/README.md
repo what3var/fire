@@ -36,7 +36,7 @@ The [language reference](language/README.md) - one page per topic, with examples
 | **Audio** | [Sound output and input](audio/README.md) · [Tracker modules](audio/tracker.md) |
 | **Circuits** | [Simulation, schematics, the circuit editor](circuits/README.md) |
 | **Devices** | [Device framework](devices/README.md) · [GPIO](devices/gpio.md) · [I2C](devices/i2c.md) · [SPI](devices/spi.md) · [USB](devices/usb.md) |
-| **Standard library** | [Files](stdlib/filesystem.md) · [Streams](stdlib/io.md) · [Console](stdlib/console.md) · [Machine](stdlib/machine.md) · [DOS and XMS](stdlib/dos.md) · [JSON](stdlib/json.md) · [Hashes](stdlib/hash.md) · [Compression and Zip](stdlib/compression.md) · [Processes](stdlib/process.md) · [Resources](stdlib/resources.md) · [Random, LINQ](stdlib/more.md) |
+| **Standard library** | [Files](stdlib/filesystem.md) · [Streams](stdlib/io.md) · [Console](stdlib/console.md) · [Machine](stdlib/machine.md) · [DOS and XMS](stdlib/dos.md) · [JSON](stdlib/json.md) · [Hashes](stdlib/hash.md) · [Compression, Zip and Tar](stdlib/compression.md) · [Regular expressions](stdlib/regex.md) · [Processes](stdlib/process.md) · [Resources](stdlib/resources.md) · [Random, Guid, LINQ](stdlib/more.md) |
 
 ## Building and sharing code
 
@@ -51,10 +51,10 @@ The [language reference](language/README.md) - one page per topic, with examples
 * [spark, the editor](tools/spark.md) · [spark as an MCP server](tools/spark-mcp.md)
 * [Projects and solutions](tools/projects.md) (`.fireproj`, `.firesln`)
 * [forge on the command line](tools/forge.md)
+* [Building fire](BUILDING.md) (`fire.sln`: forge-c, forge and the VM, ember, spark; Visual Studio on Windows)
 * [Testing](tools/testing.md) (`[Test]`, `forge test`, the Test Explorer)
 * [Error codes and warnings](tools/errors.md)
 * spark: [templates](tools/templates.md), [git](tools/git.md), [notes](tools/notes.md)
-* [Embedding fire in C#](../src/fire.Editor/Help/Embedding.md)
 
 ## Inside fire
 
@@ -62,7 +62,7 @@ For contributors: how the compiler, the VM and the native backend work. These pa
 the code is right.
 
 * [Language specification](spec/SPEC.md), [bytecode](spec/BYTECODE.md), [gradual typing](spec/TYPES.md), [threading design](spec/THREADING_DESIGN.md)
-* [Native backend (fire -> C)](spec/NATIVE_BACKEND.md), [debug protocol of native programs](spec/NATIVE_DEBUG_PROTOCOL.md)
+* [Native backend (fire -> C)](spec/NATIVE_BACKEND.md), [debug protocol of native programs](spec/NATIVE_DEBUG_PROTOCOL.md), [splitting the C into several files (concept)](spec/NATIVE_SPLIT.md)
 * [Graphics layer](spec/GRAPHICS_LAYER.md), [own display layer and effects](spec/UI_PLATFORM.md)
 * [Roadmap](ROADMAP.md) - what is planned and in which order
 * [Decisions](DECISIONS.md) - open and settled questions about the language and the runtime

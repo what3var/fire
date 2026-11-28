@@ -1,5 +1,9 @@
 # fire – Bytecode-ISA
 
+> **Stand M1** (23.11.2026): die C#-VM (`src/fire.Runtime`: `VM`, `RuntimeSession`, `VmDebugTarget`, der .NET-Packer) ist entfernt; die Programme laufen in
+> `fire`, der VM in C ([VM_C.md](VM_C.md)). Was dieses Dokument über die C#-VM, ihre Sitzungen und ihre Natives sagt, ist Geschichte - das Format der
+> Bytecodes und die Semantik der Instruktionen gelten weiter.
+
 Ergänzt `SPEC.md` um die konkrete Bytecode-Zielarchitektur. Stack-basierte VM,
 bewusst klein und orthogonal – jede Instruktion soll sich später ohne größere
 Umwege in eine kurze Sequenz nativer Instruktionen übersetzen lassen
@@ -1565,7 +1569,7 @@ opak 370 -> 32 ns/Zeichen, transparent 270 -> 26 ns/Zeichen. Der Test-Block "Fon
 
 **Pixel-Text.** `Renderer.DrawText/MeasureText`, `RendererManager.DrawText/GetCellWidth/GetCellHeight`, in der Bridge `Renderer.FillRect/DrawRect/DrawLine/DrawText/CellWidth/CellHeight` (inzwischen mit Brush/Pen statt rohen Farben).
 
-**Ereignisse.** `WindowManager.EnableEventQueue/NextEvent/EncodeEvent` (siehe [fire.Terminal – Framebuffer, Zeichnen und Fenster](GRAPHICS_LAYER.md)), `Window.EnableEvents()/NextEvent()`. Die Anzeige rechnet die Mausposition von Fenster- auf
+**Ereignisse.** `WindowManager.EnableEventQueue/NextEvent/EncodeEvent` (siehe [Grafik – Framebuffer, Zeichnen und Fenster](GRAPHICS_LAYER.md)), `Window.EnableEvents()/NextEvent()`. Die Anzeige rechnet die Mausposition von Fenster- auf
 Framebuffer-Koordinaten um und startet die Texteingabe. `WindowManager(framebuffers, runner, rendererFactory)`.
 
 **Warum Abfrage statt Callback.** `Session.CallLambda` -> `FireRuntime.CallCallback` kopiert für JEDES Ereignis alle globalen Objekte (`ObjectCopier.Take`, außerdem wird dabei auf deren Baum
@@ -1926,7 +1930,7 @@ dieses Format. Es löst MemoryPack ab, dessen Bytes nur .NET lesen konnte und da
 **Aufbau.**
 
 ```
-Datei     := 'F' 'B' 'C' 0x1A   version:u8 (= 1)   flags:u8 (Bit 0: mit Zeilentabellen)
+Datei     := 'F' 'B' 'C' 0x1A   version:u8 (= 1)   flags:u8 (Bit 0: mit Zeilentabellen, Bit 1: mit Quellen, Bit 2: Stack-Traces, Bit 3: Module)
              Namen Einheiten Enums Programm
 Namen     := list< bytes (UTF-8) >
 Einheiten := list< Einheit >
@@ -1943,6 +1947,11 @@ Programm  := mode:u8 (0 Debug, 1 Release, 2 Performance)  floatWidth:u8  intWidt
              classes:list< Klasse >                         -- jedes Klassenobjekt einmal
              classNames:list< name:str klasse:uint >        -- die Tabelle des Programms: Name -> Index in classes
              topLevel:Chunk
+             [ sources:list< file:str hash:str > ]          -- nur mit Bit 1 der flags der Datei
+             [ stackTrace:u8  traceFiles:list<str> ]        -- nur mit Bit 2 (docs/spec/STACKTRACE.md)
+             [ modules:list< module:str interface:str > ]   -- nur mit Bit 3: die Schnittstellen der Library-Module (ModuleInterface.Text, nach Namen
+                                                            -- geordnet), wogegen die C-VM ein fire-Plugin prüft (VM_C.md "Plugins"); geschrieben, wenn das
+                                                            -- Programm die Module seiner Quellen kennt (übersetzt, nicht aus einer Datei gelesen)
 
 Klasse    := name:str  base:uint (0 = keine, sonst Index + 1 in classes)
              flags (actor, record, reflectionHelper, keep, notSerializable, noCopy)
@@ -1995,7 +2004,11 @@ String-Konstanten steht als UTF-16, genau so, wie die Runtime einen String hält
 Packages (`fire_pkg_abi.h`).
 
 **Zeilentabellen.** Sie stehen in der Datei, wenn der Schreiber es will: ein Plugin und `forge bytecode` schreiben sie, ein gepacktes Programm
-(`forge build --engine vm`) wie bisher nicht. (Vorher wanderten sie beim Plugin als Text durch `DebugLocalNames`, Tiefe -2; das gibt es nicht mehr.)
+(`forge build --engine vm`) wie bisher nicht.
+
+**Quellen.** Ein Programm im Modus Debug mit Zeilentabellen trägt hinter dem Chunk der obersten Ebene seine Quellen (Bit 1): je Quellindex die Datei
+und den SHA-256 des Texts (`LinkedProgram.SourceFiles`/`SourceHashes`, null für den Prelude und die Preludes der Imports) - was der Debugger der C-VM
+in seinem `hello` sagt ([NATIVE_DEBUG_PROTOCOL.md](NATIVE_DEBUG_PROTOCOL.md), [VM_C.md](VM_C.md#debugger-schritt-6-vm_debugc)), damit spark Haltepunkte nach Datei setzen kann. (Vorher wanderten sie beim Plugin als Text durch `DebugLocalNames`, Tiefe -2; das gibt es nicht mehr.)
 
 **Eine Einheit allein** (`ProgramFile.WriteUnit`/`ReadUnit`): `Namen Einheit` - so merkt sich die Schnittstelle eines Moduls (`StaticLinkage`,
 Format 2) die Einheiten, die es braucht.

@@ -1,0 +1,7 @@
+class Use {
+    static undefined Twice(Dictionary<string, int> d) { d.Add("a", 2) }
+}
+var d = new Dictionary<string, int>()
+d.Add("a", 1)
+try { Use.Twice(d) } catch (e) { print(e); print(e.StackTrace) }
+//# name: Trace: Frames des Preludes stehen ohne Zeile da (prelude)

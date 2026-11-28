@@ -1,4 +1,4 @@
-/// <summary>The completion of the editor (fire.Editor CompletionEngine on ScriptSymbolIndex): what `x.` and a name being typed offer - only what the
+/// <summary>The completion of the editor (forge serve, `completion`: native/forge/serve_complete.c): what `x.` and a name being typed offer - only what the
 /// code at the cursor may use (`private` in the class itself, `protected` also in derived classes, docs/language/08-classes.md), static members only
 /// on the class and instance members only on objects, the receiver's type also when it comes from `var`, a global variable or a lambda - and the order
 /// (the program's own names and exact prefixes first, the internals of the libraries last). Alone: FIRE_TESTS_ONLY=completion.</summary>
@@ -6,14 +6,31 @@ static class CompletionTests
 {
     private static int _failures;
 
-    /// <summary>The suggestions at `|` in `source`, the best first (as the editor sorts them); `projectFiles` are the other files of the project.</summary>
+    private static int _document;
+
+    /// <summary>The suggestions at `|` in `source`, the best first (as the editor sorts them); `projectFiles` are the other files of the project. Over the protocol
+    /// (`forge serve`, docs/spec/FORGE_SERVE.md).</summary>
     private static List<fire.Editor.CompletionItem> Items(string source, IEnumerable<(string, string)>? projectFiles = null)
     {
         int cursor = source.IndexOf('|');
         source = source.Remove(cursor, 1);
-        var index = fire.Editor.ScriptSymbolIndex.Build(source, Array.Empty<string>(), projectFiles ?? Array.Empty<(string, string)>());
-        return fire.Editor.CompletionEngine.GetSuggestions(source, cursor, index).OrderByDescending(i => i.Score).ToList();
+        return Served(source, cursor, projectFiles);
     }
+
+    private static List<fire.Editor.CompletionItem> Served(string source, int cursor, IEnumerable<(string, string)>? projectFiles)
+    {
+        var serve = fire.Editor.ServeClient.Shared
+            ?? throw new InvalidOperationException("forge serve: " + (fire.Editor.ServeClient.FindExecutable(out var why) == null ? why : "did not start"));
+        string path = Path.Combine(Path.GetTempPath(), $"fire-completion-{Environment.ProcessId}", $"case{++_document}.fire");
+        serve.Open(path, 1, source, includes: (projectFiles ?? Array.Empty<(string, string)>()).Select(f => new fire.Editor.ServeFile(f.Item1, f.Item2)));
+        try
+        {
+            return serve.Completion(path, cursor, out _);
+        }
+        finally { serve.Close(path); }
+    }
+
+    private static int _differences;
 
     /// <summary>`expected` must be suggested, `forbidden` must not (comma-separated); `exact`: nothing else.</summary>
     private static void Check(string title, string source, string expected, string forbidden = "", bool exact = false, IEnumerable<(string, string)>? projectFiles = null)
@@ -61,7 +78,9 @@ static class CompletionTests
     {
         Console.WriteLine();
         Console.WriteLine("=== Editor: Vervollstaendigung (Sichtbarkeit, Empfaengertyp, Reihenfolge) ===");
+        Console.WriteLine("(ueber das Protokoll: forge serve)");
         _failures = 0;
+        _differences = 0;
         string bank = Bank.Replace("other.|", "other.balance").Replace("this.| }", "this.rate }");
 
         // ---- private / protected: only where the code may use them ----
@@ -140,6 +159,24 @@ static class CompletionTests
         CheckOrder("eigene Klasse vor gleich gut passender Bibliotheksklasse", "class Bolt { }\nvar x = new B|", "Bolt", "Bits");
         CheckOrder("Mitglied der Klasse vor Schluesselwort", "class A { int retries\n M() { re| } }", "retries", "return");
 
+        // ---- the contextual words is, of, from, under, where: names elsewhere, offered only where they mean something ----
+        Check("kontextuelle Woerter: nicht am Anfang einer Anweisung", "var a = 1\n|", "if,var", "is,of,from,under,where");
+        Check("kontextuelle Woerter: nicht nach einem Schluesselwort", "var a = 1\nreturn i|", "", "is");
+        Check("kontextuelle Woerter: eine Variable 'where' ist ein Name", "string where = \"x\"\nprint(wh|", "where,while");
+        Check("is nach einem Operanden", "var a = 1\nvar b = a i|", "is,in");
+        Check("of, from, under nach is", "var a = 1\nvar b = a is |", "of,from,under", "is,where");
+        Check("from nach coerce, nicht of", "unit Foot: ft\ncoerce |", "from", "of,under");
+        Check("where nach dem Kopf einer generischen Klasse", "class A { }\nclass Box<T> wh|", "where");
+        {
+            // the syntax colours follow the same rule (SyntaxHighlighter.IsContextKeyword): a word where it means something, a name elsewhere
+            string colored = "string where = \"x\"\nbool is = where is of string\nclass Box<T> where T is of A { }\nunit Foot: ft\ncoerce from m => 0.3048\nstring from = where\n";
+            var words = fire.Editor.SyntaxHighlighter.Highlight(colored).Where(s => s.Category == fire.Editor.HighlightCategory.Keyword)
+                .Select(s => colored.Substring(s.Start, s.Length) + "@" + s.Start).Where(w => w.Split('@')[0] is "is" or "of" or "from" or "under" or "where").ToList();
+            int line2 = colored.IndexOf("bool is", StringComparison.Ordinal), line3 = colored.IndexOf("class Box", StringComparison.Ordinal), line5 = colored.IndexOf("coerce", StringComparison.Ordinal);
+            var want = new[] { $"is@{line2 + 16}", $"of@{line2 + 19}", $"where@{line3 + 13}", $"is@{line3 + 21}", $"of@{line3 + 24}", $"from@{line5 + 7}" };
+            Report("Syntaxfarben: is, of, from, where nur als Woerter, wo sie etwas bedeuten (Namen sonst)", words.SequenceEqual(want), $"  bekommen: {string.Join(" ", words)}\n  erwartet: {string.Join(" ", want)}");
+        }
+
         // ---- markup: the code-behind sees the generated class and the library it imports ----
         string markup = """
             <Window Class="Greeter" Title="Greeter" Width="360" Height="200">
@@ -161,6 +198,7 @@ static class CompletionTests
         Check("Markup: Wurzel des Fensters", codeBehind.Replace("this.|", "this.UIRoot.|"), "Add,Run", "defined", projectFiles: project);
         Check("Markup: von aussen", codeBehind.Replace("this.|", "") + "var w = new GreeterWindow()\nw.|", "Run,Show,nameBox", "fxBindAll", projectFiles: project);
 
+        _failures += _differences;
         Console.WriteLine(_failures == 0 ? "Alle Pruefungen der Vervollstaendigung bestanden." : $"FEHLER: {_failures} Pruefung(en) der Vervollstaendigung fehlgeschlagen.");
     }
 }

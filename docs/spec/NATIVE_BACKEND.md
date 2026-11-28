@@ -264,7 +264,7 @@ Skript -> Lexer -> Parser -> Resolver -> Compiler -> Bytecode (LinkedProgram)
   den Slot, -1 für ein gepacktes Feld (es geht über seine get/set-Funktionen des Moduls). Ob gepackt wird, hängt nur an den Deklarationen, nicht daran, was der
   Code mit dem Feld tut. **Die Adresse eines `defined`-Felds** (`&obj.n`, ein `ref`-Argument) ist ein Zeiger eigener Art, `K_PtrField`: seine Nutzlast ist
   die Adresse der Zahl (die gepackte C-Zahl oder der Value-Slot), `unit` die Nummer eines Deskriptors des Felds (`FireFieldPtr`: Name, wie es liegt, seine
-  Deklaration, die Einheit; jedes Modul legt seine statisch an, die Runtime nummeriert sie beim ersten Gebrauch - unter dem GIL - in `g_fieldPtrs`),
+  Deklaration, die Einheit; jedes Modul legt seine statisch an, die Runtime nummeriert sie beim ersten Gebrauch - unter der GIL, ohne sie unter `g_registryM` - in `g_fieldPtrs`),
   `reserved` der Versatz der Zeigerarithmetik. `ptrWrite` rechnet in die Einheit des Felds um und prüft wie eine Zuweisung (`guardKindNN`); eine
   `extern`-Funktion bekommt die Zahl in ihrem Puffer und schreibt sie über den Zeiger zurück. Deshalb behält ein `defined`-Feld, dessen Adresse
   genommen wird, auch seinen statischen Typ (`FieldType`). Die VM prüft dasselbe (`TryWritePointer` bei einem `FieldPointerTarget` eines `defined`-Felds).
@@ -465,14 +465,50 @@ Im Modus `debug` (`#debug`, `-m DEBUG`) wird das Programm für den Debugger von 
   mit spark und wartet vor der ersten Instruktion; ohne die Variable läuft es ohne Debugger. Weitere Transporte (Protokoll, "Transport"): `FIRE_DEBUG=stdio`
   (gerahmt über stdout/stdin), auf dem ESP32 fest die Konsolen-UART (`FIRE_DEBUG_TRANSPORT_UART`), auf FreeRTOS fest stdio (`FIRE_DEBUG_TRANSPORT_STDIO`) -
   gerahmt wartet das Programm höchstens 3 s auf den Debugger. Er liest Werte nur, solange ihr
-  Thread steht (mit Threads unter der GIL), ruft nie fire-Code zum Anzeigen auf und fasst keinen Zähler an; `set` führt der angehaltene Thread selbst aus.
-  Ein angehaltener Thread wartet ohne GIL, die anderen laufen weiter; neue fire-Threads melden sich und laufen mit den Haltepunkten los.
+  Thread steht, ruft nie fire-Code zum Anzeigen auf und fasst keinen Zähler an; `set` führt der angehaltene Thread selbst aus.
+  Ein angehaltener Thread wartet und gibt seine Sperren ab, die anderen laufen weiter; neue fire-Threads melden sich und laufen mit den Haltepunkten los.
+  **Ohne die GIL** (seit 22.11.2026 auch der Debug-Build, mit Tasks wie Release): die Befehle, die Werte lesen (`scopes`, `this`, `globals`, `expand`),
+  beantwortet nicht der Agent, sondern ein angehaltener Thread selbst (eine `DbgTask` wie `set`): er nimmt seine Sperren wieder (das Hauptprogramm seinen
+  Bereich, ein fire-Thread die Leseseite des geteilten Bereichs - `strandAcquire`), schreibt die Antwort und gibt sie ab. Was er zeigt, sind seine eigenen
+  Werte (kein anderer Strang erreicht sie: Besitz) und die Globals des Hauptprogramms unter der Sperre der Globals - die anderen laufen derweil weiter, und
+  nichts wird gelesen, während ein anderer Strang es schreibt. `globals` und `expand` eines Globals beantwortet das Hauptprogramm, wenn es steht, sonst ein
+  anderer angehaltener Thread; laufen alle, ist die Antwort `the program is running` (mit der GIL las der Agent sie zwischen zwei Zeilen der anderen). Die
+  Tabelle des Profilers hat dann eine Sperre für sich. Ein Thread muss dafür nicht an einem "sicheren Punkt" stehen: gelesen wird nur von einem Strang,
+  der an seiner Zeile steht (`dbgPark`), und dort hält er keine Sperre, die ein anderer bräuchte.
 * Getestet in `fire.Testing` (`NativeDebugTests.cs`, Fälle "Native-Debugger"): 22 Skripte (Schleifen, Rekursion, Objekte, Properties, Destruktoren, Lambdas,
   try/catch/finally/resume, Strings, Einheiten, Arrays, statische Felder, Vererbung, Operatoren/ToString, Standardwerte, break/continue, Listen,
   unbehandelte Ausnahmen), je Haltepunkte/Schritte mit Aufrufstapel, Scopes, `this` und Globals sowie jeder Step Into und Step Over vom Start bis zum
   Ende gegen die VM; dazu `#line`, gcc/clang/tcc ohne Warnung, gdb, `expand`/`set`, `pause`, `detach`, Threads, unter AddressSanitizer/UBSan; der Agent für Windows mit MinGW unter Wine.
   Gerahmt: drei Fälle über `FIRE_DEBUG=stdio` und zwei auf dem FreeRTOS-Simulator (`native/sim`, Ziel `freertos`) mit denselben Plänen gegen die VM, die Eingabe
   des Programms durch den Agenten, Text, der wie ein Rahmen aussieht, ein verfälschter Rahmen, die Wartezeit ohne Debugger; ein ESP32 unter QEMU (siehe "ESP32").
+
+## Stack-Traces
+
+Eine Ausnahme bekommt bei ihrem ersten Wurf den Trace des Stacks ([STACKTRACE.md](STACKTRACE.md), Stand in Abschnitt 13), in Release standardmäßig mit
+Zeilen, in Performance nur auf Wunsch (`#stacktrace lines|calls|off`, `"stackTrace"` im Projekt oder im Ziel von `fire.native.json`, `--stacktrace`):
+
+* **Schatten-Frames**: jede fire-Funktion, die werfen kann, hat einen Frame auf dem C-Stack (`FireTFrame TF`: der Frame des Aufrufers, ihr Deskriptor, ihre
+  Zeile), den sie am Anfang auflegt (`FIRE_TF_ENTER`) und vor jedem `return` abnimmt (`{ FIRE_TF_LEAVE(TF); return x; }` - ein Ausdruck, der kein Name oder
+  keine Konstante ist, wird vorher berechnet). Der oberste Frame ist ein Wert des Strangs (`g_traceTop`: ohne Threads eine globale Variable, mit Tasks im
+  Zustand des Tasks). Die Zeile steht dort, wo eine Zeile der Zeilentabelle beginnt und an jedem Sprungziel (die Stellen von `FIRE_DBG_L` im Debug-Build):
+  `TF.line = 12;` - nicht in Funktionen des Preludes (ihr Frame zeigt keine Zeile) und nicht bei `calls`. Eine Funktion mit Code in mehreren Dateien (die
+  oberste Ebene eines Programms aus mehreren Quellen) wechselt dort auch den Deskriptor (`TF.fn = &kFI_fN[1];`).
+* **Deskriptoren**: `static const FireFnInfo kFI_fN[] = {{"Store.Find", "main.fire"}}` - der Name nach `TraceNames`, die Datei nach
+  `LinkedProgram.TraceFiles`; statische Daten des Moduls, das die Funktion hat (eine Bibliothek trägt ihre eigenen).
+* **Catch-Blöcke** machen den Frame ihrer Funktion zum obersten, solange sie laufen (`FIRE_TF_CATCH(TF)` ... `FIRE_TF_CATCH_END(TF)` vor jedem `return`):
+  ein Wurf im Catch-Block zeigt nicht die Frames der ersten Wurfstelle, `resume` findet die Zeile der Funktion unverändert.
+* **Kein Frame**, wenn die Funktion nicht werfen kann: ihr Code ruft nur `Int`/`Float`/`Bool`/`Undef`, sich selbst und Funktionen ohne Frame (ein Fixpunkt über
+  die Runden des Generators; `M.Fib`, Getter einer Konstante). Ihre Zeilen fallen weg.
+* **Aufnehmen**: `throwValueR` (`fire_traceThrowHere`) läuft über die Frames, wenn das Objekt noch keinen Trace hat; ein Programm ohne Ausnahmen druckt die
+  Frames in `fatalException`. Threads: der Generator setzt vor `fireThread` `g_traceStartAt = "main.fire:40"`, der Start macht daraus die Zeile `in thread
+  'Fire #1', started at ...` (`fire_traceThreadLine`, `ThreadStart.trailer`); das Warten (`Completion.Wait`, die Antwort eines Aktors) hängt den Abschnitt
+  `--- awaited at ---` an (`fire_traceAwaitedHere`, dieselben Stellen wie die C-VM).
+* **`off`** erzeugt nichts davon (das C ist das von vorher; mit Modulen setzt `fire_main` `g_stackTrace = FIRE_TRACE_OFF`, damit die Frames einer
+  Bibliothek, die mit Frames gebaut ist, nicht erscheinen), **`calls`** keine Zeilen (`g_stackTrace = FIRE_TRACE_CALLS`). Die Einstellung gehört zum
+  Schlüssel des Caches der statischen Bibliotheken (`stacktrace <mode>`).
+* **Debug-Build**: derselbe Frame neben dem `DbgFrame` (einfacher als den `DbgFrame` zu lesen, dessen Namen die des Debuggers sind; ein Debug-Build ist ohnehin
+  langsam).
+* Ausnahmeklassen haben im Deskriptor das Bit 2 (`FireClassDesc.flags`): `print(e)` gibt `Klasse: message` wie die VMs.
 
 ## Messwerte
 
@@ -686,8 +722,24 @@ min-Verhältnis `alloc` 1,00, `exceptions` 1,03, `fib` 1,03, `list` 1,01, `metho
   bei der ersten Berührung des geteilten Bereichs und gibt sie am nächsten sicheren Punkt zurück; eine Sektion schreibt allein), und die Natives eines Pakets laufen unter einem
   Lock je Paket (`"threadSafe": true` im Manifest: ohne). Für ein Native hält ein Thread die Leseseite nur, wenn ein Argument in den geteilten Bereich führen kann
   (`fire_natBegin`/`fire_natArg`; sonst gibt er sie vor dem Aufruf ab, wenn er nur Zahlen der Globals gelesen hat) - ein langes Native hält das Hauptprogramm nicht auf;
-  die Reihenfolge ist Sperre der Globals vor Sperre eines Pakets (THREADING_DESIGN 7, ROADMAP_TASKS 1f). **Mit der GIL** - auf den Zielen mit eigenem Scheduler (dos, win16, wasm), FreeRTOS, in Debug-Builds, mit Modulen
-  und mit `FIRE_GIL` - läuft aller fire-Code unter **einer globalen Sperre**, einem fairen Ticket-Lock: ein Thread gibt sie nur beim Warten (`sync`, `process`, Sektionen) und
+  die Reihenfolge ist Sperre der Globals vor Sperre eines Pakets (THREADING_DESIGN 7, ROADMAP_TASKS 1f). Ebenso ein Programm aus Modulen (linkage `static`/`shared`,
+  `FIRE_MODULES=1`, Plugins): jedes Modul ist für sich gebaut (und über Programme hinweg im Cache), keines kann die Pakete für die anderen nummerieren - die Sperre eines
+  Pakets ist deshalb die der Laufzeit nach seinem Import-Schlüssel (`FIRE_PKG_ENTER(FIRE_PKG_NAMED(<modul>fire_pkgL[i], "pkg:io"))`: der erste Aufruf eines Moduls sucht sie
+  in der Tabelle `g_pkgLocks` - `fire_pkgLockIndex` unter `g_registryM`, ein Eintrag je Schlüssel, der sich nie bewegt - und merkt sich ihre Nummer in einem Wort des Moduls,
+  `static fire_atomic32 fire_pkgL[n]`); `fire_shareGlobals` des Programms teilt beim ersten `fire` die Globals und die statischen Felder aller Module (das Programm kennt
+  sie aus den Bedürfnissen der Module); TinyCC hat mit den Modulen dieselben Slots auf einem Schlüssel von pthreads wie mit einer Datei (`FIRE_TLS_EMULATED`; der Schlüssel
+  einmal im Programm, `FIRE_ONCE` mit `FIRE_SPLIT`). Was die Laufzeit beim ersten Gebrauch nummeriert, ist ohne die GIL unter `g_registryM` (die Deskriptoren der
+  Feldzeiger, `fieldPtrId`; die alte Tabelle bleibt, ein anderer Thread kann sie lesen), ein Plugin registriert sich unter `g_pluginM` (sein `init` danach, ohne die Sperre).
+  Die **DLLs von Windows** (`FIRE_DLL`: linkage `shared` mit MinGW) laufen ohne die GIL und **mit Tasks** (seit 22.11.2026; vorher ein System-Thread je
+  fire-Thread): die Funktionen von fire_rt.h stehen (`static inline`) in jeder DLL, aber die Daten des Schedulers sind die der Runtime-DLL (`FIRE_RT_DATA`:
+  `g_sched`, `g_homeState`, ...), und was je System-Thread sein muss - der laufende Task (`fire_curTask`), der Worker (`g_worker`), die eigene Koroutine des
+  Workers (`fire_coro_selfCtx`) - sind Slots eines Blocks je Thread in der Runtime-DLL (`FIRE_TLS_DLL`, fire_platform_win32.h: `fire_dllSlots()`, exportiert;
+  `__declspec(thread)` lässt sich nicht importieren, und eine Variable jeder DLL wäre eine andere - ein Task, den der Code einer DLL weggeschaltet hat, ginge mit
+  den Zeigern einer anderen weiter). Das ist `FIRE_TLS_EMULATED` wie unter TinyCC, mit den Slots aus der DLL; der Zustand eines Strangs ist der des Tasks
+  (`FIRE_TASK_STATE`, `fire_tl()` je Funktion einmal). Die Fibers von Windows (`SwitchToFiber`) sind Sache des Systems, nicht einer DLL. Mit der GIL oder TinyCC
+  bleibt es beim System-Thread je fire-Thread und dem Block `fire_tl()` der Runtime-DLL. Die Sperren, Tabellen und Zähler ohne die GIL
+  (`g_registryM`, `g_pkgLocks`/`fire_pkgLockIndex`, `g_pluginM`, `g_targsM`, ...) sind Daten und Funktionen der Runtime-DLL (`FIRE_RT_DATA`/`FIRE_RT_FN`).
+  **Mit der GIL** - auf den Zielen mit eigenem Scheduler (dos, win16, wasm), FreeRTOS und mit `FIRE_GIL` (seit 22.11.2026 nicht mehr in Debug-Builds, siehe "Debug-Builds") - läuft aller fire-Code unter **einer globalen Sperre**, einem fairen Ticket-Lock: ein Thread gibt sie nur beim Warten (`sync`, `process`, Sektionen) und
   an sicheren Punkten ab (Schleifen-Rücksprung, Funktionsanfang, alle 4096 Stationen ein `gilYield`). Die Abgabepunkte der GIL sind ohne sie die Stellen, an denen das
   Hauptprogramm und die Pakete ihre Sperren abgeben. Zustand eines Ausführungsstrangs (`g_unwind`, `g_handlers`, `g_pending`, Temporärpool, `g_globalOwn`, `g_reflCaller`)
   ist `thread_local`. Der Test "ThreadSanitizer: die Thread-Faelle ..." baut alle Thread-Fälle mit `-fsanitize=thread` (`FIRE_TEST_GIL=1`: mit der GIL).
@@ -711,6 +763,31 @@ min-Verhältnis `alloc` 1,00, `exceptions` 1,03, `fib` 1,03, `list` 1,01, `metho
   **Sektion** (`SectionScope`): Anmeldung in der Warteschlange, Warten (ohne GIL), bis das Hauptprogramm sie an einem sicheren Punkt (wie `#globaljobs` sagt; bei `sync`/`#nosync` erst bei `sync globals`) erteilt;
   es wartet dann, bis sie endet. `sync global { }` ist `sectionEnterOp`/`sectionExitOp`, `fire global { }` ein Auftrag (`postJob`, Objekt-Argumente als Kopie), den das
   Hauptprogramm auf seinem Strang mit den echten Globals ausführt (eine Ausnahme darin geht an `catch threads`).
+  Ohne die GIL (seit 22.11.2026, `drainQueue`): das Hauptprogramm lässt für die Sektionen, die es bedient, die Globals einmal los (nicht je Sektion,
+  `g_mainOut`); solange nimmt ein Thread, der die nächste Sektion verlangt, sie selbst (`g_sectServing`, `fire_sectionGrantedAway`) und liest die
+  Globals, ohne auf den nächsten sicheren Punkt des Hauptprogramms zu warten. Nicht `fire_awayBegin`: "weg" liefe der Aufruf einer Methode eines Objekts der Globals
+  im Thread statt als Auftrag im Hauptprogramm (eine andere Meldung in native/2410). Höchstens `FIRE_DRAIN_MS` (2 ms) am Stück; danach bedient die Schleife des
+  Hauptprogramms ebenso lange keine (`g_drainRest`; ein Warten - `Sleep`, `sync globals`, das Ende - bedient sofort), ein Thread, der ohne Pause Globals
+  schreibt, bekommt so die halbe Zeit. Vorher kostete jede Schreibung eines Threads in einer Schleife vier bis fünf Schlaf-/Weckvorgänge des Kerns (die Leseseite
+  erst beim Tick des Hauptprogramms, die Erteilung, das Loslassen, das Ende): 300000 Schreibungen 13,8 s (Release) bzw. 14,6 s (Debug), jetzt 0,4-0,8 s bzw.
+  1,9 s; die C-VM (mit GIL) brauchte nie lange. Dabei behoben: `drainQueue` löschte `ATTN_SECT` nach dem letzten Blick in die Warteschlange - eine Anfrage
+  dazwischen wartete auf eine Erteilung, nach der niemand sah (jetzt wird das Bit danach wieder gesetzt). Ein Spinnen vor dem Schlafen (gemessen: 4000 `pause`)
+  machte es auf der belasteten Maschine 5-8mal langsamer - verworfen.
+  **Eine Sektion nach der anderen** (seit 23.11.2026, `g_sectHeld`, `sectClaim`): erteilt wird eine Sektion nur, solange keine andere läuft - ob das
+  Hauptprogramm sie erteilt (`fire_sectionGrantMain` in `drainQueue`) oder ein Thread sie sich selbst nimmt (`fire_sectionGrantedAway`); die anderen warten
+  geparkt in `blockUntil` wie jeder wartende Task, nicht an der Sperre der Globals. `sectionRelease` gibt das Zeichen zurück (`sectFree`) und weckt die älteste
+  wartende Anfrage, wenn sie sich ihre Sektion selbst nehmen darf - nur wenn ein Thread wartet (`g_sectWaiters`; die Warteschlange hält auch die erledigten
+  Anfragen, die das Hauptprogramm noch nicht herausgenommen hat, beim Schreiben in einer Schleife Tausende). Die Erteilung selbst ist ein Compare-and-Swap
+  auf `granted`: das Hauptprogramm und der Thread können dieselbe Anfrage beanspruchen - nahm der Thread sie, lief seine Sektion und gab er das Zeichen
+  zurück, zwischen dem Blick des Hauptprogramms auf `granted` und seinem Griff nach dem Zeichen, so blieb das Zeichen für eine beendete Sektion genommen
+  (die Prüfung der 300000 Schreibungen hing so etwa jedes zehnte Mal; wer das Zeichen umsonst nahm, gibt es zurück). Vorher nahm jeder Thread, der fragte, während das
+  Hauptprogramm bediente, seine Sektion sofort und wartete dann in `domWriterEnter` - an der Bedingungsvariablen der Sperre, mit seinem System-Thread: ein
+  Worker des Pools (oder der Thread des Hauptprogramms), der so lange keinen Task ausführt und nicht als blockiert zählt. Gab der Task in der Sektion seinen
+  Worker ab (das Ende seiner Zeitscheibe an einem sicheren Punkt in der Sektion - ein Aufruf, eine Schleife -, das Hauptprogramm, das seinen Thread
+  zurückwill), warteten alle Worker in `domWriterEnter` auf ihn, und keiner war mehr da, ihn weiterlaufen zu lassen: eine Verklemmung (native/3510, 30
+  Threads eines `Http.AppServer`, unter ASan und ohne; gdb: alle Threads in `sectionAcquire`, `g_dom.writer` gesetzt, der Task mit der Sektion in der
+  Warteschlange der bereiten). native/3545 (40 Threads, Sektionen mit Aufrufen mit Schleifen) blieb so jedes Mal hängen. Das Schreiben in einer Schleife
+  bleibt schnell (300000 Schreibungen: 0,15-0,23 s wie vorher).
   Abweichungen von der VM: Actor-Referenzen und Objekt-Argumente von Nachrichten gelten als Referenzen (ein Actor muss die Threads überleben, die ihn benutzen); `try sync`
   liefert nie `false` (es gibt nur einen Strang zur Zeit); ein `leave`/`terminate` in einem Destruktor/einer Property wirkt nativ erst an deren Ende; nach einem `leave` in
   einem Thread zerstört dieser auch das, was er in `taking`-Kopien angelegt hat (die VM ließ es liegen). Hosts brauchen `-pthread`
@@ -1148,11 +1225,25 @@ Programmen ist das C vorher und nachher dasselbe, Byte für Byte.
 
 Der Generator verbrachte drei Viertel seiner Zeit in `LayoutOf`/`RawType` (`HasProperty` ging für jedes Feld jeder Klasse durch alle Klassen), den Rest in Suchen,
 die nur die Deklarationen entscheiden (`DispatchNeedsDefaults`, `RestrictedMethodName`, `RestrictedField`), und im Kopieren der Zustände je Instruktion: alles
-jetzt einmal je Name bzw. ohne doppelte Arrays. gcc verteilt seine Zeit über alle 29 000 Funktionen (die 40 größten sind 24 %), es ist die Menge des C; eine Aufteilung
-in mehrere Übersetzungseinheiten (die Funktionen und die Tabellen der Datei sind `static`, Konstanten wie die `ta_N` werden über ihre Adresse verglichen) ist
-**nicht umgesetzt**. TinyCC übersetzt dasselbe C in einer Sekunde (`--toolchain tcc`: ein schneller Bau zum Ausprobieren, nur C - Natives in C++
+jetzt einmal je Name bzw. ohne doppelte Arrays. gcc verteilt seine Zeit über alle 29 000 Funktionen (die 40 größten sind 24 %), es ist die Menge des C; darum
+kann ein großes Programm in mehrere Übersetzungseinheiten geteilt werden, die nebeneinander übersetzt werden (siehe unten, "Das C in mehreren Einheiten"). TinyCC übersetzt dasselbe C in einer Sekunde (`--toolchain tcc`: ein schneller Bau zum Ausprobieren, nur C - Natives in C++
 nimmt es nicht); das Programm läuft aber langsamer: eine Schleife mit Rekursion, List, Strings und Objekten 0,30 s mit gcc -O2, 2,6 s mit TinyCC, 3,3 s als
 Debug-Build mit gcc (-O0 -g), 7,5 s als Debug-Build mit TinyCC; 117 KB mit gcc, 181 KB mit TinyCC; die Ausgabe ist überall die der VM.
+
+#### Das C in mehreren Einheiten (`"split"`, [NATIVE_SPLIT.md](NATIVE_SPLIT.md))
+
+Ein großes Programm wird nicht als eine Datei übersetzt, sondern als mehrere Übersetzungseinheiten, die der Compiler nebeneinander übersetzt
+(`FIRE_BUILD_JOBS`, sonst ein Compiler je Kern), dann gebunden: `fire_program.h` (Kopf: Schalter, `fire_rt.h`, Deklarationen), `fire_program.c` (der Zustand der
+Runtime, die Daten, `fire_init`, `main`), `fire_program_hN.c` (die Helfer), `fire_program_N.c` (die fire-Funktionen, nach Modul, Quelle und Klasse gruppiert,
+nach geschätzten Kosten geschnitten) und `fire_natives_<import>.c` (die Natives in C eines Imports, der für sich steht). Was eine andere Einheit braucht, ist
+`FIRE_PS` (`hidden`) statt `static`, alles andere bleibt `static`; Strings, Typargumente und Tabellen haben eine Definition.
+
+* `"split": "auto"` (Standard): geteilt mit gcc, clang (MinGW) und Emscripten ab 2 MB C; TinyCC, Open Watcom, `custom`, kleine Programme und **Publish**
+  bleiben eine Datei. `"on"` teilt, wo die Toolchain es kann, `"off"` nie; `--split auto|on|off`, `FIRE_SPLIT=1/0` (Tests) vor allem.
+* Die eine Datei ist Byte für Byte die von vorher; geteilt wird erst nach dem Generator, aus dessen Text (`ProgramSplit`).
+* Der Assistent (gcc, 4 Kerne, mit Last): -O2 274 s -> 114 s, -O0 72 s -> 19 s für den Compiler; das Programm wird größer (-O2 10,3 -> 14,4 MB), weil jede
+  Einheit die Runtime-Funktionen und Feld-Helfer, die sie nicht einbettet, selbst hat. Docking: -O2 126 s -> 70 s, -O0 34 s -> 14 s. Zahlen, Entscheidungen
+  und was offen ist (Größe: LTO): NATIVE_SPLIT.md, Abschnitt 7.
 
 #### Ziel `esp32`: Run und Debug auf dem Board (ROADMAP 8.6)
 
@@ -1377,7 +1468,13 @@ Referenzen einer Library). Ein Modul gehört zu der Quelle, in der sein Code ste
   sehen die Setter jedes Moduls selbst nach, Reflect.Set auf ein Objekt mit Probes schreibt über den Namen (`probedSet` ohne Rohfunktion).
 * **Zahlen, die erst das Programm festlegt**, liest eine Library aus Tabellen des Programms: Einheiten (`fire_units_<m>[k]`), Enums (`fire_enums_<m>[k]`), die Typen
   von `catch` (`fire_exct_<m>`, `HandlerInfo.typeMap`), die Quellen für den Debugger (`fire_dbgsrc_<m>[k]`, k ist die Stelle unter den Quellen des Moduls),
-  die Basis ihrer Klassen-Ids (`fire_mb_<m>`). `FIRE_NDIMS` ist mit `static` fest 16.
+  die Basis ihrer Klassen-Ids (`fire_mb_<m>`), die Einträge der Arrays einer Klasse in `g_arrClasses` (`fire_arrc_<m>[k]`: ein `string[]` von `Split` in core,
+  die Elemente einer `List<Data.Row>` von data - die Tabelle schreibt das Programm mit den Arrays jedes Moduls; in den statischen Tabellen einer Library, `TArg`
+  und `JsonFieldInfo`, bleibt ihre Nummer und `arrMap` nennt `fire_arrc_<m>`). Was eine Library als JSON liest (`Json.Deserialize(text, name)` - data's
+  `QueryList("Person", ...)`), sagt ihre Schnittstelle (`JsonReads`): das Programm behält dann die Klassen, die das Lesen machen kann, wie mit einer Datei.
+  `FIRE_NDIMS` ist mit `static` fest 16. Die Module stehen in Dateien für sich: `FIRE_SPLIT` (der Zustand der Plattform, `FIRE_ONCE` - unter TinyCC der Schlüssel
+  des Zustands eines Threads - lebt einmal in der Datei des Programms, nicht je Modul). Fire-Threads laufen in einem Programm aus Modulen ohne die GIL wie mit
+  einer Datei (siehe "Threads": die Sperren der Pakete nach Namen, `FIRE_PKG_NAMED`; die DLLs von Windows mit Tasks, die Zeiger je System-Thread in der Runtime-DLL).
 * **Natives in C** (Packages in C, die Bridges von graphics und windows) stehen in der Datei des Moduls ihres Imports, wenn sie für sich stehen: ihr C ruft keine
   Funktion der Natives eines anderen Imports des Programms und keiner ruft ihre (hash, compression, io, time; nicht graphics und windows zusammen - die Bridge von
   windows benutzt die Framebuffer von graphics -, nicht scene3d). Ihr Zustand gibt es so einmal; jedes andere Modul und das Programm rufen sie über die
@@ -1434,7 +1531,7 @@ Deklariert das Programm eine Klasse einer Library neu (eine eigene `class Except
     (`ThreadLocals`, wie bei `FIRE_TLS_STRUCT`); das Programm und die Module fragen sie mit `fire_tl()` danach (`g_unwind` ist dort `fire_tl()->g_unwind`;
     `__attribute__((const))`: einmal je Funktion).
   * Was die Runtime und ein Modul **vom Programm** brauchen - die Hooks der Header (`makeClassError`, `make…Error`, die JSON-Tabellen `jsonClassAt` …, die Klassen
-    für den Debugger, `g_dimNames`), die Tabellen, die das Programm für ein Modul anlegt (`fire_mb_M`, `fire_units_M`, `fire_enums_M`, `fire_exct_M`, `fire_dbgsrc_M`),
+    für den Debugger, `g_dimNames`), die Tabellen, die das Programm für ein Modul anlegt (`fire_mb_M`, `fire_units_M`, `fire_enums_M`, `fire_exct_M`, `fire_dbgsrc_M`, `fire_arrc_M`),
     die Reflection-Funktionen `rf_*`, die Thunks der Natives in C++ und die `fire_cn_` der Natives im Programm -, sind **Zeiger der DLL** (`FIRE_DLL_LINKED`: der Kopf
     der Datei schreibt `#define makeClassError (*fire_hp_makeClassError)`, eine Tabelle von Zahlen ist ein Array der DLL, auf das ihre statischen Tabellen zeigen).
     Jede DLL hat eine Funktion `fire_link_<modul>(find)`, die sie füllt: das Programm hat eine nach Namen sortierte Tabelle (`kHostSyms`, `fire_hostFind`) und ruft
@@ -1448,7 +1545,9 @@ Deklariert das Programm eine Klasse einer Library neu (eine eigene `class Except
   * Ein Modul ruft Member, die ein Modul hinzufügt, das es nicht kennt (`Join` von linq auf `List` von core), über die Runtime (`miss_`, die Tabellen der Klasse) -
     nicht direkt: die Datei eines Moduls hängt nicht davon ab, welche Module das Programm sonst hat (sonst gäbe es einen Kreis core <-> linq).
   * Getestet mit MinGW (x86_64-w64-mingw32-gcc) unter Wine (`FIRE_TESTS_ONLY=linkage`: ein Projekt mit Libraries, Threads, Reflection, JSON, zwei Programme teilen sich
-    die DLLs, eine DLL mit anderer Schnittstelle). **msvc** baut `static`: der C-Code hält sich an das, was msvc braucht (`dllimport` für Daten, Exporte der
+    die DLLs, eine DLL mit anderer Schnittstelle; `FIRE_TESTS_FILTER=boundaries`: Threads ohne die GIL, `fire with` in einer Bibliothek, Net.Channel). Wine von Ubuntu
+    (9.0~repack) bricht mit gesetztem `TMPDIR` bei jedem Programm mit `free(): invalid pointer` ab (es gibt den Wert von `getenv("TMPDIR")` frei, wenn es den Ordner
+    seines wineservers wählt): die Tests nehmen `TMPDIR` aus der Umgebung von Wine. **msvc** baut `static`: der C-Code hält sich an das, was msvc braucht (`dllimport` für Daten, Exporte der
     Runtime), aber die Tabellen des Programms zeigen in statischen Initialisierern auf Daten der Modul-DLLs (MinGW löst das mit seinen Pseudo-Relocations, msvc nicht),
     und die Exporte der Modul-DLLs bräuchten eine `.def`-Datei - nicht umgesetzt, ohne msvc hier nicht zu testen.
 * **Laden zur Laufzeit** (Phase D a): `Library.Load(path)` / `lib.Get(name, signatur)` ([Native code](../language/18-native-code.md)) - die Klasse `Library` steht im Prelude
@@ -1473,6 +1572,13 @@ Ein **fire-Plugin** ist ein Library-Modul, das für sich gebaut und von einem la
 Plugins (benannt nach dem Projekt bzw. der Ausgabe), alle anderen Module (core, die Imports, die Libraries des Projekts) sind die, die es braucht. Heraus kommen
 `<ausgabe>.so` (`.dll`, `.dylib`) und `<ausgabe>.fireplugin`, der Bytecode für die VM (Entscheidung 9.8; für die VM übersetzt - `#if vm` -, mit den Namen seiner
 Natives und den Schnittstellen der Module, wie die VM sie sieht).
+
+**Der eigene Scope** ([PLUGINS.md](PLUGINS.md)): das Plugin legt `fire_pl_scope` an (ein `OwnList`); was seine Initialisierer liefern (`fire_pl_static`) und ein
+unbeanspruchter Wert, der in eines seiner statischen Felder geht (`fire_pl_claim` hinter dem `SetStaticField` einer eigenen Klasse - aus einem Thread nach
+`toMainGlobals`, in einer Sektion), gehört dorthin; `fire_pl_share` nimmt ihn beim ersten `fire` in die Domäne der Globals; `fire_pl_unload`
+(`FirePlugin.unload`) zerstört ihn und setzt die statischen Felder auf `undefined` - für `lib.Unload()` (`__LibCall(8)`, `firePluginUnload`) und am Ende des
+Programms (`firePluginsEnd`, das ein Programm mit linkage "shared" nach seinem globalen Scope ruft). Ein `Library.Load` nach dem Entladen lässt `init` noch
+einmal laufen; ein zweites `Load`, während ein anderer Thread `init` laufen lässt, wartet darauf (`g_pluginIniting`).
 
 * **Das Plugin** ist ein Modul mit der Rolle einer Library (`_plugin`): es nummeriert seine Klassen ab einer Basis, ruft die anderen Module über ihre exportierten
   Namen, bedient seine eigenen Klassen selbst. Was das Programm sonst für eine Library festlegt, legt es selbst an und füllt es beim Registrieren: `fire_mb_<p>`
@@ -1558,14 +1664,21 @@ Natives und den Schnittstellen der Module, wie die VM sie sieht).
   Plugins melden ihre Quelle über `fire_dbgsrc_<p>`, das jetzt nicht mehr konstant ist - `fireRegisterPlugin` ruft `fire_dbgPlugin` (fire_debug.h), das seinen
   Quellen die nächsten Indizes nach denen des Programms gibt (`FirePlugin.nsources`/`srcFiles`/`srcHashes`/`srcMap`, `FIRE_PLUGIN_FORMAT` 5), dem Debugger das
   Ereignis `sources` schickt und auf seine Haltepunkte wartet ([Debug-Protokoll nativer Programme](NATIVE_DEBUG_PROTOCOL.md)). Die Tabellen der Funktionen und Scopes braucht die Runtime nicht zu
-  kennen: jeder Rahmen zeigt auf die seiner Funktion (`DbgFrame.fn`); die Namen der Felder seiner Klassen gibt das Plugin über `FirePlugin.dbgClass`. In der **VM**
+  kennen: jeder Rahmen zeigt auf die seiner Funktion (`DbgFrame.fn`); die Namen der Felder seiner Klassen gibt das Plugin über `FirePlugin.dbgClass`. In der **VM** (hier die C#-VM, bis M1; die VM in C
+  tut dasselbe, `vm_plugin.c`, [VM_C.md](VM_C.md#plugins))
   trägt die `.fireplugin`-Datei die Zeilentabellen ihres Codes (`Chunk.KeepLineTable`, in `DebugLocalNames` - die Form eines Chunks bleibt) und ihre eigenen
   Quellen (`PluginBytecode.Sources`); `LinkPlugin` schreibt die Quellindizes ihrer Zeilen auf die nächsten des Programms um (die Quellen ihrer Libraries auf 0) und
   meldet sie (`VM.PluginSourcesLinked`); `VmDebugTarget` hängt sie an `SourceFiles` an (`IDebugTarget.SourcesAdded`) und nimmt die Haltepunkte nach Datei in ihnen
   sofort in den laufenden `RunUntilBreakpoint` auf. spark gibt seine Haltepunkte auch nach Datei (`SetFileBreakpoints`), die Sitzung übernimmt die neuen Quellen.
   Getestet: `FIRE_TESTS_ONLY=linkage FIRE_TESTS_FILTER=plugindebug` (nativ: Haltepunkt im Programm, `sources`, Step Into in die Methode des Plugins, Scopes,
-  `this` mit dem Feld des Plugins, Haltepunkt nach Datei im Plugin, Step Out) und derselbe Plan in der VM (`FIRE_TESTS_ONLY=debugger`, "Plugins in der VM").
+  `this` mit dem Feld des Plugins, Haltepunkt nach Datei im Plugin, Step Out) und derselbe Plan in `fire`, der VM in C ("Plugin-Debug (C-VM)"; der Plan in der C#-VM, `FIRE_TESTS_ONLY=debugger`, ist mit ihr weg).
   Nicht geprüft: das Fenster von spark (die Haltepunkte im Editor in einer Datei des Plugins), Windows.
+* **Statische Felder** (22.11.2026, `FIRE_PLUGIN_FORMAT` 7): die statischen Initialisierer eines Plugins laufen in der Reihenfolge ihrer Abhängigkeiten, wie der
+  Top-Level eines Programms sie hat (`CompiledProgram.StaticInitSequence` des ganzen Programms - vorher die Sicht des Moduls, die keinen Top-Level hat: es lief die
+  Reihenfolge der Deklarationen). Was sie und das Plugin vor dem ersten `fire` in seine statischen Felder legen, teilt das erste `fire` mit den fire-Threads wie die
+  eigenen des Programms: das Plugin schreibt `fire_pl_share` (`refShare` auf jedes seiner statischen Felder, `FirePlugin.shareGlobals`), `fire_shareGlobals` des
+  Programms mit `"shared"` ruft `firePluginShareGlobals` (alle registrierten Plugins), ein Plugin, das nach dem ersten `fire` registriert wird, teilt gleich nach
+  seinem `init`. Vorher blieben Texte und Lambdas in statischen Feldern eines Plugins ungeteilt (ohne die GIL: nicht-atomare Zähler in mehreren Threads).
 * **Nur für die VM** (`NativeBuilder.WriteVmPlugin`, ohne native Bibliothek): spark lädt so die Treiber installierter Packages ([Devices](../devices/README.md), `PackageDriverAgent`).
   Das Prelude eines Imports ist die eigene Quelle des Plugins: `Linker.OwnImports` nennt den Import, seine Natives sind die des Plugins, sein Prelude wird nicht noch
   einmal eingefügt (was das Package verlangt, kommt wie sonst dazu). Die `.fireplugin`-Datei nennt seine Natives mit dem vollen Pfad der Bibliothek des Packages für die
@@ -1656,6 +1769,6 @@ Für eine eigene Seite: `toolchains` in `fire.native.json` mit `"extends": "emsc
 Die C++-Natives eines Packages ([Packages and ember](../packages/README.md), [Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md)) laufen in der VM nicht als Fehler-Stub, sondern über eine **Shared Library**: `PackageLibrary` (fire.Compiler) erzeugt einen
 Wrapper (`native/abi/fire_pkg_wrapper.hpp` + je Funktion ein Thunk), kompiliert ihn zusammen mit `fire_rt.h` (als C++, über `fire_rt_cpp.hpp`) in dem Modus `FIRE_LIBRARY` (`fatal`/`unsupported` werfen eine `FireFatalError`, statt das
 Programm zu beenden; `runDestructors` ist leer) und den Quellen des Packages für die Plattform dieses Rechners (`platformSources`) mit dem Toolchain-Aufruf von `NativeBuilder.CompilerCommand(sharedLibrary: true)`.
-Die Bibliothek exportiert die C-Schnittstelle aus `native/abi/fire_pkg_abi.h` (`fire_pkg_call` mit `fire_val`: Zahlen, Text als UTF-16, Arrays und Puffer werden kopiert). `PackageNativeBinding` (fire.Runtime) lädt sie
-(`NativeLibrary`, im gepackten Programm über den Payload) und übersetzt `Value` <-> `fire_val`. Ein Package kann fertige Bibliotheken je Runtime-Identifier mitbringen (`native.libraries`).
+Die Bibliothek exportiert die C-Schnittstelle aus `native/abi/fire_pkg_abi.h` (`fire_pkg_call` mit `fire_val`: Zahlen, Text als UTF-16, Arrays und Puffer werden kopiert). `fire`, die VM in C, lädt sie
+(`native/vm/vm_pkg.c`, im gepackten Programm aus dem Payload; bis M1 `PackageNativeBinding` der C#-VM) und übersetzt `Value` <-> `fire_val`. Ein Package kann fertige Bibliotheken je Runtime-Identifier mitbringen (`native.libraries`).
 Aufrufe in eine Bibliothek laufen unter einem Mutex (die Runtime darin ist nicht threadsicher). Nicht geprüft ist der Aufbau mit MSVC und auf macOS.

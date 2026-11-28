@@ -13,8 +13,7 @@ using Avalonia.Threading;
 using Dock.Model.Avalonia.Json;
 using Dock.Model.Controls;
 using Dock.Model.Core;
-using fire.Compiler;
-using fire.Compiler.Assembly;
+using fire.Tooling;
 using fire.Projects;
 using DockDocument = Dock.Model.Avalonia.Controls.Document;
 using DockTool = Dock.Model.Avalonia.Controls.Tool;
@@ -175,8 +174,8 @@ namespace fire.Editor
             if (ext == fire.Device.Manager.DeviceManager.PacketLog.FileExtension) return DocumentKind.PacketLog;
             if (ext == ".fxml") return DocumentKind.UiMarkup;
             if (ext == ".biscuit") return DocumentKind.Circuit;
-            if (ext == fire.Compiler.BlockModel.Extension) return DocumentKind.Blocks;
-            if (ext == fire.Compiler.MeshModel.Extension) return DocumentKind.Mesh;
+            if (ext == fire.Tooling.BlockModel.Extension) return DocumentKind.Blocks;
+            if (ext == fire.Tooling.MeshModel.Extension) return DocumentKind.Mesh;
             if (ext == ".fdata") return DocumentKind.DataModel;
             if (ImageExtensions.Contains(ext)) return DocumentKind.Image;
             if (TextExtensions.Contains(ext) || CppHighlighter.IsCppFile(path)) return DocumentKind.Text;
@@ -188,12 +187,13 @@ namespace fire.Editor
         {
             InitializeComponent();
             EditorTiming.StartWatchdog();
-            fire.Package.Manager.PackageStore.RecheckInterval = TimeSpan.FromSeconds(1);   // (the analyses ask the store for every #import: the package folders are looked at once a second)
+            fire.Projects.PackageStore.RecheckInterval = TimeSpan.FromSeconds(1);   // (the analyses ask the store for every #import: the package folders are looked at once a second)
             Opened += (_, _) =>
             {
                 UpdateRunButtons();   // (Stop is grey while nothing runs)
                 tbBuildStats.IsChecked = _settings.BuildStats;
                 tbProfile.IsChecked = _settings.Profile;
+                ShowQuickBuild();
             };
             // our caption buttons (see SparkDecorations in MainWindow.axaml): set explicitly, since the decorations do not see Window.Resources
             WindowDecorationsTheme = (Avalonia.Styling.ControlTheme)Resources["SparkDecorations"]!;
@@ -279,6 +279,7 @@ namespace fire.Editor
             ErrorsText.PointerPressed += (_, _) => RevealTool("errors");
             _errorList.ItemActivated += item => ShowLocation(item.Path, item.File, item.Line);
             _buildLog.LocationActivated += (file, line) => ShowLocation(null, file, line);
+            _output.LocationActivated += ShowTraceLocation;
 
             _session.OutputWritten += OnScriptOutput;
             // IMPORTANT: Post (non-blocking), NOT Invoke - these handlers can fire from the OWN background thread of a fire thread that is just starting/pausing while the
@@ -339,7 +340,7 @@ namespace fire.Editor
             _ = ShowWelcomeAfterSplash(!fromCommandLine && _settings.ShowWelcome);
             // the MCP server for AI tools, when the user switched it (or the assistant) on
             StartMcpServerIfWanted();
-            fire.Native.BackgroundWork.Changed += () => Dispatcher.UIThread.Post(UpdateWorkStatus);   // (packages built while nothing else shows it)
+            fire.Tooling.BackgroundWork.Changed += () => Dispatcher.UIThread.Post(UpdateWorkStatus);   // (packages built while nothing else shows it)
             UpdateWorkStatus();
             StartAssistantIfWanted();
         }
@@ -770,6 +771,18 @@ namespace fire.Editor
                 d.File == null ? defaultPath : Path.IsPathRooted(d.File) ? d.File : null);   // (a file of its own that is not a path: no path, not the document's)
 
         /// <summary>Opens the file (when it is not open yet) and puts the caret on the line: a double click in the error list or in the build log. Without a file it is the active script.</summary>
+        /// <summary>A line of a stack trace in the output (docs/spec/STACKTRACE.md): its file is relative to the folder of the program's first source - an open
+        /// document whose path ends with it, else the file next to the active document (or the project), else by its name.</summary>
+        private void ShowTraceLocation(string file, int line)
+        {
+            string tail = file.Replace('/', Path.DirectorySeparatorChar);
+            var open = _documents.FirstOrDefault(d => FullPathOf(d) is { } p && (p.EndsWith(Path.DirectorySeparatorChar + tail, StringComparison.Ordinal) || p == tail));
+            if (open != null) { ShowLocation(FullPathOf(open), null, line); return; }
+            foreach (var dir in new[] { ActiveDocument is { } a && FullPathOf(a) is { } ap ? Path.GetDirectoryName(ap) : null, Directory.GetCurrentDirectory() })
+                if (dir != null && File.Exists(Path.Combine(dir, tail))) { ShowLocation(Path.Combine(dir, tail), null, line); return; }
+            ShowLocation(null, Path.GetFileName(tail), line);
+        }
+
         private void ShowLocation(string? path, string? file, int line)
         {
             OpenDocument? doc = null;
@@ -931,6 +944,7 @@ namespace fire.Editor
         private void OnDocumentClosed(OpenDocument doc)
         {
             doc.Script?.CancelChecks();
+            if (doc.Script != null) ServeDocuments.Close(ServeDocuments.PathOf(doc.Script.FilePath, doc.Script));   // (forge serve forgets its copy)
             OnScriptClosed(doc);
             if (ReferenceEquals(_highlightedDoc, doc)) _highlightedDoc = null;
             doc.Trace?.Detach();
@@ -1115,11 +1129,12 @@ namespace fire.Editor
         public void OnStandardPackagesReady(bool changed = false)
         {
             Setup.SetupSteps.StartupInstalled.Set();   // (the package step of the setup wizard waits for it)
+            // (a design view that could not draw while the packages were missing draws now - after a change every one)
+            Dispatcher.UIThread.Post(() => { foreach (var doc in _documents) doc.Design?.PackagesInstalled(changed); });
             if (changed)
                 Dispatcher.UIThread.Post(() =>
                 {
                     LiveDiagnostics.Invalidate();
-                    ScriptSymbolIndex.ForgetImports();
                     foreach (var doc in _documents) doc.Script?.Revalidate();
                     ScheduleAllProjectChecks(TimeSpan.FromSeconds(1));
                 });

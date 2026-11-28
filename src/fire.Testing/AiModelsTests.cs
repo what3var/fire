@@ -1,8 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
-using fire.Compiler;
-using fire.Runtime;
-using fire.Values;
+using fire.Tooling;
 
 /// <summary>The package ai.models (docs/ai/models.md) without the internet: the catalog, the folder (FIRE_MODELS), the choice, and the installer against a small
 /// HTTP server of C# as the mirror - a download that goes on from a ".part" file (Range), the SHA-256 check, a wrong file that is removed.</summary>
@@ -18,11 +16,8 @@ static class AiModelsTests
 
     private static string Vm(string source)
     {
-        var lines = new List<string>();
-        var session = RuntimeSession.Build(new[] { source }, VmExecutionMode.Release, args => { lines.Add(args[0].ToString()!); return Value.MakeUndefined(); });
-        session.Run();
-        Value.SingleFloats = false; Value.Ints32 = false; Value.Ints16 = false;
-        return string.Join("\n", lines);
+        // (in the VM in C: docs/ROADMAP_C_PORT.md, M1)
+        return CVmTest.Output(source, ended: false);
     }
 
     public static void Run()

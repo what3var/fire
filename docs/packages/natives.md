@@ -5,8 +5,8 @@ protocol stack or a fast algorithm. You write the C++ **once**; the compiler use
 
 | engine | what happens to your C++ |
 |---|---|
-| native build (`fire.Compiler build --engine native`, any target: Linux, Windows, macOS, ESP32, FreeRTOS, ...) | the program is generated as C (`fire_program.c`); the text of your source files is put into its natives, a C++ file next to it (`fire_natives.cpp`), and the program calls each of your functions through a small C function that the generator writes there; both are linked into one program |
-| virtual machine (`fire.Compiler run`, the editor, a packed standalone program) | the compiler builds your sources into a **shared library** (`.dll`, `.so`, `.dylib`) for the machine, with a generated wrapper that exports a small C interface (`native/abi/fire_pkg_abi.h`); the VM loads it and calls it |
+| native build (`forge build --engine native`, any target: Linux, Windows, macOS, ESP32, FreeRTOS, ...) | the program is generated as C (`fire_program.c`); the text of your source files is put into its natives, a C++ file next to it (`fire_natives.cpp`), and the program calls each of your functions through a small C function that the generator writes there; both are linked into one program |
+| virtual machine (`forge run`, the editor, a packed standalone program) | the compiler builds your sources into a **shared library** (`.dll`, `.so`, `.dylib`) for the machine, with a generated wrapper that exports a small C interface (`native/abi/fire_pkg_abi.h`); the VM loads it and calls it |
 
 So the C# VM never needs to know your functions: it only knows the C ABI, and the wrapper is generated for you.
 
@@ -210,7 +210,7 @@ class SensorKit {
   `fire_strandAttach()` before and `fire_strandDetach()` at its end (a native build without the GIL keeps the state of a strand in a structure the thread
   has to have, docs/ROADMAP_TASKS.md step 2). A thread that only computes, waits or talks to the system needs neither.
 * `host: true` (per function): in the virtual machine the host runs the function itself instead of the library. It is for what the C ABI cannot carry or what must not run inside a library:
-  a wait that has to be abortable (`Sleep`), or a function that needs the unit of a value. The VM looks the function up by name in its own table (`fire.Runtime.HostNatives`), so this is for the
+  a wait that has to be abortable (`Sleep`), or a function that needs the unit of a value. The VM looks the function up by name in its own table (`native/vm/vm_natives.c`), so this is for the
   standard packages; in a native build the `cpp` function is used as always.
 * Then: `ember forge sensorkit.json`, `ember install build\sensorkit-1.0.0.fpk`, and in a script `#import "sensorkit"`.
 
@@ -341,6 +341,13 @@ word buffers as `FIRE_WORDS` and words as `FIRE_WORD`).
     "headers": [ "native/sensor_select.h", "native/sensor_linux.h", "native/sensor_mac.h", "native/sensor_common.h" ]
   }
   ```
+* **Units: C files compiled on their own** (forge in C only). `native.units` lists C files that are **not** put into the program's file: each is compiled as
+  a translation unit of its own (with the C compiler and options of the build, without warnings) and linked into the program - and into the library of the
+  package for the VM (position-independent, with hidden symbols). Its macros, `static` functions and system headers stay in it; what the bridge calls must
+  be an external function with a name of its own. The build defines `FIRE_PKG_UNITS_<IMPORT>` (upper case) for the program, so a bridge can tell that the
+  unit is there (a forge that does not know `units` leaves it out). The package forge is the example: `"units": [ "native/libforge.c" ]` - the whole
+  compiler as one C file (`forge amalgamate`, [forge](forge.md)). With the linkages `static` and `shared` the unit is compiled once with the library of the
+  package's module (kept in the cache) and linked into it; a plugin uses the unit of its host program. Not with Open Watcom and `custom` (the build says so).
 * **Using the platform layer of another package**: `native.uses` names imports whose `platformSources` this package needs as well - the layer of the other package
   is put before the own sources (its include guards keep it to one copy when both packages are imported). `graphics` reads its fonts and images through the file system of `io`:
 
@@ -424,7 +431,7 @@ int fire_pkg_function_arity(int index);
 int fire_pkg_call(int index, const fire_val* args, int argc, fire_val* result, char* error, int errorSize);   /* 0 = ok */
 ```
 
-A **packed standalone program** (`fire.Compiler build`, the VM inside) carries the libraries of its packages in its payload and unpacks them when it starts - on every operating system, the same way as the
+A **packed standalone program** (`forge build`, the VM inside) carries the libraries of its packages in its payload and unpacks them when it starts - on every operating system, the same way as the
 libraries of the built-in bridges (graphics and windows, serial ports). A program is packed for the machine that packs it: pack on the system you want to run it on, or build natively
 (`--engine native`), which needs no libraries at all.
 
@@ -451,7 +458,7 @@ them: `forge build`/`forge test` and spark's Build, Run and Debug the Build one,
 for Publish when they are there, else the first one found (Build: tcc, gcc, clang, msvc; Publish: gcc, clang/msvc, tcc). A file of an older fire without the two fields:
 its toolchain is the choice for both. When the Build compiler is TinyCC by that choice and the program has natives in C++, the build takes the next compiler that
 compiles C++ and says so in one line of the log ("TinyCC compiles only C and the program has natives in C++ (gui): built with gcc instead."); a toolchain the project
-names is not replaced - then the build reports that it compiles only C. The natives of packages for the virtual machine are compiled with the machine's toolchain as before.
+names is not replaced - then the build reports that it compiles only C. The natives of packages for the virtual machine (and its library of graphics and windows) are compiled optimised, because every VM program runs them as machine code: with the machine's toolchain, unless that is TinyCC - then with the compiler for Publish, else with any optimising one found (gcc, clang, msvc); TinyCC only when there is nothing else (`PackageLibrary.OptimizingToolchain`).
 
 When there is none, nothing fails silently - the user is told *why* a compiler is needed ("The package 'x' contains native code (C++) ..." or "A native build translates the program to
 C++ ...") and offered:
@@ -472,4 +479,4 @@ On Linux and macOS the toolchain has to come from the package manager (`g++`/`cl
 2b. Byte arguments go through `bytesArg` (read) or `bufferArg` (filled) - never `bufOf` unchecked (section 2, "Bytes as arguments").
 3. The prelude wraps the natives; the natives are called by their package names.
 4. Code for one system lives in `platformSources` or behind `FIRE_TARGET_*` / `FIRE_HAL_*`.
-5. Try both engines: `fire.Compiler run script.fire` (VM, library) and `fire.Compiler build script.fire --engine native -t linux`.
+5. Try both engines: `forge run script.fire` (VM, library) and `forge build script.fire --engine native -t linux`.

@@ -8,10 +8,8 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
-using fire.Compiler;
+using fire.Tooling;
 using fire.Projects;
-using fire.Utilities;
-
 namespace fire.Editor
 {
     // Build settings, native build, package manager, toolchain questions.
@@ -32,7 +30,7 @@ namespace fire.Editor
             }
 
             var buildSettings = new AssemblyInfoDialog();
-            var model = Linker.ExtractAssemblyInfo(new[] { script.GetText() }, basePath: script.BaseDirectory);
+            var model = AssemblyInfo.FromSource(script.GetText());   // (the directives of the text; the build takes what forge reads)
             buildSettings.DataContext = model;
 
             if (await buildSettings.ShowDialog<bool?>(this) != true) return;
@@ -43,12 +41,12 @@ namespace fire.Editor
                 ("noconsole", model.Subsystem == SubsystemType.GUI ? "" : null),
             };
 
-            if (model.ExecutionMode == Runtime.VmExecutionMode.Debug)
+            if (model.ExecutionMode == VmExecutionMode.Debug)
             {
                 directives.Add(("debug", ""));
                 directives.Add(("performance", null));
             }
-            else if (model.ExecutionMode == Runtime.VmExecutionMode.Performance)
+            else if (model.ExecutionMode == VmExecutionMode.Performance)
             {
                 directives.Add(("debug", null));
                 directives.Add(("performance", ""));
@@ -131,16 +129,16 @@ namespace fire.Editor
 
         /// <summary>The native build configuration that applies to `project` (null: the project of the active document, else the active script) - the nearest fire.native.json, else the
         /// defaults - and where it is saved.</summary>
-        private fire.Native.NativeConfig LoadNativeConfig(out string savePath, LoadedProject? project = null)
+        private fire.Tooling.NativeConfig LoadNativeConfig(out string savePath, LoadedProject? project = null)
         {
             string? file = (project ?? ContextProject())?.FilePath ?? ActiveScript?.FilePath;
             if (file == null)
             {
-                savePath = Path.Combine(Directory.GetCurrentDirectory(), fire.Native.NativeConfig.FileName);
-                return new fire.Native.NativeConfig();
+                savePath = Path.Combine(Directory.GetCurrentDirectory(), fire.Tooling.NativeConfig.FileName);
+                return new fire.Tooling.NativeConfig();
             }
-            var config = fire.Native.NativeConfig.FindFor(file);
-            savePath = config.Path ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, fire.Native.NativeConfig.FileName);
+            var config = fire.Tooling.NativeConfig.FindFor(file);
+            savePath = config.Path ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, fire.Tooling.NativeConfig.FileName);
             return config;
         }
 
@@ -163,10 +161,10 @@ namespace fire.Editor
         /// remembered for the whole machine (the natives of packages are compiled with it, too).</summary>
         private async Task<bool> ShowNativeBuildSettings(bool toolchainPage, Window? owner = null)
         {
-            fire.Native.NativeConfig config;
+            fire.Tooling.NativeConfig config;
             string savePath;
             try { config = LoadNativeConfig(out savePath); }
-            catch (fire.Native.NativeConfigException ex) { await Dialogs.Message(owner ?? this, ex.Message, "Toolchain Settings"); return false; }
+            catch (fire.Tooling.NativeConfigException ex) { await Dialogs.Message(owner ?? this, ex.Message, "Toolchain Settings"); return false; }
             var dialog = new NativeBuildDialog(config, savePath, _settings.IdfPath);
             if (toolchainPage) dialog.SelectToolchainTab();
             if (await dialog.ShowDialog<bool?>(owner ?? this) != true) return false;
@@ -178,8 +176,8 @@ namespace fire.Editor
             try
             {
                 var chosen = dialog.Result.ResolveToolchain(dialog.Result.ResolveTarget());
-                if (chosen.EffectiveKind is not ("files" or "custom") && fire.Native.ToolchainDetector.Find(chosen) is { } compilerPath)
-                    fire.Native.ToolchainSetup.SaveMachineToolchain(new fire.Native.ToolchainDef { Extends = chosen.EffectiveKind, Kind = chosen.EffectiveKind, Compiler = compilerPath, Std = chosen.Std, Optimization = chosen.Optimization, Args = chosen.Args });
+                if (chosen.EffectiveKind is not ("files" or "custom") && fire.Tooling.ToolchainDetector.Find(chosen) is { } compilerPath)
+                    fire.Tooling.ToolchainSetup.SaveMachineToolchain(new fire.Tooling.ToolchainDef { Extends = chosen.EffectiveKind, Kind = chosen.EffectiveKind, Compiler = compilerPath, Std = chosen.Std, Optimization = chosen.Optimization, Args = chosen.Args });
                 dialog.Result.Save(savePath);
                 RefreshTargetCombo();
                 foreach (var doc in _documents) doc.Script?.InvalidateConditionalSymbols();   // the `#if` branches that are greyed out depend on the engine, the target and the defines
@@ -211,20 +209,20 @@ namespace fire.Editor
         /// answers are given on the interface thread. The text says why a toolchain is needed, so that a download or a compiler is no surprise.</summary>
         private void RegisterToolchainPrompts()
         {
-            fire.Native.ToolchainProvider.Ask = request => OnUiThread(async () =>
+            fire.Tooling.ToolchainProvider.Ask = request => OnUiThread(async () =>
             {
                 var dialog = new ToolchainPromptDialog(request);
                 await dialog.ShowDialog(this);
                 return dialog.Choice;
             });
-            fire.Native.ToolchainProvider.ChangeToolchain = () => OnUiThread(() => ShowNativeBuildSettings(toolchainPage: true));
-            fire.Native.ToolchainProvider.RunInstall = work => OnUiThread(async () =>
+            fire.Tooling.ToolchainProvider.ChangeToolchain = () => OnUiThread(() => ShowNativeBuildSettings(toolchainPage: true));
+            fire.Tooling.ToolchainProvider.RunInstall = work => OnUiThread(async () =>
             {
                 var dialog = new ToolchainProgressDialog(work);
                 await dialog.ShowDialog(this);
                 return dialog.Succeeded;
             });
-            fire.Native.ToolchainProvider.Log = message => Dispatcher.UIThread.Post(() => { UpdateStatus(message); _buildLog.AppendLine(message); });
+            fire.Tooling.ToolchainProvider.Log = message => Dispatcher.UIThread.Post(() => { UpdateStatus(message); _buildLog.AppendLine(message); });
         }
 
         // -----------------------------------------------------------
@@ -242,12 +240,12 @@ namespace fire.Editor
             _updatingTargetUi = true;
             try
             {
-                fire.Native.NativeConfig config;
+                fire.Tooling.NativeConfig config;
                 try { config = LoadNativeConfig(out _); }
-                catch (fire.Native.NativeConfigException) { config = new fire.Native.NativeConfig(); }
+                catch (fire.Tooling.NativeConfigException) { config = new fire.Tooling.NativeConfig(); }
                 string defaultName;
                 try { defaultName = config.ResolveTarget(ProjectTargetSetting()).Name; }
-                catch (fire.Native.NativeConfigException) { defaultName = "?"; }
+                catch (fire.Tooling.NativeConfigException) { defaultName = "?"; }
                 var items = new List<ComboBoxItem> { new() { Content = $"Default ({TargetTitle(config, defaultName)})", Tag = "" } };
                 items.AddRange(TargetTreeItems(config));
                 cmbTarget.ItemsSource = items;
@@ -259,10 +257,10 @@ namespace fire.Editor
 
         /// <summary>The targets as a tree: a heading per group (OS, Native, Embedded; not selectable), under it the targets with their display names (the name of a target
         /// as its tooltip). Tag: the name of the target (null for a heading).</summary>
-        internal static IEnumerable<ComboBoxItem> TargetTreeItems(fire.Native.NativeConfig config)
+        internal static IEnumerable<ComboBoxItem> TargetTreeItems(fire.Tooling.NativeConfig config)
         {
             var targets = config.TargetProfiles.ToList();
-            foreach (var group in new[] { (fire.Runtime.TargetCategory.Os, "OS"), (fire.Runtime.TargetCategory.Native, "Native"), (fire.Runtime.TargetCategory.Embedded, "Embedded") })
+            foreach (var group in new[] { (fire.Tooling.TargetCategory.Os, "OS"), (fire.Tooling.TargetCategory.Native, "Native"), (fire.Tooling.TargetCategory.Embedded, "Embedded") })
             {
                 var members = targets.Where(t => t.Category == group.Item1).ToList();
                 if (members.Count == 0) continue;
@@ -277,10 +275,10 @@ namespace fire.Editor
         }
 
         /// <summary>The display name of a target (its name when it has none or is unknown).</summary>
-        internal static string TargetTitle(fire.Native.NativeConfig config, string name)
+        internal static string TargetTitle(fire.Tooling.NativeConfig config, string name)
         {
             try { return config.ResolveTarget(name).Title; }
-            catch (fire.Native.NativeConfigException) { return name; }
+            catch (fire.Tooling.NativeConfigException) { return name; }
         }
 
         /// <summary>The target that the settings of the project of the active file name (null: none).</summary>
@@ -343,16 +341,16 @@ namespace fire.Editor
                 return;
             }
             else script = active;
-            fire.Native.NativeConfig config;
-            fire.Runtime.TargetProfile target;
-            fire.Native.ToolchainDef toolchain;
+            fire.Tooling.NativeConfig config;
+            fire.Tooling.TargetProfile target;
+            fire.Tooling.ToolchainDef toolchain;
             try
             {
                 config = LoadNativeConfig(out _, project);
                 target = config.ResolveTarget(_nativeTargetChoice ?? plan?.Settings.Target);   // the tool strip goes before the settings of the project, which go before the configuration file
-                toolchain = config.ResolveToolchain(target, plan?.Settings.Toolchain, fire.Native.ToolchainPurpose.Build);
+                toolchain = config.ResolveToolchain(target, plan?.Settings.Toolchain, fire.Tooling.ToolchainPurpose.Build);
             }
-            catch (fire.Native.NativeConfigException ex)
+            catch (fire.Tooling.NativeConfigException ex)
             {
                 await Dialogs.Message(this, ex.Message, "Build Native");
                 return;
@@ -376,14 +374,12 @@ namespace fire.Editor
             else
             {
                 // (the extension of the target - `.exe` also for Windows 3.x and DOS; a program for this machine on Windows has one too)
-                string extension = target.ProgramExtension.Length > 0 ? target.ProgramExtension : OperatingSystem.IsWindows() && target.Name == fire.Runtime.TargetProfile.Host.Name ? ".exe" : "";
+                string extension = target.ProgramExtension.Length > 0 ? target.ProgramExtension : OperatingSystem.IsWindows() && target.Name == fire.Tooling.TargetProfile.Host.Name ? ".exe" : "";
                 var path = await PickSavePath("Build Native", "program" + extension, extension.TrimStart('.'));
                 if (path == null) return;
                 output = path;
             }
 
-            IReadOnlyList<string> sources = plan != null ? plan.SourceTexts : new[] { script!.GetText() };
-            string? baseDirectory = script?.BaseDirectory;
             var mode = _session.ExecutionMode;
             string what = $"{(plan != null ? plan.Name : script!.FilePath != null ? Path.GetFileName(script.FilePath) : "script")} for {target.Name} ({toolchain.EffectiveKind})";
             UpdateStatus($"Building {what}...");
@@ -393,12 +389,19 @@ namespace fire.Editor
             string? defaultPath = plan != null ? null : FullPathOf(ActiveDocument);
             if (BuildRunning()) return;   // (one may have started while the folder or file was asked for)
             var job = BeginBuildJob(what);
-            NativeBuildResult result;
+            // forge builds it (the same configuration, target and mode; the text of the editor as overlays): `forge build ... --engine native --report json`
+            var overlays = OverlaysOfOpenDocuments();
+            var args = new List<string> { "build" };
+            args.AddRange(project != null ? ForgeProjectArgs(project) : new List<string> { ForgeScriptSource(ActiveDocument!, overlays) });
+            args.AddRange(new[] { "--engine", "native", "-t", target.Name, "-m", ForgeMode(mode), "-o", output });
+            if (config.Path != null) args.AddRange(new[] { "--config", config.Path });
+            if (_settings.BuildStats) args.Add("--stats");   // (the Statistics switch: the report next to the program, shown below)
+            AddQuickBuild(args);
+            ForgeOutcome result;
             try
             {
-                config.Stats = _settings.BuildStats;   // (the Statistics switch: the report next to the program, shown below)
-                result = await Task.Run(() =>
-                    fire.Compiler.NativeBuilder.BuildSafe(sources, config, target, toolchain, output, mode, null, false, baseDirectory, null, plan, job.Monitor));
+                await EnsureToolchainAsync(toolchain);
+                result = await RunForgeAsync(job, args, overlays);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
             {
@@ -406,26 +409,55 @@ namespace fire.Editor
                 UpdateStatus("The native build failed: " + ex.Message);
                 return;
             }
-            // what the tools said (the C++ compiler with its stdout and stderr), then the errors and warnings of the fire compiler
-            AppendBuildResultLog(job, result.Log);
+            job.Feed.Drain();
             if (result.Cancelled)
             {
                 EndBuildJob(job, BuildOutcome.Cancelled);
                 return;
             }
-            FinishBuild("Build", result.Ok, result.Diagnostics ?? Array.Empty<Diagnostic>(), defaultFile, defaultPath);
-            if (result.Ok)
+            // what the tools said (the C compiler with its stdout and stderr) is in the log already; then the errors and warnings of the fire compiler
+            FinishBuild("Build", result.Ok, ForgeDiagnostics(result, overlays), defaultFile, defaultPath);
+            if (result.Ok && result.Output("program", "folder") is { } built)
             {
                 EndBuildJob(job, BuildOutcome.Succeeded);
-                CopyContentNextTo(plan, result.Output);
-                UpdateStatus($"Built {result.Output} (native, {target.Name}).");
-                if (_settings.BuildStats && result.Output is { } built) ShowBuildStats(built + ".stats.json");
+                UpdateStatus($"Built {built} (native, {target.Name}{QuickBuildNote}).");
+                if (_settings.BuildStats) ShowBuildStats(built + ".stats.json");
                 return;
             }
             EndBuildJob(job, BuildOutcome.Failed, BuildErrorText(result));
             UpdateStatus("The native build failed.");
-            if (!FailureShown(job)) await Dialogs.Message(this, result.Log, "Build Native");
+            if (!FailureShown(job)) await Dialogs.Message(this, BuildErrorText(result), "Build Native");
         }
+
+        /// <summary>The hare of the build tool strip (and Run > Quick Build): every native build and publish spark starts is a quick build for tests (`forge --quick`; kept in
+        /// the settings of spark). It glows while it is on - a quick build is no release.</summary>
+        private void QuickBuild_Click(object? sender, RoutedEventArgs e)
+        {
+            _settings.QuickBuild = !_settings.QuickBuild;
+            _settings.Save();
+            ShowQuickBuild();
+            UpdateStatus(_settings.QuickBuild
+                ? $"Quick builds for tests: native builds and publishes with -O{_settings.QuickBuildLevel}, the program in units built side by side - not for releases."
+                : "Normal builds: native builds and publishes with the toolchain's optimisation.");
+        }
+
+        /// <summary>The hare and the menu item as the setting is.</summary>
+        private void ShowQuickBuild()
+        {
+            tbQuickBuild.IconData ??= ToolIcons.Geometry("Hare");
+            tbQuickBuild.IsChecked = _settings.QuickBuild;
+            mnuQuickBuild.IsChecked = _settings.QuickBuild;
+            mnuQuickBuild.Header = $"_Quick Build (for tests: -O{(_settings.QuickBuildLevel == 1 ? 1 : 0)}, split)";
+        }
+
+        /// <summary>`--quick` (with the level of Tools > Options > Compilers) when the hare is on: for forge build (native) and forge publish.</summary>
+        private void AddQuickBuild(List<string> args)
+        {
+            if (_settings.QuickBuild) args.Add(_settings.QuickBuildLevel == 1 ? "--quick=1" : "--quick");
+        }
+
+        /// <summary>", Schnellbuild -O0" in the status of a build while the hare is on.</summary>
+        private string QuickBuildNote => _settings.QuickBuild ? $", Schnellbuild -O{_settings.QuickBuildLevel}" : "";
 
         /// <summary>The Statistics switch of the build tool strip: native builds write their statistics and show them in a tab (kept in the settings of spark).</summary>
         private void BuildStats_Click(object? sender, RoutedEventArgs e)
@@ -471,11 +503,59 @@ namespace fire.Editor
             output ??= await PickSavePath("Build virtual", "program" + (windows ? ".exe" : ""), windows ? "exe" : "");
             if (output == null) return;
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
-            if (await CompileAndPrepareAsync(output) && project != null)
+            await BuildVirtualAsync(project, output);
+        }
+
+        /// <summary>Build virtual through forge: `forge build ... --engine vm -o output` - the project (its files and libraries, the files with the build action Copy next to the
+        /// program) or the active script, with the text of the editor.</summary>
+        private async Task BuildVirtualAsync(LoadedProject? project, string output)
+        {
+            if (BuildRunning()) return;
+            var doc = ActiveDocument;
+            if (project != null)
             {
-                try { CopyContentNextTo(CreatePlan(project), output); }
-                catch (Exception ex) when (ex is ProjectException or IOException or UnauthorizedAccessException) { _buildLog.AppendLine($"{project.Name}: warning: {ex.Message}"); }
+                var plan = CreatePlan(project);
+                if (!plan.IsValid)
+                {
+                    UpdateStatus($"The project {project.Name} has problems: {plan.Errors[0]}");
+                    await Dialogs.Message(this, string.Join(Environment.NewLine, plan.Errors), "Project problems");
+                    return;
+                }
             }
+            else if (doc?.Script == null)
+            {
+                UpdateStatus(doc == null ? "No document is open." : "The active document is not a script - select a script tab to build.");
+                return;
+            }
+            string what = $"{project?.Name ?? doc!.DisplayName} (virtual, {RunModeName})";
+            UpdateStatus($"Building {what}...");
+            BeginBuildLog(what);
+            RevealTool("buildlog");
+            var job = BeginBuildJob(what);
+            var overlays = OverlaysOfOpenDocuments();
+            var args = new List<string> { "build" };
+            args.AddRange(project != null ? ForgeProjectArgs(project) : new List<string> { ForgeScriptSource(doc!, overlays) });
+            args.AddRange(new[] { "--engine", "vm", "-m", ForgeMode(_session.ExecutionMode), "-o", output });
+            ForgeOutcome result;
+            try { result = await RunForgeAsync(job, args, overlays); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                EndBuildJob(job, BuildOutcome.Failed, ex.Message);
+                UpdateStatus("Build virtual failed: " + ex.Message);
+                return;
+            }
+            job.Feed.Drain();
+            if (result.Cancelled) { EndBuildJob(job, BuildOutcome.Cancelled); return; }
+            FinishBuild("Build virtual", result.Ok, ForgeDiagnostics(result, overlays), project != null ? null : doc?.DisplayName, project != null ? null : FullPathOf(doc));
+            if (result.Ok)
+            {
+                EndBuildJob(job, BuildOutcome.Succeeded);
+                UpdateStatus($"Built {result.Output("program") ?? output} (virtual, {RunModeName}).");
+                return;
+            }
+            EndBuildJob(job, BuildOutcome.Failed, BuildErrorText(result));
+            UpdateStatus("Build virtual failed (see the build log and the error list).");
+            if (!FailureShown(job) && !_quietCompile) await Dialogs.Message(this, BuildErrorText(result), "Build virtual");
         }
     }
 }

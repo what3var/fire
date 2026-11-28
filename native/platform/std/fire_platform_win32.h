@@ -16,12 +16,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include "fire_platform_win32_tcc.h"   /* (TinyCC: the Vista locks and condition variables its XP headers lack) */
 #include "fire_platform_c.h"
 
 #if defined(FIRE_THREADS) && defined(__TINYC__) && !defined(FIRE_TLS_STRUCT)
 /* TinyCC has no thread-local storage. A build without the GIL (then tasks) keeps the few pointers that must be per thread in slots on a TLS index of
  * Windows (FIRE_TLS_EMULATED, FIRE_TLS_SLOT); a build with the GIL hangs the whole state of a thread on one (FIRE_TLS_STRUCT, fire_tl()). */
-static DWORD fire_tlsSlot = TLS_OUT_OF_INDEXES, fire_tlsSlotsIndex = TLS_OUT_OF_INDEXES;
+FIRE_ONCE DWORD fire_tlsSlot FIRE_ONCE_INIT(TLS_OUT_OF_INDEXES);
+FIRE_ONCE DWORD fire_tlsSlotsIndex FIRE_ONCE_INIT(TLS_OUT_OF_INDEXES);
 static inline DWORD fire_tlsIndexOf(DWORD* index) {
     if (*index == TLS_OUT_OF_INDEXES) {
         DWORD slot = TlsAlloc();
@@ -38,11 +40,29 @@ static inline FireTlsSlots* fire_tlsSlots(void) {
     return s;
 }
 #define FIRE_TLS_SLOT(i) (fire_tlsSlots()->v[i])
-#if !defined(FIRE_GIL) && !defined(FIRE_DEBUG) && !defined(FIRE_MODULES) && !defined(FIRE_DLL) && (defined(__x86_64__) || defined(__i386__))
+#if !defined(FIRE_GIL) && !defined(FIRE_DLL) && (defined(__x86_64__) || defined(__i386__))
 #define FIRE_TLS_EMULATED 1
 #else
 #define FIRE_TLS_STRUCT 1
 #endif
+#elif defined(FIRE_THREADS) && defined(FIRE_DLL) && !defined(FIRE_GIL) && !defined(FIRE_TLS_VARS) && !defined(FIRE_NO_TASKS)
+/* Linkage "shared" (FIRE_DLL) without the GIL: tasks, whose state is per task (FIRE_TASK_STATE). The few pointers that must be per system thread - the running
+ * task, the worker, the worker's own coroutine (fire_rt.h, fire_coro.h) - are slots of ONE block per thread that the runtime DLL keeps (a DLL cannot import
+ * thread-local variables, and a variable of every DLL would be another one: a task that one DLL's code switched away from would be resumed with the pointers of
+ * another): FIRE_TLS_EMULATED as with TinyCC, the slots from the runtime DLL (fire_dllSlots, exported). */
+typedef struct FireTlsSlots { void* v[8]; } FireTlsSlots;
+#ifdef __cplusplus
+extern "C"   /* (the natives in C++ of a module call the runtime DLL's function too) */
+#endif
+#ifdef FIRE_DLL_RUNTIME
+__declspec(dllexport)
+#else
+__declspec(dllimport)
+#endif
+FireTlsSlots* fire_dllSlots(void);
+#define FIRE_TLS_SLOT(i) (fire_dllSlots()->v[i])
+#define FIRE_TLS_EMULATED 1
+#define FIRE_TLS_DLL 1
 #endif
 
 static inline int64_t fire_plat_nowMs(void) {
@@ -136,13 +156,12 @@ static inline wchar_t* fire_plat_toWide(const char* utf8) {
 
 /* The arguments without the program's name, split from the command line by the rules of the C runtime (quotes, backslashes before quotes). `main`'s argv
  * is in the ANSI code page, the command line is not. */
-static inline void fire_plat_eachArg(int argc, char** argv, void (*fn)(const char* utf8, void* ctx), void* ctx) {
+static inline void fire_plat_eachCommandLineArg(void (*fn)(const char* utf8, void* ctx), void* ctx) {
     const wchar_t* p = GetCommandLineW();
     size_t len = wcslen(p);
     wchar_t* arg = (wchar_t*)malloc(sizeof(wchar_t) * (len + 1));
     char* utf8 = (char*)malloc(len * 4 + 4);
     int index = 0;
-    (void)argc; (void)argv;
     if (arg == NULL || utf8 == NULL) { free(arg); free(utf8); return; }
     while (*p) {
         size_t n = 0;
@@ -179,6 +198,18 @@ static inline void fire_plat_eachArg(int argc, char** argv, void (*fn)(const cha
     free(arg);
     free(utf8);
 }
+#if defined(FIRE_ARGS_UTF8)
+/* The entry point handed over UTF-8 arguments it split from the wide command line itself (the VM: `fire run x.fbc a` gives the program only `a`, fire.c). */
+static inline void fire_plat_eachArg(int argc, char** argv, void (*fn)(const char* utf8, void* ctx), void* ctx) {
+    int i;
+    for (i = 1; i < argc && argv != NULL; i++) fn(argv[i], ctx);
+}
+#else
+static inline void fire_plat_eachArg(int argc, char** argv, void (*fn)(const char* utf8, void* ctx), void* ctx) {
+    (void)argc; (void)argv;
+    fire_plat_eachCommandLineArg(fn, ctx);
+}
+#endif
 
 static inline int fire_plat_programPath(char* out, size_t cap) {
     wchar_t buf[4096];
@@ -274,8 +305,11 @@ static inline void fire_plat_envEach(void (*fn)(const char* name, size_t nameLen
 static inline void* fire_plat_dlopen(const char* path) {
     wchar_t* wide = fire_plat_toWide(path);
     HMODULE h;
+    wchar_t* c;
     if (wide == NULL) return NULL;
-    h = LoadLibraryW(wide);
+    for (c = wide; *c; c++) if (*c == L'/') *c = L'\\';   /* (LoadLibrary wants backslashes) */
+    /* a full path: what the DLL needs is looked for next to it first (a package's DLL with the DLLs it brings; undefined for a relative one) */
+    h = ((wide[0] && wide[1] == L':' && wide[2] == L'\\') || (wide[0] == L'\\' && wide[1] == L'\\')) ? LoadLibraryExW(wide, NULL, LOAD_WITH_ALTERED_SEARCH_PATH) : LoadLibraryW(wide);
     free(wide);
     return (void*)h;
 }

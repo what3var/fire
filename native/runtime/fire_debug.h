@@ -6,6 +6,14 @@
  * decides whether the thread stops there (breakpoint, step, pause), exactly like the stepping loops of the VM. A stopped thread waits (without the GIL) until
  * the debugger lets it go on.
  *
+ * Without the GIL (FIRE_NO_GIL - a debug build runs its threads side by side like a release build): the commands that read values (`scopes`, `this`,
+ * `globals`, `expand`) are not answered by the agent but by a stopped thread itself (as `set` always was, a DbgTask): it takes its own locks again - the
+ * main program its domain, a fire thread the read side of the shared domain (strandAcquire) - writes the answer and lets go of them. What it shows are its
+ * own values (no other strand reaches them: ownership) and the main program's globals under the lock of the globals, so the others run on meanwhile and
+ * nothing is read while another strand writes it. `globals` and a global's `expand` are answered by the main program when it stands, else by another thread
+ * that stands; while every thread runs they are refused ("the program is running") - with the GIL the agent read them between two lines of the others.
+ * The profiler's table has a lock of its own then.
+ *
  * The agent (FIRE_DEBUG_AGENT: the desktop - posix, windows -, FreeRTOS and ESP32) is a thread (a task) of its own that talks to spark: over TCP on the
  * desktop, framed over the console UART on an ESP32, framed over stdio for tests and FreeRTOS boards (see "the transport" below), one JSON message per line. It never runs
  * fire code to show a value (no ToString()), never touches a reference count and never allocates on the fire heap; what changes the program (`set`) is done by
@@ -65,6 +73,11 @@ FIRE_RT_FN void fire_dbgStart(const DbgProgram* program);
 #ifdef FIRE_MODULES
 FIRE_RT_FN void fire_dbgPlugin(const FirePlugin* p);
 #endif
+#ifdef FIRE_VM
+/* The VM in C (native/vm/vm_plugin.c): a fire plugin's bytecode is linked, its `n` sources got the indexes from `first` on - the debugger hears of them (event
+ * `sources`, like fire_dbgPlugin) and the thread waits for its breakpoints. */
+FIRE_RT_FN void fire_dbgVmSources(const char* plugin, int32_t first, uint32_t n, const char* const* files, const char* const* hashes);
+#endif
 
 FIRE_FN void fire_dbgEnter(DbgFrame* f, const DbgFunc* fn, int hidden) {
     DbgFrame* prev = g_dbgTop;
@@ -103,6 +116,9 @@ void fire_dbgRet(DbgFrame* caller) { (void)caller; }
 void fire_dbgStart(const DbgProgram* program) { (void)program; }
 #ifdef FIRE_MODULES
 void fire_dbgPlugin(const FirePlugin* p) { (void)p; }
+#endif
+#ifdef FIRE_VM
+void fire_dbgVmSources(const char* plugin, int32_t first, uint32_t n, const char* const* files, const char* const* hashes) { (void)plugin; (void)first; (void)n; (void)files; (void)hashes; }
 #endif
 void fire_dbgExited(int code) { (void)code; }
 int fire_dbgUnhandled(Value exception) { (void)exception; return 0; }
@@ -431,6 +447,7 @@ struct DbgTask {
     const char* literal;
     DbgBuf* out;                /* the answer (a value, or an error text) */
     int ok, done;
+    const char* command;        /* without the GIL: a command that reads values, answered by the stopped thread (dbgCommand) - NULL: `set` */
 };
 
 static dbg_mutex g_dbgM;
@@ -443,6 +460,9 @@ typedef struct DbgProfLine { int32_t src, line; uint64_t hits; int64_t ns; } Dbg
 static volatile int g_dbgProfile;
 static DbgProfLine* g_dbgProf;
 static uint32_t g_dbgProfCap, g_dbgProfCount;
+#ifdef FIRE_NO_GIL
+static dbg_mutex g_dbgProfM;   /* (the threads count side by side) */
+#endif
 
 static int64_t dbgProfClock(void) {
 #if defined(_WIN32)
@@ -486,8 +506,14 @@ static DbgProfLine* dbgProfSlot(int32_t src, int32_t line) {
 static void dbgProfHit(DbgThread* t, int32_t src, int32_t line, int entered) {
     int64_t now = dbgProfClock();
     DbgProfLine* e;
+#ifdef FIRE_NO_GIL
+    dbgLock(&g_dbgProfM);
+#endif
     if (t->profLine > 0 && (e = dbgProfSlot(t->profSrc, t->profLine)) != NULL) e->ns += now - t->profT;
     if (line > 0 && entered && (e = dbgProfSlot(src, line)) != NULL) e->hits++;
+#ifdef FIRE_NO_GIL
+    dbgUnlock(&g_dbgProfM);
+#endif
     t->profSrc = src; t->profLine = line; t->profT = now;
 }
 static DbgThread* g_dbgThreads;
@@ -510,6 +536,8 @@ static int g_dbgBpGen = 0;   /* (counts the `breakpoints` commands) */
 static const FirePlugin* g_dbgPlugins[64];
 static int g_dbgPluginCount = 0;
 static int32_t g_dbgPluginSources = 0;
+#endif
+#if defined(FIRE_MODULES) || defined(FIRE_VM)
 #ifndef FIRE_DEBUG_PLUGIN_WAIT_MS
 #define FIRE_DEBUG_PLUGIN_WAIT_MS 2000
 #endif
@@ -725,6 +753,10 @@ static void dbgSendStopped(DbgThread* t) {
 }
 
 static void dbgRunTask(DbgThread* t);
+static void dbgCommand(const char* json);
+#if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
+static int g_dbgOnThread = 0;   /* a stopped thread answers a command that reads values (one at a time: the agent waits for it) */
+#endif
 
 /* The thread stops and waits until the debugger lets it go on. `gil`: it holds the GIL (released while it waits, so that the other threads run). */
 static void dbgPark(DbgThread* t, const char* reason, int gil) {
@@ -756,6 +788,10 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
             dbgUnlock(&g_dbgM);
 #ifdef FIRE_THREADS
             gilAcquire();
+#endif
+#if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
+            if (task->command) { g_dbgOnThread = 1; dbgCommand(task->command); g_dbgOnThread = 0; }
+            else
 #endif
             dbgRunTask(t);
 #ifdef FIRE_THREADS
@@ -1215,7 +1251,33 @@ static void dbgCommand(const char* json) {
     /* the commands that read values hold the GIL (no other thread changes them meanwhile; the agent itself never runs fire code) */
     reads = strcmp(cmd, "scopes") == 0 || strcmp(cmd, "globals") == 0 || strcmp(cmd, "this") == 0 || strcmp(cmd, "expand") == 0;
     (void)reads;
-#ifdef FIRE_THREADS
+#if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
+    /* (without the GIL a stopped thread answers it, under its own locks - see the head of this file) */
+    if (reads && !g_dbgOnThread) {
+        DbgTask task;
+        DbgThread* t = NULL;
+        DbgThread* p;
+        char ref[200];
+        int owner = threadId;
+        if (strcmp(cmd, "expand") == 0 && dbgStr(json, "ref", ref, sizeof ref) && (ref[0] == 'T' || ref[0] == 'l' || ref[0] == 't') && ref[1] == ':') owner = (int)strtol(ref + 2, NULL, 10);
+        else if (strcmp(cmd, "expand") == 0) owner = 0;   /* (a global: whoever stands) */
+        dbgLock(&g_dbgM);
+        if (owner) t = dbgThreadById(owner);
+        else {
+            if (g_dbgMain.state == DBG_PAUSED) t = &g_dbgMain;
+            for (p = g_dbgThreads; !t && p; p = p->next) if (p->state == DBG_PAUSED) t = p;
+        }
+        if (!t || t->state != DBG_PAUSED || t->task) { dbgReplyError(id, owner ? "the thread is not paused" : "the program is running"); dbgUnlock(&g_dbgM); return; }
+        memset(&task, 0, sizeof task);
+        task.command = json;
+        t->task = &task;
+        dbgBroadcast(&g_dbgCv);
+        while (!task.done && g_dbgArmed) dbgWait(&g_dbgCv, &g_dbgM);
+        if (!task.done) dbgReplyError(id, "the debugger went away");
+        dbgUnlock(&g_dbgM);
+        return;
+    }
+#elif defined(FIRE_THREADS)
     if (reads) gilAcquire();
 #endif
     dbgLock(&g_dbgM);
@@ -1365,7 +1427,7 @@ static void dbgCommand(const char* json) {
         if (threadId) t = dbgThreadById(threadId);
         else for (t = g_dbgThreads; t && t->state != DBG_PAUSED; t = t->next) {}
         if (!t || t->state != DBG_PAUSED) { dbgReplyError(id, "the thread is not paused"); goto done; }
-        task.ref = ref; task.literal = literal; task.out = &out; task.ok = 0; task.done = 0;
+        task.ref = ref; task.literal = literal; task.out = &out; task.ok = 0; task.done = 0; task.command = NULL;
         t->task = &task;
         dbgBroadcast(&g_dbgCv);
         while (!task.done && g_dbgArmed) dbgWait(&g_dbgCv, &g_dbgM);
@@ -1415,7 +1477,7 @@ static void dbgCommand(const char* json) {
     else dbgReplyError(id, "unknown command");
 done:
     dbgUnlock(&g_dbgM);
-#ifdef FIRE_THREADS
+#if defined(FIRE_THREADS) && !defined(FIRE_NO_GIL)
     if (reads) gilRelease();
 #endif
     free(b.p);
@@ -1641,6 +1703,9 @@ void fire_dbgStart(const DbgProgram* program) {
     }
 #endif
     dbgMutexInit(&g_dbgM);
+#ifdef FIRE_NO_GIL
+    dbgMutexInit(&g_dbgProfM);
+#endif
     dbgCondInit(&g_dbgCv);
     dbgLock(&g_dbgM);
     g_dbgConnected = 1;
@@ -1650,7 +1715,11 @@ void fire_dbgStart(const DbgProgram* program) {
     dbgRegister(&g_dbgMain, "Main");
     g_dbgMain.atEntry = 1;
     dbgPut(&b, "{\"event\":\"hello\",\"protocol\":1,\"token\":"); dbgPutS(&b, token);
+#ifdef FIRE_VM
+    dbgPut(&b, ",\"engine\":\"vm\",\"pid\":"); dbgPutI(&b, dbgPid());   /* (the VM in C, native/vm/vm_debug.c) */
+#else
     dbgPut(&b, ",\"engine\":\"native\",\"pid\":"); dbgPutI(&b, dbgPid());
+#endif
     dbgPut(&b, ",\"target\":"); dbgPutS(&b, program->target);
     dbgPut(&b, ",\"mode\":\"debug\",\"transport\":"); dbgPutS(&b, g_dbgTransport == DBG_T_TCP ? "tcp" : g_dbgTransport == DBG_T_UART ? "uart" : "stdio");
     dbgPut(&b, ",\"firstUserSource\":"); dbgPutI(&b, program->firstUser);
@@ -1739,11 +1808,37 @@ void fire_dbgThreadEnd(void) {
     free(b.p);
 }
 
-#ifdef FIRE_MODULES
 /* A plugin is registered: its sources get the next indexes after the program's (and the other plugins'), its classes their tables; a debugger hears of them
  * (`sources`) and this thread waits until it has sent its breakpoints again (they may be in the plugin's files) - at most FIRE_DEBUG_PLUGIN_WAIT_MS. */
-void fire_dbgPlugin(const FirePlugin* p) {
+#if defined(FIRE_MODULES) || defined(FIRE_VM)
+/* The event `sources` of a plugin (with the lock, connected): then the thread waits until the debugger has sent its breakpoints (at most FIRE_DEBUG_PLUGIN_WAIT_MS). */
+static void dbgPluginSourcesEvent(const char* plugin, int32_t first, uint32_t n, const char* const* files, const char* const* hashes) {
     DbgBuf b = {NULL, 0, 0};
+    uint32_t i;
+    int gen = g_dbgBpGen;
+    int64_t until = fire_plat_nowMs() + FIRE_DEBUG_PLUGIN_WAIT_MS;
+    dbgPut(&b, "{\"event\":\"sources\",\"plugin\":"); dbgPutS(&b, plugin);
+    dbgPut(&b, ",\"sources\":[");
+    for (i = 0; i < n; i++) {
+        if (i) dbgPut(&b, ",");
+        dbgPut(&b, "{\"index\":"); dbgPutI(&b, first + (int32_t)i);
+        dbgPut(&b, ",\"file\":"); if (files && files[i]) dbgPutS(&b, files[i]); else dbgPut(&b, "null");
+        dbgPut(&b, ",\"hash\":"); if (hashes && hashes[i]) dbgPutS(&b, hashes[i]); else dbgPut(&b, "null");
+        dbgPut(&b, "}");
+    }
+    dbgPut(&b, "]}");
+    dbgSendLine(&b);
+    /* (the agent thread answers without the GIL: waiting here with it is no deadlock) */
+    while (g_dbgBpGen == gen && g_dbgArmed && g_dbgTransport != DBG_T_NONE) {
+        int64_t left = until - fire_plat_nowMs();
+        if (left <= 0) break;
+        dbgWaitMs(&g_dbgCv, &g_dbgM, (int)left);
+    }
+    free(b.p);
+}
+#endif
+#ifdef FIRE_MODULES
+void fire_dbgPlugin(const FirePlugin* p) {
     uint32_t i;
     int32_t first;
     int locked = g_dbgConnected;
@@ -1753,29 +1848,18 @@ void fire_dbgPlugin(const FirePlugin* p) {
     first = (g_dbgProg ? g_dbgProg->nsources : 0) + g_dbgPluginSources;
     if (p->srcMap) for (i = 0; i < p->nsources; i++) p->srcMap[i] = first + (int32_t)i;
     g_dbgPluginSources += (int32_t)p->nsources;
-    if (locked && g_dbgArmed && g_dbgTransport != DBG_T_NONE && !g_dbgGaveUp && p->nsources) {
-        int gen = g_dbgBpGen;
-        int64_t until = fire_plat_nowMs() + FIRE_DEBUG_PLUGIN_WAIT_MS;
-        dbgPut(&b, "{\"event\":\"sources\",\"plugin\":"); dbgPutS(&b, p->name);
-        dbgPut(&b, ",\"sources\":[");
-        for (i = 0; i < p->nsources; i++) {
-            if (i) dbgPut(&b, ",");
-            dbgPut(&b, "{\"index\":"); dbgPutI(&b, first + (int32_t)i);
-            dbgPut(&b, ",\"file\":"); if (p->srcFiles && p->srcFiles[i]) dbgPutS(&b, p->srcFiles[i]); else dbgPut(&b, "null");
-            dbgPut(&b, ",\"hash\":"); if (p->srcHashes && p->srcHashes[i]) dbgPutS(&b, p->srcHashes[i]); else dbgPut(&b, "null");
-            dbgPut(&b, "}");
-        }
-        dbgPut(&b, "]}");
-        dbgSendLine(&b);
-        /* (the agent thread answers without the GIL: waiting here with it is no deadlock) */
-        while (g_dbgBpGen == gen && g_dbgArmed && g_dbgTransport != DBG_T_NONE) {
-            int64_t left = until - fire_plat_nowMs();
-            if (left <= 0) break;
-            dbgWaitMs(&g_dbgCv, &g_dbgM, (int)left);
-        }
-    }
+    if (locked && g_dbgArmed && g_dbgTransport != DBG_T_NONE && !g_dbgGaveUp && p->nsources)
+        dbgPluginSourcesEvent(p->name, first, p->nsources, (const char* const*)p->srcFiles, (const char* const*)p->srcHashes);
     if (locked) dbgUnlock(&g_dbgM);
-    free(b.p);
+}
+#endif
+#ifdef FIRE_VM
+void fire_dbgVmSources(const char* plugin, int32_t first, uint32_t n, const char* const* files, const char* const* hashes) {
+    int locked = g_dbgConnected;
+    if (!n) return;
+    if (locked) dbgLock(&g_dbgM);
+    if (locked && g_dbgArmed && g_dbgTransport != DBG_T_NONE && !g_dbgGaveUp) dbgPluginSourcesEvent(plugin, first, n, files, hashes);
+    if (locked) dbgUnlock(&g_dbgM);
 }
 #endif
 #endif  /* FIRE_DEBUG_AGENT */

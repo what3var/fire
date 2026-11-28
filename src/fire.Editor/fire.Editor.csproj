@@ -22,7 +22,7 @@
          are busy with other work), for 10-20 % more memory. -->
     <ServerGarbageCollection>true</ServerGarbageCollection>
 
-	<PublishSingleFile>true</PublishSingleFile>
+	<PublishSingleFile>false</PublishSingleFile>
 	<SelfContained>true</SelfContained>
   </PropertyGroup>
 
@@ -39,11 +39,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Accesses Lexer/Parser/Resolver/Compiler/VM directly via project reference. -->
-    <ProjectReference Include="..\fire.Compiler\fire.Compiler.csproj" />
+    <!-- No compiler in spark (docs/ROADMAP_C_PORT.md, M3): it builds, tests and serves its language services through forge (native/forge, a C program) and runs
+         programs in `fire` (native/vm). fire.Tooling: the way to them, the data of their reports, the debugger's client, the models of the editors. -->
+    <ProjectReference Include="..\fire.Tooling\fire.Tooling.csproj" />
     <ProjectReference Include="..\fire.Project\fire.Project.csproj" />
     <ProjectReference Include="..\fire.Git\fire.Git.csproj" />
-    <ProjectReference Include="..\fire.Runtime\fire.Runtime.csproj" />
+    <ProjectReference Include="..\fire.Imaging\fire.Imaging.csproj" />   <!-- the images of the pixel editor and of the project icons (PixelCanvas, ImageDecoder/Encoder) -->
     <ProjectReference Include="..\fire.UI.Markup\fire.UI.Markup.csproj" />
   </ItemGroup>
 
@@ -67,8 +68,8 @@
     <!-- the license texts the About window shows (the ones of the repository linked in) -->
     <AvaloniaResource Include="Assets\Licenses\*.txt" />
     <AvaloniaResource Include="..\..\LICENSE" Link="Assets\Licenses\LICENSE-fire.txt" />
-    <AvaloniaResource Include="..\fire.Terminal\LICENSE-pcface.md" Link="Assets\Licenses\LICENSE-pcface.txt" />
-    <AvaloniaResource Include="..\fire.Terminal\TrueType\LICENSE-libschrift.md" Link="Assets\Licenses\LICENSE-libschrift.txt" />
+    <AvaloniaResource Include="..\..\packages\graphics\native\LICENSE-pcface.md" Link="Assets\Licenses\LICENSE-pcface.txt" />
+    <AvaloniaResource Include="..\..\packages\graphics\native\LICENSE-libschrift.md" Link="Assets\Licenses\LICENSE-libschrift.txt" />
     <AvaloniaResource Include="Assets\logo2_64.png" />
     <AvaloniaResource Include="Assets\splash.png" />
   </ItemGroup>
@@ -77,17 +78,12 @@
 	  <Win32Resource>fileicons.res</Win32Resource>
   </PropertyGroup>
 
-  <Import Project="..\StandardSources.targets" />
-
   <!--
-    The publish profile FolderProfile (Properties/PublishProfiles) sets PublishTools: after spark, forge and ember are published into the same folder - spark starts
-    forge from its own folder (the assistant, runs, builds), and setup.iss packs that folder as it is.
+    forge, the VM, native/, Source/, Prebuilt/ and ember next to spark - after a build in its output folder, after a publish in the publish folder (what setup.iss packs):
+    the folder of src/ember (`forge package-dist`, the D6 path, docs/spec/FORGE_C.md, with forge-c of src/forge-c compiled by the C compiler of this machine, and
+    ember - tools/ember - built by that forge), which the solution builds before spark (docs/BUILDING.md). Nothing of .NET.
+    PublishForge=false: a publish of spark alone (forge, the VM and ember come from a folder made with native/forge/package-dist.sh: setup.iss /DForgeDist).
   -->
-  <Target Name="PublishTools" AfterTargets="Publish" Condition="'$(PublishTools)' == 'true'">
-    <PropertyGroup>
-      <_ToolsPublishDir>$([System.IO.Path]::GetFullPath('$(PublishDir)'))</_ToolsPublishDir>
-    </PropertyGroup>
-    <MSBuild Projects="..\fire.Compiler\fire.Compiler.csproj;..\fire.Ember\fire.Ember.csproj" Targets="Restore;Publish" Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishSingleFile=$(PublishSingleFile);PublishDir=$(_ToolsPublishDir);StandardSourcesPublish=false;PrebuildStandard=false" />
-  </Target>
+  <Import Project="..\ForgeDist.targets" />
 
 </Project>

@@ -8,7 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
-using fire.Compiler;
+using fire.Tooling;
 using fire.Projects;
 
 namespace fire.Editor
@@ -167,6 +167,7 @@ namespace fire.Editor
         private Func<CancellationToken, List<Diagnostic>> AnalyzeDocumentJob(ScriptEditorControl script, string source)
         {
             string? baseDirectory = script.BaseDirectory;
+            string documentPath = ServeDocuments.PathOf(script.FilePath, script);
             if (_workspace.IsOpen && script.FilePath != null && _workspace.FindProjectOf(script.FilePath) is { } project)
             {
                 var workspace = _workspace;
@@ -183,15 +184,16 @@ namespace fire.Editor
                         return LiveDiagnostics.Remembered("document:" + self, source, others.Concat(libraries).ToList(), settings, () =>
                         {
                             using var analyze = EditorTiming.Measure($"  analyze in project ({others.Count} other files, {others.Sum(o => o.Text.Length) / 1024} KB)");
-                            return LiveDiagnostics.AnalyzeInProject(source, others, baseDirectory, plan);
+                            // over `forge serve` (the plan's files and libraries as the project of the analysis); nothing when the server is not there
+                            return ServeDocuments.AnalyzeInProject(self, source, baseDirectory, plan, others) ?? new List<Diagnostic>();
                         });
                     }
                     // the files cannot be read right now (or the workspace changed under the plan): the file alone
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ProjectException or InvalidOperationException) { }
-                    return LiveDiagnostics.Analyze(source, baseDirectory);
+                    return ServeDocuments.Analyze(self, source, baseDirectory) ?? new List<Diagnostic>();
                 };
             }
-            return _ => LiveDiagnostics.Analyze(source, baseDirectory);
+            return _ => ServeDocuments.Analyze(documentPath, source, baseDirectory) ?? new List<Diagnostic>();
         }
 
         // ---- the files that are not open: one check per project (the errors of all its files at once) ------------------------------------------------------------
@@ -226,13 +228,13 @@ namespace fire.Editor
                 if (!_workspace.IsOpen) return null;
                 var workspace = _workspace;
                 var open = OpenTexts();
-                return _ =>
+                return cancel =>
                 {
                     using var timing = EditorTiming.Measure($"project check {project.Name} (background)");
                     var plan = BuildPlan.Create(workspace, project, path => open.TryGetValue(Path.GetFullPath(path), out var text) ? text : FileTexts.Read(path));
                     var files = plan.Sources.Where(f => !FireProject.IsMarkupFile(f.Path)).Select(f => (Path.GetFullPath(f.Path), f.Text)).ToList();
                     var (libraries, settings) = LiveDiagnostics.PlanInputs(plan);
-                    var found = LiveDiagnostics.Remembered("project:" + key, "", files.Concat(libraries).ToList(), settings, () => LiveDiagnostics.AnalyzeProjectFiles(files, plan, project.Directory));
+                    var found = LiveDiagnostics.Remembered("project:" + key, "", files.Concat(libraries).ToList(), settings, () => LiveDiagnostics.AnalyzeProjectFiles(plan, files, cancel) ?? new List<Diagnostic>());
                     return ((IReadOnlyCollection<string>)files.Select(f => f.Item1).ToHashSet(ProjectFiles.PathComparer), found);
                 };
             }, delay);
@@ -359,7 +361,7 @@ namespace fire.Editor
             RefreshProjectUi();
             RefreshGit();
             ScriptEditorControl.NoteProjectChanged();
-            fire.Package.Manager.PackageStore.Default.ClearOverlay();   // the natives of the projects are put back by the next build or analysis
+            fire.Projects.PackageStore.Default.ClearOverlay();   // the natives of the projects are put back by the next build or analysis
             // what belongs to which project (and the libraries) may have changed: check the open scripts again, and the projects (their files that are not open)
             foreach (var doc in _documents) { doc.Script?.InvalidateConditionalSymbols(); doc.Script?.Revalidate(); }
             ScheduleAllProjectChecks(TimeSpan.FromSeconds(2));
@@ -565,7 +567,7 @@ namespace fire.Editor
         /// <summary>The solution of the standard libraries (Source/Packages.firesln next to the program): edit a library, then Install it.</summary>
         private async void OpenStandardSources_Click(object? sender, RoutedEventArgs e)
         {
-            string solution = Path.Combine(fire.Compiler.StandardSources.DefaultFolder, fire.Compiler.StandardSources.SolutionFile);
+            string solution = Path.Combine(fire.Tooling.StandardSources.DefaultFolder, fire.Tooling.StandardSources.SolutionFile);
             if (!File.Exists(solution)) { await Dialogs.Message(this, $"There is no '{solution}'.", "Standard Libraries"); return; }
             OpenWorkspace(solution);
         }
@@ -585,10 +587,10 @@ namespace fire.Editor
         /// <summary>Installs a package file into the store of this machine; a package of the same name and version that is installed already is replaced only when the user says so.</summary>
         private async Task<bool> InstallPackageFile(string file, string title)
         {
-            fire.Package.Manager.PackageManifest manifest;
-            try { manifest = fire.Package.Manager.Fpk.ReadManifest(file); }
-            catch (fire.Package.Manager.PackageException ex) { await Dialogs.Message(this, ex.Message, title); return false; }
-            var store = fire.Package.Manager.PackageStore.Default;
+            fire.Projects.PackageManifest manifest;
+            try { manifest = fire.Projects.Fpk.ReadManifest(file); }
+            catch (fire.Projects.PackageException ex) { await Dialogs.Message(this, ex.Message, title); return false; }
+            var store = fire.Projects.PackageStore.Default;
             if (store.Find(manifest.Name) is { } installed && installed.Version == manifest.Version
                 && await Dialogs.Ask(this, $"{manifest.Name} {manifest.Version} is installed already.\n\nReplace it with this package?", title,
                     ("Replace", Dialogs.Answer.Yes), ("Cancel", Dialogs.Answer.No)) != Dialogs.Answer.Yes)
@@ -596,8 +598,9 @@ namespace fire.Editor
             string? error = null;
             await Task.Run(() =>
             {
-                try { store.ClearOverlay(); store.Install(file); }
-                catch (Exception ex) when (ex is fire.Package.Manager.PackageException or IOException or UnauthorizedAccessException) { error = ex.Message; }
+                // (ember installs it - the same store, its checks; M3)
+                try { store.ClearOverlay(); Ember.Install(file); }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { error = ex.Message; }
             });
             if (error != null) { UpdateStatus("Installing failed."); await Dialogs.Message(this, error, title); return false; }
             UpdateStatus($"Installed {manifest.Name} {manifest.Version}.");
@@ -615,7 +618,7 @@ namespace fire.Editor
             var plan = CreatePlan(project);
             string work = Path.Combine(Path.GetTempPath(), "fire-install-" + Guid.NewGuid().ToString("N"));
             UpdateStatus($"Packing {project.Name}...");
-            var (fpk, error, cancelled) = await PackAsJob(plan, work, $"{project.Name} (package)");
+            var (fpk, error, cancelled) = await PackAsJob(project, work, $"{project.Name} (package)");
             try
             {
                 if (cancelled) return;
@@ -692,7 +695,7 @@ namespace fire.Editor
                 name = dialog.FileName;
                 var pixels = new uint[dialog.ImageWidth * dialog.ImageHeight];
                 if (dialog.Background != 0) Array.Fill(pixels, dialog.Background);
-                bytes = fire.Terminal.ImageEncoder.Encode(fire.Terminal.ImageData.CreateTruecolor(dialog.ImageWidth, dialog.ImageHeight, pixels, "PNG"), Path.GetExtension(name).TrimStart('.'));
+                bytes = fire.Imaging.ImageEncoder.Encode(fire.Imaging.ImageData.CreateTruecolor(dialog.ImageWidth, dialog.ImageHeight, pixels, "PNG"), Path.GetExtension(name).TrimStart('.'));
             }
             else
             {
@@ -713,7 +716,7 @@ namespace fire.Editor
                 // a new picture opens in the pixel editor, the rest in its editor
                 OpenFile(full, forceKind: bytes != null ? DocumentKind.Pixel : null);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ProjectException or fire.Terminal.ImageFormatException) { await Dialogs.Message(this, ex.Message, title); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ProjectException or fire.Imaging.ImageFormatException) { await Dialogs.Message(this, ex.Message, title); }
         }
 
 
@@ -769,20 +772,31 @@ namespace fire.Editor
             catch (Exception ex) when (ex is ProjectException or IOException or UnauthorizedAccessException) { await Dialogs.Message(this, ex.Message, "Project Properties"); }
         }
 
-        /// <summary>Packs a library as a build job (its window after half a second, Cancel stops it): the package, or the error, or that it was cancelled.</summary>
-        private async Task<(string? Package, string? Error, bool Cancelled)> PackAsJob(BuildPlan plan, string folder, string what)
+        /// <summary>Packs a library as a build job through forge (`forge build <solution> -p name -o folder`; its window after half a second, Cancel stops it): the package, or the
+        /// error, or that it was cancelled. Its errors and warnings go into the error list.</summary>
+        private async Task<(string? Package, string? Error, bool Cancelled)> PackAsJob(LoadedProject project, string folder, string what)
         {
             var job = BeginBuildJob(what);
-            string? error = null, result = null;
-            bool cancelled = false;
-            await Task.Run(() =>
+            var overlays = OverlaysOfOpenDocuments();
+            var args = new List<string> { "build" };
+            args.AddRange(ForgeProjectArgs(project));
+            args.AddRange(new[] { "-o", folder });
+            ForgeOutcome result;
+            try { result = await RunForgeAsync(job, args, overlays); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
             {
-                try { result = ProjectBuilder.PackLibrary(plan, folder, job.Monitor); }
-                catch (OperationCanceledException) { cancelled = true; }
-                catch (Exception ex) when (ex is ProjectException or IOException or UnauthorizedAccessException or fire.Package.Manager.PackageException || CommandLineRunner.IsCompileErrorForEditor(ex)) { error = CompileErrors.Describe(ex); }
-            });
-            EndBuildJob(job, cancelled ? BuildOutcome.Cancelled : error != null ? BuildOutcome.Failed : BuildOutcome.Succeeded, error);
-            return (result, error, cancelled);
+                EndBuildJob(job, BuildOutcome.Failed, ex.Message);
+                return (null, ex.Message, false);
+            }
+            job.Feed.Drain();
+            if (result.Cancelled) { EndBuildJob(job, BuildOutcome.Cancelled); return (null, null, true); }
+            string? package = result.Ok ? result.Output("package") : null;
+            string? error = package != null ? null
+                : result.Diagnostics.Any(d => d.IsError) ? string.Join(Environment.NewLine, result.Diagnostics.Where(d => d.IsError).Select(d => d.ToLogLine()))
+                : result.Error ?? "The library could not be packed.";
+            if (result.Diagnostics.Count > 0) FinishBuild("Pack", package != null, ForgeDiagnostics(result, overlays), null, null);
+            EndBuildJob(job, error != null ? BuildOutcome.Failed : BuildOutcome.Succeeded, error);
+            return (package, error, false);
         }
 
         /// <summary>Asks for the version and the metadata, checks the library and writes `name-version.fpk` (a package that ember installs and other programs `#import`). The answers are kept in the
@@ -805,9 +819,8 @@ namespace fire.Editor
             catch (Exception ex) when (ex is ProjectException or IOException or UnauthorizedAccessException) { await Dialogs.Message(this, ex.Message, "Pack Library"); return; }
 
             if (BuildRunning()) return;
-            var plan = CreatePlan(project);
             UpdateStatus($"Packing {project.Name} {dialog.Version}...");
-            var (result, error, cancelled) = await PackAsJob(plan, dialog.Folder, $"{project.Name} {dialog.Version} (package)");
+            var (result, error, cancelled) = await PackAsJob(project, dialog.Folder, $"{project.Name} {dialog.Version} (package)");
             if (cancelled) return;
             if (error != null) { UpdateStatus("Packing failed."); await Dialogs.Message(this, error, "Pack Library"); return; }
             string next = "";

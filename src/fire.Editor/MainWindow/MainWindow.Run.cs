@@ -69,7 +69,7 @@ namespace fire.Editor
             // as long as its process lives - also after its main thread ended, while it shuts down)
             bool active = _nativeRun != null || (_session.HasProgram && (_session.IsStarted || _isBusyValue) && !_session.IsFinished) || NativeDebugProcessAlive();
             // (a profiled run that ended or was stopped - also one too short to have been seen running)
-            if ((_profile != null || _profileNative != null) && !active && (!_session.HasProgram || _session.IsFinished)) FinishProfile();
+            if (_profileNative != null && !active && (!_session.HasProgram || _session.IsFinished)) FinishProfile();
             if (active == _runtimeActive) return;
             _runtimeActive = active;
             McpRunChanged(active);
@@ -82,7 +82,9 @@ namespace fire.Editor
                 _runtimeProcess = _nativeRun ?? nativeTarget?.Process;
                 if (_runtimeProcess != null && _runtimeProcess != _nativeRun) WatchExit(_runtimeProcess);
                 bool remote = _nativeRun == null && nativeTarget != null && _runtimeProcess == null;
-                string what = _runtimeProcess != null || nativeTarget != null ? $"native, {_session.ActiveExecutionMode ?? _session.ExecutionMode}" : $"VM, {_session.ActiveExecutionMode ?? _session.ExecutionMode}";
+                bool vmInC = nativeTarget?.Engine == "vm" || _nativeRun != null && _nativeRunIsVm;
+                string what = vmInC ? $"VM in C, {_session.ActiveExecutionMode ?? _session.ExecutionMode}"
+                    : _runtimeProcess != null || nativeTarget != null ? $"native, {_session.ActiveExecutionMode ?? _session.ExecutionMode}" : $"VM, {_session.ActiveExecutionMode ?? _session.ExecutionMode}";
                 _runtimePanel.Start(_runtimeProcess, what, remote);
                 if (tool != null && !IsToolVisible(tool))
                 {
@@ -104,8 +106,8 @@ namespace fire.Editor
             _runtimeHide.Start();
         }
 
-        // The profiler (Profile switch, fire.Runtime.LineProfile): a run in the VM counts its lines; when it has ended, the Profile tab shows them (ProfileReport).
-        private fire.Runtime.LineProfile? _profile;
+        // The profiler (Profile switch): a debug run of a native program counts its lines; when it has ended, the Profile tab shows them (ProfileReport). (The line counts
+        // of the C# VM, fire.Tooling.LineProfile, went with M1; the VM in C does not count yet.)
         private fire.Debugging.NativeDebugTarget? _profileNative;   // a native debug run that counts its lines (its counts come with `exited`)
         private string _profileWhat = "";
         private System.Diagnostics.Stopwatch _profileClock = new();
@@ -122,7 +124,6 @@ namespace fire.Editor
         private void BeginProfile(string what)
         {
             _profileNative = _settings.Profile && _session.Target is fire.Debugging.NativeDebugTarget native && native.StartProfile() ? native : null;
-            fire.Runtime.LineProfile.Active = _profile = _settings.Profile && _session.Target is fire.Debugging.VmDebugTarget ? new fire.Runtime.LineProfile() : null;
             _profileWhat = what;
             _profileClock = System.Diagnostics.Stopwatch.StartNew();
         }
@@ -130,30 +131,14 @@ namespace fire.Editor
         /// <summary>The profiled run has ended: its report in the Profile tab.</summary>
         private void FinishProfile()
         {
-            var profile = _profile;
             var native = _profileNative;
-            if (profile == null && native == null) return;
-            _profile = null;
+            if (native == null) return;
             _profileNative = null;
-            if (profile != null && ReferenceEquals(fire.Runtime.LineProfile.Active, profile)) fire.Runtime.LineProfile.Active = null;
-            IReadOnlyDictionary<(int SourceIndex, int Line), (long Hits, long Instructions)> counts;
-            ISet<(int SourceIndex, int Line)> executable;
-            string measure;
-            if (native != null)
-            {
-                // (a native program: what it sent with its end - hits and microseconds of every line with code)
-                if (native.Profile is not { } lines) { UpdateStatus("The program sent no profile (it did not end normally)."); return; }
-                counts = lines.GroupBy(l => (l.Source, l.Line)).ToDictionary(g => g.Key, g => (g.Sum(x => x.Hits), g.Sum(x => x.Micros)));
-                executable = counts.Keys.ToHashSet();
-                measure = "µs";
-            }
-            else
-            {
-                if ((_session.Target as fire.Debugging.VmDebugTarget)?.Session?.CompiledProgram is not { } program) return;
-                counts = profile!.Snapshot();
-                executable = fire.Runtime.LineProfile.ExecutableLines(program);
-                measure = "instructions";
-            }
+            // (a native program: what it sent with its end - hits and microseconds of every line with code)
+            if (native.Profile is not { } lines) { UpdateStatus("The program sent no profile (it did not end normally)."); return; }
+            IReadOnlyDictionary<(int SourceIndex, int Line), (long Hits, long Instructions)> counts = lines.GroupBy(l => (l.Source, l.Line)).ToDictionary(g => g.Key, g => (g.Sum(x => x.Hits), g.Sum(x => x.Micros)));
+            ISet<(int SourceIndex, int Line)> executable = counts.Keys.ToHashSet();
+            string measure = "µs";
             var files = _session.SourceFiles;
             var report = ProfileReport.Build(_profileWhat, _profileClock.Elapsed.TotalSeconds, counts, executable,
                 _session.FirstUserSourceIndex, i =>
@@ -203,15 +188,15 @@ namespace fire.Editor
 
         private void UpdateExecutionModeSelection(DebugSession session)
         {
-            mnuRunDebug.IsChecked = session.ExecutionMode == Runtime.VmExecutionMode.Debug;
-            mnuRunRelease.IsChecked = session.ExecutionMode == Runtime.VmExecutionMode.Release;
-            mnuRunPerformance.IsChecked = session.ExecutionMode == Runtime.VmExecutionMode.Performance;
+            mnuRunDebug.IsChecked = session.ExecutionMode == VmExecutionMode.Debug;
+            mnuRunRelease.IsChecked = session.ExecutionMode == VmExecutionMode.Release;
+            mnuRunPerformance.IsChecked = session.ExecutionMode == VmExecutionMode.Performance;
 
             _updatingModeUi = true;
             cmbMode.SelectedIndex = session.ExecutionMode switch
             {
-                Runtime.VmExecutionMode.Debug => 0,
-                Runtime.VmExecutionMode.Release => 1,
+                VmExecutionMode.Debug => 0,
+                VmExecutionMode.Release => 1,
                 _ => 2,
             };
             _updatingModeUi = false;
@@ -224,7 +209,7 @@ namespace fire.Editor
         {
             if (_updatingModeUi || cmbMode.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
 
-            _session.ExecutionMode = Enum.Parse<Runtime.VmExecutionMode>(tag);
+            _session.ExecutionMode = Enum.Parse<VmExecutionMode>(tag);
             UpdateExecutionModeSelection(_session);
         }
 
@@ -323,21 +308,16 @@ namespace fire.Editor
         private async void Run_Click(object? sender, RoutedEventArgs e)
         {
             if (_isBusy || BuildRunning()) return; // running right now - there is nothing to continue
-            if ((!_session.HasProgram || _session.IsFinished) && UsesNativeEngine()) { _ = StartNativeAsync(NativeFirstAction.Continue); return; }
-            if ((!_session.HasProgram || _session.IsFinished) && !await CompileAndPrepareAsync(null)) return;
-            if (!_session.HasProgram) return;
+            if (!_session.HasProgram || _session.IsFinished) { _ = StartNativeAsync(NativeFirstAction.Continue); return; }
             BeginStep();
             _session.Continue(BreakpointLocations());
         }
 
         /// <summary>Ctrl+F5: ALWAYS compiles again (also in the middle of a session - a running program is ended) and then starts like F5 up to the first breakpoint.</summary>
-        private async void Restart_Click(object? sender, RoutedEventArgs e)
+        private void Restart_Click(object? sender, RoutedEventArgs e)
         {
             if (BuildRunning()) return;
-            if (UsesNativeEngine()) { _ = StartNativeAsync(NativeFirstAction.Continue); return; }
-            if (!await CompileAndPrepareAsync(null) || !_session.HasProgram) return;
-            BeginStep();
-            _session.Continue(BreakpointLocations());
+            _ = StartNativeAsync(NativeFirstAction.Continue);
         }
 
         /// <summary>What a run is made of: the project (with its plan) or the single script, the source texts, the folder of a single script.</summary>
@@ -402,74 +382,20 @@ namespace fire.Editor
         private List<string> RunArguments(RunInput input) =>
             input.Project != null ? input.Plan!.Settings.Arguments ?? new List<string>() : ScriptArguments(input.Document);
 
-        /// <summary>Compiles what the active document belongs to (discards the previous session; see ResolveRunInput) for the virtual machine - on a thread of the pool, as a
-        /// build job (its window appears when the compile takes longer than half a second; Cancel stops it). false on an error, when it was cancelled or when there is
-        /// nothing to build.</summary>
-        private async Task<bool> CompileAndPrepareAsync(string? filename)
-        {
-            if (BuildRunning()) return false;
-            StopNativeRun();
-            if (ResolveRunInput(filename) is not { } input) return false;
-            var project = input.Project;
-            var plan = input.Plan;
-            var doc = input.Document;
-            string? buildFile = project != null ? null : doc?.DisplayName;
-            string? buildPath = project != null ? null : FullPathOf(doc);
-            BeginRun(input);
-
-            var environment = new fire.Standard.ProgramEnvironment
-            {
-                Args = RunArguments(input),
-                ProgramPath = project != null ? plan!.SourcePaths.LastOrDefault() ?? "" : FullPathOf(doc) ?? "",
-            };
-            var job = BeginBuildJob(filename != null ? $"{input.What} (virtual, {RunModeName})" : $"{input.What} (VM, {RunModeName})");
-            bool compiled;
-            try { compiled = await _session.CompileAsync(input.Sources, filename, input.BaseDirectory, plan, environment, job.Monitor); }
-            catch (OperationCanceledException)
-            {
-                EndBuildJob(job, BuildOutcome.Cancelled);
-                return false;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                EndBuildJob(job, BuildOutcome.Failed, ex.Message);
-                UpdateStatus("The compile failed: " + ex.Message);
-                return false;
-            }
-            // the errors and warnings of the compile: into the build log and the error list (until the next build)
-            FinishBuild("Compile", compiled, _session.LastDiagnostics, buildFile, buildPath);
-            if (!compiled)
-            {
-                EndBuildJob(job, BuildOutcome.Failed, _session.CompileError ?? "");
-                UpdateStatus($"Compile error: {_session.CompileError}");
-                if (!FailureShown(job) && !_quietCompile) _ = Dialogs.Message(this, _session.CompileError ?? "", "Compile error");   // (a check of a tool: the errors are in the error list, no dialog)
-                return false;
-            }
-            EndBuildJob(job, BuildOutcome.Succeeded);
-
-            _session.UpdateBreakpoints(BreakpointLocations());   // now with the source indexes of this program
-            BeginProfile(input.What);
-            UpdateStatus(project != null ? $"Compiled {project.Name} ({plan!.Sources.Count} file{(plan.Sources.Count == 1 ? "" : "s")}) - ready to step, continue or run to the end." : "Compiled - ready to step, continue or run to the end.");
-            _debugger.Refresh(BreakpointDescriptions());
-            return true;
-        }
-
-        private async void Step_Click(object? sender, RoutedEventArgs e)
+        private void Step_Click(object? sender, RoutedEventArgs e)
         {
             if (BuildRunning()) return;
-            if (!_session.HasProgram && UsesNativeEngine()) { _ = StartNativeAsync(NativeFirstAction.StepLine); return; }
-            if (!_session.HasProgram) await CompileAndPrepareAsync(null);
-            if (!_session.HasProgram || _isBusy) return;
+            if (!_session.HasProgram) { _ = StartNativeAsync(NativeFirstAction.StepLine); return; }
+            if (_isBusy) return;
             BeginStep();
             _session.StepLine();
         }
 
-        private async void StepInto_Click(object? sender, RoutedEventArgs e)
+        private void StepInto_Click(object? sender, RoutedEventArgs e)
         {
             if (BuildRunning()) return;
-            if (!_session.HasProgram && UsesNativeEngine()) { _ = StartNativeAsync(NativeFirstAction.StepInto); return; }
-            if (!_session.HasProgram) await CompileAndPrepareAsync(null);
-            if (!_session.HasProgram || _isBusy) return;
+            if (!_session.HasProgram) { _ = StartNativeAsync(NativeFirstAction.StepInto); return; }
+            if (_isBusy) return;
             BeginStep();
             _session.StepInto();
         }
@@ -513,16 +439,18 @@ namespace fire.Editor
             var text = new System.Text.StringBuilder();
             text.Append(ctx.IsMain ? "The program stopped at an error that nothing catches.\n\n" : $"The thread '{ctx.Name}' stopped at an error that nothing catches.\n\n");
             text.Append(error).Append("\n");
+            // the stack as a trace shows it (`   at Store.Find (main.fire:16)`, docs/spec/STACKTRACE.md): a double click on a frame goes to its place
+            List<(string Text, Action? Open)>? frames = null;
             if (ctx.ErrorTrace is { Count: > 0 } trace)
             {
-                text.Append("\nStack (innermost first):\n");
-                foreach (var loc in trace) text.Append($"   at {DocumentOfSourceName(loc.SourceIndex)}line {loc.Line}\n");
+                text.Append("\nStack (innermost first):");
+                frames = trace.Select((loc, i) => (TraceLine(loc, ctx.ErrorFunctions, i), FileOfSource(loc.SourceIndex) != null ? (Action?)(() => ShowSourceLine(loc)) : null)).ToList();
             }
             bool canContinue = ctx.CanIgnoreError;
-            if (canContinue) text.Append("\n'Continue' ignores the error and goes on right after the failing statement.");
+            if (canContinue) text.Append("\n\n'Continue' ignores the error and goes on right after the failing statement.");
             var answer = canContinue
-                ? await Dialogs.Ask(this, text.ToString(), "Error", ("Continue", Dialogs.Answer.Yes), ("Stop program", Dialogs.Answer.No), ("Keep stopped", Dialogs.Answer.Cancel))
-                : await Dialogs.Ask(this, text.ToString(), "Error", ("Stop program", Dialogs.Answer.No), ("Keep stopped", Dialogs.Answer.Cancel));
+                ? await Dialogs.Ask(this, text.ToString(), frames, "Error", ("Continue", Dialogs.Answer.Yes), ("Stop program", Dialogs.Answer.No), ("Keep stopped", Dialogs.Answer.Cancel))
+                : await Dialogs.Ask(this, text.ToString(), frames, "Error", ("Stop program", Dialogs.Answer.No), ("Keep stopped", Dialogs.Answer.Cancel));
             if (answer == Dialogs.Answer.Yes && ctx.IgnoreError())
             {
                 _reportedErrors.Remove(ctx);
@@ -534,22 +462,19 @@ namespace fire.Editor
 
         /// <summary>Ctrl+F5: starts the program without stopping at breakpoints (compiled again when nothing is compiled or the program has ended); a paused program runs on to its end.
         /// With the native engine a Release/Performance build runs on its own, a Debug build under the debugger without breaking.</summary>
-        private async void StartWithoutDebugging_Click(object? sender, RoutedEventArgs e)
+        private void StartWithoutDebugging_Click(object? sender, RoutedEventArgs e)
         {
             if (_isBusy || BuildRunning()) return;
-            if ((!_session.HasProgram || _session.IsFinished) && UsesNativeEngine()) { _ = StartNativeAsync(NativeFirstAction.RunToEnd); return; }
-            if ((!_session.HasProgram || _session.IsFinished) && !await CompileAndPrepareAsync(null)) return;
-            if (!_session.HasProgram || _isBusy) return;
+            if (!_session.HasProgram || _session.IsFinished) { _ = StartNativeAsync(NativeFirstAction.RunToEnd); return; }
             BeginStep();
             _session.RunToCompletion();
         }
 
-        private async void RunToEnd_Click(object? sender, RoutedEventArgs e)
+        private void RunToEnd_Click(object? sender, RoutedEventArgs e)
         {
             if (BuildRunning()) return;
-            if (!_session.HasProgram && UsesNativeEngine()) { _ = StartNativeAsync(NativeFirstAction.RunToEnd); return; }
-            if (!_session.HasProgram) await CompileAndPrepareAsync(null);
-            if (!_session.HasProgram || _isBusy) return;
+            if (!_session.HasProgram) { _ = StartNativeAsync(NativeFirstAction.RunToEnd); return; }
+            if (_isBusy) return;
             BeginStep();
             _session.RunToCompletion();
         }
@@ -589,8 +514,8 @@ namespace fire.Editor
                     ShowDebugLocation(trace is { Count: > 0 } ? trace[0] : null);
                     var text = new System.Text.StringBuilder($"Runtime error: {error}\n");
                     if (trace != null)
-                        foreach (var loc in trace)
-                            text.Append($"   at {DocumentOfSourceName(loc.SourceIndex)}line {loc.Line}\n");
+                        for (int i = 0; i < trace.Count; i++)
+                            text.Append(TraceLine(trace[i], _session.ErrorFunctions, i)).Append('\n');   // (a line of a trace: clickable in the output, OutputLocations)
                     if (_session.CanIgnoreError) text.Append("   (Run > Ignore Error and Continue, Shift+F8, goes on after the throw)\n");
                     _output.Append(text.ToString());
                     string where = trace is { Count: > 0 } ? $" ({DocumentOfSourceName(trace[0].SourceIndex)}line {trace[0].Line})" : "";
@@ -610,6 +535,37 @@ namespace fire.Editor
                 UpdateStatus($"Paused at {where}line {location.Line}.");
             }
             _debugger.Refresh(BreakpointDescriptions());
+        }
+
+        /// <summary>A frame of the stack of an error as a stack trace writes it (docs/spec/STACKTRACE.md): `   at Store.Find (main.fire:16)` - the file relative to the
+        /// folder of the program's first source, `(prelude)` for code without a file; the function from <paramref name="functions"/> (`?` when it is not known).</summary>
+        private string TraceLine((int SourceIndex, int Line) loc, IReadOnlyList<string?>? functions, int index)
+        {
+            string function = functions != null && index < functions.Count && functions[index] is { Length: > 0 } f ? f : "?";
+            string? file = FileOfSource(loc.SourceIndex);
+            if (file == null) return $"   at {function} (prelude)";
+            var files = _session.SourceFiles;
+            string? first = files.Skip(Math.Max(0, _session.FirstUserSourceIndex)).FirstOrDefault(p => p != null);
+            string shown = first != null && Path.GetDirectoryName(first) is { } dir ? fire.Tooling.ExceptionTrace.Relative(dir, file) : Path.GetFileName(file);
+            return loc.Line > 0 ? $"   at {function} ({shown}:{loc.Line})" : $"   at {function} ({shown})";
+        }
+
+        /// <summary>The path of a source of the run (null: the prelude, a source without a file).</summary>
+        private string? FileOfSource(int sourceIndex)
+        {
+            var files = _session.SourceFiles;
+            return sourceIndex >= 0 && sourceIndex < files.Count ? files[sourceIndex] : null;
+        }
+
+        /// <summary>Opens the source and puts the caret on the line (a frame of the error dialog).</summary>
+        private void ShowSourceLine((int SourceIndex, int Line) loc)
+        {
+            var doc = DocumentOfSource(loc.SourceIndex);
+            if (doc?.Script is not { } script || loc.Line < 1) return;
+            if (!ReferenceEquals(doc, ActiveDocument)) Activate(doc);
+            script.ScrollToLine(loc.Line);
+            script.SetCaretByLineColumn(loc.Line - 1, 0);
+            script.Focus();
         }
 
         /// <summary>"file.script, " for the status bar when the run has several files, else "".</summary>
@@ -660,11 +616,11 @@ namespace fire.Editor
             }
         }
 
-        private void mnuRunDebug_Click(object? sender, RoutedEventArgs e) => SetMode(Runtime.VmExecutionMode.Debug);
-        private void mnuRunRelease_Click(object? sender, RoutedEventArgs e) => SetMode(Runtime.VmExecutionMode.Release);
-        private void mnuRunPerformance_Click(object? sender, RoutedEventArgs e) => SetMode(Runtime.VmExecutionMode.Performance);
+        private void mnuRunDebug_Click(object? sender, RoutedEventArgs e) => SetMode(VmExecutionMode.Debug);
+        private void mnuRunRelease_Click(object? sender, RoutedEventArgs e) => SetMode(VmExecutionMode.Release);
+        private void mnuRunPerformance_Click(object? sender, RoutedEventArgs e) => SetMode(VmExecutionMode.Performance);
 
-        private void SetMode(Runtime.VmExecutionMode mode)
+        private void SetMode(VmExecutionMode mode)
         {
             _session.ExecutionMode = mode;
             UpdateExecutionModeSelection(_session);
