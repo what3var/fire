@@ -1,0 +1,471 @@
+# Roadmap: die IDE spark von C# nach fire
+
+Status: **Plan, nicht abgestimmt** (28.11.2026) - die offenen Entscheidungen stehen [am Ende](#offene-entscheidungen). Das ist Phase F aus
+[ROADMAP_C_PORT.md](ROADMAP_C_PORT.md#phase-f---die-ide-und-ember-nach-fire-ausblick) ("eigener Plan, sobald M3 steht"); M3 ist erreicht (23.11.2026):
+spark hat keinen Compiler mehr, forge und die VM sind C, ember gibt es in fire (`tools/ember`). Code ist für diesen Plan nicht geändert worden.
+
+Ziel: **spark ist ein fire-Programm**, gebaut mit forge, mit den Packages `ui`, `ui.docking`, `dialogs` und neuen Packages für das, was fehlt.
+Danach steckt kein .NET mehr im Repository. spark bleibt **erweiterbar**: ein Dateityp bekommt seinen eigenen **Editor** (Designer, Pixel, Mesh,
+Schaltplan, Datenmodell, neue von Dritten), ein Modell seinen **Generator** (FXML -> fire, Datenmodell -> Code, Modelle -> `.f3d`, neue von Dritten) -
+[das Erweiterungsmodell](#das-erweiterungsmodell) ist der Kern der Architektur, die eingebauten Editoren benutzen es selbst.
+
+Es gelten weiter die Leitlinien aus [ROADMAP.md](ROADMAP.md) (Packages bleiben Code-only; neuer nativer Code in C gegen `fire_rt.h`; VM und nativ
+verhalten sich gleich) und L4 aus ROADMAP_C_PORT (Werkzeuge sind Prozesse mit Protokoll): die Protokolle, die das C#-spark seit M3 benutzt, sind
+dieselben, die das spark in fire benutzt.
+
+## Bestand
+
+### Was spark ist (C#, Stand 2509ce52)
+
+Zeilen mit `wc -l` (mit Leerzeilen, gerundet). spark selbst (`src/fire.Editor`) hat 37 400 Zeilen C# und 1 100 Zeilen AXAML (35 200 ohne
+Leerzeilen); dazu die Bibliotheken, die nach M3 in C# geblieben sind:
+
+| Projekt | Zeilen | Inhalt |
+|---|---|---|
+| `fire.Editor` | 38 500 | spark (Avalonia 12, AvaloniaEdit, Dock.Avalonia, PropertyChanged.Fody, LibGit2Sharp über `fire.Git`, System.IO.Ports über `fire.Device.Manager`) |
+| `fire.Tooling` | 11 000 | Wege zu forge/`fire`/ember, die Berichte, die Debugger-Clients, die Kindprozesse der Ansichten, die Modelle der Editoren, die Daten der Toolchains, der Lexer |
+| `fire.Project` | 5 400 | Projekt, Solution, Ordnerregeln, Vorlagen, Beispiele, Notizen, MCP-Server, das Paketmodell (Manifest, Store) |
+| `fire.UI.Markup` | 5 100 | das Modell der Markup-Editoren (`MarkupParser`, `MarkupModel`, `MarkupSchema`), `DataModelDocument`, Falstad-Import; die Generatoren in C# (der Build nimmt die in C) |
+| `fire.Git` | 1 800 | Git über LibGit2Sharp (libgit2 kommt mit spark, git muss nicht installiert sein) |
+| `fire.Imaging` | 1 600 | PNG/BMP/GIF lesen und schreiben, Paletten, die Zeichenfläche des Pixel-Editors |
+| `fire.Device.Manager` | 1 200 | die Geräte von spark (seriell, Loopback), der Host der Geräte für ein laufendes Programm, die Paketaufzeichnung |
+| `fire.Testing` | 9 800 | die Prüfungen von spark (Explorer, Git, Debugger, Vorschau, Schaltplan, Setup, MCP, Hintergrundprüfungen, ...) |
+
+Zusammen **rund 64 000 Zeilen** (ohne die Tests); davon entfällt ein Teil, weil forge-c es schon in C hat (die Generatoren, das Projektmodell,
+die Modellwandler).
+
+### Die Bereiche von spark
+
+Je Bereich die C#-Dateien (Zeilen) und womit er spricht. "serve" ist `forge serve` ([FORGE_SERVE.md](spec/FORGE_SERVE.md)), "CLI" ein Befehl von
+forge als Kindprozess (`--report json`, [forge.md](tools/forge.md#the-report-for-tools)), "Debug" das [Debug-Protokoll](spec/NATIVE_DEBUG_PROTOCOL.md),
+"Host" die Anzeige eines Programms in einem anderen Prozess (`HostDisplayFile`, `FIRE_DISPLAY_SHM`, `native/abi/fire_gfx_host.h`).
+
+| Bereich | C#-Dateien | Zeilen | spricht mit |
+|---|---|---|---|
+| **Rahmen**: Hauptfenster, Menüs, Befehle, Layout, Sitzung, Neu laden von der Platte | `MainWindow.axaml(.cs)`, `MainWindow.Files/Folders/Reload/Projects/Welcome/Options/BackgroundWork.cs`, `SparkFactory`, `App/*`, `ExitGuard`, `SplashWindow`, `WelcomeWindow`, `AboutWindow` | 5 300 | Dateisystem, `fire.Project` |
+| **Docking** | Dock.Avalonia (`SparkFactory`: Fenster, Layout, Zurücksetzen) | (Bibliothek) | - |
+| **Werkzeugleisten, Statusleiste** | `ToolStrips/*` (eigene Leisten wie WinForms: Reihen, Griffe, schwebend, Überlauf) | 1 200 | - |
+| **Thema, Symbole** | `Theme/*` (Fluent hell/dunkel, Farben des Editors, Dateisymbole) | 600 | - |
+| **Einstellungen** | `OptionsDialog`, `SettingsLayout`, `CompilerGrid`, `MainWindow.Options` | 640 | `Toolchain/toolchain.json`, Einstellungen von spark |
+| **Code-Editor** | `ScriptEditorControl` (1 260), `TextFileEditorControl`, `EditorCommands`, `IDocumentView`, `Language/*` (1 930: `ServeClient` 600, `BackgroundCheck` 340, `SyntaxHighlighter` 250, `DocComments`, `DocToolTip`, ...), `EditorRendering`; `fire.Tooling`: `Lexer` (805), `Token`, `Conditional` (292) | 5 400 | serve (Vervollständigung, Diagnosen, Hover, Signatur, Definition, Markup-Vervollständigung, Prelude-Quelltext), der Lexer im eigenen Prozess (Syntaxfarben) |
+| **Fehlerliste, Ausgabe, Build-Log** | `ErrorListPanelControl`, `OutputPanelControl`, `BuildLogPanelControl`, `BuildLogFeed`, `OutputLocations` | 400 | - |
+| **Bauen, Publish, Clean** | `MainWindow.Build/BuildProgress/BuildSolution/Publish/Forge/Native.cs`, `BuildProgressWindow`, `ForgeProcess`, `NativeBuildDialog`; `fire.Tooling`: `Forge`, `ForgeReport`, `BuildMonitor`, `ForgeCommands`, `ProjectBuilder` | 3 900 | CLI (`build`, `publish`, `--overlay`, `--quick`, `--stats`, Abbrechen über stdin, Prozessbaum) |
+| **Ausführen, Debugger** (Haltepunkte, Schritte, Threads, Scope, Stack, Ausnahmen) | `MainWindow.Run/CVm.cs`, `Debugging/*`, `Scope/Stack/ThreadsPanelControl`, `DebuggerPanels`; `fire.Tooling/Debugging/*` (2 200: `NativeDebugTarget` 926, `NativeDebugTransport` 319, `DebugJson`, `NativeLaunch`, `CVmLaunch`, `Esp32Launch`, `ChildProcesses`), `ExceptionTrace` | 4 300 | CLI (`bytecode`), `fire` als Kind, Debug (tcp; gerahmt über die serielle Schnittstelle beim ESP32), `idf.py` |
+| **Profiler, Laufzeit-Panel** | `ProfileViewerControl`, `ProfileReport`, `RuntimePanelControl` | 530 | Debug (`profile`), Prozessdaten (CPU, Speicher) |
+| **Test-Explorer** | `TestExplorerControl`, `MainWindow.Tests`; `TestRunner`, `TestFilter` | 960 | serve (`tests`), CLI (`test --report json`, live) |
+| **Solution Explorer** | `SolutionExplorerControl` (1 000), `TreeIcons`, `FileProperties`; `fire.Project`: `Workspace`, `ProjectFolders`, `ProjectFiles`, `ExplorerTree`, ... | 3 000 | Dateisystem, `.gitignore`, Git-Zustand |
+| **Projekteinstellungen, Ziele, Toolchains** | `ProjectPropertiesDialog` (705), `AssemblyInfoDialog`, `PackDialog`, `BoardFields`; `fire.Tooling`: `AssemblyInfo`, `NativeConfig`, `TargetProfile*`, `Toolchain*`, `MachineToolchains`, `PeResourceEditor` (464) | 3 500 | `fire.native.json`, `.fireproj`, CLI (`toolchaintest`) |
+| **Markup-Designer** (`.fxml`) | `MarkupEditorControl`, `MarkupPreviewControl`, `PropertiesPanelControl` (435); `fire.UI.Markup` (Parser, Modell, Schema, Text); `UiPreview`, `HostDisplayFile` | 3 300 | serve (`markupCompletion`), CLI (`bytecode`), `fire` als Kind über Host |
+| **Schaltplan-Editor** (`.biscuit`) | `CircuitEditorControl` (962), `CircuitIcons`, `CircuitDialog`, `CircuitFindDialog`, `MainWindow.Circuit`; `LiveSession`; `FalstadImport`, `BiscuitGenerator` | 2 900 | CLI, `fire` als Kind über Host (die Simulation und `circuits.ui` laufen dort) |
+| **Datenmodell-Designer** (`.fdata`) | `DataModelEditorControl` (936), `DataModelDocument`, `DataModelGenerator`; `DataModelTools` | 1 970 | CLI (`run` eines erzeugten Skripts, `data import|diff`) |
+| **Block-Editor** (`.fblocks`) | `BlockEditorControl` (817), `BlockPreviewWindow`, `ModelEditorParts` (geteilt); `BlockModel` (641), `BlockPreview` | 1 650 | `fire` als Kind über Host (scene3d zeichnet die Vorschau) |
+| **CAD-Editor** (`.fmesh`) | `MeshEditorControl` (1 230); `MeshModel` (650), `ModelConverter` (462) | 2 340 | wie der Block-Editor; `forge model` |
+| **Pixel-Editor, Bildansicht** | `PixelEditorControl` (525), `NewImageDialog`, `ImageViewerControl`; `fire.Imaging` | 2 320 | Dateisystem |
+| **Markdown** (Ansicht, Editor, Hilfe) | `MarkdownEditorControl` (956), `Markdown/*` (Parser 677, Renderer 301, Farben 174), `LanguageHelp`; `Help/First Steps.md` | 2 140 | - |
+| **Kleine Ansichten**: Hex, Paketaufzeichnung (`.fplog`), Build-Statistik, Datei-Ansicht | `HexEditorControl`, `PacketTraceControl`, `BuildStatsViewerControl`, `NativeStats`, `FileViewerWindow` | 1 400 | - |
+| **Git** (Panel, Repository-Ansicht, Diff, Zweige, Pull/Push) | `Git/*` (1 030), `MainWindow.Git/GitPanel/GitRepository.cs` (1 050), `GitPanelControl`, `GitDialogs`; `fire.Git` (LibGit2Sharp, `TextDiff`, `GitGraph`) | 4 600 | libgit2 im Prozess |
+| **Notizen, Todo** | `Notes/*` (`OverviewView` 1 380, `OverviewParser` 565), `MainWindow.Notes`, `TodoPanelControl`, `TaskMark`; `fire.Project/Notes` | 2 900 | Dateisystem ([notes.md](tools/notes.md)) |
+| **Geräte** | `DevicesPanelControl`, `EditorDeviceService`, `DeviceTerminalWindow`; `fire.Device.Manager`; `PackageDriverAgent` (544) | 2 300 | serielle Schnittstellen, der Treiber-Agent (`fire` als Kind), der Geräte-Host eines laufenden Programms |
+| **Package Manager** | `PackageManagerDialog`, `Ember.cs` | 340 | ember als Prozess (`find|list --json`, `install|remove`) |
+| **Einrichtung, Toolchains laden** | `Setup/*` (1 130, auch die KI-Modelle), `SetupWizardWindow`, `SetupProgressWindow`, `Toolchain*Dialog`, `MainWindow.Setup`; `ToolchainSetup`, `ToolchainInstall`, `DownloadTransfer` | 2 300 | CLI (`install-standard`, `toolchain-setup`), Downloads |
+| **Vorlagen, Beispiele** | `TemplateDialog`, `SamplesDialog`, `MainWindow.Templates`; `fire.Project`: `TemplateCatalog`, `TemplateInstaller`, `SampleCatalog`, `ProjectTemplates` | 1 100 | Dateisystem, die Vorlagen der Packages |
+| **MCP-Server** | `MainWindow.Mcp`; `fire.Project/Mcp` (`McpServer` 441, `KnowledgeTools` 268) | 1 060 | HTTP auf localhost ([spark-mcp.md](tools/spark-mcp.md)) |
+| **Assistent** | `AssistantNative`, `MainWindow.Assistant` | 600 | baut und startet `packages/assistant` (schon fire, 2 600 Zeilen) als eigenes Programm, das über MCP mit spark spricht |
+
+Was spark **nicht** hat, obwohl man es erwarten könnte (wichtig für den Umfang): keine Faltung, keine Referenzsuche, keine Gliederung (serve kann
+`folding`, `references`, `symbols` schon - spark benutzt sie nicht), kein Mehrfach-Cursor, kein Terminal-Emulator (das Output-Panel hat eine
+Eingabezeile; `DeviceTerminalWindow` ist eine serielle Konsole), kein Watch-Fenster, keine Plugins. Suchen/Ersetzen und Undo kommen von AvaloniaEdit,
+große Dateien trägt dessen Rope.
+
+### Was die Packages heute können
+
+Gelesen im Code (nicht nur in der Doku), Stand 2509ce52:
+
+| Bedarf | Package | Stand |
+|---|---|---|
+| Fenster, Eingaben, Anzeige | `windows` (685 Zeilen fire, 11 700 C) | eigene Plattformschicht für Win32, X11, Wayland, Cocoa, Web, headless ([UI_PLATFORM.md](spec/UI_PLATFORM.md)); mehrere Fenster (`ui.Attach`), DPI als Ereignis, Systemthema, Clipboard (Text, Bild, Dateien), Drop aus anderen Programmen und Drag-out, **IME in der Plattformschicht** (`EventType.TextEditing`, `setTextInputRect`) |
+| Zeichnen, Schrift, Bilder | `graphics` (810 fire, 10 400 C) | Software-Renderer mit Antialiasing, Schatten, Blur; TrueType (`fire_gfx_ttf.h`, Port von libschrift: Umrisse, `cmap`, `kern`, **kein Hinting, kein GSUB/GPOS, kein Bidi**), Bitmap-Schriften; PNG/BMP/GIF lesen, PNG schreiben |
+| Oberfläche | `ui` (10 000 Zeilen fire, kein C) | Elemente, Layout (Stack, Dock, Wrap, Grid, Canvas, Border), Stile mit Triggern, Templates, Bindings; Label, Button, CheckBox, RadioButtons, Slider, Stepper, TextBox, **TextArea**, AutoSuggestBox, ComboBox, Image; ListBox/ListView (virtualisiert: nur sichtbare Zeilen werden gebaut, feste Zeilenhöhe), **TreeView**, MenuBar, **Kontextmenüs** (im Code), Popups, Tooltips, Drag & Drop, Formen, `DrawingCanvas`, FlowPanel (Fließtext); Zeichnen nur des Geänderten (Probes) |
+| Docking | `ui.docking` (3 100) | DockManager (Werkzeugfenster an vier Rändern, Tabs, Splitter, schwebend **im** Hauptfenster), ToolStrips mit Überlauf, StatusBar; der Mittelbereich ist **ein** Element (`SetContent`) |
+| Dialoge | `dialogs` (610) | Öffnen/Speichern/Ordner/MessageBox, gezeichnet mit `ui` (keine Dialoge des Betriebssystems) |
+| Prozesse | `process` | `Start` mit Pipes, `OnOutput`/`OnError` zeilenweise über `Pump()`, `StandardInput`, `Kill`, `Run` mit Zeitlimit |
+| Dateien | `filesystem` (340) | Pfade, Dateien, Ordner; **kein Beobachter** (Änderungen auf der Platte) |
+| JSON, Regex | `json`, `regex` | `JsonNode` mit Format von System.Text.Json (seit ember), Regex-Teilmenge von .NET |
+| Netz, HTTP, MCP | `net`, `http`, `mcp` | TCP (für das Debug-Protokoll), HTTP-Client und -Server, MCP-Client **und** -Server (`Mcp.Server`, Streamable HTTP) |
+| Compiler und VM im Prozess | `forge`, `script` | übersetzen (Datei, Projekt, Text) mit Diagnosen als Daten, die Befehlszeile von forge im Prozess; ein Skript in der VM im Prozess - **ein Lauf zur Zeit**, `serve` geht nicht über `fire_forge_main` ([EMBED.md](spec/EMBED.md)) |
+| Plugins | Sprache (`Library.Load`) | `.fireplugin` (VM) bzw. Shared Library (nativ, Wirt mit linkage `shared`), Prüfung der Schnittstellen über Hashes, eigener Scope, `Unload` ([PLUGINS.md](spec/PLUGINS.md), [18-native-code.md](language/18-native-code.md#fire-plugins)) |
+| Schaltpläne, 3D | `circuits`, `circuits.ui` (3 900 fire), `scene3d` | die Simulation und ihre Ansicht (`CircuitView`) sind schon fire; scene3d zeichnet die Modellvorschau |
+| Geräte | `devices` | Treiber in C (seriell, Loopback, ...), `DeviceManager` in fire |
+| Komprimieren, Hash, Zeit, Zufall | `compression` (Zip, gzip, Tar), `hash`, `time`, `random` (`Guid`) | vorhanden |
+| Assistent | `assistant`, `ai`, `mcp` | schon fire |
+
+**Gemessen** (28.11.2026, Linux x64, gcc 13; `UI.TextArea` in einer Wurzel ohne Fenster, 1200 x 800, ein Zeichen in der Mitte tippen samt `Update()`):
+
+| Text | VM: erstes Layout + Zeichnen | VM: je Tastendruck | nativ: erstes Layout + Zeichnen | nativ: je Tastendruck |
+|---|---|---|---|---|
+| 20 000 Zeilen, 1 MB | 29 ms | 3,4 ms | - | - |
+| 100 000 Zeilen, 5 MB | 87 ms | 14,9 ms | 14 ms | 6,4 ms |
+
+Das Zeichnen nur der sichtbaren Zeilen trägt; teuer ist, dass `TextArea` den Text als **einen** String hält und jede Änderung ihn kopiert (linear in
+der Größe). Für einen Code-Editor braucht es einen Puffer aus Stücken (Piece Table oder Zeilen in Blöcken) - und nativ ist rund doppelt bis sechsmal
+so schnell wie die VM. Das native Programm des Tests ist 3,5 MB groß und baute in 24 s (gcc, geteilt).
+
+### Die Lücken
+
+**Steuerelemente** (in `ui`/`ui.docking` oder neuen Packages):
+
+1. **Code-Editor-Control** - der größte Einzelposten: Puffer aus Stücken mit Zeilenindex; Syntaxfarben aus einem inkrementellen Lexer (Zustand je
+   Zeile, nur geänderte Zeilen neu); Randspalte mit Zeilennummern, Haltepunkten, Marke der aktuellen Zeile des Debuggers, Faltung; Unterstreichungen
+   und Marken am Rand für Diagnosen; Popup der Vervollständigung, Tooltips für Hover und Signatur; Suchen/Ersetzen (mit `regex`); Undo in Gruppen;
+   Rechteckauswahl (Mehrfach-Cursor später); IME (die Plattform kann es, `ui` benutzt `TextEditing` nirgends); Tabulatoren, Einrückung, Klammerpaare;
+   große Dateien (10 MB und mehr ohne Stocken).
+2. **Dokumentbereich mit Tabs** (der Mittelbereich des DockManagers: Tabs mit Schließen, geändert-Marke, Überlauf, Ziehen in Gruppen nebeneinander) -
+   ein allgemeines **TabControl** fehlt ganz.
+3. **PropertyGrid** (Eigenschaften des Markups, der Schaltplan-Bauteile, der Dateien, Mehrfachauswahl "(mixed)").
+4. **SplitPanel** (zwei Bereiche mit verschiebbarer Grenze außerhalb des Dockings: Markup | Entwurf, Diff links | rechts).
+5. **Tabellen/Grid** mit Spalten zum Sortieren und Bearbeiten (Fehlerliste, Compiler-Raster, Datenmodell) - `ListView` hat Spalten, keine Bearbeitung.
+6. Kontextmenüs und Tooltips im **Markup** (heute nur im Code; ROADMAP.md 14), ProgressBar außerhalb der Werkzeugleisten.
+7. **Markdown-Ansicht** (Parser und Renderer auf `FlowPanel`; die Hilfe, die Notizen, `.md`).
+8. **Diff-Ansicht** (zwei Spalten oder vereinheitlicht, auf dem Code-Editor-Control).
+9. **Echte Fenster für schwebende Werkzeugfenster** (heute schweben sie im Hauptfenster; ein zweiter Monitor braucht `ui.Attach`).
+10. **Barrierefreiheit**: nichts (kein UIA, kein AT-SPI, kein NSAccessibility). Avalonia hat einen Teil davon.
+
+**Plattform und Packages:**
+
+11. Beobachter für Dateien (`filesystem`: inotify, ReadDirectoryChangesW, FSEvents; bis dahin Abfragen in Abständen).
+12. Gemeinsamer Speicher für die Host-Seite der Anzeige eines Programms (`HostDisplayFile`: eine Datei, die beide abbilden) - fire kann keine Datei
+    abbilden; ein kleines Package in C.
+13. Schrift: Hinting oder wenigstens eine Gamma-Korrektur für kleine Größen (Lesbarkeit eines Editors bei 12-13 px), Ersatzschriften für fehlende
+    Glyphen (CJK, Emoji); Shaping (GSUB/GPOS) und Bidi fehlen - für Code zweitrangig, für Kommentare und Markdown sichtbar.
+14. Dialoge des Betriebssystems (optional; `dialogs` zeichnet eigene).
+15. Git: libgit2 kommt heute mit spark; in fire entweder der Prozess `git` oder libgit2 als C-Natives eines Packages ([Entscheidung](#offene-entscheidungen) E9).
+16. Bilder: `graphics` liest PNG/BMP/GIF und schreibt PNG; der Pixel-Editor schreibt auch BMP und GIF (`fire.Imaging/ImageEncoder`) - die Encoder fehlen.
+17. Serielle Schnittstellen: `devices` hat den Treiber in C, der Geräte-Host eines laufenden Programms ist C# (`DeviceHostServer`).
+
+**forge** (neue Befehle oder Anfragen, damit spark nichts doppelt hält):
+
+18. Das **Projektmodell als Daten**: der Plan einer Solution (Projekte, Bibliotheken, Reihenfolge, Dateien mit Bauaktion, eingeschlossene/ausgeschlossene
+    Ordner) - forge-c hat es in C (`native/forge/project`), spark rechnet es heute in `fire.Project` noch einmal.
+19. Prüfung ganzer Projekte in serve (heute fragt spark `diagnose` je Datei; [M3, offen](ROADMAP_C_PORT.md#m3-schritte-2-bis-5-umgesetzt-23112026)).
+20. **Generatoren** als Daten: welche Dateitypen forge erzeugt, und dieselbe Schnittstelle für Generatoren Dritter ([unten](#generatoren-und-der-build)).
+21. Das Modell des Markups für den Designer (Elemente mit Positionen im Text) - als serve-Anfrage statt eines zweiten Parsers in fire.
+
+**Sprache und Laufzeit** (aus dem Härtetest ember, [ROADMAP_C_PORT](ROADMAP_C_PORT.md#phase-f---die-ide-und-ember-nach-fire-ausblick); das meiste ist geschlossen):
+was offen bleibt, sind die Fallen eines großen, lange laufenden Programms - Besitz (`take`, TC036), `=` zerstört nie (D1/D16: ohne `replace` wächst ein
+Feld, das immer wieder neu belegt wird), Lambdas fangen Kopien (`func () on this => ...` statt einer Kopie), die `DestroyedException` erst zur Laufzeit.
+
+## Leitentscheidungen (Vorschlag)
+
+### I1. spark ist ein natives fire-Programm; die VM ist der Weg beim Entwickeln
+
+Ausgeliefert wird spark **nativ** (`forge build --engine native`, Publish mit gcc/MSVC), mit **linkage `shared`**, damit es Plugins laden kann
+([18-native-code.md](language/18-native-code.md#fire-plugins): ein nativer Wirt lädt Plugins nur so). Beim Entwickeln an spark läuft es in der VM
+(`forge run tools/spark/spark.fireproj`: kein C-Build, kurze Runden) - VM und nativ verhalten sich gleich, die Tests laufen in beiden.
+
+Begründung: die Messung oben (nativ zwei- bis sechsmal schneller beim Layout und Tippen), der Start (keine Übersetzung beim Start, kein Payload der VM),
+und ein großes Programm in der VM ist bisher nicht geprüft. Die Installation bringt spark fertig gebaut mit; was auf der Maschine gebaut wird, sind
+nur Plugins (dafür gibt es ohnehin den C-Compiler, den fire voraussetzt, und TinyCC aus der Einrichtung).
+
+### I2. Sprachdienste über `forge serve` als Prozess, Bauen/Testen über die Befehlszeile, Debuggen über das Debug-Protokoll
+
+Wie heute (L4): `forge serve` (stdio, eine JSON-Zeile je Nachricht), `forge build|publish|test|bytecode --report json`, `fire` als Kind mit
+`FIRE_DEBUG=tcp:...`, ember als Prozess. Die Clients (`ServeClient` 600, `NativeDebugTarget`/`Transport` 1 250, `ForgeReport` 330, ...) werden nach fire
+portiert - reine Logik, ohne Oberfläche, gut zu testen. Ein Absturz von forge oder des Programms reißt spark nicht mit, und die C#-spark und die
+fire-spark benutzen in der Übergangszeit **dieselben** Protokolle.
+
+forge im Prozess (Package `forge`, libforge, Phase D Schritte 7/8) nur dort, wo ein Prozess zu schwer ist - heute sieht der Plan keine solche Stelle:
+die Syntaxfarben kommen aus einem Lexer in fire (I4), alles andere verträgt einen Prozess. Dagegen spricht im Prozess: libforge sind 82 000 Zeilen C
+im Build von spark, eine Übersetzung zur Zeit (`feLock`), `serve` geht dort nicht, ein Fehler in forge trifft die IDE.
+
+### I3. Der Code-Editor ist ein allgemeines Control, kein Teil von spark
+
+Ein neues Package **`ui.code`** (Namespace `UI.Code`): `CodeEditor` mit Puffer, Randspalte, Marken, Faltung, Popup, Suchen - und Schnittstellen für
+das, was eine Sprache liefert (Farben, Faltung, Vervollständigung, Hover, Diagnosen), ohne etwas von fire oder forge zu wissen. spark gibt ihm die
+Sprache fire (Lexer + serve), andere Programme (ein Konfigurationseditor, das Markup, C in den Natives) andere. Damit ist es testbar ohne spark und
+taugt für die Programme der Benutzer.
+
+### I4. Syntaxfarben im eigenen Prozess, alles Semantische über serve
+
+Ein Tastendruck darf nicht auf einen Prozess warten (die Begründung, warum `Lexer` nach M3 in C# blieb). Der Lexer (`fire.Tooling/Lexer` 805 +
+`Conditional` 292) wird nach fire portiert, **zeilenweise inkrementell** (Zustand am Zeilenanfang: in einem Kommentar, einem String, einem `#if`), als
+Teil des Sprach-Pakets für fire (`spark.lang.fire`, unten). Was der Lexer nicht weiß (Typen, Namen, Fehler), kommt von serve.
+
+### I5. Eine Wahrheit je Sache
+
+* **Projekte und Pläne** rechnet forge (Lücke 18): spark fragt den Plan (`forge plan --json`, neu) und schreibt Änderungen an `.fireproj`/`.firesln`
+  mit `json` (`JsonNode`, Format erhalten). `fire.Project` wird nicht nach fire portiert, nur was spark selbst hat (zuletzt geöffnet, Layout).
+* **Generatoren** laufen in forge (unten); spark ruft sie, statt sie zu kopieren.
+* **Modelle der Editoren** (`BlockModel`, `MeshModel`, Markup, Datenmodell) gehören dem Editor - als fire-Code in dessen Package, mit seinen Tests.
+  Wo forge dasselbe Format liest (`.fblocks`/`.fmesh` -> `.f3d`), prüft ein Test beide gegen dieselben Dateien.
+
+## Das Erweiterungsmodell
+
+Jede Erweiterung - eingebaut oder von Dritten - ist ein **Package** (oder eine Bibliothek eines Projekts) mit einem Eintrag `spark` in ihrer
+Projektdatei. Vorbild ist der Eintrag `drivers` der Geräte-Packages ([devices](devices/README.md)), mit dem spark schon heute die Treiber der installierten
+Packages findet.
+
+### Drei Arten
+
+| Art | Wie | Wofür | Kosten |
+|---|---|---|---|
+| **A: fire-Plugin im Prozess** (der Normalfall) | Klassen gegen die Schnittstellenbibliothek `spark.api`, gebaut mit `--linkage plugin --host <spark>`, geladen mit `Library.Load` | Editoren, Panels, Befehle, Sprachen, Einstellungen | schnell, teilt Oberfläche und Werte; ein Fehler in C-Natives trifft spark |
+| **B: nur Beschreibung** | der Eintrag `spark` ohne Code: Dateitypen, Symbole, Vorlagen, ein Generator, der in forge läuft, Snippets | einfache Erweiterungen, Vorlagen, Dateizuordnungen | nichts |
+| **C: eigener Prozess** | ein Programm (fire oder beliebig), das ein JSON-Protokoll über stdio spricht (die Form von `forge serve`); eine Ansicht kommt über die Host-Anzeige (`FIRE_DISPLAY_SHM`, wie heute die Entwurfsansicht und der Schaltplan) | andere Sprachen (ein Sprachserver), Ansichten, die abstürzen dürfen, Werkzeuge mit eigenen Natives | ein Prozess, Bilder über gemeinsamen Speicher |
+
+A und C haben **dieselbe Schnittstelle** (die Methoden von `spark.api`); C ist die Fernsteuerung davon (ein Adapter in spark übersetzt Aufrufe in
+Nachrichten). Erst kommen A und B; C gibt es für Vorschauen ohnehin (die Kindprozesse von `UiPreview`, `LiveSession`, `BlockPreview`) und wird später
+allgemein.
+
+### Beschreibung und Auffinden
+
+```json
+{ "name": "fire-spark-pixel", "type": "library", "import": "spark.pixel",
+  "spark": {
+    "api": "1",
+    "editors":    [ { "id": "pixel", "class": "Pixel.EditorFactory", "files": ["*.png", "*.bmp", "*.gif"], "priority": "default", "title": "Pixel Editor" } ],
+    "commands":   [ { "id": "pixel.resize", "title": "Resize Image...", "menu": "Image", "keys": "Ctrl+Alt+R", "when": "editor == pixel" } ],
+    "newFiles":   [ { "title": "Image", "template": "templates/image.png", "folderMenu": true } ],
+    "settings":   [ { "id": "pixel.grid", "type": "bool", "default": true, "title": "Show the pixel grid", "page": "Editors/Pixel" } ],
+    "generators": [ ]
+  } }
+```
+
+* spark liest beim Start die Einträge aller installierten Packages (der Store, ember installiert sie) und der Bibliotheken der offenen Solution -
+  **ohne Code zu laden**: Menüs, Tastenkürzel, Dateitypen und Einstellungsseiten stehen sofort da. Geladen wird ein Plugin erst, wenn es gebraucht
+  wird (eine Datei seines Typs öffnet, sein Befehl läuft, sein Panel wird gezeigt).
+* **Gebaut** wird ein Plugin auf der Maschine aus seinen Quellen (Packages bleiben Code-only), in einen Cache neben den Einstellungen von spark, nach einem
+  Schlüssel aus den Quellen, `spark.api` und spark selbst - wie heute der Assistent (`AssistantNative`) und der Treiber-Agent. Ein Bau, der scheiterte, wird
+  für denselben Schlüssel nicht wiederholt; das Panel *Extensions* zeigt den Grund.
+* Mehrere Editoren für einen Dateityp: `priority` (`default`, `option`) und *Open With...* im Kontextmenü; die Wahl je Typ merkt sich spark.
+
+### Was eine Erweiterung bekommt (`spark.api`)
+
+Eine kleine Bibliothek von Schnittstellen (Entwurf; Namen offen). Sie ist das, was `IDocumentView` heute im C# ist, nur vollständig und für Dritte:
+
+| Schnittstelle | Seite | Inhalt |
+|---|---|---|
+| `IEditorFactory` | Erweiterung | `IEditor Create(IDocument doc, IEditorHost host)` |
+| `IEditor` | Erweiterung | `UI.Element View`; `Activate`/`Deactivate`; `Save(IDocument)` (Bytes oder Text aus dem Modell), `Reload`; `CanUndo`... nur wenn der Editor eigenes Undo hat; Auswahl als Text (für MCP und Kopieren); `Find` (optional); `Dispose` |
+| `IDocument` | spark | Pfad, Art (Text oder Bytes), Version, **dirty**, Lesen/Schreiben des Inhalts, Ereignis "geändert auf der Platte"; **gehört spark** - stirbt ein Editor, bleibt der Inhalt |
+| `IUndoStack` | spark | je Dokument: `Push(IUndoStep)` mit `Undo()`/`Redo()`/Titel, Gruppen; die Befehle *Undo/Redo* des Menüs gehen an ihn; "gespeichert bei Schritt n" ergibt dirty |
+| `IEditorHost` | spark | Diagnosen melden (`Publish(path, items)` -> Fehlerliste, Unterstreichungen), Statuszeile, Ausgabe, eine Datei öffnen/an eine Stelle springen, die Eigenschaften-Ansicht füllen (`PropertyGrid` mit einem Objekt), `Post(lambda)` (zurück auf den UI-Thread), die Einstellungen der Erweiterung, eine Vorschau starten (Host-Anzeige eines Programms), Dienste von forge (unten) |
+| `ICommand`, `IPanel`, `ISettingsPage` | Erweiterung | Befehl (ausführen, aktiv?), Werkzeugfenster (`UI.Element` im DockManager), eigene Seite der Einstellungen, wenn die Beschreibung nicht reicht |
+| `ILanguage` | Erweiterung | für den Code-Editor: Lexer (Zustand je Zeile), Faltung, Vervollständigung, Hover, Signatur, Definition, Referenzen, Gliederung - asynchron; fire ist eine solche Sprache (`spark.lang.fire` über serve), C für die Natives eine zweite |
+| `IForge` | spark | serve-Anfragen, `build`/`bytecode`/`test`, ein Generator auf einen Text (`generate`, unten), der Plan der Solution - damit eine Erweiterung nicht selbst Prozesse startet |
+
+Regeln: alles, was die Oberfläche anfasst, läuft auf dem UI-Thread; lange Arbeit in einem `fire`-Thread mit `handover`, das Ergebnis über `host.Post`.
+Ein Aufruf in eine Erweiterung läuft in `try/catch`: eine Ausnahme schließt den Editor (das Dokument bleibt, mit einer Meldung "der Editor ist
+abgestürzt - als Text öffnen?"), die Erweiterung wird nach drei Fehlern für die Sitzung abgeschaltet.
+
+### Generatoren und der Build
+
+Heute in forge-c, fest eingebaut: **Quelltext-Generatoren** beim `#include` und im Projekt (`fmIsGenerated`: `.fxml` -> `fireuigenerator.c`, `.biscuit`
+-> `biscuitgenerator.c`, `.fdata` -> `datamodelgenerator.c`; `preprocessor.c`) und **Ressourcen-Wandler** beim Linken (`new Resource("x.gltf"|".fblocks"|".fmesh")`
+-> `.f3d`, `model/`); dazu von Hand `forge ui`, `forge model`.
+
+Vorschlag:
+
+* **forge besitzt die Generatoren** - jeder Build, auch ohne spark (`forge build` auf einem Server, CI), erzeugt dasselbe. spark erzeugt nie selbst;
+  für eine Vorschau oder die Diagnosen des erzeugten Codes fragt es forge (`forge generate <datei> [--overlay]`, neu, und serve kennt Generatoren für
+  `#include` und die Analyse schon - für Dritte muss es das auch).
+* Eine **Tabelle der Generatoren** in forge: die eingebauten (C) und die der installierten Packages (aus `spark.generators`, besser `generators` auf
+  oberster Ebene des Manifests - es betrifft forge, nicht nur spark):
+
+  ```json
+  "generators": [ { "files": ["*.fsm"], "output": "source", "class": "Fsm.Generator" },
+                  { "files": ["*.vox"], "output": "resource", "extension": ".f3d", "class": "Vox.Converter" } ]
+  ```
+
+* Ein **Generator Dritter** ist fire-Code: eine Klasse mit `string Generate(string path, string text, Forge.GeneratorContext ctx)` (Quelltext) bzw.
+  `byte[] Convert(...)` (Ressource) in einer Bibliothek des Packages. forge übersetzt sie einmal zu Bytecode (Cache nach Hash) und lässt sie in der VM
+  laufen - im Prozess über libfirevm (forge ist C und kann sie einbetten, L6) oder als Kind `fire` mit einem kleinen Protokoll; die Ausgabe ist
+  deterministisch, wird nach dem Hash der Eingabe gemerkt (`obj/`), und ein Fehler ist eine Diagnose mit Datei und Zeile der Eingabe.
+* **So läuft derselbe Generator in beiden**: in forge beim Build, in spark über `IForge.Generate` (das wieder forge ist). Ein Editor zeigt das Ergebnis
+  (die Entwurfsansicht ist das erzeugte Programm in der Host-Anzeige). Die eingebauten bleiben C (schnell, und forge braucht sie ohne Henne-Ei-Problem).
+* Was ein Generator **nicht** darf: Netz, Dateien außer seiner Eingabe und dem, was der Kontext ihm gibt (die Regeln für Dateien und Netz von `fire_embed.h`),
+  Zustand zwischen Läufen.
+
+### Die eingebauten Editoren sind Erweiterungen
+
+Damit die Schnittstelle reicht, bevor Dritte sie benutzen, werden die eingebauten Editoren **gegen `spark.api` geschrieben**, jeder als eigenes Package
+unter `tools/spark/ext/` (Name je `spark.<x>`):
+
+| Erweiterung | Inhalt | Art |
+|---|---|---|
+| `spark.lang.fire` | Lexer, serve-Client, Sprache fire für `ui.code` | A |
+| `spark.markdown` | Ansicht und Editor von `.md`, die Hilfe | A |
+| `spark.hex`, `spark.image`, `spark.stats`, `spark.profile`, `spark.packets` | kleine Ansichten | A |
+| `spark.pixel` | Pixel-Editor (+ Encoder BMP/GIF) | A |
+| `spark.markup` | `.fxml`: Text + Entwurfsansicht (C: Host-Anzeige) + Eigenschaften | A + C |
+| `spark.circuit` | `.biscuit`: `circuits.ui` **im Prozess** (schon fire) oder die Simulation als Kind wie heute (E4) | A (+ C) |
+| `spark.datamodel` | `.fdata` | A |
+| `spark.blocks`, `spark.mesh` | `.fblocks`, `.fmesh`; Vorschau mit scene3d (im Prozess oder C) | A (+ C) |
+| `spark.git`, `spark.notes`, `spark.tests`, `spark.devices`, `spark.packages` | Panels und Befehle | A |
+
+Im Kern von spark bleiben: Rahmen, Docking, Dokumente und Undo, Befehle/Menüs/Tasten, Einstellungen, Solution Explorer, Bauen/Ausführen/Debuggen,
+Fehlerliste, Ausgabe, das Laden der Erweiterungen. Am Anfang werden die eingebauten Erweiterungen **statisch** mitgebaut (dieselbe Schnittstelle, kein
+`Library.Load`, ein Programm) - das Laden als Plugin kommt in Phase F3 dazu und wird dort an einigen von ihnen geprüft.
+
+### Versionen und Isolation
+
+* **Hashes der Schnittstelle**: `Library.Load` lehnt ein Plugin ab, das gegen eine andere Schnittstelle von `spark.api` (oder einer anderen
+  gemeinsamen Bibliothek) gebaut wurde. Weil Plugins ohnehin auf der Maschine aus Quellen gebaut werden, ist die Antwort darauf **neu bauen**, nicht
+  Kompatibilität über Versionen: der Cache-Schlüssel enthält den Hash von `spark.api`, nach einem Update von spark baut es die Plugins neu. `"api": "1"`
+  im Manifest ist die Hauptversion der Quellen-Schnittstelle: innerhalb einer Hauptversion kommt nur hinzu (neue Schnittstellen, neue Methoden mit
+  Standard in einer Basisklasse), was eine Erweiterung schon benutzt, bleibt.
+* **Scope und `Unload`**: jedes Plugin hat seinen eigenen globalen Scope (PLUGINS.md). Regel für Erweiterungen: **kein Zustand in statischen Feldern**
+  außer Caches; Editor, Panels und Modelle sind Objekte, die spark über die Fabrik bekommt und besitzt (`TakeTo` in den DockManager). Abschalten einer
+  Erweiterung = ihre Editoren und Panels schließen (zerstören), dann `Unload`. Der Code bleibt bis zum Ende des Prozesses geladen (so ist `Unload`
+  gebaut) - **eine geänderte Fassung derselben Erweiterung lässt sich nicht in denselben Prozess laden** (dieselben Klassen); nach einem Update
+  meldet spark "wird beim nächsten Start aktiv". Neu laden während der Entwicklung einer Erweiterung: Art C, oder spark neu starten (Sitzung bleibt).
+* **Abstürze**: eine fire-Ausnahme fängt der Rahmen (oben). Ein Absturz in C (Segfault in Natives eines Plugins) beendet spark - dafür ein
+  **Journal**: ungesicherte Texte werden alle paar Sekunden in den Ordner der Sitzung geschrieben und beim nächsten Start angeboten; Erweiterungen mit
+  eigenen Natives in C sollten Art C sein (der Manager zeigt es an).
+* **Threads**: die Oberfläche hat einen Thread (die Wurzel). Erweiterungen dürfen `fire`-Threads starten; was sie der Oberfläche geben, geht über
+  `host.Post`. Die Scopes der Plugins gehören zur Domäne der Globals (PLUGINS.md (d)), statische Felder sind damit geteilt.
+* Natives in C eines Plugins sind die des Programms (18-native-code.md): eine Erweiterung, deren Package-Natives spark nicht hat, lädt nicht -
+  die Meldung nennt das Package. spark muss darum die Natives aller Standard-Packages für Plugins mitbringen (nicht nur die, die es selbst benutzt -
+  das Weglassen ungenutzten Codes darf sie nicht entfernen; zu prüfen, was das an Größe kostet).
+
+## Phasen
+
+Arbeiten nach `master` in kleinen Schritten wie beim C-Port; das neue spark liegt als Projekt `tools/spark/spark.fireproj` neben dem C#-spark,
+die neuen Packages unter `packages/`. Größen in Zeilen fire (geschätzt, ohne Tests).
+
+### Phase F0 - Steuerelemente und Dienste (parallel, vor allem anderen)
+
+| Arbeit | Wo | Größe | Geprüft mit |
+|---|---|---|---|
+| `ui.code`: Puffer (Piece Table, Zeilenindex), Zeichnen sichtbarer Zeilen mit Farbspannen, Randspalte, Marken, Unterstreichungen, Faltung, Popup, Suchen/Ersetzen, Undo-Gruppen, Rechteckauswahl, IME (`TextEditing`) | `packages/ui.code` | 4 000 | `forge test` ohne Fenster (Puffer, Undo, Faltung), Wurzel ohne Fenster mit `Dispatch` (Tasten, Maus, Popup), Bilder der Wurzel gegen Referenz-PNGs (`ToPng`), Messung wie oben (10 MB, Tastendruck < 2 ms nativ) |
+| Dokumentbereich mit Tabs, `TabControl`, `SplitPanel`, `PropertyGrid`, bearbeitbare Tabellen, ProgressBar | `packages/ui`, `packages/ui.docking` | 2 500 | wie oben; `ui.docking/testing` |
+| Markdown (Parser, Ansicht auf `FlowPanel`) | `packages/markdown` (neu) | 1 200 | Fälle Text -> Baum, Bilder |
+| Dateibeobachter | `packages/filesystem` (+ C) | 400 | `forge test`, VM und nativ |
+| Host-Anzeige (Datei abbilden, Bilder lesen, Ereignisse schreiben; Port von `HostDisplayFile`) | `packages/ui.host` (neu, C + fire) | 400 | gegen ein Programm mit `FIRE_DISPLAY_SHM` |
+| forge: `forge plan --json`, `forge generate`, serve: Prüfung ganzer Projekte, Markup-Modell, Generatoren der Packages | `native/forge` | C | `tests/cases`, `forge conformance`, FORGE_SERVE-Tests |
+| `spark.api` (Entwurf), Beschreibung `spark`/`generators` im Manifest (ember und forge lesen sie) | `tools/spark/api`, `tools/ember`, `native/forge/project` | 500 | Tests der Beschreibung |
+
+### Phase F1 - Editor (Meilenstein **F-M1: man kann fire in spark-fire schreiben**)
+
+* Rahmen: Hauptfenster mit DockManager, Menüs, Tasten (wie heute), Werkzeugleisten, Statusleiste, Einstellungen (JSON im Ordner von spark),
+  Willkommen, zuletzt geöffnet; Thema hell/dunkel aus dem System.
+* Ordner/Solution öffnen: Solution Explorer aus `forge plan --json`, Dateien anlegen/umbenennen/löschen, Bauaktionen.
+* Code-Editor mit `spark.lang.fire`: Syntaxfarben, Diagnosen beim Tippen (serve), Vervollständigung, Hover, Signatur, Definition (F12), dazu neu
+  Referenzen, Gliederung, Faltung (serve kann sie schon); Fehlerliste; Speichern, Undo, Suchen.
+* Ausführen in der VM (`forge bytecode`, `fire run`) mit Ausgabe und Eingabezeile; *Stop*.
+* Größe: Rahmen 3 500, Explorer 1 200, Sprache fire 2 000 (Lexer 900, serve-Client 700, Hintergrundprüfung 400), Ausgabe/Fehler 500.
+* Tests: Clients gegen ein falsches serve (aufgezeichnete Zeilen) und gegen das echte; das Hauptfenster headless (`FIRE_DISPLAY=headless`, Ereignisse
+  über `Dispatch`, Bilder); ein Ende-zu-Ende-Lauf in `tests/spark/` (Ordner je Fall mit `steps`, wie `tests/linkage`): Solution öffnen, tippen,
+  Diagnose erscheint, Start, Ausgabe.
+
+### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
+
+* Build, Build virtual, Build Solution, Clean, Publish, Pack (`--report json`, Overlays ungesicherter Texte, Abbrechen, Build-Fenster, Hase).
+* Debugger: Port der Clients (`NativeDebugTarget`, `NativeDebugTransport`, `DebugJson`, Launch für VM, nativ, ESP32 - 2 000), Haltepunkte in der
+  Randspalte, F5/F9/F10/F11, Threads, Scope (aufklappbar), Stack, Ausnahmen; neu: Watch.
+* Test-Explorer (`tests`, `forge test --report json`), Profiler-Ansicht, Laufzeit-Panel, nativer Lauf, Projekteinstellungen, Toolchain-Dialoge,
+  Einrichtung (`forge install-standard`, `toolchain-setup`).
+* Größe: 6 000. Tests: gegen den Schein-Agenten (wie `fire.Testing`) und gegen `fire` mit echtem Programm; Ende-zu-Ende Haltepunkt/Schritt/Fortsetzen.
+
+### Phase F3 - Erweiterungen laden (F-M3: ein Editor kommt als Plugin)
+
+* `spark.api` Version 1, das Laden (Beschreibung lesen, bauen in den Cache, `Library.Load` bei Bedarf, Fehler, Abschalten, `Unload`), das Panel
+  *Extensions*, *Open With...*.
+* Die kleinen Editoren als Erweiterungen: Markdown (mit Hilfe-Ansicht), Hex, Bild, Build-Statistik, Profil, Paketaufzeichnung, Pixel - zwei davon als
+  echte Plugins geprüft, die anderen statisch.
+* Eine Beispiel-Erweiterung eines Dritten als Vorlage (`ember create --template spark-extension`), mit Editor und Generator.
+* Größe: 1 500 Laden + 3 500 Editoren. Tests: ein Plugin laden/entladen/neu bauen nach geänderter `spark.api`, ein Plugin, das wirft; VM und nativ.
+
+### Phase F4 - Designer (F-M4)
+
+* `spark.markup` (Text + Entwurfsansicht über die Host-Anzeige + PropertyGrid, Klick ins Bild setzt den Cursor), `spark.circuit`, `spark.datamodel`,
+  dann `spark.blocks` und `spark.mesh` (Vorschau mit scene3d).
+* Generatoren Dritter in forge (Tabelle, VM in forge, Cache, Diagnosen) und in spark über `IForge.Generate`.
+* Größe: 9 000 (die Modelle der Block/Mesh-Editoren 1 300 werden aus `fire.Tooling` portiert; Markup und Datenmodell über serve statt eigener Parser).
+* Tests: Modelle gegen dieselben Dateien wie forge (`.fblocks`/`.fmesh` -> `.f3d` gleich), Vorschau gegen ein Programm, Bilder.
+
+### Phase F5 - Werkzeuge (F-M5: alles, was spark heute kann)
+
+* Git (Panel, Zustand im Explorer, Repository-Ansicht, Diff, Zweige, Pull/Push - E9), Notizen und Todo, Package Manager (ember), Geräte (Panel,
+  serielle Konsole, Geräte-Host - in C oder fire), Vorlagen und Beispiele, MCP-Server (`Mcp.Server`, dieselben Werkzeuge und dieselbe Verbindungsdatei
+  wie [spark-mcp.md](tools/spark-mcp.md)), Assistent (baut und startet `packages/assistant` wie heute), Über-Fenster.
+* Größe: 9 000. Tests: Git gegen ein Repository im Temp-Ordner (wie `GitTests`), MCP mit dem Client aus `packages/mcp`, Notizen wie `NotesTests`.
+
+### Phase F6 - Ablösung (F-M6: kein .NET mehr)
+
+* Installer (`setup.iss` packt das native spark), Prüfung unter Windows und macOS, die Dokumentation (`docs/tools/spark.md`, die Bilder).
+* Entfernen: `src/fire.Editor`, `fire.Tooling`, `fire.Project`, `fire.UI.Markup`, `fire.Git`, `fire.Imaging`, `fire.Device.Manager`, `fire.Testing`
+  (seine Prüfungen sind dann fire-Tests und `tests/spark`), `fire.Benchmarks` (misst `fire`; wird ein Skript), `fire.sln` und die `.targets`.
+
+Zusammen rund **45 000 Zeilen fire** (geschätzt; ein Drittel weniger als der C#-Bestand, weil forge den Plan, die Generatoren und das Markup-Modell
+liefert und Avalonia-Gerüst entfällt) plus die Arbeit in forge-c.
+
+### Parallel arbeiten
+
+Ohne Konflikte, weil die Ordner getrennt sind (jede Spur hat ihre Tests):
+
+| Spur | Ordner | ab |
+|---|---|---|
+| 1. Code-Editor-Control | `packages/ui.code` (neu) | sofort |
+| 2. Controls in `ui`/`ui.docking` (Tabs, Split, PropertyGrid, Tabellen) | `packages/ui`, `packages/ui.docking` | sofort; Spur 1 benutzt nur, was schon da ist |
+| 3. Markdown, Dateibeobachter, Host-Anzeige | `packages/markdown`, `packages/filesystem`, `packages/ui.host` | sofort |
+| 4. forge: Plan, Generatoren, serve | `native/forge` | sofort |
+| 5. Clients ohne Oberfläche (serve, Debug, Bericht, ember, MCP-Werkzeuge) | `tools/spark/services` | sofort (gegen aufgezeichnete Protokolle) |
+| 6. Rahmen und `spark.api` | `tools/spark/app`, `tools/spark/api` | wenn 1 und 2 einen ersten Stand haben |
+| 7..n. je eine Erweiterung | `tools/spark/ext/<name>` | wenn `spark.api` steht (F3); die Modelle (Block, Mesh, Pixel) schon vorher |
+
+Konfliktstellen, die einer allein hält: `spark.api` (eine Spur, Änderungen über Absprache), die Theme-Datei von `ui`, das Manifestformat (ember + forge).
+
+### Übergang
+
+* Das C#-spark bleibt das ausgelieferte spark, bis F-M5 erreicht ist; beide benutzen dieselben Prozesse (forge, `fire`, ember), dieselben Dateien
+  (Solution, Projekte, `fire.native.json`, `toolchain.json`, Notizen) und dieselbe MCP-Verbindungsdatei - man kann sie abwechselnd auf dieselbe
+  Solution loslassen. spark-fire liest die Einstellungen des C#-spark beim ersten Start.
+* Ab F-M2 kommt spark-fire als zweites Programm in die Distribution ("spark (preview)"), ab F-M5 tauschen sie die Rollen.
+* Eine **Liste der Gleichheit** (aus [spark.md](tools/spark.md) und den Prüfungen in `fire.Testing`) hält je Funktion fest: C#, fire, Test. Das C#-spark
+  wird entfernt, wenn die Liste bis auf das, was der Benutzer ausdrücklich streicht, grün ist und spark-fire eine Version lang im Alltag lief (wie bei
+  ember). Neue Funktionen kommen ab F-M2 nur noch in spark-fire.
+
+## Risiken
+
+* **Textbearbeitung in fire**: der Puffer muss Tastendrücke in großen Dateien unter einer Bildzeit halten; der Lexer je Zeile, die Farbspannen und das
+  Zeichnen dürfen keine Objekte je Zeichen anlegen. Gemessen ist nur `TextArea` (oben) - die Spur 1 misst ab dem ersten Tag.
+* **Schrift**: ohne Hinting sind kleine Größen weich; Shaping und Bidi fehlen (arabische, indische Schriften in Kommentaren, Markdown), Ersatzschriften für
+  CJK/Emoji sind ungeprüft. Ein Editor kann mit Monospace und Latin beginnen; die Lücke ist sichtbar.
+* **IME** auf allen Plattformen: die Plattformschicht kann es, `ui` hat es nie benutzt; geprüft werden muss es mit echten Eingabemethoden (Windows IMM,
+  ibus/fcitx unter X11 und Wayland, macOS) - nicht headless.
+* **Barrierefreiheit**: es gibt nichts; ein Bildschirmleser sieht spark-fire nicht. Das ist eine Verschlechterung gegenüber Avalonia (E12).
+* **Start und Größe**: ein natives Programm von 45 000 Zeilen mit allen Standard-Packages (das Testprogramm mit `ui` allein: 3,5 MB); die Bauzeit von
+  spark selbst (der Assistent braucht mit gcc -O0 etwa eine Minute) - für Entwickler die VM, für die Auslieferung der geteilte Build.
+* **Besitz in einem großen, lange laufenden Programm**: eine `DestroyedException` mitten in einer Sitzung (ein Element, ein Modell ohne `take`), ein
+  Feld, das bei jedem Neuaufbau einer Liste neu belegt wird und nie zerstört (D1, `replace`), Lambdas, die Kopien halten. Gegenmittel: TC036/TC037 als
+  Fehler im Projekt von spark (strict), ein Dauertest (eine Stunde tippen, bauen, Dateien öffnen und schließen - der Speicher wächst nicht), der Rahmen
+  fängt Ausnahmen je Ereignis statt zu enden.
+* **Plugins in einem nativen Wirt**: linkage `shared`, die Natives der Packages für Plugins, Windows mit MinGW (MSVC ist für Plugins ungeprüft);
+  geänderter Code einer Erweiterung lädt nicht ohne Neustart (oben).
+* **Hot Reload** von spark selbst gibt es nicht: neu starten mit wiederhergestellter Sitzung muss schnell sein (Layout, offene Dateien, Cursor).
+* **Mehrere Fenster und Monitore**: schwebende Werkzeugfenster sind heute Teil des Hauptfensters; echte Fenster mit `ui.Attach` sind nur in einfachen
+  Fällen geprüft (Fokus, Ziehen zwischen Fenstern, DPI je Monitor).
+* **macOS**: das Cocoa-Backend und Plugins unter macOS sind am wenigsten geprüft (kein Mac in der Umgebung).
+* **Umfang**: 64 000 Zeilen C# sind ein großer Port; das C#-spark entwickelt sich in der Zeit weiter (wie `master` beim C-Port). Gegenmittel: die
+  Liste der Gleichheit, Funktionsstopp im C#-spark ab F-M2.
+
+## Offene Entscheidungen
+
+Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
+
+| | Frage | Möglichkeiten | Empfehlung |
+|---|---|---|---|
+| **E1** | Läuft spark nativ oder in der VM? | (a) nativ ausgeliefert, VM beim Entwickeln; (b) immer VM (ein Programm, kein C-Build bei der Auslieferung); (c) nativ ohne VM-Weg | **(a)**: nativ zwei- bis sechsmal schneller (gemessen), Plugins brauchen linkage `shared` ohnehin; die VM für kurze Runden |
+| **E2** | forge im Prozess oder als Prozess? | (a) `forge serve` + Befehlszeile als Prozesse (wie heute); (b) Package `forge` im Prozess (libforge); (c) gemischt | **(a)**: Absturz isoliert, Protokolle erprobt, kein 82 000-Zeilen-C im Build; (b) nur, wenn eine Messung einen Prozess als zu langsam zeigt |
+| **E3** | Code-Editor allgemein oder nur für spark? | (a) Package `ui.code`, allgemein; (b) Teil von spark | **(a)**: testbar ohne spark, nützlich für Programme, die Sprache kommt über `ILanguage` |
+| **E4** | Welche Editoren zuerst, welche später? | (a) Reihenfolge F3/F4 wie oben; (b) Mesh/Blöcke/Pixel/Schaltplan erst nach dem Entfernen des C#-spark (oder nie); (c) alle vor dem ersten Wechsel | **(a)** mit der Regel: das C#-spark geht erst, wenn alle da sind, außer denen, die der Benutzer streicht; der Schaltplan im Prozess (`circuits.ui` ist fire), die Vorschauen von Markup und 3D über die Host-Anzeige |
+| **E5** | Wie soll spark-fire aussehen? | (a) wie heute (Fluent, gleiche Anordnung, gleiche Tasten, Symbole übernommen); (b) im Stil von `ui` (UI_PLATFORM Teil 3), gleiche Anordnung und Tasten; (c) neu gestaltet | **(b)**: Anordnung, Menüs, Tasten und Symbole wie heute, das Zeichnen im Stil von `ui` - kein Nachbau von Avalonia Fluent Pixel für Pixel |
+| **E6** | Welche Plattform zuerst? | Linux, Windows, macOS | **Linux** (hier entwickelt und headless getestet), dann **Windows** (Installer, die meisten Benutzer), dann **macOS** |
+| **E7** | Welche Arten von Erweiterungen? | (a) A (fire-Plugin) + B (Beschreibung), C (Prozess) später; (b) nur C (alles in Prozessen, wie VS Code); (c) nur A | **(a)**: A ist das Natürliche für fire (Klassen, Oberfläche im Prozess), C gibt es für Vorschauen schon und wird für fremde Sprachen und Natives allgemein |
+| **E8** | Wo laufen Generatoren? | (a) in forge (eingebaut C, Dritte fire in der VM in forge), spark fragt forge; (b) in spark, forge ruft spark nicht; (c) beide eigene | **(a)**: ein Build ohne IDE erzeugt dasselbe; ein Generator Dritter läuft so in beiden |
+| **E9** | Git | (a) der Prozess `git` (muss installiert sein); (b) libgit2 als C-Natives eines Packages `git` (vendored wie sqlite in `data.sqlite`); (c) Git in fire | **(a)** zuerst (klein, `git status --porcelain=v2`, `log`, `diff`), mit klarer Meldung ohne git; (b) später, wenn "nichts installieren" wichtig bleibt (heute muss für spark nichts installiert sein - unter Windows ein Rückschritt) |
+| **E10** | Dialoge des Betriebssystems? | (a) `dialogs` (eigene); (b) native Dialoge je Plattform | **(a)** zuerst, (b) als Option später |
+| **E11** | Projektmodell | (a) forge liefert den Plan (`forge plan --json`), spark schreibt die Dateien mit `json`; (b) `fire.Project` nach fire portieren | **(a)**: eine Wahrheit (forge rechnet ohnehin), weniger Code |
+| **E12** | Barrierefreiheit | (a) nicht vor dem Entfernen des C#-spark; (b) Voraussetzung dafür; (c) eigener Plan danach (UIA, AT-SPI, NSAccessibility für `ui`) | **(c)**, und vollständige Bedienung mit der Tastatur ab F1; der Benutzer sollte entscheiden, ob (b) gilt |
+| **E13** | Gemeinsame Natives der Erweiterungen | (a) eine Erweiterung mit eigenen C-Natives muss Art C sein; (b) erlaubt im Prozess | **(a)** empfohlen, (b) erlaubt mit Warnung im Manager |
+| **E14** | Ort und Name | `tools/spark/` (Projekt `spark.fireproj`, Erweiterungen `tools/spark/ext/*`), Packages `ui.code`, `markdown`, `ui.host`, `spark.api` | so, oder `spark.api` als Standard-Package unter `packages/` (dann können Dritte es mit `#import` finden) - **unter `packages/`** |
