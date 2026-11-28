@@ -803,7 +803,8 @@ Danach: der **.NET-Wrapper** über `fire_embed.h` (NuGet-Paket mit P/Invoke, ers
 
 ### Phase F - die IDE und ember nach fire (Ausblick)
 
-Eigener Plan, sobald M3 steht. Was dafür in den Packages fehlt bzw. zu prüfen ist:
+Eigener Plan, sobald M3 steht - **der Plan steht jetzt in [ROADMAP_IDE.md](ROADMAP_IDE.md)** (28.11.2026: Bestand, Lücken, Erweiterungsmodell für Editoren
+und Generatoren, Phasen F0 bis F6, offene Entscheidungen). Was dafür in den Packages fehlt bzw. zu prüfen ist (die Liste von damals; die vollständige dort):
 
 * ein **Code-Editor-Control** (`ui` hat `38_textarea.fire`; es fehlen Syntaxfarben, große Dateien, Faltung, Completion-Popup, Markierungen des Debuggers);
 * Docking (`ui.docking` gibt es), Dialoge, Menüs, Baum, Markdown-Ansicht;

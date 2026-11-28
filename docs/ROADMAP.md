@@ -3,7 +3,7 @@
 Ziel: ember, forge und spark in fire neu schreiben und nativ bauen. Diese Liste sammelt, was dafür in der Sprache, der Standardbibliothek und
 dem nativen Backend fehlt, und legt die Reihenfolge fest. Die kleineren Punkte der Sprache stehen weiter in [language/roadmap.md](language/roadmap.md).
 
-**Geändert (Entscheidung des Benutzers):** forge und die VM werden C statt fire und sind als Package einbindbar; spark (und voraussichtlich ember) werden fire - [ROADMAP_C_PORT.md](ROADMAP_C_PORT.md).
+**Geändert (Entscheidung des Benutzers):** forge und die VM werden C statt fire und sind als Package einbindbar; spark (und voraussichtlich ember) werden fire - [ROADMAP_C_PORT.md](ROADMAP_C_PORT.md); der Plan für spark: [ROADMAP_IDE.md](ROADMAP_IDE.md).
 
 Leitlinien:
 
@@ -50,6 +50,7 @@ Die neuen Ziele (bios32, efi-x64, win32-legacy, weitere Boards, Grafik alter Har
 ist; der HTTP-Server ([ROADMAP_HTTP.md](ROADMAP_HTTP.md)) läuft parallel bei jemand anderem.
 
 Nach Phase 3 wäre **ember** in fire schreibbar (der erste Härtetest), nach Phase 5 **forge**, nach Phase 6 (plus VM/Debugger in fire, Code-Editor-Control) **spark**.
+Der Plan für spark in fire: [ROADMAP_IDE.md](ROADMAP_IDE.md).
 
 ### Warum der C-Port zuerst
 
