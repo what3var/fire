@@ -24717,7 +24717,7 @@ static FcPkgImport* fcStoreFindKey(FcCtx* c, FcStore* store, const char* key) {
 static const char* const fcStandardBridges[] = { "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net",
     "process", "hash", "compression", "ai", "ai.agent", "ai.models", "assistant", "mcp", "tls", "http", "http.rpc", "http.pages", "data", "data.sqlite", "data.memory", "data.mysql",
     "data.sqlserver", "data.postgres", "http.data", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics",
-    "ui.docking", "ui.code", "markdown", "ui.host", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator" };
+    "ui.docking", "ui.code", "markdown", "ui.host", "i18n", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator" };
 
 /* ---- the linker ---- */
 typedef struct FcLinker {
@@ -24758,7 +24758,8 @@ static void fcWithDependencies(FcLinker* L, const char* importKey, FcDict* visit
         return;
     }
     if (streq0(importKey, "windows")) fcListAdd(c, out, (void*)"graphics");
-    if (streq0(importKey, "ui")) { fcListAdd(c, out, (void*)"graphics"); fcListAdd(c, out, (void*)"windows"); fcListAdd(c, out, (void*)"reflection"); }
+    /* (ui: its texts come from the package i18n - a package of the store, with what it needs) */
+    if (streq0(importKey, "ui")) { fcListAdd(c, out, (void*)"graphics"); fcListAdd(c, out, (void*)"windows"); fcListAdd(c, out, (void*)"reflection"); fcWithDependencies(L, fcParseImportName(L, "i18n"), visited, out); }
     if (streq0(importKey, "linq")) fcListAdd(c, out, (void*)"reflection");
     fcListAdd(c, out, (void*)importKey);
 }
@@ -53231,8 +53232,8 @@ typedef enum FmBindingMode { FM_ONEWAY, FM_TWOWAY, FM_ONETIME } FmBindingMode;
 static const char* const fmBindingModeNames[] = { "OneWay", "TwoWay", "OneTime" };
 
 /* MarkupValue: LiteralValue (text), ExpressionValue (code, isRaw), ObjectValue (typeName, code, previewSafe), BindingValue (path, mode, converter,
- * elementName), TemplateBindingValue (ownerProperty, in `text`) */
-typedef enum FmValueKind { FM_LITERAL, FM_EXPRESSION, FM_OBJECT, FM_BINDING, FM_TEMPLATEBINDING } FmValueKind;
+ * elementName), TemplateBindingValue (ownerProperty, in `text`), TextKeyValue (`{I18n domain:key}`: the domain in `text`, the key in `path`) */
+typedef enum FmValueKind { FM_LITERAL, FM_EXPRESSION, FM_OBJECT, FM_BINDING, FM_TEMPLATEBINDING, FM_TEXTKEY } FmValueKind;
 typedef struct FmValue {
     FmValueKind kind;
     const char* text;
@@ -53980,6 +53981,16 @@ static const FmPropDef* fmStateProperty(const char* name) {
 }
 
 /* DottedName: ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$ */
+/* a key or a domain of I18n: letters, digits, '.', '-', '_' (docs/i18n/README.md) */
+static bool fmIsTextKey(const char* text) {
+    const char* p;
+    if (!text || !text[0]) return false;
+    for (p = text; *p; p++) {
+        char ch = *p;
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '_')) return false;
+    }
+    return true;
+}
 static bool fmIsDottedName(const char* text) {
     const char* p = fmMatchIdent(text);
     if (!p) return false;
@@ -55916,6 +55927,20 @@ static FmValue* fmReadValue(FcCtx* c, FmScope* scope, const char* raw, int line,
         return v;
     }
     if (strcmp(lower, "binding") == 0) return fmReadBinding(c, rest, line, errors);
+    if (strcmp(lower, "i18n") == 0) {
+        /* a translated text: {I18n domain:key}, {I18n key} in the domain "app" (docs/i18n/README.md) */
+        const char* colon = strchr(rest, ':');
+        const char* domain = colon ? fmTrim(c, fcStrN(c, rest, (size_t)(colon - rest))) : "app";
+        const char* key = colon ? fmTrim(c, colon + 1) : rest;
+        FmValue* v;
+        if (!fmIsTextKey(domain) || !fmIsTextKey(key)) {
+            fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'{I18n ...}' needs a key like domain:key or key (letters, digits, '.', '-', '_'), not '%s'.", rest)));
+            return NULL;
+        }
+        v = fmValue(c, FM_TEXTKEY, domain);
+        v->path = key;
+        return v;
+    }
     if (strcmp(lower, "templatebinding") == 0) {
         if (!fmIsIdentifier(rest)) {
             fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'{TemplateBinding ...}' needs a property name, not '%s'.", rest)));
@@ -55923,7 +55948,7 @@ static FmValue* fmReadValue(FcCtx* c, FmScope* scope, const char* raw, int line,
         }
         return fmValue(c, FM_TEMPLATEBINDING, rest);
     }
-    fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown markup extension '{%s ...}' (known: Binding, TemplateBinding, Enum, Static, Expr; use '{}' in front of a text that starts with a brace).", keyword)));
+    fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown markup extension '{%s ...}' (known: Binding, TemplateBinding, Enum, Static, Expr, I18n; use '{}' in front of a text that starts with a brace).", keyword)));
     return NULL;
 }
 
@@ -56080,6 +56105,8 @@ static void fmCheckReference(FcCtx* c, FmDocument* document, const FmPropDef* pr
 }
 static void fmCheckValueKind(FcCtx* c, FmDocument* document, const FmPropDef* property, const FmValue* value, int line) {
     if (!property) return;
+    if (value->kind == FM_TEXTKEY && property->kind != PK_Text)
+        fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name)));
     if (property->kind == PK_Collection && value->kind == FM_LITERAL)
         fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name)));
     if (property->kind == PK_Code && value->kind != FM_EXPRESSION && value->kind != FM_OBJECT)
@@ -56701,6 +56728,9 @@ static const char* fmValueCode(FmGen* g, const FmPropDef* property, const FmValu
             return value->text;   /* a ready value (a brush, a pen, any object): no SolidBrush/Pen around it */
         case FM_LITERAL:
             return fmConvert(g, property, value->text, line);
+        case FM_TEXTKEY:
+            /* the text of the key in the culture of now (EmitElement binds it, so that it follows a change: I18n.Bind) */
+            return fcFmt(g->c, "I18n.Text(%s, %s)", fmUiQuote(g->c, value->text), fmUiQuote(g->c, value->path));
         default:
             return NULL;
     }
@@ -56783,6 +56813,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             continue;
         }
         if (g->preview && property->kind == PK_ViewRef) continue;   /* the design view shows sample rows instead */
+        if (attribute->value->kind == FM_TEXTKEY && !property->method && !g->preview) {
+            fmLineF(g, "I18n.Bind(%s, %s, %s, %s)", local, fmUiQuote(c, fmFieldName(property)), fmUiQuote(c, attribute->value->text), fmUiQuote(c, attribute->value->path));
+            continue;
+        }
         value = fmValueCode(g, property, attribute->value, attribute->line);
         if (!value) continue;
         if (property->method) fmLineF(g, "%s.%s(%s)", local, property->method, value);
@@ -62261,7 +62295,7 @@ static bool pjIsImportName(const char* s) {
 }
 static const char* const pjReservedImportNames[] = {
     "print", "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net", "process", "hash", "compression", "tls",
-    "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "markdown", "ui.host", "json", "circuits",
+    "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "markdown", "ui.host", "i18n", "json", "circuits",
     "circuits.ui", "console", "machine", "dos", "xms", "x86" };
 static bool pjIsReservedImport(const char* s) {
     size_t i;
@@ -84371,6 +84405,7 @@ static FcList* smValuesOf(SmCtx* m, const FmPropDef* p, SmInfo* info) {
     fcListAdd(t, r, smItem(t, "{Enum }", MK_EXTENSION, "an enum member of your script", 1, NULL));
     fcListAdd(t, r, smItem(t, "{Static }", MK_EXTENSION, "a constant of your script", 1, NULL));
     fcListAdd(t, r, smItem(t, "{Expr }", MK_EXTENSION, "any fire expression", 1, NULL));
+    if (p->kind == PK_Text) fcListAdd(t, r, smItem(t, "{I18n }", MK_EXTENSION, "a translated text: domain:key", 1, NULL));
     fcListAdd(t, r, smItem(t, "[]", MK_EXTENSION, "a new object: [Type Arg1, Arg2]", 1, "[Type ...]"));
     return r;
 }
@@ -84390,7 +84425,7 @@ static SmResult smResult(int start, FcList* items) { SmResult r; r.replaceStart 
 
 static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const char* inside, int insideStart) {
     FcCtx* t = m->t;
-    static const char* const extensions[] = { "Binding", "TemplateBinding", "Enum", "Static", "Expr" };
+    static const char* const extensions[] = { "Binding", "TemplateBinding", "Enum", "Static", "Expr", "I18n" };
     const char* space = inside;
     const char* keyword;
     const char* rest;
@@ -84398,7 +84433,7 @@ static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const c
     while (*space && *space != ' ' && *space != '\t') space++;
     if (!*space) {
         FcList* items = fcListNew(t);
-        for (i = 0; i < 5; i++) fcListAdd(t, items, smItem(t, fcFmt(t, "%s ", extensions[i]), MK_EXTENSION, NULL, 0, extensions[i]));
+        for (i = 0; i < 6; i++) fcListAdd(t, items, smItem(t, fcFmt(t, "%s ", extensions[i]), MK_EXTENSION, NULL, 0, extensions[i]));
         return smResult(insideStart, smRank(t, items, inside));
     }
     keyword = fcStrN(t, inside, (size_t)(space - inside));
