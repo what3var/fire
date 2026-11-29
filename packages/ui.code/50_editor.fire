@@ -1295,7 +1295,7 @@ namespace UI.Code {
         override undefined Poll(UI.Root root) {
             base.Poll(root)
             // the pointer rested long enough: hover
-            if (!this.st.hoverAsked && root.ClickTime() - this.st.hoverSince >= this.HoverDelay) {
+            if (!this.st.hoverAsked && root.ClickTime() - this.st.hoverSince >= this.HoverDelay && root.hoverElement == this) {
                 this.st.hoverAsked = true
                 this.HoverAt(this.st.hoverX, this.st.hoverY)
             }

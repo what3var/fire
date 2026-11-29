@@ -335,5 +335,14 @@ class PopupTests {
         e.OnHover = func (int offset, int line, int column) on e => { this.ShowHover("line " + (line + 1) + ", column " + (column + 1), offset) }
         e.HoverAt(e.textLeft() + 2 * e.cellW, e.RowY(1) + 3)
         Testing.Assert.AreEqual("line 2, column 3", e.hoverBox.Text)
+        // the pointer rests on the text: after HoverDelay the editor asks by itself
+        e.CloseHover()
+        ui.Dispatch([9, e.textLeft() + 4 * e.cellW, e.RowY(0) + 3])
+        ui.Update()
+        Testing.Assert.IsFalse(e.HoverOpen(), "too early")
+        ui.cycles = ui.cycles + 60
+        ui.Update()
+        Testing.Assert.IsTrue(e.HoverOpen(), "after the delay")
+        Testing.Assert.AreEqual("line 1, column 5", e.hoverBox.Text)
     }
 }
