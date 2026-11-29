@@ -303,6 +303,11 @@ struct FcCtx {
     void* testDriverState;
     /* the markup generators (Phase C 5): the schema of the elements, made on first use (markupschema.c) */
     void* markupSchema;
+    /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
+     * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
+    struct FcProcessed** lineSources;
+    int lineSourceTotal, lineSourceCount;
+    FcList* lineIncluded;
 };
 
 void fcCtxInit(FcCtx* c);
@@ -1604,6 +1609,18 @@ void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file) {
     fcCollect(c, fcDiagNew(c, line, message, FC_SEV_WARNING, fcFmt(c, "W%d", id), file, 0));
 }
 
+/* a diagnostic at line `line` of source `source` (the text after the preprocessor): the line of its file, an included file's path (preprocessor.c) */
+static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const char** file);
+static FcDiagnostic* fcDiagAt(FcCtx* c, int source, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
+    const char* included;
+    int at = fcLineOrigin(c, source, line, NULL, &included);
+    return fcDiagNew(c, at, message, severity, code, included ? included : file, column);
+}
+static void fcWarnAt(FcCtx* c, int id, const char* message, int source, int line, const char* file) {
+    if (!c->collecting) return;
+    fcCollect(c, fcDiagAt(c, source, line, message, FC_SEV_WARNING, fcFmt(c, "W%d", id), file, 0));
+}
+
 void fcDeclare(FcCtx* c, FcDeclaredWarning* w) {
     if (c->collecting) fcListAdd(c, c->declared, w);
 }
@@ -1613,10 +1630,10 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
     FcList* r = fcListNew(c);
     switch (e->kind) {
         case FC_ERR_PARSE:
-            fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PARSER, e->message), e->file ? e->file : file, e->column));
+            fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PARSER, e->message), e->file ? e->file : file, e->column));
             break;
         case FC_ERR_LEX:
-            fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_LEXER, e->message), file, e->column));
+            fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_LEXER, e->message), file, e->column));
             break;
         case FC_ERR_PRE: {
             /* the line: the first `(line n)` of the message, 1 without one */
@@ -1640,9 +1657,9 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
             int i;
             if (e->list) for (i = 0; i < e->list->count; i++) {
                 const FcError* x = (const FcError*)e->list->items[i];
-                fcListAdd(c, r, fcDiagNew(c, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, x->message), file, 0));
+                fcListAdd(c, r, fcDiagAt(c, x->source, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, x->message), file, 0));
             }
-            else fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, e->message), file, 0));
+            else fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, e->message), file, 0));
             break;
         }
         case FC_ERR_TYPECHECK: {
@@ -1665,9 +1682,9 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
             int i;
             if (e->list) for (i = 0; i < e->list->count; i++) {
                 const FcError* x = (const FcError*)e->list->items[i];
-                fcListAdd(c, r, fcDiagNew(c, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, x->message), file, 0));
+                fcListAdd(c, r, fcDiagAt(c, x->source, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, x->message), file, 0));
             }
-            else fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, e->message), file, 0));
+            else fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, e->message), file, 0));
             break;
         }
         default:
@@ -2620,9 +2637,27 @@ static void fcCondEnsureClosed(FcCtx* c, FcCondState* s) {
  * `#include` and the directives Linker registers, with their numbers of parameters - without their effects), ProcessedSource. Not ported: the resources of `new Resource("path")` (only with a ResourceTable, which
  * the frontend dumps do not have). A markup file included with `#include` (.fxml, .biscuit, .fdata) is the script its generator makes (Phase C 5). */
 
+/* The line map (FORGE_C.md "Zeilen nach #include"): `#include` inserts the text of a file, so the lines the lexer and the parser count are those of the text
+ * after the preprocessor. For each of them the map says where it comes from - the source's own file (slot 0) or an included file (slot k: files[k - 1]) -
+ * and its line there; diagnostics, the line tables of the bytecode (and so `.fbc`, stack traces, the debugger, `#line` of a native build) report that place.
+ * The lines of a generated script (an `#include`d `.fxml`, `.biscuit`, `.fdata`, a generator of a package) have no lines of their own: they are the line
+ * of the `#include`. NULL: no `#include` inserted anything - every line is its own. */
+typedef struct FcIncludedFile {
+    const char* path;          /* full path */
+    int includer;              /* the index of the source it is included into (set by fcParseMultiple) */
+} FcIncludedFile;
+typedef struct FcLineMap {
+    int count;
+    int* slot;                 /* by line - 1 */
+    int* line;
+    FcList* files;             /* FcIncludedFile*, slot k is files[k - 1] */
+    int firstIncluded;         /* the index of files[0] in FcCtx.lineIncluded (fcParseMultiple) */
+} FcLineMap;
+
 typedef struct FcProcessed {
     const uint16_t* source;
     int length;
+    FcLineMap* lines;         /* NULL: the lines are the source's own */
     FcList* usings;           /* fc8 */
     FcList* importNamespaces; /* fc8 */
     const char* name;
@@ -2638,7 +2673,27 @@ typedef struct FcPreprocessor {
     FcList* usings;
     FcList* importNamespaces;
     FcList* alreadyIncluded;  /* full paths (case-insensitive, as the C# set) */
+    /* the line map (FcLineMap): where each line written to the output comes from */
+    int* mapSlot; int* mapLine; int mapCount, mapCap;
+    FcList* mapFiles;         /* FcIncludedFile* */
+    int slot;                 /* the file being read: 0 the source, k: mapFiles[k - 1] */
+    int genDepth, genSlot, genLine;   /* in a generated script: every line is the `#include` line (genSlot, genLine) */
+    bool mapped;              /* an `#include` wrote lines */
 } FcPreprocessor;
+
+/* one line written to the output: line `line` of the file being read (1-based) */
+static void fcPreLine(FcPreprocessor* pp, FcU16* out, int line) {
+    fcU16Unit(out, '\n');
+    if (pp->mapCount == pp->mapCap) {
+        pp->mapCap = pp->mapCap ? pp->mapCap * 2 : 256;
+        pp->mapSlot = (int*)realloc(pp->mapSlot, sizeof(int) * (size_t)pp->mapCap);
+        pp->mapLine = (int*)realloc(pp->mapLine, sizeof(int) * (size_t)pp->mapCap);
+        if (!pp->mapSlot || !pp->mapLine) fbOutOfMemory();
+    }
+    pp->mapSlot[pp->mapCount] = pp->genDepth ? pp->genSlot : pp->slot;
+    pp->mapLine[pp->mapCount] = pp->genDepth ? pp->genLine : line;
+    pp->mapCount++;
+}
 
 /* the directives of the registry: DirectiveRegistry.CreateDefault (`include` with its handler) and what Linker registers, with the number of
  * parameters (the dumps register them without effects, src/fire.Compiler/FrontendDump.cs LinkerDirectives) - the line of each disappears */
@@ -2810,12 +2865,13 @@ static const char* fmBaseNameOf(const char* path) {
     return last;
 }
 
-/* Preprocessor.ProcessFileRecursive */
-static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU16* out) {
+/* Preprocessor.ProcessFileRecursive; `line`: the line of the `#include` */
+static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU16* out, int line) {
     FcCtx* c = pp->ctx;
     FcU16 text = {0};
     const uint16_t* copy;
-    int n;
+    int n, slot = pp->slot;
+    bool generated = false;
     if (fcListHasIStr(pp->includeChain, fullPath)) {
         FcBuf chain = {0};
         int i;
@@ -2831,7 +2887,7 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
     /* a markup file of a user interface (docs/ui/markup.md) or a schematic (`.biscuit`, docs/circuits/README.md) is included as the script generated from it */
     if (fmIsGenerated(fullPath)) {
         const char* volatile script = NULL;
-        FcU16 generated = {0};
+        FcU16 generatedText = {0};
         FC_TRY(c) {
             script = fmGenerateScript(c, fullPath, copy, n);
         } FC_CATCH(c) {
@@ -2839,14 +2895,32 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
             if (!fmIsBuiltinGenerated(fullPath)) gxThrowInputError(c, fullPath);   /* (a generator of a package: the error is the input's - its file and line) */
             fcPreError(c, fcFmt(c, "'%s': %s", fmBaseNameOf(fullPath), c->err.message));
         } FC_END_TRY;
-        n = fcU16FromFc8(script, &generated);
+        n = fcU16FromFc8(script, &generatedText);
         copy = (const uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(n + 1));
-        if (n) memcpy((void*)copy, generated.p, sizeof(uint16_t) * (size_t)n);
-        fcU16Free(&generated);
+        if (n) memcpy((void*)copy, generatedText.p, sizeof(uint16_t) * (size_t)n);
+        fcU16Free(&generatedText);
+        generated = true;
+    }
+    pp->mapped = true;
+    if (generated) {   /* (its lines are the `#include` line) */
+        if (pp->genDepth++ == 0) { pp->genSlot = slot; pp->genLine = line; }
+    } else {
+        FcIncludedFile* f = (FcIncludedFile*)fcAlloc(c, sizeof *f);
+        f->path = fullPath; f->includer = -1;
+        fcListAdd(c, pp->mapFiles, f);
+        pp->slot = pp->mapFiles->count;
     }
     fcListAdd(c, pp->includeChain, (void*)fullPath);
-    fcProcessInner(pp, copy, n, fcDirectoryName(c, fullPath), out);
+    FC_TRY(c) {
+        fcProcessInner(pp, copy, n, fcDirectoryName(c, fullPath), out);
+    } FC_CATCH(c) {
+        /* (an error of the preprocessor in the included file: its file - the innermost; a generator's input error names its own) */
+        if (c->err.kind == FC_ERR_PRE && !c->err.file && !generated) c->err.file = fullPath;
+        fcRethrow(c);
+    } FC_END_TRY;
     pp->includeChain->count--;
+    if (generated) pp->genDepth--;
+    pp->slot = slot;
 }
 
 static const char* fcValueKindName(FcTokenType t) {
@@ -2921,7 +2995,28 @@ static void fcIncludeHandler(FcPreprocessor* pp, const char* basePath, FcList* a
     fcListAdd(c, pp->alreadyIncluded, (void*)fullPath);
     if (!fcFileExists(fullPath))
         fcPreError(c, fcFmt(c, "'#include \"%s\"' - file not found: '%s' (line %d).", relativePath, fullPath, line));
-    fcProcessFileRecursive(pp, fullPath, out);
+    fcProcessFileRecursive(pp, fullPath, out, line);
+}
+
+/* Where line `line` of source `source` (a line of its text after the preprocessor, as the lexer and the parser count) comes from: returns its line there.
+ * *src (unless NULL): the source the line tables name for it - the source itself, or an included file as a source after the program's
+ * (FcCtx.lineSourceCount + its index in lineIncluded); *file (unless NULL): NULL for the source's own file, else the full path of the included file. */
+static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const char** file) {
+    const FcLineMap* m;
+    int at, slot, r;
+    if (src) *src = source;
+    if (file) *file = NULL;
+    if (!c->lineSources || source < 0 || source >= c->lineSourceTotal || line <= 0 || !c->lineSources[source]) return line;
+    m = c->lineSources[source]->lines;
+    if (!m || m->count == 0) return line;
+    at = line <= m->count ? line - 1 : m->count - 1;
+    slot = m->slot[at];
+    r = m->line[at] + (line > m->count ? line - m->count : 0);
+    if (slot > 0) {
+        if (src) *src = c->lineSourceCount + m->firstIncluded + slot - 1;
+        if (file) *file = ((const FcIncludedFile*)m->files->items[slot - 1])->path;
+    }
+    return r;
 }
 
 /* Preprocessor.IsCode: the index is not in a string or behind `//` */
@@ -3017,7 +3112,7 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
         if (fcInlineInBody(&inlineC)) {
             fcInlineFeed(&inlineC, line);
             fcU16Put(out, line.p, line.n);
-            fcU16Unit(out, '\n');
+            fcPreLine(pp, out, lineNo + 1);
             goto next;
         }
         match = fcDirectiveLine(c, line, &name, &argument, &hasArgument);
@@ -3027,31 +3122,31 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
                 if (c->resourcePaths) fcResolveResources(c, line, basePath, lineNo + 1, out);
                 else fcU16Put(out, line.p, line.n);
             }
-            fcU16Unit(out, '\n');
+            fcPreLine(pp, out, lineNo + 1);
             goto next;
         }
-        if (fcCondTryHandle(c, &conditional, name, argument, lineNo + 1, c->symbols)) { fcU16Unit(out, '\n'); goto next; }
-        if (!fcCondActive(&conditional)) { fcU16Unit(out, '\n'); goto next; }
+        if (fcCondTryHandle(c, &conditional, name, argument, lineNo + 1, c->symbols)) { fcPreLine(pp, out, lineNo + 1); goto next; }
+        if (!fcCondActive(&conditional)) { fcPreLine(pp, out, lineNo + 1); goto next; }
         if (fcAsciiIEq(name, "using")) {
             FcSlice usingArg = fcSliceTrim(argument);
             if (!fcUsingName(usingArg))
                 fcPreError(c, fcFmt(c, "'#using' expects a (possibly dotted) namespace name, not '%s' (line %d).", fcSliceText(c, usingArg), lineNo + 1));
             fcListAdd(c, pp->usings, (void*)fcSliceText(c, usingArg));
-            fcU16Unit(out, '\n');
+            fcPreLine(pp, out, lineNo + 1);
             goto next;
         }
         {
             size_t k;
             const FcDirectiveDef* def = NULL;
             for (k = 0; k < sizeof fcDirectives / sizeof fcDirectives[0]; k++) if (fcAsciiIEq(name, fcDirectives[k].name)) def = &fcDirectives[k];
-            if (!def) { fcU16Put(out, line.p, line.n); fcU16Unit(out, '\n'); goto next; }
+            if (!def) { fcU16Put(out, line.p, line.n); fcPreLine(pp, out, lineNo + 1); goto next; }
             {
                 FcList* args = fcParseDirectiveArgs(c, argument, def->name, def->paramCount, lineNo + 1);
                 int before = out->len;
                 if (strcmp(def->name, "include") == 0) fcIncludeHandler(pp, basePath, args, lineNo + 1, out);
                 else if (c->directiveHook) c->directiveHook(c, c->directiveState, def->name, args, lineNo + 1, pp->importNamespaces);
-                if (out->len > before) { if (!fcU16EndsWithNewline(out, before)) fcU16Unit(out, '\n'); }
-                else fcU16Unit(out, '\n');
+                if (out->len > before) { if (!fcU16EndsWithNewline(out, before)) fcPreLine(pp, out, lineNo + 1); }
+                else fcPreLine(pp, out, lineNo + 1);
             }
         }
     next:
@@ -3086,8 +3181,29 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     pp.usings = fcListNew(c);
     pp.importNamespaces = fcListNew(c);
     pp.alreadyIncluded = c->sharedIncluded ? c->sharedIncluded : fcListNew(c);
+    pp.mapSlot = pp.mapLine = NULL; pp.mapCount = pp.mapCap = 0;
+    pp.mapFiles = fcListNew(c);
+    pp.slot = 0; pp.genDepth = 0; pp.genSlot = pp.genLine = 0;
+    pp.mapped = false;
     fcU16Put(&out, NULL, 0);
-    fcProcessGuarded(&pp, source, length, basePath, &out);
+    FC_TRY(c) {
+        fcProcessGuarded(&pp, source, length, basePath, &out);
+    } FC_CATCH(c) {
+        free(pp.mapSlot); free(pp.mapLine);
+        fcRethrow(c);
+    } FC_END_TRY;
+    r->lines = NULL;
+    if (pp.mapped) {
+        FcLineMap* m = (FcLineMap*)fcAlloc(c, sizeof *m);
+        m->count = pp.mapCount;
+        m->slot = (int*)fcAlloc(c, sizeof(int) * (size_t)(pp.mapCount + 1));
+        m->line = (int*)fcAlloc(c, sizeof(int) * (size_t)(pp.mapCount + 1));
+        if (pp.mapCount) { memcpy(m->slot, pp.mapSlot, sizeof(int) * (size_t)pp.mapCount); memcpy(m->line, pp.mapLine, sizeof(int) * (size_t)pp.mapCount); }
+        m->files = pp.mapFiles;
+        m->firstIncluded = 0;
+        r->lines = m;
+    }
+    free(pp.mapSlot); free(pp.mapLine);
     copy = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(out.len + 1));
     if (out.len) memcpy(copy, out.p, sizeof(uint16_t) * (size_t)out.len);
     r->source = copy;
@@ -5300,6 +5416,7 @@ static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
         FindNamespaces(c, &m->tokenLists[i], &c->declaredNamespaces);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_PARSE && m->sources[i]->name && !c->err.file) c->err.file = m->sources[i]->name;
+        if ((c->err.kind == FC_ERR_PARSE || c->err.kind == FC_ERR_LEX) && c->err.source < 0) c->err.source = i;   /* (its line: fcLineOrigin) */
         fcRethrow(c);
     } FC_END_TRY;
 }
@@ -5310,8 +5427,23 @@ static void fcMultiParse(FcCtx* c, FcMultiState* m, int i) {
         for (k = 0; k < stmts->count; k++) if (((FcStmt*)stmts->items[k])->kind != SK_UnitDeclStmt) fcListAdd(c, m->combined, stmts->items[k]);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_PARSE && m->sources[i]->name && !c->err.file) c->err.file = m->sources[i]->name;
+        if ((c->err.kind == FC_ERR_PARSE || c->err.kind == FC_ERR_LEX) && c->err.source < 0) c->err.source = i;
         fcRethrow(c);
     } FC_END_TRY;
+}
+
+/* the line maps of the sources for what reports a line (fcLineOrigin): the files included into each as sources after the program's */
+static void fcRegisterLineMaps(FcCtx* c, FcProcessed** sources, int count) {
+    int i, k;
+    c->lineSources = sources;
+    c->lineSourceTotal = c->lineSourceCount = count;
+    c->lineIncluded = fcListNew(c);
+    for (i = 0; i < count; i++) {
+        FcLineMap* lm = sources[i] ? sources[i]->lines : NULL;
+        if (!lm) continue;
+        lm->firstIncluded = c->lineIncluded->count;
+        for (k = 0; k < lm->files->count; k++) { ((FcIncludedFile*)lm->files->items[k])->includer = i; fcListAdd(c, c->lineIncluded, lm->files->items[k]); }
+    }
 }
 
 FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
@@ -5319,6 +5451,7 @@ FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     FcList* converters;
     bool argumentException = false;
     int i;
+    fcRegisterLineMaps(c, sources, count);
     m.sources = sources;
     m.count = count;
     m.tokenLists = (FcTokens*)fcAlloc(c, sizeof(FcTokens) * (size_t)count);
@@ -5505,7 +5638,7 @@ static bool TryParseWarn(FcParser* p) {
         FcDeclaredWarning* dw = (FcDeclaredWarning*)fcAlloc(p->ctx, sizeof *dw);
         dw->cls = PlainName(p, className); dw->target = FC_WARN_CLASS; dw->id = (int)number; dw->text = warning; dw->line = keyword->line; dw->file = p->fileName;
         fcDeclare(p->ctx, dw);
-    } else fcWarn(p->ctx, (int)number, warning, keyword->line, p->fileName);
+    } else fcWarnAt(p->ctx, (int)number, warning, p->sourceIndex, keyword->line, p->fileName);
     return true;
 }
 
@@ -7439,7 +7572,7 @@ static FcList* ParseClassMember(FcParser* p) {
     for (i = 0; i < mine->count; i++) {
         FcMemberWarning* w = (FcMemberWarning*)mine->items[i];
         const char* plain;
-        if (!className) { fcWarn(p->ctx, w->id, w->text, w->line, p->fileName); continue; }
+        if (!className) { fcWarnAt(p->ctx, w->id, w->text, p->sourceIndex, w->line, p->fileName); continue; }
         plain = PlainName(p, className);
         for (k = 0; k < result->count; k++) {
             FcStmt* member = (FcStmt*)result->items[k];
@@ -12474,11 +12607,11 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode);
-    d = fcDiagNew(TC_, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
+    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     fcListAdd(TC_, t->diagnostics, d);
 }
 static void ReportError(FcTC* t, const char* code, const char* message, int line) {
-    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagNew(TC_, line, message, FC_SEV_ERROR, code, NULL, 0));
+    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, NULL, 0));
 }
 
 static const FcST* Infer(FcTC* t, FcExpr* expr);
@@ -18746,7 +18879,10 @@ static void fcChunkByte(FcCtx* c, FcChunk* k, int b) {
     }
     k->code[k->len++] = (uint8_t)b;
 }
+static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const char** file);
+/* (the line of the source's file - or of a file `#include`d into it, as a source of its own: preprocessor.c FcLineMap) */
 static void fcChunkMarkLine(FcCtx* c, FcChunk* k, int source, int line) {
+    line = fcLineOrigin(c, source, line, &source, NULL);
     if (source == k->lastMarkedSource && line == k->lastMarkedLine) return;
     if (k->lineCount == k->lineCap) {
         int ncap = k->lineCap ? k->lineCap * 2 : 16;
@@ -19761,8 +19897,7 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         sig->returnType = ed->returnType;
         sig->inlineC = ed->inlineC;
         if (ed->inlineC != NULL) { sig->paramNames = fcListNew(c); for (k = 0; k < ed->params->count; k++) fcListAdd(c, sig->paramNames, (void*)((FcLambdaParam*)ed->params->items[k])->name); }
-        sig->inlineSource = ed->h.source;
-        sig->inlineLine = ed->inlineLine;
+        sig->inlineLine = fcLineOrigin(c, ed->h.source, ed->inlineLine, &sig->inlineSource, NULL);   /* (`#line` of its C: the line of its file) */
         sig->displayName = ed->displayName;
         fcListAdd(c, compiled->externNames, (void*)e->key);
         fcListAdd(c, compiled->externSigs, sig);
@@ -25209,6 +25344,32 @@ static const char* fcTraceRelative(FcCtx* c, const char* dir, const char* file) 
     fcBufFree(&b);
     return out;
 }
+/* The files `#include`d into the sources (FcCtx.lineIncluded, preprocessor.c FcLineMap) are sources of their own after the program's: the line tables name
+ * them (bytecode.c fcChunkMarkLine), so a trace, the debugger and `#line` of a native build show their file and line. Their paths after the program's
+ * sources (SourceFilesOf; SourceHashesOf: none - the debugger compares the hashes with the texts the program was built from, the sources) - before
+ * fcLinkTrace, which names them like the source they are included into. */
+static void fcLinkIncludedFiles(FcCtx* c, FcLinked* linked) {
+    int i;
+    if (!c->lineIncluded || c->lineIncluded->count == 0 || !linked->sourceFiles) return;
+    while (linked->sourceFiles->count < c->lineSourceCount) fcListAdd(c, linked->sourceFiles, NULL);
+    while (linked->sourceHashes && linked->sourceHashes->count < c->lineSourceCount) fcListAdd(c, linked->sourceHashes, NULL);
+    for (i = 0; i < c->lineIncluded->count; i++) {
+        const FcIncludedFile* f = (const FcIncludedFile*)c->lineIncluded->items[i];
+        fcListAdd(c, linked->sourceFiles, (void*)f->path);
+        if (linked->sourceHashes) fcListAdd(c, linked->sourceHashes, NULL);   /* (no hash: spark compares the texts it built from - the program's sources) */
+    }
+}
+/* (LinkedProgram.SourceModules of the included files: the module of the source each is included into) */
+static void fcLinkIncludedModules(FcCtx* c, FcList* modules) {
+    int i;
+    if (!c->lineIncluded || c->lineIncluded->count == 0 || !modules) return;
+    while (modules->count < c->lineSourceCount) fcListAdd(c, modules, NULL);
+    for (i = 0; i < c->lineIncluded->count; i++) {
+        int includer = ((const FcIncludedFile*)c->lineIncluded->items[i])->includer;
+        fcListAdd(c, modules, includer >= 0 && includer < modules->count ? modules->items[includer] : NULL);
+    }
+}
+
 /* LinkedProgram.StackTrace and TraceFiles: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
  * (Performance off, else lines) - StackTraceModes.Effective; the names of the sources (the program's `userCount` from `firstUser`). */
 static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const FcList* processed, const char* projectSetting, int configured, int firstUser, int userCount) {
@@ -25234,7 +25395,16 @@ static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const
     for (i = 0; i < files->count; i++) {
         const char* file = (const char*)files->items[i];
         const char* name = NULL;
-        if (i >= firstUser && i < firstUser + userCount)
+        int at = i;   /* (an included file: named as the source it is in - a file of the program relative, of a library with its module) */
+        if (c->lineIncluded && i >= c->lineSourceCount && i - c->lineSourceCount < c->lineIncluded->count)
+            at = ((const FcIncludedFile*)c->lineIncluded->items[i - c->lineSourceCount])->includer;
+        if (at != i) {
+            if (at >= firstUser && at < firstUser + userCount) name = baseDir ? fcTraceRelative(c, baseDir, file) : fcTraceFileName(file);
+            else if (at >= 0 && at < firstUser) {
+                const char* module = processed && at < processed->count ? ((const FcProcessed*)processed->items[at])->module : NULL;
+                name = module ? fcFmt(c, "%s:%s", module, fcTraceFileName(file)) : fcTraceFileName(file);
+            }
+        } else if (i >= firstUser && i < firstUser + userCount)
             name = !file ? fcFmt(c, "fire:source/%d", i - firstUser) : baseDir ? fcTraceRelative(c, baseDir, file) : fcTraceFileName(file);
         else if (file && i < firstUser) {   /* (a library: its module before its file name - `lib:util.fire`) */
             const char* module = processed && i < processed->count ? ((const FcProcessed*)processed->items[i])->module : NULL;
@@ -25294,10 +25464,12 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
         linked->sourceFiles->items[total - 1] = (void*)fcFullPath(c, ".", path);
         linked->sourceHashes->items[total - 1] = (void*)fcSha256OfText(c, fc8FromU16(c, fe->userText, fe->userLength));
     }
+    fcLinkIncludedFiles(c, linked);
     fcLinkTrace(c, linked, fe->program, NULL, NULL, -1, total - 1, 1);
     /* (LinkedProgram.SourceModules: "core", then the module of each source - a plugin's bytecode, build/plugin.c) */
     linked->sourceModules = fcListNew(c);
     for (i = 0; i < fe->processed->count; i++) fcListAdd(c, linked->sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)fe->processed->items[i])->module);
+    fcLinkIncludedModules(c, linked->sourceModules);
     if (frontend) *frontend = fe;
     return linked;
 }
@@ -46156,8 +46328,10 @@ FIRE_NATIVE(37, "__SbCall", 0)
         linked->sourceFiles->items[total - 1] = (void*)full;
         linked->sourceHashes->items[total - 1] = (void*)fcSha256OfText(c, fc8FromU16(c, userText, userLength));
     }
+    fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
     fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, total - 1, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
     linked->optimize = o->optimize >= 0 ? o->optimize : t->optimize;
+    fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
     linked->moduleDeps = fgModuleDependencies(L, processed);
     linked->sourceTextHashes = fgSourceTextHashes(c, processed);
@@ -64673,8 +64847,10 @@ FIRE_NATIVE(37, "__SbCall", 0)
         linked->sourceFiles->items[total - plan->sources->count + i] = s->path ? (void*)pjFull(c, s->path, ".") : NULL;
         linked->sourceHashes->items[total - plan->sources->count + i] = (void*)fcSha256OfText(c, s->text);
     }
+    fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
     fcLinkTrace(c, linked, program, processed, plan->settings->stackTrace, t ? t->stackTrace - 1 : -1, total - plan->sources->count, plan->sources->count);
     linked->optimize = in->o ? (in->o->optimize >= 0 ? in->o->optimize : t->optimize) : 0;
+    fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
     linked->moduleDeps = pjModuleDependencies(L, plan, processed);
     linked->sourceTextHashes = fgSourceTextHashes(c, processed);
@@ -68694,6 +68870,7 @@ bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUs
     driver->name = "<tests>";
     fcU16Free(&u);
     fcListAdd(c, processed, driver);
+    if (c->lineSources) c->lineSourceCount = processed->count;   /* (the included files are sources after this one: preprocessor.c fcLineOrigin) */
     tokens = fcTokenize(c, driver->source, driver->length);
     FindNamespaces(c, &tokens, &c->declaredNamespaces);
     stmts = ParseProgram(ForSource(c, tokens, driver, processed->count - 1));
@@ -81605,9 +81782,9 @@ FIRE_NATIVE(37, "__SbCall", 0)
             if (e->list)
                 for (i = 0; i < e->list->count; i++) {
                     const FcError* x = (const FcError*)e->list->items[i];
-                    if (x->source < 0 || x->source == documentSource) fcListAdd(c, diagnostics, fcDiagNew(c, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, area, x->message), NULL, 0));
+                    if (x->source < 0 || x->source == documentSource) fcListAdd(c, diagnostics, fcDiagAt(c, x->source, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, area, x->message), NULL, 0));
                 }
-            else if (e->source < 0 || e->source == documentSource) fcListAdd(c, diagnostics, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, area, e->message), NULL, 0));
+            else if (e->source < 0 || e->source == documentSource) fcListAdd(c, diagnostics, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, area, e->message), NULL, 0));
         } else {
             FcList* d = fcDiagnosticsOf(c, e, NULL);
             for (i = 0; i < d->count; i++) fcListAdd(c, diagnostics, d->items[i]);
@@ -81821,6 +81998,12 @@ typedef struct SvServer {
     const char* storeRoot;
     SvLang lang;         /* the index of the main thread */
     SvLang wlang;        /* the analysis thread's own */
+    SvLang clang;        /* the check thread's own (`checkProject`) */
+    SvCond checkCond;    /* the check thread waits on it */
+    SvCond checkDone;    /* `shutdown` waits on it for the checks still to answer */
+    struct SvCheck* cHead; struct SvCheck* cTail; struct SvCheck* cRunning;
+    int checksBusy;      /* queued or running */
+    bool forgetW, forgetC;   /* `invalidate`: the imports each thread forgets before its next analysis */
     FILE* log;
     int analyses, remembered;
 } SvServer;
@@ -81983,11 +82166,21 @@ static void svFileList(FcCtx* c, FcJson* arr, SvPFile** out, int* n) {
 }
 static void svFreeFiles(SvPFile* f, int n) { int i; for (i = 0; i < n; i++) { free(f[i].path); svTextUnref(f[i].text); } free(f); }
 
-/* the text of a file of the project: the open document's (overlay), else what the project says */
-static SvText* svOverlay(SvServer* S, const SvPFile* f) {
-    SvDoc* d = svFindDoc(S, f->path);
-    return d ? d->text : f->text;
+/* the open documents as a request saw them (`checkProject` runs on its own thread: the edits sent before it count, later ones do not) */
+typedef struct SvSnapDoc { char* path; SvText* text; int version; char* base; } SvSnapDoc;
+typedef struct SvSnapshot { SvSnapDoc* docs; int ndocs; } SvSnapshot;
+static const SvSnapDoc* svSnapFind(const SvSnapshot* s, const char* path) {
+    int i;
+    for (i = 0; s && path && i < s->ndocs; i++) if (svSamePath(s->docs[i].path, path)) return &s->docs[i];
+    return NULL;
 }
+
+/* the text of a file of the project: the open document's (overlay), else what the project says; with a snapshot: the document's then */
+static SvText* svOverlayIn(SvServer* S, const SvSnapshot* snap, const SvPFile* f) {
+    if (snap) { const SvSnapDoc* sd = svSnapFind(snap, f->path); return sd ? sd->text : f->text; }
+    { SvDoc* d = svFindDoc(S, f->path); return d ? d->text : f->text; }
+}
+static SvText* svOverlay(SvServer* S, const SvPFile* f) { return svOverlayIn(S, NULL, f); }
 
 typedef struct SvJob {
     SvDoc* doc;
@@ -82006,10 +82199,9 @@ typedef struct SvJob {
     uint64_t key;
 } SvJob;
 
-/* the snapshot of an analysis, under the lock */
-static SvJob* svTakeJob(SvServer* S, SvDoc* d) {
+/* the snapshot of an analysis, under the lock; `p`: its project, `snap`: the open documents (NULL: as they are now) */
+static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot* snap) {
     SvJob* j = (SvJob*)calloc(1, sizeof *j);
-    SvProject* p = svFindProject(S, d->project);
     uint64_t key = d->text->hash ^ ((uint64_t)S->epoch * 0x9E3779B97F4A7C15ULL);
     int i, k, nt = 0;
     j->c = svNewCtx();
@@ -82028,7 +82220,7 @@ static SvJob* svTakeJob(SvServer* S, SvDoc* d) {
         for (i = 0; i < p->nfiles; i++) {
             SvText* t;
             if (svSamePath(p->files[i].path, d->path)) continue;
-            t = svOverlay(S, &p->files[i]);
+            t = svOverlayIn(S, snap, &p->files[i]);
             j->others[j->nothers] = svTextRef(t);
             j->otherPaths[j->nothers] = svDup(p->files[i].path);
             j->nothers++;
@@ -82052,7 +82244,7 @@ static SvJob* svTakeJob(SvServer* S, SvDoc* d) {
             l->nfiles = pl->nfiles;
             l->files = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(pl->nfiles + 1));
             for (k = 0; k < pl->nfiles; k++) {
-                SvText* t = svTextRef(svOverlay(S, &pl->files[k]));
+                SvText* t = svTextRef(svOverlayIn(S, snap, &pl->files[k]));
                 j->libTexts[j->nlibTexts++] = t;
                 l->files[k].path = fcStr(j->c, pl->files[k].path);
                 l->files[k].text = t->p;
@@ -82066,6 +82258,7 @@ static SvJob* svTakeJob(SvServer* S, SvDoc* d) {
     j->key = key;
     return j;
 }
+static SvJob* svTakeJob(SvServer* S, SvDoc* d) { return svTakeJobIn(S, d, svFindProject(S, d->project), NULL); }
 static void svFreeJob(SvJob* j) {
     int i;
     svTextUnref(j->text);
@@ -82101,6 +82294,7 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     SvFile* others = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(j->nothers + 1));
     FcList* diags;
     FcBuf b = {0};
+    FcCtx* saved;
     char* r;
     int i;
     for (i = 0; i < j->nothers; i++) { others[i].path = fcStr(j->c, j->otherPaths[i]); others[i].text = j->others[i]->p; others[i].len = j->others[i]->len; }
@@ -82116,10 +82310,11 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     in.strict = j->strict;
     in.ownImport = j->ownImport;
     in.projectFile = j->projectFile;
+    saved = lang->tmp;   /* (the main thread's of the request, kept) */
     lang->tmp = svNewCtx();
     diags = svAnalyzeInProject(j->c, lang, S->preludePath, S->storeRoot, &in);
     svFreeCtx(lang->tmp);
-    lang->tmp = NULL;
+    lang->tmp = saved;
     fcBufStr(&b, "");
     svDiagItems(&b, diags);
     r = svDup(b.p);
@@ -82141,6 +82336,7 @@ SV_THREAD_FN(svAnalysisThread) {
             else if (wait < 0 || d->due - now < wait) wait = d->due - now;
         }
         if (!best) { svCondWait(&S->workCond, &S->mu, (long)wait); continue; }
+        if (S->forgetW) { S->forgetW = false; svForgetImports(&S->wlang); }
         {
             SvJob* j = svTakeJob(S, best);
             int64_t started = svNowMs();
@@ -82205,6 +82401,7 @@ static int64_t svPeekId(const char* line) {
     return isdigit((unsigned char)*p) ? strtoll(p, NULL, 10) : -1;
 }
 
+static void svCancelCheck(SvServer* S, int64_t id);
 SV_THREAD_FN(svReaderThread) {
     SvServer* S = (SvServer*)arg;
     FcBuf line = {0};
@@ -82228,6 +82425,7 @@ SV_THREAD_FN(svReaderThread) {
             int64_t id = params ? svPeekId(params) : -1;
             SvMsg* q;
             for (q = S->qHead; q; q = q->next) if (q->id == id && id >= 0) q->cancelled = true;
+            svCancelCheck(S, id);   /* (a check queued for, or running on, the check thread) */
         }
         if (S->qTail) S->qTail->next = m; else S->qHead = m;
         S->qTail = m;
@@ -82589,36 +82787,123 @@ static void svGenItems(FcBuf* b, const char* path, const GxResult* r) {
  * params: `project` (a .fireproj or .firesln: the server makes the plan, as `build` - with `name` a project of a solution, else its start project) or `key`
  * (a project sent with `project`); the open documents are overlays. A file a generator makes source of is checked by its generator (its diagnostics, with
  * their file); every other file is analysed in the context of the project, as `diagnose` would. Result:
- * {"project","ms","errors":[...the problems of the plan],"files":[{"path","version"?,"items":[...]}]} */
+ * {"project","ms","errors":[...the problems of the plan],"files":[{"path","version"?,"items":[...]}]}
+ *
+ * It runs on the check thread (docs/spec/FORGE_SERVE.md "Transport"), one check at a time: the main thread checks the params, copies the client's project
+ * (`key`) and the open documents as they are at the request (SvSnapshot) and queues it - an edit before the request counts, one after it does not, and the
+ * requests about documents are answered while the check runs. Between two files (the safe point) a `cancel` ends it with `cancelled`. */
+typedef struct SvCheck {
+    struct SvCheck* next;
+    int64_t id;
+    char* key; char* file; char* name;
+    SvProject* project;      /* `key`: a copy of the client's project at the request */
+    SvSnapshot snap;
+    bool cancelled;
+} SvCheck;
 static int svCheckCount;
-static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+
+/* (under the lock) */
+static SvProject* svProjectCopy(const SvProject* p) {
+    SvProject* r = (SvProject*)calloc(1, sizeof *r);
+    int i, k;
+    r->key = svDup(p->key); r->strict = p->strict; r->ownImport = svDup(p->ownImport); r->projectFile = svDup(p->projectFile); r->stamp = p->stamp;
+    r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
+    for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); }
+    r->nfiles = p->nfiles;
+    r->libs = (SvPLib*)calloc((size_t)p->nlibs + 1, sizeof(SvPLib));
+    for (i = 0; i < p->nlibs; i++) {
+        const SvPLib* l = &p->libs[i];
+        SvPLib* m = &r->libs[i];
+        m->import = svDup(l->import); m->name = svDup(l->name); m->ns = svDup(l->ns); m->projectFile = svDup(l->projectFile);
+        m->names = (char**)calloc((size_t)l->nnames + 1, sizeof(char*));
+        for (k = 0; k < l->nnames; k++) m->names[k] = svDup(l->names[k]);
+        m->nnames = l->nnames;
+        m->requires = (char**)calloc((size_t)l->nrequires + 1, sizeof(char*));
+        for (k = 0; k < l->nrequires; k++) m->requires[k] = svDup(l->requires[k]);
+        m->nrequires = l->nrequires;
+        m->files = (SvPFile*)calloc((size_t)l->nfiles + 1, sizeof(SvPFile));
+        for (k = 0; k < l->nfiles; k++) { m->files[k].path = svDup(l->files[k].path); m->files[k].text = svTextRef(l->files[k].text); }
+        m->nfiles = l->nfiles;
+    }
+    r->nlibs = p->nlibs;
+    return r;
+}
+/* the open documents now (under the lock) */
+static void svSnapTake(SvServer* S, SvSnapshot* s) {
+    int i;
+    s->docs = (SvSnapDoc*)calloc((size_t)S->ndocs + 1, sizeof(SvSnapDoc));
+    s->ndocs = S->ndocs;
+    for (i = 0; i < S->ndocs; i++) {
+        s->docs[i].path = svDup(S->docs[i]->path);
+        s->docs[i].text = svTextRef(S->docs[i]->text);
+        s->docs[i].version = S->docs[i]->version;
+        s->docs[i].base = svDup(S->docs[i]->base);
+    }
+}
+/* (under the lock) */
+static void svSnapFree(SvSnapshot* s) {
+    int i;
+    for (i = 0; i < s->ndocs; i++) { free(s->docs[i].path); svTextUnref(s->docs[i].text); free(s->docs[i].base); }
+    free(s->docs);
+    s->docs = NULL; s->ndocs = 0;
+}
+/* (under the lock) */
+static void svCheckFree(SvCheck* k) {
+    svSnapFree(&k->snap);
+    if (k->project) svProjectFree(k->project);
+    free(k->key); free(k->file); free(k->name);
+    free(k);
+}
+/* the bytes of a file for its generator: the document's text at the request (UTF-8), else the file */
+static uint8_t* svSnapBytes(SvServer* S, const SvSnapshot* snap, const char* path, size_t* n) {
+    const SvSnapDoc* sd;
+    FcBuf b = {0};
+    uint8_t* r;
+    FcCtx t;
+    (void)S;
+    sd = svSnapFind(snap, path);
+    if (!sd) return fbReadFile(path, n);
+    fcCtxInit(&t);
+    fcBufStr(&b, "");
+    fcOut8(&b, fc8FromU16(&t, sd->text->p, sd->text->len));
+    fcCtxFree(&t);
+    r = (uint8_t*)malloc(b.len + 1);
+    if (!r) fbOutOfMemory();
+    memcpy(r, b.p, b.len);
+    *n = b.len;
+    fcBufFree(&b);
+    return r;
+}
+static bool svCheckCancelled(SvServer* S, SvCheck* k) {
+    bool r;
+    svLock(&S->mu);
+    r = k->cancelled;
+    svUnlock(&S->mu);
+    return r;
+}
+
+/* the check itself (on the check thread); false: cancelled (nothing written) */
+static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     FcCtx pc;
     FcCtx* c = &pc;
-    const char* key = params ? svJStr(params, "key") : NULL;
-    const char* file = params ? svJStr(params, "project") : NULL;
-    const char* name = params ? svJStr(params, "name") : NULL;
-    const char* volatile projectName = key;
+    const char* volatile projectName = chk->key;
     SvProject* volatile temp = NULL;
+    SvProject* p;
     FcList* volatile paths = NULL;
     FcList* volatile errors = NULL;
     const char* volatile problem = NULL;
     int64_t started = svNowMs();
     int i, k;
-    FcList* volatile texts = NULL;   /* (a project of the client: the texts it sent, by path) */
     FcList* volatile failed = NULL;  /* (the sources their generator failed on) */
-    if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    bool done = true;
     fcCtxInit(c);
     paths = fcListNew(c);
     errors = fcListNew(c);
-    if (key) {
-        SvProject* p;
-        svLock(&S->mu);
-        p = svFindProject(S, key);
-        texts = fcListNew(c);
-        if (p) for (i = 0; i < p->nfiles; i++) { fcListAdd(c, paths, (void*)fcStr(c, p->files[i].path)); fcListAdd(c, texts, svTextRef(p->files[i].text)); }
-        svUnlock(&S->mu);
-        if (!p) { fcCtxFree(c); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "project"); }
+    if (chk->project) {
+        for (i = 0; i < chk->project->nfiles; i++) fcListAdd(c, paths, (void*)fcStr(c, chk->project->files[i].path));
     } else {
+        const char* file = chk->file;
+        const char* name = chk->name;
         /* (the project model keeps a little state of the process while it sorts - pjExpandCtx: under the lock of the generators, whose programs the analysis
          * thread may be compiling from projects of their own) */
         gxInit();
@@ -82628,7 +82913,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             PjLoaded* l = pjSelectProject(w, name);
             PjPlan* plan = pjPlanCreate(w, l, true);
             PjPlan* named;
-            SvProject* p = (SvProject*)calloc(1, sizeof *p);
+            SvProject* np = (SvProject*)calloc(1, sizeof *np);
             projectName = l->project->name;
             /* (the sources as the project names them, without generating: a source its generator fails on is not in the plan - it is listed with the
              * diagnostics of its generator below, not as a problem of the plan) */
@@ -82646,21 +82931,21 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 const char* e = (const char*)plan->errors->items[i];
                 bool ofFailed = false;
                 for (k = 0; k < failed->count && !ofFailed; k++) {
-                    const char* name = pjFileName((const char*)failed->items[k]);
-                    ofFailed = strncmp(e, name, strlen(name)) == 0 && e[strlen(name)] == ':';
+                    const char* fname = pjFileName((const char*)failed->items[k]);
+                    ofFailed = strncmp(e, fname, strlen(fname)) == 0 && e[strlen(fname)] == ':';
                 }
                 if (!ofFailed) fcListAdd(c, errors, (void*)e);
             }
-            p->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
-            p->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
-            p->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
-            p->projectFile = svDup(l->project->filePath);
-            p->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
+            np->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
+            np->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
+            np->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
+            np->projectFile = svDup(l->project->filePath);
+            np->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
             for (i = 0; i < plan->sources->count; i++) {
                 const PjSource* s = (const PjSource*)plan->sources->items[i];
-                p->files[p->nfiles].path = svDup(s->path);
-                p->files[p->nfiles].text = svTextFromFc8(s->text);
-                p->nfiles++;
+                np->files[np->nfiles].path = svDup(s->path);
+                np->files[np->nfiles].text = svTextFromFc8(s->text);
+                np->nfiles++;
             }
             for (i = 0; i < named->sources->count; i++) {   /* (in the order of the project, the failed ones among them) */
                 const char* path = ((const PjSource*)named->sources->items[i])->path;
@@ -82668,10 +82953,10 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 for (k = 0; k < plan->sources->count && !keep; k++) keep = svSamePath(((const PjSource*)plan->sources->items[k])->path, path);
                 if (keep) fcListAdd(c, paths, (void*)path);
             }
-            p->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
+            np->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
             for (i = 0; i < plan->libraries->count; i++) {
                 const PjLibrary* lib = (const PjLibrary*)plan->libraries->items[i];
-                SvPLib* pl = &p->libs[p->nlibs++];
+                SvPLib* pl = &np->libs[np->nlibs++];
                 const char* ns = pjLibraryNamespace(lib);
                 pl->import = svDup(lib->importName);
                 pl->name = svDup(lib->project->project->name);
@@ -82690,7 +82975,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                     pl->nfiles++;
                 }
             }
-            temp = p;
+            temp = np;
         } FC_CATCH(c) {
             pjPlanNoGenerate = false;
             if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) {
@@ -82707,14 +82992,10 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             svJsonEsc(b, problem ? problem : "?");
             fcBufStr(b, "],\"files\":[]}");
             fcCtxFree(c);
-            return;
+            return true;
         }
-        svLock(&S->mu);
-        if (S->nprojects == S->capProjects) { S->capProjects = S->capProjects ? S->capProjects * 2 : 4; S->projects = (SvProject**)realloc(S->projects, sizeof(SvProject*) * (size_t)S->capProjects); }
-        S->projects[S->nprojects++] = temp;
-        key = temp->key;
-        svUnlock(&S->mu);
     }
+    p = temp ? temp : chk->project;
     fcBufStr(b, "{\"project\":");
     svJsonEsc(b, projectName);
     fcBufStr(b, ",\"errors\":[");
@@ -82722,20 +83003,16 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     fcBufStr(b, "],\"files\":[");
     for (i = 0; i < paths->count; i++) {
         const char* path = (const char*)paths->items[i];
-        SvDoc* open;
-        int version = -1;
+        const SvSnapDoc* open = svSnapFind(&chk->snap, path);
+        if (svCheckCancelled(S, chk)) { done = false; break; }   /* (the safe point: between two files) */
         if (i) fcBufChar(b, ',');
         fcBufStr(b, "{\"path\":");
         svJsonEsc(b, path);
-        svLock(&S->mu);
-        open = svFindDoc(S, path);
-        if (open) version = open->version;
-        svUnlock(&S->mu);
-        if (version >= 0) fcBufFmt(b, ",\"version\":%d", version);
+        if (open) fcBufFmt(b, ",\"version\":%d", open->version);
         fcBufStr(b, ",\"items\":");
         if (pjIsMarkupFile(path)) {
             size_t n = 0;
-            uint8_t* bytes = svBytesOf(S, path, NULL, &n);
+            uint8_t* bytes = svSnapBytes(S, &chk->snap, path, &n);
             GxResult r;
             FcCtx t;
             fcCtxInit(&t);
@@ -82747,37 +83024,117 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
         } else {
             SvDoc d;
             SvJob* j;
+            SvText* own = NULL;
             char* items;
             memset(&d, 0, sizeof d);
             d.path = (char*)path;
-            d.project = (char*)key;
+            for (k = 0; k < p->nfiles && !own; k++) if (svSamePath(p->files[k].path, path)) own = p->files[k].text;
             svLock(&S->mu);
-            open = svFindDoc(S, path);
-            d.text = open ? svTextRef(open->text) : texts && texts->items[i] ? svTextRef((SvText*)texts->items[i]) : svTextFromFile(path);
+            d.text = open ? svTextRef(open->text) : own ? svTextRef(own) : NULL;
+            svUnlock(&S->mu);
+            if (!d.text) d.text = svTextFromFile(path);
             d.version = open ? open->version : 0;
             d.base = open && open->base ? svDup(open->base) : svDup(fcDirectoryName(c, path));
-            j = svTakeJob(S, &d);
+            svLock(&S->mu);
+            j = svTakeJobIn(S, &d, p, &chk->snap);
             svUnlock(&S->mu);
-            items = svRunJob(S, &S->lang, j);
+            items = svRunJob(S, &S->clang, j);
             fcBufStr(b, items);
             free(items);
             svLock(&S->mu);
             svFreeJob(j);
-            svUnlock(&S->mu);
             svTextUnref(d.text);
+            svUnlock(&S->mu);
             free(d.base);
         }
         fcBufChar(b, '}');
     }
     fcBufFmt(b, "],\"ms\":%d}", (int)(svNowMs() - started));
-    if (texts) { svLock(&S->mu); for (i = 0; i < texts->count; i++) svTextUnref((SvText*)texts->items[i]); svUnlock(&S->mu); }
     if (temp) {
         svLock(&S->mu);
-        for (i = 0; i < S->nprojects; i++) if (S->projects[i] == temp) { S->projects[i] = S->projects[--S->nprojects]; break; }
-        svUnlock(&S->mu);
         svProjectFree(temp);
+        svUnlock(&S->mu);
     }
     fcCtxFree(c);
+    return done;
+}
+
+/* the check thread: the queued `checkProject` requests, one after the other; each is answered exactly once (result, `cancelled` or an error) */
+SV_THREAD_FN(svCheckThread) {
+    SvServer* S = (SvServer*)arg;
+    svLock(&S->mu);
+    while (!S->stopping) {
+        SvCheck* chk = S->cHead;
+        FcCtx mc;
+        FcBuf b = {0};
+        volatile bool failed = false;
+        volatile bool done = true;
+        if (!chk) { svCondWait(&S->checkCond, &S->mu, -1); continue; }
+        S->cHead = chk->next;
+        if (!S->cHead) S->cTail = NULL;
+        S->cRunning = chk;
+        if (S->forgetC) { S->forgetC = false; svForgetImports(&S->clang); }
+        svUnlock(&S->mu);
+        fcCtxInit(&mc);
+        S->clang.tmp = svNewCtx();
+        fcBufStr(&b, "");
+        if (svCheckCancelled(S, chk)) done = false;
+        else {
+            FC_TRY(&mc) {
+                done = svCheckProject(S, chk, &b, &mc);
+            } FC_CATCH(&mc) {
+                failed = true;
+            } FC_END_TRY;
+        }
+        if (failed) {
+            svReplyError(S, chk->id, "internal", mc.err.message ? mc.err.message : "internal");
+            svLog(S, "checkProject failed: %s", mc.err.message ? mc.err.message : "?");
+        } else if (!done) svReplyError(S, chk->id, "cancelled", "cancelled");
+        else svReply(S, chk->id, b.p);
+        fcBufFree(&b);
+        svFreeCtx(S->clang.tmp);
+        S->clang.tmp = NULL;
+        fcCtxFree(&mc);
+        svLock(&S->mu);
+        S->cRunning = NULL;
+        svCheckFree(chk);
+        S->checksBusy--;
+        svCondSignal(&S->checkDone);
+    }
+    svUnlock(&S->mu);
+    SV_THREAD_RET;
+}
+
+/* `checkProject` on the main thread: the params, the copies, into the queue of the check thread */
+static void svQueueCheck(SvServer* S, int64_t id, FcJson* params, FcCtx* mc) {
+    const char* key = params ? svJStr(params, "key") : NULL;
+    const char* file = params ? svJStr(params, "project") : NULL;
+    SvCheck* chk;
+    if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    chk = (SvCheck*)calloc(1, sizeof *chk);
+    chk->id = id;
+    chk->key = svDup(key);
+    chk->file = key ? NULL : svDup(file);
+    chk->name = svDup(params ? svJStr(params, "name") : NULL);
+    svLock(&S->mu);
+    if (key) {
+        SvProject* p = svFindProject(S, key);
+        if (!p) { svCheckFree(chk); svUnlock(&S->mu); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "project"); }
+        chk->project = svProjectCopy(p);
+    }
+    svSnapTake(S, &chk->snap);
+    if (S->cTail) S->cTail->next = chk; else S->cHead = chk;
+    S->cTail = chk;
+    S->checksBusy++;
+    svCondSignal(&S->checkCond);
+    svUnlock(&S->mu);
+}
+/* `cancel` of a queued or running check (under the lock) */
+static void svCancelCheck(SvServer* S, int64_t id) {
+    SvCheck* k;
+    if (id < 0) return;
+    for (k = S->cHead; k; k = k->next) if (k->id == id) k->cancelled = true;
+    if (S->cRunning && S->cRunning->id == id) S->cRunning->cancelled = true;
 }
 
 static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
@@ -82835,6 +83192,9 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcBufFree(&b);
         } else if (strcmp(method, "shutdown") == 0) {
             S->shutdown = true;
+            svLock(&S->mu);   /* (after the checks of earlier requests: every request before `shutdown` is answered before it) */
+            while (S->checksBusy > 0) svCondWait(&S->checkDone, &S->mu, -1);
+            svUnlock(&S->mu);
             svReply(S, id, "null");
         } else if (strcmp(method, "exit") == 0) {
             *exitCode = S->shutdown ? 0 : 1;
@@ -82846,11 +83206,13 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svForgetImports(&S->lang);
             gxForgetStore();   /* (the generators of the installed packages, tools/generate.c) */
             svLock(&S->mu);
-            svForgetImports(&S->wlang);
+            S->forgetW = S->forgetC = true;   /* (each thread forgets its own before its next analysis) */
             svRescheduleProject(S, NULL);
             svUnlock(&S->mu);
         } else if (strcmp(method, "cancel") == 0) {
-            /* (a queued request was marked by the reader; a running analysis finishes, its result is marked stale) */
+            /* (a queued request was marked by the reader; a running analysis finishes, its result is marked stale; a check queued or running on the check
+             * thread ends at its next safe point - marked here too, for one this thread handed over after the reader looked) */
+            if (params && svJNum(params, "id", &num) && num >= 0) { svLock(&S->mu); svCancelCheck(S, (int64_t)num); svUnlock(&S->mu); }
         } else if (strcmp(method, "open") == 0) {
             const char* text = svJStr(params, "text");
             SvDoc* d;
@@ -83007,10 +83369,13 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             }
             svReply(S, id, b.p);
             fcBufFree(&b);
-        } else if (strcmp(method, "checkProject") == 0 || strcmp(method, "generate") == 0) {
+        } else if (strcmp(method, "checkProject") == 0) {
+            if (id < 0) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+            svQueueCheck(S, id, params, &mc);   /* (answered by the check thread) */
+        } else if (strcmp(method, "generate") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "");
-            if (strcmp(method, "checkProject") == 0) svCheckProject(S, params, &b, &mc); else svGenerateResult(S, params, &b, &mc);
+            svGenerateResult(S, params, &b, &mc);
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "tests") == 0) {
@@ -83044,7 +83409,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
 
 static int svServe(int argc, char** argv, const char* prelude, const char* store) {
     SvServer* S = (SvServer*)calloc(1, sizeof *S);
-    SvThread reader, worker;
+    SvThread reader, worker, checker;
     int exitCode = 1, i;
     char preludeBuf[4096];
     S->debounce = 300;
@@ -83065,14 +83430,18 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
     svMutexInit(&S->outMu);
     svCondInit(&S->workCond);
     svCondInit(&S->queueCond);
+    svCondInit(&S->checkCond);
+    svCondInit(&S->checkDone);
     svLangInit(&S->lang, S);
     svLangInit(&S->wlang, S);
+    svLangInit(&S->clang, S);
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     svThreadStart(&reader, svReaderThread, S);
     svThreadStart(&worker, svAnalysisThread, S);
+    svThreadStart(&checker, svCheckThread, S);
     for (;;) {
         SvMsg* m;
         bool go;
@@ -83091,12 +83460,13 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
     svLock(&S->mu);
     S->stopping = true;
     svCondSignal(&S->workCond);
+    svCondSignal(&S->checkCond);
     svUnlock(&S->mu);
     svLog(S, "exit %d (%d analyses, %d remembered)", exitCode, S->analyses, S->remembered);
     fflush(stdout);
     /* the threads are not joined: a running analysis or the reader blocked in stdin end with the process (exit() would wait for the lock of
      * stdin the reader holds) */
-    (void)reader; (void)worker;
+    (void)reader; (void)worker; (void)checker;
     if (S->log) fclose(S->log);
 #ifdef _WIN32
     ExitProcess((UINT)exitCode);
