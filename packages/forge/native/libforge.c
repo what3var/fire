@@ -82415,7 +82415,8 @@ static void svCapabilities(FcBuf* b) {
 }
 
 /* serve_nav.c, serve_markup.c */
-static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcBuf* b);
+static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcJson* params, FcBuf* b);
+static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
 
@@ -82604,6 +82605,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     int64_t started = svNowMs();
     int i, k;
     FcList* volatile texts = NULL;   /* (a project of the client: the texts it sent, by path) */
+    FcList* volatile failed = NULL;  /* (the sources their generator failed on) */
     if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
     fcCtxInit(c);
     paths = fcListNew(c);
@@ -82625,9 +82627,30 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             PjWorkspace* w = pjWorkspaceOpen(c, file);
             PjLoaded* l = pjSelectProject(w, name);
             PjPlan* plan = pjPlanCreate(w, l, true);
+            PjPlan* named;
             SvProject* p = (SvProject*)calloc(1, sizeof *p);
             projectName = l->project->name;
-            for (i = 0; i < plan->errors->count; i++) fcListAdd(c, errors, plan->errors->items[i]);
+            /* (the sources as the project names them, without generating: a source its generator fails on is not in the plan - it is listed with the
+             * diagnostics of its generator below, not as a problem of the plan) */
+            pjPlanNoGenerate = true;
+            named = pjPlanCreate(w, l, true);
+            pjPlanNoGenerate = false;
+            failed = fcListNew(c);
+            for (i = 0; i < named->sources->count; i++) {
+                const PjSource* s = (const PjSource*)named->sources->items[i];
+                bool there = false;
+                for (k = 0; k < plan->sources->count && !there; k++) there = svSamePath(((const PjSource*)plan->sources->items[k])->path, s->path);
+                if (!there && pjIsMarkupFile(s->path)) fcListAdd(c, failed, (void*)s->path);
+            }
+            for (i = 0; i < plan->errors->count; i++) {
+                const char* e = (const char*)plan->errors->items[i];
+                bool ofFailed = false;
+                for (k = 0; k < failed->count && !ofFailed; k++) {
+                    const char* name = pjFileName((const char*)failed->items[k]);
+                    ofFailed = strncmp(e, name, strlen(name)) == 0 && e[strlen(name)] == ':';
+                }
+                if (!ofFailed) fcListAdd(c, errors, (void*)e);
+            }
             p->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
             p->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
             p->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
@@ -82638,7 +82661,12 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 p->files[p->nfiles].path = svDup(s->path);
                 p->files[p->nfiles].text = svTextFromFc8(s->text);
                 p->nfiles++;
-                fcListAdd(c, paths, (void*)s->path);
+            }
+            for (i = 0; i < named->sources->count; i++) {   /* (in the order of the project, the failed ones among them) */
+                const char* path = ((const PjSource*)named->sources->items[i])->path;
+                bool keep = fcListHasStr(failed, path);
+                for (k = 0; k < plan->sources->count && !keep; k++) keep = svSamePath(((const PjSource*)plan->sources->items[k])->path, path);
+                if (keep) fcListAdd(c, paths, (void*)path);
             }
             p->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
             for (i = 0; i < plan->libraries->count; i++) {
@@ -82664,6 +82692,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             }
             temp = p;
         } FC_CATCH(c) {
+            pjPlanNoGenerate = false;
             if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) {
                 const char* why = fcStr(mc, c->err.message ? c->err.message : "internal");
                 gxUnlock();
@@ -82965,7 +82994,17 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcBufStr(&b, "");
             if (strcmp(method, "completion") == 0) svCompletionResult(S, d, offset, &b);
             else if (strcmp(method, "markupCompletion") == 0) svMarkupCompletion(S, d, offset, &b);
-            else svNavRequest(S, d, method, offset, &b);
+            else {
+                if (strcmp(method, "inactive") == 0) {   /* (its symbols checked first: a bad `symbols`, `defines` or `target` is `params`) */
+                    FcCtx probe;
+                    bool fine;
+                    fcCtxInit(&probe);
+                    fine = svInactiveSymbols(&probe, params, probe.symbols);
+                    fcCtxFree(&probe);
+                    if (!fine) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
+                }
+                svNavRequest(S, d, method, offset, params, &b);
+            }
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "checkProject") == 0 || strcmp(method, "generate") == 0) {
@@ -83501,22 +83540,54 @@ static void svFolding(SvIndex* x, FcBuf* b) {
     fcBufChar(b, ']');
 }
 
-/* "inactive": the lines that #if/#elif/#else leave out of a VM run on this machine (the symbols of fcSymbolsForHost and the #define/#undef of the file
- * above them), as runs [{"start","end"}] (lines from 1; the directives themselves are not part of a run) - a code editor greys them. An #if the
- * preprocessor cannot read ends the answer there (the runs before it). */
+/* "inactive": the lines that #if/#elif/#else leave out (the #define/#undef of the file above them count), as runs [{"start","end"}] (lines from 1;
+ * the directives themselves are not part of a run) - a code editor greys them. The symbols: those of a VM run on this machine (fcSymbolsForHost), or of
+ * `target` (a native target, as a build for it: its symbols, `native`, the word, the widths - pjLink), or exactly `symbols`; `defines` (the project's)
+ * on top. An #if the preprocessor cannot read ends the answer there (the runs before it). A `target` that is not known is `params`. */
+static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols) {
+    FcJson* list = params ? fcJsonGet(params, "symbols") : NULL;
+    FcJson* defines = params ? fcJsonGet(params, "defines") : NULL;
+    const char* target = params ? svJStr(params, "target") : NULL;
+    int i;
+    if ((list && list->kind != FJ_ARR && list->kind != FJ_NULL) || (defines && defines->kind != FJ_ARR && defines->kind != FJ_NULL)
+        || (params && fcJsonGet(params, "target") && fcJsonGet(params, "target")->kind != FJ_NULL && !target)) return false;
+    if (list && list->kind == FJ_ARR) {
+        for (i = 0; i < list->items->count; i++) {
+            FcJson* v = (FcJson*)list->items->items[i];
+            if (v->kind != FJ_STR) return false;
+            if (v->s[0]) fcSymbolsAdd(t, symbols, v->s);
+        }
+    } else if (target) {
+        const FgTarget* g = fgTargetNamed(target);
+        if (!g) return false;
+        for (i = 0; i < g->symbolCount; i++) fcSymbolsAdd(t, symbols, g->symbols[i]);
+        fcSymbolsAdd(t, symbols, "native");
+        if (g->floatWidth == 32) fcSymbolsAdd(t, symbols, "float32");
+        if (g->intWidth == 32) fcSymbolsAdd(t, symbols, "int32");
+        if (g->intWidth == 16) fcSymbolsAdd(t, symbols, "int16");
+        fcSymbolsAdd(t, symbols, fcFmt(t, "word%d", g->wordWidth));
+    } else fcSymbolsForHost(t, symbols);
+    if (defines && defines->kind == FJ_ARR)
+        for (i = 0; i < defines->items->count; i++) {
+            FcJson* v = (FcJson*)defines->items->items[i];
+            if (v->kind != FJ_STR) return false;
+            if (v->s[0]) fcSymbolsAdd(t, symbols, v->s);
+        }
+    return true;
+}
 static void svInactiveEmit(FcBuf* b, int* n, int from, int to) {
     if (to < from) return;
     if ((*n)++) fcBufChar(b, ',');
     fcBufFmt(b, "{\"start\":%d,\"end\":%d}", from, to);
 }
-static void svInactive(SvIndex* x, FcBuf* b) {
+static bool svInactive(SvIndex* x, FcJson* params, FcBuf* b) {
     FcCtx t;
     FcCondState cond = {0};
     int line, n = 0, runStart = 0;
     fcCtxInit(&t);
+    if (!svInactiveSymbols(&t, params, t.symbols)) { fcCtxFree(&t); return false; }
     fcBufChar(b, '[');
     FC_TRY(&t) {
-        fcSymbolsForHost(&t, t.symbols);
         for (line = 1; line <= x->nLines; line++) {
             int s = x->lineStarts[line - 1], e = line < x->nLines ? x->lineStarts[line] : x->srcLen;
             FcSlice text, arg;
@@ -83536,9 +83607,10 @@ static void svInactive(SvIndex* x, FcBuf* b) {
     fcBufChar(b, ']');
     free(cond.frames);
     fcCtxFree(&t);
+    return true;
 }
 
-static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcBuf* b) {
+static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcJson* params, FcBuf* b) {
     SvIndex* x = svDocIndex(S, d);
     FcCtx* t = S->lang.tmp;
     if (strcmp(method, "hover") == 0) {
@@ -83563,7 +83635,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
     } else if (strcmp(method, "references") == 0) svReferences(S, d, x, offset, b);
     else if (strcmp(method, "symbols") == 0) svSymbols(S, x, b);
     else if (strcmp(method, "folding") == 0) svFolding(x, b);
-    else if (strcmp(method, "inactive") == 0) svInactive(x, b);
+    else if (strcmp(method, "inactive") == 0) { if (!svInactive(x, params, b)) fcBufStr(b, "[]"); }
     else fcBufStr(b, "null");
     (void)t;
 }
