@@ -29,3 +29,10 @@ contains "{\"id\":301,\"result\":null}"
 sh test ! -s $OUT/serve.err
 # fatal: stdout geschlossen - eine Zeile auf stderr, Code 70 (kein SIGPIPE)
 sh $FORGE serve < $CASE/requests.jsonl >&- 2> $OUT/fatal.err; test $? -eq 70 && grep -q "^forge serve: fatal: the answers cannot be written" $OUT/fatal.err
+# inactive mit den Symbolen eines Ziels, den Defines eines Projekts oder genau den gegebenen Symbolen; ein unbekanntes Ziel ist params
+sh printf '%s\n' '{"method":"open","params":{"path":"/i/a.fire","version":1,"text":"#if native\nprint(1)\n#endif\n#if FAST\nprint(2)\n#endif\n#if windows\nprint(3)\n#endif\n"}}' '{"id":1,"method":"inactive","params":{"path":"/i/a.fire"}}' '{"id":2,"method":"inactive","params":{"path":"/i/a.fire","target":"windows","defines":["FAST"]}}' '{"id":3,"method":"inactive","params":{"path":"/i/a.fire","symbols":["native","fast"]}}' '{"id":4,"method":"inactive","params":{"path":"/i/a.fire","target":"nope"}}' '{"id":5,"method":"inactive","params":{"path":"/i/a.fire","symbols":[5]}}' '{"id":6,"method":"shutdown"}' '{"method":"exit"}' > $OUT/inactive.in
+sh $FORGE serve < $OUT/inactive.in
+contains "{\"id\":2,\"result\":[]}"
+contains "{\"id\":3,\"result\":[{\"start\":8,\"end\":8}]}"
+contains "{\"id\":4,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":5,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"

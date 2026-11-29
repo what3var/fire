@@ -756,7 +756,8 @@ static void svCapabilities(FcBuf* b) {
 }
 
 /* serve_nav.c, serve_markup.c */
-static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcBuf* b);
+static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcJson* params, FcBuf* b);
+static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
 
@@ -1334,7 +1335,17 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcBufStr(&b, "");
             if (strcmp(method, "completion") == 0) svCompletionResult(S, d, offset, &b);
             else if (strcmp(method, "markupCompletion") == 0) svMarkupCompletion(S, d, offset, &b);
-            else svNavRequest(S, d, method, offset, &b);
+            else {
+                if (strcmp(method, "inactive") == 0) {   /* (its symbols checked first: a bad `symbols`, `defines` or `target` is `params`) */
+                    FcCtx probe;
+                    bool fine;
+                    fcCtxInit(&probe);
+                    fine = svInactiveSymbols(&probe, params, probe.symbols);
+                    fcCtxFree(&probe);
+                    if (!fine) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
+                }
+                svNavRequest(S, d, method, offset, params, &b);
+            }
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "checkProject") == 0 || strcmp(method, "generate") == 0) {

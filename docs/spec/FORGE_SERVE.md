@@ -133,7 +133,7 @@ Alle mit `path` (offenes Dokument), wo eine Stelle gemeint ist mit `offset`. `do
 | `references` | `[{"path","offset","line","column","length"}]` - jedes Vorkommen des Namens unter `offset` im Dokument, das auf dieselbe Deklaration auflöst |
 | `symbols` | `[{"name","kind","line","children":[{"name","kind","line","detail"}]}]` - die Gliederung: Namespaces, Klassen mit ihren Mitgliedern, Enums des Dokuments |
 | `folding` | `[{"start","end","kind"}]` - Zeilenbereiche: `{}`-Blöcke über mehrere Zeilen (`block`), Folgen von `//`-Zeilen (`comment`), `#if`...`#endif` (`region`) |
-| `inactive` | `[{"start","end"}]` - die Zeilen (ab 1), die `#if`/`#elif`/`#else` für einen Lauf in der VM auf dieser Maschine weglassen (die Symbole des Hosts, die `#define`/`#undef` der Datei darüber; die Direktiven selbst gehören nicht dazu) - ein Editor zeigt sie grau; ein `#if`, das der Präprozessor nicht lesen kann, beendet die Antwort dort |
+| `inactive` | `[{"start","end"}]` - die Zeilen (ab 1), die `#if`/`#elif`/`#else` weglassen (die `#define`/`#undef` der Datei darüber zählen; die Direktiven selbst gehören nicht dazu) - ein Editor zeigt sie grau; ein `#if`, das der Präprozessor nicht lesen kann, beendet die Antwort dort. Die Symbole: ohne mehr die eines Laufs in der VM auf dieser Maschine; `target?` (ein natives Ziel wie bei `build -t`: seine Symbole, `native`, `word..`, die Breiten) oder `symbols?` (genau diese); dazu `defines?` (die des Projekts). Ein unbekanntes Ziel, ein Eintrag, der kein Text ist: `params` |
 | `preludeSource` | `{"title","text"}` für `name` (`standard` oder ein Import) |
 | `markupCompletion` | `{"replaceStart","items":[{"text","kind","caretBack","detail"?,"display"?}]}` für ein Dokument mit `kind` `fxml` (`MarkupCompletion.Suggest`; `kind`: `element`, `attribute`, `value`, `extension`, `namespace`) |
 
@@ -152,7 +152,8 @@ er ein Projekt, das der Client geschickt hat. Für jede Datei des Projekts: eine
 `.fdata`, die eines Generators eines Packages), wird von ihrem Generator geprüft - seine Diagnosen mit `file` (die Datei); jede andere wird wie mit
 `diagnose` analysiert, im Kontext des Projekts, die offenen Dokumente als Overlay (`version` steht dabei, wenn die Datei offen ist). `errors`: die
 Fehler des Plans (eine Referenz auf ein Programm, ein fehlendes Projekt, ...). Die Antwort kommt auf dem Hauptfaden, nach allen Dateien; geplante Analysen
-bleiben geplant. Unbekannter `key`: der Fehler `internal` mit der Meldung `project`; weder `project` noch `key`: `params`.
+bleiben geplant. Eine Quelle, an der ihr Generator scheitert, steht mit ihrem vollen Pfad und den Diagnosen des Generators (Zeile, Spalte) in `files`,
+nicht unter `errors`. Unbekannter `key`: der Fehler `internal` mit der Meldung `project`; weder `project` noch `key`: `params`.
 
 **Generatoren von Packages** ([GENERATORS.md](GENERATORS.md)) kennt die Analyse wie der Build: die der installierten Packages (nach `invalidate` neu
 gelesen) und die der Bibliotheken eines `project` (ihr `projectFile`) und eines `checkProject` - ein `#include "x.fsm"` eines Dokuments wird erzeugt,
