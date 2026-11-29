@@ -84,7 +84,7 @@ Gelesen im Code (nicht nur in der Doku), Stand 2509ce52:
 | Bedarf | Package | Stand |
 |---|---|---|
 | Fenster, Eingaben, Anzeige | `windows` (685 Zeilen fire, 11 700 C) | eigene Plattformschicht für Win32, X11, Wayland, Cocoa, Web, headless ([UI_PLATFORM.md](spec/UI_PLATFORM.md)); mehrere Fenster (`ui.Attach`), DPI als Ereignis, Systemthema, Clipboard (Text, Bild, Dateien), Drop aus anderen Programmen und Drag-out, **IME in der Plattformschicht** (`EventType.TextEditing`, `setTextInputRect`) |
-| Zeichnen, Schrift, Bilder | `graphics` (810 fire, 10 400 C) | Software-Renderer mit Antialiasing, Schatten, Blur; TrueType (`fire_gfx_ttf.h`, Port von libschrift: Umrisse, `cmap`, `kern`, **kein Hinting, kein GSUB/GPOS, kein Bidi**), Bitmap-Schriften; PNG/BMP/GIF lesen, PNG schreiben |
+| Zeichnen, Schrift, Bilder | `graphics` (810 fire, 10 400 C) | Software-Renderer mit Antialiasing, Schatten, Blur; TrueType (`fire_gfx_ttf.h`, Port von libschrift: Umrisse, `cmap`, `kern`; seit F0 Spur 5 leichtes Hinting, Gamma/LCD, GSUB/GPOS, Bidi, Rückfallschriften), Bitmap-Schriften; PNG/BMP/GIF lesen, PNG schreiben |
 | Oberfläche | `ui` (10 000 Zeilen fire, kein C) | Elemente, Layout (Stack, Dock, Wrap, Grid, Canvas, Border), Stile mit Triggern, Templates, Bindings; Label, Button, CheckBox, RadioButtons, Slider, Stepper, TextBox, **TextArea**, AutoSuggestBox, ComboBox, Image; ListBox/ListView (virtualisiert: nur sichtbare Zeilen werden gebaut, feste Zeilenhöhe), **TreeView**, MenuBar, **Kontextmenüs** (im Code), Popups, Tooltips, Drag & Drop, Formen, `DrawingCanvas`, FlowPanel (Fließtext); Zeichnen nur des Geänderten (Probes) |
 | Docking | `ui.docking` (3 100) | DockManager (Werkzeugfenster an vier Rändern, Tabs, Splitter, schwebend **im** Hauptfenster), ToolStrips mit Überlauf, StatusBar; der Mittelbereich ist **ein** Element (`SetContent`) |
 | Dialoge | `dialogs` (610) | Öffnen/Speichern/Ordner/MessageBox, gezeichnet mit `ui` (keine Dialoge des Betriebssystems) |
@@ -135,8 +135,8 @@ so schnell wie die VM. Das native Programm des Tests ist 3,5 MB groß und baute 
 11. Beobachter für Dateien (`filesystem`: inotify, ReadDirectoryChangesW, FSEvents; bis dahin Abfragen in Abständen).
 12. Gemeinsamer Speicher für die Host-Seite der Anzeige eines Programms (`HostDisplayFile`: eine Datei, die beide abbilden) - fire kann keine Datei
     abbilden; ein kleines Package in C.
-13. Schrift: Hinting oder wenigstens eine Gamma-Korrektur für kleine Größen (Lesbarkeit eines Editors bei 12-13 px), Ersatzschriften für fehlende
-    Glyphen (CJK, Emoji); Shaping (GSUB/GPOS) und Bidi fehlen - für Code zweitrangig, für Kommentare und Markdown sichtbar.
+13. Schrift: ~~Hinting, Gamma, Ersatzschriften, Shaping (GSUB/GPOS), Bidi~~ - erledigt in F0 Spur 5 (oben); offen sind CFF-Schriften, indisches Shaping,
+    explizite Bidi-Einbettungen, farbige Emoji.
 14. Dialoge des Betriebssystems (optional; `dialogs` zeichnet eigene).
 15. Git: libgit2 kommt heute mit spark; in fire entweder der Prozess `git` oder libgit2 als C-Natives eines Packages ([Entscheidung](#offene-entscheidungen) E9).
 16. Bilder: `graphics` liest PNG/BMP/GIF und schreibt PNG; der Pixel-Editor schreibt auch BMP und GIF (`fire.Imaging/ImageEncoder`) - die Encoder fehlen.
@@ -415,6 +415,54 @@ Alt+Umschalt+Pfeile wandern von Teilzeile zu Teilzeile wie Auf/Ab, x zählt vom 
 Stück des Rechtecks. Neu `SelectRows(row0, x0, row1, x1)`; `SelectColumn(line0, x0, line1, x1)` nimmt alle Teilzeilen der Zeilen. Test
 `WrapViewTests.RectangleInRows` mit Bild `wraprect.png` (VM und nativ, 35 Tests).
 
+#### Stand F0, Spur 5: Textrendering (29.11.2026)
+
+**Erledigt** (E3; [docs/graphics/fonts.md](graphics/fonts.md#text-quality), alles in C in `packages/graphics/native`, gleich in der VM und nativ):
+
+* **Gamma und Kontrast**: die Deckung der Glyphen wird über deckenden Pixeln in **linearem Licht** gemischt (sRGB-Tabellen, ein Pixel kommt als er selbst
+  zurück); `Renderer.TextContrast` (0..100, Vorgabe 50) hebt die Deckung dunkler Schrift (`c^e`, e < 1, wie ein leichtes Stem Darkening) bis 12 px voll, ab
+  32 px zu einem Viertel, und senkt helle Schrift auf dunklem Grund ein wenig. Auf der GPU (mischt in sRGB) wird die Deckung vorher für die Farbe korrigiert
+  (wie Skia). **Subpixel (LCD)**: `TextSubpixel` 1 RGB / 2 BGR, drei Proben je Pixel mit dem 5-Tap-Filter von FreeType, je Kanal gemischt - nur über
+  deckenden RGBA-Pixeln (durchscheinende, Paletten, GPU: grau); in `ui` als `theme.textSubpixel` (Vorgabe aus), nur solange kein `WindowBackdrop` gezeigt wird.
+* **Hinting**: leicht, nur in y, nach Art eines Autohinters (`fire_gfx_hint.h`): Blue Zones aus den Glyphen (Grundlinie, x-Höhe, Versalhöhe, Ober- und
+  Unterlänge, flach und rund), die x-Höhe auf ein ganzes Pixel (die vertikale Skala ändert sich dafür ein wenig), waagrechte Kanten und Stämme auf das Raster,
+  der Rest linear dazwischen. **Warum nicht der Bytecode**: ein Interpreter der TrueType-Instruktionen ist groß (Grafikzustand, CVT, fpgm/prep, viele Schriften
+  ohne oder mit schlechten Instruktionen, CJK fast immer ohne), und was er am besten kann - Stämme waagrecht auf Pixel - ändert die Breiten, was Text an
+  Subpixel-Positionen nicht will. Breiten und x bleiben exakt: **Positionen auf ein Viertelpixel** (vier Bilder je Glyphe).
+* **Kerning und Shaping** (`fire_gfx_otl.h`): GSUB (einfach, mehrfach, Ligatur, Kontext und verketteter Kontext mit verschachtelten Lookups, Extension;
+  Lookup-Flags, Mark Filtering Sets) mit `ccmp`, `locl`, den arabischen Formen `isol`/`fina`/`medi`/`init` nach den Joining-Typen, `rlig` und - abschaltbar
+  (`Renderer.TextLigatures`, `Element.Ligatures`; der `CodeEditor` hat sie aus) - `liga`, `clig`, `calt`; GPOS `kern` (Einzel- und Paaranpassung, sonst die
+  Tabelle `kern`), `mark`/`mkmk` (Mark-to-Base, -Ligature, -Mark); Diakritika ohne Anker mittig über dem Grundzeichen. Je Lookup ein Digest der Glyphen, an
+  denen er anfangen kann (wie HarfBuzz), die Lookups je Skript und Merkmalen gemerkt.
+* **Bidi** (UAX #9 für eine Zeile): Absatzrichtung aus dem ersten starken Zeichen, W1-W7, gepaarte Klammern (N0), N1/N2, I1/I2, L1, L2; Klammern in
+  RTL-Läufen gespiegelt. Hebräisch und Arabisch (verbunden) stehen richtig.
+* **Rückfallschriften**: `Fonts.SetFallback(names, system, enabled)`; Vorgabe Segoe UI, Noto Sans, DejaVu Sans, ..., Microsoft YaHei, PingFang SC, Noto Sans
+  CJK SC, WenQuanYi, ..., Segoe UI Symbol, Noto Emoji, Symbola ..., dann die Schriften des Programms, dann jede Systemschrift mit dem Zeichen. Die Systemschriften
+  werden einmal **angetastet** (nur Verzeichnis, `cmap` - welche 256er-Seiten - und `name` je Datei), geladen wird nur die Antwort; gemerkt je Codepunkt.
+  Dazu **`.ttc`** (die erste Schrift; WenQuanYi), Emoji einfarbig aus Schriften mit Umrissen. `Font.FontFor(text)` sagt, welche Schrift zeichnet.
+* **Graphem-Cluster** (UAX #29: Marken, Surrogate, ZWJ-Sequenzen, Hautfarben, Flaggen, Hangul, CR LF): `Graphemes.Next/Previous`; `TextBox`, `TextArea` und
+  `CodeEditor` gehen und löschen damit.
+* **Glyphen-Cache** je Schrift nach Glyphe, Größe, Subpixel-Phase, Hinting, LCD/BGR: 4096 Plätze (drei Viertel genutzt), 3 MB Bilder je Schrift (ESP32:
+  512, 192 KB), dann beginnt er neu; `cmap` und `kern`-Paare in kleinen Tabellen.
+* **Gemessen** (`tests/ui-bench/textdraw.fire`: eine Seite Code, 80 x 50 Zeichen DejaVu Sans Mono 13 px, 50-mal gezeichnet; Linux x64, gcc, Container mit
+  4 Kernen, andere Jobs liefen mit):
+
+  | | VM vorher | VM jetzt | nativ vorher | nativ jetzt |
+  |---|---|---|---|---|
+  | Seite zeichnen | 1,12 ms | @VMDRAW@ | 0,97 ms | @NDRAW@ |
+  | Seite messen | 0,17 ms | @VMMEAS@ | 0,14 ms | @NMEAS@ |
+
+* **Tests**: `forge test packages/graphics/graphics.fireproj` (VM und nativ, 12 Tests): Kerning, Ligatur an/aus, Marken, Rückfall, Bidi, Cluster; Bilder
+  `text-sizes`, `text-options` (jede Option einzeln, alle, LCD), `text-mixed` (Marken, CJK-Rückfall, Hebräisch) mit den synthetischen Schriften
+  `packages/graphics/testing/fonts/FireTest*.ttf` (`make_fonts.py`, fontTools), damit keine Schrift der Maschine mitspielt; in `ui`
+  `testing/text_tests.fire` (Cursor nach Clustern in TextBox/TextArea/CodeEditor, Ligaturen aus im Editor, Bild `ttf-controls`). Die Referenzbilder von
+  `ui`, `ui.docking` und `ui.code` ändern sich nicht: sie zeichnen mit der Konsolenschrift (Bitmap). Der Fall 4780 (TrueType) hat neue Prüfsummen.
+
+**Offen / später** (Tabelle "Fest eingeplant, später"): OpenType mit CFF-Umrissen (Noto Sans CJK, Source Han, Cantarell, Inter - bis dahin überspringt
+der Rückfall sie), Shaping mit Umordnung (indische Schriften, Khmer, Myanmar), explizite Bidi-Einbettungen und Isolates, farbige Emoji (COLR/CBDT),
+Klicks mitten in eine Ligatur (der Cursor steht davor oder danach). `packages/forge/native/libforge.c` (aus `native/forge` erzeugt) kennt die sechs neuen
+Natives von graphics erst nach dem nächsten Erzeugen.
+
 **Stand Spur 4 (29.11.2026): erledigt** bis auf `spark.api` und das Markup-Modell. In forge-c: `forge plan --json` ([PLAN_JSON.md](spec/PLAN_JSON.md)),
 `forge templates`/`forge new` (die Vorlagen liegen jetzt in `templates/` des Repositorys, `package-dist` liefert sie als `Templates/` aus, das C#-spark
 kopiert denselben Ordner), die Generatoren von Packages nach E8 ([GENERATORS.md](spec/GENERATORS.md): `Forge.IGenerator` im neuen Standard-Package
@@ -569,8 +617,8 @@ Konfliktstellen, die einer allein hält: `spark.api` (eine Spur, Änderungen üb
 
 * **Textbearbeitung in fire**: der Puffer muss Tastendrücke in großen Dateien unter einer Bildzeit halten; der Lexer je Zeile, die Farbspannen und das
   Zeichnen dürfen keine Objekte je Zeichen anlegen. Gemessen ist nur `TextArea` (oben) - die Spur 1 misst ab dem ersten Tag.
-* **Schrift**: ohne Hinting sind kleine Größen weich; Shaping und Bidi fehlen (arabische, indische Schriften in Kommentaren, Markdown), Ersatzschriften für
-  CJK/Emoji sind ungeprüft. Ein Editor kann mit Monospace und Latin beginnen; die Lücke ist sichtbar.
+* **Schrift**: seit F0 Spur 5 gehintet, gamma-korrekt, mit Shaping, Bidi und Rückfallschriften; es fehlen CFF-Schriften (Noto Sans CJK - unter Linux die
+  häufigste CJK-Schrift) und das Shaping indischer Schriften. Farbige Emoji fehlen.
 * **IME** auf allen Plattformen: die Plattformschicht kann es, `ui` hat es nie benutzt; geprüft werden muss es mit echten Eingabemethoden (Windows IMM,
   ibus/fcitx unter X11 und Wayland, macOS) - nicht headless.
 * **Barrierefreiheit**: es gibt nichts; ein Bildschirmleser sieht spark-fire nicht. Das ist eine Verschlechterung gegenüber Avalonia (E12).
@@ -659,3 +707,6 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
 | Chinesisch (Übersetzung und Schriften) | F4 |
 | libgit2 als Alternative zum Prozess `git` | nach F6, nur bei Bedarf |
 | Neugliederung von Menüs und Symbolleisten (Vorgabe des Benutzers) | F1, sobald festgelegt |
+| Schrift: OpenType mit CFF-Umrissen (Noto Sans CJK, Source Han; Voraussetzung für Chinesisch unter Linux) | F2 |
+| Schrift: Shaping mit Umordnung (indische Schriften, Khmer, Myanmar), explizite Bidi-Einbettungen und Isolates | F4 (mit Chinesisch und der Übersetzung) |
+| Schrift: farbige Emoji (COLR, CBDT/sbix) | F5 |

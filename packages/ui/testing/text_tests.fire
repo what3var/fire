@@ -1,0 +1,147 @@
+// TrueType text in controls: the caret steps and deletes by grapheme clusters (TextBox, TextArea), the code editor shows no ligatures, and a picture of
+// controls in a TrueType font (hinted, gamma-correct, kerned) against testing/references/ttf-controls.png. The font is the synthetic FireTest of
+// packages/graphics/testing/fonts, added under the name "FireTest"; no font of the machine takes part (Fonts.SetFallback without the system).
+#import "testing"
+#import "filesystem"
+#import "ui.code"
+
+// (a font file as a resource for Fonts.Add: Name and Bytes)
+class FontFile {
+    string path
+    construct(string path) { this.path = path }
+    string Name() { return IO.Path.GetFileName(this.path) }
+    byte[] Bytes() { return IO.File.ReadAllBytes(this.path) }
+}
+
+class TtfShots {
+    static bool added = false
+
+    static string FontFolder() {
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var fromRepo = IO.Path.Combine(IO.Path.Combine(cwd, "packages", "graphics"), "testing", "fonts")
+        if (IO.Directory.Exists(fromRepo)) { return fromRepo }
+        return IO.Path.Combine(IO.Path.Combine(cwd, "..", "graphics"), "testing", "fonts")
+    }
+
+    static UI.Root Root(defined int w, defined int h) {
+        if (!TtfShots.added) {
+            Fonts.Add(new FontFile(IO.Path.Combine(TtfShots.FontFolder(), "FireTest.ttf")), "FireTest")
+            Fonts.Add(new FontFile(IO.Path.Combine(TtfShots.FontFolder(), "FireTestCJK.ttf")), "FireTestCJK")
+            TtfShots.added = true
+        }
+        Fonts.SetFallback("FireTestCJK", false)
+        var root = new UI.Root(new Framebuffer(w, h), systemScale: false)
+        root.theme.font = "FireTest"
+        root.theme.fontSize = 16
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        root.Accent = 0x0078D7
+        return root
+    }
+
+    static undefined Key(UI.Root ui, defined int key, defined int mod = 0) {
+        ui.Dispatch([24, key, 0, mod, false])
+        ui.Dispatch([25, key, 0, 0])
+        ui.Update()
+    }
+
+    // a UTF-16 unit as a string
+    static string Unit(defined int u) {
+        var b = new byte[2]
+        b[0] = u % 256
+        b[1] = u / 256
+        return b.ToUnicode()
+    }
+}
+
+class ClusterCaretTests {
+    [Test "TextBox: Left, Right, Backspace and Delete step over a letter with its mark and over a pair of surrogates"]
+    undefined TextBoxClusters() {
+        var ui = TtfShots.Root(300, 60)
+        var acute = TtfShots.Unit(0x301)
+        var smile = TtfShots.Unit(0xD83D) + TtfShots.Unit(0xDE00)
+        var box = new UI.TextBox("Ae" + acute + "x" + smile + "o")
+        box.Width = 280
+        ui.Add(box)
+        ui.SetFocus(box)
+        ui.Draw()
+        box.Select(box.Text.Length, 0)
+        TtfShots.Key(ui, UI.Keys.Left())
+        Testing.Assert.AreEqual(6, box.SelectionStart)
+        TtfShots.Key(ui, UI.Keys.Left())
+        Testing.Assert.AreEqual(4, box.SelectionStart, "over the pair of surrogates")
+        TtfShots.Key(ui, UI.Keys.Left())
+        TtfShots.Key(ui, UI.Keys.Left())
+        Testing.Assert.AreEqual(1, box.SelectionStart, "over e and its acute")
+        TtfShots.Key(ui, UI.Keys.Right())
+        Testing.Assert.AreEqual(3, box.SelectionStart)
+        TtfShots.Key(ui, UI.Keys.Backspace())
+        Testing.Assert.AreEqual("Ax" + smile + "o", box.Text)
+        TtfShots.Key(ui, UI.Keys.Right())
+        TtfShots.Key(ui, UI.Keys.Delete())
+        Testing.Assert.AreEqual("Axo", box.Text)
+    }
+
+    [Test "TextArea and CodeEditor step by clusters too"]
+    undefined AreaClusters() {
+        var ui = TtfShots.Root(300, 120)
+        var acute = TtfShots.Unit(0x301)
+        var area = new UI.TextArea("e" + acute + "e" + acute + "\nx", 0, 0, 300, 60)
+        ui.Add(area)
+        ui.SetFocus(area)
+        ui.Draw()
+        area.Select(0, 0)
+        TtfShots.Key(ui, UI.Keys.Right())
+        Testing.Assert.AreEqual(2, area.SelectionStart)
+        TtfShots.Key(ui, UI.Keys.Delete())
+        Testing.Assert.AreEqual("e" + acute + "\nx", area.Text)
+        TtfShots.Key(ui, UI.Keys.Backspace())
+        Testing.Assert.AreEqual("\nx", area.Text)
+        var ui2 = TtfShots.Root(300, 120)
+        var editor = new UI.Code.CodeEditor("o" + acute + "o" + acute, 0, 0, 300, 120)
+        ui2.Add(editor)
+        ui2.SetFocus(editor)
+        ui2.Draw()
+        editor.SetCaret(4)
+        TtfShots.Key(ui2, UI.Keys.Left())
+        Testing.Assert.AreEqual(2, editor.Caret)
+        TtfShots.Key(ui2, UI.Keys.Backspace())
+        Testing.Assert.AreEqual("o" + acute, editor.Text)
+    }
+
+    [Test "the code editor turns ligatures off: fi keeps two glyphs, measured as such"]
+    undefined EditorNoLigatures() {
+        var ui = TtfShots.Root(300, 120)
+        var label = new UI.Label("fi")
+        var editor = new UI.Code.CodeEditor("fi", 0, 0, 300, 120)
+        Testing.Assert.IsTrue(label.Ligatures)
+        Testing.Assert.IsFalse(editor.Ligatures)
+        // FireTest at 100 px: f 34 + i 28 = 62, the ligature f_i 60
+        ui.theme.fontSize = 100
+        Testing.Assert.AreEqual(60, label.TextWidth(ui, "fi"))
+        Testing.Assert.AreEqual(62, editor.TextWidth(ui, "fi"))
+        Testing.Assert.IsTrue(ui.renderer.TextLigatures, "the renderer's setting is back")
+    }
+}
+
+class TtfPictureTests {
+    [Test "picture: a label, a button, a text box and a code editor in a TrueType font"]
+    undefined Controls() {
+        var ui = TtfShots.Root(320, 200)
+        var panel = new UI.StackPanel()
+        panel.Background = new SolidBrush(UI.Color.Rgb(255, 255, 255))
+        panel.Add(new UI.Label("AV To fi Hxo 中文"))
+        panel.Add(new UI.Button("To fix"))
+        var box = new UI.TextBox("Hello fi AV")
+        box.Width = 200
+        panel.Add(box)
+        var editor = new UI.Code.CodeEditor("fi = To(AV)\nHxo.e", 0, 0, 300, 60)
+        editor.Height = 60
+        editor.Width = 300
+        panel.Add(editor)
+        ui.Add(panel)
+        ui.Draw()
+        Shots.Check(ui, "ttf-controls")
+    }
+}
