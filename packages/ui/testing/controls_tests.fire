@@ -281,3 +281,149 @@ class TabTests {
         Shots.Check(root, "tabs")
     }
 }
+
+class Shape {
+    [Category "Layout"]
+    [Description "The width in pixels"]
+    int Width = 40
+    [Category "Layout"]
+    float Scale = 1.5
+    [Category "Look"]
+    string Title = "box"
+    [Category "Look"]
+    bool Visible = true
+    [Browsable false]
+    int Secret = 7
+    int Color = 0x336699
+    UI.HAlign Align = UI.HAlign.Left
+}
+
+class PropertyGridTests {
+    // the text of the editor of a row
+    static string Shown(UI.PropertyGrid grid, string name) {
+        any editor = grid.RowOf(grid.Find(name)).editor
+        return editor.Text
+    }
+
+    static UI.PropertyGrid Make(UI.Root root, Shape shape) {
+        var grid = new UI.PropertyGrid(0, 0, 260, 200)
+        grid.AddInteger("Layout", "Width", shape)
+        grid.AddNumber("Layout", "Scale", shape).Decimals = 2
+        grid.AddText("Look", "Title", shape)
+        grid.AddBool("Look", "Visible", shape)
+        grid.AddColor("Look", "Color", shape)
+        grid.AddEnum("Layout", "Align", shape, UI.HAlign.Values())
+        root.Add(grid)
+        root.Draw()
+        return grid
+    }
+
+    [Test]
+    undefined EditorsFollowAndEdit() {
+        var root = Shots.Root(260, 200)
+        var shape = new Shape()
+        var grid = PropertyGridTests.Make(root, shape)
+        var changes = new List()
+        Testing.Assert.AreEqual(2, grid.Categories().Count)
+        any width = grid.RowOf(grid.Find("Width")).editor
+        Testing.Assert.AreEqual("40", width.Text)
+        Testing.Assert.AreEqual("1.50", PropertyGridTests.Shown(grid, "Scale"))
+        Testing.Assert.AreEqual("#336699", PropertyGridTests.Shown(grid, "Color"))
+        // a change of the object shows at the next layout
+        shape.Title = "circle"
+        root.Draw()
+        Testing.Assert.AreEqual("circle", PropertyGridTests.Shown(grid, "Title"))
+        // typing into the width: Enter sets it, a wrong number goes back
+        root.SetFocus(width)
+        width.SelectAll()
+        root.Dispatch([3, "64"])
+        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(64, shape.Width)
+        width.SelectAll()
+        root.Dispatch([3, "x"])
+        root.SetFocus(undefined)
+        root.Draw()
+        Testing.Assert.AreEqual(64, shape.Width)
+        Testing.Assert.AreEqual("64", width.Text)
+        // the check box and the choice
+        any visible = grid.RowOf(grid.Find("Visible")).editor
+        Testing.Assert.IsTrue(visible.IsChecked)
+        visible.Toggle()
+        root.Draw()
+        Testing.Assert.IsFalse(shape.Visible)
+        any align = grid.RowOf(grid.Find("Align")).editor
+        Testing.Assert.AreEqual(1, align.SelectedIndex)
+        align.Select(2)
+        root.Draw()
+        Testing.Assert.AreEqual(UI.HAlign.Center, shape.Align)
+        // a colour as text
+        any color = grid.RowOf(grid.Find("Color")).editor
+        root.SetFocus(color)
+        color.SelectAll()
+        root.Dispatch([3, "#F00"])
+        root.SetFocus(undefined)
+        root.Draw()
+        Testing.Assert.AreEqual(0xFF0000, shape.Color)
+    }
+
+    [Test]
+    undefined CategoriesFoldAndMixed() {
+        var root = Shots.Root(260, 200)
+        var shape = new Shape()
+        var grid = PropertyGridTests.Make(root, shape)
+        var row = grid.RowOf(grid.Find("Width"))
+        Testing.Assert.IsTrue(row.Visible)
+        grid.Toggle("Layout")
+        Testing.Assert.IsFalse(row.Visible)
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Title")).Visible)
+        grid.Toggle("Layout")
+        Testing.Assert.IsTrue(row.Visible)
+        // two objects with different titles: "(mixed)"; an edit sets both
+        var a = new Shape()
+        var b = new Shape()
+        b.Title = "other"
+        var both = new List()
+        both.Add(a)
+        both.Add(b)
+        grid.SetObjects(both)
+        root.Draw()
+        var title = grid.Find("Title")
+        Testing.Assert.IsTrue(title.Mixed())
+        Testing.Assert.AreEqual("(mixed)", PropertyGridTests.Shown(grid, "Title"))
+        Testing.Assert.IsUndefined(grid.Find("Secret"))
+        Testing.Assert.AreEqual("Layout", grid.Find("Width").Category)
+        Testing.Assert.AreEqual("The width in pixels", grid.Find("Width").Description)
+        title.SetValue("same")
+        Testing.Assert.AreEqual("same", a.Title)
+        Testing.Assert.AreEqual("same", b.Title)
+        Testing.Assert.IsFalse(title.Mixed())
+    }
+
+    [Test]
+    undefined CustomEditor() {
+        var root = Shots.Root(260, 120)
+        var shape = new Shape()
+        var grid = new UI.PropertyGrid(0, 0, 260, 120)
+        grid.AddCustom("Look", "Title", shape, func (UI.PropertyItem item) => { return new UI.Label("custom: " + item.GetValue()) })
+        // the grid's hook for every row of a kind
+        grid.EditorFor = func (UI.PropertyItem item) => {
+            if (item.Kind == UI.PropertyKind.Integer) { return new UI.Slider(0.0, 100.0, 1.0 * item.GetValue()) }
+            return undefined
+        }
+        grid.AddInteger("Layout", "Width", shape)
+        root.Add(grid)
+        root.Draw()
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Title")).editor is of UI.Label)
+        Testing.Assert.AreEqual("custom: box", PropertyGridTests.Shown(grid, "Title"))
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Width")).editor is of UI.Slider)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(260, 200)
+        var shape = new Shape()
+        PropertyGridTests.Make(root, shape)
+        Shots.Check(root, "propertygrid")
+    }
+}
