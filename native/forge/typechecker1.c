@@ -160,11 +160,11 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode);
-    d = fcDiagNew(TC_, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
+    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     fcListAdd(TC_, t->diagnostics, d);
 }
 static void ReportError(FcTC* t, const char* code, const char* message, int line) {
-    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagNew(TC_, line, message, FC_SEV_ERROR, code, NULL, 0));
+    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, NULL, 0));
 }
 
 static const FcST* Infer(FcTC* t, FcExpr* expr);

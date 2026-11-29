@@ -2,9 +2,27 @@
  * `#include` and the directives Linker registers, with their numbers of parameters - without their effects), ProcessedSource. Not ported: the resources of `new Resource("path")` (only with a ResourceTable, which
  * the frontend dumps do not have). A markup file included with `#include` (.fxml, .biscuit, .fdata) is the script its generator makes (Phase C 5). */
 
+/* The line map (FORGE_C.md "Zeilen nach #include"): `#include` inserts the text of a file, so the lines the lexer and the parser count are those of the text
+ * after the preprocessor. For each of them the map says where it comes from - the source's own file (slot 0) or an included file (slot k: files[k - 1]) -
+ * and its line there; diagnostics, the line tables of the bytecode (and so `.fbc`, stack traces, the debugger, `#line` of a native build) report that place.
+ * The lines of a generated script (an `#include`d `.fxml`, `.biscuit`, `.fdata`, a generator of a package) have no lines of their own: they are the line
+ * of the `#include`. NULL: no `#include` inserted anything - every line is its own. */
+typedef struct FcIncludedFile {
+    const char* path;          /* full path */
+    int includer;              /* the index of the source it is included into (set by fcParseMultiple) */
+} FcIncludedFile;
+typedef struct FcLineMap {
+    int count;
+    int* slot;                 /* by line - 1 */
+    int* line;
+    FcList* files;             /* FcIncludedFile*, slot k is files[k - 1] */
+    int firstIncluded;         /* the index of files[0] in FcCtx.lineIncluded (fcParseMultiple) */
+} FcLineMap;
+
 typedef struct FcProcessed {
     const uint16_t* source;
     int length;
+    FcLineMap* lines;         /* NULL: the lines are the source's own */
     FcList* usings;           /* fc8 */
     FcList* importNamespaces; /* fc8 */
     const char* name;
@@ -20,7 +38,27 @@ typedef struct FcPreprocessor {
     FcList* usings;
     FcList* importNamespaces;
     FcList* alreadyIncluded;  /* full paths (case-insensitive, as the C# set) */
+    /* the line map (FcLineMap): where each line written to the output comes from */
+    int* mapSlot; int* mapLine; int mapCount, mapCap;
+    FcList* mapFiles;         /* FcIncludedFile* */
+    int slot;                 /* the file being read: 0 the source, k: mapFiles[k - 1] */
+    int genDepth, genSlot, genLine;   /* in a generated script: every line is the `#include` line (genSlot, genLine) */
+    bool mapped;              /* an `#include` wrote lines */
 } FcPreprocessor;
+
+/* one line written to the output: line `line` of the file being read (1-based) */
+static void fcPreLine(FcPreprocessor* pp, FcU16* out, int line) {
+    fcU16Unit(out, '\n');
+    if (pp->mapCount == pp->mapCap) {
+        pp->mapCap = pp->mapCap ? pp->mapCap * 2 : 256;
+        pp->mapSlot = (int*)realloc(pp->mapSlot, sizeof(int) * (size_t)pp->mapCap);
+        pp->mapLine = (int*)realloc(pp->mapLine, sizeof(int) * (size_t)pp->mapCap);
+        if (!pp->mapSlot || !pp->mapLine) fbOutOfMemory();
+    }
+    pp->mapSlot[pp->mapCount] = pp->genDepth ? pp->genSlot : pp->slot;
+    pp->mapLine[pp->mapCount] = pp->genDepth ? pp->genLine : line;
+    pp->mapCount++;
+}
 
 /* the directives of the registry: DirectiveRegistry.CreateDefault (`include` with its handler) and what Linker registers, with the number of
  * parameters (the dumps register them without effects, src/fire.Compiler/FrontendDump.cs LinkerDirectives) - the line of each disappears */
@@ -192,12 +230,13 @@ static const char* fmBaseNameOf(const char* path) {
     return last;
 }
 
-/* Preprocessor.ProcessFileRecursive */
-static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU16* out) {
+/* Preprocessor.ProcessFileRecursive; `line`: the line of the `#include` */
+static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU16* out, int line) {
     FcCtx* c = pp->ctx;
     FcU16 text = {0};
     const uint16_t* copy;
-    int n;
+    int n, slot = pp->slot;
+    bool generated = false;
     if (fcListHasIStr(pp->includeChain, fullPath)) {
         FcBuf chain = {0};
         int i;
@@ -213,7 +252,7 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
     /* a markup file of a user interface (docs/ui/markup.md) or a schematic (`.biscuit`, docs/circuits/README.md) is included as the script generated from it */
     if (fmIsGenerated(fullPath)) {
         const char* volatile script = NULL;
-        FcU16 generated = {0};
+        FcU16 generatedText = {0};
         FC_TRY(c) {
             script = fmGenerateScript(c, fullPath, copy, n);
         } FC_CATCH(c) {
@@ -221,14 +260,32 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
             if (!fmIsBuiltinGenerated(fullPath)) gxThrowInputError(c, fullPath);   /* (a generator of a package: the error is the input's - its file and line) */
             fcPreError(c, fcFmt(c, "'%s': %s", fmBaseNameOf(fullPath), c->err.message));
         } FC_END_TRY;
-        n = fcU16FromFc8(script, &generated);
+        n = fcU16FromFc8(script, &generatedText);
         copy = (const uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(n + 1));
-        if (n) memcpy((void*)copy, generated.p, sizeof(uint16_t) * (size_t)n);
-        fcU16Free(&generated);
+        if (n) memcpy((void*)copy, generatedText.p, sizeof(uint16_t) * (size_t)n);
+        fcU16Free(&generatedText);
+        generated = true;
+    }
+    pp->mapped = true;
+    if (generated) {   /* (its lines are the `#include` line) */
+        if (pp->genDepth++ == 0) { pp->genSlot = slot; pp->genLine = line; }
+    } else {
+        FcIncludedFile* f = (FcIncludedFile*)fcAlloc(c, sizeof *f);
+        f->path = fullPath; f->includer = -1;
+        fcListAdd(c, pp->mapFiles, f);
+        pp->slot = pp->mapFiles->count;
     }
     fcListAdd(c, pp->includeChain, (void*)fullPath);
-    fcProcessInner(pp, copy, n, fcDirectoryName(c, fullPath), out);
+    FC_TRY(c) {
+        fcProcessInner(pp, copy, n, fcDirectoryName(c, fullPath), out);
+    } FC_CATCH(c) {
+        /* (an error of the preprocessor in the included file: its file - the innermost; a generator's input error names its own) */
+        if (c->err.kind == FC_ERR_PRE && !c->err.file && !generated) c->err.file = fullPath;
+        fcRethrow(c);
+    } FC_END_TRY;
     pp->includeChain->count--;
+    if (generated) pp->genDepth--;
+    pp->slot = slot;
 }
 
 static const char* fcValueKindName(FcTokenType t) {
@@ -303,7 +360,28 @@ static void fcIncludeHandler(FcPreprocessor* pp, const char* basePath, FcList* a
     fcListAdd(c, pp->alreadyIncluded, (void*)fullPath);
     if (!fcFileExists(fullPath))
         fcPreError(c, fcFmt(c, "'#include \"%s\"' - file not found: '%s' (line %d).", relativePath, fullPath, line));
-    fcProcessFileRecursive(pp, fullPath, out);
+    fcProcessFileRecursive(pp, fullPath, out, line);
+}
+
+/* Where line `line` of source `source` (a line of its text after the preprocessor, as the lexer and the parser count) comes from: returns its line there.
+ * *src (unless NULL): the source the line tables name for it - the source itself, or an included file as a source after the program's
+ * (FcCtx.lineSourceCount + its index in lineIncluded); *file (unless NULL): NULL for the source's own file, else the full path of the included file. */
+static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const char** file) {
+    const FcLineMap* m;
+    int at, slot, r;
+    if (src) *src = source;
+    if (file) *file = NULL;
+    if (!c->lineSources || source < 0 || source >= c->lineSourceTotal || line <= 0 || !c->lineSources[source]) return line;
+    m = c->lineSources[source]->lines;
+    if (!m || m->count == 0) return line;
+    at = line <= m->count ? line - 1 : m->count - 1;
+    slot = m->slot[at];
+    r = m->line[at] + (line > m->count ? line - m->count : 0);
+    if (slot > 0) {
+        if (src) *src = c->lineSourceCount + m->firstIncluded + slot - 1;
+        if (file) *file = ((const FcIncludedFile*)m->files->items[slot - 1])->path;
+    }
+    return r;
 }
 
 /* Preprocessor.IsCode: the index is not in a string or behind `//` */
@@ -399,7 +477,7 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
         if (fcInlineInBody(&inlineC)) {
             fcInlineFeed(&inlineC, line);
             fcU16Put(out, line.p, line.n);
-            fcU16Unit(out, '\n');
+            fcPreLine(pp, out, lineNo + 1);
             goto next;
         }
         match = fcDirectiveLine(c, line, &name, &argument, &hasArgument);
@@ -409,31 +487,31 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
                 if (c->resourcePaths) fcResolveResources(c, line, basePath, lineNo + 1, out);
                 else fcU16Put(out, line.p, line.n);
             }
-            fcU16Unit(out, '\n');
+            fcPreLine(pp, out, lineNo + 1);
             goto next;
         }
-        if (fcCondTryHandle(c, &conditional, name, argument, lineNo + 1, c->symbols)) { fcU16Unit(out, '\n'); goto next; }
-        if (!fcCondActive(&conditional)) { fcU16Unit(out, '\n'); goto next; }
+        if (fcCondTryHandle(c, &conditional, name, argument, lineNo + 1, c->symbols)) { fcPreLine(pp, out, lineNo + 1); goto next; }
+        if (!fcCondActive(&conditional)) { fcPreLine(pp, out, lineNo + 1); goto next; }
         if (fcAsciiIEq(name, "using")) {
             FcSlice usingArg = fcSliceTrim(argument);
             if (!fcUsingName(usingArg))
                 fcPreError(c, fcFmt(c, "'#using' expects a (possibly dotted) namespace name, not '%s' (line %d).", fcSliceText(c, usingArg), lineNo + 1));
             fcListAdd(c, pp->usings, (void*)fcSliceText(c, usingArg));
-            fcU16Unit(out, '\n');
+            fcPreLine(pp, out, lineNo + 1);
             goto next;
         }
         {
             size_t k;
             const FcDirectiveDef* def = NULL;
             for (k = 0; k < sizeof fcDirectives / sizeof fcDirectives[0]; k++) if (fcAsciiIEq(name, fcDirectives[k].name)) def = &fcDirectives[k];
-            if (!def) { fcU16Put(out, line.p, line.n); fcU16Unit(out, '\n'); goto next; }
+            if (!def) { fcU16Put(out, line.p, line.n); fcPreLine(pp, out, lineNo + 1); goto next; }
             {
                 FcList* args = fcParseDirectiveArgs(c, argument, def->name, def->paramCount, lineNo + 1);
                 int before = out->len;
                 if (strcmp(def->name, "include") == 0) fcIncludeHandler(pp, basePath, args, lineNo + 1, out);
                 else if (c->directiveHook) c->directiveHook(c, c->directiveState, def->name, args, lineNo + 1, pp->importNamespaces);
-                if (out->len > before) { if (!fcU16EndsWithNewline(out, before)) fcU16Unit(out, '\n'); }
-                else fcU16Unit(out, '\n');
+                if (out->len > before) { if (!fcU16EndsWithNewline(out, before)) fcPreLine(pp, out, lineNo + 1); }
+                else fcPreLine(pp, out, lineNo + 1);
             }
         }
     next:
@@ -468,8 +546,29 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     pp.usings = fcListNew(c);
     pp.importNamespaces = fcListNew(c);
     pp.alreadyIncluded = c->sharedIncluded ? c->sharedIncluded : fcListNew(c);
+    pp.mapSlot = pp.mapLine = NULL; pp.mapCount = pp.mapCap = 0;
+    pp.mapFiles = fcListNew(c);
+    pp.slot = 0; pp.genDepth = 0; pp.genSlot = pp.genLine = 0;
+    pp.mapped = false;
     fcU16Put(&out, NULL, 0);
-    fcProcessGuarded(&pp, source, length, basePath, &out);
+    FC_TRY(c) {
+        fcProcessGuarded(&pp, source, length, basePath, &out);
+    } FC_CATCH(c) {
+        free(pp.mapSlot); free(pp.mapLine);
+        fcRethrow(c);
+    } FC_END_TRY;
+    r->lines = NULL;
+    if (pp.mapped) {
+        FcLineMap* m = (FcLineMap*)fcAlloc(c, sizeof *m);
+        m->count = pp.mapCount;
+        m->slot = (int*)fcAlloc(c, sizeof(int) * (size_t)(pp.mapCount + 1));
+        m->line = (int*)fcAlloc(c, sizeof(int) * (size_t)(pp.mapCount + 1));
+        if (pp.mapCount) { memcpy(m->slot, pp.mapSlot, sizeof(int) * (size_t)pp.mapCount); memcpy(m->line, pp.mapLine, sizeof(int) * (size_t)pp.mapCount); }
+        m->files = pp.mapFiles;
+        m->firstIncluded = 0;
+        r->lines = m;
+    }
+    free(pp.mapSlot); free(pp.mapLine);
     copy = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(out.len + 1));
     if (out.len) memcpy(copy, out.p, sizeof(uint16_t) * (size_t)out.len);
     r->source = copy;

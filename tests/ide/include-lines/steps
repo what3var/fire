@@ -1,0 +1,37 @@
+title: Zeilen nach #include: die Diagnosen, der Stack-Trace der VM und eines nativen Programms, #line und forge serve nennen die Datei und die Zeile, aus der eine Zeile stammt - die Zeilen nach einem #include sind die der Datei, die Zeilen einer eingefuegten Datei die ihren (auch verschachtelt)
+sh mkdir -p $OUT/inc/parts && printf '// shapes (included)\nclass Shapes {\n    static int Area(int w, int h) {\n        if (w < 0) throw new ArgumentException("negative width")\n        return w * h\n    }\n}\n' > $OUT/inc/parts/shapes.fire && printf '#include "deep.fire"\nclass More { static int One() { return Deep.One() } }\n' > $OUT/inc/parts/more.fire && printf 'class Deep {\n    static int One() {\n        throw new Exception("deep")\n    }\n}\n' > $OUT/inc/parts/deep.fire
+sh printf '#include "parts/shapes.fire"\nprint(Shapes.Area(2, 3))\n\nShapes.Area(-1, 2)\n' > $OUT/inc/main.fire && printf '#include "parts/shapes.fire"\n#include "parts/more.fire"\n\nprint(More.One())\n' > $OUT/inc/nest.fire
+cd $OUT/inc
+# die VM: die Zeile nach dem #include ist 4 (nicht 4 + 7), die Zeile in der eingefuegten Datei ist ihre
+forge! run main.fire
+contains "6\n"
+contains "   at Shapes.Area (parts/shapes.fire:4)\n   at <main> (main.fire:4)"
+# verschachtelt: eine Datei, die eine andere einfuegt
+forge! run nest.fire
+contains "   at Deep.One (parts/deep.fire:3)\n   at More.One (parts/more.fire:2)\n   at <main> (nest.fire:4)"
+# ein natives Programm: derselbe Trace, #line nennt die Datei und ihre Zeile
+forge build main.fire --engine native -o $OUT/inc/main-native
+sh! $OUT/inc/main-native
+contains "   at Shapes.Area (parts/shapes.fire:4)\n   at <main> (main.fire:4)"
+forge native main.fire -o $OUT/inc/main.c
+sh grep -q '^#line 4 "$OUT/inc/parts/shapes.fire"' $OUT/inc/main.c && grep -q '^#line 4 "$OUT/inc/main.fire"' $OUT/inc/main.c && ! grep -q '^#line 11 "$OUT/inc/main.fire"' $OUT/inc/main.c
+# die Diagnosen: ein Fehler der eingefuegten Datei mit ihrem Pfad und ihrer Zeile (Resolver, Parser, Praeprozessor, Warnung der Typpruefung), einer danach mit der Zeile der Datei
+sh printf 'class Broken {\n    static int Two() { return unknownThing }\n}\n' > $OUT/inc/parts/broken.fire && printf '#include "parts/shapes.fire"\n#include "parts/broken.fire"\nprint(missingHere)\n' > $OUT/inc/bad.fire
+forge! run bad.fire
+err-contains "$OUT/inc/parts/broken.fire(2): error E4022: Unknown identifier 'unknownThing'"
+err-contains "error E4022: Unknown identifier 'missingHere' (line 3)"
+sh printf 'class Syn {\n    int a = (1 +\n}\n' > $OUT/inc/parts/syntax.fire && printf '#include "parts/shapes.fire"\n#include "parts/syntax.fire"\nprint(1)\n' > $OUT/inc/syn.fire
+forge! run syn.fire
+err-contains "$OUT/inc/parts/syntax.fire(3): error E3041: Unexpected token '}'"
+sh printf '// pre\n#include "nothere.fire"\n' > $OUT/inc/parts/pre.fire && printf '\n#include "parts/pre.fire"\nprint(1)\n' > $OUT/inc/pre.fire
+forge! run pre.fire
+err-contains "$OUT/inc/parts/pre.fire(2): error E2002: '#include \"nothere.fire\"' - file not found"
+sh printf 'class W {\n    static Grow(int x) { return x }\n}\n' > $OUT/inc/parts/warn.fire && printf '#include "parts/warn.fire"\nprint(W.Grow(1))\n' > $OUT/inc/warn.fire
+forge run warn.fire
+err-contains "$OUT/inc/parts/warn.fire(2): warning TC005: Method 'Grow' has no return type"
+# serve: diagnose wie der Build (die Zeile im Dokument, der Fehler der eingefuegten Datei mit ihrem Pfad); Definition und Hover in der eingefuegten Datei an ihren Zeilen
+sh printf '%s\n' '{"method":"open","params":{"path":"$OUT/inc/bad.fire","version":1,"text":"#include \"parts/shapes.fire\"\n#include \"parts/broken.fire\"\nprint(missingHere)\nprint(Shapes.Area(1, 2))\n","includes":[{"path":"$OUT/inc/parts/shapes.fire"}]}}' '{"id":2,"method":"diagnose","params":{"path":"$OUT/inc/bad.fire"}}' '{"id":3,"method":"definition","params":{"path":"$OUT/inc/bad.fire","offset":85}}' '{"id":4,"method":"hover","params":{"path":"$OUT/inc/bad.fire","offset":92}}' '{"id":5,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[{\"line\":3,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'missingHere'\",\"file\":null},{\"line\":2,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'unknownThing'\",\"file\":\"$OUT/inc/parts/broken.fire\"}]}}"
+contains "{\"id\":3,\"result\":{\"path\":\"$OUT/inc/parts/shapes.fire\",\"line\":2}}"
+contains "\"path\":\"$OUT/inc/parts/shapes.fire\",\"line\":3}}"
