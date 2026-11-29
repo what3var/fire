@@ -5,25 +5,25 @@
 namespace Tls {
     // The handshake or the protocol failed (code 14).
     class TlsException : Net.NetException {
-        construct(string message, defined int code = 14) : base(message, code) { }
+        construct(string message, Net.NetCodes code = Net.NetCodes.Tls) : base(message, code) { }
     }
 
     // The certificate of the other side was not accepted (code 15): expired, not signed by a trusted authority, not for this host name.
     class CertificateException : TlsException {
-        construct(string message) : base(message, 15) { }
+        construct(string message) : base(message, Net.NetCodes.Certificate) { }
     }
 
     class Errors {
         // Throws the exception that fits the last error of a native function.
         static undefined Throw() {
-            var code = __TlsLastError()
+            var code = __TlsLastError()!Net.NetCodes
             var message = __TlsLastErrorMessage()
-            if (code == 15) { throw new CertificateException(message) }
-            if (code == 14) { throw new TlsException(message, 14) }
-            if (code == 2 || code == 7 || code == 12) { throw new Net.ClosedException(message, code) }
-            if (code == 3) { throw new Net.RefusedException(message) }
-            if (code == 4) { throw new Net.TimeoutException(message) }
-            if (code == 8 || code == 13) { throw new Net.PermissionException(message, code) }
+            if (code == Net.NetCodes.Certificate) { throw new CertificateException(message) }
+            if (code == Net.NetCodes.Tls) { throw new TlsException(message) }
+            if (code == Net.NetCodes.InvalidHandle || code == Net.NetCodes.Closed || code == Net.NetCodes.NotConnected) { throw new Net.ClosedException(message, code) }
+            if (code == Net.NetCodes.Refused) { throw new Net.RefusedException(message) }
+            if (code == Net.NetCodes.TimedOut) { throw new Net.TimeoutException(message) }
+            if (code == Net.NetCodes.Denied || code == Net.NetCodes.Permission) { throw new Net.PermissionException(message, code) }
             throw new Net.NetException(message, code)
         }
 
@@ -113,7 +113,7 @@ namespace Tls {
         bool IsClosed { get { return this.closed } }
 
         undefined Check() {
-            if (this.closed) { throw new Net.ClosedException("The connection is closed.", 2) }
+            if (this.closed) { throw new Net.ClosedException("The connection is closed.", Net.NetCodes.InvalidHandle) }
         }
 
         any ReadTimeout {
@@ -167,7 +167,7 @@ namespace Tls {
             while (true) {
                 var n = __TlsRead(this.handle, buffer, offset, count, 0)
                 if (n >= 0) { return n }
-                if (__TlsLastError() != 4) { Tls.Errors.Throw() }
+                if (__TlsLastError() != Net.NetCodes.TimedOut) { Tls.Errors.Throw() }
                 if (Net.Clock.Expired(deadline)) { throw new Net.TimeoutException("Nothing was received in time.") }
                 Net.Clock.Pause(deadline, tries)
                 tries = tries + 1
@@ -185,7 +185,7 @@ namespace Tls {
                 while (true) {
                     n = __TlsWrite(this.handle, buffer, offset + done, count - done, 0)
                     if (n >= 0) { break }
-                    if (__TlsLastError() != 4) { Tls.Errors.Throw() }
+                    if (__TlsLastError() != Net.NetCodes.TimedOut) { Tls.Errors.Throw() }
                     if (Net.Clock.Expired(deadline)) { throw new Net.TimeoutException("Sending timed out.") }
                     Net.Clock.Pause(deadline, tries)
                     tries = tries + 1
@@ -227,7 +227,7 @@ namespace Tls {
 
         // The handshake as the server over a connection that a Net.TcpListener accepted; returns the encrypted stream (it owns the connection). Close the streams before the server.
         Tls.Stream Accept(Net.TcpClient tcp, any timeout = 10000) {
-            if (this.closed) { throw new Net.ClosedException("The TLS server is closed.", 2) }
+            if (this.closed) { throw new Net.ClosedException("The TLS server is closed.", Net.NetCodes.InvalidHandle) }
             return Tls.Server.AcceptOn(this.context, tcp, timeout)
         }
 
@@ -268,7 +268,7 @@ namespace Tls {
 
         destruct() { this.Close() }
 
-        undefined Check() { if (this.closed) { throw new Net.ClosedException("The TLS engine is closed.", 2) } }
+        undefined Check() { if (this.closed) { throw new Net.ClosedException("The TLS engine is closed.", Net.NetCodes.InvalidHandle) } }
 
         // The next step of the handshake: true when it is complete (else: Drain, send, wait for the answer, Feed, Step again).
         bool Step() {

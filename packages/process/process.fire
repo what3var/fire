@@ -3,27 +3,18 @@
 
 /// <summary>An error of starting or talking to a process: `code` is one of ProcessCodes (the program was not found, no permission, the platform has no processes, ...).</summary>
 class ProcessException : Exception {
-    defined int code
-    construct(string message, defined int code = 6) {
+    ProcessCodes code
+    construct(string message, ProcessCodes code = ProcessCodes.Other) {
         this.message = message
         this.code = code
     }
+
+    // throws the error of the last native call of this thread
+    static undefined ThrowLast() { throw new ProcessException(__ProcLastErrorMessage(), __ProcLastError()!ProcessCodes) }
 }
 
 /// <summary>The codes of ProcessException.code (the same numbers as in the bridge).</summary>
-class ProcessCodes {
-    static defined int InvalidArgument() { return 1 }
-    static defined int InvalidHandle() { return 2 }
-    static defined int FileNotFound() { return 3 }
-    static defined int Permission() { return 4 }
-    static defined int NotSupported() { return 5 }
-    static defined int Other() { return 6 }
-    static defined int NotExited() { return 7 }
-    static defined int DirectoryNotFound() { return 8 }
-
-    // throws the error of the last native call of this thread
-    static undefined Throw() { throw new ProcessException(__ProcLastErrorMessage(), __ProcLastError()) }
-}
+enum ProcessCodes { InvalidArgument = 1, InvalidHandle = 2, FileNotFound = 3, Permission = 4, NotSupported = 5, Other = 6, NotExited = 7, DirectoryNotFound = 8 }
 
 /// <summary>How a process starts: `Process.Start("git", ["status"], new ProcessOptions() { ... })`. Without redirection the process writes into the console of this
 /// program and reads from it.</summary>
@@ -78,7 +69,7 @@ class ProcessStream : IO.Stream {
         while (true) {
             var n = __ProcRead(this.owner.handle, this.which, buffer, offset, count)
             if (n >= 0) { return n }
-            if (n == -1) { ProcessCodes.Throw() }
+            if (n == -1) { ProcessException.ThrowLast() }
             Process.Pause(tries)
             tries = tries + 1
         }
@@ -88,7 +79,7 @@ class ProcessStream : IO.Stream {
     defined int ReadAvailable(byte buffer[], defined int offset, defined int count) {
         if (this.closed) { throw new IO.StreamClosedException("The stream is closed.", 9) }
         var n = __ProcRead(this.owner.handle, this.which, buffer, offset, count)
-        if (n == -1) { ProcessCodes.Throw() }
+        if (n == -1) { ProcessException.ThrowLast() }
         if (n == -3) { return -1 }
         return n
     }
@@ -100,7 +91,7 @@ class ProcessStream : IO.Stream {
         var tries = 0
         while (done < count) {
             var n = __ProcWrite(this.owner.handle, buffer, offset + done, count - done)
-            if (n < 0) { ProcessCodes.Throw() }
+            if (n < 0) { ProcessException.ThrowLast() }
             if (n == 0) {
                 Process.Pause(tries)
                 tries = tries + 1
@@ -179,7 +170,7 @@ class Process {
             i = i + 2
         }
         var h = __ProcStart(file, argv, options.WorkingDirectory, env, flags)
-        if (h < 0) { ProcessCodes.Throw() }
+        if (h < 0) { ProcessException.ThrowLast() }
         var p = new Process()
         p.handle = h
         if (options.RedirectInput) { p.input = new ProcessStream(p, 0) }
@@ -220,7 +211,7 @@ class Process {
                 if (deadline >= 0 && DateTime.UtcNow.Ticks >= deadline) {
                     p.Kill()
                     p.Close()
-                    throw new ProcessException("'" + file + "' did not end within the time and was ended.", 6)
+                    throw new ProcessException("'" + file + "' did not end within the time and was ended.", ProcessCodes.Other)
                 }
                 Process.Pause(tries)
                 tries = tries + 1
@@ -229,7 +220,7 @@ class Process {
         if (!p.WaitForExit(Process.LeftOf(deadline))) {
             p.Kill()
             p.Close()
-            throw new ProcessException("'" + file + "' did not end within the time and was ended.", 6)
+            throw new ProcessException("'" + file + "' did not end within the time and was ended.", ProcessCodes.Other)
         }
         var result = new ProcessResult(p.ExitCode, IO.Utf8.GetString(out.ToBuffer()), IO.Utf8.GetString(err.ToBuffer()))
         p.Close()
@@ -281,7 +272,7 @@ class Process {
         get {
             this.Check()
             var code = __ProcExitCode(this.handle)
-            if (code == undefined) { ProcessCodes.Throw() }
+            if (code == undefined) { ProcessException.ThrowLast() }
             return code
         }
     }
@@ -323,7 +314,7 @@ class Process {
         }
         if (!this.endedRead) {
             var state = __ProcPoll(this.handle)
-            if (state < 0) { ProcessCodes.Throw() }
+            if (state < 0) { ProcessException.ThrowLast() }
             if (state == 1) {
                 this.endedRead = true
                 delivered = true
@@ -377,7 +368,7 @@ class Process {
     /// Ends the process at once.
     undefined Kill() {
         this.Check()
-        if (!__ProcKill(this.handle)) { ProcessCodes.Throw() }
+        if (!__ProcKill(this.handle)) { ProcessException.ThrowLast() }
     }
 
     /// Releases the pipes and the handle; the process itself goes on if it still runs (Kill ends it).
@@ -389,7 +380,7 @@ class Process {
     }
 
     private undefined Check() {
-        if (this.handle < 0) { throw new ProcessException("The process has been closed.", 2) }
+        if (this.handle < 0) { throw new ProcessException("The process has been closed.", ProcessCodes.InvalidHandle) }
     }
 
     // ---- waiting: the natives are only asked, never made to wait ----
