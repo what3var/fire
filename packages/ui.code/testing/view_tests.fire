@@ -346,3 +346,109 @@ class PopupTests {
         Testing.Assert.AreEqual("line 1, column 5", e.hoverBox.Text)
     }
 }
+
+class WrapViewTests {
+    static string Long() {
+        return "var a = 1\n" +
+            "print(\"a long line that does not fit into the view and breaks at the spaces between its words\")\n" +
+            "var b = 2\n"
+    }
+
+    [Test]
+    undefined RowsCaretsAndThePicture() {
+        var fb = new Framebuffer(320, 160)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(WrapViewTests.Long(), 0, 0, 320, 160)
+        e.Lexer = new UI.Code.FireLexer()
+        e.WordWrap = true
+        ui.Add(e)
+        ui.SetFocus(e)
+        ui.Draw()
+        Testing.Assert.IsTrue(e.Wrapping())
+        var rows = e.RowsOfLine(1)
+        Testing.Assert.IsTrue(rows >= 3, "rows of the long line: " + rows)
+        Testing.Assert.AreEqual(rows + 3, e.RowCount())
+        Testing.Assert.IsFalse(e.showH)
+        // every row fits; a row ends after a space
+        for (var sub = 0; sub < rows; sub++) {
+            var rs = e.SubStart(1, sub)
+            var re = e.SubEnd(1, sub)
+            Testing.Assert.IsTrue(e.XOf(ui, 1, re) - e.XOf(ui, 1, rs) <= e.wrap.room + 8 * e.cellW, "row " + sub + " too wide")
+            if (sub < rows - 1) { Testing.Assert.AreEqual(32, e.Buffer.CodeAt(re - 1)) }
+        }
+        // Down goes by rows within the line, End to the end of the row first
+        e.SetCaret(e.OffsetOf(1, 2))
+        View.Key(ui, UI.Keys.Down())
+        Testing.Assert.AreEqual(1, e.CaretLine)
+        Testing.Assert.AreEqual(e.RowOfLine(1) + 1, e.RowOf(e.Caret))
+        Testing.Assert.AreEqual(e.SubStart(1, 1) + 2, e.Caret)
+        View.Key(ui, UI.Keys.End())
+        Testing.Assert.AreEqual(e.SubEnd(1, 1) - 1, e.Caret)
+        View.Key(ui, UI.Keys.Down())
+        View.Key(ui, UI.Keys.Down())
+        Testing.Assert.AreEqual(1, e.CaretLine)
+        View.Key(ui, UI.Keys.End())
+        View.Key(ui, UI.Keys.End())
+        Testing.Assert.AreEqual(e.Buffer.LineEnd(1), e.Caret)
+        View.Key(ui, UI.Keys.Home())
+        Testing.Assert.AreEqual(e.SubStart(1, rows - 1), e.Caret)
+        // a click on a row puts the caret into it
+        ui.cycles = ui.cycles + 100
+        View.Click(ui, e.textLeft() + 3 * e.cellW + 1, e.RowY(e.RowOfLine(1) + 1) + 3)
+        Testing.Assert.AreEqual(e.SubStart(1, 1) + 3, e.Caret)
+        // the line below is behind the rows of the long line
+        ui.cycles = ui.cycles + 100
+        View.Click(ui, e.textLeft() + 1, e.RowY(rows + 1) + 3)
+        Testing.Assert.AreEqual(2, e.CaretLine)
+        e.Select(e.OffsetOf(1, 20), 40)
+        View.Picture(ui, "wrap.png")
+        // a wrap column narrower than the view: more rows
+        e.WrapColumn = 20
+        ui.Update()
+        Testing.Assert.IsTrue(e.RowsOfLine(1) > rows)
+        // folded: the rows of the hidden lines are gone
+        e.WrapColumn = 0
+        e.SetFolding([0], [1])
+        e.Fold(0, true)
+        ui.Update()
+        Testing.Assert.AreEqual(3, e.RowCount())
+        Testing.Assert.AreEqual(2, e.LineOfRow(1))
+        Testing.Assert.AreEqual(1, e.RowOfLine(2))
+        e.WordWrap = false
+        ui.Update()
+        Testing.Assert.IsFalse(e.Wrapping())
+        Testing.Assert.AreEqual(3, e.RowCount())
+    }
+
+    // Typing that makes a row more or less repaints what it must: the same picture as one painted anew.
+    [Test]
+    undefined RepaintingWithRows() {
+        var fb = new Framebuffer(320, 160)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(WrapViewTests.Long(), 0, 0, 320, 160)
+        e.Lexer = new UI.Code.FireLexer()
+        e.WordWrap = true
+        ui.Add(e)
+        ui.SetFocus(e)
+        ui.Draw()
+        e.SetCaret(e.OffsetOf(1, 6))
+        ui.Update()
+        View.Type(ui, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        ui.Update()
+        View.Key(ui, UI.Keys.Down())
+        ui.Update()
+        View.Type(ui, "y")
+        ui.Update()
+        for (var i = 0; i < 30; i++) { View.Key(ui, UI.Keys.Backspace()) }
+        ui.Update()
+        View.Key(ui, UI.Keys.Enter())
+        ui.Update()
+        byte partial[] = ui.framebuffer.ReadBytes()
+        ui.Draw()
+        byte whole[] = ui.framebuffer.ReadBytes()
+        if (partial.Compare(whole) != 0) {
+            IO.File.WriteAllBytes(View.Folder() + "/wraprepaint.actual.png", ui.framebuffer.ToPng())
+            Testing.Assert.Fail("what was repainted differs from a whole picture")
+        }
+    }
+}

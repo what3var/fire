@@ -246,7 +246,7 @@ namespace UI.Code {
                 if (b.CodeAt(end) == 32) {
                     while (end < le && b.CodeAt(end) == 32) { end = end + 1 }
                 } else {
-                    any space = b.Sub(pos, end - pos).LastIndexOf(" ")
+                    defined int space = trust b.Sub(pos, end - pos).LastIndexOf(" ")
                     if (space > 0) { end = pos + space + 1 }
                 }
                 if (end >= le) { return count }
