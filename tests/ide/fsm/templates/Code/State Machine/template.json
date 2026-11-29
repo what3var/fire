@@ -1,0 +1,6 @@
+{
+  "title": "State Machine",
+  "description": "A state machine (.fsm): the generator of fire-fsm makes a class of it.",
+  "defaultName": "machine",
+  "order": 50
+}

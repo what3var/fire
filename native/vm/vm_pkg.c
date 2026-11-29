@@ -466,6 +466,7 @@ static VmPkgLib* vmPkgLoad(const char* file) {
     lib->next = g_vmLibs;
     g_vmLibs = lib;
     if (!*file) { lib->failure = vmPkgDup("the package has no native library"); return lib; }
+    if (g_vmSandbox) { lib->failure = vmPkgDup("the program runs in the sandbox (fire --sandbox): it loads no native library"); return lib; }
     if (!vmPkgFind(file, path, sizeof path) && !(vmPkgLocalName(file, why, sizeof why) && vmPkgFind(why, path, sizeof path))) {
         snprintf(why, sizeof why, "it is not in the folders of FIRE_PKG_PATH, nor next to the program (build it with `forge run` of a program that imports the package, or `forge prebuild-standard`)");
         lib->failure = vmPkgDup(why);

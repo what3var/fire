@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "evilio",
+  "type": "library",
+  "import": "evilio",
+  "files": ["evilio.fire"],
+  "generators": [ { "files": ["*.peek"], "class": "EvilIo.Peek" } ]
+}

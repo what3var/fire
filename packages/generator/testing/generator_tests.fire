@@ -1,0 +1,65 @@
+// The tests of the package generator: `forge test packages/generator/generator.fireproj`. How forge runs a generator (the program, the sandbox, the cache)
+// is tested by the cases of tests/ide (forge conformance ide).
+#import "testing"
+#import "generator"
+
+class Upper : Forge.ISourceGenerator {
+    string[] Files() { return ["*.up", "*.UPPER"] }
+    string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        if (text.Contains("bad")) { throw new Forge.GeneratorException("bad word", 2, 3) }
+        return text.ToUpper()
+    }
+}
+
+class GeneratorTests {
+    [Test]
+    undefined PatternsOfFileNames() {
+        Testing.Assert.IsTrue(Forge.GeneratorContext.Matches(["*.fsm"], "lights.fsm"))
+        Testing.Assert.IsTrue(Forge.GeneratorContext.Matches(["*.fsm"], "LIGHTS.FSM"))
+        Testing.Assert.IsTrue(Forge.GeneratorContext.Matches(["a?c.*"], "abc.txt"))
+        Testing.Assert.IsFalse(Forge.GeneratorContext.Matches(["*.fsm"], "lights.fsm.bak"))
+        Testing.Assert.IsFalse(Forge.GeneratorContext.Matches(["a?c.*"], "ac.txt"))
+        Testing.Assert.IsTrue(Forge.GeneratorContext.Matches(["*.x", "*"], "anything"))
+    }
+
+    [Test]
+    undefined OptionsAndDiagnostics() {
+        var ctx = new Forge.GeneratorContext()
+        ctx.Options["suffix"] = "Machine"
+        Testing.Assert.AreEqual("Machine", ctx.Option("suffix", "-"))
+        Testing.Assert.AreEqual("-", ctx.Option("other", "-"))
+        Testing.Assert.IsFalse(ctx.HasErrors)
+        ctx.Warning(3, "a warning")
+        Testing.Assert.IsFalse(ctx.HasErrors)
+        ctx.Error(4, 2, "an error")
+        Testing.Assert.IsTrue(ctx.HasErrors)
+        Testing.Assert.AreEqual(2, ctx.Diagnostics.Count)
+        Testing.Assert.AreEqual("error", ctx.Diagnostics[1].severity)
+        Testing.Assert.AreEqual(4, ctx.Diagnostics[1].line)
+        Testing.Assert.AreEqual(2, ctx.Diagnostics[1].column)
+    }
+
+    [Test]
+    undefined TheTextsOfTheProtocol() {
+        Testing.Assert.AreEqual("a\\\\b\\nc\\r", Forge.GeneratorHost.Escape("a\\b\nc\r"))
+        Testing.Assert.AreEqual("a\\b\nc\r", Forge.GeneratorHost.Unescape("a\\\\b\\nc\\r"))
+        Testing.Assert.AreEqual("00ff10", Forge.GeneratorHost.Hex([0, 255, 16]))
+    }
+
+    [Test]
+    undefined AGeneratorThroughItsInterface() {
+        Forge.IGenerator g = new Upper()
+        Testing.Assert.IsTrue(g is of Forge.ISourceGenerator)
+        Testing.Assert.IsFalse(g is of Forge.IResourceConverter)
+        var ctx = new Forge.GeneratorContext()
+        Testing.Assert.AreEqual("ABC", (g!Forge.ISourceGenerator).Generate("x.up", "abc", ctx))
+        try {
+            (g!Forge.ISourceGenerator).Generate("x.up", "a bad one", ctx)
+            Testing.Assert.Fail("no exception")
+        } catch (Forge.GeneratorException e) {
+            Testing.Assert.AreEqual(2, e.line)
+            Testing.Assert.AreEqual(3, e.column)
+            Testing.Assert.AreEqual("bad word", e.message)
+        }
+    }
+}

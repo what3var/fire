@@ -17,7 +17,7 @@ and so is spark's use of the library: spark's *Package Manager* runs ember (`emb
 | `ember update [Name \| github:owner/repo[@ref]]` | moves installed packages to their newest version (pinned tags and commits stay unless named) |
 | `ember remove Name` | removes a package (also `github:owner/repo`); not one that another installed package needs |
 | `ember list` | the installed packages (and where those from GitHub came from) |
-| `ember find --json [Name]` / `ember list --json` | the same as one JSON document for tools: `{"packages":[{name, latest, installed, author, description, license, homepage, source, versions:[{version, yanked}]}], "warnings":[...]}` / `[{name, version, author, description, imports, origin, verified}]` (spark's Package Manager) |
+| `ember find --json [Name]` / `ember list --json` | the same as one JSON document for tools: `{"packages":[{name, latest, installed, author, description, license, homepage, source, versions:[{version, yanked}]}], "warnings":[...]}` / `[{name, version, author, description, imports, origin, verified, generators?, spark?}]` (spark's Package Manager; `generators` and `spark`: what a package adds to forge and spark, [generators](../packages/generators.md)) |
 | `ember sources` | the package sources in use, the GitHub API and the packages from GitHub with how they were checked |
 | `ember create File.json` / `ember blank File.json` | a package description with example values (and the example files) / with all fields empty |
 | `ember forge File.json [-o Dir]` | builds the package (`.fpk`) from the description; the description with absolute paths is kept in `Dir/json/` |

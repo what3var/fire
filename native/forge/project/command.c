@@ -201,6 +201,8 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         for (i = 0; i < files->count; i++) if (pkIsDocumentName(c, (const char*)files->items[i])) fcListAdd(c, documents, (void*)nbCombine(c, project->project->directory, (const char*)files->items[i]));
         if (documents->count > 1) qsort(documents->items, (size_t)documents->count, sizeof(void*), pkCmpOrdinalQ);
         if (documents->count > 0) manifest->documents = documents;
+        manifest->generators = project->project->generators;   /* (project/generators.c: what the package adds to forge and spark) */
+        manifest->spark = project->project->spark;
         forge = nbCombine(c, workDir, "package.json");
         nbWriteText(c, forge, pkManifestToJson(c, manifest));
         result = pkForge(c, forge, outDir);

@@ -24,13 +24,29 @@ asks for the folder.
 
 | folder | what |
 |---|---|
-| `Templates/` next to the program | what ships with fire (`Code/` and `Project/`) |
+| `Templates/` next to the program | what ships with fire (`Code/` and `Project/`): the folder `templates/` of the repository - the build of spark copies it there, `forge package-dist` puts it next to forge |
 | `~/spark/templates/` | your own, the same layout |
 | `Templates/Package/Name_1.2.3.4/` (and the same below `~/spark/templates/`) | templates of a package, laid out by hand: `Code/` and `Project/` (or `Projekt/`) below it |
 | `templates/` in an installed package | what a package brings itself (below) |
 
 Below each of these, `Code/Title/` is a **code template** (files for a project that exists) and `Project/Title/` a **project template** (a whole project). The names of the folders are found
 without regard to case. Every folder directly below `Code` or `Project` is one template; its name is the title.
+
+## On the command line: `forge templates`, `forge new`
+
+forge reads the same folders (docs/ROADMAP_IDE.md, E11: spark and the command line have the same templates):
+
+```
+forge templates [--json]                       the list: scope, title, where it comes from, description (--json: every field of the template, its folder and files)
+forge new "Fire Class" src --name Greeter      a code template: its files in the folder (the project's name for $project$: the project file of the folder)
+forge new Terminal . --name Hello              a project template: ./Hello/Hello.fireproj and the template's files
+forge new Library . --name mathkit --solution  a solution ./mathkit.firesln with the project ./mathkit/ (Empty: the solution alone)
+forge new fire-fsm:"State Machine" . --name door   the template of a package (`<package>:<title>`; `Code/` or `Project/` before the title when it is ambiguous)
+```
+
+`--root <folder>` reads that folder instead of the one of fire (`FIRE_TEMPLATES` does the same), `--no-user` leaves out `~/spark/templates`, `--no-packages` the
+installed packages. A file that exists is never overwritten (`'...' exists already.`, nothing written), as in spark. The code: `native/forge/tools/templates.c`, a
+port of `TemplateCatalog`, `TemplateDescription`, `TemplateValues` and `TemplateInstaller` of `src/fire.Project` (which spark still uses, on the same folder).
 
 ## A template folder
 

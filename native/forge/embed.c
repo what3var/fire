@@ -91,6 +91,7 @@ static void feSettings(FireForge* f) {
     nbNativeRoot = f->native;
     nbBaseDirectory = f->base;
     nvStoreRoot = f->store;
+    gxSetFolders(f->prelude, f->store);   /* (the generators of the installed packages: tools/generate.c) */
 }
 
 static void feAddDiag(FireCompilation* r, FcCtx* c, const FcDiagnostic* d) {

@@ -1,0 +1,54 @@
+title: Generatoren eines installierten Packages: gepackt (generators und spark im package.json), mit ember installiert, in #include, als Ressource, in der Analyse von serve, seine Vorlagen
+env ROOT=$CASE/../../..
+env FIRE_GENERATOR_CACHE=$OUT/gcache
+sh cp -r $CASE/../fsm $OUT/fsm && cp -r $CASE/solo $OUT/solo && mkdir -p $OUT/store && cp -r $FIRE_PACKAGES/. $OUT/store/
+# das Package: forge packt die Deklarationen und den Eintrag spark mit
+forge build $OUT/fsm/fsm.fireproj
+contains "fire-fsm-1.0.0.fpk (package, import \"fsm\")"
+forge fpk $OUT/fsm/bin/fire-fsm-1.0.0.fpk
+contains "templates/Code/State Machine/__name__.fsm"
+sh unzip -p $OUT/fsm/bin/fire-fsm-1.0.0.fpk package.json
+contains "\"generators\": [\n    {\n      \"files\": [\n        \"*.fsm\"\n      ],\n      \"output\": \"source\",\n      \"class\": \"Fsm.Generator\""
+contains "\"spark\": {\n    \"api\": \"1\""
+contains "\"template\": \"templates/machine.fsm\""
+# ember installt es (und prueft dabei generators und spark), ember list zeigt beides
+env FIRE_PACKAGES=$OUT/store
+forge run $ROOT/tools/ember/ember.fireproj -- install $OUT/fsm/bin/fire-fsm-1.0.0.fpk
+contains "fire-fsm"
+forge run $ROOT/tools/ember/ember.fireproj -- list --json
+contains "{\"name\":\"fire-fsm\",\"version\":\"1.0.0\""
+contains "\"generators\":[{\"files\":[\"*.fsm\"],\"output\":\"source\",\"class\":\"Fsm.Generator\""
+contains "\"spark\":{\"api\":\"1\""
+# die Tabelle von forge: die Generatoren des Stores
+forge generators --json
+contains "\"class\": \"Fsm.Generator\""
+contains "\"installed\": true"
+contains "\"package\": \"fire-fsm\""
+# eine Datei ohne Projekt: #include einer .fsm und eine .rle als Ressource
+cd $OUT/solo
+forge run door.fire
+expect-text "Open\nxxx\n"
+# ein Fehler der Eingabe beim #include: die Datei und die Zeile der Eingabe
+sh printf '#include "broken.fsm"\nprint(1)\n' > $OUT/solo/uses-broken.fire
+forge! run uses-broken.fire
+err-contains "broken.fsm(1): error E2000: 'broken.fsm': the state 'A' goes to 'Nowhere', which is not a state (line 1)"
+# die Vorlagen des Packages: aufgezaehlt und benutzt
+forge templates --json --no-user
+contains "\"title\": \"State Machine\""
+contains "\"source\": \"From fire-fsm 1.0.0\""
+contains "\"id\": \"fire-fsm:Code/State Machine\""
+forge new "fire-fsm:State Machine" $OUT/solo --name lamp
+contains "/solo/lamp.fsm"
+sh printf '#include "lamp.fsm"\nvar l = new LampMachine()\nl.Next()\nprint(l.State)\n' > $OUT/solo/lamp.fire
+forge run lamp.fire
+expect-text "On\n"
+# serve: die Analyse kennt den Generator (ein #include der .fsm; die Zeilen danach zaehlen die eingefuegten mit, wie bei jedem #include), die Fehler der Eingabe haben ihre Datei; generate
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/solo/a.fire","version":1,"text":"#include \"door.fsm\"\nvar d = new DoorMachine()\nprint(d.State)\nprint(nothingHere)\n"}}' '{"id":2,"method":"diagnose","params":{"path":"$OUT/solo/a.fire"}}' '{"method":"open","params":{"path":"$OUT/solo/b.fire","version":1,"text":"#include \"broken.fsm\"\nprint(1)\n"}}' '{"id":3,"method":"diagnose","params":{"path":"$OUT/solo/b.fire"}}' '{"id":4,"method":"generate","params":{"path":"$OUT/solo/door.fsm"}}' '{"id":5,"method":"generate","params":{"path":"$OUT/solo/door.fsm","text":"state X -> Y\n"}}' '{"id":6,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "\"checkProject\",\"generate\""
+contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[{\"line\":13,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'nothingHere'\",\"file\":null}]}}"
+contains "{\"id\":3,\"result\":{\"version\":1,\"items\":[{\"line\":1,\"column\":0,\"severity\":\"error\",\"code\":\"E2000\",\"message\":\"'broken.fsm': the state 'A' goes to 'Nowhere', which is not a state (line 1)\",\"file\":\"$OUT/solo/broken.fsm\"}]}}"
+contains "{\"id\":4,\"result\":{\"path\":\"$OUT/solo/door.fsm\",\"generator\":\"Fsm.Generator (fire-fsm)\",\"output\":\"source\",\"ok\":true"
+contains "class DoorMachine {"
+contains "{\"id\":5,\"result\":{\"path\":\"$OUT/solo/door.fsm\",\"generator\":\"Fsm.Generator (fire-fsm)\",\"output\":\"source\",\"ok\":false"
+contains "the state 'X' goes to 'Y', which is not a state"

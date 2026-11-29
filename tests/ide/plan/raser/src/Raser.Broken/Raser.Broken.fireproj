@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "Raser.Broken",
+  "type": "exe",
+  "references": [ { "project": "../Raser.Game/Raser.Game.fireproj" }, { "project": "../Missing/Missing.fireproj" } ]
+}

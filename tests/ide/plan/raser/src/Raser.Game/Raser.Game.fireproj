@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "Raser.Game",
+  "type": "exe",
+  "references": [ { "project": "../Raser.Sim/Raser.Sim.fireproj" } ]
+}

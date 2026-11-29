@@ -182,6 +182,8 @@ static bool fcFileExists(const char* path) {
 static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int length, const char* basePath, FcU16* out);
 /* the markup generators (MarkupFiles in biscuitgenerator.c, after the frontend in forge.c) */
 static bool fmIsGenerated(const char* path);
+static bool fmIsBuiltinGenerated(const char* path);
+_Noreturn static void gxThrowInputError(FcCtx* c, const char* fullPath);   /* (tools/generate.c) */
 static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n);
 static const char* fmBaseNameOf(const char* path) {
     const char* last = path;
@@ -216,6 +218,7 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
             script = fmGenerateScript(c, fullPath, copy, n);
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_MARKUP) fcRethrow(c);
+            if (!fmIsBuiltinGenerated(fullPath)) gxThrowInputError(c, fullPath);   /* (a generator of a package: the error is the input's - its file and line) */
             fcPreError(c, fcFmt(c, "'%s': %s", fmBaseNameOf(fullPath), c->err.message));
         } FC_END_TRY;
         n = fcU16FromFc8(script, &generated);

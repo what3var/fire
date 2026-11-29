@@ -81,6 +81,9 @@ void fbOutOfMemory(void) { outOfMemory(); }
 
 #include "vm.h"
 static void vmEmbedUnhandled(Value e);   /* (vm_embed.c: an exception nothing caught, as data for the host of libfirevm) */
+/* --sandbox (forge runs the generators of packages so, docs/spec/GENERATORS.md): no native library is loaded - not with `Library.Load`, not a package's
+ * (a generator's program has none: forge checks that before) - and the program cannot turn it off */
+static bool g_vmSandbox = false;
 #include "vm_load.c"
 #include "vm_core.c"
 #include "vm_pkg.c"
@@ -583,6 +586,7 @@ static void vmUsage(FILE* to) {
           "  --debug <spec>   waits for the debugger: tcp:HOST:PORT;token=T or stdio[;token=T][;wait=MS] (as FIRE_DEBUG)\n"
           "  --stats          prints after each program what is still alive in the runtime\n"
           "  --time           prints after each program how long it took to load, run and take down\n"
+          "  --sandbox        loads no native library (Library.Load fails, no package library): how forge runs the generators of packages\n"
           "\n"
           "exit code: 0, 1 for an exception nothing caught or an error of the runtime, the code of terminate(code), 2 when a program cannot be loaded\n"
           "the libraries of packages: FIRE_PKG_PATH, then next to the program, then next to fire (Packages/, Prebuilt/ of a forge)\n", to);
@@ -629,6 +633,7 @@ static int vmRunFile(const char* path, bool stats) {
 static int vmOption(int argc, char** argv, int* i, bool* stats) {
     if (strcmp(argv[*i], "--stats") == 0) { *stats = true; return 1; }
     if (strcmp(argv[*i], "--time") == 0) { g_vmTime = true; return 1; }
+    if (strcmp(argv[*i], "--sandbox") == 0) { g_vmSandbox = true; return 1; }
     if (strcmp(argv[*i], "--debug") == 0) {
         /* the debugger (docs/spec/NATIVE_DEBUG_PROTOCOL.md): tcp:HOST:PORT;token=T or stdio[;token=T][;wait=MS], like FIRE_DEBUG */
         if (*i + 1 >= argc) { fputs("fire: --debug needs the transport (tcp:HOST:PORT;token=T or stdio)\n", stderr); return -1; }

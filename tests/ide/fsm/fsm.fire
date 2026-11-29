@@ -1,0 +1,77 @@
+// A generator of a package as a third party writes one (docs/spec/GENERATORS.md): `.fsm` (a small state machine) -> a fire class, and `.rle`
+// (run-length text: "3a2b") -> the bytes of a resource. Used by the cases of tests/ide.
+#import "generator"
+
+namespace Fsm {
+    /// <summary>The source generator: a file `lights.fsm` with lines `state <name> -> <next>` and `start <name>` becomes the class `LightsMachine`
+    /// (the option `suffix`) with `State`, `Next()` and `States()`.</summary>
+    class Generator : Forge.ISourceGenerator {
+        string[] Files() { return ["*.fsm"] }
+
+        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            var names = new List<string>()
+            var nexts = new List<string>()
+            var lines = new List<int>()
+            string start = ""
+            int number = 0
+            foreach (raw in text.Split("\n")) {
+                number++
+                string line = raw.Trim()
+                if (line.Length == 0 || line.StartsWith("#")) { continue }
+                if (line.StartsWith("start ")) { start = line.Substring(6).Trim() }
+                else if (line.StartsWith("state ")) {
+                    string rest = line.Substring(6)
+                    int arrow = rest.IndexOf("->")
+                    if (arrow < 0) { throw new Forge.GeneratorException("a state needs '-> <next state>'", number, raw.IndexOf("state") + 1) }
+                    names.Add(rest.Substring(0, arrow).Trim())
+                    nexts.Add(rest.Substring(arrow + 2).Trim())
+                    lines.Add(number)
+                } else if (line.StartsWith("note ")) { ctx.Warning(number, line.Substring(5)) }
+                else { ctx.Error(number, raw.IndexOf(line) + 1, "unknown line '" + line + "' (state, start, note)") }
+            }
+            for (int i = 0; i < nexts.Count; i++) {
+                if (!names.Contains(nexts[i])) { ctx.Error(lines[i], "the state '" + names[i] + "' goes to '" + nexts[i] + "', which is not a state") }
+            }
+            if (start == "" && names.Count > 0) { start = names[0] }
+            if (names.Count == 0) { ctx.Error(0, "the machine has no states") }
+            string cls = ctx.Name.Substring(0, 1).ToUpper() + ctx.Name.Substring(1) + ctx.Option("suffix", "Machine")
+            var b = new StringBuilder()
+            b.AppendLine("// generated from " + ctx.FileName + " by Fsm.Generator (project " + ctx.Project + ")")
+            b.AppendLine("class " + cls + " {")
+            b.AppendLine("    string State = \"" + start + "\"")
+            b.AppendLine("    undefined Next() {")
+            for (int i = 0; i < names.Count; i++) {
+                string head = "        if"
+                if (i > 0) { head = "        else if" }
+                b.AppendLine(head + " (this.State == \"" + names[i] + "\") { this.State = \"" + nexts[i] + "\" }")
+            }
+            b.AppendLine("    }")
+            b.AppendLine("    static string[] States() { return [\"" + "\", \"".Join(names) + "\"] }")
+            b.AppendLine("}")
+            return b.ToString()
+        }
+    }
+
+    /// <summary>The resource converter: "3a2b\n" -> the bytes "aaabb" (a count, then one character; white space is left out).</summary>
+    class RunLength : Forge.IResourceConverter {
+        string[] Files() { return ["*.rle"] }
+
+        byte[] Convert(string path, byte data[], Forge.GeneratorContext ctx) {
+            var out = new List<int>()
+            int count = 0
+            int line = 1
+            for (int i = 0; i < data.length; i++) {
+                int ch = data[i]
+                if (ch == 10) { line++; continue }
+                if (ch == 32 || ch == 13 || ch == 9) { continue }
+                if (ch >= 48 && ch <= 57) { count = count * 10 + ch - 48; continue }
+                if (count == 0) { throw new Forge.GeneratorException("a character without a count", line) }
+                for (int k = 0; k < count; k++) { out.Add(ch) }
+                count = 0
+            }
+            var bytes = new byte[out.Count]
+            for (int i = 0; i < out.Count; i++) { bytes[i] = out[i] }
+            return bytes
+        }
+    }
+}

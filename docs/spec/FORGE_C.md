@@ -245,6 +245,7 @@ Parser und Resolver ihren Zustand vom Kontext einer Übersetzung lösen); Highli
 | `datamodelgenerator.c` | der Generator der `.fdata` (mit `LineIndex`, `Plural`, `Snake`) | `DataModelGenerator.cs` |
 | `falstadimport.c` | Falstads Schaltungen (Text und `<cir>`) als `.biscuit` | `FalstadImport.cs` |
 | `forge.c` | das Programm `forge-c` (`tokens`, `ast`, `diagnostics`, `fbc`, `bytecode`, `ui`, `biscuit`, `fdata`, `falstad`, `markup`, `serve`, `cgen`, `buildplan`, `build`) | `FrontendDump.cs`, `CommandLine.cs` (`Bytecode`) |
+| `project/plan.c`, `project/generators.c`, `tools/generate.c`, `tools/templates.c` | `plan --json`, die Teile `generators`/`spark`, die Generatoren von Packages, die Vorlagen ([oben](#phase-f0-spur-4-plan-vorlagen-generatoren-von-packages-29112026)) | `TemplateCatalog.cs`, `TemplateInstaller.cs`, `FireTemplate.cs` von `src/fire.Project` |
 | `serve.c` ... `serve_markup.c` | `forge serve` (siehe [oben](#forge-serve)) | `Language/` von spark, `MarkupCompletion.cs` |
 
 `native/base/fire_base.h` (Arena, geordnete Map) wird unverändert mitbenutzt.
@@ -1307,6 +1308,33 @@ Prefix von Wine; `--forge <ordner>`: forge-c dieses Checkouts mit `native/`, `So
 Beim Portieren gefunden: keine Fehler des Compilers oder der Laufzeit. Zwei Erwartungen der C#-Prüfungen waren veraltet bzw. falsch gelesen:
 `" " + 5cm + 3mm` ist von links nach rechts `"5cm3mm"` (die VM sagt dasselbe; die alte Erwartung `5.3cm` war die frühere Regel), und die Zeile
 `"x".Length + " " + smile + " " + (smile!int)` unter `#intwidth 16` gibt ein NUL-Zeichen und `0` aus, wie die alte Prüfung erwartete - dort stand das NUL als echtes Zeichen im C#-Quelltext (das Herausziehen hatte es zuerst zu einem Leerzeichen gemacht).
+## Phase F0 Spur 4: Plan, Vorlagen, Generatoren von Packages (29.11.2026)
+
+Für [ROADMAP_IDE.md](../ROADMAP_IDE.md#phase-f0---steuerelemente-und-dienste-parallel-vor-allem-anderen) (E8, E11): was spark-fire von forge braucht,
+damit es kein eigenes Projektmodell, keine eigenen Vorlagen und keine eigenen Generatoren hat.
+
+| Befehl | Datei | |
+|---|---|---|
+| `plan --json <projekt\|solution> [--relative]` | `project/plan.c` | das Modell als JSON ([PLAN_JSON.md](PLAN_JSON.md)) - Projekte, Referenzen, Dateien, Build-Aktionen, Einstellungen, Bibliotheken mit Importnamen, Bauordnung, Natives, Generatoren, Startprojekt; die Quellen nicht erzeugt (`pjPlanNoGenerate`) |
+| `templates [--json]`, `new <vorlage> <ordner> [--name n] [--project p] [--solution]` | `tools/templates.c` | die Vorlagen ([templates](../tools/templates.md)): Port von `TemplateCatalog`, `TemplateDescription`, `TemplateValues`, `TemplateInstaller` aus `src/fire.Project`; die Vorlagen von fire liegen jetzt in `templates/` des Repositorys (vorher `src/fire.Project/Templates`), `package-dist` legt sie als `Templates/` neben forge, das C#-spark kopiert denselben Ordner |
+| `generate <datei> [--overlay] [-o] [--json]`, `generators [--json]` | `tools/generate.c` | die Generatoren von Packages ([GENERATORS.md](GENERATORS.md)): Tabelle, Übersetzen, Lauf in `fire --sandbox`, Cache, Sandbox; die eingebauten über denselben Befehl |
+| `serve`: `checkProject`, `generate` | `serve.c` | [FORGE_SERVE.md](FORGE_SERVE.md) |
+
+Dazu: `project/generators.c` (die Teile `generators` und `spark` einer Projektdatei und eines Manifests: gelesen, geprüft, beim Packen übernommen -
+`manifest.c` schreibt sie nur, wenn es sie gibt, jedes andere Manifest bleibt byte-gleich), die Haken in `biscuitgenerator.c` (`fmIsGenerated`,
+`fmGenerateScript`), `preprocessor.c` (der Fehler eines Generators eines Packages bei `#include` mit der Datei der Eingabe; `diag.c`: ein Fehler des
+Präprozessors mit eigener Datei behält sie), `projectmodel.c`/`projectfiles.c` (die Dateien eines Projekts), `workspace.c` (die Generatoren der
+referenzierten Bibliotheken vor den Dateien eines Projekts), `model/command.c` (Ressourcen), `embed.c` (die Ordner eines `FireForge`). In der VM:
+`fire --sandbox` (keine native Bibliothek). Das neue Standard-Package `generator` (`packages/generator`: `Forge.IGenerator`, `ISourceGenerator`,
+`IResourceConverter`, `GeneratorContext`, `GeneratorException`, `GeneratorHost`). ember liest und prüft `generators` und `spark` (`tools/ember/manifest.fire`,
+Klasse `Extensions`; `ember list --json` gibt sie aus).
+
+| Prüfung | Fälle | richtig |
+| --- | --- | --- |
+| `forge-c conformance ide -j 2` (`tests/ide`: `plan`, `templates`, `generator-build`, `generator-installed`, `generator-sandbox`, `manifest-check`, `serve-check`) | 7 | 7 |
+
+`cc -O2 -Wall`: 19 Warnungen wie vorher; `packages/forge/native/libforge.c` neu geschrieben (`amalgamate --check`).
+
 ## Nachziehen
 
 **Seit M3 (23.11.2026) gibt es die C#-Quellen nicht mehr** (`src/fire.Compiler`, `src/fire.Native`, `src/fire`, `src/fire.Package.Manager`, `src/fire.Ember`

@@ -52,6 +52,28 @@ static FcList* pjBuildContentFiles(FcCtx* c, const PjLoaded* l) {
 }
 static FC_LATER bool pjLoadedContains(FcCtx* c, const PjLoaded* l, const char* path) { return fcDictHas(l->fileSet, pjFull(c, path, ".")); }
 
+/* the generators of the libraries a project references (over other libraries): their project files are read, not loaded into the workspace */
+static void pjRegisterReferencedGenerators(PjWorkspace* w, const PjProject* p, int depth) {
+    FcCtx* c = w->c;
+    int i;
+    if (depth > 16) return;
+    for (i = 0; i < p->references->count; i++) {
+        const PjReference* r = (const PjReference*)p->references->items[i];
+        const char* path;
+        PjProject* volatile target = NULL;
+        if (!pjRefIsProject(r)) continue;
+        path = pjFull(c, pjReplaceChar(c, r->project, '\\', '/'), p->directory);
+        if (fcDictHas(w->byPath, path) || !nbFileExists(path)) continue;
+        FC_TRY(c) {
+            target = pjProjectLoad(c, path);
+        } FC_CATCH(c) {
+            if (c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
+        } FC_END_TRY;
+        if (!target) continue;
+        gxRegisterProject(target);
+        pjRegisterReferencedGenerators(w, target, depth + 1);
+    }
+}
 static PjLoaded* pjLoadProject(PjWorkspace* w, const char* path, bool inSolution) {
     FcCtx* c = w->c;
     const char* full = pjFull(c, path, ".");
@@ -60,6 +82,9 @@ static PjLoaded* pjLoadProject(PjWorkspace* w, const char* path, bool inSolution
     l = (PjLoaded*)fcAlloc(c, sizeof *l);
     l->project = pjProjectLoad(c, full);
     l->inSolution = inSolution;
+    /* its generators and those of the libraries it references (tools/generate.c) are known before its files are: they decide which files are sources */
+    gxRegisterProject(l->project);
+    pjRegisterReferencedGenerators(w, l->project, 0);
     pjRefresh(c, l);
     fcDictPut(w->byPath, full, l);
     fcListAdd(c, w->all, l);
@@ -339,6 +364,7 @@ static PjSettings* pjMergeSettings(FcCtx* c, const PjLoaded* p, const PjWorkspac
     return pjSettingsMerge(c, own, shared);
 }
 /* TryReadSource: the text (a markup file: the script generated from it) */
+static bool pjPlanNoGenerate;   /* (`forge plan --json`, project/plan.c: the plan names the sources and does not generate them) */
 static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* projectName, FcList* errors, const char* prefix) {
     FcU16 t = {0};
     PjSource* volatile s = NULL;
@@ -349,7 +375,7 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
     FC_TRY(c) {
         PjSource* x = (PjSource*)fcAlloc(c, sizeof *x);
         x->path = path;
-        x->text = pjIsMarkupFile(path) ? fmGenerateScript(c, path, t.p, t.len) : fc8FromU16(c, t.p, t.len);
+        x->text = pjIsMarkupFile(path) ? (pjPlanNoGenerate ? "" : fmGenerateScript(c, path, t.p, t.len)) : fc8FromU16(c, t.p, t.len);
         x->projectName = projectName;
         s = x;
     } FC_CATCH(c) {

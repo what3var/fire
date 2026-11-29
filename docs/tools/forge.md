@@ -28,10 +28,16 @@ spark as `forge`) is the forge.
 | `forge stats <before.stats.json> <after.stats.json>` | two native builds made with `--stats` side by side: the size, the code by origin, the data, the fire functions by module, the functions that changed most |
 | `forge falstad <circuit.txt> [-o file.biscuit]` | converts a circuit of Paul Falstad's simulator into a schematic |
 | `forge data status\|migrate\|diff\|import [program] --url <url>` | the migrations of a program on a database and its schema ([Data: migrations](../data/README.md#migrations)): which ran, run them (`--to N`), the missing one as fire code, the tables as classes |
+| `forge plan --json <project \| solution> [--relative]` | the model of a project or solution as JSON: projects, references, files, build actions, settings, libraries with their import names, the build order, natives, generators and the start project - what spark reads instead of a project model of its own ([PLAN_JSON.md](../spec/PLAN_JSON.md)) |
+| `forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]` | the templates for new files and projects: the ones of fire (`templates/`, `Templates/` next to forge), yours (`~/spark/templates`) and those of the installed packages ([templates](templates.md)) |
+| `forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]` | makes files from a code template in the folder, a project `<folder>/<name>/` from a project template (with `--solution` also `<folder>/<name>.firesln`); `<template>` is a title (`"Fire Class"`, `Project/Library`, `fire-fsm:State Machine`) |
+| `forge generate <file> [--overlay [<file>=]<text>] [--project <p>] [-o <out>] [--json]` | what the generator of a file makes of it - a built-in one (`.fxml`, `.biscuit`, `.fdata`, models) or one of a package; the diagnostics with the file's lines; `--overlay`: another text for the file (spark's unsaved buffer); `--json`: `{"generator", "ok", "text"\|"base64", "items", "log"}` ([generators of packages](../packages/generators.md)) |
+| `forge generators [<project \| solution>] [--json]` | the table of the generators: the built-in ones, the installed packages', and those of the libraries of the workspace |
 
 forge runs on Linux, macOS and Windows. When a build needs a C compiler and there is none, it offers to download one on the command line (w64devkit on
 Windows, Open Watcom for its targets; `Toolchain/` next to forge); `forge toolchain-setup w64devkit|watcom|tcc` does it directly - spark's setup runs that.
-`forge serve` is the protocol of the language services ([FORGE_SERVE.md](../spec/FORGE_SERVE.md)); `forge toolchaintest <name>` compiles and runs a
+`forge serve` is the protocol of the language services ([FORGE_SERVE.md](../spec/FORGE_SERVE.md); `checkProject`: the diagnostics of all files of a
+project in one request, `generate`: a generator's preview); `forge toolchaintest <name>` compiles and runs a
 small program with a toolchain of fire.native.json (spark's "Test" of a toolchain).
 
 Commands for fire itself (phase D steps 6 to 8 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md): fire without .NET, fire embedded):
@@ -170,5 +176,9 @@ file or configuration that is not there) or 3 (cancelled, with `--report json`).
 | `FIRE_FONT_DIRS` | more folders with fonts (separated by `;`) |
 | `FIRE_GFX_GPU=1` | draw every RGBA framebuffer on the GPU (Vulkan) |
 | `FIRE_NATIVE_CACHE` | where the cache of native libraries is (`ember cache`) |
+| `FIRE_GENERATOR_CACHE` | where the programs of the generators of packages and the results without a project are kept (default `<LocalApplicationData>/fire/cache/generators`) |
+| `FIRE_GENERATOR_TIMEOUT` | the time limit of one run of a generator of a package, in seconds (default 60) |
+| `FIRE_GENERATORS=off` | forge runs no generators of packages (the built-in ones still run) |
+| `FIRE_TEMPLATES` | the folder of the templates that ship with fire (default: `Templates/` next to forge, else `templates/` of the repository) |
 | `FIRE_STATS=1` | a native program built with `--stats` (linkage `source`) reports its heap when the main program ends, before its globals go: the objects (their Value slots: numbers, undefined, references; packed bytes), the arrays (Value elements, packed), the buffers, the lambdas, the strings, the C library's heap (glibc) - on the error output |
 | `IDF_PATH` | the ESP-IDF folder for the target `esp32` |

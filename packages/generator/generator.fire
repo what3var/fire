@@ -1,0 +1,206 @@
+// The generators of packages (docs/spec/GENERATORS.md, docs/packages/generator.md): a source generator turns a file of the project (`*.fsm`) into fire
+// source, a resource converter turns a resource (`new Resource("x.vox")`) into the bytes the program carries. A package declares its generators in its
+// project file (`generators` at the top level); forge compiles the class once to bytecode and runs it in the VM - in the build, in `#include`, in the
+// analysis of `forge serve` and in `forge generate` (what spark shows as a preview). The same class runs everywhere.
+//
+// What a generator may do: compute. It gets its input and its context, nothing else - forge refuses a generator whose program reads files, opens
+// connections, starts processes or loads libraries (it may only import packages without natives of their own), and runs it in a process of its own
+// with a time limit. Its output must depend on its input alone: forge keeps it by the hash of the input.
+
+namespace Forge {
+    /// <summary>A generator: the patterns of the file names it takes (`*.fsm`; `*` and `?`, without regard to case). They must agree with the
+    /// `files` of its declaration in the project file (forge reads those without running code; the generator checks the file against these).</summary>
+    interface IGenerator {
+        string[] Files()
+    }
+
+    /// <summary>A source generator: the fire source made from the text of a file. A mistake in the file is a diagnostic (`ctx.Error`) or a
+    /// GeneratorException; both name a line of the input.</summary>
+    interface ISourceGenerator : IGenerator {
+        string Generate(string path, string text, GeneratorContext ctx)
+    }
+
+    /// <summary>A resource converter: the bytes a program carries for a resource (`new Resource("x.vox")`), made from the bytes of the file.</summary>
+    interface IResourceConverter : IGenerator {
+        byte[] Convert(string path, byte data[], GeneratorContext ctx)
+    }
+
+    /// <summary>A message about the input: "error", "warning" or "info", at a line (1-based; 0: the file as a whole) and a column (1-based; 0: unknown).</summary>
+    class GeneratorDiagnostic {
+        string severity
+        int line
+        int column
+        string message
+
+        construct(string severity, int line, int column, string message) {
+            this.severity = severity
+            this.line = line
+            this.column = column
+            this.message = message
+        }
+    }
+
+    /// <summary>Thrown by a generator: the input has a mistake at a line (and column) - forge reports it as an error of the input file.</summary>
+    class GeneratorException : Exception {
+        int line
+        int column
+        construct(string message, int line = 0, int column = 0) {
+            this.message = message
+            this.line = line
+            this.column = column
+        }
+    }
+
+    /// <summary>What a generator knows besides its input: the file, the project, the options of its declaration; and where its messages go.</summary>
+    class GeneratorContext {
+        /// <summary>The path of the input as forge names it (absolute).</summary>
+        string Path = ""
+        /// <summary>The file name of the input (`lights.fsm`) and without the extension (`lights`).</summary>
+        string FileName = ""
+        string Name = ""
+        /// <summary>The name of the project the file belongs to ("" when there is none).</summary>
+        string Project = ""
+        /// <summary>"source" or "resource".</summary>
+        string Output = "source"
+        /// <summary>The `options` of the declaration in the project file, as texts.</summary>
+        Dictionary<string, string> Options = new Dictionary<string, string>()
+        List<GeneratorDiagnostic> Diagnostics = new List<GeneratorDiagnostic>(Owns.Values)
+
+        /// <summary>An option of the declaration, or `otherwise`.</summary>
+        string Option(string name, string otherwise) {
+            if (this.Options.ContainsKey(name)) { return this.Options[name] }
+            return otherwise
+        }
+
+        undefined Error(int line, string message) { this.Report("error", line, 0, message) }
+        undefined Error(int line, int column, string message) { this.Report("error", line, column, message) }
+        undefined Warning(int line, string message) { this.Report("warning", line, 0, message) }
+        undefined Warning(int line, int column, string message) { this.Report("warning", line, column, message) }
+        undefined Info(int line, string message) { this.Report("info", line, 0, message) }
+
+        undefined Report(string severity, int line, int column, string message) {
+            this.Diagnostics.Add(new GeneratorDiagnostic(severity, line, column, message))
+        }
+
+        /// <summary>Did the generator report an error?</summary>
+        bool HasErrors {
+            get {
+                foreach (d in this.Diagnostics) { if (d.severity == "error") { return true } }
+                return false
+            }
+        }
+
+        /// <summary>Does the file name match one of the patterns (`*`, `?`, without regard to case)?</summary>
+        static bool Matches(string patterns[], string fileName) {
+            foreach (p in patterns) { if (GeneratorContext.Glob(p.ToLower(), 0, fileName.ToLower(), 0)) { return true } }
+            return false
+        }
+
+        static bool Glob(string p, int i, string s, int k) {
+            while (i < p.Length) {
+                char c = p.CharAt(i)
+                if (c == '*') {
+                    for (int at = k; at <= s.Length; at++) { if (GeneratorContext.Glob(p, i + 1, s, at)) { return true } }
+                    return false
+                }
+                if (k >= s.Length) { return false }
+                if (c != '?' && c != s.CharAt(k)) { return false }
+                i++
+                k++
+            }
+            return k == s.Length
+        }
+    }
+
+    /// <summary>How forge runs a generator (the program it compiles: `Forge.GeneratorHost.Run(new X(), ...)`): the request and the input come as two
+    /// resources of the program, the result goes to the output between lines with the request's mark. Not for generators themselves.</summary>
+    class GeneratorHost {
+        static string Escape(string s) { return s.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n") }
+
+        static string Unescape(string s) {
+            if (!s.Contains("\\")) { return s }
+            var b = new StringBuilder()
+            for (int i = 0; i < s.Length; i++) {
+                char c = s.CharAt(i)
+                if (c == '\\' && i + 1 < s.Length) {
+                    i++
+                    char n = s.CharAt(i)
+                    if (n == 'n') { b.Append("\n") } else if (n == 'r') { b.Append("\r") } else { b.Append(n) }
+                } else { b.Append(c) }
+            }
+            return b.ToString()
+        }
+
+        static string Hex(byte data[]) {
+            string digits = "0123456789abcdef"
+            var b = new StringBuilder()
+            for (int i = 0; i < data.length; i++) {
+                int v = data[i]
+                b.Append(digits.CharAt((v >> 4) & 15))
+                b.Append(digits.CharAt(v & 15))
+            }
+            return b.ToString()
+        }
+
+        static undefined Run(IGenerator generator, Resource request, Resource input) {
+            var ctx = new GeneratorContext()
+            string mark = "?"
+            foreach (line in request.Text().Split("\n")) {
+                int space = line.IndexOf(" ")
+                if (space < 0) { continue }
+                string key = line.Substring(0, space)
+                string value = GeneratorHost.Unescape(line.Substring(space + 1))
+                if (key == "mark") { mark = value }
+                else if (key == "path") { ctx.Path = value }
+                else if (key == "project") { ctx.Project = value }
+                else if (key == "output") { ctx.Output = value }
+                else if (key == "option") {
+                    int eq = value.IndexOf("=")
+                    if (eq > 0) { ctx.Options[value.Substring(0, eq)] = value.Substring(eq + 1) }
+                }
+            }
+            string name = ctx.Path.Replace("\\", "/")
+            if (name.LastIndexOf("/") >= 0) { name = name.Substring(name.LastIndexOf("/") + 1) }
+            ctx.FileName = name
+            ctx.Name = name
+            if (name.LastIndexOf(".") > 0) { ctx.Name = name.Substring(0, name.LastIndexOf(".")) }
+            string text = undefined
+            string hex = undefined
+            try {
+                string files[] = generator.Files()
+                if (!GeneratorContext.Matches(files, ctx.FileName)) {
+                    ctx.Error(0, "the generator does not take the file '" + ctx.FileName + "' (its files: " + ", ".Join(files) + ")")
+                } else if (ctx.Output == "resource") {
+                    // (the interfaces with their full names: `is of` and a cast inside a namespace do not find its short names)
+                    if (!(generator is of Forge.IResourceConverter)) { ctx.Error(0, "the generator is declared as a resource converter but is no Forge.IResourceConverter") }
+                    else {
+                        byte bytes[] = (generator!Forge.IResourceConverter).Convert(ctx.Path, input.Bytes(), ctx)
+                        if (bytes == undefined) { ctx.Error(0, "the converter returned nothing") } else { hex = GeneratorHost.Hex(bytes) }
+                    }
+                } else {
+                    if (!(generator is of Forge.ISourceGenerator)) { ctx.Error(0, "the generator is declared as a source generator but is no Forge.ISourceGenerator") }
+                    else {
+                        text = (generator!Forge.ISourceGenerator).Generate(ctx.Path, input.Text(), ctx)
+                        if (text == undefined) { ctx.Error(0, "the generator returned nothing") }
+                    }
+                }
+            } catch (GeneratorException e) {
+                ctx.Error(e.line, e.column, e.message)
+            } catch (Exception e) {
+                ctx.Error(0, "the generator failed: " + e.message)
+            }
+            foreach (d in ctx.Diagnostics) {
+                print(mark + " diag " + d.severity + " " + d.line + " " + d.column + " " + GeneratorHost.Escape(d.message))
+            }
+            if (ctx.HasErrors) { print(mark + " failed") }
+            else if (hex != undefined) {
+                print(mark + " hex")
+                print(hex)
+            } else {
+                print(mark + " result")
+                print(text)
+            }
+            print(mark + " end")
+        }
+    }
+}

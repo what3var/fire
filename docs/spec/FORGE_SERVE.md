@@ -55,8 +55,8 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | `invalidate` | Mitteilung | - | die installierten Pakete haben sich geändert: die Indizes der Preludes, die Importe und die gemerkten Analysen werden verworfen (`ForgetImports`, `LiveDiagnostics.Invalidate`), alle offenen Dokumente neu geprüft |
 | `cancel` | Mitteilung | `id` | eine noch wartende Anfrage wird mit `cancelled` beantwortet; eine laufende Analyse läuft zu Ende (siehe Diagnosen) |
 
-`capabilities`: `diagnostics`, `completion`, `hover`, `signature`, `definition`, `references`, `symbols`, `folding`, `preludeSource`, `tests`, und
-`markupCompletion` nur, wenn forge-c das Markup-Schema enthält. Was fehlt, kann der Client nicht (seit M3 hat spark keinen eigenen Weg mehr).
+`capabilities`: `diagnostics`, `completion`, `hover`, `signature`, `definition`, `references`, `symbols`, `folding`, `preludeSource`, `tests`,
+`checkProject`, `generate` (F0, 29.11.2026), und `markupCompletion` nur, wenn forge-c das Markup-Schema enthält. Was fehlt, kann der Client nicht (seit M3 hat spark keinen eigenen Weg mehr).
 
 ## Dokumente und Kontext
 
@@ -134,7 +134,22 @@ Ohne offenes Dokument (M3, der Test-Explorer von spark):
 
 | Methode | Parameter | Ergebnis |
 |---|---|---|
+| `checkProject` | `project` (eine `.fireproj`/`.firesln`, mit `name?` ein Projekt der Solution, sonst ihr Startprojekt) **oder** `key` (ein Projekt, das der Client mit `project` schickte) | `{"project","errors":[...],"files":[{"path","version"?,"items":[...]}],"ms"}` - siehe unten |
+| `generate` | `path`, `text?` (sonst der Text des offenen Dokuments, sonst die Datei) | was der Generator der Datei aus ihr macht, wie `forge generate --json` ([GENERATORS.md](GENERATORS.md)): `{"path","generator","output","ok","cached","text"|"base64","items","log"}` - die Vorschau von spark |
 | `tests` | `path`, `text?` (sonst liest der Server die Datei) | `{"tests":[{"class","method","title","description","line","parameters"}],"problems":["<datei>: <meldung>"]}` - die Methoden mit `[Test]` der Klassen der Datei (auch in Namespaces), nur geparst: die `#include`-Zeilen leer (die Zeilen bleiben), nichts übersetzt (`TestDiscovery.InFile` des C#-forge). Eine Datei ohne `[Test` ist sofort fertig, eine Markup-Datei hat keine Tests; eine, die nicht parst, hat keine Tests und ein Problem |
+
+**`checkProject`** (F0, ROADMAP_IDE Spur 4) ist die Prüfung eines ganzen Projekts in **einer** Anfrage - bisher rief spark `diagnose` für jede
+Datei (`LiveDiagnostics.AnalyzeProjectFiles`). Mit `project` rechnet der Server den Plan selbst (wie `build` und `forge plan --json`, PLAN_JSON.md:
+die Dateien mit den Testdateien, die Bibliotheken, `typeChecking`, der eigene Import einer Bibliothek, die Natives aus der Projektdatei); mit `key` nimmt
+er ein Projekt, das der Client geschickt hat. Für jede Datei des Projekts: eine Datei, aus der ein Generator Quelltext macht (`.fxml`, `.biscuit`,
+`.fdata`, die eines Generators eines Packages), wird von ihrem Generator geprüft - seine Diagnosen mit `file` (die Datei); jede andere wird wie mit
+`diagnose` analysiert, im Kontext des Projekts, die offenen Dokumente als Overlay (`version` steht dabei, wenn die Datei offen ist). `errors`: die
+Fehler des Plans (eine Referenz auf ein Programm, ein fehlendes Projekt, ...). Die Antwort kommt auf dem Hauptfaden, nach allen Dateien; geplante Analysen
+bleiben geplant. Unbekannter `key`: der Fehler `internal` mit der Meldung `project`; weder `project` noch `key`: `params`.
+
+**Generatoren von Packages** ([GENERATORS.md](GENERATORS.md)) kennt die Analyse wie der Build: die der installierten Packages (nach `invalidate` neu
+gelesen) und die der Bibliotheken eines `project` (ihr `projectFile`) und eines `checkProject` - ein `#include "x.fsm"` eines Dokuments wird erzeugt,
+ein Fehler der Eingabe ist eine Diagnose mit `file` der Eingabe und ihrer Zeile. Warnungen der Generatoren gehen nicht auf stderr.
 
 Was angeboten wird und in welcher Reihenfolge, ist das von spark (die Regeln im Kopf von `serve_complete.c`): nur was der Code am Cursor
 benutzen darf (`private` in der Klasse selbst, `protected` auch in Ableitungen), statische Mitglieder nur an der Klasse, Instanzmitglieder nur an
@@ -173,8 +188,8 @@ Seit M3 ([ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)) gibt es nur noch diesen Weg:
 `NavigationEngine`, `LiveDiagnostics` mit dem C#-Frontend, `FIRE_SPARK_LANG=inproc`) ist mit dem C#-forge entfernt. Startet der Server nicht, gibt es keine
 Vervollständigung und keine Analyse beim Tippen. Gefunden wird forge wie alles, was spark von forge braucht (`fire.Tooling.Forge`: neben spark, `FIRE_FORGE`,
 sonst aus `native/forge` des Repositorys gebaut); die Prelude ist die von forge (`native/tables` neben ihm), nicht mehr ein Ordner, den spark schreibt.
-Die Prüfung eines ganzen Projekts (die Fehler der Dateien, die nicht offen sind) ist `diagnose` für jede Datei im Kontext des Plans
-(`LiveDiagnostics.AnalyzeProjectFiles`: die Fehler mit ihrer Datei), der Test-Explorer fragt `tests` und lässt laufen mit `forge test --report json`.
+Die Prüfung eines ganzen Projekts (die Fehler der Dateien, die nicht offen sind) ist im C#-spark noch `diagnose` für jede Datei im Kontext des Plans
+(`LiveDiagnostics.AnalyzeProjectFiles`: die Fehler mit ihrer Datei); `checkProject` (oben) ist der Weg für spark-fire, der Test-Explorer fragt `tests` und lässt laufen mit `forge test --report json`.
 
 Die Prüfungen ([FORGE_C.md](FORGE_C.md#forge-serve)): `FIRE_TESTS_ONLY=serve` (ServeTests: Entprellen, latest wins, `stale`, gemerkte
 Ergebnisse, Edits, `resync`, Projekt mit Overlay, Fehler des Protokolls, die Diagnosen von zehn Fällen und von fünf Lagen eines Projekts - seit M3

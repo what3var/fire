@@ -11,7 +11,8 @@ static bool fmExtensionIs(const char* path, const char* ext) {
 static bool fmIsUiMarkup(const char* path) { return fmExtensionIs(path, ".fxml"); }
 static bool fmIsBiscuit(const char* path) { return fmExtensionIs(path, ".biscuit"); }
 static bool fmIsDataModel(const char* path) { return fmExtensionIs(path, ".fdata"); }
-static bool fmIsGenerated(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path); }
+static bool fmIsGenerated(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path) || gxIsGeneratedFile(path); }   /* (and the generators of packages: tools/generate.c) */
+static bool fmIsBuiltinGenerated(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path); }
 
 static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sourceName);
 static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path);
@@ -20,6 +21,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path);
 static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     if (fmIsBiscuit(path)) return fmBiscuitGenerate(c, fc8FromU16(c, text, n), path);
     if (fmIsDataModel(path)) return fmDataGenerate(c, fc8FromU16(c, text, n), path);
+    if (!fmIsUiMarkup(path) && gxIsGeneratedFile(path)) return gxGenerateSource(c, path, text, n);
     return fmUiGenerateScript(c, fmParse(c, text, n), path);
 }
 

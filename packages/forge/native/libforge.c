@@ -1626,7 +1626,8 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
                 }
                 p++;
             }
-            fcListAdd(c, r, fcDiagNew(c, line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PREPROCESSOR, e->message), file, 0));
+            /* (a file of its own: the input of a generator of a package, tools/generate.c - its line) */
+            fcListAdd(c, r, fcDiagNew(c, line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PREPROCESSOR, e->message), e->file ? e->file : file, 0));
             break;
         }
         case FC_ERR_RESOLVE: {
@@ -2794,6 +2795,8 @@ static bool fcFileExists(const char* path) {
 static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int length, const char* basePath, FcU16* out);
 /* the markup generators (MarkupFiles in biscuitgenerator.c, after the frontend in forge.c) */
 static bool fmIsGenerated(const char* path);
+static bool fmIsBuiltinGenerated(const char* path);
+_Noreturn static void gxThrowInputError(FcCtx* c, const char* fullPath);   /* (tools/generate.c) */
 static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n);
 static const char* fmBaseNameOf(const char* path) {
     const char* last = path;
@@ -2828,6 +2831,7 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
             script = fmGenerateScript(c, fullPath, copy, n);
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_MARKUP) fcRethrow(c);
+            if (!fmIsBuiltinGenerated(fullPath)) gxThrowInputError(c, fullPath);   /* (a generator of a package: the error is the input's - its file and line) */
             fcPreError(c, fcFmt(c, "'%s': %s", fmBaseNameOf(fullPath), c->err.message));
         } FC_END_TRY;
         n = fcU16FromFc8(script, &generated);
@@ -24505,7 +24509,7 @@ static FcPkgImport* fcStoreFindKey(FcCtx* c, FcStore* store, const char* key) {
 static const char* const fcStandardBridges[] = { "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net",
     "process", "hash", "compression", "ai", "ai.agent", "ai.models", "assistant", "mcp", "tls", "http", "http.rpc", "http.pages", "data", "data.sqlite", "data.memory", "data.mysql",
     "data.sqlserver", "data.postgres", "http.data", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics",
-    "ui.docking", "ui.code", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script" };
+    "ui.docking", "ui.code", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator" };
 
 /* ---- the linker ---- */
 typedef struct FcLinker {
@@ -57202,6 +57206,11 @@ static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, 
     return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\n", fmUiGenerate(c, document, sourceName, true));
 }
 /* ---- (native/forge/fireuigenerator.c ends: native/forge/forge.c) ---- */
+/* the generators of packages (tools/generate.c, docs/spec/GENERATORS.md): where the built-in generators run, they run too */
+static bool gxIsGeneratedFile(const char* path);
+static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* text, int n);
+static bool gxConvertResource(FcCtx* c, const char* fullPath, const char* name);
+static FcList* gxSourcePatterns(FcCtx* c);
 /* ---- native/forge/biscuitgenerator.c ---- */
 /* native/forge/biscuitgenerator.c - port of src/fire.UI.Markup/BiscuitGenerator.cs (commit 7a594769): MarkupFiles (which generator a file
  * takes), BiscuitDocument and BiscuitGenerator - the schematic of a circuit (`.biscuit`: JSON, json.c) as ONE class that derives from
@@ -57216,7 +57225,8 @@ static bool fmExtensionIs(const char* path, const char* ext) {
 static bool fmIsUiMarkup(const char* path) { return fmExtensionIs(path, ".fxml"); }
 static bool fmIsBiscuit(const char* path) { return fmExtensionIs(path, ".biscuit"); }
 static bool fmIsDataModel(const char* path) { return fmExtensionIs(path, ".fdata"); }
-static bool fmIsGenerated(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path); }
+static bool fmIsGenerated(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path) || gxIsGeneratedFile(path); }   /* (and the generators of packages: tools/generate.c) */
+static bool fmIsBuiltinGenerated(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path); }
 
 static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sourceName);
 static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path);
@@ -57225,6 +57235,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path);
 static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     if (fmIsBiscuit(path)) return fmBiscuitGenerate(c, fc8FromU16(c, text, n), path);
     if (fmIsDataModel(path)) return fmDataGenerate(c, fc8FromU16(c, text, n), path);
+    if (!fmIsUiMarkup(path) && gxIsGeneratedFile(path)) return gxGenerateSource(c, path, text, n);
     return fmUiGenerateScript(c, fmParse(c, text, n), path);
 }
 
@@ -60954,7 +60965,7 @@ void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
     size_t n = 0;
     const uint8_t* data;
     MdResource* r;
-    if (!mdIsModelSource(fullPath)) return;
+    if (!mdIsModelSource(fullPath)) { gxConvertResource(c, fullPath, name); return; }   /* (a converter of a package: tools/generate.c) */
     data = mdConvertFile(c, fullPath, MD_FPS, &n, &type, &message);
     if (!data) {
         if (mdCaught(type)) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));
@@ -61046,6 +61057,230 @@ static int mdModelCommand(int argc, char** argv) {
 #ifndef _WIN32
 #include <fcntl.h>
 #endif
+/* ---- native/forge/project/generators.c ---- */
+/* native/forge/project/generators.c - the parts of a project file and of a package description that describe what a package adds to forge and to spark
+ * (docs/spec/GENERATORS.md, docs/ROADMAP_IDE.md "Beschreibung und Auffinden" and "Generatoren und der Build"): `generators` at the top level (the source
+ * generators and resource converters of the package, run by forge - tools/generate.c) and `spark` (editors, commands, new files, settings - read by spark,
+ * checked here). Both are kept as JSON values (json.c) where they are read (projectmodel.c, manifest.c) and written back as they were (fpk.c); this file
+ * reads the declarations and finds what is wrong with them. The same rules are in tools/ember/manifest.fire (GeneratorDeclaration, SparkDescription). */
+
+typedef struct GxDecl {
+    const char* className;    /* "Fsm.Generator" - as the class is named from outside its library */
+    FcList* files;            /* the patterns of the file names ("*.fsm") */
+    bool resource;            /* "output": "resource" (a converter); else "source" */
+    const char* extension;    /* "extension" (".f3d"; NULL: none) - what the output is */
+    const char* title;        /* NULL: none */
+    const char* import;       /* "import": the import of the package that has the class (NULL: the package's first / the project's own) */
+    const FjValue* options;   /* "options": an object (NULL: none) */
+    /* where it comes from (tools/generate.c fills these) */
+    const char* package;      /* the package or project name */
+    const char* dir;          /* the folder of the package or project */
+    const char* projectFile;  /* a project library: its .fireproj; NULL: an installed package */
+} GxDecl;
+
+static bool gxIEq(const char* a, const char* b) {
+    for (;; a++, b++) {
+        int x = (unsigned char)*a, y = (unsigned char)*b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y) return false;
+        if (!x) return true;
+    }
+}
+static const FjValue* gxProp(const FjValue* o, const char* name) {
+    int i;
+    if (!o || o->kind != FJK_OBJECT) return NULL;
+    for (i = o->names->count - 1; i >= 0; i--) if (gxIEq((const char*)o->names->items[i], name)) return (const FjValue*)o->items->items[i];
+    return NULL;
+}
+static const char* gxStr(const FjValue* o, const char* name) { const FjValue* v = gxProp(o, name); return v && v->kind == FJK_STRING ? v->text : NULL; }
+static bool gxBlank(const char* s) { if (!s) return true; for (; *s; s++) if (*s != ' ' && *s != '\t') return false; return true; }
+/* "Fsm.Generator": names of letters, digits and '_' (not starting with a digit), joined by dots */
+static bool gxIsClassName(const char* s) {
+    const char* p = s;
+    if (!s || !*s) return false;
+    for (;;) {
+        if (!(isalpha((unsigned char)*p) || *p == '_')) return false;
+        p++;
+        while (isalnum((unsigned char)*p) || *p == '_') p++;
+        if (!*p) return true;
+        if (*p != '.') return false;
+        p++;
+    }
+}
+/* a file name matches a pattern: `*` any run of characters, `?` one, without regard to case (ASCII) */
+static bool gxGlob(const char* p, const char* s) {
+    for (; *p; p++, s++) {
+        if (*p == '*') {
+            const char* at;
+            for (at = s;; at++) { if (gxGlob(p + 1, at)) return true; if (!*at) return false; }
+        }
+        if (!*s) return false;
+        if (*p != '?' && tolower((unsigned char)*p) != tolower((unsigned char)*s)) return false;
+    }
+    return !*s;
+}
+static const char* gxFileNameOf(const char* path) {
+    const char* last = path;
+    const char* p;
+    for (p = path; *p; p++) if (*p == '/' || *p == '\\') last = p + 1;
+    return last;
+}
+static bool gxDeclTakes(const GxDecl* d, const char* path) {
+    const char* name = gxFileNameOf(path);
+    int i;
+    for (i = 0; i < d->files->count; i++) if (gxGlob((const char*)d->files->items[i], name)) return true;
+    return false;
+}
+
+/* the declarations of `generators` (an array; NULL: none); `problems` (or NULL) gets what is wrong - an entry that is wrong is left out */
+static FcList* gxParseDecls(FcCtx* c, const FjValue* v, const char* where, FcList* problems) {
+    FcList* out = fcListNew(c);
+    int i, k;
+    if (!v || v->kind == FJK_NULL) return out;
+    if (v->kind != FJK_ARRAY) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'generators' must be a list of declarations.", where)); return out; }
+    for (i = 0; i < v->items->count; i++) {
+        const FjValue* e = (const FjValue*)v->items->items[i];
+        const char* at = fcFmt(c, "%sgenerators[%d]: ", where, i);
+        GxDecl* d;
+        const FjValue* files;
+        const char* output;
+        bool ok = true;
+        if (e->kind != FJK_OBJECT) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%sa declaration is an object ({\"files\": [...], \"class\": \"...\"}).", at)); continue; }
+        d = (GxDecl*)fcAlloc(c, sizeof *d);
+        d->className = gxStr(e, "class");
+        d->files = fcListNew(c);
+        d->extension = gxStr(e, "extension");
+        d->title = gxStr(e, "title");
+        d->import = gxStr(e, "import");
+        output = gxStr(e, "output");
+        if (!gxIsClassName(d->className)) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'class' must name the class of the generator ('Fsm.Generator').", at)); ok = false; }
+        files = gxProp(e, "files");
+        if (files && files->kind == FJK_ARRAY)
+            for (k = 0; k < files->items->count; k++) {
+                const FjValue* f = (const FjValue*)files->items->items[k];
+                if (f->kind != FJK_STRING || gxBlank(f->text) || strchr(f->text, '/') || strchr(f->text, '\\')) {
+                    if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%sa pattern of 'files' is a file name with * and ? ('*.fsm').", at));
+                    ok = false;
+                } else fcListAdd(c, d->files, (void*)f->text);
+            }
+        if (d->files->count == 0) { if (problems && ok) fcListAdd(c, problems, (void*)fcFmt(c, "%s'files' needs at least one pattern ('*.fsm').", at)); ok = false; }
+        if (output && !gxIEq(output, "source") && !gxIEq(output, "resource")) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'output' is '%s' (source or resource).", at, output)); ok = false; }
+        d->resource = output && gxIEq(output, "resource");
+        if (d->extension && d->extension[0] != '.') { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'extension' starts with a dot ('.f3d').", at)); ok = false; }
+        if (d->import && !gxIsClassName(d->import)) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'import' is not an import name.", at)); ok = false; }
+        d->options = gxProp(e, "options");
+        if (d->options && d->options->kind == FJK_NULL) d->options = NULL;
+        if (d->options) {
+            if (d->options->kind != FJK_OBJECT) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'options' is an object of texts, numbers and true/false.", at)); ok = false; }
+            else for (k = 0; k < d->options->items->count; k++) {
+                FjKind kind = ((const FjValue*)d->options->items->items[k])->kind;
+                if (kind == FJK_OBJECT || kind == FJK_ARRAY || kind == FJK_NULL) {
+                    if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%sthe option '%s' is a text, a number or true/false.", at, (const char*)d->options->names->items[k]));
+                    ok = false;
+                }
+            }
+        }
+        for (k = 0; k < out->count && ok; k++) {
+            const GxDecl* o = (const GxDecl*)out->items[k];
+            int a, b;
+            for (a = 0; a < o->files->count; a++) for (b = 0; b < d->files->count; b++)
+                if (gxIEq((const char*)o->files->items[a], (const char*)d->files->items[b]) && problems)
+                    fcListAdd(c, problems, (void*)fcFmt(c, "%sthe pattern '%s' is taken by '%s' already.", at, (const char*)d->files->items[b], o->className));
+        }
+        if (ok) fcListAdd(c, out, d);
+    }
+    return out;
+}
+/* an option as text (a number as written, true/false) */
+static const char* gxOptionText(const FjValue* v) {
+    switch (v->kind) {
+        case FJK_STRING: case FJK_NUMBER: return v->text;
+        case FJK_TRUE: return "true";
+        case FJK_FALSE: return "false";
+        default: return "";
+    }
+}
+
+/* ---- `spark`: what spark reads without loading code (docs/ROADMAP_IDE.md "Beschreibung und Auffinden") ---- */
+typedef bool (*GxExists)(void* state, const char* path);
+static void gxSparkList(FcCtx* c, const FjValue* spark, const char* name, const char* const* required, const char* idKey, FcList* problems, void (*more)(FcCtx*, const FjValue*, const char*, FcList*, GxExists, void*), GxExists exists, void* state) {
+    const FjValue* v = gxProp(spark, name);
+    FcDict* ids = fcDictNew(c, FC_KEY_STR);
+    int i, k;
+    if (!v || v->kind == FJK_NULL) return;
+    if (v->kind != FJK_ARRAY) { fcListAdd(c, problems, (void*)fcFmt(c, "spark.%s must be a list.", name)); return; }
+    for (i = 0; i < v->items->count; i++) {
+        const FjValue* e = (const FjValue*)v->items->items[i];
+        const char* at = fcFmt(c, "spark.%s[%d]: ", name, i);
+        if (e->kind != FJK_OBJECT) { fcListAdd(c, problems, (void*)fcFmt(c, "%san entry is an object.", at)); continue; }
+        for (k = 0; required[k]; k++) if (gxBlank(gxStr(e, required[k]))) fcListAdd(c, problems, (void*)fcFmt(c, "%s'%s' is missing.", at, required[k]));
+        if (idKey && !gxBlank(gxStr(e, idKey)) && !fcSetAdd(ids, fcAsciiLower(c, gxStr(e, idKey)))) fcListAdd(c, problems, (void*)fcFmt(c, "%sthe id '%s' is used twice.", at, gxStr(e, idKey)));
+        if (more) more(c, e, at, problems, exists, state);
+    }
+}
+static void gxSparkEditor(FcCtx* c, const FjValue* e, const char* at, FcList* problems, GxExists exists, void* state) {
+    const FjValue* files = gxProp(e, "files");
+    const char* priority = gxStr(e, "priority");
+    int k;
+    (void)exists; (void)state;
+    if (!gxBlank(gxStr(e, "class")) && !gxIsClassName(gxStr(e, "class"))) fcListAdd(c, problems, (void*)fcFmt(c, "%s'class' must name a class ('Pixel.EditorFactory').", at));
+    if (!files || files->kind != FJK_ARRAY || files->items->count == 0) fcListAdd(c, problems, (void*)fcFmt(c, "%s'files' needs at least one pattern ('*.png').", at));
+    else for (k = 0; k < files->items->count; k++) if (((const FjValue*)files->items->items[k])->kind != FJK_STRING) fcListAdd(c, problems, (void*)fcFmt(c, "%sa pattern of 'files' is a text.", at));
+    if (priority && !gxIEq(priority, "default") && !gxIEq(priority, "option")) fcListAdd(c, problems, (void*)fcFmt(c, "%s'priority' is '%s' (default or option).", at, priority));
+}
+static void gxSparkNewFile(FcCtx* c, const FjValue* e, const char* at, FcList* problems, GxExists exists, void* state) {
+    const char* t = gxStr(e, "template");
+    if (t && (t[0] == '/' || strstr(t, ".."))) fcListAdd(c, problems, (void*)fcFmt(c, "%s'template' is a path in the package ('templates/image.png').", at));
+    else if (t && exists && !exists(state, t)) fcListAdd(c, problems, (void*)fcFmt(c, "%sthe template '%s' does not exist.", at, t));
+}
+static void gxSparkSetting(FcCtx* c, const FjValue* e, const char* at, FcList* problems, GxExists exists, void* state) {
+    static const char* const types[] = { "bool", "int", "float", "string", "choice", NULL };
+    const char* type = gxStr(e, "type");
+    const FjValue* def = gxProp(e, "default");
+    int k;
+    bool known = false;
+    (void)exists; (void)state;
+    if (!type) return;
+    for (k = 0; types[k]; k++) if (gxIEq(type, types[k])) known = true;
+    if (!known) { fcListAdd(c, problems, (void*)fcFmt(c, "%s'type' is '%s' (bool, int, float, string or choice).", at, type)); return; }
+    if (gxIEq(type, "choice")) {
+        const FjValue* ch = gxProp(e, "choices");
+        if (!ch || ch->kind != FJK_ARRAY || ch->items->count == 0) fcListAdd(c, problems, (void*)fcFmt(c, "%sa choice needs 'choices'.", at));
+    }
+    if (def && def->kind != FJK_NULL) {
+        bool fits = gxIEq(type, "bool") ? (def->kind == FJK_TRUE || def->kind == FJK_FALSE)
+                  : gxIEq(type, "int") || gxIEq(type, "float") ? def->kind == FJK_NUMBER : def->kind == FJK_STRING;
+        if (fits && gxIEq(type, "int") && (strchr(def->text, '.') || strchr(def->text, 'e') || strchr(def->text, 'E'))) fits = false;
+        if (!fits) fcListAdd(c, problems, (void*)fcFmt(c, "%s'default' is no %s.", at, type));
+    }
+}
+/* the problems of `spark` (NULL: none); `exists` (or NULL: not checked) says whether a file of the package exists */
+static void gxSparkValidate(FcCtx* c, const FjValue* spark, FcList* problems, GxExists exists, void* state) {
+    static const char* const editor[] = { "id", "class", NULL };
+    static const char* const command[] = { "id", "title", NULL };
+    static const char* const newFile[] = { "title", "template", NULL };
+    static const char* const setting[] = { "id", "type", "title", NULL };
+    const char* api;
+    const FjValue* g;
+    const char* p;
+    if (!spark || spark->kind == FJK_NULL) return;
+    if (spark->kind != FJK_OBJECT) { fcListAdd(c, problems, (void*)"'spark' must be an object ({\"api\": \"1\", \"editors\": [...], ...})."); return; }
+    api = gxStr(spark, "api");
+    if (!api) fcListAdd(c, problems, (void*)"spark.api is missing (the main version of spark.api the extension is written against: \"1\").");
+    else {
+        for (p = api; *p && isdigit((unsigned char)*p); p++) {}
+        if (!*api || *p) fcListAdd(c, problems, (void*)fcFmt(c, "spark.api is '%s' (a main version: \"1\").", api));
+    }
+    gxSparkList(c, spark, "editors", editor, "id", problems, gxSparkEditor, exists, state);
+    gxSparkList(c, spark, "commands", command, "id", problems, NULL, exists, state);
+    gxSparkList(c, spark, "newFiles", newFile, NULL, problems, gxSparkNewFile, exists, state);
+    gxSparkList(c, spark, "settings", setting, "id", problems, gxSparkSetting, exists, state);
+    g = gxProp(spark, "generators");
+    if (g && g->kind == FJK_ARRAY && g->items->count > 0) fcListAdd(c, problems, (void*)"spark.generators is not read: declare the generators at the top level ('generators'), forge runs them.");
+}
+
+/* ---- (native/forge/project/generators.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/projectmodel.c ---- */
 /* native/forge/project/projectmodel.c - the model of projects and solutions (Phase D 3, commit de45e7e4): src/fire.Project/FireProject.cs (FireProject,
  * ProjectReference, ProjectNative, OutputType, ImportName, DeriveImportName, Validate), FireSolution.cs, ProjectSettings.cs (Merge, WithAbsolutePaths,
@@ -61084,6 +61319,7 @@ typedef struct PjProject {
     PjSettings* settings; PjNative* native; bool standard; FcList* drivers; const char* notes; int serializable /* -1 */;
     FcList* buildActionKeys; FcList* buildActionValues;   /* NULL: none (a Dictionary<string, string> in the order of the file) */
     PjPublish* publish; FcList* includedDirectories; FcList* excludedDirectories; int syncGitignore /* -1 */;
+    const FjValue* generators; const FjValue* spark;   /* (`generators` and `spark` as they were read: project/generators.c; NULL: none) */
     const char* filePath; const char* directory;
 } PjProject;
 
@@ -61561,10 +61797,10 @@ static bool pjIsSourceFile(FcCtx* c, const char* path) {
     const char* ext = pjExtension(c, path);
     size_t i;
     for (i = 0; i < sizeof pjSourceExtensions / sizeof pjSourceExtensions[0]; i++) if (pjIEq(ext, pjSourceExtensions[i])) return true;
-    return false;
+    return gxIsGeneratedFile(path);   /* (a file a generator of a package makes source of: tools/generate.c) */
 }
 /* MarkupFiles.IsGenerated: .fxml, .biscuit, .fdata */
-static bool pjIsMarkupFile(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path); }
+static bool pjIsMarkupFile(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path) || gxIsGeneratedFile(path); }   /* (and those of the generators of packages) */
 
 /* FireProject.Parse + Load */
 static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
@@ -61656,6 +61892,8 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->includedDirectories = pjStrList(&j, root, "includedDirectories", "$");
     p->excludedDirectories = pjStrList(&j, root, "excludedDirectories", "$");
     p->syncGitignore = pjBool(&j, root, "syncGitignore", "$", -1);
+    if ((v = pjProp(root, "generators")) != NULL && v->kind != FJK_NULL) p->generators = v;
+    if ((v = pjProp(root, "spark")) != NULL && v->kind != FJK_NULL) p->spark = v;
     (void)full;
     return p;
 }
@@ -61725,6 +61963,16 @@ static bool pjIsReservedImport(const char* s) {
     return false;
 }
 /* FireProject.Validate */
+/* (gxSparkValidate: a file of the project) */
+static bool pjExistsBelow(void* dir, const char* rel) {
+    FcCtx t;
+    bool r;
+    if (!dir) return true;
+    fcCtxInit(&t);
+    r = nbFileExists(nbCombine(&t, (const char*)dir, rel));
+    fcCtxFree(&t);
+    return r;
+}
 static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
     FcList* problems = fcListNew(c);
     int i;
@@ -61747,6 +61995,12 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
         const PjReference* r = (const PjReference*)p->references->items[i];
         if (pjRefIsProject(r) == (r->package && *r->package)) fcListAdd(c, problems, (void*)"A reference names either a 'project' or a 'package'.");
     }
+    /* what the project adds to forge and spark (project/generators.c): generators are classes of a library */
+    if (p->generators) {
+        FcList* decls = gxParseDecls(c, p->generators, "", problems);
+        if (decls->count > 0 && p->type != PJ_LIBRARY) fcListAdd(c, problems, (void*)"'generators' belong to a library: a program has no classes others can run.");
+    }
+    if (p->spark) gxSparkValidate(c, p->spark, problems, pjExistsBelow, (void*)p->directory);
     return problems;
 }
 
@@ -61793,6 +62047,7 @@ static const char* pjProgramPath(FcCtx* c, const char* projectDirectory, const c
     return nbCombine(c, pjOutputFolder(c, projectDirectory, target, mode), fcFmt(c, "%s%s", pjReplaceChar(c, projectName, '/', '_'), extension));
 }
 /* ---- (native/forge/project/projectmodel.c ends: native/forge/forge.c) ---- */
+static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the generators of a library project, when it is loaded) */
 /* ---- native/forge/project/projectfiles.c ---- */
 /* native/forge/project/projectfiles.c - which files a project consists of (Phase D 3, commit de45e7e4): src/fire.Project/ProjectFiles.cs (PatternToRegex,
  * Walk, Resolve, Folders, ContentFiles, Expand, Relative - not HiddenEntries, which only the explorer of spark shows), ProjectFolders.cs (ProjectFolderMap
@@ -62274,7 +62529,12 @@ static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bo
     int i, k;
     const char* dir = p->directory;
     if (!dir) return result;
-    if (patterns->count == 0) { patterns = fcListNew(c); fcListAdd(c, patterns, (void*)pjDefaultFiles[0]); }
+    if (patterns->count == 0) {
+        FcList* more = gxSourcePatterns(c);   /* (the files the generators of packages make source of - every *.fsm below the project: tools/generate.c) */
+        patterns = fcListNew(c);
+        fcListAdd(c, patterns, (void*)pjDefaultFiles[0]);
+        for (i = 0; i < more->count; i++) fcListAdd(c, patterns, (void*)fcFmt(c, "**/%s", (const char*)more->items[i]));
+    }
     for (i = 0; i < p->exclude->count; i++) fcListAdd(c, excludes, pgCompileGlob(c, (const char*)p->exclude->items[i]));
     for (i = 0; i < patterns->count; i++) {
         const char* entry = (const char*)patterns->items[i];
@@ -62398,6 +62658,7 @@ typedef struct PkImport {
 typedef struct PkManifest {
     int format; const char* name; const char* version; const char* author; const char* description; const char* license; const char* homepage;
     FcList* dependencies; FcList* imports /* PkImport* */; const char* templates; FcList* documents /* NULL: none */;
+    const FjValue* generators; const FjValue* spark;   /* (`generators`, `spark` at the top level: project/generators.c; NULL: none - written only when there are some) */
 } PkManifest;
 
 static FgSrcList* pkSrcListNew(FcCtx* c) { FgSrcList* l = (FgSrcList*)fcAlloc(c, sizeof *l); l->files = fcListNew(c); l->orders = fcListNew(c); return l; }
@@ -62466,6 +62727,24 @@ static void pkWStr(PkW* w, const char* s) { pkWBefore(w, false); fjEscape(&w->b,
 static void pkWInt(PkW* w, int n) { pkWBefore(w, false); fcBufFmt(&w->b, "%d", n); }
 static void pkWBool(PkW* w, bool v) { pkWBefore(w, false); fcBufStr(&w->b, v ? "true" : "false"); }
 static void pkWRaw(PkW* w, const char* raw) { pkWBefore(w, true); fcBufStr(&w->b, raw); }
+/* a JSON value as it was read (`generators`, `spark`), indented like the rest */
+static void pkWValue(PkW* w, const FjValue* v) {
+    int i;
+    switch (v->kind) {
+        case FJK_OBJECT:
+            pkWStart(w, '{');
+            for (i = 0; i < v->items->count; i++) { pkWName(w, (const char*)v->names->items[i]); pkWValue(w, (const FjValue*)v->items->items[i]); }
+            pkWEnd(w, '}');
+            return;
+        case FJK_ARRAY:
+            pkWStart(w, '[');
+            for (i = 0; i < v->items->count; i++) pkWValue(w, (const FjValue*)v->items->items[i]);
+            pkWEnd(w, ']');
+            return;
+        case FJK_STRING: pkWStr(w, v->text); return;
+        default: pkWBefore(w, false); fcBufStr(&w->b, v->kind == FJK_NUMBER ? v->text : v->kind == FJK_TRUE ? "true" : v->kind == FJK_FALSE ? "false" : "null"); return;
+    }
+}
 static void pkWStrList(PkW* w, const FcList* l) {
     int i;
     pkWStart(w, '[');
@@ -62574,6 +62853,8 @@ static const char* pkManifestToJson(FcCtx* c, const PkManifest* m) {
     pkWEnd(&w, ']');
     if (m->templates) { pkWName(&w, "templates"); pkWStr(&w, m->templates); }
     if (m->documents) { pkWName(&w, "documents"); pkWStrList(&w, m->documents); }
+    if (m->generators) { pkWName(&w, "generators"); pkWValue(&w, m->generators); }
+    if (m->spark) { pkWName(&w, "spark"); pkWValue(&w, m->spark); }
     pkWEnd(&w, '}');
     return fcBufDone(c, &w.b);
 }
@@ -62737,6 +63018,8 @@ static PkManifest* pkManifestParse(FcCtx* c, const char* json) {
         }
     m->templates = pkStr(c, root, "templates", NULL);
     m->documents = pkStrList(c, root, "documents", true);
+    if ((x = fjProp(root, "generators")) != NULL && x->kind != FJK_NULL) m->generators = x;
+    if ((x = fjProp(root, "spark")) != NULL && x->kind != FJK_NULL) m->spark = x;
     return m;
 }
 
@@ -62825,6 +63108,17 @@ static FcList* pkValidate(FcCtx* c, const PkManifest* m, PkExists exists, void* 
             if (pjIsWhite(d)) fcListAdd(c, problems, (void*)"'documents' has an empty entry.");
             else if (exists && !exists(state, d)) fcListAdd(c, problems, (void*)fcFmt(c, "The document '%s' does not exist.", d));
         }
+    /* what the package adds to forge and spark (project/generators.c) */
+    if (m->generators) {
+        FcList* decls = gxParseDecls(c, m->generators, "", problems);
+        for (i = 0; i < decls->count; i++) {
+            const GxDecl* d = (const GxDecl*)decls->items[i];
+            bool found = !d->import;
+            for (k = 0; k < m->imports->count && !found; k++) if (pjIEq(((const PkImport*)m->imports->items[k])->name, d->import)) found = true;
+            if (!found) fcListAdd(c, problems, (void*)fcFmt(c, "generators: the import '%s' of '%s' is not one of the package.", d->import, d->className));
+        }
+    }
+    if (m->spark) gxSparkValidate(c, m->spark, problems, NULL, NULL);   /* (its files are checked with the project: the forge file of a pack lies elsewhere) */
     return problems;
 }
 /* PackageManifest.IsDocumentName */
@@ -62942,6 +63236,28 @@ static FcList* pjBuildContentFiles(FcCtx* c, const PjLoaded* l) {
 }
 static FC_LATER bool pjLoadedContains(FcCtx* c, const PjLoaded* l, const char* path) { return fcDictHas(l->fileSet, pjFull(c, path, ".")); }
 
+/* the generators of the libraries a project references (over other libraries): their project files are read, not loaded into the workspace */
+static void pjRegisterReferencedGenerators(PjWorkspace* w, const PjProject* p, int depth) {
+    FcCtx* c = w->c;
+    int i;
+    if (depth > 16) return;
+    for (i = 0; i < p->references->count; i++) {
+        const PjReference* r = (const PjReference*)p->references->items[i];
+        const char* path;
+        PjProject* volatile target = NULL;
+        if (!pjRefIsProject(r)) continue;
+        path = pjFull(c, pjReplaceChar(c, r->project, '\\', '/'), p->directory);
+        if (fcDictHas(w->byPath, path) || !nbFileExists(path)) continue;
+        FC_TRY(c) {
+            target = pjProjectLoad(c, path);
+        } FC_CATCH(c) {
+            if (c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
+        } FC_END_TRY;
+        if (!target) continue;
+        gxRegisterProject(target);
+        pjRegisterReferencedGenerators(w, target, depth + 1);
+    }
+}
 static PjLoaded* pjLoadProject(PjWorkspace* w, const char* path, bool inSolution) {
     FcCtx* c = w->c;
     const char* full = pjFull(c, path, ".");
@@ -62950,6 +63266,9 @@ static PjLoaded* pjLoadProject(PjWorkspace* w, const char* path, bool inSolution
     l = (PjLoaded*)fcAlloc(c, sizeof *l);
     l->project = pjProjectLoad(c, full);
     l->inSolution = inSolution;
+    /* its generators and those of the libraries it references (tools/generate.c) are known before its files are: they decide which files are sources */
+    gxRegisterProject(l->project);
+    pjRegisterReferencedGenerators(w, l->project, 0);
     pjRefresh(c, l);
     fcDictPut(w->byPath, full, l);
     fcListAdd(c, w->all, l);
@@ -63229,6 +63548,7 @@ static PjSettings* pjMergeSettings(FcCtx* c, const PjLoaded* p, const PjWorkspac
     return pjSettingsMerge(c, own, shared);
 }
 /* TryReadSource: the text (a markup file: the script generated from it) */
+static bool pjPlanNoGenerate;   /* (`forge plan --json`, project/plan.c: the plan names the sources and does not generate them) */
 static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* projectName, FcList* errors, const char* prefix) {
     FcU16 t = {0};
     PjSource* volatile s = NULL;
@@ -63239,7 +63559,7 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
     FC_TRY(c) {
         PjSource* x = (PjSource*)fcAlloc(c, sizeof *x);
         x->path = path;
-        x->text = pjIsMarkupFile(path) ? fmGenerateScript(c, path, t.p, t.len) : fc8FromU16(c, t.p, t.len);
+        x->text = pjIsMarkupFile(path) ? (pjPlanNoGenerate ? "" : fmGenerateScript(c, path, t.p, t.len)) : fc8FromU16(c, t.p, t.len);
         x->projectName = projectName;
         s = x;
     } FC_CATCH(c) {
@@ -65962,6 +66282,8 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         for (i = 0; i < files->count; i++) if (pkIsDocumentName(c, (const char*)files->items[i])) fcListAdd(c, documents, (void*)nbCombine(c, project->project->directory, (const char*)files->items[i]));
         if (documents->count > 1) qsort(documents->items, (size_t)documents->count, sizeof(void*), pkCmpOrdinalQ);
         if (documents->count > 0) manifest->documents = documents;
+        manifest->generators = project->project->generators;   /* (project/generators.c: what the package adds to forge and spark) */
+        manifest->spark = project->project->spark;
         forge = nbCombine(c, workDir, "package.json");
         nbWriteText(c, forge, pkManifestToJson(c, manifest));
         result = pkForge(c, forge, outDir);
@@ -67341,6 +67663,339 @@ static FcLinked* pjLinkProjectFile(FcCtx* c, const char* path, const char* prelu
     return pjLink(c, &in, NULL);
 }
 /* ---- (native/forge/project/cli.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/project/plan.c ---- */
+/* native/forge/project/plan.c - `forge plan --json <project|solution> [--relative]` (docs/spec/PLAN_JSON.md, docs/ROADMAP_IDE.md I5/E11): the model of a project
+ * or solution as forge computes it - the projects, their references, files, build actions, settings, libraries with their import names, the build order,
+ * the natives, the generators and the start project - so that a client (spark) needs no project model of its own. It is the same computation as `build`
+ * (workspace.c: pjWorkspaceOpen, pjPlanCreate) and as `projectplan` (cli.c, the measure of the model as text); only the sources are not generated (a plan
+ * reads which files there are, it does not run generators: pjPlanNoGenerate). Paths are absolute, with `--relative` relative to the folder of the file. */
+
+typedef struct PnOut { FcCtx* c; PkW w; const char* root; } PnOut;
+static const char* pnPath(PnOut* o, const char* path) {
+    if (!path) return NULL;
+    path = pjFull(o->c, path, ".");
+    return o->root ? pjRelative(o->c, o->root, path) : path;
+}
+static void pnStr(PnOut* o, const char* name, const char* value) { pkWName(&o->w, name); if (value) pkWStr(&o->w, value); else pkWRaw(&o->w, "null"); }
+static void pnPathProp(PnOut* o, const char* name, const char* path) { pnStr(o, name, pnPath(o, path)); }
+static void pnBool(PnOut* o, const char* name, bool v) { pkWName(&o->w, name); pkWBool(&o->w, v); }
+static void pnPaths(PnOut* o, const char* name, const FcList* paths) {
+    int i;
+    pkWName(&o->w, name);
+    pkWStart(&o->w, '[');
+    for (i = 0; paths && i < paths->count; i++) pkWStr(&o->w, pnPath(o, (const char*)paths->items[i]));
+    pkWEnd(&o->w, ']');
+}
+static void pnStrs(PnOut* o, const char* name, const FcList* l) { pkWName(&o->w, name); pkWStrList(&o->w, l); }
+
+/* the settings as they are set (merged: the project's over the solution's) */
+static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
+    PkW* w = &o->w;
+    pkWName(w, name);
+    if (!s) { pkWRaw(w, "null"); return; }
+    pkWStart(w, '{');
+#define PN_S(key, v) if (v) pnStr(o, key, v)
+#define PN_I(key, v) if ((v) != FC_NULL_INT) { pkWName(w, key); pkWInt(w, v); }
+    PN_S("subsystem", s->subsystem); PN_S("mode", s->mode); PN_I("floatWidth", s->floatWidth); PN_I("intWidth", s->intWidth);
+    PN_S("name", s->name); PN_S("codename", s->codename); PN_S("description", s->description); PN_S("author", s->author); PN_S("license", s->license);
+    PN_S("comments", s->comments);
+    if (s->icon) pnPathProp(o, "icon", s->icon);
+    PN_S("version", s->version); PN_S("fileVersion", s->fileVersion);
+    if (s->defines) pnStrs(o, "defines", s->defines);
+    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("stripping", s->stripping);
+    PN_S("optimize", s->optimize);
+    if (s->output) pnPathProp(o, "output", s->output);
+    PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace);
+    if (s->arguments) pnStrs(o, "arguments", s->arguments);
+    PN_S("port", s->port); PN_I("baud", s->baud);
+#undef PN_S
+#undef PN_I
+    pkWEnd(w, '}');
+}
+static void pnNative(PnOut* o, const char* name, const PjNativePart* part) {
+    PkW* w = &o->w;
+    const PkNative* n;
+    int i;
+    pkWName(w, name);
+    if (!part) { pkWRaw(w, "null"); return; }
+    n = part->native;
+    pkWStart(w, '{');
+    pnStr(o, "import", part->importName);
+    pnStr(o, "project", part->projectName);
+    pnPathProp(o, "projectFile", part->projectFile);
+    pnStr(o, "language", n->m.language ? n->m.language : "c++");
+    pnPaths(o, "sources", n->m.sources->files);
+    pkWName(w, "platformSources");
+    pkWStart(w, '{');
+    for (i = 0; i < n->m.platformSources->count; i++) { const FgKeyed* k = (const FgKeyed*)n->m.platformSources->items[i]; pnPaths(o, k->key, ((const FgSrcList*)k->value)->files); }
+    pkWEnd(w, '}');
+    pnStrs(o, "platforms", n->m.platforms);
+    pnPaths(o, "headers", n->m.headers);
+    pnPaths(o, "units", n->m.units);
+    pkWName(w, "functions");
+    pkWStart(w, '[');
+    for (i = 0; i < n->m.functions->count; i++) {
+        const FgPkgFn* fn = (const FgPkgFn*)n->m.functions->items[i];
+        pkWStart(w, '{');
+        pnStr(o, "name", fn->name);
+        pkWName(w, "arguments"); pkWInt(w, fn->arguments);
+        pnStr(o, n->m.isC ? "c" : "cpp", fgPkgFnSymbol(fn));
+        if (fn->returns) pnStr(o, "returns", fn->returns);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+    pkWName(w, "linkLibraries");
+    pkWStart(w, '{');
+    for (i = 0; i < n->m.linkLibraries->count; i++) { const FgKeyed* k = (const FgKeyed*)n->m.linkLibraries->items[i]; pnStrs(o, k->key, (const FcList*)k->value); }
+    pkWEnd(w, '}');
+    pkWEnd(w, '}');
+}
+static const char* gxGeneratorOf(FcCtx* c, const char* path);   /* (tools/generate.c: which generator makes the source of a file; NULL: none) */
+static void pnSources(PnOut* o, const char* name, const FcList* sources) {
+    PkW* w = &o->w;
+    int i;
+    pkWName(w, name);
+    pkWStart(w, '[');
+    for (i = 0; i < sources->count; i++) {
+        const PjSource* s = (const PjSource*)sources->items[i];
+        const char* g = gxGeneratorOf(o->c, s->path);
+        pkWStart(w, '{');
+        pnPathProp(o, "path", s->path);
+        pnStr(o, "generator", g);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+}
+static void pnReferences(PnOut* o, PjWorkspace* ws, const PjLoaded* p) {
+    PkW* w = &o->w;
+    FcCtx* c = o->c;
+    int i;
+    pkWName(w, "references");
+    pkWStart(w, '[');
+    for (i = 0; i < p->project->references->count; i++) {
+        const PjReference* r = (const PjReference*)p->project->references->items[i];
+        pkWStart(w, '{');
+        if (pjRefIsProject(r)) {
+            const char* full = pjFull(c, pjReplaceChar(c, r->project, '\\', '/'), p->project->directory);
+            PjLoaded* target = (PjLoaded*)fcDictGet(ws->byPath, full);
+            pnStr(o, "project", r->project);
+            pnPathProp(o, "path", full);
+            pnStr(o, "name", target ? target->project->name : NULL);
+            pnStr(o, "import", target ? pjImportName(c, target->project) : NULL);
+            pnBool(o, "exists", nbFileExists(full));
+        } else {
+            pnStr(o, "package", r->package);
+            pnStr(o, "version", r->version);
+        }
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+}
+static void pnGenerators(PnOut* o, const char* name, const FjValue* v) { pkWName(&o->w, name); if (v) pkWValue(&o->w, v); else pkWRaw(&o->w, "null"); }
+
+static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
+    FcCtx* c = o->c;
+    PkW* w = &o->w;
+    PjPlan* volatile plan = NULL;
+    const char* volatile planException = NULL;
+    int i;
+    pkWStart(w, '{');
+    pnStr(o, "name", p->project->name);
+    pnPathProp(o, "path", p->project->filePath);
+    pnPathProp(o, "directory", p->project->directory);
+    pnStr(o, "type", p->project->type == PJ_LIBRARY ? "library" : "exe");
+    pnStr(o, "import", pjImportName(c, p->project));
+    pnStr(o, "namespace", p->project->type == PJ_LIBRARY && !p->project->standard ? pjImportName(c, p->project) : NULL);
+    pnBool(o, "standard", p->project->standard);
+    pnBool(o, "inSolution", p->inSolution);
+    pnStr(o, "entry", p->project->entry);
+    pnStrs(o, "problems", p->problems);
+    pnReferences(o, ws, p);
+    pnPaths(o, "files", p->files);
+    pnPaths(o, "testFiles", p->testFiles);
+    pnPaths(o, "contentFiles", p->contentFiles);
+    pnPaths(o, "ignoredFiles", p->ignoredFiles);
+    pkWName(w, "copyFiles");
+    pkWStart(w, '[');
+    for (i = 0; i < p->copyFiles->count; i++) {
+        const PjCopyItem* item = (const PjCopyItem*)p->copyFiles->items[i];
+        pkWStart(w, '{');
+        pnPathProp(o, "path", item->source);
+        pnStr(o, "target", item->relativePath);
+        pnBool(o, "always", item->always);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+    pkWName(w, "buildActions");
+    pkWStart(w, '{');
+    for (i = 0; p->project->buildActionKeys && i < p->project->buildActionKeys->count; i++)
+        pnStr(o, (const char*)p->project->buildActionKeys->items[i], (const char*)p->project->buildActionValues->items[i]);
+    pkWEnd(w, '}');
+    pkWName(w, "folders");
+    pkWStart(w, '[');
+    for (i = 0; i < p->folderMap->order->count; i++) {
+        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(p->folderMap->folders, p->folderMap->order->items[i]);
+        if (!f) continue;
+        pkWStart(w, '{');
+        pnStr(o, "path", f->path);
+        pnStr(o, "state", pjFolderStates[f->state]);
+        pnStr(o, "reason", pjFolderReasons[f->reason]);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+    pnSettings(o, "ownSettings", p->project->settings);
+    pnGenerators(o, "generators", p->project->generators);
+    pnGenerators(o, "spark", p->project->spark);
+    pnPathProp(o, "outputFolder", pjOutputFolder(c, p->project->directory, fgHostTarget()->name, "release"));
+    if (p->project->type == PJ_EXE)
+        pnPathProp(o, "program", pjProgramPath(c, p->project->directory, p->project->name, fgHostTarget()->name, "release", fgHostTarget()->programExtension));
+    FC_TRY(c) {
+        plan = pjPlanCreate(ws, p, false);
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+        planException = c->err.message;
+    } FC_END_TRY;
+    pkWName(w, "plan");
+    if (!plan) {
+        pkWStart(w, '{');
+        pkWName(w, "errors");
+        pkWStart(w, '[');
+        pkWStr(w, planException ? planException : "?");
+        pkWEnd(w, ']');
+        pkWEnd(w, '}');
+    } else {
+        FcList* names = fcListNew(c);
+        FcList* order;
+        FcList* items = pjContentItemsOf(c, plan);
+        pkWStart(w, '{');
+        pnStrs(o, "errors", plan->errors);
+        pnSources(o, "sources", plan->sources);
+        pkWName(w, "packages");
+        pkWStart(w, '[');
+        for (i = 0; i < plan->packages->count; i++) {
+            const PjReference* r = (const PjReference*)plan->packages->items[i];
+            pkWStart(w, '{');
+            pnStr(o, "package", r->package);
+            pnStr(o, "version", r->version);
+            pkWEnd(w, '}');
+        }
+        pkWEnd(w, ']');
+        pnSettings(o, "settings", plan->settings);
+        pnNative(o, "native", plan->native);
+        /* the libraries as `forge serve` takes them (its `project` message: names, import, name, namespace, requires, files, projectFile) */
+        pkWName(w, "libraries");
+        pkWStart(w, '[');
+        for (i = 0; i < plan->libraries->count; i++) {
+            const PjLibrary* l = (const PjLibrary*)plan->libraries->items[i];
+            FcList* files = fcListNew(c);
+            FcList* packages = fcListNew(c);
+            int k;
+            for (k = 0; k < l->sources->count; k++) fcListAdd(c, files, (void*)((const PjSource*)l->sources->items[k])->path);
+            for (k = 0; k < l->packages->count; k++) fcListAdd(c, packages, (void*)((const PjReference*)l->packages->items[k])->package);
+            pkWStart(w, '{');
+            pkWName(w, "names"); pkWStart(w, '['); pkWStr(w, l->importName); pkWEnd(w, ']');
+            pnStr(o, "import", l->importName);
+            pnStr(o, "name", l->project->project->name);
+            pnStr(o, "namespace", pjLibraryNamespace(l));
+            pnStrs(o, "requires", l->requires);
+            pnPaths(o, "files", files);
+            pnPathProp(o, "projectFile", l->project->project->filePath);
+            pnStrs(o, "packages", packages);
+            pnSettings(o, "settings", l->settings);
+            pnNative(o, "native", l->native);
+            pnGenerators(o, "generators", l->project->project->generators);
+            pkWEnd(w, '}');
+        }
+        pkWEnd(w, ']');
+        for (i = 0; i < plan->libraries->count; i++) fcListAdd(c, names, (void*)((PjLibrary*)plan->libraries->items[i])->importName);
+        order = pjLibraryOrder(c, plan, names);
+        names = fcListNew(c);
+        for (i = 0; i < order->count; i++) fcListAdd(c, names, (void*)((PjLibrary*)order->items[i])->importName);
+        pnStrs(o, "libraryOrder", names);
+        pkWName(w, "contentItems");
+        pkWStart(w, '[');
+        for (i = 0; i < items->count; i++) {
+            const PjCopyItem* item = (const PjCopyItem*)items->items[i];
+            pkWStart(w, '{');
+            pnPathProp(o, "path", item->source);
+            pnStr(o, "target", item->relativePath);
+            pnBool(o, "always", item->always);
+            pkWEnd(w, '}');
+        }
+        pkWEnd(w, ']');
+        if (p->project->type == PJ_LIBRARY) { pnPathProp(o, "packagePath", pjPackagePathFor(c, plan, NULL)); pnStr(o, "packageVersion", pjPackageVersion(c, plan->settings->version)); }
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, '}');
+}
+
+/* the generators forge knows for this workspace: the built-in ones, those of the installed packages and those of its libraries (tools/generate.c) */
+static void gxWriteTable(FcCtx* c, PkW* w, const char* (*path)(void* state, const char* p), void* state);
+static const char* pnPathCb(void* state, const char* p) { return pnPath((PnOut*)state, p); }
+
+static int pnPlanMain(int argc, char** argv) {
+    FcCtx ctx;
+    FcCtx* c = &ctx;
+    PnOut o;
+    const char* file = NULL;
+    bool json = false, relative = false;
+    volatile int result = 0;
+    int i;
+    for (i = 2; i < argc; i++) {
+        if (streq0(argv[i], "--json")) json = true;
+        else if (streq0(argv[i], "--relative")) relative = true;
+        else if (argv[i][0] == '-') { fprintf(stderr, "forge plan: unknown option '%s'\n", argv[i]); return 2; }
+        else file = argv[i];
+    }
+    if (!file || !json) { fprintf(stderr, "usage: forge plan --json <project.fireproj|solution.firesln> [--relative]\n"); return 2; }
+    fcCtxInit(c);
+    memset(&o, 0, sizeof o);
+    o.c = c;
+    fcBufStr(&o.w.b, "");
+    o.root = relative ? fcDirectoryName(c, pjFull(c, file, ".")) : NULL;
+    pjPlanNoGenerate = true;
+    FC_TRY(c) {
+        PjWorkspace* ws = pjWorkspaceOpen(c, file);
+        PjLoaded* startup = pjStartup(ws);
+        FcList* order = pjBuildOrder(ws);
+        FcList* names = fcListNew(c);
+        PkW* w = &o.w;
+        pkWStart(w, '{');
+        pkWName(w, "format"); pkWInt(w, 1);
+        pnStr(&o, "workspace", ws->solution ? ws->solution->name : ws->members->count == 1 ? ((PjLoaded*)ws->members->items[0])->project->name : "");
+        pkWName(w, "solution");
+        if (ws->solution) {
+            pkWStart(w, '{');
+            pnStr(&o, "name", ws->solution->name);
+            pnPathProp(&o, "path", ws->solution->filePath);
+            pnStrs(&o, "projects", ws->solution->projects);
+            pnStrs(&o, "folders", ws->solution->folders);
+            pnStr(&o, "startup", ws->solution->startup);
+            pnSettings(&o, "settings", ws->solution->settings);
+            pkWEnd(w, '}');
+        } else pkWRaw(w, "null");
+        pnStr(&o, "startup", startup ? startup->project->name : NULL);
+        for (i = 0; i < order->count; i++) fcListAdd(c, names, (void*)((PjLoaded*)order->items[i])->project->name);
+        pnStrs(&o, "buildOrder", names);
+        pkWName(w, "projects");
+        pkWStart(w, '[');
+        for (i = 0; i < ws->members->count; i++) pnProject(&o, ws, (PjLoaded*)ws->members->items[i]);
+        pkWEnd(w, ']');
+        pkWName(w, "generators");
+        gxWriteTable(c, w, pnPathCb, &o);
+        pkWEnd(w, '}');
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+        fprintf(stderr, "%s\n", c->err.message);
+        result = 1;
+    } FC_END_TRY;
+    pjPlanNoGenerate = false;
+    if (result == 0) { fcBufChar(&o.w.b, '\n'); fwrite(o.w.b.p, 1, o.w.b.len, stdout); }
+    fcBufFree(&o.w.b);
+    fcCtxFree(c);
+    return result;
+}
+/* ---- (native/forge/project/plan.c ends: native/forge/forge.c) ---- */
 #ifndef _WIN32
 #include <sys/file.h>
 #endif
@@ -69348,6 +70003,11 @@ static const char* const tcUsage =
     "  fire.Compiler biscuit <file.biscuit> [-o <file>]\n"
     "  fire.Compiler falstad <circuit.txt> [-o <file.biscuit>]\n"
     "  fire.Compiler model <file.gltf|file.glb> [-o <file.f3d>] [--fps n]\n"
+    "  fire.Compiler plan --json <project.fireproj>|<solution.firesln> [--relative]\n"
+    "  fire.Compiler templates [--json] [--root <folder>]... [--no-user] [--no-packages]\n"
+    "  fire.Compiler new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n"
+    "  fire.Compiler generate <file> [--overlay [<file>=]<text>] [--project <file.fireproj>] [-o <out>] [--json]\n"
+    "  fire.Compiler generators [<project.fireproj>|<solution.firesln>] [--json]\n"
     "  fire.Compiler stats <before.stats.json> <after.stats.json>\n"
     "  fire.Compiler run|build <project.fireproj | solution.firesln> [-p <project>] [...]\n"
     "  fire.Compiler test  [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m ...] [-f 32|64] [-i 32|64]\n"
@@ -75265,6 +75925,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
  *   <folder>/native/              what forge-c reads at run time: tables/ (the prelude, the .def), runtime/, abi/, platform/, forge/ (the sources of libforge, M3) (the C runtime of native
  *                                 builds), vm/ and base/ (the sources of the VM, built on a machine without one next to forge)
  *   <folder>/Source/              the standard packages as projects (packages/ of the repository: StandardSources.EnsureInstalled installs them)
+ *   <folder>/Templates/           the templates that ship with fire (templates/ of the repository: `forge templates`, the TemplateCatalog of spark)
  *   <folder>/Prebuilt/<package>/<rid>/   the libraries of their natives for this machine (`prebuild-standard`)
  *   <folder>/libfireforge.so, libfirevm.so (+ .key; fireforge.dll, firevm.dll)   libforge and libfirevm (`build-embed`, Phase D 8): the package script loads
  *                                 libfirevm, a C host may link both. Built here from the sources of this forge-c (native/forge is not in the folder) and
@@ -75440,6 +76101,18 @@ static int pdPackageDistMain(int argc, char** argv) {
         printf("  %-34s %4d files, %6lld KB (from %s)\n", "Source/", n, (b + 1023) / 1024, packages);
         total += n; bytes += b;
     }
+    /* Templates/: the templates that ship with fire (templates/ of the repository, next to native/ - `forge templates`, TemplateCatalog of the C# spark) */
+    {
+        long long b = 0;
+        const char* from = nbCombine(c, fcDirectoryName(c, nbNativeRoot), "templates");
+        if (!nbDirExists(from) && nbBaseDirectory) from = nbCombine(c, nbBaseDirectory, "Templates");
+        if (nbDirExists(from)) {
+            int n = pdCopyTree(c, from, nbCombine(c, folder, "Templates"), NULL, true, dry, &b);
+            if (n < 0) { fcCtxFree(c); return 1; }
+            printf("  %-34s %4d files, %6lld KB (from %s)\n", "Templates/", n, (b + 1023) / 1024, from);
+            total += n; bytes += b;
+        }
+    }
     printf("  %d files, %lld KB copied%s\n", total, (bytes + 1023) / 1024, dry ? " (dry run: nothing written)" : "");
     /* the VM and Prebuilt/, built by the forge of the folder (its own tables, store and Source/ - nothing of the environment of this one) */
     pdUnsetenv("FIRE_TABLES");
@@ -75485,6 +76158,1793 @@ static int pdPackageDistMain(int argc, char** argv) {
     return 0;
 }
 /* ---- (native/forge/tools/dist.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/tools/generate.c ---- */
+/* native/forge/tools/generate.c - the generators of packages (docs/spec/GENERATORS.md; docs/ROADMAP_IDE.md E8 "Generatoren und der Build"): a class of a
+ * library that implements Forge.ISourceGenerator or Forge.IResourceConverter (the package `generator`, packages/generator) and is declared in the
+ * library's project file (`generators`, project/generators.c). forge keeps a table of them - the installed packages' (their package.json) and the
+ * libraries' of the projects it has loaded -, compiles a generator once into a program of the VM (cached by a hash of its sources), and runs it for a
+ * file in a process of its own: `fire --sandbox` with a clean environment, a time limit, no files to write and (Linux) no network. Its result is kept by
+ * the hash of the input (in `obj/generated/` of the project of the file). The places that run the built-in generators run these too: `#include` of a
+ * generated file (preprocessor.c: fmIsGenerated/fmGenerateScript of biscuitgenerator.c), the sources of a project (workspace.c: pjTryReadSource,
+ * projectmodel.c: pjIsSourceFile/pjIsMarkupFile), the resources (model/command.c: fcResourceAdded), the analysis of `forge serve` (the same
+ * preprocessor) and `forge generate` / `forge generators` below.
+ *
+ * Why a process and not libfirevm in forge: the VM's runtime is the process's (one run at a time, EMBED.md), a generator that hangs or crashes would
+ * take forge or `forge serve` with it, and libfirevm is a build of its own (75 s); `fire` is next to forge anyway. What it costs: a process per file
+ * that is not in the cache (some 20 ms).
+ *
+ * The sandbox: (1) the program is checked when it is compiled - it may import only packages without natives (no files, network, processes), embed no
+ * files of its own (`new Resource`) and use no graphics; (2) the VM runs with --sandbox (no native library is loaded: `Library.Load` fails);
+ * (3) the process gets an empty environment, an empty folder, no file it may write (RLIMIT_FSIZE 0), a CPU limit and a wall-clock limit
+ * (FIRE_GENERATOR_TIMEOUT, 60 s), and on Linux a network namespace of its own when the kernel allows one (unshare without privileges). */
+
+#ifdef _WIN32
+#define gxPid() ((long)GetCurrentProcessId())
+static CRITICAL_SECTION gxMu;
+static void gxMuInit(void) { InitializeCriticalSection(&gxMu); }
+static void gxLock(void) { EnterCriticalSection(&gxMu); }
+static void gxUnlock(void) { LeaveCriticalSection(&gxMu); }
+#else
+#include <sys/resource.h>
+#include <signal.h>
+#define gxPid() ((long)getpid())
+#if defined(__linux__)
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#endif
+static pthread_mutex_t gxMu;
+static void gxMuInit(void) {
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&gxMu, &a);
+    pthread_mutexattr_destroy(&a);
+}
+static void gxLock(void) { pthread_mutex_lock(&gxMu); }
+static void gxUnlock(void) { pthread_mutex_unlock(&gxMu); }
+#endif
+
+/* the table and what lives as long as the process (under gxMu) */
+static bool gxReady;
+static FcCtx gxArena;                 /* the declarations, the programs */
+static FcList* gxDecls;               /* GxDecl*: the libraries of projects first (newest first), then the installed packages */
+static const char* gxScannedStore;    /* the store whose packages are in the table */
+static const char* gxPreludePath;     /* the prelude and the store of this forge (fcCliMain, serve, the library) */
+static const char* gxStorePath;
+static int gxDepth;                   /* > 0: a generator is being compiled - the generators of packages are off (its own files are plain fire) */
+static FcDict* gxPrograms;            /* key -> GxProgram* */
+static int gxRuns;                    /* (a name for each run's folder) */
+static bool gxQuiet;                  /* the warnings of generators are not written to stderr (serve: its stderr stays empty) */
+
+static void gxInit(void) {
+    if (gxReady) return;
+    gxReady = true;
+    gxMuInit();
+    fcCtxInit(&gxArena);
+    gxDecls = fcListNew(&gxArena);
+    gxPrograms = fcDictNew(&gxArena, FC_KEY_STR);
+}
+static bool gxOff(void) { const char* e = getenv("FIRE_GENERATORS"); return e && (streq0(e, "off") || streq0(e, "0")); }
+/* the folders this forge reads (called before any thread starts) */
+static void gxSetFolders(const char* prelude, const char* store) {
+    gxInit();
+    gxLock();
+    gxPreludePath = prelude ? fcStr(&gxArena, prelude) : NULL;
+    if (!store || !gxStorePath || !streq0(store, gxStorePath)) gxScannedStore = NULL;
+    gxStorePath = store ? fcStr(&gxArena, store) : NULL;
+    gxUnlock();
+}
+/* the installed packages changed (serve: `invalidate`) */
+static void gxForgetStore(void) { gxInit(); gxLock(); gxScannedStore = NULL; gxUnlock(); }
+
+/* ---- the table ---- */
+static void gxRemoveWhere(const char* projectFile) {
+    int i;
+    for (i = gxDecls->count - 1; i >= 0; i--) {
+        const GxDecl* d = (const GxDecl*)gxDecls->items[i];
+        if (projectFile ? (d->projectFile && streq0(d->projectFile, projectFile)) : !d->projectFile) fcListRemoveAt(gxDecls, i);
+    }
+}
+static void gxScanStore(void) {
+    FcCtx* a = &gxArena;
+    FcList* dirs;
+    DIR* d;
+    struct dirent* e;
+    int i, k;
+    if (!gxStorePath || (gxScannedStore && streq0(gxScannedStore, gxStorePath))) return;
+    gxScannedStore = gxStorePath;
+    gxRemoveWhere(NULL);
+    dirs = fcListNew(a);
+    if (!(d = opendir(gxStorePath))) return;
+    while ((e = readdir(d)) != NULL) if (e->d_name[0] != '.') fcListAdd(a, dirs, (void*)nbCombine(a, gxStorePath, e->d_name));
+    closedir(d);
+    if (dirs->count > 1) qsort(dirs->items, (size_t)dirs->count, sizeof(void*), fcCmpIgnoreCase);
+    for (i = 0; i < dirs->count; i++) {
+        const char* dir = (const char*)dirs->items[i];
+        size_t n = 0;
+        uint8_t* text = fbReadFile(nbCombine(a, dir, "package.json"), &n);
+        FjError error;
+        const FjValue* root;
+        const FjValue* imports;
+        FcList* decls;
+        if (!text) continue;
+        if (!strstr((const char*)fcStrN(a, (const char*)text, n), "\"generators\"")) { free(text); continue; }
+        root = fjParse(a, fcStrN(a, (const char*)text, n), &error, NULL);
+        free(text);
+        if (!root || root->kind != FJK_OBJECT) continue;
+        decls = gxParseDecls(a, fjProp(root, "generators"), "", NULL);
+        imports = fjProp(root, "imports");
+        for (k = 0; k < decls->count; k++) {
+            GxDecl* x = (GxDecl*)decls->items[k];
+            x->package = gxStr(root, "name") ? gxStr(root, "name") : nbFileName(dir);
+            x->dir = dir;
+            x->projectFile = NULL;
+            if (!x->import && imports && imports->kind == FJK_ARRAY && imports->items->count > 0) x->import = gxStr((const FjValue*)imports->items->items[0], "name");
+            fcListAdd(a, gxDecls, x);
+        }
+    }
+}
+/* the generators of a library project (pjLoadProject): they replace those it had */
+static void gxRegisterProject(const PjProject* p) {
+    FcCtx* a = &gxArena;
+    FcBuf b = {0};
+    FjError error;
+    const FjValue* copy;
+    FcList* decls;
+    int i;
+    if (gxOff()) return;
+    gxInit();
+    gxLock();
+    gxRemoveWhere(p->filePath);
+    if (p->generators && p->type == PJ_LIBRARY) {
+        fcBufStr(&b, "");
+        fjWrite(&b, p->generators);
+        copy = fjParse(a, fcStr(a, b.p), &error, NULL);
+        fcBufFree(&b);
+        decls = gxParseDecls(a, copy, "", NULL);
+        for (i = decls->count - 1; i >= 0; i--) {
+            GxDecl* x = (GxDecl*)decls->items[i];
+            x->package = fcStr(a, p->name);
+            x->dir = fcStr(a, p->directory);
+            x->projectFile = fcStr(a, p->filePath);
+            if (!x->import) x->import = fcStr(a, pjImportName(a, p));
+            fcListInsert(a, gxDecls, 0, x);
+        }
+    }
+    gxUnlock();
+}
+/* (serve: the project file of a library of a `project` message) */
+static void gxRegisterProjectFile(const char* path) {
+    FcCtx t;
+    fcCtxInit(&t);
+    FC_TRY(&t) {
+        gxRegisterProject(pjProjectLoad(&t, path));
+    } FC_CATCH(&t) {
+    } FC_END_TRY;
+    fcCtxFree(&t);
+}
+static bool gxIsBuiltinSource(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path); }
+/* the declaration that takes a file (under gxMu; NULL: none) */
+static const GxDecl* gxFindLocked(const char* path, bool resource) {
+    int i;
+    if (gxDepth > 0) return NULL;
+    gxScanStore();
+    for (i = 0; i < gxDecls->count; i++) {
+        const GxDecl* d = (const GxDecl*)gxDecls->items[i];
+        if (d->resource == resource && gxDeclTakes(d, path)) return d;
+    }
+    return NULL;
+}
+static const GxDecl* gxFind(const char* path, bool resource) {
+    const GxDecl* d;
+    if (gxOff()) return NULL;
+    gxInit();
+    if (resource ? mdIsModelSource(path) : gxIsBuiltinSource(path)) return NULL;
+    gxLock();
+    d = gxFindLocked(path, resource);
+    gxUnlock();
+    return d;
+}
+/* does a generator of a package make fire source of the file? (fmIsGenerated, pjIsSourceFile, pjIsMarkupFile) */
+static bool gxIsGeneratedFile(const char* path) { return gxFind(path, false) != NULL; }
+/* which generator makes the source of a file (`plan --json`): fxml, biscuit, fdata or the class; NULL: none */
+static const char* gxGeneratorOf(FcCtx* c, const char* path) {
+    const GxDecl* d;
+    if (fmIsUiMarkup(path)) return "fxml";
+    if (fmIsBiscuit(path)) return "biscuit";
+    if (fmIsDataModel(path)) return "fdata";
+    d = gxFind(path, false);
+    return d ? fcStr(c, d->className) : NULL;
+}
+
+/* ---- the program of a generator ---- */
+typedef struct GxProgram { const char* key; const char* folder; uint8_t* bytes; size_t n; const char* error; const char* requestMark; const char* inputMark; } GxProgram;
+
+static const char* gxLocalData(FcCtx* c) {
+    const char* xdg = getenv("XDG_DATA_HOME");
+    const char* home = getenv("HOME");
+#ifdef _WIN32
+    const char* local = getenv("LOCALAPPDATA");
+    if (local && *local) return local;
+#endif
+#ifdef __APPLE__
+    if (home && *home) return fcFmt(c, "%s/Library/Application Support", home);
+#endif
+    if (xdg && nbIsRooted(xdg)) return xdg;
+    if (home && *home) return nbCombine(c, home, ".local/share");
+    return nbTempPath(c);
+}
+static const char* gxCacheRoot(FcCtx* c) {
+    const char* e = getenv("FIRE_GENERATOR_CACHE");
+    if (e && *e) return e;
+    return nbCombine(c, nbCombine(c, nbCombine(c, gxLocalData(c), "fire"), "cache"), "generators");
+}
+static bool gxHashableFile(const char* name) {
+    static const char* const exts[] = { ".fire", ".fi", ".fic", ".script", ".fireproj", ".json", NULL };
+    size_t n = strlen(name);
+    int i;
+    for (i = 0; exts[i]; i++) { size_t e = strlen(exts[i]); if (n > e && gxIEq(name + n - e, exts[i])) return true; }
+    return false;
+}
+/* the files of a folder that make the program (fire sources, project files, descriptions), below it, by name */
+static void gxHashTree(FcCtx* c, FcSha256* h, const char* dir, int depth) {
+    FcList* names = fcListNew(c);
+    DIR* d;
+    struct dirent* e;
+    int i;
+    if (depth > 8 || !(d = opendir(dir))) return;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.' || streq0(e->d_name, "bin") || streq0(e->d_name, "obj") || streq0(e->d_name, "lib") || streq0(e->d_name, "node_modules")) continue;
+        fcListAdd(c, names, (void*)fcStr(c, e->d_name));
+    }
+    closedir(d);
+    if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fcCmpOrdinal);
+    for (i = 0; i < names->count; i++) {
+        const char* path = nbCombine(c, dir, (const char*)names->items[i]);
+        if (nbDirExists(path)) gxHashTree(c, h, path, depth + 1);
+        else if (gxHashableFile((const char*)names->items[i])) {
+            size_t n = 0;
+            uint8_t* body = fbReadFile(path, &n);
+            fcShaUpdate(h, (const uint8_t*)path, strlen(path));
+            fcShaUpdate(h, (const uint8_t*)"\n", 1);
+            if (body && n) fcShaUpdate(h, body, n);
+            free(body);
+        }
+    }
+}
+/* a library project and the projects it references (their folders) */
+static void gxHashProject(FcCtx* c, FcSha256* h, const char* projectFile, FcDict* seen, int depth) {
+    PjProject* volatile p = NULL;
+    int i;
+    if (depth > 16 || !fcSetAdd(seen, projectFile)) return;
+    FC_TRY(c) {
+        p = pjProjectLoad(c, projectFile);
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
+    } FC_END_TRY;
+    if (!p) return;
+    gxHashTree(c, h, p->directory, 0);
+    for (i = 0; i < p->references->count; i++) {
+        const PjReference* r = (const PjReference*)p->references->items[i];
+        if (pjRefIsProject(r)) gxHashProject(c, h, pjFull(c, pjReplaceChar(c, r->project, '\\', '/'), p->directory), seen, depth + 1);
+    }
+}
+/* the key of a generator's program: forge's VM, the prelude, the declaration, the sources of the library (and of `generator`), what is installed */
+static const char* gxProgramKey(FcCtx* c, const GxDecl* d) {
+    FcSha256 h;
+    struct stat st;
+    DIR* dir;
+    struct dirent* e;
+    FcList* names = fcListNew(c);
+    size_t n = 0;
+    uint8_t* prelude = gxPreludePath ? fbReadFile(gxPreludePath, &n) : NULL;
+    const char* text;
+    int i;
+    fcShaInit(&h);
+    text = fcFmt(c, "fire generator program 1\nvm %s\nclass %s\nimport %s\noutput %s\n", nbNativeRoot ? nvSourceKey(c) : "-", d->className, d->import ? d->import : "-", d->resource ? "resource" : "source");
+    fcShaUpdate(&h, (const uint8_t*)text, strlen(text));
+    if (prelude && n) fcShaUpdate(&h, prelude, n);
+    free(prelude);
+    if (d->projectFile) gxHashProject(c, &h, d->projectFile, fcDictNew(c, FC_KEY_STR), 0);
+    else gxHashTree(c, &h, d->dir, 0);
+    /* every installed package by its description (an update, an install: a new program - the imports of the generator are among them) */
+    if (gxStorePath && (dir = opendir(gxStorePath)) != NULL) {
+        while ((e = readdir(dir)) != NULL) if (e->d_name[0] != '.') fcListAdd(c, names, (void*)fcStr(c, e->d_name));
+        closedir(dir);
+        if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fcCmpOrdinal);
+        for (i = 0; i < names->count; i++) {
+            const char* json = nbCombine(c, nbCombine(c, gxStorePath, (const char*)names->items[i]), "package.json");
+            if (stat(json, &st) != 0) continue;
+            text = fcFmt(c, "package %s %lld %lld\n", (const char*)names->items[i], (long long)st.st_size, (long long)st.st_mtime);
+            fcShaUpdate(&h, (const uint8_t*)text, strlen(text));
+        }
+    }
+    return fcShaHex(c, &h);
+}
+/* what the program of a generator may not do: the reason, NULL when it is fine (the program's imports and resources) */
+static const char* gxSandboxProblem(FcCtx* c, const FcLinked* linked, FcStore* store) {
+    FC_DICT_EACH(linked->nativeImports, e) {
+        const char* k = (const char*)e->key;
+        if (streq0(k, "print") || streq0(k, "reflection") || streq0(k, "linq")) continue;
+        if (fcStartsWith(k, "pkg:")) {
+            FcPkgImport* pi = store ? fcStoreFindKey(c, store, k) : NULL;
+            if (pi && !pi->hasNative && !pi->overlay) continue;
+            return fcFmt(c, "it imports '%s', a package with natives of its own (files, network, processes and devices are not for generators)", k + 4);
+        }
+        return fcFmt(c, "it uses '%s' (graphics and windows are not for generators)", k);
+    }
+    if (linked->packageNatives && linked->packageNatives->count > 0) return "it calls natives of packages";
+    if (linked->graphicsNatives) return "it uses graphics";
+    if (linked->program->resources->count != 2) return "it embeds files of its own (`new Resource`): a generator gets its input and nothing else";
+    return NULL;
+}
+static size_t gxFind1(const uint8_t* p, size_t n, const char* s, int* count) {
+    size_t k = strlen(s), i, at = (size_t)-1;
+    *count = 0;
+    for (i = 0; i + k <= n; i++) if (p[i] == (uint8_t)s[0] && memcmp(p + i, s, k) == 0) { if (at == (size_t)-1) at = i; (*count)++; }
+    return at;
+}
+/* the program of a declaration: from memory, from the cache, or compiled now (under gxMu) */
+static GxProgram* gxProgramFor(const GxDecl* d) {
+    FcCtx* a = &gxArena;
+    FcCtx step;
+    const char* volatile key;
+    const char* folder;
+    GxProgram* p;
+    size_t n = 0;
+    uint8_t* bytes;
+    const char* volatile error = NULL;
+    fcCtxInit(&step);
+    key = fcStr(a, gxProgramKey(&step, d));
+    p = (GxProgram*)fcDictGet(gxPrograms, key);
+    if (p) { fcCtxFree(&step); return p; }
+    p = (GxProgram*)fcAlloc(a, sizeof *p);
+    p->key = key;
+    folder = nbCombine(a, nbCombine(a, gxCacheRoot(a), "programs"), fcStrN(a, key, 32));
+    p->folder = folder;
+    p->requestMark = fcFmt(a, "FIRE-GENERATOR-REQUEST-%.24s", key);
+    p->inputMark = fcFmt(a, "FIRE-GENERATOR-INPUT---%.24s", key);
+    fcDictPut(gxPrograms, key, p);
+    /* the cache: a program, or the reason it could not be made (not tried again for the same sources) */
+    if ((bytes = fbReadFile(nbCombine(a, folder, "program.fbc"), &n)) != NULL) { p->bytes = bytes; p->n = n; fcCtxFree(&step); return p; }
+    if ((bytes = fbReadFile(nbCombine(a, folder, "error.txt"), &n)) != NULL) { p->error = fcStrN(a, (const char*)bytes, n); free(bytes); fcCtxFree(&step); return p; }
+    nbMkdirs(a, folder);
+    {
+        void (*report)(const FcDiagnostic*) = fcOnReport;
+        void (*monitor)(int, const char*, int, int) = fcMonitorStepHook;
+        const char* proj = nbCombine(a, folder, "generator.fireproj");
+        const char* driver = nbCombine(a, folder, "generator.fire");
+        FcBuf b = {0};
+        fcOnReport = NULL;
+        fcMonitorStepHook = NULL;
+        gxDepth++;
+        fcBufStr(&b, "");
+        fcBufStr(&b, "{\n  \"format\": 1,\n  \"name\": \"generator-host\",\n  \"type\": \"exe\",\n  \"files\": [\"generator.fire\"]");
+        if (d->projectFile) { fcBufStr(&b, ",\n  \"references\": [{\"project\": "); fjEscape(&b, d->projectFile, true); fcBufStr(&b, "}]"); }
+        fcBufStr(&b, "\n}\n");
+        nbWriteText(a, proj, fcStr(a, b.p));
+        b.len = 0;
+        fcBufFmt(&b, "// the program forge runs for the generator %s of %s (tools/generate.c)\n#import \"generator\"\n", d->className, d->package);
+        if (d->import && !gxIEq(d->import, "generator")) fcBufFmt(&b, "#import \"%s\"\n", d->import);
+        fcBufFmt(&b, "Forge.GeneratorHost.Run(new %s(), new Resource(\"request.bin\"), new Resource(\"input.bin\"))\n", d->className);
+        nbWriteText(a, driver, fcStr(a, b.p));
+        fcBufFree(&b);
+        nbWriteText(a, nbCombine(a, folder, "request.bin"), p->requestMark);
+        nbWriteText(a, nbCombine(a, folder, "input.bin"), p->inputMark);
+        step.collecting = true;
+        FC_TRY(&step) {
+            PjWorkspace* w = pjWorkspaceOpen(&step, proj);
+            PjPlan* plan = pjPlanOrThrow(w, pjStartup(w));
+            PjLinkIn in;
+            FcStore* store = NULL;
+            FcLinked* linked;
+            const char* problem;
+            FcBuf program = {0};
+            memset(&in, 0, sizeof in);
+            in.plan = plan; in.prelude = gxPreludePath; in.storeRoot = gxStorePath; in.modeOverride = -1; in.storeOut = &store;
+            linked = pjLink(&step, &in, NULL);
+            problem = gxSandboxProblem(&step, linked, store);
+            if (problem) error = fcFmt(a, "%s", problem);
+            else {
+                int nr = 0, ni = 0;
+                fcProgramFileWrite(&step, linked, true, &program);
+                gxFind1((const uint8_t*)program.p, program.len, p->requestMark, &nr);
+                gxFind1((const uint8_t*)program.p, program.len, p->inputMark, &ni);
+                if (nr != 1 || ni != 1) error = "the program of the generator does not carry its request once (a generator may not name it)";
+                else {
+                    p->bytes = (uint8_t*)malloc(program.len);
+                    if (!p->bytes) fbOutOfMemory();
+                    memcpy(p->bytes, program.p, program.len);
+                    p->n = program.len;
+                }
+            }
+            fcBufFree(&program);
+        } FC_CATCH(&step) {
+            FcBuf m = {0};
+            FcList* diags = fcDiagnosticsOf(&step, &step.err, NULL);
+            int i;
+            fcBufStr(&m, "it does not compile:");
+            for (i = 0; i < diags->count; i++) { fcBufStr(&m, "\n  "); fcDiagLogLine(&m, (const FcDiagnostic*)diags->items[i]); while (m.len && m.p[m.len - 1] == '\n') m.p[--m.len] = 0; }
+            if (diags->count == 0) fcBufFmt(&m, " %s", step.err.message ? step.err.message : "?");
+            error = fcStr(a, m.p);
+            fcBufFree(&m);
+        } FC_END_TRY;
+        gxDepth--;
+        fcOnReport = report;
+        fcMonitorStepHook = monitor;
+    }
+    if (error) { p->error = error; nbWriteText(a, nbCombine(a, folder, "error.txt"), error); }
+    else nbWriteBytes(a, nbCombine(a, folder, "program.fbc"), p->bytes, p->n);
+    fcCtxFree(&step);
+    return p;
+}
+
+/* ---- a run ---- */
+typedef struct GxDiag { const char* severity; int line; int column; const char* message; } GxDiag;
+typedef struct GxResult { bool ok; uint8_t* data; size_t n; FcList* diags /* GxDiag* */; const char* log; bool cached; const char* generator; bool resource; } GxResult;
+static void gxAddDiag(FcCtx* c, GxResult* r, const char* severity, int line, int column, const char* message) {
+    GxDiag* d = (GxDiag*)fcAlloc(c, sizeof *d);
+    d->severity = severity; d->line = line; d->column = column; d->message = message;
+    fcListAdd(c, r->diags, d);
+}
+static const char* gxEscape(FcCtx* c, const char* s) {
+    FcBuf b = {0};
+    fcBufStr(&b, "");
+    for (; *s; s++) {
+        if (*s == '\\') fcBufStr(&b, "\\\\");
+        else if (*s == '\n') fcBufStr(&b, "\\n");
+        else if (*s == '\r') fcBufStr(&b, "\\r");
+        else fcBufChar(&b, *s);
+    }
+    return fcBufDone(c, &b);
+}
+static const char* gxUnescape(FcCtx* c, const char* s, size_t n) {
+    FcBuf b = {0};
+    size_t i;
+    fcBufStr(&b, "");
+    for (i = 0; i < n; i++) {
+        if (s[i] == '\\' && i + 1 < n) { i++; fcBufChar(&b, s[i] == 'n' ? '\n' : s[i] == 'r' ? '\r' : s[i]); }
+        else fcBufChar(&b, s[i]);
+    }
+    return fcBufDone(c, &b);
+}
+/* the folder of the results: obj/generated of the project of the file (the nearest folder with a .fireproj above it), else the cache */
+static const char* gxResultFolder(FcCtx* c, const char* path) {
+    const char* dir = fcDirectoryName(c, pjFull(c, path, "."));
+    int depth;
+    for (depth = 0; dir && *dir && depth < 32; depth++) {
+        DIR* d = opendir(dir);
+        struct dirent* e;
+        bool found = false;
+        const char* up;
+        if (d) {
+            while ((e = readdir(d)) != NULL) { size_t n = strlen(e->d_name); if (n > 9 && gxIEq(e->d_name + n - 9, ".fireproj")) { found = true; break; } }
+            closedir(d);
+        }
+        if (found) return nbCombine(c, nbCombine(c, dir, "obj"), "generated");
+        up = fcDirectoryName(c, dir);
+        if (!up || streq0(up, dir)) break;
+        dir = up;
+    }
+    return nbCombine(c, gxCacheRoot(c), "results");
+}
+/* the project the file belongs to, by name ("" when there is none) */
+static const char* gxProjectNameOf(FcCtx* c, const char* path) {
+    const char* folder = gxResultFolder(c, path);
+    const char* dir;
+    DIR* d;
+    struct dirent* e;
+    if (!fcEndsWith(folder, "/obj/generated")) return "";
+    dir = fcStrN(c, folder, strlen(folder) - 14);
+    if (!(d = opendir(dir))) return "";
+    while ((e = readdir(d)) != NULL) {
+        size_t n = strlen(e->d_name);
+        if (n > 9 && gxIEq(e->d_name + n - 9, ".fireproj")) { const char* name = fcStrN(c, e->d_name, n - 9); closedir(d); return name; }
+    }
+    closedir(d);
+    return "";
+}
+static const char* gxRequest(FcCtx* c, const GxDecl* d, const char* mark, const char* path) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, "");
+    fcBufFmt(&b, "mark %s\npath %s\nproject %s\noutput %s\n", mark, gxEscape(c, path), gxEscape(c, gxProjectNameOf(c, path)), d->resource ? "resource" : "source");
+    if (d->options) for (i = 0; i < d->options->items->count; i++)
+        fcBufFmt(&b, "option %s=%s\n", gxEscape(c, (const char*)d->options->names->items[i]), gxEscape(c, gxOptionText((const FjValue*)d->options->items->items[i])));
+    return fcBufDone(c, &b);
+}
+/* the program with the request and the input in place of the two marks */
+static uint8_t* gxPatched(const GxProgram* p, const char* request, const uint8_t* input, size_t inputLen, size_t* outLen) {
+    int count;
+    size_t r = gxFind1(p->bytes, p->n, p->requestMark, &count);
+    size_t i = gxFind1(p->bytes, p->n, p->inputMark, &count);
+    size_t markLen = strlen(p->requestMark), reqLen = strlen(request);
+    FcBuf b = {0};
+    uint8_t* out;
+    const uint8_t* parts[2];
+    size_t at[2], lens[2], pos = 0;
+    int k, first = r < i ? 0 : 1;
+    at[0] = r; at[1] = i;
+    parts[0] = (const uint8_t*)request; parts[1] = input;
+    lens[0] = reqLen; lens[1] = inputLen;
+    for (k = 0; k < 2; k++) {
+        int which = k == 0 ? first : 1 - first;
+        size_t start = at[which] - 1;   /* (the length before the mark: one byte, the mark is shorter than 128) */
+        size_t v = lens[which];
+        fcBufPut(&b, (const char*)p->bytes + pos, start - pos);
+        while (v >= 0x80) { fcBufChar(&b, (char)(uint8_t)(v | 0x80)); v >>= 7; }
+        fcBufChar(&b, (char)(uint8_t)v);
+        if (lens[which]) fcBufPut(&b, (const char*)parts[which], lens[which]);
+        pos = at[which] + markLen;
+    }
+    fcBufPut(&b, (const char*)p->bytes + pos, p->n - pos);
+    out = (uint8_t*)malloc(b.len + 1);
+    if (!out) fbOutOfMemory();
+    memcpy(out, b.p, b.len);
+    *outLen = b.len;
+    fcBufFree(&b);
+    return out;
+}
+
+typedef struct GxProc { FcBuf out, err; int code; bool timedOut; bool started; } GxProc;
+static int gxTimeout(void) { const char* e = getenv("FIRE_GENERATOR_TIMEOUT"); int s = e ? atoi(e) : 0; return s > 0 ? s : 60; }
+#ifndef _WIN32
+static void gxSpawn(const char* exe, const char* program, const char* cwd, int seconds, GxProc* r) {
+    int outPipe[2], errPipe[2];
+    pid_t pid;
+    int64_t deadline;
+    struct timespec now;
+    char endWith[64];
+    char* argv[4];
+    char* envp[3];
+    memset(r, 0, sizeof *r);
+    fcBufStr(&r->out, "");
+    fcBufStr(&r->err, "");
+    r->code = -1;
+    if (pipe(outPipe) != 0) return;
+    if (pipe(errPipe) != 0) { close(outPipe[0]); close(outPipe[1]); return; }
+    snprintf(endWith, sizeof endWith, "FIRE_END_WITH_PARENT=%ld", gxPid());
+    argv[0] = (char*)exe; argv[1] = (char*)"--sandbox"; argv[2] = (char*)program; argv[3] = NULL;
+    envp[0] = endWith; envp[1] = (char*)"FIRE_GENERATOR=1"; envp[2] = NULL;
+    pid = fork();
+    if (pid < 0) { close(outPipe[0]); close(outPipe[1]); close(errPipe[0]); close(errPipe[1]); return; }
+    if (pid == 0) {
+        struct rlimit l;
+        int fd, devnull = open("/dev/null", O_RDONLY);
+        if (devnull >= 0) { dup2(devnull, 0); close(devnull); }
+        dup2(outPipe[1], 1);
+        dup2(errPipe[1], 2);
+        for (fd = 3; fd < 1024; fd++) close(fd);
+        if (chdir(cwd) != 0) _exit(126);
+        l.rlim_cur = l.rlim_max = (rlim_t)seconds + 1;
+        setrlimit(RLIMIT_CPU, &l);
+        l.rlim_cur = l.rlim_max = 0;
+        setrlimit(RLIMIT_FSIZE, &l);   /* (no file grows: a generator writes nothing but its output) */
+        setrlimit(RLIMIT_CORE, &l);
+#if defined(__linux__)
+        prctl(38 /* PR_SET_NO_NEW_PRIVS */, 1, 0, 0, 0);
+#if defined(SYS_unshare)
+        syscall(SYS_unshare, 0x10000000 /* CLONE_NEWUSER */ | 0x40000000 /* CLONE_NEWNET */);   /* (a network of its own, without interfaces; ignored where the kernel does not allow it) */
+#endif
+#endif
+        execve(exe, argv, envp);
+        _exit(127);
+    }
+    r->started = true;
+    close(outPipe[1]);
+    close(errPipe[1]);
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    deadline = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 + (int64_t)seconds * 1000;
+    {
+        struct pollfd fds[2];
+        int live = 2, status = 0;
+        fds[0].fd = outPipe[0]; fds[0].events = POLLIN;
+        fds[1].fd = errPipe[0]; fds[1].events = POLLIN;
+        while (live > 0) {
+            int64_t left;
+            int k, n;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            left = deadline - ((int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
+            if (left <= 0) { r->timedOut = true; kill(pid, SIGKILL); break; }
+            n = poll(fds, 2, (int)(left > 1000 ? 1000 : left));
+            if (n < 0) { if (errno == EINTR) continue; break; }
+            for (k = 0; k < 2; k++) {
+                char buf[65536];
+                ssize_t got;
+                if (fds[k].fd < 0 || !(fds[k].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+                got = read(fds[k].fd, buf, sizeof buf);
+                if (got > 0) fcBufPut(k == 0 ? &r->out : &r->err, buf, (size_t)got);
+                else { close(fds[k].fd); fds[k].fd = -1; live--; }
+            }
+        }
+        if (fds[0].fd >= 0) close(fds[0].fd);
+        if (fds[1].fd >= 0) close(fds[1].fd);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        r->code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+    }
+}
+#else
+static void gxSpawn(const char* exe, const char* program, const char* cwd, int seconds, GxProc* r) {
+    /* (Windows: the process without the limits of POSIX - the program is checked when it is compiled, the VM runs with --sandbox) */
+    FcCtx t;
+    NbRunResult run;
+    (void)seconds;
+    memset(r, 0, sizeof *r);
+    fcBufStr(&r->out, "");
+    fcBufStr(&r->err, "");
+    fcCtxInit(&t);
+    run = nbRun(exe, fcFmt(&t, "--sandbox \"%s\"", program), cwd);
+    r->started = true;
+    r->code = run.ok ? 0 : 1;
+    if (run.text) fcBufPut(&r->out, run.text, run.len);
+    free(run.text);
+    fcCtxFree(&t);
+}
+#endif
+
+/* the result as the cache keeps it */
+static void gxResultWrite(FcCtx* c, const char* file, const GxResult* r) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, "");
+    fcBufFmt(&b, "FIREGEN 1\nok %d\n", r->ok ? 1 : 0);
+    for (i = 0; i < r->diags->count; i++) {
+        const GxDiag* d = (const GxDiag*)r->diags->items[i];
+        fcBufFmt(&b, "diag %s %d %d %s\n", d->severity, d->line, d->column, gxEscape(c, d->message));
+    }
+    fcBufFmt(&b, "data %zu\n", r->n);
+    if (r->n) fcBufPut(&b, (const char*)r->data, r->n);
+    nbMkdirs(c, fcDirectoryName(c, file));
+    nbWriteBytes(c, file, b.p, b.len);
+    fcBufFree(&b);
+}
+static bool gxResultRead(FcCtx* c, const char* file, GxResult* r) {
+    size_t n = 0, at = 0;
+    uint8_t* b = fbReadFile(file, &n);
+    bool ok = false;
+    if (!b) return false;
+    if (n < 10 || memcmp(b, "FIREGEN 1\n", 10) != 0) { free(b); return false; }
+    at = 10;
+    while (at < n) {
+        size_t end = at;
+        const char* line;
+        while (end < n && b[end] != '\n') end++;
+        line = fcStrN(c, (const char*)b + at, end - at);
+        if (fcStartsWith(line, "ok ")) r->ok = line[3] == '1';
+        else if (fcStartsWith(line, "diag ")) {
+            char sev[16];
+            int ln = 0, col = 0, used = 0;
+            if (sscanf(line + 5, "%15s %d %d %n", sev, &ln, &col, &used) >= 3)
+                gxAddDiag(c, r, fcStr(c, sev), ln, col, gxUnescape(c, line + 5 + used, strlen(line + 5 + used)));
+        } else if (fcStartsWith(line, "data ")) {
+            size_t len = (size_t)strtoull(line + 5, NULL, 10);
+            if (end + 1 + len <= n) {
+                r->data = (uint8_t*)fcAlloc(c, len + 1);
+                if (len) memcpy(r->data, b + end + 1, len);
+                r->data[len] = 0;
+                r->n = len;
+                ok = true;
+            }
+            break;
+        }
+        at = end + 1;
+    }
+    free(b);
+    return ok;
+}
+static int gxHexValue(int ch) { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1; }
+/* what the program wrote: the lines with the mark, the result between them; the rest is the generator's own output (its log) */
+static void gxParseOutput(FcCtx* c, const char* mark, const GxProc* p, GxResult* r) {
+    const char* out = p->out.p ? p->out.p : "";
+    size_t n = p->out.len, at = 0, markLen = strlen(mark);
+    const char* endMark = fcFmt(c, "\n%s end", mark);
+    bool ended = false, failed = false;
+    FcBuf log = {0};
+    fcBufStr(&log, "");
+    while (at < n) {
+        size_t end = at;
+        while (end < n && out[end] != '\n') end++;
+        if (end - at > markLen && memcmp(out + at, mark, markLen) == 0 && out[at + markLen] == ' ') {
+            const char* rest = fcStrN(c, out + at + markLen + 1, end - at - markLen - 1);
+            if (fcStartsWith(rest, "diag ")) {
+                char sev[16];
+                int ln = 0, col = 0, used = 0;
+                if (sscanf(rest + 5, "%15s %d %d %n", sev, &ln, &col, &used) >= 3)
+                    gxAddDiag(c, r, fcStr(c, sev), ln, col, gxUnescape(c, rest + 5 + used, strlen(rest + 5 + used)));
+            } else if (streq0(rest, "failed")) failed = true;
+            else if (streq0(rest, "result") || streq0(rest, "hex")) {
+                /* the result runs to the last end mark */
+                size_t from = end + 1, to = (size_t)-1, L = strlen(endMark), j;
+                bool hex = streq0(rest, "hex");
+                j = n >= L ? n - L + 1 : 0;
+                while (j > from) { j--; if (memcmp(out + j, endMark, L) == 0) { to = j; break; } }   /* (an empty result: its line break is the end mark's) */
+                if (to == (size_t)-1) break;
+                if (hex) {
+                    size_t m = (to - from) / 2, j;
+                    r->data = (uint8_t*)fcAlloc(c, m + 1);
+                    for (j = 0; j < m; j++) r->data[j] = (uint8_t)(gxHexValue(out[from + 2 * j]) * 16 + gxHexValue(out[from + 2 * j + 1]));
+                    r->n = m;
+                } else {
+                    r->data = (uint8_t*)fcAlloc(c, to - from + 1);
+                    memcpy(r->data, out + from, to - from);
+                    r->data[to - from] = 0;
+                    r->n = to - from;
+                }
+                at = to + 1;
+                continue;
+            } else if (streq0(rest, "end")) ended = true;
+        } else {
+            fcBufPut(&log, out + at, end - at);
+            fcBufChar(&log, '\n');
+        }
+        at = end + 1;
+    }
+    r->log = fcBufDone(c, &log);
+    if (!ended) {
+        const char* why = p->timedOut ? fcFmt(c, "the generator did not end within %d s (FIRE_GENERATOR_TIMEOUT)", gxTimeout())
+                        : !p->started ? "the VM could not be started"
+                        : fcFmt(c, "the generator ended without a result (exit code %d)%s%.*s", p->code, p->err.len ? ": " : "", (int)(p->err.len > 2000 ? 2000 : p->err.len), p->err.p ? p->err.p : "");
+        while (*why && why[strlen(why) - 1] == '\n') why = fcStrN(c, why, strlen(why) - 1);
+        gxAddDiag(c, r, "error", 0, 0, why);
+        r->ok = false;
+        return;
+    }
+    r->ok = !failed && r->data != NULL;
+}
+/* the diagnostics by line and column (stable: as the generator reported them otherwise) */
+static void gxSortDiags(GxResult* r) {
+    int i, k;
+    for (i = 1; i < r->diags->count; i++) {
+        GxDiag* x = (GxDiag*)r->diags->items[i];
+        for (k = i; k > 0; k--) {
+            const GxDiag* y = (const GxDiag*)r->diags->items[k - 1];
+            if (y->line < x->line || (y->line == x->line && y->column <= x->column)) break;
+            r->diags->items[k] = r->diags->items[k - 1];
+        }
+        r->diags->items[k] = x;
+    }
+}
+/* runs the generator of a declaration for a file (its bytes): from the cache of results, else in the VM. Never throws. (Under gxMu.) */
+static void gxExecute(FcCtx* c, const GxDecl* d, const char* path, const uint8_t* input, size_t n, GxResult* r) {
+    GxProgram* p;
+    FcSha256 h;
+    const char* full = pjFull(c, path, ".");
+    const char* request;
+    const char* resultFile;
+    const char* mark;
+    memset(r, 0, sizeof *r);
+    r->diags = fcListNew(c);
+    r->generator = fcFmt(c, "%s (%s)", d->className, d->package);
+    r->resource = d->resource;
+    p = gxProgramFor(d);
+    if (p->error) { gxAddDiag(c, r, "error", 0, 0, fcFmt(c, "the generator %s of '%s' cannot be used: %s", d->className, d->package, p->error)); return; }
+    /* the result by the hash of the input (and of the program and the request without its mark) */
+    request = gxRequest(c, d, "-", full);
+    fcShaInit(&h);
+    fcShaUpdate(&h, (const uint8_t*)p->key, strlen(p->key));
+    fcShaUpdate(&h, (const uint8_t*)request, strlen(request));
+    if (n) fcShaUpdate(&h, input, n);
+    resultFile = nbCombine(c, gxResultFolder(c, full), fcFmt(c, "%s.gen", fcShaHex(c, &h)));
+    if (gxResultRead(c, resultFile, r)) { r->cached = true; return; }
+    r->diags = fcListNew(c);
+    {
+        FcBuf log = {0};
+        const char* vmError = NULL;
+        const char* vm;
+        const char* run;
+        uint8_t* bytes;
+        size_t len = 0;
+        GxProc proc;
+        fcBufStr(&log, "");
+        vm = nvLocate(c, 64, 64, &log, &vmError);
+        fcBufFree(&log);
+        if (!vm) { gxAddDiag(c, r, "error", 0, 0, fcFmt(c, "the VM for the generator %s is not there: %s", d->className, vmError ? vmError : "?")); return; }
+        fcShaInit(&h);
+        { const char* seed = fcFmt(c, "%s %ld %d %lld", p->key, gxPid(), gxRuns, (long long)time(NULL)); fcShaUpdate(&h, (const uint8_t*)seed, strlen(seed)); }
+        mark = fcFmt(c, "@@gx%.20s", fcShaHex(c, &h));
+        bytes = gxPatched(p, gxRequest(c, d, mark, full), input, n, &len);
+        run = nbCombine(c, nbCombine(c, gxCacheRoot(c), "run"), fcFmt(c, "%ld-%d", gxPid(), ++gxRuns));
+        nbMkdirs(c, run);
+        nbWriteBytes(c, nbCombine(c, run, "program.fbc"), bytes, len);
+        free(bytes);
+        gxSpawn(vm, "program.fbc", run, gxTimeout(), &proc);
+        nbDeleteTree(c, run);
+        gxParseOutput(c, mark, &proc, r);
+        gxSortDiags(r);
+        if (!proc.timedOut && proc.started) gxResultWrite(c, resultFile, r);
+        fcBufFree(&proc.out);
+        fcBufFree(&proc.err);
+    }
+}
+/* a source generator for a file: the fire source (fc8); its errors are a MarkupException (FC_ERR_MARKUP, the lines of the input) like those of the
+ * built-in generators, its warnings diagnostics of the context */
+static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* text, int n) {
+    const GxDecl* d;
+    FcBuf utf8 = {0};
+    GxResult r;
+    FcList* errors = fcListNew(c);
+    FcU16 u = {0};
+    const char* out;
+    int i;
+    gxInit();
+    gxLock();
+    d = gxFindLocked(path, false);
+    if (!d) { gxUnlock(); fmThrow1(c, 0, "no generator takes the file"); }
+    fcBufStr(&utf8, "");
+    fcOut8(&utf8, fc8FromU16(c, text, n));
+    gxExecute(c, d, path, (const uint8_t*)utf8.p, utf8.len, &r);
+    gxUnlock();
+    fcBufFree(&utf8);
+    for (i = 0; i < r.diags->count; i++) {
+        const GxDiag* x = (const GxDiag*)r.diags->items[i];
+        const char* m = x->column > 0 ? fcFmt(c, "%s (column %d)", x->message, x->column) : x->message;
+        if (streq0(x->severity, "error")) fcListAdd(c, errors, fmDiag(c, x->line, m));
+        else if (c->collecting && streq0(x->severity, "warning")) fcCollect(c, fcDiagNew(c, x->line, m, FC_SEV_WARNING, "GEN", pjFull(c, path, "."), x->column));
+        else if (!gxQuiet && streq0(x->severity, "warning")) {
+            /* (a context that collects no warnings - the plan of a project reads its sources: the warning goes to the error output at once) */
+            FcBuf b = {0};
+            fcBufStr(&b, "");
+            fcDiagLogLine(&b, fcDiagNew(c, x->line, m, FC_SEV_WARNING, "GEN", pjFull(c, path, "."), x->column));
+            fputs(b.p, stderr);
+            fcBufFree(&b);
+        }
+    }
+    if (!r.ok && errors->count == 0) fcListAdd(c, errors, fmDiag(c, 0, fcFmt(c, "the generator %s made nothing", d->className)));
+    if (errors->count > 0) fmThrow(c, errors);
+    fcDecodeText(r.data, r.n, &u);
+    out = fc8FromU16(c, u.p, u.len);
+    fcU16Free(&u);
+    return out;
+}
+/* (the preprocessor: the MarkupException of a generator of a package at an `#include` as the error of its input - the file and the first line) */
+_Noreturn static void gxThrowInputError(FcCtx* c, const char* fullPath) {
+    const FmDiag* first = c->err.list && c->err.list->count > 0 ? (const FmDiag*)c->err.list->items[0] : NULL;
+    const char* name = fcBaseName(fullPath);
+    if (!first) fcThrow(c, FC_ERR_PRE, 0, 0, fullPath, fcFmt(c, "'%s': %s", name, c->err.message ? c->err.message : "?"));
+    fcThrow(c, FC_ERR_PRE, 0, 0, fullPath, first->line > 0 ? fcFmt(c, "'%s': %s (line %d)", name, first->message, first->line) : fcFmt(c, "'%s': %s", name, first->message));
+}
+/* the patterns of the source generators of packages (the default files of a project take them too) */
+static FcList* gxSourcePatterns(FcCtx* c) {
+    FcList* r = fcListNew(c);
+    int i, k;
+    if (gxOff()) return r;
+    gxInit();
+    gxLock();
+    if (gxDepth == 0) {
+        gxScanStore();
+        for (i = 0; i < gxDecls->count; i++) {
+            const GxDecl* d = (const GxDecl*)gxDecls->items[i];
+            if (!d->resource) for (k = 0; k < d->files->count; k++) if (!fcListHasStr(r, (const char*)d->files->items[k])) fcListAdd(c, r, (void*)fcStr(c, (const char*)d->files->items[k]));
+        }
+    }
+    gxUnlock();
+    return r;
+}
+/* a resource a converter of a package takes (fcResourceAdded): converted now, kept on the context for the linker; false: none takes it */
+static bool gxConvertResource(FcCtx* c, const char* fullPath, const char* name) {
+    const GxDecl* d = gxFind(fullPath, true);
+    GxResult r;
+    size_t n = 0;
+    uint8_t* input;
+    MdResource* res;
+    int i;
+    if (!d) return false;
+    input = fbReadFile(fullPath, &n);
+    if (!input) return false;   /* (the linker says that it cannot be read) */
+    gxLock();
+    gxExecute(c, d, fullPath, input, n, &r);
+    gxUnlock();
+    free(input);
+    for (i = 0; i < r.diags->count; i++) {
+        const GxDiag* x = (const GxDiag*)r.diags->items[i];
+        if (streq0(x->severity, "error")) {
+            fcThrow(c, FC_ERR_PRE, 0, 0, pjFull(c, fullPath, "."), fcFmt(c, "The resource '%s' cannot be converted by %s: %s%s", name, d->className, x->message,
+                x->line > 0 ? fcFmt(c, " (line %d)", x->line) : ""));
+        }
+        if (c->collecting && streq0(x->severity, "warning")) fcCollect(c, fcDiagNew(c, x->line, fcFmt(c, "%s: %s", name, x->message), FC_SEV_WARNING, "GEN", pjFull(c, fullPath, "."), x->column));
+    }
+    if (!r.ok) fcThrow(c, FC_ERR_PRE, 0, 0, pjFull(c, fullPath, "."), fcFmt(c, "The resource '%s' cannot be converted by %s.", name, d->className));
+    res = (MdResource*)fcAlloc(c, sizeof *res);
+    res->path = fullPath;
+    res->data = r.data;
+    res->n = r.n;
+    res->next = (MdResource*)c->modelResources;
+    c->modelResources = res;
+    return true;
+}
+
+/* ---- the table as JSON (`plan --json`, `generators --json`) ---- */
+static void gxWriteBuiltin(PkW* w, const char* id, const char* title, const char* const* files, bool resource, const char* extension) {
+    int i;
+    pkWStart(w, '{');
+    pkWName(w, "builtin"); pkWStr(w, id);
+    pkWName(w, "title"); pkWStr(w, title);
+    pkWName(w, "files"); pkWStart(w, '['); for (i = 0; files[i]; i++) pkWStr(w, files[i]); pkWEnd(w, ']');
+    pkWName(w, "output"); pkWStr(w, resource ? "resource" : "source");
+    if (extension) { pkWName(w, "extension"); pkWStr(w, extension); }
+    pkWEnd(w, '}');
+}
+static void gxWriteTable(FcCtx* c, PkW* w, const char* (*path)(void* state, const char* p), void* state) {
+    static const char* const fxml[] = { "*.fxml", NULL };
+    static const char* const biscuit[] = { "*.biscuit", NULL };
+    static const char* const fdata[] = { "*.fdata", NULL };
+    static const char* const models[] = { "*.gltf", "*.glb", "*.fblocks", "*.fmesh", NULL };
+    FcList* all = fcListNew(c);
+    int i, k;
+    pkWStart(w, '[');
+    gxWriteBuiltin(w, "fxml", "Markup (FXML)", fxml, false, ".fire");
+    gxWriteBuiltin(w, "biscuit", "Schematic", biscuit, false, ".fire");
+    gxWriteBuiltin(w, "fdata", "Data model", fdata, false, ".fire");
+    gxWriteBuiltin(w, "model", "Model", models, true, ".f3d");
+    if (!gxOff()) {
+        gxInit();
+        gxLock();
+        gxScanStore();
+        for (i = 0; i < gxDecls->count; i++) fcListAdd(c, all, gxDecls->items[i]);
+        gxUnlock();
+    }
+    for (i = 0; i < all->count; i++) {
+        const GxDecl* d = (const GxDecl*)all->items[i];
+        pkWStart(w, '{');
+        pkWName(w, "class"); pkWStr(w, d->className);
+        if (d->title) { pkWName(w, "title"); pkWStr(w, d->title); }
+        pkWName(w, "files"); pkWStart(w, '['); for (k = 0; k < d->files->count; k++) pkWStr(w, (const char*)d->files->items[k]); pkWEnd(w, ']');
+        pkWName(w, "output"); pkWStr(w, d->resource ? "resource" : "source");
+        if (d->extension) { pkWName(w, "extension"); pkWStr(w, d->extension); }
+        pkWName(w, "package"); pkWStr(w, d->package);
+        pkWName(w, "import"); pkWStr(w, d->import);
+        if (d->projectFile) { pkWName(w, "projectFile"); pkWStr(w, path ? path(state, d->projectFile) : d->projectFile); }
+        else { pkWName(w, "installed"); pkWBool(w, true); }
+        if (d->options) { pkWName(w, "options"); pkWValue(w, d->options); }
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+}
+
+/* ---- `forge generate <file> [--overlay [<file>=]<text file>] [--project <file>] [-o <out>] [--json]` ---- */
+static const char* gxB64(FcCtx* c, const uint8_t* p, size_t n) {
+    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    FcBuf b = {0};
+    size_t i;
+    fcBufStr(&b, "");
+    for (i = 0; i + 2 < n; i += 3) {
+        uint32_t v = (uint32_t)p[i] << 16 | (uint32_t)p[i + 1] << 8 | p[i + 2];
+        fcBufChar(&b, t[v >> 18]); fcBufChar(&b, t[(v >> 12) & 63]); fcBufChar(&b, t[(v >> 6) & 63]); fcBufChar(&b, t[v & 63]);
+    }
+    if (n - i == 1) { uint32_t v = (uint32_t)p[i] << 16; fcBufChar(&b, t[v >> 18]); fcBufChar(&b, t[(v >> 12) & 63]); fcBufStr(&b, "=="); }
+    else if (n - i == 2) { uint32_t v = (uint32_t)p[i] << 16 | (uint32_t)p[i + 1] << 8; fcBufChar(&b, t[v >> 18]); fcBufChar(&b, t[(v >> 12) & 63]); fcBufChar(&b, t[(v >> 6) & 63]); fcBufChar(&b, '='); }
+    return fcBufDone(c, &b);
+}
+/* the nearest project file above a file (NULL: none) */
+static const char* gxProjectFileOf(FcCtx* c, const char* path) {
+    const char* folder = gxResultFolder(c, path);
+    const char* dir;
+    DIR* d;
+    struct dirent* e;
+    if (!fcEndsWith(folder, "/obj/generated")) return NULL;
+    dir = fcStrN(c, folder, strlen(folder) - 14);
+    if (!(d = opendir(dir))) return NULL;
+    while ((e = readdir(d)) != NULL) {
+        size_t n = strlen(e->d_name);
+        if (n > 9 && gxIEq(e->d_name + n - 9, ".fireproj")) { const char* r = nbCombine(c, dir, e->d_name); closedir(d); return r; }
+    }
+    closedir(d);
+    return NULL;
+}
+/* the generation of one file by any generator (the built-in ones too): `forge generate`, serve's `generate` and the check of a project */
+static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, GxResult* r) {
+    const GxDecl* d;
+    memset(r, 0, sizeof *r);
+    r->diags = fcListNew(c);
+    if (gxIsBuiltinSource(path)) {
+        FcU16 u = {0};
+        const char* volatile script = NULL;
+        fcDecodeText(bytes, n, &u);
+        r->generator = fmIsUiMarkup(path) ? "fxml" : fmIsBiscuit(path) ? "biscuit" : "fdata";
+        FC_TRY(c) {
+            script = fmGenerateScript(c, path, u.p, u.len);
+        } FC_CATCH(c) {
+            int i;
+            if (c->err.kind != FC_ERR_MARKUP) { fcU16Free(&u); fcRethrow(c); }
+            for (i = 0; c->err.list && i < c->err.list->count; i++) { const FmDiag* x = (const FmDiag*)c->err.list->items[i]; gxAddDiag(c, r, "error", x->line, 0, x->message); }
+        } FC_END_TRY;
+        fcU16Free(&u);
+        if (script) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, script); r->data = (uint8_t*)fcStrN(c, b.p, b.len); r->n = b.len; r->ok = true; fcBufFree(&b); }
+        r->log = "";
+        return;
+    }
+    if (mdIsModelSource(path)) {
+        const char *type, *message;
+        size_t m = 0;
+        const uint8_t* data = mdConvertFile(c, path, MD_FPS, &m, &type, &message);
+        r->generator = "model";
+        r->resource = true;
+        r->log = "";
+        if (!data) { gxAddDiag(c, r, "error", 0, 0, message ? message : "the model cannot be converted"); return; }
+        r->data = (uint8_t*)data; r->n = m; r->ok = true;
+        return;
+    }
+    if ((d = gxFind(path, false)) == NULL && (d = gxFind(path, true)) == NULL) {
+        r->generator = NULL;
+        gxAddDiag(c, r, "error", 0, 0, fcFmt(c, "no generator takes '%s' (forge generators: the table)", fcBaseName(path)));
+        return;
+    }
+    gxLock();
+    gxExecute(c, d, path, bytes, n, r);
+    gxUnlock();
+}
+static void gxResultJson(FcCtx* c, FcBuf* b, const char* path, const GxResult* r, bool text) {
+    int i;
+    fcBufStr(b, "{\"path\":");
+    fjEscape(b, pjFull(c, path, "."), true);
+    fcBufStr(b, ",\"generator\":");
+    if (r->generator) fjEscape(b, r->generator, true); else fcBufStr(b, "null");
+    fcBufFmt(b, ",\"output\":\"%s\",\"ok\":%s,\"cached\":%s", text ? "source" : "resource", r->ok ? "true" : "false", r->cached ? "true" : "false");
+    if (r->ok && text) { fcBufStr(b, ",\"text\":"); fjEscape(b, fcStrN(c, (const char*)r->data, r->n), true); }
+    else if (r->ok) { fcBufStr(b, ",\"base64\":\""); fcBufStr(b, gxB64(c, r->data, r->n)); fcBufChar(b, '"'); }
+    fcBufStr(b, ",\"items\":[");
+    for (i = 0; i < r->diags->count; i++) {
+        const GxDiag* d = (const GxDiag*)r->diags->items[i];
+        if (i) fcBufChar(b, ',');
+        fcBufFmt(b, "{\"line\":%d,\"column\":%d,\"severity\":\"%s\",\"code\":\"GEN\",\"message\":", d->line, d->column, d->severity);
+        fjEscape(b, d->message, true);
+        fcBufStr(b, ",\"file\":");
+        fjEscape(b, pjFull(c, path, "."), true);
+        fcBufChar(b, '}');
+    }
+    fcBufStr(b, "],\"log\":");
+    fjEscape(b, r->log ? r->log : "", true);
+    fcBufChar(b, '}');
+}
+/* the libraries of the project a file belongs to are loaded (their generators known): the nearest project file, or --project */
+static void gxLoadProjectOf(FcCtx* c, const char* path, const char* project) {
+    const char* p = project ? project : gxProjectFileOf(c, path);
+    if (!p) return;
+    FC_TRY(c) {
+        pjWorkspaceOpen(c, p);
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+    } FC_END_TRY;
+}
+static int gxGenerateMain(int argc, char** argv, const char* prelude, const char* store) {
+    FcCtx ctx;
+    FcCtx* c = &ctx;
+    const char* file = NULL;
+    const char* overlay = NULL;
+    const char* project = NULL;
+    const char* output = NULL;
+    bool json = false;
+    int i, result;
+    uint8_t* bytes;
+    size_t n = 0;
+    GxResult r;
+    bool text;
+    for (i = 2; i < argc; i++) {
+        if (streq0(argv[i], "--json")) json = true;
+        else if (streq0(argv[i], "--overlay") && i + 1 < argc) overlay = argv[++i];
+        else if (streq0(argv[i], "--project") && i + 1 < argc) project = argv[++i];
+        else if (streq0(argv[i], "-o") && i + 1 < argc) output = argv[++i];
+        else if (argv[i][0] == '-') { fprintf(stderr, "forge generate: unknown option '%s'\n", argv[i]); return 2; }
+        else file = argv[i];
+    }
+    if (!file) { fprintf(stderr, "usage: forge generate <file> [--overlay [<file>=]<text>] [--project <file.fireproj>] [-o <out>] [--json]\n"); return 2; }
+    gxSetFolders(prelude, store);
+    fcCtxInit(c);
+    if (overlay && strchr(overlay, '=') && !nbFileExists(overlay)) {
+        const char* eq = strchr(overlay, '=');
+        const char* src = fcStrN(c, overlay, (size_t)(eq - overlay));
+        if (!streq0(pjFull(c, src, "."), pjFull(c, file, "."))) { fprintf(stderr, "forge generate: --overlay %s is not for %s\n", src, file); fcCtxFree(c); return 2; }
+        overlay = eq + 1;
+    }
+    bytes = fbReadFile(overlay ? overlay : file, &n);
+    if (!bytes) { fprintf(stderr, "Could not find file '%s'.\n", fcFullPath(c, ".", overlay ? overlay : file)); fcCtxFree(c); return 1; }
+    gxLoadProjectOf(c, file, project);
+    file = pjFull(c, file, ".");
+    gxGenerateAny(c, file, bytes, n, &r);
+    free(bytes);
+    text = !r.resource;
+    result = r.ok ? 0 : 1;
+    if (json) {
+        FcBuf b = {0};
+        fcBufStr(&b, "");
+        gxResultJson(c, &b, file, &r, text);
+        fcBufChar(&b, '\n');
+        fwrite(b.p, 1, b.len, stdout);
+        fcBufFree(&b);
+    } else {
+        for (i = 0; i < r.diags->count; i++) {
+            const GxDiag* d = (const GxDiag*)r.diags->items[i];
+            if (d->line > 0 && d->column > 0) fprintf(stderr, "%s(%d,%d): %s GEN: %s\n", file, d->line, d->column, d->severity, d->message);
+            else if (d->line > 0) fprintf(stderr, "%s(%d): %s GEN: %s\n", file, d->line, d->severity, d->message);
+            else fprintf(stderr, "%s: %s GEN: %s\n", file, d->severity, d->message);
+        }
+        if (r.ok) {
+            if (output) {
+                if (!nbWriteBytes(c, output, r.data, r.n)) { fprintf(stderr, "forge generate: cannot write %s\n", output); result = 1; }
+                else printf("%s (%zu bytes)\n", fcFullPath(c, ".", output), r.n);
+            } else fwrite(r.data, 1, r.n, stdout);
+        }
+    }
+    fcCtxFree(c);
+    return result;
+}
+/* `forge generators [<project|solution>] [--json]`: the table (the built-in generators, the installed packages', those of the libraries of the workspace) */
+static int gxGeneratorsMain(int argc, char** argv, const char* prelude, const char* store) {
+    FcCtx ctx;
+    FcCtx* c = &ctx;
+    bool json = false;
+    const char* file = NULL;
+    PkW w;
+    int i;
+    for (i = 2; i < argc; i++) { if (streq0(argv[i], "--json")) json = true; else if (argv[i][0] != '-') file = argv[i]; }
+    gxSetFolders(prelude, store);
+    fcCtxInit(c);
+    if (file) {
+        FC_TRY(c) {
+            pjWorkspaceOpen(c, file);
+        } FC_CATCH(c) {
+            if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+            fprintf(stderr, "%s\n", c->err.message);
+            fcCtxFree(c);
+            return 1;
+        } FC_END_TRY;
+    }
+    memset(&w, 0, sizeof w);
+    fcBufStr(&w.b, "");
+    gxWriteTable(c, &w, NULL, NULL);
+    if (json) { fwrite(w.b.p, 1, w.b.len, stdout); putchar('\n'); }
+    else {
+        /* one line each: the patterns, what it makes, the class and where it comes from */
+        FjError error;
+        const FjValue* t = fjParse(c, fcStr(c, w.b.p), &error, NULL);
+        for (i = 0; t && i < t->items->count; i++) {
+            const FjValue* e = (const FjValue*)t->items->items[i];
+            const FjValue* files = gxProp(e, "files");
+            FcList* f = fcListNew(c);
+            int k;
+            for (k = 0; files && k < files->items->count; k++) fcListAdd(c, f, (void*)((const FjValue*)files->items->items[k])->text);
+            if (gxStr(e, "builtin")) printf("%-28s %-8s built in (%s)\n", fgJoin(c, f, " "), gxStr(e, "output"), gxStr(e, "title"));
+            else printf("%-28s %-8s %s of %s%s\n", fgJoin(c, f, " "), gxStr(e, "output"), gxStr(e, "class"), gxStr(e, "package"), gxStr(e, "projectFile") ? " (project)" : "");
+        }
+    }
+    fcBufFree(&w.b);
+    fcCtxFree(c);
+    return 0;
+}
+/* ---- (native/forge/tools/generate.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/tools/templates.c ---- */
+/* native/forge/tools/templates.c - `forge templates` and `forge new` (docs/tools/templates.md; docs/ROADMAP_IDE.md E11: forge reads and enumerates the
+ * templates, so that spark and the command line have the same ones): the port of src/fire.Project TemplateCatalog.cs, FireTemplate.cs (TemplateDescription)
+ * and TemplateInstaller.cs (TemplateValues, Instantiate, CreateProject, CreateSolution). The templates are folders: `templates/` of the repository (what
+ * ships with fire - `Templates/` next to forge in a distribution, `forge package-dist` puts it there), `~/spark/templates/` (the user's own), and
+ * `templates/` of every installed package; each with `Code/<title>/` (files for a project that exists) and `Project/<title>/` (a whole project).
+ *
+ *   forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]
+ *   forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json] [--root <folder>]... [--no-user] [--no-packages]
+ *
+ * `new` with a code template makes its files in <folder> (the name default: the template's defaultName); with a project template the project
+ * <folder>/<name>/<name>.fireproj (with --solution also <folder>/<name>.firesln, as File > New > Solution; the Empty template only so). */
+
+typedef struct TmTemplate {
+    bool project;               /* the scope: Project, else Code */
+    const char* title; const char* description; const char* directory; const char* iconPath; const char* iconKey;
+    const char* source; const char* package; const char* version;
+    const char* defaultName; const char* extension; bool empty; int order; const char* type;
+    FcList* references; bool addPackageReference; FcList* open; FcList* files;
+} TmTemplate;
+
+static FcList* tmSubdirs(FcCtx* c, const char* dir) {
+    FcList* r = fcListNew(c);
+    DIR* d = opendir(dir);
+    struct dirent* e;
+    if (!d) return r;
+    while ((e = readdir(d)) != NULL) {
+        const char* full;
+        if (e->d_name[0] == '.') continue;
+        full = nbCombine(c, dir, e->d_name);
+        if (nbDirExists(full)) fcListAdd(c, r, (void*)fcStr(c, e->d_name));
+    }
+    closedir(d);
+    if (r->count > 1) qsort(r->items, (size_t)r->count, sizeof(void*), fcCmpIgnoreCase);
+    return r;
+}
+/* the subfolder of `parent` with this name, whatever its case (NULL: none) */
+static const char* tmSubDir(FcCtx* c, const char* parent, const char* name) {
+    FcList* dirs;
+    int i;
+    if (!nbDirExists(parent)) return NULL;
+    if (nbDirExists(nbCombine(c, parent, name))) return nbCombine(c, parent, name);
+    dirs = tmSubdirs(c, parent);
+    for (i = 0; i < dirs->count; i++) if (gxIEq((const char*)dirs->items[i], name)) return nbCombine(c, parent, (const char*)dirs->items[i]);
+    return NULL;
+}
+/* the files below a folder (relative, with '/'), without hidden ones (except .gitignore and .gitkeep), sorted ordinally */
+static void tmFilesBelow(FcCtx* c, const char* dir, const char* rel, FcList* out) {
+    DIR* d = opendir(dir);
+    struct dirent* e;
+    if (!d) return;
+    while ((e = readdir(d)) != NULL) {
+        const char* name = e->d_name;
+        const char* full;
+        const char* r;
+        if (streq0(name, ".") || streq0(name, "..")) continue;
+        if (name[0] == '.' && name[1] && !fcStartsWith(name, ".gitignore") && !streq0(name, ".gitkeep")) continue;
+        full = nbCombine(c, dir, name);
+        r = *rel ? fcFmt(c, "%s/%s", rel, name) : fcStr(c, name);
+        if (nbDirExists(full)) tmFilesBelow(c, full, r, out);
+        else fcListAdd(c, out, (void*)r);
+    }
+    closedir(d);
+}
+static bool tmHasNamePlaceholder(const char* s) { return strstr(s, "$name$") || strstr(s, "__name__"); }
+static const char* tmExtensionOf(FcCtx* c, const char* rel) {
+    const char* name = fcBaseName(rel);
+    const char* dot = strrchr(name, '.');
+    return dot && dot != name ? fcStr(c, dot) : "";
+}
+static FcList* tmStrList(FcCtx* c, const FjValue* o, const char* name) {
+    const FjValue* v = gxProp(o, name);
+    FcList* r = fcListNew(c);
+    int i;
+    if (v && v->kind == FJK_ARRAY) for (i = 0; i < v->items->count; i++) if (((const FjValue*)v->items->items[i])->kind == FJK_STRING) fcListAdd(c, r, (void*)((const FjValue*)v->items->items[i])->text);
+    return r;
+}
+static bool tmBool(const FjValue* o, const char* name, int* out) { const FjValue* v = gxProp(o, name); if (!v || (v->kind != FJK_TRUE && v->kind != FJK_FALSE)) return false; *out = v->kind == FJK_TRUE; return true; }
+static const char* tmTrim(FcCtx* c, const char* s) { return s ? pjTrim(c, s) : NULL; }
+static bool tmIsImage(const char* name) {
+    const char* dot = strrchr(name, '.');
+    return dot && (gxIEq(dot, ".png") || gxIEq(dot, ".bmp") || gxIEq(dot, ".gif"));
+}
+/* TemplateCatalog.AddTemplate */
+static void tmAdd(FcCtx* c, FcList* list, const char* dir, bool project, const char* package, const char* version) {
+    TmTemplate* t;
+    const FjValue* desc = NULL;
+    size_t n = 0;
+    uint8_t* text = fbReadFile(nbCombine(c, dir, "template.json"), &n);
+    const char* icon;
+    const char* title;
+    const char* ext;
+    int hidden = 0, flag, i;
+    FcList* files = fcListNew(c);
+    FcList* kept = fcListNew(c);
+    if (text) {
+        FjError error;
+        const FjValue* v = fjParse(c, fcStrN(c, (const char*)text, n), &error, NULL);
+        free(text);
+        if (v && v->kind == FJK_OBJECT) desc = v;   /* (a file that cannot be read is an empty description) */
+    }
+    if (tmBool(desc, "hidden", &hidden) && hidden) return;
+    t = (TmTemplate*)fcAlloc(c, sizeof *t);
+    t->project = project;
+    t->directory = dir;
+    t->iconKey = project ? "project" : "file";
+    icon = gxStr(desc, "icon");
+    if (icon && !gxBlank(icon)) {
+        const char* candidate = nbCombine(c, dir, icon);
+        if (tmIsImage(icon) && nbFileExists(candidate)) t->iconPath = candidate;
+        else if (!strchr(fcBaseName(icon), '.')) t->iconKey = fcAsciiLower(c, pjTrim(c, icon));
+    }
+    if (!t->iconPath) {
+        if (nbFileExists(nbCombine(c, dir, "icon.png"))) t->iconPath = nbCombine(c, dir, "icon.png");
+        else if (nbFileExists(nbCombine(c, dir, "template.png"))) t->iconPath = nbCombine(c, dir, "template.png");
+    }
+    tmFilesBelow(c, dir, "", files);
+    for (i = 0; i < files->count; i++) {
+        const char* rel = (const char*)files->items[i];
+        if (gxIEq(rel, "template.json")) continue;
+        if (t->iconPath && streq0(nbCombine(c, dir, rel), t->iconPath)) continue;
+        fcListAdd(c, kept, (void*)rel);
+    }
+    if (kept->count > 1) qsort(kept->items, (size_t)kept->count, sizeof(void*), fcCmpOrdinal);
+    t->files = kept;
+    title = gxStr(desc, "title");
+    t->title = gxBlank(title) ? fcBaseName(dir) : tmTrim(c, title);
+    t->description = gxBlank(gxStr(desc, "description")) ? NULL : tmTrim(c, gxStr(desc, "description"));
+    ext = gxStr(desc, "extension") ? gxStr(desc, "extension") : "";
+    if (!project && !*ext) {
+        const char* named = NULL;
+        for (i = 0; i < kept->count && !named; i++) if (tmHasNamePlaceholder(fcBaseName((const char*)kept->items[i]))) named = (const char*)kept->items[i];
+        if (!named && kept->count > 0) named = (const char*)kept->items[0];
+        if (named) ext = tmExtensionOf(c, named);
+    }
+    if (*ext && ext[0] != '.') ext = fcFmt(c, ".%s", ext);
+    t->extension = ext;
+    t->source = !package ? "Local" : !version ? fcFmt(c, "From %s", package) : fcFmt(c, "From %s %s", package, version);
+    t->package = package;
+    t->version = version;
+    if (!gxBlank(gxStr(desc, "defaultName"))) t->defaultName = tmTrim(c, gxStr(desc, "defaultName"));
+    else {
+        FcBuf b = {0};
+        const char* p;
+        fcBufStr(&b, "");
+        for (p = t->title; *p; p++) if (*p != ' ') fcBufChar(&b, *p);
+        t->defaultName = fcBufDone(c, &b);
+    }
+    t->empty = tmBool(desc, "empty", &flag) && flag;
+    t->order = 100;
+    { const FjValue* o = gxProp(desc, "order"); int v; if (o && fjTryGetInt32(o, &v)) t->order = v; }
+    t->type = gxStr(desc, "type");
+    t->references = tmStrList(c, desc, "references");
+    t->addPackageReference = package != NULL && !(tmBool(desc, "addPackageReference", &flag) && !flag);
+    t->open = tmStrList(c, desc, "open");
+    fcListAdd(c, list, t);
+}
+static void tmScanScopes(FcCtx* c, const char* folder, FcList* list, const char* package, const char* version) {
+    const char* code = tmSubDir(c, folder, "Code");
+    static const char* const projectNames[] = { "Project", "Projekt" };
+    int i, k;
+    if (code) { FcList* dirs = tmSubdirs(c, code); for (i = 0; i < dirs->count; i++) tmAdd(c, list, nbCombine(c, code, (const char*)dirs->items[i]), false, package, version); }
+    for (k = 0; k < 2; k++) {
+        const char* project = tmSubDir(c, folder, projectNames[k]);
+        if (k == 1 && project && tmSubDir(c, folder, projectNames[0]) && streq0(project, tmSubDir(c, folder, projectNames[0]))) continue;
+        if (project) { FcList* dirs = tmSubdirs(c, project); for (i = 0; i < dirs->count; i++) tmAdd(c, list, nbCombine(c, project, (const char*)dirs->items[i]), true, package, version); }
+    }
+}
+/* `Name_1.2.3.4` -> (Name, 1.2.3.4) */
+static void tmParsePackageFolder(FcCtx* c, const char* folder, const char** name, const char** version) {
+    const char* cut = strrchr(folder, '_');
+    if (cut && cut > folder && isdigit((unsigned char)cut[1])) { *name = fcStrN(c, folder, (size_t)(cut - folder)); *version = fcStr(c, cut + 1); }
+    else { *name = folder; *version = NULL; }
+}
+static void tmScanRoot(FcCtx* c, const char* root, FcList* list) {
+    const char* packages;
+    int i;
+    if (!root || !nbDirExists(root)) return;
+    tmScanScopes(c, root, list, NULL, NULL);
+    if ((packages = tmSubDir(c, root, "Package")) != NULL) {
+        FcList* dirs = tmSubdirs(c, packages);
+        for (i = 0; i < dirs->count; i++) {
+            const char* name;
+            const char* version;
+            tmParsePackageFolder(c, (const char*)dirs->items[i], &name, &version);
+            tmScanScopes(c, nbCombine(c, packages, (const char*)dirs->items[i]), list, name, version);
+        }
+    }
+}
+static int tmCmp(const TmTemplate* a, const TmTemplate* b) {
+    int r = (a->project ? 1 : 0) - (b->project ? 1 : 0);
+    if (r == 0) r = a->order < b->order ? -1 : a->order > b->order ? 1 : 0;
+    if (r == 0) r = fcCmpIgnoreCase(&a->title, &b->title);
+    if (r == 0) r = fcCmpIgnoreCase(&a->source, &b->source);
+    return r;
+}
+/* the templates that ship with fire: --builtin, FIRE_TEMPLATES, Templates/ next to forge (a distribution), templates/ of the repository (native/..) */
+static const char* tmBuiltinRoot(FcCtx* c) {
+    const char* e = getenv("FIRE_TEMPLATES");
+    if (e && *e) return e;
+    if (nbBaseDirectory && nbDirExists(nbCombine(c, nbBaseDirectory, "Templates"))) return nbCombine(c, nbBaseDirectory, "Templates");
+    if (nbNativeRoot && nbDirExists(nbCombine(c, fcDirectoryName(c, nbNativeRoot), "templates"))) return nbCombine(c, fcDirectoryName(c, nbNativeRoot), "templates");
+    return NULL;
+}
+typedef struct TmOptions { FcList* roots; bool noUser, noPackages, rootsGiven; const char* store; } TmOptions;
+/* TemplateCatalog.Load */
+static FcList* tmLoad(FcCtx* c, const TmOptions* o) {
+    FcList* list = fcListNew(c);
+    int i, k;
+    if (!o->rootsGiven) tmScanRoot(c, tmBuiltinRoot(c), list);
+    for (i = 0; i < o->roots->count; i++) tmScanRoot(c, (const char*)o->roots->items[i], list);
+    if (!o->noUser && getenv("HOME") && *getenv("HOME")) tmScanRoot(c, nbCombine(c, nbCombine(c, getenv("HOME"), "spark"), "templates"), list);
+    if (!o->noPackages && o->store) {
+        FcList* dirs = tmSubdirs(c, o->store);
+        for (i = 0; i < dirs->count; i++) {
+            const char* dir = nbCombine(c, o->store, (const char*)dirs->items[i]);
+            const char* folder = tmSubDir(c, dir, "templates");
+            size_t n = 0;
+            uint8_t* json;
+            const char* name = (const char*)dirs->items[i];
+            const char* version = NULL;
+            if (!folder) continue;
+            if ((json = fbReadFile(nbCombine(c, dir, "package.json"), &n)) != NULL) {
+                FjError error;
+                const FjValue* v = fjParse(c, fcStrN(c, (const char*)json, n), &error, NULL);
+                free(json);
+                if (v && v->kind == FJK_OBJECT) { if (gxStr(v, "name")) name = gxStr(v, "name"); version = gxStr(v, "version"); }
+            }
+            tmScanScopes(c, folder, list, name, version);
+        }
+    }
+    /* (a stable sort: List.Sort of .NET is not stable, but its keys tell every pair of templates apart but two of the same title and source) */
+    for (i = 1; i < list->count; i++) {
+        void* x = list->items[i];
+        for (k = i; k > 0 && tmCmp((const TmTemplate*)list->items[k - 1], (const TmTemplate*)x) > 0; k--) list->items[k] = list->items[k - 1];
+        list->items[k] = x;
+    }
+    return list;
+}
+
+/* ---- TemplateValues ---- */
+static const char* tmIdentOf(FcCtx* c, const char* name) {
+    FcBuf b = {0};
+    const unsigned char* p = (const unsigned char*)name;
+    const char* s;
+    fcBufStr(&b, "");
+    while (*p) {
+        uint16_t u = fc8Next(&p);
+        fcBufChar(&b, (u < 128 && (isalnum(u) || u == '_')) ? (char)u : '_');
+    }
+    s = fcBufDone(c, &b);
+    if (!*s || !isalpha((unsigned char)s[0])) s = fcFmt(c, "L%s", s);
+    return s;
+}
+typedef struct TmValues { const char* keys[8]; const char* values[8]; } TmValues;
+static void tmValues(FcCtx* c, TmValues* v, const char* name, const char* project) {
+    const char* ident = tmIdentOf(c, name);
+    char year[16], date[32];
+    time_t now = time(NULL);
+    struct tm* t = localtime(&now);
+    char* cls = (char*)fcStr(c, ident);
+    const char* pr = project ? project : "";
+    cls[0] = (char)toupper((unsigned char)cls[0]);
+    strftime(year, sizeof year, "%Y", t);
+    strftime(date, sizeof date, "%Y-%m-%d", t);
+    v->keys[0] = "name"; v->values[0] = name;
+    v->keys[1] = "ident"; v->values[1] = ident;
+    v->keys[2] = "class"; v->values[2] = cls;
+    v->keys[3] = "identlower"; v->values[3] = fcAsciiLower(c, ident);
+    v->keys[4] = "project"; v->values[4] = pr;
+    v->keys[5] = "projectident"; v->values[5] = *pr ? tmIdentOf(c, pr) : "";
+    v->keys[6] = "year"; v->values[6] = fcStr(c, year);
+    v->keys[7] = "date"; v->values[7] = fcStr(c, date);
+}
+/* `$key$` or `__key__` of the eight keys replaced; anything else stays */
+static const char* tmExpand(FcCtx* c, const TmValues* v, const char* text, size_t n) {
+    FcBuf b = {0};
+    size_t i = 0;
+    int k;
+    fcBufStr(&b, "");
+    while (i < n) {
+        bool done = false;
+        if (text[i] == '$' || (text[i] == '_' && i + 1 < n && text[i + 1] == '_')) {
+            for (k = 0; k < 8 && !done; k++) {
+                size_t len = strlen(v->keys[k]);
+                if (text[i] == '$' && i + len + 2 <= n && memcmp(text + i + 1, v->keys[k], len) == 0 && text[i + 1 + len] == '$') { fcBufStr(&b, v->values[k]); i += len + 2; done = true; }
+                else if (text[i] == '_' && i + len + 4 <= n && memcmp(text + i + 2, v->keys[k], len) == 0 && text[i + 2 + len] == '_' && text[i + 3 + len] == '_') { fcBufStr(&b, v->values[k]); i += len + 4; done = true; }
+            }
+        }
+        if (!done) fcBufChar(&b, text[i++]);
+    }
+    return fcBufDone(c, &b);
+}
+/* ProjectTemplates.CheckName (NULL: fine) */
+static const char* tmCheckName(FcCtx* c, const char* name) {
+    if (!name || gxBlank(name)) return "The name is empty.";
+    if (!streq0(name, pjTrim(c, name))) return "The name must not start or end with a space.";
+    if (strchr(name, '/') || strchr(name, '\\') || strchr(name, ':') || strchr(name, '*') || strchr(name, '?') || strchr(name, '"') || strchr(name, '<') || strchr(name, '>') || strchr(name, '|'))
+        return fcFmt(c, "The name '%s' has characters that a file or folder name cannot have.", name);
+    if (name[0] == '.' || name[strlen(name) - 1] == '.') return "The name must not start or end with a dot.";
+    return NULL;
+}
+/* TemplateInstaller.Instantiate: the files of the template into `target` - nothing written when one exists or would leave the folder; the made files */
+static FcList* tmInstantiate(FcCtx* c, const TmTemplate* t, const char* target, const TmValues* v) {
+    const char* root = pjFull(c, target, ".");
+    FcList* sources = fcListNew(c);
+    FcList* targets = fcListNew(c);
+    int i;
+    for (i = 0; i < t->files->count; i++) {
+        const char* rel = (const char*)t->files->items[i];
+        const char* expanded = tmExpand(c, v, rel, strlen(rel));
+        const char* full = pjFull(c, expanded, root);
+        FcList* parts = fgSplit(c, expanded, '/');
+        int k;
+        if (!fcStartsWith(full, fcFmt(c, "%s/", root))) pjThrow(c, fcFmt(c, "The template '%s' would write '%s' outside of the folder.", t->title, expanded));
+        for (k = 0; k < parts->count; k++) if (!*(const char*)parts->items[k] || streq0((const char*)parts->items[k], "..")) pjThrow(c, fcFmt(c, "'%s' is not a file name that the template '%s' can make.", expanded, t->title));
+        if (nbFileExists(full)) pjThrow(c, fcFmt(c, "'%s' exists already.", full));
+        fcListAdd(c, sources, (void*)nbCombine(c, t->directory, rel));
+        fcListAdd(c, targets, (void*)full);
+    }
+    for (i = 0; i < sources->count; i++) {
+        size_t n = 0, k;
+        uint8_t* bytes = fbReadFile((const char*)sources->items[i], &n);
+        bool isText = true;
+        const char* to = (const char*)targets->items[i];
+        nbMkdirs(c, fcDirectoryName(c, to));
+        for (k = 0; k < n && k < 8000; k++) if (bytes[k] == 0) isText = false;
+        if (isText && n) {
+            bool bom = n >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+            const char* body = tmExpand(c, v, (const char*)bytes + (bom ? 3 : 0), n - (bom ? 3 : 0));
+            FcBuf b = {0};
+            fcBufStr(&b, "");
+            if (bom) fcBufPut(&b, "\xEF\xBB\xBF", 3);
+            fcBufStr(&b, body);
+            if (!nbWriteBytes(c, to, b.p, b.len)) { fcBufFree(&b); free(bytes); pjThrow(c, fcFmt(c, "Cannot write '%s'.", to)); }
+            fcBufFree(&b);
+        } else if (!nbWriteBytes(c, to, bytes ? bytes : (const uint8_t*)"", n)) { free(bytes); pjThrow(c, fcFmt(c, "Cannot write '%s'.", to)); }
+        free(bytes);
+    }
+    return targets;
+}
+/* the files to open afterwards: the template's `open` (expanded, those that exist), else the first that was made */
+static FcList* tmFilesToOpen(FcCtx* c, const TmTemplate* t, const char* dir, const TmValues* v, const FcList* made) {
+    FcList* r = fcListNew(c);
+    int i;
+    if (t->open->count == 0) { if (made->count > 0) fcListAdd(c, r, made->items[0]); return r; }
+    for (i = 0; i < t->open->count; i++) {
+        const char* o = (const char*)t->open->items[i];
+        const char* full = pjFull(c, tmExpand(c, v, o, strlen(o)), pjFull(c, dir, "."));
+        if (nbFileExists(full)) fcListAdd(c, r, (void*)full);
+    }
+    return r;
+}
+/* a reference to a package added to a project file (written again, indented) */
+static void tmAddReferences(FcCtx* c, const char* projectPath, const TmTemplate* t) {
+    FcList* wanted = fcListNew(c);
+    FcList* versions = fcListNew(c);
+    const char* text = pjReadAllText(c, projectPath);
+    FjError error;
+    FjValue* root;
+    FjValue* refs;
+    bool changed = false;
+    int i, k;
+    PkW w;
+    if (t->addPackageReference && t->package) { fcListAdd(c, wanted, (void*)t->package); fcListAdd(c, versions, (void*)t->version); }
+    for (i = 0; i < t->references->count; i++) { fcListAdd(c, wanted, t->references->items[i]); fcListAdd(c, versions, NULL); }
+    if (wanted->count == 0 || !text) return;
+    root = fjParse(c, text, &error, NULL);
+    if (!root || root->kind != FJK_OBJECT) return;
+    refs = (FjValue*)gxProp(root, "references");
+    if (!refs || refs->kind != FJK_ARRAY) {
+        refs = (FjValue*)fcAlloc(c, sizeof *refs);
+        refs->kind = FJK_ARRAY; refs->items = fcListNew(c);
+        fcListAdd(c, root->names, (void*)"references");
+        fcListAdd(c, root->items, refs);
+    }
+    for (i = 0; i < wanted->count; i++) {
+        bool have = false;
+        FjValue* o;
+        for (k = 0; k < refs->items->count; k++) { const char* p = gxStr((const FjValue*)refs->items->items[k], "package"); if (p && gxIEq(p, (const char*)wanted->items[i])) have = true; }
+        if (have) continue;
+        o = (FjValue*)fcAlloc(c, sizeof *o);
+        o->kind = FJK_OBJECT; o->names = fcListNew(c); o->items = fcListNew(c);
+        {
+            FjValue* s = (FjValue*)fcAlloc(c, sizeof *s);
+            s->kind = FJK_STRING; s->text = (const char*)wanted->items[i];
+            fcListAdd(c, o->names, (void*)"package"); fcListAdd(c, o->items, s);
+        }
+        if (versions->items[i]) {
+            FjValue* s = (FjValue*)fcAlloc(c, sizeof *s);
+            s->kind = FJK_STRING; s->text = (const char*)versions->items[i];
+            fcListAdd(c, o->names, (void*)"version"); fcListAdd(c, o->items, s);
+        }
+        fcListAdd(c, refs->items, o);
+        changed = true;
+    }
+    if (!changed) return;
+    memset(&w, 0, sizeof w);
+    fcBufStr(&w.b, "");
+    pkWValue(&w, root);
+    fcBufChar(&w.b, '\n');
+    nbWriteText(c, projectPath, fcStr(c, w.b.p));
+    fcBufFree(&w.b);
+}
+/* TemplateInstaller.CreateProject: <parent>/<name>/ with the files and <name>.fireproj (the template's own, renamed, or a new one) */
+static const char* tmCreateProject(FcCtx* c, const TmTemplate* t, const char* parent, const char* name, FcList* made) {
+    const char* problem = tmCheckName(c, name);
+    const char* directory;
+    const char* projectPath;
+    TmValues v;
+    FcList* files;
+    int i;
+    if (!t->project) pjThrow(c, fcFmt(c, "'%s' is not a template for a project.", t->title));
+    if (t->empty) pjThrow(c, "The empty template has no project.");
+    if (problem) pjThrow(c, problem);
+    directory = pjFull(c, name, pjFull(c, parent, "."));
+    projectPath = nbCombine(c, directory, fcFmt(c, "%s.fireproj", name));
+    if (nbFileExists(projectPath)) pjThrow(c, fcFmt(c, "'%s' exists already.", projectPath));
+    nbMkdirs(c, directory);
+    tmValues(c, &v, name, name);
+    files = tmInstantiate(c, t, directory, &v);
+    for (i = 0; i < files->count; i++) fcListAdd(c, made, files->items[i]);
+    if (!nbFileExists(projectPath)) {
+        FcList* own = fcListNew(c);
+        DIR* d = opendir(directory);
+        struct dirent* e;
+        if (d) { while ((e = readdir(d)) != NULL) { size_t n = strlen(e->d_name); if (n > 9 && gxIEq(e->d_name + n - 9, ".fireproj")) fcListAdd(c, own, (void*)nbCombine(c, directory, e->d_name)); } closedir(d); }
+        if (own->count == 1) {
+            rename((const char*)own->items[0], projectPath);
+            for (i = 0; i < made->count; i++) if (streq0((const char*)made->items[i], (const char*)own->items[0])) made->items[i] = (void*)projectPath;
+        } else if (own->count > 1) pjThrow(c, fcFmt(c, "The template '%s' makes more than one project file; name the one of the project '%s.fireproj'.", t->title, name));
+        else {
+            nbWriteText(c, projectPath, fcFmt(c, "{\n  \"format\": 1,\n  \"name\": %s,\n  \"type\": \"%s\"\n}\n", fcFmt(c, "\"%s\"", name), t->type && gxIEq(t->type, "library") ? "library" : "exe"));
+            fcListAdd(c, made, (void*)projectPath);
+        }
+    }
+    tmAddReferences(c, projectPath, t);
+    return projectPath;
+}
+/* TemplateInstaller.CreateSolution: <folder>/<name>.firesln and (unless the template is the empty one) the project <folder>/<name>/ */
+static const char* tmCreateSolution(FcCtx* c, const TmTemplate* t, const char* folder, const char* name, FcList* made) {
+    const char* problem = tmCheckName(c, name);
+    const char* full = pjFull(c, folder, ".");
+    const char* solutionPath = nbCombine(c, full, fcFmt(c, "%s.firesln", name));
+    FcBuf b = {0};
+    if (problem) pjThrow(c, problem);
+    if (nbFileExists(solutionPath)) pjThrow(c, fcFmt(c, "'%s' exists already.", solutionPath));
+    nbMkdirs(c, full);
+    fcBufStr(&b, "");
+    fcBufStr(&b, "{\n  \"format\": 1,\n  \"name\": ");
+    fjEscape(&b, name, true);
+    fcBufStr(&b, ",\n  \"projects\": [");
+    if (!t->empty) {
+        const char* projectPath = tmCreateProject(c, t, full, name, made);
+        fcBufStr(&b, "\n    ");
+        fjEscape(&b, pjRelative(c, full, projectPath), true);
+        fcBufStr(&b, "\n  ");
+    }
+    fcBufStr(&b, "]\n}\n");
+    nbWriteText(c, solutionPath, fcStr(c, b.p));
+    fcBufFree(&b);
+    fcListAdd(c, made, (void*)solutionPath);
+    return solutionPath;
+}
+
+static void tmWriteJson(FcCtx* c, PkW* w, const TmTemplate* t) {
+    int i;
+    pkWStart(w, '{');
+    pkWName(w, "scope"); pkWStr(w, t->project ? "project" : "code");
+    pkWName(w, "title"); pkWStr(w, t->title);
+    pkWName(w, "id"); pkWStr(w, t->package ? fcFmt(c, "%s:%s/%s", t->package, t->project ? "Project" : "Code", t->title) : fcFmt(c, "%s/%s", t->project ? "Project" : "Code", t->title));
+    pkWName(w, "description"); if (t->description) pkWStr(w, t->description); else pkWRaw(w, "null");
+    pkWName(w, "directory"); pkWStr(w, t->directory);
+    pkWName(w, "icon"); if (t->iconPath) pkWStr(w, t->iconPath); else pkWRaw(w, "null");
+    pkWName(w, "iconKey"); pkWStr(w, t->iconKey);
+    pkWName(w, "source"); pkWStr(w, t->source);
+    pkWName(w, "package"); if (t->package) pkWStr(w, t->package); else pkWRaw(w, "null");
+    pkWName(w, "version"); if (t->version) pkWStr(w, t->version); else pkWRaw(w, "null");
+    pkWName(w, "defaultName"); pkWStr(w, t->defaultName);
+    pkWName(w, "extension"); pkWStr(w, t->extension);
+    pkWName(w, "empty"); pkWBool(w, t->empty);
+    pkWName(w, "order"); pkWInt(w, t->order);
+    pkWName(w, "type"); if (t->type) pkWStr(w, t->type); else pkWRaw(w, "null");
+    pkWName(w, "references"); pkWStrList(w, t->references);
+    pkWName(w, "addPackageReference"); pkWBool(w, t->addPackageReference);
+    pkWName(w, "open"); pkWStrList(w, t->open);
+    pkWName(w, "files"); pkWStart(w, '['); for (i = 0; i < t->files->count; i++) pkWStr(w, (const char*)t->files->items[i]); pkWEnd(w, ']');
+    pkWEnd(w, '}');
+}
+static int tmParseOptions(int argc, char** argv, int from, TmOptions* o, FcCtx* c, const char* store, FcList* rest, bool* json, const char** name, const char** project, bool* solution) {
+    int i;
+    o->roots = fcListNew(c);
+    o->store = store;
+    for (i = from; i < argc; i++) {
+        const char* a = argv[i];
+        if (streq0(a, "--json")) *json = true;
+        else if (streq0(a, "--root") && i + 1 < argc) { fcListAdd(c, o->roots, (void*)pjFull(c, argv[++i], ".")); o->rootsGiven = true; }
+        else if (streq0(a, "--no-user")) o->noUser = true;
+        else if (streq0(a, "--no-packages")) o->noPackages = true;
+        else if (name && streq0(a, "--name") && i + 1 < argc) *name = argv[++i];
+        else if (project && streq0(a, "--project") && i + 1 < argc) *project = argv[++i];
+        else if (solution && streq0(a, "--solution")) *solution = true;
+        else if (a[0] == '-') { fprintf(stderr, "forge %s: unknown option '%s'\n", argv[1], a); return 2; }
+        else fcListAdd(c, rest, (void*)a);
+    }
+    return 0;
+}
+/* `forge templates` */
+static int tmTemplatesMain(int argc, char** argv, const char* store) {
+    FcCtx ctx;
+    FcCtx* c = &ctx;
+    TmOptions o;
+    FcList* rest;
+    FcList* list;
+    bool json = false;
+    int i;
+    fcCtxInit(c);
+    memset(&o, 0, sizeof o);
+    rest = fcListNew(c);
+    if (tmParseOptions(argc, argv, 2, &o, c, store, rest, &json, NULL, NULL, NULL)) { fcCtxFree(c); return 2; }
+    list = tmLoad(c, &o);
+    if (json) {
+        PkW w;
+        memset(&w, 0, sizeof w);
+        fcBufStr(&w.b, "");
+        pkWStart(&w, '{');
+        pkWName(&w, "builtin"); if (tmBuiltinRoot(c) && !o.rootsGiven) pkWStr(&w, pjFull(c, tmBuiltinRoot(c), ".")); else pkWRaw(&w, "null");
+        pkWName(&w, "templates");
+        pkWStart(&w, '[');
+        for (i = 0; i < list->count; i++) tmWriteJson(c, &w, (const TmTemplate*)list->items[i]);
+        pkWEnd(&w, ']');
+        pkWEnd(&w, '}');
+        fcBufChar(&w.b, '\n');
+        fwrite(w.b.p, 1, w.b.len, stdout);
+        fcBufFree(&w.b);
+    } else {
+        for (i = 0; i < list->count; i++) {
+            const TmTemplate* t = (const TmTemplate*)list->items[i];
+            printf("%-8s %-24s %-14s %s\n", t->project ? "project" : "code", t->title, t->package ? t->source : "", t->description ? t->description : "");
+        }
+    }
+    fcCtxFree(c);
+    return 0;
+}
+/* the template a name means: "Fire Class", "Code/Fire Class", "Project/Library", "<package>:<title>" (not case sensitive) */
+static const TmTemplate* tmFind(FcCtx* c, FcList* list, const char* spec, bool solution) {
+    const char* package = NULL;
+    const char* title = spec;
+    int scope = -1, i;
+    const char* colon = strchr(spec, ':');
+    if (colon) { package = fcStrN(c, spec, (size_t)(colon - spec)); title = colon + 1; }
+    if (fcStartsWith(title, "Code/") || fcStartsWith(title, "code/")) { scope = 0; title += 5; }
+    else if (fcStartsWith(title, "Project/") || fcStartsWith(title, "project/")) { scope = 1; title += 8; }
+    if (solution && scope < 0) scope = 1;
+    for (i = 0; i < list->count; i++) {
+        const TmTemplate* t = (const TmTemplate*)list->items[i];
+        if (scope >= 0 && (t->project ? 1 : 0) != scope) continue;
+        if (package && !(t->package && gxIEq(t->package, package))) continue;
+        if (gxIEq(t->title, title)) return t;
+    }
+    return NULL;
+}
+/* `forge new` */
+static int tmNewMain(int argc, char** argv, const char* store) {
+    FcCtx ctx;
+    FcCtx* c = &ctx;
+    TmOptions o;
+    FcList* rest;
+    FcList* made;
+    bool json = false, solution = false;
+    const char* name = NULL;
+    const char* project = NULL;
+    const char* volatile problem = NULL;
+    const char* volatile result = NULL;
+    FcList* volatile open = NULL;
+    const TmTemplate* t;
+    int i;
+    fcCtxInit(c);
+    memset(&o, 0, sizeof o);
+    rest = fcListNew(c);
+    made = fcListNew(c);
+    if (tmParseOptions(argc, argv, 2, &o, c, store, rest, &json, &name, &project, &solution) || rest->count != 2) {
+        if (rest->count != 2) fprintf(stderr, "usage: forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n");
+        fcCtxFree(c);
+        return 2;
+    }
+    t = tmFind(c, tmLoad(c, &o), (const char*)rest->items[0], solution);
+    if (!t) { fprintf(stderr, "There is no template '%s' (forge templates: the list).\n", (const char*)rest->items[0]); fcCtxFree(c); return 1; }
+    FC_TRY(c) {
+        const char* folder = (const char*)rest->items[1];
+        if (solution) result = tmCreateSolution(c, t, folder, name ? name : t->defaultName, made);
+        else if (t->project) {
+            result = tmCreateProject(c, t, folder, name ? name : t->defaultName, made);
+            { TmValues v; tmValues(c, &v, name ? name : t->defaultName, name ? name : t->defaultName); open = tmFilesToOpen(c, t, fcDirectoryName(c, result), &v, made); }
+        } else {
+            TmValues v;
+            const char* n = name ? name : t->defaultName;
+            const char* p = project;
+            const char* bad = tmCheckName(c, n);
+            if (bad) pjThrow(c, bad);
+            if (!p) { const char* pf = gxProjectFileOf(c, nbCombine(c, pjFull(c, folder, "."), "x")); if (pf) p = pjStem(c, pf); }
+            tmValues(c, &v, n, p);
+            nbMkdirs(c, pjFull(c, folder, "."));
+            {
+                FcList* files = tmInstantiate(c, t, folder, &v);
+                for (i = 0; i < files->count; i++) fcListAdd(c, made, files->items[i]);
+            }
+            open = tmFilesToOpen(c, t, folder, &v, made);
+        }
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+        problem = c->err.message;
+    } FC_END_TRY;
+    if (problem) { fprintf(stderr, "%s\n", problem); fcCtxFree(c); return 1; }
+    if (json) {
+        PkW w;
+        memset(&w, 0, sizeof w);
+        fcBufStr(&w.b, "");
+        pkWStart(&w, '{');
+        pkWName(&w, "template"); pkWStr(&w, t->title);
+        pkWName(&w, "scope"); pkWStr(&w, t->project ? "project" : "code");
+        pkWName(&w, solution ? "solution" : "project"); if (result) pkWStr(&w, result); else pkWRaw(&w, "null");
+        pkWName(&w, "made"); pkWStrList(&w, made);
+        pkWName(&w, "open"); pkWStrList(&w, open);
+        pkWEnd(&w, '}');
+        fcBufChar(&w.b, '\n');
+        fwrite(w.b.p, 1, w.b.len, stdout);
+        fcBufFree(&w.b);
+    } else for (i = 0; i < made->count; i++) printf("%s\n", (const char*)made->items[i]);
+    fcCtxFree(c);
+    return 0;
+}
+/* ---- (native/forge/tools/templates.c ends: native/forge/forge.c) ---- */
 
 /* `ui|biscuit|fdata <file>` (Program.cs: MarkupFiles.GenerateScript, the script on stdout, the diagnostics of a MarkupException on stderr) and
  * `falstad <file>` (FalstadImport.Convert: the warnings on stderr, the schematic on stdout); `out` and `err` get what forge writes there */
@@ -79633,7 +82093,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"preludeSource\",\"tests\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\"");
 #endif
@@ -79753,6 +82213,225 @@ static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b) {
 }
 
 /* one message; false: exit */
+/* the bytes of a file as the server has it: the text of the open document (UTF-8), else the file; NULL: neither */
+static uint8_t* svBytesOf(SvServer* S, const char* path, const char* text, size_t* n) {
+    SvDoc* d;
+    FcBuf b = {0};
+    uint8_t* r;
+    FcCtx t;
+    if (!text) {
+        svLock(&S->mu);
+        d = svFindDoc(S, path);
+        if (d) {
+            fcCtxInit(&t);
+            fcBufStr(&b, "");
+            fcOut8(&b, fc8FromU16(&t, d->text->p, d->text->len));
+            fcCtxFree(&t);
+        }
+        svUnlock(&S->mu);
+        if (!d) return fbReadFile(path, n);
+    } else { fcBufStr(&b, ""); fcOut8(&b, text); }
+    r = (uint8_t*)malloc(b.len + 1);
+    if (!r) fbOutOfMemory();
+    memcpy(r, b.p, b.len);
+    *n = b.len;
+    fcBufFree(&b);
+    return r;
+}
+/* `generate` (docs/spec/GENERATORS.md): what the generator of a file makes of it - the open document's text, `text`, or the file - as `forge generate --json` */
+static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+    FcCtx t;
+    const char* path = params ? svJStr(params, "path") : NULL;
+    uint8_t* bytes;
+    size_t n = 0;
+    GxResult r;
+    if (!path) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    fcCtxInit(&t);
+    bytes = svBytesOf(S, path, svJStr(params, "text"), &n);
+    if (!bytes) { fcCtxFree(&t); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document"); }
+    gxGenerateAny(&t, path, bytes, n, &r);
+    free(bytes);
+    fcBufStr(b, "");
+    gxResultJson(&t, b, path, &r, !r.resource);
+    fcCtxFree(&t);
+}
+/* the diagnostics of a generator as `items` */
+static void svGenItems(FcBuf* b, const char* path, const GxResult* r) {
+    int i;
+    fcBufChar(b, '[');
+    for (i = 0; i < r->diags->count; i++) {
+        const GxDiag* d = (const GxDiag*)r->diags->items[i];
+        if (i) fcBufChar(b, ',');
+        fcBufFmt(b, "{\"line\":%d,\"column\":%d,\"severity\":\"%s\",\"code\":\"GEN\",\"message\":", d->line, d->column, d->severity);
+        svJsonEsc(b, d->message);
+        fcBufStr(b, ",\"file\":");
+        svJsonEsc(b, path);
+        fcBufChar(b, '}');
+    }
+    fcBufChar(b, ']');
+}
+/* `checkProject` (F0): the diagnostics of every file of a project in one request - what spark did with `diagnose` per file (LiveDiagnostics.AnalyzeProjectFiles).
+ * params: `project` (a .fireproj or .firesln: the server makes the plan, as `build` - with `name` a project of a solution, else its start project) or `key`
+ * (a project sent with `project`); the open documents are overlays. A file a generator makes source of is checked by its generator (its diagnostics, with
+ * their file); every other file is analysed in the context of the project, as `diagnose` would. Result:
+ * {"project","ms","errors":[...the problems of the plan],"files":[{"path","version"?,"items":[...]}]} */
+static int svCheckCount;
+static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+    FcCtx pc;
+    FcCtx* c = &pc;
+    const char* key = params ? svJStr(params, "key") : NULL;
+    const char* file = params ? svJStr(params, "project") : NULL;
+    const char* name = params ? svJStr(params, "name") : NULL;
+    const char* volatile projectName = key;
+    SvProject* volatile temp = NULL;
+    FcList* volatile paths = NULL;
+    FcList* volatile errors = NULL;
+    const char* volatile problem = NULL;
+    int64_t started = svNowMs();
+    int i, k;
+    FcList* volatile texts = NULL;   /* (a project of the client: the texts it sent, by path) */
+    if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    fcCtxInit(c);
+    paths = fcListNew(c);
+    errors = fcListNew(c);
+    if (key) {
+        SvProject* p;
+        svLock(&S->mu);
+        p = svFindProject(S, key);
+        texts = fcListNew(c);
+        if (p) for (i = 0; i < p->nfiles; i++) { fcListAdd(c, paths, (void*)fcStr(c, p->files[i].path)); fcListAdd(c, texts, svTextRef(p->files[i].text)); }
+        svUnlock(&S->mu);
+        if (!p) { fcCtxFree(c); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "project"); }
+    } else {
+        /* (the project model keeps a little state of the process while it sorts - pjExpandCtx: under the lock of the generators, whose programs the analysis
+         * thread may be compiling from projects of their own) */
+        gxInit();
+        gxLock();
+        FC_TRY(c) {
+            PjWorkspace* w = pjWorkspaceOpen(c, file);
+            PjLoaded* l = pjSelectProject(w, name);
+            PjPlan* plan = pjPlanCreate(w, l, true);
+            SvProject* p = (SvProject*)calloc(1, sizeof *p);
+            projectName = l->project->name;
+            for (i = 0; i < plan->errors->count; i++) fcListAdd(c, errors, plan->errors->items[i]);
+            p->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
+            p->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
+            p->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
+            p->projectFile = svDup(l->project->filePath);
+            p->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
+            for (i = 0; i < plan->sources->count; i++) {
+                const PjSource* s = (const PjSource*)plan->sources->items[i];
+                p->files[p->nfiles].path = svDup(s->path);
+                p->files[p->nfiles].text = svTextFromFc8(s->text);
+                p->nfiles++;
+                fcListAdd(c, paths, (void*)s->path);
+            }
+            p->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
+            for (i = 0; i < plan->libraries->count; i++) {
+                const PjLibrary* lib = (const PjLibrary*)plan->libraries->items[i];
+                SvPLib* pl = &p->libs[p->nlibs++];
+                const char* ns = pjLibraryNamespace(lib);
+                pl->import = svDup(lib->importName);
+                pl->name = svDup(lib->project->project->name);
+                pl->ns = svDup(ns);
+                pl->projectFile = svDup(lib->project->project->filePath);
+                pl->names = (char**)calloc(2, sizeof(char*));
+                pl->names[0] = svDup(lib->importName);
+                pl->nnames = 1;
+                pl->requires = (char**)calloc((size_t)lib->requires->count + 1, sizeof(char*));
+                for (k = 0; k < lib->requires->count; k++) pl->requires[pl->nrequires++] = svDup((const char*)lib->requires->items[k]);
+                pl->files = (SvPFile*)calloc((size_t)lib->sources->count + 1, sizeof(SvPFile));
+                for (k = 0; k < lib->sources->count; k++) {
+                    const PjSource* s = (const PjSource*)lib->sources->items[k];
+                    pl->files[pl->nfiles].path = svDup(s->path);
+                    pl->files[pl->nfiles].text = svTextFromFc8(s->text);
+                    pl->nfiles++;
+                }
+            }
+            temp = p;
+        } FC_CATCH(c) {
+            if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) { gxUnlock(); fcRethrow(c); }
+            problem = c->err.message;
+        } FC_END_TRY;
+        gxUnlock();
+        if (!temp) {
+            fcBufStr(b, "{\"project\":null,\"ms\":0,\"errors\":[");
+            svJsonEsc(b, problem ? problem : "?");
+            fcBufStr(b, "],\"files\":[]}");
+            fcCtxFree(c);
+            return;
+        }
+        svLock(&S->mu);
+        if (S->nprojects == S->capProjects) { S->capProjects = S->capProjects ? S->capProjects * 2 : 4; S->projects = (SvProject**)realloc(S->projects, sizeof(SvProject*) * (size_t)S->capProjects); }
+        S->projects[S->nprojects++] = temp;
+        key = temp->key;
+        svUnlock(&S->mu);
+    }
+    fcBufStr(b, "{\"project\":");
+    svJsonEsc(b, projectName);
+    fcBufStr(b, ",\"errors\":[");
+    for (i = 0; i < errors->count; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, (const char*)errors->items[i]); }
+    fcBufStr(b, "],\"files\":[");
+    for (i = 0; i < paths->count; i++) {
+        const char* path = (const char*)paths->items[i];
+        SvDoc* open;
+        int version = -1;
+        if (i) fcBufChar(b, ',');
+        fcBufStr(b, "{\"path\":");
+        svJsonEsc(b, path);
+        svLock(&S->mu);
+        open = svFindDoc(S, path);
+        if (open) version = open->version;
+        svUnlock(&S->mu);
+        if (version >= 0) fcBufFmt(b, ",\"version\":%d", version);
+        fcBufStr(b, ",\"items\":");
+        if (pjIsMarkupFile(path)) {
+            size_t n = 0;
+            uint8_t* bytes = svBytesOf(S, path, NULL, &n);
+            GxResult r;
+            FcCtx t;
+            fcCtxInit(&t);
+            if (bytes) gxGenerateAny(&t, path, bytes, n, &r);
+            else { memset(&r, 0, sizeof r); r.diags = fcListNew(&t); gxAddDiag(&t, &r, "error", 0, 0, "the file cannot be read"); }
+            free(bytes);
+            svGenItems(b, path, &r);
+            fcCtxFree(&t);
+        } else {
+            SvDoc d;
+            SvJob* j;
+            char* items;
+            memset(&d, 0, sizeof d);
+            d.path = (char*)path;
+            d.project = (char*)key;
+            svLock(&S->mu);
+            open = svFindDoc(S, path);
+            d.text = open ? svTextRef(open->text) : texts && texts->items[i] ? svTextRef((SvText*)texts->items[i]) : svTextFromFile(path);
+            d.version = open ? open->version : 0;
+            d.base = open && open->base ? svDup(open->base) : svDup(fcDirectoryName(c, path));
+            j = svTakeJob(S, &d);
+            svUnlock(&S->mu);
+            items = svRunJob(S, &S->lang, j);
+            fcBufStr(b, items);
+            free(items);
+            svLock(&S->mu);
+            svFreeJob(j);
+            svUnlock(&S->mu);
+            svTextUnref(d.text);
+            free(d.base);
+        }
+        fcBufChar(b, '}');
+    }
+    fcBufFmt(b, "],\"ms\":%d}", (int)(svNowMs() - started));
+    if (texts) { svLock(&S->mu); for (i = 0; i < texts->count; i++) svTextUnref((SvText*)texts->items[i]); svUnlock(&S->mu); }
+    if (temp) {
+        svLock(&S->mu);
+        for (i = 0; i < S->nprojects; i++) if (S->projects[i] == temp) { S->projects[i] = S->projects[--S->nprojects]; break; }
+        svUnlock(&S->mu);
+        svProjectFree(temp);
+    }
+    fcCtxFree(c);
+}
+
 static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FcCtx mc;
     FcJsonReader jr;
@@ -79800,6 +82479,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             S->epoch++;
             svUnlock(&S->mu);
             svForgetImports(&S->lang);
+            gxForgetStore();   /* (the generators of the installed packages, tools/generate.c) */
             svLock(&S->mu);
             svForgetImports(&S->wlang);
             svRescheduleProject(S, NULL);
@@ -79902,6 +82582,9 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                         p->nlibs++;
                     }
                 }
+                /* the generators of its libraries (and its own, a library) are known to the analysis from now on (tools/generate.c) */
+                if (p->projectFile) gxRegisterProjectFile(p->projectFile);
+                for (k = 0; k < p->nlibs; k++) if (p->libs[k].projectFile) gxRegisterProjectFile(p->libs[k].projectFile);
                 svLock(&S->mu);
                 if (S->nprojects == S->capProjects) { S->capProjects = S->capProjects ? S->capProjects * 2 : 4; S->projects = (SvProject**)realloc(S->projects, sizeof(SvProject*) * (size_t)S->capProjects); }
                 S->projects[S->nprojects++] = p;
@@ -79940,6 +82623,12 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             if (strcmp(method, "completion") == 0) svCompletionResult(S, d, offset, &b);
             else if (strcmp(method, "markupCompletion") == 0) svMarkupCompletion(S, d, offset, &b);
             else svNavRequest(S, d, method, offset, &b);
+            svReply(S, id, b.p);
+            fcBufFree(&b);
+        } else if (strcmp(method, "checkProject") == 0 || strcmp(method, "generate") == 0) {
+            FcBuf b = {0};
+            fcBufStr(&b, "");
+            if (strcmp(method, "checkProject") == 0) svCheckProject(S, params, &b, &mc); else svGenerateResult(S, params, &b, &mc);
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "tests") == 0) {
@@ -79984,6 +82673,8 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
         else if (strcmp(argv[i], "--debounce") == 0 && i + 1 < argc) S->debounce = atoi(argv[++i]);
         else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc) S->log = fopen(argv[++i], "a");
     }
+    gxSetFolders(S->preludePath, S->storeRoot);   /* (the generators of packages: tools/generate.c) */
+    gxQuiet = true;
     svMutexInit(&S->mu);
     svMutexInit(&S->outMu);
     svCondInit(&S->workCond);
@@ -81114,6 +83805,12 @@ int main(int argc, char** argv) {
 static int fcCliMain(int argc, char** argv, const char* prelude, const char* store) {
     char fbcCommand[256];
     nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project, Phase D 3) */
+    gxSetFolders(prelude, store);   /* (the generators of packages: the store they come from, the prelude they are compiled with) */
+    if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
+    if (argc >= 2 && strcmp(argv[1], "generate") == 0) return gxGenerateMain(argc, argv, prelude, store);   /* docs/spec/GENERATORS.md */
+    if (argc >= 2 && strcmp(argv[1], "generators") == 0) return gxGeneratorsMain(argc, argv, prelude, store);
+    if (argc >= 2 && strcmp(argv[1], "templates") == 0) return tmTemplatesMain(argc, argv, store);   /* docs/tools/templates.md */
+    if (argc >= 2 && strcmp(argv[1], "new") == 0) return tmNewMain(argc, argv, store);
     { int r = tcMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* Phase D 4: the rest of the command line, the report (tools/) */
     /* (Program.cs: the standard packages of Source/ next to the program packed and installed when they are missing or changed - project/standard.c) */
     if (argc >= 2 && strcmp(argv[1], "install-standard") == 0) { nsEnsureInstalled(prelude, store, stdout); return 0; }
@@ -81460,6 +84157,7 @@ static void feSettings(FireForge* f) {
     nbNativeRoot = f->native;
     nbBaseDirectory = f->base;
     nvStoreRoot = f->store;
+    gxSetFolders(f->prelude, f->store);   /* (the generators of the installed packages: tools/generate.c) */
 }
 
 static void feAddDiag(FireCompilation* r, FcCtx* c, const FcDiagnostic* d) {
