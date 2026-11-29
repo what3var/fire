@@ -186,17 +186,17 @@ namespace UI {
         override bool Dragging() { return this.Pressed }
 
         // Left/Right, Page Up/Down, Home/End; Up and Down move the focus.
-        override bool WantsKey(defined int key) {
-            return key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.PageUp() || key == UI.Keys.PageDown() || key == UI.Keys.Home() || key == UI.Keys.End()
+        override bool WantsKey(UI.Keys key) {
+            return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.PageUp || key == UI.Keys.PageDown || key == UI.Keys.Home || key == UI.Keys.End
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
-            if (key == UI.Keys.Right()) { this.SetValue(this.Value + this.KeyStep(false)) }
-            else if (key == UI.Keys.Left()) { this.SetValue(this.Value - this.KeyStep(false)) }
-            else if (key == UI.Keys.PageUp()) { this.SetValue(this.Value + this.KeyStep(true)) }
-            else if (key == UI.Keys.PageDown()) { this.SetValue(this.Value - this.KeyStep(true)) }
-            else if (key == UI.Keys.Home()) { this.SetValue(this.Minimum) }
-            else if (key == UI.Keys.End()) { this.SetValue(this.Maximum) }
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Right) { this.SetValue(this.Value + this.KeyStep(false)) }
+            else if (key == UI.Keys.Left) { this.SetValue(this.Value - this.KeyStep(false)) }
+            else if (key == UI.Keys.PageUp) { this.SetValue(this.Value + this.KeyStep(true)) }
+            else if (key == UI.Keys.PageDown) { this.SetValue(this.Value - this.KeyStep(true)) }
+            else if (key == UI.Keys.Home) { this.SetValue(this.Minimum) }
+            else if (key == UI.Keys.End) { this.SetValue(this.Maximum) }
         }
     }
 
@@ -388,11 +388,11 @@ namespace UI {
         }
 
         // Left and Right go through the choices (also at the ends: the focus does not jump out of a row of a menu); Up and Down move the focus.
-        override bool WantsKey(defined int key) { return key == UI.Keys.Left() || key == UI.Keys.Right() }
+        override bool WantsKey(UI.Keys key) { return key == UI.Keys.Left || key == UI.Keys.Right }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
-            if (key == UI.Keys.Left()) { this.StepBy(-1) }
-            else if (key == UI.Keys.Right() || key == UI.Keys.Enter() || key == UI.Keys.Space()) { this.StepBy(1) }
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Left) { this.StepBy(-1) }
+            else if (key == UI.Keys.Right || key == UI.Keys.Enter || key == UI.Keys.Space) { this.StepBy(1) }
         }
     }
 }

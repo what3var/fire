@@ -230,18 +230,18 @@ class TabTests {
         // the focus in the text box of the first page: Ctrl+Tab goes on, Ctrl+Shift+Tab back
         var box = tabs.TabAt(0).Content
         root.SetFocus(box)
-        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
         Testing.Assert.AreEqual(1, tabs.SelectedIndex)
         // (the focus left the hidden page: it is on the tab row now)
         Testing.Assert.IsTrue(tabs.Focused)
-        root.Dispatch([24, UI.Keys.Tab(), 43, 0x41, false])
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x41, false])
         Testing.Assert.AreEqual(0, tabs.SelectedIndex)
-        root.Dispatch([24, UI.Keys.PageUp(), 0, 0x40, false])
+        root.Dispatch([24, UI.Keys.PageUp, 0, 0x40, false])
         Testing.Assert.AreEqual(2, tabs.SelectedIndex)
         // Ctrl+W: the third cannot be closed, the first can
         root.Dispatch([24, 119, 26, 0x40, false])
         Testing.Assert.AreEqual(3, tabs.Count)
-        root.Dispatch([24, UI.Keys.Home(), 0, 0, false])
+        root.Dispatch([24, UI.Keys.Home, 0, 0, false])
         Testing.Assert.AreEqual(0, tabs.SelectedIndex)
         root.Dispatch([24, 119, 26, 0x40, false])
         Testing.Assert.AreEqual(2, tabs.Count)
@@ -257,22 +257,22 @@ class TabTests {
         tabs.Select(1)
         Testing.Assert.AreEqual("Two", tabs.RecentTabs()[0].Header)
         root.SetFocus(tabs)
-        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
         Testing.Assert.AreEqual("Three", tabs.SelectedTab.Header)
-        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
         Testing.Assert.AreEqual("One", tabs.SelectedTab.Header)
         // Ctrl let go: One is the last used now; the next Ctrl+Tab goes back to Two
         root.Dispatch([25, 1073742048, 224, 0])
         root.Draw()
         Testing.Assert.AreEqual("One", tabs.RecentTabs()[0].Header)
         Testing.Assert.AreEqual("Two", tabs.RecentTabs()[1].Header)
-        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
         Testing.Assert.AreEqual("Two", tabs.SelectedTab.Header)
         // in the order of the tabs instead
         root.Dispatch([25, 1073742048, 224, 0])
         root.Draw()
         tabs.MostRecentOrder = false
-        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
         Testing.Assert.AreEqual("Three", tabs.SelectedTab.Header)
     }
 
@@ -366,7 +366,7 @@ class PropertyGridTests {
         root.SetFocus(width)
         width.SelectAll()
         root.Dispatch([3, "64"])
-        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Dispatch([24, UI.Keys.Enter, 40, 0, false])
         root.Draw()
         Testing.Assert.AreEqual(64, shape.Width)
         width.SelectAll()
@@ -552,27 +552,27 @@ class DataGridTests {
         Testing.Assert.IsTrue(grid.IsEditing)
         Testing.Assert.IsTrue(grid.editor.Focused)
         root.Dispatch([3, "old"])
-        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Dispatch([24, UI.Keys.Enter, 40, 0, false])
         root.Draw()
         Testing.Assert.IsFalse(grid.IsEditing)
         Testing.Assert.AreEqual(33, grid.RowAt(1).Age)
         Testing.Assert.IsTrue(grid.Focused)
         grid.BeginEdit(1, 1)
         root.Dispatch([3, "34"])
-        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Dispatch([24, UI.Keys.Enter, 40, 0, false])
         root.Draw()
         Testing.Assert.AreEqual(34, grid.RowAt(1).Age)
         // Escape drops the edit
         grid.BeginEdit(1, 0)
         root.Dispatch([3, "Zed"])
-        root.Dispatch([24, UI.Keys.Escape(), 41, 0, false])
+        root.Dispatch([24, UI.Keys.Escape, 41, 0, false])
         root.Draw()
         Testing.Assert.AreEqual("Alice", grid.RowAt(1).Name)
         // OnCommit refuses a negative age
         grid.OnCommit = func (any row, UI.DataGridColumn column, any value) => { return !(value is of int) || value >= 0 }
         grid.BeginEdit(1, 1)
         root.Dispatch([3, "-5"])
-        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Dispatch([24, UI.Keys.Enter, 40, 0, false])
         root.Draw()
         Testing.Assert.AreEqual(34, grid.RowAt(1).Age)
         // a double click on a cell edits it; a click on a check box toggles it
@@ -604,7 +604,7 @@ class DataGridTests {
         Testing.Assert.IsTrue(grid.showV)
         root.SetFocus(grid)
         grid.Select(0)
-        root.Dispatch([24, UI.Keys.End(), 0, 0, false])
+        root.Dispatch([24, UI.Keys.End, 0, 0, false])
         root.Draw()
         Testing.Assert.AreEqual(99999, grid.SelectedIndex)
         Testing.Assert.AreEqual(99999, grid.RowAt(99999))
@@ -625,14 +625,14 @@ class DataGridTests {
 class ShortcutTests {
     [Test]
     undefined Names() {
-        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl+S", 115, 0x40))
-        Testing.Assert.IsFalse(UI.Shortcut.Matches("Ctrl+S", 115, 0x41))
-        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl+Shift+N", 110, 0x41))
-        Testing.Assert.IsTrue(UI.Shortcut.Matches("F5", 1073741886, 0))
-        Testing.Assert.IsFalse(UI.Shortcut.Matches("F5", 1073741886, 0x40))
-        Testing.Assert.IsTrue(UI.Shortcut.Matches("Alt+F4", UI.Keys.F4(), 0x100))
-        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl++", 43, 0x40))
-        Testing.Assert.IsTrue(UI.Shortcut.Matches("Del", 127, 0))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl+S", UI.Keys.S, UI.KeyMods.LeftCtrl))
+        Testing.Assert.IsFalse(UI.Shortcut.Matches("Ctrl+S", UI.Keys.S, UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl+Shift+N", UI.Keys.N, UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("F5", UI.Keys.F5, UI.KeyMods.None))
+        Testing.Assert.IsFalse(UI.Shortcut.Matches("F5", UI.Keys.F5, UI.KeyMods.LeftCtrl))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Alt+F4", UI.Keys.F4, UI.KeyMods.LeftAlt))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl++", 43!UI.Keys, UI.KeyMods.LeftCtrl))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Del", UI.Keys.Delete, UI.KeyMods.None))
     }
 
     [Test]

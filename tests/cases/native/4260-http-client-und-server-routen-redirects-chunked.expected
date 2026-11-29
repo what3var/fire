@@ -22,6 +22,6 @@ size 200000
 200
 200 [hello, chunked world] t
 203 Odd Reason Phrase [until close]
-silent 4
-https refused 3
+silent TimedOut
+https refused Refused
 ftp 1

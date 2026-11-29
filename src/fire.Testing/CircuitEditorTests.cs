@@ -380,7 +380,7 @@ static class CircuitEditorTests
                 ui.Update()
             }
             print("moved " + s.Find("R1").y1 + " led " + led.IsOn)
-            ui.KeyDown(122, 64)
+            ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)
             for (int i = 0; i < 5; i++) {
                 Sleep(40)
                 ui.Update()
@@ -388,14 +388,14 @@ static class CircuitEditorTests
             led = s.Find("D1").part!Circuits.Led
             print("ctrl+z " + s.Find("R1").y1 + " led " + led.IsOn)
             view.Select(s.Find("R1"))
-            ui.KeyDown(114, 0)
+            ui.KeyDown(UI.Keys.R)
             var r = s.Find("R1")
             print("r rotates " + r.x1 + "," + r.y1 + " " + r.x2 + "," + r.y2)
-            ui.KeyDown(122, 64)
+            ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)
             view.Select(s.Find("D1"))
-            ui.KeyDown(127, 0)
+            ui.KeyDown(UI.Keys.Delete)
             print("del " + s.Elements().Count)
-            ui.KeyDown(122, 64)
+            ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)
             view.BeginPlace("Switch")
             ui.MouseDown(1, P.X(20), P.X(0))
             ui.MouseUp(1, P.X(20), P.X(0))

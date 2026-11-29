@@ -11,7 +11,7 @@ fire talks to the network with these packages, each imported on its own:
 | `#import "wifi"` | `fire-wifi` | the radio of a board: scan, join, access point - [WiFi](wifi.md) |
 
 They work the same in the VM and in a native program, on Windows, Linux, macOS and the ESP32 (over lwIP); a platform without a network (`freertos`
-without a board package) throws a `NetException` with code 9 ("not supported") at the first call.
+without a board package) throws a `NetException` with code `Net.NetCodes.Unsupported` at the first call.
 
 ## A TCP client and server
 
@@ -87,7 +87,7 @@ Everything is in `namespace Net`. The package needs `io` and `time` (they come w
 | `Net.IConnection` (interface) | what a network connection can do, implemented by `Net.TcpClient` and `Tls.Stream`: it extends `IO.IStream` (`Read(buffer, offset, count)`, `Write(buffer, offset, count)`, `Flush()`, `Close()`) and has the properties `ReadTimeout`, `WriteTimeout` (`get`/`set`, milliseconds or a time like `5s`, `undefined` for no limit) and `RemoteHost`, `RemotePort`, `LocalHost`, `LocalPort` (`get`). Code that works with any connection (like `Http.Server`) takes a `Net.IConnection`; since it is an `IO.IStream`, it goes without a cast to code that only reads and writes (`IO.IStream s = connection`, a parameter of type `IO.IStream`). |
 | `Net.TcpListener(host, port, backlog = 16)` | host `""` listens on every interface (see *Every interface* below), port 0 takes a free port: `Port`, `Host`; `Accept(timeout = undefined)` returns a `TcpClient` (`Net.TimeoutException` when the limit runs out), `TryAccept(timeout)` returns undefined instead, `Pending(timeout = 0)`, `Close()` |
 | `Net.UdpSocket(host = "", port = 0)` | `SendTo(buffer, offset, count, host, port)`, `SendTo(buffer, host, port)`, `SendString(text, host, port)`, `ReceiveFrom(buffer, offset, count, timeout = undefined)` returns the size of the datagram (a longer one is cut), the sender is `FromHost`/`FromPort`; `Port`, `Available` (size of the next datagram), `WaitReadable(timeout = 0)`, `Broadcast`, `Close()` |
-| `Net.SecureRandom` | random bytes of the operating system, for keys and tokens (not the `random` package): `Fill(buffer, offset = 0, count = -1)`, `Bytes(count)`, `Hex(count)` (2 * count hex digits). Linux and the other Unixes `/dev/urandom`, macOS `arc4random_buf`, Windows `RtlGenRandom`, ESP32 `esp_fill_random`; a `Net.NetException` (code 9) without a source |
+| `Net.SecureRandom` | random bytes of the operating system, for keys and tokens (not the `random` package): `Fill(buffer, offset = 0, count = -1)`, `Bytes(count)`, `Hex(count)` (2 * count hex digits). Linux and the other Unixes `/dev/urandom`, macOS `arc4random_buf`, Windows `RtlGenRandom`, ESP32 `esp_fill_random`; a `Net.NetException` (`Net.NetCodes.Unsupported`) without a source |
 | `Net.Dns` | `Resolve(name)` returns a list of the addresses as text (IPv4 and IPv6; a literal address gives itself), `First(name)` |
 
 **Every interface:** host `""` (`Net.TcpListener`, `Net.UdpSocket`, `Http.Server`) listens on IPv6 with IPv4 in it (dual stack, `::`) where the system has IPv6, and on IPv4 alone
@@ -95,11 +95,11 @@ Everything is in `namespace Net`. The package needs `io` and `time` (they come w
 listener works either way, `Host` says which. Only a port that is taken or not allowed is an error of the IPv6 attempt itself; then IPv4 is not tried. The environment variable
 `FIRE_NET_NO_IPV6=1` makes the IPv6 attempt fail as on such a machine (to test the fallback).
 
-Errors: `Net.NetException` (`message`, `code`) and its subclasses `RefusedException` (3), `TimeoutException` (4), `ClosedException` (2 handle closed, 7 reset or ended, 12 not connected), `PermissionException` (8 the host's policy, 13 the operating system), `ResolveException` (10);
-the other codes (1 invalid argument, 5 unreachable, 6 address in use, 9 not supported, 11 other) come as a plain `NetException`. `Net.NetCodes` names the numbers. A destructor closes what is left open, and so does the end of the program.
+Errors: `Net.NetException` (`message`, `code`) and its subclasses `RefusedException` (`Refused`), `TimeoutException` (`TimedOut`), `ClosedException` (`InvalidHandle` handle closed, `Closed` reset or ended, `NotConnected`), `PermissionException` (`Denied` the host's policy, `Permission` the operating system), `ResolveException` (`ResolveFailed`);
+the other codes (`InvalidArgument`, `Unreachable`, `AddressInUse`, `Unsupported`, `Other`) come as a plain `NetException`. `code` is a value of the enum `Net.NetCodes` (`e.code == Net.NetCodes.TimedOut`; printed it shows its name, `e.code!int` is the number of the bridge: 1 `InvalidArgument` to 15 `Certificate`, `Tls` 14 and `Certificate` 15 are those of `Tls.TlsException`). A destructor closes what is left open, and so does the end of the program.
 
 The host decides: the library asks through `fire_host.net_allow` (native/abi/fire_pkg_abi.h); `fire`, the VM in C, allows everything (the C# VM's `NetPolicy` - `AllowAll`, `DenyAll`, `LoopbackOnly`, `Hosts(rules, allowListen)` - went with it at M1). A native build is
-unrestricted unless the target defines `FIRE_NET_POLICY` (a C function `int(const char* host, int port, int access, char* reason, size_t size)`, 1 allowed). A platform without a network (`freertos` until a board package provides one) throws `NetException` with code 9 on the first call.
+unrestricted unless the target defines `FIRE_NET_POLICY` (a C function `int(const char* host, int port, int access, char* reason, size_t size)`, 1 allowed). A platform without a network (`freertos` until a board package provides one) throws `NetException` with `Net.NetCodes.Unsupported` on the first call.
 
 **Byte buffers:** the methods that take `byte[]` need a byte buffer (`new byte[n]`, `"text".ToBytes()`, `IO.Utf8.GetBytes(text)`, what `Read` and
 the other methods return). An array literal (`[1, 2, 3]`) or a declared `byte a[] = [...]` is not a buffer - passing one is a known bug that can

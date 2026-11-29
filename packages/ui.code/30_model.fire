@@ -307,33 +307,31 @@ namespace UI.Code {
         }
     }
 
-    // ---- markers in the gutter: breakpoints, bookmarks, ... (bits per line) ----
+    // ---- markers in the gutter: breakpoints, bookmarks, ... (flags per line) ----
+
+    // The kinds of the markers of a line (several at once: Breakpoint | Bookmark).
+    flag enum MarkerKind { None = 0, Breakpoint = 1, BreakpointDisabled = 2, Bookmark = 4 }
 
     class Markers {
-        // the kinds (bits) of the gutter
-        static defined int Breakpoint() { return 1 }
-        static defined int BreakpointDisabled() { return 2 }
-        static defined int Bookmark() { return 4 }
-
         List<int> lines
-        List<int> kinds
+        List<UI.Code.MarkerKind> kinds
 
         construct() {
             this.lines = new List<int>()
-            this.kinds = new List<int>()
+            this.kinds = new List<UI.Code.MarkerKind>()
         }
 
         defined int Count { get { return this.lines.Count } }
 
-        // The bits of the line (0: none).
-        defined int At(defined int line) {
+        // The kinds of the line (None: none).
+        UI.Code.MarkerKind At(defined int line) {
             var i = this.lines.IndexOf(line)
-            if (i < 0) { return 0 }
+            if (i < 0) { return UI.Code.MarkerKind.None }
             return this.kinds[i]
         }
-        bool Has(defined int line, defined int kind) { return (this.At(line) & kind) != 0 }
+        bool Has(defined int line, UI.Code.MarkerKind kind) { return (this.At(line) & kind) != UI.Code.MarkerKind.None }
 
-        undefined Set(defined int line, defined int kind, bool enabled) {
+        undefined Set(defined int line, UI.Code.MarkerKind kind, bool enabled) {
             var i = this.lines.IndexOf(line)
             if (i < 0) {
                 if (!enabled) { return }
@@ -343,31 +341,33 @@ namespace UI.Code {
             }
             var bits = this.kinds[i]
             if (enabled) { bits = bits | kind } else { bits = bits & ~kind }
-            if (bits == 0) {
+            if (bits == UI.Code.MarkerKind.None) {
                 this.lines.RemoveAt(i)
                 this.kinds.RemoveAt(i)
             } else { this.kinds[i] = bits }
         }
         // Toggles the kind enabled the line; gives whether it is set now.
-        bool Toggle(defined int line, defined int kind) {
+        bool Toggle(defined int line, UI.Code.MarkerKind kind) {
             var enabled = !this.Has(line, kind)
             this.Set(line, kind, enabled)
             return enabled
         }
         // The lines that have the kind, in order.
-        List<int> LinesWith(defined int kind) {
+        List<int> LinesWith(UI.Code.MarkerKind kind) {
             var found = new List<int>()
             for (var i = 0; i < this.lines.Count; i = i + 1) {
-                if ((this.kinds[i] & kind) != 0) { found.Add(this.lines[i]) }
+                if ((this.kinds[i] & kind) != UI.Code.MarkerKind.None) { found.Add(this.lines[i]) }
             }
             found.Sort()
             return found
         }
-        undefined Clear(defined int kind = -1) {
+        // Takes the kinds off every line (undefined: all of them).
+        undefined Clear(UI.Code.MarkerKind kind = undefined) {
             var i = 0
             while (i < this.lines.Count) {
-                var bits = this.kinds[i] & ~kind
-                if (bits == 0) {
+                var bits = UI.Code.MarkerKind.None
+                if (kind != undefined) { bits = this.kinds[i] & ~kind }
+                if (bits == UI.Code.MarkerKind.None) {
                     this.lines.RemoveAt(i)
                     this.kinds.RemoveAt(i)
                 } else {
@@ -383,7 +383,7 @@ namespace UI.Code {
             var oldLines = this.lines
             var oldKinds = this.kinds
             var nl = new List<int>()
-            var nk = new List<int>()
+            var nk = new List<UI.Code.MarkerKind>()
             for (var i = 0; i < oldLines.Count; i = i + 1) {
                 var line = UI.Code.Lines.Shift(oldLines[i], first, removed, added)
                 var at = nl.IndexOf(line)

@@ -34,7 +34,7 @@ class View {
             "prnt(c.Twice())\n"
     }
 
-    static undefined Key(UI.Root ui, defined int key, defined int mod = 0) {
+    static undefined Key(UI.Root ui, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
         ui.Dispatch([24, key, 0, mod, false])
         ui.Dispatch([25, key, 0, 0])
     }
@@ -89,43 +89,43 @@ class KeyTests {
         ui.SetFocus(e)
         ui.Draw()
         View.Type(ui, "class A {")
-        View.Key(ui, UI.Keys.Enter())
+        View.Key(ui, UI.Keys.Enter)
         View.Type(ui, "int x")
         Testing.Assert.AreEqual("class A {\n    int x", e.Text)
         // Home goes to the indentation first, then to the start of the line
-        View.Key(ui, UI.Keys.Home())
+        View.Key(ui, UI.Keys.Home)
         Testing.Assert.AreEqual(14, e.Caret)
-        View.Key(ui, UI.Keys.Home())
+        View.Key(ui, UI.Keys.Home)
         Testing.Assert.AreEqual(10, e.Caret)
         // Shift+End selects the line, typing replaces it
-        View.Key(ui, UI.Keys.End(), 1)
+        View.Key(ui, UI.Keys.End, UI.KeyMods.LeftShift)
         Testing.Assert.AreEqual("    int x", e.SelectedText)
         View.Type(ui, "}")
         Testing.Assert.AreEqual("class A {\n}", e.Text)
         // Ctrl+Z: back step by step
-        View.Key(ui, UI.Keys.Z(), 64)
+        View.Key(ui, UI.Keys.Z, UI.KeyMods.LeftCtrl)
         Testing.Assert.AreEqual("class A {\n    int x", e.Text)
-        View.Key(ui, UI.Keys.Y(), 64)
+        View.Key(ui, UI.Keys.Y, UI.KeyMods.LeftCtrl)
         Testing.Assert.AreEqual("class A {\n}", e.Text)
         // Up keeps the column, Ctrl+Right goes by words
-        View.Key(ui, UI.Keys.Up())
+        View.Key(ui, UI.Keys.Up)
         Testing.Assert.AreEqual(0, e.CaretLine)
-        View.Key(ui, UI.Keys.Home())
-        View.Key(ui, UI.Keys.Right(), 64)
+        View.Key(ui, UI.Keys.Home)
+        View.Key(ui, UI.Keys.Right, UI.KeyMods.LeftCtrl)
         Testing.Assert.AreEqual(6, e.Caret)
         // Ctrl+Alt+Down adds a caret below, typing goes to both
-        View.Key(ui, UI.Keys.Home())
-        View.Key(ui, UI.Keys.Down(), 64 | 0x100)
+        View.Key(ui, UI.Keys.Home)
+        View.Key(ui, UI.Keys.Down, UI.KeyMods.LeftCtrl | UI.KeyMods.LeftAlt)
         Testing.Assert.AreEqual(2, e.CaretCount)
         View.Type(ui, "#")
         Testing.Assert.AreEqual("#class A {\n#}", e.Text)
-        View.Key(ui, UI.Keys.Escape())
+        View.Key(ui, UI.Keys.Escape)
         Testing.Assert.AreEqual(1, e.CaretCount)
         // Tab and Shift+Tab over two lines
         e.SelectAll()
-        View.Key(ui, UI.Keys.Tab())
+        View.Key(ui, UI.Keys.Tab)
         Testing.Assert.AreEqual("    #class A {\n    #}", e.Text)
-        View.Key(ui, UI.Keys.Tab(), 1)
+        View.Key(ui, UI.Keys.Tab, UI.KeyMods.LeftShift)
         Testing.Assert.AreEqual("#class A {\n#}", e.Text)
     }
 
@@ -146,28 +146,28 @@ class KeyTests {
         ui.Update()
         View.Type(ui, "x")
         ui.Update()
-        View.Key(ui, UI.Keys.Down())
+        View.Key(ui, UI.Keys.Down)
         ui.Update()
-        View.Key(ui, UI.Keys.End(), 1)
+        View.Key(ui, UI.Keys.End, UI.KeyMods.LeftShift)
         ui.Update()
         // a comment opened in a line changes the colours of the lines below it
-        View.Key(ui, UI.Keys.Home())
+        View.Key(ui, UI.Keys.Home)
         ui.Update()
         View.Type(ui, "/*")
         ui.Update()
-        View.Key(ui, UI.Keys.Down())
+        View.Key(ui, UI.Keys.Down)
         ui.Update()
-        View.Key(ui, UI.Keys.Right(), 64)
+        View.Key(ui, UI.Keys.Right, UI.KeyMods.LeftCtrl)
         ui.Update()
         View.Type(ui, "(")
         ui.Update()
-        View.Key(ui, UI.Keys.Backspace())
+        View.Key(ui, UI.Keys.Backspace)
         ui.Update()
-        View.Key(ui, UI.Keys.Down(), 64 | 0x100)
+        View.Key(ui, UI.Keys.Down, UI.KeyMods.LeftCtrl | UI.KeyMods.LeftAlt)
         ui.Update()
         View.Type(ui, "zz")
         ui.Update()
-        View.Key(ui, UI.Keys.Escape())
+        View.Key(ui, UI.Keys.Escape)
         ui.Update()
         e.SetCaret(e.OffsetOf(12, 0))
         ui.Update()
@@ -219,10 +219,10 @@ class MouseTests {
         // a click on the markers of line 3 sets a breakpoint, a second takes it away
         var y3 = e.RowY(3) + lh / 2
         View.Click(ui, e.ax + 4, y3)
-        Testing.Assert.IsTrue(e.markers.Has(3, UI.Code.Markers.Breakpoint()))
+        Testing.Assert.IsTrue(e.markers.Has(3, UI.Code.MarkerKind.Breakpoint))
         ui.cycles = ui.cycles + 100
         View.Click(ui, e.ax + 4, y3)
-        Testing.Assert.IsFalse(e.markers.Has(3, UI.Code.Markers.Breakpoint()))
+        Testing.Assert.IsFalse(e.markers.Has(3, UI.Code.MarkerKind.Breakpoint))
         // a click on the glyph of the region at line 6 folds it
         ui.cycles = ui.cycles + 100
         var fx = e.ax + 1 + e.markerW + e.numbersW + e.foldW / 2
@@ -264,7 +264,7 @@ class MouseTests {
         e.SetDebugLine(8)
         e.AddDiagnostic(14, 0, 14, 4, 1, "'prnt' is not known")
         e.AddDiagnostic(3, 8, 3, 13, 2, "never read")
-        e.markers.Set(12, UI.Code.Markers.Bookmark(), true)
+        e.markers.Set(12, UI.Code.MarkerKind.Bookmark, true)
         ui.Add(e)
         ui.SetFocus(e)
         e.Find("count", true)
@@ -304,15 +304,15 @@ class PopupTests {
         Testing.Assert.AreEqual(2, e.completionList.shown.Count)
         View.Picture(ui, "completion.png")
         // Down and Enter choose the second
-        View.Key(ui, UI.Keys.Down())
-        View.Key(ui, UI.Keys.Enter())
+        View.Key(ui, UI.Keys.Down)
+        View.Key(ui, UI.Keys.Enter)
         Testing.Assert.IsFalse(e.CompletionOpen(), "open after Enter")
         Testing.Assert.AreEqual("var list = 1\nsprint", e.Text)
         // Escape closes the list without choosing
         View.Type(ui, " ")
-        View.Key(ui, UI.Keys.Space(), 64)
+        View.Key(ui, UI.Keys.Space, UI.KeyMods.LeftCtrl)
         Testing.Assert.IsTrue(e.CompletionOpen())
-        View.Key(ui, UI.Keys.Escape())
+        View.Key(ui, UI.Keys.Escape)
         Testing.Assert.IsFalse(e.CompletionOpen(), "open after Escape")
         // a click on a row chooses it
         e.RequestCompletion()
@@ -329,7 +329,7 @@ class PopupTests {
         Testing.Assert.AreEqual("'list' is never used", e.hoverBox.Text)
         View.Picture(ui, "hover.png")
         // a key closes it
-        View.Key(ui, UI.Keys.Right())
+        View.Key(ui, UI.Keys.Right)
         Testing.Assert.IsFalse(e.HoverOpen(), "hover after a key")
         // with OnHover the program answers
         e.OnHover = func (int offset, int line, int column) on e => { this.ShowHover("line " + (line + 1) + ", column " + (column + 1), offset) }
@@ -378,19 +378,19 @@ class WrapViewTests {
         }
         // Down goes by rows within the line, End to the end of the row first
         e.SetCaret(e.OffsetOf(1, 2))
-        View.Key(ui, UI.Keys.Down())
+        View.Key(ui, UI.Keys.Down)
         Testing.Assert.AreEqual(1, e.CaretLine)
         Testing.Assert.AreEqual(e.RowOfLine(1) + 1, e.RowOf(e.Caret))
         Testing.Assert.AreEqual(e.SubStart(1, 1) + 2, e.Caret)
-        View.Key(ui, UI.Keys.End())
+        View.Key(ui, UI.Keys.End)
         Testing.Assert.AreEqual(e.SubEnd(1, 1) - 1, e.Caret)
-        View.Key(ui, UI.Keys.Down())
-        View.Key(ui, UI.Keys.Down())
+        View.Key(ui, UI.Keys.Down)
+        View.Key(ui, UI.Keys.Down)
         Testing.Assert.AreEqual(1, e.CaretLine)
-        View.Key(ui, UI.Keys.End())
-        View.Key(ui, UI.Keys.End())
+        View.Key(ui, UI.Keys.End)
+        View.Key(ui, UI.Keys.End)
         Testing.Assert.AreEqual(e.Buffer.LineEnd(1), e.Caret)
-        View.Key(ui, UI.Keys.Home())
+        View.Key(ui, UI.Keys.Home)
         Testing.Assert.AreEqual(e.SubStart(1, rows - 1), e.Caret)
         // a click on a row puts the caret into it
         ui.cycles = ui.cycles + 100
@@ -435,13 +435,13 @@ class WrapViewTests {
         ui.Update()
         View.Type(ui, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
         ui.Update()
-        View.Key(ui, UI.Keys.Down())
+        View.Key(ui, UI.Keys.Down)
         ui.Update()
         View.Type(ui, "y")
         ui.Update()
-        for (var i = 0; i < 30; i++) { View.Key(ui, UI.Keys.Backspace()) }
+        for (var i = 0; i < 30; i++) { View.Key(ui, UI.Keys.Backspace) }
         ui.Update()
-        View.Key(ui, UI.Keys.Enter())
+        View.Key(ui, UI.Keys.Enter)
         ui.Update()
         byte partial[] = ui.framebuffer.ReadBytes()
         ui.Draw()
@@ -483,17 +483,17 @@ class WrapViewTests {
         }
         View.Picture(ui, "wraprect.png")
         // Alt+Shift+Up takes the last row away, Alt+Shift+Right makes every piece a column wider
-        View.Key(ui, UI.Keys.Up(), 0x101)
+        View.Key(ui, UI.Keys.Up, UI.KeyMods.LeftAlt | UI.KeyMods.LeftShift)
         Testing.Assert.AreEqual(2, e.CaretCount)
-        View.Key(ui, UI.Keys.Right(), 0x101)
+        View.Key(ui, UI.Keys.Right, UI.KeyMods.LeftAlt | UI.KeyMods.LeftShift)
         for (var k2 = 0; k2 < 2; k2++) {
             var rs2 = e.SubStart(1, k2)
             Testing.Assert.AreEqual(rs2 + 2, e.anchors[k2], "the anchor in row " + k2 + " after Alt+Shift+Right")
             Testing.Assert.AreEqual(rs2 + 6, e.carets[k2], "the caret in row " + k2 + " after Alt+Shift+Right")
         }
         // Alt+Shift+Down twice: down to the row after the second one, through the rows of the line, not by lines
-        View.Key(ui, UI.Keys.Down(), 0x101)
-        View.Key(ui, UI.Keys.Down(), 0x101)
+        View.Key(ui, UI.Keys.Down, UI.KeyMods.LeftAlt | UI.KeyMods.LeftShift)
+        View.Key(ui, UI.Keys.Down, UI.KeyMods.LeftAlt | UI.KeyMods.LeftShift)
         Testing.Assert.AreEqual(4, e.CaretCount)
         Testing.Assert.AreEqual(first + 3, e.RowOf(e.Caret))
         // Alt+Shift+click: from the caret's place in its row to the click
@@ -531,7 +531,7 @@ class FindBarTests {
         ui.Add(e)
         ui.SetFocus(e)
         ui.Draw()
-        View.Key(ui, 102, 64)
+        View.Key(ui, UI.Keys.F, UI.KeyMods.LeftCtrl)
         Testing.Assert.IsTrue(e.FindOpen())
         var bar = e.FindBar
         Testing.Assert.IsFalse(bar.ReplaceMode)
@@ -541,12 +541,12 @@ class FindBarTests {
         Testing.Assert.AreEqual(8, e.MatchCount)
         Testing.Assert.AreEqual("1 of 8", bar.CountText)
         Testing.Assert.AreEqual("count", e.SelectedText.ToLower())
-        View.Key(ui, UI.Keys.Enter())
+        View.Key(ui, UI.Keys.Enter)
         Testing.Assert.AreEqual("2 of 8", bar.CountText)
-        View.Key(ui, UI.Keys.Enter(), 1)
+        View.Key(ui, UI.Keys.Enter, UI.KeyMods.LeftShift)
         Testing.Assert.AreEqual("1 of 8", bar.CountText)
         // Alt+C: match case
-        View.Key(ui, UI.Keys.C(), 0x100)
+        View.Key(ui, UI.Keys.C, UI.KeyMods.LeftAlt)
         Testing.Assert.IsTrue(bar.MatchCase)
         Testing.Assert.AreEqual(6, e.MatchCount)
         View.Picture(ui, "findbar.png")
@@ -556,16 +556,16 @@ class FindBarTests {
         bar.Search()
         Testing.Assert.AreEqual(2, e.MatchCount)
         // Ctrl+H: the replacement; Enter in it replaces the current place, Ctrl+Alt+Enter all of them (one step)
-        View.Key(ui, 104, 64)
+        View.Key(ui, UI.Keys.H, UI.KeyMods.LeftCtrl)
         Testing.Assert.IsTrue(bar.ReplaceMode)
         Testing.Assert.IsTrue(ui.focusElement == bar.replaceBox, "the focus is in the replacement")
         bar.UseRegex = false
         bar.findBox.SetText("count")
         bar.Search()
         View.Type(ui, "total")
-        View.Key(ui, UI.Keys.Enter())
+        View.Key(ui, UI.Keys.Enter)
         Testing.Assert.AreEqual(5, e.MatchCount)
-        View.Key(ui, UI.Keys.Enter(), 64 | 0x100)
+        View.Key(ui, UI.Keys.Enter, UI.KeyMods.LeftCtrl | UI.KeyMods.LeftAlt)
         Testing.Assert.AreEqual(0, e.MatchCount)
         Testing.Assert.AreEqual(-1, e.Text.IndexOf("count"))
         Testing.Assert.AreEqual("No results", bar.CountText)
@@ -573,7 +573,7 @@ class FindBarTests {
         Testing.Assert.AreEqual(5, e.MatchCount)
         // Escape: the bar goes, the places are no longer highlighted, the focus is back in the editor
         ui.SetFocus(bar.findBox)
-        View.Key(ui, UI.Keys.Escape())
+        View.Key(ui, UI.Keys.Escape)
         Testing.Assert.IsFalse(e.FindOpen())
         Testing.Assert.IsTrue(ui.focusElement == e, "the focus is back")
         Testing.Assert.AreEqual(0, e.MatchCount)
@@ -594,12 +594,12 @@ class FindBarTests {
         ui.Draw()
         Testing.Assert.IsTrue(e.FindBar == bar)
         e.SetCaret(1)
-        View.Key(ui, 102, 64)
+        View.Key(ui, UI.Keys.F, UI.KeyMods.LeftCtrl)
         Testing.Assert.AreEqual("one", bar.FindText)
         Testing.Assert.AreEqual(2, e.MatchCount)
-        View.Key(ui, UI.Keys.Escape())
+        View.Key(ui, UI.Keys.Escape)
         Testing.Assert.IsFalse(bar.Visible)
-        View.Key(ui, 102, 64)
+        View.Key(ui, UI.Keys.F, UI.KeyMods.LeftCtrl)
         Testing.Assert.IsTrue(bar.Visible)
     }
 }
@@ -633,13 +633,13 @@ class SignatureTests {
         Testing.Assert.AreEqual("Brush brush", e.signatureBox.ActiveText)
         View.Picture(ui, "signature.png")
         // keys move the caret and keep it open; Escape closes it
-        View.Key(ui, UI.Keys.Left())
+        View.Key(ui, UI.Keys.Left)
         Testing.Assert.IsTrue(e.SignatureOpen())
-        View.Key(ui, UI.Keys.Escape())
+        View.Key(ui, UI.Keys.Escape)
         Testing.Assert.IsFalse(e.SignatureOpen())
         // Ctrl+Shift+Space asks again; ')' closes it
-        View.Key(ui, UI.Keys.End())
-        View.Key(ui, UI.Code.CodeEditor.Space(), 64 | 1)
+        View.Key(ui, UI.Keys.End)
+        View.Key(ui, UI.Keys.Space, UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift)
         Testing.Assert.IsTrue(e.SignatureOpen())
         View.Type(ui, "b)")
         Testing.Assert.IsFalse(e.SignatureOpen())

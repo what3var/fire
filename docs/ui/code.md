@@ -114,7 +114,7 @@ Left of the text: the **markers** (`ShowMarkers`), the **line numbers** (`ShowLi
 
 | Member | |
 | --- | --- |
-| `markers` | a `UI.Code.Markers`: bits per line - `Markers.Breakpoint()` (a red dot), `Markers.BreakpointDisabled()` (a ring), `Markers.Bookmark()`; `Set(line, kind, on)`, `Toggle`, `Has`, `At(line)`, `LinesWith(kind)`, `Clear(kind)` |
+| `markers` | a `UI.Code.Markers`: the kinds of each line, a flag enum `UI.Code.MarkerKind` - `Breakpoint` (a red dot), `BreakpointDisabled` (a ring), `Bookmark`; `Set(line, kind, on)`, `Toggle`, `Has`, `At(line)` (`None` for a line without one, `.HasFlag(kind)`), `LinesWith(kind)`, `Clear(kind)` (without a kind: all) |
 | `ToggleBreakpoint(line)` | what a click on the markers of a line does; `OnMarker(line, kind, on)` hears it |
 | `SetDebugLine(line)`, `DebugLine` | the line where the debugger stands (-1: none): an arrow in the gutter and its background; it is scrolled into view |
 

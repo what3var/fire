@@ -30,8 +30,8 @@ class KeysPage {
     }
     undefined Edit() {
         this.browser.Focus(this.name)
-        this.browser.OnKey(func (int key, int mod) on this => {
-            if (UI.Keys.Shortcut(mod) && key == 115) {
+        this.browser.OnKey(func (UI.Keys key, UI.KeyMods mod) on this => {
+            if (UI.Keyboard.Shortcut(mod) && key == UI.Keys.S) {
                 this.said.Text = "saved"
                 return true
             }

@@ -301,23 +301,23 @@ namespace UI {
         }
 
         // Up and Down select another node (at the edge the tree releases the key), Left and Right collapse/expand
-        override bool WantsKey(defined int key) {
+        override bool WantsKey(UI.Keys key) {
             var last = this.visibleNodes.Count - 1
             var index = this.IndexOfSelected()
-            if (key == UI.Keys.Down()) { return index < last }
-            if (key == UI.Keys.Up()) { return index > 0 }
-            return key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Home() || key == UI.Keys.End()
+            if (key == UI.Keys.Down) { return index < last }
+            if (key == UI.Keys.Up) { return index > 0 }
+            return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Home || key == UI.Keys.End
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var index = this.IndexOfSelected()
             var count = this.visibleNodes.Count
             if (count == 0) { return }
-            if (key == UI.Keys.Down()) { index = UI.M.Min(count - 1, index + 1) }
-            else if (key == UI.Keys.Up()) { index = UI.M.Max(0, index - 1) }
-            else if (key == UI.Keys.Home()) { index = 0 }
-            else if (key == UI.Keys.End()) { index = count - 1 }
-            else if (key == UI.Keys.Right()) {
+            if (key == UI.Keys.Down) { index = UI.M.Min(count - 1, index + 1) }
+            else if (key == UI.Keys.Up) { index = UI.M.Max(0, index - 1) }
+            else if (key == UI.Keys.Home) { index = 0 }
+            else if (key == UI.Keys.End) { index = count - 1 }
+            else if (key == UI.Keys.Right) {
                 if (index < 0) { index = 0 }
                 else {
                     any n = this.visibleNodes[index]
@@ -326,13 +326,13 @@ namespace UI {
                         else { index = index + 1 }
                     }
                 }
-            } else if (key == UI.Keys.Left()) {
+            } else if (key == UI.Keys.Left) {
                 if (index >= 0) {
                     any n = this.visibleNodes[index]
                     if (n.HasChildren() && n.Expanded) { n.Expanded = false }
                     else if (n.parent != undefined) { index = this.visibleNodes.IndexOf(n.parent) }
                 }
-            } else if (key == UI.Keys.Enter()) {
+            } else if (key == UI.Keys.Enter) {
                 if (index >= 0) {
                     any n = this.visibleNodes[index]
                     if (n.HasChildren()) { n.Expanded = !n.Expanded }

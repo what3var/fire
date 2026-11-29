@@ -365,18 +365,18 @@ namespace UI.Docking {
         }
 
         // Ctrl+Tab, Ctrl+Shift+Tab (in the order of use), Ctrl+PageDown/PageUp (in the active group), Ctrl+W, Ctrl+F4 - true if the key did something.
-        bool HandleKey(defined int key, defined int mod) {
-            if (!UI.Keys.Shortcut(mod) || this.Count == 0) { return false }
-            if (key == UI.Keys.Tab()) {
-                this.SelectRecent(UI.Keys.Shift(mod))
+        bool HandleKey(UI.Keys key, UI.KeyMods mod) {
+            if (!UI.Keyboard.Shortcut(mod) || this.Count == 0) { return false }
+            if (key == UI.Keys.Tab) {
+                this.SelectRecent(UI.Keyboard.Shift(mod))
                 return true
             }
             var g = this.ActiveGroup()
-            if (key == UI.Keys.PageDown() || key == UI.Keys.PageUp()) {
-                g.SelectNext(key == UI.Keys.PageUp())
+            if (key == UI.Keys.PageDown || key == UI.Keys.PageUp) {
+                g.SelectNext(key == UI.Keys.PageUp)
                 return true
             }
-            if (key == 119 || key == UI.Keys.F4()) {
+            if (key == 119 || key == UI.Keys.F4) {
                 var tab = g.SelectedTab
                 if (tab == undefined || !tab.CanClose) { return false }
                 g.Close(g.SelectedIndex)
@@ -385,7 +385,7 @@ namespace UI.Docking {
             return false
         }
 
-        override bool PreviewKey(UI.Root root, defined int key, defined int mod) {
+        override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
             if (!this.Shortcuts) { return false }
             return this.HandleKey(key, mod)
         }
@@ -562,7 +562,7 @@ namespace UI.Docking {
                 this.DropEmptyGroups()
             }
             for (var i = 0; i < this.groups.Count; i = i + 1) { this.groups[i].Poll(root) }
-            if (this.walking && !UI.Keys.Shortcut(root.modifiers)) { this.EndWalk() }
+            if (this.walking && !UI.Keyboard.Shortcut(root.modifiers)) { this.EndWalk() }
         }
 
         override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {

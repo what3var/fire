@@ -63,8 +63,8 @@ namespace Dialogs {
                 this.body.Width = w
                 this.body.Height = h
             }
-            this.root.onKeyPreview = func (int key, int mod) on this => {
-                if (key == UI.Keys.Escape()) {
+            this.root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => {
+                if (key == UI.Keys.Escape) {
                     this.Close(this.cancelResult)
                     return true
                 }
@@ -326,12 +326,12 @@ namespace Dialogs {
             this.list.OnActivate = func () on this => { this.Activated() }
             body.Add(this.list)
 
-            this.dialog.root.onKeyPreview = func (int key, int mod) on this => {
-                if (key == UI.Keys.Escape()) {
+            this.dialog.root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => {
+                if (key == UI.Keys.Escape) {
                     this.dialog.Close(Dialogs.DialogResult.Cancel)
                     return true
                 }
-                if (key == UI.Keys.Backspace() && this.dialog.root.focusElement == this.list) {
+                if (key == UI.Keys.Backspace && this.dialog.root.focusElement == this.list) {
                     this.GoUp()
                     return true
                 }

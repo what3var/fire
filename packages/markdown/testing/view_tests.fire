@@ -108,7 +108,7 @@ class ViewTests {
         Testing.Assert.AreEqual(1200, view.st.boxes.Count)
         // to the end
         ui.SetFocus(view)
-        ui.Dispatch([24, UI.Keys.End(), 0, 0, false])
+        ui.Dispatch([24, UI.Keys.End, 0, 0, false])
         ui.Update()
         var last = view.st.boxes[view.st.boxes.Count - 1]
         Testing.Assert.IsTrue(last.laid)
@@ -143,7 +143,7 @@ class ViewTests {
         ui.Dispatch([11, 1, x1, y0])
         Testing.Assert.AreEqual("alpha beta", view.SelectedText)
         MdView.Picture(ui, "selection.png")
-        ui.Dispatch([24, UI.Keys.A(), 0, 64, false])
+        ui.Dispatch([24, UI.Keys.A, 0, 64, false])
         Testing.Assert.AreEqual(view.PlainText, view.SelectedText)
         // a double click selects the word
         MdView.Click(ui, x1 - 4, y0)

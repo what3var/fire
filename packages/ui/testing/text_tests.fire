@@ -40,7 +40,7 @@ class TtfShots {
         return root
     }
 
-    static undefined Key(UI.Root ui, defined int key, defined int mod = 0) {
+    static undefined Key(UI.Root ui, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
         ui.Dispatch([24, key, 0, mod, false])
         ui.Dispatch([25, key, 0, 0])
         ui.Update()
@@ -67,19 +67,19 @@ class ClusterCaretTests {
         ui.SetFocus(box)
         ui.Draw()
         box.Select(box.Text.Length, 0)
-        TtfShots.Key(ui, UI.Keys.Left())
+        TtfShots.Key(ui, UI.Keys.Left)
         Testing.Assert.AreEqual(6, box.SelectionStart)
-        TtfShots.Key(ui, UI.Keys.Left())
+        TtfShots.Key(ui, UI.Keys.Left)
         Testing.Assert.AreEqual(4, box.SelectionStart, "over the pair of surrogates")
-        TtfShots.Key(ui, UI.Keys.Left())
-        TtfShots.Key(ui, UI.Keys.Left())
+        TtfShots.Key(ui, UI.Keys.Left)
+        TtfShots.Key(ui, UI.Keys.Left)
         Testing.Assert.AreEqual(1, box.SelectionStart, "over e and its acute")
-        TtfShots.Key(ui, UI.Keys.Right())
+        TtfShots.Key(ui, UI.Keys.Right)
         Testing.Assert.AreEqual(3, box.SelectionStart)
-        TtfShots.Key(ui, UI.Keys.Backspace())
+        TtfShots.Key(ui, UI.Keys.Backspace)
         Testing.Assert.AreEqual("Ax" + smile + "o", box.Text)
-        TtfShots.Key(ui, UI.Keys.Right())
-        TtfShots.Key(ui, UI.Keys.Delete())
+        TtfShots.Key(ui, UI.Keys.Right)
+        TtfShots.Key(ui, UI.Keys.Delete)
         Testing.Assert.AreEqual("Axo", box.Text)
     }
 
@@ -92,11 +92,11 @@ class ClusterCaretTests {
         ui.SetFocus(area)
         ui.Draw()
         area.Select(0, 0)
-        TtfShots.Key(ui, UI.Keys.Right())
+        TtfShots.Key(ui, UI.Keys.Right)
         Testing.Assert.AreEqual(2, area.SelectionStart)
-        TtfShots.Key(ui, UI.Keys.Delete())
+        TtfShots.Key(ui, UI.Keys.Delete)
         Testing.Assert.AreEqual("e" + acute + "\nx", area.Text)
-        TtfShots.Key(ui, UI.Keys.Backspace())
+        TtfShots.Key(ui, UI.Keys.Backspace)
         Testing.Assert.AreEqual("\nx", area.Text)
         var ui2 = TtfShots.Root(300, 120)
         var editor = new UI.Code.CodeEditor("o" + acute + "o" + acute, 0, 0, 300, 120)
@@ -104,9 +104,9 @@ class ClusterCaretTests {
         ui2.SetFocus(editor)
         ui2.Draw()
         editor.SetCaret(4)
-        TtfShots.Key(ui2, UI.Keys.Left())
+        TtfShots.Key(ui2, UI.Keys.Left)
         Testing.Assert.AreEqual(2, editor.Caret)
-        TtfShots.Key(ui2, UI.Keys.Backspace())
+        TtfShots.Key(ui2, UI.Keys.Backspace)
         Testing.Assert.AreEqual("o" + acute, editor.Text)
     }
 

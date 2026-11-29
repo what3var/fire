@@ -947,7 +947,10 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     switch (u->op) {
         case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : ST_DYNAMIC;
         case UOP_LogicalNot: return ST_BOOL;
-        case UOP_BitNot: return operand->kind == STK_Word ? ST_WORD : ST_INT;
+        case UOP_BitNot:
+            /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
+            if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
+            return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
         default: return ST_DYNAMIC;
     }

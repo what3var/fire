@@ -289,9 +289,9 @@ namespace UI.Host {
         override bool KeepsMouseDrag() { return true }
         override bool TakesTab() { return this.st.running }
         override bool TakesShiftTab() { return this.st.running }
-        override bool WantsKey(defined int key) { return this.st.running }
+        override bool WantsKey(UI.Keys key) { return this.st.running }
 
-        override undefined KeyDown(UI.Root root, defined int key, defined int mod) {
+        override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
             if (!this.st.running) { return }
             this.st.display.Key(key, mod, true)
             this.st.display.Key(key, mod, false)

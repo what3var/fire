@@ -102,9 +102,9 @@ class DocumentTests {
         root.Dispatch([11, 1, box.ax + 5, box.ay + 5])
         Testing.Assert.IsTrue(box.Focused)
         // (used last: main, before it README, then util) - Ctrl+Tab goes to README, the one used before
-        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
         Testing.Assert.AreEqual("README.md", docs.ActiveDocument.Header)
-        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
         Testing.Assert.AreEqual("util.fire", docs.ActiveDocument.Header)
         root.Dispatch([25, 1073742048, 224, 0])
         root.Draw()
@@ -133,7 +133,7 @@ class DocumentTests {
         // Ctrl+Tab goes through both groups in the order of use
         Testing.Assert.AreEqual("util.fire", docs.RecentDocuments()[0].Header)
         root.SetFocus(right)
-        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
         Testing.Assert.IsTrue(docs.ActiveGroup() == left)
         root.Dispatch([25, 1073742048, 224, 0])
         root.Draw()
@@ -250,7 +250,7 @@ class SeparateWindowTests {
         other.Dispatch([11, 1, box.ax + 4, box.ay + 4])
         Testing.Assert.IsTrue(box.Focused)
         Testing.Assert.IsTrue(other.focusElement == box)
-        other.Dispatch([24, UI.Keys.End(), 0, 0, false])
+        other.Dispatch([24, UI.Keys.End, 0, 0, false])
         other.Dispatch([3, "!"])
         Testing.Assert.AreEqual("tool text!", box.Text)
         // its dock button (in its own root) docks it again at the edge it came from
