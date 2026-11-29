@@ -74611,6 +74611,20 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     argv[a] = NULL;
     remove(exe);
     cfSpawn(R->self, argv, k->dir, R->buildTimeout, &build);
+    /* a case with `.error`: the native build must refuse it with that message, as `bytecode` does for the VM */
+    if (k->error) {
+        if (build.code != 0 && ((build.out.p && strstr(build.out.p, k->error)) || (build.err.p && strstr(build.err.p, k->error)))) {
+            cfRunFree(&build);
+            free(name); free(exe);
+            return;
+        }
+        cfAddBad(j, "build", "");
+        fcBufFmt(&j->detail, "    native: expected an error with: %s\n    got (exit code %d):\n", k->error, build.code);
+        if (build.err.p) cfNote(&j->detail, build.err.p, build.err.len);
+        cfRunFree(&build);
+        free(name); free(exe);
+        return;
+    }
     if (build.code != 0 || !nbFileExists(exe)) {
         cfAddBad(j, "build", "");
         fcBufFmt(&j->detail, "    the native build ended with %d%s:\n", build.code, build.timedOut ? " (timeout)" : "");
