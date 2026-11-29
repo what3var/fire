@@ -1,0 +1,7 @@
+<Window Class="Split4852" Title="x" Width="100" Height="100">
+  <SplitPanel>
+    <Label Text="a"/>
+    <Label Text="b"/>
+    <Label Text="c"/>
+  </SplitPanel>
+</Window>

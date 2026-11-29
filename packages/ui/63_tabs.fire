@@ -121,7 +121,12 @@ namespace UI {
                 this.SelectedIndex = this.SelectedIndex + 1
                 this.seenSelected = this.SelectedIndex
             }
-            if (this.SelectedIndex < 0) { this.Select(at) }
+            if (this.SelectedIndex < 0) {
+                // (the first page is shown without OnSelect: the control may not be complete yet - a window of the markup is still being built)
+                this.SelectedIndex = at
+                this.seenSelected = at
+                this.Used(tab)
+            }
             this.Invalidate()
             return tab
         }
