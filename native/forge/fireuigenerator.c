@@ -920,6 +920,25 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
     fmLineF(g, "// Generated from %s - do not edit, change the markup. Derive from the class and override the methods named in on...=\"...\":", file);
     fmLineF(g, "//     class %s : %s { override undefined Save(any sender) { ... } }", document->className, document->baseName);
     fmLine(g, "#import \"ui\"");
+    /* the packages of the elements that are not in ui (the code editor: ui.code) */
+    {
+        FcList* imports = fcListNew(c);
+        FcList* lists[3];
+        int l;
+        lists[0] = all;
+        lists[1] = templateEls;
+        lists[2] = dataEls;
+        for (l = 0; l < 3; l++)
+            for (i = 0; i < lists[l]->count; i++) {
+                const char* imp = fmElementImport(((FmElement*)lists[l]->items[i])->tag);
+                bool seen = false;
+                if (!imp) continue;
+                for (k = 0; k < imports->count; k++) if (strcmp((const char*)imports->items[k], imp) == 0) seen = true;
+                if (seen) continue;
+                fcListAdd(c, imports, (void*)imp);
+                fmLineF(g, "#import \"%s\"", imp);
+            }
+    }
     /* the namespaces of the markup: an unqualified type name is looked up in them (a name that two of them have must be written with its prefix) */
     for (i = 0; i < document->nsValues->count; i++) {
         bool dup = false;

@@ -27,6 +27,17 @@ ui.Run()
 
 ![The editor with colours, a breakpoint, the line of the debugger, a folded region, places found and diagnostics](../../packages/ui.code/testing/images/editor.png)
 
+In markup ([Markup](markup.md)) the editor is the element `CodeEditor`; the generated class imports `ui.code` by itself:
+
+```xml
+<CodeEditor Name="code" Language="fire" ShowLineNumbers="true" TabSize="4" FontSize="13"
+            OnChange="Edited" OnCaret="Moved" OnCompletion="Complete" OnHover="Hover"/>
+```
+
+The handlers get the editor and the arguments of the event: `undefined Complete(any sender, int offset)`, `undefined Hover(any sender, int offset,
+int line, int column)`; they answer with `this.code.ShowCompletion(...)` / `ShowHover(...)`. `Language` is the name of a language (`fire`; anything
+else: no colours) - a lexer of another language is set from code with `Lexer`.
+
 ## The text
 
 The text is a `UI.TextBuffer` (of `ui`, the same as in `UI.TextArea`): a **piece table** - the text it started with and what was added since are

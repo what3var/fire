@@ -157,6 +157,19 @@ namespace UI.Code {
             }
         }
 
+        // The language of the colours by its name (for markup: Language="fire"): "fire" the lexer of fire, anything else ("", "plain") none. A lexer
+        // of another language is set with `Lexer`.
+        string language = ""
+        string Language {
+            get { return this.language }
+            set {
+                var name = value
+                if (name == undefined) { name = "" }
+                this.language = name
+                if (name.ToLower() == "fire") { this.Lexer = new UI.Code.FireLexer() } else { this.Lexer = new UI.Code.PlainLexer() }
+            }
+        }
+
         bool TakeChanged() {
             var was = this.st.changed
             this.st.changed = false

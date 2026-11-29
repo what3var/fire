@@ -124,6 +124,12 @@ namespace fire.UI.Markup
             new PropertyDef("DockPanel.Dock", PropertyKind.Enum, "Dock") { EnumType = "UI.Dock", Choices = new[] { "Left", "Top", "Right", "Bottom" } },
         };
 
+        /// <summary>The elements that come from a package of their own: the import the generated code needs for them (tag, import).</summary>
+        public static readonly IReadOnlyDictionary<string, string> ElementImports = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["CodeEditor"] = "ui.code",
+        };
+
         /// <summary>The properties that a trigger can test besides the ones of an element: the state the library tracks.</summary>
         public static readonly IReadOnlyList<PropertyDef> StateProperties = new PropertyDef[]
         {
@@ -262,6 +268,21 @@ namespace fire.UI.Markup
                     new EventDef("OnMouseMove", new[] { "x", "y" }) { ArgTypes = new[] { "int", "int" } },
                     new EventDef("OnMouseUp", new[] { "x", "y", "button" }) { ArgTypes = new[] { "int", "int", "int" } },
                 }),
+
+            // the code editor of the package ui.code (generated code imports it, see ElementImports)
+            Define("CodeEditor", ChildMode.None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("Text", PropertyKind.Text), new("Language", PropertyKind.Text), new("ReadOnly", PropertyKind.Bool), new("ShowLineNumbers", PropertyKind.Bool),
+                new("ShowMarkers", PropertyKind.Bool), new("ShowFolding", PropertyKind.Bool), new("TabSize", PropertyKind.Int), new("InsertSpaces", PropertyKind.Bool),
+                new("AutoIndent", PropertyKind.Bool), new("AutoComplete", PropertyKind.Bool), new("HighlightCurrentLine", PropertyKind.Bool),
+                new("MatchBrackets", PropertyKind.Bool), new("HoverDelay", PropertyKind.Int),
+            },
+                new[]
+                {
+                    new EventDef("OnChange"), new EventDef("OnCaret"),
+                    new EventDef("OnCompletion", new[] { "offset" }) { ArgTypes = new[] { "int" } },
+                    new EventDef("OnHover", new[] { "offset", "line", "column" }) { ArgTypes = new[] { "int", "int", "int" } },
+                }) with { Class = "UI.Code.CodeEditor" },
 
             // ---- parts: what the containers above contain (no common properties, no style) ----
             new ElementDef("Item", "", ChildMode.None, "", new PropertyDef[] { new("Text", PropertyKind.Text) { Default = "\"\"" } }, Array.Empty<EventDef>())
