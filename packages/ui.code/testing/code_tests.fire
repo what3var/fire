@@ -1,0 +1,406 @@
+// The parts of ui.code that need no window: `forge test packages/ui.code/ui.code.fireproj` - the buffer (UI.TextBuffer of ui), undo in groups, folding, the
+// markers and diagnostics that move with their lines, the incremental lexer, find/replace and the editing commands of the editor without a root.
+// The editor in a root without a window (keys, mouse, popups, pictures) is tested in view_tests.fire.
+#import "testing"
+
+class BufferTests {
+    // a tiny random generator of its own (the same numbers everywhere)
+    defined int seed = 4711
+    defined int Next(defined int n) {
+        this.seed = (this.seed * 1103515245 + 12345) % 2147483648
+        return this.seed % n
+    }
+    string Piece() {
+        var r = this.Next(8)
+        if (r < 3) { return "a" }
+        if (r < 5) { return "\n" }
+        if (r < 6) { return "xy\nz\n\tq" }
+        if (r < 7) { return "" }
+        var sb = new StringBuilder()
+        var n = this.Next(1500)
+        for (var i = 0; i < n; i++) { if (i % 7 == 3) { sb.Append("\n") } else { sb.Append("b") } }
+        return sb.ToString()
+    }
+    undefined Same(UI.TextBuffer b, string s) {
+        Testing.Assert.AreEqual(s.Length, b.Length)
+        var lines = s.Split("\n")
+        Testing.Assert.AreEqual(lines.length, b.LineCount)
+        var pos = 0
+        for (var i = 0; i < lines.length; i++) {
+            Testing.Assert.AreEqual(pos, b.LineStart(i))
+            Testing.Assert.AreEqual(lines[i], b.GetLine(i))
+            Testing.Assert.AreEqual(i, b.LineOf(pos))
+            pos = pos + lines[i].Length + 1
+        }
+        for (var k = 0; k < 10; k++) {
+            var a = this.Next(s.Length + 1)
+            var c = this.Next(s.Length - a + 1)
+            Testing.Assert.AreEqual(s.Substring(a, c), b.Sub(a, c))
+        }
+    }
+
+    [Test]
+    undefined RandomEditsAgreeWithAString() {
+        var s = "first line\nsecond\n\nfourth"
+        var b = new UI.TextBuffer(s)
+        this.Same(b, s)
+        for (var round = 0; round < 600; round++) {
+            var at = this.Next(s.Length + 1)
+            var count = 0
+            if (this.Next(3) == 0) { count = this.Next(UI.M.Min(40, s.Length - at) + 1) }
+            if (this.Next(60) == 0) { count = this.Next(s.Length - at + 1) }
+            var value = this.Piece()
+            var removed = b.Replace(at, count, value)
+            Testing.Assert.AreEqual(s.Substring(at, count), removed)
+            s = s.Substring(0, at) + value + s.Substring(at + count)
+            if (round % 60 == 0) { this.Same(b, s) }
+        }
+        this.Same(b, s)
+        Testing.Assert.AreEqual(s, b.Text())
+        // after Text() the pieces are one string again
+        Testing.Assert.AreEqual(1, b.pCount)
+    }
+
+    [Test]
+    undefined TypingGrowsOnePiece() {
+        var b = new UI.TextBuffer("hello world")
+        b.Insert(5, ",")
+        for (var i = 0; i < 20; i++) { b.Insert(6 + i, "x") }
+        // the original split in two, and the typed text is one piece between them
+        Testing.Assert.AreEqual(3, b.pCount)
+        Testing.Assert.AreEqual("hello,xxxxxxxxxxxxxxxxxxxx world", b.Text())
+    }
+
+    [Test]
+    undefined LineDataStaysWithItsLine() {
+        var b = new UI.TextBuffer("a\nb\nc\nd")
+        for (var i = 0; i < 4; i++) {
+            b.SetLineWidth(i, 10 + i)
+            b.SetLineState(i, 20 + i)
+        }
+        // a new line in front of "c": "c" keeps its numbers on its new line, the edited line forgets them
+        b.Insert(b.LineStart(2), "new\n")
+        Testing.Assert.AreEqual(5, b.LineCount)
+        Testing.Assert.AreEqual(-1, b.LineWidth(2))
+        Testing.Assert.AreEqual(-1, b.LineState(3))
+        Testing.Assert.AreEqual(13, b.LineWidth(4))
+        Testing.Assert.AreEqual(21, b.LineState(1))
+        Testing.Assert.AreEqual(2, b.FirstUnknownState(0))
+        Testing.Assert.AreEqual(2, b.FirstUnmeasured(0))
+    }
+
+    [Test]
+    undefined ManyLinesInBlocks() {
+        var sb = new StringBuilder()
+        for (var i = 0; i < 5000; i++) { sb.Append("line " + i + "\n") }
+        var b = new UI.TextBuffer(sb.ToString())
+        Testing.Assert.AreEqual(5001, b.LineCount)
+        Testing.Assert.IsTrue(b.blocks.Count > 5)
+        Testing.Assert.AreEqual("line 4321", b.GetLine(4321))
+        // a block of many new lines in the middle, then the lines are joined again
+        var big = new StringBuilder()
+        for (var k = 0; k < 2000; k++) { big.Append("x\n") }
+        var at = b.LineStart(2500)
+        b.Insert(at, big.ToString())
+        Testing.Assert.AreEqual(7001, b.LineCount)
+        Testing.Assert.AreEqual("line 2500", b.GetLine(4500))
+        b.Delete(at, 4000)
+        Testing.Assert.AreEqual("line 2500", b.GetLine(2500))
+        Testing.Assert.AreEqual(b.LineStart(2501), b.IndexOf("line 2501"))
+        Testing.Assert.AreEqual(-1, b.IndexOf("nowhere"))
+    }
+
+    [Test]
+    undefined OnLinesReportsTheEdit() {
+        var b = new UI.TextBuffer("a\nb\nc")
+        var log = new LinesLog()
+        b.OnLines = func (int first, int removed, int added) on log => { this.items.Add(first * 100 + removed * 10 + added) }
+        b.Replace(2, 2, "x\ny\nz\n")
+        Testing.Assert.AreEqual(1, log.items.Count)
+        // the lines 1 and 2 (b, c) became four: x, y, z, c
+        Testing.Assert.AreEqual(124, log.items[0])
+    }
+}
+
+class LinesLog {
+    List<int> items
+    construct() { this.items = new List<int>() }
+}
+
+class HistoryTests {
+    [Test]
+    undefined TypingIsOneStepPerWord() {
+        var e = new UI.Code.CodeEditor("")
+        e.InsertText("a", 1)
+        e.InsertText("b", 1)
+        e.InsertText(" ", 1)
+        e.InsertText("c", 1)
+        Testing.Assert.AreEqual("ab c", e.Text)
+        Testing.Assert.AreEqual(2, e.history.Count)
+        e.Undo()
+        Testing.Assert.AreEqual("ab ", e.Text)
+        e.Undo()
+        Testing.Assert.AreEqual("", e.Text)
+        e.Redo()
+        e.Redo()
+        Testing.Assert.AreEqual("ab c", e.Text)
+        Testing.Assert.AreEqual(4, e.Caret)
+    }
+
+    [Test]
+    undefined AGroupIsOneStep() {
+        var e = new UI.Code.CodeEditor("one two one two")
+        e.BeginGroup()
+        e.Replace(0, 3, "1")
+        e.BeginGroup()
+        e.Replace(2, 3, "2")
+        e.EndGroup()
+        e.EndGroup()
+        Testing.Assert.AreEqual("1 2 one two", e.Text)
+        Testing.Assert.AreEqual(1, e.history.Count)
+        e.Undo()
+        Testing.Assert.AreEqual("one two one two", e.Text)
+        Testing.Assert.IsFalse(e.CanUndo)
+        e.Redo()
+        Testing.Assert.AreEqual("1 2 one two", e.Text)
+    }
+
+    [Test]
+    undefined SeveralCaretsTypeTogether() {
+        var e = new UI.Code.CodeEditor("ab\ncd\nef")
+        e.SetCaret(1)
+        e.AddCaret(4)
+        e.AddCaret(7)
+        e.InsertText("X", 1)
+        Testing.Assert.AreEqual("aXb\ncXd\neXf", e.Text)
+        Testing.Assert.AreEqual(3, e.CaretCount)
+        e.DeleteAtCarets(true, false)
+        Testing.Assert.AreEqual("ab\ncd\nef", e.Text)
+        e.Undo()
+        Testing.Assert.AreEqual("aXb\ncXd\neXf", e.Text)
+        e.Undo()
+        Testing.Assert.AreEqual("ab\ncd\nef", e.Text)
+        // the carets are back where they were
+        Testing.Assert.AreEqual(3, e.CaretCount)
+        Testing.Assert.AreEqual(7, e.CaretAt(2))
+    }
+
+    [Test]
+    undefined CaretsThatMeetAreJoined() {
+        var e = new UI.Code.CodeEditor("abcdef")
+        e.SetCaret(2)
+        e.AddCaret(3)
+        e.DeleteAtCarets(true, false)
+        Testing.Assert.AreEqual("adef", e.Text)
+        Testing.Assert.AreEqual(1, e.CaretCount)
+        Testing.Assert.AreEqual(1, e.Caret)
+    }
+}
+
+class EditingTests {
+    [Test]
+    undefined EnterKeepsTheIndentation() {
+        var e = new UI.Code.CodeEditor("class A {}")
+        e.SetCaret(9)
+        e.NewLine()
+        Testing.Assert.AreEqual("class A {\n    \n}", e.Text)
+        Testing.Assert.AreEqual(14, e.Caret)
+        e.InsertText("int x", 1)
+        e.NewLine()
+        Testing.Assert.AreEqual("class A {\n    int x\n    \n}", e.Text)
+        // one step each
+        e.Undo()
+        Testing.Assert.AreEqual("class A {\n    int x\n}", e.Text)
+    }
+
+    [Test]
+    undefined TabIndentsLinesAndShiftTabTakesItBack() {
+        var e = new UI.Code.CodeEditor("a\nb\nc")
+        e.Select(0, 3)
+        e.Indent(false)
+        Testing.Assert.AreEqual("    a\n    b\nc", e.Text)
+        e.Indent(true)
+        Testing.Assert.AreEqual("a\nb\nc", e.Text)
+        e.SetCaret(1)
+        e.Indent(false)
+        Testing.Assert.AreEqual("a   \nb\nc", e.Text)
+        e.Undo()
+        e.Undo()
+        e.Undo()
+        Testing.Assert.AreEqual("a\nb\nc", e.Text)
+    }
+
+    [Test]
+    undefined ColumnSelection() {
+        var e = new UI.Code.CodeEditor("abcd\nefgh\nij\nklmn")
+        // without a root the font is the console cell (8 pixels); columns 1 to 3 of the lines 0 to 3
+        e.SelectColumn(0, 8, 3, 24)
+        Testing.Assert.AreEqual(4, e.CaretCount)
+        Testing.Assert.AreEqual("bc\nfg\nj\nlm", e.SelectedText)
+        e.InsertText("_", 0)
+        Testing.Assert.AreEqual("a_d\ne_h\ni_\nk_n", e.Text)
+        e.Undo()
+        Testing.Assert.AreEqual("abcd\nefgh\nij\nklmn", e.Text)
+    }
+
+    [Test]
+    undefined PasteOneLinePerCaret() {
+        var e = new UI.Code.CodeEditor("a\nb")
+        e.SetCaret(1)
+        e.AddCaret(3)
+        e.PasteText("1\n2")
+        Testing.Assert.AreEqual("a1\nb2", e.Text)
+    }
+}
+
+class FoldingTests {
+    [Test]
+    undefined RowsSkipCollapsedRegions() {
+        var f = new UI.Code.Folding()
+        f.SetRegions([2, 4, 10], [8, 6, 12])
+        Testing.Assert.AreEqual(3, f.Count)
+        Testing.Assert.AreEqual(20, f.RowCount(20))
+        f.Toggle(4)
+        // lines 5, 6 hidden
+        Testing.Assert.AreEqual(18, f.RowCount(20))
+        Testing.Assert.AreEqual(5, f.RowOfLine(7))
+        Testing.Assert.AreEqual(7, f.LineOfRow(5))
+        Testing.Assert.AreEqual(4, f.RowOfLine(6))
+        f.Toggle(2)
+        // the outer region hides 3..8 (with the inner one)
+        Testing.Assert.AreEqual(14, f.RowCount(20))
+        Testing.Assert.AreEqual(9, f.LineOfRow(3))
+        Testing.Assert.IsTrue(f.IsHidden(5))
+        f.Toggle(10)
+        Testing.Assert.AreEqual(12, f.RowCount(20))
+        Testing.Assert.AreEqual(13, f.LineOfRow(5))
+        // the regions keep their state when they come again
+        f.SetRegions([2, 10], [9, 12])
+        Testing.Assert.IsTrue(f.IsCollapsed(2))
+        Testing.Assert.IsFalse(f.IsCollapsed(4))
+    }
+
+    [Test]
+    undefined RegionsMoveWithTheText() {
+        var e = new UI.Code.CodeEditor("a\nb {\nc\nd\n}\ne")
+        e.SetFolding([1], [4])
+        e.Fold(1, true)
+        Testing.Assert.AreEqual(3, e.RowCount())
+        e.SetCaret(0)
+        e.InsertText("x\ny\n", 0)
+        Testing.Assert.IsTrue(e.folding.IsCollapsed(3))
+        Testing.Assert.AreEqual(3, e.folding.regions[0].start)
+        Testing.Assert.AreEqual(6, e.folding.regions[0].end)
+        // a caret that goes into the hidden lines opens them
+        e.GoTo(5)
+        Testing.Assert.IsFalse(e.folding.IsCollapsed(3))
+    }
+
+    [Test]
+    undefined MarkersAndDiagnosticsMoveWithTheirLines() {
+        var e = new UI.Code.CodeEditor("a\nb\nc\nd")
+        e.ToggleBreakpoint(2)
+        e.AddDiagnostic(3, 0, 3, 1, 1, "bad")
+        e.SetCaret(0)
+        e.InsertText("new\n", 0)
+        Testing.Assert.IsTrue(e.markers.Has(3, UI.Code.Markers.Breakpoint()))
+        Testing.Assert.IsFalse(e.markers.Has(2, UI.Code.Markers.Breakpoint()))
+        Testing.Assert.AreEqual(1, e.diagnostics.Worst(4))
+        Testing.Assert.AreEqual("bad", e.diagnostics.MessageAt(4, 0))
+        // the line goes: the breakpoint moves onto the line where it was
+        e.Replace(e.buffer.LineStart(2), 2, "")
+        Testing.Assert.IsTrue(e.markers.Has(2, UI.Code.Markers.Breakpoint()))
+    }
+}
+
+class LexerTests {
+    // the kinds of a line as letters: k keyword, t type, n number, s string, c comment, p directive, o operator, m name, v constant, . plain
+    static string Kinds(UI.Code.Spans spans, defined int length) {
+        var letters = ".ktnscpomvx"
+        var sb = new StringBuilder()
+        for (var i = 0; i < length; i++) { sb.Append(letters.CharAt(spans.KindAt(i))) }
+        return sb.ToString()
+    }
+
+    [Test]
+    undefined FireTokens() {
+        var lexer = new UI.Code.FireLexer()
+        var spans = new UI.Code.Spans()
+        var line = "var x = 12 + \"a\" // c"
+        var end = lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual(0, end)
+        Testing.Assert.AreEqual("kkk.m.o.nn.o.sss.cccc", LexerTests.Kinds(spans, line.Length))
+        line = "#import \"ui\""
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("ppppppp.ssss", LexerTests.Kinds(spans, line.Length))
+        line = "int a /* x"
+        Testing.Assert.AreEqual(1, lexer.Lex(line, 0, spans))
+        Testing.Assert.AreEqual("ttt.m.cccc", LexerTests.Kinds(spans, line.Length))
+        line = "y */ true"
+        Testing.Assert.AreEqual(0, lexer.Lex(line, 1, spans))
+        Testing.Assert.AreEqual("cccc.vvvv", LexerTests.Kinds(spans, line.Length))
+    }
+
+    [Test]
+    undefined OnlyChangedLinesAreLexedAgain() {
+        var sb = new StringBuilder()
+        for (var i = 0; i < 1000; i++) { sb.Append("var a" + i + " = " + i + "\n") }
+        var e = new UI.Code.CodeEditor(sb.ToString())
+        e.Lexer = new UI.Code.FireLexer()
+        var h = e.highlighter
+        h.Ensure(999)
+        Testing.Assert.AreEqual(999, h.Lexed)
+        // typing in line 500: the states agree again right behind it
+        h.Lexed = 0
+        e.SetCaret(e.buffer.LineStart(500) + 3)
+        e.InsertText("x", 1)
+        h.Ensure(999)
+        Testing.Assert.IsTrue(h.Lexed <= 2, "lexed " + h.Lexed)
+        // a block comment opened in line 10: every line behind it changes its state
+        h.Lexed = 0
+        e.SetCaret(e.buffer.LineStart(10))
+        e.InsertText("/*", 1)
+        h.Ensure(20)
+        Testing.Assert.AreEqual(1, h.StateAt(20))
+        Testing.Assert.IsTrue(h.Lexed <= 11, "lexed " + h.Lexed)
+        // closed again: the states agree with the old ones at once
+        h.Lexed = 0
+        e.InsertText("*/", 1)
+        h.Ensure(999)
+        Testing.Assert.AreEqual(0, h.StateAt(999))
+        Testing.Assert.IsTrue(h.Lexed <= 12, "lexed " + h.Lexed)
+    }
+}
+
+class SearchTests {
+    [Test]
+    undefined PlainAndWholeWordAndCase() {
+        var e = new UI.Code.CodeEditor("Foo foo food\nfoo")
+        Testing.Assert.AreEqual(4, e.Find("foo"))
+        Testing.Assert.AreEqual(3, e.Find("foo", false, true))
+        Testing.Assert.AreEqual(2, e.Find("foo", true, true))
+        Testing.Assert.AreEqual(4, e.SelectionStart)
+        Testing.Assert.IsTrue(e.FindNext())
+        Testing.Assert.AreEqual(13, e.SelectionStart)
+        Testing.Assert.IsTrue(e.FindNext())
+        Testing.Assert.AreEqual(4, e.SelectionStart)
+        Testing.Assert.IsTrue(e.FindPrevious())
+        Testing.Assert.AreEqual(13, e.SelectionStart)
+    }
+
+    [Test]
+    undefined RegexAndReplace() {
+        var e = new UI.Code.CodeEditor("a1 b22 c333")
+        Testing.Assert.AreEqual(3, e.Find("([a-z])(\\d+)", true, false, true))
+        Testing.Assert.AreEqual(3, e.ReplaceAll("$2$1"))
+        Testing.Assert.AreEqual("1a 22b 333c", e.Text)
+        // one step of the history
+        e.Undo()
+        Testing.Assert.AreEqual("a1 b22 c333", e.Text)
+        Testing.Assert.AreEqual(0, e.Find("(", true, false, true))
+        Testing.Assert.IsTrue(e.SearchError != "")
+        e.Find("b", true)
+        Testing.Assert.IsTrue(e.ReplaceCurrent("B"))
+        Testing.Assert.AreEqual("a1 B22 c333", e.Text)
+    }
+}

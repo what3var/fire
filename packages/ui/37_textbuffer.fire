@@ -1,0 +1,735 @@
+namespace UI {
+    // One block of the line index of a TextBuffer: `n` lines that hold `chars` characters (each with its line break, the last line of the text without one),
+    // where each starts relative to the block (`rel`), and two numbers per line that the user of the buffer keeps there (`width`: a measured width, `state`:
+    // the state of a lexer at the start of the line; -1: not known). An edit sets both to -1 for the lines it touches; the other lines keep theirs.
+    class TextLines {
+        int rel[]
+        int width[]
+        int state[]
+        defined int n = 0
+        defined int chars = 0
+
+        construct(defined int capacity) {
+            this.rel = new int[capacity]
+            this.width = new int[capacity]
+            this.state = new int[capacity]
+        }
+    }
+
+    // A text that changes in small steps, for a TextArea and a code editor: a piece table (the text is a list of pieces of strings that never change - the
+    // text it started with and what was added since; an edit splits pieces and adds a new one, it never copies the whole text) and a line index in blocks of
+    // lines (an edit renumbers one block and the starts of the blocks behind it, not every line). Line breaks are "\n" only (Normalize what comes from outside).
+    //
+    // Offsets are characters from the start of the text, lines count from 0; a line ends before its "\n". `Text()` puts the whole text together once (and keeps
+    // it until the next edit) - the methods that read parts (`Sub`, `CodeAt`, `GetLine`) never do.
+    class TextBuffer {
+        // the strings the pieces point into: [0] the text it started with, then what edits added (`addIndex` is the one that grows: `addBuf`)
+        List<string> bufs
+        string addBuf = ""
+        defined int addIndex = -1
+        // the pieces in order: which string, from where, how many characters
+        int pBuf[]
+        int pStart[]
+        int pLen[]
+        defined int pCount = 0
+        defined int length = 0
+        // the piece of the last lookup and where it starts in the text (reading along the text does not search again)
+        defined int cPiece = 0
+        defined int cPos = 0
+        // the whole text, while no edit came since it was put together
+        string whole = ""
+        bool wholeValid = false
+        // the line index: the blocks, and per block the first line and the first character (one more entry: the totals); the block of the last lookup
+        List<UI.TextLines> blocks
+        int bLine[]
+        int bChar[]
+        defined int lineCount = 1
+        defined int cBlock = 0
+        // how many tabs the text has (a text without any is measured by counting)
+        defined int tabs = 0
+        // Edits since the buffer was made (a version: anything that remembers a state of the text compares it).
+        defined int Version = 0
+        // Called after every edit with (first line, lines it replaced, lines that took their place): the lines before `first` are as before, those after the
+        // replaced ones moved by added - removed. SetText reports (0, old line count, new line count).
+        lambda<int, int, int> OnLines
+
+        // the most lines a block gets when it is built (it may grow to twice that by edits before it is split)
+        static defined int BlockLines() { return 512 }
+        // the size up to which typed text goes into one string of its own (beyond that a new one starts)
+        static defined int AddChunk() { return 16384 }
+
+        construct(string text = "") {
+            this.bufs = new List<string>()
+            this.blocks = new List<UI.TextLines>(Owns.Values)
+            this.pBuf = new int[16]
+            this.pStart = new int[16]
+            this.pLen = new int[16]
+            this.bLine = new int[2]
+            this.bChar = new int[2]
+            this.SetText(text)
+        }
+
+        // Line breaks as "\n".
+        static string Normalize(string text) {
+            if (text == undefined) { return "" }
+            if (text.IndexOf("\r") < 0) { return text }
+            return text.Replace("\r\n", "\n").Replace("\r", "\n")
+        }
+
+        defined int Length { get { return this.length } }
+        defined int LineCount { get { return this.lineCount } }
+        bool HasTabs { get { return this.tabs > 0 } }
+
+        // Replaces the whole text (with "\n" line breaks; see Normalize).
+        undefined SetText(string text) {
+            if (text == undefined) { text = "" }
+            var oldLines = this.lineCount
+            if (this.blocks.Count == 0) { oldLines = 0 }
+            this.bufs.Clear()
+            this.bufs.Add(text)
+            var previous = this.addBuf
+            this.addBuf = ""
+            this.addIndex = -1
+            this.pCount = 0
+            if (text.Length > 0) {
+                this.pBuf[0] = 0
+                this.pStart[0] = 0
+                this.pLen[0] = text.Length
+                this.pCount = 1
+            }
+            this.length = text.Length
+            this.cPiece = 0
+            this.cPos = 0
+            var before = this.whole
+            this.whole = text
+            this.wholeValid = true
+            this.tabs = UI.TextBuffer.Count(text, "\t")
+            this.BuildLines(text)
+            this.Version = this.Version + 1
+            var callback = this.OnLines
+            if (callback != undefined) { callback(0, oldLines, this.lineCount) }
+        }
+
+        // How often `what` (one character) occurs in the text.
+        static defined int Count(string text, string what) {
+            var n = 0
+            any p = text.IndexOf(what)
+            while (p >= 0) {
+                n = n + 1
+                p = text.IndexOf(what, p + 1)
+            }
+            return n
+        }
+
+        // ---- the pieces ----
+
+        undefined GrowPieces(defined int need) {
+            if (need <= this.pBuf.length) { return }
+            var size = UI.M.Max(need, this.pBuf.length * 2)
+            var nb = new int[size]
+            var ns = new int[size]
+            var nl = new int[size]
+            for (var i = 0; i < this.pCount; i = i + 1) {
+                nb[i] = this.pBuf[i]
+                ns[i] = this.pStart[i]
+                nl[i] = this.pLen[i]
+            }
+            var ob = this.pBuf
+            var os = this.pStart
+            var ol = this.pLen
+            this.pBuf = nb
+            nb.TakeTo(this)
+            this.pStart = ns
+            ns.TakeTo(this)
+            this.pLen = nl
+            nl.TakeTo(this)
+            delete ob
+            delete os
+            delete ol
+        }
+
+        // The piece that holds `offset` (cPiece, with cPos where it starts); pCount at the end of the text.
+        defined int Locate(defined int offset) {
+            var i = this.cPiece
+            var pos = this.cPos
+            if (i > this.pCount) {
+                i = 0
+                pos = 0
+            }
+            var lens = this.pLen
+            while (i > 0 && offset < pos) {
+                i = i - 1
+                pos = pos - lens[i]
+            }
+            var n = this.pCount
+            while (i < n && offset >= pos + lens[i]) {
+                pos = pos + lens[i]
+                i = i + 1
+            }
+            this.cPiece = i
+            this.cPos = pos
+            return i
+        }
+
+        // Makes `offset` the start of a piece (splits the piece it lies in) and gives its index (pCount: the end of the text).
+        defined int SplitAt(defined int offset) {
+            var i = this.Locate(offset)
+            if (i >= this.pCount || offset == this.cPos) { return i }
+            var inside = offset - this.cPos
+            this.GrowPieces(this.pCount + 1)
+            var b = this.pBuf
+            var s = this.pStart
+            var l = this.pLen
+            for (var k = this.pCount; k > i + 1; k = k - 1) {
+                b[k] = b[k - 1]
+                s[k] = s[k - 1]
+                l[k] = l[k - 1]
+            }
+            b[i + 1] = b[i]
+            s[i + 1] = s[i] + inside
+            l[i + 1] = l[i] - inside
+            l[i] = inside
+            this.pCount = this.pCount + 1
+            this.cPiece = i + 1
+            this.cPos = offset
+            return i + 1
+        }
+
+        // Removes the pieces [from, to).
+        undefined RemovePieces(defined int from, defined int to) {
+            if (to <= from) { return }
+            var b = this.pBuf
+            var s = this.pStart
+            var l = this.pLen
+            var gone = to - from
+            for (var k = to; k < this.pCount; k = k + 1) {
+                b[k - gone] = b[k]
+                s[k - gone] = s[k]
+                l[k - gone] = l[k]
+            }
+            this.pCount = this.pCount - gone
+        }
+
+        // Inserts a piece at index i.
+        undefined InsertPiece(defined int i, defined int buf, defined int start, defined int count) {
+            this.GrowPieces(this.pCount + 1)
+            var b = this.pBuf
+            var s = this.pStart
+            var l = this.pLen
+            for (var k = this.pCount; k > i; k = k - 1) {
+                b[k] = b[k - 1]
+                s[k] = s[k - 1]
+                l[k] = l[k - 1]
+            }
+            b[i] = buf
+            s[i] = start
+            l[i] = count
+            this.pCount = this.pCount + 1
+        }
+
+        // ---- reading ----
+
+        // The character code at `offset` (0 outside the text).
+        defined int CodeAt(defined int offset) {
+            if (offset < 0 || offset >= this.length) { return 0 }
+            if (this.wholeValid) { return this.whole.CharAt(offset).ToInt() }
+            var i = this.Locate(offset)
+            string s = this.bufs[this.pBuf[i]]
+            return s.CharAt(this.pStart[i] + offset - this.cPos).ToInt()
+        }
+
+        // `count` characters from `start` (clamped to the text).
+        string Sub(defined int start, defined int count) {
+            if (start < 0) {
+                count = count + start
+                start = 0
+            }
+            if (start + count > this.length) { count = this.length - start }
+            if (count <= 0) { return "" }
+            if (this.wholeValid) { return this.whole.Substring(start, count) }
+            var i = this.Locate(start)
+            var inside = start - this.cPos
+            var first = this.pLen[i] - inside
+            string s = this.bufs[this.pBuf[i]]
+            if (count <= first) { return s.Substring(this.pStart[i] + inside, count) }
+            var sb = new StringBuilder()
+            sb.Append(s.Substring(this.pStart[i] + inside, first))
+            var left = count - first
+            var k = i + 1
+            while (left > 0 && k < this.pCount) {
+                var part = UI.M.Min(left, this.pLen[k])
+                string t = this.bufs[this.pBuf[k]]
+                sb.Append(t.Substring(this.pStart[k], part))
+                left = left - part
+                k = k + 1
+            }
+            return sb.ToString()
+        }
+
+        // The whole text. It is put together once; then the pieces are that one string again (until the next edit).
+        string Text() {
+            if (this.wholeValid) { return this.whole }
+            var sb = new StringBuilder()
+            for (var i = 0; i < this.pCount; i = i + 1) {
+                string s = this.bufs[this.pBuf[i]]
+                sb.Append(s.Substring(this.pStart[i], this.pLen[i]))
+            }
+            var text = sb.ToString()
+            this.Collapse(text)
+            return text
+        }
+
+        // The pieces become the one string `text` (which is the text now).
+        undefined Collapse(string text) {
+            this.bufs.Clear()
+            this.bufs.Add(text)
+            var previous = this.addBuf
+            this.addBuf = ""
+            this.addIndex = -1
+            this.pCount = 0
+            if (text.Length > 0) {
+                this.pBuf[0] = 0
+                this.pStart[0] = 0
+                this.pLen[0] = text.Length
+                this.pCount = 1
+            }
+            this.cPiece = 0
+            this.cPos = 0
+            var before = this.whole
+            this.whole = text
+            this.wholeValid = true
+        }
+
+        // The first offset >= from where `what` starts (-1: none), within [from, limit) (limit -1: the end of the text) - line by line, without the whole text.
+        defined int IndexOf(string what, defined int from = 0, defined int limit = -1) {
+            if (limit < 0 || limit > this.length) { limit = this.length }
+            if (what == "" || from < 0) { return -1 }
+            if (this.wholeValid) {
+                any at = this.whole.IndexOf(what, from)
+                if (at < 0 || at + what.Length > limit) { return -1 }
+                return at
+            }
+            // in steps of a few thousand characters, each overlapping the next by the length of what is looked for
+            var step = 65536
+            var pos = from
+            while (pos < limit) {
+                var count = UI.M.Min(step + what.Length - 1, limit - pos)
+                if (count < what.Length) { return -1 }
+                any found = this.Sub(pos, count).IndexOf(what)
+                if (found >= 0) { return pos + found }
+                pos = pos + step
+            }
+            return -1
+        }
+
+        // ---- editing ----
+
+        // Replaces `count` characters from `start` by `value` (with "\n" line breaks) and gives the text it removed.
+        string Replace(defined int start, defined int count, string value) {
+            if (value == undefined) { value = "" }
+            start = UI.M.Clamp(start, 0, this.length)
+            count = UI.M.Clamp(count, 0, this.length - start)
+            if (count == 0 && value == "") { return "" }
+            // the lines it touches, before the edit
+            var l0 = this.LineOf(start)
+            var l1 = this.LineOf(start + count)
+            var s0 = this.LineStart(l0)
+            var e1 = this.length
+            if (l1 + 1 < this.lineCount) { e1 = this.LineStart(l1 + 1) }
+            string removed = ""
+            if (count > 0) { removed = this.Sub(start, count) }
+
+            // the pieces
+            if (this.wholeValid) {
+                var before = this.whole
+                this.whole = ""
+                this.wholeValid = false
+            }
+            var i0 = this.SplitAt(start)
+            if (count > 0) {
+                var i1 = this.SplitAt(start + count)
+                this.RemovePieces(i0, i1)
+            }
+            // (the pieces before i0 are as they were: the lookup goes on from there)
+            this.cPiece = i0
+            this.cPos = start
+            if (value.Length > 0 && this.AddPiece(i0, value)) { this.cPos = start + value.Length }
+            this.length = this.length - count + value.Length
+            if (this.pCount > 4096) { this.Text() }
+            if (count > 0) { this.tabs = this.tabs - UI.TextBuffer.Count(removed, "\t") }
+            this.tabs = this.tabs + UI.TextBuffer.Count(value, "\t")
+
+            // the lines: [s0, e1) held the lines l0..l1 and now holds the same text with the edit inside
+            var breaks = UI.TextBuffer.Count(value, "\n")
+            var lens = new int[breaks + 1]
+            var pre = start - s0
+            var post = e1 - start - count
+            var last = -1
+            var k = 0
+            any p = value.IndexOf("\n")
+            while (p >= 0) {
+                lens[k] = p - last
+                if (k == 0) { lens[k] = lens[k] + pre }
+                last = p
+                k = k + 1
+                p = value.IndexOf("\n", p + 1)
+            }
+            lens[k] = value.Length - last - 1 + post
+            if (k == 0) { lens[k] = lens[k] + pre }
+            this.ReplaceLines(l0, l1, lens, breaks + 1)
+            this.Version = this.Version + 1
+            var callback = this.OnLines
+            if (callback != undefined) { callback(l0, l1 - l0 + 1, breaks + 1) }
+            return removed
+        }
+        undefined Insert(defined int at, string value) { this.Replace(at, 0, value) }
+        undefined Delete(defined int start, defined int count) { this.Replace(start, count, "") }
+
+        // Puts `value` in as the piece i: typing on at the end of what was typed last grows the piece before it instead (then the answer is true).
+        bool AddPiece(defined int i, string value) {
+            var n = value.Length
+            if (n > UI.TextBuffer.AddChunk()) {
+                // a big text (pasted) is a string of its own
+                this.bufs.Add(value)
+                this.InsertPiece(i, this.bufs.Count - 1, 0, n)
+                return false
+            }
+            if (this.addIndex < 0 || this.addBuf.Length + n > UI.TextBuffer.AddChunk()) {
+                this.bufs.Add("")
+                this.addIndex = this.bufs.Count - 1
+                var previous = this.addBuf
+                this.addBuf = ""
+            }
+            var at = this.addBuf.Length
+            var grown = this.addBuf + value
+            var old = this.addBuf
+            this.addBuf = grown
+            this.bufs[this.addIndex] = grown
+            if (i > 0 && this.pBuf[i - 1] == this.addIndex && this.pStart[i - 1] + this.pLen[i - 1] == at) {
+                this.pLen[i - 1] = this.pLen[i - 1] + n
+                return true
+            }
+            this.InsertPiece(i, this.addIndex, at, n)
+            return false
+        }
+
+        // ---- the line index ----
+
+        // Builds the blocks for the whole text.
+        undefined BuildLines(string text) {
+            this.blocks.Clear()
+            var per = UI.TextBuffer.BlockLines()
+            var block = new UI.TextLines(per)
+            var start = 0
+            any p = text.IndexOf("\n")
+            var lines = 0
+            while (true) {
+                if (block.n == per) {
+                    this.blocks.Add(take block)
+                    block = new UI.TextLines(per)
+                }
+                var end = text.Length
+                if (p >= 0) { end = p + 1 }
+                var j = block.n
+                block.rel[j] = block.chars
+                block.width[j] = -1
+                block.state[j] = -1
+                block.n = j + 1
+                block.chars = block.chars + end - start
+                lines = lines + 1
+                if (p < 0) { break }
+                start = end
+                p = text.IndexOf("\n", start)
+            }
+            this.blocks.Add(take block)
+            this.lineCount = lines
+            this.cBlock = 0
+            this.Prefix()
+        }
+
+        // The first line and character of each block (and the totals behind the last).
+        undefined Prefix() {
+            var nb = this.blocks.Count
+            if (this.bLine.length < nb + 1) {
+                var size = nb + 1 + nb / 2 + 4
+                var nl = new int[size]
+                var nc = new int[size]
+                var ol = this.bLine
+                var oc = this.bChar
+                this.bLine = nl
+                nl.TakeTo(this)
+                this.bChar = nc
+                nc.TakeTo(this)
+                delete ol
+                delete oc
+            }
+            var line = 0
+            var ch = 0
+            for (var b = 0; b < nb; b = b + 1) {
+                this.bLine[b] = line
+                this.bChar[b] = ch
+                UI.TextLines block = this.blocks[b]
+                line = line + block.n
+                ch = ch + block.chars
+            }
+            this.bLine[nb] = line
+            this.bChar[nb] = ch
+            this.lineCount = line
+        }
+
+        // The block that holds the line.
+        defined int BlockOfLine(defined int line) {
+            var nb = this.blocks.Count
+            var cb = this.cBlock
+            if (cb < nb && line >= this.bLine[cb] && line < this.bLine[cb + 1]) { return cb }
+            var lo = 0
+            var hi = nb - 1
+            while (lo < hi) {
+                var mid = (lo + hi + 1) / 2
+                if (this.bLine[mid] <= line) { lo = mid } else { hi = mid - 1 }
+            }
+            this.cBlock = lo
+            return lo
+        }
+
+        // Where the line starts, where it ends (before its line break), the line of an offset, and the text of a line.
+        defined int LineStart(defined int line) {
+            if (line <= 0) { return 0 }
+            if (line >= this.lineCount) { return this.length }
+            var b = this.BlockOfLine(line)
+            UI.TextLines block = this.blocks[b]
+            return this.bChar[b] + block.rel[line - this.bLine[b]]
+        }
+        defined int LineEnd(defined int line) {
+            if (line + 1 < this.lineCount) { return this.LineStart(line + 1) - 1 }
+            return this.length
+        }
+        defined int LineOf(defined int offset) {
+            if (offset <= 0) { return 0 }
+            if (offset >= this.length) { return this.lineCount - 1 }
+            var nb = this.blocks.Count
+            var b = this.cBlock
+            if (!(b < nb && offset >= this.bChar[b] && offset < this.bChar[b + 1])) {
+                var lo = 0
+                var hi = nb - 1
+                while (lo < hi) {
+                    var mid = (lo + hi + 1) / 2
+                    if (this.bChar[mid] <= offset) { lo = mid } else { hi = mid - 1 }
+                }
+                b = lo
+                this.cBlock = b
+            }
+            UI.TextLines block = this.blocks[b]
+            var rel = block.rel
+            var inside = offset - this.bChar[b]
+            var lo2 = 0
+            var hi2 = block.n - 1
+            while (lo2 < hi2) {
+                var mid2 = (lo2 + hi2 + 1) / 2
+                if (rel[mid2] <= inside) { lo2 = mid2 } else { hi2 = mid2 - 1 }
+            }
+            return this.bLine[b] + lo2
+        }
+        string GetLine(defined int line) {
+            if (line < 0 || line >= this.lineCount) { return "" }
+            var start = this.LineStart(line)
+            return this.Sub(start, this.LineEnd(line) - start)
+        }
+        defined int LineLength(defined int line) {
+            if (line < 0 || line >= this.lineCount) { return 0 }
+            return this.LineEnd(line) - this.LineStart(line)
+        }
+
+        // The two numbers of a line that its user keeps (-1: not known; an edit of the line sets them to -1).
+        defined int LineWidth(defined int line) {
+            if (line < 0 || line >= this.lineCount) { return -1 }
+            var b = this.BlockOfLine(line)
+            UI.TextLines block = this.blocks[b]
+            return block.width[line - this.bLine[b]]
+        }
+        undefined SetLineWidth(defined int line, defined int value) {
+            if (line < 0 || line >= this.lineCount) { return }
+            var b = this.BlockOfLine(line)
+            UI.TextLines block = this.blocks[b]
+            block.width[line - this.bLine[b]] = value
+        }
+        defined int LineState(defined int line) {
+            if (line < 0 || line >= this.lineCount) { return -1 }
+            var b = this.BlockOfLine(line)
+            UI.TextLines block = this.blocks[b]
+            return block.state[line - this.bLine[b]]
+        }
+        undefined SetLineState(defined int line, defined int value) {
+            if (line < 0 || line >= this.lineCount) { return }
+            var b = this.BlockOfLine(line)
+            UI.TextLines block = this.blocks[b]
+            block.state[line - this.bLine[b]] = value
+        }
+        // Forgets the widths (another font), or the states, of all lines.
+        undefined ClearWidths() {
+            for (var b = 0; b < this.blocks.Count; b = b + 1) {
+                UI.TextLines block = this.blocks[b]
+                for (var j = 0; j < block.n; j = j + 1) { block.width[j] = -1 }
+            }
+        }
+        undefined ClearStates() {
+            for (var b = 0; b < this.blocks.Count; b = b + 1) {
+                UI.TextLines block = this.blocks[b]
+                for (var j = 0; j < block.n; j = j + 1) { block.state[j] = -1 }
+            }
+        }
+        // The widest of the known widths, and the first line from `from` whose width is not known (-1: all are).
+        defined int MaxWidth() {
+            defined int most = 0
+            for (var b = 0; b < this.blocks.Count; b = b + 1) {
+                UI.TextLines block = this.blocks[b]
+                var w = block.width
+                for (var j = 0; j < block.n; j = j + 1) { if (w[j] > most) { most = w[j] } }
+            }
+            return most
+        }
+        // Every width that is not known becomes the length of its line times `cell` (a font whose characters are all as wide, a text without tabs);
+        // gives the widest of all.
+        defined int MeasureByLength(defined int cell) {
+            defined int most = 0
+            for (var b = 0; b < this.blocks.Count; b = b + 1) {
+                UI.TextLines block = this.blocks[b]
+                var w = block.width
+                var rel = block.rel
+                var n = block.n
+                for (var j = 0; j < n; j = j + 1) {
+                    if (w[j] < 0) {
+                        // (the length without the line break; the last line of the text has none)
+                        var end = block.chars
+                        if (j + 1 < n) { end = rel[j + 1] }
+                        var len = end - rel[j]
+                        if (this.bLine[b] + j + 1 < this.lineCount) { len = len - 1 }
+                        w[j] = len * cell
+                    }
+                    if (w[j] > most) { most = w[j] }
+                }
+            }
+            return most
+        }
+        defined int FirstUnmeasured(defined int from) {
+            if (from < 0) { from = 0 }
+            if (from >= this.lineCount) { return -1 }
+            var b = this.BlockOfLine(from)
+            var j = from - this.bLine[b]
+            while (b < this.blocks.Count) {
+                UI.TextLines block = this.blocks[b]
+                var w = block.width
+                while (j < block.n) {
+                    if (w[j] < 0) { return this.bLine[b] + j }
+                    j = j + 1
+                }
+                b = b + 1
+                j = 0
+            }
+            return -1
+        }
+
+        // The first line from `from` whose state is not known (-1: all are).
+        defined int FirstUnknownState(defined int from) {
+            if (from < 0) { from = 0 }
+            if (from >= this.lineCount) { return -1 }
+            var b = this.BlockOfLine(from)
+            var j = from - this.bLine[b]
+            while (b < this.blocks.Count) {
+                UI.TextLines block = this.blocks[b]
+                var st = block.state
+                while (j < block.n) {
+                    if (st[j] < 0) { return this.bLine[b] + j }
+                    j = j + 1
+                }
+                b = b + 1
+                j = 0
+            }
+            return -1
+        }
+
+        // The lines l0..l1 become `count` lines with these lengths (each with its line break, the last line of the text without one).
+        undefined ReplaceLines(defined int l0, defined int l1, int lens[], defined int count) {
+            var b0 = this.BlockOfLine(l0)
+            var b1 = this.BlockOfLine(l1)
+            UI.TextLines first = this.blocks[b0]
+            UI.TextLines lastBlock = this.blocks[b1]
+            var j0 = l0 - this.bLine[b0]
+            var j1 = l1 - this.bLine[b1]
+            var keepAfter = lastBlock.n - j1 - 1
+            var total = j0 + count + keepAfter
+            var per = UI.TextBuffer.BlockLines()
+            // the common case: the lines stay in their block, which keeps its size
+            if (b0 == b1 && total <= 2 * per && total <= first.rel.length && count == j1 - j0 + 1) {
+                var rel = first.rel
+                var pos = rel[j0]
+                for (var a = 0; a < count; a = a + 1) {
+                    rel[j0 + a] = pos
+                    first.width[j0 + a] = -1
+                    first.state[j0 + a] = -1
+                    pos = pos + lens[a]
+                }
+                // the lines behind move
+                var oldEnd = first.chars
+                if (j1 + 1 < first.n) { oldEnd = rel[j1 + 1] }
+                var delta = pos - oldEnd
+                if (delta != 0) {
+                    for (var m = j1 + 1; m < first.n; m = m + 1) { rel[m] = rel[m] + delta }
+                    first.chars = first.chars + delta
+                    var nb = this.blocks.Count
+                    for (var q = b0 + 1; q <= nb; q = q + 1) { this.bChar[q] = this.bChar[q] + delta }
+                }
+                return
+            }
+            // otherwise the blocks b0..b1 are built anew from the lines before l0, the new ones and those after l1
+            var allLens = new int[total]
+            var allW = new int[total]
+            var allS = new int[total]
+            for (var c = 0; c < j0; c = c + 1) {
+                allLens[c] = UI.TextBuffer.LenIn(first, c)
+                allW[c] = first.width[c]
+                allS[c] = first.state[c]
+            }
+            for (var d = 0; d < count; d = d + 1) {
+                allLens[j0 + d] = lens[d]
+                allW[j0 + d] = -1
+                allS[j0 + d] = -1
+            }
+            for (var e = 0; e < keepAfter; e = e + 1) {
+                var src = j1 + 1 + e
+                allLens[j0 + count + e] = UI.TextBuffer.LenIn(lastBlock, src)
+                allW[j0 + count + e] = lastBlock.width[src]
+                allS[j0 + count + e] = lastBlock.state[src]
+            }
+            for (var r = b1; r >= b0; r = r - 1) { this.blocks.RemoveAt(r) }
+            var at = b0
+            var done = 0
+            var pieces = (total + per - 1) / per
+            if (pieces < 1) { pieces = 1 }
+            for (var piece = 0; piece < pieces; piece = piece + 1) {
+                var size = (total - done) / (pieces - piece)
+                var block = new UI.TextLines(UI.M.Max(size, per) + per)
+                var chars = 0
+                for (var f = 0; f < size; f = f + 1) {
+                    block.rel[f] = chars
+                    block.width[f] = allW[done + f]
+                    block.state[f] = allS[done + f]
+                    chars = chars + allLens[done + f]
+                }
+                block.n = size
+                block.chars = chars
+                this.blocks.Insert(at, take block)
+                at = at + 1
+                done = done + size
+            }
+            this.cBlock = 0
+            this.Prefix()
+        }
+
+        // The length of line j of a block (with its line break).
+        static defined int LenIn(UI.TextLines block, defined int j) {
+            if (j + 1 < block.n) { return block.rel[j + 1] - block.rel[j] }
+            return block.chars - block.rel[j]
+        }
+    }
+}

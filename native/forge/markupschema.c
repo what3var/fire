@@ -151,6 +151,26 @@ static const FmPropDef fmTreeNodeOwn[] = { FM_P("Text", PK_Text), FM_P("Expanded
 static const FmPropDef fmMenuOwn[] = { FM_P("Header", PK_Text), FM_P("Enabled", PK_Bool) };
 static const FmPropDef fmMenuItemOwn[] = { FM_P("Header", PK_Text), FM_P("Shortcut", PK_Text), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool), FM_P("Enabled", PK_Bool) };
 
+/* the code editor of the package ui.code (UI.Code.CodeEditor) */
+static const FmPropDef fmCodeEditorOwn[] = {
+    FM_P("Text", PK_Text), FM_P("Language", PK_Text), FM_P("ReadOnly", PK_Bool), FM_P("ShowLineNumbers", PK_Bool), FM_P("ShowMarkers", PK_Bool),
+    FM_P("ShowFolding", PK_Bool), FM_P("TabSize", PK_Int), FM_P("InsertSpaces", PK_Bool), FM_P("AutoIndent", PK_Bool), FM_P("AutoComplete", PK_Bool),
+    FM_P("HighlightCurrentLine", PK_Bool), FM_P("MatchBrackets", PK_Bool), FM_P("HoverDelay", PK_Int),
+};
+static const char* const fmArgsOffset[] = { "offset", NULL };
+static const char* const fmTypesOffset[] = { "int", NULL };
+static const char* const fmArgsHover[] = { "offset", "line", "column", NULL };
+static const char* const fmTypesHover[] = { "int", "int", "int", NULL };
+static const FmEventDef fmEvOnCaret = { "OnCaret", NULL, NULL }, fmEvOnCompletion = { "OnCompletion", fmArgsOffset, fmTypesOffset },
+    fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover };
+/* the elements that come from a package of their own: the import the generated code needs for them (pairs tag, import; NULL-terminated) */
+static const char* const fmElementImports[] = { "CodeEditor", "ui.code", NULL };
+static const char* fmElementImport(const char* tag) {
+    int i;
+    for (i = 0; fmElementImports[i]; i += 2) if (fmIEq(fmElementImports[i], tag)) return fmElementImports[i + 1];
+    return NULL;
+}
+
 static const char* const fmArgsCanvas[] = { "canvas", NULL };
 static const char* const fmTypesCanvas[] = { "UI.DrawingCanvas", NULL };
 static const char* const fmArgsXYB[] = { "x", "y", "button", NULL };
@@ -230,6 +250,7 @@ static const FmElementSpec fmElementSpecs[] = {
     { "Line", NULL, CM_None, "new UI.Line(0, 0, 0, 0)", true, FM_OWN(fmLineOwn), {0}, NULL, NULL, NULL, NULL, NULL },
     { "Path", NULL, CM_None, "new UI.Path(undefined, 0, 0)", true, FM_OWN(fmPathOwn), {0}, NULL, NULL, NULL, NULL, NULL },
     { "DrawingCanvas", NULL, CM_None, "new UI.DrawingCanvas(0, 0, 200, 150)", true, FM_OWN(fmCanvasOwn), { &fmEvOnPaint, &fmEvOnMouseDown, &fmEvOnMouseMove, &fmEvOnMouseUp }, NULL, NULL, NULL, NULL, NULL },
+    { "CodeEditor", "UI.Code.CodeEditor", CM_None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", true, FM_OWN(fmCodeEditorOwn), { &fmEvOnChange, &fmEvOnCaret, &fmEvOnCompletion, &fmEvOnHover }, NULL, NULL, NULL, NULL, NULL },
     /* ---- parts: what the containers above contain (no common properties, no style) ---- */
     { "Item", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.Add({Text})", NULL, NULL, fmPartOfItem, NULL },
     { "Suggestion", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.AddSuggestion({Text})", NULL, NULL, fmPartOfSuggestion, NULL },

@@ -13,6 +13,7 @@
     "filesystem/filesystem.fireproj",
     "dialogs/dialogs.fireproj",
     "ui.docking/ui.docking.fireproj",
+    "ui.code/ui.code.fireproj",
     "random/random.fireproj",
     "regex/regex.fireproj",
     "testing/testing.fireproj",

@@ -14,8 +14,9 @@ know which one the user has.
 
 An element keeps the arrows it needs itself: the text field Left/Right/Home/End, the list and the tree Up/Down (at the first and last row the list
 lets the key go, so the user can leave it), `RadioButtons` the arrows between their options, `Slider` and `Stepper` Left/Right (Up/Down move on), the `TextArea` all arrows and Page Up/Down. Own elements
-override `bool WantsKey(int key)`; Tab goes to an element only when `bool TakesTab()` says so (a `TextArea` with `AcceptsTab`) - Shift+Tab and
-Ctrl+Tab always move the focus. `ui.SetFocus(element)` sets the focus from code; `ui.focusElement` is the focused one.
+override `bool WantsKey(int key)`; Tab goes to an element only when `bool TakesTab()` says so (a `TextArea` with `AcceptsTab`) - Shift+Tab
+moves the focus unless the element also says `bool TakesShiftTab()` (the code editor: one level of indentation back), Ctrl+Tab always does.
+`ui.SetFocus(element)` sets the focus from code; `ui.focusElement` is the focused one.
 
 **Focus follows the pointer:** with `ui.FocusFollowsPointer = true` the element under the pointer that takes the focus (or the next one around it)
 gets it as the pointer moves onto it - hover and focus are one and the same row, as in the menu of a game that is used with the mouse and the gamepad
@@ -51,6 +52,14 @@ modifiers; `ui.modifiers` holds the keys held right now.
 on the keyboard, the same whatever the layout (WASD stays WASD on an AZERTY keyboard; 0 when the event has none) - and `ui.KeyRepeated` says whether it
 repeats a held key. `KeyDown(Root root, int key, int mod)` of the elements keeps its parameters, so existing overrides stay as they are; they read
 `root.KeyScancode`. `ui.KeyDown(key, mod, scancode, repeated)` hands a key over from code (the last two are optional).
+
+**Input methods (IME):** an input method (Chinese, Japanese, Korean; dead keys on some systems) sends what it is composing before the finished text:
+the event `EventType.TextEditing` (`[5, text, cursor, length]`; `text` "" when the composition ended), which the root hands to the focused element as
+`TextEditing(Root root, string text, int cursor, int length)` (`ui.TextEditing(text, cursor, length)` from code). The finished text comes as
+`TextInput` as always. An element that shows the composition tells the window where its caret is - `ui.SetTextInputArea(x, y, width, height)` in
+logical pixels - so that the input method puts its list of candidates there. `TextArea` and the code editor (`ui.code`) do both: the composition
+stands at the caret, underlined, the rest of the line moves aside. (Tested without a window; with the real input methods of Windows, ibus/fcitx
+and macOS it still has to be tried.)
 
 ## Mouse
 
