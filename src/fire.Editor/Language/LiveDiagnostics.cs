@@ -71,10 +71,68 @@ namespace fire.Editor
             return (libraries, settings);
         }
 
+        /// <summary>What a project check of `project` asks the server: the solution with the project's name when it is a member of one (the solution's settings count), else
+        /// its project file.</summary>
+        public static (string Target, string? Name) CheckTarget(fire.Projects.Workspace workspace, fire.Projects.LoadedProject project) =>
+            project.InSolution && workspace.Solution?.FilePath is { } solution ? (solution, project.Name) : (project.FilePath, null);
+
+        /// <summary>The files a generator made source of in the last project check of a key (`.fsm` of a package's generator, ...) that the plan of spark does not list:
+        /// their time stamps belong to the inputs of the remembered result (<see cref="GeneratorInputs"/>).</summary>
+        private static readonly Dictionary<string, List<string>> GeneratedFrom = new(StringComparer.Ordinal);
+
+        /// <summary>The inputs of a remembered project check besides spark's plan: the files of the last check that only the server knew (a package generator's input), by
+        /// their size and time of writing.</summary>
+        public static List<(string Path, string Text)> GeneratorInputs(string key)
+        {
+            List<string>? paths;
+            lock (GeneratedFrom) GeneratedFrom.TryGetValue(key, out paths);
+            var result = new List<(string, string)>();
+            foreach (var path in paths ?? new List<string>())
+            {
+                try { var info = new FileInfo(path); result.Add((path, info.Exists ? $"{info.Length}@{info.LastWriteTimeUtc.Ticks}" : "-")); }
+                catch (Exception) { result.Add((path, "?")); }
+            }
+            return result;
+        }
+
+        /// <summary>Did the last check of a project name this file as one that the server checked and spark's plan does not list (the input of a package's generator)?</summary>
+        public static bool IsGeneratorInput(string path)
+        {
+            string full;
+            try { full = Path.GetFullPath(path); } catch (Exception) { return false; }
+            lock (GeneratedFrom) return GeneratedFrom.Values.Any(l => l.Contains(full, fire.Projects.ProjectFiles.PathComparer));
+        }
+
+        /// <summary>The errors of all the files of a project (each with its file; the generators' diagnostics with the file and line of their input): one `checkProject` of
+        /// forge serve when it can (the server makes the plan as the build does - also the files of package generators -, the open documents with their texts), else every
+        /// file with `diagnose` (<see cref="AnalyzeProjectFiles"/>). Null: forge serve could not be asked. `files`: the files of spark's plan (what the server checked beyond
+        /// them is remembered for <see cref="GeneratorInputs"/> under `key`).</summary>
+        public static List<Diagnostic>? CheckProjectFiles(string target, string? name, string projectFile, fire.Projects.BuildPlan plan, IReadOnlyList<(string Path, string Text)> files,
+            string? key = null, CancellationToken cancel = default, ServeClient? server = null)
+        {
+            if (ServeDocuments.CheckProject(target, name, server) is { } check)
+            {
+                if (key != null)
+                {
+                    var known = new HashSet<string>(files.Select(f => f.Path), fire.Projects.ProjectFiles.PathComparer);
+                    foreach (var s in plan.Sources) known.Add(Path.GetFullPath(s.Path));
+                    var extra = check.Files.Select(f => f.Path).Where(p => !known.Contains(p)).ToList();
+                    lock (GeneratedFrom) GeneratedFrom[key] = extra;
+                }
+                var found = new List<Diagnostic>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var d in check.All(projectFile))
+                    if (seen.Add($"{d.File}|{d.Line}|{d.Column}|{d.Code}|{d.Message}")) found.Add(d);
+                return found.OrderBy(d => d.File ?? "", StringComparer.Ordinal).ThenBy(d => d.Line).ToList();
+            }
+            return AnalyzeProjectFiles(plan, files, cancel, server);
+        }
+
         /// <summary>The errors of all the files of a project (each with its file), so that the files that are not open in the editor show their errors in the error list
         /// too: every file analysed by forge serve in the context of the plan (`AnalyzeInProject` - what the editor does for an open document), its errors with its
         /// path, the warnings of the libraries once. Null: forge serve could not be asked.</summary>
-        public static List<Diagnostic>? AnalyzeProjectFiles(fire.Projects.BuildPlan plan, IReadOnlyList<(string Path, string Text)> files, CancellationToken cancel = default)
+        public static List<Diagnostic>? AnalyzeProjectFiles(fire.Projects.BuildPlan plan, IReadOnlyList<(string Path, string Text)> files, CancellationToken cancel = default,
+            ServeClient? server = null)
         {
             var found = new List<Diagnostic>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -82,7 +140,7 @@ namespace fire.Editor
             {
                 if (cancel.IsCancellationRequested) break;
                 var others = files.Where(f => !string.Equals(f.Path, path, StringComparison.Ordinal)).ToList();
-                var items = ServeDocuments.AnalyzeInProject(path, text, Path.GetDirectoryName(path), plan, others);
+                var items = ServeDocuments.AnalyzeInProject(server ?? ServeClient.Shared, path, text, Path.GetDirectoryName(path), plan, others);
                 if (items == null) return null;
                 foreach (var d in items)
                 {

@@ -232,10 +232,18 @@ namespace fire.Editor
                 {
                     using var timing = EditorTiming.Measure($"project check {project.Name} (background)");
                     var plan = BuildPlan.Create(workspace, project, path => open.TryGetValue(Path.GetFullPath(path), out var text) ? text : FileTexts.Read(path));
-                    var files = plan.Sources.Where(f => !FireProject.IsMarkupFile(f.Path)).Select(f => (Path.GetFullPath(f.Path), f.Text)).ToList();
+                    var sources = plan.Sources.Select(f => (Path: Path.GetFullPath(f.Path), f.Text)).ToList();
+                    var files = sources.Where(f => !FireProject.IsMarkupFile(f.Path)).ToList();
                     var (libraries, settings) = LiveDiagnostics.PlanInputs(plan);
-                    var found = LiveDiagnostics.Remembered("project:" + key, "", files.Concat(libraries).ToList(), settings, () => LiveDiagnostics.AnalyzeProjectFiles(plan, files, cancel) ?? new List<Diagnostic>());
-                    return ((IReadOnlyCollection<string>)files.Select(f => f.Item1).ToHashSet(ProjectFiles.PathComparer), found);
+                    var (target, name) = LiveDiagnostics.CheckTarget(workspace, project);
+                    // one `checkProject` of forge serve (the markup and the inputs of generators checked by their generators, with their files), else `diagnose` per file
+                    bool whole = ServeClient.Shared?.Capabilities.Contains("checkProject") == true;
+                    var inputs = sources.Concat(libraries).Concat(LiveDiagnostics.GeneratorInputs("project:" + key)).ToList();
+                    var found = LiveDiagnostics.Remembered("project:" + key, "", inputs, settings + (whole ? "|whole" : ""),
+                        () => LiveDiagnostics.CheckProjectFiles(target, name, project.FilePath, plan, files, "project:" + key, cancel) ?? new List<Diagnostic>());
+                    var checkedFiles = (whole ? sources : files).Select(f => f.Path).ToHashSet(ProjectFiles.PathComparer);
+                    foreach (var d in found) if (whole && d.File != null && Path.IsPathRooted(d.File)) checkedFiles.Add(d.File);
+                    return ((IReadOnlyCollection<string>)checkedFiles, found);
                 };
             }, delay);
         }

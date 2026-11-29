@@ -180,8 +180,12 @@ namespace fire.Editor
             if (ImageExtensions.Contains(ext)) return DocumentKind.Image;
             if (TextExtensions.Contains(ext) || CppHighlighter.IsCppFile(path)) return DocumentKind.Text;
             if (!ScriptExtensions.Contains(ext) && LooksBinary(path)) return DocumentKind.Hex;   // data that is no text: bytes
+            if (!ScriptExtensions.Contains(ext) && LiveDiagnostics.IsGeneratorInput(path)) return DocumentKind.Text;   // (a package generator's input, `.fsm`: not fire)
             return DocumentKind.Script;
         }
+
+        /// <summary>A file whose extension is no script's that a diagnostic names (a package generator's input the project check has not listed yet): opened as text.</summary>
+        private static bool OpensAsTextFromDiagnostic(string path) => KindOfPath(path) == DocumentKind.Script && !ScriptExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
         public MainWindow()
         {
@@ -795,9 +799,18 @@ namespace fire.Editor
             if (doc == null && full != null && File.Exists(full))
             {
                 string fullPath = Path.GetFullPath(full);
-                doc = _documents.FirstOrDefault(d => FullPathOf(d) is { } p && ProjectFiles.PathComparer.Equals(p, fullPath)) ?? OpenFile(fullPath);
+                // (the input of a package's generator - `.fsm`, ... - named by a diagnostic is text, not a script that would be analysed as fire)
+                doc = _documents.FirstOrDefault(d => FullPathOf(d) is { } p && ProjectFiles.PathComparer.Equals(p, fullPath))
+                    ?? OpenFile(fullPath, forceKind: OpensAsTextFromDiagnostic(fullPath) ? DocumentKind.Text : null);
             }
             doc ??= ActiveDocument;
+            if (doc != null && doc.Script == null && line >= 1)
+            {
+                // the markup, a circuit, the data model, a text: their own way to a line
+                if (!ReferenceEquals(doc, ActiveDocument)) Activate(doc);
+                doc.View.GoToLine(line);
+                return;
+            }
             if (doc?.Script is not { } script || line < 1) return;
             if (!ReferenceEquals(doc, ActiveDocument)) Activate(doc);
             script.ScrollToLine(line);
