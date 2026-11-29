@@ -117,6 +117,8 @@ namespace fire.UI.Markup
             new("Background", PropertyKind.Color), new("Foreground", PropertyKind.Color), new("Pen", PropertyKind.Pen),
             // the font of the text: a name for Fonts.Get ("" = that of the surrounding element) and the height of the letters in pixels (0 = that of the surrounding element)
             new("Font", PropertyKind.Text), new("FontSize", PropertyKind.Int),
+            // the text that appears when the pointer rests on the element
+            new("ToolTip", PropertyKind.Text),
             new("Style", PropertyKind.StyleRef), new("Template", PropertyKind.TemplateRef),
             // attached properties of the containers
             new("Grid.Row", PropertyKind.Int, "GridRow"), new("Grid.Column", PropertyKind.Int, "GridColumn"),
@@ -299,13 +301,24 @@ namespace fire.UI.Markup
                 new("Header", PropertyKind.Text), new("Shortcut", PropertyKind.Text), new("Checkable", PropertyKind.Bool), new("IsChecked", PropertyKind.Bool), new("Enabled", PropertyKind.Bool),
             }, new[] { new EventDef("OnClick") })
             {
-                PartOf = new[] { "Menu", "MenuItem" }, PartTags = new[] { "MenuItem", "MenuSeparator" },
+                PartOf = new[] { "Menu", "MenuItem", "ContextMenu" }, PartTags = new[] { "MenuItem", "MenuSeparator" },
             },
             new ElementDef("MenuSeparator", "", ChildMode.None, "", Array.Empty<PropertyDef>(), Array.Empty<EventDef>())
             {
-                PartOf = new[] { "Menu", "MenuItem" }, AddCall = "{p}.Add(UI.MenuItem.Separator())",
+                PartOf = new[] { "Menu", "MenuItem", "ContextMenu" }, AddCall = "{p}.Add(UI.MenuItem.Separator())",
+            },
+            // the context menu of an element (any element that is no part, whatever it contains otherwise): PartOf "*"
+            new ElementDef("ContextMenu", "UI.MenuItem", ChildMode.Parts, "new UI.MenuItem(\"\")", Array.Empty<PropertyDef>(), Array.Empty<EventDef>())
+            {
+                PartOf = new[] { AnyElement }, PartTags = new[] { "MenuItem", "MenuSeparator" }, AddCall = "{p}.SetContextMenu({e})",
             },
         };
+
+        /// <summary>PartOf of a part that may stand in any element that is no part itself (the context menu).</summary>
+        public const string AnyElement = "*";
+
+        /// <summary>Is the tag the context menu of an element?</summary>
+        public static bool IsContextMenu(string tag) => string.Equals(tag, "ContextMenu", StringComparison.OrdinalIgnoreCase);
 
         public static ElementDef? Find(string tag) =>
             Elements.FirstOrDefault(e => string.Equals(e.Tag, tag, StringComparison.OrdinalIgnoreCase));
