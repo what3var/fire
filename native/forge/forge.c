@@ -189,6 +189,7 @@ static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the g
 #include "tools/conformance.c" /* `conformance`: the cases of tests/cases without .NET (Phase D 6) */
 #include "tools/dist.c"        /* `package-dist`: the forge/VM part of a distribution without .NET (Phase D 6) */
 #include "tools/generate.c"    /* the generators of packages: `generate`, `generators` (docs/spec/GENERATORS.md) */
+#include "tools/templates.c"   /* `templates`, `new` (docs/tools/templates.md) */
 
 /* `ui|biscuit|fdata <file>` (Program.cs: MarkupFiles.GenerateScript, the script on stdout, the diagnostics of a MarkupException on stderr) and
  * `falstad <file>` (FalstadImport.Convert: the warnings on stderr, the schematic on stdout); `out` and `err` get what forge writes there */
@@ -494,6 +495,8 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
     if (argc >= 2 && strcmp(argv[1], "generate") == 0) return gxGenerateMain(argc, argv, prelude, store);   /* docs/spec/GENERATORS.md */
     if (argc >= 2 && strcmp(argv[1], "generators") == 0) return gxGeneratorsMain(argc, argv, prelude, store);
+    if (argc >= 2 && strcmp(argv[1], "templates") == 0) return tmTemplatesMain(argc, argv, store);   /* docs/tools/templates.md */
+    if (argc >= 2 && strcmp(argv[1], "new") == 0) return tmNewMain(argc, argv, store);
     { int r = tcMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* Phase D 4: the rest of the command line, the report (tools/) */
     /* (Program.cs: the standard packages of Source/ next to the program packed and installed when they are missing or changed - project/standard.c) */
     if (argc >= 2 && strcmp(argv[1], "install-standard") == 0) { nsEnsureInstalled(prelude, store, stdout); return 0; }

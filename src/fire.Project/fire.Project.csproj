@@ -13,11 +13,10 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
-  <!-- The templates that ship with fire (docs/tools/templates.md): copied to Templates\ next to every program that uses this project, and found there by TemplateCatalog. -->
+  <!-- The templates that ship with fire (docs/tools/templates.md): `templates/` of the repository - the folder `forge templates` reads and `forge package-dist`
+       ships (docs/spec/FORGE_C.md) - copied to Templates\ next to every program that uses this project, and found there by TemplateCatalog. -->
   <ItemGroup>
-    <None Update="Templates\**\*" CopyToOutputDirectory="PreserveNewest" />
-    <!-- (the SDK leaves *.*proj files out of its default items) -->
-    <None Include="Templates\**\*.fireproj" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\templates\**\*" Link="Templates\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The sample projects (Help > Samples): copied to Samples\ next to the program. -->

@@ -9,6 +9,7 @@
  *   <folder>/native/              what forge-c reads at run time: tables/ (the prelude, the .def), runtime/, abi/, platform/, forge/ (the sources of libforge, M3) (the C runtime of native
  *                                 builds), vm/ and base/ (the sources of the VM, built on a machine without one next to forge)
  *   <folder>/Source/              the standard packages as projects (packages/ of the repository: StandardSources.EnsureInstalled installs them)
+ *   <folder>/Templates/           the templates that ship with fire (templates/ of the repository: `forge templates`, the TemplateCatalog of spark)
  *   <folder>/Prebuilt/<package>/<rid>/   the libraries of their natives for this machine (`prebuild-standard`)
  *   <folder>/libfireforge.so, libfirevm.so (+ .key; fireforge.dll, firevm.dll)   libforge and libfirevm (`build-embed`, Phase D 8): the package script loads
  *                                 libfirevm, a C host may link both. Built here from the sources of this forge-c (native/forge is not in the folder) and
@@ -183,6 +184,18 @@ static int pdPackageDistMain(int argc, char** argv) {
         if (n < 0) { fcCtxFree(c); return 1; }
         printf("  %-34s %4d files, %6lld KB (from %s)\n", "Source/", n, (b + 1023) / 1024, packages);
         total += n; bytes += b;
+    }
+    /* Templates/: the templates that ship with fire (templates/ of the repository, next to native/ - `forge templates`, TemplateCatalog of the C# spark) */
+    {
+        long long b = 0;
+        const char* from = nbCombine(c, fcDirectoryName(c, nbNativeRoot), "templates");
+        if (!nbDirExists(from) && nbBaseDirectory) from = nbCombine(c, nbBaseDirectory, "Templates");
+        if (nbDirExists(from)) {
+            int n = pdCopyTree(c, from, nbCombine(c, folder, "Templates"), NULL, true, dry, &b);
+            if (n < 0) { fcCtxFree(c); return 1; }
+            printf("  %-34s %4d files, %6lld KB (from %s)\n", "Templates/", n, (b + 1023) / 1024, from);
+            total += n; bytes += b;
+        }
     }
     printf("  %d files, %lld KB copied%s\n", total, (bytes + 1023) / 1024, dry ? " (dry run: nothing written)" : "");
     /* the VM and Prebuilt/, built by the forge of the folder (its own tables, store and Source/ - nothing of the environment of this one) */
