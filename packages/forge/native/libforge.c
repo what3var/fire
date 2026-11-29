@@ -53414,7 +53414,7 @@ static const char* const fmTypesOffset[] = { "int", NULL };
 static const char* const fmArgsHover[] = { "offset", "line", "column", NULL };
 static const char* const fmTypesHover[] = { "int", "int", "int", NULL };
 static const FmEventDef fmEvOnCaret = { "OnCaret", NULL, NULL }, fmEvOnCompletion = { "OnCompletion", fmArgsOffset, fmTypesOffset },
-    fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover }, fmEvOnSignatureHelp = { "OnSignatureHelp", fmArgsOffset, fmTypesOffset }, fmEvOnClose = { "OnClose", NULL, NULL };
+    fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover }, fmEvOnSignatureHelp = { "OnSignatureHelp", fmArgsOffset, fmTypesOffset }, fmEvOnFindClose = { "OnClose", NULL, NULL };
 /* the elements that come from a package of their own: the import the generated code needs for them (pairs tag, import; NULL-terminated) */
 static const char* const fmElementImports[] = {
     "CodeEditor", "ui.code", "FindBar", "ui.code",
@@ -53549,7 +53549,7 @@ static const FmElementSpec fmElementSpecs[] = {
     { "DataGrid", NULL, CM_Parts, "new UI.DataGrid(0, 0, -1, -1)", true, FM_OWN(fmDataGridOwn), { &fmEvOnSelect, &fmEvOnCellEdited, &fmEvOnCommit, &fmEvOnSort }, NULL, NULL, fmPartsDataGrid, NULL, NULL },
     { "DockManager", "UI.Docking.DockManager", CM_Parts, "new UI.Docking.DockManager(0, 0, -1, -1)", true, FM_OWN(fmDockManagerOwn), {0}, NULL, NULL, fmPartsDockManager, NULL, NULL },
     { "CodeEditor", "UI.Code.CodeEditor", CM_None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", true, FM_OWN(fmCodeEditorOwn), { &fmEvOnChange, &fmEvOnCaret, &fmEvOnCompletion, &fmEvOnHover, &fmEvOnSignatureHelp }, NULL, NULL, NULL, NULL, NULL },
-    { "FindBar", "UI.Code.FindBar", CM_None, "new UI.Code.FindBar()", true, FM_OWN(fmFindBarOwn), { &fmEvOnClose }, NULL, NULL, NULL, NULL, NULL },
+    { "FindBar", "UI.Code.FindBar", CM_None, "new UI.Code.FindBar()", true, FM_OWN(fmFindBarOwn), { &fmEvOnFindClose }, NULL, NULL, NULL, NULL, NULL },
     /* ---- parts: what the containers above contain (no common properties, no style) ---- */
     { "Item", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.Add({Text})", NULL, NULL, fmPartOfItem, NULL },
     { "Suggestion", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.AddSuggestion({Text})", NULL, NULL, fmPartOfSuggestion, NULL },
