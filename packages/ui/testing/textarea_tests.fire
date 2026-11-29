@@ -1,0 +1,82 @@
+// The TextArea in a root without a window: `forge test packages/ui/ui.fireproj`. What it repaints after a key (only the rows that changed) is the same
+// picture as one painted anew - without and with WordWrap.
+#import "testing"
+#import "filesystem"
+
+class TextAreaRepaintTests {
+    static UI.Root Root(defined int w, defined int h) {
+        var root = new UI.Root(new Framebuffer(w, h), systemScale: false)
+        root.theme.font = ""
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        return root
+    }
+    static undefined Key(UI.Root ui, defined int key, defined int mod = 0) {
+        ui.Dispatch([24, key, 0, mod, false])
+        ui.Dispatch([25, key, 0, 0])
+        ui.Update()
+    }
+    static undefined Type(UI.Root ui, string text) {
+        for (var i = 0; i < text.Length; i++) {
+            ui.Dispatch([3, text.Substring(i, 1)])
+            ui.Update()
+        }
+    }
+    static undefined Same(UI.Root ui, string what) {
+        byte partial[] = ui.framebuffer.ReadBytes()
+        ui.Draw()
+        byte whole[] = ui.framebuffer.ReadBytes()
+        Testing.Assert.IsTrue(partial.Compare(whole) == 0, what + ": what was repainted differs from a whole picture")
+    }
+
+    // Typing repaints the row of the caret only (the other rows are not painted): a mark painted over another row survives the key.
+    [Test]
+    undefined TypingRepaintsItsRow() {
+        var ui = TextAreaRepaintTests.Root(320, 160)
+        var t = new UI.TextArea("one\ntwo\nthree\nfour", 0, 0, 320, 160)
+        ui.Add(t)
+        ui.SetFocus(t)
+        ui.Draw()
+        t.Select(4, 0)
+        ui.Update()
+        // a mark on the row of "four": a repaint of the whole area would paint over it
+        var y4 = t.ay + 1 + t.padding + 3 * t.lineH + 2
+        ui.renderer.FillRect(200, y4, 4, 4, new SolidBrush(UI.Color.Rgb(255, 0, 0)))
+        byte marked[] = ui.framebuffer.ReadBytes()
+        TextAreaRepaintTests.Type(ui, "x")
+        Testing.Assert.AreEqual("one\nxtwo\nthree\nfour", t.Text)
+        byte now[] = ui.framebuffer.ReadBytes()
+        var at = ((y4 + 1) * 320 + 201) * 4
+        for (var k = 0; k < 4; k++) { Testing.Assert.AreEqual(marked[at + k], now[at + k], "the row of 'four' was painted again") }
+    }
+
+    [Test]
+    undefined PartialIsWhole() {
+        var ui = TextAreaRepaintTests.Root(320, 160)
+        var t = new UI.TextArea("alpha beta\ngamma\ndelta epsilon zeta\n", 0, 0, 320, 160)
+        ui.Add(t)
+        ui.SetFocus(t)
+        ui.Draw()
+        t.Select(6, 0)
+        ui.Update()
+        TextAreaRepaintTests.Type(ui, "xy")
+        TextAreaRepaintTests.Key(ui, UI.Keys.Down())
+        TextAreaRepaintTests.Key(ui, UI.Keys.End(), 1)
+        TextAreaRepaintTests.Same(ui, "selection")
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter())
+        TextAreaRepaintTests.Type(ui, "new")
+        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace())
+        TextAreaRepaintTests.Key(ui, UI.Keys.Up())
+        TextAreaRepaintTests.Same(ui, "lines")
+        // with WordWrap: typing that makes a row more
+        t.WordWrap = true
+        ui.Update()
+        t.Select(t.Text.Length - 1, 0)
+        ui.Update()
+        TextAreaRepaintTests.Type(ui, " and a few more words that break into a row of their own")
+        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace())
+        TextAreaRepaintTests.Key(ui, UI.Keys.Home(), 1)
+        TextAreaRepaintTests.Same(ui, "rows")
+    }
+}
