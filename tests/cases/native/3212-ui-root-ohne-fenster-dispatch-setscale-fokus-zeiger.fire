@@ -3,7 +3,7 @@
 // the focus with the pointer, the scancode of a key
 class Probe : UI.Button {
     construct() : base("p", 0, 0, 100, 30) { }
-    override undefined KeyDown(UI.Root root, defined int key, defined int mod) { print("key " + key + " scancode " + root.KeyScancode + " repeat " + root.KeyRepeated) }
+    override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) { print("key " + key + " scancode " + root.KeyScancode + " repeat " + root.KeyRepeated) }
 }
 var fb = new Framebuffer(400, 200)
 var ui = new UI.Root(fb, systemScale: false)
@@ -32,8 +32,8 @@ ui.Dispatch([9, 20, 80])
 print("Zeiger " + shapes + "| Fokus b " + b.Focused + " a " + a.Focused)
 ui.Dispatch([24, 97, 4, 0, false])
 ui.Dispatch([24, 97, 4, 0, true])
-ui.KeyDown(119, 0, 26)
-ui.Dispatch([24, UI.Keys.Up(), 82, 0, false])
+ui.KeyDown(UI.Keys.W, UI.KeyMods.None, 26)
+ui.Dispatch([24, UI.Keys.Up, 82, 0, false])
 print("Pfeil: Fokus a " + a.Focused + " Hover b " + b.Hover + " Ereignisse " + ui.Events)
 print("Tick " + ui.Tick())
 ui.Dispatch([1])

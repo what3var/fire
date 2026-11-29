@@ -1104,69 +1104,69 @@ namespace UI {
         override bool TakesTab() { return this.AcceptsTab && !this.ReadOnly }
 
         // The area keeps all arrows and the keys that move in the text; Tab only with AcceptsTab.
-        override bool WantsKey(defined int key) {
-            if (key == UI.Keys.Tab()) { return this.TakesTab() }
-            return key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Up() || key == UI.Keys.Down() || key == UI.Keys.Home() || key == UI.Keys.End() ||
-                key == UI.Keys.PageUp() || key == UI.Keys.PageDown()
+        override bool WantsKey(UI.Keys key) {
+            if (key == UI.Keys.Tab) { return this.TakesTab() }
+            return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Up || key == UI.Keys.Down || key == UI.Keys.Home || key == UI.Keys.End ||
+                key == UI.Keys.PageUp || key == UI.Keys.PageDown
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             this.Clamp()
             var length = this.buffer.length
-            var shift = UI.Keys.Shift(mod)
-            var shortcut = UI.Keys.Shortcut(mod)
-            if (shortcut && key == UI.Keys.A()) { this.SelectAll() }
-            else if (shortcut && (key == UI.Keys.C() || key == UI.Keys.Insert())) { this.Copy() }
-            else if ((shortcut && key == UI.Keys.X()) || (shift && key == UI.Keys.Delete())) { this.Cut() }
-            else if ((shortcut && key == UI.Keys.V()) || (shift && key == UI.Keys.Insert())) { this.Paste() }
-            else if (shortcut && key == UI.Keys.Z()) {
+            var shift = UI.Keyboard.Shift(mod)
+            var shortcut = UI.Keyboard.Shortcut(mod)
+            if (shortcut && key == UI.Keys.A) { this.SelectAll() }
+            else if (shortcut && (key == UI.Keys.C || key == UI.Keys.Insert)) { this.Copy() }
+            else if ((shortcut && key == UI.Keys.X) || (shift && key == UI.Keys.Delete)) { this.Cut() }
+            else if ((shortcut && key == UI.Keys.V) || (shift && key == UI.Keys.Insert)) { this.Paste() }
+            else if (shortcut && key == UI.Keys.Z) {
                 if (shift) { this.Redo() } else { this.Undo() }
-            } else if (shortcut && key == UI.Keys.Y()) { this.Redo() }
-            else if (key == UI.Keys.Left()) {
+            } else if (shortcut && key == UI.Keys.Y) { this.Redo() }
+            else if (key == UI.Keys.Left) {
                 if (shortcut) { this.MoveCaret(this.PreviousWord(this.ts.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart, false) }
                 else { this.MoveCaret(this.ClusterBefore(this.ts.caret), shift) }
-            } else if (key == UI.Keys.Right()) {
+            } else if (key == UI.Keys.Right) {
                 if (shortcut) { this.MoveCaret(this.NextWord(this.ts.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart + this.SelectionLength, false) }
                 else { this.MoveCaret(this.ClusterAfter(this.ts.caret), shift) }
-            } else if (key == UI.Keys.Up()) {
+            } else if (key == UI.Keys.Up) {
                 this.MoveRows(root, -1, shift)
-            } else if (key == UI.Keys.Down()) {
+            } else if (key == UI.Keys.Down) {
                 this.MoveRows(root, 1, shift)
-            } else if (key == UI.Keys.PageUp()) {
+            } else if (key == UI.Keys.PageUp) {
                 var up = this.PageRows()
                 this.vbar.By(-up * this.lineH)
                 this.MoveRows(root, -up, shift)
-            } else if (key == UI.Keys.PageDown()) {
+            } else if (key == UI.Keys.PageDown) {
                 var down = this.PageRows()
                 this.vbar.By(down * this.lineH)
                 this.MoveRows(root, down, shift)
-            } else if (key == UI.Keys.Home()) {
+            } else if (key == UI.Keys.Home) {
                 if (shortcut) { this.MoveCaret(0, shift) }
                 else { this.MoveCaret(this.RowStart(this.RowOf(this.ts.caret)), shift) }
-            } else if (key == UI.Keys.End()) {
+            } else if (key == UI.Keys.End) {
                 if (shortcut) { this.MoveCaret(length, shift) }
                 else { this.MoveCaret(this.RowLimit(this.RowOf(this.ts.caret)), shift) }
             } else if (this.ReadOnly) {
                 return
-            } else if (key == UI.Keys.Backspace()) {
+            } else if (key == UI.Keys.Backspace) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
                 else if (this.ts.caret > 0) {
                     var back = this.ClusterBefore(this.ts.caret)
                     if (shortcut) { back = this.PreviousWord(this.ts.caret) }
                     this.EditText(back, this.ts.caret - back, "", 2)
                 }
-            } else if (key == UI.Keys.Delete()) {
+            } else if (key == UI.Keys.Delete) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
                 else if (this.ts.caret < length) {
                     var ahead = this.ClusterAfter(this.ts.caret)
                     if (shortcut) { ahead = this.NextWord(this.ts.caret) }
                     this.EditText(this.ts.caret, ahead - this.ts.caret, "", 2)
                 }
-            } else if (key == UI.Keys.Enter()) {
+            } else if (key == UI.Keys.Enter) {
                 if (this.AcceptsReturn) { this.TextInput(root, "\n") }
-            } else if (key == UI.Keys.Tab()) {
+            } else if (key == UI.Keys.Tab) {
                 if (this.AcceptsTab) { this.TextInput(root, "\t") }
             }
         }
@@ -1232,7 +1232,7 @@ namespace UI {
                 var at = this.OffsetAt(root, px, py)
                 var s = this.SelectionStart
                 if (at >= s && at <= s + this.SelectionLength) { return UI.DropEffect.None }
-                if (UI.Keys.Shortcut(root.modifiers)) {
+                if (UI.Keyboard.Shortcut(root.modifiers)) {
                     if (this.MaxLength > 0 && this.buffer.length + this.SelectionLength > this.MaxLength) { return UI.DropEffect.None }
                     return UI.DropEffect.Copy
                 }

@@ -91,10 +91,10 @@ namespace UI.Host {
         bool MouseMove(defined int x, defined int y, defined int buttons = 0) { return this.Post(UI.Host.DisplayEventType.MouseMove, buttons: buttons, x: x, y: y) }
         // The wheel (dy > 0: up) at (x, y).
         bool Wheel(defined int dx, defined int dy, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseScroll, x: x, y: y, dx: dx * 1.0, dy: dy * 1.0) }
-        // A key with the codes of UI.Keys and its modifiers.
-        bool Key(defined int keyCode, defined int modifiers, bool down) {
-            if (down) { return this.Post(UI.Host.DisplayEventType.KeyDown, keyCode: keyCode, modifiers: modifiers) }
-            return this.Post(UI.Host.DisplayEventType.KeyUp, keyCode: keyCode, modifiers: modifiers)
+        // A key and its modifiers.
+        bool Key(UI.Keys key, UI.KeyMods modifiers, bool down) {
+            if (down) { return this.Post(UI.Host.DisplayEventType.KeyDown, keyCode: key!int, modifiers: modifiers!int) }
+            return this.Post(UI.Host.DisplayEventType.KeyUp, keyCode: key!int, modifiers: modifiers!int)
         }
         // Typed text (in pieces of up to 31 bytes of UTF-8 each - an event holds no more).
         bool Text(string text) {

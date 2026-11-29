@@ -529,6 +529,17 @@ Zuordnung der Zeilen (Datei und Zeile jeder Zeile seines Textes), Diagnosen, die
 `#line` nativer Programme nennen die Datei und Zeile, aus der eine Zeile stammt - eine eingefügte `.fire` ist eine Quelle für sich, die Zeilen eines
 erzeugten Skripts (`.fxml`, `.fsm`, ...) sind die Zeile des `#include` ([FORGE_C.md](spec/FORGE_C.md#zeilen-nach-include), tests/ide/include-lines).
 
+#### Stand F0: Tasten und Codes als Enums (29.11.2026)
+
+Die Pseudo-Enums (Klassen mit `static defined int X() { return n }`) sind echte Enums ([docs/ui/input.md](ui/input.md)): `UI.Keys` (dazu `None`,
+`D0`-`D9`, `A`-`Z`, `F1`-`F12`), `flag enum UI.KeyMods` (die Bits der Anzeigen), `UI.Keyboard.Shift/Shortcut/Alt(mod)` statt `UI.Keys.Shift/Shortcut`;
+`KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod)`, `PreviewKey`, `WantsKey`, `HandleKey`, `Root.onKeyPreview` (`lambda<UI.Keys, UI.KeyMods>`),
+`Root.modifiers`, `UI.Shortcut.KeyOf/Matches`, `UI.Host.Display.Key` sind typisiert; nur `Root.Dispatch` (und http.pages für die Tasten des Browsers)
+wandelt die Zahlen der Anzeige mit `!UI.Keys`/`!UI.KeyMods`. `Net.NetCodes`, `ProcessCodes` (`ProcessException.ThrowLast()` statt `ProcessCodes.Throw()`)
+und `UI.Code.MarkerKind` (Marken der Randspalte) sind Enums, `NetException.code`/`ProcessException.code` haben ihren Typ - ein gedruckter Code zeigt seinen
+Namen. Der Typprüfer gibt `~` eines Flag-Enums das Enum (wie zur Laufzeit, `tests/cases/types/2800`). Offen: die Codes der Geräte-Packages (usb, gpio,
+spi, i2c, wifi, audio, io, ...) sind weiter Zahlen ohne Namen.
+
 ### Phase F1 - Editor (Meilenstein **F-M1: man kann fire in spark-fire schreiben**)
 
 * Rahmen: Hauptfenster mit DockManager, Menüs, Tasten (wie heute), Werkzeugleisten, Statusleiste, Einstellungen (JSON im Ordner von spark),

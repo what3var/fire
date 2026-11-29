@@ -12,7 +12,7 @@ class TextAreaRepaintTests {
         root.Dark = false
         return root
     }
-    static undefined Key(UI.Root ui, defined int key, defined int mod = 0) {
+    static undefined Key(UI.Root ui, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
         ui.Dispatch([24, key, 0, mod, false])
         ui.Dispatch([25, key, 0, 0])
         ui.Update()
@@ -61,20 +61,20 @@ class TextAreaRepaintTests {
         t.Select(6, 0)
         ui.Update()
         TextAreaRepaintTests.Type(ui, "xy")
-        TextAreaRepaintTests.Key(ui, UI.Keys.Down())
-        TextAreaRepaintTests.Key(ui, UI.Keys.End(), 1)
+        TextAreaRepaintTests.Key(ui, UI.Keys.Down)
+        TextAreaRepaintTests.Key(ui, UI.Keys.End, UI.KeyMods.LeftShift)
         TextAreaRepaintTests.Same(ui, "selection")
-        TextAreaRepaintTests.Key(ui, UI.Keys.Enter())
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter)
         TextAreaRepaintTests.Type(ui, "new")
-        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace())
-        TextAreaRepaintTests.Key(ui, UI.Keys.Up())
+        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace)
+        TextAreaRepaintTests.Key(ui, UI.Keys.Up)
         TextAreaRepaintTests.Same(ui, "lines")
         // the widest line grows (the thumb of the horizontal bar changes), a line more (the vertical one)
         var wide = t.Text.IndexOf("scrolls") + 7
         t.Select(wide, 0)
         ui.Update()
         TextAreaRepaintTests.Type(ui, " on")
-        TextAreaRepaintTests.Key(ui, UI.Keys.Enter())
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter)
         TextAreaRepaintTests.Same(ui, "bars")
         // with WordWrap: typing that makes a row more
         t.WordWrap = true
@@ -82,8 +82,8 @@ class TextAreaRepaintTests {
         t.Select(t.Text.Length - 1, 0)
         ui.Update()
         TextAreaRepaintTests.Type(ui, " and a few more words that break into a row of their own")
-        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace())
-        TextAreaRepaintTests.Key(ui, UI.Keys.Home(), 1)
+        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace)
+        TextAreaRepaintTests.Key(ui, UI.Keys.Home, UI.KeyMods.LeftShift)
         TextAreaRepaintTests.Same(ui, "rows")
     }
 }

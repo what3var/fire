@@ -25,7 +25,7 @@ var secure = server.Accept(listener.Accept())              // handshake as the s
 | `Tls.Server(certPem, keyPem)` | `Accept(tcp, timeout = 10000)` returns the `Tls.Stream`, `Close()` (close the streams first) |
 | `Tls.Support.Available()` | false on a build or platform without TLS |
 
-Errors: `Tls.TlsException` (code 14: handshake or protocol failure), `Tls.CertificateException` (15: expired, not signed by a trusted authority, wrong host name) - both are `Net.NetException`s - and the exceptions of net (a time limit is `Net.TimeoutException`).
+Errors: `Tls.TlsException` (code `Net.NetCodes.Tls`: handshake or protocol failure), `Tls.CertificateException` (`Net.NetCodes.Certificate`: expired, not signed by a trusted authority, wrong host name) - both are `Net.NetException`s - and the exceptions of net (a time limit is `Net.TimeoutException`).
 The versions are TLS 1.2 and 1.3; SNI is sent; a server that closes without `close_notify` (HTTP/1.0 style) ends the data like a normal close. Everything runs without waiting inside the library (the handshake is done step by step from fire), so other threads and `terminate` keep working.
 
 **Backends** (`packages/tls/native/`, gewählt von `fire_tls_desktop.h`): *SChannel* (`fire_tls_schannel.h`) on Windows - the default there, nothing to install; *OpenSSL* (`fire_tls_openssl.h`, 1.1.1 and 3.x) on Linux, macOS and on Windows with `FIRE_TLS_OPENSSL`; *mbedTLS* (`fire_tls_mbedtls.h`, 2.28 and 3.x) on the ESP32 (it comes with ESP-IDF) and on a desktop with `FIRE_TLS_MBEDTLS`; *none*

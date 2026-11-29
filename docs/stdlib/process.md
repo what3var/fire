@@ -2,7 +2,7 @@
 
 The standard library `process` starts other programs, talks to them through their standard input, output and error, waits for them and reads their exit code. It
 works the same in the virtual machine and in native programs (Linux, macOS, Windows); a board (ESP32, FreeRTOS) and the browser cannot start processes
-(`Process.IsSupported` is `False`, `Start` throws a `ProcessException` with `ProcessCodes.NotSupported()`).
+(`Process.IsSupported` is `False`, `Start` throws a `ProcessException` with `ProcessCodes.NotSupported`).
 
 ## Run a program and take its output
 
@@ -63,9 +63,9 @@ p.Close()
 | `StandardInput`, `StandardOutput`, `StandardError` | `ProcessStream`s (IO streams) of the redirected pipes; `new IO.TextReader(...)` / `new IO.TextWriter(...)` read and write text |
 | `WaitForExit()`, `WaitForExit(timeout)` | waits until it has ended (`True`), or until the time is up (`False`) |
 | `HasExited`, `ExitCode`, `Id` | whether it has ended, its exit code (a process ended by a signal: 128 + its number), its process id |
-| `Kill()` | ends it at once |
+| `Kill` | ends it at once |
 | `OnOutput`, `OnError`, `OnExit`, `Pump()` | the lines it writes as events (below) |
-| `Close()` | releases the pipes; the process itself goes on if it still runs (the destructor closes too) |
+| `Close` | releases the pipes; the process itself goes on if it still runs (the destructor closes too) |
 
 Reading from a pipe waits until the process writes something or closes the pipe; `ProcessStream.ReadAvailable(buffer, offset, count)` takes only what is
 there (`-1`: nothing yet). Writing waits until the pipe has taken everything.
@@ -98,17 +98,18 @@ ms at first, up to 10 ms). A fire thread that waits for a process does not hold 
 
 ## Errors
 
-Everything that goes wrong is a `ProcessException` with `code`:
+Everything that goes wrong is a `ProcessException` with `code`, a value of the enum `ProcessCodes` (printed it shows its name, `e.code!int` is the number
+of the bridge):
 
 | `ProcessCodes` | |
 |---|---|
-| `FileNotFound()` | the program was not found |
-| `Permission()` | it may not be run |
-| `DirectoryNotFound()` | the working directory cannot be used |
-| `NotSupported()` | this platform has no processes |
-| `NotExited()` | `ExitCode` of a process that still runs |
-| `InvalidHandle()` | the process was closed |
-| `InvalidArgument()`, `Other()` | a wrong argument; any other error of the operating system (with its message) |
+| `FileNotFound` | the program was not found |
+| `Permission` | it may not be run |
+| `DirectoryNotFound` | the working directory cannot be used |
+| `NotSupported` | this platform has no processes |
+| `NotExited` | `ExitCode` of a process that still runs |
+| `InvalidHandle` | the process was closed |
+| `InvalidArgument`, `Other` | a wrong argument; any other error of the operating system (with its message) |
 
 ## How it works
 

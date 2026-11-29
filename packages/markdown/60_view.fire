@@ -656,7 +656,7 @@ namespace Markdown {
                 this.SelectWordAt(offset)
                 return
             }
-            if (UI.Keys.Shift(root.modifiers)) { st.caret = offset } else {
+            if (UI.Keyboard.Shift(root.modifiers)) { st.caret = offset } else {
                 st.anchor = offset
                 st.caret = offset
             }
@@ -731,22 +731,22 @@ namespace Markdown {
         }
         override bool KeepsMouseDrag() { return true }
 
-        override bool WantsKey(defined int key) {
-            return key == UI.Keys.Up() || key == UI.Keys.Down() || key == UI.Keys.Home() || key == UI.Keys.End() || key == UI.Keys.PageUp() || key == UI.Keys.PageDown()
+        override bool WantsKey(UI.Keys key) {
+            return key == UI.Keys.Up || key == UI.Keys.Down || key == UI.Keys.Home || key == UI.Keys.End || key == UI.Keys.PageUp || key == UI.Keys.PageDown
         }
 
-        override undefined KeyDown(UI.Root root, defined int key, defined int mod) {
-            var ctrl = UI.Keys.Shortcut(mod)
+        override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            var ctrl = UI.Keyboard.Shortcut(mod)
             var lh = this.LineHeight(root, Markdown.Style.None)
             var page = UI.M.Max(lh, this.st.viewH - lh)
-            if (ctrl && key == UI.Keys.A()) { this.SelectAll() }
-            else if (ctrl && (key == UI.Keys.C() || key == UI.Keys.Insert())) { this.Copy() }
-            else if (key == UI.Keys.Up()) { this.vbar.By(-lh) }
-            else if (key == UI.Keys.Down()) { this.vbar.By(lh) }
-            else if (key == UI.Keys.PageUp()) { this.vbar.By(-page) }
-            else if (key == UI.Keys.PageDown() || key == UI.Keys.Space()) { this.vbar.By(page) }
-            else if (key == UI.Keys.Home()) { this.vbar.Set(0) }
-            else if (key == UI.Keys.End()) {
+            if (ctrl && key == UI.Keys.A) { this.SelectAll() }
+            else if (ctrl && (key == UI.Keys.C || key == UI.Keys.Insert)) { this.Copy() }
+            else if (key == UI.Keys.Up) { this.vbar.By(-lh) }
+            else if (key == UI.Keys.Down) { this.vbar.By(lh) }
+            else if (key == UI.Keys.PageUp) { this.vbar.By(-page) }
+            else if (key == UI.Keys.PageDown || key == UI.Keys.Space) { this.vbar.By(page) }
+            else if (key == UI.Keys.Home) { this.vbar.Set(0) }
+            else if (key == UI.Keys.End) {
                 // (the blocks at the end may grow when they are laid out: to the end again until it stays)
                 for (var i = 0; i < 4; i = i + 1) {
                     this.vbar.Set(this.vbar.Max())

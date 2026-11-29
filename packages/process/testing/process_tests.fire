@@ -79,7 +79,7 @@ class ProcessTests {
             Process.Start("no-such-program-for-fire-tests")
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.FileNotFound(), e.code)
+            Testing.Assert.AreEqual(ProcessCodes.FileNotFound, e.code)
         }
     }
 

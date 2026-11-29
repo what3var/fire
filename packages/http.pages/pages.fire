@@ -581,9 +581,9 @@ namespace Http {
         // Gives the element the focus - in the UI root of the page (its keys go to it) and in the browser.
         undefined Focus(UI.Element element) { this.state.root.SetFocus(element) }
 
-        // The keys of the whole page, before the element with the focus gets them: `handler(key, mod)` (UI.Keys, UI.Keys.Shift(mod)/Shortcut(mod))
+        // The keys of the whole page, before the element with the focus gets them: `handler(key, mod)` (UI.Keys, UI.Keyboard.Shift(mod)/Shortcut(mod))
         // returns true when it took the key.
-        undefined OnKey(lambda<int, int> handler) { this.state.root.onKeyPreview = take handler }
+        undefined OnKey(lambda<UI.Keys, UI.KeyMods> handler) { this.state.root.onKeyPreview = take handler }
 
         // Runs JS code in the page (no result).
         undefined Run(string code) {
@@ -710,7 +710,7 @@ namespace Http {
                 }
                 int key = o.Get("key")
                 int mod = o.Get("mod")
-                this.root.KeyDown(key, mod)
+                this.root.KeyDown(key!UI.Keys, mod!UI.KeyMods)
                 return this.Changes()
             }
             if (id >= 0 && id < this.elements.Count) {

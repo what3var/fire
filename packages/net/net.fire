@@ -3,29 +3,16 @@
 
 namespace Net {
     // The codes of NetException.code (the same numbers as in the bridge).
-    class NetCodes {
-        static defined int InvalidArgument() { return 1 }
-        static defined int InvalidHandle() { return 2 }
-        static defined int Refused() { return 3 }
-        static defined int TimedOut() { return 4 }
-        static defined int Unreachable() { return 5 }
-        static defined int AddressInUse() { return 6 }
-        static defined int Closed() { return 7 }
-        static defined int Denied() { return 8 }
-        static defined int Unsupported() { return 9 }
-        static defined int ResolveFailed() { return 10 }
-        static defined int Other() { return 11 }
-        static defined int NotConnected() { return 12 }
-        static defined int Permission() { return 13 }
-        static defined int Tls() { return 14 }
-        static defined int Certificate() { return 15 }
+    enum NetCodes {
+        InvalidArgument = 1, InvalidHandle = 2, Refused = 3, TimedOut = 4, Unreachable = 5, AddressInUse = 6, Closed = 7, Denied = 8, Unsupported = 9,
+        ResolveFailed = 10, Other = 11, NotConnected = 12, Permission = 13, Tls = 14, Certificate = 15
     }
 
     class NetException : Exception {
         string message
-        defined int code
+        Net.NetCodes code
 
-        construct(string message, defined int code = 11) {
+        construct(string message, Net.NetCodes code = Net.NetCodes.Other) {
             this.message = message
             this.code = code
         }
@@ -33,39 +20,39 @@ namespace Net {
 
     // The other side refused the connection (nobody listens there).
     class RefusedException : NetException {
-        construct(string message) : base(message, 3) { }
+        construct(string message) : base(message, Net.NetCodes.Refused) { }
     }
 
     // A time limit ran out.
     class TimeoutException : NetException {
-        construct(string message) : base(message, 4) { }
+        construct(string message) : base(message, Net.NetCodes.TimedOut) { }
     }
 
     // The socket is closed (by this side, or the connection was reset or ended), or not connected.
     class ClosedException : NetException {
-        construct(string message, defined int code = 7) : base(message, code) { }
+        construct(string message, Net.NetCodes code = Net.NetCodes.Closed) : base(message, code) { }
     }
 
     // The host's policy (8) or the operating system (13) does not allow it.
     class PermissionException : NetException {
-        construct(string message, defined int code = 8) : base(message, code) { }
+        construct(string message, Net.NetCodes code = Net.NetCodes.Denied) : base(message, code) { }
     }
 
     // A name could not be resolved.
     class ResolveException : NetException {
-        construct(string message) : base(message, 10) { }
+        construct(string message) : base(message, Net.NetCodes.ResolveFailed) { }
     }
 
     class NetErrors {
         // Throws the exception that fits the last error of a native function.
         static undefined Throw() {
-            var code = __NetLastError()
+            var code = __NetLastError()!Net.NetCodes
             var message = __NetLastErrorMessage()
-            if (code == 2 || code == 7 || code == 12) { throw new ClosedException(message, code) }
-            if (code == 3) { throw new RefusedException(message) }
-            if (code == 4) { throw new Net.TimeoutException(message) }
-            if (code == 8 || code == 13) { throw new PermissionException(message, code) }
-            if (code == 10) { throw new ResolveException(message) }
+            if (code == Net.NetCodes.InvalidHandle || code == Net.NetCodes.Closed || code == Net.NetCodes.NotConnected) { throw new ClosedException(message, code) }
+            if (code == Net.NetCodes.Refused) { throw new RefusedException(message) }
+            if (code == Net.NetCodes.TimedOut) { throw new Net.TimeoutException(message) }
+            if (code == Net.NetCodes.Denied || code == Net.NetCodes.Permission) { throw new PermissionException(message, code) }
+            if (code == Net.NetCodes.ResolveFailed) { throw new ResolveException(message) }
             throw new NetException(message, code)
         }
 
@@ -147,7 +134,7 @@ namespace Net {
         }
     }
 
-    // Random bytes of the operating system - for keys and tokens (session ids), unlike the random package. Net.NetException (code 9) where there is no source.
+    // Random bytes of the operating system - for keys and tokens (session ids), unlike the random package. Net.NetException (Net.NetCodes.Unsupported) where there is no source.
     class SecureRandom {
         static undefined Fill(byte buffer[], defined int offset = 0, defined int count = -1) {
             if (count < 0) { count = buffer.length - offset }
@@ -246,7 +233,7 @@ namespace Net {
         bool IsClosed { get { return this.closed } }
 
         undefined Check() {
-            if (this.closed) { throw new ClosedException("The connection is closed.", 2) }
+            if (this.closed) { throw new ClosedException("The connection is closed.", Net.NetCodes.InvalidHandle) }
         }
 
         // The limits of Read and Write (undefined: no limit; the default).
@@ -366,7 +353,7 @@ namespace Net {
             while (true) {
                 var n = __NetRecv(this.handle, buffer, offset, count, 0)
                 if (n >= 0) { return n }
-                if (__NetLastError() != 4) { Net.NetErrors.Throw() }
+                if (__NetLastError() != Net.NetCodes.TimedOut) { Net.NetErrors.Throw() }
                 if (Net.Clock.Expired(deadline)) { throw new Net.TimeoutException("Nothing was received in time.") }
                 Net.Clock.WaitFor(this.handle, 1, deadline, tries)
                 tries = tries + 1
@@ -384,7 +371,7 @@ namespace Net {
                 while (true) {
                     n = __NetSend(this.handle, buffer, offset + done, count - done, 0)
                     if (n >= 0) { break }
-                    if (__NetLastError() != 4) { Net.NetErrors.Throw() }
+                    if (__NetLastError() != Net.NetCodes.TimedOut) { Net.NetErrors.Throw() }
                     if (Net.Clock.Expired(deadline)) { throw new Net.TimeoutException("Sending timed out.") }
                     Net.Clock.WaitFor(this.handle, 2, deadline, tries)
                     tries = tries + 1
@@ -432,7 +419,7 @@ namespace Net {
         bool IsClosed { get { return this.closed } }
 
         undefined Check() {
-            if (this.closed) { throw new ClosedException("The listener is closed.", 2) }
+            if (this.closed) { throw new ClosedException("The listener is closed.", Net.NetCodes.InvalidHandle) }
         }
 
         // The port it listens on (what a port 0 became).
@@ -482,7 +469,7 @@ namespace Net {
             while (true) {
                 var h = __NetAccept(this.handle, 0)
                 if (h >= 0) { return new TcpClient(h) }
-                if (__NetLastError() != 4) { Net.NetErrors.Throw() }
+                if (__NetLastError() != Net.NetCodes.TimedOut) { Net.NetErrors.Throw() }
                 if (Net.Clock.Expired(deadline)) { return undefined }
                 Net.Clock.WaitFor(this.handle, 1, deadline, tries)
                 tries = tries + 1
@@ -517,7 +504,7 @@ namespace Net {
         bool IsClosed { get { return this.closed } }
 
         undefined Check() {
-            if (this.closed) { throw new ClosedException("The socket is closed.", 2) }
+            if (this.closed) { throw new ClosedException("The socket is closed.", Net.NetCodes.InvalidHandle) }
         }
 
         defined int Port {
@@ -589,7 +576,7 @@ namespace Net {
                     this.fromPort = __NetPeerPort(this.handle)
                     return n
                 }
-                if (__NetLastError() != 4) { Net.NetErrors.Throw() }
+                if (__NetLastError() != Net.NetCodes.TimedOut) { Net.NetErrors.Throw() }
                 if (Net.Clock.Expired(deadline)) { throw new Net.TimeoutException("No datagram arrived in time.") }
                 Net.Clock.WaitFor(this.handle, 1, deadline, tries)
                 tries = tries + 1
