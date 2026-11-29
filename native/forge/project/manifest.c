@@ -14,6 +14,7 @@ typedef struct PkImport {
 typedef struct PkManifest {
     int format; const char* name; const char* version; const char* author; const char* description; const char* license; const char* homepage;
     FcList* dependencies; FcList* imports /* PkImport* */; const char* templates; FcList* documents /* NULL: none */;
+    const FjValue* generators; const FjValue* spark;   /* (`generators`, `spark` at the top level: project/generators.c; NULL: none - written only when there are some) */
 } PkManifest;
 
 static FgSrcList* pkSrcListNew(FcCtx* c) { FgSrcList* l = (FgSrcList*)fcAlloc(c, sizeof *l); l->files = fcListNew(c); l->orders = fcListNew(c); return l; }
@@ -82,6 +83,24 @@ static void pkWStr(PkW* w, const char* s) { pkWBefore(w, false); fjEscape(&w->b,
 static void pkWInt(PkW* w, int n) { pkWBefore(w, false); fcBufFmt(&w->b, "%d", n); }
 static void pkWBool(PkW* w, bool v) { pkWBefore(w, false); fcBufStr(&w->b, v ? "true" : "false"); }
 static void pkWRaw(PkW* w, const char* raw) { pkWBefore(w, true); fcBufStr(&w->b, raw); }
+/* a JSON value as it was read (`generators`, `spark`), indented like the rest */
+static void pkWValue(PkW* w, const FjValue* v) {
+    int i;
+    switch (v->kind) {
+        case FJK_OBJECT:
+            pkWStart(w, '{');
+            for (i = 0; i < v->items->count; i++) { pkWName(w, (const char*)v->names->items[i]); pkWValue(w, (const FjValue*)v->items->items[i]); }
+            pkWEnd(w, '}');
+            return;
+        case FJK_ARRAY:
+            pkWStart(w, '[');
+            for (i = 0; i < v->items->count; i++) pkWValue(w, (const FjValue*)v->items->items[i]);
+            pkWEnd(w, ']');
+            return;
+        case FJK_STRING: pkWStr(w, v->text); return;
+        default: pkWBefore(w, false); fcBufStr(&w->b, v->kind == FJK_NUMBER ? v->text : v->kind == FJK_TRUE ? "true" : v->kind == FJK_FALSE ? "false" : "null"); return;
+    }
+}
 static void pkWStrList(PkW* w, const FcList* l) {
     int i;
     pkWStart(w, '[');
@@ -190,6 +209,8 @@ static const char* pkManifestToJson(FcCtx* c, const PkManifest* m) {
     pkWEnd(&w, ']');
     if (m->templates) { pkWName(&w, "templates"); pkWStr(&w, m->templates); }
     if (m->documents) { pkWName(&w, "documents"); pkWStrList(&w, m->documents); }
+    if (m->generators) { pkWName(&w, "generators"); pkWValue(&w, m->generators); }
+    if (m->spark) { pkWName(&w, "spark"); pkWValue(&w, m->spark); }
     pkWEnd(&w, '}');
     return fcBufDone(c, &w.b);
 }
@@ -353,6 +374,8 @@ static PkManifest* pkManifestParse(FcCtx* c, const char* json) {
         }
     m->templates = pkStr(c, root, "templates", NULL);
     m->documents = pkStrList(c, root, "documents", true);
+    if ((x = fjProp(root, "generators")) != NULL && x->kind != FJK_NULL) m->generators = x;
+    if ((x = fjProp(root, "spark")) != NULL && x->kind != FJK_NULL) m->spark = x;
     return m;
 }
 
@@ -441,6 +464,17 @@ static FcList* pkValidate(FcCtx* c, const PkManifest* m, PkExists exists, void* 
             if (pjIsWhite(d)) fcListAdd(c, problems, (void*)"'documents' has an empty entry.");
             else if (exists && !exists(state, d)) fcListAdd(c, problems, (void*)fcFmt(c, "The document '%s' does not exist.", d));
         }
+    /* what the package adds to forge and spark (project/generators.c) */
+    if (m->generators) {
+        FcList* decls = gxParseDecls(c, m->generators, "", problems);
+        for (i = 0; i < decls->count; i++) {
+            const GxDecl* d = (const GxDecl*)decls->items[i];
+            bool found = !d->import;
+            for (k = 0; k < m->imports->count && !found; k++) if (pjIEq(((const PkImport*)m->imports->items[k])->name, d->import)) found = true;
+            if (!found) fcListAdd(c, problems, (void*)fcFmt(c, "generators: the import '%s' of '%s' is not one of the package.", d->import, d->className));
+        }
+    }
+    if (m->spark) gxSparkValidate(c, m->spark, problems, NULL, NULL);   /* (its files are checked with the project: the forge file of a pack lies elsewhere) */
     return problems;
 }
 /* PackageManifest.IsDocumentName */

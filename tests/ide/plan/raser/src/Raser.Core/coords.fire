@@ -1,0 +1,7 @@
+namespace Geo {
+class Coord {
+    int x
+    int y
+    construct(int x, int y) { this.x = x; this.y = y }
+}
+}

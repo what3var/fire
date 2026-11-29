@@ -388,6 +388,16 @@ die Suchleiste selbst (der Editor hat die Aufrufe, die Leiste baut das Programm)
 überspringen Strings und Kommentare nicht; `#if`-Bereiche des Präprozessors werden nicht grau; Schriften mit verschieden breiten Zeichen sind
 unterstützt, aber nur mit der Konsolenschrift gemessen; die `TextArea` könnte wie der Editor nur geänderte Zeilen zeichnen.
 
+**Stand Spur 4 (29.11.2026): erledigt** bis auf `spark.api` und das Markup-Modell. In forge-c: `forge plan --json` ([PLAN_JSON.md](spec/PLAN_JSON.md)),
+`forge templates`/`forge new` (die Vorlagen liegen jetzt in `templates/` des Repositorys, `package-dist` liefert sie als `Templates/` aus, das C#-spark
+kopiert denselben Ordner), die Generatoren von Packages nach E8 ([GENERATORS.md](spec/GENERATORS.md): `Forge.IGenerator` im neuen Standard-Package
+`generator`, `generators` auf oberster Ebene des Manifests, einmal zu Bytecode übersetzt und im Kind `fire --sandbox` ausgeführt - nicht in libfirevm, damit
+ein Generator, der hängt oder abstürzt, forge und serve nicht mitnimmt -, Ergebnisse nach dem Hash der Eingabe in `obj/generated/`, Fehler als Diagnosen
+mit Datei und Zeile der Eingabe; Build, `#include`, Ressourcen, serve), `forge generate`, in serve `checkProject` (alle Dateien eines Projekts in einer
+Anfrage) und `generate`. ember und forge lesen und prüfen `generators` und `spark` mit denselben Meldungen. Geprüft mit `forge conformance ide`
+(`tests/ide`, 7 Fälle). Offen: die Zeilen nach einem `#include` zählen die eingefügten mit (wie bei jedem `#include`); die Sandbox unter Windows ohne die
+Grenzen des Prozesses; das C#-spark benutzt `checkProject` und `forge templates` noch nicht (es hat seine eigenen Wege, auf denselben Dateien).
+
 ### Phase F1 - Editor (Meilenstein **F-M1: man kann fire in spark-fire schreiben**)
 
 * Rahmen: Hauptfenster mit DockManager, Menüs, Tasten (wie heute), Werkzeugleisten, Statusleiste, Einstellungen (JSON im Ordner von spark),

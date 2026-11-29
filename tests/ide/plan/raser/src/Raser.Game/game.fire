@@ -1,0 +1,2 @@
+#import "raser.sim"
+print(new Simulation.Sim().Steps())

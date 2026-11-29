@@ -1,0 +1,6 @@
+#import "testing"
+#import "raser.sim"
+class SimTests {
+    [Test]
+    undefined Steps() { Testing.Assert.AreEqual(8, new Simulation.Sim().Steps()) }
+}

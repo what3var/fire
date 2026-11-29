@@ -61,6 +61,8 @@ fire help | fire version
   Programme: der Code des letzten, das scheiterte.
 * `--debug <spec>` ist `FIRE_DEBUG` ([Debugger](#debugger-schritt-6-vm_debugc)), `--stats` die Bilanz nach jedem Programm, `--time` die Zeiten von Laden,
   Lauf und Abbau (für die Benchmarks, siehe unten).
+* `--sandbox` (29.11.2026, [GENERATORS.md](GENERATORS.md)): keine native Bibliothek wird geladen - `Library.Load` scheitert wie für eine fehlende,
+  die Bibliothek eines Packages wird nicht geladen; das Programm kann es nicht abschalten. So startet forge die Generatoren von Packages.
 * **Bibliotheken der Pakete**: `FIRE_PKG_PATH`, neben dem Programm, dann der Ordner von `fire` selbst (main hängt ihn an `FIRE_PKG_PATH`): `fire`
   neben forge findet dessen `Packages/` und `Prebuilt/`.
 * **Breiten** (`#intwidth`/`#floatwidth`): eine VM je Paar von Breiten - dieselben Quellen mit `FIRE_INT32`/`FIRE_INT16`/`FIRE_FLOAT32` (fire_rt.h),

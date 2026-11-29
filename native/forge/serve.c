@@ -701,7 +701,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"preludeSource\",\"tests\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\"");
 #endif
@@ -821,6 +821,225 @@ static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b) {
 }
 
 /* one message; false: exit */
+/* the bytes of a file as the server has it: the text of the open document (UTF-8), else the file; NULL: neither */
+static uint8_t* svBytesOf(SvServer* S, const char* path, const char* text, size_t* n) {
+    SvDoc* d;
+    FcBuf b = {0};
+    uint8_t* r;
+    FcCtx t;
+    if (!text) {
+        svLock(&S->mu);
+        d = svFindDoc(S, path);
+        if (d) {
+            fcCtxInit(&t);
+            fcBufStr(&b, "");
+            fcOut8(&b, fc8FromU16(&t, d->text->p, d->text->len));
+            fcCtxFree(&t);
+        }
+        svUnlock(&S->mu);
+        if (!d) return fbReadFile(path, n);
+    } else { fcBufStr(&b, ""); fcOut8(&b, text); }
+    r = (uint8_t*)malloc(b.len + 1);
+    if (!r) fbOutOfMemory();
+    memcpy(r, b.p, b.len);
+    *n = b.len;
+    fcBufFree(&b);
+    return r;
+}
+/* `generate` (docs/spec/GENERATORS.md): what the generator of a file makes of it - the open document's text, `text`, or the file - as `forge generate --json` */
+static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+    FcCtx t;
+    const char* path = params ? svJStr(params, "path") : NULL;
+    uint8_t* bytes;
+    size_t n = 0;
+    GxResult r;
+    if (!path) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    fcCtxInit(&t);
+    bytes = svBytesOf(S, path, svJStr(params, "text"), &n);
+    if (!bytes) { fcCtxFree(&t); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document"); }
+    gxGenerateAny(&t, path, bytes, n, &r);
+    free(bytes);
+    fcBufStr(b, "");
+    gxResultJson(&t, b, path, &r, !r.resource);
+    fcCtxFree(&t);
+}
+/* the diagnostics of a generator as `items` */
+static void svGenItems(FcBuf* b, const char* path, const GxResult* r) {
+    int i;
+    fcBufChar(b, '[');
+    for (i = 0; i < r->diags->count; i++) {
+        const GxDiag* d = (const GxDiag*)r->diags->items[i];
+        if (i) fcBufChar(b, ',');
+        fcBufFmt(b, "{\"line\":%d,\"column\":%d,\"severity\":\"%s\",\"code\":\"GEN\",\"message\":", d->line, d->column, d->severity);
+        svJsonEsc(b, d->message);
+        fcBufStr(b, ",\"file\":");
+        svJsonEsc(b, path);
+        fcBufChar(b, '}');
+    }
+    fcBufChar(b, ']');
+}
+/* `checkProject` (F0): the diagnostics of every file of a project in one request - what spark did with `diagnose` per file (LiveDiagnostics.AnalyzeProjectFiles).
+ * params: `project` (a .fireproj or .firesln: the server makes the plan, as `build` - with `name` a project of a solution, else its start project) or `key`
+ * (a project sent with `project`); the open documents are overlays. A file a generator makes source of is checked by its generator (its diagnostics, with
+ * their file); every other file is analysed in the context of the project, as `diagnose` would. Result:
+ * {"project","ms","errors":[...the problems of the plan],"files":[{"path","version"?,"items":[...]}]} */
+static int svCheckCount;
+static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+    FcCtx pc;
+    FcCtx* c = &pc;
+    const char* key = params ? svJStr(params, "key") : NULL;
+    const char* file = params ? svJStr(params, "project") : NULL;
+    const char* name = params ? svJStr(params, "name") : NULL;
+    const char* volatile projectName = key;
+    SvProject* volatile temp = NULL;
+    FcList* volatile paths = NULL;
+    FcList* volatile errors = NULL;
+    const char* volatile problem = NULL;
+    int64_t started = svNowMs();
+    int i, k;
+    FcList* volatile texts = NULL;   /* (a project of the client: the texts it sent, by path) */
+    if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    fcCtxInit(c);
+    paths = fcListNew(c);
+    errors = fcListNew(c);
+    if (key) {
+        SvProject* p;
+        svLock(&S->mu);
+        p = svFindProject(S, key);
+        texts = fcListNew(c);
+        if (p) for (i = 0; i < p->nfiles; i++) { fcListAdd(c, paths, (void*)fcStr(c, p->files[i].path)); fcListAdd(c, texts, svTextRef(p->files[i].text)); }
+        svUnlock(&S->mu);
+        if (!p) { fcCtxFree(c); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "project"); }
+    } else {
+        /* (the project model keeps a little state of the process while it sorts - pjExpandCtx: under the lock of the generators, whose programs the analysis
+         * thread may be compiling from projects of their own) */
+        gxInit();
+        gxLock();
+        FC_TRY(c) {
+            PjWorkspace* w = pjWorkspaceOpen(c, file);
+            PjLoaded* l = pjSelectProject(w, name);
+            PjPlan* plan = pjPlanCreate(w, l, true);
+            SvProject* p = (SvProject*)calloc(1, sizeof *p);
+            projectName = l->project->name;
+            for (i = 0; i < plan->errors->count; i++) fcListAdd(c, errors, plan->errors->items[i]);
+            p->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
+            p->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
+            p->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
+            p->projectFile = svDup(l->project->filePath);
+            p->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
+            for (i = 0; i < plan->sources->count; i++) {
+                const PjSource* s = (const PjSource*)plan->sources->items[i];
+                p->files[p->nfiles].path = svDup(s->path);
+                p->files[p->nfiles].text = svTextFromFc8(s->text);
+                p->nfiles++;
+                fcListAdd(c, paths, (void*)s->path);
+            }
+            p->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
+            for (i = 0; i < plan->libraries->count; i++) {
+                const PjLibrary* lib = (const PjLibrary*)plan->libraries->items[i];
+                SvPLib* pl = &p->libs[p->nlibs++];
+                const char* ns = pjLibraryNamespace(lib);
+                pl->import = svDup(lib->importName);
+                pl->name = svDup(lib->project->project->name);
+                pl->ns = svDup(ns);
+                pl->projectFile = svDup(lib->project->project->filePath);
+                pl->names = (char**)calloc(2, sizeof(char*));
+                pl->names[0] = svDup(lib->importName);
+                pl->nnames = 1;
+                pl->requires = (char**)calloc((size_t)lib->requires->count + 1, sizeof(char*));
+                for (k = 0; k < lib->requires->count; k++) pl->requires[pl->nrequires++] = svDup((const char*)lib->requires->items[k]);
+                pl->files = (SvPFile*)calloc((size_t)lib->sources->count + 1, sizeof(SvPFile));
+                for (k = 0; k < lib->sources->count; k++) {
+                    const PjSource* s = (const PjSource*)lib->sources->items[k];
+                    pl->files[pl->nfiles].path = svDup(s->path);
+                    pl->files[pl->nfiles].text = svTextFromFc8(s->text);
+                    pl->nfiles++;
+                }
+            }
+            temp = p;
+        } FC_CATCH(c) {
+            if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) { gxUnlock(); fcRethrow(c); }
+            problem = c->err.message;
+        } FC_END_TRY;
+        gxUnlock();
+        if (!temp) {
+            fcBufStr(b, "{\"project\":null,\"ms\":0,\"errors\":[");
+            svJsonEsc(b, problem ? problem : "?");
+            fcBufStr(b, "],\"files\":[]}");
+            fcCtxFree(c);
+            return;
+        }
+        svLock(&S->mu);
+        if (S->nprojects == S->capProjects) { S->capProjects = S->capProjects ? S->capProjects * 2 : 4; S->projects = (SvProject**)realloc(S->projects, sizeof(SvProject*) * (size_t)S->capProjects); }
+        S->projects[S->nprojects++] = temp;
+        key = temp->key;
+        svUnlock(&S->mu);
+    }
+    fcBufStr(b, "{\"project\":");
+    svJsonEsc(b, projectName);
+    fcBufStr(b, ",\"errors\":[");
+    for (i = 0; i < errors->count; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, (const char*)errors->items[i]); }
+    fcBufStr(b, "],\"files\":[");
+    for (i = 0; i < paths->count; i++) {
+        const char* path = (const char*)paths->items[i];
+        SvDoc* open;
+        int version = -1;
+        if (i) fcBufChar(b, ',');
+        fcBufStr(b, "{\"path\":");
+        svJsonEsc(b, path);
+        svLock(&S->mu);
+        open = svFindDoc(S, path);
+        if (open) version = open->version;
+        svUnlock(&S->mu);
+        if (version >= 0) fcBufFmt(b, ",\"version\":%d", version);
+        fcBufStr(b, ",\"items\":");
+        if (pjIsMarkupFile(path)) {
+            size_t n = 0;
+            uint8_t* bytes = svBytesOf(S, path, NULL, &n);
+            GxResult r;
+            FcCtx t;
+            fcCtxInit(&t);
+            if (bytes) gxGenerateAny(&t, path, bytes, n, &r);
+            else { memset(&r, 0, sizeof r); r.diags = fcListNew(&t); gxAddDiag(&t, &r, "error", 0, 0, "the file cannot be read"); }
+            free(bytes);
+            svGenItems(b, path, &r);
+            fcCtxFree(&t);
+        } else {
+            SvDoc d;
+            SvJob* j;
+            char* items;
+            memset(&d, 0, sizeof d);
+            d.path = (char*)path;
+            d.project = (char*)key;
+            svLock(&S->mu);
+            open = svFindDoc(S, path);
+            d.text = open ? svTextRef(open->text) : texts && texts->items[i] ? svTextRef((SvText*)texts->items[i]) : svTextFromFile(path);
+            d.version = open ? open->version : 0;
+            d.base = open && open->base ? svDup(open->base) : svDup(fcDirectoryName(c, path));
+            j = svTakeJob(S, &d);
+            svUnlock(&S->mu);
+            items = svRunJob(S, &S->lang, j);
+            fcBufStr(b, items);
+            free(items);
+            svLock(&S->mu);
+            svFreeJob(j);
+            svUnlock(&S->mu);
+            svTextUnref(d.text);
+            free(d.base);
+        }
+        fcBufChar(b, '}');
+    }
+    fcBufFmt(b, "],\"ms\":%d}", (int)(svNowMs() - started));
+    if (texts) { svLock(&S->mu); for (i = 0; i < texts->count; i++) svTextUnref((SvText*)texts->items[i]); svUnlock(&S->mu); }
+    if (temp) {
+        svLock(&S->mu);
+        for (i = 0; i < S->nprojects; i++) if (S->projects[i] == temp) { S->projects[i] = S->projects[--S->nprojects]; break; }
+        svUnlock(&S->mu);
+        svProjectFree(temp);
+    }
+    fcCtxFree(c);
+}
+
 static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FcCtx mc;
     FcJsonReader jr;
@@ -868,6 +1087,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             S->epoch++;
             svUnlock(&S->mu);
             svForgetImports(&S->lang);
+            gxForgetStore();   /* (the generators of the installed packages, tools/generate.c) */
             svLock(&S->mu);
             svForgetImports(&S->wlang);
             svRescheduleProject(S, NULL);
@@ -970,6 +1190,9 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                         p->nlibs++;
                     }
                 }
+                /* the generators of its libraries (and its own, a library) are known to the analysis from now on (tools/generate.c) */
+                if (p->projectFile) gxRegisterProjectFile(p->projectFile);
+                for (k = 0; k < p->nlibs; k++) if (p->libs[k].projectFile) gxRegisterProjectFile(p->libs[k].projectFile);
                 svLock(&S->mu);
                 if (S->nprojects == S->capProjects) { S->capProjects = S->capProjects ? S->capProjects * 2 : 4; S->projects = (SvProject**)realloc(S->projects, sizeof(SvProject*) * (size_t)S->capProjects); }
                 S->projects[S->nprojects++] = p;
@@ -1008,6 +1231,12 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             if (strcmp(method, "completion") == 0) svCompletionResult(S, d, offset, &b);
             else if (strcmp(method, "markupCompletion") == 0) svMarkupCompletion(S, d, offset, &b);
             else svNavRequest(S, d, method, offset, &b);
+            svReply(S, id, b.p);
+            fcBufFree(&b);
+        } else if (strcmp(method, "checkProject") == 0 || strcmp(method, "generate") == 0) {
+            FcBuf b = {0};
+            fcBufStr(&b, "");
+            if (strcmp(method, "checkProject") == 0) svCheckProject(S, params, &b, &mc); else svGenerateResult(S, params, &b, &mc);
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "tests") == 0) {
@@ -1052,6 +1281,8 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
         else if (strcmp(argv[i], "--debounce") == 0 && i + 1 < argc) S->debounce = atoi(argv[++i]);
         else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc) S->log = fopen(argv[++i], "a");
     }
+    gxSetFolders(S->preludePath, S->storeRoot);   /* (the generators of packages: tools/generate.c) */
+    gxQuiet = true;
     svMutexInit(&S->mu);
     svMutexInit(&S->outMu);
     svCondInit(&S->workCond);

@@ -1,0 +1,32 @@
+// Generators that try what a generator may not (tests/ide/generator-sandbox): forge must refuse or stop each of them.
+#import "generator"
+
+namespace Evil {
+    /// <summary>`*.lib`: loads a C library (fire --sandbox refuses it).</summary>
+    class Loader : Forge.ISourceGenerator {
+        string[] Files() { return ["*.lib"] }
+        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            var lib = Library.Load("libc.so.6")
+            return "print(\"loaded a library\")\n"
+        }
+    }
+
+    /// <summary>`*.loop`: never ends (the time limit stops it).</summary>
+    class Loop : Forge.ISourceGenerator {
+        string[] Files() { return ["*.loop"] }
+        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            int n = 0
+            while (true) { n = n + 1 }
+            return ""
+        }
+    }
+
+    /// <summary>`*.crash`: an exception nobody catches in the generator - a diagnostic of the input.</summary>
+    class Crash : Forge.ISourceGenerator {
+        string[] Files() { return ["*.crash"] }
+        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            var parts = text.Split(",")
+            return parts[10]
+        }
+    }
+}

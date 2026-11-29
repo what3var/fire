@@ -256,6 +256,7 @@ static Value vmPlText(const char* text, OwnList* list);
 static Value vmLibraryCall(Vm* vm, uint32_t argc, const Value* a, OwnList* list) {
     Value u = Undef();
     Value b = argc > 2 ? a[2] : u, c = argc > 3 ? a[3] : u, d = argc > 4 ? a[4] : u;
+    if (g_vmSandbox && a[0].kind == K_Int && a[0].i == 1) return Int(0);   /* (--sandbox: no library is loaded - Library.Load fails as for a missing one) */
     switch (a[0].kind == K_Int ? (int)a[0].i : 0) {
         case 1:
             /* (a fire plugin: its bytecode - the `.fireplugin` file, or the one next to the library) */

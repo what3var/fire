@@ -1,0 +1,29 @@
+title: Die Sandbox der Generatoren: keine Bibliothek laden, keine Dateien einbetten, keine Packages mit Natives (Dateien, Netz), ein Zeitlimit; eine Ausnahme ist eine Diagnose der Eingabe
+env FIRE_GENERATOR_CACHE=$OUT/gcache
+env FIRE_GENERATOR_TIMEOUT=5
+sh cp -r $CASE/. $OUT/
+cd $OUT
+# Library.Load: fire --sandbox laedt keine Bibliothek
+forge! generate app/x.lib
+err-contains "error GEN: the generator failed: The library 'libc.so.6' could not be loaded."
+# eine Schleife ohne Ende: das Zeitlimit beendet den Prozess
+forge! generate app/x.loop
+err-contains "error GEN: the generator did not end within 5 s (FIRE_GENERATOR_TIMEOUT)"
+under 30
+# eine Datei der Maschine einbetten (new Resource): schon beim Uebersetzen abgelehnt
+forge! generate app/x.res
+err-contains "the generator EvilRes.Embed of 'evilres' cannot be used: it embeds files of its own (`new Resource`)"
+# ein Package mit Natives (io: Dateien, Netz, Prozesse): abgelehnt
+forge! generate app/x.peek
+err-contains "the generator EvilIo.Peek of 'evilio' cannot be used: it imports 'io', a package with natives of its own"
+# eine Ausnahme, die der Generator nicht faengt
+forge! generate app/x.crash --json
+contains "\"message\":\"the generator failed: Array index 10 out of range (length 3).\""
+# ein Generator, der nicht gebaut werden kann, wird fuer dieselben Quellen nicht noch einmal versucht (der Grund liegt im Cache)
+sh ls $OUT/gcache/programs/*/error.txt
+forge! generate app/x.peek
+err-contains "it imports 'io'"
+under 5
+# das Projekt nennt seine Dateien ("files"): die Generatoren laufen fuer die anderen nicht, es baut
+forge run app/app.fireproj
+contains "checked one by one"

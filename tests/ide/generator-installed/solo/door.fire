@@ -1,0 +1,6 @@
+// one file without a project: the generator of the installed package fire-fsm makes the class of the #include (and the bytes of the resource)
+#include "door.fsm"
+var d = new DoorMachine()
+d.Next()
+print(d.State)
+print(new Resource("bytes.rle").Text())
