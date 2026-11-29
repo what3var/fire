@@ -536,3 +536,82 @@ class FindBarTests {
         Testing.Assert.IsTrue(bar.Visible)
     }
 }
+
+class SignatureTests {
+    // '(' asks for the signature, ',' and every edit in the call ask again (the active parameter follows), ')' and Escape close it; it is not the hover.
+    [Test]
+    undefined SignatureWhileTyping() {
+        var fb = new Framebuffer(480, 200)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor("var s = \"(\"\n\n\n\n\n", 0, 0, 480, 200)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        ui.SetFocus(e)
+        e.SetCaret(e.OffsetOf(4, 0))
+        ui.Draw()
+        e.OnSignatureHelp = func (int offset) on e => {
+            var paren = this.CallAt(offset)
+            this.ShowSignature("Draw(int x, int y, Brush brush)", ["int x", "int y", "Brush brush"], this.ArgumentAt(paren, offset), "Draws at (x, y).")
+        }
+        View.Type(ui, "Draw(")
+        Testing.Assert.IsTrue(e.SignatureOpen())
+        Testing.Assert.IsFalse(e.HoverOpen())
+        Testing.Assert.AreEqual("int x", e.signatureBox.ActiveText)
+        // above the line of the caret
+        Testing.Assert.IsTrue(e.signatureBox.Top + e.signatureBox.Height <= e.RowY(4), "above the caret")
+        View.Type(ui, "10, ")
+        Testing.Assert.AreEqual("int y", e.signatureBox.ActiveText)
+        // a comma in a string or in brackets of its own does not count
+        View.Type(ui, "f(\",\", 2), ")
+        Testing.Assert.AreEqual("Brush brush", e.signatureBox.ActiveText)
+        View.Picture(ui, "signature.png")
+        // keys move the caret and keep it open; Escape closes it
+        View.Key(ui, UI.Keys.Left())
+        Testing.Assert.IsTrue(e.SignatureOpen())
+        View.Key(ui, UI.Keys.Escape())
+        Testing.Assert.IsFalse(e.SignatureOpen())
+        // Ctrl+Shift+Space asks again; ')' closes it
+        View.Key(ui, UI.Keys.End())
+        View.Key(ui, UI.Code.CodeEditor.Space(), 64 | 1)
+        Testing.Assert.IsTrue(e.SignatureOpen())
+        View.Type(ui, "b)")
+        Testing.Assert.IsFalse(e.SignatureOpen())
+        // the '(' in the string of line 0 is no call
+        Testing.Assert.AreEqual(-1, e.CallAt(e.OffsetOf(0, 10)))
+    }
+
+    // Brackets in strings and comments do not count; a bracket in one has no partner.
+    [Test]
+    undefined BracketsSkipStringsAndComments() {
+        var fb = new Framebuffer(320, 120)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor("f(a, \")\", /* ) */ b) // )\nx", 0, 0, 320, 120)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        ui.Draw()
+        Testing.Assert.AreEqual(19, e.MatchingBracket(1))
+        Testing.Assert.AreEqual(1, e.MatchingBracket(19))
+        Testing.Assert.AreEqual(-1, e.MatchingBracket(6))
+        Testing.Assert.AreEqual(-1, e.MatchingBracket(13))
+        // without a lexer every bracket counts
+        e.Lexer = undefined
+        Testing.Assert.AreEqual(6, e.MatchingBracket(1))
+    }
+
+    // The lines #if/#else leave out are grey and move with the text.
+    [Test]
+    undefined InactiveRegions() {
+        var fb = new Framebuffer(320, 140)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor("#if windows\nvar w = \"win\"\n#else\nvar p = \"posix\"\n#endif\n", 0, 0, 320, 140)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        e.SetInactiveRegions([1], [1])
+        Testing.Assert.IsTrue(e.IsInactive(1))
+        Testing.Assert.IsFalse(e.IsInactive(3))
+        View.Picture(ui, "inactive.png")
+        e.Replace(0, 0, "// x\n")
+        Testing.Assert.IsTrue(e.IsInactive(2))
+        Testing.Assert.IsFalse(e.IsInactive(1))
+    }
+}

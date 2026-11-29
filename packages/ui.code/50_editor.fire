@@ -60,6 +60,9 @@ namespace UI.Code {
         lambda<int, int, int> OnHover
         lambda<int, int, bool> OnMarker
         lambda<int, bool> OnFold
+        // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
+        // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
+        lambda<int> OnSignatureHelp
 
         // what changes with every key and every move of the pointer (in an object of its own: a field of the element that changes repaints all of it)
         UI.Code.EditorState st
@@ -91,6 +94,12 @@ namespace UI.Code {
         List<UI.Code.CompletionItem> completionItems
         defined int completionStart = 0
         UI.Code.HoverBox hoverBox
+        UI.Code.SignatureBox signatureBox
+        // the lines the program said are left out by #if/#else (InactiveRegions; grey), pairs of first and last line
+        List<int> inactiveStarts
+        List<int> inactiveEnds
+        // the spans of one line for the kinds of the characters (bracket matching skips strings and comments), kept for the last line asked
+        UI.Code.Spans kindSpans
 
         // find: the query, its places, the current one (-1: none)
         UI.Code.SearchQuery query
@@ -123,6 +132,10 @@ namespace UI.Code {
             this.completionList = new UI.Code.CompletionList(this)
             this.completionItems = new List<UI.Code.CompletionItem>(Owns.Values)
             this.hoverBox = new UI.Code.HoverBox(this)
+            this.signatureBox = new UI.Code.SignatureBox(this)
+            this.inactiveStarts = new List<int>()
+            this.inactiveEnds = new List<int>()
+            this.kindSpans = new UI.Code.Spans()
             this.query = new UI.Code.SearchQuery()
             this.search = new UI.Code.Search()
             this.buffer.OnLines = func (int first, int removed, int added) on this => { this.LinesChanged(first, removed, added) }
@@ -162,6 +175,7 @@ namespace UI.Code {
                 this.lexer = value
                 if (value == undefined) { this.lexer = new UI.Code.PlainLexer() }
                 this.highlighter.SetLexer(this.lexer)
+                this.st.kindLine = -1
                 this.Invalidate()
             }
         }
@@ -193,6 +207,60 @@ namespace UI.Code {
             this.diagnostics.Shift(first, removed, added)
             if (this.DebugLine >= 0) { this.DebugLine = UI.Code.Lines.Shift(this.DebugLine, first, removed, added) }
             this.WrapLinesChanged(first, removed, added)
+            if (removed != added) {
+                for (var i = this.inactiveStarts.Count - 1; i >= 0; i = i - 1) {
+                    var s = UI.Code.Lines.Shift(this.inactiveStarts[i], first, removed, added)
+                    var e = UI.Code.Lines.Shift(this.inactiveEnds[i], first, removed, added)
+                    if (e < s) {
+                        this.inactiveStarts.RemoveAt(i)
+                        this.inactiveEnds.RemoveAt(i)
+                    } else {
+                        this.inactiveStarts[i] = s
+                        this.inactiveEnds[i] = e
+                    }
+                }
+            }
+        }
+
+        // ---- regions that #if/#else leave out ----
+
+        // The lines that are left out (by the conditions of #if, #elif, #else for the target of the program): pairs of first and last line (from 0) - serve's
+        // answer "inactive" (lines from 1 there). They are drawn grey, without the colours of the lexer, and move with the text until they are set anew.
+        undefined SetInactiveRegions(int starts[], int ends[]) {
+            this.inactiveStarts.Clear()
+            this.inactiveEnds.Clear()
+            for (var i = 0; i < starts.length && i < ends.length; i = i + 1) {
+                if (ends[i] < starts[i]) { continue }
+                this.inactiveStarts.Add(starts[i])
+                this.inactiveEnds.Add(ends[i])
+            }
+            this.Invalidate()
+        }
+        bool IsInactive(defined int line) {
+            for (var i = 0; i < this.inactiveStarts.Count; i = i + 1) {
+                if (line >= this.inactiveStarts[i] && line <= this.inactiveEnds[i]) { return true }
+            }
+            return false
+        }
+        defined int InactiveCount { get { return this.inactiveStarts.Count } }
+
+        // ---- the kinds of the characters (the lexer's spans) ----
+
+        // The TokenKind of the character at an offset (the lexer's; Plain where no span is).
+        defined int KindAt(defined int offset) {
+            var b = this.buffer
+            var line = b.LineOf(offset)
+            if (line != this.st.kindLine || this.st.kindVersion != b.Version) {
+                this.highlighter.LexLine(line, this.kindSpans)
+                this.st.kindLine = line
+                this.st.kindVersion = b.Version
+            }
+            return this.kindSpans.KindAt(offset - b.LineStart(line))
+        }
+        // Strings and comments: brackets there do not count.
+        bool InTextOrComment(defined int offset) {
+            var kind = this.KindAt(offset)
+            return kind == 4 || kind == 5
         }
 
         // ---- WordWrap: the rows of the lines ----
@@ -551,6 +619,7 @@ namespace UI.Code {
             this.history.Seal()
             this.SelectionMoved()
             this.UpdateCompletion()
+            this.UpdateSignature()
             var callback = this.OnCaret
             if (callback != undefined) { callback() }
         }
@@ -742,6 +811,7 @@ namespace UI.Code {
             this.st.goalX = -1
             this.st.reveal = true
             this.UpdateCompletion()
+            this.UpdateSignature()
         }
 
         // Several lines pasted into as many carets: one line each; otherwise the text at every caret.
@@ -807,6 +877,7 @@ namespace UI.Code {
             this.st.goalX = -1
             this.st.reveal = true
             this.UpdateCompletion()
+            this.UpdateSignature()
         }
 
         // Is everything before the offset on its line a space?
@@ -1571,6 +1642,101 @@ namespace UI.Code {
             }
         }
 
+        // ---- signature help ----
+
+        // The '(' of the call whose brackets hold the offset (brackets in strings and comments do not count; at most 4 000 characters back); -1: none.
+        defined int CallAt(defined int offset) {
+            var b = this.buffer
+            var depth = 0
+            var p = offset - 1
+            var limit = 4000
+            while (p >= 0 && limit > 0) {
+                var d = b.CodeAt(p)
+                if ((d == 40 || d == 41 || d == 91 || d == 93 || d == 123 || d == 125 || d == 59) && !this.InTextOrComment(p)) {
+                    if (d == 41 || d == 93) { depth = depth + 1 }
+                    else if (d == 91) {
+                        if (depth == 0) { return -1 }
+                        depth = depth - 1
+                    } else if (d == 40) {
+                        if (depth == 0) { return p }
+                        depth = depth - 1
+                    } else { return -1 }
+                }
+                p = p - 1
+                limit = limit - 1
+            }
+            return -1
+        }
+        // Which argument of the call that starts at the '(' `paren` the offset is in (the commas outside inner brackets, strings and comments; from 0).
+        defined int ArgumentAt(defined int paren, defined int offset) {
+            var b = this.buffer
+            var depth = 0
+            var n = 0
+            for (var p = paren + 1; p < offset && p < b.length; p = p + 1) {
+                var d = b.CodeAt(p)
+                if (d != 40 && d != 41 && d != 91 && d != 93 && d != 123 && d != 125 && d != 44) { continue }
+                if (this.InTextOrComment(p)) { continue }
+                if (d == 40 || d == 91 || d == 123) { depth = depth + 1 }
+                else if (d == 41 || d == 93 || d == 125) { depth = depth - 1 }
+                else if (depth == 0) { n = n + 1 }
+            }
+            return n
+        }
+
+        // Asks the program for the signature at the caret (a typed '(' or ',', Ctrl+Shift+Space; while the box is open after every change).
+        undefined RequestSignature() {
+            var callback = this.OnSignatureHelp
+            if (callback == undefined || this.carets.Count > 1) { return }
+            callback(this.Caret)
+        }
+
+        // Shows the signature of a call above the line of the caret: `label` (e.g. "Draw(int x, int y, Brush brush)"), its parameters as they are written
+        // in the label (each is looked for after the one before it), the one being typed (`active`, from 0; -1 none) marked, and below it `documentation`
+        // (lines separated by "\n"). "" closes it. It stays while the caret is in the call (ShowSignature again with another active parameter as the
+        // typing goes on); Escape closes it.
+        undefined ShowSignature(string label, string parameters[], defined int active = 0, string documentation = "") {
+            var root = this.host
+            if (root == undefined) { return }
+            if (label == "" || label == undefined) {
+                this.CloseSignature()
+                return
+            }
+            var paren = this.CallAt(this.Caret)
+            if (paren < 0) { paren = this.Caret }
+            this.st.signatureParen = paren
+            var box = this.signatureBox
+            box.Set(root, label, parameters, active, documentation)
+            var x = this.textLeft() + this.XInRow(root, paren) - this.hbar.offset - 4
+            var rowY = this.RowY(this.RowOf(this.Caret))
+            var y = rowY - box.Height - 2
+            if (y < 0) { y = rowY + this.lineH + 2 }
+            x = UI.M.Max(0, UI.M.Min(x, root.width - box.Width))
+            if (!root.IsPopup(box)) { root.ShowPopup(box, x, y, false, this) }
+            else if (box.Left != x || box.Top != y) {
+                box.Left = x
+                box.Top = y
+            }
+        }
+        bool SignatureOpen() {
+            var root = this.host
+            return root != undefined && root.IsPopup(this.signatureBox)
+        }
+        undefined CloseSignature() {
+            var root = this.host
+            if (root != undefined && root.IsPopup(this.signatureBox)) { root.ClosePopup(this.signatureBox) }
+            this.st.signatureParen = -1
+        }
+        // After an edit or a move of the caret: the box closes when the caret left its call, else the program is asked again (the active parameter).
+        undefined UpdateSignature() {
+            if (!this.SignatureOpen()) { return }
+            var paren = this.CallAt(this.Caret)
+            if (paren < 0 || paren != this.st.signatureParen || this.carets.Count > 1) {
+                this.CloseSignature()
+                return
+            }
+            this.RequestSignature()
+        }
+
         // ---- the input method ----
 
         // The composition of an input method (`text` "" when it ended; the finished text comes as TextInput): shown at the primary caret.
@@ -1972,6 +2138,11 @@ namespace UI.Code {
             }
             var at = c0
             var sp = this.spans
+            if (this.inactiveStarts.Count > 0 && this.IsInactive(line)) {
+                // left out by #if: grey, without the colours of the lexer
+                this.DrawPiece(root, text, c0, c1, left, y, pal.inactive)
+                at = c1
+            }
             for (var n = 0; n < sp.Count && at < c1; n = n + 1) {
                 var s0 = sp.start[n]
                 var s1 = s0 + sp.length[n]
@@ -1981,9 +2152,9 @@ namespace UI.Code {
                     at = UI.M.Min(s0, c1)
                 }
                 if (at >= c1) { break }
-                var to = UI.M.Min(s1, c1)
-                this.DrawPiece(root, text, at, to, left, y, pal.Kind(sp.kind[n]))
-                at = to
+                var upto = UI.M.Min(s1, c1)
+                this.DrawPiece(root, text, at, upto, left, y, pal.Kind(sp.kind[n]))
+                at = upto
             }
             if (at < c1) { this.DrawPiece(root, text, at, c1, left, y, pal.Kind(0)) }
             // diagnostics: a squiggle under their part of the line
@@ -2137,7 +2308,8 @@ namespace UI.Code {
             return -1
         }
         bool IsBracket(defined int c) { return c == 40 || c == 41 || c == 91 || c == 93 || c == 123 || c == 125 }
-        // The bracket that matches the one at `at` (looked for within 20 000 characters; brackets in strings and comments count as well); -1: none.
+        // The bracket that matches the one at `at` (looked for within 20 000 characters); brackets in strings and comments (the kinds of the lexer) do not
+        // count, and a bracket in one has no partner; -1: none.
         defined int MatchingBracket(defined int at) {
             var b = this.buffer
             var c = b.CodeAt(at)
@@ -2151,12 +2323,15 @@ namespace UI.Code {
             else if (c == 93) { open = 93; close = 91; step = -1 }
             else if (c == 125) { open = 125; close = 123; step = -1 }
             else { return -1 }
+            if (this.InTextOrComment(at)) { return -1 }
             var depth = 0
             var p = at
             var limit = 20000
             while (p >= 0 && p < b.length && limit > 0) {
                 var d = b.CodeAt(p)
-                if (d == open) { depth = depth + 1 }
+                if ((d == open || d == close) && p != at && this.InTextOrComment(p)) {
+                    // (in a string or a comment)
+                } else if (d == open) { depth = depth + 1 }
                 else if (d == close) {
                     depth = depth - 1
                     if (depth == 0) { return p }
@@ -2404,7 +2579,12 @@ namespace UI.Code {
                 }
             }
             if (key != UI.Keys.Left() && key != UI.Keys.Right() && key != UI.Keys.Up() && key != UI.Keys.Down()) { this.st.columnSelect = false }
-            if (ctrl && key == UI.Code.CodeEditor.Space()) { this.RequestCompletion() }
+            if (key == UI.Keys.Escape() && this.SignatureOpen()) {
+                this.CloseSignature()
+                return
+            }
+            if (ctrl && shift && key == UI.Code.CodeEditor.Space()) { this.RequestSignature() }
+            else if (ctrl && key == UI.Code.CodeEditor.Space()) { this.RequestCompletion() }
             else if (ctrl && !alt && key == 102) { this.OpenFind(false) }
             else if (ctrl && !alt && key == 104) { this.OpenFind(true) }
             else if (ctrl && key == UI.Keys.A()) { this.SelectAll() }
@@ -2459,6 +2639,8 @@ namespace UI.Code {
             value = UI.TextBuffer.Normalize(value)
             if (value == "") { return }
             this.InsertText(value, 1)
+            // signature help after '(' and ','
+            if (value == "(" || (value == "," && !this.SignatureOpen())) { this.RequestSignature() }
             // ask for completion: after a '.', at the first letter of a word
             if (!this.AutoComplete || this.CompletionOpen() || this.carets.Count > 1 || value.Length != 1) { return }
             var c = value.CharAt(0).ToInt()
@@ -2530,6 +2712,11 @@ namespace UI.Code {
         defined int drawnTo = -1
         // the first line of the selections (SelectionLines gives the last)
         defined int selectionFrom = 0
+        // the line whose spans CodeEditor.kindSpans holds, for the version of the text
+        defined int kindLine = -1
+        defined int kindVersion = -1
+        // the '(' of the call the signature box is for (-1: none)
+        defined int signatureParen = -1
         // (WordWrap) an edit changed the number of rows of a line: everything is repainted
         bool wrapChanged = false
     }

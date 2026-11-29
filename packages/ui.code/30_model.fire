@@ -91,6 +91,8 @@ namespace UI.Code {
             var state = this.StateAt(line)
             if (state < 0) { state = this.lexer.StartState() }
             this.Lexed = this.Lexed + 1
+            // (a lexer that colours nothing leaves the spans as they are)
+            spans.Clear()
             return this.lexer.Lex(this.buffer.GetLine(line), state, spans)
         }
     }
