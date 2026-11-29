@@ -102,7 +102,7 @@ static fire_gfx_int fire_otl_class(const FireTtfFont* f, uint32_t def, uint32_t 
 static uint8_t fire_otl_glyphClass(const FireTtfFont* f, const FireOtlFace* face, uint32_t glyph, uint32_t cp) {
     fire_gfx_int c = face->classDef ? fire_otl_class(f, face->classDef, glyph) : 0;
     if (c >= 1 && c <= 4) return (uint8_t)c;
-    return (uint8_t)(cp != 0 && fire_uni_isMark(cp) && !face->classDef ? FIRE_OTL_MARKCLASS : FIRE_OTL_BASE);
+    return (uint8_t)(cp != 0 && fire_uni_isMark(cp) && c == 0 ? FIRE_OTL_MARKCLASS : FIRE_OTL_BASE);   /* (a combining character the GDEF does not classify is a mark too) */
 }
 
 /* ---- the buffer ---- */

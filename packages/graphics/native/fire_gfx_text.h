@@ -386,6 +386,7 @@ typedef struct FireGfxSystemFont {
     char* path; char* key; char* familyKey; char* fullKey; fire_gfx_int namesRead;
     fire_gfx_int probed, fontId;   /* (for the fallback: probed - `pages` the 256-character pages of its cmap -, the font once loaded, -1: it cannot be) */
     uint8_t* pages;
+    uint32_t face;                 /* the font of a collection (.ttc): the probe adds an entry for each face after the first */
 } FireGfxSystemFont;
 typedef struct FireGfxSystemFonts {
     FireGfxSystemFont* entries;
@@ -510,7 +511,7 @@ static void fire_gfx_systemFontsScan(FireGfxSystemFonts* s) {
             base = fire_gfx_fontBaseName(wanted.items[k]);
             e.key = base ? fire_gfx_normalizeFontName(base) : NULL;
             fire_gfx_free(base);
-            e.familyKey = NULL; e.fullKey = NULL; e.namesRead = 0; e.probed = 0; e.fontId = 0; e.pages = NULL;
+            e.familyKey = NULL; e.fullKey = NULL; e.namesRead = 0; e.probed = 0; e.fontId = 0; e.pages = NULL; e.face = 0;
             if (e.path == NULL || e.key == NULL) { fire_gfx_free(e.path); fire_gfx_free(e.key); continue; }
             s->entries[s->count++] = e;
         }
@@ -609,11 +610,11 @@ static void fire_gfx_fontTableInit(FireGfxFontTable* t) {
 
 static FireGfxTextFont* fire_gfx_fontTableGet(const FireGfxFontTable* t, int64_t id) { return id > 0 && (fire_gfx_size)id < t->count ? t->fonts[(fire_gfx_size)id] : NULL; }
 
-static fire_gfx_int fire_gfx_fontTableLoad(FireGfxFontTable* t, const uint8_t* data, fire_gfx_size size) {
+static fire_gfx_int fire_gfx_fontTableLoadFace(FireGfxFontTable* t, const uint8_t* data, fire_gfx_size size, uint32_t face) {
     FireGfxTextFont* f = fire_gfx_textFontNew();
     fire_gfx_int id;
     if (f == NULL) return -1;
-    if (!fire_ttf_load(&f->ttfFont, data, size)) { fire_gfx_textFontDelete(f); return -1; }
+    if (!fire_ttf_loadFace(&f->ttfFont, data, size, face)) { fire_gfx_textFontDelete(f); return -1; }
     f->name = fire_ttf_name(&f->ttfFont, 4);
     if (f->name != NULL && f->name[0] == 0) { fire_gfx_free(f->name); f->name = fire_ttf_name(&f->ttfFont, 1); }
     f->table = t;
@@ -622,6 +623,7 @@ static fire_gfx_int fire_gfx_fontTableLoad(FireGfxFontTable* t, const uint8_t* d
     if (id < 0) fire_gfx_textFontDelete(f);
     return id;
 }
+static fire_gfx_int fire_gfx_fontTableLoad(FireGfxFontTable* t, const uint8_t* data, fire_gfx_size size) { return fire_gfx_fontTableLoadFace(t, data, size, 0); }
 
 /* names[key] = id (the key is taken over). */
 static void fire_gfx_fontTableSetName(FireGfxFontTable* t, char* key, fire_gfx_int id) {
@@ -778,8 +780,11 @@ static char* fire_gfx_nameKey(const uint8_t* t, uint32_t len, uint32_t nameId) {
     return NULL;
 }
 
-/* Probes a system font: the pages its cmap covers (none for a font without outlines - only colour bitmaps) and its family and full name. */
-static void fire_gfx_probeSystemFont(FireGfxSystemFont* e) {
+/* Probes a system font: the pages its cmap covers (none for a font without outlines - only colour bitmaps) and its family and full name; the first face of
+ * a collection adds an entry for each of its other faces (up to 16) to `s`. */
+static void fire_gfx_probeSystemFont(FireGfxSystemFonts* s, fire_gfx_size index) {
+    FireGfxSystemFont* e = &s->entries[index];
+    uint32_t faces = 1;
     FireFsStatus st;
     FILE* file;
     uint8_t head[12];
@@ -791,19 +796,20 @@ static void fire_gfx_probeSystemFont(FireGfxSystemFont* e) {
     fire_gfx_set(&st, 0, sizeof st);
     file = fire_fs_open(e->path, 0, 0, &st);
     if (!file) return;
-    if (fread(head, 1, 12, file) == 12 && fire_gfx_rd32(head) == 0x74746366u) {   /* a collection: its first font */
-        uint8_t* off = fire_gfx_readAt(file, 12, 4);
+    if (fread(head, 1, 12, file) == 12 && fire_gfx_rd32(head) == 0x74746366u) {   /* a collection: the directory of the face */
+        uint8_t* off = fire_gfx_readAt(file, 12 + 4 * e->face, 4);
+        faces = fire_gfx_rd32(head + 8);
         if (off) { base = fire_gfx_rd32(off); fire_gfx_free(off); }
         if (!fire_fs_seek(file, (int64_t)base, SEEK_SET) || fread(head, 1, 12, file) != 12) { fclose(file); return; }
     }
     numTables = fire_gfx_rd16(head + 4);
-    if (fire_gfx_rd32(head) == 0x00010000u || fire_gfx_rd32(head) == 0x74727565u) dir = fire_gfx_readAt(file, base + 12, numTables * 16);
+    if (fire_gfx_rd32(head) == 0x00010000u || fire_gfx_rd32(head) == 0x74727565u || fire_gfx_rd32(head) == 0x4F54544Fu) dir = fire_gfx_readAt(file, base + 12, numTables * 16);
     if (dir != NULL) {
         for (i = 0; i < numTables; i++) {
             uint32_t tag = fire_gfx_rd32(dir + i * 16), off = fire_gfx_rd32(dir + i * 16 + 8), len = fire_gfx_rd32(dir + i * 16 + 12);
             if (tag == 0x636D6170u) { cmapOff = off; cmapLen = len; }          /* cmap */
             else if (tag == 0x6E616D65u) { nameOff = off; nameLen = len; }    /* name */
-            else if (tag == 0x676C7966u) outlines = 1;                         /* glyf */
+            else if (tag == 0x676C7966u || tag == 0x43464620u) outlines = 1;   /* glyf, 'CFF ' */
         }
         fire_gfx_free(dir);
     }
@@ -832,11 +838,23 @@ static void fire_gfx_probeSystemFont(FireGfxSystemFont* e) {
         }
     }
     fclose(file);
+    if (e->face == 0 && faces > 1) {
+        uint32_t k;
+        for (k = 1; k < faces && k < 16; k++) {
+            FireGfxSystemFont more;
+            if (!fire_gfx_grow((void**)&s->entries, &s->cap, s->count, sizeof(FireGfxSystemFont))) break;
+            e = &s->entries[index];   /* (the array may have moved) */
+            more = *e;
+            more.path = fire_gfx_strdup(e->path); more.key = e->key ? fire_gfx_strdup(e->key) : NULL;
+            more.familyKey = NULL; more.fullKey = NULL; more.namesRead = 0; more.probed = 0; more.fontId = 0; more.pages = NULL; more.face = k;
+            if (more.path == NULL) { fire_gfx_free(more.key); break; }
+            s->entries[s->count++] = more;
+        }
+    }
 }
 
 static fire_gfx_int fire_gfx_hasPage(const uint8_t* pages, uint32_t cp) { uint32_t p = cp >> 8; return pages != NULL && p < FIRE_GFX_PAGES && (pages[p >> 3] >> (p & 7)) & 1; }
 
-static fire_gfx_int fire_gfx_fontTableLoad(FireGfxFontTable* t, const uint8_t* data, fire_gfx_size size);
 
 /* The font of a system font entry (loaded now if it was not; -1 if it cannot be). */
 static fire_gfx_int fire_gfx_systemFontId(FireGfxFontTable* t, FireGfxSystemFont* e) {
@@ -845,7 +863,7 @@ static fire_gfx_int fire_gfx_systemFontId(FireGfxFontTable* t, FireGfxSystemFont
     if (e->fontId != 0) return e->fontId;
     e->fontId = -1;
     if (fire_gfx_readFile(e->path, &bytes, &size)) {
-        fire_gfx_int id = fire_gfx_fontTableLoad(t, bytes, size);
+        fire_gfx_int id = fire_gfx_fontTableLoadFace(t, bytes, size, e->face);
         fire_gfx_free(bytes);
         if (id > 0) { e->fontId = id; t->fonts[(fire_gfx_size)id]->added = 2; }
     }
@@ -860,7 +878,7 @@ static fire_gfx_int fire_gfx_fontHas(FireGfxFontTable* t, fire_gfx_int id, uint3
 static void fire_gfx_probeAll(FireGfxFontTable* t) {
     fire_gfx_size i;
     fire_gfx_systemFontsScan(&t->system);
-    for (i = 0; i < t->system.count; i++) if (!t->system.entries[i].probed) fire_gfx_probeSystemFont(&t->system.entries[i]);
+    for (i = 0; i < t->system.count; i++) if (!t->system.entries[i].probed) fire_gfx_probeSystemFont(&t->system, i);
 }
 
 /* A name of the chain: the font with this name that has `cp` - a font of the program by that name, else a system font (by file name, full name, family name). */
@@ -1062,12 +1080,13 @@ static void fire_gfx_shapeRun(FireGfxTextRun* run, const uint32_t* cps, fire_gfx
             while (k < b->n && b->g[k].glyphClass == FIRE_OTL_MARKCLASS) k++;
             if (k < b->n) b->g[i].xAdvance += fire_gfx_fontKernUnits(f, b->g[i].glyph, b->g[k].glyph);
         }
-    /* marks: attached ones have no advance; a combining diacritic the font does not position goes centred over the glyph before it (above a capital: higher) */
+    /* marks: attached ones have no advance; a combining diacritic the font does not position (or gives an advance) goes centred over the glyph before it (above a
+     * capital: higher) */
     for (i = 0; i < b->n; i++) {
         FireOtlGlyph* g = &b->g[i];
         fire_gfx_int j, mb[4], bb[4];
         if (g->attach >= 0) { g->xAdvance = 0; continue; }
-        if (g->glyphClass != FIRE_OTL_MARKCLASS || !fire_uni_isDiacritic(g->cp) || (positioned & 1)) continue;
+        if (!fire_uni_isDiacritic(g->cp)) continue;
         for (j = (fire_gfx_int)i - 1; j >= 0 && b->g[j].glyphClass == FIRE_OTL_MARKCLASS; j--) {}
         if (j < 0 || !fire_ttf_glyphBox(ttf, g->glyph, mb) || !fire_ttf_glyphBox(ttf, b->g[j].glyph, bb)) continue;
         g->attach = j;

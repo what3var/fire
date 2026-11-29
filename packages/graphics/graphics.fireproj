@@ -16,6 +16,7 @@
       "native/fire_gfx_mem.h",
       "native/fire_gfx.h",
       "native/fire_gfx_ttf.h",
+      "native/fire_gfx_cff.h",
       "native/fire_gfx_hint.h",
       "native/fire_gfx_unicode.h",
       "native/fire_gfx_otl.h",

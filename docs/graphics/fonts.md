@@ -3,7 +3,8 @@
 `Renderer.DrawText` draws text with the **console font** of the renderer (the built-in 8x14 bitmap font, or 8x8) unless it is told another font. A font can be
 
 - one of the two **built-in bitmap fonts**: `"8x14"` (also written `"14x8"`) and `"8x8"` - fixed size, the size argument is ignored,
-- a **TrueType font** (`.ttf`, a collection `.ttc` - its first font -, outlines in the `glyf` format; OpenType fonts with PostScript outlines are not read): any size
+- a **TrueType or OpenType font** (`.ttf`, `.otf`, a collection `.ttc`; outlines in the `glyf` format or PostScript outlines - `CFF`, name-keyed and CID-keyed
+  like Noto Sans CJK, `fire_gfx_cff.h`; not `CFF2`): any size
   in pixels, anti-aliased with gamma-correct blending, lightly hinted, at sub-pixel positions, kerned and shaped (ligatures, combining marks, Arabic joining,
   right-to-left text), with **fallback fonts** for what it lacks (see [Text quality](#text-quality) and [Shaping](#shaping-fallback-fonts-bidi)). The outlines
   are rasterised by a port of [libschrift](https://github.com/tomolt/libschrift) 0.10.2 (ISC license, `packages/graphics/native/LICENSE-libschrift.md`) to C
@@ -114,7 +115,7 @@ A line is laid out in these steps (`fire_gfx_text.h`, `fire_gfx_otl.h`, `fire_gf
    GSUB - `ccmp`, `locl`, the Arabic forms `isol`/`fina`/`medi`/`init` from the joining types of the characters, `rlig`, and (with `TextLigatures`) `liga`, `clig`,
    `calt` (lookup types single, multiple, ligature, context and chaining context with nested lookups, extension; the lookup flags and mark filtering sets);
    GPOS - `kern` (single and pair adjustment), `mark`/`mkmk` (mark-to-base, mark-to-ligature, mark-to-mark). A font without GPOS kerning uses its `kern` table;
-   a combining diacritic the font does not position goes centred over the glyph before it (higher over a capital).
+   a combining diacritic the font does not attach goes centred over the glyph before it (higher over a capital).
 4. The glyphs are placed in visual order; marks on the glyphs they are attached to.
 
 Not done: the shaping engines that reorder (Indic scripts, Khmer, Myanmar), cursive attachment, contextual positioning, vertical text, explicit embeddings and
@@ -149,10 +150,10 @@ caret and under the mouse, and steps by grapheme clusters. `Element.Ligatures` t
 
 ## Limits
 
-- OpenType fonts with PostScript outlines (`CFF`, `.otf` like Noto Sans CJK, Source Han, Cantarell, Inter) are not read - for fallback the chain skips them;
-  of a collection (`.ttc`) only the first font is read. No bold/italic synthesis (pick the bold file instead: `Fonts.Get("DejaVu Sans Bold")`).
+- Variable fonts (`CFF2`, `gvar`) are drawn in their default instance at best (CFF2 not at all). `Fonts.Get` takes the first font of a collection (`.ttc`); the
+  fallback chain probes every font of it (up to 16) - "Noto Sans CJK SC" finds the Chinese face of `NotoSansCJK-Regular.ttc`. No bold/italic synthesis (pick the
+  bold file instead: `Fonts.Get("DejaVu Sans Bold")`).
 - A **family name** finds one file of the family, not necessarily the regular one: `Fonts.Get("Noto Sans")` can give *Noto Sans Bold*. Name the
   file when it matters (`Fonts.Get("NotoSans-Regular")`). The same applies to the font of the system theme (KDE's default "Noto Sans").
-- GNOME's default font Cantarell is an OpenType font with CFF outlines and is not read - the UI then takes the next font of its list.
 - One line, laid out as above: no line breaking by the library, no reordering scripts (Indic), no explicit bidi embeddings.
 - The console font stays CP437 (characters above 255 show as `?`); fallback is for TrueType fonts.

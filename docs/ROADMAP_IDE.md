@@ -135,8 +135,8 @@ so schnell wie die VM. Das native Programm des Tests ist 3,5 MB groß und baute 
 11. Beobachter für Dateien (`filesystem`: inotify, ReadDirectoryChangesW, FSEvents; bis dahin Abfragen in Abständen).
 12. Gemeinsamer Speicher für die Host-Seite der Anzeige eines Programms (`HostDisplayFile`: eine Datei, die beide abbilden) - fire kann keine Datei
     abbilden; ein kleines Package in C.
-13. Schrift: ~~Hinting, Gamma, Ersatzschriften, Shaping (GSUB/GPOS), Bidi~~ - erledigt in F0 Spur 5 (oben); offen sind CFF-Schriften, indisches Shaping,
-    explizite Bidi-Einbettungen, farbige Emoji.
+13. Schrift: ~~Hinting, Gamma, Ersatzschriften, Shaping (GSUB/GPOS), Bidi, CFF~~ - erledigt in F0 Spur 5 (oben); offen sind indisches Shaping,
+    explizite Bidi-Einbettungen, farbige Emoji, variable Schriften.
 14. Dialoge des Betriebssystems (optional; `dialogs` zeichnet eigene).
 15. Git: libgit2 kommt heute mit spark; in fire entweder der Prozess `git` oder libgit2 als C-Natives eines Packages ([Entscheidung](#offene-entscheidungen) E9).
 16. Bilder: `graphics` liest PNG/BMP/GIF und schreibt PNG; der Pixel-Editor schreibt auch BMP und GIF (`fire.Imaging/ImageEncoder`) - die Encoder fehlen.
@@ -439,7 +439,8 @@ Stück des Rechtecks. Neu `SelectRows(row0, x0, row1, x1)`; `SelectColumn(line0,
 * **Rückfallschriften**: `Fonts.SetFallback(names, system, enabled)`; Vorgabe Segoe UI, Noto Sans, DejaVu Sans, ..., Microsoft YaHei, PingFang SC, Noto Sans
   CJK SC, WenQuanYi, ..., Segoe UI Symbol, Noto Emoji, Symbola ..., dann die Schriften des Programms, dann jede Systemschrift mit dem Zeichen. Die Systemschriften
   werden einmal **angetastet** (nur Verzeichnis, `cmap` - welche 256er-Seiten - und `name` je Datei), geladen wird nur die Antwort; gemerkt je Codepunkt.
-  Dazu **`.ttc`** (die erste Schrift; WenQuanYi), Emoji einfarbig aus Schriften mit Umrissen. `Font.FontFor(text)` sagt, welche Schrift zeichnet.
+  Dazu **`.ttc`** (für den Rückfall jede Schrift der Sammlung: "Noto Sans CJK SC" aus `NotoSansCJK-Regular.ttc`) und **CFF-Umrisse** (`.otf`, auch
+  CID-keyed wie Noto Sans CJK; `fire_gfx_cff.h`), Emoji einfarbig aus Schriften mit Umrissen. `Font.FontFor(text)` sagt, welche Schrift zeichnet.
 * **Graphem-Cluster** (UAX #29: Marken, Surrogate, ZWJ-Sequenzen, Hautfarben, Flaggen, Hangul, CR LF): `Graphemes.Next/Previous`; `TextBox`, `TextArea` und
   `CodeEditor` gehen und löschen damit.
 * **Glyphen-Cache** je Schrift nach Glyphe, Größe, Subpixel-Phase, Hinting, LCD/BGR: 4096 Plätze (drei Viertel genutzt), 3 MB Bilder je Schrift (ESP32:
@@ -449,8 +450,8 @@ Stück des Rechtecks. Neu `SelectRows(row0, x0, row1, x1)`; `SelectColumn(line0,
 
   | | VM vorher | VM jetzt | nativ vorher | nativ jetzt |
   |---|---|---|---|---|
-  | Seite zeichnen | 1,12 ms | @VMDRAW@ | 0,97 ms | @NDRAW@ |
-  | Seite messen | 0,17 ms | @VMMEAS@ | 0,14 ms | @NMEAS@ |
+  | Seite zeichnen | 1,12 ms | 1,07 ms | 1,00 ms | 1,02 ms |
+  | Seite messen | 0,17 ms | 0,16 ms | 0,14 ms | 0,13 ms |
 
 * **Tests**: `forge test packages/graphics/graphics.fireproj` (VM und nativ, 12 Tests): Kerning, Ligatur an/aus, Marken, Rückfall, Bidi, Cluster; Bilder
   `text-sizes`, `text-options` (jede Option einzeln, alle, LCD), `text-mixed` (Marken, CJK-Rückfall, Hebräisch) mit den synthetischen Schriften
@@ -458,8 +459,7 @@ Stück des Rechtecks. Neu `SelectRows(row0, x0, row1, x1)`; `SelectColumn(line0,
   `testing/text_tests.fire` (Cursor nach Clustern in TextBox/TextArea/CodeEditor, Ligaturen aus im Editor, Bild `ttf-controls`). Die Referenzbilder von
   `ui`, `ui.docking` und `ui.code` ändern sich nicht: sie zeichnen mit der Konsolenschrift (Bitmap). Der Fall 4780 (TrueType) hat neue Prüfsummen.
 
-**Offen / später** (Tabelle "Fest eingeplant, später"): OpenType mit CFF-Umrissen (Noto Sans CJK, Source Han, Cantarell, Inter - bis dahin überspringt
-der Rückfall sie), Shaping mit Umordnung (indische Schriften, Khmer, Myanmar), explizite Bidi-Einbettungen und Isolates, farbige Emoji (COLR/CBDT),
+**Offen / später** (Tabelle "Fest eingeplant, später"): variable Schriften (CFF2, gvar), Shaping mit Umordnung (indische Schriften, Khmer, Myanmar), explizite Bidi-Einbettungen und Isolates, farbige Emoji (COLR/CBDT),
 Klicks mitten in eine Ligatur (der Cursor steht davor oder danach). `packages/forge/native/libforge.c` (aus `native/forge` erzeugt) kennt die sechs neuen
 Natives von graphics erst nach dem nächsten Erzeugen.
 
@@ -617,8 +617,8 @@ Konfliktstellen, die einer allein hält: `spark.api` (eine Spur, Änderungen üb
 
 * **Textbearbeitung in fire**: der Puffer muss Tastendrücke in großen Dateien unter einer Bildzeit halten; der Lexer je Zeile, die Farbspannen und das
   Zeichnen dürfen keine Objekte je Zeichen anlegen. Gemessen ist nur `TextArea` (oben) - die Spur 1 misst ab dem ersten Tag.
-* **Schrift**: seit F0 Spur 5 gehintet, gamma-korrekt, mit Shaping, Bidi und Rückfallschriften; es fehlen CFF-Schriften (Noto Sans CJK - unter Linux die
-  häufigste CJK-Schrift) und das Shaping indischer Schriften. Farbige Emoji fehlen.
+* **Schrift**: seit F0 Spur 5 gehintet, gamma-korrekt, mit Shaping, Bidi, Rückfallschriften und CFF; es fehlt das Shaping indischer Schriften, farbige
+  Emoji fehlen.
 * **IME** auf allen Plattformen: die Plattformschicht kann es, `ui` hat es nie benutzt; geprüft werden muss es mit echten Eingabemethoden (Windows IMM,
   ibus/fcitx unter X11 und Wayland, macOS) - nicht headless.
 * **Barrierefreiheit**: es gibt nichts; ein Bildschirmleser sieht spark-fire nicht. Das ist eine Verschlechterung gegenüber Avalonia (E12).
@@ -707,6 +707,5 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
 | Chinesisch (Übersetzung und Schriften) | F4 |
 | libgit2 als Alternative zum Prozess `git` | nach F6, nur bei Bedarf |
 | Neugliederung von Menüs und Symbolleisten (Vorgabe des Benutzers) | F1, sobald festgelegt |
-| Schrift: OpenType mit CFF-Umrissen (Noto Sans CJK, Source Han; Voraussetzung für Chinesisch unter Linux) | F2 |
 | Schrift: Shaping mit Umordnung (indische Schriften, Khmer, Myanmar), explizite Bidi-Einbettungen und Isolates | F4 (mit Chinesisch und der Übersetzung) |
-| Schrift: farbige Emoji (COLR, CBDT/sbix) | F5 |
+| Schrift: farbige Emoji (COLR, CBDT/sbix), variable Schriften (CFF2, gvar) | F5 |
