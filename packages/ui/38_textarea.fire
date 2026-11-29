@@ -744,8 +744,13 @@ namespace UI {
             this.showH = sh
             this.viewW = vw
             this.viewH = vh
-            // the size of the content changed (a line more, a wider one): the bars and what moved are repainted
-            if (contentH != this.vbar.extent || contentW != this.hbar.extent) { this.Invalidate() }
+            // the size of the content changed (a line more, a wider one): the thumbs of the bars are repainted (the rows that moved repaint themselves:
+            // Splice; bars that come or go change fields of the area, which repaints all of it)
+            var root2 = this.host
+            if (root2 != undefined) {
+                if (contentH != this.vbar.extent && sv) { root2.InvalidateRect(this.ax + 1 + vw, this.ay + 1, this.vbar.size, vh) }
+                if (contentW != this.hbar.extent && sh) { root2.InvalidateRect(this.ax + 1, this.ay + 1 + vh, vw, this.hbar.size) }
+            }
             this.vbar.extent = contentH
             this.vbar.viewport = vh
             this.hbar.extent = contentW
