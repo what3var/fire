@@ -1,0 +1,4 @@
+document: 2 blocks, heading help, base docs, padding 8
+width 240, text: Help|See the docs.|
+link docs.md from True
+preview: child.fire a b, running False, auto False

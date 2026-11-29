@@ -1,0 +1,83 @@
+// Generated from Help.fxml - do not edit, change the markup. Derive from the class and override the methods named in on...="...":
+//     class Help : HelpBase { override undefined Save(any sender) { ... } }
+#import "ui"
+#import "markdown"
+#import "ui.host"
+
+class HelpBase {
+    Framebuffer framebuffer
+    Window window
+    UI.Root UIRoot
+    Markdown.MarkdownView doc
+    UI.Host.HostView preview
+
+    construct() {
+        this.framebuffer = new Framebuffer(480, 320)
+        this.window = new Window(this.framebuffer, "Help")
+        this.UIRoot = new UI.Root(this.framebuffer, this.window)
+        var e0 = new UI.DockPanel(0, 0, -1, -1)
+        var e1 = new Markdown.MarkdownView("", 0, 0, -1, -1)
+        e1.Dock = UI.Dock.Left
+        e1.Width = 240
+        e1.Text = "# Help\n\nSee [the docs](docs.md)."
+        e1.BasePath = "docs"
+        e1.Padding = 8
+        e1.HighlightCode = true
+        e1.OnLink = func (string url) on this => { Follow(this.doc, url) }
+        e0.Add(e1)
+        this.doc = e1
+        var e2 = new UI.Host.HostView(0, 0, -1, -1)
+        e2.Program = "child.fire"
+        e2.Arguments = "a b"
+        e2.AutoStart = false
+        e2.OnExited = func (int code) on this => { Done(this.preview, code) }
+        e2.OnMessage = func (string line) on this => { Said(this.preview, line) }
+        e0.Add(e2)
+        this.preview = e2
+        this.UIRoot.Add(e0)
+        this.UIRoot.onTick = func () on this => { this.OnTick() }
+    }
+
+    // the handler of an event in the markup - override it in the derived class
+    undefined Follow(any sender, string url) { }
+    // the handler of an event in the markup - override it in the derived class
+    undefined Done(any sender, int code) { }
+    // the handler of an event in the markup - override it in the derived class
+    undefined Said(any sender, string line) { }
+
+    // called once per cycle of this window (in Run(), also when it is attached to another window) - override it for a loop of your own
+    undefined OnTick() { }
+
+    // the start of the program: shows the window and runs its window manager on this thread until the windows are closed (if nobody runs it yet, else it is only shown); with `other` (another window of the markup, or a UI.Root) that window is opened as well
+    undefined Run(any other = undefined) {
+        if (other != undefined) { this.Open(other) }
+        this.UIRoot.Run()
+    }
+
+    // shows the window on its window manager (started with a thread of its own if nobody runs it yet), the events are handled at the program's safe points (and at its end); `modal`: returns when the window is closed, the other windows take no input meanwhile
+    undefined Show(bool modal = false) { this.UIRoot.Show(modal) }
+
+    // opens another window (another object of a window of the markup, or a UI.Root): this window's Run/Tick works it off from now on until its window is closed
+    undefined Open(any other) {
+        any root = other
+        if (!(other is of UI.Root)) {
+            root = other.UIRoot
+            other.TakeTo(this)
+        }
+        this.UIRoot.Attach(root)
+    }
+}
+
+class Help : HelpBase {
+    List<string> said
+    construct() : base() { this.said = new List<string>() }
+    override undefined Follow(any sender, string url) { print("link " + url + " from " + (sender == this.doc)) }
+    override undefined Done(any sender, int code) { print("ended " + code) }
+}
+
+var w = new Help()
+w.UIRoot.Draw()
+print("document: " + w.doc.Document.Count + " blocks, heading " + w.doc.Document.Children[0].Anchor() + ", base " + w.doc.BasePath + ", padding " + w.doc.Padding)
+print("width " + w.doc.actualWidth + ", text: " + w.doc.PlainText.Replace("\n", "|"))
+w.doc.FollowLink("docs.md")
+print("preview: " + w.preview.Program + " " + w.preview.Arguments + ", running " + w.preview.IsRunning + ", auto " + w.preview.AutoStart)
