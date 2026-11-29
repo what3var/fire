@@ -1,0 +1,88 @@
+namespace UI.Docking {
+    // A document in a DocumentArea: a tab with a title, a close button and the dot of unsaved changes (`IsDirty`), the path of its file (`Path`, shown as the
+    // tooltip of its tab) and the element that shows it (`Content`).
+    class Document : UI.TabItem {
+        string Path = ""
+
+        construct(string title = "", UI.Element content = undefined, string path = "") : base(title, content) {
+            this.CanClose = true
+            this.Path = path
+            this.ToolTip = path
+        }
+    }
+
+    // The documents in the centre of a DockManager (DockManager.Documents()): a TabControl made for editors - every tab can be closed (x, middle button,
+    // Ctrl+W / Ctrl+F4), shows the dot of unsaved changes, is dragged to another place, and the ones that do not fit are in the menu at the right end;
+    // Ctrl+Tab / Ctrl+Shift+Tab go through the documents. The hooks of TabControl: OnSelect (another document is active), OnClosing (lambda<UI.TabItem> -> bool:
+    // a document with changes asks whether to save; false keeps it), OnClosed, OnReorder. An empty area shows `EmptyText`.
+    class DocumentArea : UI.TabControl {
+        string EmptyText = ""
+
+        construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
+            this.ShowBorder = false
+        }
+
+        override string StyleKey() { return "DocumentArea" }
+
+        // Opens a document as the last tab and makes it the active one; it belongs to the area.
+        UI.Docking.Document Open(UI.Docking.Document document) {
+            this.Add(document)
+            this.Select(this.IndexOf(document))
+            return document
+        }
+
+        // A new document with this title, content and path.
+        UI.Docking.Document OpenNew(string title, UI.Element content, string path = "") {
+            var document = new UI.Docking.Document(title, content, path)
+            return this.Open(document)
+        }
+
+        // The open document of the file (undefined: none) - to activate it instead of opening it twice.
+        UI.Docking.Document Find(string path) {
+            for (var i = 0; i < this.tabs.Count; i = i + 1) {
+                any tab = this.tabs[i]
+                if (tab is of UI.Docking.Document && tab.Path == path) { return tab }
+            }
+            return undefined
+        }
+
+        // The active document (undefined: none or a page that is no Document).
+        UI.Docking.Document ActiveDocument {
+            get {
+                any tab = this.SelectedTab
+                if (tab != undefined && tab is of UI.Docking.Document) { return tab }
+                return undefined
+            }
+        }
+
+        // Activates the document (it must be open here).
+        undefined Activate(UI.TabItem document) { this.Select(this.IndexOf(document)) }
+
+        // The documents with unsaved changes.
+        List DirtyDocuments() {
+            var list = new List()
+            for (var i = 0; i < this.tabs.Count; i = i + 1) {
+                if (this.tabs[i].IsDirty) { list.Add(this.tabs[i]) }
+            }
+            return list
+        }
+
+        // Closes all documents as their close buttons do (OnClosing may keep some); true if none is left.
+        bool CloseAll() {
+            var i = this.tabs.Count - 1
+            while (i >= 0) {
+                if (i < this.tabs.Count) { this.Close(i) }
+                i = i - 1
+            }
+            return this.tabs.Count == 0
+        }
+
+        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            base.Draw(root, ax, ay)
+            if (this.tabs.Count == 0 && this.EmptyText != "" && root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
+                var w = this.TextWidth(root, this.EmptyText)
+                this.DrawString(root, ax + (this.actualWidth - w) / 2, ay + this.actualHeight / 2, this.EmptyText, root.theme.textDisabled)
+            }
+        }
+    }
+}

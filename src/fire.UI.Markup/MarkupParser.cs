@@ -382,9 +382,11 @@ namespace fire.UI.Markup
                     $"Unknown element '{node.Name.LocalName}' (known: {string.Join(", ", MarkupSchema.Elements.Where(e => !e.IsPart).Select(e => e.Tag))})."));
                 return;
             }
-            if (def.IsPart && (parent == null || !def.PartOf.Contains(parent.Tag)))
+            if (def.IsPart && (parent == null || !(def.PartOf.Contains(parent.Tag) || (def.PartOf.Contains(MarkupSchema.AnyElement) && !parent.IsPart))))
             {
-                errors.Add(new MarkupDiagnostic(Line(node), $"'{def.Tag}' can only be inside {string.Join(" or ", def.PartOf.Select(t => "'" + t + "'"))}."));
+                errors.Add(new MarkupDiagnostic(Line(node), def.PartOf.Contains(MarkupSchema.AnyElement)
+                    ? $"'{def.Tag}' can only be inside an element of the interface."
+                    : $"'{def.Tag}' can only be inside {string.Join(" or ", def.PartOf.Select(t => "'" + t + "'"))}."));
                 return;
             }
             if (!def.IsPart && parent is { Children: ChildMode.Parts })
@@ -452,12 +454,18 @@ namespace fire.UI.Markup
 
             foreach (var child in node.Elements())
             {
+                // (the context menu may stand in any element, whatever it contains otherwise)
+                if (MarkupSchema.IsContextMenu(child.Name.LocalName) && !def.IsPart)
+                {
+                    ReadElement(child, element.Children, errors, def);
+                    continue;
+                }
                 if (def.Children == ChildMode.None)
                 {
                     errors.Add(new MarkupDiagnostic(Line(child), $"'{def.Tag}' cannot contain elements."));
                     continue;
                 }
-                if (def.Children == ChildMode.Single && element.Children.Count >= 1)
+                if (def.Children == ChildMode.Single && element.Children.Count(c => !MarkupSchema.IsContextMenu(c.Tag)) >= 1)
                 {
                     errors.Add(new MarkupDiagnostic(Line(child), $"'{def.Tag}' contains only one element."));
                     continue;

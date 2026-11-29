@@ -241,3 +241,14 @@ A `ResourceDictionary` owns its values and styles; `Merge(other)` takes over the
 where the accent is light (yellow, orange, light green) - by the WCAG contrast ratio (`UI.Theme.Contrast(a, b)`, `UI.Theme.Luminance(rgb)`); a third argument
 `theme.SetColors(dark, accent, 0x202020)` gives it yourself. A change of the theme repaints everything. Usually you do not touch it: the root follows the system
 ([dark mode, accent, font](windows.md#the-look-of-the-system)).
+
+### The look of spark
+
+`UI.SparkTheme.Apply(root, dark = true, acrylic = true)` gives a root the colours of spark, the IDE of fire (taken from the C# spark:
+`src/fire.Editor/Theme/EditorTheme.cs`, `App/App.axaml`, `MainWindow/MainWindow.axaml`): the accent `#B70052`, the shell `#1B181E` (`back`, `menuBack`), the panels and
+editors `#242028` (`panel`, `inputBack`, `scrollTrack`), header bands `#2B2631` (`face`), the hover `#38323F`, the frames `#3C3544`, the text `#F4F0F2`, dimmed text
+`#7E7388`, the scroll thumb `#4A4252`; pressed faces and selected rows are the accent over the panel (35 % and 45 %). spark has only a dark look - `dark: false` gives
+the light look of `ui` with spark's accent. With `acrylic` the window gets `Backdrop.Acrylic`: where the desktop gives it, the shell colour is translucent over the
+blurred desktop (`root.BackdropShown()`; the dock manager and the band of tabs leave their background out then), panels and editors stay opaque. The other colours of
+spark are there for programs: `UI.SparkTheme.AccentText()` (`#FF479A`), `TextDim()`, `LineNumber()`, `HeaderText()`, `RowHover()`, `RowPressed()`, `Separator()`,
+the fire colours `Magenta()`, `Purple()`, `WineRed()`, `Orange()`, `Yellow()`, `Comment()`, and `Error()`, `Warning()`, `AcrylicTint()`.

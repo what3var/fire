@@ -27,8 +27,8 @@ class PanelTests {
         var a = panel.Add(new UI.Docking.ToolStrip("A"), 0, 50)
         var b = panel.Add(new UI.Docking.ToolStrip("B"), 0, 10)
         var row = panel.RowStrips(0)
-        Testing.Assert.AreEqual("B", row[0].text)
-        Testing.Assert.AreEqual("A", row[1].text)
+        Testing.Assert.AreEqual("B", row[0].Text)
+        Testing.Assert.AreEqual("A", row[1].Text)
         Testing.Assert.IsFalse(a.Horizontal)
         Testing.Assert.IsFalse(panel.Horizontal())
     }

@@ -88,7 +88,7 @@ static const FmPropDef fmCommon[] = {
     FM_PE("VerticalAlign", "UI.VAlign", fmChoicesVAlign),
     FM_P("MinWidth", PK_Int), FM_P("MinHeight", PK_Int), FM_P("MaxWidth", PK_Int), FM_P("MaxHeight", PK_Int),
     FM_P("Background", PK_Color), FM_P("Foreground", PK_Color), FM_P("Pen", PK_Pen),
-    FM_P("Font", PK_Text), FM_P("FontSize", PK_Int),
+    FM_P("Font", PK_Text), FM_P("FontSize", PK_Int), FM_P("ToolTip", PK_Text),
     FM_P("Style", PK_StyleRef), FM_P("Template", PK_TemplateRef),
     FM_PF("Grid.Row", PK_Int, "GridRow"), FM_PF("Grid.Column", PK_Int, "GridColumn"),
     FM_PF("Grid.RowSpan", PK_Int, "GridRowSpan"), FM_PF("Grid.ColumnSpan", PK_Int, "GridColumnSpan"),
@@ -172,7 +172,9 @@ static const char* const fmPartOfSuggestion[] = { "AutoSuggestBox", NULL };
 static const char* const fmPartOfColumn[] = { "ListView", NULL };
 static const char* const fmPartOfTreeNode[] = { "TreeView", "TreeNode", NULL };
 static const char* const fmPartOfMenu[] = { "MenuBar", NULL };
-static const char* const fmPartOfMenuItem[] = { "Menu", "MenuItem", NULL };
+static const char* const fmPartOfMenuItem[] = { "Menu", "MenuItem", "ContextMenu", NULL };
+/* "*": a part of any element that is no part itself (the context menu of an element) */
+static const char* const fmPartOfAny[] = { "*", NULL };
 static const char* const fmAddCallsTreeNode[] = { "TreeView", "{p}.AddNode({e})", "TreeNode", "{p}.Add({e})", NULL };
 
 /* one element of the table: Define (the common properties, then the own ones) or an ElementDef of its own (a part: only its own) */
@@ -236,7 +238,10 @@ static const FmElementSpec fmElementSpecs[] = {
     { "Menu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, FM_OWN(fmMenuOwn), {0}, NULL, NULL, fmPartsMenu, fmPartOfMenu, NULL },
     { "MenuItem", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, FM_OWN(fmMenuItemOwn), { &fmEvOnClick }, NULL, NULL, fmPartsMenu, fmPartOfMenuItem, NULL },
     { "MenuSeparator", "", CM_None, "", false, NULL, 0, {0}, "{p}.Add(UI.MenuItem.Separator())", NULL, NULL, fmPartOfMenuItem, NULL },
+    { "ContextMenu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, NULL, 0, {0}, "{p}.SetContextMenu({e})", NULL, fmPartsMenu, fmPartOfAny, NULL },
 };
+/* the context menu may stand in any element, whatever it contains otherwise */
+static bool fmIsContextMenuTag(const char* tag) { return tag && fmIEq(tag, "ContextMenu"); }
 
 /* what the context keeps of the schema (made on first use) */
 typedef struct FmSchema {

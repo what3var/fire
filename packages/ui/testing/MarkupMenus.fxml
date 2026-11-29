@@ -1,0 +1,19 @@
+<Window Class="MarkupMenus" Title="Menus" Width="200" Height="120">
+  <StackPanel Width="200" Height="120">
+    <Button Name="save" Text="Save" ToolTip="Saves the file" OnClick="Save">
+      <ContextMenu>
+        <MenuItem Header="Save as..." OnClick="SaveAs"/>
+        <MenuSeparator/>
+        <MenuItem Header="More">
+          <MenuItem Header="Deep" OnClick="Deep"/>
+        </MenuItem>
+      </ContextMenu>
+    </Button>
+    <Border Name="frame" ToolTip="A frame">
+      <ContextMenu>
+        <MenuItem Header="Frame item"/>
+      </ContextMenu>
+      <Label Text="inside"/>
+    </Border>
+  </StackPanel>
+</Window>

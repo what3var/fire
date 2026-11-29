@@ -78,13 +78,14 @@ properties by name) with it; a markup file imports `ui` itself.
 | [Layout and containers](containers.md) | measure and arrange, margins and alignment; `Panel`, `Canvas`, `StackPanel`, `DockPanel`, `WrapPanel`, `Grid`, `Border`, `ScrollViewer` |
 | [Controls](controls.md) | `Label`, `Button`, `CheckBox`, `RadioButtons`, `Slider`, `Stepper`, `TextBox`, `TextArea`, `AutoSuggestBox`, `ComboBox`, `Image`, `Separator` |
 | [Lists and trees](lists.md) | `ListBox`, `ListView`, `TreeView`, `CollectionView`, item templates |
+| [Tabs, splitters, property grids, tables](workbench.md) | `TabControl`, `SplitPanel`, `PropertyGrid`, `DataGrid`, `ProgressBar` |
 | [Menus, tool bars, popups](menus.md) | `MenuBar`, `MenuItem`, context menus, `ToolBar`, popups, tooltips |
 | [Shapes, images, drawing](shapes.md) | `Rectangle`, `Ellipse`, `Line`, `Path`, `Geometry`, `Icons`, `DrawingCanvas` |
 | [Styles, templates, binding](styling.md) | properties, `Style`, `Trigger`, `ControlTemplate`, `DataTemplate`, `Binding`, converters, resources, the theme |
 | [Input](input.md) | focus and keyboard, mouse, double clicks, touch, joystick, clipboard, drag & drop |
 | [Windows and appearance](windows.md) | `Run`/`Show`/`Tick`, a root without a window (a layer over a game), several windows, window size, system theme (scaling, dark mode, accent, font), corners, shadows, glass, window backdrops, the display backends |
 | [Common dialogs](dialogs.md) | open/save/folder dialogs, message boxes (`#import "dialogs"`) |
-| [Docking](docking.md) | dock manager, tool windows, tool strips, status bar (`#import "ui.docking"`) |
+| [Docking](docking.md) | dock manager, tool windows, tool strips, status bar, documents with tabs, floating windows of their own (`#import "ui.docking"`) |
 | [Markup](markup.md) | designing the interface in a `.fxml` file, the designer in spark |
 
 ## The root

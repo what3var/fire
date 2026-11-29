@@ -173,12 +173,16 @@ namespace fire.UI.Markup
                 else if (tag.Equals("ControlTemplate", StringComparison.OrdinalIgnoreCase)) names = new[] { new MarkupElementName("Trigger", "values while a condition holds") }.Concat(InterfaceElements());
                 else if (tag.Equals("DataTemplate", StringComparison.OrdinalIgnoreCase)) names = InterfaceElements();
                 else if (MarkupSchema.Find(tag) is { } def)
+                {
                     names = def.Children switch
                     {
                         ChildMode.Parts => def.PartTags.Select(p => new MarkupElementName(p, "part of " + def.Tag)),
                         ChildMode.Elements or ChildMode.Single => InterfaceElements(),
                         _ => Array.Empty<MarkupElementName>(),
                     };
+                    // the context menu goes into every element of the interface
+                    if (!def.IsPart) names = names.Concat(new[] { new MarkupElementName("ContextMenu", "the menu of a right click") });
+                }
                 else names = Array.Empty<MarkupElementName>();
             }
             return names.Select(n => new MarkupCompletionItem(n.Tag, MarkupCompletionKind.Element, n.Detail));

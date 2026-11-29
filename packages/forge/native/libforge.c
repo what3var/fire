@@ -53285,7 +53285,7 @@ static const FmPropDef fmCommon[] = {
     FM_PE("VerticalAlign", "UI.VAlign", fmChoicesVAlign),
     FM_P("MinWidth", PK_Int), FM_P("MinHeight", PK_Int), FM_P("MaxWidth", PK_Int), FM_P("MaxHeight", PK_Int),
     FM_P("Background", PK_Color), FM_P("Foreground", PK_Color), FM_P("Pen", PK_Pen),
-    FM_P("Font", PK_Text), FM_P("FontSize", PK_Int),
+    FM_P("Font", PK_Text), FM_P("FontSize", PK_Int), FM_P("ToolTip", PK_Text),
     FM_P("Style", PK_StyleRef), FM_P("Template", PK_TemplateRef),
     FM_PF("Grid.Row", PK_Int, "GridRow"), FM_PF("Grid.Column", PK_Int, "GridColumn"),
     FM_PF("Grid.RowSpan", PK_Int, "GridRowSpan"), FM_PF("Grid.ColumnSpan", PK_Int, "GridColumnSpan"),
@@ -53369,7 +53369,9 @@ static const char* const fmPartOfSuggestion[] = { "AutoSuggestBox", NULL };
 static const char* const fmPartOfColumn[] = { "ListView", NULL };
 static const char* const fmPartOfTreeNode[] = { "TreeView", "TreeNode", NULL };
 static const char* const fmPartOfMenu[] = { "MenuBar", NULL };
-static const char* const fmPartOfMenuItem[] = { "Menu", "MenuItem", NULL };
+static const char* const fmPartOfMenuItem[] = { "Menu", "MenuItem", "ContextMenu", NULL };
+/* "*": a part of any element that is no part itself (the context menu of an element) */
+static const char* const fmPartOfAny[] = { "*", NULL };
 static const char* const fmAddCallsTreeNode[] = { "TreeView", "{p}.AddNode({e})", "TreeNode", "{p}.Add({e})", NULL };
 
 /* one element of the table: Define (the common properties, then the own ones) or an ElementDef of its own (a part: only its own) */
@@ -53433,7 +53435,10 @@ static const FmElementSpec fmElementSpecs[] = {
     { "Menu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, FM_OWN(fmMenuOwn), {0}, NULL, NULL, fmPartsMenu, fmPartOfMenu, NULL },
     { "MenuItem", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, FM_OWN(fmMenuItemOwn), { &fmEvOnClick }, NULL, NULL, fmPartsMenu, fmPartOfMenuItem, NULL },
     { "MenuSeparator", "", CM_None, "", false, NULL, 0, {0}, "{p}.Add(UI.MenuItem.Separator())", NULL, NULL, fmPartOfMenuItem, NULL },
+    { "ContextMenu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, NULL, 0, {0}, "{p}.SetContextMenu({e})", NULL, fmPartsMenu, fmPartOfAny, NULL },
 };
+/* the context menu may stand in any element, whatever it contains otherwise */
+static bool fmIsContextMenuTag(const char* tag) { return tag && fmIEq(tag, "ContextMenu"); }
 
 /* what the context keeps of the schema (made on first use) */
 typedef struct FmSchema {
@@ -54756,6 +54761,13 @@ static int fmReadSize(FcCtx* c, const FcXAttr* attribute, int fallback, FcList* 
 
 static FmValue* fmReadValue(FcCtx* c, FmScope* scope, const char* raw, int line, FcList* errors);
 static bool fmIsTypeName(const char* text);
+/* the children of an element without its context menu */
+static int fmCountNotContextMenu(FcList* children) {
+    int i, n = 0;
+    for (i = 0; i < children->count; i++) if (!fmIsContextMenuTag(((FmElement*)children->items[i])->tag)) n++;
+    return n;
+}
+
 static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList* into, FcList* errors, const FmElementDef* parent);
 static void fmValidate(FcCtx* c, FmDocument* document);
 
@@ -55112,9 +55124,10 @@ static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList*
     }
     if (fmIsPart(def)) {
         bool inside = false;
-        if (parent) for (k = 0; def->partOf[k]; k++) if (strcmp(def->partOf[k], parent->tag) == 0) inside = true;
+        if (parent) for (k = 0; def->partOf[k]; k++) if (strcmp(def->partOf[k], parent->tag) == 0 || (strcmp(def->partOf[k], "*") == 0 && !fmIsPart(parent))) inside = true;
         if (!inside) {
-            fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside %s.", def->tag, fmJoinTags(c, def->partOf, " or "))));
+            if (strcmp(def->partOf[0], "*") == 0) fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside an element of the interface.", def->tag)));
+            else fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside %s.", def->tag, fmJoinTags(c, def->partOf, " or "))));
             return;
         }
     }
@@ -55200,11 +55213,12 @@ static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList*
     children = fmXElements(c, node);
     for (i = 0; i < children->count; i++) {
         const FcXNode* child = (const FcXNode*)children->items[i];
+        if (fmIsContextMenuTag(child->local) && !fmIsPart(def)) { fmReadElement(c, scope, child, element->children, errors, def); continue; }
         if (def->children == CM_None) {
             fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' cannot contain elements.", def->tag)));
             continue;
         }
-        if (def->children == CM_Single && element->children->count >= 1) {
+        if (def->children == CM_Single && fmCountNotContextMenu(element->children) >= 1) {
             fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' contains only one element.", def->tag)));
             continue;
         }
@@ -80518,6 +80532,7 @@ static FcList* smElementsIn(SmCtx* m, SmOpen* parent) {
     else if ((def = fmFindDef(m->sc, tag)) != NULL) {
         if (def->children == CM_Parts) { for (i = 0; def->partTags && def->partTags[i]; i++) fcListAdd(t, r, smItem(t, def->partTags[i], MK_ELEMENT, fcFmt(t, "part of %s", def->tag), 0, NULL)); }
         else if (def->children == CM_Elements || def->children == CM_Single) smInterfaceElements(m, r);
+        if (!fmIsPart(def)) fcListAdd(t, r, smItem(t, "ContextMenu", MK_ELEMENT, "the menu of a right click", 0, NULL));
     }
     return r;
 }
