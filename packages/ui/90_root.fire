@@ -129,6 +129,9 @@ namespace UI {
         // while arranging and drawing: write accesses to the fields of the elements are then no changes
         bool painting = false
         lambda<any, any, any, any> watcher
+        // the probe of the elements: it reports to the root the element belongs to now (Element.host) - an element can move to another root (a tool window
+        // into a window of its own)
+        lambda<any, any, any, any> elementWatcher
 
         // Touchscreen: the finger that guides the pointer (-1: none; a second finger next to it is ignored), where it touched down, where it was last, whether it is currently swiping (and which element is then moved)
         defined int touchFinger = -1
@@ -203,6 +206,13 @@ namespace UI {
                 }
                 this.Invalidate()
             }
+        }
+
+        // Does the desktop draw a material behind the window now (the background of the interface is translucent)? A container that only fills the
+        // background of the theme (a dock manager, the band of tabs) leaves it out then, so that the material shows.
+        bool BackdropShown() {
+            if (!this.BackdropWanted() || this.window == undefined) { return false }
+            return this.window.Backdrop != Backdrop.None
         }
 
         // Is the backdrop asked for given to the window? (Transparent always; the materials only with transparency.)
@@ -327,6 +337,7 @@ namespace UI {
             // Every change of a field of an element (and of the theme) is reported by a probe (see SPEC 8.14): the elements call Touched as soon as they are arranged for the first time (Watch)
             this.watcher = func (o, n, a, b) on this => { this.Touched(o) }
             Reflect.ProbeAll(this.theme, "changed", this.watcher)
+            this.elementWatcher = func (o, n, a, b) => { UI.Root.TouchedElement(o) }
             if (scaleOfSystem != 1.0) { this.ApplyScaling(scaleOfSystem, window != undefined) }
         }
 
@@ -393,11 +404,17 @@ namespace UI {
             if (o is of Element) { o.Invalidate() } else { this.fullRedraw = true }
         }
 
+        // A field of an element changed: the root it belongs to now hears of it.
+        static undefined TouchedElement(any o) {
+            any root = o.host
+            if (root != undefined) { root.Touched(o) }
+        }
+
         // Observes the fields of the element (once).
         undefined Watch(Element element) {
             if (element.watched) { return }
             element.watched = true
-            Reflect.ProbeAll(element, "changed", this.watcher)
+            Reflect.ProbeAll(element, "changed", this.elementWatcher)
         }
 
         // The area (x, y, w, h) must be repainted.
@@ -996,6 +1013,7 @@ namespace UI {
             }
             else if (type == 25) { this.KeyUp(e[1], e[3], e[2]) }
             else if (type == 3) { this.TextInput(e[1]) }
+            else if (type == 5) { this.TextEditing(e[1], e[2], e[3]) }
             else if (type == 16) { this.TouchDown(e[1], this.ToLogical(e[2]), this.ToLogical(e[3])) }
             else if (type == 17) { this.TouchMove(e[1], this.ToLogical(e[2]), this.ToLogical(e[3])) }
             else if (type == 18) { this.TouchUp(e[1], this.ToLogical(e[2]), this.ToLogical(e[3])) }
@@ -1827,10 +1845,17 @@ namespace UI {
             }
             var preview = this.onKeyPreview
             if (preview != undefined && preview(key, mod) == true) { return }
+            // the elements around the focus may take a short key first (Ctrl+Tab of a tab control) - not while a menu has the keys
+            Element around = this.focusElement
+            if (this.popups.Count > 0 && this.popups[this.popups.Count - 1].grabsKeys) { around = undefined }
+            while (around != undefined) {
+                if (around.Enabled && around.PreviewKey(this, key, mod)) { return }
+                around = around.parent
+            }
             if (key == UI.Keys.Tab()) {
                 // an element that takes Tab itself (a TextArea with AcceptsTab) gets it without Shift and Ctrl; those still move the focus
                 var holder = this.focusElement
-                if (holder != undefined && holder.Enabled && !UI.Keys.Shift(mod) && !UI.Keys.Shortcut(mod) && holder.TakesTab()) {
+                if (holder != undefined && holder.Enabled && (!UI.Keys.Shift(mod) || holder.TakesShiftTab()) && !UI.Keys.Shortcut(mod) && holder.TakesTab()) {
                     holder.KeyDown(this, key, mod)
                     return
                 }
@@ -1869,6 +1894,20 @@ namespace UI {
         undefined TextInput(string text) {
             var target = this.focusElement
             if (target != undefined && target.Enabled) { target.TextInput(this, text) }
+        }
+
+        // An input method composes text (EventType.TextEditing: the text, the cursor in it, the marked length; "" when the composition ended): to the element
+        // with the focus.
+        undefined TextEditing(string text, defined int cursor = 0, defined int length = 0) {
+            var target = this.focusElement
+            if (target != undefined && target.Enabled) { target.TextEditing(this, text, cursor, length) }
+        }
+
+        // Where the caret of the text field with the focus is (logical pixels): the window's input method shows its candidates there.
+        undefined SetTextInputArea(defined int x, defined int y, defined int width, defined int height) {
+            if (this.window == undefined) { return }
+            var s = this.scaling
+            this.window.SetTextInputArea(Math.Round(x * s)!int, Math.Round(y * s)!int, Math.Round(width * s)!int, Math.Round(height * s)!int)
         }
     }
 }

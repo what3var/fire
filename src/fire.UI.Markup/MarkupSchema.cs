@@ -117,11 +117,19 @@ namespace fire.UI.Markup
             new("Background", PropertyKind.Color), new("Foreground", PropertyKind.Color), new("Pen", PropertyKind.Pen),
             // the font of the text: a name for Fonts.Get ("" = that of the surrounding element) and the height of the letters in pixels (0 = that of the surrounding element)
             new("Font", PropertyKind.Text), new("FontSize", PropertyKind.Int),
+            // the text that appears when the pointer rests on the element
+            new("ToolTip", PropertyKind.Text),
             new("Style", PropertyKind.StyleRef), new("Template", PropertyKind.TemplateRef),
             // attached properties of the containers
             new("Grid.Row", PropertyKind.Int, "GridRow"), new("Grid.Column", PropertyKind.Int, "GridColumn"),
             new("Grid.RowSpan", PropertyKind.Int, "GridRowSpan"), new("Grid.ColumnSpan", PropertyKind.Int, "GridColumnSpan"),
             new PropertyDef("DockPanel.Dock", PropertyKind.Enum, "Dock") { EnumType = "UI.Dock", Choices = new[] { "Left", "Top", "Right", "Bottom" } },
+        };
+
+        /// <summary>The elements that come from a package of their own: the import the generated code needs for them (tag, import).</summary>
+        public static readonly IReadOnlyDictionary<string, string> ElementImports = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["CodeEditor"] = "ui.code",
         };
 
         /// <summary>The properties that a trigger can test besides the ones of an element: the state the library tracks.</summary>
@@ -263,6 +271,21 @@ namespace fire.UI.Markup
                     new EventDef("OnMouseUp", new[] { "x", "y", "button" }) { ArgTypes = new[] { "int", "int", "int" } },
                 }),
 
+            // the code editor of the package ui.code (generated code imports it, see ElementImports)
+            Define("CodeEditor", ChildMode.None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("Text", PropertyKind.Text), new("Language", PropertyKind.Text), new("ReadOnly", PropertyKind.Bool), new("ShowLineNumbers", PropertyKind.Bool),
+                new("ShowMarkers", PropertyKind.Bool), new("ShowFolding", PropertyKind.Bool), new("TabSize", PropertyKind.Int), new("InsertSpaces", PropertyKind.Bool),
+                new("AutoIndent", PropertyKind.Bool), new("AutoComplete", PropertyKind.Bool), new("HighlightCurrentLine", PropertyKind.Bool),
+                new("MatchBrackets", PropertyKind.Bool), new("HoverDelay", PropertyKind.Int),
+            },
+                new[]
+                {
+                    new EventDef("OnChange"), new EventDef("OnCaret"),
+                    new EventDef("OnCompletion", new[] { "offset" }) { ArgTypes = new[] { "int" } },
+                    new EventDef("OnHover", new[] { "offset", "line", "column" }) { ArgTypes = new[] { "int", "int", "int" } },
+                }) with { Class = "UI.Code.CodeEditor" },
+
             // ---- parts: what the containers above contain (no common properties, no style) ----
             new ElementDef("Item", "", ChildMode.None, "", new PropertyDef[] { new("Text", PropertyKind.Text) { Default = "\"\"" } }, Array.Empty<EventDef>())
             {
@@ -299,13 +322,24 @@ namespace fire.UI.Markup
                 new("Header", PropertyKind.Text), new("Shortcut", PropertyKind.Text), new("Checkable", PropertyKind.Bool), new("IsChecked", PropertyKind.Bool), new("Enabled", PropertyKind.Bool),
             }, new[] { new EventDef("OnClick") })
             {
-                PartOf = new[] { "Menu", "MenuItem" }, PartTags = new[] { "MenuItem", "MenuSeparator" },
+                PartOf = new[] { "Menu", "MenuItem", "ContextMenu" }, PartTags = new[] { "MenuItem", "MenuSeparator" },
             },
             new ElementDef("MenuSeparator", "", ChildMode.None, "", Array.Empty<PropertyDef>(), Array.Empty<EventDef>())
             {
-                PartOf = new[] { "Menu", "MenuItem" }, AddCall = "{p}.Add(UI.MenuItem.Separator())",
+                PartOf = new[] { "Menu", "MenuItem", "ContextMenu" }, AddCall = "{p}.Add(UI.MenuItem.Separator())",
+            },
+            // the context menu of an element (any element that is no part, whatever it contains otherwise): PartOf "*"
+            new ElementDef("ContextMenu", "UI.MenuItem", ChildMode.Parts, "new UI.MenuItem(\"\")", Array.Empty<PropertyDef>(), Array.Empty<EventDef>())
+            {
+                PartOf = new[] { AnyElement }, PartTags = new[] { "MenuItem", "MenuSeparator" }, AddCall = "{p}.SetContextMenu({e})",
             },
         };
+
+        /// <summary>PartOf of a part that may stand in any element that is no part itself (the context menu).</summary>
+        public const string AnyElement = "*";
+
+        /// <summary>Is the tag the context menu of an element?</summary>
+        public static bool IsContextMenu(string tag) => string.Equals(tag, "ContextMenu", StringComparison.OrdinalIgnoreCase);
 
         public static ElementDef? Find(string tag) =>
             Elements.FirstOrDefault(e => string.Equals(e.Tag, tag, StringComparison.OrdinalIgnoreCase));

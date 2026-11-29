@@ -475,11 +475,14 @@ namespace UI.Docking {
                 this.Invalidate()
                 return
             }
+            var own = this.manager.HostOf(this)
             if (part == 2) {
                 var tab = this.TabAt(root, px)
                 if (tab < 0) { return }
                 this.Select(tab)
                 this.FocusContent(root)
+                // (in a window of its own a tab does not leave by dragging)
+                if (own != undefined) { return }
                 this.pressedPart = 2
                 this.dragging = true
                 this.manager.PressPane(root, this, tab, px, py)
@@ -494,6 +497,11 @@ namespace UI.Docking {
                     return
                 }
                 this.lastClickCycle = root.cycles
+                // a window of its own: the desktop moves it
+                if (own != undefined) {
+                    if (own.root.window != undefined) { own.root.window.BeginMove() }
+                    return
+                }
                 this.pressedPart = 1
                 this.dragging = true
                 this.manager.PressPane(root, this, -1, px, py)
@@ -552,6 +560,8 @@ namespace UI.Docking {
         bool dragging = false
         bool closePressed = false
         bool closeHot = false
+        // the frame fills a window of its own (DockManager.SeparateWindows): the desktop resizes it, not its edges
+        bool ownWindow = false
 
         construct() : base(0, 0, 240, 180) { }
 
@@ -661,7 +671,7 @@ namespace UI.Docking {
         }
 
         defined int EdgesAt(defined int px, defined int py) {
-            if (this.HoldsStrip()) { return 0 }
+            if (this.HoldsStrip() || this.ownWindow) { return 0 }
             var grip = this.border + 2
             var edges = 0
             if (px < this.ax + grip) { edges = edges + 1 }
@@ -755,6 +765,20 @@ namespace UI.Docking {
         }
     }
 
+    // A floating pane in a window of its own (DockManager.SeparateWindows): the root of that window - with a Window when the manager's root has one, without
+    // when it has none (a root without a window: the tests drive it with Dispatch) -, the frame in it and the pane. `x`/`y` is where it is relative to the
+    // manager (a root with a window: the window is put there on the screen, and the desktop moves it from then on).
+    class FloatHost {
+        // (the framebuffer and the window belong to the host, the root refers to them - as in the classes of the markup)
+        Framebuffer framebuffer
+        Window window
+        UI.Root root
+        UI.Docking.FloatWindow frame
+        UI.Docking.DockPane pane
+        defined int x = 0
+        defined int y = 0
+    }
+
     // The dock manager: fills its space (by default the whole window) with toolstrip panels at the four edges (`topStrips`, ...), tool windows docked at the
     // edges in panes (with splitters between them and the centre), the main element in the centre (`SetContent`), floating tool windows and toolstrips above
     // it, and an optional status bar at the bottom (`SetStatusBar`). Tool windows and strips are dragged by their caption, tab, grip or title; while a tool window
@@ -783,6 +807,15 @@ namespace UI.Docking {
         defined int guideSize = 26
         // the element in the centre fills it: SetContent gives it no fixed size (width/height = -1)
         bool fillContent = true
+        // Floating panes in windows of their own (a second monitor), attached to the manager's root (UI.Root.Attach): a pane that is floated (its button, a
+        // double click, Float, AddFloating) or dragged out and let go where no guide takes it opens a window; the desktop moves and resizes it, its close
+        // button hides its tool windows, a double click on its caption or its dock button docks it again. Dragging such a window back onto the guides of
+        // the main window is not possible (the drag of the desktop does not tell the program where it is) - dock it with its button. Off (the default):
+        // floating panes stay inside the manager.
+        bool SeparateWindows = false
+        List hosts
+        // closed windows of their own: they go at the next cycle (a click in such a window may close it, and its root still handles that click)
+        List retired
         // the dock area (between the strip panels), the four edges (x, y, w, h each; w = 0: no pane there) and the centre, relative to the manager
         defined int areaX = 0
         defined int areaY = 0
@@ -831,6 +864,8 @@ namespace UI.Docking {
             this.hidden = new List()
             this.sparePanes = new List()
             this.spareFloats = new List()
+            this.hosts = new List()
+            this.retired = new List()
             this.sideRects = new int[16]
             this.topStrips = new UI.Docking.ToolStripPanel(UI.Dock.Top)
             this.bottomStrips = new UI.Docking.ToolStripPanel(UI.Dock.Bottom)
@@ -874,6 +909,16 @@ namespace UI.Docking {
             }
             this.content = element
             this.Changed()
+        }
+
+        // The documents in the centre: a DocumentArea (tabs with close buttons, the dot of unsaved changes, reordering, overflow, Ctrl+Tab/Ctrl+W) - made
+        // and set as the content the first time (an element set with SetContent before is destroyed).
+        UI.Docking.DocumentArea Documents() {
+            any c = this.content
+            if (c != undefined && c is of UI.Docking.DocumentArea) { return c }
+            var area = new UI.Docking.DocumentArea()
+            this.SetContent(area)
+            return area
         }
 
         // The status bar at the bottom; it belongs to the manager.
@@ -1026,8 +1071,10 @@ namespace UI.Docking {
         // Takes the pane out of its edge or floating frame (the windows stay in it).
         undefined UnplacePane(UI.Docking.DockPane pane) {
             if (pane.floating) {
+                var hosted = this.HostOf(pane)
                 any f = pane.parent
-                if (f != undefined && f is of UI.Docking.FloatWindow) { this.ReleaseFloat(f) }
+                if (hosted != undefined) { this.CloseHost(hosted) }
+                else if (f != undefined && f is of UI.Docking.FloatWindow) { this.ReleaseFloat(f) }
                 pane.floating = false
             } else {
                 var list = this.PanesOf(pane.side)
@@ -1062,7 +1109,13 @@ namespace UI.Docking {
             this.Changed()
         }
 
-        UI.Docking.FloatWindow FloatPane(UI.Docking.DockPane pane, defined int x, defined int y, defined int w, defined int h) {
+        // A floating frame for the pane at (x, y) in the manager - in a window of its own with SeparateWindows (`inside`: in the manager all the same, while it
+        // is dragged).
+        UI.Docking.FloatWindow FloatPane(UI.Docking.DockPane pane, defined int x, defined int y, defined int w, defined int h, bool inside = false) {
+            if (this.SeparateWindows && !inside && this.host != undefined) {
+                var hosted = this.OpenHost(pane, x, y, UI.M.Max(160, w), UI.M.Max(100, h))
+                return hosted.frame
+            }
             var f = this.NewFloat()
             f.body = pane
             pane.parent = f
@@ -1084,16 +1137,27 @@ namespace UI.Docking {
             window.lastPane = pane
             window.wasFloating = pane.floating
             if (pane.floating) {
+                var hosted = this.HostOf(pane)
                 any f = pane.parent
-                window.floatX = f.Left
-                window.floatY = f.Top
-                window.floatWidth = f.Width
-                window.floatHeight = f.Height
+                if (hosted != undefined) {
+                    window.floatX = hosted.x
+                    window.floatY = hosted.y
+                    window.floatWidth = hosted.root.width
+                    window.floatHeight = hosted.root.height
+                } else {
+                    window.floatX = f.Left
+                    window.floatY = f.Top
+                    window.floatWidth = f.Width
+                    window.floatHeight = f.Height
+                }
             } else {
                 window.lastSide = pane.side
                 window.lastIndex = this.PanesOf(pane.side).IndexOf(pane)
             }
+            bool fromHost = this.HostOf(pane) != undefined
             pane.RemoveWindow(window)
+            // (out of a window of its own: it belongs to the manager's root again)
+            if (fromHost && this.host != undefined) { window.Poll(this.host) }
             if (pane.windows.Count == 0) { this.RecyclePane(pane) }
             this.Changed()
         }
@@ -1231,8 +1295,141 @@ namespace UI.Docking {
                     for (var k = 0; k < p.windows.Count; k = k + 1) { list.Add(p.windows[k]) }
                 }
             }
+            for (var i = 0; i < this.hosts.Count; i = i + 1) {
+                any p = this.hosts[i].pane
+                for (var k = 0; k < p.windows.Count; k = k + 1) { list.Add(p.windows[k]) }
+            }
             for (var i = 0; i < this.hidden.Count; i = i + 1) { list.Add(this.hidden[i]) }
             return list
+        }
+
+        // ---- floating panes in windows of their own (SeparateWindows) ----
+
+        // The window of its own that holds the pane (undefined: none).
+        UI.Docking.FloatHost HostOf(UI.Docking.DockPane pane) {
+            for (var i = 0; i < this.hosts.Count; i = i + 1) {
+                if (this.hosts[i].pane == pane) { return this.hosts[i] }
+            }
+            return undefined
+        }
+
+        // Opens a window for the pane (w x h logical pixels, at (x, y) relative to the manager) and attaches its root to the manager's root.
+        UI.Docking.FloatHost OpenHost(UI.Docking.DockPane pane, defined int x, defined int y, defined int w, defined int h) {
+            var main = this.host
+            var hosted = new UI.Docking.FloatHost()
+            hosted.TakeTo(this)
+            hosted.x = x
+            hosted.y = y
+            hosted.pane = pane
+            string title = "Tool"
+            var active = pane.ActiveWindow()
+            if (active != undefined) { title = active.title }
+            hosted.framebuffer = new Framebuffer(w, h)
+            if (main.window != undefined) {
+                hosted.window = new Window(hosted.framebuffer, title)
+                // (a tool window: no button of its own in the task bar)
+                hosted.window.ShowInTaskbar = false
+                var at = main.window.Position()
+                if (at[0] >= 0) {
+                    var s = main.scaling
+                    hosted.window.SetPosition(at[0] + Math.Round((this.ax + x) * s)!int, at[1] + Math.Round((this.ay + y) * s)!int)
+                }
+                hosted.root = new UI.Root(hosted.framebuffer, hosted.window)
+            } else {
+                hosted.root = new UI.Root(hosted.framebuffer, systemScale: false)
+            }
+            UI.Docking.DockManager.CopyLook(main, hosted.root)
+            var f = new UI.Docking.FloatWindow()
+            f.manager = this
+            f.ownWindow = true
+            f.Left = 0
+            f.Top = 0
+            f.Width = hosted.root.width
+            f.Height = hosted.root.height
+            f.body = pane
+            hosted.root.Add(f)
+            hosted.frame = f
+            main.Forget(pane)
+            pane.parent = f
+            pane.floating = true
+            for (var i = 0; i < pane.windows.Count; i = i + 1) { pane.windows[i].wasFloating = true }
+            this.hosts.Add(hosted)
+            main.Attach(hosted.root)
+            this.Changed()
+            return hosted
+        }
+
+        // Closes the window of its own (the pane comes out of it; its tool windows remember where it was).
+        undefined CloseHost(UI.Docking.FloatHost hosted) {
+            var index = this.hosts.IndexOf(hosted)
+            if (index < 0) { return }
+            this.hosts.RemoveAt(index)
+            var main = this.host
+            var win = hosted.root.window
+            if (win != undefined && main != undefined && main.window != undefined) {
+                var p = win.Position()
+                var q = main.window.Position()
+                if (p[0] >= 0 && q[0] >= 0) {
+                    hosted.x = Math.Round((p[0] - q[0]) / main.scaling)!int - this.ax
+                    hosted.y = Math.Round((p[1] - q[1]) / main.scaling)!int - this.ay
+                }
+            }
+            var pane = hosted.pane
+            for (var i = 0; i < pane.windows.Count; i = i + 1) {
+                any w = pane.windows[i]
+                w.floatX = hosted.x
+                w.floatY = hosted.y
+                w.floatWidth = hosted.root.width
+                w.floatHeight = hosted.root.height
+            }
+            hosted.root.Forget(pane)
+            hosted.frame.body = undefined
+            pane.parent = undefined
+            if (main != undefined) {
+                main.Detach(hosted.root)
+                // (the pane and everything in it belong to the manager's root again before the other one goes: a change reaches the right root)
+                pane.Poll(main)
+            }
+            if (win != undefined) { win.Close() }
+            this.retired.Add(hosted)
+            this.Changed()
+        }
+
+        // The look of the manager's root for the root of a window of its own: dark or light, the accent, the colours of the theme (a theme of the program
+        // such as UI.SparkTheme too), the font, the materials.
+        static undefined CopyLook(UI.Root from, UI.Root to) {
+            to.accent = from.accent
+            to.accentForeground = from.accentForeground
+            to.Dark = from.dark
+            var a = from.theme
+            var b = to.theme
+            UI.Theme.Paint(b.back, UI.Theme.ColorOf(a.back, 0))
+            UI.Theme.Paint(b.panel, UI.Theme.ColorOf(a.panel, 0))
+            UI.Theme.Paint(b.face, UI.Theme.ColorOf(a.face, 0))
+            UI.Theme.Paint(b.faceHover, UI.Theme.ColorOf(a.faceHover, 0))
+            UI.Theme.Paint(b.facePressed, UI.Theme.ColorOf(a.facePressed, 0))
+            UI.Theme.Paint(b.faceDisabled, UI.Theme.ColorOf(a.faceDisabled, 0))
+            UI.Theme.Paint(b.inputBack, UI.Theme.ColorOf(a.inputBack, 0))
+            UI.Theme.Paint(b.accent, UI.Theme.ColorOf(a.accent, 0))
+            UI.Theme.Paint(b.accentText, UI.Theme.ColorOf(a.accentText, 0))
+            UI.Theme.Paint(b.text, UI.Theme.ColorOf(a.text, 0))
+            UI.Theme.Paint(b.textDisabled, UI.Theme.ColorOf(a.textDisabled, 0))
+            UI.Theme.Paint(b.selection, UI.Theme.ColorOf(a.selection, 0))
+            UI.Theme.Paint(b.selectionText, UI.Theme.ColorOf(a.selectionText, 0))
+            UI.Theme.Paint(b.scrollTrack, UI.Theme.ColorOf(a.scrollTrack, 0))
+            UI.Theme.Paint(b.scrollThumb, UI.Theme.ColorOf(a.scrollThumb, 0))
+            UI.Theme.Paint(b.scrollThumbHover, UI.Theme.ColorOf(a.scrollThumbHover, 0))
+            UI.Theme.Paint(b.menuBack, UI.Theme.ColorOf(a.menuBack, 0))
+            b.border.Color = a.border.Color
+            b.borderFocus.Color = a.borderFocus.Color
+            b.caret.Color = a.caret.Color
+            b.font = a.font
+            b.fontSize = a.fontSize
+            b.radius = a.radius
+            b.popupRadius = a.popupRadius
+            to.Transparency = from.Transparency
+            to.Glass = from.Glass
+            to.WindowBackdrop = from.WindowBackdrop
         }
 
         UI.Docking.ToolWindow FindToolWindow(string title) {
@@ -1404,6 +1601,11 @@ namespace UI.Docking {
 
         override undefined Poll(UI.Root root) {
             base.Poll(root)
+            while (this.retired.Count > 0) {
+                any gone = this.retired[0]
+                this.retired.RemoveAt(0)
+                delete gone
+            }
             if (this.content != undefined) { this.content.Poll(root) }
             this.topStrips.Poll(root)
             this.bottomStrips.Poll(root)
@@ -1415,12 +1617,28 @@ namespace UI.Docking {
                 for (var i = 0; i < panes.Count; i = i + 1) { panes[i].Poll(root) }
             }
             for (var i = 0; i < this.floats.Count; i = i + 1) { this.floats[i].Poll(root) }
+            // the windows of their own: one closed by its button hides its tool windows; the frame follows the size of its window
+            var k = this.hosts.Count - 1
+            while (k >= 0) {
+                if (k < this.hosts.Count) {
+                    UI.Docking.FloatHost hosted = this.hosts[k]
+                    if (hosted.root.closed || (hosted.root.window != undefined && hosted.root.window.IsClosed)) {
+                        var pane = hosted.pane
+                        while (pane.windows.Count > 0 && this.HostOf(pane) != undefined) { this.HideTool(pane.windows[0]) }
+                    } else {
+                        hosted.frame.Width = hosted.root.width
+                        hosted.frame.Height = hosted.root.height
+                    }
+                }
+                k = k - 1
+            }
         }
 
         override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             this.ax = ax
             this.ay = ay
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, root.theme.back) }
+            // (the background of the window: with a material behind the window - acrylic - the root has filled it translucent already)
+            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight) && !root.BackdropShown()) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, root.theme.back) }
             this.DrawChild(root, this.topStrips)
             this.DrawChild(root, this.bottomStrips)
             this.DrawChild(root, this.leftStrips)
@@ -1498,6 +1716,7 @@ namespace UI.Docking {
             var all = this.ToolWindows()
             for (var i = 0; i < all.Count && found == undefined; i = i + 1) { found = all[i].FindName(name) }
             for (var i = 0; i < this.floats.Count && found == undefined; i = i + 1) { found = this.floats[i].FindName(name) }
+            for (var i = 0; i < this.hosts.Count && found == undefined; i = i + 1) { found = this.hosts[i].pane.FindName(name) }
             return found
         }
 
@@ -1701,10 +1920,10 @@ namespace UI.Docking {
                         var single = this.NewPane()
                         single.AddWindow(win)
                         single.lastSide = pane.side
-                        this.dragFloat = this.FloatPane(single, px - this.ax - gx, py - this.ay - gy, w, h)
+                        this.dragFloat = this.FloatPane(single, px - this.ax - gx, py - this.ay - gy, w, h, true)
                     } else {
                         this.UnplacePane(pane)
-                        this.dragFloat = this.FloatPane(pane, px - this.ax - gx, py - this.ay - gy, w, h)
+                        this.dragFloat = this.FloatPane(pane, px - this.ax - gx, py - this.ay - gy, w, h, true)
                     }
                     this.grabX = gx
                     this.grabY = gy
@@ -1859,6 +2078,14 @@ namespace UI.Docking {
                 pane.weight = share
                 at.weight = UI.M.Max(1, at.weight - share)
                 this.DockPaneAt(pane, at.side, index)
+            } else if (kind == UI.Docking.Drop.None && this.SeparateWindows && this.host != undefined) {
+                // let go where no guide takes it: a window of its own where the frame was
+                var x = f.Left
+                var y = f.Top
+                var w = f.Width
+                var h = f.Height
+                this.UnplacePane(pane)
+                this.OpenHost(pane, x, y, w, h)
             }
             this.Changed()
         }

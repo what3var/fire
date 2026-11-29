@@ -121,7 +121,7 @@ The field is called `UIRoot`, not `UI`: `UI` is the namespace of the library, an
 ## Elements and properties
 
 Every element has the properties it shares with all others - `Left Top Width Height Visible Enabled`, `Margin` (`4`, `4,2` = horizontal, vertical, or `1,2,3,4` = left, top, right, bottom), `HorizontalAlign` (`Stretch Left Center Right`),
-`VerticalAlign` (`Stretch Top Center Bottom`), `MinWidth MinHeight MaxWidth MaxHeight`, `Background` `Foreground` (colours), `Pen` (a pen: `#RRGGBB` or `#RRGGBB,3` with the width), `Font` (a font name for `Fonts.Get`, [Fonts: bitmap and TrueType text](../graphics/fonts.md); empty = that of the surrounding element) and `FontSize` (pixels), `Style`, `Template` (keys of
+`VerticalAlign` (`Stretch Top Center Bottom`), `MinWidth MinHeight MaxWidth MaxHeight`, `Background` `Foreground` (colours), `Pen` (a pen: `#RRGGBB` or `#RRGGBB,3` with the width), `Font` (a font name for `Fonts.Get`, [Fonts: bitmap and TrueType text](../graphics/fonts.md); empty = that of the surrounding element) and `FontSize` (pixels), `ToolTip` (the text that appears when the pointer rests on the element), `Style`, `Template` (keys of
 resources, see below) - plus `Name`, and its own properties. The attached properties of the containers are written as in XAML: `Grid.Row`, `Grid.Column`, `Grid.RowSpan`, `Grid.ColumnSpan`, `DockPanel.Dock` (`Left Top Right Bottom`).
 The attribute names are written in PascalCase (case does not matter when they are read). Each sets the field of the element with exactly the same name
 (`Text` sets `button.Text`, `IsChecked` sets `IsChecked`, `OnClick` sets `OnClick`, `Left`/`Top` set `Left`/`Top`), so code and markup use the same names -
@@ -147,6 +147,7 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `CheckBox` | `Text`, `IsChecked` | `OnChange` |
 | `TextBox` | `Text`, `MaxLength`, `ReadOnly`, `UndoLimit` | `OnChange`, `OnEnter` |
 | `TextArea` (several lines) | `Text`, `MaxLength`, `ReadOnly`, `WordWrap`, `AcceptsReturn`, `AcceptsTab`, `TabSize`, `UndoLimit` | `OnChange` |
+| `CodeEditor` (the code editor of [`ui.code`](code.md); the generated code imports `ui.code`) | `Text`, `Language` (`fire`, or none), `ReadOnly`, `ShowLineNumbers`, `ShowMarkers`, `ShowFolding`, `TabSize`, `InsertSpaces`, `AutoIndent`, `AutoComplete`, `HighlightCurrentLine`, `MatchBrackets`, `HoverDelay` (and `Font`, `FontSize` like every element) | `OnChange`, `OnCaret`, `OnCompletion(offset)`, `OnHover(offset, line, column)` |
 | `AutoSuggestBox` (`<Suggestion>text</Suggestion>`) | `Text`, `MaxLength`, `MaxSuggestions`, `DisplayMember` | `OnChange`, `OnEnter`, `OnChosen` |
 | `ListBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex` | `OnSelect`, `OnActivate` |
 | `ComboBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex`, `MaxDropDownItems`, `ItemsSource` | `OnSelect` |
@@ -156,6 +157,7 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `Slider` | `Minimum`, `Maximum`, `Value`, `Step`, `LargeStep` (numbers: `0.5`, `-10`, `100`), `ShowValue`, `Decimals` | `OnChange` |
 | `Stepper` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex`, `Wrap`, `ItemsSource` | `OnChange` |
 | `MenuBar` (`<Menu Header="File">` with `<MenuItem Header="Open" Shortcut="Ctrl+O" Checkable="true" IsChecked="true" Enabled="false" OnClick="Open">`, nested items, `<MenuSeparator/>`) | | `OnClick` of the items |
+| `ContextMenu` (in any element: `<MenuItem>`s and `<MenuSeparator/>` as in a `Menu`, [context menus](menus.md#context-menus)) | | `OnClick` of the items |
 | `Separator` | | |
 | `Image` | `Source` (a path: the file is embedded, see [Resources: files inside the program](../stdlib/resources.md)), `Stretch` (`None Fill Uniform UniformToFill`) | |
 | `Rectangle`, `Ellipse` | `Fill` (colour), `Stroke` (pen) | |
@@ -163,7 +165,8 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `Path` | `Data` (`"M 0 0 L 40 0 L 20 30 Z"`, see [shapes](shapes.md#path-and-geometry)), `Fill`, `Stroke` | |
 | `DrawingCanvas` | `Continuous` | `OnPaint(canvas)`, `OnMouseDown(x, y, button)`, `OnMouseMove(x, y)`, `OnMouseUp(x, y, button)` |
 
-Not yet in markup (set them in the code-behind): `ToolTip`, `Cursor`, `AllowDrop` and the drag & drop events, context menus - see the
+Not yet in markup (set them in the code-behind): `Cursor`, `AllowDrop` and the drag & drop events, the controls of [the workbench](workbench.md)
+(`TabControl`, `SplitPanel`, `PropertyGrid`, `DataGrid`, `ProgressBar`) and the docking - see the
 [roadmap](../ROADMAP.md#14-ui-markup-fehlende-eigenschaften). The window's top element does not stretch to the window: give it the window's
 `Width` and `Height` ([filling the window](containers.md#filling-the-window)).
 

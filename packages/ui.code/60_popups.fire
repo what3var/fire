@@ -1,0 +1,179 @@
+namespace UI.Code {
+    // One suggestion of the completion: what the list shows (`Label`, and `Detail` at the right, e.g. the type), what goes into the text (`Insert`; ""
+    // is the label), a kind for the program (a method, a field, a keyword ...) and anything else it wants to keep with it (`Data`).
+    class CompletionItem {
+        string Label = ""
+        string Detail = ""
+        string Insert = ""
+        defined int Kind = 0
+        any Data
+        construct(string label, string detail = "", string insert = "", defined int kind = 0) {
+            this.Label = label
+            this.Detail = detail
+            this.Insert = insert
+            this.Kind = kind
+        }
+        string InsertText() {
+            if (this.Insert != "") { return this.Insert }
+            return this.Label
+        }
+    }
+
+    // The list of the completion: floats below the caret, shows the items that fit what was typed (see CodeEditor.ShowCompletion), the chosen one marked.
+    // The editor keeps the keys (Up/Down, Page Up/Down, Enter/Tab, Escape); a click chooses a row.
+    class CompletionList : UI.Element {
+        UI.Code.CodeEditor editor
+        // the items that fit (references into the editor's list) and the chosen one; the first row shown
+        List<UI.Code.CompletionItem> shown
+        defined int Selected = 0
+        defined int top = 0
+        defined int MaxRows = 10
+        defined int rowH = 18
+
+        construct(UI.Code.CodeEditor editor) : base(0, 0, 200, 100) {
+            this.editor = editor
+            this.shown = new List<UI.Code.CompletionItem>()
+            this.cursor = UI.Cursor.Arrow
+        }
+
+        override string StyleKey() { return "CompletionList" }
+        override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+
+        defined int Rows() { return UI.M.Min(this.shown.Count, this.MaxRows) }
+
+        // The size for the items (in the font of the editor).
+        undefined Fit(UI.Root root) {
+            this.rowH = this.editor.TextHeight(root) + 4
+            var widest = 120
+            for (var i = 0; i < this.shown.Count && i < 200; i = i + 1) {
+                var item = this.shown[i]
+                var w = this.editor.TextWidth(root, item.Label) + 24
+                if (item.Detail != "") { w = w + this.editor.TextWidth(root, item.Detail) + 16 }
+                if (w > widest) { widest = w }
+            }
+            this.Width = UI.M.Min(widest, 600)
+            this.Height = this.Rows() * this.rowH + 2
+            this.Invalidate()
+        }
+
+        undefined Move(defined int step) {
+            if (this.shown.Count == 0) { return }
+            this.Selected = UI.M.Clamp(this.Selected + step, 0, this.shown.Count - 1)
+            if (this.Selected < this.top) { this.top = this.Selected }
+            if (this.Selected >= this.top + this.MaxRows) { this.top = this.Selected - this.MaxRows + 1 }
+            this.Invalidate()
+        }
+
+        UI.Code.CompletionItem SelectedItem() {
+            if (this.Selected < 0 || this.Selected >= this.shown.Count) { return undefined }
+            return this.shown[this.Selected]
+        }
+
+        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.theme
+            var r = root.renderer
+            r.FillRect(ax, ay, this.actualWidth, this.actualHeight, theme.menuBack)
+            var rows = this.Rows()
+            var th = this.editor.TextHeight(root)
+            for (var i = 0; i < rows; i = i + 1) {
+                var index = this.top + i
+                if (index >= this.shown.Count) { break }
+                var item = this.shown[index]
+                var y = ay + 1 + i * this.rowH
+                var color = theme.text
+                if (index == this.Selected) {
+                    r.FillRect(ax + 1, y, this.actualWidth - 2, this.rowH, theme.selection)
+                    color = theme.selectionText
+                }
+                this.editor.DrawString(root, ax + 8, y + (this.rowH - th) / 2, item.Label, color)
+                if (item.Detail != "") {
+                    var dw = this.editor.TextWidth(root, item.Detail)
+                    var detail = theme.textDisabled
+                    if (index == this.Selected) { detail = theme.selectionText }
+                    this.editor.DrawString(root, ax + this.actualWidth - dw - 8, y + (this.rowH - th) / 2, item.Detail, detail)
+                }
+            }
+            r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
+        }
+
+        defined int RowAt(defined int py) {
+            var i = (py - this.ay - 1) / UI.M.Max(1, this.rowH)
+            return this.top + i
+        }
+
+        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            // (the list takes no focus: the keys stay with the editor)
+            root.SetFocus(this.editor)
+            if (button != 1) { return }
+            var index = this.RowAt(py)
+            if (index < 0 || index >= this.shown.Count) { return }
+            this.Selected = index
+            this.editor.AcceptCompletion()
+        }
+
+        override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            if (dy == 0) { return false }
+            this.top = UI.M.Clamp(this.top - dy, 0, UI.M.Max(0, this.shown.Count - this.MaxRows))
+            this.Invalidate()
+            return true
+        }
+
+        // a click next to the list closes it (a click into the editor goes on to it: the caret moves)
+        override bool PopupOutside(UI.Root root, defined int px, defined int py) {
+            root.ClosePopup(this)
+            return false
+        }
+    }
+
+    // A text that floats over the editor: the answer to a hover (a type, a documentation comment, a diagnostic), or the signature of a call. Lines are
+    // separated by "\n"; it closes when the pointer moves on, a key comes, or a click lands anywhere.
+    class HoverBox : UI.Element {
+        UI.Code.CodeEditor editor
+        string Text = ""
+        List<string> lines
+        defined int padding = 6
+
+        construct(UI.Code.CodeEditor editor) : base(0, 0, 100, 30) {
+            this.editor = editor
+            this.lines = new List<string>()
+            this.cursor = UI.Cursor.Arrow
+        }
+
+        override string StyleKey() { return "HoverBox" }
+        override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+
+        undefined SetText(UI.Root root, string text) {
+            this.Text = text
+            this.lines.Clear()
+            foreach (part in text.Split("\n")) { this.lines.Add(part) }
+            var widest = 20
+            for (var i = 0; i < this.lines.Count; i = i + 1) { widest = UI.M.Max(widest, this.editor.TextWidth(root, this.lines[i])) }
+            this.Width = UI.M.Min(widest + 2 * this.padding + 2, 700)
+            this.Height = this.lines.Count * this.editor.TextHeight(root) + 2 * this.padding + 2
+            this.Invalidate()
+        }
+
+        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.theme
+            root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, theme.menuBack)
+            var lh = this.editor.TextHeight(root)
+            for (var i = 0; i < this.lines.Count; i = i + 1) {
+                this.editor.DrawString(root, ax + 1 + this.padding, ay + 1 + this.padding + i * lh, this.lines[i], theme.text)
+            }
+            root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
+        }
+
+        override bool PopupOutside(UI.Root root, defined int px, defined int py) {
+            root.ClosePopup(this)
+            return false
+        }
+
+        // a click on it closes it; the keys stay with the editor
+        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            root.SetFocus(this.editor)
+            root.ClosePopup(this)
+        }
+    }
+}

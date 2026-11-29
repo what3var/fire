@@ -7,7 +7,9 @@ are made of to the [user interface library](README.md):
   float above the window; the user drags them by their caption or tab, guides show where they can go;
 * **toolstrips** - bars with buttons, labels, separators, text fields, combo boxes and split buttons - in rows at all four edges, movable by their grip, or floating; what does not fit
   goes into an **overflow menu**;
-* a **status bar**.
+* a **status bar**;
+* the **documents** in the centre: tabs with close buttons, the dot of unsaved changes, reordering, overflow, Ctrl+Tab and Ctrl+W ([below](#documents));
+* floating tool windows in **windows of their own** if wanted ([below](#windows-of-their-own)).
 
 Docking is built in code; the markup has no elements for it yet - a markup [view](markup.md#the-generated-class) can be the content of a tool window.
 
@@ -72,6 +74,8 @@ From the outside in it holds: the status bar (bottom), the four **toolstrip pane
 | `SetSideSize(side, size)`, `leftSize` ... | the width (left, right) or height (top, bottom) of an edge |
 | `ToolWindows()`, `FindToolWindow(title)`, `ToolStrips()` | all tool windows (docked, floating, hidden), all strips |
 | `leftPanes` ..., `floats`, `hidden` | the panes of the edges, the floating frames, the hidden tool windows |
+| `Documents()` | the [document area](#documents) in the centre (made and set as the content the first time) |
+| `SeparateWindows` | floating panes in [windows of their own](#windows-of-their-own) (default false: inside the manager) |
 
 The **splitters** - between an edge and the centre, and between two panes of an edge - are dragged with the mouse; an edge keeps at least `minCenter` pixels for the centre.
 
@@ -128,6 +132,42 @@ their items go into the overflow menu. `showGrip = false` fixes a strip in place
 
 `row`, `offset`, `Horizontal`, `floating` tell where a strip is; `ToolStripPanel` (`topStrips` ...) has `strips`, `RowCount()`, `RowStrips(row)`.
 
+## Documents
+
+`manager.Documents()` puts a `UI.Docking.DocumentArea` in the centre - a [`TabControl`](workbench.md#tabcontrol) made for editors - and returns it:
+
+```fire
+var docs = manager.Documents()
+docs.EmptyText = "Open a file"
+var doc = docs.OpenNew("main.fire", new UI.TextArea("", 0, 0, -1, -1), "/src/main.fire")
+doc.IsDirty = true                                     // the dot on its tab
+docs.OnClosing = func (UI.TabItem d) => { return !d.IsDirty }   // false keeps it (ask whether to save)
+```
+
+| | |
+|---|---|
+| `Open(document)`, `OpenNew(title, content, path = "")` | a `UI.Docking.Document` (a `TabItem` with `Path`, shown as the tooltip of its tab, and `CanClose`) as the last tab, made the active one |
+| `Find(path)`, `Activate(document)`, `ActiveDocument` | the open document of a file (to activate it instead of opening it twice) |
+| `DirtyDocuments()`, `CloseAll()` | the documents with unsaved changes; closing all (OnClosing may keep some; true when none is left) |
+| `OnSelect`, `OnClosing`, `OnClosed`, `OnReorder` | the hooks of the TabControl |
+| `EmptyText` | shown while no document is open |
+
+Every tab can be closed (its x, the middle button, Ctrl+W, Ctrl+F4), is dragged to another place, and those that do not fit are in the menu at the right end;
+Ctrl+Tab / Ctrl+Shift+Tab go through the documents wherever the focus is inside the area. Documents side by side in groups are not there yet.
+
+## Windows of their own
+
+With `manager.SeparateWindows = true` a pane that floats - its float button, a double click on its caption, `Float`, `AddFloating`, or a pane dragged out and
+let go where no guide takes it - gets a window of its own (for a second monitor): a `UI.Root` with its own `Window`, attached to the manager's root
+([several windows](windows.md)), with the look of the manager's root (dark or light, accent, the colours of the theme - `UI.SparkTheme` too -, font, materials).
+The desktop moves it (by its caption) and resizes it; its dock button or a double click on its caption docks it again at the edge it came from, its close button
+hides its tool windows (`Show()` opens the window again). A manager whose root has no window gives the pane a root without a window
+(`manager.hosts[i].root`), which the main root's `Tick` draws along - the tests drive it with `Dispatch`.
+
+Not there: dragging such a window back onto the guides of the main window (the drag of the desktop does not tell the program where the window is - dock it with its
+button), dragging a tab out of it, and the DPI of each monitor (the window takes the scale of the system). The elements in it report their changes to the root they
+belong to now (`UI.Root.TouchedElement`), so a tool window can move between the roots.
+
 ## The status bar
 
 `new UI.Docking.StatusBar()` - a strip without grip and overflow at the bottom of the manager (`SetStatusBar`), with the same items: `AddLabel("Ready", true)` (spring: fills the
@@ -138,4 +178,7 @@ room), further labels, buttons, a `ToolStripProgressBar`.
 * Everything is drawn by the UI library and works in the VM and in native programs alike.
 * The manager owns its panes, tool windows and strips; moving them between edges, tabs and floating frames never destroys them. Destroying the manager destroys all of them.
 * The dragged pane floats while it is dragged; a drop that docks it puts the same pane (with all its tabs) at the new place.
-* Tests: the logic in `packages/ui.docking/testing/` (`forge test`), dragging, drawing and the overflow menu with a fake window in `src/fire.Testing/DockingTests.cs`.
+* Tests: the logic in `packages/ui.docking/testing/` (`forge test packages/ui.docking/ui.docking.fireproj`, also `--engine native`): the strips and the manager,
+  the documents, windows of their own and the theme of spark in roots without a window driven by `Dispatch`, with pictures compared to
+  `testing/references/*.png` (`FIRE_UPDATE_REFERENCES=1` writes them anew; run with `FIRE_SYSTEM_THEME=off`); dragging, drawing and the overflow menu with a
+  fake window in `src/fire.Testing/DockingTests.cs`.

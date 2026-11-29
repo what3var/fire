@@ -24509,7 +24509,7 @@ static FcPkgImport* fcStoreFindKey(FcCtx* c, FcStore* store, const char* key) {
 static const char* const fcStandardBridges[] = { "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net",
     "process", "hash", "compression", "ai", "ai.agent", "ai.models", "assistant", "mcp", "tls", "http", "http.rpc", "http.pages", "data", "data.sqlite", "data.memory", "data.mysql",
     "data.sqlserver", "data.postgres", "http.data", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics",
-    "ui.docking", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator" };
+    "ui.docking", "ui.code", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator" };
 
 /* ---- the linker ---- */
 typedef struct FcLinker {
@@ -53289,7 +53289,7 @@ static const FmPropDef fmCommon[] = {
     FM_PE("VerticalAlign", "UI.VAlign", fmChoicesVAlign),
     FM_P("MinWidth", PK_Int), FM_P("MinHeight", PK_Int), FM_P("MaxWidth", PK_Int), FM_P("MaxHeight", PK_Int),
     FM_P("Background", PK_Color), FM_P("Foreground", PK_Color), FM_P("Pen", PK_Pen),
-    FM_P("Font", PK_Text), FM_P("FontSize", PK_Int),
+    FM_P("Font", PK_Text), FM_P("FontSize", PK_Int), FM_P("ToolTip", PK_Text),
     FM_P("Style", PK_StyleRef), FM_P("Template", PK_TemplateRef),
     FM_PF("Grid.Row", PK_Int, "GridRow"), FM_PF("Grid.Column", PK_Int, "GridColumn"),
     FM_PF("Grid.RowSpan", PK_Int, "GridRowSpan"), FM_PF("Grid.ColumnSpan", PK_Int, "GridColumnSpan"),
@@ -53352,6 +53352,26 @@ static const FmPropDef fmTreeNodeOwn[] = { FM_P("Text", PK_Text), FM_P("Expanded
 static const FmPropDef fmMenuOwn[] = { FM_P("Header", PK_Text), FM_P("Enabled", PK_Bool) };
 static const FmPropDef fmMenuItemOwn[] = { FM_P("Header", PK_Text), FM_P("Shortcut", PK_Text), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool), FM_P("Enabled", PK_Bool) };
 
+/* the code editor of the package ui.code (UI.Code.CodeEditor) */
+static const FmPropDef fmCodeEditorOwn[] = {
+    FM_P("Text", PK_Text), FM_P("Language", PK_Text), FM_P("ReadOnly", PK_Bool), FM_P("ShowLineNumbers", PK_Bool), FM_P("ShowMarkers", PK_Bool),
+    FM_P("ShowFolding", PK_Bool), FM_P("TabSize", PK_Int), FM_P("InsertSpaces", PK_Bool), FM_P("AutoIndent", PK_Bool), FM_P("AutoComplete", PK_Bool),
+    FM_P("HighlightCurrentLine", PK_Bool), FM_P("MatchBrackets", PK_Bool), FM_P("HoverDelay", PK_Int),
+};
+static const char* const fmArgsOffset[] = { "offset", NULL };
+static const char* const fmTypesOffset[] = { "int", NULL };
+static const char* const fmArgsHover[] = { "offset", "line", "column", NULL };
+static const char* const fmTypesHover[] = { "int", "int", "int", NULL };
+static const FmEventDef fmEvOnCaret = { "OnCaret", NULL, NULL }, fmEvOnCompletion = { "OnCompletion", fmArgsOffset, fmTypesOffset },
+    fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover };
+/* the elements that come from a package of their own: the import the generated code needs for them (pairs tag, import; NULL-terminated) */
+static const char* const fmElementImports[] = { "CodeEditor", "ui.code", NULL };
+static const char* fmElementImport(const char* tag) {
+    int i;
+    for (i = 0; fmElementImports[i]; i += 2) if (fmIEq(fmElementImports[i], tag)) return fmElementImports[i + 1];
+    return NULL;
+}
+
 static const char* const fmArgsCanvas[] = { "canvas", NULL };
 static const char* const fmTypesCanvas[] = { "UI.DrawingCanvas", NULL };
 static const char* const fmArgsXYB[] = { "x", "y", "button", NULL };
@@ -53373,7 +53393,9 @@ static const char* const fmPartOfSuggestion[] = { "AutoSuggestBox", NULL };
 static const char* const fmPartOfColumn[] = { "ListView", NULL };
 static const char* const fmPartOfTreeNode[] = { "TreeView", "TreeNode", NULL };
 static const char* const fmPartOfMenu[] = { "MenuBar", NULL };
-static const char* const fmPartOfMenuItem[] = { "Menu", "MenuItem", NULL };
+static const char* const fmPartOfMenuItem[] = { "Menu", "MenuItem", "ContextMenu", NULL };
+/* "*": a part of any element that is no part itself (the context menu of an element) */
+static const char* const fmPartOfAny[] = { "*", NULL };
 static const char* const fmAddCallsTreeNode[] = { "TreeView", "{p}.AddNode({e})", "TreeNode", "{p}.Add({e})", NULL };
 
 /* one element of the table: Define (the common properties, then the own ones) or an ElementDef of its own (a part: only its own) */
@@ -53429,6 +53451,7 @@ static const FmElementSpec fmElementSpecs[] = {
     { "Line", NULL, CM_None, "new UI.Line(0, 0, 0, 0)", true, FM_OWN(fmLineOwn), {0}, NULL, NULL, NULL, NULL, NULL },
     { "Path", NULL, CM_None, "new UI.Path(undefined, 0, 0)", true, FM_OWN(fmPathOwn), {0}, NULL, NULL, NULL, NULL, NULL },
     { "DrawingCanvas", NULL, CM_None, "new UI.DrawingCanvas(0, 0, 200, 150)", true, FM_OWN(fmCanvasOwn), { &fmEvOnPaint, &fmEvOnMouseDown, &fmEvOnMouseMove, &fmEvOnMouseUp }, NULL, NULL, NULL, NULL, NULL },
+    { "CodeEditor", "UI.Code.CodeEditor", CM_None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", true, FM_OWN(fmCodeEditorOwn), { &fmEvOnChange, &fmEvOnCaret, &fmEvOnCompletion, &fmEvOnHover }, NULL, NULL, NULL, NULL, NULL },
     /* ---- parts: what the containers above contain (no common properties, no style) ---- */
     { "Item", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.Add({Text})", NULL, NULL, fmPartOfItem, NULL },
     { "Suggestion", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.AddSuggestion({Text})", NULL, NULL, fmPartOfSuggestion, NULL },
@@ -53437,7 +53460,10 @@ static const FmElementSpec fmElementSpecs[] = {
     { "Menu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, FM_OWN(fmMenuOwn), {0}, NULL, NULL, fmPartsMenu, fmPartOfMenu, NULL },
     { "MenuItem", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, FM_OWN(fmMenuItemOwn), { &fmEvOnClick }, NULL, NULL, fmPartsMenu, fmPartOfMenuItem, NULL },
     { "MenuSeparator", "", CM_None, "", false, NULL, 0, {0}, "{p}.Add(UI.MenuItem.Separator())", NULL, NULL, fmPartOfMenuItem, NULL },
+    { "ContextMenu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, NULL, 0, {0}, "{p}.SetContextMenu({e})", NULL, fmPartsMenu, fmPartOfAny, NULL },
 };
+/* the context menu may stand in any element, whatever it contains otherwise */
+static bool fmIsContextMenuTag(const char* tag) { return tag && fmIEq(tag, "ContextMenu"); }
 
 /* what the context keeps of the schema (made on first use) */
 typedef struct FmSchema {
@@ -54760,6 +54786,13 @@ static int fmReadSize(FcCtx* c, const FcXAttr* attribute, int fallback, FcList* 
 
 static FmValue* fmReadValue(FcCtx* c, FmScope* scope, const char* raw, int line, FcList* errors);
 static bool fmIsTypeName(const char* text);
+/* the children of an element without its context menu */
+static int fmCountNotContextMenu(FcList* children) {
+    int i, n = 0;
+    for (i = 0; i < children->count; i++) if (!fmIsContextMenuTag(((FmElement*)children->items[i])->tag)) n++;
+    return n;
+}
+
 static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList* into, FcList* errors, const FmElementDef* parent);
 static void fmValidate(FcCtx* c, FmDocument* document);
 
@@ -55116,9 +55149,10 @@ static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList*
     }
     if (fmIsPart(def)) {
         bool inside = false;
-        if (parent) for (k = 0; def->partOf[k]; k++) if (strcmp(def->partOf[k], parent->tag) == 0) inside = true;
+        if (parent) for (k = 0; def->partOf[k]; k++) if (strcmp(def->partOf[k], parent->tag) == 0 || (strcmp(def->partOf[k], "*") == 0 && !fmIsPart(parent))) inside = true;
         if (!inside) {
-            fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside %s.", def->tag, fmJoinTags(c, def->partOf, " or "))));
+            if (strcmp(def->partOf[0], "*") == 0) fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside an element of the interface.", def->tag)));
+            else fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside %s.", def->tag, fmJoinTags(c, def->partOf, " or "))));
             return;
         }
     }
@@ -55204,11 +55238,12 @@ static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList*
     children = fmXElements(c, node);
     for (i = 0; i < children->count; i++) {
         const FcXNode* child = (const FcXNode*)children->items[i];
+        if (fmIsContextMenuTag(child->local) && !fmIsPart(def)) { fmReadElement(c, scope, child, element->children, errors, def); continue; }
         if (def->children == CM_None) {
             fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' cannot contain elements.", def->tag)));
             continue;
         }
-        if (def->children == CM_Single && element->children->count >= 1) {
+        if (def->children == CM_Single && fmCountNotContextMenu(element->children) >= 1) {
             fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' contains only one element.", def->tag)));
             continue;
         }
@@ -56848,6 +56883,25 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
     fmLineF(g, "// Generated from %s - do not edit, change the markup. Derive from the class and override the methods named in on...=\"...\":", file);
     fmLineF(g, "//     class %s : %s { override undefined Save(any sender) { ... } }", document->className, document->baseName);
     fmLine(g, "#import \"ui\"");
+    /* the packages of the elements that are not in ui (the code editor: ui.code) */
+    {
+        FcList* imports = fcListNew(c);
+        FcList* lists[3];
+        int l;
+        lists[0] = all;
+        lists[1] = templateEls;
+        lists[2] = dataEls;
+        for (l = 0; l < 3; l++)
+            for (i = 0; i < lists[l]->count; i++) {
+                const char* imp = fmElementImport(((FmElement*)lists[l]->items[i])->tag);
+                bool seen = false;
+                if (!imp) continue;
+                for (k = 0; k < imports->count; k++) if (strcmp((const char*)imports->items[k], imp) == 0) seen = true;
+                if (seen) continue;
+                fcListAdd(c, imports, (void*)imp);
+                fmLineF(g, "#import \"%s\"", imp);
+            }
+    }
     /* the namespaces of the markup: an unqualified type name is looked up in them (a name that two of them have must be written with its prefix) */
     for (i = 0; i < document->nsValues->count; i++) {
         bool dup = false;
@@ -61785,7 +61839,7 @@ static bool pjIsImportName(const char* s) {
 }
 static const char* const pjReservedImportNames[] = {
     "print", "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net", "process", "hash", "compression", "tls",
-    "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "json", "circuits",
+    "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "json", "circuits",
     "circuits.ui", "console", "machine", "dos", "xms", "x86" };
 static bool pjIsReservedImport(const char* s) {
     size_t i;
@@ -76009,6 +76063,7 @@ static int pdPackageDistMain(int argc, char** argv) {
  * (FIRE_GENERATOR_TIMEOUT, 60 s), and on Linux a network namespace of its own when the kernel allows one (unshare without privileges). */
 
 #ifdef _WIN32
+#define gxPid() ((long)GetCurrentProcessId())
 static CRITICAL_SECTION gxMu;
 static void gxMuInit(void) { InitializeCriticalSection(&gxMu); }
 static void gxLock(void) { EnterCriticalSection(&gxMu); }
@@ -76016,6 +76071,7 @@ static void gxUnlock(void) { LeaveCriticalSection(&gxMu); }
 #else
 #include <sys/resource.h>
 #include <signal.h>
+#define gxPid() ((long)getpid())
 #if defined(__linux__)
 #include <sys/prctl.h>
 #include <sys/syscall.h>
@@ -76531,7 +76587,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
     r->code = -1;
     if (pipe(outPipe) != 0) return;
     if (pipe(errPipe) != 0) { close(outPipe[0]); close(outPipe[1]); return; }
-    snprintf(endWith, sizeof endWith, "FIRE_END_WITH_PARENT=%ld", (long)getpid());
+    snprintf(endWith, sizeof endWith, "FIRE_END_WITH_PARENT=%ld", gxPid());
     argv[0] = (char*)exe; argv[1] = (char*)"--sandbox"; argv[2] = (char*)program; argv[3] = NULL;
     envp[0] = endWith; envp[1] = (char*)"FIRE_GENERATOR=1"; envp[2] = NULL;
     pid = fork();
@@ -76768,10 +76824,10 @@ static void gxExecute(FcCtx* c, const GxDecl* d, const char* path, const uint8_t
         fcBufFree(&log);
         if (!vm) { gxAddDiag(c, r, "error", 0, 0, fcFmt(c, "the VM for the generator %s is not there: %s", d->className, vmError ? vmError : "?")); return; }
         fcShaInit(&h);
-        { const char* seed = fcFmt(c, "%s %ld %d %lld", p->key, (long)getpid(), gxRuns, (long long)time(NULL)); fcShaUpdate(&h, (const uint8_t*)seed, strlen(seed)); }
+        { const char* seed = fcFmt(c, "%s %ld %d %lld", p->key, gxPid(), gxRuns, (long long)time(NULL)); fcShaUpdate(&h, (const uint8_t*)seed, strlen(seed)); }
         mark = fcFmt(c, "@@gx%.20s", fcShaHex(c, &h));
         bytes = gxPatched(p, gxRequest(c, d, mark, full), input, n, &len);
-        run = nbCombine(c, nbCombine(c, gxCacheRoot(c), "run"), fcFmt(c, "%ld-%d", (long)getpid(), ++gxRuns));
+        run = nbCombine(c, nbCombine(c, gxCacheRoot(c), "run"), fcFmt(c, "%ld-%d", gxPid(), ++gxRuns));
         nbMkdirs(c, run);
         nbWriteBytes(c, nbCombine(c, run, "program.fbc"), bytes, len);
         free(bytes);
@@ -83207,6 +83263,7 @@ static FcList* smElementsIn(SmCtx* m, SmOpen* parent) {
     else if ((def = fmFindDef(m->sc, tag)) != NULL) {
         if (def->children == CM_Parts) { for (i = 0; def->partTags && def->partTags[i]; i++) fcListAdd(t, r, smItem(t, def->partTags[i], MK_ELEMENT, fcFmt(t, "part of %s", def->tag), 0, NULL)); }
         else if (def->children == CM_Elements || def->children == CM_Single) smInterfaceElements(m, r);
+        if (!fmIsPart(def)) fcListAdd(t, r, smItem(t, "ContextMenu", MK_ELEMENT, "the menu of a right click", 0, NULL));
     }
     return r;
 }

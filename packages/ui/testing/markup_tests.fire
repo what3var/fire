@@ -1,0 +1,39 @@
+// Tooltips and context menus written in the markup (MarkupMenus.fxml): the generated class sets ToolTip and SetContextMenu; a right click shows the menu,
+// a row runs its handler.
+#import "testing"
+#include "MarkupMenus.fxml"
+
+class MenusWindow : MarkupMenusBase {
+    List said
+    construct() : base() { this.said = new List() }
+    override undefined SaveAs(any sender) { this.said.Add("save as") }
+    override undefined Deep(any sender) { this.said.Add("deep") }
+}
+
+class MarkupTests {
+    [Test]
+    undefined ToolTipAndContextMenu() {
+        var w = new MenusWindow()
+        Testing.Assert.AreEqual("Saves the file", w.save.ToolTip)
+        Testing.Assert.AreEqual("A frame", w.frame.ToolTip)
+        Testing.Assert.AreEqual(3, w.save.contextMenu.Count)
+        Testing.Assert.AreEqual("Save as...", w.save.contextMenu[0].Header)
+        Testing.Assert.IsTrue(w.save.contextMenu[1].separator)
+        Testing.Assert.AreEqual(1, w.frame.contextMenu.Count)
+        // (the label inside the border is its only child: the menu is no child)
+        any inside = w.frame.child
+        Testing.Assert.IsTrue(inside is of UI.Label)
+        // a right click on the button opens its menu; the first row runs SaveAs
+        var root = w.UIRoot
+        root.Draw()
+        var b = w.save
+        root.Dispatch([8, 3, b.ax + 4, b.ay + 4])
+        root.Dispatch([11, 3, b.ax + 4, b.ay + 4])
+        Testing.Assert.AreEqual(1, root.popups.Count)
+        Testing.Assert.IsTrue(root.popups[0] is of UI.MenuPopup)
+        w.save.contextMenu[0].Activate()
+        w.save.contextMenu[2].items[0].Activate()
+        Testing.Assert.AreEqual(2, w.said.Count)
+        Testing.Assert.AreEqual("deep", w.said[1])
+    }
+}

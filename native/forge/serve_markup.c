@@ -172,6 +172,7 @@ static FcList* smElementsIn(SmCtx* m, SmOpen* parent) {
     else if ((def = fmFindDef(m->sc, tag)) != NULL) {
         if (def->children == CM_Parts) { for (i = 0; def->partTags && def->partTags[i]; i++) fcListAdd(t, r, smItem(t, def->partTags[i], MK_ELEMENT, fcFmt(t, "part of %s", def->tag), 0, NULL)); }
         else if (def->children == CM_Elements || def->children == CM_Single) smInterfaceElements(m, r);
+        if (!fmIsPart(def)) fcListAdd(t, r, smItem(t, "ContextMenu", MK_ELEMENT, "the menu of a right click", 0, NULL));
     }
     return r;
 }

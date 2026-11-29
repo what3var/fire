@@ -130,6 +130,10 @@ namespace fire.UI.Markup
             code.Line($"// Generated from {file} - do not edit, change the markup. Derive from the class and override the methods named in on...=\"...\":");
             code.Line($"//     class {document.ClassName} : {document.BaseName} {{ override undefined Save(any sender) {{ ... }} }}");
             code.Line("#import \"ui\"");
+            // the packages of the elements that are not in ui (the code editor: ui.code)
+            foreach (var import in document.AllElements().Concat(document.TemplateElements()).Concat(document.DataTemplateElements())
+                         .Select(e => MarkupSchema.ElementImports.TryGetValue(e.Tag, out var i) ? i : null).Where(i => i != null).Distinct())
+                code.Line($"#import \"{import}\"");
             // the namespaces of the markup: an unqualified type name is looked up in them (a name that two of them have must be written with its prefix)
             foreach (var ns in document.Namespaces.Values.Distinct()) code.Line($"#using {ns}");
             bool inNamespace = document.Namespace != null && !preview;

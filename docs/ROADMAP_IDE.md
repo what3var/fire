@@ -344,6 +344,50 @@ die neuen Packages unter `packages/`. Größen in Zeilen fire (geschätzt, ohne 
 | forge: `forge plan --json`, `forge generate`, serve: Prüfung ganzer Projekte, Markup-Modell, Generatoren der Packages | `native/forge` | C | `tests/cases`, `forge conformance`, FORGE_SERVE-Tests |
 | `spark.api` (Entwurf), Beschreibung `spark`/`generators` im Manifest (ember und forge lesen sie) | `tools/spark/api`, `tools/ember`, `native/forge/project` | 500 | Tests der Beschreibung |
 
+#### Stand F0, Spur 1: Code-Editor-Control (29.11.2026)
+
+**Erledigt** ([docs/ui/code.md](ui/code.md), [controls.md](ui/controls.md#textarea)):
+
+* **`UI.TextBuffer`** (`packages/ui/37_textbuffer.fire`): Piece Table (Ursprungstext und Hinzugefügtes als Strings, die sich nie ändern; getippter Text
+  wächst in einem Stück) mit einem Zeilenindex in Blöcken zu 512 Zeilen (Start je Zeile relativ zum Block, Anfänge der Blöcke als Präfix) und zwei Zahlen je
+  Zeile für den Benutzer (gemessene Breite, Zustand des Lexers - eine Änderung vergisst sie nur für die berührten Zeilen). `Text()` setzt den Text einmal je
+  Änderung zusammen und macht die Stücke danach wieder zu einem String. Ein Test gegen einen einfachen String mit Zufallsänderungen.
+* **`UI.TextArea`** auf dem Puffer: die öffentliche Schnittstelle bleibt; `Text` ist jetzt eine **Eigenschaft** (Lesen setzt den Text zusammen, Setzen ersetzt
+  ihn und leert die Undo-Historie wie bisher). Unterschied: eine Probe auf `Text` hört nur noch, was das Programm setzt (die Eingaben des Benutzers kommen mit
+  `OnChange`). Alle ui-Fälle des Korpus sind richtig (VM und nativ), neu der Fall 3216.
+* **Gemessen** (`tests/ui-bench/typing.fire`, Wurzel ohne Fenster 1200 x 800, ein Zeichen in der Mitte tippen samt `Update()`, Linux x64, gcc):
+
+  | Text | VM vorher | VM jetzt | nativ vorher | nativ jetzt | `CodeEditor` VM / nativ |
+  |---|---|---|---|---|---|
+  | 20 000 Zeilen, 1 MB | 3,6 ms | 1,3 ms | 1,8 ms | 0,8 ms | 0,9 / 0,15 ms |
+  | 100 000 Zeilen, 5,8 MB | 15,7 ms | 1,4 ms | 8,5 ms | 0,8 ms | 0,9 / 0,16 ms |
+  | 200 000 Zeilen, 11,8 MB | 30,2 ms | 1,5 ms | 28,6 ms | 0,8 ms | 0,9 / 0,17 ms |
+
+  Die Änderung selbst kostet nativ 4-7 µs (VM 40-70 µs) und hängt nicht mehr von der Größe ab; der Rest ist Zeichnen. Ziel (< 2 ms nativ bei 10 MB)
+  erreicht. Die `TextArea` zeichnet bei jedem Tastendruck ihren ganzen sichtbaren Bereich (ihre Felder ändern sich, die Proben der Wurzel melden das ganze
+  Element), der `CodeEditor` nur die geänderten Zeilen (sein wechselnder Zustand liegt in einem eigenen Objekt).
+* **`packages/ui.code`** (Namespace `UI.Code`, 3 500 Zeilen): `CodeEditor` mit Farbspannen aus einem **inkrementellen Lexer** (`ILexer`: Zustand am
+  Zeilenanfang + Zeile -> Spannen + Zustand der nächsten Zeile; neu gelext wird ab der ersten unbekannten Zeile, bis ein Zustand mit dem alten übereinstimmt,
+  und nie weiter als sichtbar), `FireLexer` als erste Sprache, `Palette` hell/dunkel nach dem Thema; **Randspalte** mit Zeilennummern, Haltepunkten,
+  Lesezeichen, Pfeil und Hintergrund der Zeile des Debuggers, Marken der Diagnosen; **Unterstreichungen** der Diagnosen, Meldung beim Verweilen;
+  **Faltung** aus Bereichen von außen (`SetFolding` - die Antwort `folding` von serve), Zustand bleibt beim Neusetzen; **Vervollständigung**
+  (`OnCompletion` -> `ShowCompletion(items)`, Filter beim Tippen, Tasten, Klick) und **Hover** (`OnHover` -> `ShowHover`); **Suchen/Ersetzen** (Text, ganze
+  Wörter, Groß/Klein, Muster von `regex` mit `$1`/`${name}`, Ersetzen aller als ein Schritt); **Undo in Gruppen** (`BeginGroup`/`EndGroup`, Tippen je Wort);
+  **mehrere Cursor** (Alt+Klick, Strg+Alt+Auf/Ab) und **Rechteckauswahl** (Alt+Ziehen, Alt+Umschalt+Pfeile); Klammerpaare, Einrückung bei Enter, Tab/Umschalt+Tab
+  über Blöcke; Marken, Diagnosen und Faltung wandern mit ihren Zeilen.
+* **IME** in `ui`: die Wurzel gibt `EventType.TextEditing` an das Element mit dem Fokus (`Element.TextEditing`), `Root.SetTextInputArea` sagt dem Fenster, wo
+  der Cursor steht; `TextArea` und `CodeEditor` zeigen die Komposition am Cursor. Dazu `Element.TakesShiftTab` (Umschalt+Tab für den Editor statt
+  Fokuswechsel). Kleine Änderungen in den geteilten Dateien `20_elements.fire` und `90_root.fire`.
+* **Tests**: `forge test packages/ui.code/ui.code.fireproj` (VM und `--engine native`, 26 Tests): Puffer, Undo, Cursor, Faltung, Marken, Lexer (wie viele
+  Zeilen neu gelext werden), Suchen; die Wurzel ohne Fenster über `Dispatch` (Tasten, Maus in Randspalte und Text, Rechteck, Popups, IME) mit Bildern gegen
+  `packages/ui.code/testing/images/*.png`, und ein Test, dass das teilweise Neuzeichnen dasselbe Bild gibt wie ein ganzes.
+* Registriert wie die anderen Standardpakete (`Packages.firesln`, die Listen in `native/forge/linker.c` und `project/projectmodel.c`, `tools/ember`).
+
+**Offen:** IME mit echten Eingabemethoden (Windows IMM, ibus/fcitx, macOS) prüfen; `WordWrap` im `CodeEditor` (die `TextArea` hat es; der Editor nicht);
+die Suchleiste selbst (der Editor hat die Aufrufe, die Leiste baut das Programm); Signaturhilfe als eigene Art (heute über `ShowHover`); Klammerpaare
+überspringen Strings und Kommentare nicht; `#if`-Bereiche des Präprozessors werden nicht grau; Schriften mit verschieden breiten Zeichen sind
+unterstützt, aber nur mit der Konsolenschrift gemessen; die `TextArea` könnte wie der Editor nur geänderte Zeilen zeichnen.
+
 **Stand Spur 4 (29.11.2026): erledigt** bis auf `spark.api` und das Markup-Modell. In forge-c: `forge plan --json` ([PLAN_JSON.md](spec/PLAN_JSON.md)),
 `forge templates`/`forge new` (die Vorlagen liegen jetzt in `templates/` des Repositorys, `package-dist` liefert sie als `Templates/` aus, das C#-spark
 kopiert denselben Ordner), die Generatoren von Packages nach E8 ([GENERATORS.md](spec/GENERATORS.md): `Forge.IGenerator` im neuen Standard-Package
@@ -408,6 +452,32 @@ Grenzen des Prozesses; das C#-spark benutzt `checkProject` und `forge templates`
 
 Zusammen rund **45 000 Zeilen fire** (geschätzt; ein Drittel weniger als der C#-Bestand, weil forge den Plan, die Generatoren und das Markup-Modell
 liefert und Avalonia-Gerüst entfällt) plus die Arbeit in forge-c.
+
+**Stand Spur 2 (29.11.2026, Controls in `ui`/`ui.docking`):** umgesetzt, mit Tests ohne Fenster (`Dispatch`) und Referenzbildern
+(`packages/ui/testing`, `packages/ui.docking/testing`, `references/*.png`; VM und `--engine native` grün; Doku [ui/workbench.md](ui/workbench.md),
+[ui/docking.md](ui/docking.md#documents)):
+
+* `UI.TabControl` (Schließen-Knopf, Mittelklick, Punkt für ungespeichert, Umordnen per Ziehen, Überlaufmenü, Ctrl+Tab/Ctrl+Shift+Tab, Ctrl+PageUp/Down,
+  Ctrl+W/Ctrl+F4, Hooks `OnSelect`/`OnClosing`/`OnClosed`/`OnReorder`) und darauf `UI.Docking.DocumentArea` als Mittelbereich (`DockManager.Documents()`,
+  `Document` mit `Path`, `Find`, `DirtyDocuments`, `CloseAll`). Neu in `ui` dafür: `Element.PreviewKey` (Kurztasten der Elemente um den Fokus).
+* `UI.SplitPanel` (waagrecht/senkrecht, Ziehen, Mindestgrößen, `KeepRatio`, Doppelklick zurück auf `Ratio`).
+* `UI.PropertyGrid` (Kategorien zum Zuklappen, Editoren Text/Zahl/ganze Zahl/bool/Enum/Farbe, `AddCustom` und Hook `EditorFor`, mehrere Objekte mit
+  "(mixed)", `SetObject` über Reflection mit `[Category]`, `[Description]`, `[Browsable false]`, ziehbare Namensspalte).
+* `UI.DataGrid` (virtuelle Zeilen - 100 000 Zeilen, gezeichnet werden nur die sichtbaren -, Spaltenbreite ziehen, Sortieren nach Werten oder per Hook
+  `OnSort`, Bearbeiten an Ort und Stelle mit F2/Enter/Doppelklick, Escape, Tab, `OnCommit`/`OnCellEdited`, Häkchen für bool).
+* `UI.ProgressBar` (bestimmt mit Prozenttext, unbestimmt mit laufendem Stück).
+* Markup: `ToolTip` an jedem Element und `<ContextMenu>` in jedem Element (forge-c `markupschema.c`/`markupparser.c`/`serve_markup.c` und
+  `src/fire.UI.Markup` gleich; `libforge.c` neu erzeugt).
+* `UI.SparkTheme` (E5): die Farben des C#-spark (`EditorTheme.cs`, `App.axaml`, `MainWindow.axaml`) - spark hat nur dunkel, hell ist das helle `ui`
+  mit spark-Akzent -, Hintergrund `Backdrop.Acrylic`; `Root.BackdropShown()`, DockManager und Tab-Band lassen das Material durch.
+* Schwebende Werkzeugfenster als **echte Fenster** (`DockManager.SeparateWindows`, abschaltbar, Standard aus): eigene Wurzel je Fenster an `UI.Root.Attach`,
+  Aussehen übernommen, Andocken per Knopf/Doppelklick, Schließen versteckt die Werkzeuge; Elemente melden Änderungen an ihre jetzige Wurzel
+  (`Root.TouchedElement`), damit sie zwischen Wurzeln wandern können.
+
+Offen aus Spur 2: Dokumente in Gruppen nebeneinander; ein eigenes Fenster per Ziehen zurück auf die Führungen andocken (das Ziehen des Desktops meldet die
+Position nicht), DPI je Monitor; Ctrl+Tab in MRU-Reihenfolge; die neuen Controls im Markup (`TabControl`, `SplitPanel`, `PropertyGrid`, `DataGrid`,
+`ProgressBar`) und im Designer von spark; die Änderungen an `fire.UI.Markup` sind ohne .NET hier nicht übersetzt; beim Programmende eines Programms mit
+`UI.Root.Attach` meldet `windows` "No window manager with ID 1" (vorher schon so, unabhängig vom Docking).
 
 ### Parallel arbeiten
 
@@ -508,6 +578,10 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
   Englisch, Deutsch, Französisch, Spanisch, danach Chinesisch (vereinfacht; braucht Rückfallschriften - E3).
 * **E13** eine Erweiterung mit eigenen C-Natives ist Art C (eigener Prozess); im Prozess nur mit Warnung.
 * **E14** `tools/spark/` (`tools/spark/ext/*` für die Erweiterungen), Packages `ui.code`, `markdown`, `ui.host`, `spark.api`.
+
+* **Markup** (29.11.2026): **spark wird in Markup (FXML) gebaut**, nicht rein im Code - Fenster, Menüs, Symbolleisten, Statusleiste, Dock-Layout und
+  Panels. Jedes Control von `ui`, `ui.docking` und `ui.code` muss deshalb auch in Markup gehen (Schema und Generator in forge-c, der Designer). Schwebende
+  Fenster lassen sich per Ziehen wieder andocken.
 
 ### Fest eingeplant, später
 

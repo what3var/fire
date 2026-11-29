@@ -671,7 +671,7 @@ static bool pjIsImportName(const char* s) {
 }
 static const char* const pjReservedImportNames[] = {
     "print", "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net", "process", "hash", "compression", "tls",
-    "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "json", "circuits",
+    "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "json", "circuits",
     "circuits.ui", "console", "machine", "dos", "xms", "x86" };
 static bool pjIsReservedImport(const char* s) {
     size_t i;

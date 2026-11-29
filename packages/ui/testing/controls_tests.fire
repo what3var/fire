@@ -1,0 +1,594 @@
+// The controls of F0 track 2 in roots without a window: `forge test packages/ui/ui.fireproj`. Events go in with Dispatch (positions in pixels of the
+// framebuffer), pictures are compared with the reference PNGs of testing/references (Shots.Check; FIRE_UPDATE_REFERENCES=1 writes them anew).
+#import "testing"
+#import "filesystem"
+
+class Shots {
+    // A root without a window in the plain look: the console font, light, the accent of Windows, no transparency - the same pictures on every machine.
+    static UI.Root Root(defined int w, defined int h) {
+        var fb = new Framebuffer(w, h)
+        var root = new UI.Root(fb, systemScale: false)
+        root.theme.font = ""
+        root.theme.fontSize = 14
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        root.Accent = 0x0078D7
+        return root
+    }
+
+    // A pane with a frame and a word in it.
+    static UI.Element Pane(string text) {
+        var b = new UI.Border()
+        b.Background = new SolidBrush(UI.Color.Rgb(255, 255, 255))
+        b.Padding = new UI.Thickness(4)
+        b.SetChild(new UI.Label(text))
+        return b
+    }
+
+    // testing/references of the package: from the root of the repository (`forge test packages/ui/ui.fireproj`) or from the folder of the package
+    static string Folder() {
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var fromRepo = IO.Path.Combine(cwd, "packages", "ui", "testing")
+        if (IO.Directory.Exists(fromRepo)) { return IO.Path.Combine(fromRepo, "references") }
+        var fromPackage = IO.Path.Combine(cwd, "testing")
+        if (IO.Directory.Exists(fromPackage)) { return IO.Path.Combine(fromPackage, "references") }
+        return IO.Path.Combine(cwd, "references")
+    }
+
+    // Compares the framebuffer of the root with testing/references/<name>.png pixel by pixel; a missing picture (or FIRE_UPDATE_REFERENCES=1) is written.
+    static undefined Check(UI.Root root, string name) {
+        root.Draw()
+        var folder = Shots.Folder()
+        var path = IO.Path.Combine(folder, name + ".png")
+        var update = Environment.Get("FIRE_UPDATE_REFERENCES") == "1"
+        if (update || !IO.File.Exists(path)) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            IO.File.WriteAllBytes(path, root.framebuffer.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        var fb = root.framebuffer
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var b = new Renderer(fb)
+        var differ = 0
+        for (var y = 0; y < fb.Height(); y = y + 1) {
+            for (var x = 0; x < fb.Width(); x = x + 1) {
+                if ((a.GetPixel(x, y) & 0xFFFFFF) != (b.GetPixel(x, y) & 0xFFFFFF)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) {
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng())
+            Testing.Assert.Fail(name + ": " + differ + " pixels differ from the reference (" + name + ".actual.png written)")
+        }
+    }
+}
+
+class ProgressTests {
+    [Test]
+    undefined FractionAndText() {
+        var bar = new UI.ProgressBar(25.0)
+        Testing.Assert.AreNear(0.25, bar.Fraction(), 0.0001)
+        Testing.Assert.AreEqual("25 %", bar.PercentText())
+        bar.Value = 300.0
+        Testing.Assert.AreNear(1.0, bar.Fraction(), 0.0001)
+        bar.IsIndeterminate = true
+        Testing.Assert.AreNear(0.0, bar.Fraction(), 0.0001)
+        // the running piece moves on with the cycles and starts again on the left
+        Testing.Assert.AreEqual(-30, bar.RunnerStart(100, 0))
+        Testing.Assert.AreEqual(-26, bar.RunnerStart(100, 1))
+        Testing.Assert.AreEqual(-28, bar.RunnerStart(100, 33))
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(200, 70)
+        var stack = new UI.StackPanel(0, 0, 200, 70, false, 6, 6)
+        var a = new UI.ProgressBar(40.0)
+        var b = new UI.ProgressBar(70.0)
+        b.ShowText = true
+        var c = new UI.ProgressBar()
+        c.IsIndeterminate = true
+        stack.Add(a)
+        stack.Add(b)
+        stack.Add(c)
+        root.Add(stack)
+        for (var i = 0; i < 10; i = i + 1) { root.Tick() }
+        Shots.Check(root, "progress")
+    }
+}
+
+class SplitTests {
+    [Test]
+    undefined DragWithMinimum() {
+        var root = Shots.Root(300, 100)
+        var split = new UI.SplitPanel(true, 0, 0, 300, 100)
+        split.SetFirst(new UI.Label("left"))
+        split.SetSecond(new UI.Label("right"))
+        split.MinFirst = 50
+        split.MinSecond = 80
+        root.Add(split)
+        root.Draw()
+        // 300 - 5 for the splitter: half of 295
+        Testing.Assert.AreEqual(148, split.splitAt)
+        Testing.Assert.AreEqual(148, split.first.actualWidth)
+        Testing.Assert.AreEqual(153 - 6, split.second.actualWidth)
+        // drag the splitter far to the right: it stops where the second pane keeps 80
+        root.Dispatch([9, 150, 50])
+        root.Dispatch([8, 1, 150, 50])
+        root.Dispatch([9, 290, 50])
+        root.Dispatch([11, 1, 290, 50])
+        root.Draw()
+        Testing.Assert.AreEqual(295 - 80, split.Position)
+        Testing.Assert.AreEqual(80, split.second.actualWidth)
+        // and to the left: the first keeps 50
+        root.Dispatch([9, 216, 50])
+        root.Dispatch([8, 1, 216, 50])
+        root.Dispatch([9, 3, 50])
+        root.Dispatch([11, 1, 3, 50])
+        root.Draw()
+        Testing.Assert.AreEqual(50, split.first.actualWidth)
+    }
+
+    [Test]
+    undefined VerticalKeepsRatio() {
+        var root = Shots.Root(100, 205)
+        var split = new UI.SplitPanel(false, 0, 0, 100, 205)
+        split.KeepRatio = true
+        split.Add(new UI.Label("top"))
+        split.Add(new UI.Label("bottom"))
+        root.Add(split)
+        root.Draw()
+        Testing.Assert.AreEqual(100, split.splitAt)
+        split.MoveSplitter(50)
+        root.Draw()
+        Testing.Assert.AreNear(0.25, split.Ratio, 0.0001)
+        Testing.Assert.AreEqual(-1, split.Position)
+        Testing.Assert.AreEqual(50, split.first.actualHeight)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(200, 80)
+        var outer = new UI.SplitPanel(true, 0, 0, 200, 80)
+        outer.SetFirst(Shots.Pane("A"))
+        var inner = new UI.SplitPanel(false)
+        inner.SetFirst(Shots.Pane("B"))
+        inner.SetSecond(Shots.Pane("C"))
+        outer.SetSecond(inner)
+        root.Add(outer)
+        Shots.Check(root, "split")
+    }
+}
+
+class TabTests {
+    static UI.TabControl Make(UI.Root root, defined int width) {
+        var tabs = new UI.TabControl(0, 0, width, 120)
+        tabs.AddTab("One", new UI.TextBox("first"), true)
+        tabs.AddTab("Two", new UI.Label("second"), true)
+        tabs.AddTab("Three", new UI.Label("third"), false)
+        root.Add(tabs)
+        root.Draw()
+        return tabs
+    }
+
+    [Test]
+    undefined ClickCloseAndDirty() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        Testing.Assert.AreEqual(0, tabs.SelectedIndex)
+        var x1 = tabs.TabLeft(root, 1)
+        root.Dispatch([9, x1 + 8, 10])
+        root.Dispatch([8, 1, x1 + 8, 10])
+        root.Dispatch([11, 1, x1 + 8, 10])
+        Testing.Assert.AreEqual(1, tabs.SelectedIndex)
+        Testing.Assert.IsTrue(tabs.Focused)
+        // the x of the second tab closes it; OnClosing may say no
+        tabs.OnClosing = func (UI.TabItem t) => { return t.Header != "Two" }
+        root.Draw()
+        var cx = tabs.TabLeft(root, 1) + tabs.TabWidth(root, 1) - 11
+        root.Dispatch([9, cx, 13])
+        root.Dispatch([8, 1, cx, 13])
+        root.Dispatch([11, 1, cx, 13])
+        Testing.Assert.AreEqual(3, tabs.Count)
+        tabs.OnClosing = undefined
+        root.Dispatch([8, 1, cx, 13])
+        root.Dispatch([11, 1, cx, 13])
+        Testing.Assert.AreEqual(2, tabs.Count)
+        Testing.Assert.AreEqual("Three", tabs.SelectedTab.Header)
+        tabs.TabAt(0).IsDirty = true
+        Testing.Assert.AreEqual(16, tabs.MarkWidth(tabs.TabAt(0)))
+    }
+
+    [Test]
+    undefined Reorder() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        var x0 = tabs.TabLeft(root, 0) + 6
+        var x2 = tabs.TabLeft(root, 2) + 6
+        root.Dispatch([9, x0, 10])
+        root.Dispatch([8, 1, x0, 10])
+        root.Dispatch([9, x0 + 30, 10])
+        root.Draw()
+        root.Dispatch([9, x2 + 4, 10])
+        root.Dispatch([11, 1, x2 + 4, 10])
+        root.Draw()
+        Testing.Assert.AreEqual("Two", tabs.TabAt(0).Header)
+        Testing.Assert.AreEqual("Three", tabs.TabAt(1).Header)
+        Testing.Assert.AreEqual("One", tabs.TabAt(2).Header)
+        Testing.Assert.AreEqual(2, tabs.SelectedIndex)
+    }
+
+    [Test]
+    undefined Keys() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        // the focus in the text box of the first page: Ctrl+Tab goes on, Ctrl+Shift+Tab back
+        var box = tabs.TabAt(0).Content
+        root.SetFocus(box)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        Testing.Assert.AreEqual(1, tabs.SelectedIndex)
+        // (the focus left the hidden page: it is on the tab row now)
+        Testing.Assert.IsTrue(tabs.Focused)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x41, false])
+        Testing.Assert.AreEqual(0, tabs.SelectedIndex)
+        root.Dispatch([24, UI.Keys.PageUp(), 0, 0x40, false])
+        Testing.Assert.AreEqual(2, tabs.SelectedIndex)
+        // Ctrl+W: the third cannot be closed, the first can
+        root.Dispatch([24, 119, 26, 0x40, false])
+        Testing.Assert.AreEqual(3, tabs.Count)
+        root.Dispatch([24, UI.Keys.Home(), 0, 0, false])
+        Testing.Assert.AreEqual(0, tabs.SelectedIndex)
+        root.Dispatch([24, 119, 26, 0x40, false])
+        Testing.Assert.AreEqual(2, tabs.Count)
+        Testing.Assert.AreEqual("Two", tabs.SelectedTab.Header)
+    }
+
+    [Test]
+    undefined Overflow() {
+        var root = Shots.Root(180, 140)
+        var tabs = new UI.TabControl(0, 0, 180, 120)
+        for (var i = 0; i < 6; i = i + 1) { tabs.AddTab("Page " + i, new UI.Label("page " + i), true) }
+        root.Add(tabs)
+        tabs.Select(5)
+        root.Draw()
+        Testing.Assert.IsTrue(tabs.overflow)
+        Testing.Assert.IsTrue(tabs.firstTab > 0)
+        Testing.Assert.AreEqual(5, tabs.LastTab(root))
+        // the button at the end opens the menu of all pages; a row selects its page
+        root.Dispatch([8, 1, 175, 10])
+        root.Dispatch([11, 1, 175, 10])
+        root.Draw()
+        Testing.Assert.IsTrue(tabs.overflowMenu != undefined)
+        Testing.Assert.AreEqual(6, tabs.overflowRows.Count)
+        tabs.overflowRows[1].Activate()
+        root.Draw()
+        Testing.Assert.AreEqual(1, tabs.SelectedIndex)
+        Testing.Assert.AreEqual(1, tabs.firstTab)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(300, 100)
+        var tabs = new UI.TabControl(0, 0, 300, 100)
+        tabs.AddTab("main.fire", Shots.Pane("code"), true)
+        tabs.AddTab("notes.md", Shots.Pane("notes"), true).IsDirty = true
+        tabs.AddTab("Output", Shots.Pane("output"), false)
+        root.Add(tabs)
+        Shots.Check(root, "tabs")
+    }
+}
+
+class Shape {
+    [Category "Layout"]
+    [Description "The width in pixels"]
+    int Width = 40
+    [Category "Layout"]
+    float Scale = 1.5
+    [Category "Look"]
+    string Title = "box"
+    [Category "Look"]
+    bool Visible = true
+    [Browsable false]
+    int Secret = 7
+    int Color = 0x336699
+    UI.HAlign Align = UI.HAlign.Left
+}
+
+class PropertyGridTests {
+    // the text of the editor of a row
+    static string Shown(UI.PropertyGrid grid, string name) {
+        any editor = grid.RowOf(grid.Find(name)).editor
+        return editor.Text
+    }
+
+    static UI.PropertyGrid Make(UI.Root root, Shape shape) {
+        var grid = new UI.PropertyGrid(0, 0, 260, 200)
+        grid.AddInteger("Layout", "Width", shape)
+        grid.AddNumber("Layout", "Scale", shape).Decimals = 2
+        grid.AddText("Look", "Title", shape)
+        grid.AddBool("Look", "Visible", shape)
+        grid.AddColor("Look", "Color", shape)
+        grid.AddEnum("Layout", "Align", shape, UI.HAlign.Values())
+        root.Add(grid)
+        root.Draw()
+        return grid
+    }
+
+    [Test]
+    undefined EditorsFollowAndEdit() {
+        var root = Shots.Root(260, 200)
+        var shape = new Shape()
+        var grid = PropertyGridTests.Make(root, shape)
+        var changes = new List()
+        Testing.Assert.AreEqual(2, grid.Categories().Count)
+        any width = grid.RowOf(grid.Find("Width")).editor
+        Testing.Assert.AreEqual("40", width.Text)
+        Testing.Assert.AreEqual("1.50", PropertyGridTests.Shown(grid, "Scale"))
+        Testing.Assert.AreEqual("#336699", PropertyGridTests.Shown(grid, "Color"))
+        // a change of the object shows at the next layout
+        shape.Title = "circle"
+        root.Draw()
+        Testing.Assert.AreEqual("circle", PropertyGridTests.Shown(grid, "Title"))
+        // typing into the width: Enter sets it, a wrong number goes back
+        root.SetFocus(width)
+        width.SelectAll()
+        root.Dispatch([3, "64"])
+        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(64, shape.Width)
+        width.SelectAll()
+        root.Dispatch([3, "x"])
+        root.SetFocus(undefined)
+        root.Draw()
+        Testing.Assert.AreEqual(64, shape.Width)
+        Testing.Assert.AreEqual("64", width.Text)
+        // the check box and the choice
+        any visible = grid.RowOf(grid.Find("Visible")).editor
+        Testing.Assert.IsTrue(visible.IsChecked)
+        visible.Toggle()
+        root.Draw()
+        Testing.Assert.IsFalse(shape.Visible)
+        any align = grid.RowOf(grid.Find("Align")).editor
+        Testing.Assert.AreEqual(1, align.SelectedIndex)
+        align.Select(2)
+        root.Draw()
+        Testing.Assert.AreEqual(UI.HAlign.Center, shape.Align)
+        // a colour as text
+        any color = grid.RowOf(grid.Find("Color")).editor
+        root.SetFocus(color)
+        color.SelectAll()
+        root.Dispatch([3, "#F00"])
+        root.SetFocus(undefined)
+        root.Draw()
+        Testing.Assert.AreEqual(0xFF0000, shape.Color)
+    }
+
+    [Test]
+    undefined CategoriesFoldAndMixed() {
+        var root = Shots.Root(260, 200)
+        var shape = new Shape()
+        var grid = PropertyGridTests.Make(root, shape)
+        var row = grid.RowOf(grid.Find("Width"))
+        Testing.Assert.IsTrue(row.Visible)
+        grid.Toggle("Layout")
+        Testing.Assert.IsFalse(row.Visible)
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Title")).Visible)
+        grid.Toggle("Layout")
+        Testing.Assert.IsTrue(row.Visible)
+        // two objects with different titles: "(mixed)"; an edit sets both
+        var a = new Shape()
+        var b = new Shape()
+        b.Title = "other"
+        var both = new List()
+        both.Add(a)
+        both.Add(b)
+        grid.SetObjects(both)
+        root.Draw()
+        var title = grid.Find("Title")
+        Testing.Assert.IsTrue(title.Mixed())
+        Testing.Assert.AreEqual("(mixed)", PropertyGridTests.Shown(grid, "Title"))
+        Testing.Assert.IsUndefined(grid.Find("Secret"))
+        Testing.Assert.AreEqual("Layout", grid.Find("Width").Category)
+        Testing.Assert.AreEqual("The width in pixels", grid.Find("Width").Description)
+        title.SetValue("same")
+        Testing.Assert.AreEqual("same", a.Title)
+        Testing.Assert.AreEqual("same", b.Title)
+        Testing.Assert.IsFalse(title.Mixed())
+    }
+
+    [Test]
+    undefined CustomEditor() {
+        var root = Shots.Root(260, 120)
+        var shape = new Shape()
+        var grid = new UI.PropertyGrid(0, 0, 260, 120)
+        grid.AddCustom("Look", "Title", shape, func (UI.PropertyItem item) => { return new UI.Label("custom: " + item.GetValue()) })
+        // the grid's hook for every row of a kind
+        grid.EditorFor = func (UI.PropertyItem item) => {
+            if (item.Kind == UI.PropertyKind.Integer) { return new UI.Slider(0.0, 100.0, 1.0 * item.GetValue()) }
+            return undefined
+        }
+        grid.AddInteger("Layout", "Width", shape)
+        root.Add(grid)
+        root.Draw()
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Title")).editor is of UI.Label)
+        Testing.Assert.AreEqual("custom: box", PropertyGridTests.Shown(grid, "Title"))
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Width")).editor is of UI.Slider)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(260, 200)
+        var shape = new Shape()
+        PropertyGridTests.Make(root, shape)
+        Shots.Check(root, "propertygrid")
+    }
+}
+
+class Person {
+    string Name
+    int Age
+    bool Active
+    construct(string name, int age, bool active = true) {
+        this.Name = name
+        this.Age = age
+        this.Active = active
+    }
+}
+
+class DataGridTests {
+    // a list of the program that OnSort puts in order
+    List people
+
+    static UI.DataGrid Make(UI.Root root) {
+        var grid = new UI.DataGrid(0, 0, 300, 140)
+        grid.AddColumn("Name", "Name", 120)
+        grid.AddColumn("Age", "Age", 60)
+        grid.AddColumn("Active", "Active", 60)
+        grid.Add(new Person("Carol", 41))
+        grid.Add(new Person("Alice", 33, false))
+        grid.Add(new Person("Bob", 27))
+        root.Add(grid)
+        root.Draw()
+        return grid
+    }
+
+    [Test]
+    undefined SortByHeaderAndHook() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        grid.Select(0)
+        // a click on "Name": up; again: down; the selection stays on Carol
+        root.Dispatch([8, 1, 30, 8])
+        root.Dispatch([11, 1, 30, 8])
+        Testing.Assert.AreEqual("Alice", grid.RowAt(0).Name)
+        Testing.Assert.AreEqual("Carol", grid.SelectedItem.Name)
+        Testing.Assert.AreEqual(2, grid.SelectedIndex)
+        root.Dispatch([8, 1, 30, 8])
+        root.Dispatch([11, 1, 30, 8])
+        Testing.Assert.AreEqual("Carol", grid.RowAt(0).Name)
+        Testing.Assert.IsTrue(grid.SortDescending)
+        grid.Sort(1, false)
+        Testing.Assert.AreEqual("Bob", grid.RowAt(0).Name)
+        // the program sorts its list itself
+        this.people = new List()
+        // (a list does not own its elements: they belong to the test)
+        var x = new Person("x", 1)
+        var y = new Person("y", 2)
+        x.TakeTo(this)
+        y.TakeTo(this)
+        this.people.Add(x)
+        this.people.Add(y)
+        grid.ItemsSource = this.people
+        grid.OnSort = func (UI.DataGridColumn column, bool descending) on this => {
+            any a = this.people[0]
+            this.people[0] = this.people[1]
+            this.people[1] = a
+        }
+        grid.Sort(0)
+        Testing.Assert.AreEqual("y", grid.RowAt(0).Name)
+    }
+
+    [Test]
+    undefined ResizeColumn() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        // the line at the right of "Name" (x 120) dragged by 30, then far to the left: not below MinWidth
+        root.Dispatch([9, 120, 8])
+        root.Dispatch([8, 1, 120, 8])
+        root.Dispatch([9, 150, 8])
+        root.Dispatch([11, 1, 150, 8])
+        Testing.Assert.AreEqual(150, grid.Column(0).Width)
+        Testing.Assert.AreEqual("Carol", grid.RowAt(0).Name)
+        root.Draw()
+        root.Dispatch([8, 1, 150, 8])
+        root.Dispatch([9, 0, 8])
+        root.Dispatch([11, 1, 0, 8])
+        Testing.Assert.AreEqual(24, grid.Column(0).Width)
+    }
+
+    [Test]
+    undefined EditInPlace() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        var edited = new List()
+        root.SetFocus(grid)
+        grid.Select(1)
+        grid.CurrentColumn = 1
+        // F2 opens the field over Alice's age; a wrong number is dropped, 34 is taken
+        root.Dispatch([24, 1073741883, 0, 0, false])
+        Testing.Assert.IsTrue(grid.IsEditing)
+        Testing.Assert.IsTrue(grid.editor.Focused)
+        root.Dispatch([3, "old"])
+        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Draw()
+        Testing.Assert.IsFalse(grid.IsEditing)
+        Testing.Assert.AreEqual(33, grid.RowAt(1).Age)
+        Testing.Assert.IsTrue(grid.Focused)
+        grid.BeginEdit(1, 1)
+        root.Dispatch([3, "34"])
+        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(34, grid.RowAt(1).Age)
+        // Escape drops the edit
+        grid.BeginEdit(1, 0)
+        root.Dispatch([3, "Zed"])
+        root.Dispatch([24, UI.Keys.Escape(), 41, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual("Alice", grid.RowAt(1).Name)
+        // OnCommit refuses a negative age
+        grid.OnCommit = func (any row, UI.DataGridColumn column, any value) => { return !(value is of int) || value >= 0 }
+        grid.BeginEdit(1, 1)
+        root.Dispatch([3, "-5"])
+        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(34, grid.RowAt(1).Age)
+        // a double click on a cell edits it; a click on a check box toggles it
+        root.Dispatch([8, 1, 20, 30 + 22 * 0])
+        root.Dispatch([11, 1, 20, 30])
+        Testing.Assert.AreEqual(0, grid.SelectedIndex)
+        root.Dispatch([8, 1, 20, 30])
+        root.Dispatch([11, 1, 20, 30])
+        Testing.Assert.IsTrue(grid.IsEditing)
+        grid.CancelEdit()
+        root.Draw()
+        Testing.Assert.IsTrue(grid.RowAt(0).Active)
+        root.Dispatch([8, 1, 210, 30])
+        root.Dispatch([11, 1, 210, 30])
+        Testing.Assert.IsFalse(grid.RowAt(0).Active)
+    }
+
+    [Test]
+    undefined OnlyVisibleRowsAreDrawn() {
+        var root = Shots.Root(300, 140)
+        var grid = new UI.DataGrid(0, 0, 300, 140)
+        grid.AddColumn("N", "", 100)
+        var rows = new List()
+        for (var i = 0; i < 100000; i = i + 1) { rows.Add(i) }
+        grid.ItemsSource = rows
+        root.Add(grid)
+        root.Draw()
+        Testing.Assert.IsTrue(grid.drawnRows <= 7)
+        Testing.Assert.IsTrue(grid.showV)
+        root.SetFocus(grid)
+        grid.Select(0)
+        root.Dispatch([24, UI.Keys.End(), 0, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(99999, grid.SelectedIndex)
+        Testing.Assert.AreEqual(99999, grid.RowAt(99999))
+        Testing.Assert.IsTrue(grid.drawnRows <= 7)
+        Testing.Assert.AreEqual(grid.vbar.Max(), grid.vbar.offset)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        grid.Sort(0)
+        grid.Select(1)
+        Shots.Check(root, "datagrid")
+    }
+}

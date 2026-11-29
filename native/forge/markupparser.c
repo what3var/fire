@@ -122,6 +122,13 @@ static int fmReadSize(FcCtx* c, const FcXAttr* attribute, int fallback, FcList* 
 
 static FmValue* fmReadValue(FcCtx* c, FmScope* scope, const char* raw, int line, FcList* errors);
 static bool fmIsTypeName(const char* text);
+/* the children of an element without its context menu */
+static int fmCountNotContextMenu(FcList* children) {
+    int i, n = 0;
+    for (i = 0; i < children->count; i++) if (!fmIsContextMenuTag(((FmElement*)children->items[i])->tag)) n++;
+    return n;
+}
+
 static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList* into, FcList* errors, const FmElementDef* parent);
 static void fmValidate(FcCtx* c, FmDocument* document);
 
@@ -478,9 +485,10 @@ static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList*
     }
     if (fmIsPart(def)) {
         bool inside = false;
-        if (parent) for (k = 0; def->partOf[k]; k++) if (strcmp(def->partOf[k], parent->tag) == 0) inside = true;
+        if (parent) for (k = 0; def->partOf[k]; k++) if (strcmp(def->partOf[k], parent->tag) == 0 || (strcmp(def->partOf[k], "*") == 0 && !fmIsPart(parent))) inside = true;
         if (!inside) {
-            fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside %s.", def->tag, fmJoinTags(c, def->partOf, " or "))));
+            if (strcmp(def->partOf[0], "*") == 0) fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside an element of the interface.", def->tag)));
+            else fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside %s.", def->tag, fmJoinTags(c, def->partOf, " or "))));
             return;
         }
     }
@@ -566,11 +574,12 @@ static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList*
     children = fmXElements(c, node);
     for (i = 0; i < children->count; i++) {
         const FcXNode* child = (const FcXNode*)children->items[i];
+        if (fmIsContextMenuTag(child->local) && !fmIsPart(def)) { fmReadElement(c, scope, child, element->children, errors, def); continue; }
         if (def->children == CM_None) {
             fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' cannot contain elements.", def->tag)));
             continue;
         }
-        if (def->children == CM_Single && element->children->count >= 1) {
+        if (def->children == CM_Single && fmCountNotContextMenu(element->children) >= 1) {
             fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' contains only one element.", def->tag)));
             continue;
         }

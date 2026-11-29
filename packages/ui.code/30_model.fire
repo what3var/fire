@@ -1,0 +1,633 @@
+namespace UI.Code {
+    // How a line number moves when the lines [first, first + removed) of the text became `added` lines (TextBuffer.OnLines): the lines before stay, the
+    // ones behind move by added - removed, one inside stays where it is while there is a new line for it, else it goes to the last new one.
+    class Lines {
+        static defined int Shift(defined int line, defined int first, defined int removed, defined int added) {
+            if (line < first) { return line }
+            if (line >= first + removed) { return line + added - removed }
+            if (line - first < added) { return line }
+            return first + added - 1
+        }
+    }
+
+    // ---- the colours: the incremental lexer ----
+
+    // Keeps the state of the lexer at the start of every line (in the buffer, TextBuffer.LineState: an edit forgets the states of the lines it touches) and
+    // lexes on from the first line it does not know - until a state it computes agrees with the one the line had before: from there on the old states
+    // still hold (up to the next line an edit touched). It only lexes as far as it is asked (the lines the editor shows).
+    class Highlighter {
+        UI.TextBuffer buffer
+        UI.Code.ILexer lexer
+        // the states of the lines [0, valid] are right (-1: none)
+        defined int valid = -1
+        UI.Code.Spans scratch
+        // how many lines were lexed so far (for tests and measurements)
+        defined int Lexed = 0
+
+        construct(UI.TextBuffer buffer, UI.Code.ILexer lexer) {
+            this.buffer = buffer
+            this.lexer = lexer
+            this.scratch = new UI.Code.Spans()
+        }
+
+        undefined SetLexer(UI.Code.ILexer lexer) {
+            this.lexer = lexer
+            this.Reset()
+        }
+
+        // Everything anew (another lexer, a new text).
+        undefined Reset() {
+            this.buffer.ClearStates()
+            this.valid = -1
+        }
+
+        // The lines [first, first + removed) became `added` lines.
+        undefined Edited(defined int first, defined int removed, defined int added) {
+            if (this.valid >= first) { this.valid = first - 1 }
+        }
+
+        // Makes the states up to line `upTo` right; gives the last line whose state changed by it (-1: none) - its colours and those of the lines
+        // before it, back to the first one lexed, may be others now.
+        defined int Ensure(defined int upTo) {
+            var changedTo = -1
+            var b = this.buffer
+            var last = b.lineCount - 1
+            if (upTo > last) { upTo = last }
+            if (this.valid < 0) {
+                b.SetLineState(0, this.lexer.StartState())
+                this.valid = 0
+            }
+            var i = this.valid
+            while (i < upTo) {
+                var state = b.LineState(i)
+                var end = this.lexer.Lex(b.GetLine(i), state, this.scratch)
+                this.Lexed = this.Lexed + 1
+                var stored = b.LineState(i + 1)
+                b.SetLineState(i + 1, end)
+                if (stored != end) { changedTo = i + 1 }
+                i = i + 1
+                if (stored == end && stored >= 0) {
+                    // the old states hold from here up to the next line an edit touched
+                    var j = b.FirstUnknownState(i + 1)
+                    if (j < 0) {
+                        i = last
+                        break
+                    }
+                    if (j - 1 > i) { i = j - 1 }
+                }
+            }
+            if (i > this.valid) { this.valid = i }
+            return changedTo
+        }
+
+        // The state at the start of a line.
+        defined int StateAt(defined int line) {
+            this.Ensure(line)
+            return this.buffer.LineState(line)
+        }
+
+        // The spans of a line (into `spans`); gives the state at the start of the next line.
+        defined int LexLine(defined int line, UI.Code.Spans spans) {
+            var state = this.StateAt(line)
+            if (state < 0) { state = this.lexer.StartState() }
+            this.Lexed = this.Lexed + 1
+            return this.lexer.Lex(this.buffer.GetLine(line), state, spans)
+        }
+    }
+
+    // ---- folding: regions from outside (serve's answer "folding"), collapsed or open ----
+
+    class FoldRegion {
+        // the first line (it stays visible) and the last line (inclusive) of the region
+        defined int start
+        defined int end
+        bool collapsed = false
+        construct(defined int start, defined int end) {
+            this.start = start
+            this.end = end
+        }
+    }
+
+    // The regions that can be folded and which are collapsed. A collapsed region hides the lines start+1 .. end; the editor shows rows, and a row is a line
+    // that is not hidden (RowOfLine, LineOfRow).
+    class Folding {
+        List<UI.Code.FoldRegion> regions
+        // the hidden lines as intervals [hs, he] (sorted, apart) and how many lines are hidden before each; rebuilt when something changed
+        int hs[]
+        int he[]
+        int hb[]
+        defined int hiddenCount = 0
+        bool dirty = true
+
+        construct() {
+            this.regions = new List<UI.Code.FoldRegion>(Owns.Values)
+            this.hs = new int[8]
+            this.he = new int[8]
+            this.hb = new int[8]
+        }
+
+        defined int Count { get { return this.regions.Count } }
+
+        // Sets the regions (pairs of first and last line; a region of one line is left out). A region that starts on a line where a collapsed one started
+        // before stays collapsed.
+        undefined SetRegions(int starts[], int ends[]) {
+            var collapsedAt = new HashSet<int>()
+            for (var i = 0; i < this.regions.Count; i = i + 1) {
+                if (this.regions[i].collapsed) { collapsedAt.Add(this.regions[i].start) }
+            }
+            this.regions.Clear()
+            for (var k = 0; k < starts.length; k = k + 1) {
+                if (ends[k] <= starts[k]) { continue }
+                var region = new UI.Code.FoldRegion(starts[k], ends[k])
+                region.collapsed = collapsedAt.Contains(starts[k])
+                this.Insert(take region)
+            }
+            this.dirty = true
+        }
+
+        undefined Add(defined int start, defined int end) {
+            if (end <= start) { return }
+            this.Insert(new UI.Code.FoldRegion(start, end))
+            this.dirty = true
+        }
+
+        // (sorted by the first line, an outer region before the inner ones that start on the same line)
+        undefined Insert(UI.Code.FoldRegion region) {
+            var at = this.regions.Count
+            while (at > 0 && (this.regions[at - 1].start > region.start || (this.regions[at - 1].start == region.start && this.regions[at - 1].end < region.end))) { at = at - 1 }
+            this.regions.Insert(at, take region)
+        }
+
+        undefined Clear() {
+            this.regions.Clear()
+            this.dirty = true
+        }
+
+        // The region that starts on the line (the outermost; undefined: none).
+        UI.Code.FoldRegion At(defined int line) {
+            for (var i = 0; i < this.regions.Count; i = i + 1) {
+                if (this.regions[i].start == line) { return this.regions[i] }
+            }
+            return undefined
+        }
+
+        // Collapses or opens the region that starts on the line; false when none does.
+        bool Toggle(defined int line) {
+            var region = this.At(line)
+            if (region == undefined) { return false }
+            region.collapsed = !region.collapsed
+            this.dirty = true
+            return true
+        }
+        bool SetCollapsed(defined int line, bool collapsed) {
+            var region = this.At(line)
+            if (region == undefined) { return false }
+            region.collapsed = collapsed
+            this.dirty = true
+            return true
+        }
+        undefined CollapseAll(bool collapsed) {
+            for (var i = 0; i < this.regions.Count; i = i + 1) { this.regions[i].collapsed = collapsed }
+            this.dirty = true
+        }
+        bool IsCollapsed(defined int line) {
+            var region = this.At(line)
+            return region != undefined && region.collapsed
+        }
+
+        // Builds the hidden intervals.
+        undefined Build() {
+            if (!this.dirty) { return }
+            this.dirty = false
+            var n = 0
+            var hidden = 0
+            var lastEnd = -1
+            for (var i = 0; i < this.regions.Count; i = i + 1) {
+                var region = this.regions[i]
+                if (!region.collapsed) { continue }
+                var a = region.start + 1
+                var e = region.end
+                // a collapsed region whose first line is hidden already is hidden with the one around it
+                if (region.start <= lastEnd) { continue }
+                if (n >= this.hs.length) { this.Grow(n * 2) }
+                this.hs[n] = a
+                this.he[n] = e
+                this.hb[n] = hidden
+                hidden = hidden + e - a + 1
+                lastEnd = e
+                n = n + 1
+            }
+            this.hiddenCount = n
+        }
+
+        undefined Grow(defined int size) {
+            var ns = new int[size]
+            var ne = new int[size]
+            var nb = new int[size]
+            for (var i = 0; i < this.hiddenCount && i < this.hs.length; i = i + 1) {
+                ns[i] = this.hs[i]
+                ne[i] = this.he[i]
+                nb[i] = this.hb[i]
+            }
+            var os = this.hs
+            var oe = this.he
+            var ob = this.hb
+            this.hs = ns
+            ns.TakeTo(this)
+            this.he = ne
+            ne.TakeTo(this)
+            this.hb = nb
+            nb.TakeTo(this)
+            delete os
+            delete oe
+            delete ob
+        }
+
+        // Is the line hidden by a collapsed region?
+        bool IsHidden(defined int line) {
+            this.Build()
+            for (var k = 0; k < this.hiddenCount; k = k + 1) {
+                if (line < this.hs[k]) { return false }
+                if (line <= this.he[k]) { return true }
+            }
+            return false
+        }
+
+        // The number of rows for a text of `lines` lines, the row of a line (a hidden line: the row of the line its region starts on), the line of a row.
+        defined int RowCount(defined int lines) {
+            this.Build()
+            var hidden = 0
+            for (var k = 0; k < this.hiddenCount; k = k + 1) {
+                if (this.hs[k] >= lines) { break }
+                hidden = hidden + UI.M.Min(this.he[k], lines - 1) - this.hs[k] + 1
+            }
+            return UI.M.Max(1, lines - hidden)
+        }
+        defined int RowOfLine(defined int line) {
+            this.Build()
+            var before = 0
+            for (var k = 0; k < this.hiddenCount; k = k + 1) {
+                if (line < this.hs[k]) { break }
+                if (line <= this.he[k]) { return this.hs[k] - 1 - this.hb[k] }
+                before = this.hb[k] + this.he[k] - this.hs[k] + 1
+            }
+            return line - before
+        }
+        defined int LineOfRow(defined int row) {
+            this.Build()
+            var line = row
+            for (var k = 0; k < this.hiddenCount; k = k + 1) {
+                if (line < this.hs[k]) { break }
+                line = line + this.he[k] - this.hs[k] + 1
+            }
+            return line
+        }
+        // The next/previous line that is not hidden.
+        defined int VisibleAfter(defined int line) { return this.LineOfRow(this.RowOfLine(line) + 1) }
+
+        // The lines [first, first + removed) became `added` lines: the regions move with them (a region whose lines are all gone goes).
+        undefined Shift(defined int first, defined int removed, defined int added) {
+            if (removed == added && removed == 1) { return }
+            var i = 0
+            while (i < this.regions.Count) {
+                var region = this.regions[i]
+                var s = UI.Code.Lines.Shift(region.start, first, removed, added)
+                var e = UI.Code.Lines.Shift(region.end, first, removed, added)
+                if (e <= s) {
+                    this.regions.RemoveAt(i)
+                    continue
+                }
+                region.start = s
+                region.end = e
+                i = i + 1
+            }
+            this.dirty = true
+        }
+    }
+
+    // ---- markers in the gutter: breakpoints, bookmarks, ... (bits per line) ----
+
+    class Markers {
+        // the kinds (bits) of the gutter
+        static defined int Breakpoint() { return 1 }
+        static defined int BreakpointDisabled() { return 2 }
+        static defined int Bookmark() { return 4 }
+
+        List<int> lines
+        List<int> kinds
+
+        construct() {
+            this.lines = new List<int>()
+            this.kinds = new List<int>()
+        }
+
+        defined int Count { get { return this.lines.Count } }
+
+        // The bits of the line (0: none).
+        defined int At(defined int line) {
+            var i = this.lines.IndexOf(line)
+            if (i < 0) { return 0 }
+            return this.kinds[i]
+        }
+        bool Has(defined int line, defined int kind) { return (this.At(line) & kind) != 0 }
+
+        undefined Set(defined int line, defined int kind, bool enabled) {
+            var i = this.lines.IndexOf(line)
+            if (i < 0) {
+                if (!enabled) { return }
+                this.lines.Add(line)
+                this.kinds.Add(kind)
+                return
+            }
+            var bits = this.kinds[i]
+            if (enabled) { bits = bits | kind } else { bits = bits & ~kind }
+            if (bits == 0) {
+                this.lines.RemoveAt(i)
+                this.kinds.RemoveAt(i)
+            } else { this.kinds[i] = bits }
+        }
+        // Toggles the kind enabled the line; gives whether it is set now.
+        bool Toggle(defined int line, defined int kind) {
+            var enabled = !this.Has(line, kind)
+            this.Set(line, kind, enabled)
+            return enabled
+        }
+        // The lines that have the kind, in order.
+        List<int> LinesWith(defined int kind) {
+            var found = new List<int>()
+            for (var i = 0; i < this.lines.Count; i = i + 1) {
+                if ((this.kinds[i] & kind) != 0) { found.Add(this.lines[i]) }
+            }
+            found.Sort()
+            return found
+        }
+        undefined Clear(defined int kind = -1) {
+            var i = 0
+            while (i < this.lines.Count) {
+                var bits = this.kinds[i] & ~kind
+                if (bits == 0) {
+                    this.lines.RemoveAt(i)
+                    this.kinds.RemoveAt(i)
+                } else {
+                    this.kinds[i] = bits
+                    i = i + 1
+                }
+            }
+        }
+
+        // The markers move with their lines (two that come onto one line are joined).
+        undefined Shift(defined int first, defined int removed, defined int added) {
+            if (removed == added) { return }
+            var oldLines = this.lines
+            var oldKinds = this.kinds
+            var nl = new List<int>()
+            var nk = new List<int>()
+            for (var i = 0; i < oldLines.Count; i = i + 1) {
+                var line = UI.Code.Lines.Shift(oldLines[i], first, removed, added)
+                var at = nl.IndexOf(line)
+                if (at >= 0) { nk[at] = nk[at] | oldKinds[i] }
+                else {
+                    nl.Add(line)
+                    nk.Add(oldKinds[i])
+                }
+            }
+            this.lines = take nl
+            this.kinds = take nk
+            delete oldLines
+            delete oldKinds
+        }
+    }
+
+    // ---- diagnostics ----
+
+    // A diagnostic: from (line, column) to (endLine, endColumn) - lines and columns from 0, the end exclusive; severity 1 error, 2 warning, 3 information.
+    class Diagnostic {
+        defined int line
+        defined int column
+        defined int endLine
+        defined int endColumn
+        defined int severity = 1
+        string message = ""
+        string code = ""
+        construct(defined int line, defined int column, defined int endLine, defined int endColumn, defined int severity = 1, string message = "", string code = "") {
+            this.line = line
+            this.column = column
+            this.endLine = endLine
+            this.endColumn = endColumn
+            this.severity = severity
+            this.message = message
+            this.code = code
+        }
+    }
+
+    class Diagnostics {
+        List<UI.Code.Diagnostic> items
+
+        construct() { this.items = new List<UI.Code.Diagnostic>(Owns.Values) }
+
+        defined int Count { get { return this.items.Count } }
+        UI.Code.Diagnostic Get(defined int i) { return this.items[i] }
+
+        UI.Code.Diagnostic Add(defined int line, defined int column, defined int endLine, defined int endColumn, defined int severity = 1, string message = "", string code = "") {
+            var d = new UI.Code.Diagnostic(line, column, endLine, endColumn, severity, message, code)
+            this.items.Add(d)
+            return d
+        }
+        undefined Clear() { this.items.Clear() }
+
+        // The worst severity on the line (the smallest number; 0: none).
+        defined int Worst(defined int line) {
+            var worst = 0
+            for (var i = 0; i < this.items.Count; i = i + 1) {
+                var d = this.items[i]
+                if (line >= d.line && line <= d.endLine && (worst == 0 || d.severity < worst)) { worst = d.severity }
+            }
+            return worst
+        }
+
+        // The message of the diagnostics at a place ("" none; several: one per line).
+        string MessageAt(defined int line, defined int column) {
+            var text = ""
+            for (var i = 0; i < this.items.Count; i = i + 1) {
+                var d = this.items[i]
+                var after = line > d.line || (line == d.line && column >= d.column)
+                var before = line < d.endLine || (line == d.endLine && column < UI.M.Max(d.endColumn, d.column + 1))
+                if (after && before) {
+                    if (text != "") { text = text + "\n" }
+                    text = text + d.message
+                }
+            }
+            return text
+        }
+
+        undefined Shift(defined int first, defined int removed, defined int added) {
+            if (removed == added) { return }
+            for (var i = 0; i < this.items.Count; i = i + 1) {
+                var d = this.items[i]
+                d.line = UI.Code.Lines.Shift(d.line, first, removed, added)
+                d.endLine = UI.Code.Lines.Shift(d.endLine, first, removed, added)
+            }
+        }
+    }
+
+    // ---- undo in groups ----
+
+    // One edit of a step: at `start` the text `removed` was replaced by `inserted`.
+    class CodeEdit {
+        defined int start
+        string removed
+        string inserted
+        construct(defined int start, string removed, string inserted) {
+            this.start = start
+            this.removed = removed
+            this.inserted = inserted
+        }
+    }
+
+    // A step of the history: its edits in the order they were made, and the selections before and after (pairs of anchor and caret). `kind` 1 typing,
+    // 2 deleting single characters (those steps grow while the user goes on), 0 anything else.
+    class CodeStep {
+        List<UI.Code.CodeEdit> edits
+        int before[]
+        int after[]
+        defined int kind = 0
+        defined int time = 0
+        construct() { this.edits = new List<UI.Code.CodeEdit>(Owns.Values) }
+    }
+
+    // The history of a code editor: Undo takes back a whole step, a group (BeginGroup .. EndGroup, nested) is one step however many edits it makes - a
+    // replace-all, typing with several carets, indenting a block. Typing goes into the step before while it goes on at its end within `pause`
+    // milliseconds and no new word begins; deleting characters one by one likewise.
+    class CodeHistory {
+        List<UI.Code.CodeStep> steps
+        defined int done = 0
+        defined int depth = 0
+        UI.Code.CodeStep open
+        bool sealed = false
+        defined int pause = 1000
+        defined int Limit = 1000
+
+        construct() { this.steps = new List<UI.Code.CodeStep>(Owns.Values) }
+
+        bool CanUndo { get { return this.done > 0 && this.depth == 0 } }
+        bool CanRedo { get { return this.done < this.steps.Count && this.depth == 0 } }
+        defined int Count { get { return this.steps.Count } }
+
+        undefined Clear() {
+            this.steps.Clear()
+            this.done = 0
+            this.depth = 0
+            if (this.open != undefined) {
+                var o = this.open
+                this.open = undefined
+                delete o
+            }
+            this.sealed = false
+        }
+
+        // The next edit starts a step of its own (after the caret moved, after Undo).
+        undefined Seal() { this.sealed = true }
+
+        undefined BeginGroup(int selections[]) {
+            if (this.depth == 0) {
+                var step = new UI.Code.CodeStep()
+                step.before = copy selections
+                this.open = take step
+            }
+            this.depth = this.depth + 1
+        }
+
+        undefined EndGroup(int selections[]) {
+            if (this.depth == 0) { return }
+            this.depth = this.depth - 1
+            if (this.depth > 0) { return }
+            var step = this.open
+            this.open = undefined
+            if (step.edits.Count == 0) {
+                delete step
+                return
+            }
+            step.after = copy selections
+            this.Push(take step)
+        }
+
+        undefined Push(UI.Code.CodeStep step) {
+            while (this.steps.Count > this.done) { this.steps.RemoveAt(this.steps.Count - 1) }
+            this.steps.Add(take step)
+            while (this.steps.Count > this.Limit) { this.steps.RemoveAt(0) }
+            this.done = this.steps.Count
+            this.sealed = false
+        }
+
+        static bool IsSpace(string s, defined int index) {
+            any code = s.CharAt(index).ToInt()
+            return code == 32 || code == 9 || code == 10
+        }
+
+        // Records an edit the editor has just made.
+        undefined Record(defined int start, string removed, string inserted, defined int kind, defined int now, int before[], int after[]) {
+            if (this.depth > 0) {
+                this.open.edits.Add(new UI.Code.CodeEdit(start, removed, inserted))
+                return
+            }
+            if (kind != 0 && this.done > 0 && this.done == this.steps.Count && !this.sealed) {
+                var last = this.steps[this.done - 1]
+                if (last.kind == kind && last.edits.Count == 1 && now - last.time <= this.pause) {
+                    var e = last.edits[0]
+                    if (kind == 1 && removed == "" && start == e.start + e.inserted.Length &&
+                        !(e.inserted.Length > 0 && UI.Code.CodeHistory.IsSpace(e.inserted, e.inserted.Length - 1) && inserted.Length > 0 && !UI.Code.CodeHistory.IsSpace(inserted, 0))) {
+                        e.inserted = e.inserted + inserted
+                        last.after = copy after
+                        last.time = now
+                        return
+                    }
+                    if (kind == 2 && inserted == "" && e.inserted == "") {
+                        if (start + removed.Length == e.start) {
+                            e.start = start
+                            e.removed = removed + e.removed
+                            last.after = copy after
+                            last.time = now
+                            return
+                        }
+                        if (start == e.start) {
+                            e.removed = e.removed + removed
+                            last.after = copy after
+                            last.time = now
+                            return
+                        }
+                    }
+                }
+            }
+            var step = new UI.Code.CodeStep()
+            step.edits.Add(new UI.Code.CodeEdit(start, removed, inserted))
+            step.before = copy before
+            step.after = copy after
+            step.kind = kind
+            step.time = now
+            this.Push(take step)
+        }
+
+        // The selections after the last step (the editor puts its carets behind what it inserted after the edit).
+        undefined SetAfter(int selections[]) {
+            if (this.depth > 0 || this.done == 0 || this.done != this.steps.Count) { return }
+            var step = this.steps[this.done - 1]
+            var old = step.after
+            step.after = copy selections
+            if (old != undefined) { delete old }
+        }
+
+        // The step Undo takes back / Redo does again (undefined: none); the editor applies it.
+        UI.Code.CodeStep TakeUndo() {
+            if (!this.CanUndo) { return undefined }
+            this.done = this.done - 1
+            this.sealed = true
+            return this.steps[this.done]
+        }
+        UI.Code.CodeStep TakeRedo() {
+            if (!this.CanRedo) { return undefined }
+            this.done = this.done + 1
+            this.sealed = true
+            return this.steps[this.done - 1]
+        }
+    }
+}

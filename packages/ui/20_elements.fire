@@ -69,8 +69,10 @@ namespace UI {
         List templateParts
         List bindings
 
-        // Context menu (list of MenuItem) that a right click on the element or a descendant shows (see Root.ShowMenu)
+        // Context menu (list of MenuItem) that a right click on the element or a descendant shows (see Root.ShowMenu); SetContextMenu sets it from the rows of
+        // one MenuItem that the element keeps (the markup's <ContextMenu>)
         List contextMenu
+        MenuItem contextHolder
         // Floating element (see Root.ShowPopup): is destroyed when closed / has opened it / wants the keys as long as it is on top
         bool transient = false
         Element owner
@@ -288,6 +290,23 @@ namespace UI {
             }
         }
 
+        // The context menu: the rows of `holder` (a MenuItem whose submenu they are - `<ContextMenu>` in the markup); the element keeps the holder, the one
+        // before is destroyed. undefined: none.
+        undefined SetContextMenu(MenuItem holder) {
+            var old = this.contextHolder
+            this.contextHolder = undefined
+            this.contextMenu = undefined
+            if (old != undefined) { delete old }
+            if (holder == undefined) { return }
+            holder.TakeTo(this)
+            this.contextHolder = holder
+            this.contextMenu = holder.items
+        }
+
+        // A short key for the element around the focus (a tab control: Ctrl+Tab, Ctrl+W): the root asks the focused element and then the ones around it,
+        // from the inside out, before the focused element gets the key (after Root.onKeyPreview). true uses it up.
+        bool PreviewKey(Root root, defined int key, defined int mod) { return false }
+
         // Can the element receive keyboard focus (Tab, click)?
         bool Focusable() { return false }
 
@@ -451,13 +470,19 @@ namespace UI {
         undefined MouseMove(Root root, defined int px, defined int py) { }
         undefined KeyDown(Root root, defined int key, defined int mod) { }
         undefined TextInput(Root root, string text) { }
+        // The composition of an input method (IME) for the element with the focus: `text` is what is being composed ("" when it ended - the finished text
+        // comes as TextInput), `cursor` the position in it, `length` the part that is marked. An element that shows it tells the window where its caret is
+        // (Root.SetTextInputArea), so that the input method shows its candidates there.
+        undefined TextEditing(Root root, string text, defined int cursor, defined int length) { }
 
         // Does the element want this arrow/navigation key itself (for example a text field Left/Right, a list Up/Down)? Otherwise the root uses it to move the focus to the next element in the direction
         // (keyboard, joystick operation). A list releases the key at its edge so that you can get out of it.
         bool WantsKey(defined int key) { return false }
 
-        // Does the element take Tab itself (a TextArea with AcceptsTab)? Otherwise Tab moves the focus. Shift+Tab and Ctrl+Tab always move it.
+        // Does the element take Tab itself (a TextArea with AcceptsTab)? Otherwise Tab moves the focus. Shift+Tab (unless TakesShiftTab) and Ctrl+Tab always move it.
         bool TakesTab() { return false }
+        // ... and Shift+Tab as well (a code editor: one level of indentation back); otherwise Shift+Tab moves the focus back
+        bool TakesShiftTab() { return false }
 
         // Touch (finger): can the element be moved by swiping (a list, a ScrollViewer), and is one of its handles being dragged right now? PanBy moves the content by (dx, dy) pixels
         // in the direction of the finger and returns true if the element has taken over the swipe.
