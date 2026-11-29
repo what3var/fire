@@ -1,0 +1,16 @@
+{
+  "button.ok": "OK",
+  "button.cancel": "Annuler",
+  "button.yes": "Oui",
+  "button.no": "Non",
+  "button.close": "Fermer",
+  "button.apply": "Appliquer",
+  "menu.undo": "Annuler",
+  "menu.redo": "Rétablir",
+  "menu.cut": "Couper",
+  "menu.copy": "Copier",
+  "menu.paste": "Coller",
+  "menu.delete": "Supprimer",
+  "menu.selectAll": "Tout sélectionner",
+  "propertygrid.misc": "Divers"
+}

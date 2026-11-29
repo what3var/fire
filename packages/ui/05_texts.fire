@@ -1,0 +1,63 @@
+#import "i18n"
+
+namespace UI {
+    // The texts of the interface library (docs/i18n/README.md): the domain "ui" of I18n, its resources in i18n/ui.<culture>.json (embedded in the program).
+    // Buttons (button.ok ...), the rows of the edit menu of text fields (menu.cut ...) and the other words of the controls.
+    class Texts {
+        static bool added = false
+
+        // Adds the resources of the domain "ui" (once; every UI.Texts method does it first).
+        static undefined Ensure() {
+            if (UI.Texts.added) { return }
+            UI.Texts.added = true
+            I18n.Add("ui", "en", new Resource("i18n/ui.en.json").Text())
+            I18n.Add("ui", "de", new Resource("i18n/ui.de.json").Text())
+            I18n.Add("ui", "fr", new Resource("i18n/ui.fr.json").Text())
+            I18n.Add("ui", "es", new Resource("i18n/ui.es.json").Text())
+        }
+
+        // The text of a key of "ui" in the current culture ("menu.copy": "Copy", "Kopieren", "Copier", "Copiar").
+        static string Get(string key) {
+            UI.Texts.Ensure()
+            return I18n.Text("ui", key)
+        }
+
+        // A property of an element shows the text of a key of "ui", also after the culture changes (I18n.Bind).
+        static undefined Bind(any target, string property, string key) {
+            UI.Texts.Ensure()
+            I18n.Bind(target, property, "ui", key)
+        }
+
+        // The rows of the edit menu of a text control (TextBox, TextArea, the editor of ui.code: Undo, Redo, Cut, Copy, Paste, Select all) in the
+        // current culture; `control` has Undo(), Redo(), Cut(), Copy(), Paste(), SelectAll(). The rows belong to the MenuItem given back.
+        static UI.MenuItem EditMenu(any control, bool readOnly, bool selection, bool canUndo, bool canRedo) {
+            var holder = new UI.MenuItem("")
+            var undo = new UI.MenuItem(UI.Texts.Get("menu.undo"), func () on control => { this.Undo() })
+            undo.Shortcut = "Ctrl+Z"
+            undo.Enabled = canUndo && !readOnly
+            holder.Add(undo)
+            var redo = new UI.MenuItem(UI.Texts.Get("menu.redo"), func () on control => { this.Redo() })
+            redo.Shortcut = "Ctrl+Y"
+            redo.Enabled = canRedo && !readOnly
+            holder.Add(redo)
+            holder.Add(UI.MenuItem.Separator())
+            var cut = new UI.MenuItem(UI.Texts.Get("menu.cut"), func () on control => { this.Cut() })
+            cut.Shortcut = "Ctrl+X"
+            cut.Enabled = selection && !readOnly
+            holder.Add(cut)
+            var copyRow = new UI.MenuItem(UI.Texts.Get("menu.copy"), func () on control => { this.Copy() })
+            copyRow.Shortcut = "Ctrl+C"
+            copyRow.Enabled = selection
+            holder.Add(copyRow)
+            var paste = new UI.MenuItem(UI.Texts.Get("menu.paste"), func () on control => { this.Paste() })
+            paste.Shortcut = "Ctrl+V"
+            paste.Enabled = !readOnly
+            holder.Add(paste)
+            holder.Add(UI.MenuItem.Separator())
+            var all = new UI.MenuItem(UI.Texts.Get("menu.selectAll"), func () on control => { this.SelectAll() })
+            all.Shortcut = "Ctrl+A"
+            holder.Add(all)
+            return holder
+        }
+    }
+}

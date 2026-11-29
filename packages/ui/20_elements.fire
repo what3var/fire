@@ -75,6 +75,8 @@ namespace UI {
         // one MenuItem that the element keeps (the markup's <ContextMenu>)
         List contextMenu
         MenuItem contextHolder
+        // the rows of the last built-in context menu (BuiltInMenu)
+        MenuItem builtInHolder
         // Floating element (see Root.ShowPopup): is destroyed when closed / has opened it / wants the keys as long as it is on top
         bool transient = false
         Element owner
@@ -319,6 +321,19 @@ namespace UI {
             holder.TakeTo(this)
             this.contextHolder = holder
             this.contextMenu = holder.items
+        }
+
+        // The built-in context menu of the element (a text field: Cut, Copy, Paste ... in the current culture, UI.Texts.EditMenu), shown by a right click
+        // when no element from here upwards has a contextMenu; undefined: none. KeepMenu keeps the rows (the menu before goes).
+        List BuiltInMenu(Root root) { return undefined }
+
+        List KeepMenu(MenuItem holder) {
+            var old = this.builtInHolder
+            this.builtInHolder = undefined
+            if (old != undefined) { delete old }
+            holder.TakeTo(this)
+            this.builtInHolder = holder
+            return holder.items
         }
 
         // A short key for the element around the focus (a tab control: Ctrl+Tab, Ctrl+W): the root asks the focused element and then the ones around it,

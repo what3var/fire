@@ -675,6 +675,9 @@ namespace UI {
             this.ReplaceSelection(text)
         }
 
+        // The right click: Undo, Redo, Cut, Copy, Paste, Select all (UI.Texts.EditMenu).
+        override List BuiltInMenu(Root root) { return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection(), this.CanUndo, this.CanRedo)) }
+
         // The caret goes to `position`: with `extend` the selection grows or shrinks, without it the selection goes. `keepGoal`: Up/Down keep their x position.
         undefined MoveCaret(defined int position, bool extend, bool keepGoal = false) {
             this.Clamp()

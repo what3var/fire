@@ -1,0 +1,75 @@
+// The texts of `ui` through i18n: the edit menu of a text field (right click) in the culture, its change at run time, the translations complete.
+#import "testing"
+#import "graphics"
+
+class UiTextTests {
+    static UI.Root Root() {
+        var root = new UI.Root(new Framebuffer(320, 200))
+        return root
+    }
+
+    static string Headers(UI.Root root) {
+        any popup = root.popups[root.popups.Count - 1]
+        var sb = new StringBuilder()
+        foreach (row in popup.entries) {
+            if (row.separator) { continue }
+            if (sb.Length > 0) { sb.Append("|") }
+            sb.Append(row.Header)
+        }
+        return sb.ToString()
+    }
+
+    [Test]
+    undefined ContextMenuFollowsTheCulture() {
+        I18n.Culture = "en"
+        var root = UiTextTests.Root()
+        var box = new UI.TextBox("hello", 10, 10, 200, 26)
+        root.Add(box)
+        root.Update()
+        root.Dispatch([8, 3, 20, 20])
+        root.Dispatch([11, 3, 20, 20])
+        root.Update()
+        Testing.Assert.AreEqual("Undo|Redo|Cut|Copy|Paste|Select all", UiTextTests.Headers(root))
+        root.CloseAllPopups()
+        I18n.Culture = "de"
+        root.Dispatch([8, 3, 20, 20])
+        root.Dispatch([11, 3, 20, 20])
+        root.Update()
+        Testing.Assert.AreEqual("Rückgängig|Wiederholen|Ausschneiden|Kopieren|Einfügen|Alles auswählen", UiTextTests.Headers(root))
+        root.CloseAllPopups()
+        I18n.Culture = "fr"
+        root.Dispatch([8, 3, 20, 20])
+        root.Dispatch([11, 3, 20, 20])
+        Testing.Assert.AreEqual("Annuler|Rétablir|Couper|Copier|Coller|Tout sélectionner", UiTextTests.Headers(root))
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined BoundButtonText() {
+        I18n.Culture = "en"
+        var root = UiTextTests.Root()
+        var ok = new UI.Button("", 10, 10, -1, 26)
+        UI.Texts.Bind(ok, "Text", "button.cancel")
+        root.Add(ok)
+        root.Update()
+        Testing.Assert.AreEqual("Cancel", ok.Text)
+        var before = ok.actualWidth
+        I18n.Culture = "es-MX"
+        Testing.Assert.AreEqual("Cancelar", ok.Text)
+        root.Update()
+        // the root laid itself out again: the button is as wide as its new text
+        Testing.Assert.IsTrue(ok.actualWidth > before)
+        I18n.Culture = "de-AT"
+        Testing.Assert.AreEqual("Abbrechen", ok.Text)
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined TranslationsComplete() {
+        UI.Texts.Ensure()
+        foreach (c in ["de", "fr", "es"]) {
+            var open = I18n.Untranslated("ui", c)
+            Testing.Assert.AreEqual(0, open.length, c + ": " + ", ".Join(open))
+        }
+    }
+}

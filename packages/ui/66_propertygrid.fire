@@ -531,7 +531,7 @@ namespace UI {
                 var item = new UI.PropertyItem(m.Name, kind!UI.PropertyKind)
                 for (var k = 0; k < targets.Count; k = k + 1) { item.targets.Add(targets[k]) }
                 any category = m.FindAttribute("Category")
-                if (category != undefined && category.ArgCount() > 0) { item.Category = "" + category.Args[0] } else { item.Category = "Misc" }
+                if (category != undefined && category.ArgCount() > 0) { item.Category = "" + category.Args[0] } else { item.Category = UI.Texts.Get("propertygrid.misc") }
                 any description = m.FindAttribute("Description")
                 if (description != undefined && description.ArgCount() > 0) { item.Description = "" + description.Args[0] }
                 item.ReadOnly = !m.CanWrite || m.IsReadonly

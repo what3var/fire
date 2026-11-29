@@ -1,0 +1,16 @@
+{
+  "button.ok": "Aceptar",
+  "button.cancel": "Cancelar",
+  "button.yes": "Sí",
+  "button.no": "No",
+  "button.close": "Cerrar",
+  "button.apply": "Aplicar",
+  "menu.undo": "Deshacer",
+  "menu.redo": "Rehacer",
+  "menu.cut": "Cortar",
+  "menu.copy": "Copiar",
+  "menu.paste": "Pegar",
+  "menu.delete": "Eliminar",
+  "menu.selectAll": "Seleccionar todo",
+  "propertygrid.misc": "Varios"
+}

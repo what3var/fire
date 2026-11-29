@@ -120,6 +120,8 @@ namespace UI {
         UI.ToolTipPopup tipPopup
         // Invalidate: if something has changed, Update arranges anew and repaints - only the area that has changed, as long as no element has moved elsewhere.
         bool dirty = true
+        // I18n.Version when the root was last laid out: a change of the culture lays it out again (the texts bound with I18n.Bind changed already)
+        defined int textsVersion = 0
         bool fullRedraw = true
         bool hasDirtyRect = false
         defined int dirtyX0 = 0
@@ -476,6 +478,10 @@ namespace UI {
             this.DropClosed()
             this.CheckSize()
             this.Poll()
+            if (I18n.Version != this.textsVersion) {
+                this.textsVersion = I18n.Version
+                this.Invalidate()
+            }
             // what the desktop gives behind the window can come later (when it opens, with a manager's thread after its cycle): the background follows it
             if (this.windowBackdrop != Backdrop.None && this.window != undefined) {
                 var given = this.window.Backdrop
@@ -1456,6 +1462,19 @@ namespace UI {
                         return
                     }
                     e = e.parent
+                }
+                // else the built-in one of the element or one around it (the edit menu of a text field), the focus goes there first
+                var b = hit
+                while (b != undefined) {
+                    if (b.Enabled) {
+                        var rows = b.BuiltInMenu(this)
+                        if (rows != undefined) {
+                            if (b.Focusable()) { this.SetFocus(b) }
+                            this.ShowMenu(rows, px, py, b)
+                            return
+                        }
+                    }
+                    b = b.parent
                 }
             }
             if (hit != undefined && hit.Enabled) {

@@ -642,6 +642,9 @@ namespace UI {
         }
         static string OneLine(string text) { return text.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ") }
 
+        // The right click: Undo, Redo, Cut, Copy, Paste, Select all (UI.Texts.EditMenu).
+        override List BuiltInMenu(Root root) { return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection(), this.CanUndo, this.CanRedo)) }
+
         // The width of the text between two character positions (`start` and `count` characters) in the font of the field.
         defined int Span(Root root, defined int start, defined int count) {
             if (count <= 0) { return 0 }
