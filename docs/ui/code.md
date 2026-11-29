@@ -30,13 +30,16 @@ ui.Run()
 In markup ([Markup](markup.md)) the editor is the element `CodeEditor`; the generated class imports `ui.code` by itself:
 
 ```xml
-<CodeEditor Name="code" Language="fire" ShowLineNumbers="true" TabSize="4" FontSize="13"
-            OnChange="Edited" OnCaret="Moved" OnCompletion="Complete" OnHover="Hover"/>
+<CodeEditor Name="code" Language="fire" ShowLineNumbers="true" TabSize="4" FontSize="13" WordWrap="true" WrapColumn="100"
+            OnChange="Edited" OnCaret="Moved" OnCompletion="Complete" OnHover="Hover" OnSignatureHelp="Signature"/>
 ```
 
 The handlers get the editor and the arguments of the event: `undefined Complete(any sender, int offset)`, `undefined Hover(any sender, int offset,
-int line, int column)`; they answer with `this.code.ShowCompletion(...)` / `ShowHover(...)`. `Language` is the name of a language (`fire`; anything
-else: no colours) - a lexer of another language is set from code with `Lexer`.
+int line, int column)`, `undefined Signature(any sender, int offset)`; they answer with `this.code.ShowCompletion(...)` / `ShowHover(...)` /
+`ShowSignature(...)`. `Language` is the name of a language (`fire`; anything else: no colours) - a lexer of another language is set from code with
+`Lexer`. A find bar of the window is the element `FindBar` (below): `<FindBar Name="find" Target="{Expr this.code}"/>` after the editor, or
+`FindBar="{Expr this.find}"` on the editor after the bar - either ties the two (`{Expr ...}` is evaluated where the element is made, so the other one
+must come first).
 
 ## The text
 
@@ -123,6 +126,27 @@ Markers move with their lines when lines are inserted or deleted above them. A c
 **squiggle** under its part of the text and a mark in the gutter; when the pointer rests on it and there is no `OnHover`, its message is shown.
 Diagnostics move with their lines like markers until the program sets new ones (for the text as it is then).
 
+## Word wrap
+
+`WordWrap` (false) breaks a line that is longer than the view into **rows**: after the last space that fits (the spaces stay at the end of the row), a
+word longer than a row where the row is full. `WrapColumn` (0) breaks at that many characters (of the width of `0`) when that is less than the view.
+There is no horizontal scroll bar then.
+
+* The gutter shows the line number, the markers and the glyph of the folding on the **first** row of a line; the rows after it have an arrow (the wrap
+  indicator) there.
+* The carets go by rows: Up/Down to the row above/below at the same x, Home to the start of the row first (on the first row: the indentation, then the
+  start of the line), End to the end of the row first, then to the end of the line. A click past the end of a row that goes on puts the caret before
+  its last character (the offset at the break is the start of the next row). Selections, the places found, the brackets and the squiggles are drawn
+  per row. A rectangular selection (Alt+drag) still counts x from the start of the line.
+* The rows of every line are measured when the width changes (a line that fits in the console font costs nothing but its length), and for the lines an
+  edit touches: `UI.Code.Wrapping` keeps the rows per line with sums per block of 256 lines, so the row of a line and the line of a row need no walk over
+  the text. An edit within a line costs one block; one that adds or removes lines renumbers the blocks behind it. Folding works with it: a collapsed
+  region takes the rows of its first line.
+* `RowCount()`, `RowOf(offset)`, `RowOfLine(line)`, `LineOfRow(row)`, `RowsOfLine(line)`, `SubStart(line, k)`/`SubEnd(line, k)` (where the row k of a
+  line starts and ends), `Wrapping()` (the rows are measured: after the first layout).
+
+`UI.TextArea` has its own `WordWrap` (controls.md).
+
 ## Folding
 
 The regions come from outside: `SetFolding(starts, ends)` with the first and the last line of each (serve's `folding` answer: `startLine`/`endLine`).
@@ -138,6 +162,13 @@ their state when they are set again (after every edit, when serve answers anew),
 The carets never stay in hidden lines; Left/Right step over a folded region, Up/Down go by the rows that are shown; finding a place or `GoTo` opens
 the regions around it.
 
+## Regions that #if leaves out
+
+`SetInactiveRegions(starts, ends)` (pairs of first and last line, from 0) greys the lines that the conditions of `#if`/`#elif`/`#else` leave out (the
+colours of the lexer are not used there); `IsInactive(line)`, `InactiveCount`. They move with their lines until they are set anew. `forge serve`
+answers them: the request `inactive` gives `[{"start","end"}]` (lines from 1) for a VM run on this machine - the symbols of the host (`linux`, `posix`,
+`windows`, `macos`, `vm`, `word64`) and the `#define`/`#undef` of the file above the line (FORGE_SERVE.md).
+
 ## Completion and hover
 
 The editor asks, the program answers:
@@ -149,8 +180,24 @@ The editor asks, the program answers:
   closes when the caret leaves the word. Up/Down/Page Up/Page Down choose, Enter or Tab (or a click) takes the item, Escape closes;
   `CompletionOpen()`, `CloseCompletion()`, `AcceptCompletion()`.
 * `OnHover(offset, line, column)` is called when the pointer rested `HoverDelay` milliseconds (500, the clock of the root) on the text; the program
-  answers with `ShowHover(text, offset)` (several lines separated by `"\n"`; the signature of a call works the same way). The box closes when the
-  pointer moves, a key comes or a click lands. `HoverAt(x, y)` asks at once.
+  answers with `ShowHover(text, offset)` (several lines separated by `"\n"`). The box closes when the pointer moves, a key comes or a click lands.
+  `HoverAt(x, y)` asks at once.
+
+## Signature help
+
+A box of its own (`UI.Code.SignatureBox`), not the hover: it floats **above** the line of the caret (below it when there is no room) and stays while
+the caret is in the brackets of the call.
+
+* `OnSignatureHelp(offset)` is called after a typed `(` and `,`, at Ctrl+Shift+Space, and - while the box is open - after every edit and every move of the
+  caret inside the call (so that the active parameter follows the typing). The program answers with
+  `ShowSignature(label, parameters, active, documentation = "")`: the label (`"Draw(int x, int y, Brush brush)"`), the parameters as they are written
+  in it (each is looked for after the one before), the one being typed (from 0) - drawn in colour and underlined - and lines of documentation below.
+  `""` closes it.
+* The box closes when the caret leaves the call (a `)` typed, a click elsewhere), at Escape, or when the program answers `""`. `SignatureOpen()`,
+  `CloseSignature()`.
+* For the program: `CallAt(offset)` - the `(` of the call whose brackets hold the offset (brackets in strings and comments do not count) - and
+  `ArgumentAt(paren, offset)` - which argument the offset is in (commas inside inner brackets, strings and comments do not count). serve's `signature`
+  answer has `paren` and `active` as well.
 
 ## Find and replace
 
@@ -162,8 +209,25 @@ The editor asks, the program answers:
 | `ReplaceAll(replacement)` | every place - **one** step of the history; with a pattern `$0`/`$&`, `$1` ... `$99`, `${name}`, `$$` in the replacement |
 | `MatchCount`, `CurrentMatch`, `ClearSearch()` | |
 
-The places follow the text: after an edit they are looked for again when they are drawn. The search box itself is the program's (a `TextBox` and
-the calls above).
+The places follow the text: after an edit they are looked for again when they are drawn.
+
+### The find bar
+
+`UI.Code.FindBar` is the bar of these calls: a field for the text, the switches **Aa** (match case), **W** (whole word) and **.\*** (a pattern),
+how many places there are ("3 of 12", "No results", "Error" for a pattern that cannot be read), previous/next, close, and in the replace mode a field
+for the replacement with **Replace** and **All**. Every place is highlighted while it is open; the text is looked for as it is typed.
+
+* **Ctrl+F** in the editor opens it (the selection - one line - or the word at the caret goes into the field, selected), **Ctrl+H** with the
+  replacement. Without a bar of the program the editor makes its own and shows it over its top right corner (it follows the editor when it moves).
+* Keys in the bar: Enter / Shift+Enter (F3 / Shift+F3) the next/previous place, Enter in the replacement replaces the current place, Ctrl+Alt+Enter
+  replaces all (one step of the undo history), Alt+C / Alt+W / Alt+R the switches, Ctrl+F / Ctrl+H the other mode, **Escape** closes it: the places are
+  no longer highlighted and the focus goes back to the editor (Escape in the editor closes it as well).
+* A bar of the program: `new UI.Code.FindBar(editor)` (or `editor.FindBar = bar`, or `bar.Target = editor`) placed anywhere - Escape hides it
+  (`Visible`), Ctrl+F shows it again. In markup: `<FindBar Name="find" Target="{Expr this.code}" MatchCase="true" OnClose="Closed"/>`.
+* Members: `Open(replace, text)`, `Close()`, `Search()`, `Next()`, `Previous()`, `ReplaceOne()`, `ReplaceEvery()`, `FindText`, `ReplaceText`,
+  `MatchCase`, `WholeWord`, `UseRegex`, `ReplaceMode`, `CountText`, `OnClose`; the editor: `FindBar`, `OpenFind(replace)`, `FindOpen()`.
+
+![The editor's own find bar over its corner, the places highlighted](../../packages/ui.code/testing/images/findbar.png)
 
 ## Keys and mouse
 
@@ -180,8 +244,11 @@ the calls above).
 | Escape | closes the completion; several carets: only the primary one stays |
 | double/triple click | a word / the line (dragging then goes by words/lines) |
 | Ctrl+Space, F3/Shift+F3, Ctrl+Shift+[ / ] | completion, the next/previous place found, fold/unfold |
+| Ctrl+F, Ctrl+H, Ctrl+Shift+Space | the find bar, with the replacement; the signature of the call |
 
-`MatchBrackets` (true) marks the bracket at the caret and its partner, `HighlightCurrentLine` (true) the line of the caret.
+`MatchBrackets` (true) marks the bracket at the caret and its partner, `HighlightCurrentLine` (true) the line of the caret. Brackets in strings and
+comments (the kinds the lexer gives them) do not count, and a bracket in a string or a comment has no partner; with `PlainLexer` every bracket counts.
+`KindAt(offset)` gives the `TokenKind` of a character.
 
 ## Input methods
 
@@ -195,6 +262,7 @@ composed. (Tested headless; with real input methods - IMM, ibus/fcitx, macOS - i
 
 `forge test packages/ui.code/ui.code.fireproj` (also `--engine native`): the buffer against a plain string with random edits, undo groups and
 several carets, folding, markers and diagnostics that move with their lines, the incremental lexer (how many lines it lexes again), find and
-replace; and the editor in a root without a window driven by `Dispatch` - keys, the mouse in the gutter and the text, rectangular selection, the
-completion list and the hover box, the input method - with pictures of the root compared against `packages/ui.code/testing/images/*.png`
+replace, the rows of word wrap; and the editor in a root without a window driven by `Dispatch` - keys, the mouse in the gutter and the text,
+rectangular selection, the completion list and the hover box, the input method, word wrap (rows, carets, folding, partial repaints), the find bar,
+signature help, brackets in strings, regions of `#if` - with pictures of the root compared against `packages/ui.code/testing/images/*.png`
 (`FIRE_UPDATE_IMAGES=1` writes them anew; a picture that differs is written next to it as `<name>.actual.png`).

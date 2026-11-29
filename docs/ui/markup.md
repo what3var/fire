@@ -147,7 +147,8 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `CheckBox` | `Text`, `IsChecked` | `OnChange` |
 | `TextBox` | `Text`, `MaxLength`, `ReadOnly`, `UndoLimit` | `OnChange`, `OnEnter` |
 | `TextArea` (several lines) | `Text`, `MaxLength`, `ReadOnly`, `WordWrap`, `AcceptsReturn`, `AcceptsTab`, `TabSize`, `UndoLimit` | `OnChange` |
-| `CodeEditor` (the code editor of [`ui.code`](code.md); the generated code imports `ui.code`) | `Text`, `Language` (`fire`, or none), `ReadOnly`, `ShowLineNumbers`, `ShowMarkers`, `ShowFolding`, `TabSize`, `InsertSpaces`, `AutoIndent`, `AutoComplete`, `HighlightCurrentLine`, `MatchBrackets`, `HoverDelay` (and `Font`, `FontSize` like every element) | `OnChange`, `OnCaret`, `OnCompletion(offset)`, `OnHover(offset, line, column)` |
+| `CodeEditor` (the code editor of [`ui.code`](code.md); the generated code imports `ui.code`) | `Text`, `Language` (`fire`, or none), `ReadOnly`, `ShowLineNumbers`, `ShowMarkers`, `ShowFolding`, `TabSize`, `InsertSpaces`, `AutoIndent`, `AutoComplete`, `HighlightCurrentLine`, `MatchBrackets`, `HoverDelay`, `WordWrap`, `WrapColumn`, `FindBar` (`{Expr this.find}`: a `FindBar` above it) (and `Font`, `FontSize` like every element) | `OnChange`, `OnCaret`, `OnCompletion(offset)`, `OnHover(offset, line, column)`, `OnSignatureHelp(offset)` |
+| `FindBar` (the find bar of [`ui.code`](code.md#the-find-bar)) | `Target` (`{Expr this.code}`: the editor, made before it), `MatchCase`, `WholeWord`, `UseRegex` | `OnClose` |
 | `AutoSuggestBox` (`<Suggestion>text</Suggestion>`) | `Text`, `MaxLength`, `MaxSuggestions`, `DisplayMember` | `OnChange`, `OnEnter`, `OnChosen` |
 | `ListBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex` | `OnSelect`, `OnActivate` |
 | `ComboBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex`, `MaxDropDownItems`, `ItemsSource` | `OnSelect` |
