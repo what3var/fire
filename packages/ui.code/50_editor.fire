@@ -431,6 +431,9 @@ namespace UI.Code {
             return start + inserted
         }
 
+        // The selections after the last step are the ones now (a command that moved its carets after its edits).
+        undefined Done() { this.history.SetAfter(this.SelectionArray()) }
+
         // A group of edits is one step of the history (nested groups count as the outer one).
         undefined BeginGroup() { this.history.BeginGroup(this.SelectionArray()) }
         undefined EndGroup() { this.history.EndGroup(this.SelectionArray()) }
@@ -479,6 +482,7 @@ namespace UI.Code {
             }
             if (many) { this.EndGroup() }
             this.Normalize()
+            this.Done()
             this.goalX = -1
             this.reveal = true
             this.UpdateCompletion()
@@ -543,6 +547,7 @@ namespace UI.Code {
             }
             if (many) { this.EndGroup() }
             this.Normalize()
+            this.Done()
             this.goalX = -1
             this.reveal = true
             this.UpdateCompletion()
@@ -1058,6 +1063,7 @@ namespace UI.Code {
             var value = this.search.Replacement(this.buffer, i, this.query, replacement)
             this.Replace(s, this.search.Length(i), value, 0)
             this.SetCaret(s + value.Length)
+            this.Done()
             this.RunSearch()
             if (this.search.Count > 0) { this.GoToMatch(this.search.Next(s + value.Length)) }
             return true
@@ -1186,6 +1192,7 @@ namespace UI.Code {
             while (end < this.buffer.length && UI.Code.Search.IsWordChar(this.buffer.CodeAt(end))) { end = end + 1 }
             this.Replace(start, end - start, text, 0)
             this.SetCaret(start + text.Length)
+            this.Done()
         }
 
         // Asks the program for completion items at the caret (Ctrl+Space, or by itself when `automatic`).

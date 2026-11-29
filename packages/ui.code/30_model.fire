@@ -603,6 +603,15 @@ namespace UI.Code {
             this.Push(take step)
         }
 
+        // The selections after the last step (the editor puts its carets behind what it inserted after the edit).
+        undefined SetAfter(int selections[]) {
+            if (this.depth > 0 || this.done == 0 || this.done != this.steps.Count) { return }
+            var step = this.steps[this.done - 1]
+            var old = step.after
+            step.after = copy selections
+            if (old != undefined) { delete old }
+        }
+
         // The step Undo takes back / Redo does again (undefined: none); the editor applies it.
         UI.Code.CodeStep TakeUndo() {
             if (!this.CanUndo) { return undefined }

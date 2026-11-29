@@ -48,7 +48,7 @@ namespace UI.Code {
                     var re = new Regex(query.Text, options)
                     var previous = this.regex
                     this.regex = take re
-                    delete previous
+                    if (previous != undefined) { delete previous }
                 } catch (RegexException e) {
                     this.Error = e.message
                     return
