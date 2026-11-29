@@ -1,0 +1,46 @@
+#import "ui"
+// UI.TextArea on its UI.TextBuffer: Text as a property (reading puts the text together, setting replaces it and clears the undo history), edits of a long
+// text (lines, pieces), the composition of an input method (TextEditing by Dispatch, the finished text as TextInput), Shift+Tab with TakesShiftTab
+var fb = new Framebuffer(320, 160)
+var ui = new UI.Root(fb, systemScale: false)
+var ta = new UI.TextArea("eins\nzwei", 10, 10, 300, 140)
+ui.Add(ta)
+ui.SetFocus(ta)
+ui.Draw()
+var changes = 0
+ta.OnChange = func () => { changes = changes + 1 }
+ta.Select(4, 0)
+ui.TextInput("!")
+print("[" + ta.Text.Replace("\n", "|") + "] " + ta.LineCount + " " + ta.CanUndo)
+ta.Text = "neu\r\nzwei\rdrei"
+print("[" + ta.Text.Replace("\n", "|") + "] " + ta.LineCount + " " + ta.CanUndo + " " + ta.GetLine(2))
+// a long text: typing in the middle keeps the lines and the pieces small
+var sb = new StringBuilder()
+for (var i = 0; i < 3000; i++) { sb.Append("Zeile " + i + "\n") }
+ta.SetText(sb.ToString())
+ui.Draw()
+ta.Select(ta.LineStartOf(1500) + 5, 0)
+for (var k = 0; k < 20; k++) { ui.TextInput("x") }
+ui.KeyDown(UI.Keys.Enter(), 0)
+ui.Update()
+print(ta.LineCount + " " + ta.GetLine(1500) + " " + ta.GetLine(1501) + " " + ta.CaretLine + ":" + ta.CaretColumn + " pieces " + ta.buffer.pCount)
+ui.KeyDown(UI.Keys.Z(), 64)
+ui.KeyDown(UI.Keys.Z(), 64)
+print(ta.GetLine(1500) + " " + ta.LineCount + " " + ta.buffer.LineOf(ta.buffer.length) + " " + ta.Text.Length)
+// an input method: the composition is shown at the caret, then the finished text comes
+ta.SetText("ab")
+ta.Select(1, 0)
+ui.Dispatch([5, "ka", 1, 2])
+ui.Update()
+print("[" + ta.composition + "] " + ta.compositionCursor + " [" + ta.Text + "]")
+ui.Dispatch([5, "", 0, 0])
+ui.Dispatch([3, "k"])
+print("[" + ta.composition + "] [" + ta.Text + "] " + changes)
+// Shift+Tab moves the focus unless the focused element takes it (TakesShiftTab)
+var tb = new UI.TextBox("", 10, 120, 100, 24)
+ui.Add(tb)
+ui.Update()
+ui.SetFocus(tb)
+ui.KeyDown(UI.Keys.Tab(), 1)
+print("Fokus TextArea " + ta.Focused + " " + ta.TakesShiftTab())
+//# name: UI: TextArea auf dem TextBuffer - Text als Eigenschaft, langer Text, Eingabemethode (TextEditing), TakesShiftTab

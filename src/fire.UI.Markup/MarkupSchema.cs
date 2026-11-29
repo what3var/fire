@@ -133,6 +133,15 @@ namespace fire.UI.Markup
             new PropertyDef("DockPanel.Dock", PropertyKind.Enum, "Dock") { EnumType = "UI.Dock", Choices = new[] { "Left", "Top", "Right", "Bottom" } },
         };
 
+        /// <summary>The elements that come from a package of their own: the import the generated code needs for them (tag, import).</summary>
+        public static readonly IReadOnlyDictionary<string, string> ElementImports = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["CodeEditor"] = "ui.code",
+            ["DockManager"] = "ui.docking", ["ToolWindow"] = "ui.docking", ["Documents"] = "ui.docking", ["Document"] = "ui.docking",
+            ["ToolStrip"] = "ui.docking", ["StatusBar"] = "ui.docking", ["ToolStripButton"] = "ui.docking", ["ToolStripSeparator"] = "ui.docking",
+            ["ToolStripLabel"] = "ui.docking", ["ToolStripProgressBar"] = "ui.docking",
+        };
+
         /// <summary>The properties that a trigger can test besides the ones of an element: the state the library tracks.</summary>
         public static readonly IReadOnlyList<PropertyDef> StateProperties = new PropertyDef[]
         {
@@ -320,6 +329,20 @@ namespace fire.UI.Markup
                 new("LeftSize", PropertyKind.Int, "leftSize"), new("TopSize", PropertyKind.Int, "topSize"), new("RightSize", PropertyKind.Int, "rightSize"),
                 new("BottomSize", PropertyKind.Int, "bottomSize"), new("SeparateWindows", PropertyKind.Bool),
             }) with { Class = "UI.Docking.DockManager", PartTags = new[] { "ToolWindow", "Documents", "ToolStrip", "StatusBar" } },
+            // the code editor of the package ui.code (generated code imports it, see ElementImports)
+            Define("CodeEditor", ChildMode.None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("Text", PropertyKind.Text), new("Language", PropertyKind.Text), new("ReadOnly", PropertyKind.Bool), new("ShowLineNumbers", PropertyKind.Bool),
+                new("ShowMarkers", PropertyKind.Bool), new("ShowFolding", PropertyKind.Bool), new("TabSize", PropertyKind.Int), new("InsertSpaces", PropertyKind.Bool),
+                new("AutoIndent", PropertyKind.Bool), new("AutoComplete", PropertyKind.Bool), new("HighlightCurrentLine", PropertyKind.Bool),
+                new("MatchBrackets", PropertyKind.Bool), new("HoverDelay", PropertyKind.Int),
+            },
+                new[]
+                {
+                    new EventDef("OnChange"), new EventDef("OnCaret"),
+                    new EventDef("OnCompletion", new[] { "offset" }) { ArgTypes = new[] { "int" } },
+                    new EventDef("OnHover", new[] { "offset", "line", "column" }) { ArgTypes = new[] { "int", "int", "int" } },
+                }) with { Class = "UI.Code.CodeEditor" },
 
             // ---- parts: what the containers above contain (no common properties, no style) ----
             new ElementDef("Item", "", ChildMode.None, "", new PropertyDef[] { new("Text", PropertyKind.Text) { Default = "\"\"" } }, Array.Empty<EventDef>())

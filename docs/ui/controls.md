@@ -194,8 +194,26 @@ Everything of the `TextBox` (selection, clipboard, undo, drag & drop, `MaxLength
 | `vbar`, `hbar` | the scroll bars (`UI.Scroller`) |
 
 Up/Down keep the column across shorter lines, Ctrl+Home/End go to the start/end of the text, Page Up/Down page; a triple click selects the line.
-Long texts stay fast: the area keeps an index of where each line (and each wrapped row) starts and draws only the visible rows - in the VM, a key
-press in a text of 5000 lines takes about 10 ms.
+The composition of an input method is shown at the caret (see [Input](input.md)).
+
+**Long texts stay fast.** The text is a `UI.TextBuffer` (`buffer`): a piece table - the text it started with and what was typed since are strings
+that never change, the text is a list of pieces of them, and an edit splits a piece and adds one instead of copying the whole text - with an index
+of the lines in blocks of 512 lines (an edit renumbers one block and moves the starts of the blocks behind it). With `WordWrap` the area also keeps
+where each row on the screen starts. Only the visible rows are drawn. Typing one character in the middle of a text, with the update of the
+picture (1200 x 800, Linux x64, gcc; `tests/ui-bench/typing.fire`):
+
+| Text | VM, before | VM, now | native, before | native, now | the edit alone, native |
+| --- | --- | --- | --- | --- | --- |
+| 20 000 lines, 1 MB | 3.6 ms | 1.3 ms | 1.8 ms | 0.8 ms | 0.004 ms |
+| 100 000 lines, 5.8 MB | 15.7 ms | 1.4 ms | 8.5 ms | 0.8 ms | 0.007 ms |
+| 200 000 lines, 11.8 MB | 30.2 ms | 1.5 ms | 28.6 ms | 0.8 ms | 0.006 ms |
+
+What is left of the time is the drawing of the visible rows.
+
+`Text` is a **property**: reading it puts the whole text together (once per edit; then the pieces are that one string again), setting it replaces
+the text and clears the undo history (as before; setting the same text changes nothing). Read `Text` only when the whole text is needed - the
+lines, `GetLine`, `SelectedText` and `buffer.Sub(start, count)` do not put it together. A probe on `Text` hears what the program sets; the edits of the
+user come with `OnChange` / `TakeChanged()`. The same `UI.TextBuffer` is the text of the code editor ([`ui.code`](code.md)).
 
 ## AutoSuggestBox
 

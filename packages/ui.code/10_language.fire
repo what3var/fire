@@ -1,0 +1,198 @@
+#import "ui"
+
+// ui.code (docs/ui/code.md): a code editor control on top of ui - UI.Code.CodeEditor (50_editor.fire) with syntax colours from a lexer, a gutter with line
+// numbers and markers, diagnostics, folding, completion and hover popups, find/replace, undo groups, rectangular selection and several carets, input methods.
+// What a language knows comes from outside: a lexer for the colours (this file: the interface, and the lexer of fire in 20_firelexer.fire), and the rest
+// (diagnostics, folding regions, completion items, hover texts) is handed to the editor by the program - for fire from `forge serve`.
+namespace UI.Code {
+    // What a piece of a line is, for its colour (Palette). A lexer of another language uses the same kinds.
+    enum TokenKind { Plain = 0, Keyword = 1, Type = 2, Number = 3, String = 4, Comment = 5, Preprocessor = 6, Operator = 7, Name = 8, Constant = 9, Invalid = 10 }
+
+    // The pieces of one line as a lexer found them: from `start`, `length` characters of `kind` (in order, without gaps between them they need not be:
+    // what no span covers is Plain). Kept and refilled for every line - no object per piece.
+    class Spans {
+        int start[]
+        int length[]
+        int kind[]
+        defined int Count = 0
+
+        construct() {
+            this.start = new int[64]
+            this.length = new int[64]
+            this.kind = new int[64]
+        }
+
+        undefined Clear() { this.Count = 0 }
+
+        undefined Add(defined int start, defined int length, defined int kind) {
+            if (length <= 0) { return }
+            var n = this.Count
+            // the same kind right behind the last one: it grows
+            if (n > 0 && this.kind[n - 1] == kind && this.start[n - 1] + this.length[n - 1] == start) {
+                this.length[n - 1] = this.length[n - 1] + length
+                return
+            }
+            if (n >= this.start.length) {
+                var size = n * 2
+                var ns = new int[size]
+                var nl = new int[size]
+                var nk = new int[size]
+                for (var i = 0; i < n; i = i + 1) {
+                    ns[i] = this.start[i]
+                    nl[i] = this.length[i]
+                    nk[i] = this.kind[i]
+                }
+                var os = this.start
+                var ol = this.length
+                var ok = this.kind
+                this.start = ns
+                ns.TakeTo(this)
+                this.length = nl
+                nl.TakeTo(this)
+                this.kind = nk
+                nk.TakeTo(this)
+                delete os
+                delete ol
+                delete ok
+            }
+            this.start[n] = start
+            this.length[n] = length
+            this.kind[n] = kind
+            this.Count = n + 1
+        }
+
+        // The kind at a column (Plain where no span is).
+        defined int KindAt(defined int column) {
+            for (var i = 0; i < this.Count; i = i + 1) {
+                if (column >= this.start[i] && column < this.start[i] + this.length[i]) { return this.kind[i] }
+            }
+            return 0
+        }
+    }
+
+    // A lexer that works line by line: the state at the start of a line (a number the lexer chooses: inside a block comment, a string over several lines,
+    // ...) and the line give the spans of the line and the state at the start of the next one. The editor keeps the state of every line and lexes again
+    // only from a changed line until the states agree with what they were (an incremental lexer); it never lexes more than it shows.
+    interface ILexer {
+        // the state at the start of the text (>= 0)
+        defined int StartState()
+        // Fills `spans` (cleared before) with the pieces of `line` (without its line break) and gives the state at the start of the next line (>= 0).
+        defined int Lex(string line, defined int state, UI.Code.Spans spans)
+    }
+
+    // A lexer that knows nothing: every line is plain text.
+    class PlainLexer : UI.Code.ILexer {
+        defined int StartState() { return 0 }
+        defined int Lex(string line, defined int state, UI.Code.Spans spans) { return 0 }
+    }
+
+    // The colours of the editor: one brush per TokenKind and the brushes of the gutter, the markers, the diagnostics and the highlights. `Palette.For(theme)`
+    // gives a light or a dark one, whichever fits the background of the theme's text fields; every brush can be changed.
+    class Palette {
+        List<Brush> kinds
+        Brush gutterBack
+        Brush gutterText
+        Brush currentLineNumber
+        Brush currentLineBack
+        // the background of selected text (the text keeps its colours)
+        Brush selection
+        Brush debugLineBack
+        Brush debugArrow
+        Brush breakpoint
+        Brush error
+        Brush warning
+        Brush info
+        Brush match
+        Brush matchCurrent
+        Brush bracket
+        Brush foldMarker
+        Brush foldedBack
+        Brush compositionLine
+        Pen errorPen
+        Pen warningPen
+        Pen infoPen
+        Pen foldPen
+        Pen compositionPen
+        Pen bracketPen
+        bool dark = false
+
+        construct(bool dark = false) {
+            this.dark = dark
+            this.kinds = new List<Brush>(Owns.Values)
+            var rgb = UI.Code.Palette.LightColors()
+            if (dark) { rgb = UI.Code.Palette.DarkColors() }
+            for (var i = 0; i < rgb.length; i = i + 1) { this.kinds.Add(new SolidBrush(UI.Code.Palette.C(rgb[i]))) }
+            if (dark) {
+                this.gutterBack = new SolidBrush(UI.Code.Palette.C(0x1E1E1E))
+                this.gutterText = new SolidBrush(UI.Code.Palette.C(0x858585))
+                this.currentLineNumber = new SolidBrush(UI.Code.Palette.C(0xC6C6C6))
+                this.currentLineBack = new SolidBrush(UI.Code.Palette.C(0x282828))
+                this.debugLineBack = new SolidBrush(UI.Code.Palette.C(0x4B4B18))
+                this.match = new SolidBrush(UI.Code.Palette.C(0x613214))
+                this.matchCurrent = new SolidBrush(UI.Code.Palette.C(0x515C6A))
+                this.foldedBack = new SolidBrush(UI.Code.Palette.C(0x3A3D41))
+            } else {
+                this.gutterBack = new SolidBrush(UI.Code.Palette.C(0xF7F7F7))
+                this.gutterText = new SolidBrush(UI.Code.Palette.C(0x8A8A8A))
+                this.currentLineNumber = new SolidBrush(UI.Code.Palette.C(0x202020))
+                this.currentLineBack = new SolidBrush(UI.Code.Palette.C(0xF2F6FC))
+                this.debugLineBack = new SolidBrush(UI.Code.Palette.C(0xFFF3A8))
+                this.match = new SolidBrush(UI.Code.Palette.C(0xF8D9A8))
+                this.matchCurrent = new SolidBrush(UI.Code.Palette.C(0xF2A93B))
+                this.foldedBack = new SolidBrush(UI.Code.Palette.C(0xE4E4E4))
+            }
+            this.selection = new SolidBrush(UI.Code.Palette.C(dark ? 0x264F78 : 0xADD6FF))
+            this.debugArrow = new SolidBrush(UI.Code.Palette.C(0xE8B000))
+            this.breakpoint = new SolidBrush(UI.Code.Palette.C(0xE51400))
+            this.error = new SolidBrush(UI.Code.Palette.C(0xE51400))
+            this.warning = new SolidBrush(UI.Code.Palette.C(0xD49A00))
+            this.info = new SolidBrush(UI.Code.Palette.C(0x1A85FF))
+            this.bracket = new SolidBrush(UI.Code.Palette.C(dark ? 0x3F4A57 : 0xD8E6F5))
+            this.foldMarker = new SolidBrush(UI.Code.Palette.C(dark ? 0xA0A0A0 : 0x707070))
+            this.compositionLine = new SolidBrush(UI.Code.Palette.C(dark ? 0xD4D4D4 : 0x202020))
+            this.errorPen = new Pen(UI.Code.Palette.C(0xE51400))
+            this.warningPen = new Pen(UI.Code.Palette.C(0xD49A00))
+            this.infoPen = new Pen(UI.Code.Palette.C(0x1A85FF))
+            this.foldPen = new Pen(UI.Code.Palette.C(dark ? 0xA0A0A0 : 0x707070))
+            this.compositionPen = new Pen(UI.Code.Palette.C(dark ? 0xD4D4D4 : 0x202020))
+            this.bracketPen = new Pen(UI.Code.Palette.C(dark ? 0x888888 : 0x9A9A9A))
+        }
+
+        // 0xRRGGBB as a colour of the renderer
+        static defined int C(defined int rgb) { return UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
+
+        // per TokenKind: Plain, Keyword, Type, Number, String, Comment, Preprocessor, Operator, Name, Constant, Invalid
+        static int[] LightColors() { return [0x1F1F1F, 0x0000FF, 0x267F99, 0x098658, 0xA31515, 0x008000, 0x7F7F7F, 0x383838, 0x001080, 0x0070C1, 0xCD3131] }
+        static int[] DarkColors() { return [0xD4D4D4, 0x569CD6, 0x4EC9B0, 0xB5CEA8, 0xCE9178, 0x6A9955, 0x9B9B9B, 0xC8C8C8, 0x9CDCFE, 0x4FC1FF, 0xF44747] }
+
+        // The palette for a theme: dark when the text fields of the theme are dark.
+        static UI.Code.Palette For(UI.Theme theme) {
+            var dark = false
+            any back = theme.inputBack
+            if (back is of SolidBrush) {
+                defined int c = back.Color
+                // (the renderer's colour: r + g*256 + b*65536)
+                var rgb = ((c & 255) << 16) | (c & 0xFF00) | ((c >> 16) & 255)
+                dark = UI.Theme.Luminance(rgb) < 0.3
+            }
+            return new UI.Code.Palette(dark)
+        }
+
+        Brush Kind(defined int kind) {
+            if (kind < 0 || kind >= this.kinds.Count) { return this.kinds[0] }
+            return this.kinds[kind]
+        }
+
+        // The brush and the pen of a diagnostic's severity (1 error, 2 warning, else information).
+        Brush SeverityBrush(defined int severity) {
+            if (severity == 1) { return this.error }
+            if (severity == 2) { return this.warning }
+            return this.info
+        }
+        Pen SeverityPen(defined int severity) {
+            if (severity == 1) { return this.errorPen }
+            if (severity == 2) { return this.warningPen }
+            return this.infoPen
+        }
+    }
+}

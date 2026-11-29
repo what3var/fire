@@ -86,6 +86,7 @@ properties by name) with it; a markup file imports `ui` itself.
 | [Windows and appearance](windows.md) | `Run`/`Show`/`Tick`, a root without a window (a layer over a game), several windows, window size, system theme (scaling, dark mode, accent, font), corners, shadows, glass, window backdrops, the display backends |
 | [Common dialogs](dialogs.md) | open/save/folder dialogs, message boxes (`#import "dialogs"`) |
 | [Docking](docking.md) | dock manager, tool windows, tool strips, status bar, documents with tabs, floating windows of their own (`#import "ui.docking"`) |
+| [Code editor](code.md) | `CodeEditor`: syntax colours, gutter, markers, diagnostics, folding, completion, hover, find/replace, several carets (`#import "ui.code"`) |
 | [Markup](markup.md) | designing the interface in a `.fxml` file, the designer in spark |
 
 ## The root
