@@ -945,6 +945,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     int64_t started = svNowMs();
     int i, k;
     FcList* volatile texts = NULL;   /* (a project of the client: the texts it sent, by path) */
+    FcList* volatile failed = NULL;  /* (the sources their generator failed on) */
     if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
     fcCtxInit(c);
     paths = fcListNew(c);
@@ -966,9 +967,30 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             PjWorkspace* w = pjWorkspaceOpen(c, file);
             PjLoaded* l = pjSelectProject(w, name);
             PjPlan* plan = pjPlanCreate(w, l, true);
+            PjPlan* named;
             SvProject* p = (SvProject*)calloc(1, sizeof *p);
             projectName = l->project->name;
-            for (i = 0; i < plan->errors->count; i++) fcListAdd(c, errors, plan->errors->items[i]);
+            /* (the sources as the project names them, without generating: a source its generator fails on is not in the plan - it is listed with the
+             * diagnostics of its generator below, not as a problem of the plan) */
+            pjPlanNoGenerate = true;
+            named = pjPlanCreate(w, l, true);
+            pjPlanNoGenerate = false;
+            failed = fcListNew(c);
+            for (i = 0; i < named->sources->count; i++) {
+                const PjSource* s = (const PjSource*)named->sources->items[i];
+                bool there = false;
+                for (k = 0; k < plan->sources->count && !there; k++) there = svSamePath(((const PjSource*)plan->sources->items[k])->path, s->path);
+                if (!there && pjIsMarkupFile(s->path)) fcListAdd(c, failed, (void*)s->path);
+            }
+            for (i = 0; i < plan->errors->count; i++) {
+                const char* e = (const char*)plan->errors->items[i];
+                bool ofFailed = false;
+                for (k = 0; k < failed->count && !ofFailed; k++) {
+                    const char* name = pjFileName((const char*)failed->items[k]);
+                    ofFailed = strncmp(e, name, strlen(name)) == 0 && e[strlen(name)] == ':';
+                }
+                if (!ofFailed) fcListAdd(c, errors, (void*)e);
+            }
             p->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
             p->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
             p->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
@@ -979,7 +1001,12 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 p->files[p->nfiles].path = svDup(s->path);
                 p->files[p->nfiles].text = svTextFromFc8(s->text);
                 p->nfiles++;
-                fcListAdd(c, paths, (void*)s->path);
+            }
+            for (i = 0; i < named->sources->count; i++) {   /* (in the order of the project, the failed ones among them) */
+                const char* path = ((const PjSource*)named->sources->items[i])->path;
+                bool keep = fcListHasStr(failed, path);
+                for (k = 0; k < plan->sources->count && !keep; k++) keep = svSamePath(((const PjSource*)plan->sources->items[k])->path, path);
+                if (keep) fcListAdd(c, paths, (void*)path);
             }
             p->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
             for (i = 0; i < plan->libraries->count; i++) {
@@ -1005,6 +1032,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             }
             temp = p;
         } FC_CATCH(c) {
+            pjPlanNoGenerate = false;
             if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) {
                 const char* why = fcStr(mc, c->err.message ? c->err.message : "internal");
                 gxUnlock();
