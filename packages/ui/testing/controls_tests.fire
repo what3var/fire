@@ -163,3 +163,121 @@ class SplitTests {
         Shots.Check(root, "split")
     }
 }
+
+class TabTests {
+    static UI.TabControl Make(UI.Root root, defined int width) {
+        var tabs = new UI.TabControl(0, 0, width, 120)
+        tabs.AddTab("One", new UI.TextBox("first"), true)
+        tabs.AddTab("Two", new UI.Label("second"), true)
+        tabs.AddTab("Three", new UI.Label("third"), false)
+        root.Add(tabs)
+        root.Draw()
+        return tabs
+    }
+
+    [Test]
+    undefined ClickCloseAndDirty() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        Testing.Assert.AreEqual(0, tabs.SelectedIndex)
+        var x1 = tabs.TabLeft(root, 1)
+        root.Dispatch([9, x1 + 8, 10])
+        root.Dispatch([8, 1, x1 + 8, 10])
+        root.Dispatch([11, 1, x1 + 8, 10])
+        Testing.Assert.AreEqual(1, tabs.SelectedIndex)
+        Testing.Assert.IsTrue(tabs.Focused)
+        // the x of the second tab closes it; OnClosing may say no
+        tabs.OnClosing = func (UI.TabItem t) => { return t.Header != "Two" }
+        root.Draw()
+        var cx = tabs.TabLeft(root, 1) + tabs.TabWidth(root, 1) - 11
+        root.Dispatch([9, cx, 13])
+        root.Dispatch([8, 1, cx, 13])
+        root.Dispatch([11, 1, cx, 13])
+        Testing.Assert.AreEqual(3, tabs.Count)
+        tabs.OnClosing = undefined
+        root.Dispatch([8, 1, cx, 13])
+        root.Dispatch([11, 1, cx, 13])
+        Testing.Assert.AreEqual(2, tabs.Count)
+        Testing.Assert.AreEqual("Three", tabs.SelectedTab.Header)
+        tabs.TabAt(0).IsDirty = true
+        Testing.Assert.AreEqual(16, tabs.MarkWidth(tabs.TabAt(0)))
+    }
+
+    [Test]
+    undefined Reorder() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        var x0 = tabs.TabLeft(root, 0) + 6
+        var x2 = tabs.TabLeft(root, 2) + 6
+        root.Dispatch([9, x0, 10])
+        root.Dispatch([8, 1, x0, 10])
+        root.Dispatch([9, x0 + 30, 10])
+        root.Draw()
+        root.Dispatch([9, x2 + 4, 10])
+        root.Dispatch([11, 1, x2 + 4, 10])
+        root.Draw()
+        Testing.Assert.AreEqual("Two", tabs.TabAt(0).Header)
+        Testing.Assert.AreEqual("Three", tabs.TabAt(1).Header)
+        Testing.Assert.AreEqual("One", tabs.TabAt(2).Header)
+        Testing.Assert.AreEqual(2, tabs.SelectedIndex)
+    }
+
+    [Test]
+    undefined Keys() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        // the focus in the text box of the first page: Ctrl+Tab goes on, Ctrl+Shift+Tab back
+        var box = tabs.TabAt(0).Content
+        root.SetFocus(box)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        Testing.Assert.AreEqual(1, tabs.SelectedIndex)
+        // (the focus left the hidden page: it is on the tab row now)
+        Testing.Assert.IsTrue(tabs.Focused)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x41, false])
+        Testing.Assert.AreEqual(0, tabs.SelectedIndex)
+        root.Dispatch([24, UI.Keys.PageUp(), 0, 0x40, false])
+        Testing.Assert.AreEqual(2, tabs.SelectedIndex)
+        // Ctrl+W: the third cannot be closed, the first can
+        root.Dispatch([24, 119, 26, 0x40, false])
+        Testing.Assert.AreEqual(3, tabs.Count)
+        root.Dispatch([24, UI.Keys.Home(), 0, 0, false])
+        Testing.Assert.AreEqual(0, tabs.SelectedIndex)
+        root.Dispatch([24, 119, 26, 0x40, false])
+        Testing.Assert.AreEqual(2, tabs.Count)
+        Testing.Assert.AreEqual("Two", tabs.SelectedTab.Header)
+    }
+
+    [Test]
+    undefined Overflow() {
+        var root = Shots.Root(180, 140)
+        var tabs = new UI.TabControl(0, 0, 180, 120)
+        for (var i = 0; i < 6; i = i + 1) { tabs.AddTab("Page " + i, new UI.Label("page " + i), true) }
+        root.Add(tabs)
+        tabs.Select(5)
+        root.Draw()
+        Testing.Assert.IsTrue(tabs.overflow)
+        Testing.Assert.IsTrue(tabs.firstTab > 0)
+        Testing.Assert.AreEqual(5, tabs.LastTab(root))
+        // the button at the end opens the menu of all pages; a row selects its page
+        root.Dispatch([8, 1, 175, 10])
+        root.Dispatch([11, 1, 175, 10])
+        root.Draw()
+        Testing.Assert.IsTrue(tabs.overflowMenu != undefined)
+        Testing.Assert.AreEqual(6, tabs.overflowRows.Count)
+        tabs.overflowRows[1].Activate()
+        root.Draw()
+        Testing.Assert.AreEqual(1, tabs.SelectedIndex)
+        Testing.Assert.AreEqual(1, tabs.firstTab)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(300, 100)
+        var tabs = new UI.TabControl(0, 0, 300, 100)
+        tabs.AddTab("main.fire", Shots.Pane("code"), true)
+        tabs.AddTab("notes.md", Shots.Pane("notes"), true).IsDirty = true
+        tabs.AddTab("Output", Shots.Pane("output"), false)
+        root.Add(tabs)
+        Shots.Check(root, "tabs")
+    }
+}

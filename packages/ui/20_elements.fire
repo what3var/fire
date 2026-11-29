@@ -69,8 +69,10 @@ namespace UI {
         List templateParts
         List bindings
 
-        // Context menu (list of MenuItem) that a right click on the element or a descendant shows (see Root.ShowMenu)
+        // Context menu (list of MenuItem) that a right click on the element or a descendant shows (see Root.ShowMenu); SetContextMenu sets it from the rows of
+        // one MenuItem that the element keeps (the markup's <ContextMenu>)
         List contextMenu
+        MenuItem contextHolder
         // Floating element (see Root.ShowPopup): is destroyed when closed / has opened it / wants the keys as long as it is on top
         bool transient = false
         Element owner
@@ -287,6 +289,23 @@ namespace UI {
                 for (var j = 0; j < this.styleStates.Count; j = j + 1) { this.styleStates[j].Update(this) }
             }
         }
+
+        // The context menu: the rows of `holder` (a MenuItem whose submenu they are - `<ContextMenu>` in the markup); the element keeps the holder, the one
+        // before is destroyed. undefined: none.
+        undefined SetContextMenu(MenuItem holder) {
+            var old = this.contextHolder
+            this.contextHolder = undefined
+            this.contextMenu = undefined
+            if (old != undefined) { delete old }
+            if (holder == undefined) { return }
+            holder.TakeTo(this)
+            this.contextHolder = holder
+            this.contextMenu = holder.items
+        }
+
+        // A short key for the element around the focus (a tab control: Ctrl+Tab, Ctrl+W): the root asks the focused element and then the ones around it,
+        // from the inside out, before the focused element gets the key (after Root.onKeyPreview). true uses it up.
+        bool PreviewKey(Root root, defined int key, defined int mod) { return false }
 
         // Can the element receive keyboard focus (Tab, click)?
         bool Focusable() { return false }

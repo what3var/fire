@@ -1827,6 +1827,13 @@ namespace UI {
             }
             var preview = this.onKeyPreview
             if (preview != undefined && preview(key, mod) == true) { return }
+            // the elements around the focus may take a short key first (Ctrl+Tab of a tab control) - not while a menu has the keys
+            Element around = this.focusElement
+            if (this.popups.Count > 0 && this.popups[this.popups.Count - 1].grabsKeys) { around = undefined }
+            while (around != undefined) {
+                if (around.Enabled && around.PreviewKey(this, key, mod)) { return }
+                around = around.parent
+            }
             if (key == UI.Keys.Tab()) {
                 // an element that takes Tab itself (a TextArea with AcceptsTab) gets it without Shift and Ctrl; those still move the focus
                 var holder = this.focusElement
