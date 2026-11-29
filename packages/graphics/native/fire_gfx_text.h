@@ -971,7 +971,11 @@ static void fire_gfx_fontTableSetFallback(FireGfxFontTable* t, const char* names
 
 /* A glyph of a laid out line: its font, its pen position (x from the start of the line, y up from the baseline - for marks), the character it comes from (UTF-16 index). */
 typedef struct FireGfxPlaced { FireGfxTextFont* font; uint32_t glyph; double x, y; uint32_t cluster; } FireGfxPlaced;
-enum { FIRE_GFX_LINE_LOCAL = 128 };
+#if defined(ESP_PLATFORM) || defined(FIRE_GFX_SMALL_CACHE)
+enum { FIRE_GFX_LINE_LOCAL = 24, FIRE_GFX_LAYOUT_LOCAL = 32 };   /* (what a line keeps on the stack before it takes the heap) */
+#else
+enum { FIRE_GFX_LINE_LOCAL = 128, FIRE_GFX_LAYOUT_LOCAL = 256 };
+#endif
 typedef struct FireGfxLine {
     FireGfxPlaced* g;
     uint32_t n, cap;
@@ -1036,8 +1040,8 @@ static void fire_gfx_shapeRun(FireGfxTextRun* run, const uint32_t* cps, fire_gfx
     b->n = n;
     if (f->otl.gsub) {
         if (run->script == FIRE_SCRIPT_ARABIC) {
-            uint8_t localForms[256];
-            uint8_t* forms = n <= 256 ? localForms : (uint8_t*)fire_gfx_malloc(n);
+            uint8_t localForms[FIRE_GFX_LAYOUT_LOCAL];
+            uint8_t* forms = n <= FIRE_GFX_LAYOUT_LOCAL ? localForms : (uint8_t*)fire_gfx_malloc(n);
             if (forms != NULL) {
                 fire_uni_arabicForms(cps + run->start, n, forms);
                 for (i = 0; i < n; i++) {
@@ -1082,7 +1086,7 @@ static void fire_gfx_shapeRun(FireGfxTextRun* run, const uint32_t* cps, fire_gfx
 
 /* Lays out a line of TrueType text in `f` at `size`: the glyphs into `line` (in visual order), its width (fractions kept) into line->width. */
 static void fire_gfx_layoutLine(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size, fire_gfx_int flags, FireGfxLine* line) {
-    enum { LOCAL = 256 };
+    enum { LOCAL = FIRE_GFX_LAYOUT_LOCAL };
     uint32_t localCps[LOCAL], localAt[LOCAL];
     FireGfxTextFont* localFonts[LOCAL];
     uint8_t localLevels[LOCAL], localTypes[LOCAL];

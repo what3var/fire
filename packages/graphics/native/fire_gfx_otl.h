@@ -190,18 +190,22 @@ static fire_gfx_int fire_otl_collect(const FireTtfFont* f, uint32_t table, uint3
 
 /* fire_otl_collect for the LangSys of `script`, kept per face (the last six sets). NULL without memory. */
 static const FireOtlLookupRef* fire_otl_lookups(const FireTtfFont* f, FireOtlFace* face, uint32_t table, const char* script, uint32_t wanted, fire_gfx_int* n) {
-    FireOtlLookupRef refs[FIRE_OTL_MAX_LOOKUPS];
+    FireOtlLookupRef* refs;
     uint32_t key = ((uint32_t)(uint8_t)script[0] << 24) | ((uint32_t)(uint8_t)script[1] << 16) | ((uint32_t)(uint8_t)script[2] << 8) | (uint8_t)script[3];
     fire_gfx_int k, slot;
     for (k = 0; k < 6; k++)
         if (face->lists[k].refs != NULL && face->lists[k].table == table && face->lists[k].script == key && face->lists[k].wanted == wanted) { *n = face->lists[k].n; return (const FireOtlLookupRef*)face->lists[k].refs; }
+    /* (collected on the heap: a small stack - a microcontroller's task - must not hold 512 of them) */
+    refs = (FireOtlLookupRef*)fire_gfx_malloc(FIRE_OTL_MAX_LOOKUPS * sizeof(FireOtlLookupRef));
+    if (refs == NULL) { *n = 0; return NULL; }
     *n = fire_otl_collect(f, table, fire_otl_langSys(f, table, script), wanted, refs, FIRE_OTL_MAX_LOOKUPS);
     slot = face->nextList;
     face->nextList = (slot + 1) % 6;
     fire_gfx_free(face->lists[slot].refs);
     face->lists[slot].refs = fire_gfx_malloc((fire_gfx_size)(*n ? *n : 1) * sizeof(FireOtlLookupRef));
-    if (face->lists[slot].refs == NULL) { *n = 0; return NULL; }
+    if (face->lists[slot].refs == NULL) { *n = 0; fire_gfx_free(refs); return NULL; }
     fire_gfx_copy(face->lists[slot].refs, refs, (fire_gfx_size)*n * sizeof(FireOtlLookupRef));
+    fire_gfx_free(refs);
     face->lists[slot].table = table; face->lists[slot].script = key; face->lists[slot].wanted = wanted; face->lists[slot].n = *n;
     return (const FireOtlLookupRef*)face->lists[slot].refs;
 }
