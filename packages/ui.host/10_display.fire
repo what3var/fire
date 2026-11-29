@@ -1,0 +1,122 @@
+#import "ui"
+#import "process"
+#import "filesystem"
+
+// ui.host (docs/ui/host.md): the host's side of the display of a program in another process - the preview of spark, extensions in a process of their own.
+// The program (a `fire` or `forge run` started with FIRE_DISPLAY_SHM=<file>) draws its windows into a file both map (native/abi/fire_gfx_host.h);
+// UI.Host.DisplayFile (this file) makes and maps that file, reads the program's pictures and writes events into its ring; UI.Host.HostView
+// (20_view.fire) shows the picture in an interface, forwards the mouse and the keys, and starts, stops and restarts the program.
+namespace UI.Host {
+    // The types of the events of the display (the numbers of the windows of fire, EventType of graphics).
+    enum DisplayEventType { Close = 1, TextInput = 3, Resize = 4, MouseDown = 8, MouseMove = 9, MouseUp = 11, MouseScroll = 12, KeyDown = 24, KeyUp = 25 }
+
+    // The file of a display (the port of spark's HostDisplayFile): a ring of events for the program, room for its picture.
+    //     var display = UI.Host.DisplayFile.Create()
+    //     ... start the program with FIRE_DISPLAY_SHM = display.Path ...
+    //     if (display.TakeFrame(fb)) { ... fb holds the program's picture ... }
+    //     display.MouseDown(1, 10, 10)
+    class DisplayFile {
+        defined int handle = -1
+        byte frame[]
+        // The size of the last picture taken.
+        defined int Width = 0
+        defined int Height = 0
+        // How many pictures were taken.
+        defined int Frames = 0
+
+        construct(defined int handle) {
+            this.handle = handle
+            this.frame = new byte[4]
+        }
+
+        destruct() { this.Close() }
+
+        // Whether this system can share a display (false on boards and in the browser).
+        static bool IsSupported { get { return __HostShmSupported() } }
+
+        // A new file in `folder` ("": /dev/shm where there is one, else the temporary folder) with a ring of `slots` events and room for a picture of
+        // `capacity` bytes (default 3840 x 2160). IO.IOException when it cannot be made.
+        static UI.Host.DisplayFile Create(string folder = "", defined int slots = 1024, defined int[64] capacity = 33177600) {
+            var h = __HostShmCreate(folder, slots, capacity)
+            if (h < 0) { throw new IO.IOException(__HostShmError()) }
+            return new UI.Host.DisplayFile(h)
+        }
+
+        // The path of the file: FIRE_DISPLAY_SHM of the program.
+        string Path { get { return __HostShmPath(this.handle) } }
+
+        // The newest picture of the program into `fb` (its size follows the picture): true when there was one not taken yet.
+        bool TakeFrame(Framebuffer fb) {
+            if (this.handle < 0) { return false }
+            var got = __HostShmTake(this.handle, this.frame)
+            if (got < 0) {
+                var need = -got
+                replace this.frame = new byte[need]
+                got = __HostShmTake(this.handle, this.frame)
+            }
+            if (got <= 0) { return false }
+            var w = __HostShmInfo(this.handle, 0)
+            var h = __HostShmInfo(this.handle, 1)
+            if (this.frame.length != w * h * 4) {
+                replace this.frame = this.frame.Slice(0, w * h * 4)
+            }
+            if (fb.Width() != w || fb.Height() != h) { fb.Resize(w, h) }
+            fb.WriteBytes(this.frame)
+            this.Width = w
+            this.Height = h
+            this.Frames = this.Frames + 1
+            return true
+        }
+
+        // The mouse pointer the program wants (UI.Cursor), the process of the program once it mapped the file (0 before), the pictures it could not hand
+        // over (bigger than the room), the events it has taken, the number of its last picture.
+        UI.Cursor Cursor { get { return (__HostShmInfo(this.handle, 3))!UI.Cursor } }
+        defined int ProgramPid { get { return __HostShmInfo(this.handle, 4) } }
+        defined int DroppedFrames { get { return __HostShmInfo(this.handle, 5) } }
+        defined int EventsTaken { get { return __HostShmInfo(this.handle, 6) } }
+        defined int FrameNumber { get { return __HostShmInfo(this.handle, 7) } }
+
+        // An event for the program's windows; false when the ring is full (the program does not take its events).
+        bool Post(UI.Host.DisplayEventType type, defined int button = 0, defined int buttons = 0, defined int keyCode = 0, defined int modifiers = 0, defined int width = 0,
+                defined int height = 0, defined float x = 0.0, defined float y = 0.0, defined float dx = 0.0, defined float dy = 0.0, string text = "") {
+            if (this.handle < 0) { return false }
+            var ints = [type!int, button, buttons, keyCode, modifiers, width, height, 0, 0, 0]
+            var floats = [x, y, dx, dy, 0.0, 0.0]
+            return __HostShmPost(this.handle, ints, floats, text)
+        }
+
+        // Mouse buttons (1 left, 2 middle, 3 right) and moves at (x, y) in pixels of the picture.
+        bool MouseDown(defined int button, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseDown, button: button, x: x, y: y) }
+        bool MouseUp(defined int button, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseUp, button: button, x: x, y: y) }
+        bool MouseMove(defined int x, defined int y, defined int buttons = 0) { return this.Post(UI.Host.DisplayEventType.MouseMove, buttons: buttons, x: x, y: y) }
+        // The wheel (dy > 0: up) at (x, y).
+        bool Wheel(defined int dx, defined int dy, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseScroll, x: x, y: y, dx: dx * 1.0, dy: dy * 1.0) }
+        // A key with the codes of UI.Keys and its modifiers.
+        bool Key(defined int keyCode, defined int modifiers, bool down) {
+            if (down) { return this.Post(UI.Host.DisplayEventType.KeyDown, keyCode: keyCode, modifiers: modifiers) }
+            return this.Post(UI.Host.DisplayEventType.KeyUp, keyCode: keyCode, modifiers: modifiers)
+        }
+        // Typed text (in pieces of up to 31 bytes of UTF-8 each - an event holds no more).
+        bool Text(string text) {
+            var ok = true
+            var i = 0
+            while (i < text.Length) {
+                var n = UI.M.Min(7, text.Length - i)
+                if (!this.Post(UI.Host.DisplayEventType.TextInput, text: text.Substring(i, n))) { ok = false }
+                i = i + n
+            }
+            return ok
+        }
+        // The area that shows the picture has a new size (the program's framebuffer follows with AutoResize).
+        bool Resize(defined int width, defined int height) { return this.Post(UI.Host.DisplayEventType.Resize, width: width, height: height) }
+        // The window closes: the program's loop ends.
+        bool CloseWindow() { return this.Post(UI.Host.DisplayEventType.Close) }
+
+        // Unmaps the file and removes it.
+        undefined Close() {
+            if (this.handle < 0) { return }
+            __HostShmClose(this.handle)
+            this.handle = -1
+        }
+    }
+}

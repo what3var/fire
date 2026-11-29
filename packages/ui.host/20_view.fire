@@ -1,0 +1,304 @@
+namespace UI.Host {
+    // What the view changes while the program runs (apart from its fields, which the root observes).
+    class HostState {
+        UI.Host.DisplayFile display
+        Process proc
+        Framebuffer picture
+        bool running = false
+        bool started = false
+        bool hasPicture = false
+        defined int exitCode = 0
+        bool exited = false
+        string lastError = ""
+        defined int sentW = 0
+        defined int sentH = 0
+        defined int buttons = 0
+        UI.Cursor cursor = UI.Cursor.Arrow
+        List<string> messages
+        Brush back
+        Brush text
+
+        construct() {
+            this.picture = new Framebuffer(1, 1)
+            this.messages = new List<string>()
+        }
+    }
+
+    // Shows a fire program that runs in a process of its own (docs/ui/host.md): its windows draw into a display file (UI.Host.DisplayFile), the view
+    // shows the picture and gives the program the mouse, the keys and its size. Program: a .fire file or a project (run with `forge run`), or a program
+    // file .fbc (run with `fire run`); Executable and Arguments say it otherwise. With AutoStart the program starts when the view is first shown.
+    // What the program prints arrives line by line in OnMessage(line), its end in OnExited(code).
+    //     var view = new UI.Host.HostView()
+    //     view.Program = "examples/clock.fire"
+    //     view.OnExited = (code) => print("ended: " + code)
+    class HostView : UI.Element {
+        string Program = ""
+        // Arguments of the program (separated by spaces).
+        string Arguments = ""
+        // The folder the program starts in ("" this program's current one).
+        string WorkingDirectory = ""
+        // The program to start instead of forge/fire ("" those next to this program, else in PATH); it gets the arguments as they are.
+        string Executable = ""
+        bool AutoStart = true
+        // The picture is shown at the scale of the root (false: one pixel of the program is one pixel of the screen).
+        lambda<string> OnMessage
+        lambda<int> OnExited
+        UI.Host.HostState st
+
+        construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
+            this.st = new UI.Host.HostState()
+        }
+
+        destruct() { this.Stop() }
+
+        override bool Focusable() { return true }
+        override string StyleKey() { return "HostView" }
+
+        // ---- the program ----
+
+        bool IsRunning { get { return this.st.running } }
+        // The exit code of the program after it ended.
+        defined int ExitCode { get { return this.st.exitCode } }
+        bool HasExited { get { return this.st.exited } }
+        // The display file of the program (undefined while it does not run).
+        UI.Host.DisplayFile Display { get { return this.st.display } }
+        // The picture the program showed last.
+        Framebuffer Picture { get { return this.st.picture } }
+        bool HasPicture { get { return this.st.hasPicture } }
+        // Why the program could not be started by AutoStart ("" it could).
+        string LastError { get { return this.st.lastError } }
+        // What the program printed (also without OnMessage).
+        List<string> Messages { get { return this.st.messages } }
+
+        static string Exe(string name) {
+            if (Environment.Platform == "windows") { return name + ".exe" }
+            return name
+        }
+
+        // The tool next to this program (FIRE_FORGE / FIRE_VM first), else its name for PATH.
+        static string Tool(string name, string variable) {
+            any given = Environment.Get(variable)
+            if (given != undefined && given != "") { return given }
+            any self = Environment.ProgramPath
+            if (self != undefined && self != "") {
+                var next = IO.Path.Combine(IO.Path.GetDirectoryName(self), UI.Host.HostView.Exe(name))
+                if (IO.File.Exists(next)) { return next }
+            }
+            return UI.Host.HostView.Exe(name)
+        }
+
+        // Starts the program (a running one is stopped first). IO.IOException / ProcessException when it cannot be started.
+        undefined Start() {
+            this.Stop()
+            var st = this.st
+            st.started = true
+            st.exited = false
+            st.exitCode = 0
+            st.hasPicture = false
+            st.sentW = 0
+            st.sentH = 0
+            replace st.display = UI.Host.DisplayFile.Create()
+            var args = new List<string>()
+            var file = this.Executable
+            if (file == "") {
+                if (this.Program.ToLower().EndsWith(".fbc")) { file = UI.Host.HostView.Tool("fire", "FIRE_VM") } else { file = UI.Host.HostView.Tool("forge", "FIRE_FORGE") }
+                args.Add("run")
+                args.Add(this.Program)
+                if (this.Arguments.Trim() != "") { args.Add("--") }
+            } else if (this.Program != "") {
+                args.Add(this.Program)
+            }
+            foreach (a in this.Arguments.Split(" ")) { if (a != "") { args.Add(a) } }
+            var options = new ProcessOptions()
+            if (this.WorkingDirectory != "") { options.WorkingDirectory = this.WorkingDirectory }
+            var vars = Environment.Variables
+            vars["FIRE_DISPLAY_SHM"] = st.display.Path
+            // (its lines as they come, not when its buffer is full)
+            vars["FIRE_STDOUT_LINES"] = "1"
+            options.Environment = vars
+            options.RedirectOutput = true
+            options.MergeError = true
+            options.RedirectInput = true
+            replace st.proc = Process.Start(file, args, options)
+            var me = this
+            st.proc.OnOutput = func (string line) on me => { Message(line) }
+            st.running = true
+            this.Invalidate()
+        }
+
+        undefined Message(string line) {
+            this.st.messages.Add(line)
+            var h = this.OnMessage
+            if (h != undefined) { h(line) }
+        }
+
+        // Stops the program: its window is closed, and a program that does not end within `wait` ms is ended.
+        undefined Stop(defined int wait = 2000) {
+            var st = this.st
+            if (!st.running) { return }
+            st.display.CloseWindow()
+            var p = st.proc
+            var end = DateTime.UtcNow.Ticks / 10000 + wait
+            while (!p.HasExited && DateTime.UtcNow.Ticks / 10000 < end) {
+                p.Pump()
+                Sleep(5)
+            }
+            if (!p.HasExited) { p.Kill() }
+            this.Ended()
+        }
+
+        // Stops and starts it again.
+        undefined Restart() { this.Start() }
+
+        undefined Ended() {
+            var st = this.st
+            if (!st.running) { return }
+            var p = st.proc
+            p.Pump()
+            p.WaitForExit(1000)
+            p.Pump()
+            st.exitCode = p.ExitCode
+            st.exited = true
+            st.running = false
+            p.Close()
+            st.display.Close()
+            this.Invalidate()
+            var h = this.OnExited
+            if (h != undefined) { h(st.exitCode) }
+        }
+
+        // Takes what the program did since the last look: its output, its picture, its pointer, its end. The root does it before every update; a
+        // program without a root calls it itself.
+        undefined Pump() {
+            var st = this.st
+            if (!st.running) { return }
+            st.proc.Pump()
+            if (st.display.TakeFrame(st.picture)) {
+                st.hasPicture = true
+                this.Invalidate()
+            }
+            var c = st.display.Cursor
+            if (c != st.cursor) { st.cursor = c }
+            if (st.proc.HasExited) {
+                // (the last picture it showed stays)
+                if (st.display.TakeFrame(st.picture)) { st.hasPicture = true }
+                this.Ended()
+            }
+        }
+
+        // Waits up to `timeout` ms for a picture with a number above `after` (the program draws after an event): true when one came.
+        bool WaitForFrame(defined int timeout = 5000, defined int after = -1) {
+            var end = DateTime.UtcNow.Ticks / 10000 + timeout
+            var since = after
+            if (since < 0) { since = this.st.display.Frames }
+            while (DateTime.UtcNow.Ticks / 10000 < end) {
+                this.Pump()
+                if (!this.st.running) { return false }
+                if (this.st.display.Frames > since) { return true }
+                Sleep(5)
+            }
+            return false
+        }
+
+        // ---- layout and drawing ----
+
+        override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            if (!this.st.started && this.AutoStart && this.Program != "") {
+                try { this.Start() } catch (Exception e) {
+                    this.st.started = true
+                    this.st.lastError = e.message
+                }
+            }
+            this.Pump()
+        }
+
+        override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            this.cw = 320
+            this.ch = 240
+            if (this.st.hasPicture) {
+                this.cw = this.st.picture.Width()
+                this.ch = this.st.picture.Height()
+            }
+        }
+
+        override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+            var st = this.st
+            // the program's window takes the size of the view
+            if (st.running && (w != st.sentW || h != st.sentH) && w > 0 && h > 0) {
+                st.sentW = w
+                st.sentH = h
+                st.display.Resize(w, h)
+            }
+        }
+
+        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var st = this.st
+            var r = root.renderer
+            r.FillRect(ax, ay, this.actualWidth, this.actualHeight, root.theme.inputBack)
+            if (st.hasPicture) {
+                var pw = UI.M.Min(st.picture.Width(), this.actualWidth)
+                var ph = UI.M.Min(st.picture.Height(), this.actualHeight)
+                r.BlitRegion(st.picture, 0, 0, pw, ph, ax, ay)
+            } else {
+                var say = "The program does not run."
+                if (st.running) { say = "Starting " + this.Program + " ..." }
+                else if (st.lastError != "") { say = st.lastError }
+                else if (st.exited) { say = "The program ended (" + st.exitCode + ")." }
+                this.DrawString(root, ax + 8, ay + 8, say, root.theme.textDisabled)
+            }
+            if (this.Focused) { r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, root.theme.borderFocus) }
+        }
+
+        // ---- the mouse and the keys go to the program ----
+
+        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            var st = this.st
+            if (!st.running) { return }
+            st.buttons = st.buttons | (1 << (button - 1))
+            st.display.MouseDown(button, px - this.ax, py - this.ay)
+        }
+
+        override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            var st = this.st
+            if (!st.running) { return }
+            st.buttons = st.buttons & ~(1 << (button - 1))
+            st.display.MouseUp(button, px - this.ax, py - this.ay)
+        }
+
+        override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            if (this.st.running) { this.st.display.MouseMove(px - this.ax, py - this.ay, this.st.buttons) }
+        }
+
+        override undefined Hover(UI.Root root, defined int px, defined int py) {
+            if (this.st.running && this.st.buttons == 0) { this.st.display.MouseMove(px - this.ax, py - this.ay, 0) }
+        }
+
+        override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            if (!this.st.running) { return false }
+            this.st.display.Wheel(dx, dy, root.mouseX - this.ax, root.mouseY - this.ay)
+            return true
+        }
+
+        override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+            if (this.st.running) { return this.st.cursor }
+            return this.cursor
+        }
+
+        override bool KeepsMouseDrag() { return true }
+        override bool TakesTab() { return this.st.running }
+        override bool TakesShiftTab() { return this.st.running }
+        override bool WantsKey(defined int key) { return this.st.running }
+
+        override undefined KeyDown(UI.Root root, defined int key, defined int mod) {
+            if (!this.st.running) { return }
+            this.st.display.Key(key, mod, true)
+            this.st.display.Key(key, mod, false)
+        }
+
+        override undefined TextInput(UI.Root root, string text) {
+            if (this.st.running) { this.st.display.Text(text) }
+        }
+    }
+}

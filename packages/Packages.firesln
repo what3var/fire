@@ -14,6 +14,8 @@
     "dialogs/dialogs.fireproj",
     "ui.docking/ui.docking.fireproj",
     "ui.code/ui.code.fireproj",
+    "markdown/markdown.fireproj",
+    "ui.host/ui.host.fireproj",
     "random/random.fireproj",
     "regex/regex.fireproj",
     "generator/generator.fireproj",

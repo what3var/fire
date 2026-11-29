@@ -141,6 +141,7 @@ namespace fire.UI.Markup
             ["ToolStrip"] = "ui.docking", ["StatusBar"] = "ui.docking", ["ToolStripButton"] = "ui.docking", ["ToolStripSeparator"] = "ui.docking",
             ["ToolStripLabel"] = "ui.docking", ["ToolStripProgressBar"] = "ui.docking",
             ["FindBar"] = "ui.code",
+            ["MarkdownView"] = "markdown", ["HostView"] = "ui.host",
         };
 
         /// <summary>The properties that a trigger can test besides the ones of an element: the state the library tracks.</summary>
@@ -353,6 +354,24 @@ namespace fire.UI.Markup
                 new("Target", PropertyKind.Code), new("MatchCase", PropertyKind.Bool), new("WholeWord", PropertyKind.Bool), new("UseRegex", PropertyKind.Bool),
             },
                 new[] { new EventDef("OnClose") }) with { Class = "UI.Code.FindBar" },
+
+            // the document view of the package markdown (docs/ui/markdown.md)
+            Define("MarkdownView", ChildMode.None, "new Markdown.MarkdownView(\"\", 0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("Text", PropertyKind.Text), new("BasePath", PropertyKind.Text), new("Padding", PropertyKind.Int), new("HighlightCode", PropertyKind.Bool),
+            },
+                new[] { new EventDef("OnLink", new[] { "url" }) { ArgTypes = new[] { "string" } } }) with { Class = "Markdown.MarkdownView" },
+
+            // the view of a program in another process of the package ui.host (docs/ui/host.md)
+            Define("HostView", ChildMode.None, "new UI.Host.HostView(0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("Program", PropertyKind.Text), new("Arguments", PropertyKind.Text), new("WorkingDirectory", PropertyKind.Text), new("AutoStart", PropertyKind.Bool),
+            },
+                new[]
+                {
+                    new EventDef("OnMessage", new[] { "line" }) { ArgTypes = new[] { "string" } },
+                    new EventDef("OnExited", new[] { "code" }) { ArgTypes = new[] { "int" } },
+                }) with { Class = "UI.Host.HostView" },
 
             // ---- parts: what the containers above contain (no common properties, no style) ----
             new ElementDef("Item", "", ChildMode.None, "", new PropertyDef[] { new("Text", PropertyKind.Text) { Default = "\"\"" } }, Array.Empty<EventDef>())

@@ -214,9 +214,19 @@ static const char* const fmArgsHover[] = { "offset", "line", "column", NULL };
 static const char* const fmTypesHover[] = { "int", "int", "int", NULL };
 static const FmEventDef fmEvOnCaret = { "OnCaret", NULL, NULL }, fmEvOnCompletion = { "OnCompletion", fmArgsOffset, fmTypesOffset },
     fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover }, fmEvOnSignatureHelp = { "OnSignatureHelp", fmArgsOffset, fmTypesOffset }, fmEvOnFindClose = { "OnClose", NULL, NULL };
+/* the document view of the package markdown (Markdown.MarkdownView) and the view of a program in another process of ui.host (UI.Host.HostView) */
+static const FmPropDef fmMarkdownViewOwn[] = { FM_P("Text", PK_Text), FM_P("BasePath", PK_Text), FM_P("Padding", PK_Int), FM_P("HighlightCode", PK_Bool) };
+static const FmPropDef fmHostViewOwn[] = { FM_P("Program", PK_Text), FM_P("Arguments", PK_Text), FM_P("WorkingDirectory", PK_Text), FM_P("AutoStart", PK_Bool) };
+static const char* const fmArgsUrl[] = { "url", NULL };
+static const char* const fmArgsLine[] = { "line", NULL };
+static const char* const fmArgsCode[] = { "code", NULL };
+static const char* const fmTypesString[] = { "string", NULL };
+static const char* const fmTypesInt[] = { "int", NULL };
+static const FmEventDef fmEvOnLink = { "OnLink", fmArgsUrl, fmTypesString }, fmEvOnMessage = { "OnMessage", fmArgsLine, fmTypesString },
+    fmEvOnExited = { "OnExited", fmArgsCode, fmTypesInt };
 /* the elements that come from a package of their own: the import the generated code needs for them (pairs tag, import; NULL-terminated) */
 static const char* const fmElementImports[] = {
-    "CodeEditor", "ui.code", "FindBar", "ui.code",
+    "CodeEditor", "ui.code", "FindBar", "ui.code", "MarkdownView", "markdown", "HostView", "ui.host",
     "DockManager", "ui.docking", "ToolWindow", "ui.docking", "Documents", "ui.docking", "Document", "ui.docking", "ToolStrip", "ui.docking", "StatusBar", "ui.docking",
     "ToolStripButton", "ui.docking", "ToolStripSeparator", "ui.docking", "ToolStripLabel", "ui.docking", "ToolStripProgressBar", "ui.docking",
     NULL,
@@ -349,6 +359,8 @@ static const FmElementSpec fmElementSpecs[] = {
     { "DockManager", "UI.Docking.DockManager", CM_Parts, "new UI.Docking.DockManager(0, 0, -1, -1)", true, FM_OWN(fmDockManagerOwn), {0}, NULL, NULL, fmPartsDockManager, NULL, NULL },
     { "CodeEditor", "UI.Code.CodeEditor", CM_None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", true, FM_OWN(fmCodeEditorOwn), { &fmEvOnChange, &fmEvOnCaret, &fmEvOnCompletion, &fmEvOnHover, &fmEvOnSignatureHelp }, NULL, NULL, NULL, NULL, NULL },
     { "FindBar", "UI.Code.FindBar", CM_None, "new UI.Code.FindBar()", true, FM_OWN(fmFindBarOwn), { &fmEvOnFindClose }, NULL, NULL, NULL, NULL, NULL },
+    { "MarkdownView", "Markdown.MarkdownView", CM_None, "new Markdown.MarkdownView(\"\", 0, 0, -1, -1)", true, FM_OWN(fmMarkdownViewOwn), { &fmEvOnLink }, NULL, NULL, NULL, NULL, NULL },
+    { "HostView", "UI.Host.HostView", CM_None, "new UI.Host.HostView(0, 0, -1, -1)", true, FM_OWN(fmHostViewOwn), { &fmEvOnMessage, &fmEvOnExited }, NULL, NULL, NULL, NULL, NULL },
     /* ---- parts: what the containers above contain (no common properties, no style) ---- */
     { "Item", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.Add({Text})", NULL, NULL, fmPartOfItem, NULL },
     { "Suggestion", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.AddSuggestion({Text})", NULL, NULL, fmPartOfSuggestion, NULL },

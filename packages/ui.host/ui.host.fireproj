@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "name": "fire-ui.host",
+  "type": "library",
+  "import": "ui.host",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'ui.host' of fire: the host's side of the display of a program in another process (FIRE_DISPLAY_SHM) - a display file in shared memory (UI.Host.DisplayFile: the program's pictures, its pointer, a ring of events for it) and a control that shows the program, forwards the mouse and the keys and starts, stops and restarts it (UI.Host.HostView)."
+  },
+  "native": {
+    "sources": [
+      "native/fire_bridge_host.h"
+    ],
+    "discover": false,
+    "functions": [
+      {
+        "name": "__HostShmSupported",
+        "returns": "bool",
+        "arguments": 0,
+        "c": "fire_hshm_Supported"
+      },
+      {
+        "name": "__HostShmError",
+        "returns": "string",
+        "arguments": 0,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_hshm_Error"
+      },
+      {
+        "name": "__HostShmCreate",
+        "returns": "int",
+        "arguments": 3,
+        "c": "fire_hshm_Create"
+      },
+      {
+        "name": "__HostShmPath",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_hshm_Path"
+      },
+      {
+        "name": "__HostShmTake",
+        "returns": "int[64]",
+        "arguments": 2,
+        "c": "fire_hshm_Take"
+      },
+      {
+        "name": "__HostShmInfo",
+        "returns": "int[64]",
+        "arguments": 2,
+        "c": "fire_hshm_Info"
+      },
+      {
+        "name": "__HostShmPost",
+        "returns": "bool",
+        "arguments": 4,
+        "c": "fire_hshm_Post"
+      },
+      {
+        "name": "__HostShmClose",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_hshm_Close"
+      }
+    ],
+    "reset": "fire_hshm_reset",
+    "language": "c"
+  }
+}
