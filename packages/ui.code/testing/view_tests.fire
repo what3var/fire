@@ -129,6 +129,53 @@ class KeyTests {
         Testing.Assert.AreEqual("#class A {\n#}", e.Text)
     }
 
+    // What is repainted after each key (only the lines that changed) is the same as a picture painted anew.
+    [Test]
+    undefined RepaintingOnlyWhatChanged() {
+        var fb = new Framebuffer(640, 360)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(View.Sample(), 0, 0, 640, 360)
+        e.Lexer = new UI.Code.FireLexer()
+        e.SetFolding([2, 6], [11, 9])
+        e.AddDiagnostic(3, 8, 3, 13, 2, "never read")
+        ui.Add(e)
+        ui.SetFocus(e)
+        e.Find("count", true)
+        ui.Draw()
+        e.SetCaret(e.OffsetOf(3, 8))
+        ui.Update()
+        View.Type(ui, "x")
+        ui.Update()
+        View.Key(ui, UI.Keys.Down())
+        ui.Update()
+        View.Key(ui, UI.Keys.End(), 1)
+        ui.Update()
+        // a comment opened in a line changes the colours of the lines below it
+        View.Key(ui, UI.Keys.Home())
+        ui.Update()
+        View.Type(ui, "/*")
+        ui.Update()
+        View.Key(ui, UI.Keys.Down())
+        ui.Update()
+        View.Key(ui, UI.Keys.Right(), 64)
+        ui.Update()
+        View.Type(ui, "(")
+        ui.Update()
+        View.Key(ui, UI.Keys.Backspace())
+        ui.Update()
+        View.Key(ui, UI.Keys.Down(), 64 | 0x100)
+        ui.Update()
+        View.Type(ui, "zz")
+        ui.Update()
+        byte partial[] = ui.framebuffer.ReadBytes()
+        ui.Draw()
+        byte whole[] = ui.framebuffer.ReadBytes()
+        if (partial.Compare(whole) != 0) {
+            IO.File.WriteAllBytes(View.Folder() + "/repaint.actual.png", ui.framebuffer.ToPng())
+            Testing.Assert.Fail("what was repainted differs from a whole picture")
+        }
+    }
+
     [Test]
     undefined InputMethod() {
         var fb = new Framebuffer(320, 120)

@@ -1,0 +1,56 @@
+#import "ui.code"
+#import "time"
+// Typing one character in the middle of a long text (1, 5 and about 10 MB), in a root without a window of 1200 x 800, with Update after every key:
+// UI.TextArea and UI.Code.CodeEditor (with the lexer of fire). `forge run tests/ui-bench/typing.fire` (the VM) or
+// `forge build tests/ui-bench/typing.fire --engine native -o typing && ./typing`. (docs/ROADMAP_IDE.md, phase F0, track 1)
+class Bench {
+    static string Text(defined int lines) {
+        var sb = new StringBuilder()
+        for (var i = 0; i < lines; i++) { sb.Append(("    var value" + i + " = compute(alpha, beta) + " + i + " // note").PadRight(51) + "\n") }
+        return sb.ToString()
+    }
+
+    static undefined Run(defined int lines, bool code) {
+        var text = Bench.Text(lines)
+        var fb = new Framebuffer(1200, 800)
+        var ui = new UI.Root(fb, systemScale: false)
+        any area = undefined
+        DateTime t0 = DateTime.UtcNow
+        if (code) {
+            var editor = new UI.Code.CodeEditor(text, 0, 0, 1200, 800)
+            editor.Lexer = new UI.Code.FireLexer()
+            area = editor
+            ui.Add(take editor)
+        } else {
+            var ta = new UI.TextArea(text, 0, 0, 1200, 800)
+            area = ta
+            ui.Add(take ta)
+        }
+        ui.SetFocus(area)
+        ui.Draw()
+        TimeSpan first = DateTime.UtcNow - t0
+        if (code) { area.SetCaret(text.Length / 2) } else { area.Select(text.Length / 2, 0) }
+        ui.Update()
+        var n = 100
+        DateTime t1 = DateTime.UtcNow
+        for (var k = 0; k < n; k++) {
+            ui.TextInput("x")
+            ui.Update()
+        }
+        TimeSpan typing = DateTime.UtcNow - t1
+        // the edit alone, without drawing
+        DateTime t2 = DateTime.UtcNow
+        for (var k = 0; k < n; k++) { ui.TextInput("y") }
+        TimeSpan edits = DateTime.UtcNow - t2
+        var name = "TextArea  "
+        if (code) { name = "CodeEditor" }
+        print(name + " " + lines + " lines, " + (text.Length / 1000) + " KB: first layout and drawing " + Math.Round(first.TotalMilliseconds) + " ms, per key with Update " +
+            Math.Round(typing.TotalMilliseconds * 1000 / n) / 1000 + " ms, the edit alone " + Math.Round(edits.TotalMilliseconds * 1000 / n) / 1000 + " ms")
+    }
+}
+Bench.Run(20000, false)
+Bench.Run(100000, false)
+Bench.Run(200000, false)
+Bench.Run(20000, true)
+Bench.Run(100000, true)
+Bench.Run(200000, true)

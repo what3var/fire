@@ -46,8 +46,10 @@ namespace UI.Code {
             if (this.valid >= first) { this.valid = first - 1 }
         }
 
-        // Makes the states up to line `upTo` right.
-        undefined Ensure(defined int upTo) {
+        // Makes the states up to line `upTo` right; gives the last line whose state changed by it (-1: none) - its colours and those of the lines
+        // before it, back to the first one lexed, may be others now.
+        defined int Ensure(defined int upTo) {
+            var changedTo = -1
             var b = this.buffer
             var last = b.lineCount - 1
             if (upTo > last) { upTo = last }
@@ -62,6 +64,7 @@ namespace UI.Code {
                 this.Lexed = this.Lexed + 1
                 var stored = b.LineState(i + 1)
                 b.SetLineState(i + 1, end)
+                if (stored != end) { changedTo = i + 1 }
                 i = i + 1
                 if (stored == end && stored >= 0) {
                     // the old states hold from here up to the next line an edit touched
@@ -74,6 +77,7 @@ namespace UI.Code {
                 }
             }
             if (i > this.valid) { this.valid = i }
+            return changedTo
         }
 
         // The state at the start of a line.
