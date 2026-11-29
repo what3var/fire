@@ -1,0 +1,28 @@
+title: forge serve - checkProject laeuft auf dem Pruefaden: waehrend ein grosses Projekt geprueft wird, beantwortet der Hauptfaden die Anfragen an offene Dokumente (completion, hover, signature); eine Aenderung vor checkProject zaehlt, eine danach nicht; cancel einer wartenden und einer laufenden Pruefung; shutdown nach allen Antworten
+# ein Projekt aus 150 Dateien (jede Analyse uebersetzt das ganze Projekt: die Pruefung dauert Sekunden)
+sh mkdir -p $OUT/big && printf '{\n  "format": 1,\n  "name": "big",\n  "type": "exe",\n  "entry": "main.fire"\n}\n' > $OUT/big/big.fireproj && printf 'print(new C1().Get())\n' > $OUT/big/main.fire && for i in $(seq 1 150); do printf 'class C%d {\n    int v = %d\n    int Get() { return v + %d }\n}\n' $i $i $i > $OUT/big/f$i.fire; done && printf 'print(broken)\n' > $OUT/big/f150.fire
+# 1: checkProject, sofort danach completion, hover und signature an einem offenen Dokument - ihre Antworten kommen vor der des checkProject; f150.fire ist als
+#    Dokument offen und vor der Anfrage repariert (Overlay: kein Fehler), danach wieder kaputt gemacht (zaehlt nicht fuer diese Pruefung, aber fuer die
+#    naechste); ein zweites checkProject wartet und wird mit cancel beendet; ein drittes sieht die Aenderung
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":60000}}' '{"method":"open","params":{"path":"$OUT/big/f150.fire","version":1,"text":"print(broken)\n"}}' '{"method":"change","params":{"path":"$OUT/big/f150.fire","version":2,"text":"print(1)\n"}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"class A { int n\n  int Twice(int x) { return x * 2 } }\nvar a = new A()\na.\nprint(a.Twice(3))\n"}}' '{"id":2,"method":"checkProject","params":{"project":"$OUT/big/big.fireproj"}}' '{"method":"change","params":{"path":"$OUT/big/f150.fire","version":3,"text":"print(stillBroken)\n"}}' '{"id":3,"method":"completion","params":{"path":"$OUT/a.fire","offset":72}}' '{"id":4,"method":"hover","params":{"path":"$OUT/a.fire","offset":6}}' '{"id":5,"method":"signature","params":{"path":"$OUT/a.fire","offset":87}}' '{"id":6,"method":"checkProject","params":{"project":"$OUT/big/big.fireproj"}}' '{"method":"cancel","params":{"id":6}}' '{"id":7,"method":"checkProject","params":{"project":"$OUT/big/big.fireproj"}}' '{"id":8,"method":"completion","params":{"path":"$OUT/a.fire","offset":72}}' '{"id":9,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":3,\"result\":{\"replaceStart\":72,\"items\":["
+contains "{\"text\":\"n\",\"kind\":\"field\""
+contains "{\"text\":\"Twice\",\"kind\":\"method\""
+contains "{\"id\":4,\"result\":{\"header\":\"class A\",\"kind\":\"class\""
+contains "{\"id\":5,\"result\":{\"paren\":"
+contains "{\"id\":2,\"result\":{\"project\":\"big\",\"errors\":[],\"files\":["
+contains "{\"path\":\"$OUT/big/f150.fire\",\"version\":2,\"items\":[]}"
+contains "{\"id\":6,\"error\":{\"code\":\"cancelled\",\"message\":\"cancelled\"}}"
+contains "{\"path\":\"$OUT/big/f150.fire\",\"version\":3,\"items\":[{\"line\":1,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'stillBroken'\",\"file\":null}]}"
+contains "{\"id\":9,\"result\":null}"
+# die Reihenfolge: completion, hover, signature vor der ersten Pruefung, die zweite completion vor der dritten Pruefung; jede Antwort genau einmal; shutdown zuletzt
+sh o=$OUT/serve.out; at() { grep -n "^{\"id\":$1," $o | cut -d: -f1; }; test "$(at 3)" -lt "$(at 2)" && test "$(at 4)" -lt "$(at 2)" && test "$(at 5)" -lt "$(at 2)" && test "$(at 8)" -lt "$(at 7)" && test "$(at 2)" -lt "$(at 7)" && test "$(at 7)" -lt "$(at 9)" && for i in 1 2 3 4 5 6 7 8 9; do test "$(grep -c "^{\"id\":$i," $o)" -eq 1 || exit 1; done
+sh test ! -s $OUT/serve.err
+# 2: cancel einer laufenden Pruefung: sie endet am naechsten sicheren Punkt (zwischen zwei Dateien) mit cancelled, der Server antwortet weiter
+sh (printf '%s\n' '{"id":1,"method":"checkProject","params":{"project":"$OUT/big/big.fireproj"}}'; sleep 0.5; printf '%s\n' '{"method":"cancel","params":{"id":1}}' '{"id":2,"method":"nosuchmethod"}' '{"id":3,"method":"shutdown"}' '{"method":"exit"}') | $FORGE serve > $OUT/serve2.out 2> $OUT/serve2.err; cat $OUT/serve2.out
+contains "{\"id\":1,\"error\":{\"code\":\"cancelled\",\"message\":\"cancelled\"}}"
+contains "{\"id\":2,\"error\":{\"code\":\"method\",\"message\":\"unknown method 'nosuchmethod'\"}}"
+contains "{\"id\":3,\"result\":null}"
+sh test ! -s $OUT/serve2.err
