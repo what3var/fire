@@ -43,3 +43,31 @@ class FileDialogTests {
         Testing.Assert.AreEqual("a/b.log", d.WithExtension("a/b"))
     }
 }
+
+class DialogTextTests {
+    [Test]
+    undefined TextsFollowTheCulture() {
+        I18n.Culture = "de"
+        var save = new Dialogs.SaveFileDialog()
+        Testing.Assert.AreEqual("Speichern", save.acceptText)
+        Testing.Assert.AreEqual("Speichern unter", save.defaultTitle)
+        save.ParseFilter()
+        Testing.Assert.AreEqual("Alle Dateien (*.*)", save.filterNames[0])
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual("La carpeta «x» no existe.", Dialogs.Texts.Format("folder.notFound", "folder", "x"))
+        I18n.Culture = "fr"
+        var open = new Dialogs.OpenFileDialog()
+        Testing.Assert.AreEqual("Ouvrir", open.acceptText)
+        I18n.Culture = "en"
+        Testing.Assert.AreEqual("Select Folder", new Dialogs.FolderBrowserDialog().acceptText)
+    }
+
+    [Test]
+    undefined TranslationsComplete() {
+        Dialogs.Texts.Ensure()
+        foreach (c in ["de", "fr", "es"]) {
+            var missing = I18n.Untranslated("dialogs", c)
+            Testing.Assert.AreEqual(0, missing.length, c + ": " + ", ".Join(missing))
+        }
+    }
+}

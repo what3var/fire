@@ -1,5 +1,6 @@
 #import "ui"
 #import "filesystem"
+#import "i18n"
 
 // Dialogs (docs/ui/dialogs.md): open, save and folder dialogs and message boxes, like the common dialogs of Windows - built with the user interface library, so they look
 // and work the same on every system that has windows (also in a native program). A dialog is modal for the code that opens it: ShowDialog() returns when the user is
@@ -8,6 +9,30 @@
 //     var path = Dialogs.OpenFileDialog.Show("Pictures|*.png;*.bmp|All files|*.*")    // undefined when cancelled
 //     if (Dialogs.MessageBox.Show("Save the changes?", "Editor", Dialogs.MessageBoxButtons.YesNo) == Dialogs.DialogResult.Yes) { ... }
 namespace Dialogs {
+    // The texts of the dialogs (docs/i18n/README.md): the domain "dialogs" of I18n (i18n/dialogs.<culture>.json, embedded); the buttons come from "ui".
+    class Texts {
+        static bool added = false
+
+        static undefined Ensure() {
+            if (Dialogs.Texts.added) { return }
+            Dialogs.Texts.added = true
+            I18n.Add("dialogs", "en", new Resource("i18n/dialogs.en.json").Text())
+            I18n.Add("dialogs", "de", new Resource("i18n/dialogs.de.json").Text())
+            I18n.Add("dialogs", "fr", new Resource("i18n/dialogs.fr.json").Text())
+            I18n.Add("dialogs", "es", new Resource("i18n/dialogs.es.json").Text())
+        }
+
+        static string Get(string key) {
+            Dialogs.Texts.Ensure()
+            return I18n.Text("dialogs", key)
+        }
+
+        static string Format(string key, string name, any value) {
+            Dialogs.Texts.Ensure()
+            return I18n.Format("dialogs", key, name, value)
+        }
+    }
+
     enum DialogResult { None, OK, Cancel, Yes, No }
     enum MessageBoxButtons { OK, OKCancel, YesNo, YesNoCancel }
 
@@ -64,7 +89,8 @@ namespace Dialogs {
         Dialogs.DialogWindow dialog
         Dialogs.DialogResult result
 
-        construct(string text, Dialogs.DialogWindow dialog, Dialogs.DialogResult result) : base(text, 0, 0, 96, 28) {
+        construct(string text, Dialogs.DialogWindow dialog, Dialogs.DialogResult result) : base(text, 0, 0, -1, 28) {
+            this.MinWidth = 96
             this.dialog = dialog
             this.result = result
             this.OnClick = func () on this => { this.dialog.Close(this.result) }
@@ -79,24 +105,24 @@ namespace Dialogs {
             for (var i = 0; i < lines.length; i++) { if (lines[i].length > longest) { longest = lines[i].length } }
             var width = UI.M.Clamp(longest * 8 + 64, 340, 960)
             var height = UI.M.Clamp(lines.length * 16 + 110, 150, 700)
-            var dialog = new Dialogs.DialogWindow(caption == "" ? "Message" : caption, width, height)
+            var dialog = new Dialogs.DialogWindow(caption == "" ? Dialogs.Texts.Get("message.caption") : caption, width, height)
 
             var row = new UI.StackPanel(0, 0, -1, -1, true, 8, 10)
             row.HorizontalAlign = UI.HAlign.Right
             if (buttons == Dialogs.MessageBoxButtons.OK) {
-                row.Add(new Dialogs.DialogButton("OK", dialog, Dialogs.DialogResult.OK))
+                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.ok"), dialog, Dialogs.DialogResult.OK))
                 dialog.cancelResult = Dialogs.DialogResult.OK
             } else if (buttons == Dialogs.MessageBoxButtons.OKCancel) {
-                row.Add(new Dialogs.DialogButton("OK", dialog, Dialogs.DialogResult.OK))
-                row.Add(new Dialogs.DialogButton("Cancel", dialog, Dialogs.DialogResult.Cancel))
+                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.ok"), dialog, Dialogs.DialogResult.OK))
+                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.cancel"), dialog, Dialogs.DialogResult.Cancel))
             } else if (buttons == Dialogs.MessageBoxButtons.YesNo) {
-                row.Add(new Dialogs.DialogButton("Yes", dialog, Dialogs.DialogResult.Yes))
-                row.Add(new Dialogs.DialogButton("No", dialog, Dialogs.DialogResult.No))
+                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.yes"), dialog, Dialogs.DialogResult.Yes))
+                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.no"), dialog, Dialogs.DialogResult.No))
                 dialog.cancelResult = Dialogs.DialogResult.No
             } else {
-                row.Add(new Dialogs.DialogButton("Yes", dialog, Dialogs.DialogResult.Yes))
-                row.Add(new Dialogs.DialogButton("No", dialog, Dialogs.DialogResult.No))
-                row.Add(new Dialogs.DialogButton("Cancel", dialog, Dialogs.DialogResult.Cancel))
+                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.yes"), dialog, Dialogs.DialogResult.Yes))
+                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.no"), dialog, Dialogs.DialogResult.No))
+                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.cancel"), dialog, Dialogs.DialogResult.Cancel))
             }
             any first = row.children[0]
             dialog.body.AddDocked(row, UI.Dock.Bottom)
@@ -225,11 +251,13 @@ namespace Dialogs {
             top.Margin = new UI.Thickness(8, 8, 8, 4)
             top.SetColumns("auto, auto, *")
             top.SetRows("auto")
-            var up = new UI.Button("Up", 0, 0, 64, 26)
+            var up = new UI.Button(Dialogs.Texts.Get("file.up"), 0, 0, -1, 26)
+            up.MinWidth = 64
             up.Icon = UI.Icons.Up()
             up.IconSize = 12
             up.OnClick = func () on this => { this.GoUp() }
-            var home = new UI.Button("Home", 0, 0, 80, 26)
+            var home = new UI.Button(Dialogs.Texts.Get("file.home"), 0, 0, -1, 26)
+            home.MinWidth = 80
             home.Icon = UI.Icons.Home()
             home.IconSize = 12
             home.OnClick = func () on this => { this.Navigate(this.Home()) }
@@ -246,19 +274,20 @@ namespace Dialogs {
             bottom.Margin = new UI.Thickness(8, 4, 8, 8)
             bottom.SetColumns("auto, *, auto")
             bottom.SetRows("auto, auto, auto")
-            var nameLabel = new UI.Label(this.foldersOnly ? "Folder:" : "File name:")
+            var nameLabel = new UI.Label(this.foldersOnly ? Dialogs.Texts.Get("file.folderLabel") : Dialogs.Texts.Get("file.nameLabel"))
             nameLabel.VerticalAlign = UI.VAlign.Center
             this.nameBox = new UI.TextBox("", 0, 0, -1, 26)
             this.nameBox.Margin = new UI.Thickness(6, 2, 6, 2)
             this.nameBox.OnEnter = func () on this => { this.AcceptName() }
-            var accept = new UI.Button(this.acceptText, 0, 0, 96, 28)
+            var accept = new UI.Button(this.acceptText, 0, 0, -1, 28)
+            accept.MinWidth = 96
             accept.OnClick = func () on this => { this.AcceptName() }
-            var typeLabel = new UI.Label("Type:")
+            var typeLabel = new UI.Label(Dialogs.Texts.Get("file.typeLabel"))
             typeLabel.VerticalAlign = UI.VAlign.Center
             this.typeButton = new UI.Button(this.filterNames[this.filterAt], 0, 0, -1, 28)
             this.typeButton.Margin = new UI.Thickness(6, 2, 6, 2)
             this.typeButton.OnClick = func () on this => { this.ChooseType() }
-            var cancel = new Dialogs.DialogButton("Cancel", this.dialog, Dialogs.DialogResult.Cancel)
+            var cancel = new Dialogs.DialogButton(UI.Texts.Get("button.cancel"), this.dialog, Dialogs.DialogResult.Cancel)
             this.status = new UI.Label("")
             this.status.Color = new SolidBrush(UI.Color.Rgb(230, 90, 90))
             bottom.AddAt(nameLabel, 0, 0)
@@ -285,9 +314,9 @@ namespace Dialogs {
             // the content of the folder
             this.list = new UI.ListView(0, 0, -1, -1)
             this.list.Margin = new UI.Thickness(4, 4, 8, 4)
-            this.list.AddColumn("Name", "name", -1)
-            if (!this.foldersOnly) { this.list.AddColumn("Size", "size", 80) }
-            this.list.AddColumn("Modified", "modified", 140)
+            this.list.AddColumn(Dialogs.Texts.Get("column.name"), "name", -1)
+            if (!this.foldersOnly) { this.list.AddColumn(Dialogs.Texts.Get("column.size"), "size", 80) }
+            this.list.AddColumn(Dialogs.Texts.Get("column.modified"), "modified", 140)
             this.list.OnSelect = func () on this => { this.Selected() }
             this.list.OnActivate = func () on this => { this.Activated() }
             body.Add(this.list)
@@ -316,7 +345,7 @@ namespace Dialogs {
                 }
             }
             if (this.filterNames.Count == 0) {
-                this.filterNames.Add("All files (*.*)")
+                this.filterNames.Add(Dialogs.Texts.Get("filter.all"))
                 this.filterPatterns.Add("*")
             }
             this.filterAt = UI.M.Clamp(this.FilterIndex - 1, 0, this.filterNames.Count - 1)
@@ -333,15 +362,15 @@ namespace Dialogs {
             this.placePaths = new List()
             var home = IO.Directory.GetHomeDirectory()
             if (home != "") {
-                this.AddPlace("Home", home)
+                this.AddPlace(Dialogs.Texts.Get("place.home"), home)
                 foreach (sub in ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"]) {
                     var folder = IO.Path.Combine(home, sub)
-                    if (IO.Directory.Exists(folder)) { this.AddPlace(sub, folder) }
+                    if (IO.Directory.Exists(folder)) { this.AddPlace(Dialogs.Texts.Get("place." + sub.ToLower()), folder) }
                 }
             }
-            this.AddPlace("Current folder", IO.Directory.GetCurrentDirectory())
-            this.AddPlace("Temporary", IO.Path.GetTempPath())
-            foreach (drive in IO.Directory.GetLogicalDrives()) { this.AddPlace(drive == "/" ? "Root (/)" : drive, drive) }
+            this.AddPlace(Dialogs.Texts.Get("place.current"), IO.Directory.GetCurrentDirectory())
+            this.AddPlace(Dialogs.Texts.Get("place.temporary"), IO.Path.GetTempPath())
+            foreach (drive in IO.Directory.GetLogicalDrives()) { this.AddPlace(drive == "/" ? Dialogs.Texts.Get("place.root") : drive, drive) }
         }
 
         undefined AddPlace(string text, string path) {
@@ -392,16 +421,13 @@ namespace Dialogs {
         static string Size(string file) {
             var n = 0
             try { n = IO.File.Size(file) } catch (IO.IOException e) { return "" }
-            if (n < 1024) { return n + " B" }
-            if (n < 1024 * 1024) { return (n + 512) / 1024 + " KB" }
-            if (n < 1024 * 1024 * 1024) { return (n + 524288) / 1048576 + " MB" }
-            return (n + 536870912) / 1073741824 + " GB"
+            return I18n.Size(n)
         }
 
         static string Time(string path, bool folder) {
             try {
-                if (folder) { return IO.Directory.GetLastWriteTime(path).ToString("yyyy-MM-dd HH:mm") }
-                return IO.File.GetLastWriteTime(path).ToString("yyyy-MM-dd HH:mm")
+                if (folder) { return I18n.DateAndTime(IO.Directory.GetLastWriteTime(path)) }
+                return I18n.DateAndTime(IO.File.GetLastWriteTime(path))
             } catch (IO.IOException e) { return "" }
         }
 
@@ -510,13 +536,13 @@ namespace Dialogs {
         bool CheckFileExists = true
 
         construct() {
-            this.acceptText = "Open"
-            this.defaultTitle = "Open"
+            this.acceptText = Dialogs.Texts.Get("file.open")
+            this.defaultTitle = Dialogs.Texts.Get("file.openTitle")
         }
 
         override bool Confirm(string path) {
             if (this.CheckFileExists && !IO.File.Exists(path)) {
-                this.status.Text = "The file '" + IO.Path.GetFileName(path) + "' does not exist."
+                this.status.Text = Dialogs.Texts.Format("file.notFound", "file", IO.Path.GetFileName(path))
                 return false
             }
             return true
@@ -540,17 +566,17 @@ namespace Dialogs {
         bool CheckPathExists = true
 
         construct() {
-            this.acceptText = "Save"
-            this.defaultTitle = "Save As"
+            this.acceptText = Dialogs.Texts.Get("file.save")
+            this.defaultTitle = Dialogs.Texts.Get("file.saveTitle")
         }
 
         override bool Confirm(string path) {
             if (this.CheckPathExists && !IO.Directory.Exists(IO.Path.GetDirectoryName(path))) {
-                this.status.Text = "The folder '" + IO.Path.GetDirectoryName(path) + "' does not exist."
+                this.status.Text = Dialogs.Texts.Format("folder.notFound", "folder", IO.Path.GetDirectoryName(path))
                 return false
             }
             if (this.OverwritePrompt && IO.File.Exists(path)) {
-                var answer = Dialogs.MessageBox.Show(IO.Path.GetFileName(path) + " already exists.\nDo you want to replace it?", "Confirm Save As", Dialogs.MessageBoxButtons.YesNo)
+                var answer = Dialogs.MessageBox.Show(Dialogs.Texts.Format("file.replace", "file", IO.Path.GetFileName(path)), Dialogs.Texts.Get("file.replaceTitle"), Dialogs.MessageBoxButtons.YesNo)
                 return answer == Dialogs.DialogResult.Yes
             }
             return true
@@ -577,8 +603,8 @@ namespace Dialogs {
 
         construct() {
             this.foldersOnly = true
-            this.acceptText = "Select Folder"
-            this.defaultTitle = "Select Folder"
+            this.acceptText = Dialogs.Texts.Get("folder.select")
+            this.defaultTitle = Dialogs.Texts.Get("folder.selectTitle")
         }
 
         override Dialogs.DialogResult ShowDialog() {
@@ -592,7 +618,7 @@ namespace Dialogs {
         // The name box names a folder in the open one; empty: the open folder.
         override bool Confirm(string path) {
             if (!IO.Directory.Exists(path)) {
-                this.status.Text = "The folder '" + path + "' does not exist."
+                this.status.Text = Dialogs.Texts.Format("folder.notFound", "folder", path)
                 return false
             }
             return true
