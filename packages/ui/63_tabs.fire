@@ -16,6 +16,18 @@ namespace UI {
                 this.Content = content
             }
         }
+
+        // The element the page shows; it belongs to the page (the one before is destroyed) - the markup's child of <TabItem>.
+        undefined SetContent(UI.Element content) {
+            var old = this.Content
+            this.Content = undefined
+            if (old != undefined) {
+                old.parent = undefined
+                delete old
+            }
+            content.TakeTo(this)
+            this.Content = content
+        }
     }
 
     // Pages with tabs on top: one page is shown at a time (`SelectedIndex`, `SelectedTab`). The tabs have close buttons (TabItem.CanClose: a click on the x,

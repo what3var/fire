@@ -26,6 +26,12 @@ namespace UI.Docking {
         defined int floatY = 60
         defined int floatWidth = 260
         defined int floatHeight = 200
+        // where DockManager.Place puts it (the markup): the edge, the tool windows of the same Group there are tabs of one pane, Floating at floatX/floatY,
+        // Hidden: not shown until Show()
+        UI.Dock DockSide = UI.Dock.Left
+        string Group = ""
+        bool Floating = false
+        bool Hidden = false
 
         construct(string title = "", UI.Element content = undefined) : base(0, 0, -1, -1) {
             this.title = title
@@ -1187,6 +1193,26 @@ namespace UI.Docking {
             this.DockTool(window, side)
             return window
         }
+
+        // Puts the window where it says (DockSide, Group, Floating, Hidden: the markup's <ToolWindow>).
+        UI.Docking.ToolWindow Place(UI.Docking.ToolWindow window) {
+            if (window.Floating) { this.AddFloating(window, window.floatX, window.floatY) }
+            else {
+                UI.Docking.ToolWindow other = undefined
+                if (window.Group != "") {
+                    var all = this.ToolWindows()
+                    for (var i = 0; i < all.Count && other == undefined; i = i + 1) {
+                        if (all[i] != window && all[i].Group == window.Group && !all[i].isHidden) { other = all[i] }
+                    }
+                }
+                if (other != undefined) { this.AddTabbed(window, other) } else { this.Add(window, window.DockSide) }
+            }
+            if (window.Hidden) { this.HideTool(window) }
+            return window
+        }
+
+        // Docks a strip at the edge and in the row it says (ToolStrip.DockSide, row: the markup's <ToolStrip>).
+        UI.Docking.ToolStrip PlaceStrip(UI.Docking.ToolStrip strip) { return this.AddToolStrip(strip, strip.DockSide, strip.row, -1) }
 
         // Adds the window as a tab to the pane of `other`.
         UI.Docking.ToolWindow AddTabbed(UI.Docking.ToolWindow window, UI.Docking.ToolWindow other) {
