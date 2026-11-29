@@ -51,10 +51,20 @@ namespace UI {
         defined int seenSelected = -1
         List overflowRows
         UI.MenuPopup overflowMenu
+        // Ctrl+Tab goes through the pages in the order they were last used (`MostRecentOrder`, the default; false: in the order of the tabs). `mru` holds
+        // the pages, the last used first (references - the pages belong to `tabs`); while Ctrl is held, every Tab goes one further (`mruWalk`), letting Ctrl
+        // go makes the page the last used one.
+        bool MostRecentOrder = true
+        List mru
+        bool walking = false
+        defined int mruWalk = 0
+        // a tab dragged out of the band (DragOutside said it is taken elsewhere)
+        bool draggedOut = false
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.tabs = new List()
             this.overflowRows = new List()
+            this.mru = new List()
         }
 
         override string StyleKey() { return "TabControl" }
@@ -83,6 +93,7 @@ namespace UI {
             if (tab.Content != undefined) { tab.Content.parent = this }
             if (at < 0 || at > this.tabs.Count) { at = this.tabs.Count }
             this.tabs.Insert(at, tab)
+            this.mru.Add(tab)
             if (this.SelectedIndex >= at && this.SelectedIndex >= 0) {
                 this.SelectedIndex = this.SelectedIndex + 1
                 this.seenSelected = this.SelectedIndex
@@ -106,11 +117,66 @@ namespace UI {
             var old = this.TabAt(this.seenSelected)
             this.SelectedIndex = index
             this.seenSelected = index
+            if (!this.walking) { this.Used(this.TabAt(index)) }
             var root = this.host
             if (root != undefined && old != undefined && old.Content != undefined && root.Holds(root.focusElement, old.Content)) { root.SetFocus(this) }
             this.Invalidate()
+            this.Selected()
+        }
+
+        // The hooks as methods (a container of tab controls overrides them): they call OnSelect, OnReorder, OnClosing, OnClosed.
+        undefined Selected() {
             var callback = this.OnSelect
             if (callback != undefined) { callback() }
+        }
+        undefined Reordered(defined int from, defined int to) {
+            var callback = this.OnReorder
+            if (callback != undefined) { callback(from, to) }
+        }
+        bool Closing(UI.TabItem tab) {
+            var closing = this.OnClosing
+            if (closing == undefined) { return true }
+            any allowed = closing(tab)
+            return allowed != false
+        }
+        undefined Closed(UI.TabItem tab) {
+            var closed = this.OnClosed
+            if (closed != undefined) { closed(tab) }
+        }
+
+        // The page was used: first in `mru`.
+        undefined Used(UI.TabItem tab) {
+            if (tab == undefined) { return }
+            var at = this.mru.IndexOf(tab)
+            if (at == 0) { return }
+            if (at > 0) { this.mru.RemoveAt(at) }
+            this.mru.Insert(0, tab)
+        }
+
+        // The pages, the last used first.
+        List RecentTabs() {
+            var list = new List()
+            for (var i = 0; i < this.mru.Count; i = i + 1) { list.Add(this.mru[i]) }
+            return list
+        }
+
+        // Ctrl+Tab in the order of use: one further each time while Ctrl is held (backwards: one back).
+        undefined SelectRecent(bool backwards = false) {
+            var n = this.mru.Count
+            if (n < 2) { return }
+            if (!this.walking) {
+                this.walking = true
+                this.mruWalk = 0
+            }
+            if (backwards) { this.mruWalk = (this.mruWalk - 1 + n) % n } else { this.mruWalk = (this.mruWalk + 1) % n }
+            this.Select(this.tabs.IndexOf(this.mru[this.mruWalk]))
+        }
+
+        // Ctrl was let go: the page reached is the last used one.
+        undefined EndWalk() {
+            if (!this.walking) { return }
+            this.walking = false
+            this.Used(this.SelectedTab)
         }
 
         // The next / previous page (around the end).
@@ -135,21 +201,15 @@ namespace UI {
                 this.seenSelected = this.SelectedIndex
             }
             this.Invalidate()
-            var callback = this.OnReorder
-            if (callback != undefined) { callback(from, to) }
+            this.Reordered(from, to)
         }
 
         // Closes the page as its close button does: OnClosing may keep it; then OnClosed, and the page is taken out and destroyed. true if it went.
         bool Close(defined int index) {
             var tab = this.TabAt(index)
             if (tab == undefined) { return false }
-            var closing = this.OnClosing
-            if (closing != undefined) {
-                any allowed = closing(tab)
-                if (allowed == false) { return false }
-            }
-            var closed = this.OnClosed
-            if (closed != undefined) { closed(tab) }
+            if (!this.Closing(tab)) { return false }
+            this.Closed(tab)
             index = this.tabs.IndexOf(tab)
             if (index < 0) { return true }
             this.Remove(index, true)
@@ -170,6 +230,9 @@ namespace UI {
             }
             var wasSelected = index == this.SelectedIndex
             this.tabs.RemoveAt(index)
+            var inMru = this.mru.IndexOf(tab)
+            if (inMru >= 0) { this.mru.RemoveAt(inMru) }
+
             this.hotTab = -1
             this.pressTab = -1
             this.pressClose = -1
@@ -177,7 +240,9 @@ namespace UI {
                 this.SelectedIndex = this.SelectedIndex - 1
                 this.seenSelected = this.SelectedIndex
             } else if (wasSelected) {
-                var next = UI.M.Min(index, this.tabs.Count - 1)
+                defined int next = UI.M.Min(index, this.tabs.Count - 1)
+                // (with the order of use: the page used before it comes back)
+                if (this.MostRecentOrder && this.mru.Count > 0) { next = trust this.tabs.IndexOf(this.mru[0]) }
                 this.seenSelected = -2
                 this.Select(next)
             }
@@ -298,6 +363,7 @@ namespace UI {
                 if (c != undefined) { c.Poll(root) }
             }
             if (this.overflowMenu != undefined && !root.IsPopup(this.overflowMenu)) { this.overflowMenu = undefined }
+            if (this.walking && !UI.Keys.Shortcut(root.modifiers)) { this.EndWalk() }
         }
 
         override undefined MeasureCore(Root root, defined int aw, defined int ah) {
@@ -487,12 +553,29 @@ namespace UI {
             this.pressTab = index
             this.pressX = px
             this.reordering = false
+            this.draggedOut = false
         }
+
+        // A tab dragged out of the band (above or below it by more than its height): a container of several tab controls takes it elsewhere (the groups of
+        // the documents). DragOutside says whether it would (and shows where); DropOutside takes it. Here: nothing.
+        bool DragOutside(Root root, defined int index, defined int px, defined int py) { return false }
+        bool DropOutside(Root root, defined int index, defined int px, defined int py) { return false }
+        undefined DragInside(Root root) { }
 
         override undefined MouseMove(Root root, defined int px, defined int py) {
             if (this.pressTab < 0 || !this.AllowReorder) { return }
-            if (!this.reordering && UI.M.Abs(px - this.pressX) < 5) { return }
+            if (!this.reordering && UI.M.Abs(px - this.pressX) < 5 && UI.M.Abs(py - this.ay - 8) < 24) { return }
             this.reordering = true
+            var header = this.HeaderHeight(root)
+            var outside = py < this.ay - header || py >= this.ay + 2 * header || px < this.ax || px >= this.ax + this.actualWidth
+            if (outside && this.DragOutside(root, this.pressTab, px, py)) {
+                this.draggedOut = true
+                return
+            }
+            if (this.draggedOut) {
+                this.draggedOut = false
+                this.DragInside(root)
+            }
             // the tab under the pointer changes places with the dragged one
             var under = this.TabUnder(root, px, this.ay + 2)
             if (under < 0) {
@@ -506,9 +589,16 @@ namespace UI {
 
         override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             var close = this.pressClose
+            var pressed = this.pressTab
+            var out = this.draggedOut
             this.pressClose = -1
             this.pressTab = -1
             this.reordering = false
+            this.draggedOut = false
+            if (out && pressed >= 0) {
+                this.DropOutside(root, pressed, px, py)
+                return
+            }
             if (close >= 0) {
                 var index = this.TabUnder(root, px, py)
                 if (index == close && (button == 2 || this.OverClose(root, index, px, py))) { this.Close(index) }
@@ -560,7 +650,7 @@ namespace UI {
         bool HandleKey(defined int key, defined int mod) {
             if (!UI.Keys.Shortcut(mod) || this.tabs.Count == 0) { return false }
             if (key == UI.Keys.Tab()) {
-                this.SelectNext(UI.Keys.Shift(mod))
+                if (this.MostRecentOrder) { this.SelectRecent(UI.Keys.Shift(mod)) } else { this.SelectNext(UI.Keys.Shift(mod)) }
                 return true
             }
             if (key == UI.Keys.PageDown()) {
