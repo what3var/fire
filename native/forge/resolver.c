@@ -1413,6 +1413,13 @@ static bool IsEnumTypeName(FcResolver* r, const char* name) {
     return ns && ns[0] && fcDictHas(&r->enums, fcFmt(R_, "%s.%s", ns, name));
 }
 
+/* IsEnumTypeRef: a declared type that names an enum where it stands - the own namespace, the name as written, the #usings (TypeRef.ResolveBaseName
+ * over all type names, as a class or an interface is found) */
+static bool IsEnumTypeRef(FcResolver* r, const FcTypeRef* tr) {
+    if (tr->typeArgs && tr->typeArgs->count > 0) return false;
+    return fcDictHas(&r->enums, fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName))) || IsEnumTypeName(r, tr->baseName);
+}
+
 static bool fcIsPrimitiveTypeName(const char* n) {
     static const char* const names[] = { "bool", "int", "float", "char", "string", "class", "undefined", "lambda", "any", "word" };
     size_t i;
@@ -1436,8 +1443,8 @@ static void ValidateTypeName(FcResolver* r, FcTypeRef* tr, int line) {
     }
     if (fcIsPrimitiveTypeName(tr->baseName)) return;
     if (fcDictHas(&r->currentTypeParamNames, tr->baseName)) return;
-    if (IsEnumTypeName(r, tr->baseName)) return;
-    CheckAmbiguous(r, tr, line, K(r, kKnownClassOrInterface), NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL));
+    CheckAmbiguous(r, tr, line, K(r, kKnownTypeName), NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL));
+    if (IsEnumTypeRef(r, tr)) return;
     if (!IsKnownClassName(r, ResolveTypeRef(r, tr)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, tr))) RERR(line, "Unknown type '%s'", tr->baseName);
     if (tr->typeArgs && tr->typeArgs->count > 0) ValidateTypeArgs(r, tr, tr->typeArgs, line);
 }
@@ -1502,7 +1509,7 @@ static void CheckDefinedObjectField(FcResolver* r, FcClassDecl* cd, FcFieldDecl*
 }
 static bool HasNoZero(FcResolver* r, FcTypeRef* type, int arrayRanks) {
     return type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && arrayRanks == 0 && fcDeclaredKindOf(type) == 0
-        && !streq0(type->baseName, "string") && !IsEnumTypeName(r, type->baseName);
+        && !streq0(type->baseName, "string") && !IsEnumTypeRef(r, type);
 }
 static void ValidateTypeRef(FcResolver* r, FcTypeRef* type, int line) {
     ValidateTypeName(r, type, line);

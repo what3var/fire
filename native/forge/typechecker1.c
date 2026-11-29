@@ -657,13 +657,26 @@ static bool IsRawType(const FcTypeRef* type) {
         && ((streq0(type->baseName, "int") && type->bitWidth == 8 && type->isUnsigned) || streq0(type->baseName, "word"));
 }
 
+/* WrittenTypeName: the name of a declared type where it stands - the own namespace before a global name of any kind, the #usings after it, over the
+ * classes, the interfaces and the enums at once (TypeRef.ResolveBaseName), so that `Side` in `namespace Geo` is the enum `Geo.Side` as its full
+ * name is; a type argument or a type parameter in scope keeps its name */
+static bool kTcTypeOrEnum(void* self, const char* n) { FcTC* t = (FcTC*)self; return tcKnown(t, n) || fcDictHas(&t->enumNames, n); }
+static const char* WrittenTypeName(FcTC* t, const FcTypeRef* type, FcDict* map) {
+    FcKnown kn;
+    const char* resolved;
+    if (type->namespaces == NULL || type->namespaces->count == 0 || (type->typeArgs && type->typeArgs->count > 0) || (map && fcDictHas(map, type->baseName))
+        || TypeParamRef(t, type->baseName) != NULL) return type->baseName;
+    kn.fn = kTcTypeOrEnum; kn.self = t;
+    resolved = fcTrResolveBaseName(TC_, type, kn);
+    return kTcTypeOrEnum(t, resolved) ? resolved : type->baseName;
+}
 static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDict* map) {
     const FcST* result;
     bool substituted;
     int i, ranks;
     if (type == NULL || fcTrIsInferred(type)) return NULL;
     if (type->pointerDepth > 0) return ST_DYNAMIC;
-    result = streq0(type->baseName, "lambda") ? DeclaredLambda(t, type->lambdaSignature, map) : FromName(t, type->baseName, map);
+    result = streq0(type->baseName, "lambda") ? DeclaredLambda(t, type->lambdaSignature, map) : FromName(t, WrittenTypeName(t, type, map), map);
     if (result->kind == STK_Dynamic && !result->declaredAny && result->typeParam == NULL && type->namespaces && type->namespaces->count > 0) {
         const char* resolved = NameOf(t, type);
         if (!streq0(resolved, type->baseName) && tcKnown(t, resolved)) result = stClassOf(TC_, resolved, NULL);

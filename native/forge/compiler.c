@@ -317,6 +317,20 @@ static bool fcKnownClass(void* self, const char* n) { return fcDictHas(((FcComp*
 static bool fcKnownInterface(void* self, const char* n) { return fcDictHas(((FcComp*)self)->sh->refParams->interfaceNames, n); }
 static FcKnown fcKnownOf(FcComp* cm, bool (*fn)(void*, const char*)) { FcKnown k; k.fn = fn; k.self = cm; return k; }
 
+/* A type name resolved where it stands (the own namespace, the name as written, the #usings: TypeRef.ResolveBaseName) over the classes, the
+ * interfaces and the enums at once - a relative name (`Side`, `IB` in `namespace Geo`) means the type its full name means, whatever kind it is */
+static bool fcKnownEnumExact(void* self, const char* n) { return fcDictHas(((FcComp*)self)->sh->enumTypes, n); }
+static bool fcKnownAnyType(void* self, const char* n) { return fcKnownEnumExact(self, n) || (((FcComp*)self)->sh->knownClassNames != NULL && fcKnownClassOrInterface(self, n)); }
+static const char* ResolveAnyTypeName(FcComp* cm, const FcTypeRef* tr) {
+    FcKnown known = fcKnownOf(cm, fcKnownAnyType);
+    return tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
+}
+/* EnumOfTypeRef: the enum a declared type names (`Side`, `Geo.Side`, `global.Geo.Side`), NULL for every other type */
+static FcEnumType* EnumOfTypeRef(FcComp* cm, const FcTypeRef* tr) {
+    if (tr == NULL || tr->pointerDepth != 0 || tr->arrayRank != 0 || tr->lambdaSignature != NULL || (tr->typeArgs && tr->typeArgs->count > 0) || fcTrIsInferred(tr)) return NULL;
+    return (FcEnumType*)fcDictGet(cm->sh->enumTypes, ResolveAnyTypeName(cm, tr));
+}
+
 static int fcTypeParamIndex(FcList* tps, const char* name) {
     int i;
     if (!tps) return -1;
@@ -333,9 +347,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
 static const char* DeclaredTypeOf(FcComp* cm, const FcTypeRef* type, FcRtClass* owner) {
     const char* text = MapSpec(cm, DeclaredTypeOfCore(cm, type, owner));
     FcEnumType* declaredEnum;
-    if (text == NULL && type && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && !fcTrIsInferred(type)
-        && (fcDictHas(cm->sh->refParams->enumNames, type->baseName) || fcDictHas(cm->sh->enumTypes, type->baseName))
-        && (declaredEnum = EnumTypeNamed(cm, type->baseName)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
+    if (text == NULL && (declaredEnum = EnumOfTypeRef(cm, type)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
     if (type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && fcDkOf(type, NULL) == 0) {
         if (text == NULL && streq0(type->baseName, "string")) text = fcDtOfName(CC_, "string");
         if (text != NULL) text = fcDtNonNullOf(CC_, text);
@@ -355,7 +367,7 @@ static FcConst* DefinedZeroOf(FcComp* cm, const FcTypeRef* type) {
     if (!(type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL)) return NULL;
     if ((kind = fcDkOf(type, NULL)) != 0) return fcDkZeroOf(CC_, kind, ZeroUnitOf(cm, type));
     if (streq0(type->baseName, "string")) return fcMakeString(CC_, "");
-    if (fcDictHas(cm->sh->refParams->enumNames, type->baseName) && (enumType = EnumTypeNamed(cm, type->baseName)) != NULL && enumType->names->count > 0)
+    if ((enumType = EnumOfTypeRef(cm, type)) != NULL && enumType->names->count > 0)
         return fcMakeEnum(CC_, *(int64_t*)enumType->values->items[0], enumType);
     return NULL;
 }
@@ -380,7 +392,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     } else if (streq0(type->baseName, "string")) *text = fcDtOfName(CC_, "string");
     else {
         FcEnumType* enumType;
-        if (fcDictHas(cm->sh->refParams->enumNames, type->baseName) && (enumType = EnumTypeNamed(cm, type->baseName)) != NULL)
+        if ((enumType = EnumOfTypeRef(cm, type)) != NULL)
             *text = fcFmt(CC_, "%s\x02%s", fcDtOfName(CC_, enumType->name), enumType->key);
         else if (!streq0(type->baseName, "any") && !streq0(type->baseName, "class") && !streq0(type->baseName, "var") && !streq0(type->baseName, "undefined")) {
             FcTypeRef* plain = fcTrCopy(CC_, type);
@@ -415,6 +427,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, type->baseName)) >= 0)
         return fcDtOfTypeParam(CC_, (FcTypeParam*)owner->decl->typeParams->items[k], k, owner->name, fcResolveForTypeParam, &rctx);
     /* (a type parameter of some other class or method - T, A, K - is no type here: a class of that name is checked like any class) */
+    if (EnumOfTypeRef(cm, type) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
     name = type->typeArgs && type->typeArgs->count > 0 ? fcResolveNewTarget(CC_, type, type->typeArgs->count, known) : fcTrResolveBaseName(CC_, type, known);
     if (!fcKnows(known, name)) return NULL;
     if (type->typeArgs && type->typeArgs->count > 0 && fcDictHas(cm->sh->knownClassNames, name)) {
@@ -450,7 +463,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     if (streq0(tr->baseName, "int") || streq0(tr->baseName, "float")) return tr->unit == NULL ? tr->baseName : fcFmt(CC_, "%s:%s", tr->baseName, tr->unit);
     if (streq0(tr->baseName, "bool") || streq0(tr->baseName, "char") || streq0(tr->baseName, "string")) return tr->baseName;
     if (streq0(tr->baseName, "any") || streq0(tr->baseName, "class")) return "";
-    if (fcDictHas(cm->sh->refParams->enumNames, tr->baseName)) { FcEnumType* et = EnumTypeNamed(cm, tr->baseName); return et ? et->name : ""; }
+    { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
     if (fcKnows(known, name)) return name;
@@ -517,10 +530,10 @@ static void EmitTypeArgs(FcComp* cm, FcNewExpr* ne) {
     }
 }
 
+/* ResolveTypeRef: the full name of a type of `is of`, `as`, a catch - a class, an interface or an enum (ResolveAnyTypeName); a generic one by its class */
 static const char* ResolveTypeRef(FcComp* cm, const FcTypeRef* tr) {
-    if (cm->sh->knownClassNames == NULL) return tr->baseName;
-    if (tr->typeArgs && tr->typeArgs->count > 0) return fcResolveNewTarget(CC_, tr, tr->typeArgs->count, fcKnownOf(cm, fcKnownClass));
-    return fcTrResolveBaseName(CC_, tr, fcKnownOf(cm, fcKnownClass));
+    if (tr->typeArgs && tr->typeArgs->count > 0) return cm->sh->knownClassNames == NULL ? tr->baseName : fcResolveNewTarget(CC_, tr, tr->typeArgs->count, fcKnownOf(cm, fcKnownClass));
+    return fcTrResolveBaseName(CC_, tr, fcKnownOf(cm, fcKnownAnyType));
 }
 static const char* ResolveCatchType(FcComp* cm, const FcTypeRef* tr) {
     const char* name = ResolveTypeRef(cm, tr);
@@ -1747,7 +1760,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
     if (streq0(t->baseName, "class")) return "k:class";
     if (streq0(t->baseName, "word")) return "k:word";
     if (streq0(t->baseName, "any")) return "";
-    if (fcDictHas(cm->sh->refParams->enumNames, t->baseName)) return "k:int";
+    if (EnumOfTypeRef(cm, t) != NULL) return "k:int";
     if (cm->sh->knownClassNames == NULL) return "";
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = t->typeArgs && t->typeArgs->count > 0 ? fcResolveNewTarget(CC_, t, t->typeArgs->count, known) : fcTrResolveBaseName(CC_, t, known);

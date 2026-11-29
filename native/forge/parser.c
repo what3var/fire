@@ -1384,6 +1384,13 @@ static const char* ParseTypeAnnotationName(FcParser* p) {
     return name;
 }
 
+/* DottedNameLength: the tokens of `Name` or `Geo.Deep.Name` from here (an identifier and `.identifier`s) - `new Geo.Side[n]` is an array as `new Side[n]` is */
+static int DottedNameLength(FcParser* p) {
+    int n = 1;
+    while (PeekAt(p, n)->type == TT_Dot && PeekAt(p, n + 1)->type == TT_Identifier) n += 2;
+    return n;
+}
+
 static bool DefinedAhead(FcParser* p, int offset);
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray);
 
@@ -4030,7 +4037,7 @@ static FcExpr* ParsePrimary(FcParser* p) {
             FcTypeRef* classRef;
             int i;
             Advance(p);
-            if (IsTypeKeyword(Peek(p)->type) || (Check(p, TT_Identifier) && PeekAt(p, 1)->type == TT_LBracket)) {
+            if (IsTypeKeyword(Peek(p)->type) || (Check(p, TT_Identifier) && PeekAt(p, DottedNameLength(p))->type == TT_LBracket)) {
                 const char* elementTypeName;
                 FcTypeRef* elementType;
                 FcList* sizeExprs;
