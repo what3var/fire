@@ -440,7 +440,6 @@ static bool kClassOrInterfaceOrException(void* self, const char* n) {
     return streq0(n, "Exception") || fcDictHas(&r->classes, n) || fcDictHas(&r->interfaces, n);
 }
 static bool kClassOrInterface(void* self, const char* n) { FcResolver* r = (FcResolver*)self; return fcDictHas(&r->classes, n) || fcDictHas(&r->interfaces, n); }
-static bool kKnownClassOrInterface(void* self, const char* n) { FcResolver* r = (FcResolver*)self; return IsKnownClassName(r, n) || fcDictHas(&r->interfaces, n); }
 static bool kKnownTypeName(void* self, const char* n) {
     FcResolver* r = (FcResolver*)self;
     return streq0(n, "Exception") || fcDictHas(&r->classes, n) || fcDictHas(&r->interfaces, n) || fcDictHas(&r->enums, n);
