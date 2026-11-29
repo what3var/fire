@@ -24581,7 +24581,7 @@ static FcPkgImport* fcStoreFindKey(FcCtx* c, FcStore* store, const char* key) {
 static const char* const fcStandardBridges[] = { "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net",
     "process", "hash", "compression", "ai", "ai.agent", "ai.models", "assistant", "mcp", "tls", "http", "http.rpc", "http.pages", "data", "data.sqlite", "data.memory", "data.mysql",
     "data.sqlserver", "data.postgres", "http.data", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics",
-    "ui.docking", "ui.code", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator" };
+    "ui.docking", "ui.code", "markdown", "ui.host", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator" };
 
 /* ---- the linker ---- */
 typedef struct FcLinker {
@@ -50641,6 +50641,13 @@ static const char* nlGenerateCWrapper(FcCtx* c, FcDict* cache, FcStore* store, c
     fcBufStr(&sb, "FIRE_PKG_EXPORT void fire_pkg_set_host(const fire_host* host) { g_libraryHost = host; }\n");
     if (nlBlank(reset)) fcBufStr(&sb, "FIRE_PKG_EXPORT void fire_pkg_reset(void) { }\n");
     else fcBufFmt(&sb, "FIRE_PKG_EXPORT void fire_pkg_reset(void) { fire_pkgLock(); %s(); fire_pkgUnlock(); }\n", reset);
+    /* a package with services of its own (a thread that asks the program for its turn: hostAddService, the file watcher of filesystem): the VM runs
+     * them at its safe points (only such libraries export it - the others cost the VM nothing there) */
+    for (i = 0; i < sources->count; i++)
+        if (strstr(((FgNamedText*)sources->items[i])->text, "hostAddService(") != NULL) {
+            fcBufStr(&sb, "FIRE_PKG_EXPORT void fire_pkg_service(void) { fire_pkgService(); }\n");
+            break;
+        }
     nlEntryPoints(c, &sb, "NULL", "fire_pkgCallEntry");
     return fcBufDone(c, &sb);
 }
@@ -53487,9 +53494,19 @@ static const char* const fmArgsHover[] = { "offset", "line", "column", NULL };
 static const char* const fmTypesHover[] = { "int", "int", "int", NULL };
 static const FmEventDef fmEvOnCaret = { "OnCaret", NULL, NULL }, fmEvOnCompletion = { "OnCompletion", fmArgsOffset, fmTypesOffset },
     fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover }, fmEvOnSignatureHelp = { "OnSignatureHelp", fmArgsOffset, fmTypesOffset }, fmEvOnFindClose = { "OnClose", NULL, NULL };
+/* the document view of the package markdown (Markdown.MarkdownView) and the view of a program in another process of ui.host (UI.Host.HostView) */
+static const FmPropDef fmMarkdownViewOwn[] = { FM_P("Text", PK_Text), FM_P("BasePath", PK_Text), FM_P("Padding", PK_Int), FM_P("HighlightCode", PK_Bool) };
+static const FmPropDef fmHostViewOwn[] = { FM_P("Program", PK_Text), FM_P("Arguments", PK_Text), FM_P("WorkingDirectory", PK_Text), FM_P("AutoStart", PK_Bool) };
+static const char* const fmArgsUrl[] = { "url", NULL };
+static const char* const fmArgsLine[] = { "line", NULL };
+static const char* const fmArgsCode[] = { "code", NULL };
+static const char* const fmTypesString[] = { "string", NULL };
+static const char* const fmTypesInt[] = { "int", NULL };
+static const FmEventDef fmEvOnLink = { "OnLink", fmArgsUrl, fmTypesString }, fmEvOnMessage = { "OnMessage", fmArgsLine, fmTypesString },
+    fmEvOnExited = { "OnExited", fmArgsCode, fmTypesInt };
 /* the elements that come from a package of their own: the import the generated code needs for them (pairs tag, import; NULL-terminated) */
 static const char* const fmElementImports[] = {
-    "CodeEditor", "ui.code", "FindBar", "ui.code",
+    "CodeEditor", "ui.code", "FindBar", "ui.code", "MarkdownView", "markdown", "HostView", "ui.host",
     "DockManager", "ui.docking", "ToolWindow", "ui.docking", "Documents", "ui.docking", "Document", "ui.docking", "ToolStrip", "ui.docking", "StatusBar", "ui.docking",
     "ToolStripButton", "ui.docking", "ToolStripSeparator", "ui.docking", "ToolStripLabel", "ui.docking", "ToolStripProgressBar", "ui.docking",
     NULL,
@@ -53622,6 +53639,8 @@ static const FmElementSpec fmElementSpecs[] = {
     { "DockManager", "UI.Docking.DockManager", CM_Parts, "new UI.Docking.DockManager(0, 0, -1, -1)", true, FM_OWN(fmDockManagerOwn), {0}, NULL, NULL, fmPartsDockManager, NULL, NULL },
     { "CodeEditor", "UI.Code.CodeEditor", CM_None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", true, FM_OWN(fmCodeEditorOwn), { &fmEvOnChange, &fmEvOnCaret, &fmEvOnCompletion, &fmEvOnHover, &fmEvOnSignatureHelp }, NULL, NULL, NULL, NULL, NULL },
     { "FindBar", "UI.Code.FindBar", CM_None, "new UI.Code.FindBar()", true, FM_OWN(fmFindBarOwn), { &fmEvOnFindClose }, NULL, NULL, NULL, NULL, NULL },
+    { "MarkdownView", "Markdown.MarkdownView", CM_None, "new Markdown.MarkdownView(\"\", 0, 0, -1, -1)", true, FM_OWN(fmMarkdownViewOwn), { &fmEvOnLink }, NULL, NULL, NULL, NULL, NULL },
+    { "HostView", "UI.Host.HostView", CM_None, "new UI.Host.HostView(0, 0, -1, -1)", true, FM_OWN(fmHostViewOwn), { &fmEvOnMessage, &fmEvOnExited }, NULL, NULL, NULL, NULL, NULL },
     /* ---- parts: what the containers above contain (no common properties, no style) ---- */
     { "Item", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.Add({Text})", NULL, NULL, fmPartOfItem, NULL },
     { "Suggestion", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.AddSuggestion({Text})", NULL, NULL, fmPartOfSuggestion, NULL },
@@ -62061,7 +62080,7 @@ static bool pjIsImportName(const char* s) {
 }
 static const char* const pjReservedImportNames[] = {
     "print", "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net", "process", "hash", "compression", "tls",
-    "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "json", "circuits",
+    "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "markdown", "ui.host", "json", "circuits",
     "circuits.ui", "console", "machine", "dos", "xms", "x86" };
 static bool pjIsReservedImport(const char* s) {
     size_t i;
