@@ -1,0 +1,97 @@
+// i18n: the plural rules of CLDR (cardinal numbers), for the languages fire translates and a few more. A category is "zero", "one", "two", "few", "many"
+// or "other"; a text for a count has one entry per category its language uses ("files.one", "files.other"), I18n.Plural picks it.
+/// <summary>The plural categories of CLDR: `PluralRules.Category("fr", 0)` is "one", `Category("en", 0)` "other", `Category("zh", 1)` "other".</summary>
+class I18nPluralRules {
+    /// <summary>The category of a whole number in a language ("de", or a culture name "de-AT": only the language counts).</summary>
+    static string Category(string language, defined int n) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), n, 0, 0) }
+
+    /// <summary>The category of a number with a fraction: `v` is the number of the digits written after the point (1.50 written with two: v = 2), `f`
+    /// those digits as a whole number (50). A float without its written form counts with the digits it has (1.5: v 1, f 5; 1.0: v 0).</summary>
+    static string Category(string language, defined int i, defined int v, defined int f) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), i, v, f) }
+
+    static string CategoryOf(string language, any n) {
+        if (n is of int) { return I18nPluralRules.Category(language, n!int) }
+        float x = n!float
+        float a = Math.Abs(x)
+        defined int i = Math.Floor(a)!int
+        float rest = a - i
+        if (rest == 0) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), i, 0, 0) }
+        // (the digits of the fraction, at most six, without the zeros at the end)
+        defined int digits = Math.Round(rest * 1000000)!int
+        defined int v = 6
+        while (v > 0 && digits % 10 == 0) {
+            digits = digits / 10
+            v = v - 1
+        }
+        return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), i, v, digits)
+    }
+
+    /// <summary>The categories a language uses, "other" last ("en": one, other; "fr": one, many, other; "zh": other).</summary>
+    static string[] Categories(string language) {
+        switch (I18nPluralRules.LanguageOf(language)) {
+            case "zh", "ja", "ko", "th", "vi", "id", "ms":
+                return ["other"]
+            case "fr", "es", "it", "pt", "ca":
+                return ["one", "many", "other"]
+            case "ru", "uk", "pl":
+                return ["one", "few", "many", "other"]
+            case "cs", "sk":
+                return ["one", "few", "many", "other"]
+        }
+        return ["one", "other"]
+    }
+
+    static string LanguageOf(string name) {
+        var s = name.ToLower().Replace("_", "-")
+        var cut = s.IndexOf('-')
+        if (cut >= 0) { return s.Substring(0, cut) }
+        return s
+    }
+
+    // n = i.f with v digits after the point (CLDR's operands; e, the compact exponent, is always 0 here)
+    static string Of(string language, defined int i, defined int v, defined int f) {
+        if (i < 0) { i = -i }
+        switch (language) {
+            case "zh", "ja", "ko", "th", "vi", "id", "ms":
+                return "other"
+            case "fr":
+                // one: i = 0,1; many: e = 0 and i != 0 and i % 1000000 = 0 and v = 0
+                if (i == 0 || i == 1) { return "one" }
+                if (I18nPluralRules.Million(i, v)) { return "many" }
+                return "other"
+            case "pt":
+                if (i == 0 || i == 1) { return "one" }
+                if (I18nPluralRules.Million(i, v)) { return "many" }
+                return "other"
+            case "es":
+                // one: n = 1 (1.0 too, but not 1.5)
+                if (i == 1 && f == 0) { return "one" }
+                if (I18nPluralRules.Million(i, v)) { return "many" }
+                return "other"
+            case "it", "ca":
+                if (i == 1 && v == 0) { return "one" }
+                if (I18nPluralRules.Million(i, v)) { return "many" }
+                return "other"
+            case "ru", "uk":
+                if (v != 0) { return "other" }
+                if (i % 10 == 1 && i % 100 != 11) { return "one" }
+                if (i % 10 >= 2 && i % 10 <= 4 && (i % 100 < 12 || i % 100 > 14)) { return "few" }
+                return "many"
+            case "pl":
+                if (v != 0) { return "other" }
+                if (i == 1) { return "one" }
+                if (i % 10 >= 2 && i % 10 <= 4 && (i % 100 < 12 || i % 100 > 14)) { return "few" }
+                return "many"
+            case "cs", "sk":
+                if (v != 0) { return "many" }
+                if (i == 1) { return "one" }
+                if (i >= 2 && i <= 4) { return "few" }
+                return "other"
+        }
+        // en, de, nl, sv, da, nb, fi, et and every language without a rule here: one: i = 1 and v = 0
+        if (i == 1 && v == 0) { return "one" }
+        return "other"
+    }
+
+    static bool Million(defined int i, defined int v) { return v == 0 && i != 0 && i % 1000000 == 0 }
+}

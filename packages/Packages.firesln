@@ -6,6 +6,7 @@
     "windows/windows.fireproj",
     "devices/devices.fireproj",
     "io/io.fireproj",
+    "i18n/i18n.fireproj",
     "ui/ui.fireproj",
     "linq/linq.fireproj",
     "reflection/reflection.fireproj",

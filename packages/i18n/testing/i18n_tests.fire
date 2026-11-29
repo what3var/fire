@@ -1,0 +1,338 @@
+// The package i18n: plural rules, the lookup chain, placeholders, formats of numbers and dates per culture, the change of the culture, missing keys:
+// `forge test packages/i18n/i18n.fireproj` (also with `--engine native`).
+#import "testing"
+
+class Texts {
+    static bool added = false
+
+    // (a domain of the tests, as a package brings its own)
+    static undefined Add() {
+        if (Texts.added) { return }
+        Texts.added = true
+        I18n.Add("t", "en", "{\"hello\": \"Hello\", \"bye\": \"Goodbye\", \"only.en\": \"English only\", \"file.missing\": \"The file '{file}' does not exist.\", \"files.one\": \"{count} file\", \"files.other\": \"{count} files\", \"braces\": \"{{literal}} {n}\", \"nested\": {\"inner\": \"In\"}}")
+        I18n.Add("t", "de", "{\"hello\": \"Hallo\", \"bye\": \"Auf Wiedersehen\", \"file.missing\": \"Die Datei „{file}“ gibt es nicht.\", \"files.one\": \"{count} Datei\", \"files.other\": \"{count} Dateien\"}")
+        I18n.Add("t", "de-AT", "{\"hello\": \"Servus\"}")
+        I18n.Add("t", "fr", "{\"hello\": \"Bonjour\", \"files.one\": \"{count} fichier\", \"files.many\": \"{count} de fichiers\", \"files.other\": \"{count} fichiers\"}")
+        I18n.Add("t", "es", "{\"hello\": \"Hola\", \"files.one\": \"{count} archivo\", \"files.other\": \"{count} archivos\"}")
+        I18n.Add("t", "zh", "{\"hello\": \"你好\", \"files.other\": \"{count} 个文件\", \"escaped\": \"a\\u00e9\\n\\\"q\\\"\"}")
+    }
+}
+
+class PluralTests {
+    [Test]
+    undefined English() {
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("en", 0))
+        Testing.Assert.AreEqual("one", I18nPluralRules.Category("en", 1))
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("en", 2))
+        Testing.Assert.AreEqual("other", I18nPluralRules.CategoryOf("en", 1.5))
+        Testing.Assert.AreEqual("one", I18nPluralRules.Category("en-GB", 1))
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("en", 1, 1, 0))
+    }
+
+    [Test]
+    undefined German() {
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("de", 0))
+        Testing.Assert.AreEqual("one", I18nPluralRules.Category("de-AT", 1))
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("de", 21))
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("de", 1000000))
+    }
+
+    [Test]
+    undefined French() {
+        // 0 and 1 are "one", millions "many"
+        Testing.Assert.AreEqual("one", I18nPluralRules.Category("fr", 0))
+        Testing.Assert.AreEqual("one", I18nPluralRules.Category("fr", 1))
+        Testing.Assert.AreEqual("one", I18nPluralRules.CategoryOf("fr", 1.5))
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("fr", 2))
+        Testing.Assert.AreEqual("many", I18nPluralRules.Category("fr", 1000000))
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("fr", 1000001))
+    }
+
+    [Test]
+    undefined Spanish() {
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("es", 0))
+        Testing.Assert.AreEqual("one", I18nPluralRules.Category("es", 1))
+        Testing.Assert.AreEqual("one", I18nPluralRules.CategoryOf("es", 1.0))
+        Testing.Assert.AreEqual("other", I18nPluralRules.CategoryOf("es", 1.5))
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("es", 5))
+        Testing.Assert.AreEqual("many", I18nPluralRules.Category("es", 2000000))
+    }
+
+    [Test]
+    undefined Chinese() {
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("zh", 0))
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("zh-Hans-CN", 1))
+        Testing.Assert.AreEqual("other", I18nPluralRules.Category("zh", 2))
+        Testing.Assert.AreEqual(1, I18nPluralRules.Categories("zh").length)
+    }
+
+    [Test]
+    undefined Slavic() {
+        Testing.Assert.AreEqual("one", I18nPluralRules.Category("ru", 21))
+        Testing.Assert.AreEqual("few", I18nPluralRules.Category("ru", 22))
+        Testing.Assert.AreEqual("many", I18nPluralRules.Category("ru", 11))
+        Testing.Assert.AreEqual("many", I18nPluralRules.Category("pl", 25))
+        Testing.Assert.AreEqual("few", I18nPluralRules.Category("cs", 3))
+    }
+}
+
+class LookupTests {
+    [Test]
+    undefined Chain() {
+        Texts.Add()
+        I18n.Culture = "de-AT"
+        Testing.Assert.AreEqual("de-AT", I18n.Culture)
+        Testing.Assert.AreEqual("Servus", I18n.Text("t", "hello"))
+        // de-AT -> de
+        Testing.Assert.AreEqual("Auf Wiedersehen", I18n.Text("t", "bye"))
+        // -> en
+        Testing.Assert.AreEqual("English only", I18n.Text("t", "only.en"))
+        I18n.Culture = "de_DE.UTF-8"
+        Testing.Assert.AreEqual("de-DE", I18n.Culture)
+        Testing.Assert.AreEqual("Hallo", I18n.Text("t", "hello"))
+        I18n.Culture = "zh-Hans-CN"
+        Testing.Assert.AreEqual("你好", I18n.Text("t", "hello"))
+        Testing.Assert.AreEqual("Goodbye", I18n.Text("t", "bye"))
+        I18n.Culture = "it"
+        Testing.Assert.AreEqual("Hello", I18n.Text("t", "hello"))
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined MissingKeys() {
+        Texts.Add()
+        I18n.Culture = "de"
+        I18n.ClearMissing()
+        Testing.Assert.AreEqual("no.such.key", I18n.Text("t", "no.such.key"))
+        Testing.Assert.AreEqual("x", I18n.Text("nodomain", "x"))
+        Testing.Assert.IsFalse(I18n.Has("t", "no.such.key"))
+        Testing.Assert.IsTrue(I18n.Has("t", "only.en"))
+        var missing = I18n.Missing()
+        Testing.Assert.AreEqual(2, missing.length)
+        Testing.Assert.AreEqual("t:no.such.key", missing[0])
+        Testing.Assert.AreEqual("nodomain:x", missing[1])
+        // what de lacks of the English texts
+        var open = I18n.Untranslated("t", "de")
+        Testing.Assert.AreEqual(3, open.length)
+        Testing.Assert.AreEqual("only.en", open[0])
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined Placeholders() {
+        Texts.Add()
+        I18n.Culture = "en"
+        Testing.Assert.AreEqual("The file 'a.txt' does not exist.", I18n.Format("t", "file.missing", "file", "a.txt"))
+        Testing.Assert.AreEqual("{literal} 1,234", I18n.Format("t", "braces", "n", 1234))
+        Testing.Assert.AreEqual("In", I18n.Text("t", "nested.inner"))
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual("Die Datei „a.txt“ gibt es nicht.", I18n.Format("t", "file.missing", "file", "a.txt"))
+        // numbers in placeholders are written for the culture
+        Testing.Assert.AreEqual("{literal} 1.234", I18n.Format("t", "braces", "n", 1234))
+        I18n.Culture = "zh"
+        Testing.Assert.AreEqual("aé\n\"q\"", I18n.Text("t", "escaped"))
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined Plurals() {
+        Texts.Add()
+        I18n.Culture = "en"
+        Testing.Assert.AreEqual("1 file", I18n.Plural("t", "files", 1))
+        Testing.Assert.AreEqual("0 files", I18n.Plural("t", "files", 0))
+        Testing.Assert.AreEqual("1,500 files", I18n.Plural("t", "files", 1500))
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual("1 Datei", I18n.Plural("t", "files", 1))
+        Testing.Assert.AreEqual("2 Dateien", I18n.Plural("t", "files", 2))
+        I18n.Culture = "fr"
+        Testing.Assert.AreEqual("0 fichier", I18n.Plural("t", "files", 0))
+        Testing.Assert.AreEqual("3 fichiers", I18n.Plural("t", "files", 3))
+        Testing.Assert.AreEqual("1" + I18nCulture.Char(8239) + "000" + I18nCulture.Char(8239) + "000 de fichiers", I18n.Plural("t", "files", 1000000))
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual("1 archivo", I18n.Plural("t", "files", 1))
+        // es has no "many" form in the resource: "other"
+        Testing.Assert.AreEqual("2.000.000 archivos", I18n.Plural("t", "files", 2000000))
+        I18n.Culture = "zh"
+        Testing.Assert.AreEqual("1 个文件", I18n.Plural("t", "files", 1))
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined BadResource() {
+        I18n.Add("bad", "en", "{\"a\": 1}")
+        Testing.Assert.Throws(() => { I18n.Text("bad", "a") })
+        I18n.Add("bad2", "en", "{\"a\": \"x\",\n \"b\" \"y\"}")
+        try {
+            I18n.Text("bad2", "a")
+            Testing.Assert.Fail("no exception")
+        } catch (I18nResourceException e) {
+            Testing.Assert.IsTrue(e.message.Contains("bad2.en(2,6)"))
+        }
+    }
+}
+
+class CultureTests {
+    [Test]
+    undefined Names() {
+        Testing.Assert.AreEqual("de-AT", I18nCulture.Normalize("de_AT.UTF-8@euro"))
+        Testing.Assert.AreEqual("en-US", I18nCulture.Normalize("EN-us"))
+        Testing.Assert.AreEqual("zh-Hans-CN", I18nCulture.Normalize("zh_hans_cn"))
+        Testing.Assert.AreEqual("en", I18nCulture.Normalize("C"))
+        Testing.Assert.AreEqual("en", I18nCulture.Normalize("POSIX"))
+        Testing.Assert.AreEqual("es-419", I18nCulture.Normalize("es_419"))
+        var c = I18n.Get("zh-Hant-TW")
+        Testing.Assert.AreEqual("zh", c.Language)
+        Testing.Assert.AreEqual("Hant", c.Script)
+        Testing.Assert.AreEqual("TW", c.Region)
+        var chain = c.Chain()
+        Testing.Assert.AreEqual("zh-Hant-TW", chain[0])
+        Testing.Assert.AreEqual("zh-Hant", chain[1])
+        Testing.Assert.AreEqual(3, chain.length)
+        Testing.Assert.AreEqual("de-CH", I18nSystem.FromLangId(0x0807))
+        Testing.Assert.AreEqual("en-US", I18nSystem.FromLangId(0x0409))
+        Testing.Assert.AreEqual("zh-CN", I18nSystem.FromLangId(0x0804))
+    }
+
+    [Test]
+    undefined ChangeEvent() {
+        Texts.Add()
+        I18n.Culture = "en"
+        var log = new List<string>()
+        var id = I18n.Subscribe(func () on log => { this.Add(I18n.Culture) })
+        var before = I18n.Version
+        I18n.Culture = "fr"
+        I18n.Culture = "fr"
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual(2, log.Count)
+        Testing.Assert.AreEqual("fr", log[0])
+        Testing.Assert.AreEqual("de", log[1])
+        Testing.Assert.AreEqual(before + 2, I18n.Version)
+        I18n.Unsubscribe(id)
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual(2, log.Count)
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined Bindings() {
+        Texts.Add()
+        I18n.Culture = "en"
+        var label = new Label()
+        I18n.Bind(label, "Text", "t", "hello")
+        Testing.Assert.AreEqual("Hello", label.Text)
+        var other = new Label()
+        var args = new Dictionary<string, any>()
+        args["file"] = "x"
+        I18n.Bind(other, "Text", "t", "file.missing", args)
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual("Hallo", label.Text)
+        Testing.Assert.AreEqual("Die Datei „x“ gibt es nicht.", other.Text)
+        {
+            var gone = new Label()
+            I18n.Bind(gone, "Text", "t", "bye")
+        }
+        var count = I18n.BindingCount()
+        I18n.Culture = "fr"
+        Testing.Assert.AreEqual("Bonjour", label.Text)
+        // the binding of the label that is gone is dropped
+        Testing.Assert.AreEqual(count - 1, I18n.BindingCount())
+        I18n.Unbind(label, "Text")
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual("Bonjour", label.Text)
+        I18n.Unbind(other, "Text")
+        I18n.Culture = "en"
+    }
+}
+
+class Label {
+    string Text = ""
+}
+
+class Day {
+    defined int Year = 2026
+    defined int Month = 3
+    defined int Day = 5
+    defined int Hour = 14
+    defined int Minute = 7
+    defined int Second = 9
+}
+
+class FormatTests {
+    static string nb = I18nCulture.Char(160)
+    static string nnb = I18nCulture.Char(8239)
+
+    [Test]
+    undefined Numbers() {
+        var en = I18n.Get("en")
+        var de = I18n.Get("de")
+        var fr = I18n.Get("fr")
+        var es = I18n.Get("es")
+        var ch = I18n.Get("de-CH")
+        Testing.Assert.AreEqual("1,234.5", I18nNumberFormat.Format(1234.5, en))
+        Testing.Assert.AreEqual("1.234,5", I18nNumberFormat.Format(1234.5, de))
+        Testing.Assert.AreEqual("1" + FormatTests.nnb + "234,5", I18nNumberFormat.Format(1234.5, fr))
+        Testing.Assert.AreEqual("1.234,5", I18nNumberFormat.Format(1234.5, es))
+        Testing.Assert.AreEqual("1’234.5", I18nNumberFormat.Format(1234.5, ch))
+        Testing.Assert.AreEqual("-1,234,567", I18nNumberFormat.Format(-1234567, en))
+        Testing.Assert.AreEqual("999", I18nNumberFormat.Format(999, de))
+        Testing.Assert.AreEqual("0.3", I18nNumberFormat.Format(0.1 + 0.2, en))
+        Testing.Assert.AreEqual("3.142", I18nNumberFormat.Format(3.14159, en))
+        Testing.Assert.AreEqual("2,50", I18nNumberFormat.Format(2.5, 2, de))
+        Testing.Assert.AreEqual("1,000.00", I18nNumberFormat.Format(999.999, 2, en))
+        Testing.Assert.AreEqual("0", I18nNumberFormat.Format(-0.0001, en))
+        Testing.Assert.AreEqual("25%", I18nNumberFormat.Percent(0.25, 0, en))
+        Testing.Assert.AreEqual("25" + FormatTests.nb + "%", I18nNumberFormat.Percent(0.25, 0, de))
+        Testing.Assert.AreEqual("12,5" + FormatTests.nnb + "%", I18nNumberFormat.Percent(0.125, 1, fr))
+        Testing.Assert.AreEqual("512" + FormatTests.nb + "B", I18nNumberFormat.Size(512, en))
+        Testing.Assert.AreEqual("1.5" + FormatTests.nb + "KB", I18nNumberFormat.Size(1536, en))
+        Testing.Assert.AreEqual("1,5" + FormatTests.nb + "ko", I18nNumberFormat.Size(1536, fr))
+        Testing.Assert.AreEqual("12" + FormatTests.nb + "MB", I18nNumberFormat.Size(12 * 1024 * 1024, de))
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual("1.234,5", I18n.Number(1234.5))
+        Testing.Assert.AreEqual("50" + FormatTests.nb + "%", I18n.Percent(0.5))
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined Dates() {
+        var d = new Day()
+        Testing.Assert.AreEqual("3/5/26", I18nDateFormat.Format(I18n.Get("en").ShortDate, d, I18n.Get("en")))
+        Testing.Assert.AreEqual("Thursday, March 5, 2026", I18nDateFormat.Format(I18n.Get("en").FullDate, d, I18n.Get("en")))
+        Testing.Assert.AreEqual("05/03/2026", I18nDateFormat.Format(I18n.Get("en-GB").ShortDate, d, I18n.Get("en-GB")))
+        Testing.Assert.AreEqual("05.03.26", I18nDateFormat.Format(I18n.Get("de").ShortDate, d, I18n.Get("de")))
+        Testing.Assert.AreEqual("Donnerstag, 5. März 2026", I18nDateFormat.Format(I18n.Get("de").FullDate, d, I18n.Get("de")))
+        Testing.Assert.AreEqual("5. März 2026", I18nDateFormat.Format(I18n.Get("de").LongDate, d, I18n.Get("de")))
+        Testing.Assert.AreEqual("5 mars 2026", I18nDateFormat.Format(I18n.Get("fr").LongDate, d, I18n.Get("fr")))
+        Testing.Assert.AreEqual("05/03/2026", I18nDateFormat.Format(I18n.Get("fr").ShortDate, d, I18n.Get("fr")))
+        Testing.Assert.AreEqual("jeudi 5 mars 2026", I18nDateFormat.Format(I18n.Get("fr").FullDate, d, I18n.Get("fr")))
+        Testing.Assert.AreEqual("5/3/26", I18nDateFormat.Format(I18n.Get("es").ShortDate, d, I18n.Get("es")))
+        Testing.Assert.AreEqual("5 de marzo de 2026", I18nDateFormat.Format(I18n.Get("es").LongDate, d, I18n.Get("es")))
+        Testing.Assert.AreEqual("2026/3/5", I18nDateFormat.Format(I18n.Get("zh").ShortDate, d, I18n.Get("zh")))
+        Testing.Assert.AreEqual("2026年3月5日星期四", I18nDateFormat.Format(I18n.Get("zh").FullDate, d, I18n.Get("zh")))
+        Testing.Assert.AreEqual("Jänner", I18n.Get("de-AT").Months[0])
+        Testing.Assert.AreEqual("Januar", I18n.Get("de").Months[0])
+        Testing.Assert.AreEqual(0, I18nDateFormat.DayOfWeek(2026, 11, 29))
+    }
+
+    [Test]
+    undefined Times() {
+        var d = new Day()
+        I18n.Culture = "en"
+        Testing.Assert.AreEqual("2:07 PM", I18n.Time(d))
+        Testing.Assert.AreEqual("2:07:09 PM", I18n.Time(d, "long"))
+        Testing.Assert.AreEqual("3/5/26, 2:07 PM", I18n.DateAndTime(d))
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual("14:07", I18n.Time(d))
+        Testing.Assert.AreEqual("05.03.26, 14:07", I18n.DateAndTime(d))
+        Testing.Assert.AreEqual("5. März 2026", I18n.Date(d, "long"))
+        Testing.Assert.AreEqual("1. Jan. 2027", I18n.Date(2027, 1, 1, "d. MMM y"))
+        I18n.Culture = "fr"
+        Testing.Assert.AreEqual("14:07", I18n.Time(d))
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual("14:07", I18n.Time(d))
+        Testing.Assert.AreEqual("it's 14", I18n.Date(d, "'it''s' H"))
+        I18n.Culture = "zh"
+        Testing.Assert.AreEqual("14:07", I18n.Time(d))
+        I18n.Culture = "en"
+    }
+}

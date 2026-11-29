@@ -1,0 +1,395 @@
+// i18n (docs/i18n/README.md): cultures - the name of a culture ("de-AT"), the parts of it, the formats of numbers and dates that belong to it, and the
+// culture of the operating system. Pure fire, no ICU: the data of CLDR for the languages fire translates (en, de, fr, es, zh) and the regions where they
+// differ, the rest falls back to the language and then to English.
+/// <summary>A culture: its name (BCP 47, "de-AT"), the language, the script and the region, and how numbers, dates and times are written in it.</summary>
+class I18nCulture {
+    /// <summary>The canonical name: "en", "de-AT", "zh-Hans-CN" (language lower case, script title case, region upper case).</summary>
+    string Name = "en"
+    /// <summary>The language ("de").</summary>
+    string Language = "en"
+    /// <summary>The script ("Hans"), "" when the name has none.</summary>
+    string Script = ""
+    /// <summary>The region ("AT"), "" when the name has none.</summary>
+    string Region = ""
+    /// <summary>The name of the language in the language itself ("Deutsch").</summary>
+    string NativeName = "English"
+    /// <summary>The decimal separator ("." in en, "," in de).</summary>
+    string Decimal = "."
+    /// <summary>The grouping separator ("," in en, "." in de, U+202F in fr).</summary>
+    string Group = ","
+    /// <summary>The fewest digits before the decimal point for which groups are written (CLDR's minimumGroupingDigits is 2 for es; 1 here, see the docs).</summary>
+    defined int MinGroup = 1
+    /// <summary>A percentage: `{n}` is the number ("{n}%"; de "{n} %" with U+00A0, fr with U+202F).</summary>
+    string PercentPattern = "{n}%"
+    /// <summary>The patterns of dates and times (letters as in CLDR: y M d E H h m s a, text in '...').</summary>
+    string ShortDate = "M/d/yy"
+    string MediumDate = "MMM d, y"
+    string LongDate = "MMMM d, y"
+    string FullDate = "EEEE, MMMM d, y"
+    string ShortTime = "h:mm a"
+    string LongTime = "h:mm:ss a"
+    /// <summary>The pattern that joins a date and a time: `{date}`, `{time}`.</summary>
+    string DateTimePattern = "{date}, {time}"
+    string AM = "AM"
+    string PM = "PM"
+    /// <summary>The names of the months (12, from January) and the days (7, from Sunday), wide and abbreviated.</summary>
+    string Months[]
+    string MonthsShort[]
+    string Days[]
+    string DaysShort[]
+    /// <summary>The units of sizes: byte, kilobyte, megabyte, gigabyte, terabyte ("B|KB|MB|GB|TB"; fr "o|ko|Mo|Go|To").</summary>
+    string SizeUnits[]
+
+    construct() { this.Fill("en") }
+
+    /// <summary>The culture of a name ("de-AT", "de_AT.UTF-8", "zh-Hans-CN"); one fire has no data for gets the formats of its language, else English ones.</summary>
+    construct(string name) { this.Fill(name) }
+
+    string ToString() { return this.Name }
+
+    /// <summary>The names to look texts up under, the most specific first: "de-AT" gives ["de-AT", "de"], "zh-Hant-TW" ["zh-Hant-TW", "zh-Hant", "zh-TW"]
+    /// (traditional Chinese never falls back to the simplified texts of "zh"). English and the key itself follow in I18n.</summary>
+    string[] Chain() {
+        var parts = new List<string>()
+        parts.Add(this.Name)
+        if (this.Language == "zh" && I18nCulture.Traditional(this.Script, this.Region)) {
+            if (this.Script != "" && this.Region != "") { parts.Add("zh-" + this.Script) }
+            if (this.Region != "" && this.Script != "") { parts.Add("zh-" + this.Region) }
+            if (this.Script == "" && this.Region != "") { parts.Add("zh-Hant") }
+        } else {
+            if (this.Script != "" && this.Region != "") { parts.Add(this.Language + "-" + this.Script) }
+            if (this.Script != "" || this.Region != "") { parts.Add(this.Language) }
+        }
+        var result = new string[parts.Count]
+        for (int i = 0; i < parts.Count; i++) { result[i] = parts[i] }
+        return result
+    }
+
+    static bool Traditional(string script, string region) {
+        if (script == "Hant") { return true }
+        if (script == "Hans") { return false }
+        return region == "TW" || region == "HK" || region == "MO"
+    }
+
+    /// <summary>The canonical form of a culture name: "de_AT.UTF-8@euro" -> "de-AT", "EN-us" -> "en-US", "zh_hans_cn" -> "zh-Hans-CN";
+    /// "C", "POSIX" and "" give "en".</summary>
+    static string Normalize(string name) {
+        if (name == undefined) { return "en" }
+        var s = name.Trim()
+        var cut = s.IndexOf('.')
+        if (cut >= 0) { s = s.Substring(0, cut) }
+        cut = s.IndexOf('@')
+        if (cut >= 0) { s = s.Substring(0, cut) }
+        s = s.Replace("_", "-")
+        if (s == "" || s == "C" || s == "POSIX" || s.ToLower() == "c") { return "en" }
+        var parts = s.Split("-")
+        var sb = new StringBuilder()
+        sb.Append(parts[0].ToLower())
+        for (int i = 1; i < parts.length; i++) {
+            string p = parts[i]
+            if (p == "") { continue }
+            sb.Append("-")
+            if (p.Length == 4 && p[0].IsLetter()) { sb.Append(p.Substring(0, 1).ToUpper() + p.Substring(1).ToLower()) }
+            else if (p.Length == 2 || (p.Length == 3 && p[0].IsDigit())) { sb.Append(p.ToUpper()) }
+            else { sb.Append(p.ToLower()) }
+        }
+        return sb.ToString()
+    }
+
+    undefined Fill(string name) {
+        this.Name = I18nCulture.Normalize(name)
+        var parts = this.Name.Split("-")
+        this.Language = parts[0]
+        this.Script = ""
+        this.Region = ""
+        for (int i = 1; i < parts.length; i++) {
+            string p = parts[i]
+            if (p.Length == 4 && this.Script == "" && this.Region == "") { this.Script = p }
+            else if (this.Region == "" && (p.Length == 2 || p.Length == 3)) { this.Region = p }
+        }
+        this.FillLanguage()
+        this.FillRegion()
+    }
+
+    // (the data of CLDR 44 for the languages; where nothing is known, English)
+    undefined FillLanguage() {
+        string nb = I18nCulture.Char(160)
+        string nnb = I18nCulture.Char(8239)
+        this.SizeUnits = "B|KB|MB|GB|TB".Split("|")
+        switch (this.Language) {
+            case "de":
+                this.NativeName = "Deutsch"
+                this.Decimal = ","
+                this.Group = "."
+                this.PercentPattern = "{n}" + nb + "%"
+                this.ShortDate = "dd.MM.yy"
+                this.MediumDate = "dd.MM.y"
+                this.LongDate = "d. MMMM y"
+                this.FullDate = "EEEE, d. MMMM y"
+                this.ShortTime = "HH:mm"
+                this.LongTime = "HH:mm:ss"
+                this.DateTimePattern = "{date}, {time}"
+                this.Months = "Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember".Split("|")
+                this.MonthsShort = "Jan.|Feb.|März|Apr.|Mai|Juni|Juli|Aug.|Sept.|Okt.|Nov.|Dez.".Split("|")
+                this.Days = "Sonntag|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag".Split("|")
+                this.DaysShort = "So.|Mo.|Di.|Mi.|Do.|Fr.|Sa.".Split("|")
+            case "fr":
+                this.NativeName = "Français"
+                this.Decimal = ","
+                this.Group = nnb
+                this.PercentPattern = "{n}" + nnb + "%"
+                this.ShortDate = "dd/MM/y"
+                this.MediumDate = "d MMM y"
+                this.LongDate = "d MMMM y"
+                this.FullDate = "EEEE d MMMM y"
+                this.ShortTime = "HH:mm"
+                this.LongTime = "HH:mm:ss"
+                this.DateTimePattern = "{date} {time}"
+                this.Months = "janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre".Split("|")
+                this.MonthsShort = "janv.|févr.|mars|avr.|mai|juin|juil.|août|sept.|oct.|nov.|déc.".Split("|")
+                this.Days = "dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi".Split("|")
+                this.DaysShort = "dim.|lun.|mar.|mer.|jeu.|ven.|sam.".Split("|")
+                this.SizeUnits = "o|ko|Mo|Go|To".Split("|")
+            case "es":
+                this.NativeName = "Español"
+                this.Decimal = ","
+                this.Group = "."
+                this.PercentPattern = "{n}" + nb + "%"
+                this.ShortDate = "d/M/yy"
+                this.MediumDate = "d MMM y"
+                this.LongDate = "d 'de' MMMM 'de' y"
+                this.FullDate = "EEEE, d 'de' MMMM 'de' y"
+                this.ShortTime = "H:mm"
+                this.LongTime = "H:mm:ss"
+                this.DateTimePattern = "{date}, {time}"
+                this.AM = "a." + nb + "m."
+                this.PM = "p." + nb + "m."
+                this.Months = "enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre".Split("|")
+                this.MonthsShort = "ene|feb|mar|abr|may|jun|jul|ago|sept|oct|nov|dic".Split("|")
+                this.Days = "domingo|lunes|martes|miércoles|jueves|viernes|sábado".Split("|")
+                this.DaysShort = "dom|lun|mar|mié|jue|vie|sáb".Split("|")
+            case "zh":
+                this.NativeName = "中文"
+                this.ShortDate = "y/M/d"
+                this.MediumDate = "y年M月d日"
+                this.LongDate = "y年M月d日"
+                this.FullDate = "y年M月d日EEEE"
+                this.ShortTime = "HH:mm"
+                this.LongTime = "HH:mm:ss"
+                this.DateTimePattern = "{date} {time}"
+                this.AM = "上午"
+                this.PM = "下午"
+                this.Months = "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月".Split("|")
+                this.MonthsShort = "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月".Split("|")
+                this.Days = "星期日|星期一|星期二|星期三|星期四|星期五|星期六".Split("|")
+                this.DaysShort = "周日|周一|周二|周三|周四|周五|周六".Split("|")
+            case default:
+                this.FillEnglish()
+        }
+    }
+
+    undefined FillEnglish() {
+        this.Language = this.Language == "" ? "en" : this.Language
+        this.NativeName = "English"
+        this.ShortTime = "h:mm a"
+        this.LongTime = "h:mm:ss a"
+        this.Months = "January|February|March|April|May|June|July|August|September|October|November|December".Split("|")
+        this.MonthsShort = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec".Split("|")
+        this.Days = "Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday".Split("|")
+        this.DaysShort = "Sun|Mon|Tue|Wed|Thu|Fri|Sat".Split("|")
+    }
+
+    // (the regions whose formats differ from those of their language)
+    undefined FillRegion() {
+        string nb = I18nCulture.Char(160)
+        string nnb = I18nCulture.Char(8239)
+        string r = this.Region
+        switch (this.Language) {
+            case "en":
+                if (r == "GB" || r == "IE" || r == "AU" || r == "NZ" || r == "IN" || r == "ZA") {
+                    this.ShortDate = r == "AU" ? "d/M/yy" : "dd/MM/y"
+                    this.MediumDate = "d MMM y"
+                    this.LongDate = "d MMMM y"
+                    this.FullDate = "EEEE d MMMM y"
+                    if (r == "GB" || r == "IE") {
+                        this.ShortTime = "HH:mm"
+                        this.LongTime = "HH:mm:ss"
+                    }
+                } else if (r == "CA") {
+                    this.ShortDate = "y-MM-dd"
+                }
+            case "de":
+                if (r == "AT") {
+                    this.Group = nb
+                    this.Months[0] = "Jänner"
+                    this.MonthsShort[0] = "Jän."
+                } else if (r == "CH" || r == "LI") {
+                    this.Decimal = "."
+                    this.Group = "’"
+                    this.PercentPattern = "{n}%"
+                }
+            case "fr":
+                if (r == "CA") {
+                    this.Group = nb
+                    this.PercentPattern = "{n}" + nb + "%"
+                    this.ShortDate = "y-MM-dd"
+                    this.ShortTime = "HH 'h' mm"
+                    this.LongTime = "HH 'h' mm 'min' ss 's'"
+                } else if (r == "CH") {
+                    this.ShortDate = "dd.MM.yy"
+                }
+            case "es":
+                if (r == "MX" || r == "US" || r == "419") {
+                    this.Decimal = "."
+                    this.Group = ","
+                    this.PercentPattern = "{n}" + nb + "%"
+                    this.ShortDate = "dd/MM/yy"
+                }
+            case "zh":
+                if (I18nCulture.Traditional(this.Script, this.Region)) {
+                    this.NativeName = "中文（繁體）"
+                    this.DaysShort = "週日|週一|週二|週三|週四|週五|週六".Split("|")
+                }
+        }
+    }
+
+    /// <summary>A text of one character (`code`: a UTF-16 unit, U+202F is 8239).</summary>
+    static string Char(defined int code) {
+        char c = code!char
+        return "" + c
+    }
+}
+
+/// <summary>The culture of the operating system: FIRE_CULTURE, then (POSIX) LANGUAGE, LC_ALL, LC_MESSAGES and LANG, on Windows the language of the user's
+/// interface (GetUserDefaultUILanguage), on macOS the current CFLocale; "en" when nothing says.</summary>
+class I18nSystem {
+    static string CultureName() {
+        var given = I18nSystem.FromEnvironment()
+        if (given != "") { return I18nCulture.Normalize(given) }
+        var os = I18nSystem.FromOperatingSystem()
+        if (os != "") { return I18nCulture.Normalize(os) }
+        return "en"
+    }
+
+    static string FromEnvironment() {
+        string own = Environment.Get("FIRE_CULTURE")
+        if (own != undefined && own != "") { return own }
+        // (gettext: LANGUAGE - a list "de:en" - counts unless the locale is C)
+        string all = Environment.Get("LC_ALL")
+        string messages = Environment.Get("LC_MESSAGES")
+        string lang = Environment.Get("LANG")
+        string language = Environment.Get("LANGUAGE")
+        string locale = I18nSystem.First(all, messages, lang)
+        if (language != undefined && language != "" && locale != "C" && locale != "POSIX") {
+            var first = language.Split(":")[0]
+            if (first != "") { return first }
+        }
+        if (locale == "C" || locale == "POSIX") { return "en" }
+        return locale
+    }
+
+    static string First(string a, string b, string c) {
+        if (a != undefined && a != "") { return a }
+        if (b != undefined && b != "") { return b }
+        if (c != undefined && c != "") { return c }
+        return ""
+    }
+
+    static string FromOperatingSystem() {
+#if windows
+        try {
+            any uiLanguage = Library.Load("kernel32.dll").Get("GetUserDefaultUILanguage", "int[16]()")
+            return I18nSystem.FromLangId((uiLanguage()!int) & 0xFFFF)
+        } catch (Exception e) { return "" }
+#elif macos
+        try {
+            var cf = Library.Load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+            any copyCurrent = cf.Get("CFLocaleCopyCurrent", "void*()")
+            any identifier = cf.Get("CFLocaleGetIdentifier", "void*(void*)")
+            any cString = cf.Get("CFStringGetCStringPtr", "string(void*, int[32])")
+            any locale = copyCurrent()
+            if (locale == 0 || locale == undefined) { return "" }
+            string id = cString(identifier(locale), 0x08000100)
+            if (id == undefined) { return "" }
+            return id
+        } catch (Exception e) { return "" }
+#else
+        return ""
+#endif
+    }
+
+    /// <summary>The culture name of a Windows LANGID (the primary language in the low 10 bits, the sublanguage above them).</summary>
+    static string FromLangId(defined int id) {
+        var primary = id & 0x3FF
+        var sub = id >> 10
+        switch (primary) {
+            case 0x09:
+                switch (sub) {
+                    case 2:
+                        return "en-GB"
+                    case 3:
+                        return "en-AU"
+                    case 4:
+                        return "en-CA"
+                    case 6:
+                        return "en-IE"
+                }
+                return "en-US"
+            case 0x07:
+                switch (sub) {
+                    case 2:
+                        return "de-CH"
+                    case 3:
+                        return "de-AT"
+                }
+                return "de-DE"
+            case 0x0C:
+                switch (sub) {
+                    case 2:
+                        return "fr-BE"
+                    case 3:
+                        return "fr-CA"
+                    case 4:
+                        return "fr-CH"
+                }
+                return "fr-FR"
+            case 0x0A:
+                switch (sub) {
+                    case 2:
+                        return "es-MX"
+                }
+                return "es-ES"
+            case 0x04:
+                switch (sub) {
+                    case 1:
+                        return "zh-TW"
+                    case 3:
+                        return "zh-HK"
+                    case 4:
+                        return "zh-SG"
+                }
+                return "zh-CN"
+            case 0x10:
+                return "it-IT"
+            case 0x16:
+                return sub == 1 ? "pt-BR" : "pt-PT"
+            case 0x13:
+                return "nl-NL"
+            case 0x19:
+                return "ru-RU"
+            case 0x15:
+                return "pl-PL"
+            case 0x05:
+                return "cs-CZ"
+            case 0x11:
+                return "ja-JP"
+            case 0x12:
+                return "ko-KR"
+            case 0x1D:
+                return "sv-SE"
+            case 0x22:
+                return "uk-UA"
+        }
+        return ""
+    }
+}

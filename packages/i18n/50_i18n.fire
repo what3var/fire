@@ -1,0 +1,353 @@
+// i18n (docs/i18n/README.md): the texts of a program in the language of its user. `I18n.Text("ui", "menu.copy")` is "Kopieren" while the culture is de,
+// `I18n.Format("ui", "find.of", "current", 3, "total", 10)` puts values into the placeholders, `I18n.Plural("ui", "files", n)` picks the plural form;
+// `I18n.Culture = "fr"` switches at run time (I18n.Subscribe, I18n.Bind and the root of `ui` follow).
+#import "reflection"
+
+/// <summary>A text bound to a property of an object (I18n.Bind): set again when the culture changes.</summary>
+class I18nBinding {
+    any target
+    string property
+    string domain
+    string key
+    Dictionary<string, any> args
+
+    construct(any target, string property, string domain, string key) {
+        this.target = target
+        this.property = property
+        this.domain = domain
+        this.key = key
+    }
+
+    string Text() {
+        if (this.args == undefined) { return I18n.Text(this.domain, this.key) }
+        return I18n.Format(this.domain, this.key, this.args)
+    }
+
+    // false: the target is gone
+    bool Apply() {
+        try {
+            Reflect.Set(this.target, this.property, this.Text())
+            return true
+        } catch (Exception e) { return false }
+    }
+}
+
+/// <summary>The texts of one domain (I18n.Domain("ui")): the methods of I18n without the domain in front.</summary>
+class I18nDomain {
+    string Name
+
+    construct(string name) { this.Name = name }
+
+    string Text(string key) { return I18n.Text(this.Name, key) }
+    string Format(string key, string name1, any value1) { return I18n.Format(this.Name, key, name1, value1) }
+    string Format(string key, string name1, any value1, string name2, any value2) { return I18n.Format(this.Name, key, name1, value1, name2, value2) }
+    string Format(string key, Dictionary<string, any> args) { return I18n.Format(this.Name, key, args) }
+    string Plural(string key, any count) { return I18n.Plural(this.Name, key, count) }
+    bool Has(string key) { return I18n.Has(this.Name, key) }
+    undefined Add(string culture, string text) { I18n.Add(this.Name, culture, text) }
+}
+
+/// <summary>Translated texts, plural forms and the formats of numbers and dates for the current culture (docs/i18n/README.md).</summary>
+class I18n {
+    // the cultures used so far (an I18nCulture stays valid when the culture changes)
+    static Dictionary<string, I18nCulture> infos = new Dictionary<string, I18nCulture>(Owns.Values)
+    static string current = ""
+    static string chain[]
+    static defined int version = 0
+    static defined int nextHandler = 1
+    static Dictionary<int, lambda> handlers = new Dictionary<int, lambda>(Owns.Values)
+    static List<I18nBinding> bindings = new List<I18nBinding>(Owns.Values)
+    static defined int bindingsSwept = 64
+    static HashSet<string> missing = new HashSet<string>()
+
+    /// <summary>Reads the texts of a domain and culture that no resource was added for, or more of them (a translation next to the program): gets the domain
+    /// and the culture name ("ui", "de") and gives the JSON text of a resource, or undefined. Asked once per domain and culture.</summary>
+    static string lambda<string, string> Loader
+
+    /// <summary>The domain of I18n.Text(key) with no domain: "app".</summary>
+    static string DefaultDomain = "app"
+
+    /// <summary>The name of the current culture ("de-AT"). At the start the culture of the system (FIRE_CULTURE, LANGUAGE, LC_ALL, LC_MESSAGES, LANG,
+    /// Windows, macOS; else "en"). Setting it ("de", "fr_FR.UTF-8") changes every text that I18n.Bind bound, calls the handlers of I18n.Subscribe and
+    /// lets the roots of `ui` lay themselves out again.</summary>
+    static string Culture {
+        get {
+            I18n.Start()
+            return I18n.current
+        }
+        set {
+            I18n.Start()
+            var name = I18nCulture.Normalize(value)
+            if (name == I18n.current) { return }
+            I18n.Use(name)
+            I18n.version = I18n.version + 1
+            I18n.Rebind()
+            var ids = I18n.handlers.Keys
+            var dead = new List<int>()
+            for (int i = 0; i < ids.Count; i++) {
+                any h = I18n.handlers.Get(ids[i], undefined)
+                if (h == undefined) { continue }
+                try { h() } catch (DestroyedException e) { dead.Add(ids[i]) }
+            }
+            for (int k = 0; k < dead.Count; k++) { I18n.handlers.Remove(dead[k]) }
+        }
+    }
+
+    /// <summary>The current culture with its formats.</summary>
+    static I18nCulture Info {
+        get {
+            I18n.Start()
+            return I18n.infos[I18n.current]
+        }
+    }
+
+    /// <summary>A culture by its name (the same object for the same name, valid while the program runs).</summary>
+    static I18nCulture Get(string name) {
+        var n = I18nCulture.Normalize(name)
+        if (!I18n.infos.ContainsKey(n)) { I18n.infos[n] = new I18nCulture(n) }
+        return I18n.infos[n]
+    }
+
+    /// <summary>Counts the changes of the culture (a root of `ui` compares it to lay itself out again).</summary>
+    static defined int Version { get { return I18n.version } }
+
+    /// <summary>The culture of the operating system, as at the start ("en" when nothing says).</summary>
+    static string SystemCultureName() { return I18nSystem.CultureName() }
+
+    static undefined Start() {
+        if (I18n.current != "") { return }
+        I18n.Use(I18nSystem.CultureName())
+    }
+
+    static undefined Use(string name) {
+        I18n.current = name
+        var info = I18n.Get(name)
+        I18n.chain = info.Chain()
+    }
+
+    /// <summary>Adds the texts of a resource (a JSON object, see the docs) for a domain and a culture: `I18n.Add("app", "de", new Resource("i18n/app.de.json").Text())`.
+    /// Read when the culture is first needed; added later, the texts of a culture read already are read again.</summary>
+    static undefined Add(string domain, string culture, string text) {
+        I18nCatalog.Add(domain, culture, text)
+        I18nCatalog.Reset(domain, culture)
+    }
+
+    /// <summary>The domains that have resources, and the cultures of a domain ("en|de|fr|es").</summary>
+    static string Cultures(string domain) { return I18nCatalog.cultures.Get(domain, "") }
+
+    /// <summary>The text of a key of DefaultDomain.</summary>
+    static string Text(string key) { return I18n.Text(I18n.DefaultDomain, key) }
+
+    /// <summary>The text of a key in the current culture: culture (de-AT), language (de), English, else the key itself (and the key is noted, I18n.Missing).</summary>
+    static string Text(string domain, string key) {
+        var t = I18n.Lookup(domain, key)
+        if (t == undefined) {
+            I18n.missing.Add(domain + ":" + key)
+            return key
+        }
+        return t
+    }
+
+    /// <summary>Whether a domain has a text for the key (in any culture of the chain or in English).</summary>
+    static bool Has(string domain, string key) { return I18n.Lookup(domain, key) != undefined }
+
+    static string Lookup(string domain, string key) {
+        I18n.Start()
+        return I18nCatalog.Find(domain, key, I18n.chain)
+    }
+
+    /// <summary>A text with values in its placeholders: `I18n.Format("ui", "file.missing", "file", name)` for "The file '{file}' does not exist."</summary>
+    static string Format(string domain, string key, string name1, any value1) {
+        var args = new Dictionary<string, any>()
+        args[name1] = value1
+        return I18n.Format(domain, key, args)
+    }
+
+    static string Format(string domain, string key, string name1, any value1, string name2, any value2) {
+        var args = new Dictionary<string, any>()
+        args[name1] = value1
+        args[name2] = value2
+        return I18n.Format(domain, key, args)
+    }
+
+    static string Format(string domain, string key, string name1, any value1, string name2, any value2, string name3, any value3) {
+        var args = new Dictionary<string, any>()
+        args[name1] = value1
+        args[name2] = value2
+        args[name3] = value3
+        return I18n.Format(domain, key, args)
+    }
+
+    /// <summary>A text with the values of a dictionary in its placeholders (numbers written for the culture).</summary>
+    static string Format(string domain, string key, Dictionary<string, any> args) {
+        return I18nPlaceholders.Fill(I18n.Text(domain, key), args, I18n.Info)
+    }
+
+    /// <summary>The plural form of a key for a count: `key.one`, `key.few`, `key.many`, `key.other` ... (the categories of CLDR for the language), `{count}`
+    /// is the count. A form the resource lacks falls back to `key.other`, then to `key` itself.</summary>
+    static string Plural(string domain, string key, any count) {
+        var args = new Dictionary<string, any>()
+        return I18n.Plural(domain, key, count, args)
+    }
+
+    static string Plural(string domain, string key, any count, string name1, any value1) {
+        var args = new Dictionary<string, any>()
+        args[name1] = value1
+        return I18n.Plural(domain, key, count, args)
+    }
+
+    static string Plural(string domain, string key, any count, Dictionary<string, any> args) {
+        I18n.Start()
+        var info = I18n.Info
+        var category = I18nPluralRules.CategoryOf(info.Language, count)
+        string t = I18n.Lookup(domain, key + "." + category)
+        if (t == undefined && category != "other") { t = I18n.Lookup(domain, key + ".other") }
+        if (t == undefined) { t = I18n.Lookup(domain, key) }
+        if (t == undefined) {
+            I18n.missing.Add(domain + ":" + key + "." + category)
+            t = key
+        }
+        if (!args.ContainsKey("count")) { args["count"] = count }
+        return I18nPlaceholders.Fill(t, args, info)
+    }
+
+    /// <summary>The plural category of a count in the current culture ("one", "other", ...).</summary>
+    static string PluralCategory(any count) { return I18nPluralRules.CategoryOf(I18n.Info.Language, count) }
+
+    /// <summary>The texts of one domain as an object: `var t = I18n.Domain("ui"); t.Text("menu.copy")`.</summary>
+    static I18nDomain Domain(string name) { return new I18nDomain(name) }
+
+    /// <summary>The keys asked for that had no text ("ui:menu.copy"), in the order they were first missed.</summary>
+    static string[] Missing() {
+        var result = new string[I18n.missing.Count]
+        defined int i = 0
+        foreach (k in I18n.missing) {
+            result[i] = k
+            i = i + 1
+        }
+        return result
+    }
+
+    static undefined ClearMissing() { I18n.missing.Clear() }
+
+    /// <summary>The keys that the English texts of a domain have and a culture lacks (only that culture's own resource, without fallback) - for translators
+    /// and tests. A plural key counts as translated when the culture has its "other" form or any form.</summary>
+    static string[] Untranslated(string domain, string culture) {
+        var en = I18nCatalog.Table(domain, "en")
+        var own = I18nCatalog.Table(domain, I18nCulture.Normalize(culture))
+        var result = new List<string>()
+        foreach (pair in en) {
+            string k = pair.Key
+            if (own.ContainsKey(k)) { continue }
+            var dot = k.LastIndexOf('.')
+            if (dot > 0) {
+                var form = k.Substring(dot + 1)
+                if (form == "zero" || form == "one" || form == "two" || form == "few" || form == "many" || form == "other") {
+                    var stem = k.Substring(0, dot)
+                    if (own.ContainsKey(stem + ".other") || own.ContainsKey(stem + ".one") || own.ContainsKey(stem + ".many")) { continue }
+                }
+            }
+            result.Add(k)
+        }
+        var array = new string[result.Count]
+        for (int i = 0; i < result.Count; i++) { array[i] = result[i] }
+        return array
+    }
+
+    /// <summary>A number in the current culture: 1234.5 is "1,234.5" (en), "1.234,5" (de), "1 234,5" (fr); with `decimals` exactly so many decimals.</summary>
+    static string Number(any value) { return I18nNumberFormat.Format(value, I18n.Info) }
+
+    static string Number(any value, defined int decimals) { return I18nNumberFormat.Format(value, decimals, I18n.Info) }
+
+    /// <summary>A share as a percentage: 0.25 is "25%" (en), "25 %" (de).</summary>
+    static string Percent(float share) { return I18nNumberFormat.Percent(share, 0, I18n.Info) }
+
+    static string Percent(float share, defined int decimals) { return I18nNumberFormat.Percent(share, decimals, I18n.Info) }
+
+    /// <summary>A size in bytes: "512 B", "1.5 KB", "3 MB" (1 KB = 1024 bytes; fr "1,5 ko").</summary>
+    static string Size(defined int bytes) { return I18nNumberFormat.Size(bytes, I18n.Info) }
+
+    /// <summary>A date (an object with Year, Month, Day - a DateTime) in a style: "short" (the default), "medium", "long", "full", or a pattern.</summary>
+    static string Date(any date) { return I18nDateFormat.Format(I18n.Info.ShortDate, date, I18n.Info) }
+
+    static string Date(any date, string style) { return I18nDateFormat.Format(I18nDateFormat.Pattern(style, I18n.Info), date, I18n.Info) }
+
+    /// <summary>A date given by its parts.</summary>
+    static string Date(defined int year, defined int month, defined int day, string style) {
+        return I18nDateFormat.Format(I18nDateFormat.Pattern(style, I18n.Info), year, month, day, 0, 0, 0, I18n.Info)
+    }
+
+    /// <summary>A time (an object with Hour, Minute, Second): "short" (the default, without seconds) or "long".</summary>
+    static string Time(any date) { return I18nDateFormat.Format(I18n.Info.ShortTime, date, I18n.Info) }
+
+    static string Time(any date, string style) {
+        var pattern = style == "long" ? I18n.Info.LongTime : (style == "short" ? I18n.Info.ShortTime : style)
+        return I18nDateFormat.Format(pattern, date, I18n.Info)
+    }
+
+    /// <summary>A date and its time, short: "11/29/26, 3:05 PM" (en), "29.11.26, 15:05" (de).</summary>
+    static string DateAndTime(any date) {
+        var info = I18n.Info
+        return info.DateTimePattern.Replace("{date}", I18nDateFormat.Format(info.ShortDate, date, info)).Replace("{time}", I18nDateFormat.Format(info.ShortTime, date, info))
+    }
+
+    /// <summary>Calls `handler` after every change of the culture. The number it gives is for I18n.Unsubscribe; a handler whose object is gone is dropped.</summary>
+    static defined int Subscribe(lambda handler) {
+        defined int id = I18n.nextHandler
+        I18n.nextHandler = I18n.nextHandler + 1
+        I18n.handlers[id] = handler
+        return id
+    }
+
+    static undefined Unsubscribe(defined int id) { I18n.handlers.Remove(id) }
+
+    /// <summary>Sets a text property of an object to the text of a key now and again after every change of the culture (`I18n.Bind(button, "Text", "ui",
+    /// "button.ok")`). A binding of the same object and property replaces the one before; one whose object is gone is dropped.</summary>
+    static undefined Bind(any target, string property, string domain, string key) {
+        I18n.Bind(target, property, domain, key, undefined)
+    }
+
+    /// <summary>The same with values for the placeholders (copied: later changes of `args` do not count).</summary>
+    static undefined Bind(any target, string property, string domain, string key, Dictionary<string, any> args) {
+        I18n.Unbind(target, property)
+        var b = new I18nBinding(target, property, domain, key)
+        if (args != undefined) {
+            b.args = new Dictionary<string, any>()
+            foreach (pair in args) { b.args[pair.Key] = pair.Value }
+        }
+        b.Apply()
+        I18n.bindings.Add(b)
+        if (I18n.bindings.Count > I18n.bindingsSwept * 2) {
+            I18n.Sweep()
+            I18n.bindingsSwept = Math.Max(64, I18n.bindings.Count)
+        }
+    }
+
+    /// <summary>Ends the binding of a property (the text stays as it is).</summary>
+    static undefined Unbind(any target, string property) {
+        for (int i = I18n.bindings.Count - 1; i >= 0; i--) {
+            var b = I18n.bindings[i]
+            bool same = false
+            try { same = b.target == target && b.property == property } catch (Exception e) { same = false }
+            if (same) { I18n.bindings.RemoveAt(i) }
+        }
+    }
+
+    /// <summary>The number of bindings (of objects not known to be gone).</summary>
+    static defined int BindingCount() { return I18n.bindings.Count }
+
+    static undefined Rebind() {
+        for (int i = I18n.bindings.Count - 1; i >= 0; i--) {
+            if (!I18n.bindings[i].Apply()) { I18n.bindings.RemoveAt(i) }
+        }
+    }
+
+    // drops the bindings whose object is gone
+    static undefined Sweep() {
+        for (int i = I18n.bindings.Count - 1; i >= 0; i--) {
+            bool alive = true
+            try { alive = Reflect.Has(I18n.bindings[i].target, I18n.bindings[i].property) } catch (Exception e) { alive = false }
+            if (!alive) { I18n.bindings.RemoveAt(i) }
+        }
+    }
+}

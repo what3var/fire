@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "fire-i18n",
+  "type": "library",
+  "import": "i18n",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'i18n' of fire: translated texts from resources per domain and language (JSON, embedded with new Resource), named placeholders, the plural rules of CLDR, the current culture (from the system, switchable at run time with a change event and bindings), and numbers, percentages, sizes, dates and times written for a culture - pure fire, no ICU."
+  }
+}

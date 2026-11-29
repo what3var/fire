@@ -1,0 +1,242 @@
+// i18n: the texts. A resource is a JSON object per domain and language (`i18n/ui.de.json`: {"menu.copy": "Kopieren", "files.one": "{count} Datei"}),
+// read when its language is first needed; a text has named placeholders ({count}, {file}) - {{ and }} are a brace.
+/// <summary>A resource that cannot be read: not a JSON object of texts (with the line and the column).</summary>
+class I18nResourceException : Exception {
+    construct(string message) { this.message = message }
+}
+
+/// <summary>Reads the texts of a resource: a JSON object whose values are texts; a value that is an object adds its members with the key and a dot
+/// in front ({"menu": {"copy": "Copy"}} is "menu.copy"). Escapes as in JSON (\" \\ \/ \n \t \r \b \f \uXXXX).</summary>
+class I18nReader {
+    string text
+    defined int pos = 0
+    string origin
+
+    construct(string text, string origin) {
+        this.text = text
+        this.origin = origin
+    }
+
+    /// <summary>The texts of `text` into `into` (later entries replace earlier ones of the same key). `origin` names the resource in errors.</summary>
+    static undefined Read(string text, string origin, Dictionary<string, string> into) {
+        var r = new I18nReader(text, origin)
+        // (a byte order mark at the start)
+        if (r.text.Length > 0 && r.text[0].ToInt() == 65279) { r.pos = 1 }
+        r.Space()
+        if (r.pos >= r.text.Length) { return }
+        r.Object("", into)
+        r.Space()
+        if (r.pos < r.text.Length) { r.Fail("text after the end of the object") }
+    }
+
+    undefined Object(string prefix, Dictionary<string, string> into) {
+        this.Expect('{')
+        this.Space()
+        if (this.Peek() == '}') {
+            this.pos = this.pos + 1
+            return
+        }
+        while (true) {
+            this.Space()
+            var key = this.String()
+            this.Space()
+            this.Expect(':')
+            this.Space()
+            if (this.Peek() == '{') { this.Object(prefix + key + ".", into) }
+            else if (this.Peek() == '"') { into[prefix + key] = this.String() }
+            else { this.Fail("the value of '" + prefix + key + "' is not a text") }
+            this.Space()
+            var c = this.Peek()
+            if (c == ',') {
+                this.pos = this.pos + 1
+                continue
+            }
+            if (c == '}') {
+                this.pos = this.pos + 1
+                return
+            }
+            this.Fail("',' or '}' expected")
+        }
+    }
+
+    char Peek() {
+        if (this.pos >= this.text.Length) { return '\0' }
+        return this.text[this.pos]
+    }
+
+    undefined Expect(char c) {
+        if (this.Peek() != c) { this.Fail("'" + c + "' expected") }
+        this.pos = this.pos + 1
+    }
+
+    undefined Space() {
+        while (this.pos < this.text.Length) {
+            var c = this.text[this.pos]
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n') { this.pos = this.pos + 1 }
+            else { return }
+        }
+    }
+
+    string String() {
+        this.Expect('"')
+        var sb = new StringBuilder()
+        while (true) {
+            if (this.pos >= this.text.Length) { this.Fail("the text does not end") }
+            var c = this.text[this.pos]
+            this.pos = this.pos + 1
+            if (c == '"') { return sb.ToString() }
+            if (c == '\n') { this.Fail("a line break in a text (write \\n)") }
+            if (c != '\\') {
+                sb.Append(c)
+                continue
+            }
+            if (this.pos >= this.text.Length) { this.Fail("the text does not end") }
+            var e = this.text[this.pos]
+            this.pos = this.pos + 1
+            switch (e) {
+                case 'n':
+                    sb.Append('\n')
+                case 't':
+                    sb.Append('\t')
+                case 'r':
+                    sb.Append('\r')
+                case 'b':
+                    sb.Append(8!char)
+                case 'f':
+                    sb.Append(12!char)
+                case '"', '\\', '/':
+                    sb.Append(e)
+                case 'u':
+                    if (this.pos + 4 > this.text.Length) { this.Fail("\\u needs four hexadecimal digits") }
+                    defined int code = 0
+                    for (int k = 0; k < 4; k++) {
+                        var h = this.text[this.pos + k]
+                        defined int d = -1
+                        if (h >= '0' && h <= '9') { d = h.ToInt() - 48 }
+                        else if (h >= 'a' && h <= 'f') { d = h.ToInt() - 87 }
+                        else if (h >= 'A' && h <= 'F') { d = h.ToInt() - 55 }
+                        if (d < 0) { this.Fail("\\u needs four hexadecimal digits") }
+                        code = code * 16 + d
+                    }
+                    this.pos = this.pos + 4
+                    sb.Append(code!char)
+                case default:
+                    this.Fail("unknown escape \\" + e)
+            }
+        }
+        return ""
+    }
+
+    undefined Fail(string what) {
+        defined int line = 1
+        defined int column = 1
+        for (int i = 0; i < this.pos && i < this.text.Length; i++) {
+            if (this.text[i] == '\n') {
+                line = line + 1
+                column = 1
+            } else { column = column + 1 }
+        }
+        throw new I18nResourceException(this.origin + "(" + line + "," + column + "): " + what)
+    }
+}
+
+/// <summary>Puts values into the placeholders of a text: `{name}` is the value of `name` (a number written for the culture: 1234 in de is "1.234"),
+/// `{{` and `}}` are a brace. A placeholder without a value stays as it is.</summary>
+class I18nPlaceholders {
+    static string Fill(string text, Dictionary<string, any> args, I18nCulture culture) {
+        if (text.IndexOf('{') < 0 && text.IndexOf('}') < 0) { return text }
+        var sb = new StringBuilder()
+        defined int i = 0
+        defined int n = text.Length
+        while (i < n) {
+            var c = text[i]
+            if (c == '{' && i + 1 < n && text[i + 1] == '{') {
+                sb.Append('{')
+                i = i + 2
+                continue
+            }
+            if (c == '}' && i + 1 < n && text[i + 1] == '}') {
+                sb.Append('}')
+                i = i + 2
+                continue
+            }
+            if (c == '{') {
+                var end = text.IndexOf('}', i + 1)
+                if (end > i) {
+                    var name = text.Substring(i + 1, end - i - 1).Trim()
+                    if (args != undefined && args.ContainsKey(name)) {
+                        sb.Append(I18nPlaceholders.Value(args[name], culture))
+                        i = end + 1
+                        continue
+                    }
+                }
+            }
+            sb.Append(c)
+            i = i + 1
+        }
+        return sb.ToString()
+    }
+
+    static string Value(any value, I18nCulture culture) {
+        if (value == undefined) { return "" }
+        if (value is of int || value is of float) { return I18nNumberFormat.Format(value, culture) }
+        return "" + value
+    }
+}
+
+/// <summary>The texts of all domains: the resources given with I18n.Add (read when their language is first needed), what I18n.Loader gives, and what
+/// was read already.</summary>
+class I18nCatalog {
+    // domain + "|" + culture -> the resources not read yet
+    static Dictionary<string, List<string>> pending = new Dictionary<string, List<string>>(Owns.Values)
+    // domain + "|" + culture -> the texts
+    static Dictionary<string, Dictionary<string, string>> tables = new Dictionary<string, Dictionary<string, string>>(Owns.Values)
+    // the domains that have a resource, and the cultures of each ("ui" -> "en|de|fr|es")
+    static Dictionary<string, string> cultures = new Dictionary<string, string>()
+
+    static undefined Add(string domain, string culture, string text) {
+        var name = I18nCulture.Normalize(culture)
+        var id = domain + "|" + name
+        if (!I18nCatalog.pending.ContainsKey(id)) { I18nCatalog.pending[id] = new List<string>() }
+        I18nCatalog.pending[id].Add(text)
+        var known = I18nCatalog.cultures.Get(domain, "")
+        if (("|" + known + "|").IndexOf("|" + name + "|") < 0) { I18nCatalog.cultures[domain] = known == "" ? name : known + "|" + name }
+    }
+
+    /// <summary>The texts of a domain in one culture (exactly that name, no fallback); undefined when it has none.</summary>
+    static Dictionary<string, string> Table(string domain, string culture) {
+        var id = domain + "|" + culture
+        if (I18nCatalog.tables.ContainsKey(id)) { return I18nCatalog.tables[id] }
+        I18nCatalog.tables[id] = new Dictionary<string, string>()
+        var table = I18nCatalog.tables[id]
+        if (I18nCatalog.pending.ContainsKey(id)) {
+            var texts = I18nCatalog.pending[id]
+            for (int i = 0; i < texts.Count; i++) { I18nReader.Read(texts[i], domain + "." + culture, table) }
+        }
+        string lambda<string, string> loader = I18n.Loader
+        if (loader != undefined) {
+            string loaded = loader(domain, culture)
+            if (loaded != undefined && loaded != "") { I18nReader.Read(loaded, domain + "." + culture, table) }
+        }
+        return table
+    }
+
+    /// <summary>Drops what was read (after an Add for a culture that was read already, or a new Loader).</summary>
+    static undefined Reset(string domain, string culture) {
+        var id = domain + "|" + I18nCulture.Normalize(culture)
+        if (I18nCatalog.tables.ContainsKey(id)) { I18nCatalog.tables.Remove(id) }
+    }
+
+    static undefined ResetAll() { I18nCatalog.tables.Clear() }
+
+    /// <summary>The text of a key in a chain of cultures and then English; undefined when none has it.</summary>
+    static string Find(string domain, string key, string chain[]) {
+        for (int i = 0; i < chain.length; i++) {
+            var t = I18nCatalog.Table(domain, chain[i])
+            if (t.ContainsKey(key)) { return t[key] }
+        }
+        var en = I18nCatalog.Table(domain, "en")
+        if (en.ContainsKey(key)) { return en[key] }
+        return undefined
+    }
+}
