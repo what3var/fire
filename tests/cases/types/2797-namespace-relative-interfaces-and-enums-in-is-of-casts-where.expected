@@ -1,0 +1,13 @@
+True True True False True
+True True True False
+brush
+cast Cannot convert a value of type 'Geo.C' to 'Colors.IPaint'.
+Right Green
+caught pe
+caught ge
+undefined undefined
+Geo.C Colors.Brush
+True y True
+side string ib paint
+deep Variable 's' is a Geo.Side, not Int.
+deep Right

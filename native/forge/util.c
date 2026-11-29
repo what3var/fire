@@ -268,7 +268,11 @@ void fcDecodeText(const uint8_t* b, size_t n, FcU16* out) {
 }
 
 /* ---- exceptions ---- */
+/* fcFatal: set by a process that must not end with a signal (forge serve) - an exception without a handler or the end of the memory ends it there, with a
+ * message and an exit code; NULL: abort() as always (a core to look at) */
+void (*fcFatal)(const char* what, const char* detail);
 void fcRethrow(FcCtx* c) {
+    if (!c->tryTop && fcFatal) fcFatal("an exception without a handler", c->err.message ? c->err.message : "?");
     if (!c->tryTop) { fprintf(stderr, "forge-c: an exception without a handler: %s\n", c->err.message ? c->err.message : "?"); abort(); }
     longjmp(c->tryTop->jb, 1);
 }

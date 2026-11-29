@@ -12,11 +12,20 @@ typedef struct GxDecl {
     const char* title;        /* NULL: none */
     const char* import;       /* "import": the import of the package that has the class (NULL: the package's first / the project's own) */
     const FjValue* options;   /* "options": an object (NULL: none) */
+    int timeout, memory, output;   /* "limits": {"timeout": s, "memory": MB, "output": MB} - 0: the default (GENERATORS.md "Limits") */
     /* where it comes from (tools/generate.c fills these) */
     const char* package;      /* the package or project name */
     const char* dir;          /* the folder of the package or project */
     const char* projectFile;  /* a project library: its .fireproj; NULL: an installed package */
 } GxDecl;
+
+/* the limits of a generator's process (GENERATORS.md "Limits"): the defaults, and the most a declaration or FIRE_GENERATOR_* may ask for */
+#define GX_DEFAULT_TIMEOUT 60     /* s, wall clock (and the CPU) */
+#define GX_DEFAULT_MEMORY 1024    /* MB of address space (RLIMIT_AS, RLIMIT_DATA; a job object on Windows) */
+#define GX_DEFAULT_OUTPUT 64      /* MB of stdout and stderr together */
+#define GX_MOST_TIMEOUT 3600
+#define GX_MOST_MEMORY 65536
+#define GX_MOST_OUTPUT 4096
 
 static bool gxIEq(const char* a, const char* b) {
     for (;; a++, b++) {
@@ -120,6 +129,27 @@ static FcList* gxParseDecls(FcCtx* c, const FjValue* v, const char* where, FcLis
                     ok = false;
                 }
             }
+        }
+        {   /* "limits": whole numbers up to the most a declaration may ask for */
+            const FjValue* limits = gxProp(e, "limits");
+            static const char* const names[] = { "timeout", "memory", "output" };
+            static const int most[] = { GX_MOST_TIMEOUT, GX_MOST_MEMORY, GX_MOST_OUTPUT };
+            int* into[3];
+            into[0] = &d->timeout; into[1] = &d->memory; into[2] = &d->output;
+            if (limits && limits->kind != FJK_NULL && limits->kind != FJK_OBJECT) {
+                if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'limits' is an object ({\"timeout\": 60, \"memory\": 1024, \"output\": 64}).", at));
+                ok = false;
+            } else if (limits && limits->kind == FJK_OBJECT)
+                for (k = 0; k < 3; k++) {
+                    const FjValue* v = gxProp(limits, names[k]);
+                    double x;
+                    if (!v || v->kind == FJK_NULL) continue;
+                    x = v->kind == FJK_NUMBER && v->text[0] && strspn(v->text, "0123456789") == strlen(v->text) && strlen(v->text) < 10 ? strtod(v->text, NULL) : -1;
+                    if (x < 1 || x > most[k] || x != (double)(int)x) {
+                        if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'limits.%s' is a whole number from 1 to %d%s.", at, names[k], most[k], k == 0 ? " (seconds)" : " (MB)"));
+                        ok = false;
+                    } else *into[k] = (int)x;
+                }
         }
         for (k = 0; k < out->count && ok; k++) {
             const GxDecl* o = (const GxDecl*)out->items[k];

@@ -19,3 +19,9 @@ contains "{\"id\":8,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
 contains "{\"id\":9,\"result\":null}"
 # stderr bleibt leer (auch die Warnungen der Generatoren gehen nur ueber das Protokoll)
 sh test ! -s $OUT/serve.err
+# 5: eine Quelle, an der ihr Generator scheitert, steht in den files mit den Diagnosen des Generators (voller Pfad, Zeile, Spalte) - kein Problem des Plans
+sh printf 'state Red -> Green\nbogus words here\n' > $OUT/app/lights.fsm
+sh printf '%s\n' '{"id":1,"method":"checkProject","params":{"project":"$OUT/app/app.fireproj"}}' '{"id":2,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve2.in
+sh $FORGE serve < $OUT/serve2.in 2> $OUT/serve2.err
+contains "{\"id\":1,\"result\":{\"project\":\"app\",\"errors\":[],\"files\":[{\"path\":\"$OUT/app/bad.fire\""
+contains "{\"path\":\"$OUT/app/lights.fsm\",\"items\":[{\"line\":1,\"column\":0,\"severity\":\"error\",\"code\":\"GEN\",\"message\":\"the state 'Red' goes to 'Green', which is not a state\",\"file\":\"$OUT/app/lights.fsm\"},{\"line\":2,\"column\":1,\"severity\":\"error\",\"code\":\"GEN\",\"message\":\"unknown line 'bogus words here' (state, start, note)\",\"file\":\"$OUT/app/lights.fsm\"}]}"

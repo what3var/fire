@@ -139,6 +139,7 @@ void fcDecodeText(const uint8_t* b, size_t n, FcU16* out);   /* the same for byt
 #define FC_CATCH(ctx) (ctx)->tryTop = fcTry_.prev; } else { (ctx)->tryTop = fcTry_.prev;
 #define FC_END_TRY } } while (0)
 _Noreturn void fcRethrow(FcCtx* c);
+extern void (*fcFatal)(const char* what, const char* detail);   /* (util.c; forge serve) */
 _Noreturn void fcThrow(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* message);
 _Noreturn void fcThrowF(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* fmt, ...);
 

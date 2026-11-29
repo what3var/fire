@@ -20,19 +20,30 @@ static const char* fcTrRequiredUnit(const FcTypeRef* t) { return t->unit == NULL
 FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ? t->typeArgs->count : 0; }
 
 /* TypeRef.ResolveBaseName */
-static const char* fcTrResolveBaseName(FcCtx* c, const FcTypeRef* t, FcKnown known) {
-    int i;
-    if (fcStartsWith(t->baseName, "global.")) return t->baseName + 7;
-    if (t->namespaces && t->namespaces->own && !strchr(t->baseName, '.')) {
-        const char* cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[0], t->baseName);
+/* (from the inside out: the own namespace and the namespaces around it - `Side` in `Geo.Deep` is `Geo.Deep.Side`, then `Geo.Side` -, the name as
+ * written, then the #usings; a dotted name (`Deep.Inner`) as written first) */
+static const char* fcTrInEnclosing(FcCtx* c, const FcTypeRef* t, FcKnown known) {
+    const char* ns;
+    const char* dot;
+    if (!(t->namespaces && t->namespaces->own)) return NULL;
+    for (ns = (const char*)t->namespaces->items[0]; ns && ns[0]; ns = (dot = strrchr(ns, '.')) != NULL ? fcStrN(c, ns, (size_t)(dot - ns)) : NULL) {
+        const char* cand = fcFmt(c, "%s.%s", ns, t->baseName);
         if (fcKnows(known, cand)) return cand;
     }
+    return NULL;
+}
+static const char* fcTrResolveBaseName(FcCtx* c, const FcTypeRef* t, FcKnown known) {
+    int i;
+    const char* cand;
+    if (fcStartsWith(t->baseName, "global.")) return t->baseName + 7;
+    if (!strchr(t->baseName, '.') && (cand = fcTrInEnclosing(c, t, known)) != NULL) return cand;
     if (fcKnows(known, t->baseName)) return t->baseName;
     if (t->namespaces)
         for (i = 0; i < t->namespaces->count; i++) {
-            const char* cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
+            cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
             if (fcKnows(known, cand)) return cand;
         }
+    if ((cand = fcTrInEnclosing(c, t, known)) != NULL) return cand;
     return t->baseName;
 }
 
@@ -42,6 +53,7 @@ static FcList* fcTrAmbiguousCandidates(FcCtx* c, const FcTypeRef* t, FcKnown kno
     int i;
     if (t->namespaces == NULL || t->namespaces->count < 2 || fcKnows(known, t->baseName)) return matches;
     if (ownNamespace != NULL && streq0((const char*)t->namespaces->items[0], ownNamespace) && fcKnows(known, fcFmt(c, "%s.%s", ownNamespace, t->baseName))) return matches;
+    if (!strchr(t->baseName, '.') && fcTrInEnclosing(c, t, known) != NULL) return matches;   /* (a namespace around the code has it: that one) */
     for (i = 0; i < t->namespaces->count; i++) {
         const char* cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
         if (fcKnows(known, cand) && !fcListHasStr(matches, cand)) fcListAdd(c, matches, (void*)cand);

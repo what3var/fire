@@ -19,7 +19,7 @@ namespace Geo {
         Point lambda<int> make = n => new Point(n)
         Point lambda<int> makeTyped = (int n) => new Point(n)
         string lambda<Side> side = s => "" + s
-        string lambda<Side> sideTyped = (Geo.Side s) => "" + s   // (the enum with its full name: a relative enum name of a declaration is not checked at run time yet)
+        string lambda<Side> sideTyped = (Side s) => "" + s
         string lambda<Circle> circle = c => "c" + c.r
         string lambda<Circle> circleTyped = (Circle c) => "c" + c.r
         static string Apply(string lambda<Point> f, any x) { return f(x) }

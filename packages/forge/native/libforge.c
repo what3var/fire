@@ -354,6 +354,7 @@ void fcDecodeText(const uint8_t* b, size_t n, FcU16* out);   /* the same for byt
 #define FC_CATCH(ctx) (ctx)->tryTop = fcTry_.prev; } else { (ctx)->tryTop = fcTry_.prev;
 #define FC_END_TRY } } while (0)
 _Noreturn void fcRethrow(FcCtx* c);
+extern void (*fcFatal)(const char* what, const char* detail);   /* (util.c; forge serve) */
 _Noreturn void fcThrow(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* message);
 _Noreturn void fcThrowF(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* fmt, ...);
 
@@ -1059,7 +1060,11 @@ void fcDecodeText(const uint8_t* b, size_t n, FcU16* out) {
 }
 
 /* ---- exceptions ---- */
+/* fcFatal: set by a process that must not end with a signal (forge serve) - an exception without a handler or the end of the memory ends it there, with a
+ * message and an exit code; NULL: abort() as always (a core to look at) */
+void (*fcFatal)(const char* what, const char* detail);
 void fcRethrow(FcCtx* c) {
+    if (!c->tryTop && fcFatal) fcFatal("an exception without a handler", c->err.message ? c->err.message : "?");
     if (!c->tryTop) { fprintf(stderr, "forge-c: an exception without a handler: %s\n", c->err.message ? c->err.message : "?"); abort(); }
     longjmp(c->tryTop->jb, 1);
 }
@@ -3918,7 +3923,7 @@ typedef struct FcCatchClause { int source; int line; FcTypeRef* typeRef; const c
 typedef struct { FcStmt h; FcBlockStmt* tryBlock; FcList* catches; FcBlockStmt* finallyBlock; bool isSyncSection; } FcTryStmt;
 typedef struct FcAttributeDecl { int line; const char* name; FcList* args; FcList* argTexts; } FcAttributeDecl;
 typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; } FcFieldDecl;
-typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; } FcTypeConstraint;
+typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; } FcTypeConstraint;   /* namespaces: where it stands (`is of IB`) */
 typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGroup;
 typedef struct FcTypeParam { const char* name; FcList* constraintGroups; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
@@ -5825,6 +5830,13 @@ static const char* ParseTypeAnnotationName(FcParser* p) {
     return name;
 }
 
+/* DottedNameLength: the tokens of `Name` or `Geo.Deep.Name` from here (an identifier and `.identifier`s) - `new Geo.Side[n]` is an array as `new Side[n]` is */
+static int DottedNameLength(FcParser* p) {
+    int n = 1;
+    while (PeekAt(p, n)->type == TT_Dot && PeekAt(p, n + 1)->type == TT_Identifier) n += 2;
+    return n;
+}
+
 static bool DefinedAhead(FcParser* p, int offset);
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray);
 
@@ -7106,7 +7118,7 @@ static FcList* ParseOptionalTypeParamNames(FcParser* p) {
 static FcTypeConstraint* ParseOneTypeConstraint(FcParser* p) {
     FcTypeConstraint* tc = (FcTypeConstraint*)fcAlloc(p->ctx, sizeof *tc);
     if (!MatchWord(p, "is")) Error(p, "Expected 'is' in a where condition", Peek(p));
-    if (MatchWord(p, "of")) { tc->kind = TCK_IsOf; tc->name = ParseTypeAnnotationName(p); return tc; }
+    if (MatchWord(p, "of")) { tc->kind = TCK_IsOf; tc->name = ParseTypeAnnotationName(p); tc->namespaces = CurrentNamespaces(p); return tc; }
     if (Match(p, TT_In)) {
         FcToken* tok = Expect(p, TT_StringLiteral, "Expected a unit name (as a string) after 'is in'");
         tc->kind = TCK_IsIn; tc->name = tok->stringValue;
@@ -8471,7 +8483,7 @@ static FcExpr* ParsePrimary(FcParser* p) {
             FcTypeRef* classRef;
             int i;
             Advance(p);
-            if (IsTypeKeyword(Peek(p)->type) || (Check(p, TT_Identifier) && PeekAt(p, 1)->type == TT_LBracket)) {
+            if (IsTypeKeyword(Peek(p)->type) || (Check(p, TT_Identifier) && PeekAt(p, DottedNameLength(p))->type == TT_LBracket)) {
                 const char* elementTypeName;
                 FcTypeRef* elementType;
                 FcList* sizeExprs;
@@ -8853,19 +8865,30 @@ static const char* fcTrRequiredUnit(const FcTypeRef* t) { return t->unit == NULL
 FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ? t->typeArgs->count : 0; }
 
 /* TypeRef.ResolveBaseName */
-static const char* fcTrResolveBaseName(FcCtx* c, const FcTypeRef* t, FcKnown known) {
-    int i;
-    if (fcStartsWith(t->baseName, "global.")) return t->baseName + 7;
-    if (t->namespaces && t->namespaces->own && !strchr(t->baseName, '.')) {
-        const char* cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[0], t->baseName);
+/* (from the inside out: the own namespace and the namespaces around it - `Side` in `Geo.Deep` is `Geo.Deep.Side`, then `Geo.Side` -, the name as
+ * written, then the #usings; a dotted name (`Deep.Inner`) as written first) */
+static const char* fcTrInEnclosing(FcCtx* c, const FcTypeRef* t, FcKnown known) {
+    const char* ns;
+    const char* dot;
+    if (!(t->namespaces && t->namespaces->own)) return NULL;
+    for (ns = (const char*)t->namespaces->items[0]; ns && ns[0]; ns = (dot = strrchr(ns, '.')) != NULL ? fcStrN(c, ns, (size_t)(dot - ns)) : NULL) {
+        const char* cand = fcFmt(c, "%s.%s", ns, t->baseName);
         if (fcKnows(known, cand)) return cand;
     }
+    return NULL;
+}
+static const char* fcTrResolveBaseName(FcCtx* c, const FcTypeRef* t, FcKnown known) {
+    int i;
+    const char* cand;
+    if (fcStartsWith(t->baseName, "global.")) return t->baseName + 7;
+    if (!strchr(t->baseName, '.') && (cand = fcTrInEnclosing(c, t, known)) != NULL) return cand;
     if (fcKnows(known, t->baseName)) return t->baseName;
     if (t->namespaces)
         for (i = 0; i < t->namespaces->count; i++) {
-            const char* cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
+            cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
             if (fcKnows(known, cand)) return cand;
         }
+    if ((cand = fcTrInEnclosing(c, t, known)) != NULL) return cand;
     return t->baseName;
 }
 
@@ -8875,6 +8898,7 @@ static FcList* fcTrAmbiguousCandidates(FcCtx* c, const FcTypeRef* t, FcKnown kno
     int i;
     if (t->namespaces == NULL || t->namespaces->count < 2 || fcKnows(known, t->baseName)) return matches;
     if (ownNamespace != NULL && streq0((const char*)t->namespaces->items[0], ownNamespace) && fcKnows(known, fcFmt(c, "%s.%s", ownNamespace, t->baseName))) return matches;
+    if (!strchr(t->baseName, '.') && fcTrInEnclosing(c, t, known) != NULL) return matches;   /* (a namespace around the code has it: that one) */
     for (i = 0; i < t->namespaces->count; i++) {
         const char* cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
         if (fcKnows(known, cand) && !fcListHasStr(matches, cand)) fcListAdd(c, matches, (void*)cand);
@@ -9418,7 +9442,6 @@ static bool kClassOrInterfaceOrException(void* self, const char* n) {
     return streq0(n, "Exception") || fcDictHas(&r->classes, n) || fcDictHas(&r->interfaces, n);
 }
 static bool kClassOrInterface(void* self, const char* n) { FcResolver* r = (FcResolver*)self; return fcDictHas(&r->classes, n) || fcDictHas(&r->interfaces, n); }
-static bool kKnownClassOrInterface(void* self, const char* n) { FcResolver* r = (FcResolver*)self; return IsKnownClassName(r, n) || fcDictHas(&r->interfaces, n); }
 static bool kKnownTypeName(void* self, const char* n) {
     FcResolver* r = (FcResolver*)self;
     return streq0(n, "Exception") || fcDictHas(&r->classes, n) || fcDictHas(&r->interfaces, n) || fcDictHas(&r->enums, n);
@@ -10336,6 +10359,13 @@ static bool fcUnitsCompatible(FcCtx* c, const char* a, const char* b) {
     return fcUnitCompatible(&ua, &ub);
 }
 
+/* ConstraintTypeName: the type of `where T is of IB` where the condition stands (TypeRef.ResolveBaseName) */
+static const char* ConstraintTypeName(FcResolver* r, const FcTypeConstraint* tc) {
+    FcTypeRef ref;
+    memset(&ref, 0, sizeof ref);
+    ref.baseName = tc->name; ref.bitWidth = FC_NULL_INT; ref.namespaces = tc->namespaces;
+    return fcTrResolveBaseName(R_, &ref, K(r, kKnownTypeName));
+}
 static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne) {
     FcList* typeParams = targetClass->typeParams;
     int tpCount = typeParams ? typeParams->count : 0;
@@ -10353,6 +10383,8 @@ static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne
     for (i = 0; i < tpCount; i++) {
         FcTypeParam* tp = (FcTypeParam*)typeParams->items[i];
         const char* arg = (const char*)typeArgs->items[i];
+        /* (the argument and the condition by their full names - `new Pick<C>()` and `where T is of IB` in a namespace, as `Geo.C`, `Geo.IB`) */
+        const char* argName = ne->classRef->typeArgs && i < ne->classRef->typeArgs->count ? PtcResolvedName(r, (const FcTypeRef*)ne->classRef->typeArgs->items[i]) : arg;
         bool satisfied = false;
         if (tp->constraintGroups->count == 0) continue;
         for (g = 0; g < tp->constraintGroups->count && !satisfied; g++) {
@@ -10360,7 +10392,7 @@ static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne
             bool all = true;
             for (k = 0; k < group->constraints->count && all; k++) {
                 FcTypeConstraint* tc = (FcTypeConstraint*)group->constraints->items[k];
-                all = tc->kind == TCK_IsOf ? TypeNameSatisfiesIsOf(r, arg, tc->name) : fcUnitsCompatible(R_, arg, tc->name);
+                all = tc->kind == TCK_IsOf ? TypeNameSatisfiesIsOf(r, argName, ConstraintTypeName(r, tc)) : fcUnitsCompatible(R_, arg, tc->name);
             }
             satisfied = all;
         }
@@ -10391,6 +10423,13 @@ static bool IsEnumTypeName(FcResolver* r, const char* name) {
     return ns && ns[0] && fcDictHas(&r->enums, fcFmt(R_, "%s.%s", ns, name));
 }
 
+/* IsEnumTypeRef: a declared type that names an enum where it stands - the own namespace, the name as written, the #usings (TypeRef.ResolveBaseName
+ * over all type names, as a class or an interface is found) */
+static bool IsEnumTypeRef(FcResolver* r, const FcTypeRef* tr) {
+    if (tr->typeArgs && tr->typeArgs->count > 0) return false;
+    return fcDictHas(&r->enums, fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName))) || IsEnumTypeName(r, tr->baseName);
+}
+
 static bool fcIsPrimitiveTypeName(const char* n) {
     static const char* const names[] = { "bool", "int", "float", "char", "string", "class", "undefined", "lambda", "any", "word" };
     size_t i;
@@ -10414,8 +10453,8 @@ static void ValidateTypeName(FcResolver* r, FcTypeRef* tr, int line) {
     }
     if (fcIsPrimitiveTypeName(tr->baseName)) return;
     if (fcDictHas(&r->currentTypeParamNames, tr->baseName)) return;
-    if (IsEnumTypeName(r, tr->baseName)) return;
-    CheckAmbiguous(r, tr, line, K(r, kKnownClassOrInterface), NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL));
+    CheckAmbiguous(r, tr, line, K(r, kKnownTypeName), NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL));
+    if (IsEnumTypeRef(r, tr)) return;
     if (!IsKnownClassName(r, ResolveTypeRef(r, tr)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, tr))) RERR(line, "Unknown type '%s'", tr->baseName);
     if (tr->typeArgs && tr->typeArgs->count > 0) ValidateTypeArgs(r, tr, tr->typeArgs, line);
 }
@@ -10480,7 +10519,7 @@ static void CheckDefinedObjectField(FcResolver* r, FcClassDecl* cd, FcFieldDecl*
 }
 static bool HasNoZero(FcResolver* r, FcTypeRef* type, int arrayRanks) {
     return type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && arrayRanks == 0 && fcDeclaredKindOf(type) == 0
-        && !streq0(type->baseName, "string") && !IsEnumTypeName(r, type->baseName);
+        && !streq0(type->baseName, "string") && !IsEnumTypeRef(r, type);
 }
 static void ValidateTypeRef(FcResolver* r, FcTypeRef* type, int line) {
     ValidateTypeName(r, type, line);
@@ -12932,13 +12971,26 @@ static bool IsRawType(const FcTypeRef* type) {
         && ((streq0(type->baseName, "int") && type->bitWidth == 8 && type->isUnsigned) || streq0(type->baseName, "word"));
 }
 
+/* WrittenTypeName: the name of a declared type where it stands - the own namespace before a global name of any kind, the #usings after it, over the
+ * classes, the interfaces and the enums at once (TypeRef.ResolveBaseName), so that `Side` in `namespace Geo` is the enum `Geo.Side` as its full
+ * name is; a type argument or a type parameter in scope keeps its name */
+static bool kTcTypeOrEnum(void* self, const char* n) { FcTC* t = (FcTC*)self; return tcKnown(t, n) || fcDictHas(&t->enumNames, n); }
+static const char* WrittenTypeName(FcTC* t, const FcTypeRef* type, FcDict* map) {
+    FcKnown kn;
+    const char* resolved;
+    if (type->namespaces == NULL || type->namespaces->count == 0 || (type->typeArgs && type->typeArgs->count > 0) || (map && fcDictHas(map, type->baseName))
+        || TypeParamRef(t, type->baseName) != NULL) return type->baseName;
+    kn.fn = kTcTypeOrEnum; kn.self = t;
+    resolved = fcTrResolveBaseName(TC_, type, kn);
+    return kTcTypeOrEnum(t, resolved) ? resolved : type->baseName;
+}
 static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDict* map) {
     const FcST* result;
     bool substituted;
     int i, ranks;
     if (type == NULL || fcTrIsInferred(type)) return NULL;
     if (type->pointerDepth > 0) return ST_DYNAMIC;
-    result = streq0(type->baseName, "lambda") ? DeclaredLambda(t, type->lambdaSignature, map) : FromName(t, type->baseName, map);
+    result = streq0(type->baseName, "lambda") ? DeclaredLambda(t, type->lambdaSignature, map) : FromName(t, WrittenTypeName(t, type, map), map);
     if (result->kind == STK_Dynamic && !result->declaredAny && result->typeParam == NULL && type->namespaces && type->namespaces->count > 0) {
         const char* resolved = NameOf(t, type);
         if (!streq0(resolved, type->baseName) && tcKnown(t, resolved)) result = stClassOf(TC_, resolved, NULL);
@@ -19367,6 +19419,20 @@ static bool fcKnownClass(void* self, const char* n) { return fcDictHas(((FcComp*
 static bool fcKnownInterface(void* self, const char* n) { return fcDictHas(((FcComp*)self)->sh->refParams->interfaceNames, n); }
 static FcKnown fcKnownOf(FcComp* cm, bool (*fn)(void*, const char*)) { FcKnown k; k.fn = fn; k.self = cm; return k; }
 
+/* A type name resolved where it stands (the own namespace, the name as written, the #usings: TypeRef.ResolveBaseName) over the classes, the
+ * interfaces and the enums at once - a relative name (`Side`, `IB` in `namespace Geo`) means the type its full name means, whatever kind it is */
+static bool fcKnownEnumExact(void* self, const char* n) { return fcDictHas(((FcComp*)self)->sh->enumTypes, n); }
+static bool fcKnownAnyType(void* self, const char* n) { return fcKnownEnumExact(self, n) || (((FcComp*)self)->sh->knownClassNames != NULL && fcKnownClassOrInterface(self, n)); }
+static const char* ResolveAnyTypeName(FcComp* cm, const FcTypeRef* tr) {
+    FcKnown known = fcKnownOf(cm, fcKnownAnyType);
+    return tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
+}
+/* EnumOfTypeRef: the enum a declared type names (`Side`, `Geo.Side`, `global.Geo.Side`), NULL for every other type */
+static FcEnumType* EnumOfTypeRef(FcComp* cm, const FcTypeRef* tr) {
+    if (tr == NULL || tr->pointerDepth != 0 || tr->arrayRank != 0 || tr->lambdaSignature != NULL || (tr->typeArgs && tr->typeArgs->count > 0) || fcTrIsInferred(tr)) return NULL;
+    return (FcEnumType*)fcDictGet(cm->sh->enumTypes, ResolveAnyTypeName(cm, tr));
+}
+
 static int fcTypeParamIndex(FcList* tps, const char* name) {
     int i;
     if (!tps) return -1;
@@ -19383,9 +19449,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
 static const char* DeclaredTypeOf(FcComp* cm, const FcTypeRef* type, FcRtClass* owner) {
     const char* text = MapSpec(cm, DeclaredTypeOfCore(cm, type, owner));
     FcEnumType* declaredEnum;
-    if (text == NULL && type && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && !fcTrIsInferred(type)
-        && (fcDictHas(cm->sh->refParams->enumNames, type->baseName) || fcDictHas(cm->sh->enumTypes, type->baseName))
-        && (declaredEnum = EnumTypeNamed(cm, type->baseName)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
+    if (text == NULL && (declaredEnum = EnumOfTypeRef(cm, type)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
     if (type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && fcDkOf(type, NULL) == 0) {
         if (text == NULL && streq0(type->baseName, "string")) text = fcDtOfName(CC_, "string");
         if (text != NULL) text = fcDtNonNullOf(CC_, text);
@@ -19405,7 +19469,7 @@ static FcConst* DefinedZeroOf(FcComp* cm, const FcTypeRef* type) {
     if (!(type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL)) return NULL;
     if ((kind = fcDkOf(type, NULL)) != 0) return fcDkZeroOf(CC_, kind, ZeroUnitOf(cm, type));
     if (streq0(type->baseName, "string")) return fcMakeString(CC_, "");
-    if (fcDictHas(cm->sh->refParams->enumNames, type->baseName) && (enumType = EnumTypeNamed(cm, type->baseName)) != NULL && enumType->names->count > 0)
+    if ((enumType = EnumOfTypeRef(cm, type)) != NULL && enumType->names->count > 0)
         return fcMakeEnum(CC_, *(int64_t*)enumType->values->items[0], enumType);
     return NULL;
 }
@@ -19430,7 +19494,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     } else if (streq0(type->baseName, "string")) *text = fcDtOfName(CC_, "string");
     else {
         FcEnumType* enumType;
-        if (fcDictHas(cm->sh->refParams->enumNames, type->baseName) && (enumType = EnumTypeNamed(cm, type->baseName)) != NULL)
+        if ((enumType = EnumOfTypeRef(cm, type)) != NULL)
             *text = fcFmt(CC_, "%s\x02%s", fcDtOfName(CC_, enumType->name), enumType->key);
         else if (!streq0(type->baseName, "any") && !streq0(type->baseName, "class") && !streq0(type->baseName, "var") && !streq0(type->baseName, "undefined")) {
             FcTypeRef* plain = fcTrCopy(CC_, type);
@@ -19465,6 +19529,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, type->baseName)) >= 0)
         return fcDtOfTypeParam(CC_, (FcTypeParam*)owner->decl->typeParams->items[k], k, owner->name, fcResolveForTypeParam, &rctx);
     /* (a type parameter of some other class or method - T, A, K - is no type here: a class of that name is checked like any class) */
+    if (EnumOfTypeRef(cm, type) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
     name = type->typeArgs && type->typeArgs->count > 0 ? fcResolveNewTarget(CC_, type, type->typeArgs->count, known) : fcTrResolveBaseName(CC_, type, known);
     if (!fcKnows(known, name)) return NULL;
     if (type->typeArgs && type->typeArgs->count > 0 && fcDictHas(cm->sh->knownClassNames, name)) {
@@ -19500,7 +19565,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     if (streq0(tr->baseName, "int") || streq0(tr->baseName, "float")) return tr->unit == NULL ? tr->baseName : fcFmt(CC_, "%s:%s", tr->baseName, tr->unit);
     if (streq0(tr->baseName, "bool") || streq0(tr->baseName, "char") || streq0(tr->baseName, "string")) return tr->baseName;
     if (streq0(tr->baseName, "any") || streq0(tr->baseName, "class")) return "";
-    if (fcDictHas(cm->sh->refParams->enumNames, tr->baseName)) { FcEnumType* et = EnumTypeNamed(cm, tr->baseName); return et ? et->name : ""; }
+    { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
     if (fcKnows(known, name)) return name;
@@ -19567,10 +19632,10 @@ static void EmitTypeArgs(FcComp* cm, FcNewExpr* ne) {
     }
 }
 
+/* ResolveTypeRef: the full name of a type of `is of`, `as`, a catch - a class, an interface or an enum (ResolveAnyTypeName); a generic one by its class */
 static const char* ResolveTypeRef(FcComp* cm, const FcTypeRef* tr) {
-    if (cm->sh->knownClassNames == NULL) return tr->baseName;
-    if (tr->typeArgs && tr->typeArgs->count > 0) return fcResolveNewTarget(CC_, tr, tr->typeArgs->count, fcKnownOf(cm, fcKnownClass));
-    return fcTrResolveBaseName(CC_, tr, fcKnownOf(cm, fcKnownClass));
+    if (tr->typeArgs && tr->typeArgs->count > 0) return cm->sh->knownClassNames == NULL ? tr->baseName : fcResolveNewTarget(CC_, tr, tr->typeArgs->count, fcKnownOf(cm, fcKnownClass));
+    return fcTrResolveBaseName(CC_, tr, fcKnownOf(cm, fcKnownAnyType));
 }
 static const char* ResolveCatchType(FcComp* cm, const FcTypeRef* tr) {
     const char* name = ResolveTypeRef(cm, tr);
@@ -20797,7 +20862,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
     if (streq0(t->baseName, "class")) return "k:class";
     if (streq0(t->baseName, "word")) return "k:word";
     if (streq0(t->baseName, "any")) return "";
-    if (fcDictHas(cm->sh->refParams->enumNames, t->baseName)) return "k:int";
+    if (EnumOfTypeRef(cm, t) != NULL) return "k:int";
     if (cm->sh->knownClassNames == NULL) return "";
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = t->typeArgs && t->typeArgs->count > 0 ? fcResolveNewTarget(CC_, t, t->typeArgs->count, known) : fcTrResolveBaseName(CC_, t, known);
@@ -21639,7 +21704,8 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
             FcEnumType* enumType;
-            if (tc->targetClass != NULL && (enumType = EnumTypeNamed(cm, tc->targetClass->baseName)) != NULL) {
+            if (tc->targetClass != NULL && ((enumType = EnumOfTypeRef(cm, tc->targetClass)) != NULL
+                    || (!fcKnownAnyType(cm, ResolveTypeRef(cm, tc->targetClass)) && (enumType = EnumTypeNamed(cm, tc->targetClass->baseName)) != NULL))) {
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ToEnum);
                 E_u16(cm, E_const(cm, fcMakeEnum(c, 0, enumType)));
@@ -24265,6 +24331,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
 /* ---- (native/forge/programread.c ends: native/forge/forge.c) ---- */
 
 void fbOutOfMemory(void) {
+    if (fcFatal) fcFatal("out of memory", NULL);
     fputs("forge-c: out of memory\n", stderr);
     abort();
 }
@@ -24334,9 +24401,14 @@ static const char* fcJsonString(FcJsonReader* j) {
     if (*j->p == '"') j->p++; else j->bad = true;
     return fcBufDone(j->c, &b);
 }
-static FcJson* fcJsonValue(FcJsonReader* j) {
+/* (nested deeper than FC_JSON_MAX_DEPTH: bad - a line of `[[[[...` must not take the stack, forge serve reads what any client sends) */
+#define FC_JSON_MAX_DEPTH 512
+static FcJson* fcJsonValueAt(FcJsonReader* j, int depth);
+static FcJson* fcJsonValue(FcJsonReader* j) { return fcJsonValueAt(j, 0); }
+static FcJson* fcJsonValueAt(FcJsonReader* j, int depth) {
     FcJson* v = (FcJson*)fcAlloc(j->c, sizeof *v);
     fcJsonWs(j);
+    if ((*j->p == '{' || *j->p == '[') && depth >= FC_JSON_MAX_DEPTH) { j->bad = true; v->kind = FJ_NULL; return v; }
     if (*j->p == '{') {
         v->kind = FJ_OBJ; v->keys = fcListNew(j->c); v->items = fcListNew(j->c);
         j->p++;
@@ -24350,7 +24422,7 @@ static FcJson* fcJsonValue(FcJsonReader* j) {
             if (*j->p != ':') { j->bad = true; break; }
             j->p++;
             fcListAdd(j->c, v->keys, (void*)key);
-            fcListAdd(j->c, v->items, fcJsonValue(j));
+            fcListAdd(j->c, v->items, fcJsonValueAt(j, depth + 1));
             fcJsonWs(j);
             if (*j->p == ',') { j->p++; continue; }
             if (*j->p == '}') { j->p++; break; }
@@ -24362,7 +24434,7 @@ static FcJson* fcJsonValue(FcJsonReader* j) {
         fcJsonWs(j);
         if (*j->p == ']') { j->p++; return v; }
         while (!j->bad) {
-            fcListAdd(j->c, v->items, fcJsonValue(j));
+            fcListAdd(j->c, v->items, fcJsonValueAt(j, depth + 1));
             fcJsonWs(j);
             if (*j->p == ',') { j->p++; continue; }
             if (*j->p == ']') { j->p++; break; }
@@ -61076,11 +61148,20 @@ typedef struct GxDecl {
     const char* title;        /* NULL: none */
     const char* import;       /* "import": the import of the package that has the class (NULL: the package's first / the project's own) */
     const FjValue* options;   /* "options": an object (NULL: none) */
+    int timeout, memory, output;   /* "limits": {"timeout": s, "memory": MB, "output": MB} - 0: the default (GENERATORS.md "Limits") */
     /* where it comes from (tools/generate.c fills these) */
     const char* package;      /* the package or project name */
     const char* dir;          /* the folder of the package or project */
     const char* projectFile;  /* a project library: its .fireproj; NULL: an installed package */
 } GxDecl;
+
+/* the limits of a generator's process (GENERATORS.md "Limits"): the defaults, and the most a declaration or FIRE_GENERATOR_* may ask for */
+#define GX_DEFAULT_TIMEOUT 60     /* s, wall clock (and the CPU) */
+#define GX_DEFAULT_MEMORY 1024    /* MB of address space (RLIMIT_AS, RLIMIT_DATA; a job object on Windows) */
+#define GX_DEFAULT_OUTPUT 64      /* MB of stdout and stderr together */
+#define GX_MOST_TIMEOUT 3600
+#define GX_MOST_MEMORY 65536
+#define GX_MOST_OUTPUT 4096
 
 static bool gxIEq(const char* a, const char* b) {
     for (;; a++, b++) {
@@ -61184,6 +61265,27 @@ static FcList* gxParseDecls(FcCtx* c, const FjValue* v, const char* where, FcLis
                     ok = false;
                 }
             }
+        }
+        {   /* "limits": whole numbers up to the most a declaration may ask for */
+            const FjValue* limits = gxProp(e, "limits");
+            static const char* const names[] = { "timeout", "memory", "output" };
+            static const int most[] = { GX_MOST_TIMEOUT, GX_MOST_MEMORY, GX_MOST_OUTPUT };
+            int* into[3];
+            into[0] = &d->timeout; into[1] = &d->memory; into[2] = &d->output;
+            if (limits && limits->kind != FJK_NULL && limits->kind != FJK_OBJECT) {
+                if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'limits' is an object ({\"timeout\": 60, \"memory\": 1024, \"output\": 64}).", at));
+                ok = false;
+            } else if (limits && limits->kind == FJK_OBJECT)
+                for (k = 0; k < 3; k++) {
+                    const FjValue* v = gxProp(limits, names[k]);
+                    double x;
+                    if (!v || v->kind == FJK_NULL) continue;
+                    x = v->kind == FJK_NUMBER && v->text[0] && strspn(v->text, "0123456789") == strlen(v->text) && strlen(v->text) < 10 ? strtod(v->text, NULL) : -1;
+                    if (x < 1 || x > most[k] || x != (double)(int)x) {
+                        if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s'limits.%s' is a whole number from 1 to %d%s.", at, names[k], most[k], k == 0 ? " (seconds)" : " (MB)"));
+                        ok = false;
+                    } else *into[k] = (int)x;
+                }
         }
         for (k = 0; k < out->count && ok; k++) {
             const GxDecl* o = (const GxDecl*)out->items[k];
@@ -76704,10 +76806,45 @@ static uint8_t* gxPatched(const GxProgram* p, const char* request, const uint8_t
     return out;
 }
 
-typedef struct GxProc { FcBuf out, err; int code; bool timedOut; bool started; } GxProc;
-static int gxTimeout(void) { const char* e = getenv("FIRE_GENERATOR_TIMEOUT"); int s = e ? atoi(e) : 0; return s > 0 ? s : 60; }
+/* ---- the limits of a generator's process (docs/spec/GENERATORS.md "Limits") ----
+ * The time (wall clock and CPU), the memory (address space), the output (stdout and stderr together): the defaults (GX_DEFAULT_*), what the declaration
+ * asks for ("limits"), FIRE_GENERATOR_TIMEOUT / _MEMORY / _OUTPUT over both (for a machine or a CI run); never more than GX_MOST_*. */
+typedef struct GxLimits { int timeout; int memory; int output; } GxLimits;
+static int gxEnvLimit(const char* name, int most) {
+    const char* e = getenv(name);
+    long v = e ? strtol(e, NULL, 10) : 0;
+    return v > 0 ? (int)(v > most ? most : v) : 0;
+}
+static GxLimits gxLimitsOf(const GxDecl* d) {
+    GxLimits l;
+    int e;
+    l.timeout = d && d->timeout > 0 ? d->timeout : GX_DEFAULT_TIMEOUT;
+    l.memory = d && d->memory > 0 ? d->memory : GX_DEFAULT_MEMORY;
+    l.output = d && d->output > 0 ? d->output : GX_DEFAULT_OUTPUT;
+    if ((e = gxEnvLimit("FIRE_GENERATOR_TIMEOUT", GX_MOST_TIMEOUT)) > 0) l.timeout = e;
+    if ((e = gxEnvLimit("FIRE_GENERATOR_MEMORY", GX_MOST_MEMORY)) > 0) l.memory = e;
+    if ((e = gxEnvLimit("FIRE_GENERATOR_OUTPUT", GX_MOST_OUTPUT)) > 0) l.output = e;
+    return l;
+}
+
+/* which limit ended the process: none, the time, the memory, the output */
+typedef enum GxHit { GX_HIT_NONE, GX_HIT_TIME, GX_HIT_MEMORY, GX_HIT_OUTPUT } GxHit;
+typedef struct GxProc { FcBuf out, err; int code; bool timedOut; bool started; GxHit hit; } GxProc;
+/* (the VM says so when it gets no memory: fire.c outOfMemory) */
+static bool gxBufHas(const FcBuf* b, const char* needle) {
+    size_t n = strlen(needle), i;
+    for (i = 0; b->p && i + n <= b->len; i++) if (memcmp(b->p + i, needle, n) == 0) return true;
+    return false;
+}
+static bool gxSaysOutOfMemory(const GxProc* r) { return gxBufHas(&r->err, "out of memory") || gxBufHas(&r->err, "Out of memory") || gxBufHas(&r->err, "OutOfMemory"); }
+/* takes what a pipe gave; false: the output is over the limit (the process is to be ended) */
+static bool gxTake(GxProc* r, int k, const char* buf, size_t n, size_t most) {
+    if (r->out.len + r->err.len + n > most) { r->hit = GX_HIT_OUTPUT; return false; }
+    fcBufPut(k == 0 ? &r->out : &r->err, buf, n);
+    return true;
+}
 #ifndef _WIN32
-static void gxSpawn(const char* exe, const char* program, const char* cwd, int seconds, GxProc* r) {
+static void gxSpawn(const char* exe, const char* program, const char* cwd, GxLimits lim, GxProc* r) {
     int outPipe[2], errPipe[2];
     pid_t pid;
     int64_t deadline;
@@ -76715,6 +76852,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
     char endWith[64];
     char* argv[4];
     char* envp[3];
+    size_t most = (size_t)lim.output * 1024 * 1024;
     memset(r, 0, sizeof *r);
     fcBufStr(&r->out, "");
     fcBufStr(&r->err, "");
@@ -76734,11 +76872,14 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
         dup2(errPipe[1], 2);
         for (fd = 3; fd < 1024; fd++) close(fd);
         if (chdir(cwd) != 0) _exit(126);
-        l.rlim_cur = l.rlim_max = (rlim_t)seconds + 1;
+        l.rlim_cur = l.rlim_max = (rlim_t)lim.timeout + 1;
         setrlimit(RLIMIT_CPU, &l);
         l.rlim_cur = l.rlim_max = 0;
         setrlimit(RLIMIT_FSIZE, &l);   /* (no file grows: a generator writes nothing but its output) */
         setrlimit(RLIMIT_CORE, &l);
+        l.rlim_cur = l.rlim_max = (rlim_t)lim.memory * 1024 * 1024;   /* (the memory: the address space and the heap) */
+        setrlimit(RLIMIT_AS, &l);
+        setrlimit(RLIMIT_DATA, &l);
 #if defined(__linux__)
         prctl(38 /* PR_SET_NO_NEW_PRIVS */, 1, 0, 0, 0);
 #if defined(SYS_unshare)
@@ -76752,7 +76893,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
     close(outPipe[1]);
     close(errPipe[1]);
     clock_gettime(CLOCK_MONOTONIC, &now);
-    deadline = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 + (int64_t)seconds * 1000;
+    deadline = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 + (int64_t)lim.timeout * 1000;
     {
         struct pollfd fds[2];
         int live = 2, status = 0;
@@ -76763,7 +76904,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
             int k, n;
             clock_gettime(CLOCK_MONOTONIC, &now);
             left = deadline - ((int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
-            if (left <= 0) { r->timedOut = true; kill(pid, SIGKILL); break; }
+            if (left <= 0) { r->timedOut = true; r->hit = GX_HIT_TIME; kill(pid, SIGKILL); break; }
             n = poll(fds, 2, (int)(left > 1000 ? 1000 : left));
             if (n < 0) { if (errno == EINTR) continue; break; }
             for (k = 0; k < 2; k++) {
@@ -76771,7 +76912,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
                 ssize_t got;
                 if (fds[k].fd < 0 || !(fds[k].revents & (POLLIN | POLLHUP | POLLERR))) continue;
                 got = read(fds[k].fd, buf, sizeof buf);
-                if (got > 0) fcBufPut(k == 0 ? &r->out : &r->err, buf, (size_t)got);
+                if (got > 0) { if (!gxTake(r, k, buf, (size_t)got, most)) { kill(pid, SIGKILL); live = 0; break; } }
                 else { close(fds[k].fd); fds[k].fd = -1; live--; }
             }
         }
@@ -76779,27 +76920,133 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
         if (fds[1].fd >= 0) close(fds[1].fd);
         while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
         r->code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+        if (r->hit == GX_HIT_NONE && WIFSIGNALED(status) && WTERMSIG(status) == SIGXCPU) { r->hit = GX_HIT_TIME; r->timedOut = true; }
+        if (r->hit == GX_HIT_NONE && r->code != 0 && gxSaysOutOfMemory(r)) r->hit = GX_HIT_MEMORY;
     }
 }
 #else
-static void gxSpawn(const char* exe, const char* program, const char* cwd, int seconds, GxProc* r) {
-    /* (Windows: the process without the limits of POSIX - the program is checked when it is compiled, the VM runs with --sandbox) */
+/* Windows: the process in a job object - its memory (JOB_OBJECT_LIMIT_PROCESS_MEMORY), one process (no child of its own), killed when the job's handle
+ * closes (forge ends: the generator ends too), the CPU time; the wall clock and the output as on POSIX (the pipes read here, the process ended at the limit). */
+static void gxSpawn(const char* exe, const char* program, const char* cwd, GxLimits lim, GxProc* r) {
     FcCtx t;
-    NbRunResult run;
-    (void)seconds;
+    FcBuf line = {0};
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    SECURITY_ATTRIBUTES sa;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
+    HANDLE outRead = NULL, outWrite = NULL, errRead = NULL, errWrite = NULL, job = NULL, nul;
+    char env[512];
+    const char* root = getenv("SystemRoot");
+    size_t at = 0, most = (size_t)lim.output * 1024 * 1024;
+    ULONGLONG deadline;
+    DWORD code = 1;
+    bool running = true;
     memset(r, 0, sizeof *r);
     fcBufStr(&r->out, "");
     fcBufStr(&r->err, "");
+    r->code = -1;
     fcCtxInit(&t);
-    run = nbRun(exe, fcFmt(&t, "--sandbox \"%s\"", program), cwd);
-    r->started = true;
-    r->code = run.ok ? 0 : 1;
-    if (run.text) fcBufPut(&r->out, run.text, run.len);
-    free(run.text);
+    memset(&sa, 0, sizeof sa);
+    sa.nLength = sizeof sa;
+    sa.bInheritHandle = TRUE;
+    if (!CreatePipe(&outRead, &outWrite, &sa, 0)) { fcCtxFree(&t); return; }
+    if (!CreatePipe(&errRead, &errWrite, &sa, 0)) { CloseHandle(outRead); CloseHandle(outWrite); fcCtxFree(&t); return; }
+    SetHandleInformation(outRead, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(errRead, HANDLE_FLAG_INHERIT, 0);
+    nul = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = nul;
+    si.hStdOutput = outWrite;
+    si.hStdError = errWrite;
+    /* the environment: as on POSIX, and SystemRoot (without it a process of Windows cannot start some of its own libraries) */
+    at += (size_t)snprintf(env + at, sizeof env - at, "FIRE_END_WITH_PARENT=%ld", gxPid()) + 1;
+    at += (size_t)snprintf(env + at, sizeof env - at, "FIRE_GENERATOR=1") + 1;
+    if (root && strlen(root) < 300) at += (size_t)snprintf(env + at, sizeof env - at, "SystemRoot=%s", root) + 1;
+    env[at] = 0;
+    fcBufStr(&line, "");
+    fwQuoteArg(&line, exe);
+    fcBufStr(&line, " --sandbox ");
+    fwQuoteArg(&line, program);
+    job = CreateJobObjectA(NULL, NULL);
+    if (job) {
+        memset(&info, 0, sizeof info);
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION | JOB_OBJECT_LIMIT_PROCESS_TIME;
+        info.BasicLimitInformation.ActiveProcessLimit = 1;
+        info.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart = (LONGLONG)(lim.timeout + 1) * 10000000LL;
+        info.ProcessMemoryLimit = (SIZE_T)lim.memory * 1024 * 1024;
+        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info)) { CloseHandle(job); job = NULL; }
+    }
+    if (!job || !CreateProcessA(exe, line.p, NULL, NULL, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, env, cwd, &si, &pi)) {
+        if (job) CloseHandle(job);
+        CloseHandle(outRead); CloseHandle(outWrite); CloseHandle(errRead); CloseHandle(errWrite);
+        if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+        fcBufFree(&line);
+        fcCtxFree(&t);
+        return;
+    }
+    if (!AssignProcessToJobObject(job, pi.hProcess)) { TerminateProcess(pi.hProcess, 1); running = false; }
+    else ResumeThread(pi.hThread);
+    r->started = running;
+    CloseHandle(outWrite);
+    CloseHandle(errWrite);
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    deadline = GetTickCount64() + (ULONGLONG)lim.timeout * 1000;
+    for (;;) {
+        HANDLE pipes[2];
+        int k;
+        bool any = false, open = false;
+        pipes[0] = outRead; pipes[1] = errRead;
+        for (k = 0; k < 2; k++) {
+            DWORD avail = 0, got = 0;
+            char buf[65536];
+            if (!pipes[k]) continue;
+            if (!PeekNamedPipe(pipes[k], NULL, 0, NULL, &avail, NULL)) { CloseHandle(pipes[k]); if (k == 0) outRead = NULL; else errRead = NULL; continue; }
+            open = true;
+            if (avail == 0) continue;
+            if (ReadFile(pipes[k], buf, avail < sizeof buf ? avail : (DWORD)sizeof buf, &got, NULL) && got > 0) {
+                any = true;
+                if (!gxTake(r, k, buf, got, most)) { TerminateJobObject(job, 1); open = false; break; }
+            }
+        }
+        if (r->hit == GX_HIT_OUTPUT || !open) break;
+        if (GetTickCount64() >= deadline) { r->timedOut = true; r->hit = GX_HIT_TIME; TerminateJobObject(job, 1); break; }
+        if (!any) Sleep(5);
+    }
+    if (outRead) CloseHandle(outRead);
+    if (errRead) CloseHandle(errRead);
+    WaitForSingleObject(pi.hProcess, 5000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    r->code = (int)code;
+    if (r->hit == GX_HIT_NONE && code != 0) {
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION acc;
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION used;
+        if (QueryInformationJobObject(job, JobObjectExtendedLimitInformation, &used, sizeof used, NULL) && used.PeakProcessMemoryUsed + 4 * 1024 * 1024 >= (SIZE_T)lim.memory * 1024 * 1024)
+            r->hit = GX_HIT_MEMORY;
+        else if (gxSaysOutOfMemory(r)) r->hit = GX_HIT_MEMORY;
+        else if (QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &acc, sizeof acc, NULL) && acc.TotalUserTime.QuadPart >= (LONGLONG)lim.timeout * 10000000LL) {
+            r->hit = GX_HIT_TIME; r->timedOut = true;
+        }
+    }
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    CloseHandle(job);   /* (KILL_ON_JOB_CLOSE: whatever is left of it ends) */
+    fcBufFree(&line);
     fcCtxFree(&t);
 }
 #endif
 
+/* the diagnostic of a limit the generator hit - with its name, the limit, and how to raise it */
+static const char* gxLimitText(FcCtx* c, const char* generator, const GxProc* p, GxLimits lim) {
+    switch (p->hit) {
+        case GX_HIT_TIME: return fcFmt(c, "the generator %s did not end within %d s - the limit 'limits.timeout' of its declaration or FIRE_GENERATOR_TIMEOUT", generator, lim.timeout);
+        case GX_HIT_MEMORY: return fcFmt(c, "the generator %s needed more than %d MB of memory - the limit 'limits.memory' of its declaration or FIRE_GENERATOR_MEMORY", generator, lim.memory);
+        case GX_HIT_OUTPUT: return fcFmt(c, "the generator %s wrote more than %d MB of output - the limit 'limits.output' of its declaration or FIRE_GENERATOR_OUTPUT", generator, lim.output);
+        default: return "";
+    }
+}
 /* the result as the cache keeps it */
 static void gxResultWrite(FcCtx* c, const char* file, const GxResult* r) {
     FcBuf b = {0};
@@ -76852,7 +77099,7 @@ static bool gxResultRead(FcCtx* c, const char* file, GxResult* r) {
 }
 static int gxHexValue(int ch) { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1; }
 /* what the program wrote: the lines with the mark, the result between them; the rest is the generator's own output (its log) */
-static void gxParseOutput(FcCtx* c, const char* mark, const GxProc* p, GxResult* r) {
+static void gxParseOutput(FcCtx* c, const char* mark, const GxProc* p, GxResult* r, GxLimits lim) {
     const char* out = p->out.p ? p->out.p : "";
     size_t n = p->out.len, at = 0, markLen = strlen(mark);
     const char* endMark = fcFmt(c, "\n%s end", mark);
@@ -76898,8 +77145,8 @@ static void gxParseOutput(FcCtx* c, const char* mark, const GxProc* p, GxResult*
         at = end + 1;
     }
     r->log = fcBufDone(c, &log);
-    if (!ended) {
-        const char* why = p->timedOut ? fcFmt(c, "the generator did not end within %d s (FIRE_GENERATOR_TIMEOUT)", gxTimeout())
+    if (!ended || p->hit != GX_HIT_NONE) {
+        const char* why = p->hit != GX_HIT_NONE ? gxLimitText(c, r->generator, p, lim)
                         : !p->started ? "the VM could not be started"
                         : fcFmt(c, "the generator ended without a result (exit code %d)%s%.*s", p->code, p->err.len ? ": " : "", (int)(p->err.len > 2000 ? 2000 : p->err.len), p->err.p ? p->err.p : "");
         while (*why && why[strlen(why) - 1] == '\n') why = fcStrN(c, why, strlen(why) - 1);
@@ -76953,6 +77200,7 @@ static void gxExecute(FcCtx* c, const GxDecl* d, const char* path, const uint8_t
         uint8_t* bytes;
         size_t len = 0;
         GxProc proc;
+        GxLimits lim;
         fcBufStr(&log, "");
         vm = nvLocate(c, 64, 64, &log, &vmError);
         fcBufFree(&log);
@@ -76965,11 +77213,12 @@ static void gxExecute(FcCtx* c, const GxDecl* d, const char* path, const uint8_t
         nbMkdirs(c, run);
         nbWriteBytes(c, nbCombine(c, run, "program.fbc"), bytes, len);
         free(bytes);
-        gxSpawn(vm, "program.fbc", run, gxTimeout(), &proc);
+        lim = gxLimitsOf(d);
+        gxSpawn(vm, "program.fbc", run, lim, &proc);
         nbDeleteTree(c, run);
-        gxParseOutput(c, mark, &proc, r);
+        gxParseOutput(c, mark, &proc, r, lim);
         gxSortDiags(r);
-        if (!proc.timedOut && proc.started) gxResultWrite(c, resultFile, r);
+        if (proc.hit == GX_HIT_NONE && proc.started) gxResultWrite(c, resultFile, r);   /* (a limit hit is not kept: another limit may let it through) */
         fcBufFree(&proc.out);
         fcBufFree(&proc.err);
     }
@@ -81586,12 +81835,59 @@ static void svLog(SvServer* S, const char* fmt, ...) {
     fflush(S->log);
 }
 
+/* ---- the end that is not a request's (docs/spec/FORGE_SERVE.md "Fehler"): what no request can be answered for any more - the memory is gone, an
+ * exception without a handler, a fault, the client's end of stdout closed - ends the server with one line on stderr and the exit code 70; never abort()
+ * or a signal. A request that fails is answered (`params`, `internal`) and the server goes on. */
+#define SV_EXIT_FATAL 70
+static FILE* svFatalLog;
+static void svFatal(const char* what, const char* detail) {
+    fprintf(stderr, "forge serve: fatal: %s%s%s - the server ends\n", what, detail ? ": " : "", detail ? detail : "");
+    fflush(stderr);
+    if (svFatalLog) { fprintf(svFatalLog, "fatal: %s%s%s\n", what, detail ? ": " : "", detail ? detail : ""); fflush(svFatalLog); }
+#ifdef _WIN32
+    ExitProcess(SV_EXIT_FATAL);
+#else
+    _exit(SV_EXIT_FATAL);
+#endif
+}
+#ifdef _WIN32
+static LONG WINAPI svFault(EXCEPTION_POINTERS* e) {
+    char text[96];
+    snprintf(text, sizeof text, "exception 0x%08lX", e && e->ExceptionRecord ? (unsigned long)e->ExceptionRecord->ExceptionCode : 0UL);
+    svFatal("a fault in the server", text);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+static void svFatalSignals(void) { SetUnhandledExceptionFilter(svFault); SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); }
+#else
+#include <signal.h>
+static void svFault(int sig) {
+    /* (only what a signal handler may call: write, _exit) */
+    static const char head[] = "forge serve: fatal: a fault in the server (signal ";
+    static const char tail[] = ") - the server ends\n";
+    char num[8];
+    int n = 0, v = sig;
+    do { num[n++] = (char)('0' + v % 10); v /= 10; } while (v && n < 7);
+    if (write(2, head, sizeof head - 1) < 0) { }
+    while (n) if (write(2, &num[--n], 1) < 0) { }
+    if (write(2, tail, sizeof tail - 1) < 0) { }
+    _exit(SV_EXIT_FATAL);
+}
+static void svFatalSignals(void) {
+    static const int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT };
+    size_t i;
+    signal(SIGPIPE, SIG_IGN);   /* (a closed stdout is the write's error below, not a signal) */
+    for (i = 0; i < sizeof sigs / sizeof sigs[0]; i++) signal(sigs[i], svFault);
+}
+#endif
+
 static void svSend(SvServer* S, FcBuf* line) {
+    bool ok;
     svLock(&S->outMu);
-    fwrite(line->p, 1, line->len, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+    ok = fwrite(line->p, 1, line->len, stdout) == line->len;
+    ok = fputc('\n', stdout) != EOF && ok;
+    ok = fflush(stdout) == 0 && ok;
     svUnlock(&S->outMu);
+    if (!ok) svFatal("the answers cannot be written (stdout is closed)", strerror(errno));
 }
 
 static void svLangInit(SvLang* L, SvServer* S) {
@@ -82119,7 +82415,8 @@ static void svCapabilities(FcBuf* b) {
 }
 
 /* serve_nav.c, serve_markup.c */
-static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcBuf* b);
+static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcJson* params, FcBuf* b);
+static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
 
@@ -82156,7 +82453,7 @@ static void svTestsCollect(FcCtx* c, FcList* stmts, FcBuf* b, bool* first) {
         }
     }
 }
-static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b) {
+static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     const char* path = params ? svJStr(params, "path") : NULL;
     const char* text = params ? svJStr(params, "text") : NULL;
     const char* name;
@@ -82164,7 +82461,7 @@ static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b) {
     FcU16 src = {0};
     bool first = true;
     (void)S;
-    if (!path) fcThrow(S->lang.tmp, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    if (!path) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
     name = strrchr(path, '/');
     name = name ? name + 1 : path;
     fcBufStr(b, "{\"tests\":[");
@@ -82308,6 +82605,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     int64_t started = svNowMs();
     int i, k;
     FcList* volatile texts = NULL;   /* (a project of the client: the texts it sent, by path) */
+    FcList* volatile failed = NULL;  /* (the sources their generator failed on) */
     if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
     fcCtxInit(c);
     paths = fcListNew(c);
@@ -82329,9 +82627,30 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             PjWorkspace* w = pjWorkspaceOpen(c, file);
             PjLoaded* l = pjSelectProject(w, name);
             PjPlan* plan = pjPlanCreate(w, l, true);
+            PjPlan* named;
             SvProject* p = (SvProject*)calloc(1, sizeof *p);
             projectName = l->project->name;
-            for (i = 0; i < plan->errors->count; i++) fcListAdd(c, errors, plan->errors->items[i]);
+            /* (the sources as the project names them, without generating: a source its generator fails on is not in the plan - it is listed with the
+             * diagnostics of its generator below, not as a problem of the plan) */
+            pjPlanNoGenerate = true;
+            named = pjPlanCreate(w, l, true);
+            pjPlanNoGenerate = false;
+            failed = fcListNew(c);
+            for (i = 0; i < named->sources->count; i++) {
+                const PjSource* s = (const PjSource*)named->sources->items[i];
+                bool there = false;
+                for (k = 0; k < plan->sources->count && !there; k++) there = svSamePath(((const PjSource*)plan->sources->items[k])->path, s->path);
+                if (!there && pjIsMarkupFile(s->path)) fcListAdd(c, failed, (void*)s->path);
+            }
+            for (i = 0; i < plan->errors->count; i++) {
+                const char* e = (const char*)plan->errors->items[i];
+                bool ofFailed = false;
+                for (k = 0; k < failed->count && !ofFailed; k++) {
+                    const char* name = pjFileName((const char*)failed->items[k]);
+                    ofFailed = strncmp(e, name, strlen(name)) == 0 && e[strlen(name)] == ':';
+                }
+                if (!ofFailed) fcListAdd(c, errors, (void*)e);
+            }
             p->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
             p->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
             p->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
@@ -82342,7 +82661,12 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 p->files[p->nfiles].path = svDup(s->path);
                 p->files[p->nfiles].text = svTextFromFc8(s->text);
                 p->nfiles++;
-                fcListAdd(c, paths, (void*)s->path);
+            }
+            for (i = 0; i < named->sources->count; i++) {   /* (in the order of the project, the failed ones among them) */
+                const char* path = ((const PjSource*)named->sources->items[i])->path;
+                bool keep = fcListHasStr(failed, path);
+                for (k = 0; k < plan->sources->count && !keep; k++) keep = svSamePath(((const PjSource*)plan->sources->items[k])->path, path);
+                if (keep) fcListAdd(c, paths, (void*)path);
             }
             p->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
             for (i = 0; i < plan->libraries->count; i++) {
@@ -82368,7 +82692,13 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             }
             temp = p;
         } FC_CATCH(c) {
-            if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) { gxUnlock(); fcRethrow(c); }
+            pjPlanNoGenerate = false;
+            if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) {
+                const char* why = fcStr(mc, c->err.message ? c->err.message : "internal");
+                gxUnlock();
+                fcCtxFree(c);
+                fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, why);
+            }
             problem = c->err.message;
         } FC_END_TRY;
         gxUnlock();
@@ -82469,21 +82799,38 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
         fcCtxFree(&mc);
         return true;
     }
-    if (svJNum(msg, "id", &num)) id = (int64_t)num;
+    /* (an `id` is a whole number >= 0; any other is answered with `"id":null` and the request is not run) */
+    if (fcJsonGet(msg, "id") && fcJsonGet(msg, "id")->kind != FJ_NULL) {
+        if (!svJNum(msg, "id", &num) || !(num >= 0 && num <= 9007199254740991.0) || num != (double)(int64_t)num) {
+            FcBuf b = {0};
+            fcBufStr(&b, "{\"id\":null,\"error\":{\"code\":\"params\",\"message\":\"id\"}}");
+            svSend(S, &b);
+            fcBufFree(&b);
+            fcCtxFree(&mc);
+            return true;
+        }
+        id = (int64_t)num;
+    }
     method = svJStr(msg, "method");
     params = fcJsonGet(msg, "params");
     if (!method) { if (id >= 0) svReplyError(S, id, "method", "no method"); fcCtxFree(&mc); return true; }
+    if (params && params->kind != FJ_OBJ && params->kind != FJ_NULL) { if (id >= 0) svReplyError(S, id, "params", "params"); fcCtxFree(&mc); return true; }
+    if (params && params->kind == FJ_NULL) params = NULL;
     if (m->cancelled && id >= 0) { svReplyError(S, id, "cancelled", "cancelled"); fcCtxFree(&mc); return true; }
     if (S->shutdown && strcmp(method, "exit") != 0) { if (id >= 0) svReplyError(S, id, "method", "shut down"); fcCtxFree(&mc); return true; }
     S->lang.tmp = svNewCtx();
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
+        static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
+            "folding", "inactive", "markupCompletion", "generate", "tests", NULL };
+        int w;
+        for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "{\"server\":\"forge-c\",\"protocol\":1,\"capabilities\":");
             svCapabilities(&b);
             fcBufChar(&b, '}');
-            if (params && svJNum(params, "debounce", &num)) S->debounce = (int)num;
+            if (params && svJNum(params, "debounce", &num)) S->debounce = num >= 0 && num <= 600000 ? (int)num : num > 600000 ? 600000 : 0;
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "shutdown") == 0) {
@@ -82636,12 +82983,28 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                    || strcmp(method, "markupCompletion") == 0) {
             SvDoc* d = svFindDoc(S, path);
             FcBuf b = {0};
-            int offset = params && svJNum(params, "offset", &num) ? (int)num : 0;
+            FcJson* at = params ? fcJsonGet(params, "offset") : NULL;
+            int offset = 0;
             if (!d) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "document");
+            /* (an offset is a whole number in the text: 0 ... its length in UTF-16 units; none: 0) */
+            if (at && at->kind != FJ_NULL) {
+                if (at->kind != FJ_NUM || !(at->n >= 0 && at->n <= (double)d->text->len) || at->n != (double)(int)at->n) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+                offset = (int)at->n;
+            }
             fcBufStr(&b, "");
             if (strcmp(method, "completion") == 0) svCompletionResult(S, d, offset, &b);
             else if (strcmp(method, "markupCompletion") == 0) svMarkupCompletion(S, d, offset, &b);
-            else svNavRequest(S, d, method, offset, &b);
+            else {
+                if (strcmp(method, "inactive") == 0) {   /* (its symbols checked first: a bad `symbols`, `defines` or `target` is `params`) */
+                    FcCtx probe;
+                    bool fine;
+                    fcCtxInit(&probe);
+                    fine = svInactiveSymbols(&probe, params, probe.symbols);
+                    fcCtxFree(&probe);
+                    if (!fine) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
+                }
+                svNavRequest(S, d, method, offset, params, &b);
+            }
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "checkProject") == 0 || strcmp(method, "generate") == 0) {
@@ -82653,12 +83016,13 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
         } else if (strcmp(method, "tests") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "");
-            svTestsResult(S, params, &b);
+            svTestsResult(S, params, &b, &mc);
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "preludeSource") == 0) {
             FcBuf b = {0};
-            svPreludeSourceResult(S, params ? svJStr(params, "name") : NULL, &b);
+            if (!params || !svJStr(params, "name")) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+            svPreludeSourceResult(S, svJStr(params, "name"), &b);
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else {
@@ -82694,6 +83058,9 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
     }
     gxSetFolders(S->preludePath, S->storeRoot);   /* (the generators of packages: tools/generate.c) */
     gxQuiet = true;
+    svFatalLog = S->log;
+    fcFatal = svFatal;
+    svFatalSignals();
     svMutexInit(&S->mu);
     svMutexInit(&S->outMu);
     svCondInit(&S->workCond);
@@ -83173,22 +83540,54 @@ static void svFolding(SvIndex* x, FcBuf* b) {
     fcBufChar(b, ']');
 }
 
-/* "inactive": the lines that #if/#elif/#else leave out of a VM run on this machine (the symbols of fcSymbolsForHost and the #define/#undef of the file
- * above them), as runs [{"start","end"}] (lines from 1; the directives themselves are not part of a run) - a code editor greys them. An #if the
- * preprocessor cannot read ends the answer there (the runs before it). */
+/* "inactive": the lines that #if/#elif/#else leave out (the #define/#undef of the file above them count), as runs [{"start","end"}] (lines from 1;
+ * the directives themselves are not part of a run) - a code editor greys them. The symbols: those of a VM run on this machine (fcSymbolsForHost), or of
+ * `target` (a native target, as a build for it: its symbols, `native`, the word, the widths - pjLink), or exactly `symbols`; `defines` (the project's)
+ * on top. An #if the preprocessor cannot read ends the answer there (the runs before it). A `target` that is not known is `params`. */
+static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols) {
+    FcJson* list = params ? fcJsonGet(params, "symbols") : NULL;
+    FcJson* defines = params ? fcJsonGet(params, "defines") : NULL;
+    const char* target = params ? svJStr(params, "target") : NULL;
+    int i;
+    if ((list && list->kind != FJ_ARR && list->kind != FJ_NULL) || (defines && defines->kind != FJ_ARR && defines->kind != FJ_NULL)
+        || (params && fcJsonGet(params, "target") && fcJsonGet(params, "target")->kind != FJ_NULL && !target)) return false;
+    if (list && list->kind == FJ_ARR) {
+        for (i = 0; i < list->items->count; i++) {
+            FcJson* v = (FcJson*)list->items->items[i];
+            if (v->kind != FJ_STR) return false;
+            if (v->s[0]) fcSymbolsAdd(t, symbols, v->s);
+        }
+    } else if (target) {
+        const FgTarget* g = fgTargetNamed(target);
+        if (!g) return false;
+        for (i = 0; i < g->symbolCount; i++) fcSymbolsAdd(t, symbols, g->symbols[i]);
+        fcSymbolsAdd(t, symbols, "native");
+        if (g->floatWidth == 32) fcSymbolsAdd(t, symbols, "float32");
+        if (g->intWidth == 32) fcSymbolsAdd(t, symbols, "int32");
+        if (g->intWidth == 16) fcSymbolsAdd(t, symbols, "int16");
+        fcSymbolsAdd(t, symbols, fcFmt(t, "word%d", g->wordWidth));
+    } else fcSymbolsForHost(t, symbols);
+    if (defines && defines->kind == FJ_ARR)
+        for (i = 0; i < defines->items->count; i++) {
+            FcJson* v = (FcJson*)defines->items->items[i];
+            if (v->kind != FJ_STR) return false;
+            if (v->s[0]) fcSymbolsAdd(t, symbols, v->s);
+        }
+    return true;
+}
 static void svInactiveEmit(FcBuf* b, int* n, int from, int to) {
     if (to < from) return;
     if ((*n)++) fcBufChar(b, ',');
     fcBufFmt(b, "{\"start\":%d,\"end\":%d}", from, to);
 }
-static void svInactive(SvIndex* x, FcBuf* b) {
+static bool svInactive(SvIndex* x, FcJson* params, FcBuf* b) {
     FcCtx t;
     FcCondState cond = {0};
     int line, n = 0, runStart = 0;
     fcCtxInit(&t);
+    if (!svInactiveSymbols(&t, params, t.symbols)) { fcCtxFree(&t); return false; }
     fcBufChar(b, '[');
     FC_TRY(&t) {
-        fcSymbolsForHost(&t, t.symbols);
         for (line = 1; line <= x->nLines; line++) {
             int s = x->lineStarts[line - 1], e = line < x->nLines ? x->lineStarts[line] : x->srcLen;
             FcSlice text, arg;
@@ -83208,9 +83607,10 @@ static void svInactive(SvIndex* x, FcBuf* b) {
     fcBufChar(b, ']');
     free(cond.frames);
     fcCtxFree(&t);
+    return true;
 }
 
-static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcBuf* b) {
+static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcJson* params, FcBuf* b) {
     SvIndex* x = svDocIndex(S, d);
     FcCtx* t = S->lang.tmp;
     if (strcmp(method, "hover") == 0) {
@@ -83235,7 +83635,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
     } else if (strcmp(method, "references") == 0) svReferences(S, d, x, offset, b);
     else if (strcmp(method, "symbols") == 0) svSymbols(S, x, b);
     else if (strcmp(method, "folding") == 0) svFolding(x, b);
-    else if (strcmp(method, "inactive") == 0) svInactive(x, b);
+    else if (strcmp(method, "inactive") == 0) { if (!svInactive(x, params, b)) fcBufStr(b, "[]"); }
     else fcBufStr(b, "null");
     (void)t;
 }

@@ -422,8 +422,12 @@ kopiert denselben Ordner), die Generatoren von Packages nach E8 ([GENERATORS.md]
 ein Generator, der hängt oder abstürzt, forge und serve nicht mitnimmt -, Ergebnisse nach dem Hash der Eingabe in `obj/generated/`, Fehler als Diagnosen
 mit Datei und Zeile der Eingabe; Build, `#include`, Ressourcen, serve), `forge generate`, in serve `checkProject` (alle Dateien eines Projekts in einer
 Anfrage) und `generate`. ember und forge lesen und prüfen `generators` und `spark` mit denselben Meldungen. Geprüft mit `forge conformance ide`
-(`tests/ide`, 7 Fälle). Offen: die Zeilen nach einem `#include` zählen die eingefügten mit (wie bei jedem `#include`); die Sandbox unter Windows ohne die
-Grenzen des Prozesses.
+(`tests/ide`, 8 Fälle). Dazu (29.11.2026): Grenzen eines Generators für Zeit, Speicher (`RLIMIT_AS`/`RLIMIT_DATA`) und Ausgabe, einstellbar je Deklaration
+(`limits`) und über `FIRE_GENERATOR_TIMEOUT`/`_MEMORY`/`_OUTPUT`, eine getroffene Grenze ist eine Diagnose mit dem Namen des Generators; unter Windows
+ein Job-Objekt (Speicher, ein Prozess, Ende mit forge, CPU-Zeit) mit Zeit- und Ausgabegrenze (unter Wine geprüft: Zeit und Ausgabe greifen, Wine
+setzt Speicher und Prozesszahl eines Jobs nicht durch). `forge serve` beendet keine Anfrage mehr (`params`/`internal`), ein fataler Zustand endet mit
+Meldung und Code 70 (tests/ide/serve-errors). Offen: die Zeilen nach einem `#include` zählen die eingefügten mit (wie bei jedem `#include`); Netz und
+Dateien unter Windows nur durch Übersetzen und `--sandbox` gesperrt.
 
 **Das C#-spark benutzt die neuen Wege** (29.11.2026, vor dem Stillstand seiner Funktionen; [spark.md](tools/spark.md#live-errors)): die Fehlerliste der
 nicht offenen Dateien kommt aus **einem** `checkProject` je Projekt (ein Projekt einer Solution über die Solution; ohne die Fähigkeit wie bisher `diagnose`
@@ -432,8 +436,9 @@ Eingabe eines Package-Generators als Text, nicht als Skript); ein Generator, der
 (`lights.fsm: line 3: ...`) - spark macht daraus die Fehler dieser Datei und Zeile. Die grauen `#if`-Zweige kommen für die VM auf dieser Maschine aus
 `inactive` (mit jeder Prüfung), für eine andere Konfiguration (Ziel, Defines des Projekts) bleibt die eigene Regel, weil `inactive` keine Symbole
 annimmt. Die Dialoge für neue Dateien, Projekte und Solutions lesen `forge templates --json` und machen mit `forge new --json` (fire.Project, wenn forge
-fehlt). Geprüft mit `FIRE_TESTS_ONLY=editorchecks`, `serve`, `projects`. Offen in serve: eine Quelle, an der ihr Generator scheitert, fehlt in den
-`files` von `checkProject` (nur das Problem des Plans, ohne Zeile, die Datei nur mit Namen); `inactive` für andere Symbole (ein Parameter `symbols`).
+fehlt). Geprüft mit `FIRE_TESTS_ONLY=editorchecks`, `serve`, `projects`. In serve seitdem erledigt: eine Quelle, an der ihr Generator scheitert, steht in
+den `files` von `checkProject` (voller Pfad, Diagnosen mit Zeile und Spalte); `inactive` nimmt `target`, `defines` und `symbols`. Offen: `checkProject`
+läuft auf dem Hauptfaden (eine Vervollständigung wartet, solange ein großes Projekt geprüft wird); die Zeilen nach einem `#include`.
 
 ### Phase F1 - Editor (Meilenstein **F-M1: man kann fire in spark-fire schreiben**)
 

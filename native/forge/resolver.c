@@ -440,7 +440,6 @@ static bool kClassOrInterfaceOrException(void* self, const char* n) {
     return streq0(n, "Exception") || fcDictHas(&r->classes, n) || fcDictHas(&r->interfaces, n);
 }
 static bool kClassOrInterface(void* self, const char* n) { FcResolver* r = (FcResolver*)self; return fcDictHas(&r->classes, n) || fcDictHas(&r->interfaces, n); }
-static bool kKnownClassOrInterface(void* self, const char* n) { FcResolver* r = (FcResolver*)self; return IsKnownClassName(r, n) || fcDictHas(&r->interfaces, n); }
 static bool kKnownTypeName(void* self, const char* n) {
     FcResolver* r = (FcResolver*)self;
     return streq0(n, "Exception") || fcDictHas(&r->classes, n) || fcDictHas(&r->interfaces, n) || fcDictHas(&r->enums, n);
@@ -1358,6 +1357,13 @@ static bool fcUnitsCompatible(FcCtx* c, const char* a, const char* b) {
     return fcUnitCompatible(&ua, &ub);
 }
 
+/* ConstraintTypeName: the type of `where T is of IB` where the condition stands (TypeRef.ResolveBaseName) */
+static const char* ConstraintTypeName(FcResolver* r, const FcTypeConstraint* tc) {
+    FcTypeRef ref;
+    memset(&ref, 0, sizeof ref);
+    ref.baseName = tc->name; ref.bitWidth = FC_NULL_INT; ref.namespaces = tc->namespaces;
+    return fcTrResolveBaseName(R_, &ref, K(r, kKnownTypeName));
+}
 static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne) {
     FcList* typeParams = targetClass->typeParams;
     int tpCount = typeParams ? typeParams->count : 0;
@@ -1375,6 +1381,8 @@ static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne
     for (i = 0; i < tpCount; i++) {
         FcTypeParam* tp = (FcTypeParam*)typeParams->items[i];
         const char* arg = (const char*)typeArgs->items[i];
+        /* (the argument and the condition by their full names - `new Pick<C>()` and `where T is of IB` in a namespace, as `Geo.C`, `Geo.IB`) */
+        const char* argName = ne->classRef->typeArgs && i < ne->classRef->typeArgs->count ? PtcResolvedName(r, (const FcTypeRef*)ne->classRef->typeArgs->items[i]) : arg;
         bool satisfied = false;
         if (tp->constraintGroups->count == 0) continue;
         for (g = 0; g < tp->constraintGroups->count && !satisfied; g++) {
@@ -1382,7 +1390,7 @@ static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne
             bool all = true;
             for (k = 0; k < group->constraints->count && all; k++) {
                 FcTypeConstraint* tc = (FcTypeConstraint*)group->constraints->items[k];
-                all = tc->kind == TCK_IsOf ? TypeNameSatisfiesIsOf(r, arg, tc->name) : fcUnitsCompatible(R_, arg, tc->name);
+                all = tc->kind == TCK_IsOf ? TypeNameSatisfiesIsOf(r, argName, ConstraintTypeName(r, tc)) : fcUnitsCompatible(R_, arg, tc->name);
             }
             satisfied = all;
         }
@@ -1413,6 +1421,13 @@ static bool IsEnumTypeName(FcResolver* r, const char* name) {
     return ns && ns[0] && fcDictHas(&r->enums, fcFmt(R_, "%s.%s", ns, name));
 }
 
+/* IsEnumTypeRef: a declared type that names an enum where it stands - the own namespace, the name as written, the #usings (TypeRef.ResolveBaseName
+ * over all type names, as a class or an interface is found) */
+static bool IsEnumTypeRef(FcResolver* r, const FcTypeRef* tr) {
+    if (tr->typeArgs && tr->typeArgs->count > 0) return false;
+    return fcDictHas(&r->enums, fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName))) || IsEnumTypeName(r, tr->baseName);
+}
+
 static bool fcIsPrimitiveTypeName(const char* n) {
     static const char* const names[] = { "bool", "int", "float", "char", "string", "class", "undefined", "lambda", "any", "word" };
     size_t i;
@@ -1436,8 +1451,8 @@ static void ValidateTypeName(FcResolver* r, FcTypeRef* tr, int line) {
     }
     if (fcIsPrimitiveTypeName(tr->baseName)) return;
     if (fcDictHas(&r->currentTypeParamNames, tr->baseName)) return;
-    if (IsEnumTypeName(r, tr->baseName)) return;
-    CheckAmbiguous(r, tr, line, K(r, kKnownClassOrInterface), NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL));
+    CheckAmbiguous(r, tr, line, K(r, kKnownTypeName), NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL));
+    if (IsEnumTypeRef(r, tr)) return;
     if (!IsKnownClassName(r, ResolveTypeRef(r, tr)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, tr))) RERR(line, "Unknown type '%s'", tr->baseName);
     if (tr->typeArgs && tr->typeArgs->count > 0) ValidateTypeArgs(r, tr, tr->typeArgs, line);
 }
@@ -1502,7 +1517,7 @@ static void CheckDefinedObjectField(FcResolver* r, FcClassDecl* cd, FcFieldDecl*
 }
 static bool HasNoZero(FcResolver* r, FcTypeRef* type, int arrayRanks) {
     return type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && arrayRanks == 0 && fcDeclaredKindOf(type) == 0
-        && !streq0(type->baseName, "string") && !IsEnumTypeName(r, type->baseName);
+        && !streq0(type->baseName, "string") && !IsEnumTypeRef(r, type);
 }
 static void ValidateTypeRef(FcResolver* r, FcTypeRef* type, int line) {
     ValidateTypeName(r, type, line);

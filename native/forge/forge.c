@@ -71,6 +71,7 @@ static FILE* feProcessStderr(void) { return stderr; }
 #include "programread.c"   /* ProgramFile.Read (`dump <program.fbc>`, Phase D 4) */
 
 void fbOutOfMemory(void) {
+    if (fcFatal) fcFatal("out of memory", NULL);
     fputs("forge-c: out of memory\n", stderr);
     abort();
 }

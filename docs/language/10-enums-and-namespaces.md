@@ -165,9 +165,13 @@ print(new Geo.Deep.Inner() is of Geo.Deep.Inner)
   (`new Shape(...)`, `Shape s`) as well as for static members and enum values (`Shape.Describe()`, `Kind.Circle` in a class of `Geo`; in
   `Geo.Deep` also the names of `Geo`). A local variable or a member of the object always wins: `Kind.Circle` with a variable `Kind` in scope is a
   member of the variable, also when `Kind` is a global enum or class.
-- Namespaces can be nested, also written with a dot: `namespace Geo.Sub { ... }`.
-- A name is looked up from the inside out (as in C#): local variables, the members of the object (a field `count` hides a global `count` inside the class), the namespace the code is written in, the
-  global names, then the `#using` namespaces. A class of the own namespace hides a global class of the same name - `new TimeoutException(...)`
+- A short type name means exactly what its full name means, whatever kind of type it is and wherever it is written: in a declaration (a variable, a
+  field, a parameter, a return value, an array, a type argument, a lambda type), `new`, `is of`, a cast (`x!IShape`, `n!Kind`), `catch`, a `where`
+  condition (`where T is of IShape`), `Type.Of<Shape>()`, an attribute and an overload. `Kind k` inside `Geo` is checked at run time like
+  `Geo.Kind k` (see "Declarations with an enum are checked"), and `x is of IShape` there is `x is of Geo.IShape`.
+- Namespaces can be nested, also written with a dot: `namespace Geo.Sub { ... }`. Code in `Geo.Sub` sees the types of `Geo` by their short names too.
+- A name is looked up from the inside out (as in C#): local variables, the members of the object (a field `count` hides a global `count` inside the class), the namespace the code is written in
+  and the namespaces around it, the global names, then the `#using` namespaces - for classes, interfaces and enums alike. A class of the own namespace hides a global class of the same name - `new TimeoutException(...)`
   inside `namespace Net` is `Net.TimeoutException`. `global.Name` is the hidden global class (`class Port : global.Device`, `global.Helper.Tag()`); a base class with the
   class's own name (`class Port : Port`) is always the other one.
 - The same namespace can be opened several times, also in different files; the contents are merged.
@@ -187,7 +191,7 @@ print(s is of Shape)
 print(Geo.Shape.Describe())         // static members and enum values keep the full name
 ```
 
-- `#using` applies to type names: declarations, `new`, `is of`, `catch`, base classes.
+- `#using` applies to type names of every kind (classes, interfaces, enums): declarations, `new`, `is of`, casts, `catch`, `where` conditions, base classes.
 - Static members and enum values are still written with the full name (`Geo.Shape.Describe()`, `Geo.Kind.Circle`) - except inside the namespace itself.
 - If two `#using` namespaces contain the same name, the short name is ambiguous (`E4062`); write the full name.
 - `#using` applies to the file in which it stands.

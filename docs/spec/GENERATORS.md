@@ -48,6 +48,7 @@ In der Projektdatei einer Bibliothek (`.fireproj`) und, beim Packen übernommen,
 | `title` | | für Listen |
 | `import` | | der Import des Packages, der die Klasse hat (Standard: der erste des Packages, bei einem Projekt sein eigener); muss einer des Packages sein |
 | `options` | | ein Objekt aus Texten, Zahlen und true/false - der Generator bekommt sie als Texte (`ctx.Option(name, otherwise)`) |
+| `limits` | | die Grenzen des Prozesses (siehe "Grenzen"): `{"timeout": s, "memory": MB, "output": MB}`, ganze Zahlen ab 1, höchstens 3600 s, 65536 MB, 4096 MB |
 
 Die eingebauten Generatoren (`.fxml`, `.biscuit`, `.fdata`, Modelle `.gltf`/`.glb`/`.fblocks`/`.fmesh`) gehen vor; ein Package kann sie nicht ersetzen.
 Ein Programmprojekt hat keine Generatoren (eine Meldung). Geprüft wird beim Laden des Projekts (die Probleme des Projekts, der Build scheitert daran),
@@ -103,13 +104,13 @@ fire --sandbox program.fbc        Umgebung: nur FIRE_END_WITH_PARENT=<pid von fo
 * Ausgabe (stdout): `<marke> diag <severity> <line> <column> <message>` je Diagnose, dann `<marke> result` und der Text (bzw. `<marke> hex` und die Bytes
   hexadezimal) oder `<marke> failed`, dann `<marke> end`. Was der Generator selbst druckt, ist sein Log (`forge generate --json`: `log`). Die Marke ist je
   Lauf neu (aus Schlüssel, pid, Zähler, Zeit).
-* Endet der Prozess ohne `end` (Absturz, Fehler der Runtime: die Fehlerausgabe ist die Meldung), nach dem Zeitlimit (`FIRE_GENERATOR_TIMEOUT`, Standard 60 s,
-  dann `SIGKILL`) oder startet er nicht, ist das ein Fehler der Eingabe an Zeile 0.
+* Endet der Prozess ohne `end` (Absturz, Fehler der Runtime: die Fehlerausgabe ist die Meldung), an einer seiner Grenzen (Zeit, Speicher, Ausgabe -
+  siehe "Grenzen") oder startet er nicht, ist das ein Fehler der Eingabe an Zeile 0.
 * Eine Ausnahme im Generator fängt `GeneratorHost.Run`: `GeneratorException` mit ihrer Zeile und Spalte, jede andere als "the generator failed: ...".
 
 Das **Ergebnis** (ok, die Diagnosen nach Zeile und Spalte, die Bytes) kommt nach dem Hash von Programm, Anfrage (ohne Marke) und Eingabe in
 `obj/generated/<hash>.gen` des Projekts der Datei (der nächste Ordner mit einer `.fireproj` darüber), ohne Projekt in `results/` des Caches. Ein zweiter
-Build, ein Undo zurück, serve nach spark: kein Prozess. Ein Lauf, der in das Zeitlimit lief, wird nicht gemerkt.
+Build, ein Undo zurück, serve nach spark: kein Prozess. Ein Lauf, der an eine Grenze stieß, wird nicht gemerkt (mit einer anderen Grenze geht er vielleicht durch).
 
 ### Warum ein Prozess und nicht libfirevm in forge
 
@@ -129,10 +130,25 @@ Ein Generator darf rechnen, sonst nichts (ROADMAP_IDE: kein Netz, keine Dateien 
    geladen; das Programm kann es nicht abschalten (eine Option der Befehlszeile, keine Umgebungsvariable).
 3. **Der Prozess** (POSIX): leere Umgebung, ein leerer Ordner, keine Datei, die wachsen darf (`RLIMIT_FSIZE` 0), kein Core, `RLIMIT_CPU` (Zeitlimit + 1 s),
    eine Uhr von außen; unter Linux `PR_SET_NO_NEW_PRIVS` und ein eigener Netz-Namensraum ohne Schnittstellen (`unshare(CLONE_NEWUSER|CLONE_NEWNET)`, wo der
-   Kernel es ohne Rechte erlaubt; sonst bleibt es bei 1 und 2). Unter Windows startet forge `fire --sandbox` über `nbRun`, ohne die Grenzen von POSIX.
+   Kernel es ohne Rechte erlaubt; sonst bleibt es bei 1 und 2), dazu die Grenzen unten (`RLIMIT_AS`, `RLIMIT_DATA`). Unter **Windows** läuft der Prozess in
+   einem **Job-Objekt**: Speicher (`JOB_OBJECT_LIMIT_PROCESS_MEMORY`), genau ein Prozess (`ACTIVE_PROCESS` 1: kein Kind), beendet, wenn forge endet
+   (`KILL_ON_JOB_CLOSE`), die CPU-Zeit, kein Fehlerfenster; die Umgebung nur mit `SystemRoot`; Uhr und Ausgabe wie unter POSIX.
 
 Was bleibt: Rechenzeit und Speicher bis zu den Grenzen, und was die Prelude ohne Natives eines Packages kann (`Environment.Get` einer leeren Umgebung,
 `print`).
+
+### Grenzen
+
+| Grenze | Standard | Deklaration | Umgebung | was geschieht |
+|---|---|---|---|---|
+| Zeit (Uhr; die CPU-Zeit eine Sekunde mehr) | 60 s | `limits.timeout` | `FIRE_GENERATOR_TIMEOUT` | der Prozess wird beendet: "the generator X (pkg) did not end within N s - ..." |
+| Speicher (Adressraum) | 1024 MB | `limits.memory` | `FIRE_GENERATOR_MEMORY` | die VM bekommt keinen Speicher mehr: "the generator X (pkg) needed more than N MB of memory - ..." |
+| Ausgabe (stdout und stderr zusammen) | 64 MB | `limits.output` | `FIRE_GENERATOR_OUTPUT` | der Prozess wird beendet: "the generator X (pkg) wrote more than N MB of output - ..." |
+
+Die Deklaration eines Generators (in seinem Package oder seiner Bibliothek) setzt seine Grenzen, wenn er mehr braucht (ein großer Konverter) oder weniger
+haben soll; eine Variable der Umgebung gilt darüber für alle Generatoren (eine Maschine, ein CI-Lauf, ein Projekt, dessen Build sie setzt); nie mehr als
+3600 s, 65536 MB, 4096 MB (eine Variable mit mehr wird darauf gekürzt, eine Deklaration mit mehr ist ein Fehler). Eine getroffene Grenze ist eine Diagnose der Eingabe mit dem Namen des Generators, der
+Grenze und wie man sie ändert (geprüft: tests/ide/generator-sandbox).
 
 ## Wo die Generatoren laufen
 
@@ -160,5 +176,5 @@ die Vorlagen des Packages, serve: `diagnose` mit `#include`, `generate`), `gener
 
 * Ein Generator Dritter bekommt nur seine Datei; mehrere Eingaben (eine Datei, die eine andere liest) bräuchten einen Kontext mit erlaubten Dateien.
 * Die Zeilen nach einem `#include` zählen die eingefügten mit (wie bei jedem `#include`, auch von `.fire` und `.fxml`); eine Zuordnung der Zeilen fehlt.
-* Windows: der Lauf ohne Zeitlimit und Grenzen des Prozesses (nur 1 und 2 der Sandbox); macOS ungeprüft.
+* Windows: Netz und Dateien sind nur durch 1 und 2 der Sandbox gesperrt (ein AppContainer fehlt); macOS ungeprüft.
 * Seccomp (Systemaufrufe) unter Linux statt des Netz-Namensraums, der in Containern oft nicht erlaubt ist.

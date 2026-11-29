@@ -262,7 +262,8 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
             FcEnumType* enumType;
-            if (tc->targetClass != NULL && (enumType = EnumTypeNamed(cm, tc->targetClass->baseName)) != NULL) {
+            if (tc->targetClass != NULL && ((enumType = EnumOfTypeRef(cm, tc->targetClass)) != NULL
+                    || (!fcKnownAnyType(cm, ResolveTypeRef(cm, tc->targetClass)) && (enumType = EnumTypeNamed(cm, tc->targetClass->baseName)) != NULL))) {
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ToEnum);
                 E_u16(cm, E_const(cm, fcMakeEnum(c, 0, enumType)));

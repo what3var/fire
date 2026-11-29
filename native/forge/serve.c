@@ -176,12 +176,59 @@ static void svLog(SvServer* S, const char* fmt, ...) {
     fflush(S->log);
 }
 
+/* ---- the end that is not a request's (docs/spec/FORGE_SERVE.md "Fehler"): what no request can be answered for any more - the memory is gone, an
+ * exception without a handler, a fault, the client's end of stdout closed - ends the server with one line on stderr and the exit code 70; never abort()
+ * or a signal. A request that fails is answered (`params`, `internal`) and the server goes on. */
+#define SV_EXIT_FATAL 70
+static FILE* svFatalLog;
+static void svFatal(const char* what, const char* detail) {
+    fprintf(stderr, "forge serve: fatal: %s%s%s - the server ends\n", what, detail ? ": " : "", detail ? detail : "");
+    fflush(stderr);
+    if (svFatalLog) { fprintf(svFatalLog, "fatal: %s%s%s\n", what, detail ? ": " : "", detail ? detail : ""); fflush(svFatalLog); }
+#ifdef _WIN32
+    ExitProcess(SV_EXIT_FATAL);
+#else
+    _exit(SV_EXIT_FATAL);
+#endif
+}
+#ifdef _WIN32
+static LONG WINAPI svFault(EXCEPTION_POINTERS* e) {
+    char text[96];
+    snprintf(text, sizeof text, "exception 0x%08lX", e && e->ExceptionRecord ? (unsigned long)e->ExceptionRecord->ExceptionCode : 0UL);
+    svFatal("a fault in the server", text);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+static void svFatalSignals(void) { SetUnhandledExceptionFilter(svFault); SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); }
+#else
+#include <signal.h>
+static void svFault(int sig) {
+    /* (only what a signal handler may call: write, _exit) */
+    static const char head[] = "forge serve: fatal: a fault in the server (signal ";
+    static const char tail[] = ") - the server ends\n";
+    char num[8];
+    int n = 0, v = sig;
+    do { num[n++] = (char)('0' + v % 10); v /= 10; } while (v && n < 7);
+    if (write(2, head, sizeof head - 1) < 0) { }
+    while (n) if (write(2, &num[--n], 1) < 0) { }
+    if (write(2, tail, sizeof tail - 1) < 0) { }
+    _exit(SV_EXIT_FATAL);
+}
+static void svFatalSignals(void) {
+    static const int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT };
+    size_t i;
+    signal(SIGPIPE, SIG_IGN);   /* (a closed stdout is the write's error below, not a signal) */
+    for (i = 0; i < sizeof sigs / sizeof sigs[0]; i++) signal(sigs[i], svFault);
+}
+#endif
+
 static void svSend(SvServer* S, FcBuf* line) {
+    bool ok;
     svLock(&S->outMu);
-    fwrite(line->p, 1, line->len, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+    ok = fwrite(line->p, 1, line->len, stdout) == line->len;
+    ok = fputc('\n', stdout) != EOF && ok;
+    ok = fflush(stdout) == 0 && ok;
     svUnlock(&S->outMu);
+    if (!ok) svFatal("the answers cannot be written (stdout is closed)", strerror(errno));
 }
 
 static void svLangInit(SvLang* L, SvServer* S) {
@@ -709,7 +756,8 @@ static void svCapabilities(FcBuf* b) {
 }
 
 /* serve_nav.c, serve_markup.c */
-static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcBuf* b);
+static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcJson* params, FcBuf* b);
+static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
 
@@ -746,7 +794,7 @@ static void svTestsCollect(FcCtx* c, FcList* stmts, FcBuf* b, bool* first) {
         }
     }
 }
-static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b) {
+static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     const char* path = params ? svJStr(params, "path") : NULL;
     const char* text = params ? svJStr(params, "text") : NULL;
     const char* name;
@@ -754,7 +802,7 @@ static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b) {
     FcU16 src = {0};
     bool first = true;
     (void)S;
-    if (!path) fcThrow(S->lang.tmp, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    if (!path) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
     name = strrchr(path, '/');
     name = name ? name + 1 : path;
     fcBufStr(b, "{\"tests\":[");
@@ -898,6 +946,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     int64_t started = svNowMs();
     int i, k;
     FcList* volatile texts = NULL;   /* (a project of the client: the texts it sent, by path) */
+    FcList* volatile failed = NULL;  /* (the sources their generator failed on) */
     if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
     fcCtxInit(c);
     paths = fcListNew(c);
@@ -919,9 +968,30 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             PjWorkspace* w = pjWorkspaceOpen(c, file);
             PjLoaded* l = pjSelectProject(w, name);
             PjPlan* plan = pjPlanCreate(w, l, true);
+            PjPlan* named;
             SvProject* p = (SvProject*)calloc(1, sizeof *p);
             projectName = l->project->name;
-            for (i = 0; i < plan->errors->count; i++) fcListAdd(c, errors, plan->errors->items[i]);
+            /* (the sources as the project names them, without generating: a source its generator fails on is not in the plan - it is listed with the
+             * diagnostics of its generator below, not as a problem of the plan) */
+            pjPlanNoGenerate = true;
+            named = pjPlanCreate(w, l, true);
+            pjPlanNoGenerate = false;
+            failed = fcListNew(c);
+            for (i = 0; i < named->sources->count; i++) {
+                const PjSource* s = (const PjSource*)named->sources->items[i];
+                bool there = false;
+                for (k = 0; k < plan->sources->count && !there; k++) there = svSamePath(((const PjSource*)plan->sources->items[k])->path, s->path);
+                if (!there && pjIsMarkupFile(s->path)) fcListAdd(c, failed, (void*)s->path);
+            }
+            for (i = 0; i < plan->errors->count; i++) {
+                const char* e = (const char*)plan->errors->items[i];
+                bool ofFailed = false;
+                for (k = 0; k < failed->count && !ofFailed; k++) {
+                    const char* name = pjFileName((const char*)failed->items[k]);
+                    ofFailed = strncmp(e, name, strlen(name)) == 0 && e[strlen(name)] == ':';
+                }
+                if (!ofFailed) fcListAdd(c, errors, (void*)e);
+            }
             p->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
             p->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
             p->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
@@ -932,7 +1002,12 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 p->files[p->nfiles].path = svDup(s->path);
                 p->files[p->nfiles].text = svTextFromFc8(s->text);
                 p->nfiles++;
-                fcListAdd(c, paths, (void*)s->path);
+            }
+            for (i = 0; i < named->sources->count; i++) {   /* (in the order of the project, the failed ones among them) */
+                const char* path = ((const PjSource*)named->sources->items[i])->path;
+                bool keep = fcListHasStr(failed, path);
+                for (k = 0; k < plan->sources->count && !keep; k++) keep = svSamePath(((const PjSource*)plan->sources->items[k])->path, path);
+                if (keep) fcListAdd(c, paths, (void*)path);
             }
             p->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
             for (i = 0; i < plan->libraries->count; i++) {
@@ -958,7 +1033,13 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             }
             temp = p;
         } FC_CATCH(c) {
-            if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) { gxUnlock(); fcRethrow(c); }
+            pjPlanNoGenerate = false;
+            if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) {
+                const char* why = fcStr(mc, c->err.message ? c->err.message : "internal");
+                gxUnlock();
+                fcCtxFree(c);
+                fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, why);
+            }
             problem = c->err.message;
         } FC_END_TRY;
         gxUnlock();
@@ -1059,21 +1140,38 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
         fcCtxFree(&mc);
         return true;
     }
-    if (svJNum(msg, "id", &num)) id = (int64_t)num;
+    /* (an `id` is a whole number >= 0; any other is answered with `"id":null` and the request is not run) */
+    if (fcJsonGet(msg, "id") && fcJsonGet(msg, "id")->kind != FJ_NULL) {
+        if (!svJNum(msg, "id", &num) || !(num >= 0 && num <= 9007199254740991.0) || num != (double)(int64_t)num) {
+            FcBuf b = {0};
+            fcBufStr(&b, "{\"id\":null,\"error\":{\"code\":\"params\",\"message\":\"id\"}}");
+            svSend(S, &b);
+            fcBufFree(&b);
+            fcCtxFree(&mc);
+            return true;
+        }
+        id = (int64_t)num;
+    }
     method = svJStr(msg, "method");
     params = fcJsonGet(msg, "params");
     if (!method) { if (id >= 0) svReplyError(S, id, "method", "no method"); fcCtxFree(&mc); return true; }
+    if (params && params->kind != FJ_OBJ && params->kind != FJ_NULL) { if (id >= 0) svReplyError(S, id, "params", "params"); fcCtxFree(&mc); return true; }
+    if (params && params->kind == FJ_NULL) params = NULL;
     if (m->cancelled && id >= 0) { svReplyError(S, id, "cancelled", "cancelled"); fcCtxFree(&mc); return true; }
     if (S->shutdown && strcmp(method, "exit") != 0) { if (id >= 0) svReplyError(S, id, "method", "shut down"); fcCtxFree(&mc); return true; }
     S->lang.tmp = svNewCtx();
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
+        static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
+            "folding", "inactive", "markupCompletion", "generate", "tests", NULL };
+        int w;
+        for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "{\"server\":\"forge-c\",\"protocol\":1,\"capabilities\":");
             svCapabilities(&b);
             fcBufChar(&b, '}');
-            if (params && svJNum(params, "debounce", &num)) S->debounce = (int)num;
+            if (params && svJNum(params, "debounce", &num)) S->debounce = num >= 0 && num <= 600000 ? (int)num : num > 600000 ? 600000 : 0;
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "shutdown") == 0) {
@@ -1226,12 +1324,28 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                    || strcmp(method, "markupCompletion") == 0) {
             SvDoc* d = svFindDoc(S, path);
             FcBuf b = {0};
-            int offset = params && svJNum(params, "offset", &num) ? (int)num : 0;
+            FcJson* at = params ? fcJsonGet(params, "offset") : NULL;
+            int offset = 0;
             if (!d) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "document");
+            /* (an offset is a whole number in the text: 0 ... its length in UTF-16 units; none: 0) */
+            if (at && at->kind != FJ_NULL) {
+                if (at->kind != FJ_NUM || !(at->n >= 0 && at->n <= (double)d->text->len) || at->n != (double)(int)at->n) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+                offset = (int)at->n;
+            }
             fcBufStr(&b, "");
             if (strcmp(method, "completion") == 0) svCompletionResult(S, d, offset, &b);
             else if (strcmp(method, "markupCompletion") == 0) svMarkupCompletion(S, d, offset, &b);
-            else svNavRequest(S, d, method, offset, &b);
+            else {
+                if (strcmp(method, "inactive") == 0) {   /* (its symbols checked first: a bad `symbols`, `defines` or `target` is `params`) */
+                    FcCtx probe;
+                    bool fine;
+                    fcCtxInit(&probe);
+                    fine = svInactiveSymbols(&probe, params, probe.symbols);
+                    fcCtxFree(&probe);
+                    if (!fine) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
+                }
+                svNavRequest(S, d, method, offset, params, &b);
+            }
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "checkProject") == 0 || strcmp(method, "generate") == 0) {
@@ -1243,12 +1357,13 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
         } else if (strcmp(method, "tests") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "");
-            svTestsResult(S, params, &b);
+            svTestsResult(S, params, &b, &mc);
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "preludeSource") == 0) {
             FcBuf b = {0};
-            svPreludeSourceResult(S, params ? svJStr(params, "name") : NULL, &b);
+            if (!params || !svJStr(params, "name")) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+            svPreludeSourceResult(S, svJStr(params, "name"), &b);
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else {
@@ -1284,6 +1399,9 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
     }
     gxSetFolders(S->preludePath, S->storeRoot);   /* (the generators of packages: tools/generate.c) */
     gxQuiet = true;
+    svFatalLog = S->log;
+    fcFatal = svFatal;
+    svFatalSignals();
     svMutexInit(&S->mu);
     svMutexInit(&S->outMu);
     svCondInit(&S->workCond);

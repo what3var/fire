@@ -54,9 +54,14 @@ static const char* fcJsonString(FcJsonReader* j) {
     if (*j->p == '"') j->p++; else j->bad = true;
     return fcBufDone(j->c, &b);
 }
-static FcJson* fcJsonValue(FcJsonReader* j) {
+/* (nested deeper than FC_JSON_MAX_DEPTH: bad - a line of `[[[[...` must not take the stack, forge serve reads what any client sends) */
+#define FC_JSON_MAX_DEPTH 512
+static FcJson* fcJsonValueAt(FcJsonReader* j, int depth);
+static FcJson* fcJsonValue(FcJsonReader* j) { return fcJsonValueAt(j, 0); }
+static FcJson* fcJsonValueAt(FcJsonReader* j, int depth) {
     FcJson* v = (FcJson*)fcAlloc(j->c, sizeof *v);
     fcJsonWs(j);
+    if ((*j->p == '{' || *j->p == '[') && depth >= FC_JSON_MAX_DEPTH) { j->bad = true; v->kind = FJ_NULL; return v; }
     if (*j->p == '{') {
         v->kind = FJ_OBJ; v->keys = fcListNew(j->c); v->items = fcListNew(j->c);
         j->p++;
@@ -70,7 +75,7 @@ static FcJson* fcJsonValue(FcJsonReader* j) {
             if (*j->p != ':') { j->bad = true; break; }
             j->p++;
             fcListAdd(j->c, v->keys, (void*)key);
-            fcListAdd(j->c, v->items, fcJsonValue(j));
+            fcListAdd(j->c, v->items, fcJsonValueAt(j, depth + 1));
             fcJsonWs(j);
             if (*j->p == ',') { j->p++; continue; }
             if (*j->p == '}') { j->p++; break; }
@@ -82,7 +87,7 @@ static FcJson* fcJsonValue(FcJsonReader* j) {
         fcJsonWs(j);
         if (*j->p == ']') { j->p++; return v; }
         while (!j->bad) {
-            fcListAdd(j->c, v->items, fcJsonValue(j));
+            fcListAdd(j->c, v->items, fcJsonValueAt(j, depth + 1));
             fcJsonWs(j);
             if (*j->p == ',') { j->p++; continue; }
             if (*j->p == ']') { j->p++; break; }

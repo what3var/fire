@@ -1,0 +1,36 @@
+#using Colors
+namespace Colors {
+    enum Hue { Red, Green }
+    interface IPaint { string Paint() }
+}
+namespace Geo {
+    enum Side { Left, Right }
+    class Box<T> { T item }
+    namespace Deep {
+        class Inner { static Side Get() { return 3 } }
+    }
+    class Holder {
+        Side field = 1
+        static Side Ret() { return 2 }
+        static undefined Take(Hue h) { }
+        static undefined Unused() {
+            Side a = 1
+            Geo.Side full = 1
+            Hue h = 1
+            Hue hue = Side.Left
+            Side side = Colors.Hue.Red
+            var b = new Box<Side>()
+            b.item = 2
+            var list = new List<Hue>()
+            list.Add(3)
+            Take(Side.Right)
+        }
+        static undefined Run() {
+            Side ok = Side.Right
+            print(ok)
+        }
+    }
+}
+Geo.Holder.Run()
+//# modes: Release
+//# name: types: the type checker knows an enum by its short name in its namespace, in a nested one and by a #using as by its full name (TC001, TC002)

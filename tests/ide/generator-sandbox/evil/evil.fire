@@ -29,4 +29,35 @@ namespace Evil {
             return parts[10]
         }
     }
+
+    /// <summary>`*.hog`: takes memory without end (the memory limit stops it).</summary>
+    class Hog : Forge.ISourceGenerator {
+        string[] Files() { return ["*.hog"] }
+        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            var all = new List<string>()
+            string s = "0123456789abcdef"
+            while (true) { s = s + s; all.Add(s) }
+            return ""
+        }
+    }
+
+    /// <summary>`*.chatty`: prints without end (the output limit stops it).</summary>
+    class Chatty : Forge.ISourceGenerator {
+        string[] Files() { return ["*.chatty"] }
+        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            string line = "0123456789012345678901234567890123456789012345678901234567890123456789"
+            while (true) print(line)
+            return ""
+        }
+    }
+
+    /// <summary>`*.slow`: ends after a while - its declaration gives it 1 s (limits.timeout).</summary>
+    class Slow : Forge.ISourceGenerator {
+        string[] Files() { return ["*.slow"] }
+        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            int n = 0
+            while (true) { n = n + 1 }
+            return ""
+        }
+    }
 }

@@ -822,6 +822,33 @@ class Extensions {
                     }
                 }
             }
+            // "limits": the time (s), the memory and the output (MB) of the generator's process - whole numbers up to the most (native/forge/project/generators.c)
+            var limits = e.GetIgnoreCase("limits")
+            if (limits != undefined && limits.kind != JsonKind.Null) {
+                if (limits.kind != JsonKind.Object) {
+                    problems.Add(at + "'limits' is an object ({\"timeout\": 60, \"memory\": 1024, \"output\": 64}).")
+                    ok = false
+                } else {
+                    string names[] = ["timeout", "memory", "output"]
+                    int most[] = [3600, 65536, 4096]
+                    for (int k = 0; k < 3; k++) {
+                        var v = limits.GetIgnoreCase(names[k])
+                        if (v == undefined || v.kind == JsonKind.Null) { continue }
+                        int value = 0
+                        bool whole = v.kind == JsonKind.Number && v.text.Length > 0 && v.text.Length < 10
+                        if (whole) {
+                            foreach (ch in v.text) {
+                                if (ch < '0' || ch > '9') { whole = false }
+                                else { value = value * 10 + (ch!int - '0'!int) }
+                            }
+                        }
+                        if (!whole || value < 1 || value > most[k]) {
+                            problems.Add(at + "'limits." + names[k] + "' is a whole number from 1 to " + most[k] + (k == 0 ? " (seconds)." : " (MB)."))
+                            ok = false
+                        }
+                    }
+                }
+            }
             if (!ok) { continue }
             foreach (p in patterns) {
                 for (int k = 0; k < taken.Count; k++) {

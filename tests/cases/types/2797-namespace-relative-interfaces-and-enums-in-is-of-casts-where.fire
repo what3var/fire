@@ -1,0 +1,60 @@
+#import "reflection"
+#using Colors
+namespace Colors {
+    enum Hue { Red, Green }
+    flag enum Mark { a = 1, b = 2 }
+    interface IPaint { string Paint() }
+    class Brush : IPaint { string Paint() { return "brush" } }
+    class PaintException : Exception { construct(string m) : base(m) { } }
+}
+namespace Geo {
+    enum Side { Left, Right }
+    flag enum Test { x = 1, y = 2 }
+    interface IB { int B() }
+    class C : IB { int B() { return 1 } }
+    class GeoException : Exception { construct(string m) : base(m) { } }
+    class Pick<T> where T is of IB { T item }
+    class Paint<T> where T is of IPaint { T item }
+    [Test y]
+    [Mark b]
+    class Tagged { }
+    namespace Deep {
+        class Inner {
+            static string Show(any v) { Side s = v; return "deep " + s }
+            static bool IsB(any v) { return v is of IB }
+        }
+    }
+    class Holder {
+        static string Over(Side s) { return "side" }
+        static string Over(string s) { return "string" }
+        static string Over2(IB b) { return "ib" }
+        static string Over2(IPaint p) { return "paint" }
+        static undefined Run(any one, any brush) {
+            any c = new C()
+            any left = Side.Left
+            any red = Colors.Hue.Red
+            // is of: an interface, an enum - short, full, by a #using, from a nested namespace
+            print((c is of IB) + " " + (c is of Geo.IB) + " " + (brush is of IPaint) + " " + (c is of IPaint) + " " + Deep.Inner.IsB(c))
+            print((left is of Side) + " " + (left is of Geo.Side) + " " + (red is of Hue) + " " + (red is of Side))
+            // casts
+            print(brush!IPaint.Paint())
+            try { var q = c!IPaint; print("cast " + q) } catch (Exception e) { print("cast " + e.message) }
+            print(one!Side + " " + one!Hue)
+            // catch
+            try { throw new PaintException("pe") } catch (PaintException e) { print("caught " + e.message) }
+            try { throw new GeoException("ge") } catch (GeoException e) { print("caught " + e.message) }
+            // generics with a where condition, reflection, attributes, overloads
+            print(new Pick<C>().item + " " + new Paint<Brush>().item)
+            print(Type.Of<C>().Name + " " + Type.Of<Brush>().Name)
+            var t = Type.Of(new Tagged())
+            print(t.HasFlag(Test.y) + " " + t.Flags(Test.x) + " " + t.HasFlag(Colors.Mark.b))
+            print(Over(Side.Right) + " " + Over("x") + " " + Over2(new C()) + " " + Over2(new Brush()))
+            // a nested namespace sees the names of the one around it
+            try { print(Deep.Inner.Show(one)) } catch (ArgumentException e) { print("deep " + e.message) }
+            print(Deep.Inner.Show(Side.Right))
+        }
+    }
+}
+Geo.Holder.Run(1, new Colors.Brush())
+//# modes: Release
+//# name: types: interfaces and enums with their short name in a namespace (or by a #using) mean what their full name means - is of, casts, catch, where conditions, Type.Of, attributes, overloads, a nested namespace
