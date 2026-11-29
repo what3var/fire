@@ -171,6 +171,7 @@ namespace Forge {
                 if (!GeneratorContext.Matches(files, ctx.FileName)) {
                     ctx.Error(0, "the generator does not take the file '" + ctx.FileName + "' (its files: " + ", ".Join(files) + ")")
                 } else if (ctx.Output == "resource") {
+                    // (the interfaces with their full names: `is of` and a cast inside a namespace do not find its short names)
                     if (!(generator is of Forge.IResourceConverter)) { ctx.Error(0, "the generator is declared as a resource converter but is no Forge.IResourceConverter") }
                     else {
                         byte bytes[] = (generator!Forge.IResourceConverter).Convert(ctx.Path, input.Bytes(), ctx)
