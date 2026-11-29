@@ -375,6 +375,23 @@ class Font {
         return __GRPHFntIsBitmap(this.id)
     }
 
+    // The glyphs of a line of text as this font lays it out (for tests and diagnostics): "glyph@index:x,y" per glyph in visual order - the glyph id, the UTF-16 index
+    // of the character it comes from, the position in 1/64 pixel at `size` (y up, for marks); a glyph of a fallback font is written "font name/glyph@...". The
+    // options as Renderer.TextLigatures and TextKerning. "" for a bitmap font.
+    string Shape(string text, defined int size = 14, bool ligatures = true, bool kerning = true) {
+        if (this.id == 0) { return "" }
+        var flags = 0
+        if (ligatures) { flags = flags | 4 }
+        if (kerning) { flags = flags | 8 }
+        return __GRPHFntShape(this.id, size, text, flags)
+    }
+
+    // The name of the font that draws the first character of `text` in this font: the font itself, a fallback font (Fonts.SetFallback), "" when no font has it.
+    string FontFor(string text) {
+        if (this.id == 0) { return "console" }
+        return __GRPHFntFontFor(this.id, text)
+    }
+
     // Frees a font that was made with Fonts.FromBytes or Fonts.Add (the built-in fonts stay); later use of it is an error.
     undefined Release() {
         if (this.id > 0) {
@@ -426,6 +443,22 @@ class Fonts {
     static Font Console() {
         return new Font(0)
     }
+
+    // The fallback fonts: a character a TrueType font has no glyph for is drawn in the first font of the chain that has it - the fonts named here (separated
+    // by ';'; "" = the default list: Segoe UI, Noto Sans, DejaVu Sans, ..., Microsoft YaHei, PingFang SC, Noto Sans CJK SC, ..., Segoe UI Symbol, Noto Emoji, ...),
+    // then the fonts added with Add/FromBytes, then (`system`) any font of the system that has it. `enabled` false: no fallback (a missing glyph is glyph 0 of the font).
+    static undefined SetFallback(string names = "", bool system = true, bool enabled = true) {
+        __GRPHFntSetFallback(names, system, enabled)
+    }
+}
+
+// Grapheme clusters (Unicode UAX #29): what a reader sees as one character - a letter with its combining marks, a pair of surrogates, an emoji sequence with
+// joiners and modifiers, a flag, a Hangul syllable of jamo, CR LF. Text fields move the caret and delete by them.
+class Graphemes {
+    // The end of the cluster that starts at `index` (UTF-16 indices; the length at the end).
+    static defined int Next(string text, defined int index) { return __GRPHTxtCluster(text, index, true) }
+    // The start of the cluster that ends at `index` (0 at the start).
+    static defined int Previous(string text, defined int index) { return __GRPHTxtCluster(text, index, false) }
 }
 
 // The renderer draws into a framebuffer: terminal text (Print, Locate, SetColor) and graphics in PIXEL coordinates. Fills take a Brush, drawing takes a Pen.
@@ -438,6 +471,9 @@ class Renderer {
     // The drawing calls as data (http.pages replays them on a canvas of the browser): a list of JSON arrays in pixels of the framebuffer, ["u"] for a
     // call that cannot be replayed (an image, a blur). Undefined (the default): nothing is recorded.
     List Recording = undefined
+    // (the options of TrueType text, see TextHinting ... TextContrast: the flags of the C renderer - 1 hinting, 2 gamma, 4 ligatures, 8 kerning, 16 LCD, 32 BGR)
+    defined int textFlags = 15
+    defined int textContrast = 50
 
     construct(Framebuffer framebuffer) {
         this.id = __GRPHRndCreate(framebuffer.id)
@@ -455,6 +491,60 @@ class Renderer {
     bool AlphaBlending {
         get { return __GRPHRndGetAlphaBlending(this.id) }
         set { __GRPHRndSetAlphaBlending(this.id, value) }
+    }
+
+    // ---- TrueType text (the bitmap fonts are not affected) ----
+    // Light hinting (default: on): the baseline, the x-height, the cap height and horizontal stems on whole pixels - only vertically; widths and positions stay exact.
+    bool TextHinting {
+        get { return (this.textFlags & 1) != 0 }
+        set { this.SetTextFlag(1, value) }
+    }
+    // Gamma-correct anti-aliasing (default: on): the coverage is blended in linear light (over opaque pixels), with TextContrast for small sizes.
+    bool TextGamma {
+        get { return (this.textFlags & 2) != 0 }
+        set { this.SetTextFlag(2, value) }
+    }
+    // Ligatures (default: on): the features liga, clig and calt of the font ("fi", "ffl"; the ligatures of a programming font) - off for code that should show every character.
+    bool TextLigatures {
+        get { return (this.textFlags & 4) != 0 }
+        set { this.SetTextFlag(4, value) }
+    }
+    // Kerning (default: on): the pair adjustments of the font (GPOS kern, else the 'kern' table): "AV", "To".
+    bool TextKerning {
+        get { return (this.textFlags & 8) != 0 }
+        set { this.SetTextFlag(8, value) }
+    }
+    // Sub-pixel (LCD) anti-aliasing: 0 off (grey, the default), 1 RGB, 2 BGR (the order of the stripes of the screen). Only for opaque pixels of an RGBA framebuffer
+    // (translucent pixels, palettes and the GPU get grey); for a transparent or acrylic window leave it off.
+    defined int TextSubpixel {
+        get {
+            if ((this.textFlags & 16) == 0) { return 0 }
+            if ((this.textFlags & 32) != 0) { return 2 }
+            return 1
+        }
+        set {
+            var f = this.textFlags - (this.textFlags & 48)
+            if (value == 1) { f = f | 16 }
+            if (value == 2) { f = f | 48 }
+            this.textFlags = f
+            __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast)
+        }
+    }
+    // The contrast for small sizes with TextGamma, 0 to 100 (default 50): blended in linear light thin dark text gets lighter; this raises its coverage, the more the
+    // smaller the text (up to 12 px fully, from 32 px a quarter).
+    defined int TextContrast {
+        get { return this.textContrast }
+        set {
+            var c = value
+            if (c < 0) { c = 0 }
+            if (c > 100) { c = 100 }
+            this.textContrast = c
+            __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast)
+        }
+    }
+    undefined SetTextFlag(defined int bit, bool on) {
+        if (on) { this.textFlags = this.textFlags | bit } else { this.textFlags = this.textFlags - (this.textFlags & bit) }
+        __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast)
     }
 
     // Restricts drawing (fills, shapes, text, blit) to the rectangle (x, y, w, h) of the framebuffer; ResetClip lifts it (the whole framebuffer again).
@@ -616,7 +706,7 @@ class Renderer {
         if (fontId == 0) {
             return this.Logical(text.Length * __GRPHRndCellWidth(this.id))
         }
-        return this.Logical(__GRPHFntMeasure(fontId, this.TextSize(size), text))
+        return this.Logical(__GRPHFntMeasureWith(fontId, this.TextSize(size), text, this.textFlags))
     }
 
     // Height of a line of text in pixels in the font.

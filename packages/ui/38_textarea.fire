@@ -364,6 +364,20 @@ namespace UI {
             return result + piece.Substring(p)
         }
 
+        // The start of the grapheme cluster before `at` and the end of the one at `at` (a letter with its marks, a pair of surrogates, an emoji sequence: one step of the caret).
+        defined int ClusterBefore(defined int at) {
+            if (at <= 0) { return 0 }
+            var from = UI.M.Max(0, at - 64)
+            var piece = this.buffer.Sub(from, at - from)
+            return from + Graphemes.Previous(piece, piece.Length)
+        }
+        defined int ClusterAfter(defined int at) {
+            var length = this.buffer.length
+            if (at >= length) { return length }
+            var piece = this.buffer.Sub(at, UI.M.Min(64, length - at))
+            return at + Graphemes.Next(piece, 0)
+        }
+
         // The x position (from the start of the text) of `offset` in the row that starts at `rs`.
         defined int XOf(Root root, defined int rs, defined int offset) {
             if (offset <= rs) { return 0 }
@@ -1111,11 +1125,11 @@ namespace UI {
             else if (key == UI.Keys.Left()) {
                 if (shortcut) { this.MoveCaret(this.PreviousWord(this.ts.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart, false) }
-                else { this.MoveCaret(this.ts.caret - 1, shift) }
+                else { this.MoveCaret(this.ClusterBefore(this.ts.caret), shift) }
             } else if (key == UI.Keys.Right()) {
                 if (shortcut) { this.MoveCaret(this.NextWord(this.ts.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart + this.SelectionLength, false) }
-                else { this.MoveCaret(this.ts.caret + 1, shift) }
+                else { this.MoveCaret(this.ClusterAfter(this.ts.caret), shift) }
             } else if (key == UI.Keys.Up()) {
                 this.MoveRows(root, -1, shift)
             } else if (key == UI.Keys.Down()) {
@@ -1139,14 +1153,14 @@ namespace UI {
             } else if (key == UI.Keys.Backspace()) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
                 else if (this.ts.caret > 0) {
-                    var back = this.ts.caret - 1
+                    var back = this.ClusterBefore(this.ts.caret)
                     if (shortcut) { back = this.PreviousWord(this.ts.caret) }
                     this.EditText(back, this.ts.caret - back, "", 2)
                 }
             } else if (key == UI.Keys.Delete()) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
                 else if (this.ts.caret < length) {
-                    var ahead = this.ts.caret + 1
+                    var ahead = this.ClusterAfter(this.ts.caret)
                     if (shortcut) { ahead = this.NextWord(this.ts.caret) }
                     this.EditText(this.ts.caret, ahead - this.ts.caret, "", 2)
                 }

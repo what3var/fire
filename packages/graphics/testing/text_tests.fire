@@ -1,0 +1,243 @@
+// The text of TrueType fonts: shaping (kerning, ligatures, marks), fallback fonts, bidi, grapheme clusters, and pictures of drawn text compared with
+// testing/references/*.png (FIRE_UPDATE_REFERENCES=1 writes them anew; a picture that differs is written next to it as <name>.actual.png).
+// The fonts are the synthetic ones of testing/fonts (make_fonts.py), read with Fonts.FromBytes; the fallback chain is set so that no font of the machine takes part.
+#import "testing"
+#import "filesystem"
+
+class TextFonts {
+    static Font latin = undefined
+    static Font cjk = undefined
+
+    // testing/<sub> of the package: from the root of the repository or from the folder of the package
+    static string Folder(string sub) {
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var fromRepo = IO.Path.Combine(cwd, "packages", "graphics", "testing")
+        if (IO.Directory.Exists(fromRepo)) { return IO.Path.Combine(fromRepo, sub) }
+        var fromPackage = IO.Path.Combine(cwd, "testing")
+        if (IO.Directory.Exists(fromPackage)) { return IO.Path.Combine(fromPackage, sub) }
+        return IO.Path.Combine(cwd, sub)
+    }
+
+    // FireTest (the font of the text) and FireTestCJK (only a fallback): the chain is "no such font" and the added fonts, no system fonts
+    static Font Latin() {
+        if (TextFonts.latin == undefined) {
+            TextFonts.latin = Fonts.FromBytes(IO.File.ReadAllBytes(IO.Path.Combine(TextFonts.Folder("fonts"), "FireTest.ttf")))
+            TextFonts.cjk = Fonts.FromBytes(IO.File.ReadAllBytes(IO.Path.Combine(TextFonts.Folder("fonts"), "FireTestCJK.ttf")))
+        }
+        Fonts.SetFallback("no such font", false)
+        return TextFonts.latin
+    }
+
+    // A character by its code point (a pair of surrogates above U+FFFF).
+    static string Cp(defined int c) {
+        if (c < 0x10000) { return c.ToChar().ToString() }
+        var v = c - 0x10000
+        return (0xD800 + v / 1024).ToChar().ToString() + (0xDC00 + v % 1024).ToChar().ToString()
+    }
+
+    // Compares the framebuffer with testing/references/<name>.png; a missing picture (or FIRE_UPDATE_REFERENCES=1) is written.
+    static undefined Check(Framebuffer fb, string name) {
+        var folder = TextFonts.Folder("references")
+        var path = IO.Path.Combine(folder, name + ".png")
+        if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            IO.File.WriteAllBytes(path, fb.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var b = new Renderer(fb)
+        var differ = 0
+        for (var y = 0; y < fb.Height(); y = y + 1) {
+            for (var x = 0; x < fb.Width(); x = x + 1) {
+                if ((a.GetPixel(x, y) & 0xFFFFFF) != (b.GetPixel(x, y) & 0xFFFFFF)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) {
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng())
+            Testing.Assert.Fail(name + ": " + differ + " pixels differ from the reference (" + name + ".actual.png written)")
+        }
+    }
+
+    // the glyph ids of a shaped text ("12@0:0,0 7@1:..." -> "12 7")
+    static string Glyphs(string shape) {
+        var out = ""
+        var parts = shape.Split(" ")
+        for (var i = 0; i < parts.Count; i = i + 1) {
+            var p = parts[i]
+            if (out != "") { out = out + " " }
+            out = out + p.Substring(0, p.IndexOf("@"))
+        }
+        return out
+    }
+}
+
+class ShapingTests {
+    [Test "kerning: AV and To come closer, the width shrinks; off they do not"]
+    undefined Kerning() {
+        var f = TextFonts.Latin()
+        var r = new Renderer(new Framebuffer(10, 10))
+        // at 100 px the advances are A 66, V 66, T 60, o 50; the pairs AV and To are kerned by -8 and -7
+        Testing.Assert.AreEqual(124, r.TextWidth("AV", f, 100))
+        Testing.Assert.AreEqual(103, r.TextWidth("To", f, 100))
+        r.TextKerning = false
+        Testing.Assert.AreEqual(132, r.TextWidth("AV", f, 100))
+        Testing.Assert.AreEqual(110, r.TextWidth("To", f, 100))
+        Testing.Assert.AreEqual("6@0:0,0 7@1:3712,0", f.Shape("AV", 100))
+    }
+
+    [Test "ligatures: f i become one glyph, unless they are off"]
+    undefined Ligatures() {
+        var f = TextFonts.Latin()
+        Testing.Assert.AreEqual("12", TextFonts.Glyphs(f.Shape("fi", 20)))
+        Testing.Assert.AreEqual("9 10", TextFonts.Glyphs(f.Shape("fi", 20, false)))
+        Testing.Assert.AreEqual("12 1 12", TextFonts.Glyphs(f.Shape("fi fi", 20)))
+        var r = new Renderer(new Framebuffer(10, 10))
+        Testing.Assert.AreEqual(60, r.TextWidth("fi", f, 100))
+        r.TextLigatures = false
+        Testing.Assert.AreEqual(62, r.TextWidth("fi", f, 100))
+    }
+
+    [Test "a combining mark sits on its base (GPOS mark-to-base) and takes no room"]
+    undefined Marks() {
+        var f = TextFonts.Latin()
+        var acute = TextFonts.Cp(0x301)
+        // A: anchor (330, 700), the mark's (-145, 560): 4.75 px right, 1.4 px up at 1 em = 1000 units = 10 px ... at 100 px: 47.5 and 14
+        Testing.Assert.AreEqual("6@0:0,0 14@1:3040,896", f.Shape("A" + acute, 100))
+        var r = new Renderer(new Framebuffer(10, 10))
+        Testing.Assert.AreEqual(r.TextWidth("A", f, 100), r.TextWidth("A" + acute, f, 100))
+    }
+
+    [Test "fallback: a character the font lacks comes from the chain, kept per character; without fallback glyph 0"]
+    undefined Fallback() {
+        var f = TextFonts.Latin()
+        Testing.Assert.AreEqual("Fire Test", f.FontFor("A"))
+        Testing.Assert.AreEqual("Fire Test CJK", f.FontFor("中"))
+        Testing.Assert.AreEqual("", f.FontFor(TextFonts.Cp(0x1F600)))
+        Testing.Assert.AreEqual("Fire Test CJK/2@1:845,0", f.Shape("A中", 20).Split(" ")[1])
+        var r = new Renderer(new Framebuffer(10, 10))
+        Testing.Assert.AreEqual(66 + 100, r.TextWidth("A中", f, 100))
+        Fonts.SetFallback("", false, false)
+        Testing.Assert.AreEqual("", f.FontFor("中"))
+        Testing.Assert.AreEqual("6 0", TextFonts.Glyphs(f.Shape("A中", 20)))
+        Fonts.SetFallback("Fire Test CJK", false)
+        Testing.Assert.AreEqual("Fire Test CJK", f.FontFor("文"))
+        Fonts.SetFallback("no such font", false)
+    }
+
+    [Test "bidi: a Hebrew word in a Latin line is drawn right to left, brackets around Latin text in a Hebrew line pair up"]
+    undefined Bidi() {
+        var f = TextFonts.Latin()
+        var alef = TextFonts.Cp(0x5D0)
+        var bet = TextFonts.Cp(0x5D1)
+        var gimel = TextFonts.Cp(0x5D2)
+        // logical: H alef bet gimel o - visual: H gimel bet alef o
+        var shape = f.Shape("H" + alef + bet + gimel + "o", 10)
+        var parts = shape.Split(" ")
+        Testing.Assert.AreEqual(5, parts.Count)
+        Testing.Assert.IsTrue(parts[1].IndexOf("@3:") > 0, parts[1])
+        Testing.Assert.IsTrue(parts[3].IndexOf("@1:") > 0, parts[3])
+        // a Hebrew paragraph: "alef (Ho)" shows as "(Ho) alef" - the Latin run on the left, the brackets around it
+        var rtl = f.Shape(alef + " (Ho)", 10).Split(" ")
+        Testing.Assert.AreEqual(6, rtl.Count)
+        Testing.Assert.IsTrue(rtl[0].IndexOf("@5:") > 0, rtl[0])
+        Testing.Assert.IsTrue(rtl[1].IndexOf("@3:") > 0, rtl[1])
+        Testing.Assert.IsTrue(rtl[rtl.Count - 1].IndexOf("@0:") > 0, rtl[rtl.Count - 1])
+    }
+
+    [Test "grapheme clusters: marks, surrogates, emoji sequences, flags, CR LF are one step"]
+    undefined Clusters() {
+        var acute = TextFonts.Cp(0x301)
+        var text = "e" + acute + "x"
+        Testing.Assert.AreEqual(2, Graphemes.Next(text, 0))
+        Testing.Assert.AreEqual(3, Graphemes.Next(text, 2))
+        Testing.Assert.AreEqual(0, Graphemes.Previous(text, 2))
+        Testing.Assert.AreEqual(2, Graphemes.Previous(text, 3))
+        var smile = TextFonts.Cp(0x1F600)
+        Testing.Assert.AreEqual(2, Graphemes.Next(smile + "a", 0))
+        Testing.Assert.AreEqual(0, Graphemes.Previous(smile + "a", 2))
+        // a family: man ZWJ woman ZWJ girl - one cluster of 8 units
+        var family = TextFonts.Cp(0x1F468) + TextFonts.Cp(0x200D) + TextFonts.Cp(0x1F469) + TextFonts.Cp(0x200D) + TextFonts.Cp(0x1F467)
+        Testing.Assert.AreEqual(8, Graphemes.Next(family + "b", 0))
+        Testing.Assert.AreEqual(0, Graphemes.Previous(family + "b", 8))
+        // two flags (regional indicators in pairs)
+        var flags = TextFonts.Cp(0x1F1E9) + TextFonts.Cp(0x1F1EA) + TextFonts.Cp(0x1F1EB) + TextFonts.Cp(0x1F1F7)
+        Testing.Assert.AreEqual(4, Graphemes.Next(flags, 0))
+        Testing.Assert.AreEqual(4, Graphemes.Previous(flags, 8))
+        Testing.Assert.AreEqual(2, Graphemes.Next("\r\nx", 0))
+        Testing.Assert.AreEqual(0, Graphemes.Previous("\r\nx", 2))
+        // a thumb with a skin tone
+        Testing.Assert.AreEqual(4, Graphemes.Next(TextFonts.Cp(0x1F44D) + TextFonts.Cp(0x1F3FD), 0))
+        Testing.Assert.AreEqual(1, Graphemes.Next("ab", 0))
+        Testing.Assert.AreEqual(2, Graphemes.Next("ab", 5))
+    }
+}
+
+class TextPictureTests {
+    static Framebuffer Page(defined int w, defined int h) {
+        var fb = new Framebuffer(w, h)
+        var r = new Renderer(fb)
+        r.ClearTo(0xFFFFFFFF)
+        r.FillRect(w / 2, 0, w - w / 2, h, new SolidBrush(0xFF202020))
+        return fb
+    }
+
+    [Test "pictures: small and large sizes, dark on light and light on dark"]
+    undefined Sizes() {
+        var f = TextFonts.Latin()
+        var fb = TextPictureTests.Page(360, 150)
+        var r = new Renderer(fb)
+        var dark = new SolidBrush(0xFF202020)
+        var light = new SolidBrush(0xFFE8E8E8)
+        var sizes = [9, 11, 13, 16, 24, 40]
+        var y = 2
+        for (var i = 0; i < sizes.length; i = i + 1) {
+            r.DrawText(2, y, "HxoeAV To fi.", dark, undefined, f, sizes[i])
+            r.DrawText(182, y, "HxoeAV To fi.", light, undefined, f, sizes[i])
+            y = y + r.TextHeight(f, sizes[i])
+        }
+        TextFonts.Check(fb, "text-sizes")
+    }
+
+    [Test "pictures: the options - plain (no hinting, gamma, kerning, ligatures), each on its own, all, LCD"]
+    undefined Options() {
+        var f = TextFonts.Latin()
+        var fb = TextPictureTests.Page(300, 130)
+        var r = new Renderer(fb)
+        var dark = new SolidBrush(0xFF202020)
+        var light = new SolidBrush(0xFFE8E8E8)
+        var y = 2
+        for (var k = 0; k < 6; k = k + 1) {
+            r.TextHinting = k == 1 || k >= 4
+            r.TextGamma = k == 2 || k >= 4
+            r.TextKerning = k == 3 || k >= 4
+            r.TextLigatures = k == 3 || k >= 4
+            if (k == 5) { r.TextSubpixel = 1 } else { r.TextSubpixel = 0 }
+            r.DrawText(2, y, "AV To fi Hxo", dark, undefined, f, 13)
+            r.DrawText(152, y, "AV To fi Hxo", light, undefined, f, 13)
+            y = y + 20
+        }
+        TextFonts.Check(fb, "text-options")
+    }
+
+    [Test "pictures: marks, the CJK fallback, a mixed line with Hebrew"]
+    undefined Mixed() {
+        var f = TextFonts.Latin()
+        var acute = TextFonts.Cp(0x301)
+        var fb = TextPictureTests.Page(320, 90)
+        var r = new Renderer(fb)
+        var dark = new SolidBrush(0xFF202020)
+        var light = new SolidBrush(0xFFE8E8E8)
+        r.DrawText(2, 2, "A" + acute + "o" + acute + "e" + acute + "x" + acute, dark, undefined, f, 24)
+        r.DrawText(162, 2, "A" + acute + "o" + acute + "e" + acute + "x" + acute, light, undefined, f, 24)
+        r.DrawText(2, 34, "Hx 中文 oe", dark, undefined, f, 20)
+        r.DrawText(162, 34, "Hx 中文 oe", light, undefined, f, 20)
+        var hebrew = TextFonts.Cp(0x5D0) + TextFonts.Cp(0x5D1) + TextFonts.Cp(0x5D2)
+        r.DrawText(2, 62, "To " + hebrew + " fi (Ho)", dark, undefined, f, 18)
+        r.DrawText(162, 62, hebrew + " (Ho) Ax", light, undefined, f, 18)
+        TextFonts.Check(fb, "text-mixed")
+    }
+}
