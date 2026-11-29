@@ -427,3 +427,168 @@ class PropertyGridTests {
         Shots.Check(root, "propertygrid")
     }
 }
+
+class Person {
+    string Name
+    int Age
+    bool Active
+    construct(string name, int age, bool active = true) {
+        this.Name = name
+        this.Age = age
+        this.Active = active
+    }
+}
+
+class DataGridTests {
+    // a list of the program that OnSort puts in order
+    List people
+
+    static UI.DataGrid Make(UI.Root root) {
+        var grid = new UI.DataGrid(0, 0, 300, 140)
+        grid.AddColumn("Name", "Name", 120)
+        grid.AddColumn("Age", "Age", 60)
+        grid.AddColumn("Active", "Active", 60)
+        grid.Add(new Person("Carol", 41))
+        grid.Add(new Person("Alice", 33, false))
+        grid.Add(new Person("Bob", 27))
+        root.Add(grid)
+        root.Draw()
+        return grid
+    }
+
+    [Test]
+    undefined SortByHeaderAndHook() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        grid.Select(0)
+        // a click on "Name": up; again: down; the selection stays on Carol
+        root.Dispatch([8, 1, 30, 8])
+        root.Dispatch([11, 1, 30, 8])
+        Testing.Assert.AreEqual("Alice", grid.RowAt(0).Name)
+        Testing.Assert.AreEqual("Carol", grid.SelectedItem.Name)
+        Testing.Assert.AreEqual(2, grid.SelectedIndex)
+        root.Dispatch([8, 1, 30, 8])
+        root.Dispatch([11, 1, 30, 8])
+        Testing.Assert.AreEqual("Carol", grid.RowAt(0).Name)
+        Testing.Assert.IsTrue(grid.SortDescending)
+        grid.Sort(1, false)
+        Testing.Assert.AreEqual("Bob", grid.RowAt(0).Name)
+        // the program sorts its list itself
+        this.people = new List()
+        // (a list does not own its elements: they belong to the test)
+        var x = new Person("x", 1)
+        var y = new Person("y", 2)
+        x.TakeTo(this)
+        y.TakeTo(this)
+        this.people.Add(x)
+        this.people.Add(y)
+        grid.ItemsSource = this.people
+        grid.OnSort = func (UI.DataGridColumn column, bool descending) on this => {
+            any a = this.people[0]
+            this.people[0] = this.people[1]
+            this.people[1] = a
+        }
+        grid.Sort(0)
+        Testing.Assert.AreEqual("y", grid.RowAt(0).Name)
+    }
+
+    [Test]
+    undefined ResizeColumn() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        // the line at the right of "Name" (x 120) dragged by 30, then far to the left: not below MinWidth
+        root.Dispatch([9, 120, 8])
+        root.Dispatch([8, 1, 120, 8])
+        root.Dispatch([9, 150, 8])
+        root.Dispatch([11, 1, 150, 8])
+        Testing.Assert.AreEqual(150, grid.Column(0).Width)
+        Testing.Assert.AreEqual("Carol", grid.RowAt(0).Name)
+        root.Draw()
+        root.Dispatch([8, 1, 150, 8])
+        root.Dispatch([9, 0, 8])
+        root.Dispatch([11, 1, 0, 8])
+        Testing.Assert.AreEqual(24, grid.Column(0).Width)
+    }
+
+    [Test]
+    undefined EditInPlace() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        var edited = new List()
+        root.SetFocus(grid)
+        grid.Select(1)
+        grid.CurrentColumn = 1
+        // F2 opens the field over Alice's age; a wrong number is dropped, 34 is taken
+        root.Dispatch([24, 1073741883, 0, 0, false])
+        Testing.Assert.IsTrue(grid.IsEditing)
+        Testing.Assert.IsTrue(grid.editor.Focused)
+        root.Dispatch([3, "old"])
+        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Draw()
+        Testing.Assert.IsFalse(grid.IsEditing)
+        Testing.Assert.AreEqual(33, grid.RowAt(1).Age)
+        Testing.Assert.IsTrue(grid.Focused)
+        grid.BeginEdit(1, 1)
+        root.Dispatch([3, "34"])
+        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(34, grid.RowAt(1).Age)
+        // Escape drops the edit
+        grid.BeginEdit(1, 0)
+        root.Dispatch([3, "Zed"])
+        root.Dispatch([24, UI.Keys.Escape(), 41, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual("Alice", grid.RowAt(1).Name)
+        // OnCommit refuses a negative age
+        grid.OnCommit = func (any row, UI.DataGridColumn column, any value) => { return !(value is of int) || value >= 0 }
+        grid.BeginEdit(1, 1)
+        root.Dispatch([3, "-5"])
+        root.Dispatch([24, UI.Keys.Enter(), 40, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(34, grid.RowAt(1).Age)
+        // a double click on a cell edits it; a click on a check box toggles it
+        root.Dispatch([8, 1, 20, 30 + 22 * 0])
+        root.Dispatch([11, 1, 20, 30])
+        Testing.Assert.AreEqual(0, grid.SelectedIndex)
+        root.Dispatch([8, 1, 20, 30])
+        root.Dispatch([11, 1, 20, 30])
+        Testing.Assert.IsTrue(grid.IsEditing)
+        grid.CancelEdit()
+        root.Draw()
+        Testing.Assert.IsTrue(grid.RowAt(0).Active)
+        root.Dispatch([8, 1, 210, 30])
+        root.Dispatch([11, 1, 210, 30])
+        Testing.Assert.IsFalse(grid.RowAt(0).Active)
+    }
+
+    [Test]
+    undefined OnlyVisibleRowsAreDrawn() {
+        var root = Shots.Root(300, 140)
+        var grid = new UI.DataGrid(0, 0, 300, 140)
+        grid.AddColumn("N", "", 100)
+        var rows = new List()
+        for (var i = 0; i < 100000; i = i + 1) { rows.Add(i) }
+        grid.ItemsSource = rows
+        root.Add(grid)
+        root.Draw()
+        Testing.Assert.IsTrue(grid.drawnRows <= 7)
+        Testing.Assert.IsTrue(grid.showV)
+        root.SetFocus(grid)
+        grid.Select(0)
+        root.Dispatch([24, UI.Keys.End(), 0, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(99999, grid.SelectedIndex)
+        Testing.Assert.AreEqual(99999, grid.RowAt(99999))
+        Testing.Assert.IsTrue(grid.drawnRows <= 7)
+        Testing.Assert.AreEqual(grid.vbar.Max(), grid.vbar.offset)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        grid.Sort(0)
+        grid.Select(1)
+        Shots.Check(root, "datagrid")
+    }
+}
