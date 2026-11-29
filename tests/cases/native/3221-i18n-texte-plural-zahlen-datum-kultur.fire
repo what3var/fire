@@ -1,0 +1,48 @@
+#import "i18n"
+#import "ui"
+
+class Shown {
+    string Text = ""
+}
+
+class Day {
+    defined int Year = 2026
+    defined int Month = 11
+    defined int Day = 29
+    defined int Hour = 9
+    defined int Minute = 5
+    defined int Second = 0
+}
+
+// (U+202F and U+00A0 shown as _ and ~, so the output can be read)
+class Show {
+    static string Of(string s) { return s.Replace(I18nCulture.Char(8239), "_").Replace(I18nCulture.Char(160), "~") }
+}
+
+I18n.Add("app", "en", "{\"files.one\": \"{count} file in {folder}\", \"files.other\": \"{count} files in {folder}\", \"title\": \"Editor\"}")
+I18n.Add("app", "de", "{\"files.one\": \"{count} Datei in {folder}\", \"files.other\": \"{count} Dateien in {folder}\", \"title\": \"Bearbeiter\"}")
+I18n.Add("app", "fr", "{\"files.one\": \"{count} fichier dans {folder}\", \"files.many\": \"{count} de fichiers dans {folder}\", \"files.other\": \"{count} fichiers dans {folder}\"}")
+I18n.Add("app", "es", "{\"files.one\": \"{count} archivo en {folder}\", \"files.other\": \"{count} archivos en {folder}\", \"title\": \"Editor \\u00e9\"}")
+I18n.Add("app", "zh", "{\"files.other\": \"{folder} 中有 {count} 个文件\"}")
+
+var shown = new Shown()
+I18n.Bind(shown, "Text", "ui", "menu.paste")
+var changes = new List<string>()
+I18n.Subscribe(func () on changes => { this.Add(I18n.Culture) })
+var d = new Day()
+foreach (c in ["en", "de-AT", "fr-CA", "es", "zh-Hans-CN", "it"]) {
+    I18n.Culture = c
+    var counts = new StringBuilder()
+    foreach (n in [0, 1, 2, 1000000]) {
+        if (counts.Length > 0) { counts.Append(" / ") }
+        counts.Append(I18n.Plural("app", "files", n, "folder", "src"))
+    }
+    print(I18n.Culture + ": " + Show.Of(counts.ToString()))
+    print("  title " + I18n.Text("title") + ", paste " + shown.Text + ", copy " + I18n.Text("ui", "menu.copy") + ", category " + I18n.PluralCategory(0))
+    print("  " + Show.Of(I18n.Number(1234567.891) + " | " + I18n.Number(-0.5, 2) + " | " + I18n.Percent(0.125, 1) + " | " + I18n.Size(1536000)))
+    print("  " + Show.Of(I18n.Date(d) + " | " + I18n.Date(d, "long") + " | " + I18n.Date(d, "full") + " | " + I18n.Time(d) + " | " + I18n.DateAndTime(d)))
+}
+print("changes: " + ", ".Join(changes))
+print("missing: " + ", ".Join(I18n.Missing()))
+print("normalized: " + I18nCulture.Normalize("pt_BR.UTF-8") + " " + I18nCulture.Normalize("C") + " " + I18nCulture.Normalize("sr_RS@latin"))
+//# name: i18n: Texte, Pluralformen, Zahlen und Datum je Kultur, Wechsel der Kultur

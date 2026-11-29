@@ -1,0 +1,27 @@
+en: 0 files in src / 1 file in src / 2 files in src / 1,000,000 files in src
+  title Editor, paste Paste, copy Copy, category other
+  1,234,567.891 | -0.50 | 12.5% | 1.5~MB
+  11/29/26 | November 29, 2026 | Sunday, November 29, 2026 | 9:05 AM | 11/29/26, 9:05 AM
+de-AT: 0 Dateien in src / 1 Datei in src / 2 Dateien in src / 1~000~000 Dateien in src
+  title Bearbeiter, paste Einfügen, copy Kopieren, category other
+  1~234~567,891 | -0,50 | 12,5~% | 1,5~MB
+  29.11.26 | 29. November 2026 | Sonntag, 29. November 2026 | 09:05 | 29.11.26, 09:05
+fr-CA: 0 fichier dans src / 1 fichier dans src / 2 fichiers dans src / 1~000~000 de fichiers dans src
+  title Editor, paste Coller, copy Copier, category one
+  1~234~567,891 | -0,50 | 12,5~% | 1,5~Mo
+  2026-11-29 | 29 novembre 2026 | dimanche 29 novembre 2026 | 09 h 05 | 2026-11-29 09 h 05
+es: 0 archivos en src / 1 archivo en src / 2 archivos en src / 1.000.000 archivos en src
+  title Editor é, paste Pegar, copy Copiar, category other
+  1.234.567,891 | -0,50 | 12,5~% | 1,5~MB
+  29/11/26 | 29 de noviembre de 2026 | domingo, 29 de noviembre de 2026 | 9:05 | 29/11/26, 9:05
+zh-Hans-CN: src 中有 0 个文件 / src 中有 1 个文件 / src 中有 2 个文件 / src 中有 1,000,000 个文件
+  title Editor, paste Paste, copy Copy, category other
+  1,234,567.891 | -0.50 | 12.5% | 1.5~MB
+  2026/11/29 | 2026年11月29日 | 2026年11月29日星期日 | 09:05 | 2026/11/29 09:05
+it: 0 files in src / 1 file in src / 2 files in src / 1,000,000 files in src
+  title Editor, paste Paste, copy Copy, category other
+  1,234,567.891 | -0.50 | 12.5% | 1.5~MB
+  11/29/26 | November 29, 2026 | Sunday, November 29, 2026 | 9:05 AM | 11/29/26, 9:05 AM
+changes: de-AT, fr-CA, es, zh-Hans-CN, it
+missing: 
+normalized: pt-BR en sr-RS
