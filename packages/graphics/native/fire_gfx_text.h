@@ -9,6 +9,10 @@
 #include "fire_fs_c.h"   /* (the file system of io: "uses": [ "io" ] in graphics.fireproj) */
 #include "fire_gfx.h"
 #include "fire_gfx_ttf.h"
+#include "fire_gfx_cff.h"   /* (the PostScript outlines that fire_gfx_ttf.h declares) */
+#include "fire_gfx_hint.h"
+#include "fire_gfx_unicode.h"
+#include "fire_gfx_otl.h"
 
 enum { FIRE_GFX_DEFAULT_FONT_SIZE = 14, FIRE_GFX_MAX_FONT_SIZE = 512 };
 
@@ -34,44 +38,80 @@ static char* fire_gfx_strdup(const char* s) {
     return d;
 }
 
-/* A glyph of a size, as the cache keeps it. */
+/* The options of text (Renderer.TextHinting, TextGamma, TextLigatures, TextKerning, TextSubpixel): bits of the flags a renderer keeps. */
+enum {
+    FIRE_GFX_TEXT_HINT = 1,         /* light hinting in y (fire_gfx_hint.h) */
+    FIRE_GFX_TEXT_GAMMA = 2,        /* the coverage blended in linear light, with the contrast for small sizes */
+    FIRE_GFX_TEXT_LIGATURES = 4,    /* the features liga, clig and calt */
+    FIRE_GFX_TEXT_KERNING = 8,      /* GPOS kern or the 'kern' table */
+    FIRE_GFX_TEXT_LCD = 16,         /* sub-pixel (LCD) coverage, red green blue from left to right ... */
+    FIRE_GFX_TEXT_BGR = 32,         /* ... or blue green red */
+    FIRE_GFX_TEXT_DEFAULT = FIRE_GFX_TEXT_HINT | FIRE_GFX_TEXT_GAMMA | FIRE_GFX_TEXT_LIGATURES | FIRE_GFX_TEXT_KERNING
+};
+enum { FIRE_GFX_TEXT_DEFAULT_CONTRAST = 50, FIRE_GFX_SUBPIXEL_STEPS = 4 };
+
+/* A glyph image as the cache keeps it: of one glyph at one size, one of the FIRE_GFX_SUBPIXEL_STEPS horizontal positions within a pixel, hinted or not, grey or LCD. */
 typedef struct FireGfxGlyph {
-    int64_t key;   /* -1: a free slot */
-    FireTtfGMetrics m;
+    uint64_t key;                  /* 0: a free slot */
+    fire_gfx_int left, top, w, h;  /* the image: its left edge from the pen (a whole pixel), its top edge from the baseline (negative: above) */
+    fire_gfx_int lcd;              /* the image has 3 bytes per pixel (the coverage of red, green, blue - in that order on the screen) */
     uint8_t* image;
-    fire_gfx_int hasImage;
 } FireGfxGlyph;
 
-#define FIRE_GFX_GLYPH_SLOTS 16384   /* (a power of two; at most 8192 glyphs are kept, then the cache starts afresh) */
+#if defined(ESP_PLATFORM) || defined(FIRE_GFX_SMALL_CACHE)
+#define FIRE_GFX_GLYPH_SLOTS 512          /* (a power of two; at most three quarters are used) */
+#define FIRE_GFX_GLYPH_BUDGET (192 * 1024)   /* bytes of images per font; more and the cache of the font starts afresh */
+#else
+#define FIRE_GFX_GLYPH_SLOTS 4096
+#define FIRE_GFX_GLYPH_BUDGET (3 * 1024 * 1024)
+#endif
+#define FIRE_GFX_CMAP_CACHE 256
+enum { FIRE_GFX_FALLBACK_CACHE = 2048, FIRE_GFX_PAGES = 0x110000 >> 8 };
+
+struct FireGfxFontTable;
 
 typedef struct FireGfxTextFont {
     char* name;
     fire_gfx_int bitmap, smallBitmap;   /* a built-in bitmap font: 8x14 (default) or 8x8 */
     FireTtfFont ttfFont;
     FireGfxGlyph* glyphs;      /* the cache (FIRE_GFX_GLYPH_SLOTS slots, made when the first glyph is drawn) */
-    fire_gfx_size glyphCount;
+    fire_gfx_size glyphCount, glyphBytes;
+    FireHintGlobals hint;      /* (measured when the first glyph is hinted) */
+    FireOtlFace otl;           /* (read when the font is loaded) */
+    fire_gfx_int added;        /* 1: from Fonts.Add / Fonts.FromBytes, 2: loaded as a fallback */
+    struct FireGfxFontTable* table;   /* the table of fonts it is in (its fallbacks), NULL: none */
+    uint32_t cmapKeys[FIRE_GFX_CMAP_CACHE];   /* (the last code points looked up, 0xFFFFFFFF: none, and their glyphs) */
+    uint32_t cmapValues[FIRE_GFX_CMAP_CACHE];
+    uint32_t* kernPairs;       /* (kerning of the 'kern' table by pair: (left << 16 | right) + 1, the value in font units; made when first used) */
 } FireGfxTextFont;
 
 static FireGfxTextFont* fire_gfx_textFontNew(void) {
     FireGfxTextFont* f = (FireGfxTextFont*)fire_gfx_calloc(1, sizeof(FireGfxTextFont));
+    fire_gfx_int i;
     if (f == NULL) return NULL;
     fire_ttf_init(&f->ttfFont);
+    for (i = 0; i < FIRE_GFX_CMAP_CACHE; i++) f->cmapKeys[i] = 0xFFFFFFFFu;
     return f;
 }
 static void fire_gfx_glyphsClear(FireGfxTextFont* f) {
     fire_gfx_size i;
     if (f->glyphs == NULL) return;
-    for (i = 0; i < FIRE_GFX_GLYPH_SLOTS; i++) { if (f->glyphs[i].key >= 0) fire_gfx_free(f->glyphs[i].image); f->glyphs[i].key = -1; f->glyphs[i].image = NULL; }
+    for (i = 0; i < FIRE_GFX_GLYPH_SLOTS; i++) { if (f->glyphs[i].key) fire_gfx_free(f->glyphs[i].image); f->glyphs[i].key = 0; f->glyphs[i].image = NULL; }
     f->glyphCount = 0;
+    f->glyphBytes = 0;
 }
 static void fire_gfx_textFontDelete(FireGfxTextFont* f) {
     if (f == NULL) return;
     fire_gfx_glyphsClear(f);
     fire_gfx_free(f->glyphs);
+    fire_gfx_free(f->kernPairs);
+    fire_otl_freeDigests(&f->otl);
     fire_ttf_free(&f->ttfFont);
     fire_gfx_free(f->name);
     fire_gfx_free(f);
 }
+/* (after the font was loaded into ttfFont) */
+static void fire_gfx_textFontLoaded(FireGfxTextFont* f) { fire_otl_face(&f->ttfFont, &f->otl); }
 
 static fire_gfx_int fire_gfx_clampFontSize(fire_gfx_int size) { return size <= 0 ? FIRE_GFX_DEFAULT_FONT_SIZE : fire_gfx_imin(size, FIRE_GFX_MAX_FONT_SIZE); }
 
@@ -97,68 +137,186 @@ static fire_gfx_int fire_gfx_fontBaseline(const FireGfxTextFont* f, fire_gfx_int
     return fire_gfx_roundHalfUp(m.ascender) + (fire_gfx_roundHalfUp(m.lineGap) >> 1);
 }
 
-/* The glyph `g` of a size: from the cache, or measured and rendered now. NULL only without memory. */
-static const FireGfxGlyph* fire_gfx_fontGlyph(FireGfxTextFont* f, fire_gfx_int size, uint32_t g) {
-    int64_t key = ((int64_t)size << 32) | (int64_t)g;
+/* The glyph of a code point (0: none), through a small cache. */
+static uint32_t fire_gfx_fontGlyphOf(FireGfxTextFont* f, uint32_t cp) {
+    uint32_t slot = (cp * 2654435761u) >> 24 & (FIRE_GFX_CMAP_CACHE - 1), g;
+    if (f->cmapKeys[slot] == cp) return f->cmapValues[slot];
+    if (!fire_ttf_lookup(&f->ttfFont, cp, &g)) g = 0;
+    f->cmapKeys[slot] = cp;
+    f->cmapValues[slot] = g;
+    return g;
+}
+
+/* The advance width of a glyph in font units (0 when unknown). */
+static fire_gfx_int fire_gfx_fontAdvanceUnits(const FireGfxTextFont* f, uint32_t g) {
+    fire_gfx_int adv, lsb;
+    return fire_ttf_horMetrics(&f->ttfFont, g, &adv, &lsb) ? adv : 0;
+}
+
+/* The kerning of the 'kern' table for a pair, in font units (cached by pair). */
+static fire_gfx_int fire_gfx_fontKernUnits(FireGfxTextFont* f, uint32_t left, uint32_t right) {
+    enum { SLOTS = 1024 };
+    uint32_t key = ((left & 0xFFFF) << 16 | (right & 0xFFFF)) + 1, at;
+    double shift;
+    if (f->kernPairs == NULL) {
+        f->kernPairs = (uint32_t*)fire_gfx_calloc(SLOTS * 2, sizeof(uint32_t));
+        if (f->kernPairs == NULL) return 0;
+    }
+    at = (key * 2654435761u) >> 22 & (SLOTS - 1);
+    if (f->kernPairs[at * 2] == key) return (fire_gfx_int)(int32_t)f->kernPairs[at * 2 + 1];
+    if (!fire_ttf_kerning(&f->ttfFont, (double)f->ttfFont.unitsPerEm, left, right, &shift)) shift = 0;
+    f->kernPairs[at * 2] = key;
+    f->kernPairs[at * 2 + 1] = (uint32_t)(int32_t)fire_gfx_roundHalfUp(shift);
+    return fire_gfx_roundHalfUp(shift);
+}
+
+/* LCD: three samples per pixel filtered over five (FreeType's default filter: the colour fringes fade, the sum of the weights is 256). */
+static const uint32_t g_fireGfxLcdFilter[5] = { 8, 77, 86, 77, 8 };
+
+/* Renders glyph `g` at `size`, `phase` quarters of a pixel to the right, as `flags` (FIRE_GFX_TEXT_HINT, _LCD) say, into the cache entry `c`. */
+static void fire_gfx_fontRender(FireGfxTextFont* f, fire_gfx_int size, uint32_t g, fire_gfx_int phase, fire_gfx_int flags, FireGfxGlyph* c) {
+    FireTtfOutline o;
+    double xScale = (double)size / f->ttfFont.unitsPerEm, yScale = xScale, shift = (double)phase / FIRE_GFX_SUBPIXEL_STEPS;
+    uint8_t* image = NULL;
+    fire_gfx_int w = 0, h = 0, left = 0, top = 0, lcd = (flags & FIRE_GFX_TEXT_LCD) != 0;
+    c->image = NULL; c->w = 0; c->h = 0; c->left = 0; c->top = 0; c->lcd = 0;
+    if (!fire_ttf_glyphOutline(&f->ttfFont, g, &o)) { fire_ttf_outlineFree(&o); return; }
+    if (o.numPoints == 0) { fire_ttf_outlineFree(&o); return; }
+    if (flags & FIRE_GFX_TEXT_HINT) {
+        if (!f->hint.ready) fire_hint_globals(&f->ttfFont, &f->hint);
+        if (fire_hint_apply(&f->hint, &f->ttfFont, (double)size, &o)) yScale = 1.0;
+    }
+    if (!fire_ttf_rasterOutline(&o, lcd ? 3 * xScale : xScale, yScale, lcd ? 3 * shift : shift, &image, &w, &h, &left, &top)) { fire_ttf_outlineFree(&o); return; }
+    fire_ttf_outlineFree(&o);
+    if (image == NULL) return;
+    if (lcd) {
+        /* the samples into pixels: the pixel column of the first sample, the samples shifted so that a pixel's three line up, filtered */
+        fire_gfx_int pixLeft = (left >= 0 ? left / 3 : -((-left + 2) / 3)) - 1, offset = left - 3 * pixLeft, wp = (offset + w + 2 + 2) / 3, x, y, t;
+        uint8_t* out = (uint8_t*)fire_gfx_calloc((fire_gfx_size)wp * h * 3, 1);
+        if (out == NULL) { fire_gfx_free(image); return; }
+        for (y = 0; y < h; y++) {
+            const uint8_t* row = image + (fire_gfx_size)y * w;
+            uint8_t* dst = out + (fire_gfx_size)y * wp * 3;
+            for (x = 0; x < wp * 3; x++) {
+                uint32_t sum = 0;
+                for (t = -2; t <= 2; t++) {
+                    fire_gfx_int r = x + t - offset;
+                    if (r >= 0 && r < w) sum += g_fireGfxLcdFilter[t + 2] * row[r];
+                }
+                sum = (sum + 128) >> 8;
+                dst[(flags & FIRE_GFX_TEXT_BGR) ? (x / 3) * 3 + 2 - x % 3 : x] = (uint8_t)(sum > 255 ? 255 : sum);
+            }
+        }
+        fire_gfx_free(image);
+        image = out; w = wp; left = pixLeft;
+        c->lcd = 1;
+    }
+    c->image = image; c->w = w; c->h = h; c->left = left; c->top = top;
+}
+
+/* The glyph image of `g` at `size`, sub-pixel `phase`, `flags`: from the cache, or rendered now. NULL only without memory. */
+static const FireGfxGlyph* fire_gfx_fontGlyph(FireGfxTextFont* f, fire_gfx_int size, uint32_t g, fire_gfx_int phase, fire_gfx_int flags) {
+    uint64_t key;
     fire_gfx_size mask = FIRE_GFX_GLYPH_SLOTS - 1, at;
     FireGfxGlyph* c;
+    flags &= FIRE_GFX_TEXT_HINT | FIRE_GFX_TEXT_LCD | FIRE_GFX_TEXT_BGR;
+    key = ((uint64_t)(g & 0xFFFFFF) | ((uint64_t)size << 24) | ((uint64_t)phase << 36) | ((uint64_t)flags << 40)) + 1;
     if (f->glyphs == NULL) {
-        fire_gfx_size i;
         f->glyphs = (FireGfxGlyph*)fire_gfx_calloc(FIRE_GFX_GLYPH_SLOTS, sizeof(FireGfxGlyph));
         if (f->glyphs == NULL) return NULL;
-        for (i = 0; i < FIRE_GFX_GLYPH_SLOTS; i++) f->glyphs[i].key = -1;
-        f->glyphCount = 0;
+        f->glyphCount = 0; f->glyphBytes = 0;
     }
-    at = (fire_gfx_size)(((uint64_t)key * 0x9E3779B97F4A7C15ull) >> 40) & mask;
-    while (f->glyphs[at].key >= 0) {
+    at = (fire_gfx_size)((key * 0x9E3779B97F4A7C15ull) >> 40) & mask;
+    while (f->glyphs[at].key) {
         if (f->glyphs[at].key == key) return &f->glyphs[at];
         at = (at + 1) & mask;
     }
-    if (f->glyphCount >= 8192) {
+    if (f->glyphCount >= FIRE_GFX_GLYPH_SLOTS * 3 / 4 || f->glyphBytes > FIRE_GFX_GLYPH_BUDGET) {
         fire_gfx_glyphsClear(f);
-        at = (fire_gfx_size)(((uint64_t)key * 0x9E3779B97F4A7C15ull) >> 40) & mask;
+        at = (fire_gfx_size)((key * 0x9E3779B97F4A7C15ull) >> 40) & mask;
     }
     c = &f->glyphs[at];
+    fire_gfx_fontRender(f, size, g, phase, flags, c);
     c->key = key;
-    c->image = NULL;
-    c->hasImage = 0;
     f->glyphCount++;
-    if (fire_ttf_gmetrics(&f->ttfFont, size, g, &c->m)) {
-        if (c->m.minWidth > 0 && c->m.minHeight > 0) {
-            c->image = (uint8_t*)fire_gfx_calloc((fire_gfx_size)c->m.minWidth * c->m.minHeight, 1);
-            c->hasImage = c->image != NULL && fire_ttf_render(&f->ttfFont, size, g, c->image, c->m.minWidth, c->m.minHeight);
-        }
-    } else fire_gfx_set(&c->m, 0, sizeof c->m);
+    f->glyphBytes += (fire_gfx_size)c->w * c->h * (c->lcd ? 3 : 1) + sizeof(FireGfxGlyph);
     return c;
 }
 
-/* The layout loop: the pen position (fractions kept) after the text; `draw(ctx, cached glyph, pen position rounded to pixels)` is called for every glyph (`draw` NULL: none). */
-typedef void (*FireGfxDrawGlyph)(void* ctx, const FireGfxGlyph* glyph, fire_gfx_int penX);
-static double fire_gfx_fontLayout(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size, FireGfxDrawGlyph draw, void* ctx) {
-    double pen = 0;
-    uint32_t previous = 0, i = 0;
-    fire_gfx_int hasPrevious = 0;
-    while (i < n) {
-        uint32_t cp = fire_gfx_nextCodePoint(text, n, &i), g;
-        double kern;
-        const FireGfxGlyph* c;
-        if (cp < 0x20) continue;
-        if (!fire_ttf_lookup(&f->ttfFont, cp, &g)) g = 0;
-        if (hasPrevious && fire_ttf_kerning(&f->ttfFont, size, previous, g, &kern)) pen += kern;
-        c = fire_gfx_fontGlyph(f, size, g);
-        if (c == NULL) break;
-        if (draw) draw(ctx, c, fire_gfx_roundHalfUp(pen));
-        pen += c->m.advanceWidth;
-        previous = g;
-        hasPrevious = 1;
+/* ---- blending in linear light ---- */
+
+static uint16_t g_fireGfxToLinear[256];    /* sRGB -> linear (0 .. 65535) */
+static uint8_t g_fireGfxToSrgb[4096];      /* linear >> 4 -> sRGB */
+static fire_gfx_int g_fireGfxGammaReady = 0;
+
+static double fire_gfx_srgbDecode(double v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+static double fire_gfx_srgbEncode(double v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
+
+static void fire_gfx_gammaInit(void) {
+    fire_gfx_int i;
+    if (g_fireGfxGammaReady) return;
+    for (i = 0; i < 256; i++) g_fireGfxToLinear[i] = (uint16_t)floor(fire_gfx_srgbDecode(i / 255.0) * 65535.0 + 0.5);
+    for (i = 0; i < 4096; i++) {
+        double v = fire_gfx_srgbEncode((i * 16 + 8) / 65535.0) * 255.0 + 0.5;
+        g_fireGfxToSrgb[i] = (uint8_t)(v > 255 ? 255 : v);
     }
-    return pen;
+    for (i = 0; i < 256; i++) g_fireGfxToSrgb[g_fireGfxToLinear[i] >> 4] = (uint8_t)i;   /* (a colour comes back as itself) */
+    g_fireGfxGammaReady = 1;
 }
 
-static fire_gfx_int fire_gfx_fontMeasure(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size) {
-    if (f->bitmap) return (fire_gfx_int)n * fire_gfx_fontCellWidth(f);
-    size = fire_gfx_clampFontSize(size);
-    return fire_gfx_roundHalfUp(fire_gfx_fontLayout(f, text, n, size, NULL, NULL));
+/* `rgb` with coverage a (0..255, per channel for LCD: ar, ag, ab) over the opaque pixel `dst`, in linear light. */
+static uint32_t fire_gfx_mixLinear3(uint32_t dst, uint32_t rgb, uint32_t ar, uint32_t ag, uint32_t ab) {
+    uint32_t r = ((uint32_t)g_fireGfxToLinear[rgb & 0xFF] * ar + (uint32_t)g_fireGfxToLinear[dst & 0xFF] * (255 - ar) + 127) / 255;
+    uint32_t g = ((uint32_t)g_fireGfxToLinear[(rgb >> 8) & 0xFF] * ag + (uint32_t)g_fireGfxToLinear[(dst >> 8) & 0xFF] * (255 - ag) + 127) / 255;
+    uint32_t b = ((uint32_t)g_fireGfxToLinear[(rgb >> 16) & 0xFF] * ab + (uint32_t)g_fireGfxToLinear[(dst >> 16) & 0xFF] * (255 - ab) + 127) / 255;
+    return (uint32_t)g_fireGfxToSrgb[r >> 4] | ((uint32_t)g_fireGfxToSrgb[g >> 4] << 8) | ((uint32_t)g_fireGfxToSrgb[b >> 4] << 16) | 0xFF000000u;
+}
+
+/* The contrast for small sizes: blended in linear light, dark text on a light ground loses weight (and light text on dark gains it); the coverage of dark text is
+ * raised (c^e with e < 1, like a light stem darkening), more for small sizes and for darker colours; light text a little lowered (e > 1). `contrast` 0..100. The curves are kept (a few by key). */
+typedef struct FireGfxContrastLut { fire_gfx_int key; uint8_t table[256]; } FireGfxContrastLut;
+static FireGfxContrastLut g_fireGfxContrast[16];
+
+/* (the darkness of a colour: 1 - its luminance in linear light, in 8 steps) */
+static fire_gfx_int fire_gfx_darknessStep(uint32_t rgb) {
+    double l;
+    fire_gfx_gammaInit();
+    l = (0.2126 * g_fireGfxToLinear[rgb & 0xFF] + 0.7152 * g_fireGfxToLinear[(rgb >> 8) & 0xFF] + 0.0722 * g_fireGfxToLinear[(rgb >> 16) & 0xFF]) / 65535.0;
+    return (fire_gfx_int)floor((1.0 - l) * 7.0 + 0.5);
+}
+
+static const uint8_t* fire_gfx_contrastTable(fire_gfx_int contrast, fire_gfx_int size, fire_gfx_int darkness) {
+    fire_gfx_int sizeStep = size <= 12 ? 0 : size >= 32 ? 20 : size - 12, key = (contrast << 16) | (sizeStep << 8) | darkness, slot = (key * 31 + (key >> 8)) & 15, i;
+    FireGfxContrastLut* lut = &g_fireGfxContrast[slot];
+    if (lut->key != key + 1) {
+        double sizeFactor = 1.0 - 0.75 * sizeStep / 20.0, k = contrast / 100.0 * sizeFactor * (darkness / 7.0 * 1.6 - 0.6), e = 1.0 / (1.0 + 1.2 * k);
+        for (i = 0; i < 256; i++) lut->table[i] = (uint8_t)floor(pow(i / 255.0, e) * 255.0 + 0.5);
+        lut->key = key + 1;
+    }
+    return lut->table;
+}
+
+/* For a target that blends in sRGB (the GPU): the coverage that gives about the result of the blend in linear light, assuming the ground is the opposite of the text
+ * (white under dark text, black under light text). 8 steps of darkness, kept. */
+static uint8_t g_fireGfxPreblend[8][256];
+static fire_gfx_int g_fireGfxPreblendKey[8];
+static const uint8_t* fire_gfx_preblendTable(uint32_t rgb, fire_gfx_int contrast, fire_gfx_int size) {
+    fire_gfx_int d = fire_gfx_darknessStep(rgb), key = contrast * 1000 + (size > 40 ? 40 : size) + 1, i;
+    const uint8_t* lut;
+    double t, bg;
+    if (g_fireGfxPreblendKey[d] == key) return g_fireGfxPreblend[d];
+    lut = fire_gfx_contrastTable(contrast, size, d);
+    t = (7 - d) / 7.0;   /* (the text as grey, linear) */
+    bg = d >= 4 ? 1.0 : 0.0;
+    for (i = 0; i < 256; i++) {
+        double a = lut[i] / 255.0, e = fire_gfx_srgbEncode(t * a + bg * (1 - a)), ts = fire_gfx_srgbEncode(t), a2;
+        a2 = fabs(ts - bg) < 0.03 ? a : (e - bg) / (ts - bg);
+        if (a2 < 0) a2 = 0;
+        if (a2 > 1) a2 = 1;
+        g_fireGfxPreblend[d][i] = (uint8_t)floor(a2 * 255.0 + 0.5);
+    }
+    g_fireGfxPreblendKey[d] = key;
+    return g_fireGfxPreblend[d];
 }
 
 static void fire_gfx_fontDrawBitmap(const FireGfxTextFont* f, FireGfxSurface* s, fire_gfx_int x, fire_gfx_int y, const uint16_t* text, uint32_t n, const FireGfxPixel* fg, fire_gfx_int hasBg, const FireGfxPixel* bg) {
@@ -180,43 +338,6 @@ static void fire_gfx_fontDrawBitmap(const FireGfxTextFont* f, FireGfxSurface* s,
             }
         x += cw;
     }
-}
-
-/* (what the glyphs of a TrueType text are drawn with) */
-typedef struct FireGfxTtfDraw { FireGfxSurface* s; fire_gfx_int x, base; uint32_t rgb, alpha; uint8_t index; } FireGfxTtfDraw;
-static void fire_gfx_ttfDrawGlyph(void* ctx, const FireGfxGlyph* g, fire_gfx_int penX) {
-    const FireGfxTtfDraw* d = (const FireGfxTtfDraw*)ctx;
-    fire_gfx_int gx0, gy0, w, h, gx, gy;
-    if (!g->hasImage) return;
-    gx0 = d->x + penX + g->m.xOffset; gy0 = d->base + g->m.yOffset;
-    w = g->m.minWidth; h = g->m.minHeight;
-    for (gy = 0; gy < h; gy++)
-        for (gx = 0; gx < w; gx++) {
-            uint32_t c = g->image[(fire_gfx_size)gy * w + gx], a;
-            FireGfxPixel p;
-            if (c == 0) continue;
-            a = (d->alpha * c + 127) / 255;
-            if (a == 0) continue;
-            p.rgba = d->rgb | (a << 24);
-            p.index = d->index;
-            fire_gfx_put(d->s, gx0 + gx, gy0 + gy, &p);
-        }
-}
-static void fire_gfx_fontDrawTrueType(FireGfxTextFont* f, FireGfxSurface* s, fire_gfx_int x, fire_gfx_int y, const uint16_t* text, uint32_t n, fire_gfx_int size, const FireGfxPixel* fg, fire_gfx_int hasBg, const FireGfxPixel* bg) {
-    fire_gfx_int fgVisible;
-    FireGfxTtfDraw d;
-    size = fire_gfx_clampFontSize(size);
-    if (hasBg && !fire_gfx_visible(s, bg)) hasBg = 0;
-    fgVisible = fire_gfx_visible(s, fg);
-    if (!fgVisible && !hasBg) return;
-    if (hasBg) fire_gfx_rect(s, x, y, fire_gfx_fontMeasure(f, text, n, size), fire_gfx_fontLineHeight(f, size), bg);
-    if (!fgVisible) return;
-    d.s = s;
-    d.x = x;
-    d.base = y + fire_gfx_fontBaseline(f, size);
-    d.rgb = fg->rgba & 0x00FFFFFFu; d.alpha = fg->rgba >> 24;
-    d.index = fg->index;
-    fire_gfx_fontLayout(f, text, n, size, fire_gfx_ttfDrawGlyph, &d);
 }
 
 /* Name for comparing: lower case letters and digits only (ASCII; everything else is dropped). malloc'd. */
@@ -262,7 +383,12 @@ static char* fire_gfx_fontBaseName(const char* path) {
 }
 
 /* ---- the fonts installed on the system: the folders FIRE_FONT_DIRS (separated by ';'), then the usual font folders of Windows, macOS and Linux ---- */
-typedef struct FireGfxSystemFont { char* path; char* key; char* familyKey; char* fullKey; fire_gfx_int namesRead; } FireGfxSystemFont;
+typedef struct FireGfxSystemFont {
+    char* path; char* key; char* familyKey; char* fullKey; fire_gfx_int namesRead;
+    fire_gfx_int probed, fontId;   /* (for the fallback: probed - `pages` the 256-character pages of its cmap -, the font once loaded, -1: it cannot be) */
+    uint8_t* pages;
+    uint32_t face;                 /* the font of a collection (.ttc): the probe adds an entry for each face after the first */
+} FireGfxSystemFont;
 typedef struct FireGfxSystemFonts {
     FireGfxSystemFont* entries;
     fire_gfx_size count, cap;
@@ -355,7 +481,7 @@ static fire_gfx_int fire_gfx_readFile(const char* path, uint8_t** bytes, fire_gf
 
 static void fire_gfx_systemFontsClear(FireGfxSystemFonts* s) {
     fire_gfx_size i;
-    for (i = 0; i < s->count; i++) { fire_gfx_free(s->entries[i].path); fire_gfx_free(s->entries[i].key); fire_gfx_free(s->entries[i].familyKey); fire_gfx_free(s->entries[i].fullKey); }
+    for (i = 0; i < s->count; i++) { fire_gfx_free(s->entries[i].path); fire_gfx_free(s->entries[i].key); fire_gfx_free(s->entries[i].familyKey); fire_gfx_free(s->entries[i].fullKey); fire_gfx_free(s->entries[i].pages); }
     s->count = 0;
 }
 
@@ -375,7 +501,7 @@ static void fire_gfx_systemFontsScan(FireGfxSystemFonts* s) {
         for (k = 0; k < files.count; k++) {
             const char* dot = strrchr(files.items[k], '.');
             if (dot == NULL) continue;
-            if (fire_gfx_fontExtension(dot, 0)) fire_fs_listAdd(&wanted, files.items[k]);
+            if (fire_gfx_fontExtension(dot, 1)) fire_fs_listAdd(&wanted, files.items[k]);
         }
         fire_fs_listSort(&wanted);
         for (k = 0; k < wanted.count; k++) {
@@ -386,7 +512,7 @@ static void fire_gfx_systemFontsScan(FireGfxSystemFonts* s) {
             base = fire_gfx_fontBaseName(wanted.items[k]);
             e.key = base ? fire_gfx_normalizeFontName(base) : NULL;
             fire_gfx_free(base);
-            e.familyKey = NULL; e.fullKey = NULL; e.namesRead = 0;
+            e.familyKey = NULL; e.fullKey = NULL; e.namesRead = 0; e.probed = 0; e.fontId = 0; e.pages = NULL; e.face = 0;
             if (e.path == NULL || e.key == NULL) { fire_gfx_free(e.path); fire_gfx_free(e.key); continue; }
             s->entries[s->count++] = e;
         }
@@ -456,6 +582,11 @@ typedef struct FireGfxFontTable {
     char** systemMisses;
     fire_gfx_size missCount, missCap;
     FireGfxSystemFonts system;
+    char** fallbackNames;              /* the chain of Fonts.SetFallback (normalised names; NULL: the default list) */
+    fire_gfx_size fallbackCount;
+    fire_gfx_int fallbackSystem, fallbackOff;   /* any system font may serve (default) / no fallback at all */
+    uint32_t* fallbackKeys;            /* (code point -> font ID, 0: none; FIRE_GFX_FALLBACK_CACHE pairs) */
+    fire_gfx_size fallbackUsed;
 } FireGfxFontTable;
 
 static fire_gfx_int fire_gfx_fontsPush(FireGfxFontTable* t, FireGfxTextFont* f) {
@@ -475,21 +606,25 @@ static void fire_gfx_fontTableInit(FireGfxFontTable* t) {
     if (small) { small->name = fire_gfx_strdup("8x8"); small->bitmap = 1; small->smallBitmap = 1; }
     fire_gfx_fontsPush(t, big);
     fire_gfx_fontsPush(t, small);
+    t->fallbackSystem = 1;
 }
 
 static FireGfxTextFont* fire_gfx_fontTableGet(const FireGfxFontTable* t, int64_t id) { return id > 0 && (fire_gfx_size)id < t->count ? t->fonts[(fire_gfx_size)id] : NULL; }
 
-static fire_gfx_int fire_gfx_fontTableLoad(FireGfxFontTable* t, const uint8_t* data, fire_gfx_size size) {
+static fire_gfx_int fire_gfx_fontTableLoadFace(FireGfxFontTable* t, const uint8_t* data, fire_gfx_size size, uint32_t face) {
     FireGfxTextFont* f = fire_gfx_textFontNew();
     fire_gfx_int id;
     if (f == NULL) return -1;
-    if (!fire_ttf_load(&f->ttfFont, data, size)) { fire_gfx_textFontDelete(f); return -1; }
+    if (!fire_ttf_loadFace(&f->ttfFont, data, size, face)) { fire_gfx_textFontDelete(f); return -1; }
     f->name = fire_ttf_name(&f->ttfFont, 4);
     if (f->name != NULL && f->name[0] == 0) { fire_gfx_free(f->name); f->name = fire_ttf_name(&f->ttfFont, 1); }
+    f->table = t;
+    fire_gfx_textFontLoaded(f);
     id = fire_gfx_fontsPush(t, f);
     if (id < 0) fire_gfx_textFontDelete(f);
     return id;
 }
+static fire_gfx_int fire_gfx_fontTableLoad(FireGfxFontTable* t, const uint8_t* data, fire_gfx_size size) { return fire_gfx_fontTableLoadFace(t, data, size, 0); }
 
 /* names[key] = id (the key is taken over). */
 static void fire_gfx_fontTableSetName(FireGfxFontTable* t, char* key, fire_gfx_int id) {
@@ -519,6 +654,8 @@ static fire_gfx_int fire_gfx_fontTableAdd(FireGfxFontTable* t, const uint8_t* da
     fire_gfx_int id = fire_gfx_fontTableLoad(t, data, size);
     char* text;
     if (id < 0) return -1;
+    t->fonts[(fire_gfx_size)id]->added = 1;
+    if (t->fallbackKeys) { fire_gfx_set(t->fallbackKeys, 0xFF, FIRE_GFX_FALLBACK_CACHE * 2 * sizeof(uint32_t)); t->fallbackUsed = 0; }
     text = fire_gfx_fontBaseName(alias);
     fire_gfx_fontTableRegister(t, text, id);
     fire_gfx_free(text);
@@ -560,6 +697,7 @@ static fire_gfx_int fire_gfx_fontTableDestroy(FireGfxFontTable* t, int64_t id) {
     if (id <= 2 || (fire_gfx_size)id >= t->count || !t->fonts[(fire_gfx_size)id]) return 0;
     fire_gfx_textFontDelete(t->fonts[(fire_gfx_size)id]);
     t->fonts[(fire_gfx_size)id] = NULL;
+    if (t->fallbackKeys) { fire_gfx_set(t->fallbackKeys, 0xFF, FIRE_GFX_FALLBACK_CACHE * 2 * sizeof(uint32_t)); t->fallbackUsed = 0; }
     for (i = 0; i < t->nameCount; i++) {
         if (t->names[i].id == id) fire_gfx_free(t->names[i].key);
         else t->names[k++] = t->names[i];
@@ -568,6 +706,624 @@ static fire_gfx_int fire_gfx_fontTableDestroy(FireGfxFontTable* t, int64_t id) {
     return 1;
 }
 
+
+/* ---- fallback fonts: where a character the font has no glyph for is taken from ----
+ * The chain: the names of Fonts.SetFallback (else the default list below: the fonts of Windows, macOS and Linux for Latin, Greek and Cyrillic, Arabic and Hebrew,
+ * Chinese, Japanese and Korean, symbols and emoji, in that order), then the fonts added by the program (Fonts.Add / FromBytes), then - unless switched off - any font
+ * of the system whose cmap has the character. To find those without reading hundreds of files whole, the system fonts are probed once: the cmap (which 256-character
+ * pages it covers) and the names are read from each file. The answer for a code point is kept. */
+static const char* const g_fireGfxFallbackDefault[] = {
+    "Segoe UI", "Noto Sans", "DejaVu Sans", "Liberation Sans", "Arial", "Helvetica Neue", "Helvetica", "FreeSans",
+    "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Sans Hebrew", "Tahoma", "Geeza Pro", "Arial Hebrew",
+    "Microsoft YaHei", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei",
+    "Droid Sans Fallback", "Hiragino Sans GB", "SimSun", "Yu Gothic UI", "Meiryo", "MS Gothic", "Hiragino Sans", "IPAGothic", "IPAPGothic", "Noto Sans CJK JP",
+    "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "NanumGothic",
+    "Segoe UI Symbol", "Segoe UI Emoji", "Noto Sans Symbols", "Noto Sans Symbols 2", "Noto Emoji", "Symbola", "Apple Symbols", "FreeSerif", "Unifont"
+};
+
+static uint32_t fire_gfx_rd16(const uint8_t* p) { return ((uint32_t)p[0] << 8) | p[1]; }
+static uint32_t fire_gfx_rd32(const uint8_t* p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
+static void fire_gfx_setPages(uint8_t* pages, uint32_t lo, uint32_t hi) {
+    uint32_t p;
+    if (lo > hi) return;
+    if (hi > 0x10FFFF) hi = 0x10FFFF;
+    for (p = lo >> 8; p <= hi >> 8 && p < FIRE_GFX_PAGES; p++) pages[p >> 3] |= (uint8_t)(1u << (p & 7));
+}
+
+/* Reads `len` bytes at `offset` of the file (malloc'd); NULL when it cannot. */
+static uint8_t* fire_gfx_readAt(FILE* file, uint32_t offset, uint32_t len) {
+    uint8_t* data;
+    if (len == 0 || len > 16 * 1024 * 1024 || !fire_fs_seek(file, (int64_t)offset, SEEK_SET)) return NULL;
+    data = (uint8_t*)fire_gfx_malloc(len);
+    if (data == NULL) return NULL;
+    if (fread(data, 1, len, file) != len) { fire_gfx_free(data); return NULL; }
+    return data;
+}
+
+/* The pages of the cmap subtable at `t` (of `len` bytes) - formats 4, 6 and 12. */
+static void fire_gfx_cmapPages(const uint8_t* t, uint32_t len, uint8_t* pages) {
+    uint32_t format, i;
+    if (len < 8) return;
+    format = fire_gfx_rd16(t);
+    if (format == 4) {
+        uint32_t segX2 = fire_gfx_rd16(t + 6);
+        if (14 + segX2 * 2 + 2 > len) return;
+        for (i = 0; i < segX2 / 2; i++) {
+            uint32_t end = fire_gfx_rd16(t + 14 + i * 2), start = fire_gfx_rd16(t + 16 + segX2 + i * 2);
+            if (start == 0xFFFF) continue;
+            fire_gfx_setPages(pages, start, end);
+        }
+    } else if (format == 6) {
+        uint32_t first = fire_gfx_rd16(t + 6), count = fire_gfx_rd16(t + 8);
+        if (count) fire_gfx_setPages(pages, first, first + count - 1);
+    } else if (format == 12 && len >= 16) {
+        uint32_t groups = fire_gfx_rd32(t + 12);
+        for (i = 0; i < groups && 16 + i * 12 + 12 <= len; i++) fire_gfx_setPages(pages, fire_gfx_rd32(t + 16 + i * 12), fire_gfx_rd32(t + 20 + i * 12));
+    }
+}
+
+/* A name of the 'name' table (UTF-16 records of Windows, or Macintosh Roman) as a key for comparing (normalised); NULL if there is none. */
+static char* fire_gfx_nameKey(const uint8_t* t, uint32_t len, uint32_t nameId) {
+    uint32_t count, strings, i;
+    char ascii[256];
+    if (len < 6) return NULL;
+    count = fire_gfx_rd16(t + 2); strings = fire_gfx_rd16(t + 4);
+    for (i = 0; i < count && 6 + i * 12 + 12 <= len; i++) {
+        const uint8_t* rec = t + 6 + i * 12;
+        uint32_t platform = fire_gfx_rd16(rec), id = fire_gfx_rd16(rec + 6), length = fire_gfx_rd16(rec + 8), offset = fire_gfx_rd16(rec + 10), k, n = 0;
+        if (id != nameId || strings + offset + length > len) continue;
+        if (platform == 3 || platform == 0) { for (k = 0; k + 1 < length && n < 255; k += 2) { uint32_t c = fire_gfx_rd16(t + strings + offset + k); ascii[n++] = c < 128 ? (char)c : '_'; } }
+        else if (platform == 1) { for (k = 0; k < length && n < 255; k++) ascii[n++] = (char)(t[strings + offset + k] & 0x7F); }
+        else continue;
+        ascii[n] = 0;
+        return fire_gfx_normalizeFontName(ascii);
+    }
+    return NULL;
+}
+
+/* Probes a system font: the pages its cmap covers (none for a font without outlines - only colour bitmaps) and its family and full name; the first face of
+ * a collection adds an entry for each of its other faces (up to 16) to `s`. */
+static void fire_gfx_probeSystemFont(FireGfxSystemFonts* s, fire_gfx_size index) {
+    FireGfxSystemFont* e = &s->entries[index];
+    uint32_t faces = 1;
+    FireFsStatus st;
+    FILE* file;
+    uint8_t head[12];
+    uint8_t* dir = NULL;
+    uint32_t base = 0, numTables, i, cmapOff = 0, cmapLen = 0, nameOff = 0, nameLen = 0, outlines = 0;
+    e->probed = 1;
+    e->pages = (uint8_t*)fire_gfx_calloc(FIRE_GFX_PAGES / 8, 1);
+    if (e->pages == NULL) return;
+    fire_gfx_set(&st, 0, sizeof st);
+    file = fire_fs_open(e->path, 0, 0, &st);
+    if (!file) return;
+    if (fread(head, 1, 12, file) == 12 && fire_gfx_rd32(head) == 0x74746366u) {   /* a collection: the directory of the face */
+        uint8_t* off = fire_gfx_readAt(file, 12 + 4 * e->face, 4);
+        faces = fire_gfx_rd32(head + 8);
+        if (off) { base = fire_gfx_rd32(off); fire_gfx_free(off); }
+        if (!fire_fs_seek(file, (int64_t)base, SEEK_SET) || fread(head, 1, 12, file) != 12) { fclose(file); return; }
+    }
+    numTables = fire_gfx_rd16(head + 4);
+    if (fire_gfx_rd32(head) == 0x00010000u || fire_gfx_rd32(head) == 0x74727565u || fire_gfx_rd32(head) == 0x4F54544Fu) dir = fire_gfx_readAt(file, base + 12, numTables * 16);
+    if (dir != NULL) {
+        for (i = 0; i < numTables; i++) {
+            uint32_t tag = fire_gfx_rd32(dir + i * 16), off = fire_gfx_rd32(dir + i * 16 + 8), len = fire_gfx_rd32(dir + i * 16 + 12);
+            if (tag == 0x636D6170u) { cmapOff = off; cmapLen = len; }          /* cmap */
+            else if (tag == 0x6E616D65u) { nameOff = off; nameLen = len; }    /* name */
+            else if (tag == 0x676C7966u || tag == 0x43464620u) outlines = 1;   /* glyf, 'CFF ' */
+        }
+        fire_gfx_free(dir);
+    }
+    if (nameLen && !e->namesRead) {
+        uint8_t* names = fire_gfx_readAt(file, nameOff, nameLen);
+        if (names) {
+            fire_gfx_free(e->familyKey); fire_gfx_free(e->fullKey);
+            e->familyKey = fire_gfx_nameKey(names, nameLen, 1);
+            e->fullKey = fire_gfx_nameKey(names, nameLen, 4);
+            e->namesRead = 1;
+            fire_gfx_free(names);
+        }
+    }
+    if (outlines && cmapLen >= 4) {
+        uint8_t* cmap = fire_gfx_readAt(file, cmapOff, cmapLen);
+        if (cmap) {
+            uint32_t entries = fire_gfx_rd16(cmap + 2);
+            fire_gfx_int pass;
+            for (pass = 0; pass < 2; pass++)
+                for (i = 0; i < entries && 4 + i * 8 + 8 <= cmapLen; i++) {
+                    uint32_t platform = fire_gfx_rd16(cmap + 4 + i * 8), encoding = fire_gfx_rd16(cmap + 6 + i * 8), off = fire_gfx_rd32(cmap + 8 + i * 8);
+                    fire_gfx_int full = (platform == 0 && encoding == 4) || (platform == 3 && encoding == 10), bmp = (platform == 0 && encoding == 3) || (platform == 3 && encoding == 1);
+                    if ((pass == 0 && full) || (pass == 1 && bmp)) { if (off < cmapLen) fire_gfx_cmapPages(cmap + off, cmapLen - off, e->pages); pass = 2; break; }
+                }
+            fire_gfx_free(cmap);
+        }
+    }
+    fclose(file);
+    if (e->face == 0 && faces > 1) {
+        uint32_t k;
+        for (k = 1; k < faces && k < 16; k++) {
+            FireGfxSystemFont more;
+            if (!fire_gfx_grow((void**)&s->entries, &s->cap, s->count, sizeof(FireGfxSystemFont))) break;
+            e = &s->entries[index];   /* (the array may have moved) */
+            more = *e;
+            more.path = fire_gfx_strdup(e->path); more.key = e->key ? fire_gfx_strdup(e->key) : NULL;
+            more.familyKey = NULL; more.fullKey = NULL; more.namesRead = 0; more.probed = 0; more.fontId = 0; more.pages = NULL; more.face = k;
+            if (more.path == NULL) { fire_gfx_free(more.key); break; }
+            s->entries[s->count++] = more;
+        }
+    }
+}
+
+static fire_gfx_int fire_gfx_hasPage(const uint8_t* pages, uint32_t cp) { uint32_t p = cp >> 8; return pages != NULL && p < FIRE_GFX_PAGES && (pages[p >> 3] >> (p & 7)) & 1; }
+
+
+/* The font of a system font entry (loaded now if it was not; -1 if it cannot be). */
+static fire_gfx_int fire_gfx_systemFontId(FireGfxFontTable* t, FireGfxSystemFont* e) {
+    uint8_t* bytes;
+    fire_gfx_size size;
+    if (e->fontId != 0) return e->fontId;
+    e->fontId = -1;
+    if (fire_gfx_readFile(e->path, &bytes, &size)) {
+        fire_gfx_int id = fire_gfx_fontTableLoadFace(t, bytes, size, e->face);
+        fire_gfx_free(bytes);
+        if (id > 0) { e->fontId = id; t->fonts[(fire_gfx_size)id]->added = 2; }
+    }
+    return e->fontId;
+}
+
+static fire_gfx_int fire_gfx_fontHas(FireGfxFontTable* t, fire_gfx_int id, uint32_t cp) {
+    FireGfxTextFont* f = fire_gfx_fontTableGet(t, id);
+    return f != NULL && !f->bitmap && fire_ttf_hasOutlines(&f->ttfFont) && fire_gfx_fontGlyphOf(f, cp) != 0;
+}
+
+static void fire_gfx_probeAll(FireGfxFontTable* t) {
+    fire_gfx_size i;
+    fire_gfx_systemFontsScan(&t->system);
+    for (i = 0; i < t->system.count; i++) if (!t->system.entries[i].probed) fire_gfx_probeSystemFont(&t->system, i);
+}
+
+/* A name of the chain: the font with this name that has `cp` - a font of the program by that name, else a system font (by file name, full name, family name). */
+static fire_gfx_int fire_gfx_fallbackByName(FireGfxFontTable* t, const char* key, uint32_t cp) {
+    const FireGfxFontName* known = fire_gfx_fontTableFindName(t, key);
+    fire_gfx_size i;
+    fire_gfx_int pass;
+    if (known != NULL) return fire_gfx_fontHas(t, known->id, cp) ? known->id : -1;
+    for (pass = 0; pass < 3; pass++)
+        for (i = 0; i < t->system.count; i++) {
+            FireGfxSystemFont* e = &t->system.entries[i];
+            const char* k = pass == 0 ? e->key : pass == 1 ? e->fullKey : e->familyKey;
+            fire_gfx_int id;
+            if (!fire_gfx_keyIs(k, key) || !fire_gfx_hasPage(e->pages, cp)) continue;
+            id = fire_gfx_systemFontId(t, e);
+            if (id > 0 && fire_gfx_fontHas(t, id, cp)) return id;
+        }
+    return -1;
+}
+
+/* The font of the chain for code point `cp` (not `primary`); 0: none has it. */
+static fire_gfx_int fire_gfx_fallbackFind(FireGfxFontTable* t, uint32_t cp) {
+    fire_gfx_size i;
+    if (t->fallbackOff) return 0;
+    fire_gfx_probeAll(t);
+    if (t->fallbackNames != NULL) {
+        for (i = 0; i < t->fallbackCount; i++) { fire_gfx_int id = fire_gfx_fallbackByName(t, t->fallbackNames[i], cp); if (id > 0) return id; }
+    } else {
+        for (i = 0; i < sizeof g_fireGfxFallbackDefault / sizeof g_fireGfxFallbackDefault[0]; i++) {
+            char* key = fire_gfx_normalizeFontName(g_fireGfxFallbackDefault[i]);
+            fire_gfx_int id = key ? fire_gfx_fallbackByName(t, key, cp) : -1;
+            fire_gfx_free(key);
+            if (id > 0) return id;
+        }
+    }
+    for (i = 3; i < t->count; i++) if (t->fonts[i] != NULL && t->fonts[i]->added == 1 && fire_gfx_fontHas(t, (fire_gfx_int)i, cp)) return (fire_gfx_int)i;
+    if (t->fallbackSystem)
+        for (i = 0; i < t->system.count; i++) {
+            FireGfxSystemFont* e = &t->system.entries[i];
+            fire_gfx_int id;
+            if (!fire_gfx_hasPage(e->pages, cp)) continue;
+            id = fire_gfx_systemFontId(t, e);
+            if (id > 0 && fire_gfx_fontHas(t, id, cp)) return id;
+        }
+    return 0;
+}
+
+/* The fallback font for `cp`, kept per code point; NULL: none. */
+static FireGfxTextFont* fire_gfx_fallback(FireGfxFontTable* t, uint32_t cp) {
+    uint32_t at;
+    fire_gfx_int id;
+    if (t == NULL || t->fallbackOff) return NULL;
+    if (t->fallbackKeys == NULL) {
+        t->fallbackKeys = (uint32_t*)fire_gfx_malloc(FIRE_GFX_FALLBACK_CACHE * 2 * sizeof(uint32_t));
+        if (t->fallbackKeys == NULL) return NULL;
+        fire_gfx_set(t->fallbackKeys, 0xFF, FIRE_GFX_FALLBACK_CACHE * 2 * sizeof(uint32_t));
+        t->fallbackUsed = 0;
+    }
+    at = (cp * 2654435761u >> 21) & (FIRE_GFX_FALLBACK_CACHE - 1);
+    while (t->fallbackKeys[at * 2] != 0xFFFFFFFFu) {
+        if (t->fallbackKeys[at * 2] == cp) { id = (fire_gfx_int)t->fallbackKeys[at * 2 + 1]; return id > 0 ? fire_gfx_fontTableGet(t, id) : NULL; }
+        at = (at + 1) & (FIRE_GFX_FALLBACK_CACHE - 1);
+    }
+    id = fire_gfx_fallbackFind(t, cp);
+    if (t->fallbackUsed >= FIRE_GFX_FALLBACK_CACHE / 2) {
+        fire_gfx_set(t->fallbackKeys, 0xFF, FIRE_GFX_FALLBACK_CACHE * 2 * sizeof(uint32_t));
+        t->fallbackUsed = 0;
+        at = (cp * 2654435761u >> 21) & (FIRE_GFX_FALLBACK_CACHE - 1);
+    }
+    t->fallbackKeys[at * 2] = cp;
+    t->fallbackKeys[at * 2 + 1] = (uint32_t)id;
+    t->fallbackUsed++;
+    return id > 0 ? fire_gfx_fontTableGet(t, id) : NULL;
+}
+
+/* Sets the chain: `names` the font names separated by ';' (NULL or "": the default list), `system` whether any system font may serve, `off` no fallback at all. */
+static void fire_gfx_fontTableSetFallback(FireGfxFontTable* t, const char* names, fire_gfx_int system, fire_gfx_int off) {
+    fire_gfx_size i;
+    for (i = 0; i < t->fallbackCount; i++) fire_gfx_free(t->fallbackNames[i]);
+    fire_gfx_free(t->fallbackNames);
+    t->fallbackNames = NULL; t->fallbackCount = 0;
+    if (names != NULL && *names) {
+        fire_gfx_size cap = 0;
+        const char* start = names;
+        for (;;) {
+            const char* end = strchr(start, ';');
+            fire_gfx_size n = end ? (fire_gfx_size)(end - start) : strlen(start);
+            char* part = (char*)fire_gfx_malloc(n + 1);
+            if (part != NULL) {
+                char* key;
+                fire_gfx_copy(part, start, n); part[n] = 0;
+                key = fire_gfx_normalizeFontName(part);
+                fire_gfx_free(part);
+                if (key != NULL && key[0] && fire_gfx_grow((void**)&t->fallbackNames, &cap, t->fallbackCount, sizeof(char*))) t->fallbackNames[t->fallbackCount++] = key;
+                else fire_gfx_free(key);
+            }
+            if (end == NULL) break;
+            start = end + 1;
+        }
+        if (t->fallbackNames == NULL) { t->fallbackNames = (char**)fire_gfx_malloc(sizeof(char*)); }
+    }
+    t->fallbackSystem = system;
+    t->fallbackOff = off;
+    if (t->fallbackKeys) { fire_gfx_set(t->fallbackKeys, 0xFF, FIRE_GFX_FALLBACK_CACHE * 2 * sizeof(uint32_t)); t->fallbackUsed = 0; }
+}
+
+/* ---- the layout of a line: characters -> fonts -> runs (one font, script and direction) -> glyphs (GSUB) -> positions (GPOS / kern) -> the visual order ---- */
+
+/* A glyph of a laid out line: its font, its pen position (x from the start of the line, y up from the baseline - for marks), the character it comes from (UTF-16 index). */
+typedef struct FireGfxPlaced { FireGfxTextFont* font; uint32_t glyph; double x, y; uint32_t cluster; } FireGfxPlaced;
+#if defined(ESP_PLATFORM) || defined(FIRE_GFX_SMALL_CACHE)
+enum { FIRE_GFX_LINE_LOCAL = 24, FIRE_GFX_LAYOUT_LOCAL = 32 };   /* (what a line keeps on the stack before it takes the heap) */
+#else
+enum { FIRE_GFX_LINE_LOCAL = 128, FIRE_GFX_LAYOUT_LOCAL = 256 };
+#endif
+typedef struct FireGfxLine {
+    FireGfxPlaced* g;
+    uint32_t n, cap;
+    double width;
+    FireGfxPlaced local[FIRE_GFX_LINE_LOCAL];
+} FireGfxLine;
+
+static void fire_gfx_lineInit(FireGfxLine* l) { l->g = l->local; l->n = 0; l->cap = FIRE_GFX_LINE_LOCAL; l->width = 0; }
+static void fire_gfx_lineFree(FireGfxLine* l) { if (l->g != l->local) fire_gfx_free(l->g); fire_gfx_lineInit(l); }
+static FireGfxPlaced* fire_gfx_linePush(FireGfxLine* l) {
+    if (l->n == l->cap) {
+        uint32_t cap = l->cap * 2;
+        FireGfxPlaced* grown = (FireGfxPlaced*)fire_gfx_malloc((fire_gfx_size)cap * sizeof(FireGfxPlaced));
+        if (grown == NULL) return NULL;
+        fire_gfx_copy(grown, l->g, (fire_gfx_size)l->n * sizeof(FireGfxPlaced));
+        if (l->g != l->local) fire_gfx_free(l->g);
+        l->g = grown;
+        l->cap = cap;
+    }
+    return &l->g[l->n++];
+}
+
+static const char* fire_gfx_scriptTag(fire_gfx_int script) {
+    switch (script) {
+        case FIRE_SCRIPT_LATIN: return "latn";
+        case FIRE_SCRIPT_GREEK: return "grek";
+        case FIRE_SCRIPT_CYRILLIC: return "cyrl";
+        case FIRE_SCRIPT_HEBREW: return "hebr";
+        case FIRE_SCRIPT_ARABIC: return "arab";
+        case FIRE_SCRIPT_HAN: return "hani";
+        case FIRE_SCRIPT_KANA: return "kana";
+        case FIRE_SCRIPT_HANGUL: return "hang";
+        case FIRE_SCRIPT_THAI: return "thai";
+        case FIRE_SCRIPT_DEVANAGARI: return "dev2";
+        default: return "DFLT";
+    }
+}
+
+/* (a run of characters: [start, end) of the arrays of the line, one font, one level, one script) */
+typedef struct FireGfxTextRun { uint32_t start, end; FireGfxTextFont* font; uint8_t level; fire_gfx_int script; FireOtlBuffer glyphs; } FireGfxTextRun;
+
+/* Shapes a run into its glyph buffer: the glyphs, the substitutions, the advances and positions in font units. */
+static void fire_gfx_shapeRun(FireGfxTextRun* run, const uint32_t* cps, fire_gfx_int flags) {
+    FireGfxTextFont* f = run->font;
+    const FireTtfFont* ttf = &f->ttfFont;
+    FireOtlBuffer* b = &run->glyphs;
+    uint32_t n = run->end - run->start, i, global = FIRE_OTL_CCMP | FIRE_OTL_LOCL | FIRE_OTL_RLIG;
+    const char* script = fire_gfx_scriptTag(run->script);
+    fire_gfx_int positioned = 0;
+    if (flags & FIRE_GFX_TEXT_LIGATURES) global |= FIRE_OTL_LIGA | FIRE_OTL_CLIG | FIRE_OTL_CALT;
+    b->n = 0;
+    if (!fire_otl_reserve(b, n)) return;
+    for (i = 0; i < n; i++) {
+        uint32_t cp = cps[run->start + i];
+        FireOtlGlyph* g = &b->g[i];
+        if (run->level & 1) cp = fire_uni_mirror(cp);
+        g->cp = cp; g->cluster = i; g->mask = global;
+        g->glyph = fire_gfx_fontGlyphOf(f, cp);
+        g->glyphClass = fire_otl_glyphClass(ttf, &f->otl, g->glyph, cp);
+        g->xOffset = 0; g->yOffset = 0; g->attach = -1; g->attachX = 0; g->attachY = 0;
+    }
+    b->n = n;
+    if (f->otl.gsub) {
+        if (run->script == FIRE_SCRIPT_ARABIC) {
+            uint8_t localForms[FIRE_GFX_LAYOUT_LOCAL];
+            uint8_t* forms = n <= FIRE_GFX_LAYOUT_LOCAL ? localForms : (uint8_t*)fire_gfx_malloc(n);
+            if (forms != NULL) {
+                fire_uni_arabicForms(cps + run->start, n, forms);
+                for (i = 0; i < n; i++) {
+                    static const uint32_t bits[5] = { 0, FIRE_OTL_ISOL, FIRE_OTL_FINA, FIRE_OTL_MEDI, FIRE_OTL_INIT };
+                    b->g[i].mask |= bits[forms[i]];
+                }
+                if (forms != localForms) fire_gfx_free(forms);
+            }
+        }
+        fire_otl_substitute(ttf, &f->otl, b, script, global | FIRE_OTL_ISOL | FIRE_OTL_FINA | FIRE_OTL_MEDI | FIRE_OTL_INIT);
+    }
+    for (i = 0; i < b->n; i++) { b->g[i].xAdvance = fire_gfx_fontAdvanceUnits(f, b->g[i].glyph); b->g[i].mask |= FIRE_OTL_KERN | FIRE_OTL_MARK | FIRE_OTL_MKMK; }
+    if (f->otl.gpos) positioned = fire_otl_position(ttf, &f->otl, b, script, ((flags & FIRE_GFX_TEXT_KERNING) ? FIRE_OTL_KERN : 0) | FIRE_OTL_MARK | FIRE_OTL_MKMK);
+    if ((flags & FIRE_GFX_TEXT_KERNING) && !(positioned & 2))
+        for (i = 0; i + 1 < b->n; i++) {
+            uint32_t k = i + 1;
+            if (b->g[i].glyphClass == FIRE_OTL_MARKCLASS) continue;
+            while (k < b->n && b->g[k].glyphClass == FIRE_OTL_MARKCLASS) k++;
+            if (k < b->n) b->g[i].xAdvance += fire_gfx_fontKernUnits(f, b->g[i].glyph, b->g[k].glyph);
+        }
+    /* marks: attached ones have no advance; a combining diacritic the font does not position (or gives an advance) goes centred over the glyph before it (above a
+     * capital: higher) */
+    for (i = 0; i < b->n; i++) {
+        FireOtlGlyph* g = &b->g[i];
+        fire_gfx_int j, mb[4], bb[4];
+        if (g->attach >= 0) { g->xAdvance = 0; continue; }
+        if (!fire_uni_isDiacritic(g->cp)) continue;
+        for (j = (fire_gfx_int)i - 1; j >= 0 && b->g[j].glyphClass == FIRE_OTL_MARKCLASS; j--) {}
+        if (j < 0 || !fire_ttf_glyphBox(ttf, g->glyph, mb) || !fire_ttf_glyphBox(ttf, b->g[j].glyph, bb)) continue;
+        g->attach = j;
+        g->attachX = (bb[0] + bb[2]) / 2 - (mb[0] + mb[2]) / 2;
+        g->attachY = 0;
+        {
+            double xh;
+            if (!f->hint.ready) fire_hint_globals(ttf, &f->hint);
+            xh = f->hint.zones[FIRE_HINT_XHEIGHT].valid ? f->hint.zones[FIRE_HINT_XHEIGHT].ref : ttf->unitsPerEm * 0.5;
+            if (mb[1] >= xh * 0.6 && bb[3] > xh) g->attachY = (int32_t)(bb[3] - xh);
+            else if (mb[3] <= 0 && bb[1] < 0) g->attachY = bb[1];
+        }
+        g->xAdvance = 0;
+    }
+}
+
+/* Lays out a line of TrueType text in `f` at `size`: the glyphs into `line` (in visual order), its width (fractions kept) into line->width. */
+static void fire_gfx_layoutLine(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size, fire_gfx_int flags, FireGfxLine* line) {
+    enum { LOCAL = FIRE_GFX_LAYOUT_LOCAL };
+    uint32_t localCps[LOCAL], localAt[LOCAL];
+    FireGfxTextFont* localFonts[LOCAL];
+    uint8_t localLevels[LOCAL], localTypes[LOCAL];
+    FireGfxTextRun localRuns[16];
+    uint32_t* cps = localCps;
+    uint32_t* at = localAt;
+    FireGfxTextFont** fonts = localFonts;
+    uint8_t* levels = localLevels;
+    uint8_t* types = localTypes;
+    FireGfxTextRun* runs = localRuns;
+    uint32_t count = 0, i = 0, runCount = 0, runCap = 16, r;
+    uint32_t localOrder[16];
+    uint32_t* order = localOrder;
+    uint8_t localRunLevels[16];
+    uint8_t* runLevels = localRunLevels;
+    double pen = 0;
+    FireGfxTextFont* last = f;
+    fire_gfx_int bidi;
+    fire_gfx_lineInit(line);
+    if (n > LOCAL) {
+        cps = (uint32_t*)fire_gfx_malloc(n * sizeof(uint32_t)); at = (uint32_t*)fire_gfx_malloc(n * sizeof(uint32_t));
+        fonts = (FireGfxTextFont**)fire_gfx_malloc(n * sizeof(FireGfxTextFont*)); levels = (uint8_t*)fire_gfx_malloc(n); types = (uint8_t*)fire_gfx_malloc(n);
+        if (!cps || !at || !fonts || !levels || !types) goto done;
+    }
+    /* the characters and their fonts */
+    while (i < n) {
+        uint32_t start = i, cp = fire_gfx_nextCodePoint(text, n, &i);
+        FireGfxTextFont* font = f;
+        if (cp < 0x20) continue;
+        if (fire_gfx_fontGlyphOf(f, cp) == 0) {
+            if (fire_uni_isIgnorable(cp)) continue;   /* (a joiner, a variation selector: not drawn) */
+            if (fire_uni_isMark(cp) && last != f && fire_gfx_fontGlyphOf(last, cp) != 0) font = last;
+            else { FireGfxTextFont* other = fire_gfx_fallback(f->table, cp); if (other != NULL) font = other; }
+        }
+        cps[count] = cp; at[count] = start; fonts[count] = font;
+        last = font;
+        count++;
+    }
+    if (count == 0) goto done;
+    bidi = fire_uni_needsBidi(cps, count);
+    if (bidi) fire_uni_bidiLevels(cps, count, levels, types);
+    else fire_gfx_set(levels, 0, count);
+    /* the runs */
+    i = 0;
+    while (i < count) {
+        uint32_t k = i + 1;
+        fire_gfx_int script = fire_uni_script(cps[i]);
+        while (k < count && fonts[k] == fonts[i] && levels[k] == levels[i]) {
+            fire_gfx_int s = fire_uni_script(cps[k]);
+            if (s != FIRE_SCRIPT_COMMON && script != FIRE_SCRIPT_COMMON && s != script) break;
+            if (script == FIRE_SCRIPT_COMMON) script = s;
+            k++;
+        }
+        if (runCount == runCap) {
+            FireGfxTextRun* grown = (FireGfxTextRun*)fire_gfx_malloc(runCap * 2 * sizeof(FireGfxTextRun));
+            if (grown == NULL) break;
+            fire_gfx_copy(grown, runs, runCount * sizeof(FireGfxTextRun));
+            if (runs != localRuns) fire_gfx_free(runs);
+            runs = grown;
+            runCap *= 2;
+        }
+        runs[runCount].start = i; runs[runCount].end = k; runs[runCount].font = fonts[i]; runs[runCount].level = levels[i]; runs[runCount].script = script;
+        runs[runCount].glyphs.g = NULL; runs[runCount].glyphs.n = 0; runs[runCount].glyphs.cap = 0;
+        runCount++;
+        i = k;
+    }
+    for (r = 0; r < runCount; r++) fire_gfx_shapeRun(&runs[r], cps, flags);
+    /* the visual order of the runs (L2 on runs), the glyphs of a right-to-left run backwards */
+    if (runCount > 16) {
+        order = (uint32_t*)fire_gfx_malloc(runCount * sizeof(uint32_t)); runLevels = (uint8_t*)fire_gfx_malloc(runCount);
+        if (!order || !runLevels) goto freeRuns;
+    }
+    for (r = 0; r < runCount; r++) runLevels[r] = runs[r].level;
+    fire_uni_bidiOrder(runLevels, runCount, order);
+    for (r = 0; r < runCount; r++) {
+        FireGfxTextRun* run = &runs[order[r]];
+        FireOtlBuffer* b = &run->glyphs;
+        double scale = (double)size / run->font->ttfFont.unitsPerEm;
+        uint32_t first = line->n, k;
+        fire_gfx_int rtl = run->level & 1;
+        for (k = 0; k < b->n; k++) {
+            const FireOtlGlyph* g = &b->g[rtl ? b->n - 1 - k : k];
+            FireGfxPlaced* p = fire_gfx_linePush(line);
+            if (p == NULL) break;
+            p->font = run->font; p->glyph = g->glyph;
+            p->x = pen + g->xOffset * scale; p->y = g->yOffset * scale;
+            p->cluster = at[run->start + (g->cluster < run->end - run->start ? g->cluster : 0)];
+            pen += g->xAdvance * scale;
+        }
+        /* the marks on their glyphs */
+        for (k = 0; k < b->n && first + k < line->n; k++) {
+            const FireOtlGlyph* g = &b->g[rtl ? b->n - 1 - k : k];
+            uint32_t base;
+            if (g->attach < 0 || (uint32_t)g->attach >= b->n) continue;
+            base = rtl ? b->n - 1 - (uint32_t)g->attach : (uint32_t)g->attach;
+            if (first + base >= line->n) continue;
+            line->g[first + k].x = line->g[first + base].x + g->attachX * scale + g->xOffset * scale;
+            line->g[first + k].y = line->g[first + base].y + g->attachY * scale + g->yOffset * scale;
+        }
+    }
+    line->width = pen;
+    if (order != localOrder) fire_gfx_free(order);
+    if (runLevels != localRunLevels) fire_gfx_free(runLevels);
+freeRuns:
+    for (r = 0; r < runCount; r++) fire_otl_bufferFree(&runs[r].glyphs);
+    if (runs != localRuns) fire_gfx_free(runs);
+done:
+    if (cps != localCps) { fire_gfx_free(cps); fire_gfx_free(at); fire_gfx_free(fonts); fire_gfx_free(levels); fire_gfx_free(types); }
+}
+
+static fire_gfx_int fire_gfx_fontMeasureWith(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size, fire_gfx_int flags) {
+    FireGfxLine line;
+    double w;
+    if (f->bitmap) return (fire_gfx_int)n * fire_gfx_fontCellWidth(f);
+    size = fire_gfx_clampFontSize(size);
+    fire_gfx_layoutLine(f, text, n, size, flags, &line);
+    w = line.width;
+    fire_gfx_lineFree(&line);
+    return fire_gfx_roundHalfUp(w);
+}
+static fire_gfx_int fire_gfx_fontMeasure(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size) { return fire_gfx_fontMeasureWith(f, text, n, size, FIRE_GFX_TEXT_DEFAULT); }
+
+/* The pixel where a placed glyph is drawn: its whole pixel column and the sub-pixel phase (quarters), the row of its baseline. */
+static void fire_gfx_placeAt(const FireGfxPlaced* p, fire_gfx_int x, fire_gfx_int base, fire_gfx_int* px, fire_gfx_int* phase, fire_gfx_int* py) {
+    double q = floor((x + p->x) * FIRE_GFX_SUBPIXEL_STEPS + 0.5);
+    fire_gfx_int qi = (fire_gfx_int)q;
+    *px = qi >= 0 ? qi / FIRE_GFX_SUBPIXEL_STEPS : -((-qi + FIRE_GFX_SUBPIXEL_STEPS - 1) / FIRE_GFX_SUBPIXEL_STEPS);
+    *phase = qi - *px * FIRE_GFX_SUBPIXEL_STEPS;
+    *py = base - fire_gfx_roundHalfUp(p->y);
+}
+
+/* Draws a glyph image at (gx, gy) in `rgb` with alpha `alpha`: blended in linear light over opaque pixels when `lut` (the contrast curve) is given, else as before. */
+static void fire_gfx_glyphBlit(FireGfxSurface* s, const FireGfxGlyph* g, fire_gfx_int gx, fire_gfx_int gy, uint32_t rgb, uint32_t alpha, uint8_t index, const uint8_t* lut) {
+    fire_gfx_int x0 = fire_gfx_imax(gx, s->clipLeft), x1 = fire_gfx_imin(gx + g->w, s->clipRight), y0 = fire_gfx_imax(gy, s->clipTop), y1 = fire_gfx_imin(gy + g->h, s->clipBottom), x, y;
+    fire_gfx_int bpp = g->lcd ? 3 : 1, plain = s->indices != NULL || !s->blend;
+    for (y = y0; y < y1; y++) {
+        const uint8_t* row = g->image + ((fire_gfx_size)(y - gy) * g->w) * bpp;
+        uint32_t* dst = s->pixels ? s->pixels + (fire_gfx_size)y * s->width : NULL;
+        for (x = x0; x < x1; x++) {
+            const uint8_t* c = row + (fire_gfx_size)(x - gx) * bpp;
+            uint32_t cr = c[0], cg = bpp == 3 ? c[1] : cr, cb = bpp == 3 ? c[2] : cr, d;
+            if ((cr | cg | cb) == 0) continue;
+            if (plain || (dst[x] >> 24) != 255) {
+                /* a palette, no blending or a translucent pixel: the coverage as alpha (LCD as grey) */
+                uint32_t cov = bpp == 3 ? (cr + cg + cb + 1) / 3 : cr, a = (alpha * cov + 127) / 255;
+                FireGfxPixel p;
+                if (a == 0 && s->blend) continue;
+                p.rgba = rgb | (a << 24); p.index = index;
+                fire_gfx_put(s, x, y, &p);
+                continue;
+            }
+            d = dst[x];
+            if (lut != NULL) {
+                uint32_t ar = (alpha * lut[cr] + 127) / 255, ag = (alpha * lut[cg] + 127) / 255, ab = (alpha * lut[cb] + 127) / 255;
+                dst[x] = (ar == 255 && ag == 255 && ab == 255) ? (rgb | 0xFF000000u) : fire_gfx_mixLinear3(d, rgb, ar, ag, ab);
+            } else {
+                uint32_t ar = (alpha * cr + 127) / 255, ag = (alpha * cg + 127) / 255, ab = (alpha * cb + 127) / 255;
+                uint32_t r = ((rgb & 0xFF) * ar + (d & 0xFF) * (255 - ar) + 127) / 255;
+                uint32_t gg = (((rgb >> 8) & 0xFF) * ag + ((d >> 8) & 0xFF) * (255 - ag) + 127) / 255;
+                uint32_t b = (((rgb >> 16) & 0xFF) * ab + ((d >> 16) & 0xFF) * (255 - ab) + 127) / 255;
+                dst[x] = r | (gg << 8) | (b << 16) | 0xFF000000u;
+            }
+        }
+    }
+}
+
+/* What the drawing of a line of TrueType text does for each glyph: `draw(ctx, font, glyph image, x, y)` at the pixel of the image's top left corner. */
+typedef void (*FireGfxDrawGlyph)(void* ctx, FireGfxTextFont* font, const FireGfxGlyph* glyph, fire_gfx_int x, fire_gfx_int y);
+/* Lays out and visits the glyphs of a line whose box starts at (x, y). */
+static void fire_gfx_fontVisit(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size, fire_gfx_int flags, fire_gfx_int x, fire_gfx_int y, FireGfxDrawGlyph draw, void* ctx) {
+    FireGfxLine line;
+    fire_gfx_int base = y + fire_gfx_fontBaseline(f, size);
+    uint32_t i;
+    fire_gfx_layoutLine(f, text, n, size, flags, &line);
+    for (i = 0; i < line.n; i++) {
+        fire_gfx_int px, phase, py;
+        const FireGfxGlyph* g;
+        fire_gfx_placeAt(&line.g[i], x, base, &px, &phase, &py);
+        g = fire_gfx_fontGlyph(line.g[i].font, size, line.g[i].glyph, phase, flags);
+        if (g == NULL) break;
+        if (g->image != NULL) draw(ctx, line.g[i].font, g, px + g->left, py + g->top);
+    }
+    fire_gfx_lineFree(&line);
+}
+
+typedef struct FireGfxTtfDraw { FireGfxSurface* s; uint32_t rgb, alpha; uint8_t index; const uint8_t* lut; } FireGfxTtfDraw;
+static void fire_gfx_ttfDrawGlyph(void* ctx, FireGfxTextFont* font, const FireGfxGlyph* g, fire_gfx_int x, fire_gfx_int y) {
+    const FireGfxTtfDraw* d = (const FireGfxTtfDraw*)ctx;
+    (void)font;
+    fire_gfx_glyphBlit(d->s, g, x, y, d->rgb, d->alpha, d->index, d->lut);
+}
+
+/* The flags for drawing on a surface: LCD only on an RGBA target with blending (else grey). */
+static fire_gfx_int fire_gfx_textFlagsFor(const FireGfxSurface* s, fire_gfx_int flags) {
+    if (s->indices != NULL || !s->blend) flags &= ~(FIRE_GFX_TEXT_LCD | FIRE_GFX_TEXT_BGR);
+    if (!(flags & FIRE_GFX_TEXT_LCD)) flags &= ~FIRE_GFX_TEXT_BGR;
+    return flags;
+}
+
+static void fire_gfx_fontDrawTrueType(FireGfxTextFont* f, FireGfxSurface* s, fire_gfx_int x, fire_gfx_int y, const uint16_t* text, uint32_t n, fire_gfx_int size, const FireGfxPixel* fg, fire_gfx_int hasBg, const FireGfxPixel* bg,
+                                      fire_gfx_int flags, fire_gfx_int contrast) {
+    fire_gfx_int fgVisible;
+    FireGfxTtfDraw d;
+    size = fire_gfx_clampFontSize(size);
+    flags = fire_gfx_textFlagsFor(s, flags);
+    if (hasBg && !fire_gfx_visible(s, bg)) hasBg = 0;
+    fgVisible = fire_gfx_visible(s, fg);
+    if (!fgVisible && !hasBg) return;
+    if (hasBg) fire_gfx_rect(s, x, y, fire_gfx_fontMeasureWith(f, text, n, size, flags), fire_gfx_fontLineHeight(f, size), bg);
+    if (!fgVisible) return;
+    d.s = s;
+    d.rgb = fg->rgba & 0x00FFFFFFu; d.alpha = fg->rgba >> 24;
+    d.index = fg->index;
+    d.lut = NULL;
+    if ((flags & FIRE_GFX_TEXT_GAMMA) && s->indices == NULL && s->blend) { fire_gfx_gammaInit(); d.lut = fire_gfx_contrastTable(contrast, size, fire_gfx_darknessStep(d.rgb)); }
+    fire_gfx_fontVisit(f, text, n, size, flags, x, y, fire_gfx_ttfDrawGlyph, &d);
+}
 /* Text in a font at pixel coordinates (`font` NULL = the font of the renderer): the glyph pixels in the color of `fg`, with `bg` (NULL = none) the cell or the line below. */
 static void fire_gfx_drawTextIn(FireGfxRenderer* r, FireGfxTextFont* font, fire_gfx_int size, fire_gfx_int x, fire_gfx_int y, const uint16_t* text, uint32_t n, const FireGfxBrush* fg, const FireGfxBrush* bg) {
     FireGfxSurface s;
@@ -577,7 +1333,7 @@ static void fire_gfx_drawTextIn(FireGfxRenderer* r, FireGfxTextFont* font, fire_
     f = fire_gfx_resolve(&s, fg->color);
     b = bg ? fire_gfx_resolve(&s, bg->color) : fire_gfx_pixelNone();
     if (font->bitmap) fire_gfx_fontDrawBitmap(font, &s, x, y, text, n, &f, bg != NULL, &b);
-    else fire_gfx_fontDrawTrueType(font, &s, x, y, text, n, size, &f, bg != NULL, &b);
+    else fire_gfx_fontDrawTrueType(font, &s, x, y, text, n, size, &f, bg != NULL, &b, r->textFlags, r->textContrast);
 }
 
 #endif

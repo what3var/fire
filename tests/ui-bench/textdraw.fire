@@ -1,0 +1,49 @@
+#import "graphics"
+#import "time"
+#import "filesystem"
+// Drawing a page of code text: 80 columns x 50 lines in a TrueType font (DejaVu Sans Mono 13 px, else the first font of FIRE_BENCH_FONT, else the console
+// font), the whole page 50 times; and measuring the same lines. `forge run tests/ui-bench/textdraw.fire` (the VM) or
+// `forge build tests/ui-bench/textdraw.fire --engine native -o textdraw && ./textdraw`. (docs/ROADMAP_IDE.md, phase F0, text rendering)
+class TextBench {
+    static string Line(defined int i) {
+        var s = "    var value" + i + " = compute(alpha, beta) + offset[" + i + "] // note: AV To fi"
+        while (s.Length < 80) { s = s + " x" }
+        return s.Substring(0, 80)
+    }
+
+    static undefined Main() {
+        var name = Environment.Get("FIRE_BENCH_FONT")
+        if (name == undefined || name == "") { name = "DejaVu Sans Mono" }
+        var font = Fonts.Get(name)
+        print("font: " + font.Name() + (Fonts.Has(name) ? "" : " (console)"))
+        var fb = new Framebuffer(900, 900)
+        var r = new Renderer(fb)
+        var ink = new SolidBrush(0xFF202020)
+        var lines = new List()
+        for (var i = 0; i < 50; i++) { lines.Add(TextBench.Line(i)) }
+        var lh = r.TextHeight(font, 13)
+        // warm the caches
+        r.ClearTo(0xFFFFFFFF)
+        for (var i = 0; i < 50; i++) { r.DrawText(4, 4 + i * lh, lines[i], ink, undefined, font, 13) }
+        var pages = 50
+        DateTime t0 = DateTime.UtcNow
+        for (var p = 0; p < pages; p++) {
+            r.ClearTo(0xFFFFFFFF)
+            for (var i = 0; i < 50; i++) { r.DrawText(4, 4 + i * lh, lines[i], ink, undefined, font, 13) }
+        }
+        TimeSpan draw = DateTime.UtcNow - t0
+        DateTime t1 = DateTime.UtcNow
+        var total = 0
+        for (var p = 0; p < pages; p++) {
+            for (var i = 0; i < 50; i++) { total = total + r.TextWidth(lines[i], font, 13) }
+        }
+        TimeSpan measure = DateTime.UtcNow - t1
+        print("draw page (80x50): " + Math.Round(draw.TotalMilliseconds * 1000 / pages) / 1000 + " ms")
+        print("measure page: " + Math.Round(measure.TotalMilliseconds * 1000 / pages) / 1000 + " ms (" + total / pages + ")")
+        var out = Environment.Get("FIRE_BENCH_PNG")
+        if (out != undefined && out != "") {
+            IO.File.WriteAllBytes(out, fb.ToPng())
+        }
+    }
+}
+TextBench.Main()

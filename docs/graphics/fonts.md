@@ -3,9 +3,12 @@
 `Renderer.DrawText` draws text with the **console font** of the renderer (the built-in 8x14 bitmap font, or 8x8) unless it is told another font. A font can be
 
 - one of the two **built-in bitmap fonts**: `"8x14"` (also written `"14x8"`) and `"8x8"` - fixed size, the size argument is ignored,
-- a **TrueType font** (`.ttf`, outlines in the `glyf` format; OpenType fonts with PostScript outlines are not read): any size in pixels, anti-aliased, with kerning. The rasteriser is
-  [libschrift](https://github.com/tomolt/libschrift) 0.10.2 (ISC license, `packages/graphics/native/LICENSE-libschrift.md`), ported to C (`fire_gfx_ttf.h`) for the VM and the native build -
-  the glyph images are those of the original (until M1 the C# port of the C# VM was checked against them), and the pixels of a text are the same in the VM and in a native program.
+- a **TrueType or OpenType font** (`.ttf`, `.otf`, a collection `.ttc`; outlines in the `glyf` format or PostScript outlines - `CFF`, name-keyed and CID-keyed
+  like Noto Sans CJK, `fire_gfx_cff.h`; not `CFF2`): any size
+  in pixels, anti-aliased with gamma-correct blending, lightly hinted, at sub-pixel positions, kerned and shaped (ligatures, combining marks, Arabic joining,
+  right-to-left text), with **fallback fonts** for what it lacks (see [Text quality](#text-quality) and [Shaping](#shaping-fallback-fonts-bidi)). The outlines
+  are rasterised by a port of [libschrift](https://github.com/tomolt/libschrift) 0.10.2 (ISC license, `packages/graphics/native/LICENSE-libschrift.md`) to C
+  (`fire_gfx_ttf.h`); everything is the same C in the VM and in a native program, so the pixels of a text are the same in both.
 
 ```
 #import "graphics"
@@ -60,24 +63,97 @@ renderer.TextAscent(font = undefined, size = 0)          // from the top of the 
 height of a line) is filled first. The glyph pixels are blended with the coverage (anti-aliasing) times the alpha of the brush, so the usual rules of `AlphaBlending` apply: with blending off the
 pixels are copied with their alpha, in a **palette** framebuffer a pixel is drawn from alpha 128 on (no anti-aliasing - text on a palette framebuffer is better set in a bitmap font).
 
-The layout is exact and the same in the VM and natively: the line is `Ascent + Descent + LineGap` pixels high (each rounded half up from the `hhea` table scaled to `size`); the baseline is `Ascent + LineGap / 2` below the top;
-the pen starts at `x` and moves on by the advance width of each glyph plus the kerning of the pair (the `kern` table; fractions of a pixel are kept), and each glyph is drawn at the pen position rounded to
-whole pixels. Characters below U+0020 are skipped; a character the font does not have is drawn as glyph 0 of the font (usually an empty box); a pair of surrogates is one character.
+The layout is exact and the same in the VM and natively: the line is `Ascent + Descent + LineGap` pixels high (each rounded half up from the `hhea` table scaled to
+`size`); the baseline is `Ascent + LineGap / 2` below the top; the pen starts at `x` and moves on by the advance width of each glyph plus its kerning (fractions of a
+pixel are kept), and each glyph is drawn at the pen position rounded to a **quarter of a pixel** (four sub-pixel positions, each its own glyph image). Characters
+below U+0020 are skipped; a character no font of the chain has is drawn as glyph 0 of the font (usually an empty box); a character that is not meant to be seen
+(joiners, variation selectors, marks of direction - Default_Ignorable) is not drawn when the font has no glyph for it; a pair of surrogates is one character.
 A damaged font gives "no glyph" instead of an error.
+
+## Text quality
+
+The renderer has options for TrueType text (the bitmap fonts are not affected):
+
+| Property | Default | What it does |
+|---|---|---|
+| `TextHinting` | `true` | light hinting, vertical only (below) |
+| `TextGamma` | `true` | the coverage of the glyphs is blended in **linear light** (sRGB decoded, mixed, encoded again) over opaque pixels, with `TextContrast` |
+| `TextContrast` | `50` | 0..100: in linear light dark text on a light ground gets thinner; its coverage is raised (`c^e`, e < 1 - like a light stem darkening), fully up to 12 px, falling to a quarter at 32 px, more for darker colours; light text on a dark ground (which gains weight in linear light) is made a little thinner |
+| `TextSubpixel` | `0` | **LCD** anti-aliasing: 1 RGB, 2 BGR stripes - three samples per pixel, filtered (FreeType's 5-tap filter), blended per channel. Only over opaque pixels of an RGBA framebuffer; a translucent pixel, a palette, a renderer without blending and the GPU get grey |
+| `TextKerning` | `true` | the pair adjustments of the font: GPOS `kern`, else the `kern` table |
+| `TextLigatures` | `true` | the features `liga`, `clig` and `calt` (`fi`, `ffl`, the ligatures of programming fonts); off, every character shows as typed |
+
+**Hinting.** Not the bytecode of the font: an interpreter of the TrueType instructions is large (the graphics state, CVT, fpgm/prep, many fonts with poor or no
+instructions - most CJK fonts are unhinted), and what it does best - fitting stems horizontally to whole pixels - changes the widths of the glyphs, which text at
+sub-pixel positions does not want. Instead an autohinter in the manner of FreeType's *light* mode, in y only (`fire_gfx_hint.h`): per font the **blue zones** are
+measured on the glyphs (baseline, x-height, cap height, ascender, descender, each flat and round - the overshoot of `o`, `O`); per size the vertical scale is
+changed a little so that the **x-height falls on a pixel** and the zones are rounded (an overshoot below half a pixel vanishes); per glyph the horizontal edges of
+the outline are found (runs of points at one height, straight or the extremum of a curve), pairs facing each other are stems: an edge in a zone goes to the zone,
+a stem keeps a rounded width (at least a pixel), the other edges are rounded, everything between moves linearly. Advance widths and x stay as designed - the layout
+does not depend on hinting. Fonts without the Latin letters of the zones (CJK) and sizes above 60 px are not hinted.
+
+**The glyph cache.** Per font, keyed by glyph, size, sub-pixel position (4), hinting and LCD/BGR: at most 4096 slots (three quarters used) and 3 MB of images per font
+(ESP32: 512 slots, 192 KB); beyond that the cache of the font starts afresh. Advances are not cached (they come from `hmtx`), the cmap and the pairs of the `kern`
+table are cached in small tables, the lookups of GSUB/GPOS per script and set of features, and per lookup a digest of the glyphs it can start on (as HarfBuzz does),
+so that a lookup is not tried on a glyph it cannot apply to.
+
+**On the GPU** (a framebuffer with a twin on Vulkan) the glyphs come from the same cache; the GPU blends in sRGB, so the coverage is corrected for the colour of the
+text before it goes to the atlas (as if over the opposite ground: white under dark text, black under light text - the approach of Skia). LCD is grey there.
+
+**Speed** (`tests/ui-bench/textdraw.fire`, a page of code - 80 x 50 characters of DejaVu Sans Mono 13 px - drawn 50 times, Linux x64, gcc): see
+[ROADMAP_IDE.md](../ROADMAP_IDE.md#stand-f0-spur-5-textrendering-29112026).
+
+## Shaping, fallback fonts, bidi
+
+A line is laid out in these steps (`fire_gfx_text.h`, `fire_gfx_otl.h`, `fire_gfx_unicode.h`):
+
+1. **Fonts per character**: the font, else - for a combining mark - the font of the character before it if that has the mark, else the **fallback chain**.
+2. **Bidi** (UAX #9 for one line, without explicit embeddings): the paragraph direction from the first strong character, the weak types (W1-W7), the paired
+   brackets (N0), the neutrals (N1, N2), the implicit levels, trailing white space (L1), and the visual order (L2); brackets in right-to-left runs are mirrored.
+   A line with no right-to-left character skips all of it.
+3. **Runs** of one font, one level and one script; each is shaped with the OpenType tables of its font for its script:
+   GSUB - `ccmp`, `locl`, the Arabic forms `isol`/`fina`/`medi`/`init` from the joining types of the characters, `rlig`, and (with `TextLigatures`) `liga`, `clig`,
+   `calt` (lookup types single, multiple, ligature, context and chaining context with nested lookups, extension; the lookup flags and mark filtering sets);
+   GPOS - `kern` (single and pair adjustment), `mark`/`mkmk` (mark-to-base, mark-to-ligature, mark-to-mark). A font without GPOS kerning uses its `kern` table;
+   a combining diacritic the font does not attach goes centred over the glyph before it (higher over a capital).
+4. The glyphs are placed in visual order; marks on the glyphs they are attached to.
+
+Not done: the shaping engines that reorder (Indic scripts, Khmer, Myanmar), cursive attachment, contextual positioning, vertical text, explicit embeddings and
+isolates (LRE ... PDI are ignored), colour glyphs (emoji are drawn monochrome when a font has outlines for them - `NotoColorEmoji` has only bitmaps and is skipped).
+
+**Fallback fonts.** `Fonts.SetFallback(names = "", system = true, enabled = true)`:
+
+- the fonts named (separated by `;`), looked up like `Fonts.Get` - fonts of the program first, then the system's by file, full or family name; `""` takes the
+  default list: Segoe UI, Noto Sans, DejaVu Sans, Liberation Sans, Arial, Helvetica Neue, Helvetica, FreeSans; Noto Sans/Naskh Arabic, Noto Sans Hebrew, Tahoma,
+  Geeza Pro, Arial Hebrew; Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Noto Sans SC, Source Han Sans SC, WenQuanYi Zen Hei/Micro Hei, Droid Sans Fallback,
+  Hiragino Sans GB, SimSun, Yu Gothic UI, Meiryo, MS Gothic, Hiragino Sans, IPAGothic, Noto Sans CJK JP; Malgun Gothic, Apple SD Gothic Neo, Noto Sans CJK KR,
+  NanumGothic; Segoe UI Symbol/Emoji, Noto Sans Symbols (2), Noto Emoji, Symbola, Apple Symbols, FreeSerif, Unifont;
+- then the fonts the program added (`Fonts.Add`, `Fonts.FromBytes`);
+- then, with `system`, any font of the system whose cmap has the character.
+
+So that this does not read hundreds of font files whole, the system fonts are **probed** once, when the first character needs a fallback: from each file only the
+table directory, the `cmap` (which 256-character pages it covers) and the `name` table are read. A font is loaded only when it is the answer; the answer is kept
+per code point. `Font.FontFor(text)` says which font draws the first character of a text (`""`: none). Fallback glyphs have the size of the text and sit on its
+baseline; the height of the line is that of the font.
+
+**For tests and tools**: `font.Shape(text, size, ligatures, kerning)` gives the laid out glyphs (`"glyph@index:x,y"` in visual order, separated by `;`, positions in 1/64 pixel);
+`Graphemes.Next(text, i)` / `Graphemes.Previous(text, i)` the grapheme clusters (UAX #29: a letter with its marks, a pair of surrogates, emoji sequences with
+joiners and modifiers, flags, Hangul jamo, CR LF) - the text fields of `ui` move the caret and delete by them.
 
 ## In the UI
 
 Every `UI.Element` has `Font` (a name for `Fonts.Get`, `""` = inherit) and `FontSize` (pixels, `0` = inherit): a font set on a panel applies to everything inside it, a menu opened from an element takes the font of that
 element, and `root.theme.font` / `root.theme.fontSize` (default `""` and `14`) are the last resort. Without any of them the console font is used, exactly as before. In markup: `Font="Roboto-Regular" FontSize="18"`.
 Labels, buttons, check boxes, text fields, lists, trees, radio buttons and menus measure and draw their text with the font of the element; a text field with a proportional font measures the text up to the
-caret and under the mouse.
+caret and under the mouse, and steps by grapheme clusters. `Element.Ligatures` turns ligatures off for an element (the code editor does); `theme.textSubpixel` and
+`theme.textContrast` set `TextSubpixel` and `TextContrast` of the root's renderer (LCD only while the window is opaque).
 
 ## Limits
 
-- TrueType collections (`.ttc`) and OpenType fonts with PostScript outlines (`CFF`) are not read; hinting, bold/italic synthesis and sub-pixel positioning are not done (pick the bold file instead:
-  `Fonts.Get("DejaVu Sans Bold")`).
+- Variable fonts (`CFF2`, `gvar`) are drawn in their default instance at best (CFF2 not at all). `Fonts.Get` takes the first font of a collection (`.ttc`); the
+  fallback chain probes every font of it (up to 16) - "Noto Sans CJK SC" finds the Chinese face of `NotoSansCJK-Regular.ttc`. No bold/italic synthesis (pick the
+  bold file instead: `Fonts.Get("DejaVu Sans Bold")`).
 - A **family name** finds one file of the family, not necessarily the regular one: `Fonts.Get("Noto Sans")` can give *Noto Sans Bold*. Name the
   file when it matters (`Fonts.Get("NotoSans-Regular")`). The same applies to the font of the system theme (KDE's default "Noto Sans").
-- GNOME's default font Cantarell is an OpenType font with CFF outlines and is not read - the UI then takes the next font of its list.
-- Text is laid out left to right, one line, without shaping (no ligatures, no right-to-left, no combining marks beyond what the font's `cmap` offers).
-- The console font stays CP437 (characters above 255 show as `?`); a TrueType font shows what its `cmap` has.
+- One line, laid out as above: no line breaking by the library, no reordering scripts (Indic), no explicit bidi embeddings.
+- The console font stays CP437 (characters above 255 show as `?`); fallback is for TrueType fonts.

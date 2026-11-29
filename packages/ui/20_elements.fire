@@ -49,6 +49,8 @@ namespace UI {
         // fontSize is the height of the letters in pixels (0 = that of the surrounding element, in the end `theme.fontSize`); the bitmap fonts ignore it.
         string Font = ""
         defined int FontSize = 0
+        // Ligatures of a TrueType font in the text of this element (Renderer.TextLigatures; the code editor turns them off, so that every character shows as typed).
+        bool Ligatures = true
         // Name (for the parts of a template, see FindPart)
         string Name = ""
         // Own resources (undefined until you assign a ResourceDictionary) and style (undefined: the implicit style, see StyleKey)
@@ -130,12 +132,28 @@ namespace UI {
         }
 
         // The width of `text` in the font of this element, and the height of a line of text.
-        defined int TextWidth(Root root, string text) { return root.renderer.TextWidth(text, root.FontFor(this.FontName(root)), this.FontPixels(root)) }
+        defined int TextWidth(Root root, string text) {
+            if (this.Ligatures) { return root.renderer.TextWidth(text, root.FontFor(this.FontName(root)), this.FontPixels(root)) }
+            var r = root.renderer
+            var was = r.TextLigatures
+            r.TextLigatures = false
+            var w = r.TextWidth(text, root.FontFor(this.FontName(root)), this.FontPixels(root))
+            r.TextLigatures = was
+            return w
+        }
         defined int TextHeight(Root root) { return root.renderer.TextHeight(root.FontFor(this.FontName(root)), this.FontPixels(root)) }
 
         // Draws `text` in the font of this element with its upper left corner at (x, y) (brush `brush` for the letters).
         undefined DrawString(Root root, defined int x, defined int y, string text, Brush brush) {
-            root.renderer.DrawText(x, y, text, brush, undefined, root.FontFor(this.FontName(root)), this.FontPixels(root))
+            if (this.Ligatures) {
+                root.renderer.DrawText(x, y, text, brush, undefined, root.FontFor(this.FontName(root)), this.FontPixels(root))
+                return
+            }
+            var r = root.renderer
+            var was = r.TextLigatures
+            r.TextLigatures = false
+            r.DrawText(x, y, text, brush, undefined, root.FontFor(this.FontName(root)), this.FontPixels(root))
+            r.TextLigatures = was
         }
 
         // The key under which implicit styles for this kind of element are stored (ResourceDictionary.AddStyle); derived classes inherit it.

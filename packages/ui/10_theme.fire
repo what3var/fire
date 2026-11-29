@@ -29,6 +29,10 @@ namespace UI {
         // on the system; "" is the console font of the renderer. fontSize is the height of the letters in pixels (TrueType fonts; the bitmap fonts ignore it).
         string font = ""
         defined int fontSize = 14
+        // TrueType text (Renderer.TextSubpixel, TextContrast): sub-pixel (LCD) anti-aliasing - 0 off (the default), 1 RGB, 2 BGR; the root uses it only while the
+        // window is opaque (no WindowBackdrop shown) - and the pixels of translucent surfaces get grey anyway. The contrast of small text (0..100).
+        defined int textSubpixel = 0
+        defined int textContrast = 50
         // The shape (docs/spec/UI_PLATFORM.md, "Materialien und Stil"): the corners of controls and of floating elements (menus, popups; 0: square, as before), the softness
         // of their shadows. Metrics belong to the theme, not to the controls.
         defined int radius = 4

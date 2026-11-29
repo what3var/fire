@@ -198,6 +198,11 @@ everything in it; `ui.theme.font` and `ui.theme.fontSize` are the last fallback 
 [`Fonts.Get`](../graphics/fonts.md): `"8x14"` and `"8x8"` (the built-in bitmap fonts), a font added with `Fonts.Add(new Resource("fonts/X.ttf"))`,
 or one installed on the system; an unknown name gives the console font.
 
+A TrueType font is drawn hinted, gamma-correct, kerned and shaped, with fallback fonts for the characters it lacks (CJK, symbols, Hebrew and Arabic in the right
+order - [fonts](../graphics/fonts.md#text-quality)). `Element.Ligatures` (default `true`) turns the ligatures of the font off for an element's text - the
+`CodeEditor` has them off, so that code shows every character as typed. The text fields (`TextBox`, `TextArea`, `CodeEditor`) move the caret and delete by
+**grapheme clusters** (`Graphemes.Next`/`Previous`): a letter with its combining marks, a pair of surrogates or an emoji sequence is one step.
+
 ```fire
 #import "ui"
 

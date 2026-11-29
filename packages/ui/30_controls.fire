@@ -862,11 +862,11 @@ namespace UI {
                 // without Shift a selection collapses to its start; with Ctrl the caret jumps by words
                 if (shortcut) { this.MoveCaret(UI.Words.Previous(this.Text, this.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart, false) }
-                else { this.MoveCaret(this.caret - 1, shift) }
+                else { this.MoveCaret(Graphemes.Previous(this.Text, this.caret), shift) }
             } else if (key == UI.Keys.Right()) {
                 if (shortcut) { this.MoveCaret(UI.Words.Next(this.Text, this.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart + this.SelectionLength, false) }
-                else { this.MoveCaret(this.caret + 1, shift) }
+                else { this.MoveCaret(Graphemes.Next(this.Text, this.caret), shift) }
             } else if (key == UI.Keys.Home()) {
                 this.MoveCaret(0, shift)
             } else if (key == UI.Keys.End()) {
@@ -876,14 +876,14 @@ namespace UI {
             } else if (key == UI.Keys.Backspace()) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
                 else if (this.caret > 0) {
-                    var back = this.caret - 1
+                    var back = Graphemes.Previous(this.Text, this.caret)
                     if (shortcut) { back = UI.Words.Previous(this.Text, this.caret) }
                     this.EditText(back, this.caret - back, "", 2)
                 }
             } else if (key == UI.Keys.Delete()) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
                 else if (this.caret < length) {
-                    var ahead = this.caret + 1
+                    var ahead = Graphemes.Next(this.Text, this.caret)
                     if (shortcut) { ahead = UI.Words.Next(this.Text, this.caret) }
                     this.EditText(this.caret, ahead - this.caret, "", 2)
                 }

@@ -597,7 +597,7 @@ static fire_gfx_int fire_gfxb_gpuText(FireGfxRenderer* r, FireGfxTextFont* font,
     if (r->target->gpu == NULL) return 0;
     clip[0] = r->clipLeft; clip[1] = r->clipTop; clip[2] = r->clipRight; clip[3] = r->clipBottom;
     return fire_gfx_gpuText(r->target, clip, !r->alphaBlending, font, r->smallFont, r->cellWidth, r->cellHeight, size, x, y, s->data, s->length,
-                            fire_gfxb_rgbaOfPaint(r->target, fg->color), bg != NULL, bg != NULL ? fire_gfxb_rgbaOfPaint(r->target, bg->color) : 0);
+                            fire_gfxb_rgbaOfPaint(r->target, fg->color), bg != NULL, bg != NULL ? fire_gfxb_rgbaOfPaint(r->target, bg->color) : 0, r->textFlags, r->textContrast);
 }
 
 static Value fire_gfx_RndDrawText(Value id, Value x, Value y, Value text, Value fg, Value bg) {
@@ -829,7 +829,12 @@ static FireGfxTextFont* fire_gfxb_fontOf(Value id) {
 static Value fire_gfx_FntLoad(Value data) {
     FireBytes b;
     if (!bytesArg(data, "Font.Load", &b)) return Undef();
-    return Int(fire_gfx_fontTableLoad(&fire_gfxb_tables()->fonts, b.data, b.length));
+    {
+        FireGfxFontTable* t = &fire_gfxb_tables()->fonts;
+        fire_gfx_int id = fire_gfx_fontTableLoad(t, b.data, b.length);
+        if (id > 0) { t->fonts[(fire_gfx_size)id]->added = 1; if (t->fallbackKeys) { fire_gfx_set(t->fallbackKeys, 0xFF, FIRE_GFX_FALLBACK_CACHE * 2 * sizeof(uint32_t)); t->fallbackUsed = 0; } }
+        return Int(id);
+    }
 }
 static Value fire_gfx_FntAdd(Value data, Value alias) {
     FireBytes b;
@@ -853,6 +858,75 @@ static Value fire_gfx_FntIsBitmap(Value id) { return Bool(fire_gfxb_fontOf(id)->
 static Value fire_gfx_FntAscent(Value id, Value size) { return Int(fire_gfx_fontAscent(fire_gfxb_fontOf(id), fire_gfxb_I(size))); }
 static Value fire_gfx_FntHeight(Value id, Value size) { return Int(fire_gfx_fontLineHeight(fire_gfxb_fontOf(id), fire_gfxb_I(size))); }
 static Value fire_gfx_FntMeasure(Value id, Value size, Value text) { const Str* s = strOf(text); return Int(fire_gfx_fontMeasure(fire_gfxb_fontOf(id), s->data, s->length, fire_gfxb_I(size))); }
+
+/* the options of TrueType text of a renderer (FIRE_GFX_TEXT_*), the contrast for small sizes (0..100) */
+static Value fire_gfx_RndSetTextOptions(Value id, Value flags, Value contrast) {
+    FireGfxRenderer* r = fire_gfxb_rendererOf(id);
+    fire_gfx_int c = fire_gfxb_I(contrast);
+    r->textFlags = fire_gfxb_I(flags) & 63;
+    r->textContrast = c < 0 ? 0 : c > 100 ? 100 : c;
+    return Undef();
+}
+static Value fire_gfx_FntMeasureWith(Value id, Value size, Value text, Value flags) {
+    const Str* s = strOf(text);
+    return Int(fire_gfx_fontMeasureWith(fire_gfxb_fontOf(id), s->data, s->length, fire_gfxb_I(size), fire_gfxb_I(flags) & 63));
+}
+/* the chain of fallback fonts: names separated by ';' ("" the default list), whether any system font may serve, whether there is fallback at all */
+static Value fire_gfx_FntSetFallback(Value names, Value system, Value enabled) {
+    char* text = fire_gfxb_utf8Of(names);
+    fire_gfx_fontTableSetFallback(&fire_gfxb_tables()->fonts, text, system.i != 0, enabled.i == 0);
+    fire_gfx_free(text);
+    return Undef();
+}
+/* The name of the font that draws the first character of `text` in font `id` (the font itself, a fallback, or "" when none has it). */
+static Value fire_gfx_FntFontFor(Value id, Value text, OwnList* list) {
+    FireGfxTextFont* f = fire_gfxb_fontOf(id);
+    const Str* s = strOf(text);
+    uint32_t i = 0, cp;
+    FireGfxTextFont* other;
+    if (s->length == 0 || f->bitmap) return fire_gfxb_strFromUtf8(f->name ? f->name : "", list);
+    cp = fire_gfx_nextCodePoint(s->data, s->length, &i);
+    if (fire_gfx_fontGlyphOf(f, cp) != 0) return fire_gfxb_strFromUtf8(f->name ? f->name : "", list);
+    other = fire_gfx_fallback(f->table, cp);
+    return fire_gfxb_strFromUtf8(other != NULL && other->name ? other->name : "", list);
+}
+/* The glyphs of a laid out line, for tests: "glyph@cluster:x,y" in 1/64 pixel, separated by ";"; a glyph of a fallback font as "name/glyph@...". */
+static Value fire_gfx_FntShape(Value id, Value size, Value text, Value flags, OwnList* list) {
+    FireGfxTextFont* f = fire_gfxb_fontOf(id);
+    const Str* s = strOf(text);
+    FireGfxLine line;
+    char* out;
+    fire_gfx_size cap, n = 0;
+    uint32_t i;
+    Value v;
+    if (f->bitmap) return fire_gfxb_strFromUtf8("", list);
+    fire_gfx_layoutLine(f, s->data, s->length, fire_gfx_clampFontSize(fire_gfxb_I(size)), fire_gfxb_I(flags) & 63, &line);
+    cap = (fire_gfx_size)line.n * 96 + 32;
+    out = (char*)fire_gfx_malloc(cap);
+    if (out == NULL) { fire_gfx_lineFree(&line); return fire_gfxb_strFromUtf8("", list); }
+    out[0] = 0;
+    for (i = 0; i < line.n; i++) {
+        const FireGfxPlaced* p = &line.g[i];
+        char prefix[48];
+        prefix[0] = 0;
+        if (p->font != f) snprintf(prefix, sizeof prefix, "%.40s/", p->font->name ? p->font->name : "?");
+        n += (fire_gfx_size)snprintf(out + n, cap - n, "%s%s%lu@%lu:%ld,%ld", i ? ";" : "", prefix, (unsigned long)p->glyph, (unsigned long)p->cluster,
+                                     (long)floor(p->x * 64 + 0.5), (long)floor(p->y * 64 + 0.5));
+        if (n >= cap) { n = cap - 1; break; }
+    }
+    fire_gfx_lineFree(&line);
+    v = fire_gfxb_strFromUtf8(out, list);
+    fire_gfx_free(out);
+    return v;
+}
+/* Grapheme clusters: the next boundary after `index` (forward) or the one before it. */
+static Value fire_gfx_TxtCluster(Value text, Value index, Value forward) {
+    const Str* s = strOf(text);
+    int64_t i = index.i;
+    if (i < 0) i = 0;
+    if (i > (int64_t)s->length) i = s->length;
+    return Int(forward.i ? (int64_t)fire_uni_nextCluster(s->data, s->length, (uint32_t)i) : (int64_t)fire_uni_previousCluster(s->data, s->length, (uint32_t)i));
+}
 
 /* brushes */
 static Value fire_gfx_BshCreateSolid(Value color) {

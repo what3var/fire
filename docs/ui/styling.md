@@ -233,6 +233,7 @@ A `ResourceDictionary` owns its values and styles; `Merge(other)` takes over the
 | `menuBack` | menus, tooltips, popups |
 | `border`, `borderFocus`, `caret` (pens) | frames, the focus frame, the caret |
 | `font`, `fontSize` | the font of everything that names none |
+| `textSubpixel`, `textContrast` | TrueType text: LCD anti-aliasing (0 off - the default -, 1 RGB, 2 BGR; used only while the window is opaque, no `WindowBackdrop` shown) and the contrast of small text (0..100, default 50) - see [text quality](../graphics/fonts.md#text-quality) |
 | `radius`, `popupRadius`, `shadowSize` | corners (4, 8) and shadows (8) - `radius = 0` gives square controls |
 | `glass`, `transparency` | effects (see [appearance](windows.md#corners-shadows-glass-and-acrylic)) |
 

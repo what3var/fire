@@ -111,6 +111,7 @@ namespace UI.Code {
 
         construct(string text = "", defined int x = 0, defined int y = 0, defined int width = 400, defined int height = 300) : base(x, y, width, height) {
             this.cursor = UI.Cursor.IBeam
+            this.Ligatures = false   // (code shows every character as typed; set it true for the ligatures of a programming font)
             this.st = new UI.Code.EditorState()
             this.vbar = new UI.Scroller(false)
             this.hbar = new UI.Scroller(true)
@@ -853,7 +854,7 @@ namespace UI.Code {
                     kind = 2
                     if (back) {
                         if (s == 0) { continue }
-                        s = s - 1
+                        s = this.ClusterBefore(s)
                         if (byWord) { s = this.WordBefore(e) }
                         else if (this.InsertSpaces && this.IndentBefore(e)) {
                             // in the indentation: back to the previous tab stop
@@ -863,7 +864,7 @@ namespace UI.Code {
                         }
                     } else {
                         if (e >= this.buffer.length) { continue }
-                        e = e + 1
+                        e = this.ClusterAfter(e)
                         if (byWord) { e = this.WordAfter(s) }
                     }
                 }
@@ -1116,7 +1117,20 @@ namespace UI.Code {
                 var prev = this.folding.LineOfRow(this.folding.RowOfLine(line) - 1)
                 if (this.folding.IsHidden(line - 1)) { return b.LineEnd(prev) }
             }
-            return c - 1
+            return this.ClusterBefore(c)
+        }
+        // The start of the grapheme cluster before `c` and the end of the one at `c` (a letter with its marks, a pair of surrogates: one step of the caret).
+        defined int ClusterBefore(defined int c) {
+            if (c <= 0) { return 0 }
+            var from = UI.M.Max(0, c - 64)
+            var piece = this.buffer.Sub(from, c - from)
+            return from + Graphemes.Previous(piece, piece.Length)
+        }
+        defined int ClusterAfter(defined int c) {
+            var length = this.buffer.length
+            if (c >= length) { return length }
+            var piece = this.buffer.Sub(c, UI.M.Min(64, length - c))
+            return c + Graphemes.Next(piece, 0)
         }
         defined int StepRight(defined int c) {
             var b = this.buffer
@@ -1127,7 +1141,7 @@ namespace UI.Code {
                 if (next >= b.lineCount) { return b.length }
                 return b.LineStart(next)
             }
-            return c + 1
+            return this.ClusterAfter(c)
         }
 
         // `rows` rows up or down from the offset, at the x position the primary caret had when the moving began.
