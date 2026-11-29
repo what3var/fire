@@ -391,7 +391,7 @@ namespace UI {
                 if (c != undefined) { c.Poll(root) }
             }
             if (this.overflowMenu != undefined && !root.IsPopup(this.overflowMenu)) { this.overflowMenu = undefined }
-            if (this.walking && !UI.Keys.Shortcut(root.modifiers)) { this.EndWalk() }
+            if (this.walking && !UI.Keyboard.Shortcut(root.modifiers)) { this.EndWalk() }
         }
 
         override undefined MeasureCore(Root root, defined int aw, defined int ah) {
@@ -663,33 +663,33 @@ namespace UI {
             this.overflowMenu = root.ShowMenu(this.overflowRows, UI.M.Max(0, x), this.ay + this.HeaderHeight(root), this)
         }
 
-        override bool WantsKey(defined int key) { return key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Home() || key == UI.Keys.End() }
+        override bool WantsKey(UI.Keys key) { return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Home || key == UI.Keys.End }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var n = this.tabs.Count
             if (n == 0) { return }
-            if (key == UI.Keys.Right()) { this.Select(UI.M.Min(n - 1, this.SelectedIndex + 1)) }
-            else if (key == UI.Keys.Left()) { this.Select(UI.M.Max(0, this.SelectedIndex - 1)) }
-            else if (key == UI.Keys.Home()) { this.Select(0) }
-            else if (key == UI.Keys.End()) { this.Select(n - 1) }
+            if (key == UI.Keys.Right) { this.Select(UI.M.Min(n - 1, this.SelectedIndex + 1)) }
+            else if (key == UI.Keys.Left) { this.Select(UI.M.Max(0, this.SelectedIndex - 1)) }
+            else if (key == UI.Keys.Home) { this.Select(0) }
+            else if (key == UI.Keys.End) { this.Select(n - 1) }
         }
 
         // Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown/PageUp, Ctrl+W, Ctrl+F4 - true if the key was one of them (and did something).
-        bool HandleKey(defined int key, defined int mod) {
-            if (!UI.Keys.Shortcut(mod) || this.tabs.Count == 0) { return false }
-            if (key == UI.Keys.Tab()) {
-                if (this.MostRecentOrder) { this.SelectRecent(UI.Keys.Shift(mod)) } else { this.SelectNext(UI.Keys.Shift(mod)) }
+        bool HandleKey(UI.Keys key, UI.KeyMods mod) {
+            if (!UI.Keyboard.Shortcut(mod) || this.tabs.Count == 0) { return false }
+            if (key == UI.Keys.Tab) {
+                if (this.MostRecentOrder) { this.SelectRecent(UI.Keyboard.Shift(mod)) } else { this.SelectNext(UI.Keyboard.Shift(mod)) }
                 return true
             }
-            if (key == UI.Keys.PageDown()) {
+            if (key == UI.Keys.PageDown) {
                 this.SelectNext(false)
                 return true
             }
-            if (key == UI.Keys.PageUp()) {
+            if (key == UI.Keys.PageUp) {
                 this.SelectNext(true)
                 return true
             }
-            if (key == 119 || key == UI.Keys.F4()) {
+            if (key == 119 || key == UI.Keys.F4) {
                 var tab = this.SelectedTab
                 if (tab == undefined || !tab.CanClose) { return false }
                 this.Close(this.SelectedIndex)
@@ -698,7 +698,7 @@ namespace UI {
             return false
         }
 
-        override bool PreviewKey(Root root, defined int key, defined int mod) {
+        override bool PreviewKey(Root root, UI.Keys key, UI.KeyMods mod) {
             if (!this.Shortcuts) { return false }
             return this.HandleKey(key, mod)
         }

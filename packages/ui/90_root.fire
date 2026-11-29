@@ -54,7 +54,7 @@ namespace UI {
         // A lambda (width, height) that is called after the interface has been brought to a new window size (see autoResize)
         lambda<int, int> onResize
         // Sees every key first (key, modifier): when it returns true, the key is used up and no element gets it (a dialog takes Escape this way)
-        lambda<int, int> onKeyPreview
+        lambda<UI.Keys, UI.KeyMods> onKeyPreview
         // The key event being handed out now (KeyDown, KeyUp): its scancode (the position of the key on the keyboard, the same whatever the layout; 0 when
         // the event has none) and whether it repeats a held key. An element reads them in its KeyDown (`root.KeyScancode`), and so does onKeyPreview.
         defined int KeyScancode = 0
@@ -94,8 +94,8 @@ namespace UI {
         defined int dragPicY = 0
         defined int dragPicW = 0
         defined int dragPicH = 0
-        // The modifier keys held now (as KeyDown/KeyUp report them; UI.Keys.Shift/Shortcut read it): a text field copies instead of moving a drop with Ctrl
-        defined int modifiers = 0
+        // The modifier keys held now (as KeyDown/KeyUp report them; UI.Keyboard.Shift/Shortcut read it): a text field copies instead of moving a drop with Ctrl
+        UI.KeyMods modifiers = UI.KeyMods.None
         // Counts the cycles of this root (Tick, Cycle): elements measure short intervals with it (a double click)
         defined int cycles = 0
         // Counts the events of the window (mouse, keys, focus, size, ...) that this root distributed: a program that rests while nothing happens (cycles less
@@ -160,7 +160,7 @@ namespace UI {
         defined int joyStickY = 0
         defined int joyHatX = 0
         defined int joyHatY = 0
-        defined int joyKey = 0
+        UI.Keys joyKey = UI.Keys.None
         defined int joyHold = 0
 
         // The look from the system (SystemTheme.Current()): set them to override it - see Scaling, Dark, Accent
@@ -797,7 +797,7 @@ namespace UI {
         }
 
         // The short key of a menu row (MenuItem.Shortcut) of a visible menu bar: it runs; true if there was one.
-        bool MenuShortcut(defined int key, defined int mod) {
+        bool MenuShortcut(UI.Keys key, UI.KeyMods mod) {
             for (var i = 0; i < this.shortcutBars.Count; i = i + 1) {
                 any bar = this.shortcutBars[i]
                 if (bar.Visible && bar.Enabled && bar.host == this && bar.RunShortcut(this, key, mod)) { return true }
@@ -1034,11 +1034,11 @@ namespace UI {
             else if (type == 12) { this.WheelEvent(e[1], e[2], this.ToLogical(e[3]), this.ToLogical(e[4])) }
             else if (type == 24) {
                 // [type, keycode, scancode, modifier, repeated]
-                this.KeyDown(e[1], e[3], e[2], e.length > 4 && e[4] == true)
+                this.KeyDown(e[1]!UI.Keys, e[3]!UI.KeyMods, e[2], e.length > 4 && e[4] == true)
                 // a key can change what the pointer means (Escape ends a tool): the pointer follows at once, not with the next move
                 this.UpdateCursor(this.mouseX, this.mouseY)
             }
-            else if (type == 25) { this.KeyUp(e[1], e[3], e[2]) }
+            else if (type == 25) { this.KeyUp(e[1]!UI.Keys, e[3]!UI.KeyMods, e[2]) }
             else if (type == 3) { this.TextInput(e[1]) }
             else if (type == 5) { this.TextEditing(e[1], e[2], e[3]) }
             else if (type == 16) { this.TouchDown(e[1], this.ToLogical(e[2]), this.ToLogical(e[3])) }
@@ -1123,12 +1123,12 @@ namespace UI {
         }
 
         // Is this one of the four arrow keys?
-        bool IsArrow(defined int key) {
-            return key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Up() || key == UI.Keys.Down()
+        bool IsArrow(UI.Keys key) {
+            return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Up || key == UI.Keys.Down
         }
 
         // Arrow key: the focus moves to the next focusable element in this direction. If there is none, the ScrollViewer around the element (or under the pointer) is scrolled instead.
-        undefined FocusMove(defined int key) {
+        undefined FocusMove(UI.Keys key) {
             var list = new List()
             this.content.Collect(list)
             var current = this.focusElement
@@ -1142,7 +1142,7 @@ namespace UI {
             }
             if (!found) {
                 // nothing focused yet: the first element (downwards/right) or the last (upwards/left)
-                if (key == UI.Keys.Up() || key == UI.Keys.Left()) { this.KeyFocus(list[list.Count - 1]) } else { this.KeyFocus(list[0]) }
+                if (key == UI.Keys.Up || key == UI.Keys.Left) { this.KeyFocus(list[list.Count - 1]) } else { this.KeyFocus(list[0]) }
                 return
             }
             var cx = current.ax + current.actualWidth / 2
@@ -1156,15 +1156,15 @@ namespace UI {
                 any dy = c.ay + c.actualHeight / 2 - cy
                 var gap = 0
                 var side = 0
-                if (key == UI.Keys.Right()) {
+                if (key == UI.Keys.Right) {
                     if (dx <= 0) { continue }
                     gap = UI.M.Max(0, c.ax - (current.ax + current.actualWidth))
                     side = this.Gap(current.ay, current.ay + current.actualHeight, c.ay, c.ay + c.actualHeight)
-                } else if (key == UI.Keys.Left()) {
+                } else if (key == UI.Keys.Left) {
                     if (dx >= 0) { continue }
                     gap = UI.M.Max(0, current.ax - (c.ax + c.actualWidth))
                     side = this.Gap(current.ay, current.ay + current.actualHeight, c.ay, c.ay + c.actualHeight)
-                } else if (key == UI.Keys.Down()) {
+                } else if (key == UI.Keys.Down) {
                     if (dy <= 0) { continue }
                     gap = UI.M.Max(0, c.ay - (current.ay + current.actualHeight))
                     side = this.Gap(current.ax, current.ax + current.actualWidth, c.ax, c.ax + c.actualWidth)
@@ -1191,13 +1191,13 @@ namespace UI {
         }
 
         // Scrolls (like the mouse wheel) the next ScrollViewer or the list above/around `element` in the direction of the arrow key.
-        undefined ScrollFrom(Element element, defined int key) {
+        undefined ScrollFrom(Element element, UI.Keys key) {
             var dx = 0
             var dy = 0
-            if (key == UI.Keys.Up()) { dy = 1 }
-            else if (key == UI.Keys.Down()) { dy = -1 }
-            else if (key == UI.Keys.Left()) { dx = 1 }
-            else if (key == UI.Keys.Right()) { dx = -1 }
+            if (key == UI.Keys.Up) { dy = 1 }
+            else if (key == UI.Keys.Down) { dy = -1 }
+            else if (key == UI.Keys.Left) { dx = 1 }
+            else if (key == UI.Keys.Right) { dx = -1 }
             var e = element
             if (e == undefined) { e = this.Hit(this.mouseX, this.mouseY) }
             while (e != undefined) {
@@ -1315,28 +1315,28 @@ namespace UI {
             if (x == 0) { x = this.joyStickX }
             var y = this.joyHatY
             if (y == 0) { y = this.joyStickY }
-            var key = 0
-            if (y < 0) { key = UI.Keys.Up() }
-            else if (y > 0) { key = UI.Keys.Down() }
-            else if (x < 0) { key = UI.Keys.Left() }
-            else if (x > 0) { key = UI.Keys.Right() }
+            var key = UI.Keys.None
+            if (y < 0) { key = UI.Keys.Up }
+            else if (y > 0) { key = UI.Keys.Down }
+            else if (x < 0) { key = UI.Keys.Left }
+            else if (x > 0) { key = UI.Keys.Right }
             if (key == this.joyKey) { return }
             this.joyKey = key
             this.joyHold = 0
-            if (key != 0) { this.KeyDown(key, 0) }
+            if (key != UI.Keys.None) { this.KeyDown(key, UI.KeyMods.None) }
         }
 
         // Every cycle: a held direction repeats.
         undefined JoyRepeat() {
-            if (this.joyKey == 0) { return }
+            if (this.joyKey == UI.Keys.None) { return }
             this.joyHold = this.joyHold + 1
-            if (this.joyHold >= this.joyRepeatDelay && (this.joyHold - this.joyRepeatDelay) % this.joyRepeatInterval == 0) { this.KeyDown(this.joyKey, 0) }
+            if (this.joyHold >= this.joyRepeatDelay && (this.joyHold - this.joyRepeatDelay) % this.joyRepeatInterval == 0) { this.KeyDown(this.joyKey, UI.KeyMods.None) }
         }
 
         // A joystick button was pressed.
         undefined JoyButton(defined int button) {
-            if (button == this.joyButtonActivate) { this.KeyDown(UI.Keys.Enter(), 0) }
-            else if (button == this.joyButtonCancel) { this.KeyDown(UI.Keys.Escape(), 0) }
+            if (button == this.joyButtonActivate) { this.KeyDown(UI.Keys.Enter, UI.KeyMods.None) }
+            else if (button == this.joyButtonCancel) { this.KeyDown(UI.Keys.Escape, UI.KeyMods.None) }
             else if (button == this.joyButtonPrevious) { this.FocusStep(true) }
             else if (button == this.joyButtonNext) { this.FocusStep(false) }
         }
@@ -1347,7 +1347,7 @@ namespace UI {
             this.joyStickY = 0
             this.joyHatX = 0
             this.joyHatY = 0
-            this.joyKey = 0
+            this.joyKey = UI.Keys.None
             this.joyHold = 0
         }
 
@@ -1854,16 +1854,16 @@ namespace UI {
             else if (this.window != undefined) { this.window.Cursor = c!int }
         }
 
-        // A key went down (`mod`: the modifier keys, see UI.Keys.Shift; `scancode` and `repeated` as the event has them, kept in KeyScancode/KeyRepeated
+        // A key went down (`mod`: the modifier keys, see UI.Keyboard.Shift; `scancode` and `repeated` as the event has them, kept in KeyScancode/KeyRepeated
         // for the elements while they handle it).
-        undefined KeyDown(defined int key, defined int mod, defined int scancode = 0, bool repeated = false) {
+        undefined KeyDown(UI.Keys key, UI.KeyMods mod = UI.KeyMods.None, defined int scancode = 0, bool repeated = false) {
             this.HideToolTip()
             this.tipElement = undefined
             this.modifiers = mod
             this.KeyScancode = scancode
             this.KeyRepeated = repeated
             if (this.dragging) {
-                if (key == UI.Keys.Escape()) { this.CancelDrag() }
+                if (key == UI.Keys.Escape) { this.CancelDrag() }
                 else {
                     // Ctrl pressed or let go during a drag: the target says anew what a drop would do (copy or move)
                     this.DragMove(this.mouseX, this.mouseY)
@@ -1879,15 +1879,14 @@ namespace UI {
                 if (around.Enabled && around.PreviewKey(this, key, mod)) { return }
                 around = around.parent
             }
-            if (key == UI.Keys.Tab()) {
+            if (key == UI.Keys.Tab) {
                 // an element that takes Tab itself (a TextArea with AcceptsTab) gets it without Shift and Ctrl; those still move the focus
                 var holder = this.focusElement
-                if (holder != undefined && holder.Enabled && (!UI.Keys.Shift(mod) || holder.TakesShiftTab()) && !UI.Keys.Shortcut(mod) && holder.TakesTab()) {
+                if (holder != undefined && holder.Enabled && (!UI.Keyboard.Shift(mod) || holder.TakesShiftTab()) && !UI.Keyboard.Shortcut(mod) && holder.TakesTab()) {
                     holder.KeyDown(this, key, mod)
                     return
                 }
-                // the shift keys are bits 1 and 2 of mod
-                this.FocusStep(mod % 4 != 0)
+                this.FocusStep(UI.Keyboard.Shift(mod))
                 return
             }
             // a menu or a list that wants keys gets them first
@@ -1899,7 +1898,7 @@ namespace UI {
                 }
             }
             // the short keys of the menus (a key with Ctrl or Alt, or a function key - not a letter typed into a text field)
-            if ((UI.Keys.Shortcut(mod) || (mod & 0x300) != 0 || (key >= 1073741882 && key <= 1073741893)) && this.MenuShortcut(key, mod)) { return }
+            if ((UI.Keyboard.Shortcut(mod) || UI.Keyboard.Alt(mod) || (key >= UI.Keys.F1 && key <= UI.Keys.F12)) && this.MenuShortcut(key, mod)) { return }
             var target = this.focusElement
             // an arrow key that the focused element does not need itself moves the focus
             if (this.IsArrow(key) && (target == undefined || !target.Enabled || !target.WantsKey(key))) {
@@ -1910,7 +1909,7 @@ namespace UI {
         }
 
         // A key was let go: only the modifier keys matter (see KeyDown).
-        undefined KeyUp(defined int key, defined int mod, defined int scancode = 0) {
+        undefined KeyUp(UI.Keys key, UI.KeyMods mod, defined int scancode = 0) {
             this.modifiers = mod
             this.KeyScancode = scancode
             this.KeyRepeated = false

@@ -42,10 +42,10 @@ namespace UI {
         }
     }
 
-    // The short keys of menu rows as text ("Ctrl+S", "Ctrl+Shift+N", "Alt+F4", "F5", "Del"): Ctrl stands for Cmd on a Mac as well (UI.Keys.Shortcut).
+    // The short keys of menu rows as text ("Ctrl+S", "Ctrl+Shift+N", "Alt+F4", "F5", "Del"): Ctrl stands for Cmd on a Mac as well (UI.Keyboard.Shortcut).
     class Shortcut {
         // Does the text name the key with these modifiers?
-        static bool Matches(string text, defined int key, defined int mod) {
+        static bool Matches(string text, UI.Keys key, UI.KeyMods mod) {
             if (text == "") { return false }
             var parts = text.Split("+")
             bool ctrl = false
@@ -66,43 +66,41 @@ namespace UI {
             }
             if (name == "" && text.EndsWith("+")) { name = "+" }
             if (UI.Shortcut.KeyOf(name) != key) { return false }
-            if (ctrl != UI.Keys.Shortcut(mod)) { return false }
-            if (shift != UI.Keys.Shift(mod)) { return false }
-            if (alt != ((mod & 0x300) != 0)) { return false }
+            if (ctrl != UI.Keyboard.Shortcut(mod)) { return false }
+            if (shift != UI.Keyboard.Shift(mod)) { return false }
+            if (alt != UI.Keyboard.Alt(mod)) { return false }
             return true
         }
 
-        // The key code of a name: a letter or digit, F1 to F12, Del, Ins, Home, End, PgUp, PgDn, Enter, Esc, Tab, Space, Left, Right, Up, Down (-1: none).
-        static defined int KeyOf(string name) {
+        // The key of a name: a letter or digit (or another character: the key that types it), F1 to F12, Del, Ins, Home, End, PgUp, PgDn, Enter, Esc, Tab,
+        // Space, Left, Right, Up, Down (UI.Keys.None: none).
+        static UI.Keys KeyOf(string name) {
             var n = name.ToLower()
-            if (n.Length == 1) {
-                defined int c = n.CharAt(0).ToInt()
-                return c
-            }
+            if (n.Length == 1) { return n.CharAt(0).ToInt()!UI.Keys }
             if (n.StartsWith("f") && n.Length <= 3) {
                 any number = n.Substring(1, n.Length - 1).TryToInt()
-                if (number != undefined && number >= 1 && number <= 12) { return 1073741881 + number }
+                if (number != undefined && number >= 1 && number <= 12) { return (UI.Keys.F1!int + number - 1)!UI.Keys }
             }
-            if (n == "del" || n == "delete") { return UI.Keys.Delete() }
-            if (n == "ins" || n == "insert") { return UI.Keys.Insert() }
-            if (n == "home") { return UI.Keys.Home() }
-            if (n == "end") { return UI.Keys.End() }
-            if (n == "pgup" || n == "pageup") { return UI.Keys.PageUp() }
-            if (n == "pgdn" || n == "pagedown") { return UI.Keys.PageDown() }
-            if (n == "enter" || n == "return") { return UI.Keys.Enter() }
-            if (n == "esc" || n == "escape") { return UI.Keys.Escape() }
-            if (n == "tab") { return UI.Keys.Tab() }
-            if (n == "space") { return UI.Keys.Space() }
-            if (n == "backspace") { return UI.Keys.Backspace() }
-            if (n == "left") { return UI.Keys.Left() }
-            if (n == "right") { return UI.Keys.Right() }
-            if (n == "up") { return UI.Keys.Up() }
-            if (n == "down") { return UI.Keys.Down() }
-            return -1
+            if (n == "del" || n == "delete") { return UI.Keys.Delete }
+            if (n == "ins" || n == "insert") { return UI.Keys.Insert }
+            if (n == "home") { return UI.Keys.Home }
+            if (n == "end") { return UI.Keys.End }
+            if (n == "pgup" || n == "pageup") { return UI.Keys.PageUp }
+            if (n == "pgdn" || n == "pagedown") { return UI.Keys.PageDown }
+            if (n == "enter" || n == "return") { return UI.Keys.Enter }
+            if (n == "esc" || n == "escape") { return UI.Keys.Escape }
+            if (n == "tab") { return UI.Keys.Tab }
+            if (n == "space") { return UI.Keys.Space }
+            if (n == "backspace") { return UI.Keys.Backspace }
+            if (n == "left") { return UI.Keys.Left }
+            if (n == "right") { return UI.Keys.Right }
+            if (n == "up") { return UI.Keys.Up }
+            if (n == "down") { return UI.Keys.Down }
+            return UI.Keys.None
         }
 
         // The first enabled row (in `items` and their submenus) whose Shortcut is the key.
-        static UI.MenuItem Find(List items, defined int key, defined int mod) {
+        static UI.MenuItem Find(List items, UI.Keys key, UI.KeyMods mod) {
             for (var i = 0; i < items.Count; i = i + 1) {
                 any row = items[i]
                 if (row.separator || !row.Enabled) { continue }
@@ -274,9 +272,9 @@ namespace UI {
             if (index >= 0) { this.Choose(root, index) }
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             // the keys go to the topmost menu
-            if (key == UI.Keys.Escape()) {
+            if (key == UI.Keys.Escape) {
                 if (this.parentMenu != undefined) {
                     this.parentMenu.CloseSub(root)
                 } else {
@@ -284,16 +282,16 @@ namespace UI {
                 }
                 return
             }
-            if (key == UI.Keys.Down()) { this.Step(1) }
-            else if (key == UI.Keys.Up()) { this.Step(-1) }
-            else if (key == UI.Keys.Right()) {
+            if (key == UI.Keys.Down) { this.Step(1) }
+            else if (key == UI.Keys.Up) { this.Step(-1) }
+            else if (key == UI.Keys.Right) {
                 if (this.hot >= 0 && this.entries[this.hot].HasSubmenu()) {
                     this.OpenSub(root, this.hot)
                     if (this.sub != undefined) { this.sub.hot = this.sub.FirstRow() }
                 }
-            } else if (key == UI.Keys.Left()) {
+            } else if (key == UI.Keys.Left) {
                 if (this.parentMenu != undefined) { this.parentMenu.CloseSub(root) }
-            } else if (key == UI.Keys.Enter() || key == UI.Keys.Space()) {
+            } else if (key == UI.Keys.Enter || key == UI.Keys.Space) {
                 if (this.hot >= 0) { this.Choose(root, this.hot) }
             }
         }
@@ -355,7 +353,7 @@ namespace UI {
 
         // The bar takes the short keys of its rows (MenuItem.Shortcut, "Ctrl+S"): it registers itself with the root when it is polled (Root.MenuShortcut).
         // The row whose Shortcut is the key (in the menus and their submenus, enabled ones only): it runs; true if there was one.
-        bool RunShortcut(Root root, defined int key, defined int mod) {
+        bool RunShortcut(Root root, UI.Keys key, UI.KeyMods mod) {
             for (var i = 0; i < this.menus.Count; i = i + 1) {
                 any menu = this.menus[i]
                 if (!menu.Enabled) { continue }

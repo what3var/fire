@@ -403,7 +403,7 @@ server.Run()
   its own editing: from it only Enter, Escape and the shortcuts are sent, and Ctrl+A/C/V/X/Y/Z stay the browser's (a shortcut that is sent is not the
   browser's: Ctrl+S does not save the page). `browser.Focus(element)` gives an element the focus from the server, `browser.OnKey(func (int key, int mod)
   => ...)` gets every key of the page first (true: taken), e.g. for shortcuts:
-  `this.browser.OnKey(func (int key, int mod) on this => { if (UI.Keys.Shortcut(mod) && key == 115) { this.Save(); return true }; return false })`.
+  `this.browser.OnKey(func (int key, int mod) on this => { if (UI.Keyboard.Shortcut(mod) && key == 115) { this.Save(); return true }; return false })`.
 * **Hover:** an element whose style or template has a trigger on `Hover` (`new UI.Trigger("Hover", true)`) is marked; the browser says when the pointer
   comes and goes (only for those), the server sets `Hover` and the trigger's values go out as a patch (a colour comes back when it ends).
 * **Context menus:** an element with a `contextMenu` (a list of `UI.MenuItem`) - or one inside it - gets its menu on a right click: the server sends the rows,

@@ -35,7 +35,7 @@ var ui = new UI.Root(fb, win)
 var status = new UI.Label("Press Ctrl+S", 16, 16)
 ui.Add(status)
 ui.onKeyPreview = func (int key, int mod) => {
-    if (UI.Keys.Shortcut(mod) && key == 115) {      // Ctrl+S (Cmd+S on the Mac); 115 = 's'
+    if (UI.Keyboard.Shortcut(mod) && key == 115) {      // Ctrl+S (Cmd+S on the Mac); 115 = 's'
         status.Text = "saved"
         return true
     }
@@ -45,7 +45,7 @@ ui.Run()
 ```
 
 `UI.Keys` names the key codes (`Enter()`, `Escape()`, `Tab()`, `Left()`, `Up()`, `Home()`, `PageDown()`, `Delete()`, `F4()`, letters `A()`, `C()`,
-`V()`, ...); letters and digits are their character code. `UI.Keys.Shift(mod)` and `UI.Keys.Shortcut(mod)` (Ctrl, or Cmd on the Mac) test the
+`V()`, ...); letters and digits are their character code. `UI.Keyboard.Shift(mod)` and `UI.Keyboard.Shortcut(mod)` (Ctrl, or Cmd on the Mac) test the
 modifiers; `ui.modifiers` holds the keys held right now.
 
 **Scancodes:** while a key event is handed out (an element's `KeyDown`, `onKeyPreview`), `ui.KeyScancode` is the scancode of the key - its place

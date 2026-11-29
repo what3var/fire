@@ -323,7 +323,7 @@ namespace UI {
 
         // A short key for the element around the focus (a tab control: Ctrl+Tab, Ctrl+W): the root asks the focused element and then the ones around it,
         // from the inside out, before the focused element gets the key (after Root.onKeyPreview). true uses it up.
-        bool PreviewKey(Root root, defined int key, defined int mod) { return false }
+        bool PreviewKey(Root root, UI.Keys key, UI.KeyMods mod) { return false }
 
         // Can the element receive keyboard focus (Tab, click)?
         bool Focusable() { return false }
@@ -486,7 +486,7 @@ namespace UI {
         undefined MouseDown(Root root, defined int button, defined int px, defined int py) { }
         undefined MouseUp(Root root, defined int button, defined int px, defined int py) { }
         undefined MouseMove(Root root, defined int px, defined int py) { }
-        undefined KeyDown(Root root, defined int key, defined int mod) { }
+        undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) { }
         undefined TextInput(Root root, string text) { }
         // The composition of an input method (IME) for the element with the focus: `text` is what is being composed ("" when it ended - the finished text
         // comes as TextInput), `cursor` the position in it, `length` the part that is marked. An element that shows it tells the window where its caret is
@@ -495,7 +495,7 @@ namespace UI {
 
         // Does the element want this arrow/navigation key itself (for example a text field Left/Right, a list Up/Down)? Otherwise the root uses it to move the focus to the next element in the direction
         // (keyboard, joystick operation). A list releases the key at its edge so that you can get out of it.
-        bool WantsKey(defined int key) { return false }
+        bool WantsKey(UI.Keys key) { return false }
 
         // Does the element take Tab itself (a TextArea with AcceptsTab)? Otherwise Tab moves the focus. Shift+Tab (unless TakesShiftTab) and Ctrl+Tab always move it.
         bool TakesTab() { return false }

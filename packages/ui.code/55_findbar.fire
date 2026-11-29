@@ -183,28 +183,28 @@ namespace UI.Code {
             this.Invalidate()
         }
 
-        override bool PreviewKey(UI.Root root, defined int key, defined int mod) {
-            var shift = UI.Keys.Shift(mod)
-            var ctrl = UI.Keys.Shortcut(mod)
-            var alt = UI.Code.CodeEditor.Alt(mod)
-            if (key == UI.Keys.Escape()) {
+        override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            var shift = UI.Keyboard.Shift(mod)
+            var ctrl = UI.Keyboard.Shortcut(mod)
+            var alt = UI.Keyboard.Alt(mod)
+            if (key == UI.Keys.Escape) {
                 this.Close()
                 return true
             }
-            if (key == UI.Code.CodeEditor.F3() || (key == UI.Keys.Enter() && root.focusElement == this.findBox)) {
+            if (key == UI.Keys.F3 || (key == UI.Keys.Enter && root.focusElement == this.findBox)) {
                 if (shift) { this.Previous() } else { this.Next() }
                 return true
             }
-            if (key == UI.Keys.Enter() && ctrl && alt) {
+            if (key == UI.Keys.Enter && ctrl && alt) {
                 this.ReplaceEvery()
                 return true
             }
-            if (key == UI.Keys.Enter() && root.focusElement == this.replaceBox) {
+            if (key == UI.Keys.Enter && root.focusElement == this.replaceBox) {
                 this.ReplaceOne()
                 return true
             }
             if (alt && !ctrl) {
-                if (key == UI.Keys.C()) { this.caseBox.Toggle(); return true }
+                if (key == UI.Keys.C) { this.caseBox.Toggle(); return true }
                 if (key == 119) { this.wordBox.Toggle(); return true }
                 if (key == 114) { this.regexBox.Toggle(); return true }
             }

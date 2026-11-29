@@ -208,8 +208,8 @@ namespace UI {
             if (was && button == 1 && this.Contains(px, py)) { this.Click() }
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
-            if (key == UI.Keys.Enter() || key == UI.Keys.Space()) { this.Click() }
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Enter || key == UI.Keys.Space) { this.Click() }
         }
     }
 
@@ -285,8 +285,8 @@ namespace UI {
             if (was && button == 1 && this.Contains(px, py)) { this.Toggle() }
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
-            if (key == UI.Keys.Space() || key == UI.Keys.Enter()) { this.Toggle() }
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Space || key == UI.Keys.Enter) { this.Toggle() }
         }
     }
 
@@ -831,8 +831,8 @@ namespace UI {
         override bool KeepsMouseDrag() { return true }
 
         // Left/Right move the caret, Home/End jump (with Shift they select); Up/Down belong to the focus (to the element above/below)
-        override bool WantsKey(defined int key) {
-            return key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Home() || key == UI.Keys.End()
+        override bool WantsKey(UI.Keys key) {
+            return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Home || key == UI.Keys.End
         }
 
         // The caret goes to `position`: with Shift the selection grows or shrinks, without it the selection goes.
@@ -846,48 +846,48 @@ namespace UI {
             this.caret = UI.M.Clamp(position, 0, this.Text.Length)
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             this.Clamp()
             var length = this.Text.Length
-            var shift = UI.Keys.Shift(mod)
-            var shortcut = UI.Keys.Shortcut(mod)
-            if (shortcut && key == UI.Keys.A()) { this.SelectAll() }
-            else if (shortcut && (key == UI.Keys.C() || key == UI.Keys.Insert())) { this.Copy() }
-            else if ((shortcut && key == UI.Keys.X()) || (shift && key == UI.Keys.Delete())) { this.Cut() }
-            else if ((shortcut && key == UI.Keys.V()) || (shift && key == UI.Keys.Insert())) { this.Paste() }
-            else if (shortcut && key == UI.Keys.Z()) {
+            var shift = UI.Keyboard.Shift(mod)
+            var shortcut = UI.Keyboard.Shortcut(mod)
+            if (shortcut && key == UI.Keys.A) { this.SelectAll() }
+            else if (shortcut && (key == UI.Keys.C || key == UI.Keys.Insert)) { this.Copy() }
+            else if ((shortcut && key == UI.Keys.X) || (shift && key == UI.Keys.Delete)) { this.Cut() }
+            else if ((shortcut && key == UI.Keys.V) || (shift && key == UI.Keys.Insert)) { this.Paste() }
+            else if (shortcut && key == UI.Keys.Z) {
                 if (shift) { this.Redo() } else { this.Undo() }
-            } else if (shortcut && key == UI.Keys.Y()) { this.Redo() }
-            else if (key == UI.Keys.Left()) {
+            } else if (shortcut && key == UI.Keys.Y) { this.Redo() }
+            else if (key == UI.Keys.Left) {
                 // without Shift a selection collapses to its start; with Ctrl the caret jumps by words
                 if (shortcut) { this.MoveCaret(UI.Words.Previous(this.Text, this.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart, false) }
                 else { this.MoveCaret(Graphemes.Previous(this.Text, this.caret), shift) }
-            } else if (key == UI.Keys.Right()) {
+            } else if (key == UI.Keys.Right) {
                 if (shortcut) { this.MoveCaret(UI.Words.Next(this.Text, this.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart + this.SelectionLength, false) }
                 else { this.MoveCaret(Graphemes.Next(this.Text, this.caret), shift) }
-            } else if (key == UI.Keys.Home()) {
+            } else if (key == UI.Keys.Home) {
                 this.MoveCaret(0, shift)
-            } else if (key == UI.Keys.End()) {
+            } else if (key == UI.Keys.End) {
                 this.MoveCaret(length, shift)
-            } else if ((key == UI.Keys.Backspace() || key == UI.Keys.Delete()) && this.ReadOnly) {
+            } else if ((key == UI.Keys.Backspace || key == UI.Keys.Delete) && this.ReadOnly) {
                 return
-            } else if (key == UI.Keys.Backspace()) {
+            } else if (key == UI.Keys.Backspace) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
                 else if (this.caret > 0) {
                     var back = Graphemes.Previous(this.Text, this.caret)
                     if (shortcut) { back = UI.Words.Previous(this.Text, this.caret) }
                     this.EditText(back, this.caret - back, "", 2)
                 }
-            } else if (key == UI.Keys.Delete()) {
+            } else if (key == UI.Keys.Delete) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
                 else if (this.caret < length) {
                     var ahead = Graphemes.Next(this.Text, this.caret)
                     if (shortcut) { ahead = UI.Words.Next(this.Text, this.caret) }
                     this.EditText(this.caret, ahead - this.caret, "", 2)
                 }
-            } else if (key == UI.Keys.Enter()) {
+            } else if (key == UI.Keys.Enter) {
                 this.entered = true
                 var callback = this.OnEnter
                 if (callback != undefined) { callback() }
@@ -956,7 +956,7 @@ namespace UI {
                 var at = this.ColumnAt(root, px)
                 var s = this.SelectionStart
                 if (at >= s && at <= s + this.SelectionLength) { return UI.DropEffect.None }
-                if (UI.Keys.Shortcut(root.modifiers)) {
+                if (UI.Keyboard.Shortcut(root.modifiers)) {
                     if (this.MaxLength > 0 && this.Text.Length + this.SelectionLength > this.MaxLength) { return UI.DropEffect.None }
                     return UI.DropEffect.Copy
                 }

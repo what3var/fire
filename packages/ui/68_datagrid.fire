@@ -714,38 +714,38 @@ namespace UI {
         override bool KeepsMouseDrag() { return this.resizing >= 0 || this.vbar.dragging || this.hbar.dragging }
         override bool Dragging() { return this.vbar.dragging || this.hbar.dragging }
 
-        override bool WantsKey(defined int key) {
-            if (key == UI.Keys.Up()) { return this.SelectedIndex > 0 }
-            if (key == UI.Keys.Down()) { return this.SelectedIndex < this.items.Count - 1 }
-            if (key == UI.Keys.Left()) { return this.CurrentColumn > 0 }
-            if (key == UI.Keys.Right()) { return this.CurrentColumn < this.columns.Count - 1 }
-            return key == UI.Keys.Home() || key == UI.Keys.End() || key == UI.Keys.PageUp() || key == UI.Keys.PageDown()
+        override bool WantsKey(UI.Keys key) {
+            if (key == UI.Keys.Up) { return this.SelectedIndex > 0 }
+            if (key == UI.Keys.Down) { return this.SelectedIndex < this.items.Count - 1 }
+            if (key == UI.Keys.Left) { return this.CurrentColumn > 0 }
+            if (key == UI.Keys.Right) { return this.CurrentColumn < this.columns.Count - 1 }
+            return key == UI.Keys.Home || key == UI.Keys.End || key == UI.Keys.PageUp || key == UI.Keys.PageDown
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var n = this.items.Count
             if (n == 0) { return }
             var page = UI.M.Max(1, this.viewH / this.RowPixels(root) - 1)
             var row = this.SelectedIndex
-            if (key == UI.Keys.Down()) { row = row + 1 }
-            else if (key == UI.Keys.Up()) { row = row - 1 }
-            else if (key == UI.Keys.PageDown()) { row = row + page }
-            else if (key == UI.Keys.PageUp()) { row = row - page }
-            else if (key == UI.Keys.Home()) { row = 0 }
-            else if (key == UI.Keys.End()) { row = n - 1 }
-            else if (key == UI.Keys.Left()) {
+            if (key == UI.Keys.Down) { row = row + 1 }
+            else if (key == UI.Keys.Up) { row = row - 1 }
+            else if (key == UI.Keys.PageDown) { row = row + page }
+            else if (key == UI.Keys.PageUp) { row = row - page }
+            else if (key == UI.Keys.Home) { row = 0 }
+            else if (key == UI.Keys.End) { row = n - 1 }
+            else if (key == UI.Keys.Left) {
                 this.CurrentColumn = UI.M.Max(0, this.CurrentColumn - 1)
                 this.Invalidate()
                 return
-            } else if (key == UI.Keys.Right()) {
+            } else if (key == UI.Keys.Right) {
                 this.CurrentColumn = UI.M.Min(this.columns.Count - 1, this.CurrentColumn + 1)
                 this.Invalidate()
                 return
-            } else if (key == 1073741883 || key == UI.Keys.Enter()) {
+            } else if (key == 1073741883 || key == UI.Keys.Enter) {
                 // F2, Enter: edit the current cell
                 this.BeginEdit(UI.M.Max(0, row), this.CurrentColumn)
                 return
-            } else if (key == UI.Keys.Space()) {
+            } else if (key == UI.Keys.Space) {
                 this.ToggleCell(row, this.CurrentColumn)
                 return
             } else { return }
@@ -755,16 +755,16 @@ namespace UI {
         }
 
         // Escape in the text field drops the edit, Tab takes it and goes to the next cell.
-        override bool PreviewKey(Root root, defined int key, defined int mod) {
+        override bool PreviewKey(Root root, UI.Keys key, UI.KeyMods mod) {
             if (this.editor == undefined || !this.editor.Focused) { return false }
-            if (key == UI.Keys.Escape()) {
+            if (key == UI.Keys.Escape) {
                 this.CancelEdit()
                 return true
             }
-            if (key == UI.Keys.Tab() && !UI.Keys.Shortcut(mod)) {
+            if (key == UI.Keys.Tab && !UI.Keyboard.Shortcut(mod)) {
                 var row = this.editRow
                 var next = this.editColumn + 1
-                if (UI.Keys.Shift(mod)) { next = this.editColumn - 1 }
+                if (UI.Keyboard.Shift(mod)) { next = this.editColumn - 1 }
                 this.CommitEdit()
                 if (next >= 0 && next < this.columns.Count) { this.BeginEdit(row, next) }
                 return true

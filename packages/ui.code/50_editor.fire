@@ -2384,8 +2384,6 @@ namespace UI.Code {
             return this.OffsetInRow(root, this.RowAtPoint(py), this.XInText(px), nearest)
         }
 
-        static bool Alt(defined int mod) { return (mod & 0x300) != 0 }
-
         override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             this.CloseHover()
             this.st.hoverAsked = true
@@ -2421,7 +2419,7 @@ namespace UI.Code {
             this.st.columnSelect = false
             var clicks = root.clickCount
             var position = this.OffsetAt(root, px, py)
-            if (UI.Code.CodeEditor.Alt(mod) && UI.Keys.Shift(mod)) {
+            if (UI.Keyboard.Alt(mod) && UI.Keyboard.Shift(mod)) {
                 // Alt+Shift+click: a rectangle from the caret to here
                 var c = this.carets[this.primary]
                 this.st.columnSelect = true
@@ -2431,7 +2429,7 @@ namespace UI.Code {
                 this.SelectRows(this.st.columnRow, this.st.columnX, this.RowAtPoint(py), UI.M.Max(0, this.XInText(px)))
                 return
             }
-            if (UI.Code.CodeEditor.Alt(mod) && clicks < 2) {
+            if (UI.Keyboard.Alt(mod) && clicks < 2) {
                 // Alt+click adds a caret, Alt+drag selects a rectangle
                 this.st.columnSelect = true
                 this.st.columnRow = this.RowAtPoint(py)
@@ -2463,7 +2461,7 @@ namespace UI.Code {
                 return
             }
             this.st.selectMode = 1
-            if (UI.Keys.Shift(mod)) {
+            if (UI.Keyboard.Shift(mod)) {
                 this.SetCaret(position, this.anchors[this.primary])
                 return
             }
@@ -2566,89 +2564,86 @@ namespace UI.Code {
 
         override bool TakesTab() { return !this.ReadOnly }
         override bool TakesShiftTab() { return !this.ReadOnly }
-        override bool WantsKey(defined int key) {
-            if (key == UI.Keys.Tab()) { return this.TakesTab() }
-            return key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Up() || key == UI.Keys.Down() || key == UI.Keys.Home() || key == UI.Keys.End() ||
-                key == UI.Keys.PageUp() || key == UI.Keys.PageDown()
+        override bool WantsKey(UI.Keys key) {
+            if (key == UI.Keys.Tab) { return this.TakesTab() }
+            return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Up || key == UI.Keys.Down || key == UI.Keys.Home || key == UI.Keys.End ||
+                key == UI.Keys.PageUp || key == UI.Keys.PageDown
         }
 
-        static defined int F3() { return 1073741884 }
-        static defined int Space() { return 32 }
-
-        override undefined KeyDown(UI.Root root, defined int key, defined int mod) {
+        override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
             this.CloseHover()
             this.st.hoverAsked = true
-            var shift = UI.Keys.Shift(mod)
-            var ctrl = UI.Keys.Shortcut(mod)
-            var alt = UI.Code.CodeEditor.Alt(mod)
+            var shift = UI.Keyboard.Shift(mod)
+            var ctrl = UI.Keyboard.Shortcut(mod)
+            var alt = UI.Keyboard.Alt(mod)
             // the completion list has the keys that choose in it
             if (this.CompletionOpen()) {
                 var list = this.completionList
-                if (key == UI.Keys.Up()) { list.Move(-1); return }
-                if (key == UI.Keys.Down()) { list.Move(1); return }
-                if (key == UI.Keys.PageUp()) { list.Move(-list.MaxRows); return }
-                if (key == UI.Keys.PageDown()) { list.Move(list.MaxRows); return }
-                if (key == UI.Keys.Enter() || key == UI.Keys.Tab()) {
+                if (key == UI.Keys.Up) { list.Move(-1); return }
+                if (key == UI.Keys.Down) { list.Move(1); return }
+                if (key == UI.Keys.PageUp) { list.Move(-list.MaxRows); return }
+                if (key == UI.Keys.PageDown) { list.Move(list.MaxRows); return }
+                if (key == UI.Keys.Enter || key == UI.Keys.Tab) {
                     this.AcceptCompletion()
                     return
                 }
-                if (key == UI.Keys.Escape()) {
+                if (key == UI.Keys.Escape) {
                     this.CloseCompletion()
                     return
                 }
             }
-            if (key != UI.Keys.Left() && key != UI.Keys.Right() && key != UI.Keys.Up() && key != UI.Keys.Down()) { this.st.columnSelect = false }
-            if (key == UI.Keys.Escape() && this.SignatureOpen()) {
+            if (key != UI.Keys.Left && key != UI.Keys.Right && key != UI.Keys.Up && key != UI.Keys.Down) { this.st.columnSelect = false }
+            if (key == UI.Keys.Escape && this.SignatureOpen()) {
                 this.CloseSignature()
                 return
             }
-            if (ctrl && shift && key == UI.Code.CodeEditor.Space()) { this.RequestSignature() }
-            else if (ctrl && key == UI.Code.CodeEditor.Space()) { this.RequestCompletion() }
+            if (ctrl && shift && key == UI.Keys.Space) { this.RequestSignature() }
+            else if (ctrl && key == UI.Keys.Space) { this.RequestCompletion() }
             else if (ctrl && !alt && key == 102) { this.OpenFind(false) }
             else if (ctrl && !alt && key == 104) { this.OpenFind(true) }
-            else if (ctrl && key == UI.Keys.A()) { this.SelectAll() }
-            else if (ctrl && (key == UI.Keys.C() || key == UI.Keys.Insert())) { this.Copy() }
-            else if ((ctrl && key == UI.Keys.X()) || (shift && key == UI.Keys.Delete())) { this.Cut() }
-            else if ((ctrl && key == UI.Keys.V()) || (shift && key == UI.Keys.Insert())) { this.Paste() }
-            else if (ctrl && key == UI.Keys.Z()) {
+            else if (ctrl && key == UI.Keys.A) { this.SelectAll() }
+            else if (ctrl && (key == UI.Keys.C || key == UI.Keys.Insert)) { this.Copy() }
+            else if ((ctrl && key == UI.Keys.X) || (shift && key == UI.Keys.Delete)) { this.Cut() }
+            else if ((ctrl && key == UI.Keys.V) || (shift && key == UI.Keys.Insert)) { this.Paste() }
+            else if (ctrl && key == UI.Keys.Z) {
                 if (shift) { this.Redo() } else { this.Undo() }
-            } else if (ctrl && key == UI.Keys.Y()) { this.Redo() }
+            } else if (ctrl && key == UI.Keys.Y) { this.Redo() }
             else if (ctrl && shift && key == 91) { this.Fold(this.RegionAround(this.CaretLine), true) }
             else if (ctrl && shift && key == 93) { this.Fold(this.RegionAround(this.CaretLine), false) }
-            else if (key == UI.Code.CodeEditor.F3()) {
+            else if (key == UI.Keys.F3) {
                 if (shift) { this.FindPrevious() } else { this.FindNext() }
-            } else if (key == UI.Keys.Escape()) {
+            } else if (key == UI.Keys.Escape) {
                 if (this.carets.Count > 1) { this.SingleCaret() }
                 else if (this.FindOpen()) { this.finder.Close() }
                 else if (this.HasSelection()) { this.SetCaret(this.Caret) }
-            } else if (alt && shift && (key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Up() || key == UI.Keys.Down())) {
+            } else if (alt && shift && (key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Up || key == UI.Keys.Down)) {
                 var how = 1
-                if (key == UI.Keys.Right()) { how = 2 }
-                else if (key == UI.Keys.Up()) { how = 3 }
-                else if (key == UI.Keys.Down()) { how = 4 }
+                if (key == UI.Keys.Right) { how = 2 }
+                else if (key == UI.Keys.Up) { how = 3 }
+                else if (key == UI.Keys.Down) { how = 4 }
                 this.ExtendColumn(how)
-            } else if (ctrl && alt && key == UI.Keys.Up()) { this.AddCaretVertical(-1) }
-            else if (ctrl && alt && key == UI.Keys.Down()) { this.AddCaretVertical(1) }
-            else if (key == UI.Keys.Left()) { this.MoveCarets(1, shift, ctrl) }
-            else if (key == UI.Keys.Right()) { this.MoveCarets(2, shift, ctrl) }
-            else if (key == UI.Keys.Up()) { this.MoveCarets(3, shift, false) }
-            else if (key == UI.Keys.Down()) { this.MoveCarets(4, shift, false) }
-            else if (key == UI.Keys.PageUp()) {
+            } else if (ctrl && alt && key == UI.Keys.Up) { this.AddCaretVertical(-1) }
+            else if (ctrl && alt && key == UI.Keys.Down) { this.AddCaretVertical(1) }
+            else if (key == UI.Keys.Left) { this.MoveCarets(1, shift, ctrl) }
+            else if (key == UI.Keys.Right) { this.MoveCarets(2, shift, ctrl) }
+            else if (key == UI.Keys.Up) { this.MoveCarets(3, shift, false) }
+            else if (key == UI.Keys.Down) { this.MoveCarets(4, shift, false) }
+            else if (key == UI.Keys.PageUp) {
                 this.vbar.By(-this.PageRows() * this.lineH)
                 this.MoveCarets(7, shift, false)
-            } else if (key == UI.Keys.PageDown()) {
+            } else if (key == UI.Keys.PageDown) {
                 this.vbar.By(this.PageRows() * this.lineH)
                 this.MoveCarets(8, shift, false)
-            } else if (key == UI.Keys.Home()) {
+            } else if (key == UI.Keys.Home) {
                 if (ctrl) { this.MoveCarets(9, shift, false) } else { this.MoveCarets(5, shift, false) }
-            } else if (key == UI.Keys.End()) {
+            } else if (key == UI.Keys.End) {
                 if (ctrl) { this.MoveCarets(10, shift, false) } else { this.MoveCarets(6, shift, false) }
             } else if (this.ReadOnly) {
                 return
-            } else if (key == UI.Keys.Backspace()) { this.DeleteAtCarets(true, ctrl) }
-            else if (key == UI.Keys.Delete()) { this.DeleteAtCarets(false, ctrl) }
-            else if (key == UI.Keys.Enter()) { this.NewLine() }
-            else if (key == UI.Keys.Tab()) { this.Indent(shift) }
+            } else if (key == UI.Keys.Backspace) { this.DeleteAtCarets(true, ctrl) }
+            else if (key == UI.Keys.Delete) { this.DeleteAtCarets(false, ctrl) }
+            else if (key == UI.Keys.Enter) { this.NewLine() }
+            else if (key == UI.Keys.Tab) { this.Indent(shift) }
         }
 
         override undefined TextInput(UI.Root root, string value) {

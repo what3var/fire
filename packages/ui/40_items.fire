@@ -545,24 +545,24 @@ namespace UI {
         }
 
         // Up and Down select another row - at the first or last entry the list releases the key (the focus moves on)
-        override bool WantsKey(defined int key) {
+        override bool WantsKey(UI.Keys key) {
             var last = this.Rows().Count - 1
-            if (key == UI.Keys.Down()) { return this.SelectedIndex < last }
-            if (key == UI.Keys.Up()) { return this.SelectedIndex > 0 }
-            return key == UI.Keys.Home() || key == UI.Keys.End() || key == UI.Keys.PageUp() || key == UI.Keys.PageDown()
+            if (key == UI.Keys.Down) { return this.SelectedIndex < last }
+            if (key == UI.Keys.Up) { return this.SelectedIndex > 0 }
+            return key == UI.Keys.Home || key == UI.Keys.End || key == UI.Keys.PageUp || key == UI.Keys.PageDown
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var rows = this.Rows()
             var index = this.SelectedIndex
             var page = UI.M.Max(1, this.viewH / this.RowHeight(root))
-            if (key == UI.Keys.Down()) { index = index + 1 }
-            else if (key == UI.Keys.Up()) { index = index - 1 }
-            else if (key == UI.Keys.Home()) { index = 0 }
-            else if (key == UI.Keys.End()) { index = rows.Count - 1 }
-            else if (key == UI.Keys.PageDown()) { index = index + page }
-            else if (key == UI.Keys.PageUp()) { index = index - page }
-            else if (key == UI.Keys.Enter()) {
+            if (key == UI.Keys.Down) { index = index + 1 }
+            else if (key == UI.Keys.Up) { index = index - 1 }
+            else if (key == UI.Keys.Home) { index = 0 }
+            else if (key == UI.Keys.End) { index = rows.Count - 1 }
+            else if (key == UI.Keys.PageDown) { index = index + page }
+            else if (key == UI.Keys.PageUp) { index = index - page }
+            else if (key == UI.Keys.Enter) {
                 if (index >= 0) { this.Activate() }
                 return
             } else { return }

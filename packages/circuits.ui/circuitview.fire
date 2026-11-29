@@ -128,7 +128,7 @@ namespace UI {
 
         override string StyleKey() { return "CircuitView" }
         override bool Focusable() { return true }
-        override bool WantsKey(defined int key) { return true }
+        override bool WantsKey(UI.Keys key) { return true }
 
         /// <summary>The schematic that is shown.</summary>
         Circuits.Schematic Schematic { get { return this.circuit.Schematic } }
@@ -3526,33 +3526,33 @@ namespace UI {
             return true
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
-            var ctrl = (mod / 64) % 4 != 0
-            var shift = mod % 4 != 0
-            if (key == UI.Keys.Escape()) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+            var ctrl = UI.Keyboard.Shortcut(mod)
+            var shift = UI.Keyboard.Shift(mod)
+            if (key == UI.Keys.Escape) {
                 this.CancelPlace()
                 this.ghost = undefined
                 this.mode = 0
                 if (this.selection.Count > 0) { this.Select(undefined, false) }
                 return
             }
-            if (key == UI.Keys.Space()) {
+            if (key == UI.Keys.Space) {
                 this.running = !this.running
                 this.Invalidate()
                 return
             }
             if (this.readOnly) { return }
-            if (key == UI.Keys.Delete() || key == UI.Keys.Backspace()) { this.DeleteSelection() }
-            else if (ctrl && key == 122 && shift) { this.Redo() }
-            else if (ctrl && key == 122) { this.Undo() }
-            else if (ctrl && key == 121) { this.Redo() }
-            else if (ctrl && key == 97) { this.SelectAll() }
-            else if (ctrl && key == 100) { this.DuplicateSelection() }
-            else if (key == 114 && shift) { this.RotateSelection(true) }
-            else if (key == 114) { this.RotateSelection() }
-            else if (key == 102) { this.FlipSelection() }
-            else if (key == 119) { this.BeginPlace("Wire") }
-            else if (key == UI.Keys.Enter() && this.selection.Count == 1) { this.Edit(this.selection[0]) }
+            if (key == UI.Keys.Delete || key == UI.Keys.Backspace) { this.DeleteSelection() }
+            else if (ctrl && key == UI.Keys.Z && shift) { this.Redo() }
+            else if (ctrl && key == UI.Keys.Z) { this.Undo() }
+            else if (ctrl && key == UI.Keys.Y) { this.Redo() }
+            else if (ctrl && key == UI.Keys.A) { this.SelectAll() }
+            else if (ctrl && key == UI.Keys.D) { this.DuplicateSelection() }
+            else if (key == UI.Keys.R && shift) { this.RotateSelection(true) }
+            else if (key == UI.Keys.R) { this.RotateSelection() }
+            else if (key == UI.Keys.F) { this.FlipSelection() }
+            else if (key == UI.Keys.W) { this.BeginPlace("Wire") }
+            else if (key == UI.Keys.Enter && this.selection.Count == 1) { this.Edit(this.selection[0]) }
         }
 
         /// <summary>Edits the properties of an element: OnEdit if it is set (an editor around the view), else the editor of the view.</summary>

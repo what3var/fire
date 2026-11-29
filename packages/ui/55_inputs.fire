@@ -185,17 +185,17 @@ namespace UI {
         override undefined Hover(Root root, defined int px, defined int py) { this.hotIndex = this.OptionAt(root, px, py) }
 
         // The arrow keys change the option - at the first and last the group releases them (the focus moves on)
-        override bool WantsKey(defined int key) {
+        override bool WantsKey(UI.Keys key) {
             var last = this.items.Count - 1
-            if (key == UI.Keys.Down() || key == UI.Keys.Right()) { return this.SelectedIndex < last }
-            if (key == UI.Keys.Up() || key == UI.Keys.Left()) { return this.SelectedIndex > 0 }
+            if (key == UI.Keys.Down || key == UI.Keys.Right) { return this.SelectedIndex < last }
+            if (key == UI.Keys.Up || key == UI.Keys.Left) { return this.SelectedIndex > 0 }
             return false
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var step = 0
-            if (key == UI.Keys.Down() || key == UI.Keys.Right()) { step = 1 }
-            else if (key == UI.Keys.Up() || key == UI.Keys.Left()) { step = -1 }
+            if (key == UI.Keys.Down || key == UI.Keys.Right) { step = 1 }
+            else if (key == UI.Keys.Up || key == UI.Keys.Left) { step = -1 }
             if (step == 0 || this.items.Count == 0) { return }
             var index = this.SelectedIndex + step
             if (this.SelectedIndex < 0) { index = 0 }
@@ -328,29 +328,29 @@ namespace UI {
         }
 
         // With the list open, Up/Down select a suggestion
-        override bool WantsKey(defined int key) {
-            if (this.ListOpen() && (key == UI.Keys.Down() || key == UI.Keys.Up())) { return true }
+        override bool WantsKey(UI.Keys key) {
+            if (this.ListOpen() && (key == UI.Keys.Down || key == UI.Keys.Up)) { return true }
             return base.WantsKey(key)
         }
 
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             if (this.ListOpen()) {
                 var list = this.popupList
-                if (key == UI.Keys.Down()) {
+                if (key == UI.Keys.Down) {
                     list.Select(UI.M.Min(list.Count - 1, list.SelectedIndex + 1))
                     list.TakeChanged()
                     return
                 }
-                if (key == UI.Keys.Up()) {
+                if (key == UI.Keys.Up) {
                     list.Select(UI.M.Max(0, list.SelectedIndex - 1))
                     list.TakeChanged()
                     return
                 }
-                if (key == UI.Keys.Escape()) {
+                if (key == UI.Keys.Escape) {
                     this.CloseList()
                     return
                 }
-                if (key == UI.Keys.Enter() && list.SelectedIndex >= 0) {
+                if (key == UI.Keys.Enter && list.SelectedIndex >= 0) {
                     this.Choose(list.selectedItem)
                     return
                 }
@@ -642,41 +642,41 @@ namespace UI {
             if (this.IsDropDownOpen()) { this.CloseDropDown() } else { this.OpenDropDown() }
         }
 
-        override bool WantsKey(defined int key) {
-            if (key == UI.Keys.Down() || key == UI.Keys.Up()) { return this.IsDropDownOpen() || this.items.Count > 0 }
+        override bool WantsKey(UI.Keys key) {
+            if (key == UI.Keys.Down || key == UI.Keys.Up) { return this.IsDropDownOpen() || this.items.Count > 0 }
             return false
         }
 
         // the Alt keys are bits 9 and 10 (256, 512) of mod
-        override undefined KeyDown(Root root, defined int key, defined int mod) {
+        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var alt = (mod / 256) % 4 != 0
             var open = this.IsDropDownOpen()
             if (open) {
                 var list = this.popupList
-                if (key == UI.Keys.Escape() || (alt && key == UI.Keys.Up()) || key == UI.Keys.F4()) {
+                if (key == UI.Keys.Escape || (alt && key == UI.Keys.Up) || key == UI.Keys.F4) {
                     this.CloseDropDown()
-                } else if (key == UI.Keys.Down()) {
+                } else if (key == UI.Keys.Down) {
                     list.Select(UI.M.Min(list.Count - 1, list.SelectedIndex + 1))
                     list.EnsureVisible(root, list.SelectedIndex)
-                } else if (key == UI.Keys.Up()) {
+                } else if (key == UI.Keys.Up) {
                     list.Select(UI.M.Max(0, list.SelectedIndex - 1))
                     list.EnsureVisible(root, list.SelectedIndex)
-                } else if (key == UI.Keys.Enter() || key == UI.Keys.Space()) {
+                } else if (key == UI.Keys.Enter || key == UI.Keys.Space) {
                     var index = list.SelectedIndex
                     if (index >= 0) { this.Choose(index) } else { this.CloseDropDown() }
                 }
                 list.TakeChanged()
                 return
             }
-            if ((alt && key == UI.Keys.Down()) || key == UI.Keys.F4() || key == UI.Keys.Enter() || key == UI.Keys.Space()) {
+            if ((alt && key == UI.Keys.Down) || key == UI.Keys.F4 || key == UI.Keys.Enter || key == UI.Keys.Space) {
                 this.OpenDropDown()
                 return
             }
             if (this.items.Count == 0) { return }
-            if (key == UI.Keys.Down()) { this.Select(UI.M.Min(this.items.Count - 1, this.SelectedIndex + 1)) }
-            else if (key == UI.Keys.Up()) { this.Select(UI.M.Max(0, this.SelectedIndex - 1)) }
-            else if (key == UI.Keys.Home()) { this.Select(0) }
-            else if (key == UI.Keys.End()) { this.Select(this.items.Count - 1) }
+            if (key == UI.Keys.Down) { this.Select(UI.M.Min(this.items.Count - 1, this.SelectedIndex + 1)) }
+            else if (key == UI.Keys.Up) { this.Select(UI.M.Max(0, this.SelectedIndex - 1)) }
+            else if (key == UI.Keys.Home) { this.Select(0) }
+            else if (key == UI.Keys.End) { this.Select(this.items.Count - 1) }
         }
     }
 
