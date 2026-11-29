@@ -58,6 +58,45 @@ overwrite = false)`, `Move(source, target, overwrite = false)`; whole files: `Re
 [fire – Language Specification (v0.1)](../spec/SPEC.md) 8.11). `IO.FileMode`: `Open`, `Create`, `CreateNew`, `OpenOrCreate`, `Append`; `IO.FileAccess`: `Read`, `Write`, `ReadWrite` (without one: `Open` reads,
 `Append` writes, the rest does both). Its destructor closes it.
 
+## Watching a folder: `IO.FileWatcher`
+
+`new IO.FileWatcher(folder, filter = "*", includeSubdirectories = true)` reports what is created, changed, deleted and renamed in a folder. `Start()` begins
+(an `IO.DirectoryNotFoundException` when the folder is not there), `Stop()` ends it (so does its destructor).
+
+```fire
+#import "filesystem"
+
+var w = new IO.FileWatcher("docs", "*.md")
+w.OnChanged = (e) => print("changed: " + e.Name)
+w.OnRenamed = (e) => print(e.OldName + " is now " + e.Name)
+w.Start()
+```
+
+| Member | Meaning |
+|---|---|
+| `Filters` | name patterns (`*`, `?`) on the name of the file without its folder; empty or `"*"` is everything; a rename counts when one of its names fits |
+| `IncludeSubdirectories` | the subfolders too (a folder that is created is watched at once; what was put into it before is reported as created) |
+| `Delay` (100 ms) | how long a file must be quiet before its change is reported |
+| `OnCreated`, `OnChanged`, `OnDeleted`, `OnRenamed`, `OnEvent` | handlers with an `IO.FileSystemEvent`: `Change` (`IO.WatcherChange.Created`, `Changed`, `Deleted`, `Renamed`), `Name` (relative to the folder), `FullPath`, `OldName`, `OldFullPath` |
+| `Poll(all = false)` | takes what came, calls the handlers with the changes that are quiet now and gives them back (`all`: also the others) |
+| `WaitForChanges(timeout = 2000)` | `Poll` in a loop until something came (for scripts and tests) |
+| `IsNative`, `Kind`, `Listening` | whether the system tells (`Kind`: `inotify`, `kqueue`, `scan`, `ReadDirectoryChangesW`, or `polling`); whether the handlers run by themselves |
+| `UsePolling`, `PollInterval` (500 ms) | compare listings instead (also `FIRE_FSWATCH_POLL=1`) |
+
+**Merged and calmed.** Changes of one path in a row become one: written three times is one `Changed`, created and then written is `Created`, created and
+deleted before it was reported is nothing, deleted and created again is `Changed`, renamed and renamed again is one rename from the first name.
+
+**Where the changes come from.** The natives of the package (`packages/filesystem/native/fire_fswatch_*.h`, C): inotify on Linux (one watch per folder, a
+move inside the tree is a rename by its cookie), kqueue on macOS and the BSDs (an event per folder, then the tree is listed again and compared - a path that
+went and one that came with the same inode are a rename; files are compared at least once a second), a comparison of listings every 500 ms on other POSIX
+systems, `ReadDirectoryChangesW` on Windows. Where the system has nothing (boards, the browser, DOS) and when the natives cannot be loaded, the watcher
+compares listings itself in `Poll()` - a rename is then a delete and a create.
+
+**On the program's thread.** With threads - the VM, a native build with fire threads - each watcher has a thread that waits for the system; once the folder
+was quiet for `Delay` it asks the program for its turn (`hostRequest`, the service of the package), and the handlers run on the program's thread at its next
+safe point: in a UI program between two cycles of the window, in a script while it waits (`Sleep`). Without threads (`Listening` false) the program calls
+`Poll()` itself, for example from `Root.onTick`.
+
 ## Errors
 
 `IO.FileNotFoundException`, `IO.DirectoryNotFoundException`, `IO.FileExistsException`, `IO.PermissionException` (the system or the host's policy), otherwise

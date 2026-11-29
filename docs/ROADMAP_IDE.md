@@ -415,6 +415,42 @@ Alt+Umschalt+Pfeile wandern von Teilzeile zu Teilzeile wie Auf/Ab, x zählt vom 
 Stück des Rechtecks. Neu `SelectRows(row0, x0, row1, x1)`; `SelectColumn(line0, x0, line1, x1)` nimmt alle Teilzeilen der Zeilen. Test
 `WrapViewTests.RectangleInRows` mit Bild `wraprect.png` (VM und nativ, 35 Tests).
 
+#### Stand F0, Spur 3: Markdown, Dateibeobachter, Host-Anzeige (29.11.2026)
+
+**Erledigt:**
+
+* **`packages/markdown`** (neues Standardpaket, Namespace `Markdown`, [docs/ui/markdown.md](ui/markdown.md)): Parser nach CommonMark 0.30 (der Algorithmus von
+  commonmark.js: Blöcke zeilenweise mit den offenen Containern, Referenzdefinitionen, Inlines mit dem Delimiter-Stack) samt den Erweiterungen von GitHub
+  (Tabellen mit Ausrichtung, Aufgabenlisten, Durchstreichen, `www.`/`https://`-Autolinks) zu einem Baum `Markdown.Node` (Zeilen der Quelle je Block,
+  `Anchor()` wie GitHub, `Headings()`), HTML des Baums (`Markdown.Html`, womit die Tests gegen die Beispiele der Spezifikationen vergleichen). Rohes HTML
+  bleibt Text (Inline-Tags als `Html`-Knoten, HTML-Blöcke als Absätze).
+* **`Markdown.MarkdownView`**: zeigt ein Dokument mit dem Thema von `ui` (Überschriften, Code mit den Farben von `ui.code` für fire, Zitate, Listen mit
+  Kontrollkästchen, Tabellen, Linien), Links über `OnLink(url)` (ohne Handler scrollt `#anker` zur Überschrift), Bilder über `ImageLoader(url)` oder
+  `BasePath`, Auswahl mit der Maus, Doppelklick, Strg+A, Strg+C, Rad und Tasten. **Virtuell**: ein Block wird erst ausgelegt, wenn er ins Bild kommt
+  (sonst eine Schätzung aus seinen Zeilen); wächst ein Block über dem Bild, wandert das Bild mit. Die Dokumente unter `docs/` sehen ordentlich aus
+  (Bilder im Scratchpad geprüft: `docs/ui/README.md` mit Bild, `ROADMAP_IDE.md` dunkel an einer Überschrift, `packages/natives.md`, `06-strings.md`).
+* **Markup**: die Elemente `MarkdownView` (`Text`, `BasePath`, `Padding`, `HighlightCode`, `OnLink(url)`) und `HostView` (`Program`, `Arguments`,
+  `WorkingDirectory`, `AutoStart`, `OnMessage(line)`, `OnExited(code)`) - eine Zeile im Schema von forge-c (`markupschema.c`, `fmElementImports`) und im
+  C#-Spiegel. Fall 3217.
+* **`IO.FileWatcher`** in `packages/filesystem` ([docs/stdlib/filesystem.md](stdlib/filesystem.md#watching-a-folder-iofilewatcher)): Ordner mit oder ohne
+  Unterordner, Filter, Ereignisse Created/Changed/Deleted/Renamed, zusammengefasst (dreimal geschrieben ist eine Änderung, angelegt und gelöscht ist nichts)
+  und beruhigt (`Delay`). Natives in C: inotify (Linux), kqueue mit Vergleich der Listen (macOS, BSD), Vergleich der Listen (andere POSIX),
+  ReadDirectoryChangesW (Windows; mit mingw übersetzt, nicht ausgeführt), ohne Natives vergleicht die fire-Seite selbst. Mit Threads wartet je Beobachter
+  ein Thread, die Handler laufen über `hostRequest`/Dienst auf dem Thread des Programms; ohne Threads ruft das Programm `Poll()`. Dafür in forge
+  (`build/pkglib.c`): eine C-Paketbibliothek, deren Quellen `hostAddService` aufrufen, exportiert `fire_pkg_service` (bisher nur die von graphics/windows).
+* **`packages/ui.host`** (neues Standardpaket, Namespace `UI.Host`, [docs/ui/host.md](ui/host.md)): `DisplayFile` (Port von `HostDisplayFile`: die Datei in
+  `/dev/shm` bzw. temporär, `mmap`/`CreateFileMapping` als Natives des Pakets - fire hatte keinen gemeinsamen Speicher -, Bilder lesen, Ereignisse in den Ring)
+  und `HostView` (zeigt das Bild, gibt Maus, Tasten, Text und Größe weiter, startet/stoppt/startet neu über `forge run`/`fire run`, Ausgabe zeilenweise).
+* Tests: `forge test` von `packages/markdown` (28: Spezifikationsbeispiele, Baum, alle Dokumente, Bilder gegen Referenz-PNGs, virtuelles Layout,
+  Auswahl, Links, Bilder), `packages/filesystem` (dazu 5 Beobachter-Tests: nativ, zusammengefasst mit Filter, Polling, Handler, Muster) und `packages/ui.host`
+  (Datei; ein Kindprogramm mit `FIRE_DISPLAY_SHM`, ohne Fenster: Bild lesen, Klick senden, das Kind meldet ihn, Ende mit 0) - jeweils VM und nativ.
+* Registriert wie die anderen Standardpakete (`Packages.firesln`, `fcStandardBridges`, `projectmodel.c`, `StandardPackages.cs`, `tools/ember`).
+
+**Offen:** kqueue (macOS) und ReadDirectoryChangesW sind übersetzt bzw. nur auf Linux geprüft (die Listen-Variante lief auf Linux); ein nativer Build
+ohne fire-Threads ruft die Handler nur aus `Poll()` (die ui-Schleife ruft es nicht von selbst); HTML-Blöcke von CommonMark sind Absätze; die Referenzbilder
+von `markdown` folgen der Textdarstellung von `ui` (nach den Änderungen an Hinting/Shaping neu schreiben: `FIRE_UPDATE_IMAGES=1`); `HostView` rechnet in
+logischen Pixeln (bei einer Skalierung der Wurzel ungleich 1 nicht geprüft); spark-fire nutzt `MarkdownView` und `HostView` noch nicht.
+
 **Stand Spur 4 (29.11.2026): erledigt** bis auf `spark.api` und das Markup-Modell. In forge-c: `forge plan --json` ([PLAN_JSON.md](spec/PLAN_JSON.md)),
 `forge templates`/`forge new` (die Vorlagen liegen jetzt in `templates/` des Repositorys, `package-dist` liefert sie als `Templates/` aus, das C#-spark
 kopiert denselben Ordner), die Generatoren von Packages nach E8 ([GENERATORS.md](spec/GENERATORS.md): `Forge.IGenerator` im neuen Standard-Package

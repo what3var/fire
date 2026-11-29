@@ -149,6 +149,8 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `TextArea` (several lines) | `Text`, `MaxLength`, `ReadOnly`, `WordWrap`, `AcceptsReturn`, `AcceptsTab`, `TabSize`, `UndoLimit` | `OnChange` |
 | `CodeEditor` (the code editor of [`ui.code`](code.md); the generated code imports `ui.code`) | `Text`, `Language` (`fire`, or none), `ReadOnly`, `ShowLineNumbers`, `ShowMarkers`, `ShowFolding`, `TabSize`, `InsertSpaces`, `AutoIndent`, `AutoComplete`, `HighlightCurrentLine`, `MatchBrackets`, `HoverDelay`, `WordWrap`, `WrapColumn`, `FindBar` (`{Expr this.find}`: a `FindBar` above it) (and `Font`, `FontSize` like every element) | `OnChange`, `OnCaret`, `OnCompletion(offset)`, `OnHover(offset, line, column)`, `OnSignatureHelp(offset)` |
 | `FindBar` (the find bar of [`ui.code`](code.md#the-find-bar)) | `Target` (`{Expr this.code}`: the editor, made before it), `MatchCase`, `WholeWord`, `UseRegex` | `OnClose` |
+| `MarkdownView` (the document view of [`markdown`](markdown.md); the generated code imports `markdown`) | `Text` (the Markdown), `BasePath` (where relative images are), `Padding`, `HighlightCode` | `OnLink(url)` |
+| `HostView` (a program in another process, [`ui.host`](host.md); imports `ui.host`) | `Program` (a `.fire` file, a project or a `.fbc`), `Arguments`, `WorkingDirectory`, `AutoStart` | `OnMessage(line)`, `OnExited(code)` |
 | `AutoSuggestBox` (`<Suggestion>text</Suggestion>`) | `Text`, `MaxLength`, `MaxSuggestions`, `DisplayMember` | `OnChange`, `OnEnter`, `OnChosen` |
 | `ListBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex` | `OnSelect`, `OnActivate` |
 | `ComboBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex`, `MaxDropDownItems`, `ItemsSource` | `OnSelect` |

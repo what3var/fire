@@ -87,6 +87,8 @@ properties by name) with it; a markup file imports `ui` itself.
 | [Common dialogs](dialogs.md) | open/save/folder dialogs, message boxes (`#import "dialogs"`) |
 | [Docking](docking.md) | dock manager, tool windows, tool strips, status bar, documents with tabs, floating windows of their own (`#import "ui.docking"`) |
 | [Code editor](code.md) | `CodeEditor`: syntax colours, gutter, markers, diagnostics, folding, completion, hover, find/replace, several carets (`#import "ui.code"`) |
+| [Markdown](markdown.md) | `MarkdownView`: a Markdown document with the theme - headings, code with colours, tables, task lists, links, images, selection (`#import "markdown"`) |
+| [Programs in a view](host.md) | `HostView`: a fire program in a process of its own shown in the interface, with mouse and keys (`#import "ui.host"`, `FIRE_DISPLAY_SHM`) |
 | [Markup](markup.md) | designing the interface in a `.fxml` file, the designer in spark |
 
 ## The root
