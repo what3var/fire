@@ -88,6 +88,8 @@ namespace fire.Projects
         public IReadOnlyList<string> References { get; init; } = Array.Empty<string>();
         public bool AddPackageReference { get; init; }
         public IReadOnlyList<string> Open { get; init; } = Array.Empty<string>();
+        /// <summary>The name `forge new` finds it by (`Code/Fire Class`, `fire-fsm:Code/State Machine`), as `forge templates --json` says; null: read by spark itself.</summary>
+        public string? Id { get; init; }
         /// <summary>The files below <see cref="Directory"/> that are made (relative, with `/`), without the description and the icon.</summary>
         public IReadOnlyList<string> Files { get; init; } = Array.Empty<string>();
 

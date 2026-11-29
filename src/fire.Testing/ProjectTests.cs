@@ -407,6 +407,50 @@ static class ProjectTests
         Check("Pack: ein #include wird beim Packen eingesetzt", !preludeText.Contains("#include") && preludeText.Contains("class Part") && preludeText.Contains("class Whole"), preludeText);
         Check("Pack: der Befehl der Befehlszeile baut Programm und Bibliothek", CommandLine(slnPath, outDir));
         TemplatesAndMarkup(root);
+        ForgeTemplateChecks(root);
+    }
+
+    /// <summary>spark's dialogs take their templates from forge (`forge templates --json`, `forge new --json`: fire.Tooling.ForgeTemplates): the same list as fire.Project
+    /// reads from the same folder, and the same files made.</summary>
+    private static void ForgeTemplateChecks(string root)
+    {
+        string nope = Path.Combine(root, "forge-templates-none");
+        var own = TemplateCatalog.Load(userRoot: Path.Combine(nope, "user"), store: new fire.Projects.PackageStore(Path.Combine(nope, "packages")));
+        var forge = ForgeTemplates.LoadFromForge(TemplateCatalog.BuiltinRoot, new[] { "--no-user", "--no-packages" });
+        Check("forge templates: die Liste von forge ist zu lesen", forge != null && forge.All.Count > 0, forge == null ? "forge templates --json: nichts" : "");
+        if (forge == null) return;
+        static string Key(FireTemplate x) => $"{x.Scope}|{x.Title}|{x.Description}|{x.DefaultName}|{x.Extension}|{x.Order}|{x.Empty}|{x.Type}|{x.IconKey}|{string.Join(",", x.Files.OrderBy(f => f, StringComparer.Ordinal))}|{string.Join(",", x.Open)}|{x.Source}";
+        var a = own.All.Select(Key).ToList();
+        var b = forge.All.Select(Key).ToList();
+        Check("forge templates: dieselben Vorlagen wie fire.Project aus demselben Ordner (Titel, Felder, Dateien, Reihenfolge)", a.SequenceEqual(b),
+            "fire.Project:\n  " + string.Join("\n  ", a.Except(b)) + "\nforge:\n  " + string.Join("\n  ", b.Except(a)));
+        Check("forge templates: jede hat ihren Namen fuer forge new", forge.All.All(x => x.Id != null && x.Id.EndsWith(x.Title, StringComparison.Ordinal)), string.Join(",", forge.All.Select(x => x.Id)));
+
+        // the same files, made by forge new and by fire.Project
+        string viaForge = Path.Combine(root, "forge-new"), viaOwn = Path.Combine(root, "own-new");
+        static List<string> Tree(string dir) => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(dir, f).Replace('\\', '/') + ":" + File.ReadAllText(f).Length).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        string sln = ForgeTemplates.CreateSolution(forge.Find(TemplateScope.Project, "Terminal")!, viaForge, "Hello");
+        TemplateInstaller.CreateSolution(own.Find(TemplateScope.Project, "Terminal")!, viaOwn, "Hello");
+        Check("forge new: eine Mappe mit Terminal, wie fire.Project sie macht", File.Exists(sln) && sln == Path.Combine(viaForge, "Hello.firesln") && Tree(viaForge).SequenceEqual(Tree(viaOwn)),
+            string.Join(" ", Tree(viaForge)) + " / " + string.Join(" ", Tree(viaOwn)));
+        string lib = ForgeTemplates.CreateProject(forge.Find(TemplateScope.Project, "Library")!, viaForge, "mathkit");
+        Check("forge new: ein Projekt nach Library im Ordner {Ort}/{Name}", lib == Path.Combine(viaForge, "mathkit", "mathkit.fireproj") && FireProject.Load(lib).Type == OutputType.Library, lib);
+        var (made, open) = ForgeTemplates.Instantiate(forge.Find(TemplateScope.Code, "Fire Class")!, Path.Combine(viaForge, "Hello"), "Greeter", "Hello");
+        var ownValues = new TemplateValues("Greeter", "Hello");
+        var ownMade = TemplateInstaller.Instantiate(own.Find(TemplateScope.Code, "Fire Class")!, Path.Combine(viaOwn, "Hello"), ownValues);
+        Check("forge new: eine Datei nach Fire Class, derselbe Text wie von fire.Project, und welche zu oeffnen ist",
+            made.Count == 1 && ownMade.Count == 1 && File.ReadAllText(made[0]) == File.ReadAllText(ownMade[0]) && open.SequenceEqual(made), string.Join(",", made) + " / " + string.Join(",", open));
+        try { ForgeTemplates.Instantiate(forge.Find(TemplateScope.Code, "Fire Class")!, Path.Combine(viaForge, "Hello"), "Greeter", "Hello"); Check("forge new: eine Datei, die es gibt, wird nicht ueberschrieben", false); }
+        catch (ProjectException ex) { Check("forge new: eine Datei, die es gibt, wird nicht ueberschrieben (die Meldung von forge)", ex.Message.Contains("exists already"), ex.Message); }
+        // without forge: fire.Project does it (the fallback)
+        ForgeTemplates.UseForge = false;
+        try
+        {
+            Check("forge templates: ohne forge liest fire.Project die Vorlagen", ForgeTemplates.Load().All.Count > 0 && ForgeTemplates.Load().All.All(x => x.Id == null));
+            string fallback = ForgeTemplates.CreateProject(forge.Find(TemplateScope.Project, "Terminal")!, Path.Combine(root, "fallback-new"), "Hi");
+            Check("forge new: ohne forge macht fire.Project das Projekt", File.Exists(fallback) && File.Exists(Path.Combine(root, "fallback-new", "Hi", "main.fire")), fallback);
+        }
+        finally { ForgeTemplates.UseForge = true; }
     }
 
     private static void TemplatesAndMarkup(string root)

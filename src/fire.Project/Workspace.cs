@@ -277,9 +277,11 @@ namespace fire.Projects
         }
 
         /// <summary>Makes a project from a template in the folder `parentFolder/name` (saved) and adds it to the solution, or - without a solution - opens it on its own.</summary>
-        public LoadedProject CreateProject(FireTemplate template, string parentFolder, string name)
+        public LoadedProject CreateProject(FireTemplate template, string parentFolder, string name) => AddNewProject(TemplateInstaller.CreateProject(template, parentFolder, name));
+
+        /// <summary>A project that was just made (by a template: TemplateInstaller, `forge new`): into the solution when there is one, else opened on its own.</summary>
+        public LoadedProject AddNewProject(string path)
         {
-            string path = TemplateInstaller.CreateProject(template, parentFolder, name);
             if (Solution == null) { Load(path); return _members[0]; }
             var loaded = LoadProject(path, inSolution: true);
             AddToSolution(loaded);

@@ -479,12 +479,12 @@ namespace fire.Editor
         /// <summary>File > New > Solution: a solution with a project after a template; the one that is open is closed before the new one is loaded.</summary>
         private async void NewSolution_Click(object? sender, RoutedEventArgs e)
         {
-            var dialog = new TemplateDialog(TemplateDialogMode.Solution, TemplateCatalog.Load());
+            var dialog = new TemplateDialog(TemplateDialogMode.Solution, ForgeTemplates.Load());
             if (await dialog.ShowDialog<bool?>(this) != true || dialog.Template == null) return;
             try
             {
                 // the dialog's location is the folder of the solution itself: `{location}/{name}.firesln`, the project in `{location}/{name}`
-                string path = TemplateInstaller.CreateSolution(dialog.Template, dialog.Location, dialog.Name);
+                string path = ForgeTemplates.CreateSolution(dialog.Template, dialog.Location, dialog.Name);
                 _workspace.Close();
                 _workspace.Load(path);
                 RememberWorkspace(path);
@@ -509,15 +509,15 @@ namespace fire.Editor
         private async Task NewProject(bool addToSolution, string? folder)
         {
             string? location = addToSolution && _workspace.Solution != null ? folder ?? _workspace.Solution.Directory : null;
-            var dialog = new TemplateDialog(TemplateDialogMode.Project, TemplateCatalog.Load(), location);
+            var dialog = new TemplateDialog(TemplateDialogMode.Project, ForgeTemplates.Load(), location);
             if (await dialog.ShowDialog<bool?>(this) != true || dialog.Template == null) return;
             try
             {
                 LoadedProject created;
-                if (addToSolution && _workspace.Solution != null) created = _workspace.CreateProject(dialog.Template, dialog.Location, dialog.Name);
+                if (addToSolution && _workspace.Solution != null) created = _workspace.AddNewProject(ForgeTemplates.CreateProject(dialog.Template, dialog.Location, dialog.Name));
                 else
                 {
-                    string projectPath = TemplateInstaller.CreateProject(dialog.Template, dialog.Location, dialog.Name);
+                    string projectPath = ForgeTemplates.CreateProject(dialog.Template, dialog.Location, dialog.Name);
                     _workspace.Load(projectPath);
                     RememberWorkspace(projectPath);
                     created = _workspace.Projects[0];
@@ -649,7 +649,7 @@ namespace fire.Editor
         /// The files go into `folder`, else the folder of the project; without a project a template of one file becomes a new document (unsaved).</summary>
         private async Task NewFileFromTemplate(LoadedProject? project, string? folder, FireTemplate? fixedTemplate, string? preselect)
         {
-            var catalog = TemplateCatalog.Load();
+            var catalog = ForgeTemplates.Load();
             var dialog = fixedTemplate != null ? new TemplateDialog(TemplateDialogMode.Named, catalog, template: fixedTemplate) : new TemplateDialog(TemplateDialogMode.Code, catalog, preselect: preselect);
             if (await dialog.ShowDialog<bool?>(this) != true || dialog.Template == null) return;
             var template = dialog.Template;
@@ -660,9 +660,10 @@ namespace fire.Editor
                 if (project != null)
                 {
                     string target = folder ?? project.Directory;
-                    var made = TemplateInstaller.Instantiate(template, target, values);
+                    // (`forge new` when forge has the template - the same as on the command line -, else fire.Project)
+                    var (made, open) = ForgeTemplates.Instantiate(template, target, dialog.Name, project.Name);
                     foreach (var file in made) _workspace.AddFile(project, file);
-                    foreach (var file in TemplateInstaller.FilesToOpen(template, target, values, made)) OpenFile(file);
+                    foreach (var file in open) OpenFile(file);
                     UpdateStatus($"{template.Title} {dialog.Name} added to {project.Name}.");
                     return;
                 }
@@ -689,7 +690,7 @@ namespace fire.Editor
             if (kind == "dialog") { await NewFileFromTemplate(project, folder, null, "Script"); return; }
             if (kind.StartsWith("t:", StringComparison.Ordinal))
             {
-                var template = TemplateCatalog.Load().Find(TemplateScope.Code, kind.Substring(2));
+                var template = ForgeTemplates.Load().Find(TemplateScope.Code, kind.Substring(2));
                 if (template == null) { await Dialogs.Message(this, $"The template '{kind.Substring(2)}' was not found in the Templates folder.", title); return; }
                 await NewFileFromTemplate(project, folder, template, null);
                 return;

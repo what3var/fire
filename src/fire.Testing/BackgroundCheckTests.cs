@@ -505,6 +505,12 @@ static class BackgroundCheckTests
             Check("generators: an #include of a broken input reports the error with the input's file and line",
                 included.Any(d => d.IsError && d.File != null && ProjectFiles.PathComparer.Equals(Path.GetFullPath(d.File), lights) && d.Line == 3),
                 string.Join("; ", included.Select(d => $"{d.File}:{d.Line} {d.Message}")));
+            // a good input: an error after the `#include` is on its own line of the document (the generated lines do not count)
+            File.WriteAllText(lights, "state Red -> Green\nstate Green -> Red\n");
+            string after = "#include \"lights.fsm\"\nvar m = new LightsMachine()\nprint(nothingHere)\n";
+            var afterFound = ServeDocuments.AnalyzeInProject(solo, after, Path.GetDirectoryName(solo), plan2, others) ?? new List<Diagnostic>();
+            Check("generators: an error after an #include of a generated input is on its own line", afterFound.Any(d => d.IsError && d.File == null && d.Line == 3 && d.Message.Contains("nothingHere")),
+                string.Join("; ", afterFound.Select(d => $"{d.File}:{d.Line} {d.Message}")));
             ServeDocuments.Close(solo);
         }
         finally
