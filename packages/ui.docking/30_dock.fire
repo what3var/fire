@@ -481,11 +481,11 @@ namespace UI.Docking {
                 if (tab < 0) { return }
                 this.Select(tab)
                 this.FocusContent(root)
-                // (in a window of its own a tab does not leave by dragging)
-                if (own != undefined) { return }
                 this.pressedPart = 2
                 this.dragging = true
-                this.manager.PressPane(root, this, tab, px, py)
+                // (in a window of its own: the window follows the pointer, or the tab leaves it - and the guides of the main window take it)
+                if (own != undefined) { this.manager.PressHosted(root, own, tab, px, py) }
+                else { this.manager.PressPane(root, this, tab, px, py) }
                 return
             }
             if (part == 1) {
@@ -497,9 +497,16 @@ namespace UI.Docking {
                     return
                 }
                 this.lastClickCycle = root.cycles
-                // a window of its own: the desktop moves it
+                // a window of its own: the program moves it with the pointer (the guides of the main window appear), where the desktop does not say where
+                // windows are (Wayland) the desktop moves it
                 if (own != undefined) {
-                    if (own.root.window != undefined) { own.root.window.BeginMove() }
+                    if (own.root.window != undefined && !this.manager.Positions(own)) {
+                        own.root.window.BeginMove()
+                        return
+                    }
+                    this.pressedPart = 1
+                    this.dragging = true
+                    this.manager.PressHosted(root, own, -1, px, py)
                     return
                 }
                 this.pressedPart = 1
@@ -837,6 +844,9 @@ namespace UI.Docking {
         defined int dragTab = -1
         UI.Docking.ToolStrip dragStrip
         UI.Docking.FloatWindow dragFloat
+        // a window of its own being dragged (dragKind 5): it, and the root the mouse events come from (the window it was pressed in)
+        UI.Docking.FloatHost dragHost
+        UI.Root dragRoot
         UI.Dock dragSide = (-1)!UI.Dock   // (-1: none)
         defined int dragIndex = -1
         defined int startSize = 0
@@ -1657,7 +1667,7 @@ namespace UI.Docking {
                 }
             }
             for (var i = 0; i < this.floats.Count; i = i + 1) { this.DrawChild(root, this.floats[i]) }
-            if (this.dragKind == 1 && this.dragStarted) { this.DrawDropOverlay(root) }
+            if ((this.dragKind == 1 || this.dragKind == 5) && this.dragStarted) { this.DrawDropOverlay(root) }
         }
 
         undefined DrawChild(UI.Root root, UI.Element e) {
@@ -1849,6 +1859,8 @@ namespace UI.Docking {
             this.dragPane = undefined
             this.dragStrip = undefined
             this.dragFloat = undefined
+            this.dragHost = undefined
+            this.dragRoot = undefined
             this.dragTab = -1
             this.dragSide = (-1)!UI.Dock
             this.dragIndex = -1
@@ -1883,11 +1895,121 @@ namespace UI.Docking {
         undefined DragMove(UI.Root root, defined int px, defined int py) {
             if (this.dragKind == 1) { this.MovePane(root, px, py) }
             else if (this.dragKind == 2) { this.MoveStrip(root, px, py) }
+            else if (this.dragKind == 5) { this.MoveHosted(root, px, py) }
         }
 
         undefined DragEnd(UI.Root root, defined int px, defined int py) {
             if (this.dragKind == 1 && this.dragStarted) { this.DropPane(root) }
+            if (this.dragKind == 5 && this.dragStarted && this.dragHost != undefined) {
+                // dropped on a guide of the main window: docked (the window closes); elsewhere it stays where it is
+                if (this.dropKind != UI.Docking.Drop.None) {
+                    this.dragFloat = this.dragHost.frame
+                    this.DropPane(this.host)
+                }
+            }
             this.ResetDrag()
+        }
+
+        // ---- dragging a window of its own (the program moves it: it knows the pointer all the time) ----
+
+        // Does the desktop say where windows are (not Wayland)? A root without a window: always (its place is the host's x/y).
+        bool Positions(UI.Docking.FloatHost hosted) {
+            var main = this.host
+            if (hosted.root.window == undefined || main == undefined || main.window == undefined) { return true }
+            var p = hosted.root.window.Position()
+            var q = main.window.Position()
+            return p[0] >= 0 && q[0] >= 0
+        }
+
+        // The host's x/y from where its window is now (the desktop may have moved it).
+        undefined RefreshHost(UI.Docking.FloatHost hosted) {
+            var main = this.host
+            var win = hosted.root.window
+            if (win == undefined || main == undefined || main.window == undefined) { return }
+            var p = win.Position()
+            var q = main.window.Position()
+            if (p[0] < 0 || q[0] < 0) { return }
+            hosted.x = Math.Round((p[0] - q[0]) / main.scaling)!int - this.ax
+            hosted.y = Math.Round((p[1] - q[1]) / main.scaling)!int - this.ay
+        }
+
+        // Puts the window of its own at its x/y (relative to the manager) on the screen.
+        undefined PlaceHost(UI.Docking.FloatHost hosted) {
+            var main = this.host
+            var win = hosted.root.window
+            if (win == undefined || main == undefined || main.window == undefined) { return }
+            var q = main.window.Position()
+            if (q[0] < 0) { return }
+            var s = main.scaling
+            win.SetPosition(q[0] + Math.Round((this.ax + hosted.x) * s)!int, q[1] + Math.Round((this.ay + hosted.y) * s)!int)
+        }
+
+        // A position in a root (the main one or that of a window of its own) as a position relative to the manager: [x, y].
+        int[] ManagerPoint(UI.Root root, defined int px, defined int py) {
+            var at = new int[2]
+            if (root == this.host) {
+                at[0] = px - this.ax
+                at[1] = py - this.ay
+                return at
+            }
+            for (var i = 0; i < this.hosts.Count; i = i + 1) {
+                UI.Docking.FloatHost h = this.hosts[i]
+                if (h.root == root) {
+                    at[0] = h.x + px
+                    at[1] = h.y + py
+                    return at
+                }
+            }
+            at[0] = px
+            at[1] = py
+            return at
+        }
+
+        // The mouse was pressed on the caption (tab -1) or a tab of a pane in a window of its own.
+        undefined PressHosted(UI.Root root, UI.Docking.FloatHost hosted, defined int tab, defined int px, defined int py) {
+            this.ResetDrag()
+            this.RefreshHost(hosted)
+            this.dragKind = 5
+            this.dragHost = hosted
+            this.dragRoot = root
+            this.dragPane = hosted.pane
+            this.dragTab = tab
+            this.pressX = px
+            this.pressY = py
+        }
+
+        undefined MoveHosted(UI.Root root, defined int px, defined int py) {
+            var p = this.ManagerPoint(root, px, py)
+            if (!this.dragStarted) {
+                if (!this.FarEnough(px, py)) { return }
+                this.dragStarted = true
+                var pane = this.dragPane
+                if (this.dragTab >= 0 && pane.windows.Count > 1) {
+                    // one tab leaves the window: a window of its own for it, under the pointer
+                    any win = pane.windows[this.dragTab]
+                    var w = UI.M.Max(160, this.dragHost.root.width)
+                    var h = UI.M.Max(100, this.dragHost.root.height)
+                    win.lastPane = pane
+                    pane.RemoveWindow(win)
+                    var single = this.NewPane()
+                    single.AddWindow(win)
+                    single.lastSide = pane.lastSide
+                    this.grabX = 20
+                    this.grabY = 8
+                    this.dragHost = this.OpenHost(single, p[0] - this.grabX, p[1] - this.grabY, w, h)
+                    this.dragPane = single
+                } else {
+                    var start = this.ManagerPoint(root, this.pressX, this.pressY)
+                    this.grabX = start[0] - this.dragHost.x
+                    this.grabY = start[1] - this.dragHost.y
+                }
+            }
+            var hosted = this.dragHost
+            hosted.x = p[0] - this.grabX
+            hosted.y = p[1] - this.grabY
+            this.PlaceHost(hosted)
+            this.FindTarget(p[0], p[1])
+            this.Changed()
         }
 
         bool FarEnough(defined int px, defined int py) { return UI.M.Abs(px - this.pressX) + UI.M.Abs(py - this.pressY) >= 5 }
@@ -2065,6 +2187,8 @@ namespace UI.Docking {
                     target.AddWindow(w)
                     w.lastSide = target.side
                     w.wasFloating = false
+                    // (out of a window of its own: it belongs to the manager's root again)
+                    if (this.host != undefined) { w.Poll(this.host) }
                 }
                 target.Select(first)
                 this.RecyclePane(pane)
@@ -2078,7 +2202,7 @@ namespace UI.Docking {
                 pane.weight = share
                 at.weight = UI.M.Max(1, at.weight - share)
                 this.DockPaneAt(pane, at.side, index)
-            } else if (kind == UI.Docking.Drop.None && this.SeparateWindows && this.host != undefined) {
+            } else if (kind == UI.Docking.Drop.None && this.SeparateWindows && this.host != undefined && this.HostOf(pane) == undefined) {
                 // let go where no guide takes it: a window of its own where the frame was
                 var x = f.Left
                 var y = f.Top
