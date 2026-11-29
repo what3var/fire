@@ -395,8 +395,12 @@ kopiert denselben Ordner), die Generatoren von Packages nach E8 ([GENERATORS.md]
 ein Generator, der hängt oder abstürzt, forge und serve nicht mitnimmt -, Ergebnisse nach dem Hash der Eingabe in `obj/generated/`, Fehler als Diagnosen
 mit Datei und Zeile der Eingabe; Build, `#include`, Ressourcen, serve), `forge generate`, in serve `checkProject` (alle Dateien eines Projekts in einer
 Anfrage) und `generate`. ember und forge lesen und prüfen `generators` und `spark` mit denselben Meldungen. Geprüft mit `forge conformance ide`
-(`tests/ide`, 7 Fälle). Offen: die Zeilen nach einem `#include` zählen die eingefügten mit (wie bei jedem `#include`); die Sandbox unter Windows ohne die
-Grenzen des Prozesses; das C#-spark benutzt `checkProject` und `forge templates` noch nicht (es hat seine eigenen Wege, auf denselben Dateien).
+(`tests/ide`, 8 Fälle). Dazu (29.11.2026): Grenzen eines Generators für Zeit, Speicher (`RLIMIT_AS`/`RLIMIT_DATA`) und Ausgabe, einstellbar je Deklaration
+(`limits`) und über `FIRE_GENERATOR_TIMEOUT`/`_MEMORY`/`_OUTPUT`, eine getroffene Grenze ist eine Diagnose mit dem Namen des Generators; unter Windows
+ein Job-Objekt (Speicher, ein Prozess, Ende mit forge, CPU-Zeit) mit Zeit- und Ausgabegrenze (unter Wine geprüft: Zeit und Ausgabe greifen, Wine
+setzt Speicher und Prozesszahl eines Jobs nicht durch). `forge serve` beendet keine Anfrage mehr (`params`/`internal`), ein fataler Zustand endet mit
+Meldung und Code 70 (tests/ide/serve-errors). Offen: die Zeilen nach einem `#include` zählen die eingefügten mit (wie bei jedem `#include`); Netz und
+Dateien unter Windows nur durch Übersetzen und `--sandbox` gesperrt; das C#-spark benutzt `checkProject` und `forge templates` noch nicht (es hat seine eigenen Wege, auf denselben Dateien).
 
 ### Phase F1 - Editor (Meilenstein **F-M1: man kann fire in spark-fire schreiben**)
 
