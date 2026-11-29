@@ -823,6 +823,7 @@ static const FcST* BuiltinCallType(FcTC* t, const FcST* target, const char* name
     bytes = stArrayOf(TC_, byteT);
     if (streq0(name, "ToString") && argc == 0 && (target->kind == STK_String || target->kind == STK_Int || target->kind == STK_Float || target->kind == STK_Bool || target->kind == STK_Char
         || target->kind == STK_Word || target->kind == STK_Enum || target->kind == STK_Array || target->kind == STK_Lambda)) return ST_STRING;
+    if (streq0(name, "HasFlag") && argc == 1 && target->kind == STK_Enum) return stWithNull(TC_, ST_BOOL, NUL_Defined);
     if (target->kind == STK_String) return streq0(name, "ToBytes") && argc == 0 ? bytes : NULL;
     if (target->kind != STK_Array || !target->element || target->element->kind != STK_Int || !target->element->raw) return NULL;
     number = stWithNull(TC_, stWithUnit(TC_, fcStartsWith(name, "ReadFloat") ? ST_FLOAT : ST_INT, FC_UNITLESS, false), NUL_Defined);

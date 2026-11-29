@@ -1,0 +1,12 @@
+namespace Text {
+    flag enum Style { None = 0, Bold = 1, Italic = 2 }
+    class Fonts {
+        static bool Heavy(Text.Style style) {
+            var bold = style.HasFlag(Text.Style.Bold)
+            bool also = bold && !style.HasFlag(Text.Style.Italic)
+            return also
+        }
+    }
+}
+print(Text.Fonts.Heavy(Text.Style.Bold))
+print(Text.Fonts.Heavy(Text.Style.Bold | Text.Style.Italic))
