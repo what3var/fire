@@ -1,0 +1,668 @@
+namespace Markdown {
+    // The parser (CommonMark 0.30 with the tables, task lists, strikethrough and extended autolinks of GitHub): first the blocks, line by line with the
+    // open containers (block quotes, lists, items) and the open leaf at the end of them - as in the reference implementation commonmark.js -, then the
+    // text of every paragraph, heading and cell (Markdown.Inlines). Tabs are expanded to the next multiple of 4 columns first. Raw HTML stays text:
+    // inline tags become Html nodes (the view does not show them), HTML blocks are paragraphs.
+    //     var doc = Markdown.Parser.Parse(text)
+    class Parser {
+        // The extensions of GitHub (all on by default).
+        bool Tables = true
+        bool TaskLists = true
+        bool Strikethrough = true
+        bool Autolinks = true
+
+        Markdown.Node doc
+        Markdown.Node tip
+        Markdown.Node oldtip
+        Markdown.Node lastMatched
+        Markdown.Inlines inlines
+        bool allClosed = true
+        string ln = ""
+        defined int lineNumber = 0
+        defined int offset = 0
+        defined int nextNonspace = 0
+        defined int indent = 0
+        bool indented = false
+        bool blank = false
+
+        construct() {
+            this.inlines = new Markdown.Inlines()
+        }
+
+        // The tree of `text`.
+        static Markdown.Node Parse(string text) {
+            var p = new Markdown.Parser()
+            return p.ParseDocument(text)
+        }
+
+        Markdown.Node ParseDocument(string text) {
+            var doc = new Markdown.Node(Markdown.NodeKind.Document)
+            this.doc = doc
+            this.tip = doc
+            this.inlines.strikethrough = this.Strikethrough
+            this.inlines.autolinks = this.Autolinks
+            var all = text.Replace("\r\n", "\n").Replace("\r", "\n").Split("\n")
+            var count = all.length
+            if (count > 0 && all[count - 1] == "") { count = count - 1 }
+            for (var i = 0; i < count; i = i + 1) {
+                this.lineNumber = i
+                this.IncorporateLine(Markdown.Parser.ExpandTabs(all[i]))
+            }
+            this.lineNumber = count
+            while (this.tip != undefined) { this.Finalize(this.tip, count - 1) }
+            doc.EndLine = UI.M.Max(0, count - 1)
+            this.ProcessInlines(doc)
+            return doc
+        }
+
+        // Tabs to spaces up to the next multiple of 4 columns.
+        static string ExpandTabs(string line) {
+            if (line.IndexOf('\t') < 0) { return line }
+            var sb = new StringBuilder()
+            var col = 0
+            for (var i = 0; i < line.Length; i = i + 1) {
+                var c = line[i]
+                if (c == '\t') {
+                    var n = 4 - col % 4
+                    for (var k = 0; k < n; k = k + 1) { sb.Append(' ') }
+                    col = col + n
+                } else {
+                    sb.Append(c)
+                    col = col + 1
+                }
+            }
+            return sb.ToString()
+        }
+
+        defined int Peek(defined int i) {
+            if (i < 0 || i >= this.ln.Length) { return -1 }
+            return this.ln.CharAt(i).ToInt()
+        }
+
+        undefined FindNextNonspace() {
+            var i = this.offset
+            var n = this.ln.Length
+            while (i < n && this.ln.CharAt(i).ToInt() == 32) { i = i + 1 }
+            this.blank = i >= n
+            this.nextNonspace = i
+            this.indent = i - this.offset
+            this.indented = this.indent >= 4
+        }
+
+        undefined AdvanceNextNonspace() { this.offset = this.nextNonspace }
+
+        static bool AcceptsLines(Markdown.NodeKind k) {
+            return k == Markdown.NodeKind.Paragraph || k == Markdown.NodeKind.CodeBlock || k == Markdown.NodeKind.HtmlBlock || k == Markdown.NodeKind.Table
+        }
+
+        static bool CanContain(Markdown.NodeKind parent, Markdown.NodeKind child) {
+            if (parent == Markdown.NodeKind.Document || parent == Markdown.NodeKind.BlockQuote || parent == Markdown.NodeKind.ListItem) { return child != Markdown.NodeKind.ListItem }
+            if (parent == Markdown.NodeKind.List) { return child == Markdown.NodeKind.ListItem }
+            return false
+        }
+
+        // A character that can start a block (the rest is a paragraph line at once).
+        static bool MaybeSpecial(defined int c) {
+            return c == 35 || c == 96 || c == 126 || c == 42 || c == 43 || c == 95 || c == 61 || c == 60 || c == 62 || c == 45 || c == 124 || c == 58 || (c >= 48 && c <= 57)
+        }
+
+        undefined IncorporateLine(string line) {
+            var container = this.doc
+            this.oldtip = this.tip
+            this.offset = 0
+            this.blank = false
+            this.ln = line
+            // the open containers that this line continues
+            while (true) {
+                var last = container.Last
+                if (last == undefined || !last.open) { break }
+                container = last
+                this.FindNextNonspace()
+                var r = this.Continue(container)
+                if (r == 2) { return }
+                if (r == 1) {
+                    container = container.Parent
+                    break
+                }
+            }
+            this.allClosed = container == this.oldtip
+            this.lastMatched = container
+            var matchedLeaf = container.Kind != Markdown.NodeKind.Paragraph && container.Kind != Markdown.NodeKind.Table && Markdown.Parser.AcceptsLines(container.Kind)
+            // new blocks
+            while (!matchedLeaf) {
+                this.FindNextNonspace()
+                if (!this.indented && !Markdown.Parser.MaybeSpecial(this.Peek(this.nextNonspace))) {
+                    this.AdvanceNextNonspace()
+                    break
+                }
+                var res = this.BlockStart(container)
+                if (res == 0) {
+                    this.AdvanceNextNonspace()
+                    break
+                }
+                container = this.tip
+                if (res == 2) { matchedLeaf = true }
+            }
+            // what is left of the line
+            if (!this.allClosed && !this.blank && this.tip.Kind == Markdown.NodeKind.Paragraph) {
+                // a lazy continuation of the paragraph
+                this.AddLine()
+                return
+            }
+            this.CloseUnmatchedBlocks()
+            if (Markdown.Parser.AcceptsLines(container.Kind)) { this.AddLine() }
+            else if (this.offset < this.ln.Length && !this.blank) {
+                this.AddChild(Markdown.NodeKind.Paragraph)
+                this.AdvanceNextNonspace()
+                this.AddLine()
+            }
+        }
+
+        undefined AddLine() {
+            var t = this.tip
+            var rest = ""
+            if (this.offset < this.ln.Length) { rest = this.ln.Substring(this.offset) }
+            if (t.Kind == Markdown.NodeKind.Table && rest.Trim() == "") { return }
+            if (t.lines == undefined) { t.lines = new List<string>() }
+            t.lines.Add(rest)
+        }
+
+        Markdown.Node AddChild(Markdown.NodeKind kind) {
+            while (!Markdown.Parser.CanContain(this.tip.Kind, kind)) { this.Finalize(this.tip, this.lineNumber - 1) }
+            var n = this.tip.Add(kind)
+            n.Line = this.lineNumber
+            this.tip = n
+            return n
+        }
+
+        undefined CloseUnmatchedBlocks() {
+            if (this.allClosed) { return }
+            while (this.oldtip != this.lastMatched) {
+                var parent = this.oldtip.Parent
+                this.Finalize(this.oldtip, this.lineNumber - 1)
+                this.oldtip = parent
+            }
+            this.allClosed = true
+        }
+
+        // ---- continuing an open block: 0 it goes on, 1 it does not, 2 the line is done (a closing fence) ----
+
+        defined int Continue(Markdown.Node c) {
+            var k = c.Kind
+            if (k == Markdown.NodeKind.BlockQuote) {
+                if (!this.indented && this.Peek(this.nextNonspace) == 62) {
+                    this.AdvanceNextNonspace()
+                    this.offset = this.offset + 1
+                    if (this.Peek(this.offset) == 32) { this.offset = this.offset + 1 }
+                    return 0
+                }
+                return 1
+            }
+            if (k == Markdown.NodeKind.ListItem) {
+                if (this.blank) {
+                    if (c.Children.Count == 0) { return 1 }
+                    this.AdvanceNextNonspace()
+                    return 0
+                }
+                if (this.indent >= c.markerOffset + c.padding) {
+                    this.offset = this.offset + c.markerOffset + c.padding
+                    return 0
+                }
+                return 1
+            }
+            if (k == Markdown.NodeKind.Heading || k == Markdown.NodeKind.ThematicBreak) { return 1 }
+            if (k == Markdown.NodeKind.CodeBlock) {
+                if (c.Fenced) {
+                    if (this.indent <= 3 && this.Peek(this.nextNonspace) == c.fenceChar) {
+                        var i = this.nextNonspace
+                        while (this.Peek(i) == c.fenceChar) { i = i + 1 }
+                        if (i - this.nextNonspace >= c.fenceLength) {
+                            var j = i
+                            while (this.Peek(j) == 32) { j = j + 1 }
+                            if (j >= this.ln.Length) {
+                                this.Finalize(c, this.lineNumber)
+                                return 2
+                            }
+                        }
+                    }
+                    var skip = c.fenceOffset
+                    while (skip > 0 && this.Peek(this.offset) == 32) {
+                        this.offset = this.offset + 1
+                        skip = skip - 1
+                    }
+                    return 0
+                }
+                if (this.indent >= 4) {
+                    this.offset = this.offset + 4
+                    return 0
+                }
+                if (this.blank) {
+                    this.AdvanceNextNonspace()
+                    return 0
+                }
+                return 1
+            }
+            if (k == Markdown.NodeKind.Paragraph || k == Markdown.NodeKind.Table) {
+                if (this.blank) { return 1 }
+                return 0
+            }
+            return 0
+        }
+
+        // ---- starting a block: 0 none, 1 a container, 2 a leaf ----
+
+        defined int BlockStart(Markdown.Node container) {
+            var c = this.Peek(this.nextNonspace)
+            if (!this.indented) {
+                // > a block quote
+                if (c == 62) {
+                    this.AdvanceNextNonspace()
+                    this.offset = this.offset + 1
+                    if (this.Peek(this.offset) == 32) { this.offset = this.offset + 1 }
+                    this.CloseUnmatchedBlocks()
+                    this.AddChild(Markdown.NodeKind.BlockQuote)
+                    return 1
+                }
+                // # an ATX heading
+                if (c == 35) {
+                    var r = this.AtxHeading()
+                    if (r != 0) { return r }
+                }
+                // ``` or ~~~ a fence
+                if (c == 96 || c == 126) {
+                    var f = this.Fence(c)
+                    if (f != 0) { return f }
+                }
+                // === or --- under a paragraph
+                if ((c == 61 || c == 45) && container.Kind == Markdown.NodeKind.Paragraph) {
+                    var s = this.Setext(container, c)
+                    if (s != 0) { return s }
+                }
+                // a delimiter row of a table under a paragraph
+                if (this.Tables && container.Kind == Markdown.NodeKind.Paragraph && (c == 124 || c == 58 || c == 45)) {
+                    var t = this.TableStart(container)
+                    if (t != 0) { return t }
+                }
+                // *** --- ___ a thematic break
+                if ((c == 42 || c == 45 || c == 95) && this.IsThematicBreak(c)) {
+                    this.CloseUnmatchedBlocks()
+                    this.AddChild(Markdown.NodeKind.ThematicBreak)
+                    this.offset = this.ln.Length
+                    return 2
+                }
+            }
+            // - * + 1. 1) a list item
+            if (!this.indented || container.Kind == Markdown.NodeKind.List) {
+                var l = this.ListItem(container)
+                if (l != 0) { return l }
+            }
+            // indented code
+            if (this.indented && this.tip.Kind != Markdown.NodeKind.Paragraph && this.tip.Kind != Markdown.NodeKind.Table && !this.blank) {
+                this.offset = this.offset + 4
+                this.CloseUnmatchedBlocks()
+                this.AddChild(Markdown.NodeKind.CodeBlock)
+                return 2
+            }
+            return 0
+        }
+
+        defined int AtxHeading() {
+            var i = this.nextNonspace
+            var n = 0
+            while (this.Peek(i) == 35) {
+                i = i + 1
+                n = n + 1
+            }
+            if (n > 6) { return 0 }
+            var after = this.Peek(i)
+            if (after != -1 && after != 32) { return 0 }
+            this.AdvanceNextNonspace()
+            this.offset = this.offset + n
+            this.CloseUnmatchedBlocks()
+            var h = this.AddChild(Markdown.NodeKind.Heading)
+            h.Level = n
+            var content = ""
+            if (this.offset < this.ln.Length) { content = this.ln.Substring(this.offset) }
+            h.raw = Markdown.Parser.StripClosingHashes(content)
+            this.offset = this.ln.Length
+            return 2
+        }
+
+        // "title ##" -> "title"; "##" alone -> ""; "title#" stays.
+        static string StripClosingHashes(string content) {
+            var t = content.TrimEnd()
+            var e = t.Length
+            while (e > 0 && t[e - 1] == '#') { e = e - 1 }
+            if (e == t.Length) { return t.Trim() }
+            if (e == 0) { return "" }
+            if (t[e - 1] == ' ') { return t.Substring(0, e).Trim() }
+            return t.Trim()
+        }
+
+        defined int Fence(defined int c) {
+            var i = this.nextNonspace
+            var n = 0
+            while (this.Peek(i) == c) {
+                i = i + 1
+                n = n + 1
+            }
+            if (n < 3) { return 0 }
+            if (c == 96 && this.ln.IndexOf('`', i) >= 0) { return 0 }
+            this.CloseUnmatchedBlocks()
+            var f = this.AddChild(Markdown.NodeKind.CodeBlock)
+            f.Fenced = true
+            f.fenceLength = n
+            f.fenceChar = c
+            f.fenceOffset = this.indent
+            this.AdvanceNextNonspace()
+            this.offset = this.offset + n
+            return 2
+        }
+
+        defined int Setext(Markdown.Node container, defined int c) {
+            var i = this.nextNonspace
+            while (this.Peek(i) == c) { i = i + 1 }
+            while (this.Peek(i) == 32) { i = i + 1 }
+            if (i < this.ln.Length) { return 0 }
+            this.CloseUnmatchedBlocks()
+            var raw = this.StripReferences("\n".Join(container.lines))
+            if (raw.Trim() == "") { return 0 }
+            container.Kind = Markdown.NodeKind.Heading
+            container.Level = 2
+            if (c == 61) { container.Level = 1 }
+            container.raw = raw.Trim()
+            this.offset = this.ln.Length
+            return 2
+        }
+
+        bool IsThematicBreak(defined int c) {
+            var n = 0
+            for (var i = this.nextNonspace; i < this.ln.Length; i = i + 1) {
+                var d = this.ln.CharAt(i).ToInt()
+                if (d == c) { n = n + 1 }
+                else if (d != 32) { return false }
+            }
+            return n >= 3
+        }
+
+        defined int ListItem(Markdown.Node container) {
+            if (this.indent >= 4) { return 0 }
+            var start = this.nextNonspace
+            var c = this.Peek(start)
+            var ordered = false
+            var number = 0
+            var delim = 0
+            var markerLength = 0
+            if (c == 42 || c == 43 || c == 45) { markerLength = 1 }
+            else if (c >= 48 && c <= 57) {
+                var i = start
+                while (i < this.ln.Length && i - start < 9 && this.Peek(i) >= 48 && this.Peek(i) <= 57) {
+                    number = number * 10 + this.Peek(i) - 48
+                    i = i + 1
+                }
+                var d = this.Peek(i)
+                if (d != 46 && d != 41) { return 0 }
+                // (an ordered list interrupts a paragraph only when it starts with 1)
+                if (container.Kind == Markdown.NodeKind.Paragraph && number != 1) { return 0 }
+                ordered = true
+                delim = d
+                markerLength = i - start + 1
+            } else { return 0 }
+            var next = this.Peek(start + markerLength)
+            if (next != -1 && next != 32) { return 0 }
+            // (interrupting a paragraph: not with an empty item)
+            if (container.Kind == Markdown.NodeKind.Paragraph && this.ln.Substring(start + markerLength).Trim() == "") { return 0 }
+            this.AdvanceNextNonspace()
+            this.offset = this.offset + markerLength
+            var spacesStart = this.offset
+            var spaces = 0
+            while (spaces < 5 && this.Peek(this.offset + spaces) == 32) { spaces = spaces + 1 }
+            var blankItem = this.offset + spaces >= this.ln.Length
+            var padding = markerLength + spaces
+            if (spaces >= 5 || spaces < 1 || blankItem) {
+                padding = markerLength + 1
+                this.offset = spacesStart
+                if (this.Peek(this.offset) == 32) { this.offset = this.offset + 1 }
+            } else {
+                this.offset = this.offset + spaces
+            }
+            this.CloseUnmatchedBlocks()
+            var bullet = 0
+            if (!ordered) { bullet = c }
+            var t = this.tip
+            if (t.Kind != Markdown.NodeKind.List || t.Ordered != ordered || t.bulletChar != bullet || t.delimiter != delim) {
+                var list = this.AddChild(Markdown.NodeKind.List)
+                list.Ordered = ordered
+                list.Start = number
+                list.bulletChar = bullet
+                list.delimiter = delim
+            }
+            var item = this.AddChild(Markdown.NodeKind.ListItem)
+            item.markerOffset = this.indent
+            item.padding = padding
+            item.bulletChar = bullet
+            item.delimiter = delim
+            return 1
+        }
+
+        // A delimiter row (| --- | :-: |) under a paragraph whose last line has as many cells: the paragraph before it stays, the line becomes the head.
+        defined int TableStart(Markdown.Node container) {
+            var row = this.ln.Substring(this.nextNonspace)
+            var aligns = Markdown.Parser.DelimiterRow(row)
+            if (aligns == undefined) { return 0 }
+            var header = container.lines[container.lines.Count - 1]
+            if (row.IndexOf('|') < 0 && header.IndexOf('|') < 0) { return 0 }
+            var cells = Markdown.Parser.SplitRow(header)
+            if (cells.Count != aligns.Count) { return 0 }
+            this.CloseUnmatchedBlocks()
+            container.lines.RemoveAt(container.lines.Count - 1)
+            Markdown.Node table = undefined
+            if (container.lines.Count == 0) {
+                container.Kind = Markdown.NodeKind.Table
+                table = container
+                table.Line = this.lineNumber - 1
+            } else {
+                this.Finalize(container, this.lineNumber - 2)
+                table = this.AddChild(Markdown.NodeKind.Table)
+                table.Line = this.lineNumber - 1
+            }
+            table.aligns = take aligns
+            table.lines = new List<string>()
+            table.lines.Add(header)
+            this.offset = this.ln.Length
+            return 2
+        }
+
+        // The alignments of a delimiter row, or undefined when it is none.
+        static List<Markdown.Align> DelimiterRow(string row) {
+            var cells = Markdown.Parser.SplitRow(row)
+            if (cells.Count == 0) { return undefined }
+            var aligns = new List<Markdown.Align>()
+            foreach (cell in cells) {
+                var t = cell.Trim()
+                var n = t.Length
+                if (n == 0) { return undefined }
+                var left = t[0] == ':'
+                var right = t[n - 1] == ':'
+                var a = 0
+                if (left) { a = 1 }
+                var b = n
+                if (right) { b = n - 1 }
+                if (b <= a) { return undefined }
+                for (var i = a; i < b; i = i + 1) { if (t[i] != '-') { return undefined } }
+                if (left && right) { aligns.Add(Markdown.Align.Center) }
+                else if (left) { aligns.Add(Markdown.Align.Left) }
+                else if (right) { aligns.Add(Markdown.Align.Right) }
+                else { aligns.Add(Markdown.Align.None) }
+            }
+            return aligns
+        }
+
+        // The cells of a row: split at | (not at \|), without the pipes at the start and the end; `\|` stays in the text (the inlines make it |).
+        static List<string> SplitRow(string row) {
+            var cells = new List<string>()
+            var t = row.Trim()
+            var start = 0
+            if (t.StartsWith("|")) { start = 1 }
+            var sb = new StringBuilder()
+            var i = start
+            var n = t.Length
+            var pending = false
+            while (i < n) {
+                var c = t[i]
+                if (c == '\\' && i + 1 < n && t[i + 1] == '|') {
+                    sb.Append("|")
+                    i = i + 2
+                    pending = true
+                    continue
+                }
+                if (c == '|') {
+                    cells.Add(sb.ToString().Trim())
+                    sb.Clear()
+                    pending = false
+                    i = i + 1
+                    continue
+                }
+                sb.Append(c)
+                pending = true
+                i = i + 1
+            }
+            if (pending || sb.Length > 0) { cells.Add(sb.ToString().Trim()) }
+            return cells
+        }
+
+        // ---- closing a block ----
+
+        undefined Finalize(Markdown.Node block, defined int line) {
+            var above = block.Parent
+            block.open = false
+            block.EndLine = UI.M.Max(block.Line, line)
+            var k = block.Kind
+            if (k == Markdown.NodeKind.Paragraph) {
+                var raw = ""
+                if (block.lines != undefined) { raw = "\n".Join(block.lines) }
+                raw = this.StripReferences(raw)
+                block.lines = undefined
+                if (raw.Trim() == "") {
+                    this.tip = above
+                    block.Unlink()
+                    return
+                }
+                block.raw = raw
+                if (this.TaskLists && above != undefined && above.Kind == Markdown.NodeKind.ListItem && above.First == block) { this.TaskMark(above, block) }
+            } else if (k == Markdown.NodeKind.CodeBlock) {
+                this.FinishCode(block)
+            } else if (k == Markdown.NodeKind.List) {
+                this.FinishList(block)
+            } else if (k == Markdown.NodeKind.ListItem) {
+                var last = block.Last
+                if (last != undefined) { block.EndLine = last.EndLine } else { block.EndLine = block.Line }
+            } else if (k == Markdown.NodeKind.Table) {
+                this.FinishTable(block)
+            }
+            this.tip = above
+        }
+
+        // "[ ] text" / "[x] text" at the start of the first paragraph of an item.
+        undefined TaskMark(Markdown.Node item, Markdown.Node para) {
+            var r = para.raw
+            if (r.Length < 3 || r[0] != '[' || r[2] != ']') { return }
+            var m = r[1]
+            if (m != ' ' && m != 'x' && m != 'X') { return }
+            if (r.Length > 3 && r[3] != ' ' && r[3] != '\n') { return }
+            item.Task = 0
+            if (m != ' ') { item.Task = 1 }
+            para.raw = r.Substring(3)
+        }
+
+        // Reference definitions at the start of a paragraph ([label]: url "title") go into the map of the inlines; the rest of the text comes back.
+        string StripReferences(string raw) {
+            var r = raw
+            while (r.Length > 0 && r[0] == '[') {
+                var n = this.inlines.ParseReference(r)
+                if (n <= 0) { break }
+                r = r.Substring(n)
+            }
+            return r
+        }
+
+        undefined FinishCode(Markdown.Node block) {
+            var lines = block.lines
+            block.lines = undefined
+            if (lines == undefined) { lines = new List<string>() }
+            var sb = new StringBuilder()
+            if (block.Fenced) {
+                var info = ""
+                if (lines.Count > 0) { info = this.inlines.Unescape(lines[0].Trim()) }
+                block.Info = info
+                var sp = info.IndexOf(' ')
+                if (sp >= 0) { block.Language = info.Substring(0, sp) } else { block.Language = info }
+                for (var i = 1; i < lines.Count; i = i + 1) {
+                    sb.Append(lines[i])
+                    sb.Append("\n")
+                }
+            } else {
+                var end = lines.Count
+                while (end > 0 && lines[end - 1].Trim() == "") { end = end - 1 }
+                for (var j = 0; j < end; j = j + 1) {
+                    sb.Append(lines[j])
+                    sb.Append("\n")
+                }
+            }
+            block.Text = sb.ToString()
+        }
+
+        // Tight or loose (CommonMark: loose when two items, or two blocks in an item, have a blank line between them); the end is the last item's.
+        undefined FinishList(Markdown.Node list) {
+            var tight = true
+            var n = list.Children.Count
+            for (var i = 0; i < n; i = i + 1) {
+                var item = list.Children[i]
+                if (i + 1 < n && item.EndLine != list.Children[i + 1].Line - 1) { tight = false }
+                var m = item.Children.Count
+                for (var j = 0; j + 1 < m; j = j + 1) {
+                    if (item.Children[j].EndLine != item.Children[j + 1].Line - 1) { tight = false }
+                }
+            }
+            list.Tight = tight
+            var last = list.Last
+            if (last != undefined) { list.EndLine = last.EndLine }
+        }
+
+        undefined FinishTable(Markdown.Node table) {
+            var lines = table.lines
+            var aligns = table.aligns
+            table.lines = undefined
+            if (lines == undefined) { return }
+            for (var r = 0; r < lines.Count; r = r + 1) {
+                var row = table.Add(Markdown.NodeKind.TableRow)
+                row.Header = r == 0
+                row.Line = table.Line + r
+                if (r > 0) { row.Line = row.Line + 1 }
+                row.EndLine = row.Line
+                var cells = Markdown.Parser.SplitRow(lines[r])
+                for (var c = 0; c < aligns.Count; c = c + 1) {
+                    var cell = row.Add(Markdown.NodeKind.TableCell)
+                    cell.Alignment = aligns[c]
+                    cell.Header = r == 0
+                    cell.Line = row.Line
+                    cell.EndLine = row.Line
+                    if (c < cells.Count) { cell.raw = cells[c] }
+                }
+            }
+            table.aligns = undefined
+        }
+
+        // ---- the text inside the blocks ----
+
+        undefined ProcessInlines(Markdown.Node block) {
+            var k = block.Kind
+            if (k == Markdown.NodeKind.Paragraph || k == Markdown.NodeKind.Heading || k == Markdown.NodeKind.TableCell) {
+                this.inlines.Parse(block, block.raw)
+                block.raw = ""
+                return
+            }
+            for (var i = 0; i < block.Children.Count; i = i + 1) { this.ProcessInlines(block.Children[i]) }
+        }
+    }
+}

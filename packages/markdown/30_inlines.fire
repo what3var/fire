@@ -1,0 +1,961 @@
+namespace Markdown {
+    // A run of * _ ~ that may open or close emphasis (the delimiter stack of CommonMark).
+    class Delim {
+        defined int cc = 0
+        defined int numdelims = 0
+        defined int origdelims = 0
+        Markdown.Node node
+        Markdown.Delim previous
+        Markdown.Delim next
+        bool canOpen = false
+        bool canClose = false
+    }
+
+    // A [ or ![ that may become a link or an image.
+    class Bracket {
+        Markdown.Node node
+        Markdown.Bracket previous
+        Markdown.Delim previousDelimiter
+        defined int index = 0
+        bool image = false
+        bool active = true
+        bool bracketAfter = false
+    }
+
+    // The text inside a block: emphasis, code spans, links and images (inline, reference, autolinks), entities, escapes, breaks - CommonMark's
+    // algorithm with the delimiter stack, ported from commonmark.js, plus ~~strikethrough~~ and the extended autolinks (www.x.org, https://x.org) of GitHub.
+    class Inlines {
+        bool strikethrough = true
+        bool autolinks = true
+        Dictionary<string, string> refUrl
+        Dictionary<string, string> refTitle
+        Dictionary<string, int> entities
+        string subject = ""
+        defined int pos = 0
+        defined int len = 0
+        Markdown.Node block
+        Markdown.Delim delimiters
+        Markdown.Bracket brackets
+        List<Markdown.Delim> delimStore
+        List<Markdown.Bracket> bracketStore
+
+        construct() {
+            this.refUrl = new Dictionary<string, string>()
+            this.refTitle = new Dictionary<string, string>()
+            this.delimStore = new List<Markdown.Delim>()
+            this.bracketStore = new List<Markdown.Bracket>()
+            this.entities = new Dictionary<string, int>()
+            string names[] = ["amp", "lt", "gt", "quot", "apos", "nbsp", "copy", "reg", "trade", "hellip", "mdash", "ndash", "laquo", "raquo", "lsquo", "rsquo",
+                "ldquo", "rdquo", "bull", "middot", "deg", "plusmn", "times", "divide", "micro", "para", "sect", "euro", "pound", "yen", "cent", "larr", "rarr",
+                "uarr", "darr", "harr", "auml", "ouml", "uuml", "Auml", "Ouml", "Uuml", "szlig", "eacute", "egrave", "agrave", "ccedil", "frac12", "frac14",
+                "frac34", "ne", "le", "ge", "infin", "check", "dagger", "Dagger", "ensp", "emsp", "thinsp", "shy", "iexcl", "iquest"]
+            int codes[] = [38, 60, 62, 34, 39, 160, 169, 174, 8482, 8230, 8212, 8211, 171, 187, 8216, 8217,
+                8220, 8221, 8226, 183, 176, 177, 215, 247, 181, 182, 167, 8364, 163, 165, 162, 8592, 8594,
+                8593, 8595, 8596, 228, 246, 252, 196, 214, 220, 223, 233, 232, 224, 231, 189, 188,
+                190, 8800, 8804, 8805, 8734, 10003, 8224, 8225, 8194, 8195, 8201, 173, 161, 191]
+            for (var i = 0; i < names.length; i = i + 1) { this.entities[names[i]] = codes[i] }
+        }
+
+        // ---- characters ----
+
+        defined int Peek() {
+            if (this.pos >= this.len) { return -1 }
+            return this.subject.CharAt(this.pos).ToInt()
+        }
+
+        defined int At(defined int i) {
+            if (i < 0 || i >= this.len) { return -1 }
+            return this.subject.CharAt(i).ToInt()
+        }
+
+        static bool IsWs(defined int c) {
+            return c == 32 || c == 9 || c == 10 || c == 13 || c == 12 || c == 11 || c == 160 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x202F || c == 0x205F || c == 0x3000
+        }
+
+        static bool IsAsciiPunct(defined int c) { return (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126) }
+
+        static bool IsPunct(defined int c) {
+            if (c < 128) { return Markdown.Inlines.IsAsciiPunct(c) }
+            if (Markdown.Inlines.IsWs(c)) { return false }
+            return !c.ToChar().IsLetterOrDigit()
+        }
+
+        static bool IsAlnum(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+
+        static string Chr(defined int c) {
+            if (c > 0xFFFF) {
+                var v = c - 0x10000
+                return (0xD800 + (v >> 10)).ToChar().ToString() + (0xDC00 + (v & 0x3FF)).ToChar().ToString()
+            }
+            return c.ToChar().ToString()
+        }
+
+        // ---- the text of a block ----
+
+        // Parses `raw` into inline children of `block`.
+        undefined Parse(Markdown.Node block, string raw) {
+            this.subject = raw.Trim()
+            this.len = this.subject.Length
+            this.pos = 0
+            this.block = block
+            this.delimiters = undefined
+            this.brackets = undefined
+            while (this.ParseInline()) { }
+            this.ProcessEmphasis(undefined)
+            Markdown.Inlines.MergeText(block)
+            this.delimiters = undefined
+            this.brackets = undefined
+            this.block = undefined
+            this.delimStore.Clear()
+            this.bracketStore.Clear()
+        }
+
+        // Adjacent texts become one; empty ones go.
+        static undefined MergeText(Markdown.Node node) {
+            var list = node.Children
+            var i = 0
+            while (i < list.Count) {
+                var n = list[i]
+                if (n.Kind == Markdown.NodeKind.Text) {
+                    if (n.Text == "") {
+                        list.RemoveAt(i)
+                        continue
+                    }
+                    if (i > 0 && list[i - 1].Kind == Markdown.NodeKind.Text) {
+                        list[i - 1].Text = list[i - 1].Text + n.Text
+                        list.RemoveAt(i)
+                        continue
+                    }
+                } else if (n.Children.Count > 0) {
+                    Markdown.Inlines.MergeText(n)
+                }
+                i = i + 1
+            }
+        }
+
+        bool ParseInline() {
+            var c = this.Peek()
+            if (c == -1) { return false }
+            var res = false
+            if (c == 10) { res = this.ParseNewline() }
+            else if (c == 92) { res = this.ParseBackslash() }
+            else if (c == 96) { res = this.ParseBackticks() }
+            else if (c == 42 || c == 95) { res = this.HandleDelim(c) }
+            else if (c == 126 && this.strikethrough) { res = this.HandleDelim(c) }
+            else if (c == 91) { res = this.ParseOpenBracket() }
+            else if (c == 33) { res = this.ParseBang() }
+            else if (c == 93) { res = this.ParseCloseBracket() }
+            else if (c == 60) { res = this.ParseAutolink() || this.ParseHtmlTag() }
+            else if (c == 38) { res = this.ParseEntity() }
+            else if (this.autolinks && (c == 119 || c == 104) && this.AtWordStart(this.pos)) { res = this.ParseExtendedAutolink() }
+            if (!res) { res = this.ParseString() }
+            if (!res) {
+                this.pos = this.pos + 1
+                this.block.AddText(Markdown.Inlines.Chr(c))
+            }
+            return true
+        }
+
+        static bool IsSpecial(defined int c) {
+            return c == 10 || c == 92 || c == 96 || c == 42 || c == 95 || c == 126 || c == 91 || c == 93 || c == 33 || c == 60 || c == 38
+        }
+
+        bool ParseString() {
+            var start = this.pos
+            while (this.pos < this.len) {
+                var c = this.subject.CharAt(this.pos).ToInt()
+                if (Markdown.Inlines.IsSpecial(c)) { break }
+                if (this.autolinks && (c == 119 || c == 104) && this.pos > start && this.AtWordStart(this.pos) && this.ExtendedAutolinkLength(this.pos) > 0) { break }
+                this.pos = this.pos + 1
+            }
+            if (this.pos == start) { return false }
+            this.block.AddText(this.subject.Substring(start, this.pos - start))
+            return true
+        }
+
+        bool ParseNewline() {
+            this.pos = this.pos + 1
+            var last = this.block.Last
+            if (last != undefined && last.Kind == Markdown.NodeKind.Text && last.Text.EndsWith(" ")) {
+                var t = last.Text
+                var hard = t.Length >= 2 && t[t.Length - 2] == ' '
+                var e = t.Length
+                while (e > 0 && t[e - 1] == ' ') { e = e - 1 }
+                last.Text = t.Substring(0, e)
+                if (hard) { this.block.Add(Markdown.NodeKind.HardBreak) } else { this.block.Add(Markdown.NodeKind.SoftBreak) }
+            } else {
+                this.block.Add(Markdown.NodeKind.SoftBreak)
+            }
+            while (this.Peek() == 32) { this.pos = this.pos + 1 }
+            return true
+        }
+
+        bool ParseBackslash() {
+            this.pos = this.pos + 1
+            var c = this.Peek()
+            if (c == 10) {
+                this.pos = this.pos + 1
+                this.block.Add(Markdown.NodeKind.HardBreak)
+            } else if (c >= 0 && Markdown.Inlines.IsAsciiPunct(c)) {
+                this.block.AddText(Markdown.Inlines.Chr(c))
+                this.pos = this.pos + 1
+            } else {
+                this.block.AddText("\\")
+            }
+            return true
+        }
+
+        bool ParseBackticks() {
+            var start = this.pos
+            while (this.Peek() == 96) { this.pos = this.pos + 1 }
+            var n = this.pos - start
+            var after = this.pos
+            while (true) {
+                defined int i = trust this.subject.IndexOf('`', this.pos)
+                if (i < 0) { break }
+                var j = i
+                while (j < this.len && this.subject.CharAt(j).ToInt() == 96) { j = j + 1 }
+                if (j - i == n) {
+                    var contents = this.subject.Substring(after, i - after).Replace("\n", " ")
+                    if (contents.Length >= 2 && contents[0] == ' ' && contents[contents.Length - 1] == ' ' && contents.Trim() != "") {
+                        contents = contents.Substring(1, contents.Length - 2)
+                    }
+                    var code = this.block.Add(Markdown.NodeKind.Code)
+                    code.Text = contents
+                    this.pos = j
+                    return true
+                }
+                this.pos = j
+            }
+            this.pos = after
+            this.block.AddText(this.subject.Substring(start, n))
+            return true
+        }
+
+        // ---- emphasis ----
+
+        bool HandleDelim(defined int cc) {
+            var start = this.pos
+            while (this.Peek() == cc) { this.pos = this.pos + 1 }
+            var n = this.pos - start
+            defined int before = 10
+            if (start > 0) { before = this.subject.CharAt(start - 1).ToInt() }
+            var after = this.Peek()
+            if (after == -1) { after = 10 }
+            var afterWs = Markdown.Inlines.IsWs(after)
+            var afterP = Markdown.Inlines.IsPunct(after)
+            var beforeWs = Markdown.Inlines.IsWs(before)
+            var beforeP = Markdown.Inlines.IsPunct(before)
+            var left = !afterWs && (!afterP || beforeWs || beforeP)
+            var right = !beforeWs && (!beforeP || afterWs || afterP)
+            var canOpen = left
+            var canClose = right
+            if (cc == 95) {
+                canOpen = left && (!right || beforeP)
+                canClose = right && (!left || afterP)
+            }
+            var node = this.block.AddText(this.subject.Substring(start, n))
+            if (cc == 126 && n > 2) { return true }
+            if (canOpen || canClose) {
+                var d = new Markdown.Delim()
+                d.cc = cc
+                d.numdelims = n
+                d.origdelims = n
+                d.node = node
+                d.canOpen = canOpen
+                d.canClose = canClose
+                d.previous = this.delimiters
+                if (this.delimiters != undefined) { this.delimiters.next = d }
+                this.delimiters = d
+                this.delimStore.Add(take d)
+            }
+            return true
+        }
+
+        undefined RemoveDelimiter(Markdown.Delim d) {
+            if (d.previous != undefined) { d.previous.next = d.next }
+            if (d.next == undefined) { this.delimiters = d.previous } else { d.next.previous = d.previous }
+        }
+
+        undefined ProcessEmphasis(Markdown.Delim stackBottom) {
+            var bottoms = new List<Markdown.Delim>()
+            for (var b = 0; b < 18; b = b + 1) { bottoms.Add(stackBottom) }
+            var closer = this.delimiters
+            while (closer != undefined && closer.previous != stackBottom) { closer = closer.previous }
+            while (closer != undefined) {
+                if (!closer.canClose) {
+                    closer = closer.next
+                    continue
+                }
+                var cc = closer.cc
+                var group = 2
+                if (cc == 42) { group = 0 } else if (cc == 95) { group = 1 }
+                var idx = group * 6 + closer.origdelims % 3
+                if (closer.canOpen) { idx = idx + 3 }
+                var opener = closer.previous
+                var found = false
+                while (opener != undefined && opener != stackBottom && opener != bottoms[idx]) {
+                    if (opener.cc == cc && opener.canOpen) {
+                        if (cc == 126) {
+                            if (opener.numdelims == closer.numdelims) {
+                                found = true
+                                break
+                            }
+                        } else {
+                            var odd = (closer.canOpen || opener.canClose) && closer.origdelims % 3 != 0 && (opener.origdelims + closer.origdelims) % 3 == 0
+                            if (!odd) {
+                                found = true
+                                break
+                            }
+                        }
+                    }
+                    opener = opener.previous
+                }
+                var oldCloser = closer
+                if (found) {
+                    var use = 1
+                    if (closer.numdelims >= 2 && opener.numdelims >= 2) { use = 2 }
+                    if (cc == 126) { use = closer.numdelims }
+                    var oi = opener.node
+                    var ci = closer.node
+                    opener.numdelims = opener.numdelims - use
+                    closer.numdelims = closer.numdelims - use
+                    oi.Text = oi.Text.Substring(0, oi.Text.Length - use)
+                    ci.Text = ci.Text.Substring(0, ci.Text.Length - use)
+                    var kind = Markdown.NodeKind.Emphasis
+                    if (cc == 126) { kind = Markdown.NodeKind.Strikethrough } else if (use == 2) { kind = Markdown.NodeKind.Strong }
+                    var emph = oi.InsertAfter(kind)
+                    var p = oi.Parent
+                    var at = p.Children.IndexOf(emph) + 1
+                    while (at < p.Children.Count && p.Children[at] != ci) {
+                        var moved = p.Children.TakeAt(at)
+                        moved.Parent = emph
+                        emph.Children.Add(take moved)
+                    }
+                    // the delimiters between them are done
+                    if (opener.next != closer) {
+                        opener.next = closer
+                        closer.previous = opener
+                    }
+                    if (opener.numdelims == 0) {
+                        oi.Unlink()
+                        this.RemoveDelimiter(opener)
+                    }
+                    if (closer.numdelims == 0) {
+                        ci.Unlink()
+                        var following = closer.next
+                        this.RemoveDelimiter(closer)
+                        closer = following
+                    }
+                } else {
+                    closer = closer.next
+                    bottoms[idx] = oldCloser.previous
+                    if (!oldCloser.canOpen) { this.RemoveDelimiter(oldCloser) }
+                }
+            }
+            while (this.delimiters != undefined && this.delimiters != stackBottom) { this.RemoveDelimiter(this.delimiters) }
+        }
+
+        // ---- links and images ----
+
+        undefined AddBracket(Markdown.Node node, defined int index, bool image) {
+            if (this.brackets != undefined) { this.brackets.bracketAfter = true }
+            var b = new Markdown.Bracket()
+            b.node = node
+            b.previous = this.brackets
+            b.previousDelimiter = this.delimiters
+            b.index = index
+            b.image = image
+            this.brackets = b
+            this.bracketStore.Add(take b)
+        }
+
+        bool ParseOpenBracket() {
+            var start = this.pos
+            this.pos = this.pos + 1
+            var node = this.block.AddText("[")
+            this.AddBracket(node, start, false)
+            return true
+        }
+
+        bool ParseBang() {
+            var start = this.pos
+            this.pos = this.pos + 1
+            if (this.Peek() == 91) {
+                this.pos = this.pos + 1
+                var node = this.block.AddText("![")
+                this.AddBracket(node, start + 1, true)
+            } else {
+                this.block.AddText("!")
+            }
+            return true
+        }
+
+        bool ParseCloseBracket() {
+            var close = this.pos
+            this.pos = this.pos + 1
+            var startpos = this.pos
+            var opener = this.brackets
+            if (opener == undefined) {
+                this.block.AddText("]")
+                return true
+            }
+            if (!opener.active) {
+                this.block.AddText("]")
+                this.brackets = opener.previous
+                return true
+            }
+            var isImage = opener.image
+            var savepos = this.pos
+            var matched = false
+            var dest = ""
+            var title = ""
+            if (this.Peek() == 40) {
+                this.pos = this.pos + 1
+                this.Spnl()
+                any d = this.ParseLinkDestination()
+                if (d != undefined) {
+                    this.Spnl()
+                    if (this.pos > 0 && Markdown.Inlines.IsWs(this.At(this.pos - 1))) {
+                        any t = this.ParseLinkTitle()
+                        if (t != undefined) { title = t }
+                    }
+                    this.Spnl()
+                    if (this.Peek() == 41) {
+                        this.pos = this.pos + 1
+                        matched = true
+                        dest = d
+                    }
+                }
+                if (!matched) {
+                    this.pos = savepos
+                    title = ""
+                }
+            }
+            if (!matched) {
+                var beforeLabel = this.pos
+                var n = this.ParseLinkLabel()
+                any label = undefined
+                if (n > 2) { label = this.subject.Substring(beforeLabel + 1, n - 2) }
+                else if (!opener.bracketAfter) { label = this.subject.Substring(opener.index + 1, close - opener.index - 1) }
+                if (n == 0) { this.pos = savepos }
+                if (label != undefined) {
+                    var key = Markdown.Inlines.NormalizeLabel(label)
+                    if (this.refUrl.ContainsKey(key)) {
+                        dest = this.refUrl[key]
+                        title = this.refTitle[key]
+                        matched = true
+                    }
+                }
+            }
+            if (matched) {
+                var kind = Markdown.NodeKind.Link
+                if (isImage) { kind = Markdown.NodeKind.Image }
+                var link = this.block.Add(kind)
+                link.Url = dest
+                link.Title = title
+                var p = this.block
+                var at = p.Children.IndexOf(opener.node) + 1
+                while (at < p.Children.Count && p.Children[at] != link) {
+                    var moved = p.Children.TakeAt(at)
+                    moved.Parent = link
+                    link.Children.Add(take moved)
+                }
+                this.ProcessEmphasis(opener.previousDelimiter)
+                this.brackets = opener.previous
+                opener.node.Unlink()
+                if (!isImage) {
+                    var o = this.brackets
+                    while (o != undefined) {
+                        if (!o.image) { o.active = false }
+                        o = o.previous
+                    }
+                }
+                return true
+            }
+            this.brackets = opener.previous
+            this.pos = startpos
+            this.block.AddText("]")
+            return true
+        }
+
+        // Spaces, at most one line break, spaces.
+        undefined Spnl() {
+            while (this.Peek() == 32 || this.Peek() == 9) { this.pos = this.pos + 1 }
+            if (this.Peek() == 10) {
+                this.pos = this.pos + 1
+                while (this.Peek() == 32 || this.Peek() == 9) { this.pos = this.pos + 1 }
+            }
+        }
+
+        // [label]: its length with the brackets (0: none); pos goes behind it.
+        defined int ParseLinkLabel() {
+            if (this.Peek() != 91) { return 0 }
+            var i = this.pos + 1
+            while (i < this.len) {
+                var c = this.subject.CharAt(i).ToInt()
+                if (c == 92 && i + 1 < this.len) { i = i + 2 }
+                else if (c == 91) { return 0 }
+                else if (c == 93) {
+                    var n = i - this.pos + 1
+                    if (n - 2 > 999) { return 0 }
+                    this.pos = i + 1
+                    return n
+                } else { i = i + 1 }
+            }
+            return 0
+        }
+
+        any ParseLinkDestination() {
+            if (this.Peek() == 60) {
+                var i = this.pos + 1
+                while (i < this.len) {
+                    var c = this.subject.CharAt(i).ToInt()
+                    if (c == 92 && i + 1 < this.len) { i = i + 2 }
+                    else if (c == 62) {
+                        var inner = this.subject.Substring(this.pos + 1, i - this.pos - 1)
+                        this.pos = i + 1
+                        return Markdown.Inlines.NormalizeUri(this.Unescape(inner))
+                    } else if (c == 60 || c == 10) { return undefined }
+                    else { i = i + 1 }
+                }
+                return undefined
+            }
+            var savepos = this.pos
+            var open = 0
+            var c = this.Peek()
+            while (c != -1) {
+                if (c == 92 && Markdown.Inlines.IsAsciiPunct(this.At(this.pos + 1))) { this.pos = this.pos + 2 }
+                else if (c == 40) {
+                    this.pos = this.pos + 1
+                    open = open + 1
+                } else if (c == 41) {
+                    if (open < 1) { break }
+                    this.pos = this.pos + 1
+                    open = open - 1
+                } else if (Markdown.Inlines.IsWs(c) || c < 32) { break }
+                else { this.pos = this.pos + 1 }
+                c = this.Peek()
+            }
+            if (this.pos == savepos && c != 41) {
+                this.pos = savepos
+                return undefined
+            }
+            if (open != 0) {
+                this.pos = savepos
+                return undefined
+            }
+            return Markdown.Inlines.NormalizeUri(this.Unescape(this.subject.Substring(savepos, this.pos - savepos)))
+        }
+
+        any ParseLinkTitle() {
+            var c = this.Peek()
+            var closer = 0
+            if (c == 34) { closer = 34 } else if (c == 39) { closer = 39 } else if (c == 40) { closer = 41 } else { return undefined }
+            var i = this.pos + 1
+            while (i < this.len) {
+                var d = this.subject.CharAt(i).ToInt()
+                if (d == 92 && i + 1 < this.len) { i = i + 2 }
+                else if (d == closer) {
+                    var t = this.subject.Substring(this.pos + 1, i - this.pos - 1)
+                    this.pos = i + 1
+                    return this.Unescape(t)
+                } else if (c == 40 && d == 40) { return undefined }
+                else { i = i + 1 }
+            }
+            return undefined
+        }
+
+        static string NormalizeLabel(string label) {
+            var sb = new StringBuilder()
+            var t = label.Trim()
+            var space = false
+            for (var i = 0; i < t.Length; i = i + 1) {
+                var c = t.CharAt(i).ToInt()
+                if (Markdown.Inlines.IsWs(c)) { space = true }
+                else {
+                    if (space) { sb.Append(' ') }
+                    space = false
+                    sb.Append(c.ToChar())
+                }
+            }
+            return sb.ToString().ToUpper().ToLower()
+        }
+
+        // A reference definition at the start of `s` ([label]: url "title"): how many characters it takes (0: none). The first one of a label counts.
+        defined int ParseReference(string s) {
+            this.subject = s
+            this.len = s.Length
+            this.pos = 0
+            var n = this.ParseLinkLabel()
+            if (n == 0) { return 0 }
+            var inner = s.Substring(1, n - 2)
+            if (this.Peek() != 58) { return 0 }
+            this.pos = this.pos + 1
+            this.Spnl()
+            any dest = this.ParseLinkDestination()
+            if (dest == undefined) { return 0 }
+            var beforeTitle = this.pos
+            this.Spnl()
+            any title = undefined
+            if (this.pos != beforeTitle) { title = this.ParseLinkTitle() }
+            if (title == undefined) {
+                title = ""
+                this.pos = beforeTitle
+            }
+            var atLineEnd = true
+            if (!this.SpaceToLineEnd()) {
+                if (title == "") { atLineEnd = false }
+                else {
+                    title = ""
+                    this.pos = beforeTitle
+                    atLineEnd = this.SpaceToLineEnd()
+                }
+            }
+            if (!atLineEnd) { return 0 }
+            var key = Markdown.Inlines.NormalizeLabel(inner)
+            if (key == "") { return 0 }
+            if (!this.refUrl.ContainsKey(key)) {
+                this.refUrl[key] = dest
+                this.refTitle[key] = title
+            }
+            return this.pos
+        }
+
+        bool SpaceToLineEnd() {
+            var i = this.pos
+            while (this.At(i) == 32 || this.At(i) == 9) { i = i + 1 }
+            if (i >= this.len) {
+                this.pos = i
+                return true
+            }
+            if (this.At(i) == 10) {
+                this.pos = i + 1
+                return true
+            }
+            return false
+        }
+
+        // <scheme:...> and <name@host> ; then raw HTML
+        bool ParseAutolink() {
+            var i = this.pos + 1
+            var c = this.At(i)
+            if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) {
+                var j = i + 1
+                while (j < this.len && (Markdown.Inlines.IsAlnum(this.At(j)) || this.At(j) == 46 || this.At(j) == 43 || this.At(j) == 45)) { j = j + 1 }
+                var scheme = j - i
+                if (scheme >= 2 && scheme <= 32 && this.At(j) == 58) {
+                    var k = j + 1
+                    while (k < this.len && this.At(k) > 32 && this.At(k) != 60 && this.At(k) != 62) { k = k + 1 }
+                    if (this.At(k) == 62) {
+                        var uri = this.subject.Substring(i, k - i)
+                        var link = this.block.Add(Markdown.NodeKind.Link)
+                        link.Url = Markdown.Inlines.NormalizeUri(uri)
+                        link.AddText(uri)
+                        this.pos = k + 1
+                        return true
+                    }
+                }
+            }
+            // an e-mail address
+            var e = i
+            while (e < this.len && (Markdown.Inlines.IsAlnum(this.At(e)) || ".!#$%&'*+/=?^_`{|}~-".IndexOf(this.subject[e]) >= 0)) { e = e + 1 }
+            if (e == i || this.At(e) != 64) { return false }
+            var h = e + 1
+            var labelLength = 0
+            var lastC = 0
+            while (h < this.len) {
+                var d = this.At(h)
+                if (Markdown.Inlines.IsAlnum(d)) { labelLength = labelLength + 1 }
+                else if (d == 45) {
+                    if (labelLength == 0) { return false }
+                    labelLength = labelLength + 1
+                } else if (d == 46) {
+                    if (labelLength == 0 || lastC == 45) { return false }
+                    labelLength = 0
+                } else { break }
+                if (labelLength > 63) { return false }
+                lastC = d
+                h = h + 1
+            }
+            if (h == e + 1 || this.At(h) != 62 || labelLength == 0 || lastC == 45) { return false }
+            var address = this.subject.Substring(i, h - i)
+            var mail = this.block.Add(Markdown.NodeKind.Link)
+            mail.Url = "mailto:" + Markdown.Inlines.NormalizeUri(address)
+            mail.AddText(address)
+            this.pos = h + 1
+            return true
+        }
+
+        // An HTML tag in the text (<b>, </b>, <br/>, <a href="x">, <!-- ... -->): an Html node.
+        bool ParseHtmlTag() {
+            var i = this.pos + 1
+            var c = this.At(i)
+            var end = -1
+            if (c == 33 && this.subject.Substring(i).StartsWith("!--")) {
+                defined int close = trust this.subject.IndexOf("-->", i + 3)
+                if (close < 0) { return false }
+                end = close + 3
+            } else if (c == 47) {
+                var j = i + 1
+                if (!((this.At(j) >= 65 && this.At(j) <= 90) || (this.At(j) >= 97 && this.At(j) <= 122))) { return false }
+                while (Markdown.Inlines.IsAlnum(this.At(j)) || this.At(j) == 45) { j = j + 1 }
+                while (Markdown.Inlines.IsWs(this.At(j))) { j = j + 1 }
+                if (this.At(j) != 62) { return false }
+                end = j + 1
+            } else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) {
+                var k = i + 1
+                while (Markdown.Inlines.IsAlnum(this.At(k)) || this.At(k) == 45) { k = k + 1 }
+                // attributes
+                while (true) {
+                    var s = k
+                    while (Markdown.Inlines.IsWs(this.At(k))) { k = k + 1 }
+                    var a = this.At(k)
+                    if (k == s || !((a >= 65 && a <= 90) || (a >= 97 && a <= 122) || a == 95 || a == 58)) {
+                        k = s
+                        break
+                    }
+                    k = k + 1
+                    while (Markdown.Inlines.IsAlnum(this.At(k)) || this.At(k) == 95 || this.At(k) == 46 || this.At(k) == 58 || this.At(k) == 45) { k = k + 1 }
+                    var v = k
+                    while (Markdown.Inlines.IsWs(this.At(v))) { v = v + 1 }
+                    if (this.At(v) == 61) {
+                        v = v + 1
+                        while (Markdown.Inlines.IsWs(this.At(v))) { v = v + 1 }
+                        var q = this.At(v)
+                        if (q == 34 || q == 39) {
+                            defined int qe = trust this.subject.IndexOf(q.ToChar(), v + 1)
+                            if (qe < 0) { return false }
+                            k = qe + 1
+                        } else {
+                            var u = v
+                            while (u < this.len && !Markdown.Inlines.IsWs(this.At(u)) && "\"'=<>`".IndexOf(this.subject[u]) < 0) { u = u + 1 }
+                            if (u == v) { return false }
+                            k = u
+                        }
+                    }
+                }
+                while (Markdown.Inlines.IsWs(this.At(k))) { k = k + 1 }
+                if (this.At(k) == 47) { k = k + 1 }
+                if (this.At(k) != 62) { return false }
+                end = k + 1
+            } else { return false }
+            var html = this.block.Add(Markdown.NodeKind.Html)
+            html.Text = this.subject.Substring(this.pos, end - this.pos)
+            this.pos = end
+            return true
+        }
+
+        bool ParseEntity() {
+            any r = this.EntityAt(this.pos)
+            if (r == undefined) { return false }
+            this.block.AddText(r)
+            return true
+        }
+
+        // &amp; &#123; &#x1F; at i: its text, and pos behind it (undefined: none, pos stays).
+        any EntityAt(defined int i) {
+            var j = i + 1
+            var c = this.At(j)
+            if (c == 35) {
+                j = j + 1
+                var hex = this.At(j) == 120 || this.At(j) == 88
+                if (hex) { j = j + 1 }
+                var start = j
+                var value = 0
+                while (j < this.len) {
+                    var d = this.At(j)
+                    if (d >= 48 && d <= 57) { value = value * (hex ? 16 : 10) + d - 48 }
+                    else if (hex && d >= 97 && d <= 102) { value = value * 16 + d - 87 }
+                    else if (hex && d >= 65 && d <= 70) { value = value * 16 + d - 55 }
+                    else { break }
+                    j = j + 1
+                }
+                var digits = j - start
+                if (digits == 0 || digits > (hex ? 6 : 7) || this.At(j) != 59) { return undefined }
+                if (value == 0 || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) { value = 0xFFFD }
+                this.pos = j + 1
+                return Markdown.Inlines.Chr(value)
+            }
+            var s = j
+            while (j < this.len && j - s < 32 && Markdown.Inlines.IsAlnum(this.At(j))) { j = j + 1 }
+            if (j == s || this.At(j) != 59) { return undefined }
+            var name = this.subject.Substring(s, j - s)
+            if (!this.entities.ContainsKey(name)) { return undefined }
+            this.pos = j + 1
+            return Markdown.Inlines.Chr(this.entities[name])
+        }
+
+        // Backslash escapes and entities of a destination, a title or an info string.
+        string Unescape(string s) {
+            if (s.IndexOf('\\') < 0 && s.IndexOf('&') < 0) { return s }
+            var keepS = this.subject
+            var keepP = this.pos
+            var keepL = this.len
+            this.subject = s
+            this.len = s.Length
+            var sb = new StringBuilder()
+            var i = 0
+            while (i < this.len) {
+                var c = this.At(i)
+                if (c == 92 && Markdown.Inlines.IsAsciiPunct(this.At(i + 1))) {
+                    sb.Append(s[i + 1])
+                    i = i + 2
+                } else if (c == 38) {
+                    this.pos = i
+                    any r = this.EntityAt(i)
+                    if (r != undefined) {
+                        sb.Append(r)
+                        i = this.pos
+                    } else {
+                        sb.Append('&')
+                        i = i + 1
+                    }
+                } else {
+                    sb.Append(s[i])
+                    i = i + 1
+                }
+            }
+            this.subject = keepS
+            this.pos = keepP
+            this.len = keepL
+            return sb.ToString()
+        }
+
+        // Percent-encodes what does not belong in a URL (as UTF-8); %XX that is there stays.
+        static string NormalizeUri(string s) {
+            var sb = new StringBuilder()
+            var hexd = "0123456789ABCDEF"
+            var i = 0
+            var n = s.Length
+            while (i < n) {
+                var c = s.CharAt(i).ToInt()
+                if (c == 37 && i + 2 < n && Markdown.Inlines.IsHex(s.CharAt(i + 1).ToInt()) && Markdown.Inlines.IsHex(s.CharAt(i + 2).ToInt())) {
+                    sb.Append(s.Substring(i, 3))
+                    i = i + 3
+                    continue
+                }
+                if (Markdown.Inlines.IsAlnum(c) || ";/?:@&=+$,-_.!~*'()#".IndexOf(s[i]) >= 0) {
+                    sb.Append(s[i])
+                    i = i + 1
+                    continue
+                }
+                // the UTF-8 bytes of the character
+                var cp = c
+                if (c >= 0xD800 && c <= 0xDBFF && i + 1 < n) {
+                    var lo = s.CharAt(i + 1).ToInt()
+                    if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                        cp = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00)
+                        i = i + 1
+                    }
+                }
+                var bytes = new List<int>()
+                if (cp < 0x80) { bytes.Add(cp) }
+                else if (cp < 0x800) {
+                    bytes.Add(0xC0 | (cp >> 6))
+                    bytes.Add(0x80 | (cp & 63))
+                } else if (cp < 0x10000) {
+                    bytes.Add(0xE0 | (cp >> 12))
+                    bytes.Add(0x80 | ((cp >> 6) & 63))
+                    bytes.Add(0x80 | (cp & 63))
+                } else {
+                    bytes.Add(0xF0 | (cp >> 18))
+                    bytes.Add(0x80 | ((cp >> 12) & 63))
+                    bytes.Add(0x80 | ((cp >> 6) & 63))
+                    bytes.Add(0x80 | (cp & 63))
+                }
+                foreach (b in bytes) {
+                    sb.Append('%')
+                    sb.Append(hexd[b >> 4])
+                    sb.Append(hexd[b & 15])
+                }
+                i = i + 1
+            }
+            return sb.ToString()
+        }
+
+        static bool IsHex(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102) }
+
+        // ---- the extended autolinks of GitHub ----
+
+        // At the start of a line, after a space or after * _ ~ (.
+        bool AtWordStart(defined int i) {
+            if (i == 0) { return true }
+            var b = this.At(i - 1)
+            return Markdown.Inlines.IsWs(b) || b == 42 || b == 95 || b == 126 || b == 40
+        }
+
+        // The length of www.x.y/... or http(s)://x.y/... at i (0: none).
+        defined int ExtendedAutolinkLength(defined int i) {
+            var rest = this.len - i
+            var start = -1
+            if (rest >= 4 && this.subject.Substring(i, 4) == "www.") { start = i + 4 }
+            else if (rest >= 7 && this.subject.Substring(i, 7) == "http://") { start = i + 7 }
+            else if (rest >= 8 && this.subject.Substring(i, 8) == "https://") { start = i + 8 }
+            if (start < 0) { return 0 }
+            // the domain: letters, digits, - _ . with at least one . (no _ in the last two parts)
+            var j = start
+            var dots = 0
+            var underscoreLast = false
+            var underscorePrev = false
+            while (j < this.len) {
+                var c = this.At(j)
+                if (c == 46) {
+                    dots = dots + 1
+                    underscorePrev = underscoreLast
+                    underscoreLast = false
+                } else if (c == 95) { underscoreLast = true }
+                else if (!(Markdown.Inlines.IsAlnum(c) || c == 45 || c > 127)) { break }
+                j = j + 1
+            }
+            if (j == start || underscoreLast || underscorePrev) { return 0 }
+            if (dots == 0 && this.At(i) == 119) { return 0 }
+            if (dots == 0 && j - start < 1) { return 0 }
+            // the path: up to a space or <
+            while (j < this.len && !Markdown.Inlines.IsWs(this.At(j)) && this.At(j) != 60) { j = j + 1 }
+            // trailing punctuation does not belong to it; nor does a ) without its (
+            while (j > start) {
+                var e = this.At(j - 1)
+                if (e == 63 || e == 33 || e == 46 || e == 44 || e == 58 || e == 42 || e == 95 || e == 126 || e == 39 || e == 34) {
+                    j = j - 1
+                    continue
+                }
+                if (e == 41) {
+                    var opens = 0
+                    var closes = 0
+                    for (var k = i; k < j; k = k + 1) {
+                        if (this.At(k) == 40) { opens = opens + 1 }
+                        if (this.At(k) == 41) { closes = closes + 1 }
+                    }
+                    if (closes > opens) {
+                        j = j - 1
+                        continue
+                    }
+                }
+                if (e == 59) {
+                    // an entity-like &name; at the end
+                    var a = j - 2
+                    while (a >= start && Markdown.Inlines.IsAlnum(this.At(a))) { a = a - 1 }
+                    if (a >= start && this.At(a) == 38 && a < j - 2) {
+                        j = a
+                        continue
+                    }
+                }
+                break
+            }
+            if (j <= start) { return 0 }
+            return j - i
+        }
+
+        bool ParseExtendedAutolink() {
+            var n = this.ExtendedAutolinkLength(this.pos)
+            if (n == 0) { return false }
+            var text = this.subject.Substring(this.pos, n)
+            var link = this.block.Add(Markdown.NodeKind.Link)
+            if (text.StartsWith("www.")) { link.Url = "http://" + Markdown.Inlines.NormalizeUri(text) } else { link.Url = Markdown.Inlines.NormalizeUri(text) }
+            link.AddText(text)
+            this.pos = this.pos + n
+            return true
+        }
+    }
+}

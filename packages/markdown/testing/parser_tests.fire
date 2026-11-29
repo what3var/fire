@@ -1,0 +1,405 @@
+// The parser against examples of the specifications (CommonMark 0.30, GitHub Flavored Markdown 0.29: the HTML their reference implementations write)
+// and the tree it gives: `forge test packages/markdown/markdown.fireproj` (also with `--engine native`).
+#import "testing"
+#import "filesystem"
+
+class Spec {
+    List<string> failures
+    defined int count = 0
+
+    construct() { this.failures = new List<string>() }
+
+    undefined Check(string markdown, string html) {
+        this.count = this.count + 1
+        var got = Markdown.Html.Render(Markdown.Parser.Parse(markdown))
+        if (got != html) { this.failures.Add("\n--- " + markdown.Replace("\n", "\\n") + "\n    want: " + html.Replace("\n", "\\n") + "\n    got:  " + got.Replace("\n", "\\n")) }
+    }
+
+    undefined Done() {
+        if (this.failures.Count == 0) { return }
+        Testing.Assert.Fail(this.failures.Count + " of " + this.count + " examples differ:" + "".Join(this.failures))
+    }
+}
+
+class BlockTests {
+    [Test]
+    undefined ThematicBreaks() {
+        var s = new Spec()
+        s.Check("***\n---\n___\n", "<hr />\n<hr />\n<hr />\n")
+        s.Check("+++\n", "<p>+++</p>\n")
+        s.Check("--\n**\n__\n", "<p>--\n**\n__</p>\n")
+        s.Check(" ***\n  ***\n   ***\n", "<hr />\n<hr />\n<hr />\n")
+        s.Check("    ***\n", "<pre><code>***\n</code></pre>\n")
+        s.Check("_____________________________________\n", "<hr />\n")
+        s.Check(" - - -\n", "<hr />\n")
+        s.Check("- foo\n***\n- bar\n", "<ul>\n<li>foo</li>\n</ul>\n<hr />\n<ul>\n<li>bar</li>\n</ul>\n")
+        s.Check("Foo\n***\nbar\n", "<p>Foo</p>\n<hr />\n<p>bar</p>\n")
+        s.Check("Foo\n---\nbar\n", "<h2>Foo</h2>\n<p>bar</p>\n")
+        s.Check("* Foo\n* * *\n* Bar\n", "<ul>\n<li>Foo</li>\n</ul>\n<hr />\n<ul>\n<li>Bar</li>\n</ul>\n")
+        s.Check("- Foo\n- * * *\n", "<ul>\n<li>Foo</li>\n<li>\n<hr />\n</li>\n</ul>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined AtxHeadings() {
+        var s = new Spec()
+        s.Check("# foo\n## foo\n### foo\n#### foo\n##### foo\n###### foo\n", "<h1>foo</h1>\n<h2>foo</h2>\n<h3>foo</h3>\n<h4>foo</h4>\n<h5>foo</h5>\n<h6>foo</h6>\n")
+        s.Check("####### foo\n", "<p>####### foo</p>\n")
+        s.Check("#5 bolt\n\n#hashtag\n", "<p>#5 bolt</p>\n<p>#hashtag</p>\n")
+        s.Check("\\## foo\n", "<p>## foo</p>\n")
+        s.Check("# foo *bar* \\*baz\\*\n", "<h1>foo <em>bar</em> *baz*</h1>\n")
+        s.Check("#                  foo                     \n", "<h1>foo</h1>\n")
+        s.Check("# foo ##################################\n##### foo ##\n", "<h1>foo</h1>\n<h5>foo</h5>\n")
+        s.Check("### foo ###     \n", "<h3>foo</h3>\n")
+        s.Check("### foo ### b\n", "<h3>foo ### b</h3>\n")
+        s.Check("# foo#\n", "<h1>foo#</h1>\n")
+        s.Check("## \n#\n### ###\n", "<h2></h2>\n<h1></h1>\n<h3></h3>\n")
+        s.Check("Foo bar\n# baz\nBar foo\n", "<p>Foo bar</p>\n<h1>baz</h1>\n<p>Bar foo</p>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined SetextHeadings() {
+        var s = new Spec()
+        s.Check("Foo *bar*\n=========\n\nFoo *bar*\n---------\n", "<h1>Foo <em>bar</em></h1>\n<h2>Foo <em>bar</em></h2>\n")
+        s.Check("Foo *bar\nbaz*\n====\n", "<h1>Foo <em>bar\nbaz</em></h1>\n")
+        s.Check("Foo\n= =\n", "<p>Foo\n= =</p>\n")
+        s.Check("- Foo\n---\n", "<ul>\n<li>Foo</li>\n</ul>\n<hr />\n")
+        s.Check("---\nFoo\n---\nBar\n---\nBaz\n", "<hr />\n<h2>Foo</h2>\n<h2>Bar</h2>\n<p>Baz</p>\n")
+        s.Check("> Foo\n---\n", "<blockquote>\n<p>Foo</p>\n</blockquote>\n<hr />\n")
+        s.Check("Foo\nBar\n---\n", "<h2>Foo\nBar</h2>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined CodeBlocks() {
+        var s = new Spec()
+        s.Check("    a simple\n      indented code block\n", "<pre><code>a simple\n  indented code block\n</code></pre>\n")
+        s.Check("  - foo\n\n    bar\n", "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n")
+        s.Check("    chunk1\n\n    chunk2\n  \n \n \n    chunk3\n", "<pre><code>chunk1\n\nchunk2\n\n\n\nchunk3\n</code></pre>\n")
+        s.Check("Foo\n    bar\n", "<p>Foo\nbar</p>\n")
+        s.Check("    foo\nbar\n", "<pre><code>foo\n</code></pre>\n<p>bar</p>\n")
+        s.Check("```\n<\n >\n```\n", "<pre><code>&lt;\n &gt;\n</code></pre>\n")
+        s.Check("~~~\n<\n >\n~~~\n", "<pre><code>&lt;\n &gt;\n</code></pre>\n")
+        s.Check("``\nfoo\n``\n", "<p><code>foo</code></p>\n")
+        s.Check("```\naaa\n~~~\n```\n", "<pre><code>aaa\n~~~\n</code></pre>\n")
+        s.Check("````\naaa\n```\n``````\n", "<pre><code>aaa\n```\n</code></pre>\n")
+        s.Check("```\n", "<pre><code></code></pre>\n")
+        s.Check("> ```\n> aaa\n\nbbb\n", "<blockquote>\n<pre><code>aaa\n</code></pre>\n</blockquote>\n<p>bbb</p>\n")
+        s.Check(" ```\n aaa\naaa\n```\n", "<pre><code>aaa\naaa\n</code></pre>\n")
+        s.Check("  ```\naaa\n  aaa\naaa\n  ```\n", "<pre><code>aaa\naaa\naaa\n</code></pre>\n")
+        s.Check("```ruby\ndef foo(x)\n  return 3\nend\n```\n", "<pre><code class=\"language-ruby\">def foo(x)\n  return 3\nend\n</code></pre>\n")
+        s.Check("``` aa ```\nfoo\n", "<p><code>aa</code>\nfoo</p>\n")
+        s.Check("foo\n```\nbar\n```\nbaz\n", "<p>foo</p>\n<pre><code>bar\n</code></pre>\n<p>baz</p>\n")
+        s.Check("```\nfoo\n  ```  \n", "<pre><code>foo\n</code></pre>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined Paragraphs() {
+        var s = new Spec()
+        s.Check("aaa\n\nbbb\n", "<p>aaa</p>\n<p>bbb</p>\n")
+        s.Check("  aaa\n bbb\n", "<p>aaa\nbbb</p>\n")
+        s.Check("aaa             \nbbb                                       \n", "<p>aaa<br />\nbbb</p>\n")
+        s.Check("  \n\naaa\n  \n\n# aaa\n\n  \n", "<p>aaa</p>\n<h1>aaa</h1>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined References() {
+        var s = new Spec()
+        s.Check("[foo]: /url \"title\"\n\n[foo]\n", "<p><a href=\"/url\" title=\"title\">foo</a></p>\n")
+        s.Check("   [foo]: \n      /url  \n           'the title'  \n\n[foo]\n", "<p><a href=\"/url\" title=\"the title\">foo</a></p>\n")
+        s.Check("[foo]: /url 'title\n\nwith blank line'\n\n[foo]\n", "<p>[foo]: /url 'title</p>\n<p>with blank line'</p>\n<p>[foo]</p>\n")
+        s.Check("[foo]:\n/url\n\n[foo]\n", "<p><a href=\"/url\">foo</a></p>\n")
+        s.Check("[FOO]: /url\n\n[Foo]\n", "<p><a href=\"/url\">Foo</a></p>\n")
+        s.Check("[foo]: /url\n", "")
+        s.Check("[foo]: /foo-url \"foo\"\n[bar]: /bar-url\n  \"bar\"\n[baz]: /baz-url\n\n[foo],\n[bar],\n[baz]\n",
+            "<p><a href=\"/foo-url\" title=\"foo\">foo</a>,\n<a href=\"/bar-url\" title=\"bar\">bar</a>,\n<a href=\"/baz-url\">baz</a></p>\n")
+        s.Check("[foo]\n\n[foo]: first\n[foo]: second\n", "<p><a href=\"first\">foo</a></p>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined BlockQuotes() {
+        var s = new Spec()
+        s.Check("> # Foo\n> bar\n> baz\n", "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n")
+        s.Check("> # Foo\n> bar\nbaz\n", "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n")
+        s.Check("> foo\n---\n", "<blockquote>\n<p>foo</p>\n</blockquote>\n<hr />\n")
+        s.Check(">\n", "<blockquote>\n</blockquote>\n")
+        s.Check("> foo\n\n> bar\n", "<blockquote>\n<p>foo</p>\n</blockquote>\n<blockquote>\n<p>bar</p>\n</blockquote>\n")
+        s.Check("> foo\n>\n> bar\n", "<blockquote>\n<p>foo</p>\n<p>bar</p>\n</blockquote>\n")
+        s.Check("> > > foo\nbar\n", "<blockquote>\n<blockquote>\n<blockquote>\n<p>foo\nbar</p>\n</blockquote>\n</blockquote>\n</blockquote>\n")
+        s.Check("> - foo\n- bar\n", "<blockquote>\n<ul>\n<li>foo</li>\n</ul>\n</blockquote>\n<ul>\n<li>bar</li>\n</ul>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined ListItems() {
+        var s = new Spec()
+        s.Check("1.  A paragraph\n    with two lines.\n\n        indented code\n\n    > A block quote.\n",
+            "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n")
+        s.Check("- one\n\n two\n", "<ul>\n<li>one</li>\n</ul>\n<p>two</p>\n")
+        s.Check("- one\n\n  two\n", "<ul>\n<li>\n<p>one</p>\n<p>two</p>\n</li>\n</ul>\n")
+        s.Check("-one\n\n2.two\n", "<p>-one</p>\n<p>2.two</p>\n")
+        s.Check("123456789. ok\n", "<ol start=\"123456789\">\n<li>ok</li>\n</ol>\n")
+        s.Check("1234567890. not ok\n", "<p>1234567890. not ok</p>\n")
+        s.Check("0. ok\n", "<ol start=\"0\">\n<li>ok</li>\n</ol>\n")
+        s.Check("-1. not ok\n", "<p>-1. not ok</p>\n")
+        s.Check("- foo\n-\n- bar\n", "<ul>\n<li>foo</li>\n<li></li>\n<li>bar</li>\n</ul>\n")
+        s.Check("-\n\n  foo\n", "<ul>\n<li></li>\n</ul>\n<p>foo</p>\n")
+        s.Check("- foo\n  - bar\n    - baz\n      - boo\n", "<ul>\n<li>foo\n<ul>\n<li>bar\n<ul>\n<li>baz\n<ul>\n<li>boo</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n")
+        s.Check("- foo\n - bar\n  - baz\n   - boo\n", "<ul>\n<li>foo</li>\n<li>bar</li>\n<li>baz</li>\n<li>boo</li>\n</ul>\n")
+        s.Check("10) foo\n    - bar\n", "<ol start=\"10\">\n<li>foo\n<ul>\n<li>bar</li>\n</ul>\n</li>\n</ol>\n")
+        s.Check("- # Foo\n- Bar\n  ---\n  baz\n", "<ul>\n<li>\n<h1>Foo</h1>\n</li>\n<li>\n<h2>Bar</h2>\nbaz</li>\n</ul>\n")
+        s.Check("- ```\n  b\n  ```\n", "<ul>\n<li>\n<pre><code>b\n</code></pre>\n</li>\n</ul>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined Lists() {
+        var s = new Spec()
+        s.Check("- foo\n- bar\n+ baz\n", "<ul>\n<li>foo</li>\n<li>bar</li>\n</ul>\n<ul>\n<li>baz</li>\n</ul>\n")
+        s.Check("1. foo\n2. bar\n3) baz\n", "<ol>\n<li>foo</li>\n<li>bar</li>\n</ol>\n<ol start=\"3\">\n<li>baz</li>\n</ol>\n")
+        s.Check("Foo\n- bar\n- baz\n", "<p>Foo</p>\n<ul>\n<li>bar</li>\n<li>baz</li>\n</ul>\n")
+        s.Check("The number of windows in my house is\n14.  The number of doors is 6.\n", "<p>The number of windows in my house is\n14.  The number of doors is 6.</p>\n")
+        s.Check("- foo\n\n- bar\n\n\n- baz\n", "<ul>\n<li>\n<p>foo</p>\n</li>\n<li>\n<p>bar</p>\n</li>\n<li>\n<p>baz</p>\n</li>\n</ul>\n")
+        s.Check("- a\n- b\n\n- c\n", "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>c</p>\n</li>\n</ul>\n")
+        s.Check("* a\n*\n\n* c\n", "<ul>\n<li>\n<p>a</p>\n</li>\n<li></li>\n<li>\n<p>c</p>\n</li>\n</ul>\n")
+        s.Check("- a\n- b\n\n  c\n- d\n", "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n<p>c</p>\n</li>\n<li>\n<p>d</p>\n</li>\n</ul>\n")
+        s.Check("- a\n  - b\n\n    c\n- d\n", "<ul>\n<li>a\n<ul>\n<li>\n<p>b</p>\n<p>c</p>\n</li>\n</ul>\n</li>\n<li>d</li>\n</ul>\n")
+        s.Check("- a\n- ```\n  b\n\n\n  ```\n- c\n", "<ul>\n<li>a</li>\n<li>\n<pre><code>b\n\n\n</code></pre>\n</li>\n<li>c</li>\n</ul>\n")
+        s.Check("* a\n> b\n>\n* c\n", "<ul>\n<li>a</li>\n</ul>\n<blockquote>\n<p>b</p>\n</blockquote>\n<ul>\n<li>c</li>\n</ul>\n")
+        s.Check("- a\n  > b\n  ```\n  c\n  ```\n- d\n", "<ul>\n<li>a\n<blockquote>\n<p>b</p>\n</blockquote>\n<pre><code>c\n</code></pre>\n</li>\n<li>d</li>\n</ul>\n")
+        s.Check("1. a\n\n2. b\n\n3. c\n", "<ol>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>c</p>\n</li>\n</ol>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined Tables() {
+        var s = new Spec()
+        s.Check("| foo | bar |\n| --- | --- |\n| baz | bim |\n",
+            "<table>\n<thead>\n<tr>\n<th>foo</th>\n<th>bar</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>baz</td>\n<td>bim</td>\n</tr>\n</tbody>\n</table>\n")
+        s.Check("| abc | defghi |\n:-: | -----------:\nbar | baz\n",
+            "<table>\n<thead>\n<tr>\n<th align=\"center\">abc</th>\n<th align=\"right\">defghi</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td align=\"center\">bar</td>\n<td align=\"right\">baz</td>\n</tr>\n</tbody>\n</table>\n")
+        s.Check("| f\\|oo  |\n| ------ |\n| b `\\|` az |\n| b **\\|** im |\n",
+            "<table>\n<thead>\n<tr>\n<th>f|oo</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>b <code>|</code> az</td>\n</tr>\n<tr>\n<td>b <strong>|</strong> im</td>\n</tr>\n</tbody>\n</table>\n")
+        s.Check("| abc | def |\n| --- | --- |\n| bar | baz |\n> bar\n",
+            "<table>\n<thead>\n<tr>\n<th>abc</th>\n<th>def</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>bar</td>\n<td>baz</td>\n</tr>\n</tbody>\n</table>\n<blockquote>\n<p>bar</p>\n</blockquote>\n")
+        s.Check("| abc | def |\n| --- | --- |\n| bar | baz |\nbar\n\nbar\n",
+            "<table>\n<thead>\n<tr>\n<th>abc</th>\n<th>def</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>bar</td>\n<td>baz</td>\n</tr>\n<tr>\n<td>bar</td>\n<td></td>\n</tr>\n</tbody>\n</table>\n<p>bar</p>\n")
+        s.Check("| abc | def |\n| --- |\n| bar |\n", "<p>| abc | def |\n| --- |\n| bar |</p>\n")
+        s.Check("| abc | def |\n| --- | --- |\n| bar |\n| bar | baz | boo |\n",
+            "<table>\n<thead>\n<tr>\n<th>abc</th>\n<th>def</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>bar</td>\n<td></td>\n</tr>\n<tr>\n<td>bar</td>\n<td>baz</td>\n</tr>\n</tbody>\n</table>\n")
+        s.Check("| abc | def |\n| --- | --- |\n", "<table>\n<thead>\n<tr>\n<th>abc</th>\n<th>def</th>\n</tr>\n</thead>\n</table>\n")
+        s.Check("Text\n\n| a |\n|---|\n| b |\n", "<p>Text</p>\n<table>\n<thead>\n<tr>\n<th>a</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>b</td>\n</tr>\n</tbody>\n</table>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined TaskLists() {
+        var s = new Spec()
+        s.Check("- [ ] foo\n- [x] bar\n", "<ul>\n<li><input disabled=\"\" type=\"checkbox\"> foo</li>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> bar</li>\n</ul>\n")
+        s.Check("- [x] foo\n  - [ ] bar\n  - [x] baz\n- [ ] bim\n",
+            "<ul>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> foo\n<ul>\n<li><input disabled=\"\" type=\"checkbox\"> bar</li>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> baz</li>\n</ul>\n</li>\n<li><input disabled=\"\" type=\"checkbox\"> bim</li>\n</ul>\n")
+        s.Check("- [y] no\n", "<ul>\n<li>[y] no</li>\n</ul>\n")
+        s.Done()
+    }
+}
+
+class InlineTests {
+    [Test]
+    undefined CodeSpans() {
+        var s = new Spec()
+        s.Check("`foo`\n", "<p><code>foo</code></p>\n")
+        s.Check("`` foo ` bar ``\n", "<p><code>foo ` bar</code></p>\n")
+        s.Check("` `` `\n", "<p><code>``</code></p>\n")
+        s.Check("`  ``  `\n", "<p><code> `` </code></p>\n")
+        s.Check("` a`\n", "<p><code> a</code></p>\n")
+        s.Check("`foo   bar \nbaz`\n", "<p><code>foo   bar  baz</code></p>\n")
+        s.Check("`foo\\`bar`\n", "<p><code>foo\\</code>bar`</p>\n")
+        s.Check("*foo`*`\n", "<p>*foo<code>*</code></p>\n")
+        s.Check("```foo``\n", "<p>```foo``</p>\n")
+        s.Check("`foo\n", "<p>`foo</p>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined Emphasis() {
+        var s = new Spec()
+        s.Check("*foo bar*\n", "<p><em>foo bar</em></p>\n")
+        s.Check("a * foo bar*\n", "<p>a * foo bar*</p>\n")
+        s.Check("foo*bar*\n", "<p>foo<em>bar</em></p>\n")
+        s.Check("5*6*78\n", "<p>5<em>6</em>78</p>\n")
+        s.Check("_foo bar_\n", "<p><em>foo bar</em></p>\n")
+        s.Check("foo_bar_\n", "<p>foo_bar_</p>\n")
+        s.Check("_foo_bar_baz_\n", "<p><em>foo_bar_baz</em></p>\n")
+        s.Check("**foo bar**\n", "<p><strong>foo bar</strong></p>\n")
+        s.Check("foo**bar**\n", "<p>foo<strong>bar</strong></p>\n")
+        s.Check("__foo bar__\n", "<p><strong>foo bar</strong></p>\n")
+        s.Check("*foo**bar**baz*\n", "<p><em>foo<strong>bar</strong>baz</em></p>\n")
+        s.Check("*foo**bar*\n", "<p><em>foo**bar</em></p>\n")
+        s.Check("***foo** bar*\n", "<p><em><strong>foo</strong> bar</em></p>\n")
+        s.Check("foo***bar***baz\n", "<p>foo<em><strong>bar</strong></em>baz</p>\n")
+        s.Check("**foo*bar*baz**\n", "<p><strong>foo<em>bar</em>baz</strong></p>\n")
+        s.Check("*foo [bar](/url)*\n", "<p><em>foo <a href=\"/url\">bar</a></em></p>\n")
+        s.Check("**foo*\n", "<p>*<em>foo</em></p>\n")
+        s.Check("*foo**\n", "<p><em>foo</em>*</p>\n")
+        s.Check("***foo***\n", "<p><em><strong>foo</strong></em></p>\n")
+        s.Check("_____foo_____\n", "<p><em><strong><strong>foo</strong></strong></em></p>\n")
+        s.Check("*[bar*](/url)\n", "<p>*<a href=\"/url\">bar*</a></p>\n")
+        s.Check("foo *\\**\n", "<p>foo <em>*</em></p>\n")
+        s.Check("~~Hi~~ Hello, ~there~ world!\n", "<p><del>Hi</del> Hello, <del>there</del> world!</p>\n")
+        s.Check("This ~~has a\n\nnew paragraph~~.\n", "<p>This ~~has a</p>\n<p>new paragraph~~.</p>\n")
+        s.Check("This will ~~~not~~~ strike.\n", "<p>This will ~~~not~~~ strike.</p>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined Links() {
+        var s = new Spec()
+        s.Check("[link](/uri \"title\")\n", "<p><a href=\"/uri\" title=\"title\">link</a></p>\n")
+        s.Check("[link](/uri)\n", "<p><a href=\"/uri\">link</a></p>\n")
+        s.Check("[link]()\n", "<p><a href=\"\">link</a></p>\n")
+        s.Check("[link](<>)\n", "<p><a href=\"\">link</a></p>\n")
+        s.Check("[link](/my uri)\n", "<p>[link](/my uri)</p>\n")
+        s.Check("[link](</my uri>)\n", "<p><a href=\"/my%20uri\">link</a></p>\n")
+        s.Check("[link](foo(and(bar)))\n", "<p><a href=\"foo(and(bar))\">link</a></p>\n")
+        s.Check("[link](foo\\)\\:)\n", "<p><a href=\"foo):\">link</a></p>\n")
+        s.Check("[link](foo\\bar)\n", "<p><a href=\"foo%5Cbar\">link</a></p>\n")
+        s.Check("[link](foo%20b&auml;)\n", "<p><a href=\"foo%20b%C3%A4\">link</a></p>\n")
+        s.Check("[link](/url 'title')\n", "<p><a href=\"/url\" title=\"title\">link</a></p>\n")
+        s.Check("[link [foo [bar]]](/uri)\n", "<p><a href=\"/uri\">link [foo [bar]]</a></p>\n")
+        s.Check("[link] bar](/uri)\n", "<p>[link] bar](/uri)</p>\n")
+        s.Check("[link \\[bar](/uri)\n", "<p><a href=\"/uri\">link [bar</a></p>\n")
+        s.Check("[link *foo **bar** `#`*](/uri)\n", "<p><a href=\"/uri\">link <em>foo <strong>bar</strong> <code>#</code></em></a></p>\n")
+        s.Check("[![moon](moon.jpg)](/uri)\n", "<p><a href=\"/uri\"><img src=\"moon.jpg\" alt=\"moon\" /></a></p>\n")
+        s.Check("[foo [bar](/uri)](/uri)\n", "<p>[foo <a href=\"/uri\">bar</a>](/uri)</p>\n")
+        s.Check("[foo *[bar [baz](/uri)](/uri)*](/uri)\n", "<p>[foo <em>[bar <a href=\"/uri\">baz</a>](/uri)</em>](/uri)</p>\n")
+        s.Check("*[foo*](/uri)\n", "<p>*<a href=\"/uri\">foo*</a></p>\n")
+        s.Check("[foo][bar]\n\n[bar]: /url \"title\"\n", "<p><a href=\"/url\" title=\"title\">foo</a></p>\n")
+        s.Check("[foo][]\n\n[foo]: /url \"title\"\n", "<p><a href=\"/url\" title=\"title\">foo</a></p>\n")
+        s.Check("[foo]\n\n[foo]: /url \"title\"\n", "<p><a href=\"/url\" title=\"title\">foo</a></p>\n")
+        s.Check("[*foo* bar]\n\n[*foo* bar]: /url \"title\"\n", "<p><a href=\"/url\" title=\"title\"><em>foo</em> bar</a></p>\n")
+        s.Check("[foo] [bar]\n\n[bar]: /url \"title\"\n", "<p>[foo] <a href=\"/url\" title=\"title\">bar</a></p>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined Images() {
+        var s = new Spec()
+        s.Check("![foo](/url \"title\")\n", "<p><img src=\"/url\" alt=\"foo\" title=\"title\" /></p>\n")
+        s.Check("![foo *bar*]\n\n[foo *bar*]: train.jpg \"train & tracks\"\n", "<p><img src=\"train.jpg\" alt=\"foo bar\" title=\"train &amp; tracks\" /></p>\n")
+        s.Check("![foo](<url>)\n", "<p><img src=\"url\" alt=\"foo\" /></p>\n")
+        s.Check("My ![foo bar](/path/to/train.jpg  \"title\"   )\n", "<p>My <img src=\"/path/to/train.jpg\" alt=\"foo bar\" title=\"title\" /></p>\n")
+        s.Check("![foo ![bar](/url)](/url2)\n", "<p><img src=\"/url2\" alt=\"foo bar\" /></p>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined Autolinks() {
+        var s = new Spec()
+        s.Check("<http://foo.bar.baz>\n", "<p><a href=\"http://foo.bar.baz\">http://foo.bar.baz</a></p>\n")
+        s.Check("<http://foo.bar.baz/test?q=hello&id=22&boolean>\n",
+            "<p><a href=\"http://foo.bar.baz/test?q=hello&amp;id=22&amp;boolean\">http://foo.bar.baz/test?q=hello&amp;id=22&amp;boolean</a></p>\n")
+        s.Check("<MAILTO:FOO@BAR.BAZ>\n", "<p><a href=\"MAILTO:FOO@BAR.BAZ\">MAILTO:FOO@BAR.BAZ</a></p>\n")
+        s.Check("<foo@bar.example.com>\n", "<p><a href=\"mailto:foo@bar.example.com\">foo@bar.example.com</a></p>\n")
+        s.Check("<http://foo.bar/baz bim>\n", "<p>&lt;http://foo.bar/baz bim&gt;</p>\n")
+        s.Check("<>\n", "<p>&lt;&gt;</p>\n")
+        s.Check("www.commonmark.org\n", "<p><a href=\"http://www.commonmark.org\">www.commonmark.org</a></p>\n")
+        s.Check("Visit www.commonmark.org/help for more information.\n", "<p>Visit <a href=\"http://www.commonmark.org/help\">www.commonmark.org/help</a> for more information.</p>\n")
+        s.Check("Visit www.commonmark.org.\n\nVisit www.commonmark.org/a.b.\n",
+            "<p>Visit <a href=\"http://www.commonmark.org\">www.commonmark.org</a>.</p>\n<p>Visit <a href=\"http://www.commonmark.org/a.b\">www.commonmark.org/a.b</a>.</p>\n")
+        s.Check("www.google.com/search?q=Markup+(business)))\n",
+            "<p><a href=\"http://www.google.com/search?q=Markup+(business)\">www.google.com/search?q=Markup+(business)</a>))</p>\n")
+        s.Check("www.google.com/search?q=commonmark&hl;\n", "<p><a href=\"http://www.google.com/search?q=commonmark\">www.google.com/search?q=commonmark</a>&amp;hl;</p>\n")
+        s.Check("www.commonmark.org/he<lp\n", "<p><a href=\"http://www.commonmark.org/he\">www.commonmark.org/he</a>&lt;lp</p>\n")
+        s.Check("http://commonmark.org\n\n(Visit https://encrypted.google.com/search?q=Markup+(business))\n",
+            "<p><a href=\"http://commonmark.org\">http://commonmark.org</a></p>\n<p>(Visit <a href=\"https://encrypted.google.com/search?q=Markup+(business)\">https://encrypted.google.com/search?q=Markup+(business)</a>)</p>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined Breaks() {
+        var s = new Spec()
+        s.Check("foo  \nbaz\n", "<p>foo<br />\nbaz</p>\n")
+        s.Check("foo\\\nbaz\n", "<p>foo<br />\nbaz</p>\n")
+        s.Check("foo       \nbaz\n", "<p>foo<br />\nbaz</p>\n")
+        s.Check("foo  \n     bar\n", "<p>foo<br />\nbar</p>\n")
+        s.Check("foo\\\n", "<p>foo\\</p>\n")
+        s.Check("### foo\\\n", "<h3>foo\\</h3>\n")
+        s.Check("foo\nbaz\n", "<p>foo\nbaz</p>\n")
+        s.Check("foo \n baz\n", "<p>foo\nbaz</p>\n")
+        s.Done()
+    }
+
+    [Test]
+    undefined EntitiesAndEscapes() {
+        var s = new Spec()
+        s.Check("&nbsp; &amp; &copy;\n", "<p>" + 160.ToChar() + " &amp; " + 169.ToChar() + "</p>\n")
+        s.Check("&#35; &#1234; &#992; &#0;\n", "<p># " + 1234.ToChar() + " " + 992.ToChar() + " " + 0xFFFD.ToChar() + "</p>\n")
+        s.Check("&#X22; &#XD06; &#xcab;\n", "<p>&quot; " + 0xD06.ToChar() + " " + 0xCAB.ToChar() + "</p>\n")
+        s.Check("&copy\n", "<p>&amp;copy</p>\n")
+        s.Check("\\*not emphasized*\n", "<p>*not emphasized*</p>\n")
+        s.Check("\\\\*emphasis*\n", "<p>\\<em>emphasis</em></p>\n")
+        s.Check("`` \\[\\` ``\n", "<p><code>\\[\\`</code></p>\n")
+        s.Check("<a><bab><c2c>\n", "<p><a><bab><c2c></p>\n")
+        s.Check("</a></foo >\n", "<p></a></foo ></p>\n")
+        s.Check("foo <!-- note -->\n", "<p>foo <!-- note --></p>\n")
+        s.Done()
+    }
+}
+
+class TreeTests {
+    [Test]
+    undefined Shape() {
+        var doc = Markdown.Parser.Parse("# Title\n\nSome *text* and `code`.\n\n```fire\nprint(1)\n```\n\n- [x] done\n- open\n")
+        Testing.Assert.AreEqual(4, doc.Count)
+        var h = doc.Children[0]
+        Testing.Assert.IsTrue(h.Kind == Markdown.NodeKind.Heading)
+        Testing.Assert.AreEqual(1, h.Level)
+        Testing.Assert.AreEqual("title", h.Anchor())
+        var code = doc.Children[2]
+        Testing.Assert.AreEqual("fire", code.Language)
+        Testing.Assert.AreEqual("print(1)\n", code.Text)
+        Testing.Assert.AreEqual(4, code.Line)
+        Testing.Assert.AreEqual(6, code.EndLine)
+        var list = doc.Children[3]
+        Testing.Assert.IsTrue(list.Tight)
+        Testing.Assert.AreEqual(1, list.Children[0].Task)
+        Testing.Assert.AreEqual(-1, list.Children[1].Task)
+        Testing.Assert.AreEqual("Document\n  Heading 1\n    Text \"Title\"\n  Paragraph\n    Text \"Some \"\n    Emphasis\n      Text \"text\"\n    Text \" and \"\n    Code \"code\"\n    Text \".\"\n" +
+            "  CodeBlock fire \"print(1)\\n\"\n  List bullet tight\n    ListItem task 1\n      Paragraph\n        Text \"done\"\n    ListItem\n      Paragraph\n        Text \"open\"\n", doc.Dump())
+        Testing.Assert.AreEqual(2, doc.Headings().Count + 1)
+    }
+
+    [Test]
+    undefined Anchors() {
+        Testing.Assert.AreEqual("phase-f0---steuerelemente-und-dienste-parallel-vor-allem-anderen", Markdown.Node.Slug("Phase F0 - Steuerelemente und Dienste (parallel, vor allem anderen)"))
+        Testing.Assert.AreEqual("4-the-virtual-machine-what-crosses-the-c-boundary", Markdown.Node.Slug("4. The virtual machine: what crosses the C boundary"))
+    }
+
+    // Every document of the repository parses, and its headings are found (the help of spark and the docs show them).
+    [Test]
+    undefined RepositoryDocs() {
+        var folder = DocsFolder.Find()
+        if (folder == "") { return }
+        var files = IO.Directory.GetFiles(folder, "*.md", IO.SearchOption.AllDirectories)
+        var headings = 0
+        foreach (f in files) {
+            var doc = Markdown.Parser.Parse(IO.File.ReadAllText(f))
+            headings = headings + doc.Headings().Count
+            Testing.Assert.IsTrue(doc.Count > 0, f)
+        }
+        Testing.Assert.IsTrue(files.Count > 20)
+        Testing.Assert.IsTrue(headings > files.Count)
+    }
+}
+
+class DocsFolder {
+    static string Find() {
+        var candidates = ["docs", "../../docs", "../docs"]
+        foreach (c in candidates) { if (IO.File.Exists(IO.Path.Combine(c, "ROADMAP_IDE.md"))) { return c } }
+        return ""
+    }
+}

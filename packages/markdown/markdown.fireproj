@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "fire-markdown",
+  "type": "library",
+  "import": "markdown",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'markdown' of fire: a parser of CommonMark with the extensions of GitHub (tables, task lists, strikethrough, autolinks) to a tree (Markdown.Node), HTML of the tree, and a control that shows a document with the theme of the user interface library (Markdown.MarkdownView: headings, code with syntax colours, links, images, selection and copy, scrolling, only the visible part drawn)."
+  }
+}

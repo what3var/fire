@@ -1,0 +1,157 @@
+namespace Markdown {
+    // HTML of a tree, as the reference implementations of CommonMark and GitHub write it (the tests compare with the examples of the specifications).
+    //     print(Markdown.Html.Render(Markdown.Parser.Parse("*hi*")))    // <p><em>hi</em></p>
+    class Html {
+        StringBuilder sb
+        bool atLineStart = true
+
+        construct() { this.sb = new StringBuilder() }
+
+        static string Render(Markdown.Node node) {
+            var h = new Markdown.Html()
+            h.Block(node, false)
+            return h.sb.ToString()
+        }
+
+        // Text with & < > " as entities.
+        static string Escape(string s) {
+            if (s.IndexOf('&') < 0 && s.IndexOf('<') < 0 && s.IndexOf('>') < 0 && s.IndexOf('"') < 0) { return s }
+            return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;")
+        }
+
+        undefined Out(string s) {
+            if (s.Length == 0) { return }
+            this.sb.Append(s)
+            this.atLineStart = s[s.Length - 1] == '\n'
+        }
+
+        // A line break unless one was just written.
+        undefined Cr() { if (!this.atLineStart) { this.Out("\n") } }
+
+        undefined Block(Markdown.Node n, bool tight) {
+            var k = n.Kind
+            if (k == Markdown.NodeKind.Document) { this.Children(n, false) }
+            else if (k == Markdown.NodeKind.Paragraph) {
+                if (tight) {
+                    this.Inlines(n)
+                } else {
+                    this.Cr()
+                    this.Out("<p>")
+                    this.Inlines(n)
+                    this.Out("</p>")
+                    this.Cr()
+                }
+            } else if (k == Markdown.NodeKind.Heading) {
+                this.Cr()
+                this.Out("<h" + n.Level + ">")
+                this.Inlines(n)
+                this.Out("</h" + n.Level + ">")
+                this.Cr()
+            } else if (k == Markdown.NodeKind.BlockQuote) {
+                this.Cr()
+                this.Out("<blockquote>")
+                this.Cr()
+                this.Children(n, false)
+                this.Cr()
+                this.Out("</blockquote>")
+                this.Cr()
+            } else if (k == Markdown.NodeKind.List) {
+                this.Cr()
+                if (n.Ordered) {
+                    if (n.Start != 1) { this.Out("<ol start=\"" + n.Start + "\">") } else { this.Out("<ol>") }
+                } else { this.Out("<ul>") }
+                this.Cr()
+                this.Children(n, n.Tight)
+                this.Cr()
+                if (n.Ordered) { this.Out("</ol>") } else { this.Out("</ul>") }
+                this.Cr()
+            } else if (k == Markdown.NodeKind.ListItem) {
+                this.Out("<li>")
+                if (n.Task == 1) { this.Out("<input checked=\"\" disabled=\"\" type=\"checkbox\"> ") }
+                else if (n.Task == 0) { this.Out("<input disabled=\"\" type=\"checkbox\"> ") }
+                this.Children(n, tight)
+                this.Out("</li>")
+                this.Cr()
+            } else if (k == Markdown.NodeKind.CodeBlock) {
+                this.Cr()
+                if (n.Language != "") { this.Out("<pre><code class=\"language-" + Markdown.Html.Escape(n.Language) + "\">") } else { this.Out("<pre><code>") }
+                this.Out(Markdown.Html.Escape(n.Text))
+                this.Out("</code></pre>")
+                this.Cr()
+            } else if (k == Markdown.NodeKind.ThematicBreak) {
+                this.Cr()
+                this.Out("<hr />")
+                this.Cr()
+            } else if (k == Markdown.NodeKind.HtmlBlock) {
+                this.Cr()
+                this.Out(n.Text)
+                this.Cr()
+            } else if (k == Markdown.NodeKind.Table) {
+                this.Cr()
+                this.Out("<table>\n")
+                for (var r = 0; r < n.Children.Count; r = r + 1) {
+                    var row = n.Children[r]
+                    if (r == 0) { this.Out("<thead>\n") }
+                    if (r == 1) { this.Out("<tbody>\n") }
+                    this.Out("<tr>\n")
+                    foreach (cell in row.Children) {
+                        var tag = "td"
+                        if (row.Header) { tag = "th" }
+                        var a = ""
+                        if (cell.Alignment == Markdown.Align.Left) { a = " align=\"left\"" }
+                        else if (cell.Alignment == Markdown.Align.Center) { a = " align=\"center\"" }
+                        else if (cell.Alignment == Markdown.Align.Right) { a = " align=\"right\"" }
+                        this.Out("<" + tag + a + ">")
+                        this.Inlines(cell)
+                        this.Out("</" + tag + ">\n")
+                    }
+                    this.Out("</tr>\n")
+                    if (r == 0) { this.Out("</thead>\n") }
+                }
+                if (n.Children.Count > 1) { this.Out("</tbody>\n") }
+                this.Out("</table>\n")
+            } else {
+                this.Inline(n)
+            }
+        }
+
+        undefined Children(Markdown.Node n, bool tight) {
+            for (var i = 0; i < n.Children.Count; i = i + 1) { this.Block(n.Children[i], tight) }
+        }
+
+        undefined Inlines(Markdown.Node n) {
+            for (var i = 0; i < n.Children.Count; i = i + 1) { this.Inline(n.Children[i]) }
+        }
+
+        undefined Inline(Markdown.Node n) {
+            var k = n.Kind
+            if (k == Markdown.NodeKind.Text) { this.Out(Markdown.Html.Escape(n.Text)) }
+            else if (k == Markdown.NodeKind.SoftBreak) { this.Out("\n") }
+            else if (k == Markdown.NodeKind.HardBreak) { this.Out("<br />\n") }
+            else if (k == Markdown.NodeKind.Code) { this.Out("<code>" + Markdown.Html.Escape(n.Text) + "</code>") }
+            else if (k == Markdown.NodeKind.Html) { this.Out(n.Text) }
+            else if (k == Markdown.NodeKind.Emphasis) { this.Wrap(n, "em") }
+            else if (k == Markdown.NodeKind.Strong) { this.Wrap(n, "strong") }
+            else if (k == Markdown.NodeKind.Strikethrough) { this.Wrap(n, "del") }
+            else if (k == Markdown.NodeKind.Link) {
+                var t = ""
+                if (n.Title != "") { t = " title=\"" + Markdown.Html.Escape(n.Title) + "\"" }
+                this.Out("<a href=\"" + Markdown.Html.Escape(n.Url) + "\"" + t + ">")
+                this.Inlines(n)
+                this.Out("</a>")
+            } else if (k == Markdown.NodeKind.Image) {
+                var title = ""
+                if (n.Title != "") { title = " title=\"" + Markdown.Html.Escape(n.Title) + "\"" }
+                this.Out("<img src=\"" + Markdown.Html.Escape(n.Url) + "\" alt=\"" + Markdown.Html.Escape(n.PlainText()) + "\"" + title + " />")
+            } else {
+                this.Block(n, false)
+            }
+        }
+
+        undefined Wrap(Markdown.Node n, string tag) {
+            this.Out("<" + tag + ">")
+            this.Inlines(n)
+            this.Out("</" + tag + ">")
+        }
+    }
+}

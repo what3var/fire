@@ -1,0 +1,210 @@
+// markdown (docs/packages/markdown.md): a parser of CommonMark with the extensions of GitHub (tables, task lists, strikethrough, extended autolinks)
+// to a tree of Markdown.Node (this file), the parser of the blocks (20_blocks.fire) and of the text inside them (30_inlines.fire), HTML of a tree
+// (40_html.fire, what the tests compare with the examples of the specification) and the control Markdown.MarkdownView (50_layout.fire, 60_view.fire),
+// which shows a document with the theme of `ui`.
+#import "ui"
+
+namespace Markdown {
+    // What a node is. Blocks: Document ... HtmlBlock; inlines (inside Paragraph, Heading, TableCell): Text ... Html.
+    enum NodeKind {
+        Document = 0, Paragraph = 1, Heading = 2, BlockQuote = 3, List = 4, ListItem = 5, CodeBlock = 6, ThematicBreak = 7, Table = 8, TableRow = 9,
+        TableCell = 10, HtmlBlock = 11,
+        Text = 20, Emphasis = 21, Strong = 22, Strikethrough = 23, Code = 24, Link = 25, Image = 26, SoftBreak = 27, HardBreak = 28, Html = 29
+    }
+
+    // The alignment of a column of a table (`:--`, `:-:`, `--:`).
+    enum Align { None = 0, Left = 1, Center = 2, Right = 3 }
+
+    // A node of the tree. The children belong to the node; Parent is a reference.
+    class Node {
+        Markdown.NodeKind Kind
+        // Text: the text; Code, CodeBlock, Html, HtmlBlock: the literal content (a code block ends with a line break)
+        string Text = ""
+        // CodeBlock: the first word of the info string of a fence (the language: "fire", "c", "json"), and the whole info string
+        string Language = ""
+        string Info = ""
+        // CodeBlock: true when it was fenced (``` or ~~~), false when indented
+        bool Fenced = false
+        // Link, Image: the destination and the title
+        string Url = ""
+        string Title = ""
+        // Heading: 1 to 6; setext headings are 1 (===) and 2 (---)
+        defined int Level = 0
+        // List: ordered (1. 2. or 1) 2)) or not (- * +), the first number, tight (no blank lines between the items: no paragraphs around their text)
+        bool Ordered = false
+        defined int Start = 1
+        bool Tight = true
+        // ListItem of a task list (GFM): -1 none, 0 "[ ]", 1 "[x]"
+        defined int Task = -1
+        // TableCell: the alignment of its column; TableRow: true for the row of the head
+        Markdown.Align Alignment = Markdown.Align.None
+        bool Header = false
+        // The lines in the source (from 0) where the block begins and ends (blocks only; inlines have the line of their block)
+        defined int Line = 0
+        defined int EndLine = 0
+        List<Markdown.Node> Children
+        Markdown.Node Parent
+
+        // ---- (the state of the parser while the block is open) ----
+        bool open = true
+        List<string> lines
+        string raw = ""
+        defined int fenceLength = 0
+        defined int fenceChar = 0
+        defined int fenceOffset = 0
+        defined int markerOffset = 0
+        defined int padding = 0
+        defined int bulletChar = 0
+        defined int delimiter = 0
+        bool lastLineBlank = false
+        List<Markdown.Align> aligns
+
+        construct(Markdown.NodeKind kind) {
+            this.Kind = kind
+            this.Children = new List<Markdown.Node>()
+        }
+
+        // Appends a new child of `kind` and gives it back (the node owns it).
+        Markdown.Node Add(Markdown.NodeKind kind) {
+            var n = new Markdown.Node(kind)
+            n.Parent = this
+            n.Line = this.Line
+            var kept = n
+            this.Children.Add(take n)
+            return kept
+        }
+
+        // Appends a text node.
+        Markdown.Node AddText(string text) {
+            var t = this.Add(Markdown.NodeKind.Text)
+            t.Text = text
+            return t
+        }
+
+        // Hands the child over to this node (out of its old parent).
+        undefined Adopt(Markdown.Node child) {
+            var old = child.Parent
+            if (old != undefined) {
+                var i = old.Children.IndexOf(child)
+                if (i >= 0) {
+                    var moved = old.Children.TakeAt(i)
+                    moved.Parent = this
+                    this.Children.Add(take moved)
+                    return
+                }
+            }
+            child.Parent = this
+            this.Children.Add(child)
+        }
+
+        // Puts a new node of `kind` right after this one in its parent and gives it back.
+        Markdown.Node InsertAfter(Markdown.NodeKind kind) {
+            var p = this.Parent
+            var n = new Markdown.Node(kind)
+            n.Parent = p
+            n.Line = this.Line
+            var kept = n
+            p.Children.Insert(p.Children.IndexOf(this) + 1, take n)
+            return kept
+        }
+
+        // Takes this node out of its parent (it is destroyed).
+        undefined Unlink() {
+            var p = this.Parent
+            if (p == undefined) { return }
+            var i = p.Children.IndexOf(this)
+            if (i >= 0) { p.Children.RemoveAt(i) }
+        }
+
+        defined int Count { get { return this.Children.Count } }
+        Markdown.Node First { get { if (this.Children.Count == 0) { return undefined } return this.Children[0] } }
+        Markdown.Node Last { get { if (this.Children.Count == 0) { return undefined } return this.Children[this.Children.Count - 1] } }
+
+        // The sibling after / before this one (undefined at the end).
+        Markdown.Node Next() {
+            var p = this.Parent
+            if (p == undefined) { return undefined }
+            var i = p.Children.IndexOf(this)
+            if (i < 0 || i + 1 >= p.Children.Count) { return undefined }
+            return p.Children[i + 1]
+        }
+
+        bool IsBlock() { return this.Kind!int < 20 }
+
+        // The text of the node and everything inside it, without marks (the alt text of an image, the name of a heading).
+        string PlainText() {
+            var sb = new StringBuilder()
+            this.CollectText(sb)
+            return sb.ToString()
+        }
+
+        undefined CollectText(StringBuilder sb) {
+            var k = this.Kind
+            if (k == Markdown.NodeKind.Text || k == Markdown.NodeKind.Code) { sb.Append(this.Text) }
+            else if (k == Markdown.NodeKind.SoftBreak || k == Markdown.NodeKind.HardBreak) { sb.Append(" ") }
+            else if (k == Markdown.NodeKind.CodeBlock) { sb.Append(this.Text) }
+            for (var i = 0; i < this.Children.Count; i = i + 1) { this.Children[i].CollectText(sb) }
+        }
+
+        // The anchor of a heading as GitHub makes it ("## Tables and lists" -> "tables-and-lists"): lower case, spaces to "-", punctuation dropped.
+        string Anchor() { return Markdown.Node.Slug(this.PlainText()) }
+
+        static string Slug(string text) {
+            var sb = new StringBuilder()
+            var t = text.Trim().ToLower()
+            for (var i = 0; i < t.Length; i = i + 1) {
+                var c = t[i]
+                if (c.IsLetterOrDigit() || c == '-' || c == '_') { sb.Append(c) }
+                else if (c == ' ') { sb.Append('-') }
+            }
+            return sb.ToString()
+        }
+
+        // The headings of the document in order (for a table of contents).
+        List<Markdown.Node> Headings() {
+            var list = new List<Markdown.Node>()
+            this.CollectHeadings(list)
+            return list
+        }
+
+        undefined CollectHeadings(List<Markdown.Node> list) {
+            if (this.Kind == Markdown.NodeKind.Heading) {
+                list.Add(this)
+                return
+            }
+            if (!this.IsBlock()) { return }
+            for (var i = 0; i < this.Children.Count; i = i + 1) { this.Children[i].CollectHeadings(list) }
+        }
+
+        // The tree as text, one node per line (for tests and debugging): "Heading 2", "  Text \"title\"", ...
+        string Dump() {
+            var sb = new StringBuilder()
+            this.DumpTo(sb, 0)
+            return sb.ToString()
+        }
+
+        undefined DumpTo(StringBuilder sb, defined int depth) {
+            for (var i = 0; i < depth; i = i + 1) { sb.Append("  ") }
+            sb.Append(Markdown.NodeKind.Name(this.Kind))
+            var k = this.Kind
+            if (k == Markdown.NodeKind.Heading) { sb.Append(" " + this.Level) }
+            if (k == Markdown.NodeKind.List) {
+                if (this.Ordered) { sb.Append(" ordered " + this.Start) } else { sb.Append(" bullet") }
+                if (this.Tight) { sb.Append(" tight") } else { sb.Append(" loose") }
+            }
+            if (k == Markdown.NodeKind.ListItem && this.Task >= 0) { sb.Append(" task " + this.Task) }
+            if (k == Markdown.NodeKind.CodeBlock && this.Language != "") { sb.Append(" " + this.Language) }
+            if (k == Markdown.NodeKind.TableCell && this.Alignment != Markdown.Align.None) { sb.Append(" " + Markdown.Align.Name(this.Alignment)) }
+            if (k == Markdown.NodeKind.TableRow && this.Header) { sb.Append(" header") }
+            if (k == Markdown.NodeKind.Link || k == Markdown.NodeKind.Image) {
+                sb.Append(" " + this.Url)
+                if (this.Title != "") { sb.Append(" \"" + this.Title + "\"") }
+            }
+            if (k == Markdown.NodeKind.Text || k == Markdown.NodeKind.Code || k == Markdown.NodeKind.CodeBlock || k == Markdown.NodeKind.Html || k == Markdown.NodeKind.HtmlBlock) {
+                sb.Append(" \"" + this.Text.Replace("\n", "\\n") + "\"")
+            }
+            sb.Append("\n")
+            for (var j = 0; j < this.Children.Count; j = j + 1) { this.Children[j].DumpTo(sb, depth + 1) }
+        }
+    }
+}
