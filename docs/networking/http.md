@@ -401,9 +401,9 @@ server.Run()
   the desktop, to the element with the focus: the arrows, Home/End and PageUp/PageDown move in a list or a tree, Enter activates a row or is the
   `OnEnter` of a TextBox (with the text typed so far), Escape, Delete, Space, F1-F12 and shortcuts (Ctrl, Alt, Cmd with a letter) go too. A text field keeps
   its own editing: from it only Enter, Escape and the shortcuts are sent, and Ctrl+A/C/V/X/Y/Z stay the browser's (a shortcut that is sent is not the
-  browser's: Ctrl+S does not save the page). `browser.Focus(element)` gives an element the focus from the server, `browser.OnKey(func (int key, int mod)
+  browser's: Ctrl+S does not save the page). `browser.Focus(element)` gives an element the focus from the server, `browser.OnKey(func (UI.Keys key, UI.KeyMods mod)
   => ...)` gets every key of the page first (true: taken), e.g. for shortcuts:
-  `this.browser.OnKey(func (int key, int mod) on this => { if (UI.Keyboard.Shortcut(mod) && key == 115) { this.Save(); return true }; return false })`.
+  `this.browser.OnKey(func (UI.Keys key, UI.KeyMods mod) on this => { if (UI.Keyboard.Shortcut(mod) && key == UI.Keys.S) { this.Save(); return true }; return false })`.
 * **Hover:** an element whose style or template has a trigger on `Hover` (`new UI.Trigger("Hover", true)`) is marked; the browser says when the pointer
   comes and goes (only for those), the server sets `Hover` and the trigger's values go out as a patch (a colour comes back when it ends).
 * **Context menus:** an element with a `contextMenu` (a list of `UI.MenuItem`) - or one inside it - gets its menu on a right click: the server sends the rows,

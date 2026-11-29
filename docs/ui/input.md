@@ -14,7 +14,7 @@ know which one the user has.
 
 An element keeps the arrows it needs itself: the text field Left/Right/Home/End, the list and the tree Up/Down (at the first and last row the list
 lets the key go, so the user can leave it), `RadioButtons` the arrows between their options, `Slider` and `Stepper` Left/Right (Up/Down move on), the `TextArea` all arrows and Page Up/Down. Own elements
-override `bool WantsKey(int key)`; Tab goes to an element only when `bool TakesTab()` says so (a `TextArea` with `AcceptsTab`) - Shift+Tab
+override `bool WantsKey(UI.Keys key)`; Tab goes to an element only when `bool TakesTab()` says so (a `TextArea` with `AcceptsTab`) - Shift+Tab
 moves the focus unless the element also says `bool TakesShiftTab()` (the code editor: one level of indentation back), Ctrl+Tab always does.
 `ui.SetFocus(element)` sets the focus from code; `ui.focusElement` is the focused one.
 
@@ -23,7 +23,7 @@ gets it as the pointer moves onto it - hover and focus are one and the same row,
 alike. Over nothing focusable the focus stays where it is; a key that moves the focus elsewhere takes the hover off the element under the pointer until
 the pointer moves again. Not while a button is held, during a drag, or over a menu or popup.
 
-**Keys before the elements:** `ui.onKeyPreview = func (int key, int mod) => { ... }` sees every key first; returning `true` uses it up. That is where
+**Keys before the elements:** `ui.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) => { ... }` sees every key first; returning `true` uses it up. That is where
 shortcuts go:
 
 ```fire
@@ -34,8 +34,8 @@ var win = new Window(fb, "Shortcuts")
 var ui = new UI.Root(fb, win)
 var status = new UI.Label("Press Ctrl+S", 16, 16)
 ui.Add(status)
-ui.onKeyPreview = func (int key, int mod) => {
-    if (UI.Keyboard.Shortcut(mod) && key == 115) {      // Ctrl+S (Cmd+S on the Mac); 115 = 's'
+ui.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) => {
+    if (UI.Keyboard.Shortcut(mod) && key == UI.Keys.S) {      // Ctrl+S (Cmd+S on the Mac)
         status.Text = "saved"
         return true
     }
@@ -44,14 +44,22 @@ ui.onKeyPreview = func (int key, int mod) => {
 ui.Run()
 ```
 
-`UI.Keys` names the key codes (`Enter()`, `Escape()`, `Tab()`, `Left()`, `Up()`, `Home()`, `PageDown()`, `Delete()`, `F4()`, letters `A()`, `C()`,
-`V()`, ...); letters and digits are their character code. `UI.Keyboard.Shift(mod)` and `UI.Keyboard.Shortcut(mod)` (Ctrl, or Cmd on the Mac) test the
-modifiers; `ui.modifiers` holds the keys held right now.
+**The key and its modifiers** are enums. `UI.Keys` names the keys: `Enter`, `Escape`, `Tab`, `Space`, `Backspace`, `Delete`, `Insert`, `Left`, `Right`,
+`Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`, `F1` to `F12`, the letters `A` to `Z` and the digits `D0` to `D9` (`None`: no key). The code of a key is
+the character it types without shift (a letter in lower case: `UI.Keys.A!int` is 97, `'a'`), for a key without one the scan code with bit 30 (the codes
+of SDL), the same on every display. A key that has no member (`;`, a key of the number block) still comes as a `UI.Keys` value - `print` shows its
+number; `key!int` gives the code (to compute with it), `n!UI.Keys` the key of a code, and `key == 59` compares with a number. `UI.KeyMods` is a flag
+enum of the modifier keys held with it - `LeftShift`, `RightShift`, `LeftCtrl`, `RightCtrl`, `LeftAlt`, `RightAlt`, `LeftGui`, `RightGui` (Cmd, the
+Windows key), `NumLock`, `CapsLock`, `AltGr`, `ScrollLock` (`None`: none) - and `UI.Keyboard` says what they mean: `Shift(mod)`, `Shortcut(mod)` (Ctrl,
+or Cmd on the Mac - the key of the short keys) and `Alt(mod)`; `mod.HasFlag(UI.KeyMods.LeftCtrl)` asks for one key. `ui.modifiers` holds the keys held
+right now. Only the root takes the display's numbers (`ui.Dispatch(e)` converts them with `e[1]!UI.Keys`, `e[3]!UI.KeyMods`); a key handed over from
+code is a `UI.Keys` value - a plain `int` there is an `ArgumentException` at run time (and a type checker warning).
 
 **Scancodes:** while a key event is handed out (an element's `KeyDown`, `onKeyPreview`), `ui.KeyScancode` is the scancode of the key - its place
 on the keyboard, the same whatever the layout (WASD stays WASD on an AZERTY keyboard; 0 when the event has none) - and `ui.KeyRepeated` says whether it
-repeats a held key. `KeyDown(Root root, int key, int mod)` of the elements keeps its parameters, so existing overrides stay as they are; they read
-`root.KeyScancode`. `ui.KeyDown(key, mod, scancode, repeated)` hands a key over from code (the last two are optional).
+repeats a held key; `KeyDown(Root root, UI.Keys key, UI.KeyMods mod)` of the elements reads them as `root.KeyScancode`.
+`ui.KeyDown(key, mod, scancode, repeated)` hands a key over from code (all but the key are optional: `ui.KeyDown(UI.Keys.Tab)`,
+`ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)`).
 
 **Input methods (IME):** an input method (Chinese, Japanese, Korean; dead keys on some systems) sends what it is composing before the finished text:
 the event `EventType.TextEditing` (`[5, text, cursor, length]`; `text` "" when the composition ended), which the root hands to the focused element as

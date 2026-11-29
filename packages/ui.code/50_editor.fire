@@ -58,7 +58,7 @@ namespace UI.Code {
         lambda OnCaret
         lambda<int> OnCompletion
         lambda<int, int, int> OnHover
-        lambda<int, int, bool> OnMarker
+        lambda<int, UI.Code.MarkerKind, bool> OnMarker
         lambda<int, bool> OnFold
         // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
         // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
@@ -1325,10 +1325,10 @@ namespace UI.Code {
         // ---- markers and diagnostics ----
 
         bool ToggleBreakpoint(defined int line) {
-            var enabled = this.markers.Toggle(line, UI.Code.Markers.Breakpoint())
+            var enabled = this.markers.Toggle(line, UI.Code.MarkerKind.Breakpoint)
             this.Invalidate()
             var callback = this.OnMarker
-            if (callback != undefined) { callback(line, UI.Code.Markers.Breakpoint(), enabled) }
+            if (callback != undefined) { callback(line, UI.Code.MarkerKind.Breakpoint, enabled) }
             return enabled
         }
         undefined SetDebugLine(defined int line) {
@@ -2286,9 +2286,9 @@ namespace UI.Code {
                 var mx = gx + this.markerW / 2
                 var bits = this.markers.At(line)
                 var radius = UI.M.Max(3, lh / 2 - 3)
-                if ((bits & UI.Code.Markers.Breakpoint()) != 0) { r.FillCircle(mx, cy, radius, pal.breakpoint) }
-                else if ((bits & UI.Code.Markers.BreakpointDisabled()) != 0) { r.DrawCircle(mx, cy, radius, pal.errorPen) }
-                if ((bits & UI.Code.Markers.Bookmark()) != 0) { r.FillRect(mx - radius, cy - radius, 2 * radius, 2 * radius, pal.info) }
+                if (bits.HasFlag(UI.Code.MarkerKind.Breakpoint)) { r.FillCircle(mx, cy, radius, pal.breakpoint) }
+                else if (bits.HasFlag(UI.Code.MarkerKind.BreakpointDisabled)) { r.DrawCircle(mx, cy, radius, pal.errorPen) }
+                if (bits.HasFlag(UI.Code.MarkerKind.Bookmark)) { r.FillRect(mx - radius, cy - radius, 2 * radius, 2 * radius, pal.info) }
                 if (line == this.DebugLine) {
                     // the arrow of the debugger
                     r.FillTriangle(gx + 2, cy - radius, gx + 2, cy + radius, gx + 2 + 2 * radius, cy, pal.debugArrow)

@@ -303,13 +303,13 @@ class FoldingTests {
         e.AddDiagnostic(3, 0, 3, 1, 1, "bad")
         e.SetCaret(0)
         e.InsertText("new\n", 0)
-        Testing.Assert.IsTrue(e.markers.Has(3, UI.Code.Markers.Breakpoint()))
-        Testing.Assert.IsFalse(e.markers.Has(2, UI.Code.Markers.Breakpoint()))
+        Testing.Assert.IsTrue(e.markers.Has(3, UI.Code.MarkerKind.Breakpoint))
+        Testing.Assert.IsFalse(e.markers.Has(2, UI.Code.MarkerKind.Breakpoint))
         Testing.Assert.AreEqual(1, e.diagnostics.Worst(4))
         Testing.Assert.AreEqual("bad", e.diagnostics.MessageAt(4, 0))
         // the line goes: the breakpoint moves onto the line where it was
         e.Replace(e.buffer.LineStart(2), 2, "")
-        Testing.Assert.IsTrue(e.markers.Has(2, UI.Code.Markers.Breakpoint()))
+        Testing.Assert.IsTrue(e.markers.Has(2, UI.Code.MarkerKind.Breakpoint))
     }
 }
 

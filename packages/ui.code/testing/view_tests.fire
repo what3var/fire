@@ -219,10 +219,10 @@ class MouseTests {
         // a click on the markers of line 3 sets a breakpoint, a second takes it away
         var y3 = e.RowY(3) + lh / 2
         View.Click(ui, e.ax + 4, y3)
-        Testing.Assert.IsTrue(e.markers.Has(3, UI.Code.Markers.Breakpoint()))
+        Testing.Assert.IsTrue(e.markers.Has(3, UI.Code.MarkerKind.Breakpoint))
         ui.cycles = ui.cycles + 100
         View.Click(ui, e.ax + 4, y3)
-        Testing.Assert.IsFalse(e.markers.Has(3, UI.Code.Markers.Breakpoint()))
+        Testing.Assert.IsFalse(e.markers.Has(3, UI.Code.MarkerKind.Breakpoint))
         // a click on the glyph of the region at line 6 folds it
         ui.cycles = ui.cycles + 100
         var fx = e.ax + 1 + e.markerW + e.numbersW + e.foldW / 2
@@ -264,7 +264,7 @@ class MouseTests {
         e.SetDebugLine(8)
         e.AddDiagnostic(14, 0, 14, 4, 1, "'prnt' is not known")
         e.AddDiagnostic(3, 8, 3, 13, 2, "never read")
-        e.markers.Set(12, UI.Code.Markers.Bookmark(), true)
+        e.markers.Set(12, UI.Code.MarkerKind.Bookmark, true)
         ui.Add(e)
         ui.SetFocus(e)
         e.Find("count", true)
