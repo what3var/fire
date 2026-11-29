@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "fire-bad",
+  "type": "library",
+  "import": "bad",
+  "files": ["bad.fire"],
+  "generators": [
+    { "files": ["*.fsm"], "class": "not a class" },
+    { "files": [], "class": "Bad.Empty" },
+    { "files": ["*.x"], "output": "picture", "class": "Bad.X", "extension": "f3d" },
+    { "files": ["*.FSM"], "class": "Bad.Twice", "options": { "deep": { "a": 1 } } }
+  ],
+  "spark": {
+    "api": "one",
+    "editors": [ { "id": "e", "class": "Bad.Editor", "files": [], "priority": "first" }, { "id": "e", "class": "Bad.Editor2", "files": ["*.b"] } ],
+    "commands": [ { "id": "c" } ],
+    "newFiles": [ { "title": "Missing", "template": "templates/missing.txt" } ],
+    "settings": [ { "id": "s", "type": "colour", "title": "S" }, { "id": "n", "type": "int", "default": 1.5, "title": "N" }, { "id": "ch", "type": "choice", "title": "C" } ],
+    "generators": [ { "files": ["*.z"], "class": "Bad.Z" } ]
+  }
+}

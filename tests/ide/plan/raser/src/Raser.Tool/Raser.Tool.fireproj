@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "Raser.Tool",
+  "type": "exe",
+  "entry": "main.fire",
+  "references": [
+    { "project": "../Raser.Core/Raser.Core.fireproj" },
+    { "project": "../Raser.World/Raser.World.fireproj" },
+    { "project": "../Raser.Sim/Raser.Sim.fireproj" },
+    { "package": "fire-json" }
+  ],
+  "buildActions": { "assets/**": "copy", "notes.txt": "ignore" },
+  "settings": { "version": "0.1.0", "subsystem": "console", "defines": ["TOOL"] }
+}

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "Raser",
+  "projects": [
+    "src/Raser.Core/Raser.Core.fireproj",
+    "src/Raser.World/Raser.World.fireproj",
+    "src/Raser.Sim/Raser.Sim.fireproj",
+    "src/Raser.Tool/Raser.Tool.fireproj",
+    "src/Raser.Game/Raser.Game.fireproj",
+    "src/Raser.Broken/Raser.Broken.fireproj"
+  ],
+  "startup": "Raser.Tool",
+  "settings": { "author": "tests", "license": "proprietary" }
+}

@@ -1,0 +1,7 @@
+#import "raser.core"
+namespace Geo {
+class World {
+    int size = 4
+    Geo.Coord Center() { return new Geo.Coord(2, 2) }
+}
+}

@@ -1,0 +1,63 @@
+title: forge plan --json: das Modell von Projekten und Solutions fuer spark (ein Sample, eine Solution wie ruhrpott-raser, Packages.firesln, ein Sample mit Markup, Fehler)
+env ROOT=$CASE/../../..
+# ein Sample allein (src/fire.Project/Samples): ein Projekt, seine Dateien, sein Programm
+forge plan --json $ROOT/src/fire.Project/Samples/Language/HelloWorld/HelloWorld.fireproj --relative
+contains "\"format\": 1"
+contains "\"workspace\": \"HelloWorld\""
+contains "\"solution\": null"
+contains "\"startup\": \"HelloWorld\""
+contains "\"path\": \"HelloWorld.fireproj\""
+contains "\"type\": \"exe\""
+contains "\"program\": \"bin/"
+contains "\"sample.json\""
+contains "\"builtin\": \"fxml\""
+contains "\"builtin\": \"model\""
+# ohne --relative: absolute Pfade
+forge plan --json $ROOT/src/fire.Project/Samples/Language/HelloWorld/HelloWorld.fireproj
+contains "/src/fire.Project/Samples/Language/HelloWorld/main.fire\""
+lacks "\"path\": \"HelloWorld.fireproj\""
+# ein Sample mit Markup: die Quelle nennt ihren Generator
+forge plan --json "$ROOT/src/fire.Project/Samples/Graphics and UI/FxmlBinding/FxmlBinding.fireproj" --relative
+contains "\"generator\": \"fxml\""
+# die Solution wie ruhrpott-raser: Startprojekt, Bauordnung, Bibliotheken mit Importnamen und Namespaces, Reihenfolge, Build-Aktionen, Inhalte, Tests, Fehler
+forge plan --json raser/Raser.firesln --relative
+save raser
+contains "\"workspace\": \"Raser\""
+contains "\"startup\": \"Raser.Tool\""
+contains "\"buildOrder\": [\n    \"Raser.Core\",\n    \"Raser.World\",\n    \"Raser.Sim\",\n    \"Raser.Tool\",\n    \"Raser.Game\",\n    \"Raser.Broken\"\n  ]"
+contains "\"import\": \"raser.core\""
+contains "\"namespace\": \"raser.sim\""
+contains "\"libraryOrder\": [\n          \"raser.core\",\n          \"raser.world\",\n          \"raser.sim\"\n        ]"
+contains "\"names\": [\n              \"raser.core\"\n            ]"
+contains "\"projectFile\": \"src/Raser.Sim/Raser.Sim.fireproj\""
+contains "\"assets/**\": \"copy\""
+contains "\"notes.txt\": \"ignore\""
+contains "\"target\": \"assets/map.txt\""
+contains "\"src/Raser.Sim/testing/sim_tests.fire\""
+contains "\"typeChecking\": \"strict\""
+contains "\"author\": \"tests\""
+contains "\"defines\": [\n"
+contains "\"package\": \"fire-json\""
+contains "\"generator\": \"fxml\""
+contains "\"packagePath\": \"src/Raser.Sim/bin/Raser.Sim-0.2.0.fpk\""
+contains "'Raser.Game' is a program, only a library can be referenced"
+contains "the referenced project '../Missing/Missing.fireproj' does not exist."
+# ein Projekt der Solution allein: dieselben Bibliotheken
+forge plan --json raser/src/Raser.Tool/Raser.Tool.fireproj --relative
+contains "\"startup\": \"Raser.Tool\""
+contains "\"libraryOrder\": [\n          \"raser.core\",\n          \"raser.world\",\n          \"raser.sim\"\n        ]"
+# was der Plan sagt, baut: die Solution laeuft, ihre Tests laufen
+forge run raser/Raser.firesln
+expect-text "steps 8\n"
+forge test raser/src/Raser.Sim/Raser.Sim.fireproj
+contains "1 passed"
+# die Solution der Standard-Packages: das neue Package generator ist dabei
+forge plan --json $ROOT/packages/Packages.firesln --relative
+contains "\"name\": \"fire-generator\""
+contains "\"import\": \"generator\""
+contains "\"standard\": true"
+# Fehler: keine Datei, kein Projekt
+forge! plan --json $CASE/nothing.fireproj
+err-contains "Cannot read"
+forge! plan raser/Raser.firesln
+err-contains "usage: forge plan --json"

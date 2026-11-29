@@ -1,0 +1,68 @@
+title: forge templates und forge new: die Vorlagen von templates/ aufgezaehlt, Projekte, Dateien und Solutions daraus gemacht und gebaut
+env ROOT=$CASE/../../..
+env HOME=$OUT/home
+# die Liste: Code und Projekte, die von fire (templates/ des Repositorys) und die der installierten Packages
+forge templates
+contains "Fire Class"
+contains "FXML Window"
+contains "Terminal"
+contains "Native Library (C)"
+forge templates --json --no-user
+contains "\"title\": \"Fire Class\""
+contains "\"id\": \"Code/Fire Class\""
+contains "\"id\": \"Project/Library\""
+contains "\"defaultName\": \"MainWindow\""
+contains "\"extension\": \".fxml\""
+contains "\"empty\": true"
+contains "name$.fireproj\""
+contains "\"source\": \"Local\""
+contains "/templates\""
+# eigene Vorlagen des Benutzers (~/spark/templates) zaehlen mit
+# (the placeholders written as __name__: a step reads $name as a variable)
+sh mkdir -p "$OUT/home/spark/templates/Code/My Note" && printf '# __name__ of __project__\n' > "$OUT/home/spark/templates/Code/My Note/__name__.md"
+forge templates --json
+contains "\"title\": \"My Note\""
+contains "\"extension\": \".md\""
+forge templates --json --no-user
+lacks "My Note"
+# ein Programm aus der Vorlage Terminal: gebaut und ausgefuehrt
+forge new Terminal $OUT --name Hello
+contains "/Hello/Hello.fireproj"
+contains "/Hello/main.fire"
+forge run $OUT/Hello/Hello.fireproj
+expect-text "Hello, World!\n"
+# eine Klasse in das Projekt (Code-Vorlage): der Name als Klasse, das Projekt aus dem Ordner
+forge new "Fire Class" $OUT/Hello --name greeter-two --json
+contains "\"template\": \"Fire Class\""
+contains "/Hello/greeter-two.fire\""
+sh cat $OUT/Hello/greeter-two.fire
+contains "class Greeter_two {"
+forge new "My Note" $OUT/Hello --name todo
+sh cat $OUT/Hello/todo.md
+expect-text "# todo of Hello\n"
+# eine Solution mit einer Bibliothek (die Vorlage Library hat Tests): gebaut, gepackt und getestet
+forge new Library $OUT --name my-lib --solution --json
+contains "\"solution\": \""
+contains "/my-lib.firesln\""
+contains "/my-lib/testing/my_lib_tests.fire\""
+sh cat $OUT/my-lib.firesln
+contains "\"my-lib/my-lib.fireproj\""
+forge build $OUT/my-lib/my-lib.fireproj
+contains "my-lib-1.0.0.fpk (package, import \"my_lib\")"
+forge test $OUT/my-lib.firesln
+contains "1 passed"
+# die leere Solution; eine native Bibliothek in C (nur die Dateien, gebaut wird sie in der Suite linkage)
+forge new Empty $OUT --name Nothing --solution
+sh cat $OUT/Nothing.firesln
+contains "\"projects\": []"
+forge new "Native Library (C)" $OUT --name cmath
+contains "/cmath/native/cmath.h"
+# Fehler: was es schon gibt, eine leere Vorlage ohne Solution, ein Name, der kein Dateiname ist, eine unbekannte Vorlage
+forge! new Terminal $OUT --name Hello
+err-contains "exists already."
+forge! new Empty $OUT --name Nothing2
+err-contains "The empty template has no project."
+forge! new Terminal $OUT --name "a/b"
+err-contains "has characters that a file or folder name cannot have."
+forge! new "No Such Template" $OUT
+err-contains "There is no template 'No Such Template'"

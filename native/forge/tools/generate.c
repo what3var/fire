@@ -51,6 +51,7 @@ static const char* gxStorePath;
 static int gxDepth;                   /* > 0: a generator is being compiled - the generators of packages are off (its own files are plain fire) */
 static FcDict* gxPrograms;            /* key -> GxProgram* */
 static int gxRuns;                    /* (a name for each run's folder) */
+static bool gxQuiet;                  /* the warnings of generators are not written to stderr (serve: its stderr stays empty) */
 
 static void gxInit(void) {
     if (gxReady) return;
@@ -727,6 +728,19 @@ static void gxParseOutput(FcCtx* c, const char* mark, const GxProc* p, GxResult*
     }
     r->ok = !failed && r->data != NULL;
 }
+/* the diagnostics by line and column (stable: as the generator reported them otherwise) */
+static void gxSortDiags(GxResult* r) {
+    int i, k;
+    for (i = 1; i < r->diags->count; i++) {
+        GxDiag* x = (GxDiag*)r->diags->items[i];
+        for (k = i; k > 0; k--) {
+            const GxDiag* y = (const GxDiag*)r->diags->items[k - 1];
+            if (y->line < x->line || (y->line == x->line && y->column <= x->column)) break;
+            r->diags->items[k] = r->diags->items[k - 1];
+        }
+        r->diags->items[k] = x;
+    }
+}
 /* runs the generator of a declaration for a file (its bytes): from the cache of results, else in the VM. Never throws. (Under gxMu.) */
 static void gxExecute(FcCtx* c, const GxDecl* d, const char* path, const uint8_t* input, size_t n, GxResult* r) {
     GxProgram* p;
@@ -773,6 +787,7 @@ static void gxExecute(FcCtx* c, const GxDecl* d, const char* path, const uint8_t
         gxSpawn(vm, "program.fbc", run, gxTimeout(), &proc);
         nbDeleteTree(c, run);
         gxParseOutput(c, mark, &proc, r);
+        gxSortDiags(r);
         if (!proc.timedOut && proc.started) gxResultWrite(c, resultFile, r);
         fcBufFree(&proc.out);
         fcBufFree(&proc.err);
@@ -802,6 +817,14 @@ static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* 
         const char* m = x->column > 0 ? fcFmt(c, "%s (column %d)", x->message, x->column) : x->message;
         if (streq0(x->severity, "error")) fcListAdd(c, errors, fmDiag(c, x->line, m));
         else if (c->collecting && streq0(x->severity, "warning")) fcCollect(c, fcDiagNew(c, x->line, m, FC_SEV_WARNING, "GEN", pjFull(c, path, "."), x->column));
+        else if (!gxQuiet && streq0(x->severity, "warning")) {
+            /* (a context that collects no warnings - the plan of a project reads its sources: the warning goes to the error output at once) */
+            FcBuf b = {0};
+            fcBufStr(&b, "");
+            fcDiagLogLine(&b, fcDiagNew(c, x->line, m, FC_SEV_WARNING, "GEN", pjFull(c, path, "."), x->column));
+            fputs(b.p, stderr);
+            fcBufFree(&b);
+        }
     }
     if (!r.ok && errors->count == 0) fcListAdd(c, errors, fmDiag(c, 0, fcFmt(c, "the generator %s made nothing", d->className)));
     if (errors->count > 0) fmThrow(c, errors);

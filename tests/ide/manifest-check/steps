@@ -1,0 +1,52 @@
+title: Die neuen Teile der Beschreibung eines Packages (generators, spark): ember und forge lesen und pruefen sie mit denselben Regeln und Meldungen
+env ROOT=$CASE/../../..
+sh cp -r $CASE/. $OUT/
+# ember forge: eine Beschreibung mit Fehlern in generators und spark
+cd $OUT/bad
+forge! run $ROOT/tools/ember/ember.fireproj -- forge package.json -o $OUT/bad-out
+err-contains "generators[0]: 'class' must name the class of the generator ('Fsm.Generator')."
+err-contains "generators[1]: 'files' needs at least one pattern ('*.fsm')."
+err-contains "generators[2]: 'output' is 'picture' (source or resource)."
+err-contains "generators[2]: 'extension' starts with a dot ('.f3d')."
+err-contains "generators[3]: the option 'deep' is a text, a number or true/false."
+err-contains "generators: the import 'other' of 'Bad.Y' is not one of the package."
+err-contains "spark.api is 'one' (a main version: \"1\")."
+err-contains "spark.editors[0]: 'files' needs at least one pattern ('*.png')."
+err-contains "spark.editors[0]: 'priority' is 'first' (default or option)."
+err-contains "spark.editors[1]: the id 'e' is used twice."
+err-contains "spark.commands[0]: 'title' is missing."
+err-contains "spark.newFiles[0]: the template 'templates/missing.txt' does not exist."
+err-contains "spark.settings[0]: 'type' is 'colour' (bool, int, float, string or choice)."
+err-contains "spark.settings[1]: 'default' is no int."
+err-contains "spark.settings[2]: a choice needs 'choices'."
+err-contains "spark.generators is not read: declare the generators at the top level ('generators'), forge runs them."
+# forge: dieselben Meldungen fuer das Projekt (die Probleme des Projekts im Plan, der Build scheitert daran)
+forge plan --json bad.fireproj --relative
+contains "generators[0]: 'class' must name the class of the generator ('Fsm.Generator')."
+contains "generators[2]: 'output' is 'picture' (source or resource)."
+contains "generators[3]: the option 'deep' is a text, a number or true/false."
+contains "spark.api is 'one' (a main version: \\\"1\\\")."
+contains "spark.editors[1]: the id 'e' is used twice."
+contains "spark.newFiles[0]: the template 'templates/missing.txt' does not exist."
+contains "spark.settings[1]: 'default' is no int."
+contains "spark.generators is not read"
+forge! build bad.fireproj
+err-contains "generators[1]: 'files' needs at least one pattern ('*.fsm')."
+# eine richtige Beschreibung: ember baut das Package, generators und spark bleiben darin wie geschrieben
+cd $OUT/good
+forge run $ROOT/tools/ember/ember.fireproj -- forge package.json -o $OUT/good-out
+contains "fire-good-1.2.0.fpk"
+forge fpk $OUT/good-out/fire-good-1.2.0.fpk
+contains "templates/new.good"
+sh unzip -p $OUT/good-out/fire-good-1.2.0.fpk package.json
+contains "\"class\": \"Good.Generator\""
+contains "\"level\": 2,"
+contains "\"strict\": true,"
+contains "\"keys\": \"Ctrl+Alt+G\""
+contains "\"choices\": [\n          \"a\",\n          \"b\"\n        ]"
+# forge liest das Package: die Tabelle der Generatoren eines Stores mit ihm
+sh mkdir -p $OUT/store/fire-good && cd $OUT/store/fire-good && unzip -q $OUT/good-out/fire-good-1.2.0.fpk
+env FIRE_PACKAGES=$OUT/store
+forge generators --json
+contains "\"class\": \"Good.Generator\""
+contains "\"options\": {\n      \"level\": 2,\n      \"strict\": true,\n      \"prefix\": \"G\"\n    }"

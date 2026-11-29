@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "fire-good",
+  "version": "1.2.0",
+  "imports": [ { "name": "good", "prelude": "good.fire" } ],
+  "generators": [ { "files": ["*.good"], "output": "source", "class": "Good.Generator", "options": { "level": 2, "strict": true, "prefix": "G" } } ],
+  "spark": {
+    "api": "1",
+    "editors": [ { "id": "good", "class": "Good.EditorFactory", "files": ["*.good"], "priority": "default", "title": "Good Editor" } ],
+    "commands": [ { "id": "good.check", "title": "Check", "menu": "Tools", "keys": "Ctrl+Alt+G", "when": "editor == good" } ],
+    "newFiles": [ { "title": "Good file", "template": "templates/new.good", "folderMenu": true } ],
+    "settings": [ { "id": "good.level", "type": "int", "default": 2, "title": "Level", "page": "Editors/Good" },
+                  { "id": "good.mode", "type": "choice", "choices": ["a", "b"], "default": "a", "title": "Mode" } ]
+  }
+}

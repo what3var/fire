@@ -1,0 +1,21 @@
+title: forge serve - checkProject: die Diagnosen aller Dateien eines Projekts in einer Anfrage (offene Dokumente als Overlay, die Dateien der Generatoren von ihrem Generator), eine Solution, ein Projekt per key
+env FIRE_GENERATOR_CACHE=$OUT/gcache
+sh cp -r $CASE/../fsm $OUT/fsm && cp -r $CASE/../generator-build/app $OUT/app && cp -r $CASE/../plan/raser $OUT/raser
+sh printf 'print(missingName)\n' > $OUT/app/bad.fire && printf 'state Red -> Green\nstate Green -> Red\nnote two are enough\n' > $OUT/app/lights.fsm
+# 1: das Projekt aus seiner Datei - bad.fire hat einen Fehler, main.fire keinen, lights.fsm die Warnung ihres Generators
+# 2: dasselbe mit einem offenen Dokument, das den Fehler behebt (Overlay), und einem, das einen macht
+# 3: die Solution wie ruhrpott-raser mit name; 4: ein Projekt, das der Client mit `project` geschickt hat (key)
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":5000}}' '{"id":2,"method":"checkProject","params":{"project":"$OUT/app/app.fireproj"}}' '{"method":"open","params":{"path":"$OUT/app/bad.fire","version":7,"text":"print(1)\n"}}' '{"method":"open","params":{"path":"$OUT/app/main.fire","version":3,"text":"var m = new LightsMachine()\nprint(m.State)\nprint(alsoMissing)\n"}}' '{"id":3,"method":"checkProject","params":{"project":"$OUT/app/app.fireproj"}}' '{"id":4,"method":"checkProject","params":{"project":"$OUT/raser/Raser.firesln","name":"Raser.Game"}}' '{"id":5,"method":"checkProject","params":{"project":"$OUT/raser/Raser.firesln","name":"Raser.Broken"}}' '{"method":"project","params":{"key":"k1","files":[{"path":"$OUT/app/x.fire","text":"print(y)\n"}]}}' '{"id":6,"method":"checkProject","params":{"key":"k1"}}' '{"id":7,"method":"checkProject","params":{"key":"nope"}}' '{"id":8,"method":"checkProject","params":{}}' '{"id":9,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in 2> $OUT/serve.err
+save serve
+contains "{\"id\":2,\"result\":{\"project\":\"app\",\"errors\":[],\"files\":[{\"path\":\"$OUT/app/bad.fire\",\"items\":[{\"line\":1,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'missingName'\",\"file\":null}]},{\"path\":\"$OUT/app/lights.fsm\",\"items\":[{\"line\":3,\"column\":0,\"severity\":\"warning\",\"code\":\"GEN\",\"message\":\"two are enough\",\"file\":\"$OUT/app/lights.fsm\"}]},{\"path\":\"$OUT/app/main.fire\",\"items\":[]}],\"ms\":"
+contains "{\"id\":3,\"result\":{\"project\":\"app\",\"errors\":[],\"files\":[{\"path\":\"$OUT/app/bad.fire\",\"version\":7,\"items\":[]}"
+contains "{\"path\":\"$OUT/app/main.fire\",\"version\":3,\"items\":[{\"line\":3,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'alsoMissing'\",\"file\":null}]}"
+contains "{\"id\":4,\"result\":{\"project\":\"Raser.Game\",\"errors\":[],\"files\":[{\"path\":\"$OUT/raser/src/Raser.Game/game.fire\",\"items\":[]}]"
+contains "{\"id\":5,\"result\":{\"project\":\"Raser.Broken\",\"errors\":[\"Raser.Broken: 'Raser.Game' is a program, only a library can be referenced"
+contains "{\"id\":6,\"result\":{\"project\":\"k1\",\"errors\":[],\"files\":[{\"path\":\"$OUT/app/x.fire\",\"items\":[{\"line\":1,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'y'\",\"file\":null}]}]"
+contains "{\"id\":7,\"error\":{\"code\":\"internal\",\"message\":\"project\"}}"
+contains "{\"id\":8,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":9,\"result\":null}"
+# stderr bleibt leer (auch die Warnungen der Generatoren gehen nur ueber das Protokoll)
+sh test ! -s $OUT/serve.err
