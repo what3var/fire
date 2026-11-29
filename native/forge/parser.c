@@ -854,6 +854,7 @@ static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
         FindNamespaces(c, &m->tokenLists[i], &c->declaredNamespaces);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_PARSE && m->sources[i]->name && !c->err.file) c->err.file = m->sources[i]->name;
+        if ((c->err.kind == FC_ERR_PARSE || c->err.kind == FC_ERR_LEX) && c->err.source < 0) c->err.source = i;   /* (its line: fcLineOrigin) */
         fcRethrow(c);
     } FC_END_TRY;
 }
@@ -864,8 +865,23 @@ static void fcMultiParse(FcCtx* c, FcMultiState* m, int i) {
         for (k = 0; k < stmts->count; k++) if (((FcStmt*)stmts->items[k])->kind != SK_UnitDeclStmt) fcListAdd(c, m->combined, stmts->items[k]);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_PARSE && m->sources[i]->name && !c->err.file) c->err.file = m->sources[i]->name;
+        if ((c->err.kind == FC_ERR_PARSE || c->err.kind == FC_ERR_LEX) && c->err.source < 0) c->err.source = i;
         fcRethrow(c);
     } FC_END_TRY;
+}
+
+/* the line maps of the sources for what reports a line (fcLineOrigin): the files included into each as sources after the program's */
+static void fcRegisterLineMaps(FcCtx* c, FcProcessed** sources, int count) {
+    int i, k;
+    c->lineSources = sources;
+    c->lineSourceTotal = c->lineSourceCount = count;
+    c->lineIncluded = fcListNew(c);
+    for (i = 0; i < count; i++) {
+        FcLineMap* lm = sources[i] ? sources[i]->lines : NULL;
+        if (!lm) continue;
+        lm->firstIncluded = c->lineIncluded->count;
+        for (k = 0; k < lm->files->count; k++) { ((FcIncludedFile*)lm->files->items[k])->includer = i; fcListAdd(c, c->lineIncluded, lm->files->items[k]); }
+    }
 }
 
 FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
@@ -873,6 +889,7 @@ FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     FcList* converters;
     bool argumentException = false;
     int i;
+    fcRegisterLineMaps(c, sources, count);
     m.sources = sources;
     m.count = count;
     m.tokenLists = (FcTokens*)fcAlloc(c, sizeof(FcTokens) * (size_t)count);
@@ -1059,7 +1076,7 @@ static bool TryParseWarn(FcParser* p) {
         FcDeclaredWarning* dw = (FcDeclaredWarning*)fcAlloc(p->ctx, sizeof *dw);
         dw->cls = PlainName(p, className); dw->target = FC_WARN_CLASS; dw->id = (int)number; dw->text = warning; dw->line = keyword->line; dw->file = p->fileName;
         fcDeclare(p->ctx, dw);
-    } else fcWarn(p->ctx, (int)number, warning, keyword->line, p->fileName);
+    } else fcWarnAt(p->ctx, (int)number, warning, p->sourceIndex, keyword->line, p->fileName);
     return true;
 }
 
@@ -2993,7 +3010,7 @@ static FcList* ParseClassMember(FcParser* p) {
     for (i = 0; i < mine->count; i++) {
         FcMemberWarning* w = (FcMemberWarning*)mine->items[i];
         const char* plain;
-        if (!className) { fcWarn(p->ctx, w->id, w->text, w->line, p->fileName); continue; }
+        if (!className) { fcWarnAt(p->ctx, w->id, w->text, p->sourceIndex, w->line, p->fileName); continue; }
         plain = PlainName(p, className);
         for (k = 0; k < result->count; k++) {
             FcStmt* member = (FcStmt*)result->items[k];

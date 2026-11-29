@@ -186,6 +186,18 @@ void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file) {
     fcCollect(c, fcDiagNew(c, line, message, FC_SEV_WARNING, fcFmt(c, "W%d", id), file, 0));
 }
 
+/* a diagnostic at line `line` of source `source` (the text after the preprocessor): the line of its file, an included file's path (preprocessor.c) */
+static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const char** file);
+static FcDiagnostic* fcDiagAt(FcCtx* c, int source, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
+    const char* included;
+    int at = fcLineOrigin(c, source, line, NULL, &included);
+    return fcDiagNew(c, at, message, severity, code, included ? included : file, column);
+}
+static void fcWarnAt(FcCtx* c, int id, const char* message, int source, int line, const char* file) {
+    if (!c->collecting) return;
+    fcCollect(c, fcDiagAt(c, source, line, message, FC_SEV_WARNING, fcFmt(c, "W%d", id), file, 0));
+}
+
 void fcDeclare(FcCtx* c, FcDeclaredWarning* w) {
     if (c->collecting) fcListAdd(c, c->declared, w);
 }
@@ -195,10 +207,10 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
     FcList* r = fcListNew(c);
     switch (e->kind) {
         case FC_ERR_PARSE:
-            fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PARSER, e->message), e->file ? e->file : file, e->column));
+            fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PARSER, e->message), e->file ? e->file : file, e->column));
             break;
         case FC_ERR_LEX:
-            fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_LEXER, e->message), file, e->column));
+            fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_LEXER, e->message), file, e->column));
             break;
         case FC_ERR_PRE: {
             /* the line: the first `(line n)` of the message, 1 without one */
@@ -222,9 +234,9 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
             int i;
             if (e->list) for (i = 0; i < e->list->count; i++) {
                 const FcError* x = (const FcError*)e->list->items[i];
-                fcListAdd(c, r, fcDiagNew(c, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, x->message), file, 0));
+                fcListAdd(c, r, fcDiagAt(c, x->source, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, x->message), file, 0));
             }
-            else fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, e->message), file, 0));
+            else fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, e->message), file, 0));
             break;
         }
         case FC_ERR_TYPECHECK: {
@@ -247,9 +259,9 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
             int i;
             if (e->list) for (i = 0; i < e->list->count; i++) {
                 const FcError* x = (const FcError*)e->list->items[i];
-                fcListAdd(c, r, fcDiagNew(c, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, x->message), file, 0));
+                fcListAdd(c, r, fcDiagAt(c, x->source, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, x->message), file, 0));
             }
-            else fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, e->message), file, 0));
+            else fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, e->message), file, 0));
             break;
         }
         default:

@@ -17,7 +17,7 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 
 | Datei | C# (commit 1c549476) | Inhalt |
 |---|---|---|
-| `serve.c` | - | das Protokoll: Leser, Hauptfaden, Analysefaden; Dokumente, Projekte, Texte mit Zählern |
+| `serve.c` | - | das Protokoll: Leser, Hauptfaden, Analysefaden, Prüffaden; Dokumente, Projekte, Texte mit Zählern |
 | `serve_index.c` | `ScriptSymbolIndex.cs` | der Index aus den Token (Klassen, Mitglieder, Enums, Namespaces, `#using`, `#include`), Preludes, Importe, die anderen Dateien |
 | `serve_types.c` | `ScriptSymbolIndex.Types.cs`, `BuiltinMembers.cs` | der Typ eines Ausdrucks (Ketten, `var`, Lambdas, Rückgaben, Felder) |
 | `serve_complete.c` | `CompletionEngine.cs` | die Vorschläge, Sichtbarkeit und Reihenfolge |
@@ -38,9 +38,18 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | Mitteilung (Client -> Server) | `{"method":"change","params":{...}}` (ohne `id`) | keine |
 | Mitteilung (Server -> Client) | `{"method":"diagnostics","params":{...}}`, `{"method":"resync",...}` | keine |
 
-* Drei Fäden: der **Leser** (stdin -> Warteschlange; ein `cancel` markiert eine noch wartende Anfrage), der **Hauptfaden** (Dokumente,
-  Projekte, alle Antworten - in der Reihenfolge der Nachrichten), der **Analysefaden** (die Diagnosen, eine Analyse zur Zeit). Eine Änderung
-  vor einer Anfrage ist also immer angewandt, wenn die Anfrage beantwortet wird; keine Anfrage wartet auf eine Analyse im Hintergrund.
+* Vier Fäden: der **Leser** (stdin -> Warteschlange; ein `cancel` markiert eine noch wartende Anfrage), der **Hauptfaden** (Dokumente,
+  Projekte, die Antworten - in der Reihenfolge der Nachrichten), der **Analysefaden** (die Diagnosen, eine Analyse zur Zeit), der **Prüffaden**
+  (`checkProject`, eine Prüfung zur Zeit, in der Reihenfolge der Anfragen). Eine Änderung vor einer Anfrage ist also immer angewandt, wenn die
+  Anfrage beantwortet wird; keine Anfrage wartet auf eine Analyse im Hintergrund.
+* **`checkProject` auf dem Prüffaden**: der Hauptfaden prüft die Parameter (`params`, unbekannter `key`: sofort beantwortet), nimmt eine Kopie des
+  Projekts des Clients (`key`) und den Stand der offenen Dokumente (Text, Version, Ordner) und stellt die Prüfung in die Schlange des Prüffadens - dann
+  die nächste Nachricht. Die Prüfung sieht genau die Änderungen **vor** ihrer Anfrage (eine danach zählt erst für die nächste Prüfung), und
+  `completion`, `hover`, `signature`, `definition`, ... an offenen Dokumenten werden beantwortet, während sie läuft. Ihre Antwort kommt darum
+  **nach** denen späterer Anfragen, wenn die Prüfung dauert; jede Anfrage bekommt genau eine Antwort (die Antwort, `cancelled` oder einen Fehler).
+  Zwei `checkProject` laufen nacheinander. **`shutdown`** antwortet erst, wenn jede Prüfung einer früheren Anfrage beantwortet ist (nach `shutdown`
+  kommt also keine Antwort mehr, `exit` danach verliert keine). Der Prüffaden hat seinen eigenen Index der Preludes und Importe; `invalidate` lässt ihn
+  (und den Analysefaden) die Importe vor der nächsten Prüfung vergessen.
 * Fehlercodes: `parse` (keine JSON-Zeile), `method` (unbekannte Methode; nach `shutdown` alles außer `exit`), `params` (Feld fehlt), `document`
   (Dokument nicht offen), `cancelled` (`cancel` kam, bevor die Anfrage dran war), `internal` (Ausnahme im Server - die Anfrage scheitert, der
   Server läuft weiter).
@@ -59,7 +68,7 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | `shutdown` | Anfrage | - | `null` |
 | `exit` | Mitteilung | - | der Server endet (Code 0 nach `shutdown`, sonst 1); EOF auf stdin ebenso |
 | `invalidate` | Mitteilung | - | die installierten Pakete haben sich geändert: die Indizes der Preludes, die Importe und die gemerkten Analysen werden verworfen (`ForgetImports`, `LiveDiagnostics.Invalidate`), alle offenen Dokumente neu geprüft |
-| `cancel` | Mitteilung | `id` | eine noch wartende Anfrage wird mit `cancelled` beantwortet; eine laufende Analyse läuft zu Ende (siehe Diagnosen) |
+| `cancel` | Mitteilung | `id` | eine noch wartende Anfrage wird mit `cancelled` beantwortet; eine laufende Analyse läuft zu Ende (siehe Diagnosen); ein `checkProject`, das in der Schlange des Prüffadens wartet oder läuft, endet am nächsten **sicheren Punkt** (vor seinem Plan, zwischen zwei Dateien) mit `cancelled` - eine Datei, deren Analyse schon läuft, wird noch fertig, ihr Ergebnis verworfen |
 
 `capabilities`: `diagnostics`, `completion`, `hover`, `signature`, `definition`, `references`, `symbols`, `folding`, `inactive`, `preludeSource`, `tests`,
 `checkProject`, `generate` (F0, 29.11.2026), und `markupCompletion` nur, wenn forge-c das Markup-Schema enthält. Was fehlt, kann der Client nicht (seit M3 hat spark keinen eigenen Weg mehr).
@@ -150,14 +159,21 @@ Datei (`LiveDiagnostics.AnalyzeProjectFiles`). Mit `project` rechnet der Server 
 die Dateien mit den Testdateien, die Bibliotheken, `typeChecking`, der eigene Import einer Bibliothek, die Natives aus der Projektdatei); mit `key` nimmt
 er ein Projekt, das der Client geschickt hat. Für jede Datei des Projekts: eine Datei, aus der ein Generator Quelltext macht (`.fxml`, `.biscuit`,
 `.fdata`, die eines Generators eines Packages), wird von ihrem Generator geprüft - seine Diagnosen mit `file` (die Datei); jede andere wird wie mit
-`diagnose` analysiert, im Kontext des Projekts, die offenen Dokumente als Overlay (`version` steht dabei, wenn die Datei offen ist). `errors`: die
-Fehler des Plans (eine Referenz auf ein Programm, ein fehlendes Projekt, ...). Die Antwort kommt auf dem Hauptfaden, nach allen Dateien; geplante Analysen
-bleiben geplant. Eine Quelle, an der ihr Generator scheitert, steht mit ihrem vollen Pfad und den Diagnosen des Generators (Zeile, Spalte) in `files`,
+`diagnose` analysiert, im Kontext des Projekts, die offenen Dokumente als Overlay - wie sie bei der Anfrage waren (`version` steht dabei, wenn die
+Datei da offen war). `errors`: die Fehler des Plans (eine Referenz auf ein Programm, ein fehlendes Projekt, ...). Die Prüfung läuft auf dem **Prüffaden**
+(siehe Transport), die Antwort kommt nach allen Dateien; geplante Analysen bleiben geplant. Geprüft von tests/ide/serve-check-busy (ein Projekt aus 250
+Dateien: `completion`, `hover`, `signature` kommen vor der Antwort der Prüfung, eine Änderung danach zählt nicht, `cancel` einer wartenden und einer
+laufenden Prüfung, `shutdown` zuletzt). Eine Quelle, an der ihr Generator scheitert, steht mit ihrem vollen Pfad und den Diagnosen des Generators (Zeile, Spalte) in `files`,
 nicht unter `errors`. Unbekannter `key`: der Fehler `internal` mit der Meldung `project`; weder `project` noch `key`: `params`.
 
 **Generatoren von Packages** ([GENERATORS.md](GENERATORS.md)) kennt die Analyse wie der Build: die der installierten Packages (nach `invalidate` neu
 gelesen) und die der Bibliotheken eines `project` (ihr `projectFile`) und eines `checkProject` - ein `#include "x.fsm"` eines Dokuments wird erzeugt,
 ein Fehler der Eingabe ist eine Diagnose mit `file` der Eingabe und ihrer Zeile. Warnungen der Generatoren gehen nicht auf stderr.
+
+**Zeilen nach `#include`**: die Diagnosen (`diagnostics`, `diagnose`, `checkProject`) nennen die Zeile der Datei, nicht die des Textes nach dem
+Präprozessor - eine Zeile nach einem `#include` zählt die eingefügten nicht, ein Fehler in einer eingefügten `.fire` steht mit `file` (ihr voller Pfad)
+und ihrer Zeile da, der Code eines erzeugten Skripts auf der Zeile des `#include` ([FORGE_C.md](FORGE_C.md#zeilen-nach-include)). Hover, Definition,
+Referenzen arbeiten ohnehin auf den Texten selbst.
 
 Was angeboten wird und in welcher Reihenfolge, ist das von spark (die Regeln im Kopf von `serve_complete.c`): nur was der Code am Cursor
 benutzen darf (`private` in der Klasse selbst, `protected` auch in Ableitungen), statische Mitglieder nur an der Klasse, Instanzmitglieder nur an

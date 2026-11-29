@@ -42,11 +42,17 @@ contains "/solo/lamp.fsm"
 sh printf '#include "lamp.fsm"\nvar l = new LampMachine()\nl.Next()\nprint(l.State)\n' > $OUT/solo/lamp.fire
 forge run lamp.fire
 expect-text "On\n"
-# serve: die Analyse kennt den Generator (ein #include der .fsm; die Zeilen danach zaehlen die eingefuegten mit, wie bei jedem #include), die Fehler der Eingabe haben ihre Datei; generate
+# die Zeilen nach dem #include: die Diagnose und die Zeile im Stack-Trace sind die der Datei (die erzeugten Zeilen zaehlen nicht)
+sh printf '#include "lamp.fsm"\nvar l = new LampMachine()\nprint(nothing)\n' > $OUT/solo/lamp-bad.fire && printf '#include "lamp.fsm"\nvar l = new LampMachine()\n\nthrow new Exception("late")\n' > $OUT/solo/lamp-throw.fire
+forge! run lamp-bad.fire
+err-contains "Unknown identifier 'nothing' (line 3)"
+forge! run lamp-throw.fire
+contains "at <main> (lamp-throw.fire:4)"
+# serve: die Analyse kennt den Generator (ein #include der .fsm; die Zeilen danach sind die des Dokuments - die eingefuegten zaehlen nicht, FORGE_C.md "Zeilen nach #include"), die Fehler der Eingabe haben ihre Datei; generate
 sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/solo/a.fire","version":1,"text":"#include \"door.fsm\"\nvar d = new DoorMachine()\nprint(d.State)\nprint(nothingHere)\n"}}' '{"id":2,"method":"diagnose","params":{"path":"$OUT/solo/a.fire"}}' '{"method":"open","params":{"path":"$OUT/solo/b.fire","version":1,"text":"#include \"broken.fsm\"\nprint(1)\n"}}' '{"id":3,"method":"diagnose","params":{"path":"$OUT/solo/b.fire"}}' '{"id":4,"method":"generate","params":{"path":"$OUT/solo/door.fsm"}}' '{"id":5,"method":"generate","params":{"path":"$OUT/solo/door.fsm","text":"state X -> Y\n"}}' '{"id":6,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
 sh $FORGE serve < $OUT/serve.in
 contains "\"checkProject\",\"generate\""
-contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[{\"line\":13,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'nothingHere'\",\"file\":null}]}}"
+contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[{\"line\":4,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'nothingHere'\",\"file\":null}]}}"
 contains "{\"id\":3,\"result\":{\"version\":1,\"items\":[{\"line\":1,\"column\":0,\"severity\":\"error\",\"code\":\"E2000\",\"message\":\"'broken.fsm': the state 'A' goes to 'Nowhere', which is not a state (line 1)\",\"file\":\"$OUT/solo/broken.fsm\"}]}}"
 contains "{\"id\":4,\"result\":{\"path\":\"$OUT/solo/door.fsm\",\"generator\":\"Fsm.Generator (fire-fsm)\",\"output\":\"source\",\"ok\":true"
 contains "class DoorMachine {"

@@ -284,6 +284,7 @@ bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUs
     driver->name = "<tests>";
     fcU16Free(&u);
     fcListAdd(c, processed, driver);
+    if (c->lineSources) c->lineSourceCount = processed->count;   /* (the included files are sources after this one: preprocessor.c fcLineOrigin) */
     tokens = fcTokenize(c, driver->source, driver->length);
     FindNamespaces(c, &tokens, &c->declaredNamespaces);
     stmts = ParseProgram(ForSource(c, tokens, driver, processed->count - 1));

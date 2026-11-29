@@ -365,9 +365,9 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
             if (e->list)
                 for (i = 0; i < e->list->count; i++) {
                     const FcError* x = (const FcError*)e->list->items[i];
-                    if (x->source < 0 || x->source == documentSource) fcListAdd(c, diagnostics, fcDiagNew(c, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, area, x->message), NULL, 0));
+                    if (x->source < 0 || x->source == documentSource) fcListAdd(c, diagnostics, fcDiagAt(c, x->source, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, area, x->message), NULL, 0));
                 }
-            else if (e->source < 0 || e->source == documentSource) fcListAdd(c, diagnostics, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, area, e->message), NULL, 0));
+            else if (e->source < 0 || e->source == documentSource) fcListAdd(c, diagnostics, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, area, e->message), NULL, 0));
         } else {
             FcList* d = fcDiagnosticsOf(c, e, NULL);
             for (i = 0; i < d->count; i++) fcListAdd(c, diagnostics, d->items[i]);

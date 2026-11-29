@@ -162,6 +162,12 @@ typedef struct SvServer {
     const char* storeRoot;
     SvLang lang;         /* the index of the main thread */
     SvLang wlang;        /* the analysis thread's own */
+    SvLang clang;        /* the check thread's own (`checkProject`) */
+    SvCond checkCond;    /* the check thread waits on it */
+    SvCond checkDone;    /* `shutdown` waits on it for the checks still to answer */
+    struct SvCheck* cHead; struct SvCheck* cTail; struct SvCheck* cRunning;
+    int checksBusy;      /* queued or running */
+    bool forgetW, forgetC;   /* `invalidate`: the imports each thread forgets before its next analysis */
     FILE* log;
     int analyses, remembered;
 } SvServer;
@@ -324,11 +330,21 @@ static void svFileList(FcCtx* c, FcJson* arr, SvPFile** out, int* n) {
 }
 static void svFreeFiles(SvPFile* f, int n) { int i; for (i = 0; i < n; i++) { free(f[i].path); svTextUnref(f[i].text); } free(f); }
 
-/* the text of a file of the project: the open document's (overlay), else what the project says */
-static SvText* svOverlay(SvServer* S, const SvPFile* f) {
-    SvDoc* d = svFindDoc(S, f->path);
-    return d ? d->text : f->text;
+/* the open documents as a request saw them (`checkProject` runs on its own thread: the edits sent before it count, later ones do not) */
+typedef struct SvSnapDoc { char* path; SvText* text; int version; char* base; } SvSnapDoc;
+typedef struct SvSnapshot { SvSnapDoc* docs; int ndocs; } SvSnapshot;
+static const SvSnapDoc* svSnapFind(const SvSnapshot* s, const char* path) {
+    int i;
+    for (i = 0; s && path && i < s->ndocs; i++) if (svSamePath(s->docs[i].path, path)) return &s->docs[i];
+    return NULL;
 }
+
+/* the text of a file of the project: the open document's (overlay), else what the project says; with a snapshot: the document's then */
+static SvText* svOverlayIn(SvServer* S, const SvSnapshot* snap, const SvPFile* f) {
+    if (snap) { const SvSnapDoc* sd = svSnapFind(snap, f->path); return sd ? sd->text : f->text; }
+    { SvDoc* d = svFindDoc(S, f->path); return d ? d->text : f->text; }
+}
+static SvText* svOverlay(SvServer* S, const SvPFile* f) { return svOverlayIn(S, NULL, f); }
 
 typedef struct SvJob {
     SvDoc* doc;
@@ -347,10 +363,9 @@ typedef struct SvJob {
     uint64_t key;
 } SvJob;
 
-/* the snapshot of an analysis, under the lock */
-static SvJob* svTakeJob(SvServer* S, SvDoc* d) {
+/* the snapshot of an analysis, under the lock; `p`: its project, `snap`: the open documents (NULL: as they are now) */
+static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot* snap) {
     SvJob* j = (SvJob*)calloc(1, sizeof *j);
-    SvProject* p = svFindProject(S, d->project);
     uint64_t key = d->text->hash ^ ((uint64_t)S->epoch * 0x9E3779B97F4A7C15ULL);
     int i, k, nt = 0;
     j->c = svNewCtx();
@@ -369,7 +384,7 @@ static SvJob* svTakeJob(SvServer* S, SvDoc* d) {
         for (i = 0; i < p->nfiles; i++) {
             SvText* t;
             if (svSamePath(p->files[i].path, d->path)) continue;
-            t = svOverlay(S, &p->files[i]);
+            t = svOverlayIn(S, snap, &p->files[i]);
             j->others[j->nothers] = svTextRef(t);
             j->otherPaths[j->nothers] = svDup(p->files[i].path);
             j->nothers++;
@@ -393,7 +408,7 @@ static SvJob* svTakeJob(SvServer* S, SvDoc* d) {
             l->nfiles = pl->nfiles;
             l->files = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(pl->nfiles + 1));
             for (k = 0; k < pl->nfiles; k++) {
-                SvText* t = svTextRef(svOverlay(S, &pl->files[k]));
+                SvText* t = svTextRef(svOverlayIn(S, snap, &pl->files[k]));
                 j->libTexts[j->nlibTexts++] = t;
                 l->files[k].path = fcStr(j->c, pl->files[k].path);
                 l->files[k].text = t->p;
@@ -407,6 +422,7 @@ static SvJob* svTakeJob(SvServer* S, SvDoc* d) {
     j->key = key;
     return j;
 }
+static SvJob* svTakeJob(SvServer* S, SvDoc* d) { return svTakeJobIn(S, d, svFindProject(S, d->project), NULL); }
 static void svFreeJob(SvJob* j) {
     int i;
     svTextUnref(j->text);
@@ -442,6 +458,7 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     SvFile* others = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(j->nothers + 1));
     FcList* diags;
     FcBuf b = {0};
+    FcCtx* saved;
     char* r;
     int i;
     for (i = 0; i < j->nothers; i++) { others[i].path = fcStr(j->c, j->otherPaths[i]); others[i].text = j->others[i]->p; others[i].len = j->others[i]->len; }
@@ -457,10 +474,11 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     in.strict = j->strict;
     in.ownImport = j->ownImport;
     in.projectFile = j->projectFile;
+    saved = lang->tmp;   /* (the main thread's of the request, kept) */
     lang->tmp = svNewCtx();
     diags = svAnalyzeInProject(j->c, lang, S->preludePath, S->storeRoot, &in);
     svFreeCtx(lang->tmp);
-    lang->tmp = NULL;
+    lang->tmp = saved;
     fcBufStr(&b, "");
     svDiagItems(&b, diags);
     r = svDup(b.p);
@@ -482,6 +500,7 @@ SV_THREAD_FN(svAnalysisThread) {
             else if (wait < 0 || d->due - now < wait) wait = d->due - now;
         }
         if (!best) { svCondWait(&S->workCond, &S->mu, (long)wait); continue; }
+        if (S->forgetW) { S->forgetW = false; svForgetImports(&S->wlang); }
         {
             SvJob* j = svTakeJob(S, best);
             int64_t started = svNowMs();
@@ -546,6 +565,7 @@ static int64_t svPeekId(const char* line) {
     return isdigit((unsigned char)*p) ? strtoll(p, NULL, 10) : -1;
 }
 
+static void svCancelCheck(SvServer* S, int64_t id);
 SV_THREAD_FN(svReaderThread) {
     SvServer* S = (SvServer*)arg;
     FcBuf line = {0};
@@ -569,6 +589,7 @@ SV_THREAD_FN(svReaderThread) {
             int64_t id = params ? svPeekId(params) : -1;
             SvMsg* q;
             for (q = S->qHead; q; q = q->next) if (q->id == id && id >= 0) q->cancelled = true;
+            svCancelCheck(S, id);   /* (a check queued for, or running on, the check thread) */
         }
         if (S->qTail) S->qTail->next = m; else S->qHead = m;
         S->qTail = m;
@@ -930,36 +951,123 @@ static void svGenItems(FcBuf* b, const char* path, const GxResult* r) {
  * params: `project` (a .fireproj or .firesln: the server makes the plan, as `build` - with `name` a project of a solution, else its start project) or `key`
  * (a project sent with `project`); the open documents are overlays. A file a generator makes source of is checked by its generator (its diagnostics, with
  * their file); every other file is analysed in the context of the project, as `diagnose` would. Result:
- * {"project","ms","errors":[...the problems of the plan],"files":[{"path","version"?,"items":[...]}]} */
+ * {"project","ms","errors":[...the problems of the plan],"files":[{"path","version"?,"items":[...]}]}
+ *
+ * It runs on the check thread (docs/spec/FORGE_SERVE.md "Transport"), one check at a time: the main thread checks the params, copies the client's project
+ * (`key`) and the open documents as they are at the request (SvSnapshot) and queues it - an edit before the request counts, one after it does not, and the
+ * requests about documents are answered while the check runs. Between two files (the safe point) a `cancel` ends it with `cancelled`. */
+typedef struct SvCheck {
+    struct SvCheck* next;
+    int64_t id;
+    char* key; char* file; char* name;
+    SvProject* project;      /* `key`: a copy of the client's project at the request */
+    SvSnapshot snap;
+    bool cancelled;
+} SvCheck;
 static int svCheckCount;
-static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+
+/* (under the lock) */
+static SvProject* svProjectCopy(const SvProject* p) {
+    SvProject* r = (SvProject*)calloc(1, sizeof *r);
+    int i, k;
+    r->key = svDup(p->key); r->strict = p->strict; r->ownImport = svDup(p->ownImport); r->projectFile = svDup(p->projectFile); r->stamp = p->stamp;
+    r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
+    for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); }
+    r->nfiles = p->nfiles;
+    r->libs = (SvPLib*)calloc((size_t)p->nlibs + 1, sizeof(SvPLib));
+    for (i = 0; i < p->nlibs; i++) {
+        const SvPLib* l = &p->libs[i];
+        SvPLib* m = &r->libs[i];
+        m->import = svDup(l->import); m->name = svDup(l->name); m->ns = svDup(l->ns); m->projectFile = svDup(l->projectFile);
+        m->names = (char**)calloc((size_t)l->nnames + 1, sizeof(char*));
+        for (k = 0; k < l->nnames; k++) m->names[k] = svDup(l->names[k]);
+        m->nnames = l->nnames;
+        m->requires = (char**)calloc((size_t)l->nrequires + 1, sizeof(char*));
+        for (k = 0; k < l->nrequires; k++) m->requires[k] = svDup(l->requires[k]);
+        m->nrequires = l->nrequires;
+        m->files = (SvPFile*)calloc((size_t)l->nfiles + 1, sizeof(SvPFile));
+        for (k = 0; k < l->nfiles; k++) { m->files[k].path = svDup(l->files[k].path); m->files[k].text = svTextRef(l->files[k].text); }
+        m->nfiles = l->nfiles;
+    }
+    r->nlibs = p->nlibs;
+    return r;
+}
+/* the open documents now (under the lock) */
+static void svSnapTake(SvServer* S, SvSnapshot* s) {
+    int i;
+    s->docs = (SvSnapDoc*)calloc((size_t)S->ndocs + 1, sizeof(SvSnapDoc));
+    s->ndocs = S->ndocs;
+    for (i = 0; i < S->ndocs; i++) {
+        s->docs[i].path = svDup(S->docs[i]->path);
+        s->docs[i].text = svTextRef(S->docs[i]->text);
+        s->docs[i].version = S->docs[i]->version;
+        s->docs[i].base = svDup(S->docs[i]->base);
+    }
+}
+/* (under the lock) */
+static void svSnapFree(SvSnapshot* s) {
+    int i;
+    for (i = 0; i < s->ndocs; i++) { free(s->docs[i].path); svTextUnref(s->docs[i].text); free(s->docs[i].base); }
+    free(s->docs);
+    s->docs = NULL; s->ndocs = 0;
+}
+/* (under the lock) */
+static void svCheckFree(SvCheck* k) {
+    svSnapFree(&k->snap);
+    if (k->project) svProjectFree(k->project);
+    free(k->key); free(k->file); free(k->name);
+    free(k);
+}
+/* the bytes of a file for its generator: the document's text at the request (UTF-8), else the file */
+static uint8_t* svSnapBytes(SvServer* S, const SvSnapshot* snap, const char* path, size_t* n) {
+    const SvSnapDoc* sd;
+    FcBuf b = {0};
+    uint8_t* r;
+    FcCtx t;
+    (void)S;
+    sd = svSnapFind(snap, path);
+    if (!sd) return fbReadFile(path, n);
+    fcCtxInit(&t);
+    fcBufStr(&b, "");
+    fcOut8(&b, fc8FromU16(&t, sd->text->p, sd->text->len));
+    fcCtxFree(&t);
+    r = (uint8_t*)malloc(b.len + 1);
+    if (!r) fbOutOfMemory();
+    memcpy(r, b.p, b.len);
+    *n = b.len;
+    fcBufFree(&b);
+    return r;
+}
+static bool svCheckCancelled(SvServer* S, SvCheck* k) {
+    bool r;
+    svLock(&S->mu);
+    r = k->cancelled;
+    svUnlock(&S->mu);
+    return r;
+}
+
+/* the check itself (on the check thread); false: cancelled (nothing written) */
+static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     FcCtx pc;
     FcCtx* c = &pc;
-    const char* key = params ? svJStr(params, "key") : NULL;
-    const char* file = params ? svJStr(params, "project") : NULL;
-    const char* name = params ? svJStr(params, "name") : NULL;
-    const char* volatile projectName = key;
+    const char* volatile projectName = chk->key;
     SvProject* volatile temp = NULL;
+    SvProject* p;
     FcList* volatile paths = NULL;
     FcList* volatile errors = NULL;
     const char* volatile problem = NULL;
     int64_t started = svNowMs();
     int i, k;
-    FcList* volatile texts = NULL;   /* (a project of the client: the texts it sent, by path) */
     FcList* volatile failed = NULL;  /* (the sources their generator failed on) */
-    if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    bool done = true;
     fcCtxInit(c);
     paths = fcListNew(c);
     errors = fcListNew(c);
-    if (key) {
-        SvProject* p;
-        svLock(&S->mu);
-        p = svFindProject(S, key);
-        texts = fcListNew(c);
-        if (p) for (i = 0; i < p->nfiles; i++) { fcListAdd(c, paths, (void*)fcStr(c, p->files[i].path)); fcListAdd(c, texts, svTextRef(p->files[i].text)); }
-        svUnlock(&S->mu);
-        if (!p) { fcCtxFree(c); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "project"); }
+    if (chk->project) {
+        for (i = 0; i < chk->project->nfiles; i++) fcListAdd(c, paths, (void*)fcStr(c, chk->project->files[i].path));
     } else {
+        const char* file = chk->file;
+        const char* name = chk->name;
         /* (the project model keeps a little state of the process while it sorts - pjExpandCtx: under the lock of the generators, whose programs the analysis
          * thread may be compiling from projects of their own) */
         gxInit();
@@ -969,7 +1077,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             PjLoaded* l = pjSelectProject(w, name);
             PjPlan* plan = pjPlanCreate(w, l, true);
             PjPlan* named;
-            SvProject* p = (SvProject*)calloc(1, sizeof *p);
+            SvProject* np = (SvProject*)calloc(1, sizeof *np);
             projectName = l->project->name;
             /* (the sources as the project names them, without generating: a source its generator fails on is not in the plan - it is listed with the
              * diagnostics of its generator below, not as a problem of the plan) */
@@ -987,21 +1095,21 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 const char* e = (const char*)plan->errors->items[i];
                 bool ofFailed = false;
                 for (k = 0; k < failed->count && !ofFailed; k++) {
-                    const char* name = pjFileName((const char*)failed->items[k]);
-                    ofFailed = strncmp(e, name, strlen(name)) == 0 && e[strlen(name)] == ':';
+                    const char* fname = pjFileName((const char*)failed->items[k]);
+                    ofFailed = strncmp(e, fname, strlen(fname)) == 0 && e[strlen(fname)] == ':';
                 }
                 if (!ofFailed) fcListAdd(c, errors, (void*)e);
             }
-            p->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
-            p->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
-            p->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
-            p->projectFile = svDup(l->project->filePath);
-            p->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
+            np->key = svDup(fcFmt(c, "check:%d:%s", ++svCheckCount, l->project->filePath));
+            np->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
+            np->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
+            np->projectFile = svDup(l->project->filePath);
+            np->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
             for (i = 0; i < plan->sources->count; i++) {
                 const PjSource* s = (const PjSource*)plan->sources->items[i];
-                p->files[p->nfiles].path = svDup(s->path);
-                p->files[p->nfiles].text = svTextFromFc8(s->text);
-                p->nfiles++;
+                np->files[np->nfiles].path = svDup(s->path);
+                np->files[np->nfiles].text = svTextFromFc8(s->text);
+                np->nfiles++;
             }
             for (i = 0; i < named->sources->count; i++) {   /* (in the order of the project, the failed ones among them) */
                 const char* path = ((const PjSource*)named->sources->items[i])->path;
@@ -1009,10 +1117,10 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 for (k = 0; k < plan->sources->count && !keep; k++) keep = svSamePath(((const PjSource*)plan->sources->items[k])->path, path);
                 if (keep) fcListAdd(c, paths, (void*)path);
             }
-            p->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
+            np->libs = (SvPLib*)calloc((size_t)plan->libraries->count + 1, sizeof(SvPLib));
             for (i = 0; i < plan->libraries->count; i++) {
                 const PjLibrary* lib = (const PjLibrary*)plan->libraries->items[i];
-                SvPLib* pl = &p->libs[p->nlibs++];
+                SvPLib* pl = &np->libs[np->nlibs++];
                 const char* ns = pjLibraryNamespace(lib);
                 pl->import = svDup(lib->importName);
                 pl->name = svDup(lib->project->project->name);
@@ -1031,7 +1139,7 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                     pl->nfiles++;
                 }
             }
-            temp = p;
+            temp = np;
         } FC_CATCH(c) {
             pjPlanNoGenerate = false;
             if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) {
@@ -1048,14 +1156,10 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             svJsonEsc(b, problem ? problem : "?");
             fcBufStr(b, "],\"files\":[]}");
             fcCtxFree(c);
-            return;
+            return true;
         }
-        svLock(&S->mu);
-        if (S->nprojects == S->capProjects) { S->capProjects = S->capProjects ? S->capProjects * 2 : 4; S->projects = (SvProject**)realloc(S->projects, sizeof(SvProject*) * (size_t)S->capProjects); }
-        S->projects[S->nprojects++] = temp;
-        key = temp->key;
-        svUnlock(&S->mu);
     }
+    p = temp ? temp : chk->project;
     fcBufStr(b, "{\"project\":");
     svJsonEsc(b, projectName);
     fcBufStr(b, ",\"errors\":[");
@@ -1063,20 +1167,16 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     fcBufStr(b, "],\"files\":[");
     for (i = 0; i < paths->count; i++) {
         const char* path = (const char*)paths->items[i];
-        SvDoc* open;
-        int version = -1;
+        const SvSnapDoc* open = svSnapFind(&chk->snap, path);
+        if (svCheckCancelled(S, chk)) { done = false; break; }   /* (the safe point: between two files) */
         if (i) fcBufChar(b, ',');
         fcBufStr(b, "{\"path\":");
         svJsonEsc(b, path);
-        svLock(&S->mu);
-        open = svFindDoc(S, path);
-        if (open) version = open->version;
-        svUnlock(&S->mu);
-        if (version >= 0) fcBufFmt(b, ",\"version\":%d", version);
+        if (open) fcBufFmt(b, ",\"version\":%d", open->version);
         fcBufStr(b, ",\"items\":");
         if (pjIsMarkupFile(path)) {
             size_t n = 0;
-            uint8_t* bytes = svBytesOf(S, path, NULL, &n);
+            uint8_t* bytes = svSnapBytes(S, &chk->snap, path, &n);
             GxResult r;
             FcCtx t;
             fcCtxInit(&t);
@@ -1088,37 +1188,117 @@ static void svCheckProject(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
         } else {
             SvDoc d;
             SvJob* j;
+            SvText* own = NULL;
             char* items;
             memset(&d, 0, sizeof d);
             d.path = (char*)path;
-            d.project = (char*)key;
+            for (k = 0; k < p->nfiles && !own; k++) if (svSamePath(p->files[k].path, path)) own = p->files[k].text;
             svLock(&S->mu);
-            open = svFindDoc(S, path);
-            d.text = open ? svTextRef(open->text) : texts && texts->items[i] ? svTextRef((SvText*)texts->items[i]) : svTextFromFile(path);
+            d.text = open ? svTextRef(open->text) : own ? svTextRef(own) : NULL;
+            svUnlock(&S->mu);
+            if (!d.text) d.text = svTextFromFile(path);
             d.version = open ? open->version : 0;
             d.base = open && open->base ? svDup(open->base) : svDup(fcDirectoryName(c, path));
-            j = svTakeJob(S, &d);
+            svLock(&S->mu);
+            j = svTakeJobIn(S, &d, p, &chk->snap);
             svUnlock(&S->mu);
-            items = svRunJob(S, &S->lang, j);
+            items = svRunJob(S, &S->clang, j);
             fcBufStr(b, items);
             free(items);
             svLock(&S->mu);
             svFreeJob(j);
-            svUnlock(&S->mu);
             svTextUnref(d.text);
+            svUnlock(&S->mu);
             free(d.base);
         }
         fcBufChar(b, '}');
     }
     fcBufFmt(b, "],\"ms\":%d}", (int)(svNowMs() - started));
-    if (texts) { svLock(&S->mu); for (i = 0; i < texts->count; i++) svTextUnref((SvText*)texts->items[i]); svUnlock(&S->mu); }
     if (temp) {
         svLock(&S->mu);
-        for (i = 0; i < S->nprojects; i++) if (S->projects[i] == temp) { S->projects[i] = S->projects[--S->nprojects]; break; }
-        svUnlock(&S->mu);
         svProjectFree(temp);
+        svUnlock(&S->mu);
     }
     fcCtxFree(c);
+    return done;
+}
+
+/* the check thread: the queued `checkProject` requests, one after the other; each is answered exactly once (result, `cancelled` or an error) */
+SV_THREAD_FN(svCheckThread) {
+    SvServer* S = (SvServer*)arg;
+    svLock(&S->mu);
+    while (!S->stopping) {
+        SvCheck* chk = S->cHead;
+        FcCtx mc;
+        FcBuf b = {0};
+        volatile bool failed = false;
+        volatile bool done = true;
+        if (!chk) { svCondWait(&S->checkCond, &S->mu, -1); continue; }
+        S->cHead = chk->next;
+        if (!S->cHead) S->cTail = NULL;
+        S->cRunning = chk;
+        if (S->forgetC) { S->forgetC = false; svForgetImports(&S->clang); }
+        svUnlock(&S->mu);
+        fcCtxInit(&mc);
+        S->clang.tmp = svNewCtx();
+        fcBufStr(&b, "");
+        if (svCheckCancelled(S, chk)) done = false;
+        else {
+            FC_TRY(&mc) {
+                done = svCheckProject(S, chk, &b, &mc);
+            } FC_CATCH(&mc) {
+                failed = true;
+            } FC_END_TRY;
+        }
+        if (failed) {
+            svReplyError(S, chk->id, "internal", mc.err.message ? mc.err.message : "internal");
+            svLog(S, "checkProject failed: %s", mc.err.message ? mc.err.message : "?");
+        } else if (!done) svReplyError(S, chk->id, "cancelled", "cancelled");
+        else svReply(S, chk->id, b.p);
+        fcBufFree(&b);
+        svFreeCtx(S->clang.tmp);
+        S->clang.tmp = NULL;
+        fcCtxFree(&mc);
+        svLock(&S->mu);
+        S->cRunning = NULL;
+        svCheckFree(chk);
+        S->checksBusy--;
+        svCondSignal(&S->checkDone);
+    }
+    svUnlock(&S->mu);
+    SV_THREAD_RET;
+}
+
+/* `checkProject` on the main thread: the params, the copies, into the queue of the check thread */
+static void svQueueCheck(SvServer* S, int64_t id, FcJson* params, FcCtx* mc) {
+    const char* key = params ? svJStr(params, "key") : NULL;
+    const char* file = params ? svJStr(params, "project") : NULL;
+    SvCheck* chk;
+    if (!key && !file) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    chk = (SvCheck*)calloc(1, sizeof *chk);
+    chk->id = id;
+    chk->key = svDup(key);
+    chk->file = key ? NULL : svDup(file);
+    chk->name = svDup(params ? svJStr(params, "name") : NULL);
+    svLock(&S->mu);
+    if (key) {
+        SvProject* p = svFindProject(S, key);
+        if (!p) { svCheckFree(chk); svUnlock(&S->mu); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "project"); }
+        chk->project = svProjectCopy(p);
+    }
+    svSnapTake(S, &chk->snap);
+    if (S->cTail) S->cTail->next = chk; else S->cHead = chk;
+    S->cTail = chk;
+    S->checksBusy++;
+    svCondSignal(&S->checkCond);
+    svUnlock(&S->mu);
+}
+/* `cancel` of a queued or running check (under the lock) */
+static void svCancelCheck(SvServer* S, int64_t id) {
+    SvCheck* k;
+    if (id < 0) return;
+    for (k = S->cHead; k; k = k->next) if (k->id == id) k->cancelled = true;
+    if (S->cRunning && S->cRunning->id == id) S->cRunning->cancelled = true;
 }
 
 static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
@@ -1176,6 +1356,9 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcBufFree(&b);
         } else if (strcmp(method, "shutdown") == 0) {
             S->shutdown = true;
+            svLock(&S->mu);   /* (after the checks of earlier requests: every request before `shutdown` is answered before it) */
+            while (S->checksBusy > 0) svCondWait(&S->checkDone, &S->mu, -1);
+            svUnlock(&S->mu);
             svReply(S, id, "null");
         } else if (strcmp(method, "exit") == 0) {
             *exitCode = S->shutdown ? 0 : 1;
@@ -1187,11 +1370,13 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svForgetImports(&S->lang);
             gxForgetStore();   /* (the generators of the installed packages, tools/generate.c) */
             svLock(&S->mu);
-            svForgetImports(&S->wlang);
+            S->forgetW = S->forgetC = true;   /* (each thread forgets its own before its next analysis) */
             svRescheduleProject(S, NULL);
             svUnlock(&S->mu);
         } else if (strcmp(method, "cancel") == 0) {
-            /* (a queued request was marked by the reader; a running analysis finishes, its result is marked stale) */
+            /* (a queued request was marked by the reader; a running analysis finishes, its result is marked stale; a check queued or running on the check
+             * thread ends at its next safe point - marked here too, for one this thread handed over after the reader looked) */
+            if (params && svJNum(params, "id", &num) && num >= 0) { svLock(&S->mu); svCancelCheck(S, (int64_t)num); svUnlock(&S->mu); }
         } else if (strcmp(method, "open") == 0) {
             const char* text = svJStr(params, "text");
             SvDoc* d;
@@ -1348,10 +1533,13 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             }
             svReply(S, id, b.p);
             fcBufFree(&b);
-        } else if (strcmp(method, "checkProject") == 0 || strcmp(method, "generate") == 0) {
+        } else if (strcmp(method, "checkProject") == 0) {
+            if (id < 0) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+            svQueueCheck(S, id, params, &mc);   /* (answered by the check thread) */
+        } else if (strcmp(method, "generate") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "");
-            if (strcmp(method, "checkProject") == 0) svCheckProject(S, params, &b, &mc); else svGenerateResult(S, params, &b, &mc);
+            svGenerateResult(S, params, &b, &mc);
             svReply(S, id, b.p);
             fcBufFree(&b);
         } else if (strcmp(method, "tests") == 0) {
@@ -1385,7 +1573,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
 
 static int svServe(int argc, char** argv, const char* prelude, const char* store) {
     SvServer* S = (SvServer*)calloc(1, sizeof *S);
-    SvThread reader, worker;
+    SvThread reader, worker, checker;
     int exitCode = 1, i;
     char preludeBuf[4096];
     S->debounce = 300;
@@ -1406,14 +1594,18 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
     svMutexInit(&S->outMu);
     svCondInit(&S->workCond);
     svCondInit(&S->queueCond);
+    svCondInit(&S->checkCond);
+    svCondInit(&S->checkDone);
     svLangInit(&S->lang, S);
     svLangInit(&S->wlang, S);
+    svLangInit(&S->clang, S);
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     svThreadStart(&reader, svReaderThread, S);
     svThreadStart(&worker, svAnalysisThread, S);
+    svThreadStart(&checker, svCheckThread, S);
     for (;;) {
         SvMsg* m;
         bool go;
@@ -1432,12 +1624,13 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
     svLock(&S->mu);
     S->stopping = true;
     svCondSignal(&S->workCond);
+    svCondSignal(&S->checkCond);
     svUnlock(&S->mu);
     svLog(S, "exit %d (%d analyses, %d remembered)", exitCode, S->analyses, S->remembered);
     fflush(stdout);
     /* the threads are not joined: a running analysis or the reader blocked in stdin end with the process (exit() would wait for the lock of
      * stdin the reader holds) */
-    (void)reader; (void)worker;
+    (void)reader; (void)worker; (void)checker;
     if (S->log) fclose(S->log);
 #ifdef _WIN32
     ExitProcess((UINT)exitCode);

@@ -659,8 +659,7 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         sig->returnType = ed->returnType;
         sig->inlineC = ed->inlineC;
         if (ed->inlineC != NULL) { sig->paramNames = fcListNew(c); for (k = 0; k < ed->params->count; k++) fcListAdd(c, sig->paramNames, (void*)((FcLambdaParam*)ed->params->items[k])->name); }
-        sig->inlineSource = ed->h.source;
-        sig->inlineLine = ed->inlineLine;
+        sig->inlineLine = fcLineOrigin(c, ed->h.source, ed->inlineLine, &sig->inlineSource, NULL);   /* (`#line` of its C: the line of its file) */
         sig->displayName = ed->displayName;
         fcListAdd(c, compiled->externNames, (void*)e->key);
         fcListAdd(c, compiled->externSigs, sig);

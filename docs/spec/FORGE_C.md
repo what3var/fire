@@ -183,9 +183,9 @@ Phase C Schritt 6 (L4): die Sprachdienste von spark als Prozess, eine JSON-Nachr
 (`LiveDiagnostics.cs`, `ProjectLibraries.cs`: die Analyse auf dem Frontend in C - Prelude, Bibliotheken mit ihren Namespaces, die anderen
 Dateien, das Dokument; Resolver, Typprüfung, Compiler), `serve_nav.c` (`NavigationEngine.cs`: Hover, Signatur, Definition; dazu Referenzen,
 Gliederung, Faltung), `serve_markup.c` (`MarkupCompletion.cs` auf `markupschema.c` von Schritt 5 - eingebunden, sobald das Schema Teil von
-forge-c ist), `serve.c` (das Protokoll: ein Lesefaden, der Hauptfaden für Dokumente, Projekte und alle Antworten, ein Analysefaden für die
-Diagnosen mit Entprellen, latest wins, `stale`, den letzten vier Ergebnissen je Dokument; Texte mit Zählern zwischen den Fäden, POSIX-Threads
-bzw. Win32). Der Frontend-Teil ist unverändert: eine Analyse übersetzt in einem Kontext für sich (L6: kein globaler Zustand - darum laufen
+forge-c ist), `serve.c` (das Protokoll: ein Lesefaden, der Hauptfaden für Dokumente, Projekte und die Antworten, ein Analysefaden für die
+Diagnosen mit Entprellen, latest wins, `stale`, den letzten vier Ergebnissen je Dokument, ein Prüffaden für `checkProject`; Texte mit Zählern zwischen
+den Fäden, POSIX-Threads bzw. Win32). Der Frontend-Teil ist unverändert: eine Analyse übersetzt in einem Kontext für sich (L6: kein globaler Zustand - darum laufen
 Analysefaden und Hauptfaden nebeneinander).
 
 **Die Prüfungen** (`src/fire.Testing`, gegen `forge-c serve`, das `ServeClient` aus `native/forge/forge.c` baut, oder `FIRE_FORGE_C`):
@@ -220,7 +220,7 @@ Parser und Resolver ihren Zustand vom Kontext einer Übersetzung lösen); Highli
 | `diag.c` | `Diagnostic.ToLogLine`, `DiagnosticCollector` (Warnungen, erklärte Warnungen), `ErrorCatalog.CodeOf`, `CompileDiagnostics.Of` | `Diagnostics.cs` |
 | `lexer.h`, `lexer.c` | `TokenType`, `Token`, `InterpolationSegment`; der Lexer | `Lexing/Token.cs`, `Lexer.cs` |
 | `conditional.c` | `#if`/`#elif`/`#else`/`#endif`/`#ifdef`/`#ifndef`/`#define`/`#undef`/`#error`, die Ausdrücke von `#if`, `InlineCScan` | `Conditional.cs` |
-| `preprocessor.c` | Zeilen, Direktiven, `#using`, `#include` (einmal je Übersetzung, Kreise), die Parameter einer Direktive | `Preprocessor.cs` |
+| `preprocessor.c` | Zeilen, Direktiven, `#using`, `#include` (einmal je Übersetzung, Kreise), die Parameter einer Direktive; die Zuordnung der Zeilen (`FcLineMap`, `fcLineOrigin`, [Zeilen nach `#include`](#zeilen-nach-include)) | `Preprocessor.cs` |
 | `units.c` | was der Parser von den Einheiten braucht: `Unit.Parse` (Dimensionen, Faktor, Offset, Umrechnungsfunktionen), `CaretExponents`, `NiceFactor`, die Einheiten des Programms | `Values/Unit.cs` (Teil) |
 | `ast.h`, `ast.c` | der Baum als getaggte Structs aus der Arena (dieselben Knotenarten und Felder wie in C#), seine Ausgabe | `Ast/Expr.cs`, `Ast/Stmt.cs`, `Ast/TypeRef.cs` |
 | `parser.c` | der Parser, Methode für Methode in der Reihenfolge der C#-Datei; `ParseMultiple` mit den Einheiten des Programms, Namespaces, Erweiterungen, generischen Namen | `Parser.cs` |
@@ -1334,6 +1334,36 @@ Klasse `Extensions`; `ember list --json` gibt sie aus).
 | `forge-c conformance ide -j 2` (`tests/ide`: `plan`, `templates`, `generator-build`, `generator-installed`, `generator-sandbox`, `manifest-check`, `serve-check`) | 7 | 7 |
 
 `cc -O2 -Wall`: 19 Warnungen wie vorher; `packages/forge/native/libforge.c` neu geschrieben (`amalgamate --check`).
+
+## Zeilen nach `#include` (29.11.2026)
+
+`#include` setzt den Text einer Datei an die Stelle der Zeile; Lexer und Parser zählen die Zeilen des Textes nach dem Präprozessor. Bis hierher meldete
+darum jede Zeile nach einem `#include` die eingefügten mit (ein Fehler in Zeile 3 nach dem `#include` einer Datei mit 9 Zeilen: Zeile 12) - in den
+Diagnosen, den Zeilentabellen des Bytecodes und so in Stack-Traces, im Debugger und in `#line` eines nativen Programms - und die Zeilen der eingefügten
+Datei standen unter der Datei, die sie einfügt. Jetzt:
+
+* **Die Zuordnung** (`preprocessor.c`, `FcLineMap` an `FcProcessed`): für jede Zeile, die der Präprozessor schreibt, die Datei (0: die Quelle selbst,
+  k: die k-te eingefügte Datei, `FcIncludedFile` mit vollem Pfad) und ihre Zeile dort - auch verschachtelt, auch für die leeren Zeilen der Direktiven und
+  der weggelassenen `#if`-Zweige. Ein **erzeugtes Skript** (`#include` einer `.fxml`, `.biscuit`, `.fdata`, der Eingabe eines Generators eines Packages)
+  hat keine eigenen Zeilen: jede seiner Zeilen ist die Zeile des `#include`. Ohne `#include`, das etwas einfügt, gibt es keine Zuordnung (`NULL`: jede
+  Zeile ist ihre eigene - der Korpus ohne `#include` bleibt Byte für Byte gleich).
+* **Der Baum behält die Zeilen des Textes** (Quelle, Zeile sind eindeutig; Parser, Resolver und Typprüfung vergleichen und melden wie bisher). Umgerechnet
+  wird, wo eine Zeile hinausgeht, über `fcLineOrigin(c, quelle, zeile, &quelle, &datei)`: `fcParseMultiple` trägt die Zuordnungen der Quellen in den
+  Kontext ein (`FcCtx.lineSources`, `lineIncluded`).
+* **Diagnosen** (`diag.c` `fcDiagAt`, die Typprüfung, die Warnungen des Parsers, serve): die Zeile der Datei; liegt sie in einer eingefügten Datei, ist
+  `file` deren voller Pfad (`.../teile/form.fire(4): error ...`, in serve `"file"`). Ein Fehler des Präprozessors in einer eingefügten Datei nennt sie
+  (die innerste; die Zeile in seiner Meldung war schon ihre). Der Parser setzt die Quelle seiner Fehler (`err.source`).
+* **Die Zeilentabellen** (`bytecode.c` `fcChunkMarkLine`): eine eingefügte Datei ist eine **Quelle für sich** nach denen des Programms
+  (`lineSourceCount + i`; der Testtreiber von `forge test` zählt davor). Der Linker hängt ihre Pfade an `SourceFilesOf` (`fcLinkIncludedFiles`; ohne
+  Hash: der Debugger vergleicht die Hashes mit den Texten, aus denen spark baute - den Quellen), ihr Modul an `SourceModules` (das der Quelle, die sie
+  einfügt), und `fcLinkTrace` nennt sie wie diese (eine Datei des Programms relativ, `parts/shapes.fire:4`; eine einer Bibliothek mit dem Modul).
+  So zeigen die Stack-Traces der VM und nativer Programme, das `hello` des Debuggers (`sources`: Datei je Index - spark setzt Haltepunkte nach Datei,
+  `NativeDebugTarget.SetFileBreakpoints`, und findet die eingefügte Datei als eigene Quelle), `.fbc` und `#line` (auch das von `inline C`) Datei und Zeile.
+* serve: Hover, Definition, Referenzen arbeiten auf dem Text des Dokuments und der Dateien des Index (`includes`) - ihre Zeilen waren schon die eigenen.
+
+Geprüft: `tests/ide/include-lines` (VM und nativ, verschachtelt, `#line`, Resolver, Parser, Präprozessor, Warnung, serve), `tests/cases/trace/0190`
+(`include/shapes0190.fire`), `tests/ide/generator-installed` (die Zeile nach dem `#include` einer `.fsm`: 4 statt 13; Diagnose und Trace),
+BackgroundCheckTests (dasselbe in spark, jetzt eine Prüfung statt "OFFEN").
 
 ## Nachziehen
 

@@ -88,6 +88,11 @@ struct FcCtx {
     void* testDriverState;
     /* the markup generators (Phase C 5): the schema of the elements, made on first use (markupschema.c) */
     void* markupSchema;
+    /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
+     * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
+    struct FcProcessed** lineSources;
+    int lineSourceTotal, lineSourceCount;
+    FcList* lineIncluded;
 };
 
 void fcCtxInit(FcCtx* c);

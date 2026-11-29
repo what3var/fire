@@ -659,6 +659,32 @@ static const char* fcTraceRelative(FcCtx* c, const char* dir, const char* file) 
     fcBufFree(&b);
     return out;
 }
+/* The files `#include`d into the sources (FcCtx.lineIncluded, preprocessor.c FcLineMap) are sources of their own after the program's: the line tables name
+ * them (bytecode.c fcChunkMarkLine), so a trace, the debugger and `#line` of a native build show their file and line. Their paths after the program's
+ * sources (SourceFilesOf; SourceHashesOf: none - the debugger compares the hashes with the texts the program was built from, the sources) - before
+ * fcLinkTrace, which names them like the source they are included into. */
+static void fcLinkIncludedFiles(FcCtx* c, FcLinked* linked) {
+    int i;
+    if (!c->lineIncluded || c->lineIncluded->count == 0 || !linked->sourceFiles) return;
+    while (linked->sourceFiles->count < c->lineSourceCount) fcListAdd(c, linked->sourceFiles, NULL);
+    while (linked->sourceHashes && linked->sourceHashes->count < c->lineSourceCount) fcListAdd(c, linked->sourceHashes, NULL);
+    for (i = 0; i < c->lineIncluded->count; i++) {
+        const FcIncludedFile* f = (const FcIncludedFile*)c->lineIncluded->items[i];
+        fcListAdd(c, linked->sourceFiles, (void*)f->path);
+        if (linked->sourceHashes) fcListAdd(c, linked->sourceHashes, NULL);   /* (no hash: spark compares the texts it built from - the program's sources) */
+    }
+}
+/* (LinkedProgram.SourceModules of the included files: the module of the source each is included into) */
+static void fcLinkIncludedModules(FcCtx* c, FcList* modules) {
+    int i;
+    if (!c->lineIncluded || c->lineIncluded->count == 0 || !modules) return;
+    while (modules->count < c->lineSourceCount) fcListAdd(c, modules, NULL);
+    for (i = 0; i < c->lineIncluded->count; i++) {
+        int includer = ((const FcIncludedFile*)c->lineIncluded->items[i])->includer;
+        fcListAdd(c, modules, includer >= 0 && includer < modules->count ? modules->items[includer] : NULL);
+    }
+}
+
 /* LinkedProgram.StackTrace and TraceFiles: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
  * (Performance off, else lines) - StackTraceModes.Effective; the names of the sources (the program's `userCount` from `firstUser`). */
 static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const FcList* processed, const char* projectSetting, int configured, int firstUser, int userCount) {
@@ -684,7 +710,16 @@ static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const
     for (i = 0; i < files->count; i++) {
         const char* file = (const char*)files->items[i];
         const char* name = NULL;
-        if (i >= firstUser && i < firstUser + userCount)
+        int at = i;   /* (an included file: named as the source it is in - a file of the program relative, of a library with its module) */
+        if (c->lineIncluded && i >= c->lineSourceCount && i - c->lineSourceCount < c->lineIncluded->count)
+            at = ((const FcIncludedFile*)c->lineIncluded->items[i - c->lineSourceCount])->includer;
+        if (at != i) {
+            if (at >= firstUser && at < firstUser + userCount) name = baseDir ? fcTraceRelative(c, baseDir, file) : fcTraceFileName(file);
+            else if (at >= 0 && at < firstUser) {
+                const char* module = processed && at < processed->count ? ((const FcProcessed*)processed->items[at])->module : NULL;
+                name = module ? fcFmt(c, "%s:%s", module, fcTraceFileName(file)) : fcTraceFileName(file);
+            }
+        } else if (i >= firstUser && i < firstUser + userCount)
             name = !file ? fcFmt(c, "fire:source/%d", i - firstUser) : baseDir ? fcTraceRelative(c, baseDir, file) : fcTraceFileName(file);
         else if (file && i < firstUser) {   /* (a library: its module before its file name - `lib:util.fire`) */
             const char* module = processed && i < processed->count ? ((const FcProcessed*)processed->items[i])->module : NULL;
@@ -744,10 +779,12 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
         linked->sourceFiles->items[total - 1] = (void*)fcFullPath(c, ".", path);
         linked->sourceHashes->items[total - 1] = (void*)fcSha256OfText(c, fc8FromU16(c, fe->userText, fe->userLength));
     }
+    fcLinkIncludedFiles(c, linked);
     fcLinkTrace(c, linked, fe->program, NULL, NULL, -1, total - 1, 1);
     /* (LinkedProgram.SourceModules: "core", then the module of each source - a plugin's bytecode, build/plugin.c) */
     linked->sourceModules = fcListNew(c);
     for (i = 0; i < fe->processed->count; i++) fcListAdd(c, linked->sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)fe->processed->items[i])->module);
+    fcLinkIncludedModules(c, linked->sourceModules);
     if (frontend) *frontend = fe;
     return linked;
 }

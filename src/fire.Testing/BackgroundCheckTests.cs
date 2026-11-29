@@ -511,9 +511,10 @@ static class BackgroundCheckTests
             var afterFound = ServeDocuments.AnalyzeInProject(solo, after, Path.GetDirectoryName(solo), plan2, others) ?? new List<Diagnostic>();
             Check("generators: an error after an #include of a generated input is reported in the document", afterFound.Any(d => d.IsError && d.File == null && d.Message.Contains("nothingHere")),
                 string.Join("; ", afterFound.Select(d => $"{d.File}:{d.Line} {d.Message}")));
-            // (open, forge serve: the line counts the generated lines - 12 here, not 3; tests/ide/generator-installed expects the same shift, line 13 for line 4)
+            // the line is the document's: the generated lines do not count (the line map of the preprocessor, docs/spec/FORGE_C.md; tests/ide/generator-installed, include-lines)
             var shifted = afterFound.FirstOrDefault(d => d.Message.Contains("nothingHere"));
-            Console.WriteLine(shifted != null && shifted.Line != 3 ? $"OFFEN: generators: the error after an #include of a generated input is on line {shifted.Line}, not 3 (forge serve counts the generated lines)" : "");
+            Check("generators: the error after an #include of a generated input is on its line of the document (3)", shifted != null && shifted.Line == 3,
+                string.Join("; ", afterFound.Select(d => $"{d.File}:{d.Line} {d.Message}")));
             ServeDocuments.Close(solo);
         }
         finally

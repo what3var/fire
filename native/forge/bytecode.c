@@ -133,7 +133,10 @@ static void fcChunkByte(FcCtx* c, FcChunk* k, int b) {
     }
     k->code[k->len++] = (uint8_t)b;
 }
+static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const char** file);
+/* (the line of the source's file - or of a file `#include`d into it, as a source of its own: preprocessor.c FcLineMap) */
 static void fcChunkMarkLine(FcCtx* c, FcChunk* k, int source, int line) {
+    line = fcLineOrigin(c, source, line, &source, NULL);
     if (source == k->lastMarkedSource && line == k->lastMarkedLine) return;
     if (k->lineCount == k->lineCap) {
         int ncap = k->lineCap ? k->lineCap * 2 : 16;

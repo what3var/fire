@@ -1,0 +1,7 @@
+#include "include/shapes0190.fire"
+//# modes: Release Debug
+//# name: Trace: nach einem #include sind die Zeilen die der Datei, die Zeilen der eingefuegten Datei die ihren (include/shapes0190.fire)
+print(Shapes.Area(2, 3))
+try { Shapes.Area(-1, 3) } catch (e) { print(e); print(e.StackTrace) }
+
+Shapes.Area(-2, 1)
