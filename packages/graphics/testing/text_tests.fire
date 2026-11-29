@@ -30,9 +30,15 @@ class TextFonts {
 
     // A character by its code point (a pair of surrogates above U+FFFF).
     static string Cp(defined int c) {
-        if (c < 0x10000) { return c.ToChar().ToString() }
+        if (c < 0x10000) { return TextFonts.Unit(c) }
         var v = c - 0x10000
-        return (0xD800 + v / 1024).ToChar().ToString() + (0xDC00 + v % 1024).ToChar().ToString()
+        return TextFonts.Unit(0xD800 + v / 1024) + TextFonts.Unit(0xDC00 + v % 1024)
+    }
+    static string Unit(defined int u) {
+        var b = new byte[2]
+        b[0] = u % 256
+        b[1] = u / 256
+        return b.ToUnicode()
     }
 
     // Compares the framebuffer with testing/references/<name>.png; a missing picture (or FIRE_UPDATE_REFERENCES=1) is written.
@@ -65,8 +71,8 @@ class TextFonts {
     // the glyph ids of a shaped text ("12@0:0,0 7@1:..." -> "12 7")
     static string Glyphs(string shape) {
         var out = ""
-        var parts = shape.Split(" ")
-        for (var i = 0; i < parts.Count; i = i + 1) {
+        var parts = shape.Split(";")
+        for (var i = 0; i < parts.Length; i = i + 1) {
             var p = parts[i]
             if (out != "") { out = out + " " }
             out = out + p.Substring(0, p.IndexOf("@"))
@@ -86,7 +92,7 @@ class ShapingTests {
         r.TextKerning = false
         Testing.Assert.AreEqual(132, r.TextWidth("AV", f, 100))
         Testing.Assert.AreEqual(110, r.TextWidth("To", f, 100))
-        Testing.Assert.AreEqual("6@0:0,0 7@1:3712,0", f.Shape("AV", 100))
+        Testing.Assert.AreEqual("6@0:0,0;7@1:3712,0", f.Shape("AV", 100))
     }
 
     [Test "ligatures: f i become one glyph, unless they are off"]
@@ -106,7 +112,7 @@ class ShapingTests {
         var f = TextFonts.Latin()
         var acute = TextFonts.Cp(0x301)
         // A: anchor (330, 700), the mark's (-145, 560): 4.75 px right, 1.4 px up at 1 em = 1000 units = 10 px ... at 100 px: 47.5 and 14
-        Testing.Assert.AreEqual("6@0:0,0 14@1:3040,896", f.Shape("A" + acute, 100))
+        Testing.Assert.AreEqual("6@0:0,0;14@1:3040,896", f.Shape("A" + acute, 100))
         var r = new Renderer(new Framebuffer(10, 10))
         Testing.Assert.AreEqual(r.TextWidth("A", f, 100), r.TextWidth("A" + acute, f, 100))
     }
@@ -117,7 +123,7 @@ class ShapingTests {
         Testing.Assert.AreEqual("Fire Test", f.FontFor("A"))
         Testing.Assert.AreEqual("Fire Test CJK", f.FontFor("中"))
         Testing.Assert.AreEqual("", f.FontFor(TextFonts.Cp(0x1F600)))
-        Testing.Assert.AreEqual("Fire Test CJK/2@1:845,0", f.Shape("A中", 20).Split(" ")[1])
+        Testing.Assert.AreEqual("Fire Test CJK/2@1:845,0", f.Shape("A中", 20).Split(";")[1])
         var r = new Renderer(new Framebuffer(10, 10))
         Testing.Assert.AreEqual(66 + 100, r.TextWidth("A中", f, 100))
         Fonts.SetFallback("", false, false)
@@ -136,16 +142,16 @@ class ShapingTests {
         var gimel = TextFonts.Cp(0x5D2)
         // logical: H alef bet gimel o - visual: H gimel bet alef o
         var shape = f.Shape("H" + alef + bet + gimel + "o", 10)
-        var parts = shape.Split(" ")
-        Testing.Assert.AreEqual(5, parts.Count)
+        var parts = shape.Split(";")
+        Testing.Assert.AreEqual(5, parts.Length)
         Testing.Assert.IsTrue(parts[1].IndexOf("@3:") > 0, parts[1])
         Testing.Assert.IsTrue(parts[3].IndexOf("@1:") > 0, parts[3])
         // a Hebrew paragraph: "alef (Ho)" shows as "(Ho) alef" - the Latin run on the left, the brackets around it
-        var rtl = f.Shape(alef + " (Ho)", 10).Split(" ")
-        Testing.Assert.AreEqual(6, rtl.Count)
+        var rtl = f.Shape(alef + " (Ho)", 10).Split(";")
+        Testing.Assert.AreEqual(6, rtl.Length)
         Testing.Assert.IsTrue(rtl[0].IndexOf("@5:") > 0, rtl[0])
         Testing.Assert.IsTrue(rtl[1].IndexOf("@3:") > 0, rtl[1])
-        Testing.Assert.IsTrue(rtl[rtl.Count - 1].IndexOf("@0:") > 0, rtl[rtl.Count - 1])
+        Testing.Assert.IsTrue(rtl[rtl.Length - 1].IndexOf("@0:") > 0, rtl[rtl.Length - 1])
     }
 
     [Test "grapheme clusters: marks, surrogates, emoji sequences, flags, CR LF are one step"]

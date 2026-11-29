@@ -272,7 +272,7 @@ static uint32_t fire_gfx_mixLinear3(uint32_t dst, uint32_t rgb, uint32_t ar, uin
 }
 
 /* The contrast for small sizes: blended in linear light, dark text on a light ground loses weight (and light text on dark gains it); the coverage of dark text is
- * raised (c^e with e < 1, like a light stem darkening), more for small sizes and for darker colours. `contrast` 0..100. The curves are kept (a few by key). */
+ * raised (c^e with e < 1, like a light stem darkening), more for small sizes and for darker colours; light text a little lowered (e > 1). `contrast` 0..100. The curves are kept (a few by key). */
 typedef struct FireGfxContrastLut { fire_gfx_int key; uint8_t table[256]; } FireGfxContrastLut;
 static FireGfxContrastLut g_fireGfxContrast[16];
 
@@ -288,7 +288,7 @@ static const uint8_t* fire_gfx_contrastTable(fire_gfx_int contrast, fire_gfx_int
     fire_gfx_int sizeStep = size <= 12 ? 0 : size >= 32 ? 20 : size - 12, key = (contrast << 16) | (sizeStep << 8) | darkness, slot = (key * 31 + (key >> 8)) & 15, i;
     FireGfxContrastLut* lut = &g_fireGfxContrast[slot];
     if (lut->key != key + 1) {
-        double sizeFactor = 1.0 - 0.75 * sizeStep / 20.0, k = contrast / 100.0 * sizeFactor * darkness / 7.0, e = 1.0 / (1.0 + 1.2 * k);
+        double sizeFactor = 1.0 - 0.75 * sizeStep / 20.0, k = contrast / 100.0 * sizeFactor * (darkness / 7.0 * 1.6 - 0.6), e = 1.0 / (1.0 + 1.2 * k);
         for (i = 0; i < 256; i++) lut->table[i] = (uint8_t)floor(pow(i / 255.0, e) * 255.0 + 0.5);
         lut->key = key + 1;
     }

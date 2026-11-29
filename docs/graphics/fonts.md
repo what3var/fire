@@ -77,7 +77,7 @@ The renderer has options for TrueType text (the bitmap fonts are not affected):
 |---|---|---|
 | `TextHinting` | `true` | light hinting, vertical only (below) |
 | `TextGamma` | `true` | the coverage of the glyphs is blended in **linear light** (sRGB decoded, mixed, encoded again) over opaque pixels, with `TextContrast` |
-| `TextContrast` | `50` | 0..100: in linear light dark text on a light ground gets thinner; its coverage is raised (`c^e`, e < 1 - like a light stem darkening), fully up to 12 px, falling to a quarter at 32 px, more for darker colours; light text is not changed |
+| `TextContrast` | `50` | 0..100: in linear light dark text on a light ground gets thinner; its coverage is raised (`c^e`, e < 1 - like a light stem darkening), fully up to 12 px, falling to a quarter at 32 px, more for darker colours; light text on a dark ground (which gains weight in linear light) is made a little thinner |
 | `TextSubpixel` | `0` | **LCD** anti-aliasing: 1 RGB, 2 BGR stripes - three samples per pixel, filtered (FreeType's 5-tap filter), blended per channel. Only over opaque pixels of an RGBA framebuffer; a translucent pixel, a palette, a renderer without blending and the GPU get grey |
 | `TextKerning` | `true` | the pair adjustments of the font: GPOS `kern`, else the `kern` table |
 | `TextLigatures` | `true` | the features `liga`, `clig` and `calt` (`fi`, `ffl`, the ligatures of programming fonts); off, every character shows as typed |
@@ -135,7 +135,7 @@ table directory, the `cmap` (which 256-character pages it covers) and the `name`
 per code point. `Font.FontFor(text)` says which font draws the first character of a text (`""`: none). Fallback glyphs have the size of the text and sit on its
 baseline; the height of the line is that of the font.
 
-**For tests and tools**: `font.Shape(text, size, ligatures, kerning)` gives the laid out glyphs (`"glyph@index:x,y"` in visual order, positions in 1/64 pixel);
+**For tests and tools**: `font.Shape(text, size, ligatures, kerning)` gives the laid out glyphs (`"glyph@index:x,y"` in visual order, separated by `;`, positions in 1/64 pixel);
 `Graphemes.Next(text, i)` / `Graphemes.Previous(text, i)` the grapheme clusters (UAX #29: a letter with its marks, a pair of surrogates, emoji sequences with
 joiners and modifiers, flags, Hangul jamo, CR LF) - the text fields of `ui` move the caret and delete by them.
 
@@ -144,7 +144,8 @@ joiners and modifiers, flags, Hangul jamo, CR LF) - the text fields of `ui` move
 Every `UI.Element` has `Font` (a name for `Fonts.Get`, `""` = inherit) and `FontSize` (pixels, `0` = inherit): a font set on a panel applies to everything inside it, a menu opened from an element takes the font of that
 element, and `root.theme.font` / `root.theme.fontSize` (default `""` and `14`) are the last resort. Without any of them the console font is used, exactly as before. In markup: `Font="Roboto-Regular" FontSize="18"`.
 Labels, buttons, check boxes, text fields, lists, trees, radio buttons and menus measure and draw their text with the font of the element; a text field with a proportional font measures the text up to the
-caret and under the mouse.
+caret and under the mouse, and steps by grapheme clusters. `Element.Ligatures` turns ligatures off for an element (the code editor does); `theme.textSubpixel` and
+`theme.textContrast` set `TextSubpixel` and `TextContrast` of the root's renderer (LCD only while the window is opaque).
 
 ## Limits
 

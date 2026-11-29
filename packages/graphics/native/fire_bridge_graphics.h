@@ -890,7 +890,7 @@ static Value fire_gfx_FntFontFor(Value id, Value text, OwnList* list) {
     other = fire_gfx_fallback(f->table, cp);
     return fire_gfxb_strFromUtf8(other != NULL && other->name ? other->name : "", list);
 }
-/* The glyphs of a laid out line, for tests: "glyph@cluster:x,y" in 1/64 pixel, separated by spaces; a glyph of a fallback font as "name/glyph@...". */
+/* The glyphs of a laid out line, for tests: "glyph@cluster:x,y" in 1/64 pixel, separated by ";"; a glyph of a fallback font as "name/glyph@...". */
 static Value fire_gfx_FntShape(Value id, Value size, Value text, Value flags, OwnList* list) {
     FireGfxTextFont* f = fire_gfxb_fontOf(id);
     const Str* s = strOf(text);
@@ -910,7 +910,7 @@ static Value fire_gfx_FntShape(Value id, Value size, Value text, Value flags, Ow
         char prefix[48];
         prefix[0] = 0;
         if (p->font != f) snprintf(prefix, sizeof prefix, "%.40s/", p->font->name ? p->font->name : "?");
-        n += (fire_gfx_size)snprintf(out + n, cap - n, "%s%s%lu@%lu:%ld,%ld", i ? " " : "", prefix, (unsigned long)p->glyph, (unsigned long)p->cluster,
+        n += (fire_gfx_size)snprintf(out + n, cap - n, "%s%s%lu@%lu:%ld,%ld", i ? ";" : "", prefix, (unsigned long)p->glyph, (unsigned long)p->cluster,
                                      (long)floor(p->x * 64 + 0.5), (long)floor(p->y * 64 + 0.5));
         if (n >= cap) { n = cap - 1; break; }
     }

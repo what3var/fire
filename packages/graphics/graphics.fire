@@ -375,7 +375,7 @@ class Font {
         return __GRPHFntIsBitmap(this.id)
     }
 
-    // The glyphs of a line of text as this font lays it out (for tests and diagnostics): "glyph@index:x,y" per glyph in visual order - the glyph id, the UTF-16 index
+    // The glyphs of a line of text as this font lays it out (for tests and diagnostics): "glyph@index:x,y" per glyph in visual order, separated by ";" - the glyph id, the UTF-16 index
     // of the character it comes from, the position in 1/64 pixel at `size` (y up, for marks); a glyph of a fallback font is written "font name/glyph@...". The
     // options as Renderer.TextLigatures and TextKerning. "" for a bitmap font.
     string Shape(string text, defined int size = 14, bool ligatures = true, bool kerning = true) {
@@ -542,8 +542,8 @@ class Renderer {
             __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast)
         }
     }
-    undefined SetTextFlag(defined int bit, bool on) {
-        if (on) { this.textFlags = this.textFlags | bit } else { this.textFlags = this.textFlags - (this.textFlags & bit) }
+    undefined SetTextFlag(defined int bit, bool enable) {
+        if (enable) { this.textFlags = this.textFlags | bit } else { this.textFlags = this.textFlags - (this.textFlags & bit) }
         __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast)
     }
 
