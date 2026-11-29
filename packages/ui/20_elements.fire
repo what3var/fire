@@ -460,8 +460,10 @@ namespace UI {
         // (keyboard, joystick operation). A list releases the key at its edge so that you can get out of it.
         bool WantsKey(defined int key) { return false }
 
-        // Does the element take Tab itself (a TextArea with AcceptsTab)? Otherwise Tab moves the focus. Shift+Tab and Ctrl+Tab always move it.
+        // Does the element take Tab itself (a TextArea with AcceptsTab)? Otherwise Tab moves the focus. Shift+Tab (unless TakesShiftTab) and Ctrl+Tab always move it.
         bool TakesTab() { return false }
+        // ... and Shift+Tab as well (a code editor: one level of indentation back); otherwise Shift+Tab moves the focus back
+        bool TakesShiftTab() { return false }
 
         // Touch (finger): can the element be moved by swiping (a list, a ScrollViewer), and is one of its handles being dragged right now? PanBy moves the content by (dx, dy) pixels
         // in the direction of the finger and returns true if the element has taken over the swipe.

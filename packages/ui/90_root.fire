@@ -1831,7 +1831,7 @@ namespace UI {
             if (key == UI.Keys.Tab()) {
                 // an element that takes Tab itself (a TextArea with AcceptsTab) gets it without Shift and Ctrl; those still move the focus
                 var holder = this.focusElement
-                if (holder != undefined && holder.Enabled && !UI.Keys.Shift(mod) && !UI.Keys.Shortcut(mod) && holder.TakesTab()) {
+                if (holder != undefined && holder.Enabled && (!UI.Keys.Shift(mod) || holder.TakesShiftTab()) && !UI.Keys.Shortcut(mod) && holder.TakesTab()) {
                     holder.KeyDown(this, key, mod)
                     return
                 }

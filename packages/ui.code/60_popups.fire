@@ -103,6 +103,8 @@ namespace UI.Code {
         }
 
         override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            // (the list takes no focus: the keys stay with the editor)
+            root.SetFocus(this.editor)
             if (button != 1) { return }
             var index = this.RowAt(py)
             if (index < 0 || index >= this.shown.Count) { return }
@@ -166,6 +168,12 @@ namespace UI.Code {
         override bool PopupOutside(UI.Root root, defined int px, defined int py) {
             root.ClosePopup(this)
             return false
+        }
+
+        // a click on it closes it; the keys stay with the editor
+        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            root.SetFocus(this.editor)
+            root.ClosePopup(this)
         }
     }
 }

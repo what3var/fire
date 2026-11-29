@@ -1517,7 +1517,6 @@ namespace UI.Code {
                         // the composition of the input method: at the caret, underlined, with its own cursor
                         var cw = this.TextWidth(root, this.composition)
                         if (this.mono) { cw = this.composition.Length * this.cellW }
-                        r.FillRect(cx, cy, cw, lh, back)
                         this.DrawString(root, cx, cy, this.composition, pal.Kind(0))
                         r.DrawLine(cx, cy + lh - 1, cx + cw, cy + lh - 1, pal.compositionPen)
                         var inner = this.TextWidth(root, this.composition.Substring(0, this.compositionCursor))
@@ -1572,6 +1571,14 @@ namespace UI.Code {
             var text = b.Sub(ls, le - ls)
             var clipLeft = this.ax + 1 + this.gutterW
             var clipW = this.viewW - this.gutterW
+            // the composition of an input method makes room for itself at the primary caret
+            this.shiftCol = -1
+            var pc = this.carets[this.primary]
+            if (this.composition != "" && this.Focused && b.LineOf(pc) == line) {
+                this.shiftCol = pc - ls
+                this.shiftW = this.TextWidth(root, this.composition)
+                if (this.mono) { this.shiftW = this.composition.Length * this.cellW }
+            }
             if (line == this.DebugLine) { r.FillRect(clipLeft, y, clipW, lh, pal.debugLineBack) }
             else if (current && this.HighlightCurrentLine && this.Focused && !this.HasSelection()) { r.FillRect(clipLeft, y, clipW, lh, pal.currentLineBack) }
             // places found
@@ -1581,8 +1588,8 @@ namespace UI.Code {
                 while (i >= 0 && i < q.Count && q.Start(i) <= le) {
                     var s = q.Start(i)
                     var e = UI.M.Min(le, s + q.Length(i))
-                    var x0 = left + this.XOfText(root, text, s - ls)
-                    var x1 = left + this.XOfText(root, text, e - ls)
+                    var x0 = left + this.XIn(root, text, s - ls)
+                    var x1 = left + this.XIn(root, text, e - ls)
                     var brush = pal.match
                     if (i == this.currentMatch) { brush = pal.matchCurrent }
                     if (x1 > x0) { r.FillRect(x0, y, x1 - x0, lh, brush) }
@@ -1598,8 +1605,8 @@ namespace UI.Code {
                 if (a > le) { continue }
                 var sa = UI.M.Max(a, ls)
                 var sz = UI.M.Min(z, le)
-                var x0s = left + this.XOfText(root, text, sa - ls)
-                var x1s = left + this.XOfText(root, text, sz - ls)
+                var x0s = left + this.XIn(root, text, sa - ls)
+                var x1s = left + this.XIn(root, text, sz - ls)
                 // the line break is selected too
                 if (z > le) { x1s = x1s + UI.M.Max(4, this.cellW / 2) }
                 if (x1s > x0s) { r.FillRect(x0s, y, x1s - x0s, lh, sel) }
@@ -1640,14 +1647,14 @@ namespace UI.Code {
                 if (line == diag.line) { from = UI.M.Clamp(diag.column, 0, text.Length) }
                 var until = text.Length
                 if (line == diag.endLine) { until = UI.M.Clamp(diag.endColumn, 0, text.Length) }
-                var dx0 = left + this.XOfText(root, text, from)
-                var dx1 = left + this.XOfText(root, text, until)
+                var dx0 = left + this.XIn(root, text, from)
+                var dx1 = left + this.XIn(root, text, until)
                 if (dx1 <= dx0) { dx1 = dx0 + this.cellW }
                 this.Squiggle(root, dx0, dx1, y + lh - 3, pal.SeverityPen(diag.severity))
             }
             // a collapsed region: a box with "..." behind the line
             if (this.folding.IsCollapsed(line)) {
-                var bx = left + this.XOfText(root, text, text.Length) + this.cellW
+                var bx = left + this.XIn(root, text, text.Length) + this.cellW
                 var bw = this.TextWidth(root, "...") + 6
                 if (this.mono) { bw = 3 * this.cellW + 6 }
                 r.FillRect(bx, y + 1, bw, lh - 2, pal.foldedBack)
@@ -1655,10 +1662,25 @@ namespace UI.Code {
             }
         }
 
+        // the x position of character `index` of the line being drawn: behind the composition of an input method it moves by its width
+        defined int shiftCol = -1
+        defined int shiftW = 0
+        defined int XIn(UI.Root root, string text, defined int index) {
+            var x = this.XOfText(root, text, index)
+            if (this.shiftCol >= 0 && index > this.shiftCol) { x = x + this.shiftW }
+            return x
+        }
+
         // the characters [from, to) of the line's text at their place, in a colour
         undefined DrawPiece(UI.Root root, string text, defined int from, defined int to, defined int left, defined int y, Brush brush) {
             if (to <= from) { return }
-            var x = left + this.XOfText(root, text, from)
+            if (this.shiftCol > from && this.shiftCol < to) {
+                this.DrawPiece(root, text, from, this.shiftCol, left, y, brush)
+                this.DrawPiece(root, text, this.shiftCol, to, left, y, brush)
+                return
+            }
+            var x = left + this.XIn(root, text, from)
+            if (from == this.shiftCol) { x = x + this.shiftW }
             var piece = text.Substring(from, to - from)
             if (piece.IndexOf("\t") >= 0) { piece = UI.Code.CodeEditor.Expand(piece, UI.Code.CodeEditor.Col(text, from, this.TabSize), this.TabSize) }
             if (piece.Trim() == "") { return }
@@ -1666,8 +1688,8 @@ namespace UI.Code {
         }
 
         undefined DrawBracket(UI.Root root, string text, defined int index, defined int left, defined int y) {
-            var x0 = left + this.XOfText(root, text, index)
-            var x1 = left + this.XOfText(root, text, index + 1)
+            var x0 = left + this.XIn(root, text, index)
+            var x1 = left + this.XIn(root, text, index + 1)
             root.renderer.FillRect(x0, y, UI.M.Max(1, x1 - x0), this.lineH, this.Palette.bracket)
             root.renderer.DrawRect(x0, y, UI.M.Max(1, x1 - x0), this.lineH, this.Palette.bracketPen)
         }
@@ -1983,6 +2005,7 @@ namespace UI.Code {
         // ---- the keyboard ----
 
         override bool TakesTab() { return !this.ReadOnly }
+        override bool TakesShiftTab() { return !this.ReadOnly }
         override bool WantsKey(defined int key) {
             if (key == UI.Keys.Tab()) { return this.TakesTab() }
             return key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Up() || key == UI.Keys.Down() || key == UI.Keys.Home() || key == UI.Keys.End() ||
