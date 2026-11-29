@@ -52,6 +52,10 @@ typedef struct FireTtfFont {
     fire_gfx_size size;
     uint32_t unitsPerEm, numLongHmtx;
     fire_gfx_int locaFormat;
+    uint32_t dir;                        /* the table directory: 0, or the offset of the face in a collection (.ttc) */
+    uint32_t tHmtx, tLoca, tGlyf, tCmap; /* (the offsets of the tables used for every glyph, 0: none) */
+    fire_gfx_int cmapFormat;             /* the subtable of the cmap that is read: 4, 6 or 12 (0: none); tCmap is that subtable */
+    uint32_t numGlyphs;
 } FireTtfFont;
 
 typedef struct FireTtfPoint { double x, y; } FireTtfPoint;
@@ -64,7 +68,10 @@ typedef struct FireTtfOutline {
 } FireTtfOutline;
 typedef struct FireTtfCell { double area, cover; } FireTtfCell;
 
-static void fire_ttf_init(FireTtfFont* f) { f->mem = NULL; f->size = 0; f->unitsPerEm = 0; f->numLongHmtx = 0; f->locaFormat = 0; }
+static void fire_ttf_init(FireTtfFont* f) {
+    f->mem = NULL; f->size = 0; f->unitsPerEm = 0; f->numLongHmtx = 0; f->locaFormat = 0;
+    f->dir = 0; f->tHmtx = 0; f->tLoca = 0; f->tGlyf = 0; f->tCmap = 0; f->cmapFormat = 0; f->numGlyphs = 0;
+}
 static void fire_ttf_free(FireTtfFont* f) { fire_gfx_free(f->mem); fire_ttf_init(f); }
 
 static fire_gfx_int fire_ttf_safe(const FireTtfFont* f, uint32_t offset, uint32_t margin) {
@@ -107,26 +114,29 @@ static void fire_ttf_utf16be(const FireTtfFont* f, uint32_t o, uint32_t length, 
 }
 
 static fire_gfx_int fire_ttf_gettable(const FireTtfFont* f, const char* tag, uint32_t* offset) {
-    uint32_t numTables = fire_ttf_getu16(f, 4);
+    uint32_t dir = f->dir;
+    uint32_t numTables = fire_ttf_getu16(f, dir + 4);
     uint32_t key;
     fire_gfx_size lo = 0, hi = numTables;
-    if (!fire_ttf_safe(f, 12, (uint32_t)numTables * 16)) return 0;
+    if (!fire_ttf_safe(f, dir + 12, (uint32_t)numTables * 16)) return 0;
     /* the table directory is sorted by tag: binary search */
     key = ((uint32_t)(uint8_t)tag[0] << 24) | ((uint32_t)(uint8_t)tag[1] << 16) | ((uint32_t)(uint8_t)tag[2] << 8) | (uint8_t)tag[3];
     while (lo < hi) {
         fire_gfx_size mid = lo + (hi - lo) / 2;
-        uint32_t k = fire_ttf_getu32(f, 12 + (uint32_t)mid * 16);
+        uint32_t k = fire_ttf_getu32(f, dir + 12 + (uint32_t)mid * 16);
         if (k < key) lo = mid + 1;
         else if (k > key) hi = mid;
-        else { *offset = fire_ttf_getu32(f, 12 + (uint32_t)mid * 16 + 8); return 1; }
+        else { *offset = fire_ttf_getu32(f, dir + 12 + (uint32_t)mid * 16 + 8); return 1; }
     }
     return 0;
 }
 
+static void fire_ttf_findCmap(FireTtfFont* f);
+
 static fire_gfx_int fire_ttf_initTables(FireTtfFont* f) {
-    uint32_t scalerType, head, hhea;
-    if (!fire_ttf_safe(f, 0, 12)) return 0;
-    scalerType = fire_ttf_getu32(f, 0);
+    uint32_t scalerType, head, hhea, maxp;
+    if (!fire_ttf_safe(f, f->dir, 12)) return 0;
+    scalerType = fire_ttf_getu32(f, f->dir);
     if (scalerType != 0x00010000 && scalerType != 0x74727565) return 0;
     if (!fire_ttf_gettable(f, "head", &head) || !fire_ttf_safe(f, head, 54)) return 0;
     f->unitsPerEm = fire_ttf_getu16(f, head + 18);
@@ -134,20 +144,33 @@ static fire_gfx_int fire_ttf_initTables(FireTtfFont* f) {
     if (f->unitsPerEm == 0) return 0;
     if (!fire_ttf_gettable(f, "hhea", &hhea) || !fire_ttf_safe(f, hhea, 36)) return 0;
     f->numLongHmtx = fire_ttf_getu16(f, hhea + 34);
+    if (!fire_ttf_gettable(f, "hmtx", &f->tHmtx)) f->tHmtx = 0;
+    if (!fire_ttf_gettable(f, "loca", &f->tLoca) || !fire_ttf_gettable(f, "glyf", &f->tGlyf)) { f->tLoca = 0; f->tGlyf = 0; }
+    f->numGlyphs = fire_ttf_gettable(f, "maxp", &maxp) && fire_ttf_safe(f, maxp, 6) ? fire_ttf_getu16(f, maxp + 4) : 0;
+    fire_ttf_findCmap(f);
     return 1;
 }
 
-/* Takes a copy of the font file. 0: it is not a TrueType font (or too damaged to read the tables we need). */
-static fire_gfx_int fire_ttf_load(FireTtfFont* f, const uint8_t* data, fire_gfx_size size) {
+/* Takes a copy of the font file; `face`: the font of a collection (.ttc; 0 = the first - a plain .ttf has only 0). 0: it is not a TrueType font (or too damaged to read
+ * the tables we need). */
+static fire_gfx_int fire_ttf_loadFace(FireTtfFont* f, const uint8_t* data, fire_gfx_size size, uint32_t face) {
     if (size > 0xFFFFFFFFu) return 0;
     fire_gfx_free(f->mem);
+    fire_ttf_init(f);
     f->mem = (uint8_t*)fire_gfx_malloc(size ? size : 1);
-    f->size = 0;
     if (f->mem == NULL) return 0;
     if (size) fire_gfx_copy(f->mem, data, size);
     f->size = size;
+    if (fire_ttf_safe(f, 0, 12) && fire_ttf_getu32(f, 0) == 0x74746366u) {   /* 'ttcf': a collection - the directory of the face */
+        if (face >= fire_ttf_getu32(f, 8) || !fire_ttf_safe(f, 12 + 4 * face, 4)) return 0;
+        f->dir = fire_ttf_getu32(f, 12 + 4 * face);
+    } else if (face != 0) return 0;
     return fire_ttf_initTables(f);
 }
+static fire_gfx_int fire_ttf_load(FireTtfFont* f, const uint8_t* data, fire_gfx_size size) { return fire_ttf_loadFace(f, data, size, 0); }
+
+/* Does the font have outlines that can be drawn (glyf)? A font of bitmaps only (colour emoji: CBDT, sbix) has none. */
+static fire_gfx_int fire_ttf_hasOutlines(const FireTtfFont* f) { return f->tGlyf != 0; }
 
 static uint32_t fire_ttf_unitsPerEm(const FireTtfFont* f) { return f->unitsPerEm; }
 
@@ -206,7 +229,7 @@ static fire_gfx_int fire_ttf_cmapFmt6(const FireTtfFont* f, uint32_t table, uint
     return 1;
 }
 static fire_gfx_int fire_ttf_cmapFmt12(const FireTtfFont* f, uint32_t table, uint32_t charCode, uint32_t* glyph) {
-    uint32_t len, numEntries, i;
+    uint32_t len, numEntries, i, lo, hi;
     *glyph = 0;
     if (!fire_ttf_safe(f, table, 16)) return 0;
     len = fire_ttf_getu32(f, table + 4);
@@ -214,46 +237,50 @@ static fire_gfx_int fire_ttf_cmapFmt12(const FireTtfFont* f, uint32_t table, uin
     if (!fire_ttf_safe(f, table, len)) return 0;
     numEntries = fire_ttf_getu32(f, table + 12);
     if (numEntries > (len - 16) / 12) return 0;
-    for (i = 0; i < numEntries; ++i) {
+    /* the groups are sorted by their first code: binary search for the last group that starts at or below the code */
+    lo = 0; hi = numEntries;
+    while (lo < hi) {
+        i = lo + (hi - lo) / 2;
+        if (fire_ttf_getu32(f, table + i * 12 + 16) <= charCode) lo = i + 1; else hi = i;
+    }
+    if (lo == 0) return 1;
+    i = lo - 1;
+    {
         uint32_t firstCode = fire_ttf_getu32(f, table + i * 12 + 16), lastCode = fire_ttf_getu32(f, table + i * 12 + 16 + 4);
-        if (charCode < firstCode || charCode > lastCode) continue;
+        if (charCode < firstCode || charCode > lastCode) return 1;
         *glyph = (charCode - firstCode) + fire_ttf_getu32(f, table + i * 12 + 16 + 8);
-        return 1;
     }
     return 1;
 }
-static fire_gfx_int fire_ttf_glyphId(const FireTtfFont* f, uint32_t charCode, uint32_t* glyph) {
-    uint32_t cmap;
-    uint32_t numEntries, idx;
-    *glyph = 0;
-    if (!fire_ttf_gettable(f, "cmap", &cmap)) return 0;
-    if (!fire_ttf_safe(f, cmap, 4)) return 0;
+/* Chooses the subtable of the cmap once (at loading): a map of the whole repertoire first (format 12), then one of the BMP (formats 4 and 6), then a symbol font's. */
+static void fire_ttf_findCmap(FireTtfFont* f) {
+    uint32_t cmap, numEntries, idx;
+    fire_gfx_int pass;
+    f->tCmap = 0; f->cmapFormat = 0;
+    if (!fire_ttf_gettable(f, "cmap", &cmap) || !fire_ttf_safe(f, cmap, 4)) return;
     numEntries = fire_ttf_getu16(f, cmap + 2);
-    if (!fire_ttf_safe(f, cmap, 4 + numEntries * 8)) return 0;
-    for (idx = 0; idx < numEntries; ++idx) {   /* a map of the whole repertoire first */
-        uint32_t entry = cmap + 4 + idx * 8;
-        fire_gfx_int type = fire_ttf_getu16(f, entry) * 0100 + fire_ttf_getu16(f, entry + 2);
-        if (type == 0004 || type == 0312) {
-            uint32_t table = cmap + fire_ttf_getu32(f, entry + 4);
-            if (!fire_ttf_safe(f, table, 8)) return 0;
-            if (fire_ttf_getu16(f, table) == 12) return fire_ttf_cmapFmt12(f, table, charCode, glyph);
-            return 0;
+    if (!fire_ttf_safe(f, cmap, 4 + numEntries * 8)) return;
+    for (pass = 0; pass < 3; pass++)
+        for (idx = 0; idx < numEntries; ++idx) {
+            uint32_t entry = cmap + 4 + idx * 8, table;
+            fire_gfx_int type = fire_ttf_getu16(f, entry) * 0100 + fire_ttf_getu16(f, entry + 2), format;
+            if (pass == 0 ? !(type == 0004 || type == 0312) : pass == 1 ? !(type == 0003 || type == 0301) : type != 0300) continue;
+            table = cmap + fire_ttf_getu32(f, entry + 4);
+            if (!fire_ttf_safe(f, table, 8)) return;
+            format = fire_ttf_getu16(f, table);
+            if (format == 12) { f->tCmap = table; f->cmapFormat = 12; return; }
+            if (format == 4 || format == 6) { f->tCmap = table + 6; f->cmapFormat = format; return; }
+            if (pass == 0) return;   /* (as libschrift: a full map in another format is not read) */
         }
+}
+static fire_gfx_int fire_ttf_glyphId(const FireTtfFont* f, uint32_t charCode, uint32_t* glyph) {
+    *glyph = 0;
+    switch (f->cmapFormat) {
+        case 12: return fire_ttf_cmapFmt12(f, f->tCmap, charCode, glyph);
+        case 4: return fire_ttf_cmapFmt4(f, f->tCmap, charCode, glyph);
+        case 6: return fire_ttf_cmapFmt6(f, f->tCmap, charCode, glyph);
+        default: return 0;
     }
-    for (idx = 0; idx < numEntries; ++idx) {   /* then one of the BMP */
-        uint32_t entry = cmap + 4 + idx * 8;
-        fire_gfx_int type = fire_ttf_getu16(f, entry) * 0100 + fire_ttf_getu16(f, entry + 2);
-        if (type == 0003 || type == 0301) {
-            uint32_t table = cmap + fire_ttf_getu32(f, entry + 4);
-            if (!fire_ttf_safe(f, table, 6)) return 0;
-            switch (fire_ttf_getu16(f, table)) {
-                case 4: return fire_ttf_cmapFmt4(f, table + 6, charCode, glyph);
-                case 6: return fire_ttf_cmapFmt6(f, table + 6, charCode, glyph);
-                default: return 0;
-            }
-        }
-    }
-    return 0;
 }
 
 /* The glyph for a code point (0 if the font has none; 0 as the result if the cmap could not be read). */
@@ -261,8 +288,8 @@ static fire_gfx_int fire_ttf_lookup(const FireTtfFont* f, uint32_t codepoint, ui
 
 /* ---- metrics and outlines ----------------------------------------------------------------------------------------------------------------- */
 static fire_gfx_int fire_ttf_horMetrics(const FireTtfFont* f, uint32_t glyph, fire_gfx_int* advanceWidth, fire_gfx_int* leftSideBearing) {
-    uint32_t hmtx, boundary, offset;
-    if (!fire_ttf_gettable(f, "hmtx", &hmtx)) return 0;
+    uint32_t hmtx = f->tHmtx, boundary, offset;
+    if (hmtx == 0) return 0;
     if (glyph < f->numLongHmtx) {
         offset = hmtx + 4 * glyph;
         if (!fire_ttf_safe(f, offset, 4)) return 0;
@@ -293,8 +320,8 @@ static fire_gfx_int fire_ttf_glyphBbox(const FireTtfFont* f, double size, uint32
     return 1;
 }
 static fire_gfx_int fire_ttf_outlineOffset(const FireTtfFont* f, uint32_t glyph, uint32_t* offset) {
-    uint32_t loca, glyf, base, thisOff, next;
-    if (!fire_ttf_gettable(f, "loca", &loca) || !fire_ttf_gettable(f, "glyf", &glyf)) return 0;
+    uint32_t loca = f->tLoca, glyf = f->tGlyf, base, thisOff, next;
+    if (loca == 0 || glyf == 0) return 0;
     if (f->locaFormat == 0) {
         base = loca + 2 * glyph;
         if (!fire_ttf_safe(f, base, 4)) return 0;
@@ -820,6 +847,55 @@ static fire_gfx_int fire_ttf_render(const FireTtfFont* f, double size, uint32_t 
     ok = fire_ttf_decodeOutline(f, outline, 0, &outl) && fire_ttf_renderOutline(&outl, transform, pixels, width, height);
     fire_ttf_outlineFree(&outl);
     return ok;
+}
+
+/* ---- outlines for the text renderer of fire_gfx_text.h (hinted, at a sub-pixel position, three times as wide for LCD) ------------------------------------------- */
+
+/* The bounding box of a glyph in font units (xMin, yMin, xMax, yMax of its glyf header); 0 for a glyph without an outline. */
+static fire_gfx_int fire_ttf_glyphBox(const FireTtfFont* f, uint32_t glyph, fire_gfx_int box[4]) {
+    uint32_t outline;
+    if (!fire_ttf_outlineOffset(f, glyph, &outline) || !outline || !fire_ttf_safe(f, outline, 10)) return 0;
+    box[0] = fire_ttf_geti16(f, outline + 2); box[1] = fire_ttf_geti16(f, outline + 4); box[2] = fire_ttf_geti16(f, outline + 6); box[3] = fire_ttf_geti16(f, outline + 8);
+    return 1;
+}
+
+/* The outline of a glyph in font units (y up), into `outl` (empty for a glyph without one). 0: damaged. */
+static fire_gfx_int fire_ttf_glyphOutline(const FireTtfFont* f, uint32_t glyph, FireTtfOutline* outl) {
+    uint32_t outline;
+    fire_gfx_set(outl, 0, sizeof *outl);
+    if (!fire_ttf_outlineOffset(f, glyph, &outline)) return 0;
+    if (!outline) return 1;
+    return fire_ttf_decodeOutline(f, outline, 0, outl);
+}
+
+/* Rasterises an outline in font units: x' = x * xScale + shift, y' = y * yScale (pixels, y up, from the pen position on the baseline). The image (malloc'd, *w x *h bytes
+ * of coverage; NULL and 0 x 0 for an empty outline) has its left edge *left pixels right of the pen and its top edge *top pixels below the baseline (negative: above).
+ * The points of `outl` are changed. 0 without memory. */
+static fire_gfx_int fire_ttf_rasterOutline(FireTtfOutline* outl, double xScale, double yScale, double shift, uint8_t** image, fire_gfx_int* w, fire_gfx_int* h, fire_gfx_int* left, fire_gfx_int* top) {
+    double minX = 0, maxX = 0, minY = 0, maxY = 0, transform[6];
+    fire_gfx_size i;
+    fire_gfx_int x0, x1, y0, y1;
+    *image = NULL; *w = 0; *h = 0; *left = 0; *top = 0;
+    if (outl->numPoints == 0) return 1;
+    for (i = 0; i < outl->numPoints; i++) {
+        double x = outl->points[i].x * xScale + shift, y = outl->points[i].y * yScale;
+        if (i == 0 || x < minX) minX = x;
+        if (i == 0 || x > maxX) maxX = x;
+        if (i == 0 || y < minY) minY = y;
+        if (i == 0 || y > maxY) maxY = y;
+    }
+    if (maxX - minX > 4096 || maxY - minY > 4096) return 1;   /* (a damaged glyph: nothing) */
+    x0 = (fire_gfx_int)floor(minX); x1 = (fire_gfx_int)ceil(maxX);
+    y0 = (fire_gfx_int)floor(minY); y1 = (fire_gfx_int)ceil(maxY);
+    if (x1 <= x0 || y1 <= y0) return 1;
+    *w = x1 - x0 + 1; *h = y1 - y0 + 1;
+    *left = x0; *top = -y1;
+    *image = (uint8_t*)fire_gfx_calloc((fire_gfx_size)*w * (fire_gfx_size)*h, 1);
+    if (*image == NULL) { *w = 0; *h = 0; return 0; }
+    transform[0] = xScale; transform[1] = 0.0; transform[2] = 0.0; transform[3] = -yScale;
+    transform[4] = shift - x0; transform[5] = (double)y1;
+    if (!fire_ttf_renderOutline(outl, transform, *image, *w, *h)) { fire_gfx_free(*image); *image = NULL; *w = 0; *h = 0; return 0; }
+    return 1;
 }
 
 #endif

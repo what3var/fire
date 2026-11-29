@@ -913,6 +913,7 @@ typedef struct FireGfxRenderer {
     FireGfxPaint background;
     fire_gfx_int hasBackground;
     fire_gfx_int clipLeft, clipTop, clipRight, clipBottom;
+    fire_gfx_int textFlags, textContrast;   /* TrueType text: FIRE_GFX_TEXT_* (fire_gfx_text.h) and the contrast for small sizes (0..100) */
 } FireGfxRenderer;
 
 /* A new renderer on `fb` (it holds a reference of the framebuffer), NULL without memory. */
@@ -927,6 +928,7 @@ static FireGfxRenderer* fire_gfx_rendererNew(FireGfxFramebuffer* fb, fire_gfx_in
     r->background = fire_gfx_paintRgba(fire_gfx_rgb(0, 0, 0));
     r->hasBackground = 1;
     r->clipLeft = 0; r->clipTop = 0; r->clipRight = 0x7FFFFFFF; r->clipBottom = 0x7FFFFFFF;
+    r->textFlags = 1 | 2 | 4 | 8; r->textContrast = 50;   /* (FIRE_GFX_TEXT_DEFAULT, FIRE_GFX_TEXT_DEFAULT_CONTRAST) */
     fire_gfx_fbRetain(fb);
     return r;
 }
