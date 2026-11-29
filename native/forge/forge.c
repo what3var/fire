@@ -144,6 +144,11 @@ static bool fcStrictTag(const char* path);
 #include "json.c"
 #include "markupparser.c"
 #include "fireuigenerator.c"
+/* the generators of packages (tools/generate.c, docs/spec/GENERATORS.md): where the built-in generators run, they run too */
+static bool gxIsGeneratedFile(const char* path);
+static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* text, int n);
+static bool gxConvertResource(FcCtx* c, const char* fullPath, const char* name);
+static FcList* gxSourcePatterns(FcCtx* c);
 #include "biscuitgenerator.c"
 #include "datamodelgenerator.c"
 #include "falstadimport.c"
@@ -159,7 +164,9 @@ static bool fcStrictTag(const char* path);
 #ifndef _WIN32
 #include <fcntl.h>
 #endif
+#include "project/generators.c"   /* `generators` and `spark` of a project file and a package description (docs/spec/GENERATORS.md) */
 #include "project/projectmodel.c"
+static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the generators of a library project, when it is loaded) */
 #include "project/projectfiles.c"
 #include "project/manifest.c"
 #include "project/workspace.c"
@@ -168,6 +175,7 @@ static bool fcStrictTag(const char* path);
 #include "project/command.c"
 #include "project/publisher.c"
 #include "project/cli.c"
+#include "project/plan.c"   /* `plan --json` (docs/spec/PLAN_JSON.md) */
 #ifndef _WIN32
 #include <sys/file.h>
 #endif
@@ -180,6 +188,7 @@ static bool fcStrictTag(const char* path);
 #include "tools/setup.c"      /* the toolchains forge downloads (Phase D 5) */
 #include "tools/conformance.c" /* `conformance`: the cases of tests/cases without .NET (Phase D 6) */
 #include "tools/dist.c"        /* `package-dist`: the forge/VM part of a distribution without .NET (Phase D 6) */
+#include "tools/generate.c"    /* the generators of packages: `generate`, `generators` (docs/spec/GENERATORS.md) */
 
 /* `ui|biscuit|fdata <file>` (Program.cs: MarkupFiles.GenerateScript, the script on stdout, the diagnostics of a MarkupException on stderr) and
  * `falstad <file>` (FalstadImport.Convert: the warnings on stderr, the schematic on stdout); `out` and `err` get what forge writes there */
@@ -481,6 +490,10 @@ int main(int argc, char** argv) {
 static int fcCliMain(int argc, char** argv, const char* prelude, const char* store) {
     char fbcCommand[256];
     nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project, Phase D 3) */
+    gxSetFolders(prelude, store);   /* (the generators of packages: the store they come from, the prelude they are compiled with) */
+    if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
+    if (argc >= 2 && strcmp(argv[1], "generate") == 0) return gxGenerateMain(argc, argv, prelude, store);   /* docs/spec/GENERATORS.md */
+    if (argc >= 2 && strcmp(argv[1], "generators") == 0) return gxGeneratorsMain(argc, argv, prelude, store);
     { int r = tcMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* Phase D 4: the rest of the command line, the report (tools/) */
     /* (Program.cs: the standard packages of Source/ next to the program packed and installed when they are missing or changed - project/standard.c) */
     if (argc >= 2 && strcmp(argv[1], "install-standard") == 0) { nsEnsureInstalled(prelude, store, stdout); return 0; }

@@ -213,7 +213,8 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
                 }
                 p++;
             }
-            fcListAdd(c, r, fcDiagNew(c, line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PREPROCESSOR, e->message), file, 0));
+            /* (a file of its own: the input of a generator of a package, tools/generate.c - its line) */
+            fcListAdd(c, r, fcDiagNew(c, line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PREPROCESSOR, e->message), e->file ? e->file : file, 0));
             break;
         }
         case FC_ERR_RESOLVE: {

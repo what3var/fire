@@ -101,6 +101,9 @@ namespace fire.Projects
         /// <summary>A library with device drivers (docs/devices/README.md): the classes of the device framework it offers (`UsbDriver`, `Gpio.MyDriver`), each made with
         /// `new Class()`. The IDE loads the drivers of the installed packages and lists their devices in its device manager. null: none.</summary>
         public List<string>? Drivers { get; set; }
+        /// <summary>The parts this model does not read - `generators` and `spark` (docs/spec/GENERATORS.md: forge reads them) - kept as they are, so that saving the project does not drop them.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
         /// <summary>The folder of the notes (docs/tools/notes.md), relative to the project file; null: `notes/`.</summary>
         public string? Notes { get; set; }
         /// <summary>A library whose classes cannot be written to or read from JSON (`"serializable": false`, docs/stdlib/json.md), e.g. the elements of `ui`; null: they can.</summary>

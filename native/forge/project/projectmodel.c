@@ -35,6 +35,7 @@ typedef struct PjProject {
     PjSettings* settings; PjNative* native; bool standard; FcList* drivers; const char* notes; int serializable /* -1 */;
     FcList* buildActionKeys; FcList* buildActionValues;   /* NULL: none (a Dictionary<string, string> in the order of the file) */
     PjPublish* publish; FcList* includedDirectories; FcList* excludedDirectories; int syncGitignore /* -1 */;
+    const FjValue* generators; const FjValue* spark;   /* (`generators` and `spark` as they were read: project/generators.c; NULL: none) */
     const char* filePath; const char* directory;
 } PjProject;
 
@@ -512,10 +513,10 @@ static bool pjIsSourceFile(FcCtx* c, const char* path) {
     const char* ext = pjExtension(c, path);
     size_t i;
     for (i = 0; i < sizeof pjSourceExtensions / sizeof pjSourceExtensions[0]; i++) if (pjIEq(ext, pjSourceExtensions[i])) return true;
-    return false;
+    return gxIsGeneratedFile(path);   /* (a file a generator of a package makes source of: tools/generate.c) */
 }
 /* MarkupFiles.IsGenerated: .fxml, .biscuit, .fdata */
-static bool pjIsMarkupFile(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path); }
+static bool pjIsMarkupFile(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path) || gxIsGeneratedFile(path); }   /* (and those of the generators of packages) */
 
 /* FireProject.Parse + Load */
 static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
@@ -607,6 +608,8 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->includedDirectories = pjStrList(&j, root, "includedDirectories", "$");
     p->excludedDirectories = pjStrList(&j, root, "excludedDirectories", "$");
     p->syncGitignore = pjBool(&j, root, "syncGitignore", "$", -1);
+    if ((v = pjProp(root, "generators")) != NULL && v->kind != FJK_NULL) p->generators = v;
+    if ((v = pjProp(root, "spark")) != NULL && v->kind != FJK_NULL) p->spark = v;
     (void)full;
     return p;
 }
@@ -676,6 +679,16 @@ static bool pjIsReservedImport(const char* s) {
     return false;
 }
 /* FireProject.Validate */
+/* (gxSparkValidate: a file of the project) */
+static bool pjExistsBelow(void* dir, const char* rel) {
+    FcCtx t;
+    bool r;
+    if (!dir) return true;
+    fcCtxInit(&t);
+    r = nbFileExists(nbCombine(&t, (const char*)dir, rel));
+    fcCtxFree(&t);
+    return r;
+}
 static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
     FcList* problems = fcListNew(c);
     int i;
@@ -698,6 +711,12 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
         const PjReference* r = (const PjReference*)p->references->items[i];
         if (pjRefIsProject(r) == (r->package && *r->package)) fcListAdd(c, problems, (void*)"A reference names either a 'project' or a 'package'.");
     }
+    /* what the project adds to forge and spark (project/generators.c): generators are classes of a library */
+    if (p->generators) {
+        FcList* decls = gxParseDecls(c, p->generators, "", problems);
+        if (decls->count > 0 && p->type != PJ_LIBRARY) fcListAdd(c, problems, (void*)"'generators' belong to a library: a program has no classes others can run.");
+    }
+    if (p->spark) gxSparkValidate(c, p->spark, problems, pjExistsBelow, (void*)p->directory);
     return problems;
 }
 

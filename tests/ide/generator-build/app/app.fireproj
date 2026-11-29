@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "app",
+  "type": "exe",
+  "references": [{ "project": "../fsm/fsm.fireproj" }],
+  "entry": "main.fire"
+}

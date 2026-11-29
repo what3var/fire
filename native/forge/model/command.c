@@ -11,7 +11,7 @@ void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
     size_t n = 0;
     const uint8_t* data;
     MdResource* r;
-    if (!mdIsModelSource(fullPath)) return;
+    if (!mdIsModelSource(fullPath)) { gxConvertResource(c, fullPath, name); return; }   /* (a converter of a package: tools/generate.c) */
     data = mdConvertFile(c, fullPath, MD_FPS, &n, &type, &message);
     if (!data) {
         if (mdCaught(type)) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));

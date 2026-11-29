@@ -478,7 +478,12 @@ static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bo
     int i, k;
     const char* dir = p->directory;
     if (!dir) return result;
-    if (patterns->count == 0) { patterns = fcListNew(c); fcListAdd(c, patterns, (void*)pjDefaultFiles[0]); }
+    if (patterns->count == 0) {
+        FcList* more = gxSourcePatterns(c);   /* (the files the generators of packages make source of - every *.fsm below the project: tools/generate.c) */
+        patterns = fcListNew(c);
+        fcListAdd(c, patterns, (void*)pjDefaultFiles[0]);
+        for (i = 0; i < more->count; i++) fcListAdd(c, patterns, (void*)fcFmt(c, "**/%s", (const char*)more->items[i]));
+    }
     for (i = 0; i < p->exclude->count; i++) fcListAdd(c, excludes, pgCompileGlob(c, (const char*)p->exclude->items[i]));
     for (i = 0; i < patterns->count; i++) {
         const char* entry = (const char*)patterns->items[i];
