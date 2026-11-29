@@ -159,7 +159,7 @@ namespace fire.Editor
         // overwrites a newer one); what they computed for the text of a moment ago is carried into the current text through the changes since (_edits). Until the
         // new highlighting comes, the old one moves with the text (HighlightingColorizer.Spans are shifted on every change), so a keystroke itself costs no lexing.
         private readonly BackgroundCheck<(List<HighlightSpan> Spans, long Version)> _highlight;
-        private readonly BackgroundCheck<(List<Diagnostic> Found, long Version, string Text, string? Shape)> _check;
+        private readonly BackgroundCheck<(List<Diagnostic> Found, long Version, string Text, string? Shape, List<(int Start, int End)>? Inactive)> _check;
         private readonly EditLog _edits = new();
         private List<Diagnostic> _diagnostics = new();
         /// <summary>Where the diagnostics of this document are now (an offset in the line, carried through every change): the squiggles, the margin and the lines of Diagnostics.</summary>
@@ -181,8 +181,8 @@ namespace fire.Editor
             void Post(Action action) => Dispatcher.UIThread.Post(action, DispatcherPriority.Background);
             _highlight = new BackgroundCheck<(List<HighlightSpan>, long)>(Post) { DeliverSuperseded = true };
             _highlight.Completed += (r, _) => OnHighlighted(r.Spans, r.Version);
-            _check = new BackgroundCheck<(List<Diagnostic>, long, string, string?)>(Post, LiveDiagnostics.Gate) { DeliverSuperseded = true, Priority = () => CheckPriority?.Invoke() ?? 0 };
-            _check.Completed += (r, _) => OnChecked(r.Found, r.Version, r.Text, r.Shape);
+            _check = new BackgroundCheck<(List<Diagnostic>, long, string, string?, List<(int, int)>?)>(Post, LiveDiagnostics.Gate) { DeliverSuperseded = true, Priority = () => CheckPriority?.Invoke() ?? 0 };
+            _check.Completed += (r, _) => { OnChecked(r.Found, r.Version, r.Text, r.Shape); OnInactive(r.Inactive, r.Version, r.Text); };
             _check.Failed += (ex, _) => EditorTiming.Log("diagnostics failed: " + ex.Message);
 
             Editor.TextArea.TextView.LineTransformers.Add(_colorizer);
@@ -814,6 +814,7 @@ namespace fire.Editor
         public void InvalidateConditionalSymbols()
         {
             _conditionalSymbols = null;
+            if (!UsesHostSymbols()) _inactive = null;   // (another configuration: forge serve's lines do not count, spark's own rule greys)
             RecomputeHighlighting();
         }
 
@@ -822,7 +823,7 @@ namespace fire.Editor
         {
             using var timing = EditorTiming.Measure($"highlighting {Path.GetFileName(FilePath)}");
             string text = CurrentText();
-            var spans = SyntaxHighlighter.Highlight(text, ConditionalSymbolsForView());
+            var spans = SyntaxHighlighter.Highlight(text, ConditionalSymbolsForView(), InactiveLinesNow());
             ColorizeAttributes.Apply(spans, text, ColorizedMembers(text), ColorizeAttributes.Collect(text));
             _highlight.Cancel();   // (one that was asked for before is older than this)
             _colorizer.Spans = spans;
@@ -837,16 +838,81 @@ namespace fire.Editor
                 string text = CurrentText();
                 long version = _edits.Version;
                 var symbols = ConditionalSymbolsForView();
+                var inactive = InactiveLinesNow();
                 var colors = ColorizedMembers(text);
                 string? name = Path.GetFileName(FilePath);
                 return _ =>
                 {
                     using var timing = EditorTiming.Measure($"highlighting {name} (background)");
-                    var spans = SyntaxHighlighter.Highlight(text, symbols);
+                    var spans = SyntaxHighlighter.Highlight(text, symbols, inactive);
                     ColorizeAttributes.Apply(spans, text, colors, ColorizeAttributes.Collect(text));
                     return (spans, version);
                 };
             }, delay);
+        }
+
+        // ---- the lines `#if` leaves out (forge serve's `inactive`) ----------------------------------------------------------------------------------------------------
+
+        /// <summary>Where the lines are that forge serve said `#if` leaves out (from the start of the first to the end of the last line of each range, carried through every
+        /// change); null: the server did not say (none, an old one, another configuration) - the highlighter's own rule (ConditionalSymbols.InactiveLines) greys then.</summary>
+        private List<(int Start, int End)>? _inactive;
+
+        /// <summary>The lines forge serve greys now (1-based, both included) - the tests and the screenshots.</summary>
+        public IReadOnlyList<(int Start, int End)>? InactiveLines
+        {
+            get
+            {
+                if (_inactive == null) return null;
+                var document = Editor.Document;
+                return _inactive.Select(r => (document.GetLineByOffset(Math.Min(r.Start, document.TextLength)).LineNumber,
+                    document.GetLineByOffset(Math.Min(r.End, document.TextLength)).LineNumber)).ToList();
+            }
+        }
+
+        /// <summary>Is the configuration of `#if` of this script the one forge serve's `inactive` answers for (the VM on this machine, no defines of a target or of the
+        /// project)?</summary>
+        private bool UsesHostSymbols()
+        {
+            var symbols = ConditionalSymbolsForView();
+            return symbols.SetEquals(fire.Tooling.ConditionalSymbols.For(null));
+        }
+
+        /// <summary>Serve's inactive lines for the text of the document now (0-based flags per line), null when the highlighter decides itself.</summary>
+        private bool[]? InactiveLinesNow()
+        {
+            if (_inactive == null || !UsesHostSymbols()) return null;
+            var document = Editor.Document;
+            var lines = new bool[document.LineCount];
+            foreach (var (start, end) in _inactive)
+            {
+                int first = document.GetLineByOffset(Math.Min(start, document.TextLength)).LineNumber, last = document.GetLineByOffset(Math.Min(end, document.TextLength)).LineNumber;
+                for (int l = first; l <= last && l <= lines.Length; l++) lines[l - 1] = true;
+            }
+            return lines;
+        }
+
+        /// <summary>A check brought serve's inactive lines of `text` (null: none known): kept where that text is now; the highlighting is asked again when they changed.</summary>
+        private void OnInactive(List<(int Start, int End)>? lines, long version, string text)
+        {
+            if (!_edits.CanMap(version)) return;
+            List<(int, int)>? ranges = null;
+            if (lines != null)
+            {
+                var lineStarts = new List<int> { 0 };
+                for (int i = 0; i < text.Length; i++) if (text[i] == '\n') lineStarts.Add(i + 1);
+                ranges = new List<(int, int)>();
+                int length = Editor.Document.TextLength;
+                foreach (var (first, last) in lines)
+                {
+                    if (first < 1 || last < first || first > lineStarts.Count) continue;
+                    int start = lineStarts[first - 1];
+                    int end = last < lineStarts.Count ? lineStarts[last] - 1 : text.Length;   // (the end of the last line, without its line break)
+                    ranges.Add((Math.Clamp(_edits.MapOffset(start, version), 0, length), Math.Clamp(_edits.MapOffset(Math.Max(start, end), version), 0, length)));
+                }
+            }
+            bool same = (ranges == null && _inactive == null) || (ranges != null && _inactive != null && ranges.SequenceEqual(_inactive));
+            _inactive = ranges;
+            if (!same) RequestHighlighting(TimeSpan.Zero);
         }
 
         private void OnHighlighted(List<HighlightSpan> spans, long version)
@@ -863,6 +929,8 @@ namespace fire.Editor
             _edits.Add(edit);
             // (in place: the list of a long file is not copied for every keystroke; the colorizer reads it on this thread only)
             if (_colorizer.Spans is List<HighlightSpan> spans && spans.Count > 0) EditLog.ShiftInPlace(spans, edit);
+            if (_inactive is { Count: > 0 } inactive)
+                for (int i = 0; i < inactive.Count; i++) inactive[i] = (EditLog.Map(inactive[i].Start, edit), EditLog.Map(inactive[i].End, edit));
             if (_marks.Count > 0)
             {
                 foreach (var d in _marks.Keys.ToList()) _marks[d] = EditLog.Map(_marks[d], edit);
@@ -881,11 +949,15 @@ namespace fire.Editor
                 Func<CancellationToken, List<Diagnostic>> job;
                 using (EditorTiming.Measure($"diagnostics {Path.GetFileName(FilePath)}: snapshot")) job = DiagnosticsJob(text);
                 string? name = Path.GetFileName(FilePath);
+                // the lines `#if` leaves out, from forge serve (with the diagnostics: the server has this text now) - only for the configuration it knows: the VM on this machine
+                string servePath = ServeDocuments.PathOf(FilePath, this);
+                bool askInactive = UsesHostSymbols();
                 return token =>
                 {
                     using var timing = EditorTiming.Measure($"diagnostics {name} (background)");
                     var found = job(token);
-                    return (found, version, text, DeclarationShape.Of(text));
+                    var inactive = !askInactive ? null : text.IndexOf('#') < 0 ? new List<(int, int)>() : ServeDocuments.Inactive(servePath, text);
+                    return (found, version, text, DeclarationShape.Of(text), inactive);
                 };
             }, delay);
         }

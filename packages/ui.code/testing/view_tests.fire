@@ -451,6 +451,72 @@ class WrapViewTests {
             Testing.Assert.Fail("what was repainted differs from a whole picture")
         }
     }
+
+    // A rectangle with WordWrap is one of the rows as they are shown: x counts from the start of each row, every row of a long line has its own piece
+    // (Alt+drag, Alt+Shift+arrows, Alt+Shift+click, SelectColumn over whole lines).
+    [Test]
+    undefined RectangleInRows() {
+        var fb = new Framebuffer(320, 160)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(WrapViewTests.Long(), 0, 0, 320, 160)
+        e.Lexer = new UI.Code.FireLexer()
+        e.WordWrap = true
+        ui.Add(e)
+        ui.SetFocus(e)
+        ui.Draw()
+        var rows = e.RowsOfLine(1)
+        Testing.Assert.IsTrue(rows >= 3, "rows of the long line: " + rows)
+        var first = e.RowOfLine(1)
+        // Alt+drag from column 2 of the first row of the long line to column 5 of its third row: three pieces, each 2 to 5 of its own row
+        ui.cycles = ui.cycles + 100
+        ui.Dispatch([24, 1073742050, 0, 0x100, false])
+        ui.Dispatch([8, 1, e.textLeft() + 2 * e.cellW, e.RowY(first) + 2])
+        ui.Dispatch([9, e.textLeft() + 5 * e.cellW, e.RowY(first + 2) + 2])
+        ui.Dispatch([11, 1, e.textLeft() + 5 * e.cellW, e.RowY(first + 2) + 2])
+        ui.Dispatch([25, 1073742050, 0, 0])
+        Testing.Assert.AreEqual(3, e.CaretCount)
+        for (var k = 0; k < 3; k++) {
+            var rs = e.SubStart(1, k)
+            Testing.Assert.AreEqual(rs + 2, e.anchors[k], "the anchor in row " + k)
+            Testing.Assert.AreEqual(rs + 5, e.carets[k], "the caret in row " + k)
+            Testing.Assert.AreEqual(first + k, e.RowOf(e.carets[k]))
+        }
+        View.Picture(ui, "wraprect.png")
+        // Alt+Shift+Up takes the last row away, Alt+Shift+Right makes every piece a column wider
+        View.Key(ui, UI.Keys.Up(), 0x101)
+        Testing.Assert.AreEqual(2, e.CaretCount)
+        View.Key(ui, UI.Keys.Right(), 0x101)
+        for (var k2 = 0; k2 < 2; k2++) {
+            var rs2 = e.SubStart(1, k2)
+            Testing.Assert.AreEqual(rs2 + 2, e.anchors[k2], "the anchor in row " + k2 + " after Alt+Shift+Right")
+            Testing.Assert.AreEqual(rs2 + 6, e.carets[k2], "the caret in row " + k2 + " after Alt+Shift+Right")
+        }
+        // Alt+Shift+Down twice: down to the row after the second one, through the rows of the line, not by lines
+        View.Key(ui, UI.Keys.Down(), 0x101)
+        View.Key(ui, UI.Keys.Down(), 0x101)
+        Testing.Assert.AreEqual(4, e.CaretCount)
+        Testing.Assert.AreEqual(first + 3, e.RowOf(e.Caret))
+        // Alt+Shift+click: from the caret's place in its row to the click
+        ui.cycles = ui.cycles + 100
+        e.SetCaret(e.SubStart(1, 1) + 1)
+        ui.Dispatch([24, 1073742049, 0, 0x101, false])
+        ui.Dispatch([8, 1, e.textLeft() + 3 * e.cellW, e.RowY(first) + 2])
+        ui.Dispatch([11, 1, e.textLeft() + 3 * e.cellW, e.RowY(first) + 2])
+        ui.Dispatch([25, 1073742049, 0, 0])
+        Testing.Assert.AreEqual(2, e.CaretCount)
+        Testing.Assert.AreEqual(e.SubStart(1, 1) + 1, e.anchors[0])
+        Testing.Assert.AreEqual(e.SubStart(1, 1) + 3, e.carets[0])
+        Testing.Assert.AreEqual(e.SubStart(1, 0) + 1, e.anchors[1])
+        Testing.Assert.AreEqual(e.SubStart(1, 0) + 3, e.carets[1])
+        // SelectColumn over lines takes every row of them: line 0 and the rows of line 1
+        e.SelectColumn(0, 0, 1, 2 * e.cellW)
+        Testing.Assert.AreEqual(1 + rows, e.CaretCount)
+        Testing.Assert.AreEqual(e.SubStart(1, rows - 1) + 2, e.Caret)
+        // typing goes into every row
+        e.SelectRows(first, 0, first + 1, 0)
+        View.Type(ui, "|")
+        Testing.Assert.AreEqual(124, e.Buffer.CodeAt(e.Buffer.LineStart(1)))
+    }
 }
 
 class FindBarTests {

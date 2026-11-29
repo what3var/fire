@@ -81,11 +81,12 @@ namespace fire.Editor
         };
 
         /// <summary>Like <see cref="Highlight(string)"/>, and the lines of branches of `#if` that are not taken under <paramref name="symbols"/> are greyed out (SPEC 8.1.7): what is in them is
-        /// not read by the compiler, so it gets no colours of its own.</summary>
-        public static List<HighlightSpan> Highlight(string source, ISet<string>? symbols)
+        /// not read by the compiler, so it gets no colours of its own. <paramref name="inactiveLines"/>: the lines to grey (0-based) as someone else decided them (forge
+        /// serve's `inactive`), instead of the rule of <paramref name="symbols"/>.</summary>
+        public static List<HighlightSpan> Highlight(string source, ISet<string>? symbols, bool[]? inactiveLines = null)
         {
-            if (symbols == null || string.IsNullOrEmpty(source) || source.IndexOf('#') < 0) return Highlight(source);
-            var inactive = ConditionalSymbols.InactiveLines(source, symbols);
+            if (string.IsNullOrEmpty(source) || source.IndexOf('#') < 0 || (symbols == null && inactiveLines == null)) return Highlight(source);
+            var inactive = inactiveLines ?? ConditionalSymbols.InactiveLines(source, symbols!);
             if (!inactive.Contains(true)) return Highlight(source);
 
             // The inactive lines are blanked (same offsets): the lexer does not trip over what is not code in this configuration, and they get no colours of their own.
