@@ -35,7 +35,7 @@ namespace fire.UI.Markup
         private enum State { Text, TagName, CloseTagName, InTag, AttributeName, AfterAttributeName, AfterEquals, Value }
 
         private static readonly string[] ResourceKinds = { "Converter", "Style", "ControlTemplate", "DataTemplate", "CollectionView" };
-        private static readonly string[] Extensions = { "Binding", "TemplateBinding", "Enum", "Static", "Expr" };
+        private static readonly string[] Extensions = { "Binding", "TemplateBinding", "Enum", "Static", "Expr", "I18n" };
 
         public static MarkupCompletionResult Suggest(string text, int offset)
         {
@@ -361,8 +361,9 @@ namespace fire.UI.Markup
                 new("{Enum }", MarkupCompletionKind.Extension, "an enum member of your script", 1),
                 new("{Static }", MarkupCompletionKind.Extension, "a constant of your script", 1),
                 new("{Expr }", MarkupCompletionKind.Extension, "any fire expression", 1),
-                new("[]", MarkupCompletionKind.Extension, "a new object: [Type Arg1, Arg2]", 1, "[Type ...]"),
             };
+            if (property.Kind == PropertyKind.Text) extensions.Add(new("{I18n }", MarkupCompletionKind.Extension, "a translated text: domain:key", 1));
+            extensions.Add(new("[]", MarkupCompletionKind.Extension, "a new object: [Type Arg1, Arg2]", 1, "[Type ...]"));
             return plain.Concat(extensions);
         }
 

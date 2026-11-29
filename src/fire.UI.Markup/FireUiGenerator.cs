@@ -380,6 +380,11 @@ namespace fire.UI.Markup
                     continue;
                 }
                 if (s_preview && property.Kind == PropertyKind.ViewRef) continue; // the design view shows sample rows instead
+                if (attribute.Value is TextKeyValue textKey && property.Method == null && !s_preview)
+                {
+                    code.Line($"I18n.Bind({local}, {Quote(property.FieldName)}, {Quote(textKey.Domain)}, {Quote(textKey.Key)})");
+                    continue;
+                }
                 string? value = ValueCode(property, attribute, errors);
                 if (value == null) continue;
                 if (property.Method != null) code.Line($"{local}.{property.Method}({value})");
@@ -430,6 +435,8 @@ namespace fire.UI.Markup
                 _ => expression.Code,
             },
             LiteralValue literal => Convert(property, literal.Text, attribute.Line, errors),
+            // the text of the key in the culture of now (EmitElement binds it, so that it follows a change: I18n.Bind)
+            TextKeyValue textKey => $"I18n.Text({Quote(textKey.Domain)}, {Quote(textKey.Key)})",
             _ => null,
         };
 

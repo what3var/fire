@@ -519,6 +519,16 @@ static const FmPropDef* fmStateProperty(const char* name) {
 }
 
 /* DottedName: ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$ */
+/* a key or a domain of I18n: letters, digits, '.', '-', '_' (docs/i18n/README.md) */
+static bool fmIsTextKey(const char* text) {
+    const char* p;
+    if (!text || !text[0]) return false;
+    for (p = text; *p; p++) {
+        char ch = *p;
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '_')) return false;
+    }
+    return true;
+}
 static bool fmIsDottedName(const char* text) {
     const char* p = fmMatchIdent(text);
     if (!p) return false;

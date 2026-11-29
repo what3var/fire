@@ -49,6 +49,10 @@ namespace fire.UI.Markup
     /// <summary>`{TemplateBinding Property}` in a control template: the property of the part follows the property of the control that the template belongs to.</summary>
     public sealed record TemplateBindingValue(string OwnerProperty) : MarkupValue;
 
+    /// <summary>`{I18n domain:key}` (or `{I18n key}` in the domain "app"): a translated text of the package i18n - the generated script binds the property to it
+    /// (`I18n.Bind`), so that it follows a change of the culture (docs/i18n/README.md).</summary>
+    public sealed record TextKeyValue(string Domain, string Key) : MarkupValue;
+
     /// <summary>An attribute of an element.</summary>
     public sealed record MarkupAttribute(string Name, MarkupValue Value, int Line);
 

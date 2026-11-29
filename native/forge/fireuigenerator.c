@@ -351,6 +351,9 @@ static const char* fmValueCode(FmGen* g, const FmPropDef* property, const FmValu
             return value->text;   /* a ready value (a brush, a pen, any object): no SolidBrush/Pen around it */
         case FM_LITERAL:
             return fmConvert(g, property, value->text, line);
+        case FM_TEXTKEY:
+            /* the text of the key in the culture of now (EmitElement binds it, so that it follows a change: I18n.Bind) */
+            return fcFmt(g->c, "I18n.Text(%s, %s)", fmUiQuote(g->c, value->text), fmUiQuote(g->c, value->path));
         default:
             return NULL;
     }
@@ -433,6 +436,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             continue;
         }
         if (g->preview && property->kind == PK_ViewRef) continue;   /* the design view shows sample rows instead */
+        if (attribute->value->kind == FM_TEXTKEY && !property->method && !g->preview) {
+            fmLineF(g, "I18n.Bind(%s, %s, %s, %s)", local, fmUiQuote(c, fmFieldName(property)), fmUiQuote(c, attribute->value->text), fmUiQuote(c, attribute->value->path));
+            continue;
+        }
         value = fmValueCode(g, property, attribute->value, attribute->line);
         if (!value) continue;
         if (property->method) fmLineF(g, "%s.%s(%s)", local, property->method, value);

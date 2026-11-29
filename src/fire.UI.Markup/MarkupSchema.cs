@@ -558,6 +558,15 @@ namespace fire.UI.Markup
 
         public static bool IsIdentifier(string text) => Identifier.IsMatch(text);
 
+        /// <summary>A key or a domain of I18n: letters, digits, '.', '-', '_' (docs/i18n/README.md).</summary>
+        public static bool IsTextKey(string text)
+        {
+            if (text.Length == 0) return false;
+            foreach (char ch in text)
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '_')) return false;
+            return true;
+        }
+
         /// <summary>The names the markup had before its attributes were written in PascalCase and got clearer names: old name to new.</summary>
         public static readonly IReadOnlyDictionary<string, string> RenamedAttributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {

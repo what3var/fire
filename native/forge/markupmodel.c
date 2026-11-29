@@ -40,8 +40,8 @@ typedef enum FmBindingMode { FM_ONEWAY, FM_TWOWAY, FM_ONETIME } FmBindingMode;
 static const char* const fmBindingModeNames[] = { "OneWay", "TwoWay", "OneTime" };
 
 /* MarkupValue: LiteralValue (text), ExpressionValue (code, isRaw), ObjectValue (typeName, code, previewSafe), BindingValue (path, mode, converter,
- * elementName), TemplateBindingValue (ownerProperty, in `text`) */
-typedef enum FmValueKind { FM_LITERAL, FM_EXPRESSION, FM_OBJECT, FM_BINDING, FM_TEMPLATEBINDING } FmValueKind;
+ * elementName), TemplateBindingValue (ownerProperty, in `text`), TextKeyValue (`{I18n domain:key}`: the domain in `text`, the key in `path`) */
+typedef enum FmValueKind { FM_LITERAL, FM_EXPRESSION, FM_OBJECT, FM_BINDING, FM_TEMPLATEBINDING, FM_TEXTKEY } FmValueKind;
 typedef struct FmValue {
     FmValueKind kind;
     const char* text;

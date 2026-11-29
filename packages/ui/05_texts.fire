@@ -4,16 +4,21 @@ namespace UI {
     // The texts of the interface library (docs/i18n/README.md): the domain "ui" of I18n, its resources in i18n/ui.<culture>.json (embedded in the program).
     // Buttons (button.ok ...), the rows of the edit menu of text fields (menu.cut ...) and the other words of the controls.
     class Texts {
-        static bool added = false
+        // (the resources are added when the program starts: a program that imports ui has the texts of "ui", also for {I18n ui:...} in the markup)
+        static bool added = UI.Texts.Register()
 
-        // Adds the resources of the domain "ui" (once; every UI.Texts method does it first).
-        static undefined Ensure() {
-            if (UI.Texts.added) { return }
-            UI.Texts.added = true
+        static bool Register() {
             I18n.Add("ui", "en", new Resource("i18n/ui.en.json").Text())
             I18n.Add("ui", "de", new Resource("i18n/ui.de.json").Text())
             I18n.Add("ui", "fr", new Resource("i18n/ui.fr.json").Text())
             I18n.Add("ui", "es", new Resource("i18n/ui.es.json").Text())
+            return true
+        }
+
+        // Adds the resources of the domain "ui" if that did not happen yet (every UI.Texts method does it first).
+        static undefined Ensure() {
+            if (UI.Texts.added) { return }
+            UI.Texts.added = UI.Texts.Register()
         }
 
         // The text of a key of "ui" in the current culture ("menu.copy": "Copy", "Kopieren", "Copier", "Copiar").

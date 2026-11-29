@@ -311,6 +311,7 @@ static FcList* smValuesOf(SmCtx* m, const FmPropDef* p, SmInfo* info) {
     fcListAdd(t, r, smItem(t, "{Enum }", MK_EXTENSION, "an enum member of your script", 1, NULL));
     fcListAdd(t, r, smItem(t, "{Static }", MK_EXTENSION, "a constant of your script", 1, NULL));
     fcListAdd(t, r, smItem(t, "{Expr }", MK_EXTENSION, "any fire expression", 1, NULL));
+    if (p->kind == PK_Text) fcListAdd(t, r, smItem(t, "{I18n }", MK_EXTENSION, "a translated text: domain:key", 1, NULL));
     fcListAdd(t, r, smItem(t, "[]", MK_EXTENSION, "a new object: [Type Arg1, Arg2]", 1, "[Type ...]"));
     return r;
 }
@@ -330,7 +331,7 @@ static SmResult smResult(int start, FcList* items) { SmResult r; r.replaceStart 
 
 static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const char* inside, int insideStart) {
     FcCtx* t = m->t;
-    static const char* const extensions[] = { "Binding", "TemplateBinding", "Enum", "Static", "Expr" };
+    static const char* const extensions[] = { "Binding", "TemplateBinding", "Enum", "Static", "Expr", "I18n" };
     const char* space = inside;
     const char* keyword;
     const char* rest;
@@ -338,7 +339,7 @@ static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const c
     while (*space && *space != ' ' && *space != '\t') space++;
     if (!*space) {
         FcList* items = fcListNew(t);
-        for (i = 0; i < 5; i++) fcListAdd(t, items, smItem(t, fcFmt(t, "%s ", extensions[i]), MK_EXTENSION, NULL, 0, extensions[i]));
+        for (i = 0; i < 6; i++) fcListAdd(t, items, smItem(t, fcFmt(t, "%s ", extensions[i]), MK_EXTENSION, NULL, 0, extensions[i]));
         return smResult(insideStart, smRank(t, items, inside));
     }
     keyword = fcStrN(t, inside, (size_t)(space - inside));

@@ -512,6 +512,19 @@ namespace fire.UI.Markup
                     return new ExpressionValue(rest, IsRaw: true);
                 case "binding":
                     return ReadBinding(rest, line, errors);
+                case "i18n":
+                {
+                    // a translated text: {I18n domain:key}, {I18n key} in the domain "app" (docs/i18n/README.md)
+                    int colon = rest.IndexOf(':');
+                    string domain = colon >= 0 ? rest.Substring(0, colon).Trim() : "app";
+                    string key = colon >= 0 ? rest.Substring(colon + 1).Trim() : rest;
+                    if (!MarkupSchema.IsTextKey(domain) || !MarkupSchema.IsTextKey(key))
+                    {
+                        errors.Add(new MarkupDiagnostic(line, $"'{{I18n ...}}' needs a key like domain:key or key (letters, digits, '.', '-', '_'), not '{rest}'."));
+                        return null;
+                    }
+                    return new TextKeyValue(domain, key);
+                }
                 case "templatebinding":
                     if (!MarkupSchema.IsIdentifier(rest))
                     {
@@ -520,7 +533,7 @@ namespace fire.UI.Markup
                     }
                     return new TemplateBindingValue(rest);
                 default:
-                    errors.Add(new MarkupDiagnostic(line, $"Unknown markup extension '{{{keyword} ...}}' (known: Binding, TemplateBinding, Enum, Static, Expr; use '{{}}' in front of a text that starts with a brace)."));
+                    errors.Add(new MarkupDiagnostic(line, $"Unknown markup extension '{{{keyword} ...}}' (known: Binding, TemplateBinding, Enum, Static, Expr, I18n; use '{{}}' in front of a text that starts with a brace)."));
                     return null;
             }
         }
@@ -733,6 +746,8 @@ namespace fire.UI.Markup
             void CheckValueKind(PropertyDef? property, MarkupValue value, int line)
             {
                 if (property == null) return;
+                if (value is TextKeyValue && property.Kind != PropertyKind.Text)
+                    document.Diagnostics.Add(new MarkupDiagnostic(line, $"'{property.Name}' is not a text: {{I18n ...}} gives a text."));
                 if (property.Kind == PropertyKind.Collection && value is LiteralValue)
                     document.Diagnostics.Add(new MarkupDiagnostic(line, $"'{property.Name}' is a list: give {{Binding ...}} or {{Expr ...}}."));
                 if (property.Kind == PropertyKind.Code && value is not (ExpressionValue or ObjectValue))

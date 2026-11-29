@@ -1,0 +1,36 @@
+// Texts of the markup from i18n (MarkupTexts.fxml): `Text="{I18n ui:button.ok}"` binds the property to the key (I18n.Bind), `{I18n greeting}` is a key
+// of the domain "app" - after a change of the culture the elements show the new texts.
+#import "testing"
+#include "MarkupTexts.fxml"
+
+class MarkupTextsTests {
+    [Test]
+    undefined TextsFollowTheCulture() {
+        I18n.Add("app", "en", "{\"greeting\": \"Welcome\"}")
+        I18n.Add("app", "de", "{\"greeting\": \"Willkommen\"}")
+        I18n.Culture = "en"
+        var w = new MarkupTextsWindow()
+        Testing.Assert.AreEqual("OK", w.ok.Text)
+        Testing.Assert.AreEqual("Apply", w.ok.ToolTip)
+        Testing.Assert.AreEqual("Copy", w.ok.contextMenu[0].Header)
+        Testing.Assert.AreEqual("Cancel", w.cancel.Text)
+        Testing.Assert.AreEqual("Welcome", w.own.Text)
+        w.UIRoot.Draw()
+        var width = w.cancel.cw
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual("Abbrechen", w.cancel.Text)
+        Testing.Assert.AreEqual("Übernehmen", w.ok.ToolTip)
+        Testing.Assert.AreEqual("Kopieren", w.ok.contextMenu[0].Header)
+        Testing.Assert.AreEqual("Willkommen", w.own.Text)
+        w.UIRoot.Draw()
+        Testing.Assert.IsTrue(w.cancel.cw > width, "measured again")
+        I18n.Culture = "fr"
+        Testing.Assert.AreEqual("Annuler", w.cancel.Text)
+        // (no French text of "app": English)
+        Testing.Assert.AreEqual("Welcome", w.own.Text)
+        I18n.Culture = "en"
+    }
+}
+
+class MarkupTextsWindow : MarkupTextsBase {
+}

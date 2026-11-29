@@ -275,7 +275,8 @@ static void fcWithDependencies(FcLinker* L, const char* importKey, FcDict* visit
         return;
     }
     if (streq0(importKey, "windows")) fcListAdd(c, out, (void*)"graphics");
-    if (streq0(importKey, "ui")) { fcListAdd(c, out, (void*)"graphics"); fcListAdd(c, out, (void*)"windows"); fcListAdd(c, out, (void*)"reflection"); }
+    /* (ui: its texts come from the package i18n - a package of the store, with what it needs) */
+    if (streq0(importKey, "ui")) { fcListAdd(c, out, (void*)"graphics"); fcListAdd(c, out, (void*)"windows"); fcListAdd(c, out, (void*)"reflection"); fcWithDependencies(L, fcParseImportName(L, "i18n"), visited, out); }
     if (streq0(importKey, "linq")) fcListAdd(c, out, (void*)"reflection");
     fcListAdd(c, out, (void*)importKey);
 }

@@ -4,15 +4,20 @@
 namespace UI.Docking {
     // The texts of ui.docking (docs/i18n/README.md): the domain "ui.docking" of I18n, its resources in i18n/ui.docking.<culture>.json (embedded).
     class Texts {
-        static bool added = false
+        // (added when the program starts: a program that imports the package has the texts of "ui.docking", also for {I18n ui.docking:...} in the markup)
+        static bool added = UI.Docking.Texts.Register()
 
-        static undefined Ensure() {
-            if (UI.Docking.Texts.added) { return }
-            UI.Docking.Texts.added = true
+        static bool Register() {
             I18n.Add("ui.docking", "en", new Resource("i18n/ui.docking.en.json").Text())
             I18n.Add("ui.docking", "de", new Resource("i18n/ui.docking.de.json").Text())
             I18n.Add("ui.docking", "fr", new Resource("i18n/ui.docking.fr.json").Text())
             I18n.Add("ui.docking", "es", new Resource("i18n/ui.docking.es.json").Text())
+            return true
+        }
+
+        static undefined Ensure() {
+            if (UI.Docking.Texts.added) { return }
+            UI.Docking.Texts.added = UI.Docking.Texts.Register()
         }
 
         static string Get(string key) {

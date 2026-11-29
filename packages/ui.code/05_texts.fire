@@ -5,15 +5,20 @@ namespace UI.Code {
     // The texts of ui.code (docs/i18n/README.md): the domain "ui.code" of I18n (the find bar), its resources in i18n/ui.code.<culture>.json (embedded);
     // the edit menu of the editor comes from "ui".
     class Texts {
-        static bool added = false
+        // (added when the program starts: a program that imports the package has the texts of "ui.code", also for {I18n ui.code:...} in the markup)
+        static bool added = UI.Code.Texts.Register()
 
-        static undefined Ensure() {
-            if (UI.Code.Texts.added) { return }
-            UI.Code.Texts.added = true
+        static bool Register() {
             I18n.Add("ui.code", "en", new Resource("i18n/ui.code.en.json").Text())
             I18n.Add("ui.code", "de", new Resource("i18n/ui.code.de.json").Text())
             I18n.Add("ui.code", "fr", new Resource("i18n/ui.code.fr.json").Text())
             I18n.Add("ui.code", "es", new Resource("i18n/ui.code.es.json").Text())
+            return true
+        }
+
+        static undefined Ensure() {
+            if (UI.Code.Texts.added) { return }
+            UI.Code.Texts.added = UI.Code.Texts.Register()
         }
 
         static string Get(string key) {

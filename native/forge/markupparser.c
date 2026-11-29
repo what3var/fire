@@ -869,6 +869,20 @@ static FmValue* fmReadValue(FcCtx* c, FmScope* scope, const char* raw, int line,
         return v;
     }
     if (strcmp(lower, "binding") == 0) return fmReadBinding(c, rest, line, errors);
+    if (strcmp(lower, "i18n") == 0) {
+        /* a translated text: {I18n domain:key}, {I18n key} in the domain "app" (docs/i18n/README.md) */
+        const char* colon = strchr(rest, ':');
+        const char* domain = colon ? fmTrim(c, fcStrN(c, rest, (size_t)(colon - rest))) : "app";
+        const char* key = colon ? fmTrim(c, colon + 1) : rest;
+        FmValue* v;
+        if (!fmIsTextKey(domain) || !fmIsTextKey(key)) {
+            fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'{I18n ...}' needs a key like domain:key or key (letters, digits, '.', '-', '_'), not '%s'.", rest)));
+            return NULL;
+        }
+        v = fmValue(c, FM_TEXTKEY, domain);
+        v->path = key;
+        return v;
+    }
     if (strcmp(lower, "templatebinding") == 0) {
         if (!fmIsIdentifier(rest)) {
             fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'{TemplateBinding ...}' needs a property name, not '%s'.", rest)));
@@ -876,7 +890,7 @@ static FmValue* fmReadValue(FcCtx* c, FmScope* scope, const char* raw, int line,
         }
         return fmValue(c, FM_TEMPLATEBINDING, rest);
     }
-    fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown markup extension '{%s ...}' (known: Binding, TemplateBinding, Enum, Static, Expr; use '{}' in front of a text that starts with a brace).", keyword)));
+    fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown markup extension '{%s ...}' (known: Binding, TemplateBinding, Enum, Static, Expr, I18n; use '{}' in front of a text that starts with a brace).", keyword)));
     return NULL;
 }
 
@@ -1033,6 +1047,8 @@ static void fmCheckReference(FcCtx* c, FmDocument* document, const FmPropDef* pr
 }
 static void fmCheckValueKind(FcCtx* c, FmDocument* document, const FmPropDef* property, const FmValue* value, int line) {
     if (!property) return;
+    if (value->kind == FM_TEXTKEY && property->kind != PK_Text)
+        fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name)));
     if (property->kind == PK_Collection && value->kind == FM_LITERAL)
         fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name)));
     if (property->kind == PK_Code && value->kind != FM_EXPRESSION && value->kind != FM_OBJECT)
