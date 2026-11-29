@@ -601,6 +601,12 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
   Panels. Jedes Control von `ui`, `ui.docking` und `ui.code` muss deshalb auch in Markup gehen (Schema und Generator in forge-c, der Designer). Schwebende
   Fenster lassen sich per Ziehen wieder andocken.
 
+* **Symbolleisten** (29.11.2026): einheitliche Regel, wo eine Leiste sitzt. Im **Hauptfenster** nur, was für jedes Dokument gilt: Datei, Bearbeiten,
+  Ausführen/Debuggen, Bauen. Was zu **einem Editor** gehört, sitzt in dessen Editor (die Leiste der Simulation des Schaltplans zurück in den
+  Schaltplan-Editor); was zu **einem Panel** gehört, in dessen Panel (die Leiste des Standardgeräts in das Geräte-Panel). Die Leisten der Editoren und
+  Panels bestehen so weit wie möglich aus **Symbolen** (Text nur als Tooltip). In `spark.api` bringt eine Erweiterung ihre Leiste mit ihrem Editor bzw.
+  Panel mit, nicht ins Hauptfenster.
+
 ### Fest eingeplant, später
 
 | Was | Phase |
