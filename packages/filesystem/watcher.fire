@@ -1,0 +1,329 @@
+// A watcher of folders (docs/stdlib/filesystem.md, "Watching a folder"): IO.FileWatcher reports what is created, changed, deleted and renamed in a folder
+// (and its subfolders), filtered by name patterns, merged and calmed down: several changes of one file in a row are one, a file that came and went is
+// nothing, a delete and a create of the same name is a change - and a change is reported once the file was quiet for `Delay` milliseconds.
+//
+// The system tells the natives (inotify on Linux, kqueue on macOS and the BSDs, ReadDirectoryChangesW on Windows); with threads (the VM, a native build with
+// fire threads) the handlers run by themselves on the program's thread - in a UI program between two cycles of the window - else the program calls Poll()
+// (from its loop or Root.onTick). Where there is no native watcher, or FIRE_FSWATCH_POLL=1, the watcher compares listings of the folder every
+// `PollInterval` milliseconds when Poll() is called (renames are then a delete and a create).
+//     var w = new IO.FileWatcher("docs", "*.md")
+//     w.OnChanged = (e) => print("changed: " + e.Name)
+//     w.Start()
+namespace IO {
+    enum WatcherChange { Created = 1, Changed = 2, Deleted = 3, Renamed = 4 }
+
+    // One change: what happened, to which path (Name relative to the folder, FullPath with it), and for a rename what it was called before.
+    class FileSystemEvent {
+        IO.WatcherChange Change
+        string Name = ""
+        string FullPath = ""
+        string OldName = ""
+        string OldFullPath = ""
+
+        construct(IO.WatcherChange change, string name, string fullPath, string oldName = "", string oldFullPath = "") {
+            this.Change = change
+            this.Name = name
+            this.FullPath = fullPath
+            this.OldName = oldName
+            this.OldFullPath = oldFullPath
+        }
+
+        string ToString() {
+            if (this.Change == IO.WatcherChange.Renamed) { return "Renamed " + this.OldName + " -> " + this.Name }
+            return IO.WatcherChange.Name(this.Change) + " " + this.Name
+        }
+    }
+
+    // (a change that waits until its file is quiet)
+    class WatchEntry {
+        IO.WatcherChange change
+        string name = ""
+        string old = ""
+        defined int[64] last = 0
+        defined int[64] order = 0
+    }
+
+    class FileWatcher {
+        // The folder (as given) and whether its subfolders count.
+        string Folder = ""
+        bool IncludeSubdirectories = true
+        // Name patterns (* and ?, on the name of the file without its folder); none or "*" is everything. A rename counts when one of its names fits.
+        List<string> Filters
+        // How long a file must be quiet before its change is reported (ms).
+        defined int Delay = 100
+        // How often the comparison of listings runs (ms), when there is no native watcher.
+        defined int PollInterval = 500
+        // Compare listings even where the system could tell (also FIRE_FSWATCH_POLL=1 in the environment).
+        bool UsePolling = false
+        // The handlers (one change each), and one for all of them.
+        lambda<IO.FileSystemEvent> OnCreated
+        lambda<IO.FileSystemEvent> OnChanged
+        lambda<IO.FileSystemEvent> OnDeleted
+        lambda<IO.FileSystemEvent> OnRenamed
+        lambda<IO.FileSystemEvent> OnEvent
+
+        defined int handle = -1
+        bool running = false
+        bool polling = false
+        bool listening = false
+        lambda listener
+        Dictionary<string, IO.WatchEntry> pending
+        defined int[64] counter = 0
+        Dictionary<string, string> snapshot
+        defined int[64] lastScan = 0
+        string full = ""
+
+        construct(string folder, string filter = "*", bool includeSubdirectories = true) {
+            this.Folder = folder
+            this.IncludeSubdirectories = includeSubdirectories
+            this.Filters = new List<string>()
+            if (filter != "" && filter != undefined) { this.Filters.Add(filter) }
+            this.pending = new Dictionary<string, IO.WatchEntry>(Owns.Values)
+            this.snapshot = new Dictionary<string, string>()
+        }
+
+        destruct() { this.Stop() }
+
+        // Whether the system tells the changes (false: listings are compared).
+        bool IsNative { get { return this.running && !this.polling } }
+
+        // How the changes are found: "inotify", "kqueue", "scan" (listings in the natives), "ReadDirectoryChangesW", "polling".
+        string Kind {
+            get {
+                if (this.polling || !this.running) { return "polling" }
+                return __FSWatchKind()
+            }
+        }
+
+        // Whether the handlers run by themselves (with threads), or Poll() has to be called.
+        bool Listening { get { return this.listening } }
+
+        static defined int[64] Now() { return DateTime.UtcNow.Ticks / 10000 }
+
+        static bool NativeAvailable() {
+            try { return __FSWatchSupported() } catch (Exception e) { return false }
+        }
+
+        // Starts watching. IO.DirectoryNotFoundException when the folder is not there.
+        undefined Start() {
+            if (this.running) { return }
+            if (!IO.Directory.Exists(this.Folder)) { throw new IO.DirectoryNotFoundException("The folder '" + this.Folder + "' does not exist.") }
+            this.full = IO.Path.GetFullPath(this.Folder)
+            this.pending.Clear()
+            any force = Environment.Get("FIRE_FSWATCH_POLL")
+            if (!this.UsePolling && force != "1" && IO.FileWatcher.NativeAvailable()) {
+                var h = __FSWatchOpen(this.full, this.IncludeSubdirectories, this.Delay)
+                if (h > 0) {
+                    this.handle = h
+                    this.running = true
+                    this.polling = false
+                    var me = this
+                    this.listener = func () on me => { Deliver() }
+                    this.listening = __FSWatchListen(h, this.listener)
+                    return
+                }
+            }
+            this.polling = true
+            this.running = true
+            this.snapshot.Clear()
+            this.Scan(false)
+            this.lastScan = IO.FileWatcher.Now()
+        }
+
+        // Stops watching; what was not reported yet is dropped.
+        undefined Stop() {
+            if (!this.running) { return }
+            if (this.handle > 0) { __FSWatchClose(this.handle) }
+            this.handle = -1
+            this.running = false
+            this.listening = false
+            this.pending.Clear()
+        }
+
+        // Takes what the system reported (or compares the listing, when it is time) and gives the changes whose files are quiet now, after calling the
+        // handlers with them. `all`: also those that are not quiet yet.
+        List<IO.FileSystemEvent> Poll(bool all = false) {
+            this.Collect()
+            return this.Due(all)
+        }
+
+        // Waits up to `timeout` ms for changes (Poll in a loop); what came, or an empty list.
+        List<IO.FileSystemEvent> WaitForChanges(defined int timeout = 2000) {
+            var end = IO.FileWatcher.Now() + timeout
+            while (true) {
+                var got = this.Poll()
+                if (got.Count > 0 || IO.FileWatcher.Now() >= end) { return got }
+                Sleep(10)
+            }
+        }
+
+        // (the natives told: their changes are calm already)
+        undefined Deliver() {
+            this.Collect()
+            this.Due(true)
+        }
+
+        undefined Collect() {
+            if (!this.running) { return }
+            if (this.polling) {
+                var now = IO.FileWatcher.Now()
+                if (now - this.lastScan >= this.PollInterval) {
+                    this.lastScan = now
+                    this.Scan(true)
+                }
+                return
+            }
+            any raw = __FSWatchRead(this.handle)
+            if (raw == undefined) { return }
+            for (var i = 0; i + 2 < raw.length; i = i + 3) { this.Note((raw[i])!IO.WatcherChange, raw[i + 1], raw[i + 2]) }
+        }
+
+        // The listing of the folder against the one before (polling).
+        undefined Scan(bool report) {
+            var entries = IO.Directory.GetFileSystemEntries(this.full, "*", this.IncludeSubdirectories)
+            var now = new Dictionary<string, string>()
+            var cut = this.full.Length
+            foreach (path in entries) {
+                string p = path
+                var rel = p
+                if (p.StartsWith(this.full)) {
+                    rel = p.Substring(cut)
+                    while (rel.StartsWith("/") || rel.StartsWith("\\")) { rel = rel.Substring(1) }
+                }
+                var stamp = "d"
+                if (!IO.Directory.Exists(p)) {
+                    try { stamp = "" + IO.File.Size(p) + "|" + __IOFileTime(p) } catch (Exception e) { stamp = "?" }
+                }
+                now[rel] = stamp
+            }
+            if (report) {
+                foreach (pair in now) {
+                    if (!this.snapshot.ContainsKey(pair.Key)) { this.Note(IO.WatcherChange.Created, pair.Key, "") }
+                    else if (this.snapshot[pair.Key] != pair.Value && pair.Value != "d") { this.Note(IO.WatcherChange.Changed, pair.Key, "") }
+                }
+                foreach (old in this.snapshot) {
+                    if (!now.ContainsKey(old.Key)) { this.Note(IO.WatcherChange.Deleted, old.Key, "") }
+                }
+            }
+            this.snapshot = take now
+        }
+
+        // A raw change: merged with what waits for the same path.
+        undefined Note(IO.WatcherChange change, string name, string old) {
+            var now = IO.FileWatcher.Now()
+            this.counter = this.counter + 1
+            if (change == IO.WatcherChange.Renamed && this.pending.ContainsKey(old)) {
+                var before = this.pending.Take(old)
+                if (before.change == IO.WatcherChange.Created) { change = IO.WatcherChange.Created }
+                else if (before.change == IO.WatcherChange.Renamed) { old = before.old }
+                else if (before.change == IO.WatcherChange.Deleted) { change = IO.WatcherChange.Created }
+            }
+            if (this.pending.ContainsKey(name)) {
+                var e = this.pending[name]
+                e.last = now
+                if (change == IO.WatcherChange.Deleted) {
+                    if (e.change == IO.WatcherChange.Created) {
+                        this.pending.Remove(name)
+                        return
+                    }
+                    if (e.change == IO.WatcherChange.Renamed) {
+                        // renamed, then gone: the old name went
+                        var oldName = e.old
+                        this.pending.Remove(name)
+                        this.Note(IO.WatcherChange.Deleted, oldName, "")
+                        return
+                    }
+                    e.change = IO.WatcherChange.Deleted
+                    return
+                }
+                if (change == IO.WatcherChange.Created) {
+                    if (e.change == IO.WatcherChange.Deleted) { e.change = IO.WatcherChange.Changed }
+                    return
+                }
+                if (change == IO.WatcherChange.Renamed) {
+                    e.change = IO.WatcherChange.Renamed
+                    e.old = old
+                    return
+                }
+                // changed: it stays what it was (created, renamed, changed)
+                if (e.change == IO.WatcherChange.Deleted) { e.change = IO.WatcherChange.Changed }
+                return
+            }
+            var entry = new IO.WatchEntry()
+            entry.change = change
+            entry.name = name
+            entry.old = old
+            entry.last = now
+            entry.order = this.counter
+            this.pending[name] = take entry
+        }
+
+        bool Fits(string name) {
+            if (this.Filters.Count == 0) { return true }
+            var file = name
+            var cut = LastSeparator(name)
+            if (cut >= 0) { file = name.Substring(cut + 1) }
+            foreach (f in this.Filters) { if (f == "*" || f == "*.*" || IO.FileWatcher.Match(file, f, 0, 0)) { return true } }
+            return false
+        }
+
+        static defined int LastSeparator(string s) {
+            var a = s.LastIndexOf('/')
+            var b = s.LastIndexOf('\\')
+            if (b > a) { return b }
+            return a
+        }
+
+        // * and ? (ignoring case on Windows, where names are).
+        static bool Match(string name, string pattern, defined int i, defined int j) {
+            while (j < pattern.Length) {
+                var p = pattern[j]
+                if (p == '*') {
+                    for (var k = i; k <= name.Length; k = k + 1) { if (IO.FileWatcher.Match(name, pattern, k, j + 1)) { return true } }
+                    return false
+                }
+                if (i >= name.Length) { return false }
+                var c = name[i]
+                if (p != '?' && p != c && !(IO.Path.DirectorySeparatorChar == "\\" && p.ToLower() == c.ToLower())) { return false }
+                i = i + 1
+                j = j + 1
+            }
+            return i == name.Length
+        }
+
+        // The changes that are quiet now (all of them with `all`), in the order they came, with the handlers called.
+        List<IO.FileSystemEvent> Due(bool all) {
+            var now = IO.FileWatcher.Now()
+            var ready = new List<IO.WatchEntry>()
+            foreach (pair in this.pending) {
+                var e = pair.Value
+                if (all || now - e.last >= this.Delay) { ready.Add(e) }
+            }
+            ready.Sort((a, b) => a.order - b.order)
+            var result = new List<IO.FileSystemEvent>()
+            var keys = new List<string>()
+            foreach (r in ready) { keys.Add(r.name) }
+            foreach (r2 in ready) {
+                if (this.Fits(r2.name) || (r2.old != "" && this.Fits(r2.old))) {
+                    var oldFull = ""
+                    if (r2.old != "") { oldFull = IO.Path.Combine(this.full, r2.old) }
+                    result.Add(new IO.FileSystemEvent(r2.change, r2.name, IO.Path.Combine(this.full, r2.name), r2.old, oldFull))
+                }
+            }
+            foreach (k in keys) { this.pending.Remove(k) }
+            foreach (ev in result) { this.Raise(ev) }
+            return result
+        }
+
+        undefined Raise(IO.FileSystemEvent e) {
+            lambda<IO.FileSystemEvent> h = undefined
+            if (e.Change == IO.WatcherChange.Created) { h = this.OnCreated }
+            else if (e.Change == IO.WatcherChange.Changed) { h = this.OnChanged }
+            else if (e.Change == IO.WatcherChange.Deleted) { h = this.OnDeleted }
+            else { h = this.OnRenamed }
+            if (h != undefined) { h(e) }
+            var all = this.OnEvent
+            if (all != undefined) { all(e) }
+        }
+    }
+}

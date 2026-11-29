@@ -318,6 +318,13 @@ static const char* nlGenerateCWrapper(FcCtx* c, FcDict* cache, FcStore* store, c
     fcBufStr(&sb, "FIRE_PKG_EXPORT void fire_pkg_set_host(const fire_host* host) { g_libraryHost = host; }\n");
     if (nlBlank(reset)) fcBufStr(&sb, "FIRE_PKG_EXPORT void fire_pkg_reset(void) { }\n");
     else fcBufFmt(&sb, "FIRE_PKG_EXPORT void fire_pkg_reset(void) { fire_pkgLock(); %s(); fire_pkgUnlock(); }\n", reset);
+    /* a package with services of its own (a thread that asks the program for its turn: hostAddService, the file watcher of filesystem): the VM runs
+     * them at its safe points (only such libraries export it - the others cost the VM nothing there) */
+    for (i = 0; i < sources->count; i++)
+        if (strstr(((FgNamedText*)sources->items[i])->text, "hostAddService(") != NULL) {
+            fcBufStr(&sb, "FIRE_PKG_EXPORT void fire_pkg_service(void) { fire_pkgService(); }\n");
+            break;
+        }
     nlEntryPoints(c, &sb, "NULL", "fire_pkgCallEntry");
     return fcBufDone(c, &sb);
 }

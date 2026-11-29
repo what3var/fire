@@ -8,6 +8,83 @@
     "version": "1.0.0",
     "author": "fire",
     "license": "fire",
-    "description": "The standard library 'filesystem' of fire: files, directories and paths (IO.File, IO.Directory, IO.Path, IO.FileStream) on the streams of 'io'."
+    "description": "The standard library 'filesystem' of fire: files, directories and paths (IO.File, IO.Directory, IO.Path, IO.FileStream) on the streams of 'io', and a watcher of folders (IO.FileWatcher: inotify, kqueue, ReadDirectoryChangesW, else comparing listings)."
+  },
+  "native": {
+    "sources": [
+      "native/fire_bridge_fswatch.h"
+    ],
+    "discover": false,
+    "functions": [
+      {
+        "name": "__FSWatchSupported",
+        "returns": "bool",
+        "arguments": 0,
+        "c": "fire_fsw_Supported"
+      },
+      {
+        "name": "__FSWatchKind",
+        "returns": "string",
+        "arguments": 0,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_fsw_Kind"
+      },
+      {
+        "name": "__FSWatchError",
+        "returns": "string",
+        "arguments": 0,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_fsw_Error"
+      },
+      {
+        "name": "__FSWatchOpen",
+        "returns": "int",
+        "arguments": 3,
+        "c": "fire_fsw_Open"
+      },
+      {
+        "name": "__FSWatchRead",
+        "returns": "any[]",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_fsw_Read"
+      },
+      {
+        "name": "__FSWatchListen",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_fsw_Listen"
+      },
+      {
+        "name": "__FSWatchClose",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_fsw_Close"
+      }
+    ],
+    "reset": "fire_fsw_reset",
+    "language": "c",
+    "platformSources": {
+      "posix": [
+        "native/fire_fswatch_posix.h"
+      ],
+      "windows": [
+        "native/fire_fswatch_win32.h"
+      ],
+      "default": [
+        "native/fire_fswatch_none.h"
+      ]
+    },
+    "headers": [
+      "native/fire_fswatch_common.h",
+      "native/fire_fswatch_linux.h",
+      "native/fire_fswatch_scan.h",
+      "native/fire_fswatch_win32.h",
+      "native/fire_fswatch_none.h",
+      "native/fire_fswatch_posix.h"
+    ]
   }
 }
