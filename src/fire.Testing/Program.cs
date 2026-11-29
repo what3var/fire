@@ -58,7 +58,7 @@ var groups = new (string Name, Func<int> Run)[]
     ("cvmrun", () => TestResume.Group("CVmRunTests", CVmRunTests.Run, 0)),                         // spark's Run/Debug in `fire` (a fake fire, then forge and fire)
     ("previews", () => TestResume.Group("PreviewTests", PreviewTests.Run, 0)),                     // the design view of markup and the block preview in `fire`
     ("projects", () => { TestResume.Group("ProjectTests.Run", () => { ProjectTests.Run(); }); return 0; }),   // projects, solutions, templates (the model of spark)
-    ("serve", () => TestResume.Group("ServeTests", ServeTests.Run, 0) + Count(() => TestResume.Group("CompletionTests.Run", () => { CompletionTests.Run(); }))),
+    ("serve", () => TestResume.Group("ServeTests", ServeTests.Run, 0) + TestResume.Group("BackgroundCheckTests.Generators", BackgroundCheckTests.RunGenerators, 0) + Count(() => TestResume.Group("CompletionTests.Run", () => { CompletionTests.Run(); }))),
     ("completion", () => Count(() => TestResume.Group("CompletionTests.Run", () => { CompletionTests.Run(); }))),
     ("notes", () => Count(() => TestResume.Group("NotesTests.Run", () => { NotesTests.Run(); }))),
     ("git", () => Count(() => { TestResume.Group("GitTests.Run", () => { GitTests.Run(); }); TestResume.Group("GitSyncTests.Run", () => { GitSyncTests.Run(); }); TestResume.Group("GitRepositoryViewTests.Run", () => { GitRepositoryViewTests.Run(); }); })),

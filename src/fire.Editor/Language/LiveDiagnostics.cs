@@ -112,20 +112,67 @@ namespace fire.Editor
         {
             if (ServeDocuments.CheckProject(target, name, server) is { } check)
             {
+                var folders = new List<string> { Path.GetDirectoryName(Path.GetFullPath(projectFile))! };
+                foreach (var library in plan.Libraries.Values.Distinct()) if (library.Project.Project.Directory is { } dir) folders.Add(dir);
+                var all = new List<Diagnostic>();
+                var inputs = new List<string>();
+                foreach (var d in check.All(projectFile))
+                {
+                    // a generator that failed on a source of the plan: the plan's problem "<file>: line 3: ...; line 5: ..." - as diagnostics of that file at those lines
+                    if (d.Code == "PLAN" && FileOfPlanProblem(d.Message, folders) is { } problem)
+                    {
+                        inputs.Add(problem.Path);
+                        all.AddRange(problem.Items);
+                    }
+                    else all.Add(d);
+                }
                 if (key != null)
                 {
                     var known = new HashSet<string>(files.Select(f => f.Path), fire.Projects.ProjectFiles.PathComparer);
                     foreach (var s in plan.Sources) known.Add(Path.GetFullPath(s.Path));
-                    var extra = check.Files.Select(f => f.Path).Where(p => !known.Contains(p)).ToList();
+                    var extra = check.Files.Select(f => f.Path).Concat(inputs).Where(p => !known.Contains(p)).Distinct(fire.Projects.ProjectFiles.PathComparer).ToList();
                     lock (GeneratedFrom) GeneratedFrom[key] = extra;
                 }
                 var found = new List<Diagnostic>();
                 var seen = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var d in check.All(projectFile))
+                foreach (var d in all)
                     if (seen.Add($"{d.File}|{d.Line}|{d.Column}|{d.Code}|{d.Message}")) found.Add(d);
                 return found.OrderBy(d => d.File ?? "", StringComparer.Ordinal).ThenBy(d => d.Line).ToList();
             }
             return AnalyzeProjectFiles(plan, files, cancel, server);
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex PlanProblem = new(@"^(?:[^:]+: )?(?<file>[^\s:/\\]+\.[A-Za-z0-9]+): (?<rest>.+)$",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        private static readonly System.Text.RegularExpressions.Regex LinePart = new(@"line (?<line>\d+): (?<message>.*?)(?=; line \d+: |$)",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        /// <summary>A problem of the plan that names a source a generator could not make source of (the plan says `[Library: ]name.fsm: line 3: ...; line 5: ...`, the file by
+        /// its name only): the file found in the folders of the project and its libraries, and a diagnostic for each line (line 0 when it names none). Null: no such file.</summary>
+        public static (string Path, List<Diagnostic> Items)? FileOfPlanProblem(string problem, IReadOnlyList<string> folders)
+        {
+            var m = PlanProblem.Match(problem);
+            if (!m.Success) return null;
+            string fileName = m.Groups["file"].Value, rest = m.Groups["rest"].Value;
+            string? path = null;
+            foreach (var folder in folders)
+            {
+                try
+                {
+                    if (!Directory.Exists(folder)) continue;
+                    if (File.Exists(Path.Combine(folder, fileName))) { path = Path.GetFullPath(Path.Combine(folder, fileName)); break; }
+                    path = Directory.EnumerateFiles(folder, fileName, SearchOption.AllDirectories).Select(Path.GetFullPath).OrderBy(p => p.Length).FirstOrDefault();
+                    if (path != null) break;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            if (path == null) return null;
+            var items = new List<Diagnostic>();
+            if (rest.StartsWith("line ", StringComparison.Ordinal))
+                foreach (System.Text.RegularExpressions.Match part in LinePart.Matches(rest))
+                    items.Add(new Diagnostic(int.Parse(part.Groups["line"].Value), part.Groups["message"].Value.Trim(), DiagnosticSeverity.Error, "GEN", path));
+            if (items.Count == 0) items.Add(new Diagnostic(0, rest.Trim(), DiagnosticSeverity.Error, "GEN", path));
+            return (path, items);
         }
 
         /// <summary>The errors of all the files of a project (each with its file), so that the files that are not open in the editor show their errors in the error list
