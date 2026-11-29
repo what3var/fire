@@ -247,16 +247,21 @@ class CultureTests {
         I18n.Culture = "de"
         Testing.Assert.AreEqual("Hallo", label.Text)
         Testing.Assert.AreEqual("Die Datei „x“ gibt es nicht.", other.Text)
+        var count = I18n.BindingCount()
         {
             var gone = new Label()
             I18n.Bind(gone, "Text", "t", "bye")
+            Testing.Assert.AreEqual(count + 1, I18n.BindingCount())
+            // (a second binding of the same property replaces the first)
+            I18n.Bind(gone, "Text", "t", "hello")
+            Testing.Assert.AreEqual(count + 1, I18n.BindingCount())
         }
-        var count = I18n.BindingCount()
+        // the binding belongs to the label: it went with it
+        Testing.Assert.AreEqual(count, I18n.BindingCount())
         I18n.Culture = "fr"
         Testing.Assert.AreEqual("Bonjour", label.Text)
-        // the binding of the label that is gone is dropped
-        Testing.Assert.AreEqual(count - 1, I18n.BindingCount())
         I18n.Unbind(label, "Text")
+        Testing.Assert.AreEqual(count - 1, I18n.BindingCount())
         I18n.Culture = "es"
         Testing.Assert.AreEqual("Bonjour", label.Text)
         I18n.Unbind(other, "Text")

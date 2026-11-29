@@ -3,13 +3,15 @@
 // `I18n.Culture = "fr"` switches at run time (I18n.Subscribe, I18n.Bind and the root of `ui` follow).
 #import "reflection"
 
-/// <summary>A text bound to a property of an object (I18n.Bind): set again when the culture changes.</summary>
+/// <summary>A text bound to a property of an object (I18n.Bind): set again when the culture changes. The binding belongs to its object - it ends with it
+/// (its destructor takes it out of I18n's list), so I18n never holds an object that is gone (natively a reference to a destroyed object is not safe).</summary>
 class I18nBinding {
     any target
     string property
     string domain
     string key
     Dictionary<string, any> args
+    bool listed = false
 
     construct(any target, string property, string domain, string key) {
         this.target = target
@@ -23,12 +25,17 @@ class I18nBinding {
         return I18n.Format(this.domain, this.key, this.args)
     }
 
-    // false: the target is gone
     bool Apply() {
         try {
             Reflect.Set(this.target, this.property, this.Text())
             return true
         } catch (Exception e) { return false }
+    }
+
+    destruct() {
+        if (!this.listed) { return }
+        this.listed = false
+        try { I18n.Forget(this) } catch (Exception e) { }
     }
 }
 
@@ -56,8 +63,8 @@ class I18n {
     static defined int version = 0
     static defined int nextHandler = 1
     static Dictionary<int, lambda> handlers = new Dictionary<int, lambda>(Owns.Values)
-    static List<I18nBinding> bindings = new List<I18nBinding>(Owns.Values)
-    static defined int bindingsSwept = 64
+    // (the bindings belong to their objects: the list only refers to them)
+    static List<I18nBinding> bindings = new List<I18nBinding>()
     static HashSet<string> missing = new HashSet<string>()
 
     /// <summary>Reads the texts of a domain and culture that no resource was added for, or more of them (a translation next to the program): gets the domain
@@ -302,7 +309,7 @@ class I18n {
     static undefined Unsubscribe(defined int id) { I18n.handlers.Remove(id) }
 
     /// <summary>Sets a text property of an object to the text of a key now and again after every change of the culture (`I18n.Bind(button, "Text", "ui",
-    /// "button.ok")`). A binding of the same object and property replaces the one before; one whose object is gone is dropped.</summary>
+    /// "button.ok")`). `target` is an object; the binding belongs to it and ends with it. A binding of the same object and property replaces the one before.</summary>
     static undefined Bind(any target, string property, string domain, string key) {
         I18n.Bind(target, property, domain, key, undefined)
     }
@@ -316,38 +323,37 @@ class I18n {
             foreach (pair in args) { b.args[pair.Key] = pair.Value }
         }
         b.Apply()
+        b.TakeTo(target)
+        b.listed = true
         I18n.bindings.Add(b)
-        if (I18n.bindings.Count > I18n.bindingsSwept * 2) {
-            I18n.Sweep()
-            I18n.bindingsSwept = Math.Max(64, I18n.bindings.Count)
-        }
     }
 
     /// <summary>Ends the binding of a property (the text stays as it is).</summary>
     static undefined Unbind(any target, string property) {
         for (int i = I18n.bindings.Count - 1; i >= 0; i--) {
             var b = I18n.bindings[i]
-            bool same = false
-            try { same = b.target == target && b.property == property } catch (Exception e) { same = false }
-            if (same) { I18n.bindings.RemoveAt(i) }
+            if (b.target == target && b.property == property) {
+                I18n.bindings.RemoveAt(i)
+                b.listed = false
+                delete b
+            }
         }
     }
 
-    /// <summary>The number of bindings (of objects not known to be gone).</summary>
+    // (the destructor of a binding: its object is gone)
+    static undefined Forget(I18nBinding b) {
+        for (int i = I18n.bindings.Count - 1; i >= 0; i--) {
+            if (I18n.bindings[i] == b) {
+                I18n.bindings.RemoveAt(i)
+                return
+            }
+        }
+    }
+
+    /// <summary>The number of bindings.</summary>
     static defined int BindingCount() { return I18n.bindings.Count }
 
     static undefined Rebind() {
-        for (int i = I18n.bindings.Count - 1; i >= 0; i--) {
-            if (!I18n.bindings[i].Apply()) { I18n.bindings.RemoveAt(i) }
-        }
-    }
-
-    // drops the bindings whose object is gone
-    static undefined Sweep() {
-        for (int i = I18n.bindings.Count - 1; i >= 0; i--) {
-            bool alive = true
-            try { alive = Reflect.Has(I18n.bindings[i].target, I18n.bindings[i].property) } catch (Exception e) { alive = false }
-            if (!alive) { I18n.bindings.RemoveAt(i) }
-        }
+        for (int i = 0; i < I18n.bindings.Count; i++) { I18n.bindings[i].Apply() }
     }
 }
