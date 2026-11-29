@@ -1358,6 +1358,13 @@ static bool fcUnitsCompatible(FcCtx* c, const char* a, const char* b) {
     return fcUnitCompatible(&ua, &ub);
 }
 
+/* ConstraintTypeName: the type of `where T is of IB` where the condition stands (TypeRef.ResolveBaseName) */
+static const char* ConstraintTypeName(FcResolver* r, const FcTypeConstraint* tc) {
+    FcTypeRef ref;
+    memset(&ref, 0, sizeof ref);
+    ref.baseName = tc->name; ref.bitWidth = FC_NULL_INT; ref.namespaces = tc->namespaces;
+    return fcTrResolveBaseName(R_, &ref, K(r, kKnownTypeName));
+}
 static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne) {
     FcList* typeParams = targetClass->typeParams;
     int tpCount = typeParams ? typeParams->count : 0;
@@ -1375,6 +1382,8 @@ static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne
     for (i = 0; i < tpCount; i++) {
         FcTypeParam* tp = (FcTypeParam*)typeParams->items[i];
         const char* arg = (const char*)typeArgs->items[i];
+        /* (the argument and the condition by their full names - `new Pick<C>()` and `where T is of IB` in a namespace, as `Geo.C`, `Geo.IB`) */
+        const char* argName = ne->classRef->typeArgs && i < ne->classRef->typeArgs->count ? PtcResolvedName(r, (const FcTypeRef*)ne->classRef->typeArgs->items[i]) : arg;
         bool satisfied = false;
         if (tp->constraintGroups->count == 0) continue;
         for (g = 0; g < tp->constraintGroups->count && !satisfied; g++) {
@@ -1382,7 +1391,7 @@ static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne
             bool all = true;
             for (k = 0; k < group->constraints->count && all; k++) {
                 FcTypeConstraint* tc = (FcTypeConstraint*)group->constraints->items[k];
-                all = tc->kind == TCK_IsOf ? TypeNameSatisfiesIsOf(r, arg, tc->name) : fcUnitsCompatible(R_, arg, tc->name);
+                all = tc->kind == TCK_IsOf ? TypeNameSatisfiesIsOf(r, argName, ConstraintTypeName(r, tc)) : fcUnitsCompatible(R_, arg, tc->name);
             }
             satisfied = all;
         }

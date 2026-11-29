@@ -1,0 +1,30 @@
+local Variable 's' is a Geo.Side, not Int.
+localFull Variable 's' is a Geo.Side, not Int.
+localUsing Variable 's' is a Colors.Hue, not Int.
+field Field 'field' is a Geo.Side, not Int.
+fieldFull Field 'fullField' is a Geo.Side, not Int.
+fieldUsing Field 'hue' is a Colors.Hue, not Int.
+fieldUsingFull Field 'fullHue' is a Colors.Hue, not Int.
+ret Return value of 'Ret' is a Geo.Side, not Int.
+retFull Return value of 'RetFull' is a Geo.Side, not Int.
+param Parameter 's' is a Geo.Side, not Int.
+paramFull Parameter 's' is a Geo.Side, not Int.
+paramUsing Parameter 'h' is a Colors.Hue, not Int.
+array An element of an array of Geo.Side must be a Geo.Side (or undefined), not Int.
+arrayFull An element of an array of Geo.Side must be a Geo.Side (or undefined), not Int.
+localArray An element of an array of Geo.Side must be a Geo.Side (or undefined), not Int.
+box Field 'item' is a T (Geo.Side), not Int.
+list Parameter 'value' is a T (Colors.Hue), not Int.
+lambda Parameter 'x' is a Colors.Hue, not Int.
+Right Green Right
+True True True False True
+True True True False
+brush
+cast Cannot convert a value of type 'Geo.C' to 'Colors.IPaint'.
+Right Green
+caught pe
+caught ge
+undefined undefined
+side string ib paint
+deep Variable 's' is a Geo.Side, not Int.
+deep Right

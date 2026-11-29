@@ -2672,7 +2672,7 @@ static FcList* ParseOptionalTypeParamNames(FcParser* p) {
 static FcTypeConstraint* ParseOneTypeConstraint(FcParser* p) {
     FcTypeConstraint* tc = (FcTypeConstraint*)fcAlloc(p->ctx, sizeof *tc);
     if (!MatchWord(p, "is")) Error(p, "Expected 'is' in a where condition", Peek(p));
-    if (MatchWord(p, "of")) { tc->kind = TCK_IsOf; tc->name = ParseTypeAnnotationName(p); return tc; }
+    if (MatchWord(p, "of")) { tc->kind = TCK_IsOf; tc->name = ParseTypeAnnotationName(p); tc->namespaces = CurrentNamespaces(p); return tc; }
     if (Match(p, TT_In)) {
         FcToken* tok = Expect(p, TT_StringLiteral, "Expected a unit name (as a string) after 'is in'");
         tc->kind = TCK_IsIn; tc->name = tok->stringValue;

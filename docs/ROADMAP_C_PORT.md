@@ -882,8 +882,11 @@ Was der Härtetest an der Sprache und den Packages gefunden hat (nichts davon ge
   (`Box<int[16]>`), ein Lambda-Typ (die Zahl der Parameter), das `T` der Stelle (`class Box<T>`, `Run<T>`; nicht ein `T` von anderswo und nicht mit `on`)
   und ein Aufruf mit Überladungen, wenn genau eine Überladung an der Stelle ein Lambda nehmen kann (sonst bleibt er ohne Typ). Nicht: `await on`,
   `fire on`, `fire global` - ihre Parameter sind die Argumente selbst, es gibt keinen Typ zu schreiben (Fälle native/0556, 0557, types/2794, 2795).
-  Offen: ein Enum mit relativem Namen (`Side` in `namespace Geo`) wird bei einer Deklaration zur Laufzeit nicht geprüft (`Geo.Side` schon) - der
-  Lambda-Parameter ohne Typ nimmt den vollen Namen und wird geprüft.
+  Erledigt: ein kurzer Name im Namensraum (oder durch `#using`) ist überall derselbe Typ wie der volle - ein Enum in einer Deklaration (lokal, Feld,
+  Parameter, Rückgabe, Array, Typargument; `Side` in `namespace Geo` wird zur Laufzeit geprüft wie `Geo.Side`), `is of`/Cast mit einem Interface
+  oder Enum (`is of IB` ist `is of Geo.IB`), `where T is of IB`, ein verschachtelter Namensraum sieht die Typen des äußeren, `new Geo.Side[n]`.
+  Der Compiler löst Namen über Klassen, Interfaces und Enums zugleich auf (`ResolveAnyTypeName`, `EnumOfTypeRef`), der Prüfer ebenso
+  (`WrittenTypeName`), der Resolver kennt Enums durch `#using` (Fälle types/2796-2798, native/0558).
 * Lambdas fangen Kopien: das ist die dokumentierte Regel (12-lambdas.md); dazu jetzt die Redewendung für eine Sortierung nach einer Liste
   (`func (int a, int b) on orders => this[a] - this[b]`, keine Kopie) und was die Kopie kostet.
 * `json`: `JsonNode` (strikt, oder mit `JsonReadOptions(true)` Kommentare und Komma am Ende, auch für `Json.Parse`/`Json.Deserialize`), Schreiben

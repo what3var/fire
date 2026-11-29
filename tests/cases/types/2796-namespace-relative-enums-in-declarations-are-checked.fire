@@ -1,0 +1,55 @@
+#using Colors
+namespace Colors {
+    enum Hue { Red, Green }
+}
+namespace Geo {
+    enum Side { Left, Right }
+    class Box<T> { T item }
+    class Holder {
+        Side field = Side.Left
+        Geo.Side fullField = Geo.Side.Left
+        Hue hue
+        Colors.Hue fullHue
+        Side sides[] = new Side[2]
+        Geo.Side fullSides[] = new Geo.Side[2]
+        static Side Ret(any x) { return x }
+        static Geo.Side RetFull(any x) { return x }
+        static string Param(Side s) { return "" + s }
+        static string ParamFull(Geo.Side s) { return "" + s }
+        static string ParamUsing(Hue h) { return "" + h }
+        static undefined Run(any one) {
+            // a local, a field, a return value, a parameter: the short name, the full name, a name of a #using
+            try { Side s = one; print("local " + s) } catch (ArgumentException e) { print("local " + e.message) }
+            try { Geo.Side s = one; print("localFull " + s) } catch (ArgumentException e) { print("localFull " + e.message) }
+            try { Hue s = one; print("localUsing " + s) } catch (ArgumentException e) { print("localUsing " + e.message) }
+            var h = new Holder()
+            try { h.field = one; print("field " + h.field) } catch (ArgumentException e) { print("field " + e.message) }
+            try { h.fullField = one; print("fieldFull " + h.fullField) } catch (ArgumentException e) { print("fieldFull " + e.message) }
+            try { h.hue = one; print("fieldUsing " + h.hue) } catch (ArgumentException e) { print("fieldUsing " + e.message) }
+            try { h.fullHue = one; print("fieldUsingFull " + h.fullHue) } catch (ArgumentException e) { print("fieldUsingFull " + e.message) }
+            try { print("ret " + Ret(one)) } catch (ArgumentException e) { print("ret " + e.message) }
+            try { print("retFull " + RetFull(one)) } catch (ArgumentException e) { print("retFull " + e.message) }
+            try { print("param " + Param(one)) } catch (ArgumentException e) { print("param " + e.message) }
+            try { print("paramFull " + ParamFull(one)) } catch (ArgumentException e) { print("paramFull " + e.message) }
+            try { print("paramUsing " + ParamUsing(one)) } catch (ArgumentException e) { print("paramUsing " + e.message) }
+            // the elements of an array, a type argument, a lambda type
+            try { h.sides[0] = one; print("array " + h.sides[0]) } catch (ArgumentException e) { print("array " + e.message) }
+            try { h.fullSides[0] = one; print("arrayFull " + h.fullSides[0]) } catch (ArgumentException e) { print("arrayFull " + e.message) }
+            Side local[] = new Side[1]
+            try { local[0] = one; print("localArray " + local[0]) } catch (ArgumentException e) { print("localArray " + e.message) }
+            var b = new Box<Side>()
+            try { b.item = one; print("box " + b.item) } catch (ArgumentException e) { print("box " + e.message) }
+            var list = new List<Hue>()
+            try { list.Add(one); print("list " + list[0]) } catch (ArgumentException e) { print("list " + e.message) }
+            undefined lambda<Hue> f = x => print("lambda " + x)
+            try { f(one) } catch (ArgumentException e) { print("lambda " + e.message) }
+            // with a cast the number goes in
+            Side right = one!Side
+            Hue green = one!Hue
+            print(right + " " + green + " " + Param(one!Side))
+        }
+    }
+}
+Geo.Holder.Run(1)
+//# modes: Release
+//# name: types: an enum written with its short name in its namespace (or by a #using) is checked in a declaration at run time as with its full name - a local, a field, a return value, a parameter, an array element, a type argument, a lambda type
