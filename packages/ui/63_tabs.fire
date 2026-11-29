@@ -344,9 +344,9 @@ namespace UI {
             var h = this.actualHeight
             var header = this.HeaderHeight(root)
             if (root.Needs(ax, ay, w, h)) {
-                var band = theme.back
-                if (this.Background != undefined) { band = this.Background }
-                r.FillRect(ax, ay, w, header, band)
+                // (the band of the tabs is the background of the window: with a material behind the window it shows through)
+                if (this.Background != undefined) { r.FillRect(ax, ay, w, header, this.Background) }
+                else if (!root.BackdropShown()) { r.FillRect(ax, ay, w, header, theme.back) }
                 r.FillRect(ax, ay + header, w, h - header, theme.panel)
                 r.DrawLine(ax, ay + header, ax + w - 1, ay + header, theme.border)
                 var last = this.LastTab(root)

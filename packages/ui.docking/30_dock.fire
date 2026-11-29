@@ -1430,7 +1430,8 @@ namespace UI.Docking {
         override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             this.ax = ax
             this.ay = ay
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, root.theme.back) }
+            // (the background of the window: with a material behind the window - acrylic - the root has filled it translucent already)
+            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight) && !root.BackdropShown()) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, root.theme.back) }
             this.DrawChild(root, this.topStrips)
             this.DrawChild(root, this.bottomStrips)
             this.DrawChild(root, this.leftStrips)

@@ -1,0 +1,72 @@
+namespace UI {
+    // The colours of spark, the IDE of fire (taken from the C# spark: src/fire.Editor/Theme/EditorTheme.cs, App/App.axaml, MainWindow/MainWindow.axaml),
+    // as a look of `ui`: `UI.SparkTheme.Apply(root)`. spark has only a dark look; `dark: false` gives the light look of `ui` with spark's accent.
+    // With `acrylic` (the default) the window gets Backdrop.Acrylic: where the desktop gives it, the background of the interface (the shell colour) is
+    // translucent over the blurred desktop - panels, editors and lists stay opaque (docs/ROADMAP_IDE.md, E5).
+    class SparkTheme {
+        // the accent of fire: docking tabs, active buttons, the focus frame of text fields
+        static defined int Accent() { return 0xB70052 }
+        // the accent made lighter (the same hue) for text on the dark background
+        static defined int AccentText() { return 0xFF479A }
+        // the frame around the areas (main window, docking), header rows, popups
+        static defined int Shell() { return 0x1B181E }
+        // the background of the editor and of all contents of the areas (text fields, lists, tables, trees)
+        static defined int Panel() { return 0x242028 }
+        static defined int Border() { return 0x3C3544 }
+        static defined int Text() { return 0xF4F0F2 }
+        static defined int TextDim() { return 0xA094A8 }
+        static defined int LineNumber() { return 0x7E7388 }
+        // the header band of the tables, a row under the pointer, a pressed row, the separators of the tool strips
+        static defined int Header() { return 0x2B2631 }
+        static defined int HeaderText() { return 0xC9BED0 }
+        static defined int RowHover() { return 0x2E2935 }
+        static defined int RowPressed() { return 0x38323F }
+        static defined int Separator() { return 0x4A4252 }
+        // the colours of a fire (syntax, marks): magenta, purple, wine red, orange, yellow, the comments; errors and warnings
+        static defined int Magenta() { return 0xF2479E }
+        static defined int Purple() { return 0xC06ADE }
+        static defined int WineRed() { return 0xE5566F }
+        static defined int Orange() { return 0xFF9142 }
+        static defined int Yellow() { return 0xF9CB5C }
+        static defined int Comment() { return 0x8B7F93 }
+        static defined int Error() { return 0xE83A3A }
+        static defined int Warning() { return 0xE5B54F }
+        // the tint of spark's acrylic bars (MainWindow.axaml: BarAcrylic)
+        static defined int AcrylicTint() { return 0x110022 }
+
+        // spark's look for the root: its colours (dark, or the light look with spark's accent), and acrylic behind the window where the desktop gives it.
+        static undefined Apply(Root root, bool dark = true, bool acrylic = true) {
+            root.accent = UI.SparkTheme.Accent()
+            root.Dark = dark
+            if (dark) { UI.SparkTheme.PaintDark(root.theme) }
+            if (acrylic) { root.WindowBackdrop = Backdrop.Acrylic }
+            else { root.WindowBackdrop = Backdrop.None }
+            root.Invalidate()
+        }
+
+        // The dark colours of spark into a theme (the brushes and pens stay the same objects).
+        static undefined PaintDark(Theme t) {
+            UI.Theme.Paint(t.back, UI.Theme.FromRgb(UI.SparkTheme.Shell()))
+            UI.Theme.Paint(t.panel, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
+            UI.Theme.Paint(t.face, UI.Theme.FromRgb(UI.SparkTheme.Header()))
+            UI.Theme.Paint(t.faceHover, UI.Theme.FromRgb(UI.SparkTheme.RowPressed()))
+            // (TableViewRowBackgroundSelected: the accent at 35 % over the panel)
+            UI.Theme.Paint(t.facePressed, UI.Theme.Mix(UI.SparkTheme.Panel(), UI.SparkTheme.Accent(), 0.35))
+            UI.Theme.Paint(t.faceDisabled, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
+            UI.Theme.Paint(t.inputBack, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
+            UI.Theme.Paint(t.accent, UI.Theme.FromRgb(UI.SparkTheme.Accent()))
+            UI.Theme.Paint(t.accentText, UI.Theme.FromRgb(0xFFFFFF))
+            UI.Theme.Paint(t.text, UI.Theme.FromRgb(UI.SparkTheme.Text()))
+            UI.Theme.Paint(t.textDisabled, UI.Theme.FromRgb(UI.SparkTheme.LineNumber()))
+            UI.Theme.Paint(t.selection, UI.Theme.Mix(UI.SparkTheme.Panel(), UI.SparkTheme.Accent(), 0.45))
+            UI.Theme.Paint(t.selectionText, UI.Theme.FromRgb(UI.SparkTheme.Text()))
+            UI.Theme.Paint(t.scrollTrack, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
+            UI.Theme.Paint(t.scrollThumb, UI.Theme.FromRgb(UI.SparkTheme.Separator()))
+            UI.Theme.Paint(t.scrollThumbHover, UI.Theme.FromRgb(UI.SparkTheme.LineNumber()))
+            UI.Theme.Paint(t.menuBack, UI.Theme.FromRgb(UI.SparkTheme.Shell()))
+            t.border.Color = UI.Theme.FromRgb(UI.SparkTheme.Border())
+            t.borderFocus.Color = UI.Theme.FromRgb(UI.SparkTheme.Accent())
+            t.caret.Color = UI.Theme.FromRgb(UI.SparkTheme.Text())
+        }
+    }
+}

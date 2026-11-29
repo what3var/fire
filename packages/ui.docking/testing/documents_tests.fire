@@ -116,3 +116,35 @@ class DocumentTests {
         DockShots.Check(root, "documents")
     }
 }
+
+class SparkThemeTests {
+    [Test]
+    undefined Colours() {
+        var root = DockShots.Root(100, 100)
+        UI.SparkTheme.Apply(root)
+        Testing.Assert.IsTrue(root.Dark)
+        Testing.Assert.AreEqual(0xB70052, root.Accent)
+        Testing.Assert.AreEqual(Backdrop.Acrylic, root.WindowBackdrop)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x1B181E), UI.Theme.ColorOf(root.theme.back, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x242028), UI.Theme.ColorOf(root.theme.panel, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0xB70052), UI.Theme.ColorOf(root.theme.accent, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x3C3544), root.theme.border.Color)
+        // (no window: nothing behind it - the background stays opaque)
+        Testing.Assert.IsFalse(root.BackdropShown())
+        // the light look keeps spark's accent
+        UI.SparkTheme.Apply(root, false, false)
+        Testing.Assert.IsFalse(root.Dark)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0xB70052), UI.Theme.ColorOf(root.theme.accent, 0))
+        Testing.Assert.AreEqual(Backdrop.None, root.WindowBackdrop)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = DockShots.Root(400, 160)
+        UI.SparkTheme.Apply(root)
+        var dm = DockShots.Manager(root)
+        dm.Documents().TabAt(1).IsDirty = true
+        dm.Documents().Select(0)
+        DockShots.Check(root, "spark-dark")
+    }
+}
