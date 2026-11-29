@@ -1,4 +1,8 @@
 namespace UI {
+    // What the cells of a DataGrid column hold: Auto - the kind of the value that is there (a whole number, a number, a truth value, a text); the others fix it
+    // (the text of an edit becomes a value of that kind; Bool shows check boxes).
+    enum ColumnKind { Auto = 0, Text = 1, Number = 2, Integer = 3, Bool = 4 }
+
     // A column of a DataGrid: the header, the member of the rows it shows and edits (a path "a.b"; "" the row itself), its width (the user drags the line at
     // its right end; not below MinWidth), ReadOnly, Sortable, and `Format` (lambda<any> -> string: the text of a value; undefined: the value as text). A
     // column whose values are truth values shows a check mark; a click (or Space) on it toggles it.
@@ -9,6 +13,7 @@ namespace UI {
         defined int MinWidth = 24
         bool ReadOnly = false
         bool Sortable = true
+        UI.ColumnKind Kind = UI.ColumnKind.Auto
         string lambda<any> Format
 
         construct(string header = "", string member = "", defined int width = 100) {
@@ -107,6 +112,30 @@ namespace UI {
             this.columns.Add(column)
             this.Invalidate()
             return column
+        }
+
+        // Adds a column made elsewhere (the markup's <DataGridColumn>); it belongs to the table.
+        UI.DataGridColumn InsertColumn(UI.DataGridColumn column) {
+            column.TakeTo(this)
+            this.columns.Add(column)
+            this.Invalidate()
+            return column
+        }
+
+        // Does the column show check boxes for this value?
+        static bool IsCheck(UI.DataGridColumn column, any value) {
+            if (column.Format != undefined) { return false }
+            if (column.Kind == UI.ColumnKind.Bool) { return true }
+            return column.Kind == UI.ColumnKind.Auto && value is of bool
+        }
+
+        // The text of an edit as a value of the column's kind (Auto: of the kind of `like`, the value that was there).
+        static any ParseFor(UI.DataGridColumn column, any like, string text) {
+            if (column.Kind == UI.ColumnKind.Text) { return text }
+            if (column.Kind == UI.ColumnKind.Integer) { return UI.DataGrid.ParseLike(0, text) }
+            if (column.Kind == UI.ColumnKind.Number) { return UI.DataGrid.ParseLike(0.5, text) }
+            if (column.Kind == UI.ColumnKind.Bool) { return UI.DataGrid.ParseLike(false, text) }
+            return UI.DataGrid.ParseLike(like, text)
         }
 
         UI.DataGridColumn Column(defined int index) {
@@ -412,7 +441,7 @@ namespace UI {
                 var x = this.ax + this.ColumnLeft(i)
                 if (x >= this.ax + this.viewW || x + column.Width <= this.ax) { continue }
                 any value = this.CellValue(item, column)
-                if (value is of bool && column.Format == undefined) {
+                if (UI.DataGrid.IsCheck(column, value)) {
                     // a check box
                     var bx = x + (column.Width - 12) / 2
                     var by = y + (rh - 12) / 2
@@ -467,7 +496,7 @@ namespace UI {
             this.CloseEditor()
             if (item == undefined || column == undefined) { return }
             any old = this.CellValue(item, column)
-            any value = UI.DataGrid.ParseLike(old, text)
+            any value = UI.DataGrid.ParseFor(column, old, text)
             if (value == undefined) { return }
             if (UI.M.Text(old) == UI.M.Text(value) && (old is of string) == (value is of string)) { return }
             var check = this.OnCommit
@@ -646,7 +675,7 @@ namespace UI {
             this.Invalidate()
             if (button != 1 || col < 0) { return }
             any value = this.CellValue(this.RowAt(row), this.columns[col])
-            if (value is of bool && this.columns[col].Format == undefined) {
+            if (UI.DataGrid.IsCheck(this.columns[col], value)) {
                 this.ToggleCell(row, col)
                 return
             }

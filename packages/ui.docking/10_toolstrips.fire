@@ -477,6 +477,8 @@ namespace UI.Docking {
         // the row in its panel and the desired position in it (pixels from the start of the row)
         defined int row = 0
         defined int offset = 0
+        // the edge DockManager.PlaceStrip docks it at (the markup)
+        UI.Dock DockSide = UI.Dock.Top
         // the gap between two items
         defined int Spacing = 1
         UI.Docking.DockManager manager

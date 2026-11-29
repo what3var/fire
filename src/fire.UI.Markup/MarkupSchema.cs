@@ -71,8 +71,13 @@ namespace fire.UI.Markup
     /// <summary>An event of an element: the field of the fire class (a lambda) and the parameters the lambda gets, which the handler method gets after `sender`.</summary>
     public sealed record EventDef(string Name, string[] Args)
     {
-        /// <summary>The field of the fire class (a lambda): the same name (`OnClick`).</summary>
-        public string FieldName => Name;
+        /// <summary>The field of the fire class (a lambda): the same name (`OnClick`), unless given (`OnClose` of a ToolWindow sets `onClose`).</summary>
+        public string FieldName => Field ?? Name;
+        public string? Field { get; init; }
+        /// <summary>The fire type the handler gives back (`bool` for OnClosing, OnCommit: false refuses); null: nothing (`undefined`).</summary>
+        public string? Returns { get; init; }
+        /// <summary>What the generated (empty) handler gives back.</summary>
+        public string? ReturnDefault { get; init; }
         /// <summary>The fire types of <see cref="Args"/>, the parameters of the lambda of the field (`int`, `UI.DrawingCanvas`); null: `any` for all.</summary>
         public string[]? ArgTypes { get; init; }
         public string ArgType(int index) => ArgTypes != null && index < ArgTypes.Length ? ArgTypes[index] : "any";
@@ -91,6 +96,8 @@ namespace fire.UI.Markup
         public IReadOnlyList<string> PartOf { get; init; } = Array.Empty<string>();
         /// <summary>For a part inside different containers: container tag to the add call.</summary>
         public IReadOnlyDictionary<string, string>? AddCalls { get; init; }
+        /// <summary>At most this many elements inside (0: no limit; SplitPanel: 2).</summary>
+        public int MaxChildren { get; init; }
 
         public bool IsPart => PartOf.Count > 0;
         public bool IsContainer => Children == ChildMode.Elements;
@@ -130,6 +137,9 @@ namespace fire.UI.Markup
         public static readonly IReadOnlyDictionary<string, string> ElementImports = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["CodeEditor"] = "ui.code",
+            ["DockManager"] = "ui.docking", ["ToolWindow"] = "ui.docking", ["Documents"] = "ui.docking", ["Document"] = "ui.docking",
+            ["ToolStrip"] = "ui.docking", ["StatusBar"] = "ui.docking", ["ToolStripButton"] = "ui.docking", ["ToolStripSeparator"] = "ui.docking",
+            ["ToolStripLabel"] = "ui.docking", ["ToolStripProgressBar"] = "ui.docking",
         };
 
         /// <summary>The properties that a trigger can test besides the ones of an element: the state the library tracks.</summary>
@@ -153,6 +163,18 @@ namespace fire.UI.Markup
         private static readonly PropertyDef[] PanelLook = { new("ShowBorder", PropertyKind.Bool), new("Filled", PropertyKind.Bool) };
 
         private static readonly string[] ItemParts = { "Item" };
+
+        /// <summary>The events of a TabControl and of the Documents: OnClosing gives back whether the page may close.</summary>
+        private static readonly EventDef[] TabEvents =
+        {
+            new EventDef("OnSelect"),
+            new EventDef("OnClosing", new[] { "tab" }) { ArgTypes = new[] { "UI.TabItem" }, Returns = "bool", ReturnDefault = "true" },
+            new EventDef("OnClosed", new[] { "tab" }) { ArgTypes = new[] { "UI.TabItem" } },
+            new EventDef("OnReorder", new[] { "from", "to" }) { ArgTypes = new[] { "int", "int" } },
+        };
+        private static readonly string[] DockParts = { "DockManager" };
+        private static readonly string[] StripItems = { "ToolStripButton", "ToolStripSeparator", "ToolStripLabel", "ToolStripProgressBar" };
+        private static readonly string[] StripParents = { "ToolStrip", "StatusBar" };
 
         private static readonly PropertyDef[] ListSources =
         {
@@ -271,6 +293,42 @@ namespace fire.UI.Markup
                     new EventDef("OnMouseUp", new[] { "x", "y", "button" }) { ArgTypes = new[] { "int", "int", "int" } },
                 }),
 
+            // ---- the workbench (docs/ui/workbench.md) ----
+            Define("ProgressBar", ChildMode.None, "new UI.ProgressBar(0.0, 0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("Minimum", PropertyKind.Number), new("Maximum", PropertyKind.Number), new("Value", PropertyKind.Number), new("IsIndeterminate", PropertyKind.Bool),
+                new("ShowText", PropertyKind.Bool), new("IndeterminateWidth", PropertyKind.Int), new("Speed", PropertyKind.Int),
+            }),
+            Define("SplitPanel", ChildMode.Elements, "new UI.SplitPanel(true, 0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("Orientation", PropertyKind.Orientation, "Horizontal"), new("Horizontal", PropertyKind.Bool), new("MinFirst", PropertyKind.Int), new("MinSecond", PropertyKind.Int),
+                new("Position", PropertyKind.Int), new("Ratio", PropertyKind.Number), new("KeepRatio", PropertyKind.Bool), new("SplitterSize", PropertyKind.Int),
+            }, new EventDef("OnSplitterMoved")) with { MaxChildren = 2 },
+            Define("TabControl", ChildMode.Parts, "new UI.TabControl(0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("SelectedIndex", PropertyKind.Int), new("AllowReorder", PropertyKind.Bool), new("Shortcuts", PropertyKind.Bool), new("MostRecentOrder", PropertyKind.Bool),
+                new("ShowBorder", PropertyKind.Bool), new("MaxTabWidth", PropertyKind.Int),
+            }, TabEvents) with { PartTags = new[] { "TabItem" } },
+            Define("PropertyGrid", ChildMode.None, "new UI.PropertyGrid(0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("NameWidth", PropertyKind.Int), new("Categorized", PropertyKind.Bool), new("SelectedObject", PropertyKind.Collection),
+            }, new EventDef("OnChanged", new[] { "item" }) { ArgTypes = new[] { "UI.PropertyItem" } }),
+            Define("DataGrid", ChildMode.Parts, "new UI.DataGrid(0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("SelectedIndex", PropertyKind.Int), new("RowHeight", PropertyKind.Int), new("ItemsSource", PropertyKind.Collection),
+            }, new[]
+            {
+                new EventDef("OnSelect"),
+                new EventDef("OnCellEdited", new[] { "row", "column" }) { ArgTypes = new[] { "any", "UI.DataGridColumn" } },
+                new EventDef("OnCommit", new[] { "row", "column", "value" }) { ArgTypes = new[] { "any", "UI.DataGridColumn", "any" }, Returns = "bool", ReturnDefault = "true" },
+                new EventDef("OnSort", new[] { "column", "descending" }) { ArgTypes = new[] { "UI.DataGridColumn", "bool" } },
+            }) with { PartTags = new[] { "DataGridColumn" } },
+            // ---- the docking (docs/ui/docking.md) ----
+            Define("DockManager", ChildMode.Parts, "new UI.Docking.DockManager(0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("LeftSize", PropertyKind.Int, "leftSize"), new("TopSize", PropertyKind.Int, "topSize"), new("RightSize", PropertyKind.Int, "rightSize"),
+                new("BottomSize", PropertyKind.Int, "bottomSize"), new("SeparateWindows", PropertyKind.Bool),
+            }) with { Class = "UI.Docking.DockManager", PartTags = new[] { "ToolWindow", "Documents", "ToolStrip", "StatusBar" } },
             // the code editor of the package ui.code (generated code imports it, see ElementImports)
             Define("CodeEditor", ChildMode.None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", new PropertyDef[]
             {
@@ -332,6 +390,85 @@ namespace fire.UI.Markup
             new ElementDef("ContextMenu", "UI.MenuItem", ChildMode.Parts, "new UI.MenuItem(\"\")", Array.Empty<PropertyDef>(), Array.Empty<EventDef>())
             {
                 PartOf = new[] { AnyElement }, PartTags = new[] { "MenuItem", "MenuSeparator" }, AddCall = "{p}.SetContextMenu({e})",
+            },
+            // a part with one element inside: AddCall adds that element to the part, AddCalls the part to its container
+            new ElementDef("TabItem", "UI.TabItem", ChildMode.Single, "new UI.TabItem(\"\")", new PropertyDef[]
+            {
+                new("Header", PropertyKind.Text), new("ToolTip", PropertyKind.Text), new("CanClose", PropertyKind.Bool), new("IsDirty", PropertyKind.Bool),
+            }, Array.Empty<EventDef>())
+            {
+                PartOf = new[] { "TabControl" }, AddCall = "{p}.SetContent({e})", AddCalls = new Dictionary<string, string> { ["TabControl"] = "{p}.Add({e})" },
+            },
+            new ElementDef("DataGridColumn", "UI.DataGridColumn", ChildMode.None, "new UI.DataGridColumn(\"\")", new PropertyDef[]
+            {
+                new("Header", PropertyKind.Text), new("Member", PropertyKind.Text), new("Width", PropertyKind.Int), new("MinWidth", PropertyKind.Int),
+                new("ReadOnly", PropertyKind.Bool), new("Sortable", PropertyKind.Bool), Enum("Type", "UI.ColumnKind", "Auto", "Text", "Number", "Integer", "Bool") with { Field = "Kind" },
+            }, Array.Empty<EventDef>())
+            {
+                PartOf = new[] { "DataGrid" }, AddCalls = new Dictionary<string, string> { ["DataGrid"] = "{p}.InsertColumn({e})" },
+            },
+            new ElementDef("ToolWindow", "UI.Docking.ToolWindow", ChildMode.Single, "new UI.Docking.ToolWindow(\"\")", new PropertyDef[]
+            {
+                new("Title", PropertyKind.Text, "title"), new("Icon", PropertyKind.Geometry), Enum("Side", "UI.Dock", "Left", "Top", "Right", "Bottom") with { Field = "DockSide" },
+                new("Group", PropertyKind.Text), new("Floating", PropertyKind.Bool), new("Hidden", PropertyKind.Bool), new("CanClose", PropertyKind.Bool, "canClose"),
+                new("CanFloat", PropertyKind.Bool, "canFloat"), new("FloatX", PropertyKind.Int, "floatX"), new("FloatY", PropertyKind.Int, "floatY"),
+                new("FloatWidth", PropertyKind.Int, "floatWidth"), new("FloatHeight", PropertyKind.Int, "floatHeight"),
+            }, new[] { new EventDef("OnClose") { Field = "onClose" } })
+            {
+                PartOf = DockParts, AddCall = "{p}.SetContent({e})", AddCalls = new Dictionary<string, string> { ["DockManager"] = "{p}.Place({e})" },
+            },
+            new ElementDef("Documents", "UI.Docking.DocumentArea", ChildMode.Parts, "new UI.Docking.DocumentArea(0, 0, -1, -1)", new PropertyDef[]
+            {
+                new("EmptyText", PropertyKind.Text), new("Horizontal", PropertyKind.Bool), new("Shortcuts", PropertyKind.Bool),
+            }, TabEvents)
+            {
+                PartOf = DockParts, PartTags = new[] { "Document" }, AddCalls = new Dictionary<string, string> { ["DockManager"] = "{p}.SetContent({e})" },
+            },
+            new ElementDef("Document", "UI.Docking.Document", ChildMode.Single, "new UI.Docking.Document(\"\")", new PropertyDef[]
+            {
+                new("Title", PropertyKind.Text), new("Path", PropertyKind.Text), new("ToolTip", PropertyKind.Text), new("IsDirty", PropertyKind.Bool),
+                new("CanClose", PropertyKind.Bool), new("Group", PropertyKind.Int),
+            }, Array.Empty<EventDef>())
+            {
+                PartOf = new[] { "Documents" }, AddCall = "{p}.SetContent({e})", AddCalls = new Dictionary<string, string> { ["Documents"] = "{p}.Open({e})" },
+            },
+            new ElementDef("ToolStrip", "UI.Docking.ToolStrip", ChildMode.Parts, "new UI.Docking.ToolStrip(\"\")", new PropertyDef[]
+            {
+                new("Text", PropertyKind.Text), Enum("Side", "UI.Dock", "Left", "Top", "Right", "Bottom") with { Field = "DockSide" }, new("Row", PropertyKind.Int, "row"),
+                new("ShowGrip", PropertyKind.Bool, "showGrip"), new("CanOverflow", PropertyKind.Bool, "canOverflow"),
+            }, Array.Empty<EventDef>())
+            {
+                PartOf = DockParts, PartTags = StripItems, AddCalls = new Dictionary<string, string> { ["DockManager"] = "{p}.PlaceStrip({e})" },
+            },
+            new ElementDef("StatusBar", "UI.Docking.StatusBar", ChildMode.Parts, "new UI.Docking.StatusBar()", Array.Empty<PropertyDef>(), Array.Empty<EventDef>())
+            {
+                PartOf = DockParts, PartTags = StripItems, AddCalls = new Dictionary<string, string> { ["DockManager"] = "{p}.SetStatusBar({e})" },
+            },
+            new ElementDef("ToolStripButton", "UI.Docking.ToolStripButton", ChildMode.None, "new UI.Docking.ToolStripButton(\"\")", new PropertyDef[]
+            {
+                new("Text", PropertyKind.Text), new("ToolTip", PropertyKind.Text), new("Icon", PropertyKind.Geometry), new("Checkable", PropertyKind.Bool),
+                new("IsChecked", PropertyKind.Bool), new("ShowText", PropertyKind.Bool, "showText"), new("Spring", PropertyKind.Bool, "spring"), new("Enabled", PropertyKind.Bool),
+            }, new[] { new EventDef("OnClick") })
+            {
+                PartOf = StripParents,
+            },
+            new ElementDef("ToolStripSeparator", "UI.Docking.ToolStripSeparator", ChildMode.None, "new UI.Docking.ToolStripSeparator()", Array.Empty<PropertyDef>(), Array.Empty<EventDef>())
+            {
+                PartOf = StripParents,
+            },
+            new ElementDef("ToolStripLabel", "UI.Docking.ToolStripLabel", ChildMode.None, "new UI.Docking.ToolStripLabel(\"\")", new PropertyDef[]
+            {
+                new("Text", PropertyKind.Text), new("ToolTip", PropertyKind.Text), new("Spring", PropertyKind.Bool, "spring"),
+            }, Array.Empty<EventDef>())
+            {
+                PartOf = StripParents,
+            },
+            new ElementDef("ToolStripProgressBar", "UI.Docking.ToolStripProgressBar", ChildMode.None, "new UI.Docking.ToolStripProgressBar(100)", new PropertyDef[]
+            {
+                new("Value", PropertyKind.Int, "value"), new("Maximum", PropertyKind.Int, "maximum"), new("Width", PropertyKind.Int),
+            }, Array.Empty<EventDef>())
+            {
+                PartOf = StripParents,
             },
         };
 

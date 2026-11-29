@@ -474,10 +474,28 @@ liefert und Avalonia-Gerüst entfällt) plus die Arbeit in forge-c.
   Aussehen übernommen, Andocken per Knopf/Doppelklick, Schließen versteckt die Werkzeuge; Elemente melden Änderungen an ihre jetzige Wurzel
   (`Root.TouchedElement`), damit sie zwischen Wurzeln wandern können.
 
-Offen aus Spur 2: Dokumente in Gruppen nebeneinander; ein eigenes Fenster per Ziehen zurück auf die Führungen andocken (das Ziehen des Desktops meldet die
-Position nicht), DPI je Monitor; Ctrl+Tab in MRU-Reihenfolge; die neuen Controls im Markup (`TabControl`, `SplitPanel`, `PropertyGrid`, `DataGrid`,
-`ProgressBar`) und im Designer von spark; die Änderungen an `fire.UI.Markup` sind ohne .NET hier nicht übersetzt; beim Programmende eines Programms mit
-`UI.Root.Attach` meldet `windows` "No window manager with ID 1" (vorher schon so, unabhängig vom Docking).
+**Zweite Runde Spur 2 (29.11.2026):**
+
+* **Alles im Markup:** `ProgressBar`, `SplitPanel` (zwei Kinder, mehr ist ein Fehler), `TabControl` mit `<TabItem>`, `PropertyGrid` (`SelectedObject`),
+  `DataGrid` mit `<DataGridColumn Type=...>`, `DockManager` mit `<ToolWindow>` (Side, Group, Floating, Hidden), `<Documents>`/`<Document>` (Group),
+  `<ToolStrip>`/`<StatusBar>` mit ihren Einträgen. Ereignisse mit Rückgabewert (`OnClosing`, `OnCommit` -> `bool`) und mit anderem Feldnamen
+  (`OnClose` -> `onClose`). Geändert in forge-c nur `markupschema.c`, `markupparser.c`, `fireuigenerator.c` (kein `serve_*.c`); `src/fire.UI.Markup`
+  gleich (ohne .NET hier nicht übersetzt); `libforge.c` neu erzeugt. Die Importe kommen aus der Tabelle der Element-Importe von Spur 1 (`ui.docking`).
+* **Hauptfenster einer IDE im Markup:** Kurztasten der Menüzeilen laufen jetzt wirklich (`MenuItem.Shortcut`, `UI.Shortcut`, Menüleisten melden sich bei der
+  Wurzel), Werkzeugleisten mit Symbolen, Statusleiste, Dock-Layout, Dokumente; Beispiel `packages/ui.docking/testing/WorkbenchSample.fxml` mit Test und
+  Referenzbild. Ein eigenes Konzept für Befehle hat das Markup nicht - Menüzeile und Knopf nennen denselben Handler.
+* **Eigene Fenster per Ziehen zurück andocken:** das Programm bewegt das Fenster selbst (Ziehen auf der Client-Seite von der Titelzeile aus; es kennt den
+  Zeiger immer), die Führungen des Hauptfensters erscheinen, ein Loslassen darauf dockt an; ein Tab zieht aus einem eigenen Fenster heraus und genauso
+  zurück. Windows, X11, macOS (`Window.Position`/`SetPosition`); **Wayland** nennt keine Fensterpositionen - dort bewegt der Desktop das Fenster wie bisher,
+  angedockt wird per Knopf/Doppelklick.
+* **Dokumente in Gruppen nebeneinander** (`DocumentGroup`, `MoveToNewGroup`, Tab in eine andere Gruppe oder an deren Rand ziehen, Kontextmenü, Splitter) und
+  **Ctrl+Tab in der Reihenfolge der Benutzung** (`TabControl.MostRecentOrder`, über alle Gruppen der Dokumente; Loslassen von Ctrl schließt den Gang ab).
+* **windows:** "No window manager with ID 1" am Programmende mit `UI.Root.Attach` behoben (die Manager gehen bei `exit` vor den Destruktoren der fire-Objekte).
+* Konformanz: `tests/cases/native/4850` (Controls im Markup), `4851` (Hauptfenster), `4852` (Fehler: SplitPanel mit drei Kindern), Markup in
+  `tests/cases/native/markup/`.
+
+Offen aus Spur 2: DPI je Monitor für eigene Fenster; Andocken per Ziehen unter Wayland; die Einträge eines `PropertyGrid` im Markup (es zeigt `SelectedObject`);
+die neuen Elemente im Designer von spark (Entwurfsansicht, Eigenschaftenfenster); `Cursor`, Drag & Drop im Markup.
 
 ### Parallel arbeiten
 

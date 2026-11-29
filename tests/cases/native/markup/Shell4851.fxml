@@ -1,0 +1,37 @@
+<Window Class="Shell4851" Title="Shell" Width="600" Height="360">
+  <DockPanel Width="600" Height="360">
+    <MenuBar DockPanel.Dock="Top">
+      <Menu Header="File">
+        <MenuItem Header="Save" Shortcut="Ctrl+S" OnClick="Save"/>
+        <MenuItem Header="Recent">
+          <MenuItem Header="Reopen" Shortcut="Ctrl+Shift+T" OnClick="Reopen"/>
+        </MenuItem>
+      </Menu>
+      <Menu Header="Build">
+        <MenuItem Header="Run" Shortcut="F5" OnClick="Start"/>
+      </Menu>
+    </MenuBar>
+    <DockManager Name="dock" LeftSize="150" BottomSize="90" SeparateWindows="false">
+      <ToolStrip Text="Standard" Side="Top" Row="0">
+        <ToolStripButton Name="open" Text="Open" Icon="Folder" ToolTip="Open a file" OnClick="OpenFile"/>
+        <ToolStripSeparator/>
+        <ToolStripButton Name="quick" Text="Quick" Checkable="true" IsChecked="true"/>
+      </ToolStrip>
+      <ToolStrip Text="Debug" Side="Left"/>
+      <ToolWindow Name="explorer" Title="Explorer" Side="Left" Group="left"><Label Text="files"/></ToolWindow>
+      <ToolWindow Name="git" Title="Git" Side="Left" Group="left"><Label Text="git"/></ToolWindow>
+      <ToolWindow Name="output" Title="Output" Side="Bottom" OnClose="OutputClosed"><TextArea Text="ok"/></ToolWindow>
+      <ToolWindow Name="notes" Title="Notes" Floating="true" FloatX="200" FloatY="80" FloatWidth="180" FloatHeight="120"><Label Text="n"/></ToolWindow>
+      <ToolWindow Name="props" Title="Properties" Side="Right" Hidden="true"><PropertyGrid/></ToolWindow>
+      <Documents Name="docs" EmptyText="nothing open" OnClosing="Closing" OnClosed="Closed">
+        <Document Title="main.fire" Path="/p/main.fire"><TextArea Text="main"/></Document>
+        <Document Title="util.fire" Path="/p/util.fire" IsDirty="true"><TextArea Text="util"/></Document>
+        <Document Title="Errors" Group="1" CanClose="false"><Label Text="none"/></Document>
+      </Documents>
+      <StatusBar>
+        <ToolStripLabel Name="status" Text="Ready" Spring="true"/>
+        <ToolStripProgressBar Name="busy" Value="25" Maximum="50"/>
+      </StatusBar>
+    </DockManager>
+  </DockPanel>
+</Window>

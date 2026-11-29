@@ -42,6 +42,79 @@ namespace UI {
         }
     }
 
+    // The short keys of menu rows as text ("Ctrl+S", "Ctrl+Shift+N", "Alt+F4", "F5", "Del"): Ctrl stands for Cmd on a Mac as well (UI.Keys.Shortcut).
+    class Shortcut {
+        // Does the text name the key with these modifiers?
+        static bool Matches(string text, defined int key, defined int mod) {
+            if (text == "") { return false }
+            var parts = text.Split("+")
+            bool ctrl = false
+            bool shift = false
+            bool alt = false
+            string name = ""
+            for (var i = 0; i < parts.length; i = i + 1) {
+                string p = parts[i].Trim()
+                var low = p.ToLower()
+                if (i < parts.length - 1 || (p.Length > 1 && (low == "ctrl" || low == "cmd" || low == "shift" || low == "alt"))) {
+                    if (low == "ctrl" || low == "cmd" || low == "control") { ctrl = true }
+                    else if (low == "shift") { shift = true }
+                    else if (low == "alt" || low == "option") { alt = true }
+                    else if (p == "") { name = "+" }
+                    continue
+                }
+                name = p
+            }
+            if (name == "" && text.EndsWith("+")) { name = "+" }
+            if (UI.Shortcut.KeyOf(name) != key) { return false }
+            if (ctrl != UI.Keys.Shortcut(mod)) { return false }
+            if (shift != UI.Keys.Shift(mod)) { return false }
+            if (alt != ((mod & 0x300) != 0)) { return false }
+            return true
+        }
+
+        // The key code of a name: a letter or digit, F1 to F12, Del, Ins, Home, End, PgUp, PgDn, Enter, Esc, Tab, Space, Left, Right, Up, Down (-1: none).
+        static defined int KeyOf(string name) {
+            var n = name.ToLower()
+            if (n.Length == 1) {
+                defined int c = n.CharAt(0).ToInt()
+                return c
+            }
+            if (n.StartsWith("f") && n.Length <= 3) {
+                any number = n.Substring(1, n.Length - 1).TryToInt()
+                if (number != undefined && number >= 1 && number <= 12) { return 1073741881 + number }
+            }
+            if (n == "del" || n == "delete") { return UI.Keys.Delete() }
+            if (n == "ins" || n == "insert") { return UI.Keys.Insert() }
+            if (n == "home") { return UI.Keys.Home() }
+            if (n == "end") { return UI.Keys.End() }
+            if (n == "pgup" || n == "pageup") { return UI.Keys.PageUp() }
+            if (n == "pgdn" || n == "pagedown") { return UI.Keys.PageDown() }
+            if (n == "enter" || n == "return") { return UI.Keys.Enter() }
+            if (n == "esc" || n == "escape") { return UI.Keys.Escape() }
+            if (n == "tab") { return UI.Keys.Tab() }
+            if (n == "space") { return UI.Keys.Space() }
+            if (n == "backspace") { return UI.Keys.Backspace() }
+            if (n == "left") { return UI.Keys.Left() }
+            if (n == "right") { return UI.Keys.Right() }
+            if (n == "up") { return UI.Keys.Up() }
+            if (n == "down") { return UI.Keys.Down() }
+            return -1
+        }
+
+        // The first enabled row (in `items` and their submenus) whose Shortcut is the key.
+        static UI.MenuItem Find(List items, defined int key, defined int mod) {
+            for (var i = 0; i < items.Count; i = i + 1) {
+                any row = items[i]
+                if (row.separator || !row.Enabled) { continue }
+                if (row.HasSubmenu()) {
+                    var inner = UI.Shortcut.Find(row.items, key, mod)
+                    if (inner != undefined) { return inner }
+                } else if (UI.Shortcut.Matches(row.Shortcut, key, mod)) { return row }
+            }
+            return undefined
+        }
+    }
+
     // The expanded list of a menu (floating, see Root.ShowMenu); a submenu is a further MenuPopup next to it.
     class MenuPopup : Element {
         List entries
@@ -280,6 +353,22 @@ namespace UI {
             this.ch = this.TextHeight(root) + 8
         }
 
+        // The bar takes the short keys of its rows (MenuItem.Shortcut, "Ctrl+S"): it registers itself with the root when it is polled (Root.MenuShortcut).
+        // The row whose Shortcut is the key (in the menus and their submenus, enabled ones only): it runs; true if there was one.
+        bool RunShortcut(Root root, defined int key, defined int mod) {
+            for (var i = 0; i < this.menus.Count; i = i + 1) {
+                any menu = this.menus[i]
+                if (!menu.Enabled) { continue }
+                var row = UI.Shortcut.Find(menu.items, key, mod)
+                if (row != undefined) {
+                    root.CloseAllPopups()
+                    row.Activate()
+                    return true
+                }
+            }
+            return false
+        }
+
         // The index of the title at the screen position px, or -1.
         defined int IndexAt(Root root, defined int px) {
             var x = this.ax
@@ -300,6 +389,7 @@ namespace UI {
         // A menu that has closed is no longer open.
         override undefined Poll(Root root) {
             base.Poll(root)
+            root.RegisterShortcuts(this)
             if (this.open != undefined && !root.IsPopup(this.open)) {
                 this.open = undefined
                 this.openIndex = -1

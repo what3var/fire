@@ -47,6 +47,8 @@ namespace UI {
         List dropped = new List()
         // Further roots (windows) that this one processes along with it (see Attach)
         List attached
+        // the menu bars whose rows have short keys (MenuItem.Shortcut): they register themselves when they are polled
+        List shortcutBars
         // A lambda without parameters that every cycle of this root calls at the end (the markup classes use it for OnTick)
         lambda onTick
         // A lambda (width, height) that is called after the interface has been brought to a new window size (see autoResize)
@@ -294,6 +296,7 @@ namespace UI {
             this.clips = new List()
             this.popups = new List()
             this.attached = new List()
+            this.shortcutBars = new List()
             this.fontNames = new List()
             this.fontObjects = new List()
             this.surfaces = new List()
@@ -772,10 +775,29 @@ namespace UI {
             if (this.Holds(this.dragTarget, gone)) { this.dragTarget = undefined }
             if (this.Holds(this.hoverTarget, gone)) { this.hoverTarget = undefined }
             if (this.Holds(this.touchPanner, gone)) { this.touchPanner = undefined }
+            var k = this.shortcutBars.Count - 1
+            while (k >= 0) {
+                if (this.Holds(this.shortcutBars[k], gone)) { this.shortcutBars.RemoveAt(k) }
+                k = k - 1
+            }
             if (this.Holds(this.tipElement, gone)) {
                 this.tipElement = undefined
                 this.HideToolTip()
             }
+        }
+
+        // A menu bar takes the short keys of its rows (MenuBar.Poll).
+        undefined RegisterShortcuts(Element bar) {
+            if (this.shortcutBars.IndexOf(bar) < 0) { this.shortcutBars.Add(bar) }
+        }
+
+        // The short key of a menu row (MenuItem.Shortcut) of a visible menu bar: it runs; true if there was one.
+        bool MenuShortcut(defined int key, defined int mod) {
+            for (var i = 0; i < this.shortcutBars.Count; i = i + 1) {
+                any bar = this.shortcutBars[i]
+                if (bar.Visible && bar.Enabled && bar.host == this && bar.RunShortcut(this, key, mod)) { return true }
+            }
+            return false
         }
 
         // Is `e` the element `outer` or inside it? (not "Inside": that is the point test of the root)
@@ -1871,6 +1893,8 @@ namespace UI {
                     return
                 }
             }
+            // the short keys of the menus (a key with Ctrl or Alt, or a function key - not a letter typed into a text field)
+            if ((UI.Keys.Shortcut(mod) || (mod & 0x300) != 0 || (key >= 1073741882 && key <= 1073741893)) && this.MenuShortcut(key, mod)) { return }
             var target = this.focusElement
             // an arrow key that the focused element does not need itself moves the focus
             if (this.IsArrow(key) && (target == undefined || !target.Enabled || !target.WantsKey(key))) {

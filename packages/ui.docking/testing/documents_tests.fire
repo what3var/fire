@@ -101,11 +101,82 @@ class DocumentTests {
         root.Dispatch([8, 1, box.ax + 5, box.ay + 5])
         root.Dispatch([11, 1, box.ax + 5, box.ay + 5])
         Testing.Assert.IsTrue(box.Focused)
+        // (used last: main, before it README, then util) - Ctrl+Tab goes to README, the one used before
         root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
-        Testing.Assert.AreEqual(1, docs.SelectedIndex)
-        root.Dispatch([24, 119, 26, 0x40, false])
-        Testing.Assert.AreEqual(2, docs.Count)
         Testing.Assert.AreEqual("README.md", docs.ActiveDocument.Header)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        Testing.Assert.AreEqual("util.fire", docs.ActiveDocument.Header)
+        root.Dispatch([25, 1073742048, 224, 0])
+        root.Draw()
+        Testing.Assert.AreEqual("util.fire", docs.RecentDocuments()[0].Header)
+        root.Dispatch([24, 119, 26, 0x40, false])
+        root.Draw()
+        Testing.Assert.AreEqual(2, docs.Count)
+        Testing.Assert.AreEqual("main.fire", docs.ActiveDocument.Header)
+    }
+
+    [Test]
+    undefined GroupsSideBySide() {
+        var root = DockShots.Root(640, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        var util = docs.Find("/src/util.fire")
+        // into a new group to the right of its own
+        var right = docs.MoveToNewGroup(util)
+        root.Draw()
+        Testing.Assert.AreEqual(2, docs.GroupCount)
+        Testing.Assert.IsTrue(docs.GroupOf(util) == right)
+        Testing.Assert.IsTrue(docs.ActiveGroup() == right)
+        UI.Docking.DocumentGroup left = docs.GroupAt(0)
+        Testing.Assert.AreEqual(2, left.Count)
+        Testing.Assert.IsTrue(right.ax > left.ax + left.actualWidth - 1)
+        // Ctrl+Tab goes through both groups in the order of use
+        Testing.Assert.AreEqual("util.fire", docs.RecentDocuments()[0].Header)
+        root.SetFocus(right)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        Testing.Assert.IsTrue(docs.ActiveGroup() == left)
+        root.Dispatch([25, 1073742048, 224, 0])
+        root.Draw()
+        // a tab of the left group dragged into the middle of the right one moves there; the empty group would go
+        var x = left.TabLeft(root, left.SelectedIndex) + 10
+        root.Dispatch([9, x, left.ay + 8])
+        root.Dispatch([8, 1, x, left.ay + 8])
+        root.Dispatch([9, x, left.ay + 80])
+        var cx = right.ax + right.actualWidth / 2
+        root.Dispatch([9, cx, right.ay + 80])
+        root.Draw()
+        Testing.Assert.IsTrue(docs.dropping)
+        Testing.Assert.AreEqual(0, docs.dropSide)
+        root.Dispatch([11, 1, cx, right.ay + 80])
+        root.Draw()
+        Testing.Assert.AreEqual(2, right.Count)
+        Testing.Assert.AreEqual(1, left.Count)
+        // the last tab of the left group dragged to the right edge of the right group: a new group there; the empty left one goes
+        x = left.TabLeft(root, left.SelectedIndex) + 10
+        root.Dispatch([9, x, left.ay + 8])
+        root.Dispatch([8, 1, x, left.ay + 8])
+        root.Dispatch([9, x, left.ay + 80])
+        var ex = right.ax + right.actualWidth - 5
+        root.Dispatch([9, ex, right.ay + 80])
+        root.Dispatch([11, 1, ex, right.ay + 80])
+        root.Draw()
+        Testing.Assert.AreEqual(2, docs.GroupCount)
+        Testing.Assert.IsTrue(docs.GroupAt(0) == right)
+        Testing.Assert.AreEqual(1, docs.GroupAt(1).Count)
+        // closing the last document of a group: the group goes
+        docs.Close(docs.GroupAt(1).TabAt(0))
+        root.Draw()
+        Testing.Assert.AreEqual(1, docs.GroupCount)
+        Testing.Assert.AreEqual(2, docs.Count)
+    }
+
+    [Test]
+    undefined GroupsPicture() {
+        var root = DockShots.Root(500, 160)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        docs.MoveToNewGroup(docs.Find("/README.md"))
+        DockShots.Check(root, "document-groups")
     }
 
     [Test]
@@ -262,5 +333,91 @@ class SeparateWindowTests {
         root.Draw()
         UI.Docking.FloatHost hosted = dm.hosts[0]
         DockShots.Check(hosted.root, "separate-window")
+    }
+}
+
+class DragBackTests {
+    static UI.Docking.DockManager Make(UI.Root root) {
+        var dm = new UI.Docking.DockManager()
+        dm.SeparateWindows = true
+        dm.Add(new UI.Docking.ToolWindow("A", new UI.Label("a")), UI.Dock.Left)
+        dm.Documents().OpenNew("a.fire", new UI.Label("a"))
+        root.Add(dm)
+        root.Draw()
+        return dm
+    }
+
+    [Test]
+    undefined WindowDraggedOntoAGuideDocks() {
+        var root = DockShots.Root(500, 300)
+        var dm = DragBackTests.Make(root)
+        var b = new UI.Docking.ToolWindow("B", new UI.Label("b"))
+        dm.AddFloating(b, 200, 100, 200, 120)
+        root.Draw()
+        UI.Docking.FloatHost hosted = dm.hosts[0]
+        var other = hosted.root
+        other.Draw()
+        var pane = b.Pane()
+        // the caption pressed in the window of its own and dragged: the window follows (its x/y), the guides appear in the main window
+        other.Dispatch([9, 30, 6])
+        other.Dispatch([8, 1, 30, 6])
+        other.Dispatch([9, 60, 26])
+        Testing.Assert.AreEqual(5, dm.dragKind)
+        Testing.Assert.IsTrue(dm.dragStarted)
+        Testing.Assert.AreEqual(230, hosted.x)
+        Testing.Assert.AreEqual(120, hosted.y)
+        // the pointer onto the guide of the right edge: (in the window's coordinates - it is at 230, 120 now)
+        var gx = dm.GuideX(UI.Dock.Right!int) + 5
+        var gy = dm.GuideY(UI.Dock.Right!int) + 5
+        other.Dispatch([9, gx - hosted.x + 0, gy - hosted.y])
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Docking.Drop.Side, dm.dropKind)
+        Testing.Assert.AreEqual(UI.Dock.Right, dm.dropSide)
+        other.Dispatch([11, 1, gx - hosted.x, gy - hosted.y])
+        root.Draw()
+        Testing.Assert.IsTrue(b.isDocked)
+        Testing.Assert.AreEqual(UI.Dock.Right, b.side)
+        Testing.Assert.AreEqual(0, dm.hosts.Count)
+        root.Draw()
+        Testing.Assert.AreEqual(0, dm.retired.Count)
+    }
+
+    [Test]
+    undefined TabOutOfAWindowAndBackIn() {
+        var root = DockShots.Root(500, 300)
+        var dm = DragBackTests.Make(root)
+        var b = new UI.Docking.ToolWindow("B", new UI.Label("b"))
+        var c = new UI.Docking.ToolWindow("C", new UI.Label("c"))
+        dm.AddFloating(b, 200, 100, 220, 140)
+        dm.AddTabbed(c, b)
+        root.Draw()
+        Testing.Assert.AreEqual(1, dm.hosts.Count)
+        UI.Docking.FloatHost hosted = dm.hosts[0]
+        var other = hosted.root
+        other.Draw()
+        var pane = b.Pane()
+        Testing.Assert.AreEqual(2, pane.windows.Count)
+        // the tab of C dragged out: a window of its own for it
+        var tx = pane.TabLeft(other, 1) + 6
+        var ty = pane.ay + pane.actualHeight - 6
+        other.Dispatch([9, tx, ty])
+        other.Dispatch([8, 1, tx, ty])
+        other.Dispatch([9, tx + 40, ty + 30])
+        Testing.Assert.AreEqual(2, dm.hosts.Count)
+        Testing.Assert.IsTrue(c.Pane() != pane)
+        Testing.Assert.AreEqual(1, pane.windows.Count)
+        // ... and on into the centre guide of the docked pane A: a tab there
+        var a = dm.FindToolWindow("A")
+        var ap = a.Pane()
+        var cx = ap.rx + ap.actualWidth / 2
+        var cy = ap.ry + ap.actualHeight / 2
+        other.Dispatch([9, cx - hosted.x, cy - hosted.y])
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Docking.Drop.Tab, dm.dropKind)
+        other.Dispatch([11, 1, cx - hosted.x, cy - hosted.y])
+        root.Draw()
+        Testing.Assert.IsTrue(c.Pane() == ap)
+        Testing.Assert.AreEqual(1, dm.hosts.Count)
+        Testing.Assert.IsTrue(b.isFloating)
     }
 }

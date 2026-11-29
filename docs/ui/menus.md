@@ -62,9 +62,15 @@ window.Run()
 | `<MenuItem Header="Open" OnClick="Open"/>` | `menu.Add(new UI.MenuItem("Open", func () => { ... }))` | a row with an action (in markup a handler of the code-behind) |
 | nested `<MenuItem>` | `item.Add(new UI.MenuItem(...))` | a submenu |
 | `<MenuSeparator/>` | `menu.Add(UI.MenuItem.Separator())` | a line |
-| `Shortcut="Ctrl+O"` | `item.Shortcut = "Ctrl+O"` | a text on the right - only shown; the key itself is the program's business (`ui.onKeyPreview`, [input](input.md)) |
+| `Shortcut="Ctrl+O"` | `item.Shortcut = "Ctrl+O"` | the short key: shown on the right, and the key runs the row of a `MenuBar` of the window (below) |
 | `Checkable`, `IsChecked` | the same | a check mark; a click toggles it before the action runs |
 | `Enabled="false"` | `item.Enabled = false` | greyed, cannot be chosen |
+
+**Short keys.** A row of a menu bar with a `Shortcut` runs (as if chosen) when its key is pressed anywhere in the window: `Ctrl+S`, `Ctrl+Shift+N`,
+`Alt+F4`, `F5`, `Del`, `Ctrl++` (`UI.Shortcut.Matches(text, key, mod)`; Ctrl means Cmd on a Mac as well; letters, digits, F1-F12, Del, Ins, Home, End, PgUp,
+PgDn, Enter, Esc, Tab, Space, Backspace and the arrows). Only keys with Ctrl or Alt and the function keys are looked up, so a letter typed into a text field stays
+a letter; rows that are disabled (or in a disabled menu) do not run; the elements around the focus (`PreviewKey`) and `ui.onKeyPreview` get the key first. A bar
+registers itself with its root when it is drawn (`Root.RegisterShortcuts`).
 
 A click on a title opens its menu; while a menu is open, moving the pointer over another title switches to it. In a menu, Up/Down move, Right opens a
 submenu, Left closes it, Enter chooses, Escape closes. `bar.Open(root, index)` opens a menu from code.

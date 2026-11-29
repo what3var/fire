@@ -21,8 +21,10 @@ static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field 
 
 typedef enum FmChildMode { CM_None, CM_Elements, CM_Single, CM_Parts } FmChildMode;
 
-/* EventDef (Args and ArgTypes NULL-terminated; ArgTypes NULL: `any` for all) */
-typedef struct FmEventDef { const char* name; const char* const* args; const char* const* argTypes; } FmEventDef;
+/* EventDef (Args and ArgTypes NULL-terminated; ArgTypes NULL: `any` for all). `ret`: the fire type the handler gives back (NULL: nothing - `undefined`),
+ * `retDefault` what the generated handler returns; `field`: the field of the lambda (NULL: the name) */
+typedef struct FmEventDef { const char* name; const char* const* args; const char* const* argTypes; const char* ret; const char* retDefault; const char* field; } FmEventDef;
+static const char* fmEventField(const FmEventDef* e) { return e->field ? e->field : e->name; }
 static const char* fmArgType(const FmEventDef* e, int index) {
     int n = 0;
     if (!e->argTypes) return "any";
@@ -44,6 +46,7 @@ typedef struct FmElementDef {
     const char* const* partTags;
     const char* const* partOf;
     const char* const* addCalls;   /* pairs container tag, call; NULL-terminated */
+    int maxChildren;               /* at most this many elements inside (0: no limit; SplitPanel: 2) */
 } FmElementDef;
 
 static int fmCount(const char* const* l) { int n = 0; while (l && l[n]) n++; return n; }
@@ -73,6 +76,7 @@ static const char* const fmChoicesDock[] = { "Left", "Top", "Right", "Bottom", N
 static const char* const fmChoicesScroll[] = { "Disabled", "Auto", "Visible", NULL };
 static const char* const fmChoicesStretch[] = { "None", "Fill", "Uniform", "UniformToFill", NULL };
 static const char* const fmChoicesBackdrop[] = { "None", "Mica", "Acrylic", "Blur", "Transparent", NULL };
+static const char* const fmChoicesColumnKind[] = { "Auto", "Text", "Number", "Integer", "Bool", NULL };
 
 #define FM_P(n, k) { n, k, NULL, NULL, NULL, NULL, NULL }
 #define FM_PF(n, k, f) { n, k, f, NULL, NULL, NULL, NULL }
@@ -150,6 +154,50 @@ static const FmPropDef fmColumnOwn[] = { FM_PD("Header", PK_Text, "\"\""), FM_PD
 static const FmPropDef fmTreeNodeOwn[] = { FM_P("Text", PK_Text), FM_P("Expanded", PK_Bool) };
 static const FmPropDef fmMenuOwn[] = { FM_P("Header", PK_Text), FM_P("Enabled", PK_Bool) };
 static const FmPropDef fmMenuItemOwn[] = { FM_P("Header", PK_Text), FM_P("Shortcut", PK_Text), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool), FM_P("Enabled", PK_Bool) };
+/* the workbench (docs/ui/workbench.md) */
+static const FmPropDef fmProgressOwn[] = {
+    FM_P("Minimum", PK_Number), FM_P("Maximum", PK_Number), FM_P("Value", PK_Number), FM_P("IsIndeterminate", PK_Bool), FM_P("ShowText", PK_Bool),
+    FM_P("IndeterminateWidth", PK_Int), FM_P("Speed", PK_Int),
+};
+static const FmPropDef fmSplitOwn[] = {
+    FM_PF("Orientation", PK_Orientation, "Horizontal"), FM_P("Horizontal", PK_Bool), FM_P("MinFirst", PK_Int), FM_P("MinSecond", PK_Int),
+    FM_P("Position", PK_Int), FM_P("Ratio", PK_Number), FM_P("KeepRatio", PK_Bool), FM_P("SplitterSize", PK_Int),
+};
+static const FmPropDef fmTabControlOwn[] = {
+    FM_P("SelectedIndex", PK_Int), FM_P("AllowReorder", PK_Bool), FM_P("Shortcuts", PK_Bool), FM_P("MostRecentOrder", PK_Bool), FM_P("ShowBorder", PK_Bool),
+    FM_P("MaxTabWidth", PK_Int),
+};
+static const FmPropDef fmTabItemOwn[] = { FM_P("Header", PK_Text), FM_P("ToolTip", PK_Text), FM_P("CanClose", PK_Bool), FM_P("IsDirty", PK_Bool) };
+static const FmPropDef fmPropertyGridOwn[] = { FM_P("NameWidth", PK_Int), FM_P("Categorized", PK_Bool), FM_P("SelectedObject", PK_Collection) };
+static const FmPropDef fmDataGridOwn[] = { FM_P("SelectedIndex", PK_Int), FM_P("RowHeight", PK_Int), FM_P("ItemsSource", PK_Collection) };
+static const FmPropDef fmDataGridColumnOwn[] = {
+    FM_P("Header", PK_Text), FM_P("Member", PK_Text), FM_P("Width", PK_Int), FM_P("MinWidth", PK_Int), FM_P("ReadOnly", PK_Bool), FM_P("Sortable", PK_Bool),
+    { "Type", PK_Enum, "Kind", "UI.ColumnKind", fmChoicesColumnKind, NULL, NULL },
+};
+/* the docking (docs/ui/docking.md) */
+static const FmPropDef fmDockManagerOwn[] = {
+    FM_PF("LeftSize", PK_Int, "leftSize"), FM_PF("TopSize", PK_Int, "topSize"), FM_PF("RightSize", PK_Int, "rightSize"), FM_PF("BottomSize", PK_Int, "bottomSize"),
+    FM_P("SeparateWindows", PK_Bool),
+};
+static const FmPropDef fmToolWindowOwn[] = {
+    FM_PF("Title", PK_Text, "title"), FM_P("Icon", PK_Geometry), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_P("Group", PK_Text),
+    FM_P("Floating", PK_Bool), FM_P("Hidden", PK_Bool), FM_PF("CanClose", PK_Bool, "canClose"), FM_PF("CanFloat", PK_Bool, "canFloat"),
+    FM_PF("FloatX", PK_Int, "floatX"), FM_PF("FloatY", PK_Int, "floatY"), FM_PF("FloatWidth", PK_Int, "floatWidth"), FM_PF("FloatHeight", PK_Int, "floatHeight"),
+};
+static const FmPropDef fmDocumentsOwn[] = { FM_P("EmptyText", PK_Text), FM_P("Horizontal", PK_Bool), FM_P("Shortcuts", PK_Bool) };
+static const FmPropDef fmDocumentOwn[] = {
+    FM_P("Title", PK_Text), FM_P("Path", PK_Text), FM_P("ToolTip", PK_Text), FM_P("IsDirty", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("Group", PK_Int),
+};
+static const FmPropDef fmToolStripOwn[] = {
+    FM_P("Text", PK_Text), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_PF("Row", PK_Int, "row"),
+    FM_PF("ShowGrip", PK_Bool, "showGrip"), FM_PF("CanOverflow", PK_Bool, "canOverflow"),
+};
+static const FmPropDef fmStripButtonOwn[] = {
+    FM_P("Text", PK_Text), FM_P("ToolTip", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool),
+    FM_PF("ShowText", PK_Bool, "showText"), FM_PF("Spring", PK_Bool, "spring"), FM_P("Enabled", PK_Bool),
+};
+static const FmPropDef fmStripLabelOwn[] = { FM_P("Text", PK_Text), FM_P("ToolTip", PK_Text), FM_PF("Spring", PK_Bool, "spring") };
+static const FmPropDef fmStripProgressOwn[] = { FM_PF("Value", PK_Int, "value"), FM_PF("Maximum", PK_Int, "maximum"), FM_P("Width", PK_Int) };
 
 /* the code editor of the package ui.code (UI.Code.CodeEditor) */
 static const FmPropDef fmCodeEditorOwn[] = {
@@ -164,7 +212,12 @@ static const char* const fmTypesHover[] = { "int", "int", "int", NULL };
 static const FmEventDef fmEvOnCaret = { "OnCaret", NULL, NULL }, fmEvOnCompletion = { "OnCompletion", fmArgsOffset, fmTypesOffset },
     fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover };
 /* the elements that come from a package of their own: the import the generated code needs for them (pairs tag, import; NULL-terminated) */
-static const char* const fmElementImports[] = { "CodeEditor", "ui.code", NULL };
+static const char* const fmElementImports[] = {
+    "CodeEditor", "ui.code",
+    "DockManager", "ui.docking", "ToolWindow", "ui.docking", "Documents", "ui.docking", "Document", "ui.docking", "ToolStrip", "ui.docking", "StatusBar", "ui.docking",
+    "ToolStripButton", "ui.docking", "ToolStripSeparator", "ui.docking", "ToolStripLabel", "ui.docking", "ToolStripProgressBar", "ui.docking",
+    NULL,
+};
 static const char* fmElementImport(const char* tag) {
     int i;
     for (i = 0; fmElementImports[i]; i += 2) if (fmIEq(fmElementImports[i], tag)) return fmElementImports[i + 1];
@@ -177,10 +230,27 @@ static const char* const fmArgsXYB[] = { "x", "y", "button", NULL };
 static const char* const fmTypesXYB[] = { "int", "int", "int", NULL };
 static const char* const fmArgsXY[] = { "x", "y", NULL };
 static const char* const fmTypesXY[] = { "int", "int", NULL };
+static const char* const fmArgsTab[] = { "tab", NULL };
+static const char* const fmTypesTab[] = { "UI.TabItem", NULL };
+static const char* const fmArgsFromTo[] = { "from", "to", NULL };
+static const char* const fmArgsItem[] = { "item", NULL };
+static const char* const fmTypesItem[] = { "UI.PropertyItem", NULL };
+static const char* const fmArgsRowColumn[] = { "row", "column", NULL };
+static const char* const fmTypesRowColumn[] = { "any", "UI.DataGridColumn", NULL };
+static const char* const fmArgsRowColumnValue[] = { "row", "column", "value", NULL };
+static const char* const fmTypesRowColumnValue[] = { "any", "UI.DataGridColumn", "any", NULL };
+static const char* const fmArgsColumnDescending[] = { "column", "descending", NULL };
+static const char* const fmTypesColumnDescending[] = { "UI.DataGridColumn", "bool", NULL };
 static const FmEventDef fmEvOnClick = { "OnClick", NULL, NULL }, fmEvOnChange = { "OnChange", NULL, NULL }, fmEvOnEnter = { "OnEnter", NULL, NULL },
     fmEvOnChosen = { "OnChosen", NULL, NULL }, fmEvOnSelect = { "OnSelect", NULL, NULL }, fmEvOnActivate = { "OnActivate", NULL, NULL },
     fmEvOnPaint = { "OnPaint", fmArgsCanvas, fmTypesCanvas }, fmEvOnMouseDown = { "OnMouseDown", fmArgsXYB, fmTypesXYB },
-    fmEvOnMouseMove = { "OnMouseMove", fmArgsXY, fmTypesXY }, fmEvOnMouseUp = { "OnMouseUp", fmArgsXYB, fmTypesXYB };
+    fmEvOnMouseMove = { "OnMouseMove", fmArgsXY, fmTypesXY }, fmEvOnMouseUp = { "OnMouseUp", fmArgsXYB, fmTypesXYB },
+    fmEvOnSplitterMoved = { "OnSplitterMoved", NULL, NULL },
+    fmEvOnClosing = { "OnClosing", fmArgsTab, fmTypesTab, "bool", "true", NULL }, fmEvOnClosed = { "OnClosed", fmArgsTab, fmTypesTab },
+    fmEvOnReorder = { "OnReorder", fmArgsFromTo, fmTypesXY }, fmEvOnChanged = { "OnChanged", fmArgsItem, fmTypesItem },
+    fmEvOnCellEdited = { "OnCellEdited", fmArgsRowColumn, fmTypesRowColumn },
+    fmEvOnCommit = { "OnCommit", fmArgsRowColumnValue, fmTypesRowColumnValue, "bool", "true", NULL },
+    fmEvOnSort = { "OnSort", fmArgsColumnDescending, fmTypesColumnDescending }, fmEvOnClose = { "OnClose", NULL, NULL, NULL, NULL, "onClose" };
 
 static const char* const fmPartsSuggestion[] = { "Suggestion", NULL };
 static const char* const fmPartsListView[] = { "Column", "Item", NULL };
@@ -196,6 +266,23 @@ static const char* const fmPartOfMenuItem[] = { "Menu", "MenuItem", "ContextMenu
 /* "*": a part of any element that is no part itself (the context menu of an element) */
 static const char* const fmPartOfAny[] = { "*", NULL };
 static const char* const fmAddCallsTreeNode[] = { "TreeView", "{p}.AddNode({e})", "TreeNode", "{p}.Add({e})", NULL };
+static const char* const fmPartsTabControl[] = { "TabItem", NULL };
+static const char* const fmPartOfTabItem[] = { "TabControl", NULL };
+static const char* const fmAddCallsTabItem[] = { "TabControl", "{p}.Add({e})", NULL };
+static const char* const fmPartsDataGrid[] = { "DataGridColumn", NULL };
+static const char* const fmPartOfDataGridColumn[] = { "DataGrid", NULL };
+static const char* const fmAddCallsDataGridColumn[] = { "DataGrid", "{p}.InsertColumn({e})", NULL };
+static const char* const fmPartsDockManager[] = { "ToolWindow", "Documents", "ToolStrip", "StatusBar", NULL };
+static const char* const fmPartOfDockManager[] = { "DockManager", NULL };
+static const char* const fmAddCallsToolWindow[] = { "DockManager", "{p}.Place({e})", NULL };
+static const char* const fmAddCallsDocuments[] = { "DockManager", "{p}.SetContent({e})", NULL };
+static const char* const fmAddCallsToolStrip[] = { "DockManager", "{p}.PlaceStrip({e})", NULL };
+static const char* const fmAddCallsStatusBar[] = { "DockManager", "{p}.SetStatusBar({e})", NULL };
+static const char* const fmPartsDocuments[] = { "Document", NULL };
+static const char* const fmPartOfDocument[] = { "Documents", NULL };
+static const char* const fmAddCallsDocument[] = { "Documents", "{p}.Open({e})", NULL };
+static const char* const fmPartsToolStrip[] = { "ToolStripButton", "ToolStripSeparator", "ToolStripLabel", "ToolStripProgressBar", NULL };
+static const char* const fmPartOfStripItem[] = { "ToolStrip", "StatusBar", NULL };
 
 /* one element of the table: Define (the common properties, then the own ones) or an ElementDef of its own (a part: only its own) */
 typedef struct FmElementSpec {
@@ -212,6 +299,7 @@ typedef struct FmElementSpec {
     const char* const* partTags;
     const char* const* partOf;
     const char* const* addCalls;
+    int maxChildren;
 } FmElementSpec;
 
 #define FM_OWN(a) a, (int)(sizeof a / sizeof a[0])
@@ -250,6 +338,12 @@ static const FmElementSpec fmElementSpecs[] = {
     { "Line", NULL, CM_None, "new UI.Line(0, 0, 0, 0)", true, FM_OWN(fmLineOwn), {0}, NULL, NULL, NULL, NULL, NULL },
     { "Path", NULL, CM_None, "new UI.Path(undefined, 0, 0)", true, FM_OWN(fmPathOwn), {0}, NULL, NULL, NULL, NULL, NULL },
     { "DrawingCanvas", NULL, CM_None, "new UI.DrawingCanvas(0, 0, 200, 150)", true, FM_OWN(fmCanvasOwn), { &fmEvOnPaint, &fmEvOnMouseDown, &fmEvOnMouseMove, &fmEvOnMouseUp }, NULL, NULL, NULL, NULL, NULL },
+    { "ProgressBar", NULL, CM_None, "new UI.ProgressBar(0.0, 0, 0, -1, -1)", true, FM_OWN(fmProgressOwn), {0}, NULL, NULL, NULL, NULL, NULL },
+    { "SplitPanel", NULL, CM_Elements, "new UI.SplitPanel(true, 0, 0, -1, -1)", true, FM_OWN(fmSplitOwn), { &fmEvOnSplitterMoved }, NULL, NULL, NULL, NULL, NULL, 2 },
+    { "TabControl", NULL, CM_Parts, "new UI.TabControl(0, 0, -1, -1)", true, FM_OWN(fmTabControlOwn), { &fmEvOnSelect, &fmEvOnClosing, &fmEvOnClosed, &fmEvOnReorder }, NULL, NULL, fmPartsTabControl, NULL, NULL },
+    { "PropertyGrid", NULL, CM_None, "new UI.PropertyGrid(0, 0, -1, -1)", true, FM_OWN(fmPropertyGridOwn), { &fmEvOnChanged }, NULL, NULL, NULL, NULL, NULL },
+    { "DataGrid", NULL, CM_Parts, "new UI.DataGrid(0, 0, -1, -1)", true, FM_OWN(fmDataGridOwn), { &fmEvOnSelect, &fmEvOnCellEdited, &fmEvOnCommit, &fmEvOnSort }, NULL, NULL, fmPartsDataGrid, NULL, NULL },
+    { "DockManager", "UI.Docking.DockManager", CM_Parts, "new UI.Docking.DockManager(0, 0, -1, -1)", true, FM_OWN(fmDockManagerOwn), {0}, NULL, NULL, fmPartsDockManager, NULL, NULL },
     { "CodeEditor", "UI.Code.CodeEditor", CM_None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", true, FM_OWN(fmCodeEditorOwn), { &fmEvOnChange, &fmEvOnCaret, &fmEvOnCompletion, &fmEvOnHover }, NULL, NULL, NULL, NULL, NULL },
     /* ---- parts: what the containers above contain (no common properties, no style) ---- */
     { "Item", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.Add({Text})", NULL, NULL, fmPartOfItem, NULL },
@@ -260,6 +354,18 @@ static const FmElementSpec fmElementSpecs[] = {
     { "MenuItem", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, FM_OWN(fmMenuItemOwn), { &fmEvOnClick }, NULL, NULL, fmPartsMenu, fmPartOfMenuItem, NULL },
     { "MenuSeparator", "", CM_None, "", false, NULL, 0, {0}, "{p}.Add(UI.MenuItem.Separator())", NULL, NULL, fmPartOfMenuItem, NULL },
     { "ContextMenu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, NULL, 0, {0}, "{p}.SetContextMenu({e})", NULL, fmPartsMenu, fmPartOfAny, NULL },
+    /* a part with one element inside: addCall adds that element to the part, addCalls the part to its container */
+    { "TabItem", "UI.TabItem", CM_Single, "new UI.TabItem(\"\")", false, FM_OWN(fmTabItemOwn), {0}, "{p}.SetContent({e})", NULL, NULL, fmPartOfTabItem, fmAddCallsTabItem },
+    { "DataGridColumn", "UI.DataGridColumn", CM_None, "new UI.DataGridColumn(\"\")", false, FM_OWN(fmDataGridColumnOwn), {0}, NULL, NULL, NULL, fmPartOfDataGridColumn, fmAddCallsDataGridColumn },
+    { "ToolWindow", "UI.Docking.ToolWindow", CM_Single, "new UI.Docking.ToolWindow(\"\")", false, FM_OWN(fmToolWindowOwn), { &fmEvOnClose }, "{p}.SetContent({e})", NULL, NULL, fmPartOfDockManager, fmAddCallsToolWindow },
+    { "Documents", "UI.Docking.DocumentArea", CM_Parts, "new UI.Docking.DocumentArea(0, 0, -1, -1)", false, FM_OWN(fmDocumentsOwn), { &fmEvOnSelect, &fmEvOnClosing, &fmEvOnClosed, &fmEvOnReorder }, NULL, NULL, fmPartsDocuments, fmPartOfDockManager, fmAddCallsDocuments },
+    { "Document", "UI.Docking.Document", CM_Single, "new UI.Docking.Document(\"\")", false, FM_OWN(fmDocumentOwn), {0}, "{p}.SetContent({e})", NULL, NULL, fmPartOfDocument, fmAddCallsDocument },
+    { "ToolStrip", "UI.Docking.ToolStrip", CM_Parts, "new UI.Docking.ToolStrip(\"\")", false, FM_OWN(fmToolStripOwn), {0}, NULL, NULL, fmPartsToolStrip, fmPartOfDockManager, fmAddCallsToolStrip },
+    { "StatusBar", "UI.Docking.StatusBar", CM_Parts, "new UI.Docking.StatusBar()", false, NULL, 0, {0}, NULL, NULL, fmPartsToolStrip, fmPartOfDockManager, fmAddCallsStatusBar },
+    { "ToolStripButton", "UI.Docking.ToolStripButton", CM_None, "new UI.Docking.ToolStripButton(\"\")", false, FM_OWN(fmStripButtonOwn), { &fmEvOnClick }, NULL, NULL, NULL, fmPartOfStripItem, NULL },
+    { "ToolStripSeparator", "UI.Docking.ToolStripSeparator", CM_None, "new UI.Docking.ToolStripSeparator()", false, NULL, 0, {0}, NULL, NULL, NULL, fmPartOfStripItem, NULL },
+    { "ToolStripLabel", "UI.Docking.ToolStripLabel", CM_None, "new UI.Docking.ToolStripLabel(\"\")", false, FM_OWN(fmStripLabelOwn), {0}, NULL, NULL, NULL, fmPartOfStripItem, NULL },
+    { "ToolStripProgressBar", "UI.Docking.ToolStripProgressBar", CM_None, "new UI.Docking.ToolStripProgressBar(100)", false, FM_OWN(fmStripProgressOwn), {0}, NULL, NULL, NULL, fmPartOfStripItem, NULL },
 };
 /* the context menu may stand in any element, whatever it contains otherwise */
 static bool fmIsContextMenuTag(const char* tag) { return tag && fmIEq(tag, "ContextMenu"); }
@@ -301,6 +407,7 @@ static FmSchema* fmSchema(FcCtx* c) {
         d->partTags = sp->partTags;
         d->partOf = sp->partOf;
         d->addCalls = sp->addCalls;
+        d->maxChildren = sp->maxChildren;
         fcListAdd(c, s->elements, d);
     }
     s->collectionView = (FmElementDef*)fcAlloc(c, sizeof *s->collectionView);

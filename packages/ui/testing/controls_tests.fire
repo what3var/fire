@@ -198,7 +198,8 @@ class TabTests {
         root.Dispatch([8, 1, cx, 13])
         root.Dispatch([11, 1, cx, 13])
         Testing.Assert.AreEqual(2, tabs.Count)
-        Testing.Assert.AreEqual("Three", tabs.SelectedTab.Header)
+        // (the page used before the closed one comes back)
+        Testing.Assert.AreEqual("One", tabs.SelectedTab.Header)
         tabs.TabAt(0).IsDirty = true
         Testing.Assert.AreEqual(16, tabs.MarkWidth(tabs.TabAt(0)))
     }
@@ -245,6 +246,34 @@ class TabTests {
         root.Dispatch([24, 119, 26, 0x40, false])
         Testing.Assert.AreEqual(2, tabs.Count)
         Testing.Assert.AreEqual("Two", tabs.SelectedTab.Header)
+    }
+
+    [Test]
+    undefined CtrlTabInTheOrderOfUse() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        // used: One, then Three, then Two - Ctrl+Tab goes to Three (the one before), a second Tab while Ctrl is held to One
+        tabs.Select(2)
+        tabs.Select(1)
+        Testing.Assert.AreEqual("Two", tabs.RecentTabs()[0].Header)
+        root.SetFocus(tabs)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        Testing.Assert.AreEqual("Three", tabs.SelectedTab.Header)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        Testing.Assert.AreEqual("One", tabs.SelectedTab.Header)
+        // Ctrl let go: One is the last used now; the next Ctrl+Tab goes back to Two
+        root.Dispatch([25, 1073742048, 224, 0])
+        root.Draw()
+        Testing.Assert.AreEqual("One", tabs.RecentTabs()[0].Header)
+        Testing.Assert.AreEqual("Two", tabs.RecentTabs()[1].Header)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        Testing.Assert.AreEqual("Two", tabs.SelectedTab.Header)
+        // in the order of the tabs instead
+        root.Dispatch([25, 1073742048, 224, 0])
+        root.Draw()
+        tabs.MostRecentOrder = false
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        Testing.Assert.AreEqual("Three", tabs.SelectedTab.Header)
     }
 
     [Test]
@@ -590,5 +619,46 @@ class DataGridTests {
         grid.Sort(0)
         grid.Select(1)
         Shots.Check(root, "datagrid")
+    }
+}
+
+class ShortcutTests {
+    [Test]
+    undefined Names() {
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl+S", 115, 0x40))
+        Testing.Assert.IsFalse(UI.Shortcut.Matches("Ctrl+S", 115, 0x41))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl+Shift+N", 110, 0x41))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("F5", 1073741886, 0))
+        Testing.Assert.IsFalse(UI.Shortcut.Matches("F5", 1073741886, 0x40))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Alt+F4", UI.Keys.F4(), 0x100))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl++", 43, 0x40))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Del", 127, 0))
+    }
+
+    [Test]
+    undefined MenuBarRunsTheRow() {
+        var root = Shots.Root(200, 60)
+        var bar = new UI.MenuBar(0, 0, 200, -1)
+        var file = new UI.MenuItem("File")
+        any save = file.Add(new UI.MenuItem("Save"))
+        save.Shortcut = "Ctrl+S"
+        save.Checkable = true
+        any more = file.Add(new UI.MenuItem("More"))
+        any deep = more.Add(new UI.MenuItem("Deep"))
+        deep.Shortcut = "F6"
+        deep.Checkable = true
+        bar.Add(file)
+        root.Add(bar)
+        root.Draw()
+        root.Dispatch([24, 115, 22, 0x40, false])
+        Testing.Assert.IsTrue(save.IsChecked)
+        root.Dispatch([24, 1073741887, 0, 0, false])
+        Testing.Assert.IsTrue(deep.IsChecked)
+        // a plain letter is no short key
+        root.Dispatch([24, 115, 22, 0, false])
+        Testing.Assert.IsTrue(save.IsChecked)
+        save.Enabled = false
+        root.Dispatch([24, 115, 22, 0x40, false])
+        Testing.Assert.IsTrue(save.IsChecked)
     }
 }

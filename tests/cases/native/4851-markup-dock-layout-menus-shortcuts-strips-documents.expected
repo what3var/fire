@@ -1,0 +1,17 @@
+strips top 1 left 1 status True
+left panes 1 tabs 2 output Bottom sizes 150 90
+notes floating True props hidden True
+quick True tip Open a file busy 25/50 status Ready
+documents 3 groups 2 active Errors tooltip /p/main.fire
+save
+reopen
+run
+open
+closing util.fire
+close util: False
+closing main.fire
+closed main.fire
+close main: True
+documents 2 groups 2
+output closed
+output hidden True

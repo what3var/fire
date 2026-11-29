@@ -1,0 +1,20 @@
+split False 50 0.6 first 177
+tabs 2 One the first dirty True
+progress 50 %
+grid 90 2 box
+table 2 Integer rows 2
+moved
+picked Two
+closing Two
+close Two: False
+closing One
+closed One
+close One: True
+changed Size
+size 5
+sort Name False
+first row b
+commit Count 7
+edited b Count
+commit Count 99
+count 7

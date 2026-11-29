@@ -923,8 +923,16 @@ static Value fire_win_WinMgrAttach(Value mgrId, Value winId) {
 }
 
 static Value fire_win_WinMgrDetach(Value mgrId, Value winId) {
-    FireWinMgr* m = fire_winb_mgrOf(mgrId);
-    FireWinState* w = fire_winb_windowOf(winId);
+    int64_t mi = (int32_t)mgrId.i, wi = (int32_t)winId.i;
+    FireWinMgr* m;
+    FireWinState* w;
+    fire_winb_ready();
+    /* (when the program ends, the managers and windows go at its exit - before the destructors of the fire objects that still refer to them: a
+     * window that leaves its manager then finds it gone, and that is no error) */
+    if (mi <= 0 || (fire_gfx_size)mi >= g_fireWinMgrCount || !g_fireWinMgrs[(fire_gfx_size)mi]) return Bool(false);
+    if (wi <= 0 || (fire_gfx_size)wi >= g_fireWinCount || !g_fireWinList[(fire_gfx_size)wi]) return Bool(false);
+    m = g_fireWinMgrs[(fire_gfx_size)mi];
+    w = g_fireWinList[(fire_gfx_size)wi];
     if (w->mgr != m) return Bool(false);
     fire_winb_detachFrom(w);
     return Bool(true);

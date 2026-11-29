@@ -579,6 +579,10 @@ static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList*
             fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' cannot contain elements.", def->tag)));
             continue;
         }
+        if (def->maxChildren > 0 && fmCountNotContextMenu(element->children) >= def->maxChildren) {
+            fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' contains at most %d elements.", def->tag, def->maxChildren)));
+            continue;
+        }
         if (def->children == CM_Single && fmCountNotContextMenu(element->children) >= 1) {
             fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' contains only one element.", def->tag)));
             continue;
