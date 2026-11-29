@@ -1,0 +1,15 @@
+<Window Class="Texts4853" Title="Texts" Width="320" Height="160">
+  <DockPanel Width="320" Height="160">
+    <MenuBar Name="bar" DockPanel.Dock="Top">
+      <Menu Name="file" Header="{I18n app:menu.file}">
+        <MenuItem Header="{I18n ui:menu.copy}" Shortcut="Ctrl+C"/>
+      </Menu>
+    </MenuBar>
+    <StackPanel>
+      <Label Name="title" Text="{I18n title}"/>
+      <TextBox Name="search" Hint="{I18n app:search.hint}"/>
+      <Button Name="ok" Text="{I18n ui:button.ok}" ToolTip="{I18n app:ok.tip}"/>
+      <Button Name="literal" Text="{}{I18n is not a key here}"/>
+    </StackPanel>
+  </DockPanel>
+</Window>

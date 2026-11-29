@@ -229,7 +229,7 @@ namespace fire.UI.Markup
             }, "OnChange"),
             Define("TextBox", false, "new UI.TextBox(\"\", 0, 0)", new PropertyDef[]
             {
-                new("Text", PropertyKind.Text), new("MaxLength", PropertyKind.Int), new("ReadOnly", PropertyKind.Bool), new("UndoLimit", PropertyKind.Int),
+                new("Text", PropertyKind.Text), new("MaxLength", PropertyKind.Int), new("ReadOnly", PropertyKind.Bool), new("UndoLimit", PropertyKind.Int), new("Hint", PropertyKind.Text),
             }, "OnChange", "OnEnter"),
             Define("TextArea", false, "new UI.TextArea(\"\", 0, 0)", new PropertyDef[]
             {

@@ -126,7 +126,7 @@ static const FmPropDef fmScrollOwn[] = { FM_PE("VerticalScrollMode", "UI.ScrollM
 static const FmPropDef fmLabelOwn[] = { FM_P("Text", PK_Text), FM_P("Color", PK_Color) };
 static const FmPropDef fmButtonOwn[] = { FM_P("Text", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Image", PK_Image), FM_P("IconSize", PK_Int) };
 static const FmPropDef fmCheckOwn[] = { FM_P("Text", PK_Text), FM_P("IsChecked", PK_Bool) };
-static const FmPropDef fmTextBoxOwn[] = { FM_P("Text", PK_Text), FM_P("MaxLength", PK_Int), FM_P("ReadOnly", PK_Bool), FM_P("UndoLimit", PK_Int) };
+static const FmPropDef fmTextBoxOwn[] = { FM_P("Text", PK_Text), FM_P("MaxLength", PK_Int), FM_P("ReadOnly", PK_Bool), FM_P("UndoLimit", PK_Int), FM_P("Hint", PK_Text) };
 static const FmPropDef fmTextAreaOwn[] = {
     FM_P("Text", PK_Text), FM_P("MaxLength", PK_Int), FM_P("ReadOnly", PK_Bool), FM_P("WordWrap", PK_Bool),
     FM_P("AcceptsReturn", PK_Bool), FM_P("AcceptsTab", PK_Bool), FM_P("TabSize", PK_Int), FM_P("UndoLimit", PK_Int),

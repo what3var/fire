@@ -191,7 +191,9 @@ Not yet in markup (set them in the code-behind): `Cursor`, `AllowDrop` and the d
 
 - `{Enum Colors.Red}` (or `{Static Colors.Red}`): an enum member or constant of your script, used as it is - for every number or colour property;
 - `{Expr some.expression()}`: any fire expression (for a colour property it is a ready-made `Brush`, e.g. `{Expr new SolidBrush(0x80FF0000)}`);
-- `{Binding ...}`: a data binding (below); `{TemplateBinding ...}`: inside a control template (below).
+- `{Binding ...}`: a data binding (below); `{TemplateBinding ...}`: inside a control template (below);
+- `{I18n domain:key}` (or `{I18n key}` for the domain `app`): a translated text of [i18n](../i18n/README.md#in-ui-and-the-markup) - only for text
+  properties (`Text`, `Header`, `ToolTip`, `Hint`, ...); the generated code binds the property (`I18n.Bind`), so the text follows a change of `I18n.Culture`.
 
 A text that starts with a brace is written `{}{like this}`.
 

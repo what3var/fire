@@ -48,6 +48,7 @@ A library is switched on with `#import "name"` at the top of a file. The standar
 | `"filesystem"` | the file system in namespace `IO`, named like .NET: `File`, `Directory`, `Path`, `FileStream` - see Files, directories and paths (`docs/stdlib/filesystem.md`) |
 | `"ui.docking"` | namespace `UI.Docking`: a `DockManager` for tool windows (docked, tabbed, floating) and movable toolstrips with an overflow menu, a `StatusBar` - see Docking (`docs/ui/docking.md`) |
 | `"dialogs"` | open, save and folder dialogs and message boxes: `Dialogs.OpenFileDialog`, `SaveFileDialog`, `FolderBrowserDialog`, `MessageBox` - see Dialogs (`docs/ui/dialogs.md`) |
+| `"i18n"` | translated texts per domain and culture (`I18n.Text`, `Format`, `Plural` with the rules of CLDR), the current culture (`I18n.Culture`, from the system, switchable with an event and bindings), numbers, percentages, sizes, dates and times written for a culture - see Translations (`docs/i18n/README.md`) |
 | `"net"` | namespace `Net`: TCP clients and servers, UDP, DNS |
 | `"http"` | namespace `Http`: HTTP client and server (HTTPS with `"tls"`) |
 | `"tls"` | namespace `Tls`: encrypted connections |

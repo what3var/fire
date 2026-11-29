@@ -1,0 +1,3 @@
+<Window Class="Width4854" Title="Width" Width="200" Height="100">
+  <Button Text="OK" Width="{I18n ui:button.ok}"/>
+</Window>

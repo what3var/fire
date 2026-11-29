@@ -1,0 +1,18 @@
+#include "markup/Texts4853.fxml"
+// Texts of the markup from i18n: {I18n domain:key} (and {I18n key} in the domain "app") bind the property to the key; a change of the culture changes
+// the texts of the window (the menu, a label, the hint of a field, a button and its tooltip); `{}` in front keeps a text that starts with a brace.
+class Main : Texts4853Base { }
+
+I18n.Add("app", "en", "{\"menu.file\": \"File\", \"title\": \"Welcome\", \"ok.tip\": \"Saves and closes\", \"search.hint\": \"Search\"}")
+I18n.Add("app", "de", "{\"menu.file\": \"Datei\", \"title\": \"Willkommen\", \"ok.tip\": \"Speichert und schließt\", \"search.hint\": \"Suchen\"}")
+I18n.Add("app", "fr", "{\"menu.file\": \"Fichier\", \"title\": \"Bienvenue\"}")
+I18n.Culture = "en"
+var w = new Main()
+w.UIRoot.theme.font = ""
+foreach (c in ["en", "de", "fr", "es"]) {
+    I18n.Culture = c
+    w.UIRoot.Draw()
+    print(c + ": " + w.file.Header + " / " + w.file.items[0].Header + " | " + w.title.Text + " | " + w.search.Hint + " | " + w.ok.Text + " (" + w.ok.ToolTip + ") | " + w.literal.Text)
+}
+I18n.Culture = "en"
+//# name: Markup: Texte aus i18n folgen der Kultur

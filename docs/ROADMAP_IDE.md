@@ -529,6 +529,33 @@ Zuordnung der Zeilen (Datei und Zeile jeder Zeile seines Textes), Diagnosen, die
 `#line` nativer Programme nennen die Datei und Zeile, aus der eine Zeile stammt - eine eingefügte `.fire` ist eine Quelle für sich, die Zeilen eines
 erzeugten Skripts (`.fxml`, `.fsm`, ...) sind die Zeile des `#include` ([FORGE_C.md](spec/FORGE_C.md#zeilen-nach-include), tests/ide/include-lines).
 
+#### Stand F0, Internationalisierung (E12, 29.11.2026)
+
+**Erledigt** ([docs/i18n/README.md](i18n/README.md)):
+
+* **`packages/i18n`** (neues Standardpaket, rein fire, ohne Natives): Texte je **Domäne** und Kultur aus JSON-Ressourcen (`<paket>/i18n/<domäne>.<kultur>.json`,
+  Schlüssel als feste Kennungen, Englisch als Rückfall, verschachtelte Objekte als `a.b`, Escapes von JSON), eingebettet mit `new Resource` (VM und nativ, ohne
+  lose Dateien; `I18n.Loader` für Dateien neben dem Programm). `I18n.Text(domäne, schlüssel)`, `I18n.Format(..., "name", wert, ...)` / mit `Dictionary`
+  (benannte Platzhalter `{file}`, `{{`/`}}`), `I18n.Plural(domäne, schlüssel, n)` mit den Regeln von CLDR (en/de, fr mit 0 und 1 als „one“ und „many“ für
+  Millionen, es, it, pt, zh/ja/ko, ru/uk/pl, cs/sk). Suchkette Kultur (de-AT) → Sprache (de) → en → der Schlüssel (fehlende in `I18n.Missing()`,
+  `I18n.Untranslated` für Übersetzer und Tests). `I18n.Culture` vom System (FIRE_CULTURE, LANGUAGE/LC_ALL/LC_MESSAGES/LANG, Windows
+  `GetUserDefaultUILanguage` über `Library.Load`, macOS `CFLocale`), zur Laufzeit umschaltbar mit `I18n.Subscribe`, `I18n.Bind(objekt, "Text", ...)` und
+  `I18n.Version`. Formate nach CLDR für en/de/fr/es/zh und abweichende Regionen: Zahlen (1,234.5 / 1.234,5 / 1 234,5 mit U+202F), Prozent, Größen (KB, fr ko),
+  Datum kurz/mittel/lang/voll, Uhrzeit.
+* **Verdrahtet**: `ui` (Domäne `ui`: Kontextmenü von TextBox/TextArea - neu, mit Rückgängig/Wiederholen/Ausschneiden/Kopieren/Einfügen/Alles auswählen -,
+  Knöpfe OK/Abbrechen/Ja/Nein, „Misc“ des PropertyGrid; eine `UI.Root` legt sich nach einem Wechsel neu aus), `ui.docking` (Menü der Dokument-Tabs gebunden,
+  neues Menü der Titelleiste eines Fensters: Abdocken/Andocken, Schließen), `ui.code` (Suchleiste gebunden, die Trefferzahl folgt dem Wechsel; der Editor
+  bekommt das Bearbeiten-Menü), `dialogs` (Datei- und Ordnerdialoge, Meldungen; Größen und Datum in der Kultur) - je en, de, fr, es. `markdown` hat keine Texte.
+* **Markup**: `Text="{I18n ui:button.ok}"`, `{I18n schlüssel}` für die Domäne `app`; der erzeugte Code bindet die Eigenschaft (`I18n.Bind`), forge-c und der
+  C#-Spiegel gleich, Vervollständigung, Fehler auf Nicht-Texten; `Hint` von `TextBox` im Schema. Der Linker gibt `ui` das Paket `i18n` mit.
+* Tests: `forge test` von `packages/i18n` (Pluralregeln je Sprache, Suchkette, Platzhalter, Loader, Formate, Wechsel, Bindungen, fehlende Schlüssel),
+  `ui`, `ui.docking`, `ui.code`, `dialogs` (Texte nach einem Wechsel, Übersetzungen vollständig) - VM und nativ; Fälle 3221 (i18n), 4853 (Markup mit
+  i18n-Texten), 4854 (Fehler).
+
+**Offen:** Chinesisch hat Formate und Pluralregel, aber noch keine Übersetzungen; Tastenkürzel in Menüs bleiben „Ctrl+C“ (die Menüs vergleichen Tasten über
+den Text); `Library.Load` unter Windows und macOS ist übersetzt, nicht ausgeführt; spark-fire nutzt `{I18n ...}` noch nicht; die Texte einer Domäne gibt es
+nur, wenn ihr Paket im Programm ist.
+
 ### Phase F1 - Editor (Meilenstein **F-M1: man kann fire in spark-fire schreiben**)
 
 * Rahmen: Hauptfenster mit DockManager, Menüs, Tasten (wie heute), Werkzeugleisten, Statusleiste, Einstellungen (JSON im Ordner von spark),

@@ -158,6 +158,26 @@ class LookupTests {
     }
 
     [Test]
+    undefined LoaderAddsAndOverrides() {
+        Texts.Add()
+        I18n.Loader = (string domain, string culture) => {
+            if (domain == "t" && culture == "es") { return "{\"bye\": \"Adiós\", \"hello\": \"¡Hola!\"}" }
+            if (domain == "loaded" && culture == "en") { return "{\"x\": \"from the loader\"}" }
+            return undefined
+        }
+        I18nCatalog.ResetAll()
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual("Adiós", I18n.Text("t", "bye"))
+        // (the loader comes after the resources: it overrides them)
+        Testing.Assert.AreEqual("¡Hola!", I18n.Text("t", "hello"))
+        Testing.Assert.AreEqual("from the loader", I18n.Text("loaded", "x"))
+        I18n.Loader = undefined
+        I18nCatalog.ResetAll()
+        Testing.Assert.AreEqual("Hola", I18n.Text("t", "hello"))
+        I18n.Culture = "en"
+    }
+
+    [Test]
     undefined BadResource() {
         I18n.Add("bad", "en", "{\"a\": 1}")
         Testing.Assert.Throws(() => { I18n.Text("bad", "a") })
