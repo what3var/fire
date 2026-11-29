@@ -71,7 +71,8 @@ added: the view follows it, the completion and the input method work there.
 | `Caret`, `CaretLine`, `CaretColumn`, `SelectionStart`, `SelectionLength`, `SelectedText` | of the primary selection (`SelectedText`: all of them, one per line, in order) |
 | `SetCaret(offset, anchor = -1)`, `Select(start, length)`, `SelectAll()` | one selection again |
 | `AddCaret(offset, anchor = -1)`, `CaretCount`, `CaretAt(i)`, `AnchorAt(i)` | more carets; selections that meet are joined |
-| `SelectColumn(line0, x0, line1, x1)` | a rectangle: one selection per row between the two lines, from x0 to x1 (pixels from the start of the text) |
+| `SelectColumn(line0, x0, line1, x1)` | a rectangle over the lines line0 to line1 (with word wrap every row of them), from x0 to x1 (pixels from the start of each row) |
+| `SelectRows(row0, x0, row1, x1)` | a rectangle in the rows as they are shown: one selection per row between them, from x0 to x1 (pixels from the start of each row) |
 | `GoTo(line, column)` | the caret there; the folds around it open, it is scrolled into view |
 | `OnCaret` | after a caret moved |
 
@@ -137,7 +138,9 @@ There is no horizontal scroll bar then.
 * The carets go by rows: Up/Down to the row above/below at the same x, Home to the start of the row first (on the first row: the indentation, then the
   start of the line), End to the end of the row first, then to the end of the line. A click past the end of a row that goes on puts the caret before
   its last character (the offset at the break is the start of the next row). Selections, the places found, the brackets and the squiggles are drawn
-  per row. A rectangular selection (Alt+drag) still counts x from the start of the line.
+  per row. A **rectangular selection** is one of rows too: Alt+drag, Alt+Shift+click and Alt+Shift+arrows go from row to row as Up/Down do, and x
+  counts from the start of each row - a line that takes three rows has a piece of the rectangle in each of them (the row's columns x0 to x1), not one
+  piece at the line's columns. A row that goes on ends before its last character for the rectangle as for a click.
 * The rows of every line are measured when the width changes (a line that fits in the console font costs nothing but its length), and for the lines an
   edit touches: `UI.Code.Wrapping` keeps the rows per line with sums per block of 256 lines, so the row of a line and the line of a row need no walk over
   the text. An edit within a line costs one block; one that adds or removes lines renumbers the blocks behind it. Folding works with it: a collapsed
@@ -263,6 +266,6 @@ composed. (Tested headless; with real input methods - IMM, ibus/fcitx, macOS - i
 `forge test packages/ui.code/ui.code.fireproj` (also `--engine native`): the buffer against a plain string with random edits, undo groups and
 several carets, folding, markers and diagnostics that move with their lines, the incremental lexer (how many lines it lexes again), find and
 replace, the rows of word wrap; and the editor in a root without a window driven by `Dispatch` - keys, the mouse in the gutter and the text,
-rectangular selection, the completion list and the hover box, the input method, word wrap (rows, carets, folding, partial repaints), the find bar,
+rectangular selection (also in the rows of word wrap: `wraprect.png`), the completion list and the hover box, the input method, word wrap (rows, carets, folding, partial repaints), the find bar,
 signature help, brackets in strings, regions of `#if` - with pictures of the root compared against `packages/ui.code/testing/images/*.png`
 (`FIRE_UPDATE_IMAGES=1` writes them anew; a picture that differs is written next to it as `<name>.actual.png`).

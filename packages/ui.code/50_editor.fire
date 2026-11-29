@@ -1164,24 +1164,35 @@ namespace UI.Code {
             this.Invalidate()
         }
 
-        // A rectangle from (line0, x0) to (line1, x1): one selection per row between them.
+        // A rectangle over the rows of the lines line0 to line1 (all their rows, with WordWrap), from x0 to x1: one selection per row (SelectRows).
         undefined SelectColumn(defined int line0, defined int x0, defined int line1, defined int x1) {
+            var r0 = this.RowOfLine(line0)
+            var r1 = this.RowOfLine(line1)
+            if (r1 >= r0) { if (!this.folding.IsHidden(line1)) { r1 = r1 + this.RowsOfLine(line1) - 1 } }
+            else if (!this.folding.IsHidden(line0)) { r0 = r0 + this.RowsOfLine(line0) - 1 }
+            this.SelectRows(r0, x0, r1, x1)
+        }
+
+        // A rectangle from (row0, x0) to (row1, x1) in the rows as they are shown: one selection per row between them, x measured from the start of each
+        // row - with WordWrap a line that takes several rows has a piece of the rectangle in each of them (a folded region is one row: its first line).
+        undefined SelectRows(defined int row0, defined int x0, defined int row1, defined int x1) {
             var root = this.host
-            var r0 = this.folding.RowOfLine(line0)
-            var r1 = this.folding.RowOfLine(line1)
+            var count = this.RowCount()
+            row0 = UI.M.Clamp(row0, 0, count - 1)
+            row1 = UI.M.Clamp(row1, 0, count - 1)
             var step = 1
-            if (r1 < r0) { step = -1 }
+            if (row1 < row0) { step = -1 }
             this.anchors.Clear()
             this.carets.Clear()
-            var row = r0
+            var row = row0
             while (true) {
-                var line = this.folding.LineOfRow(row)
-                this.anchors.Add(this.OffsetAtX(root, line, x0))
-                this.carets.Add(this.OffsetAtX(root, line, x1))
-                if (row == r1) { break }
+                this.anchors.Add(this.OffsetInRow(root, row, x0))
+                this.carets.Add(this.OffsetInRow(root, row, x1))
+                if (row == row1) { break }
                 row = row + step
             }
             this.primary = this.carets.Count - 1
+            this.st.columnEndRow = row1
             this.st.reveal = true
             this.history.Seal()
             this.Invalidate()
@@ -1189,31 +1200,26 @@ namespace UI.Code {
             if (callback != undefined) { callback() }
         }
 
-        // Alt+Shift+arrows: the rectangle from where it started grows by a row or a column.
+        // Alt+Shift+arrows: the rectangle from where it started grows by a row (as they are shown) or a column.
         undefined ExtendColumn(defined int how) {
             var root = this.host
             if (!this.st.columnSelect) {
                 var c = this.carets[this.primary]
                 this.st.columnSelect = true
-                this.st.columnLine = this.buffer.LineOf(this.anchors[this.primary])
-                this.st.columnX = this.XOf(root, this.st.columnLine, this.anchors[this.primary])
-                this.st.goalX = this.XOf(root, this.buffer.LineOf(c), c)
+                this.st.columnRow = this.RowOf(this.anchors[this.primary])
+                this.st.columnX = this.XInRow(root, this.anchors[this.primary])
+                this.st.columnEndRow = this.RowOf(c)
+                this.st.goalX = this.XInRow(root, c)
             }
-            var cur = this.carets[this.primary]
-            var line = this.buffer.LineOf(cur)
-            if (this.st.goalX < 0) { this.st.goalX = this.XOf(root, line, cur) }
+            var row = this.st.columnEndRow
+            if (this.st.goalX < 0) { this.st.goalX = this.XInRow(root, this.carets[this.primary]) }
             var x = this.st.goalX
             if (how == 1) { x = UI.M.Max(0, x - this.cellW) }
             else if (how == 2) { x = x + this.cellW }
-            else if (how == 3) {
-                var up = this.folding.RowOfLine(line) - 1
-                if (up >= 0) { line = this.folding.LineOfRow(up) }
-            } else if (how == 4) {
-                var down = this.folding.RowOfLine(line) + 1
-                if (down < this.folding.RowCount(this.buffer.lineCount)) { line = this.folding.LineOfRow(down) }
-            }
+            else if (how == 3) { if (row > 0) { row = row - 1 } }
+            else if (how == 4) { if (row + 1 < this.RowCount()) { row = row + 1 } }
             this.st.goalX = x
-            this.SelectColumn(this.st.columnLine, this.st.columnX, line, x)
+            this.SelectRows(this.st.columnRow, this.st.columnX, row, x)
         }
 
         // ---- folding ----
@@ -2404,19 +2410,18 @@ namespace UI.Code {
             if (UI.Code.CodeEditor.Alt(mod) && UI.Keys.Shift(mod)) {
                 // Alt+Shift+click: a rectangle from the caret to here
                 var c = this.carets[this.primary]
-                var cl = this.buffer.LineOf(c)
                 this.st.columnSelect = true
-                this.st.columnLine = cl
-                this.st.columnX = this.XOf(root, cl, c)
+                this.st.columnRow = this.RowOf(c)
+                this.st.columnX = this.XInRow(root, c)
                 this.st.selecting = true
-                this.SelectColumn(cl, this.st.columnX, this.LineAtPoint(py), this.XInText(px))
+                this.SelectRows(this.st.columnRow, this.st.columnX, this.RowAtPoint(py), UI.M.Max(0, this.XInText(px)))
                 return
             }
             if (UI.Code.CodeEditor.Alt(mod) && clicks < 2) {
                 // Alt+click adds a caret, Alt+drag selects a rectangle
                 this.st.columnSelect = true
-                this.st.columnLine = this.LineAtPoint(py)
-                this.st.columnX = this.XInText(px)
+                this.st.columnRow = this.RowAtPoint(py)
+                this.st.columnX = UI.M.Max(0, this.XInText(px))
                 this.st.selecting = true
                 this.AddCaret(position)
                 return
@@ -2467,7 +2472,7 @@ namespace UI.Code {
             }
             if (!this.st.selecting) { return }
             if (this.st.columnSelect) {
-                this.SelectColumn(this.st.columnLine, this.st.columnX, this.LineAtPoint(py), UI.M.Max(0, this.XInText(px)))
+                this.SelectRows(this.st.columnRow, this.st.columnX, this.RowAtPoint(py), UI.M.Max(0, this.XInText(px)))
                 return
             }
             var position = this.OffsetAt(root, px, py)
@@ -2687,8 +2692,10 @@ namespace UI.Code {
         defined int selectMode = 1
         defined int wordStart = 0
         defined int wordEnd = 0
+        // (the rows as they are shown: with WordWrap a line has several; x from the start of the row)
         bool columnSelect = false
-        defined int columnLine = 0
+        defined int columnRow = 0
+        defined int columnEndRow = 0
         defined int columnX = 0
         // hover: where the pointer rests since when
         defined int hoverOffset = -1

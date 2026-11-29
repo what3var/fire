@@ -88,7 +88,9 @@ namespace fire.Tooling
             if (solution) args.Add("--solution");
             var (code, output, errors) = Forge.Run(args, timeoutMs: 60000, environment: Env(builtinRoot));
             if (code != 0) throw new ProjectException(errors.Trim().Length > 0 ? errors.Trim() : $"forge new ended with exit code {code}.");
-            var result = JsonNode.Parse(output.Trim().Split('\n').Last()) as JsonObject ?? throw new ProjectException("forge new said nothing.");
+            JsonObject result;
+            try { result = JsonNode.Parse(output) as JsonObject ?? throw new ProjectException("forge new said nothing."); }
+            catch (System.Text.Json.JsonException) { throw new ProjectException("forge new answered no JSON: " + output.Trim()); }
             static List<string> Strings(JsonNode? n) => (n?.AsArray() ?? new JsonArray()).Select(x => Path.GetFullPath(x?.GetValue<string>() ?? "")).ToList();
             string? created = (result[solution ? "solution" : "project"]?.GetValue<string>()) is { } c ? Path.GetFullPath(c) : null;
             return new Made(created, Strings(result["made"]), Strings(result["open"]));

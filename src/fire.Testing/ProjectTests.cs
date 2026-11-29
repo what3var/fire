@@ -407,7 +407,7 @@ static class ProjectTests
         Check("Pack: ein #include wird beim Packen eingesetzt", !preludeText.Contains("#include") && preludeText.Contains("class Part") && preludeText.Contains("class Whole"), preludeText);
         Check("Pack: der Befehl der Befehlszeile baut Programm und Bibliothek", CommandLine(slnPath, outDir));
         TemplatesAndMarkup(root);
-        ForgeTemplateChecks(root);
+        try { ForgeTemplateChecks(root); } catch (Exception ex) { Check("forge templates, forge new", false, ex.ToString()); }
     }
 
     /// <summary>spark's dialogs take their templates from forge (`forge templates --json`, `forge new --json`: fire.Tooling.ForgeTemplates): the same list as fire.Project

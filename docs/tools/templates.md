@@ -46,7 +46,7 @@ forge new fire-fsm:"State Machine" . --name door   the template of a package (`<
 
 `--root <folder>` reads that folder instead of the one of fire (`FIRE_TEMPLATES` does the same), `--no-user` leaves out `~/spark/templates`, `--no-packages` the
 installed packages. A file that exists is never overwritten (`'...' exists already.`, nothing written), as in spark. The code: `native/forge/tools/templates.c`, a
-port of `TemplateCatalog`, `TemplateDescription`, `TemplateValues` and `TemplateInstaller` of `src/fire.Project` (which spark still uses, on the same folder).
+port of `TemplateCatalog`, `TemplateDescription`, `TemplateValues` and `TemplateInstaller` of `src/fire.Project` - spark's dialogs take their list from `forge templates --json` and make files, projects and solutions with `forge new --json` (`fire.Tooling.ForgeTemplates`; its own folder `Templates/` is given to forge as `FIRE_TEMPLATES`), and fall back to `src/fire.Project` on the same folder when forge cannot be run.
 
 ## A template folder
 
