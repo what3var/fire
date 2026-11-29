@@ -1,0 +1,72 @@
+# `forge plan --json`: das Modell eines Projekts oder einer Solution
+
+Status: **umgesetzt** (29.11.2026) für [ROADMAP_IDE.md](../ROADMAP_IDE.md) I5/E11 ("forge liefert den Plan, spark schreibt die Projektdateien") und Spur 4
+von Phase F0. Code: `native/forge/project/plan.c`.
+
+```
+forge plan --json <projekt.fireproj | solution.firesln> [--relative]
+```
+
+Was forge aus Projekt- und Solution-Dateien rechnet - dieselbe Rechnung wie `build` und `projectplan` (`pjWorkspaceOpen`, `pjPlanCreate` in
+`project/workspace.c`) -, als ein JSON-Dokument auf stdout (eingerückt, UTF-8). Damit braucht spark kein eigenes Projektmodell (`fire.Project` wird nicht
+nach fire portiert): es liest den Plan und schreibt Änderungen an den Dateien selbst. Die Quellen werden dabei **nicht erzeugt** (der Plan nennt sie und
+ihren Generator, er lässt keine Generatoren laufen). Pfade sind absolut, mit `--relative` relativ zum Ordner der angegebenen Datei (für Tests).
+Exitcode 0; 1, wenn die Datei nicht zu lesen ist (die Meldung auf stderr); ein Projekt mit Fehlern ist kein Fehler des Befehls - seine Fehler stehen im Plan.
+
+## Das Dokument
+
+```json
+{
+  "format": 1,
+  "workspace": "Raser",                     // der Name der Solution, eines einzelnen Projekts, sonst ""
+  "solution": { "name", "path", "projects": [...wie geschrieben], "folders": [...], "startup": "Raser.Tool"|null, "settings": {...} } | null,
+  "startup": "Raser.Tool",                  // das Startprojekt (startup der Solution, sonst das erste Programm, sonst das erste Projekt), null: keins
+  "buildOrder": ["Raser.Core", ...],        // die Projekte der Solution, die referenzierten vor denen, die sie brauchen
+  "projects": [ <projekt>, ... ],           // die Projekte der Solution in ihrer Reihenfolge
+  "generators": [ <generator>, ... ]        // die Tabelle der Generatoren: eingebaute, installierte, die der Bibliotheken (GENERATORS.md)
+}
+```
+
+Ein **Projekt**:
+
+| Feld | Inhalt |
+|---|---|
+| `name`, `path`, `directory` | Name, die `.fireproj`, ihr Ordner |
+| `type`, `import`, `namespace`, `standard` | `exe`/`library`; der Importname (`import` oder aus dem Namen abgeleitet); der Namespace seiner Klassen außerhalb eines Namespaces (eine Bibliothek, die keine Standardbibliothek ist: der Importname; sonst null); Standardbibliothek |
+| `inSolution`, `entry` | gehört zur Solution (nicht nur referenziert); die Einstiegsdatei oder null |
+| `problems` | was an der Projektdatei falsch ist (auch `generators`, `spark`) |
+| `references` | wie geschrieben: `{"project", "path" (aufgelöst), "name", "import" (des Ziels, null wenn nicht ladbar), "exists"}` oder `{"package", "version"}` |
+| `files`, `testFiles` | die Quellen (die Muster und Ausschlüsse ausgewertet, die Generatoren der Packages mitgezählt), die Dateien der Tests (`testing/`) |
+| `contentFiles`, `copyFiles`, `ignoredFiles` | was keine Quelle ist; was neben das Programm kopiert wird (`{"path", "target", "always"}`); was die Build-Aktionen auslassen |
+| `buildActions` | die Build-Aktionen wie geschrieben (Muster -> `build`/`ignore`/`copy`/`copyAlways`) |
+| `folders` | die Ordner: `{"path", "state": included/undecided/excluded, "reason"}` |
+| `ownSettings` | die Einstellungen der Projektdatei (nur die gesetzten) |
+| `generators`, `spark` | die Teile der Projektdatei wie geschrieben (oder null) |
+| `outputFolder`, `program` | wohin `build` schreibt (diese Maschine, release); `program` nur für ein Programm |
+| `plan` | der Plan (unten) |
+
+Der **Plan** eines Projekts (`pjPlanCreate`, ohne Tests):
+
+| Feld | Inhalt |
+|---|---|
+| `errors` | die Fehler des Plans (eine Referenz auf ein Programm, ein fehlendes Projekt, ein Kreis, doppelte Importnamen, keine Dateien, ...) - ein Projekt mit Fehlern baut nicht |
+| `sources` | `{"path", "generator"}` in der Reihenfolge der Übersetzung; `generator`: `fxml`, `biscuit`, `fdata`, die Klasse eines Generators eines Packages oder null |
+| `packages` | die Referenzen auf Packages `{"package", "version"}` |
+| `settings` | die Einstellungen, die gelten (die des Projekts über denen der Solution) |
+| `native` | die Natives des Projekts (`{"import", "project", "projectFile", "language", "sources", "platformSources", "platforms", "headers", "units", "functions": [{"name", "arguments", "c"|"cpp", "returns"?}], "linkLibraries"}`) oder null |
+| `libraries` | die Bibliotheken, die es braucht (über andere hinweg), in der Form der Nachricht `project` von `forge serve`: `{"names", "import", "name", "namespace", "requires", "files", "projectFile"}`, dazu `packages`, `settings`, `native`, `generators` |
+| `libraryOrder` | die Importnamen der Bibliotheken in der Reihenfolge, in der sie übersetzt werden |
+| `contentItems` | was mit dem Programm kopiert wird, auch aus den Bibliotheken |
+| `packagePath`, `packageVersion` | eine Bibliothek: das Package, das `build` macht |
+
+Kann der Plan gar nicht entstehen, ist `plan` `{"errors": ["<meldung>"]}`.
+
+Ein **Generator** der Tabelle: eingebaut `{"builtin": "fxml"|"biscuit"|"fdata"|"model", "title", "files", "output", "extension"}`; eines Packages
+`{"class", "title"?, "files", "output", "extension"?, "package", "import", "projectFile" (eine Bibliothek der Solution) | "installed": true, "options"?}`.
+
+## spark
+
+spark ruft `forge plan --json` beim Öffnen einer Solution und nach jeder Änderung einer Projekt- oder Solution-Datei (auch einer, die es selbst schrieb).
+Die Bibliotheken eines Plans gehen unverändert an serve (`project` mit `libraries`), `checkProject` rechnet denselben Plan im Server selbst
+(FORGE_SERVE.md). Geprüft: `tests/ide/plan` (ein Sample, ein Sample mit Markup, eine Solution in der Form von ruhrpott-raser mit Bibliotheken über
+mehrere Stufen, Build-Aktionen, Inhalten, Tests und einem kaputten Projekt, `packages/Packages.firesln`), dazu die Generatoren in `tests/ide/generator-build`.
