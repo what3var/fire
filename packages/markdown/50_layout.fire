@@ -97,6 +97,7 @@ namespace Markdown {
 
         static undefined Block(Markdown.Node n, StringBuilder sb) {
             var k = n.Kind
+            if (k == Markdown.NodeKind.Paragraph && Markdown.BlockText.Invisible(n)) { return }
             if (k == Markdown.NodeKind.Paragraph || k == Markdown.NodeKind.Heading) {
                 Markdown.BlockText.Inlines(n, sb)
                 sb.Append("\n")
@@ -133,6 +134,18 @@ namespace Markdown {
                 else if (k == Markdown.NodeKind.Image) { }
                 else { Markdown.BlockText.Inlines(c, sb) }
             }
+        }
+
+        // A paragraph of HTML tags and comments only (<!-- ... -->, <div>): nothing is shown of it.
+        static bool Invisible(Markdown.Node n) {
+            foreach (c in n.Children) {
+                var k = c.Kind
+                if (k == Markdown.NodeKind.Html) { if (Markdown.BlockText.IsBreakTag(c.Text)) { return false } }
+                else if (k == Markdown.NodeKind.SoftBreak) { }
+                else if (k == Markdown.NodeKind.Text) { if (c.Text.Trim() != "") { return false } }
+                else { return false }
+            }
+            return true
         }
 
         static bool IsBreakTag(string html) {
@@ -190,6 +203,7 @@ namespace Markdown {
         defined int Block(Markdown.Node n, defined int x0, defined int x1, defined int y) {
             var k = n.Kind
             var st = this.view.st
+            if (k == Markdown.NodeKind.Paragraph && Markdown.BlockText.Invisible(n)) { return y }
             if (k == Markdown.NodeKind.Paragraph) {
                 var bottom = this.Flow(n, x0, x1, y, Markdown.Style.None, this.textBrush, 0)
                 this.text.Append("\n")
