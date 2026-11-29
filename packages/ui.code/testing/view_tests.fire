@@ -452,3 +452,87 @@ class WrapViewTests {
         }
     }
 }
+
+class FindBarTests {
+    // Ctrl+F opens the editor's own bar over its corner; typing finds and highlights, Enter goes on, the switches, Ctrl+H, replace, replace all, Escape.
+    [Test]
+    undefined FindAndReplaceInTheBar() {
+        var fb = new Framebuffer(640, 360)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(View.Sample(), 0, 0, 640, 360)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        ui.SetFocus(e)
+        ui.Draw()
+        View.Key(ui, 102, 64)
+        Testing.Assert.IsTrue(e.FindOpen())
+        var bar = e.FindBar
+        Testing.Assert.IsFalse(bar.ReplaceMode)
+        Testing.Assert.IsTrue(ui.focusElement == bar.findBox, "the focus is in the field")
+        View.Type(ui, "count")
+        // (case does not matter: "Counter" too)
+        Testing.Assert.AreEqual(8, e.MatchCount)
+        Testing.Assert.AreEqual("1 of 8", bar.CountText)
+        Testing.Assert.AreEqual("count", e.SelectedText.ToLower())
+        View.Key(ui, UI.Keys.Enter())
+        Testing.Assert.AreEqual("2 of 8", bar.CountText)
+        View.Key(ui, UI.Keys.Enter(), 1)
+        Testing.Assert.AreEqual("1 of 8", bar.CountText)
+        // Alt+C: match case
+        View.Key(ui, UI.Keys.C(), 0x100)
+        Testing.Assert.IsTrue(bar.MatchCase)
+        Testing.Assert.AreEqual(6, e.MatchCount)
+        View.Picture(ui, "findbar.png")
+        // a pattern
+        bar.findBox.SetText("c\\.\\w+")
+        bar.UseRegex = true
+        bar.Search()
+        Testing.Assert.AreEqual(2, e.MatchCount)
+        // Ctrl+H: the replacement; Enter in it replaces the current place, Ctrl+Alt+Enter all of them (one step)
+        View.Key(ui, 104, 64)
+        Testing.Assert.IsTrue(bar.ReplaceMode)
+        Testing.Assert.IsTrue(ui.focusElement == bar.replaceBox, "the focus is in the replacement")
+        bar.UseRegex = false
+        bar.findBox.SetText("count")
+        bar.Search()
+        View.Type(ui, "total")
+        View.Key(ui, UI.Keys.Enter())
+        Testing.Assert.AreEqual(5, e.MatchCount)
+        View.Key(ui, UI.Keys.Enter(), 64 | 0x100)
+        Testing.Assert.AreEqual(0, e.MatchCount)
+        Testing.Assert.AreEqual(-1, e.Text.IndexOf("count"))
+        Testing.Assert.AreEqual("No results", bar.CountText)
+        e.Undo()
+        Testing.Assert.AreEqual(5, e.MatchCount)
+        // Escape: the bar goes, the places are no longer highlighted, the focus is back in the editor
+        ui.SetFocus(bar.findBox)
+        View.Key(ui, UI.Keys.Escape())
+        Testing.Assert.IsFalse(e.FindOpen())
+        Testing.Assert.IsTrue(ui.focusElement == e, "the focus is back")
+        Testing.Assert.AreEqual(0, e.MatchCount)
+    }
+
+    // A bar of the program's: Ctrl+F in the editor opens that one (it is shown again after Escape hid it).
+    [Test]
+    undefined ABarOfTheProgram() {
+        var fb = new Framebuffer(480, 240)
+        var ui = View.Root(fb)
+        var panel = new UI.StackPanel(0, 0, 480, 240)
+        var e = new UI.Code.CodeEditor("one two one", 0, 0, 480, 160)
+        var bar = new UI.Code.FindBar(e)
+        panel.Add(bar)
+        panel.Add(e)
+        ui.Add(panel)
+        ui.SetFocus(e)
+        ui.Draw()
+        Testing.Assert.IsTrue(e.FindBar == bar)
+        e.SetCaret(1)
+        View.Key(ui, 102, 64)
+        Testing.Assert.AreEqual("one", bar.FindText)
+        Testing.Assert.AreEqual(2, e.MatchCount)
+        View.Key(ui, UI.Keys.Escape())
+        Testing.Assert.IsFalse(bar.Visible)
+        View.Key(ui, 102, 64)
+        Testing.Assert.IsTrue(bar.Visible)
+    }
+}

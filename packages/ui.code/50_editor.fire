@@ -95,6 +95,8 @@ namespace UI.Code {
         // find: the query, its places, the current one (-1: none)
         UI.Code.SearchQuery query
         UI.Code.Search search
+        // the find bar (Ctrl+F, Ctrl+H): one of the program's (FindBar.Target) or the editor's own, made at the first Ctrl+F (floating over the editor)
+        UI.Code.FindBar finder
 
         // an input method's composition at the primary caret ("" none) and its cursor
 
@@ -1289,6 +1291,54 @@ namespace UI.Code {
             this.st.currentMatch = -1
             this.Invalidate()
         }
+        // The find bar: Ctrl+F opens it (Ctrl+H with the replacement). Setting one (a bar the program placed) makes Ctrl+F open that one.
+        UI.Code.FindBar FindBar {
+            get { return this.finder }
+            set {
+                this.finder = value
+                if (value != undefined && value.target != this) { value.Target = this }
+            }
+        }
+
+        // Opens the find bar (the editor's own over its top right corner unless the program gave it one) with the selection (one line) as the text.
+        undefined OpenFind(bool replacing) {
+            var root = this.host
+            if (root == undefined) { return }
+            if (this.finder == undefined) {
+                var own = new UI.Code.FindBar()
+                own.floating = true
+                own.Target = this
+                this.finder = own
+                own.TakeTo(this)
+            }
+            var bar = this.finder
+            if (bar.floating && !root.IsPopup(bar)) {
+                bar.Measure(root, -1, -1)
+                root.ShowPopup(bar, this.FindBarX(bar), this.ay + 2, false, this)
+            }
+            var text = ""
+            var s = this.SelectionStart
+            var n = this.SelectionLength
+            if (n > 0 && this.buffer.LineOf(s) == this.buffer.LineOf(s + n)) { text = this.buffer.Sub(s, n) }
+            else if (n == 0) {
+                var atCaret = this.WordAt(this.Caret)
+                if (atCaret != "" && bar.FindText == "") { text = atCaret }
+            }
+            bar.Open(replacing, text)
+        }
+        bool FindOpen() {
+            var bar = this.finder
+            if (bar == undefined) { return false }
+            var root = this.host
+            if (bar.floating) { return root != undefined && root.IsPopup(bar) }
+            return bar.Visible
+        }
+        defined int FindBarX(UI.Code.FindBar bar) {
+            var x = this.ax + this.actualWidth - bar.dw - 4
+            if (this.showV) { x = x - this.vbar.size }
+            return UI.M.Max(this.ax + 1, x)
+        }
+
         undefined GoToMatch(defined int i) {
             if (i < 0 || i >= this.search.Count) { return }
             var s = this.search.Start(i)
@@ -1719,6 +1769,15 @@ namespace UI.Code {
             if (this.st.reveal) {
                 this.st.reveal = false
                 this.ScrollToCaret(root)
+            }
+            // the editor's own find bar stays at its top right corner
+            var fb = this.finder
+            if (fb != undefined && fb.floating && root.IsPopup(fb)) {
+                var fx = this.FindBarX(fb)
+                if (fb.Left != fx || fb.Top != this.ay + 2) {
+                    fb.Left = fx
+                    fb.Top = this.ay + 2
+                }
             }
         }
 
@@ -2346,6 +2405,8 @@ namespace UI.Code {
             }
             if (key != UI.Keys.Left() && key != UI.Keys.Right() && key != UI.Keys.Up() && key != UI.Keys.Down()) { this.st.columnSelect = false }
             if (ctrl && key == UI.Code.CodeEditor.Space()) { this.RequestCompletion() }
+            else if (ctrl && !alt && key == 102) { this.OpenFind(false) }
+            else if (ctrl && !alt && key == 104) { this.OpenFind(true) }
             else if (ctrl && key == UI.Keys.A()) { this.SelectAll() }
             else if (ctrl && (key == UI.Keys.C() || key == UI.Keys.Insert())) { this.Copy() }
             else if ((ctrl && key == UI.Keys.X()) || (shift && key == UI.Keys.Delete())) { this.Cut() }
@@ -2359,6 +2420,7 @@ namespace UI.Code {
                 if (shift) { this.FindPrevious() } else { this.FindNext() }
             } else if (key == UI.Keys.Escape()) {
                 if (this.carets.Count > 1) { this.SingleCaret() }
+                else if (this.FindOpen()) { this.finder.Close() }
                 else if (this.HasSelection()) { this.SetCaret(this.Caret) }
             } else if (alt && shift && (key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Up() || key == UI.Keys.Down())) {
                 var how = 1

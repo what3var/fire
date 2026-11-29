@@ -1,0 +1,223 @@
+namespace UI.Code {
+    // The find bar of a code editor (docs/ui/code.md): a field for what is looked for, the switches match case (Aa), whole word (W) and pattern (.*),
+    // how many places there are, the next/previous place, and - in the replace mode (Ctrl+H) - a field for the replacement with Replace and Replace all.
+    // Every place is highlighted in the editor while the bar is open. Keys in the bar: Enter / Shift+Enter (or F3 / Shift+F3) the next/previous place,
+    // Enter in the replacement replaces, Ctrl+Alt+Enter replaces all, Alt+C / Alt+W / Alt+R the switches, Ctrl+F / Ctrl+H the other mode, Escape closes.
+    // The editor makes one of its own at Ctrl+F (shown over its top right corner); a program can place one itself (`new UI.Code.FindBar(editor)` or
+    // `<FindBar Target="{Expr this.code}"/>` in markup) - then the editor's Ctrl+F opens that one.
+    class FindBar : UI.StackPanel {
+        UI.Code.CodeEditor target
+        UI.TextBox findBox
+        UI.TextBox replaceBox
+        UI.CheckBox caseBox
+        UI.CheckBox wordBox
+        UI.CheckBox regexBox
+        UI.Label countLabel
+        UI.StackPanel replaceRow
+        // shown over the editor as a popup (the editor's own bar) instead of in a panel of the program
+        bool floating = false
+        // after Escape or the close button
+        lambda OnClose
+
+        construct(UI.Code.CodeEditor target = undefined) : base(0, 0, -1, -1, false, 4, 4) {
+            this.Filled = true
+            this.ShowBorder = true
+            var top = new UI.StackPanel(0, 0, -1, -1, true, 4, 0)
+            var find = new UI.TextBox("", 0, 0, 200, 24)
+            find.Hint = "Find"
+            find.OnChange = func () on this => { this.Search() }
+            this.findBox = find
+            top.Add(find)
+            var mc = new UI.CheckBox("Aa", 0, 0, false)
+            mc.ToolTip = "Match case (Alt+C)"
+            mc.OnChange = func () on this => { this.Search() }
+            this.caseBox = mc
+            top.Add(mc)
+            var ww = new UI.CheckBox("W", 0, 0, false)
+            ww.ToolTip = "Whole word (Alt+W)"
+            ww.OnChange = func () on this => { this.Search() }
+            this.wordBox = ww
+            top.Add(ww)
+            var rx = new UI.CheckBox(".*", 0, 0, false)
+            rx.ToolTip = "Regular expression (Alt+R)"
+            rx.OnChange = func () on this => { this.Search() }
+            this.regexBox = rx
+            top.Add(rx)
+            var count = new UI.Label("", 0, 0)
+            count.MinWidth = 80
+            count.VerticalAlign = UI.VAlign.Center
+            this.countLabel = count
+            top.Add(count)
+            var prev = new UI.Button("<", 0, 0, 26, 24)
+            prev.ToolTip = "Previous (Shift+Enter)"
+            prev.OnClick = func () on this => { this.Previous() }
+            top.Add(prev)
+            var next = new UI.Button(">", 0, 0, 26, 24)
+            next.ToolTip = "Next (Enter)"
+            next.OnClick = func () on this => { this.Next() }
+            top.Add(next)
+            var close = new UI.Button("x", 0, 0, 26, 24)
+            close.ToolTip = "Close (Escape)"
+            close.OnClick = func () on this => { this.Close() }
+            top.Add(close)
+            this.Add(top)
+            var bottom = new UI.StackPanel(0, 0, -1, -1, true, 4, 0)
+            var rbox = new UI.TextBox("", 0, 0, 200, 24)
+            rbox.Hint = "Replace"
+            this.replaceBox = rbox
+            bottom.Add(rbox)
+            var one = new UI.Button("Replace", 0, 0, -1, 24)
+            one.OnClick = func () on this => { this.ReplaceOne() }
+            bottom.Add(one)
+            var all = new UI.Button("All", 0, 0, -1, 24)
+            all.ToolTip = "Replace all (Ctrl+Alt+Enter)"
+            all.OnClick = func () on this => { this.ReplaceEvery() }
+            bottom.Add(all)
+            bottom.Visible = false
+            this.replaceRow = bottom
+            this.Add(bottom)
+            if (target != undefined) { this.Target = target }
+        }
+
+        override string StyleKey() { return "FindBar" }
+        override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+
+        // The editor the bar searches in (its FindBar is this one then).
+        UI.Code.CodeEditor Target {
+            get { return this.target }
+            set {
+                this.target = value
+                if (value != undefined && value.finder != this) { value.finder = this }
+            }
+        }
+
+        string FindText { get { return this.findBox.Text } }
+        string ReplaceText { get { return this.replaceBox.Text } }
+        bool MatchCase { get { return this.caseBox.IsChecked } set { this.caseBox.IsChecked = value } }
+        bool WholeWord { get { return this.wordBox.IsChecked } set { this.wordBox.IsChecked = value } }
+        bool UseRegex { get { return this.regexBox.IsChecked } set { this.regexBox.IsChecked = value } }
+        bool ReplaceMode { get { return this.replaceRow.Visible } }
+        string CountText { get { return this.countLabel.Text } }
+
+        // Shows the replacement (or not) and puts the focus into the field of the text (its text selected; `text` - the selection of the editor - into it
+        // unless "").
+        undefined Open(bool replacing, string text = "") {
+            this.replaceRow.Visible = replacing
+            this.Visible = true
+            if (text != "") { this.findBox.SetText(text) }
+            this.findBox.SelectAll()
+            var root = this.host
+            if (root == undefined && this.target != undefined) { root = this.target.host }
+            if (root != undefined) { root.SetFocus(this.findBox) }
+            this.Search()
+        }
+
+        // Escape: the places are no longer highlighted, the bar goes (a floating one closes, one in a panel is hidden), the focus back to the editor.
+        undefined Close() {
+            var t = this.target
+            if (t != undefined) {
+                t.ClearSearch()
+                var root = t.host
+                if (this.floating && root != undefined && root.IsPopup(this)) { root.ClosePopup(this) }
+                else if (!this.floating) { this.Visible = false }
+                if (root != undefined) { root.SetFocus(t) }
+            }
+            var callback = this.OnClose
+            if (callback != undefined) { callback() }
+        }
+
+        // Looks for the text anew (as it is typed and when a switch changes).
+        undefined Search() {
+            var t = this.target
+            if (t == undefined) { return }
+            if (this.findBox.Text == "") {
+                t.ClearSearch()
+                this.ShowCount()
+                return
+            }
+            t.Find(this.findBox.Text, this.caseBox.IsChecked, this.wordBox.IsChecked, this.regexBox.IsChecked)
+            this.ShowCount()
+        }
+
+        // "3 of 12", "No results", or why the pattern could not be read.
+        undefined ShowCount() {
+            var t = this.target
+            var label = ""
+            if (t != undefined && this.findBox.Text != "") {
+                var n = t.MatchCount
+                if (t.SearchError != "") { label = "Error" }
+                else if (n == 0) { label = "No results" }
+                else if (t.CurrentMatch >= 0) { label = "" + (t.CurrentMatch + 1) + " of " + n }
+                else { label = "" + n + " found" }
+            }
+            if (label != this.countLabel.Text) {
+                this.countLabel.Text = label
+                this.InvalidateLayout()
+            }
+        }
+
+        undefined Next() {
+            if (this.target == undefined) { return }
+            if (this.target.MatchCount == 0) { this.Search() } else { this.target.FindNext() }
+            this.ShowCount()
+        }
+        undefined Previous() {
+            if (this.target == undefined) { return }
+            this.target.FindPrevious()
+            this.ShowCount()
+        }
+        undefined ReplaceOne() {
+            if (this.target == undefined) { return }
+            this.target.ReplaceCurrent(this.replaceBox.Text)
+            this.ShowCount()
+        }
+        undefined ReplaceEvery() {
+            if (this.target == undefined) { return }
+            this.target.ReplaceAll(this.replaceBox.Text)
+            this.ShowCount()
+        }
+
+        undefined InvalidateLayout() {
+            var root = this.host
+            if (root != undefined) { root.dirty = true }
+            this.Invalidate()
+        }
+
+        override bool PreviewKey(UI.Root root, defined int key, defined int mod) {
+            var shift = UI.Keys.Shift(mod)
+            var ctrl = UI.Keys.Shortcut(mod)
+            var alt = UI.Code.CodeEditor.Alt(mod)
+            if (key == UI.Keys.Escape()) {
+                this.Close()
+                return true
+            }
+            if (key == UI.Code.CodeEditor.F3() || (key == UI.Keys.Enter() && root.focusElement == this.findBox)) {
+                if (shift) { this.Previous() } else { this.Next() }
+                return true
+            }
+            if (key == UI.Keys.Enter() && ctrl && alt) {
+                this.ReplaceEvery()
+                return true
+            }
+            if (key == UI.Keys.Enter() && root.focusElement == this.replaceBox) {
+                this.ReplaceOne()
+                return true
+            }
+            if (alt && !ctrl) {
+                if (key == UI.Keys.C()) { this.caseBox.Toggle(); return true }
+                if (key == 119) { this.wordBox.Toggle(); return true }
+                if (key == 114) { this.regexBox.Toggle(); return true }
+            }
+            if (ctrl && key == 102) {
+                this.Open(false)
+                return true
+            }
+            if (ctrl && key == 104) {
+                this.Open(true)
+                if (root != undefined) { root.SetFocus(this.replaceBox) }
+                return true
+            }
+            return false
+        }
+    }
+}
