@@ -876,6 +876,16 @@ namespace UI.Docking {
             this.Changed()
         }
 
+        // The documents in the centre: a DocumentArea (tabs with close buttons, the dot of unsaved changes, reordering, overflow, Ctrl+Tab/Ctrl+W) - made
+        // and set as the content the first time (an element set with SetContent before is destroyed).
+        UI.Docking.DocumentArea Documents() {
+            any c = this.content
+            if (c != undefined && c is of UI.Docking.DocumentArea) { return c }
+            var area = new UI.Docking.DocumentArea()
+            this.SetContent(area)
+            return area
+        }
+
         // The status bar at the bottom; it belongs to the manager.
         UI.Docking.StatusBar SetStatusBar(UI.Docking.StatusBar bar) {
             if (this.statusBar != undefined) {

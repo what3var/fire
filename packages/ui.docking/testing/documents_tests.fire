@@ -1,0 +1,118 @@
+// The document area, floating windows of their own and the theme of spark in roots without a window, driven by Dispatch; pictures against
+// testing/references (FIRE_UPDATE_REFERENCES=1 writes them anew).
+#import "testing"
+#import "filesystem"
+
+class DockShots {
+    static UI.Root Root(defined int w, defined int h) {
+        var fb = new Framebuffer(w, h)
+        var root = new UI.Root(fb, systemScale: false)
+        root.theme.font = ""
+        root.theme.fontSize = 14
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        root.Accent = 0x0078D7
+        return root
+    }
+
+    static string Folder() {
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var fromRepo = IO.Path.Combine(cwd, "packages", "ui.docking", "testing")
+        if (IO.Directory.Exists(fromRepo)) { return IO.Path.Combine(fromRepo, "references") }
+        var fromPackage = IO.Path.Combine(cwd, "testing")
+        if (IO.Directory.Exists(fromPackage)) { return IO.Path.Combine(fromPackage, "references") }
+        return IO.Path.Combine(cwd, "references")
+    }
+
+    static undefined Check(UI.Root root, string name) {
+        root.Draw()
+        var folder = DockShots.Folder()
+        var path = IO.Path.Combine(folder, name + ".png")
+        if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            IO.File.WriteAllBytes(path, root.framebuffer.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        var fb = root.framebuffer
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var b = new Renderer(fb)
+        var differ = 0
+        for (var y = 0; y < fb.Height(); y = y + 1) {
+            for (var x = 0; x < fb.Width(); x = x + 1) {
+                if ((a.GetPixel(x, y) & 0xFFFFFF) != (b.GetPixel(x, y) & 0xFFFFFF)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) {
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng())
+            Testing.Assert.Fail(name + ": " + differ + " pixels differ from the reference (" + name + ".actual.png written)")
+        }
+    }
+
+    static UI.Docking.DockManager Manager(UI.Root root) {
+        var dm = new UI.Docking.DockManager()
+        dm.Add(new UI.Docking.ToolWindow("Explorer", new UI.Label("files")), UI.Dock.Left)
+        dm.leftSize = 90
+        var docs = dm.Documents()
+        docs.OpenNew("main.fire", new UI.TextBox("main"), "/src/main.fire")
+        docs.OpenNew("util.fire", new UI.Label("util"), "/src/util.fire")
+        docs.OpenNew("README.md", new UI.Label("readme"), "/README.md")
+        root.Add(dm)
+        root.Draw()
+        return dm
+    }
+}
+
+class DocumentTests {
+    [Test]
+    undefined OpenFindClose() {
+        var root = DockShots.Root(400, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        Testing.Assert.IsTrue(dm.content == docs)
+        Testing.Assert.AreEqual(3, docs.Count)
+        Testing.Assert.AreEqual("README.md", docs.ActiveDocument.Header)
+        Testing.Assert.AreEqual("util.fire", docs.Find("/src/util.fire").Header)
+        Testing.Assert.IsUndefined(docs.Find("/nope"))
+        docs.Activate(docs.Find("/src/main.fire"))
+        Testing.Assert.AreEqual(0, docs.SelectedIndex)
+        // a document with changes asks before it closes
+        docs.TabAt(1).IsDirty = true
+        Testing.Assert.AreEqual(1, docs.DirtyDocuments().Count)
+        docs.OnClosing = func (UI.TabItem t) => { return !t.IsDirty }
+        Testing.Assert.IsFalse(docs.CloseAll())
+        Testing.Assert.AreEqual(1, docs.Count)
+        Testing.Assert.AreEqual("util.fire", docs.ActiveDocument.Header)
+    }
+
+    [Test]
+    undefined KeysInsideADocument() {
+        var root = DockShots.Root(400, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        docs.Select(0)
+        root.Draw()
+        // a click into the text box of the first document, then Ctrl+Tab and Ctrl+W
+        var box = docs.TabAt(0).Content
+        root.Dispatch([8, 1, box.ax + 5, box.ay + 5])
+        root.Dispatch([11, 1, box.ax + 5, box.ay + 5])
+        Testing.Assert.IsTrue(box.Focused)
+        root.Dispatch([24, UI.Keys.Tab(), 43, 0x40, false])
+        Testing.Assert.AreEqual(1, docs.SelectedIndex)
+        root.Dispatch([24, 119, 26, 0x40, false])
+        Testing.Assert.AreEqual(2, docs.Count)
+        Testing.Assert.AreEqual("README.md", docs.ActiveDocument.Header)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = DockShots.Root(400, 160)
+        var dm = DockShots.Manager(root)
+        dm.Documents().TabAt(1).IsDirty = true
+        DockShots.Check(root, "documents")
+    }
+}
