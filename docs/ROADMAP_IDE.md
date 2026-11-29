@@ -525,6 +525,10 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
 * **E13** eine Erweiterung mit eigenen C-Natives ist Art C (eigener Prozess); im Prozess nur mit Warnung.
 * **E14** `tools/spark/` (`tools/spark/ext/*` für die Erweiterungen), Packages `ui.code`, `markdown`, `ui.host`, `spark.api`.
 
+* **Markup** (29.11.2026): **spark wird in Markup (FXML) gebaut**, nicht rein im Code - Fenster, Menüs, Symbolleisten, Statusleiste, Dock-Layout und
+  Panels. Jedes Control von `ui`, `ui.docking` und `ui.code` muss deshalb auch in Markup gehen (Schema und Generator in forge-c, der Designer). Schwebende
+  Fenster lassen sich per Ziehen wieder andocken.
+
 ### Fest eingeplant, später
 
 | Was | Phase |
