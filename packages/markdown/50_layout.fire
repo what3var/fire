@@ -1,0 +1,686 @@
+#import "ui.code"
+
+namespace Markdown {
+    // The kinds of a Piece (bits). FakeBold: drawn twice, one pixel apart (bold without a bold font); Marker: a bullet, a number, a picture's frame
+    // (not part of the text).
+    flag enum Style { None = 0, Bold = 1, Italic = 2, Code = 4, Link = 8, Strike = 16, FakeBold = 32, Image = 64, Marker = 128 }
+
+    // What a Deco draws.
+    enum DecoKind { Fill = 0, Frame = 1, CheckBox = 2, Dot = 3, Ring = 4 }
+
+    // A piece of a laid out block: a word (with the spaces after it) in one style, an image or a marker. x, y relative to the block.
+    class Piece {
+        defined int x = 0
+        defined int y = 0
+        defined int w = 0
+        defined int h = 0
+        string text = ""
+        // where its text starts in the text of the block (-1: it is not part of the text)
+        defined int start = -1
+        Markdown.Style style = Markdown.Style.None
+        Brush brush
+        Brush back
+        string font = ""
+        defined int size = 0
+        string url = ""
+        Framebuffer image
+    }
+
+    // A box, a line or a frame behind the pieces of a block (backgrounds of code and of the head of a table, the bar of a quote, rules, check boxes).
+    class Deco {
+        Markdown.DecoKind kind = Markdown.DecoKind.Fill
+        defined int x = 0
+        defined int y = 0
+        defined int w = 0
+        defined int h = 0
+        defined int radius = 0
+        bool checked = false
+        Brush brush
+        Pen pen
+    }
+
+    // A block of the document (a child of the Document) as the view lays it out: its place, its height, its text (what selecting and copying use)
+    // and, once laid out, its pieces in rows. Blocks that were not shown yet have an estimated height.
+    class BlockBox {
+        Markdown.Node node
+        defined int y = 0
+        defined int h = 0
+        bool laid = false
+        string text = ""
+        defined int textStart = 0
+        List<Markdown.Piece> pieces
+        List<Markdown.Deco> decos
+        // the rows: top, height, the first piece, the area across (a cell of a table has rows of its own)
+        List<int> rowY
+        List<int> rowH
+        List<int> rowFirst
+        List<int> rowX0
+        List<int> rowX1
+
+        construct(Markdown.Node node) {
+            this.node = node
+            this.pieces = new List<Markdown.Piece>(Owns.Values)
+            this.decos = new List<Markdown.Deco>(Owns.Values)
+            this.rowY = new List<int>()
+            this.rowH = new List<int>()
+            this.rowFirst = new List<int>()
+            this.rowX0 = new List<int>()
+            this.rowX1 = new List<int>()
+        }
+
+        undefined Clear() {
+            this.pieces.Clear()
+            this.decos.Clear()
+            this.rowY.Clear()
+            this.rowH.Clear()
+            this.rowFirst.Clear()
+            this.rowX0.Clear()
+            this.rowX1.Clear()
+            this.laid = false
+        }
+
+        defined int RowCount() { return this.rowY.Count }
+        defined int RowEnd(defined int r) {
+            if (r + 1 < this.rowFirst.Count) { return this.rowFirst[r + 1] }
+            return this.pieces.Count
+        }
+    }
+
+    // The text of a block as the layout gives it (copying a selection over blocks that were not laid out yet uses it): the text of the inlines,
+    // a soft break as a space, "\n" after every paragraph, heading, line of code and row of a table, "\t" between cells.
+    class BlockText {
+        static string Of(Markdown.Node node) {
+            var sb = new StringBuilder()
+            Markdown.BlockText.Block(node, sb)
+            return sb.ToString()
+        }
+
+        static undefined Block(Markdown.Node n, StringBuilder sb) {
+            var k = n.Kind
+            if (k == Markdown.NodeKind.Paragraph || k == Markdown.NodeKind.Heading) {
+                Markdown.BlockText.Inlines(n, sb)
+                sb.Append("\n")
+            } else if (k == Markdown.NodeKind.CodeBlock || k == Markdown.NodeKind.HtmlBlock) {
+                sb.Append(Markdown.BlockText.CodeText(n))
+            } else if (k == Markdown.NodeKind.Table) {
+                foreach (row in n.Children) {
+                    for (var c = 0; c < row.Children.Count; c = c + 1) {
+                        Markdown.BlockText.Inlines(row.Children[c], sb)
+                        if (c + 1 < row.Children.Count) { sb.Append("\t") }
+                    }
+                    sb.Append("\n")
+                }
+            } else if (k == Markdown.NodeKind.ThematicBreak) {
+            } else {
+                foreach (child in n.Children) { Markdown.BlockText.Block(child, sb) }
+            }
+        }
+
+        // The text of a code block with a line break at the end of every line.
+        static string CodeText(Markdown.Node n) {
+            var t = n.Text
+            if (t != "" && !t.EndsWith("\n")) { return t + "\n" }
+            return t
+        }
+
+        static undefined Inlines(Markdown.Node n, StringBuilder sb) {
+            foreach (c in n.Children) {
+                var k = c.Kind
+                if (k == Markdown.NodeKind.Text || k == Markdown.NodeKind.Code) { sb.Append(c.Text) }
+                else if (k == Markdown.NodeKind.SoftBreak) { sb.Append(" ") }
+                else if (k == Markdown.NodeKind.HardBreak) { sb.Append("\n") }
+                else if (k == Markdown.NodeKind.Html) { if (Markdown.BlockText.IsBreakTag(c.Text)) { sb.Append("\n") } }
+                else if (k == Markdown.NodeKind.Image) { }
+                else { Markdown.BlockText.Inlines(c, sb) }
+            }
+        }
+
+        static bool IsBreakTag(string html) {
+            var t = html.ToLower().Replace(" ", "")
+            return t == "<br>" || t == "<br/>"
+        }
+    }
+
+    // Lays out one block of the document for a width: rows of pieces, decorations, the text. The view makes one per pass and gives it its fonts and
+    // brushes (Markdown.MarkdownView).
+    class Layout {
+        UI.Root root
+        Markdown.MarkdownView view
+        Markdown.BlockBox box
+        StringBuilder text
+        // the rows of the flow that is being filled
+        defined int flowX0 = 0
+        defined int flowX1 = 0
+        defined int curX = 0
+        defined int rowTop = 0
+        defined int rowFirst = 0
+        defined int rowMax = 0
+        bool rowOpen = false
+        // where the text of the pieces goes (a table cell is laid out before the next one)
+        defined int lineH = 16
+        bool tight = false
+        Brush textBrush
+        UI.Code.Spans spans
+
+        construct(UI.Root root, Markdown.MarkdownView view) {
+            this.root = root
+            this.view = view
+            this.text = new StringBuilder()
+            this.spans = new UI.Code.Spans()
+        }
+
+        // Lays out the block at the width of the view; its height comes back in box.h.
+        undefined Lay(Markdown.BlockBox box, defined int x0, defined int x1) {
+            this.box = box
+            box.Clear()
+            this.text.Clear()
+            this.lineH = this.view.LineHeight(this.root, Markdown.Style.None)
+            this.textBrush = this.view.st.textBrush
+            this.tight = false
+            var bottom = this.Block(box.node, x0, x1, 0)
+            box.h = bottom
+            box.laid = true
+            box.text = this.text.ToString()
+            this.box = undefined
+        }
+
+        defined int Gap() { return UI.M.Max(4, this.lineH * 3 / 5) }
+
+        // Lays out `n` between x0 and x1 from y on; gives the y below it (with the space after it).
+        defined int Block(Markdown.Node n, defined int x0, defined int x1, defined int y) {
+            var k = n.Kind
+            var st = this.view.st
+            if (k == Markdown.NodeKind.Paragraph) {
+                var bottom = this.Flow(n, x0, x1, y, Markdown.Style.None, this.textBrush, 0)
+                this.text.Append("\n")
+                if (this.tight) { return bottom }
+                return bottom + this.Gap()
+            }
+            if (k == Markdown.NodeKind.Heading) {
+                var level = UI.M.Clamp(n.Level, 1, 6)
+                var size = this.view.HeadingSize(this.root, level)
+                var top = y
+                if (y > 0) { top = y + this.lineH / 2 }
+                var bottom = this.Flow(n, x0, x1, top, Markdown.Style.Bold, st.headingBrush, size)
+                this.text.Append("\n")
+                if (level <= 2) {
+                    bottom = bottom + 4
+                    this.Fill(x0, bottom, x1 - x0, 1, st.ruleBrush)
+                    bottom = bottom + 1
+                }
+                return bottom + this.Gap()
+            }
+            if (k == Markdown.NodeKind.CodeBlock || k == Markdown.NodeKind.HtmlBlock) { return this.Code(n, x0, x1, y) }
+            if (k == Markdown.NodeKind.BlockQuote) {
+                var keep = this.textBrush
+                this.textBrush = st.quoteBrush
+                var inner = y
+                foreach (child in n.Children) { inner = this.Block(child, x0 + 16, x1, inner) }
+                this.textBrush = keep
+                // the last block's space stays outside the bar
+                var barEnd = UI.M.Max(y + this.lineH, inner - this.Gap())
+                this.Fill(x0, y, 4, barEnd - y, st.quoteBar)
+                return barEnd + this.Gap()
+            }
+            if (k == Markdown.NodeKind.List) { return this.List(n, x0, x1, y) }
+            if (k == Markdown.NodeKind.ThematicBreak) {
+                var mid = y + this.lineH / 2
+                this.Fill(x0, mid, x1 - x0, 2, st.ruleBrush)
+                return y + this.lineH + this.Gap()
+            }
+            if (k == Markdown.NodeKind.Table) { return this.Table(n, x0, x1, y) }
+            // a document or anything with blocks inside
+            var at = y
+            foreach (c in n.Children) { at = this.Block(c, x0, x1, at) }
+            return at
+        }
+
+        defined int List(Markdown.Node n, defined int x0, defined int x1, defined int y) {
+            var st = this.view.st
+            var keepTight = this.tight
+            this.tight = n.Tight
+            var marker = this.view.TextWidth(this.root, "00.", "", 0) + 8
+            if (!n.Ordered) { marker = UI.M.Max(16, this.lineH + 2) }
+            var at = y
+            for (var i = 0; i < n.Children.Count; i = i + 1) {
+                var item = n.Children[i]
+                var cx = x0 + marker
+                if (item.Task >= 0 && !n.Ordered) { cx = x0 + this.lineH + 4 }
+                else if (item.Task >= 0) { cx = cx + this.lineH + 2 }
+                var firstPiece = this.box.pieces.Count
+                var top = at
+                foreach (child in item.Children) { at = this.Block(child, cx, x1, at) }
+                if (item.Children.Count == 0) { at = at + this.lineH }
+                // the marker stands on the first row of the item
+                var rowY = top
+                var rowH = this.lineH
+                if (firstPiece < this.box.pieces.Count) {
+                    var p = this.box.pieces[firstPiece]
+                    rowY = p.y
+                    rowH = p.h
+                }
+                if (n.Ordered) {
+                    var label = "" + (n.Start + i) + "."
+                    var lw = this.view.TextWidth(this.root, label, "", 0)
+                    this.MarkerText(label, x0 + marker - 6 - lw, rowY + rowH - this.lineH, lw, this.lineH, this.textBrush)
+                } else if (item.Task < 0) {
+                    var dot = UI.M.Max(4, this.lineH / 4)
+                    var d = new Markdown.Deco()
+                    d.kind = Markdown.DecoKind.Dot
+                    d.x = x0 + marker / 2 - dot / 2
+                    d.y = rowY + rowH - this.lineH / 2 - dot / 2
+                    d.w = dot
+                    d.h = dot
+                    d.brush = this.textBrush
+                    if (this.NestingOf(n) % 2 == 1) { d.kind = Markdown.DecoKind.Ring }
+                    d.pen = st.markerPen
+                    this.box.decos.Add(take d)
+                }
+                if (item.Task >= 0) {
+                    var b = new Markdown.Deco()
+                    b.kind = Markdown.DecoKind.CheckBox
+                    var s = UI.M.Max(10, this.lineH - 4)
+                    b.x = x0 + marker
+                    if (!n.Ordered) { b.x = x0 + 1 }
+                    b.y = rowY + rowH - this.lineH + (this.lineH - s) / 2
+                    b.w = s
+                    b.h = s
+                    b.checked = item.Task == 1
+                    b.radius = 2
+                    b.pen = st.markerPen
+                    b.brush = st.checkBrush
+                    this.box.decos.Add(take b)
+                }
+                if (n.Tight && i + 1 < n.Children.Count) { at = at + 2 }
+            }
+            this.tight = keepTight
+            if (this.tight) { return at }
+            return at + this.Gap()
+        }
+
+        // How many lists this one is inside (the bullets change from a dot to a ring).
+        defined int NestingOf(Markdown.Node n) {
+            var depth = 0
+            var p = n.Parent
+            while (p != undefined) {
+                if (p.Kind == Markdown.NodeKind.List) { depth = depth + 1 }
+                p = p.Parent
+            }
+            return depth
+        }
+
+        undefined MarkerText(string label, defined int x, defined int y, defined int w, defined int h, Brush brush) {
+            var p = new Markdown.Piece()
+            p.x = x
+            p.y = y
+            p.w = w
+            p.h = h
+            p.text = label
+            p.style = Markdown.Style.Marker
+            p.brush = brush
+            this.box.pieces.Add(take p)
+        }
+
+        undefined Fill(defined int x, defined int y, defined int w, defined int h, Brush brush) {
+            var d = new Markdown.Deco()
+            d.kind = Markdown.DecoKind.Fill
+            d.x = x
+            d.y = y
+            d.w = w
+            d.h = h
+            d.brush = brush
+            this.box.decos.Add(take d)
+        }
+
+        // ---- code ----
+
+        defined int Code(Markdown.Node n, defined int x0, defined int x1, defined int y) {
+            var st = this.view.st
+            var pad = 8
+            var font = this.view.st.codeFont
+            var size = this.view.CodeSize(this.root)
+            var lh = this.view.LineHeight(this.root, Markdown.Style.Code)
+            var back = new Markdown.Deco()
+            back.kind = Markdown.DecoKind.Fill
+            back.x = x0
+            back.y = y
+            back.w = x1 - x0
+            back.radius = 4
+            back.brush = st.codeBack
+            var backIndex = this.box.decos.Count
+            this.box.decos.Add(take back)
+            var lexer = this.view.LexerFor(n.Language)
+            var state = 0
+            if (lexer != undefined) { state = lexer.StartState() }
+            var content = Markdown.BlockText.CodeText(n)
+            var lines = content.Split("\n")
+            var count = lines.length
+            if (count > 0 && lines[count - 1] == "") { count = count - 1 }
+            var at = y + pad
+            var left = x0 + pad
+            var right = x1 - pad
+            for (var i = 0; i < count; i = i + 1) {
+                var line = lines[i]
+                var lineStart = this.text.Length
+                this.text.Append(line)
+                this.text.Append("\n")
+                this.OpenRow(left, right, at)
+                if (lexer != undefined && line != "") {
+                    state = lexer.Lex(line, state, this.spans)
+                    var col = 0
+                    for (var s = 0; s < this.spans.Count; s = s + 1) {
+                        var ss = this.spans.start[s]
+                        var sl = this.spans.length[s]
+                        if (ss > col) { this.CodeRun(line, col, ss - col, lineStart, st.codeText, font, size, lh, left, right) }
+                        this.CodeRun(line, ss, sl, lineStart, this.view.KindBrush(this.spans.kind[s]), font, size, lh, left, right)
+                        col = ss + sl
+                    }
+                    if (col < line.Length) { this.CodeRun(line, col, line.Length - col, lineStart, st.codeText, font, size, lh, left, right) }
+                } else {
+                    this.CodeRun(line, 0, line.Length, lineStart, st.codeText, font, size, lh, left, right)
+                }
+                // the line break: an empty piece at the end (so that the end of the line can be clicked)
+                this.AddPiece("", lineStart + line.Length, 0, st.codeText, undefined, font, size, lh, "", Markdown.Style.None)
+                at = this.CloseRow()
+            }
+            if (count == 0) { at = at + lh }
+            var bottom = at + pad
+            this.box.decos[backIndex].h = bottom - y
+            return bottom + this.Gap()
+        }
+
+        // A run of code in one colour; a line wider than the box goes on in the next row.
+        undefined CodeRun(string line, defined int from, defined int count, defined int lineStart, Brush brush, string font, defined int size, defined int lh, defined int left, defined int right) {
+            if (count <= 0) { return }
+            var piece = line.Substring(from, count)
+            var w = this.view.TextWidth(this.root, piece, font, size)
+            if (this.curX + w <= right || this.curX == left && w <= right - left) {
+                if (this.curX + w > right) { this.BreakRow() }
+                this.AddPiece(piece, lineStart + from, w, brush, undefined, font, size, lh, "", Markdown.Style.Code)
+                return
+            }
+            // too wide: as much as fits, then a new row
+            var i = 0
+            while (i < count) {
+                var fit = this.Fitting(piece, i, right - this.curX, font, size)
+                if (fit == 0) {
+                    if (this.curX > left) {
+                        this.BreakRow()
+                        continue
+                    }
+                    fit = 1
+                }
+                var part = piece.Substring(i, fit)
+                this.AddPiece(part, lineStart + from + i, this.view.TextWidth(this.root, part, font, size), brush, undefined, font, size, lh, "", Markdown.Style.Code)
+                i = i + fit
+                if (i < count) { this.BreakRow() }
+            }
+        }
+
+        // How many characters of `s` from `start` fit into `room` pixels.
+        defined int Fitting(string s, defined int start, defined int room, string font, defined int size) {
+            var n = 0
+            while (start + n < s.Length) {
+                if (this.view.TextWidth(this.root, s.Substring(start, n + 1), font, size) > room) { break }
+                n = n + 1
+            }
+            return n
+        }
+
+        // ---- the flow of the text of a block ----
+
+        undefined OpenRow(defined int x0, defined int x1, defined int y) {
+            this.flowX0 = x0
+            this.flowX1 = x1
+            this.curX = x0
+            this.rowTop = y
+            this.rowFirst = this.box.pieces.Count
+            this.rowMax = 0
+            this.rowOpen = true
+        }
+
+        // Ends the row: the pieces stand on its bottom; gives the y below it.
+        defined int CloseRow() {
+            if (!this.rowOpen) { return this.rowTop }
+            var h = this.rowMax
+            if (h == 0) { h = this.lineH }
+            for (var i = this.rowFirst; i < this.box.pieces.Count; i = i + 1) {
+                var p = this.box.pieces[i]
+                p.y = this.rowTop + h - p.h
+            }
+            this.box.rowY.Add(this.rowTop)
+            this.box.rowH.Add(h)
+            this.box.rowFirst.Add(this.rowFirst)
+            this.box.rowX0.Add(this.flowX0)
+            this.box.rowX1.Add(this.flowX1)
+            this.rowOpen = false
+            return this.rowTop + h
+        }
+
+        undefined BreakRow() {
+            var bottom = this.CloseRow()
+            this.OpenRow(this.flowX0, this.flowX1, bottom)
+        }
+
+        Markdown.Piece AddPiece(string text, defined int start, defined int w, Brush brush, Brush back, string font, defined int size, defined int h, string url, Markdown.Style style) {
+            var p = new Markdown.Piece()
+            p.x = this.curX
+            p.w = w
+            p.h = h
+            p.text = text
+            p.start = start
+            p.brush = brush
+            p.back = back
+            p.font = font
+            p.size = size
+            p.url = url
+            p.style = style
+            this.curX = this.curX + w
+            if (h > this.rowMax) { this.rowMax = h }
+            var kept = p
+            this.box.pieces.Add(take p)
+            return kept
+        }
+
+        // The inlines of `n` as rows from x0 to x1, from y on; gives the y below the last row. `size` 0: the size of the text.
+        defined int Flow(Markdown.Node n, defined int x0, defined int x1, defined int y, Markdown.Style style, Brush brush, defined int size) {
+            this.OpenRow(x0, x1, y)
+            this.Inlines(n, style, brush, size, "")
+            return this.CloseRow()
+        }
+
+        undefined Inlines(Markdown.Node n, Markdown.Style style, Brush brush, defined int size, string url) {
+            var st = this.view.st
+            foreach (c in n.Children) {
+                var k = c.Kind
+                if (k == Markdown.NodeKind.Text) { this.Words(c.Text, style, brush, size, url) }
+                else if (k == Markdown.NodeKind.Code) { this.Words(c.Text, style | Markdown.Style.Code, st.codeText, size, url) }
+                else if (k == Markdown.NodeKind.SoftBreak) { this.Words(" ", style, brush, size, url) }
+                else if (k == Markdown.NodeKind.HardBreak) { this.HardBreak(style, brush, size) }
+                else if (k == Markdown.NodeKind.Html) { if (Markdown.BlockText.IsBreakTag(c.Text)) { this.HardBreak(style, brush, size) } }
+                else if (k == Markdown.NodeKind.Emphasis) { this.Inlines(c, style | Markdown.Style.Italic, brush, size, url) }
+                else if (k == Markdown.NodeKind.Strong) { this.Inlines(c, style | Markdown.Style.Bold, brush, size, url) }
+                else if (k == Markdown.NodeKind.Strikethrough) { this.Inlines(c, style | Markdown.Style.Strike, brush, size, url) }
+                else if (k == Markdown.NodeKind.Link) { this.Inlines(c, style | Markdown.Style.Link, st.linkBrush, size, c.Url) }
+                else if (k == Markdown.NodeKind.Image) { this.Image(c, style, size, url) }
+                else { this.Inlines(c, style, brush, size, url) }
+            }
+        }
+
+        undefined HardBreak(Markdown.Style style, Brush brush, defined int size) {
+            var start = this.text.Length
+            this.text.Append("\n")
+            var font = this.view.FontOf(style)
+            this.AddPiece("", start, 0, brush, undefined, font, this.view.SizeOf(this.root, style, size), this.view.LineHeight(this.root, style, size), "", style)
+            this.BreakRow()
+        }
+
+        // Text broken into words (each with the spaces after it); a word that does not fit starts a new row, one wider than the row is cut.
+        undefined Words(string s, Markdown.Style style, Brush brush, defined int size, string url) {
+            var font = this.view.FontOf(style)
+            var px = this.view.SizeOf(this.root, style, size)
+            var h = this.view.LineHeight(this.root, style, size)
+            var fake = style.HasFlag(Markdown.Style.Bold) && !this.view.HasBold(style)
+            var drawStyle = style
+            if (fake) { drawStyle = style | Markdown.Style.FakeBold }
+            Brush back = undefined
+            if (style.HasFlag(Markdown.Style.Code)) { back = this.view.st.codeBack }
+            var n = s.Length
+            var i = 0
+            while (i < n) {
+                var j = i
+                while (j < n && s[j] != ' ') { j = j + 1 }
+                while (j < n && s[j] == ' ') { j = j + 1 }
+                var wd = s.Substring(i, j - i)
+                var start = this.text.Length
+                this.text.Append(wd)
+                var w = this.view.TextWidth(this.root, wd, font, px)
+                if (fake) { w = w + 1 }
+                // a space at the start of a row takes no room
+                if (this.curX == this.flowX0 && wd.Trim() == "") { w = 0 }
+                if (this.curX + w > this.flowX1 && this.curX > this.flowX0) {
+                    var bare = this.view.TextWidth(this.root, wd.TrimEnd(), font, px)
+                    if (this.curX + bare > this.flowX1) { this.BreakRow() }
+                }
+                if (this.curX == this.flowX0 && w > this.flowX1 - this.flowX0 && wd.Length > 1) {
+                    this.LongWord(wd, start, font, px, h, brush, back, url, drawStyle)
+                } else {
+                    this.AddPiece(wd, start, w, brush, back, font, px, h, url, drawStyle)
+                }
+                i = j
+            }
+        }
+
+        undefined LongWord(string wd, defined int start, string font, defined int px, defined int h, Brush brush, Brush back, string url, Markdown.Style style) {
+            var i = 0
+            while (i < wd.Length) {
+                var fit = this.Fitting(wd, i, this.flowX1 - this.curX, font, px)
+                if (fit == 0) { fit = 1 }
+                var part = wd.Substring(i, fit)
+                this.AddPiece(part, start + i, this.view.TextWidth(this.root, part, font, px), brush, back, font, px, h, url, style)
+                i = i + fit
+                if (i < wd.Length) { this.BreakRow() }
+            }
+        }
+
+        undefined Image(Markdown.Node c, Markdown.Style style, defined int size, string url) {
+            var fb = this.view.ImageFor(c.Url)
+            var alt = c.PlainText()
+            if (fb == undefined) {
+                // the alternative text, in a frame
+                var label = alt
+                if (label == "") { label = c.Url }
+                var font = this.view.FontOf(Markdown.Style.Italic)
+                var px = this.view.SizeOf(this.root, Markdown.Style.None, size)
+                var w = UI.M.Min(this.view.TextWidth(this.root, label, font, px) + 8, this.flowX1 - this.flowX0)
+                if (this.curX + w > this.flowX1 && this.curX > this.flowX0) { this.BreakRow() }
+                var p = this.AddPiece(label, -1, w, this.view.st.quoteBrush, undefined, font, px, this.lineH + 4, url, Markdown.Style.Image | Markdown.Style.Marker)
+                p.url = url
+                return
+            }
+            var iw = fb.Width()
+            var ih = fb.Height()
+            var room = this.flowX1 - this.flowX0
+            if (iw > room && iw > 0) {
+                ih = ih * room / iw
+                iw = room
+            }
+            if (this.curX + iw > this.flowX1 && this.curX > this.flowX0) { this.BreakRow() }
+            var img = this.AddPiece("", -1, iw, undefined, undefined, "", 0, UI.M.Max(1, ih), url, Markdown.Style.Image)
+            img.image = fb
+        }
+
+        // ---- tables ----
+
+        defined int Table(Markdown.Node n, defined int x0, defined int x1, defined int y) {
+            var st = this.view.st
+            var cols = 0
+            foreach (row in n.Children) { cols = UI.M.Max(cols, row.Children.Count) }
+            if (cols == 0) { return y }
+            var pad = 6
+            // the natural width of every column (its widest cell in one row), then shrunk to the room
+            var widths = new List<int>()
+            for (var c = 0; c < cols; c = c + 1) { widths.Add(2 * pad + 8) }
+            foreach (row in n.Children) {
+                for (var c2 = 0; c2 < row.Children.Count; c2 = c2 + 1) {
+                    var style = Markdown.Style.None
+                    if (row.Header) { style = Markdown.Style.Bold }
+                    var w = this.view.TextWidth(this.root, row.Children[c2].PlainText(), this.view.FontOf(style), this.view.SizeOf(this.root, style, 0)) + 2 * pad + 2
+                    if (w > widths[c2]) { widths[c2] = w }
+                }
+            }
+            var total = 0
+            foreach (w in widths) { total = total + w }
+            var room = x1 - x0
+            if (total > room) {
+                var minimum = UI.M.Max(24, room / (cols * 3))
+                var spare = 0
+                for (var c3 = 0; c3 < cols; c3 = c3 + 1) { if (widths[c3] > minimum) { spare = spare + widths[c3] - minimum } }
+                var cut = total - room
+                for (var c4 = 0; c4 < cols; c4 = c4 + 1) {
+                    if (widths[c4] > minimum && spare > 0) { widths[c4] = widths[c4] - (widths[c4] - minimum) * cut / spare }
+                }
+            }
+            total = 0
+            foreach (w2 in widths) { total = total + w2 }
+            var at = y
+            for (var r = 0; r < n.Children.Count; r = r + 1) {
+                var row = n.Children[r]
+                var top = at
+                var bottom = top + this.lineH + 2 * pad
+                var backIndex = this.box.decos.Count
+                if (row.Header) { this.Fill(x0, top, total, 1, st.tableHead) }
+                else if (r % 2 == 0) { this.Fill(x0, top, total, 1, st.tableStripe) }
+                var cx = x0
+                for (var c5 = 0; c5 < cols; c5 = c5 + 1) {
+                    var cw = widths[c5]
+                    if (c5 < row.Children.Count) {
+                        var cell = row.Children[c5]
+                        var style = Markdown.Style.None
+                        if (row.Header) { style = Markdown.Style.Bold }
+                        var firstRow = this.box.rowY.Count
+                        var cellBottom = this.Flow(cell, cx + pad, cx + cw - pad, top + pad, style, this.textBrush, 0)
+                        this.AlignRows(firstRow, cell.Alignment)
+                        if (cellBottom + pad > bottom) { bottom = cellBottom + pad }
+                    }
+                    if (c5 + 1 < cols) { this.text.Append("\t") }
+                    cx = cx + cw
+                }
+                this.text.Append("\n")
+                if (row.Header || r % 2 == 0) { this.box.decos[backIndex].h = bottom - top }
+                // the lines of the grid
+                var gx = x0
+                for (var c6 = 0; c6 < cols; c6 = c6 + 1) {
+                    var frame = new Markdown.Deco()
+                    frame.kind = Markdown.DecoKind.Frame
+                    frame.x = gx
+                    frame.y = top
+                    frame.w = widths[c6] + 1
+                    frame.h = bottom - top + 1
+                    frame.pen = st.gridPen
+                    this.box.decos.Add(take frame)
+                    gx = gx + widths[c6]
+                }
+                at = bottom
+            }
+            return at + 1 + this.Gap()
+        }
+
+        // The rows of a cell from `first` on moved to the middle or the right of their area.
+        undefined AlignRows(defined int first, Markdown.Align align) {
+            if (align != Markdown.Align.Center && align != Markdown.Align.Right) { return }
+            for (var r = first; r < this.box.rowY.Count; r = r + 1) {
+                var a = this.box.rowFirst[r]
+                var b = this.box.RowEnd(r)
+                if (b <= a) { continue }
+                var last = this.box.pieces[b - 1]
+                var used = last.x + last.w - this.box.rowX0[r]
+                var free = this.box.rowX1[r] - this.box.rowX0[r] - used
+                if (free <= 0) { continue }
+                var shift = free
+                if (align == Markdown.Align.Center) { shift = free / 2 }
+                for (var i = a; i < b; i = i + 1) { this.box.pieces[i].x = this.box.pieces[i].x + shift }
+            }
+        }
+    }
+}

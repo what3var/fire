@@ -1,0 +1,231 @@
+// The view in a root without a window: the events go in by Dispatch ([8, button, x, y] / [11, ...] / [9, x, y] the mouse, [24, key, scancode, mod,
+// repeated] a key, [12, dx, dy, x, y] the wheel), the pictures of the root are compared with the PNGs in testing/images (FIRE_UPDATE_IMAGES=1 writes
+// them anew; a missing one is written, a different one is written next to it as <name>.actual.png and fails). Run from the repository or the package.
+#import "testing"
+#import "filesystem"
+
+class MdView {
+    // A root with the look fixed (light, the console font, no glass) and a view that fills it.
+    static UI.Root Root(Framebuffer fb, bool dark = false) {
+        var ui = new UI.Root(fb, systemScale: false)
+        ui.Dark = dark
+        ui.theme.font = ""
+        ui.theme.glass = false
+        ui.theme.transparency = false
+        return ui
+    }
+
+    static string Sample() {
+        return "# Markdown in fire\n\n" +
+            "A paragraph with *emphasis*, **strong** text, `code`, ~~gone~~ and a [link](https://example.org). It is long enough to wrap " +
+            "at the edge of the view.\n\n" +
+            "## Lists\n\n" +
+            "- one\n- two\n  - nested\n- [x] done\n- [ ] open\n\n" +
+            "1. first\n2. second\n\n" +
+            "> A quote with **bold** words.\n\n" +
+            "```fire\n// a counter\nvar n = 0\nprint(\"n = \" + n)\n```\n\n" +
+            "| Name | Size | Note |\n|:-----|-----:|:----:|\n| a | 1 | x |\n| bb | 22 | yy |\n\n" +
+            "---\n\nThe end.\n"
+    }
+
+    static undefined Click(UI.Root ui, defined int x, defined int y) {
+        ui.Dispatch([8, 1, x, y])
+        ui.Dispatch([11, 1, x, y])
+    }
+
+    static string Folder() {
+        var candidates = ["packages/markdown/testing/images", "testing/images", "markdown/testing/images", "../testing/images"]
+        foreach (c in candidates) { if (IO.Directory.Exists(c)) { return c } }
+        IO.Directory.CreateDirectory("testing/images")
+        return "testing/images"
+    }
+
+    static undefined Picture(UI.Root ui, string name) {
+        ui.Update()
+        var path = MdView.Folder() + "/" + name
+        any update = Environment.Get("FIRE_UPDATE_IMAGES")
+        if (update == "1" || !IO.File.Exists(path)) {
+            IO.File.WriteAllBytes(path, ui.framebuffer.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var expected = Framebuffer.FromFile(path)
+        byte want[] = expected.ReadBytes()
+        byte got[] = ui.framebuffer.ReadBytes()
+        if (want.Compare(got) == 0) { return }
+        var differ = 0
+        if (want.length == got.length) {
+            for (var i = 0; i + 3 < want.length; i = i + 4) {
+                if (want[i] != got[i] || want[i + 1] != got[i + 1] || want[i + 2] != got[i + 2]) { differ = differ + 1 }
+            }
+        }
+        IO.File.WriteAllBytes(path + ".actual.png", ui.framebuffer.ToPng())
+        Testing.Assert.Fail("the picture " + name + " differs (" + differ + " pixels; " + path + ".actual.png)")
+    }
+
+    // A long document: `n` sections with a heading, a paragraph and a list.
+    static string Long(defined int n) {
+        var sb = new StringBuilder()
+        for (var i = 0; i < n; i = i + 1) {
+            sb.Append("## Section " + i + "\n\nSome text of section " + i + " that is a little longer than one line of the view, so that it wraps once at least.\n\n")
+            sb.Append("- item a of " + i + "\n- item b of " + i + "\n\n")
+        }
+        return sb.ToString()
+    }
+}
+
+class ViewTests {
+    [Test]
+    undefined Sample() {
+        var fb = new Framebuffer(640, 720)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(MdView.Sample(), 0, 0, 640, 720)
+        ui.Add(view)
+        MdView.Picture(ui, "sample.png")
+    }
+
+    [Test]
+    undefined Dark() {
+        var fb = new Framebuffer(640, 400)
+        var ui = MdView.Root(fb, true)
+        var view = new Markdown.MarkdownView(MdView.Sample(), 0, 0, 640, 400)
+        ui.Add(view)
+        MdView.Picture(ui, "dark.png")
+    }
+
+    // Only the blocks around the view are laid out; scrolling to the end lays out what comes into view, and the place of the top block stays.
+    [Test]
+    undefined Virtual() {
+        var fb = new Framebuffer(480, 320)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(MdView.Long(400), 0, 0, 480, 320)
+        ui.Add(view)
+        ui.Update()
+        var laid = 0
+        foreach (b in view.st.boxes) { if (b.laid) { laid = laid + 1 } }
+        Testing.Assert.IsTrue(laid > 3, "laid " + laid)
+        Testing.Assert.IsTrue(laid < 40, "laid " + laid)
+        Testing.Assert.AreEqual(1200, view.st.boxes.Count)
+        // to the end
+        ui.SetFocus(view)
+        ui.Dispatch([24, UI.Keys.End(), 0, 0, false])
+        ui.Update()
+        var last = view.st.boxes[view.st.boxes.Count - 1]
+        Testing.Assert.IsTrue(last.laid)
+        Testing.Assert.AreEqual(view.vbar.Max(), view.ScrollOffset)
+        MdView.Picture(ui, "end.png")
+        // to an anchor in the middle: its heading is at the top
+        Testing.Assert.IsTrue(view.ScrollToAnchor("#section-200"))
+        ui.Update()
+        var h = view.st.boxes[600]
+        Testing.Assert.AreEqual(h.y, view.ScrollOffset)
+        Testing.Assert.IsFalse(view.ScrollToAnchor("nothing-like-it"))
+    }
+
+    // Dragging selects; Ctrl+A selects everything; the text is what the blocks show.
+    [Test]
+    undefined Selection() {
+        var fb = new Framebuffer(640, 480)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView("# Title\n\nalpha beta gamma\n\n- one\n- two\n\n```\ncode line\n```\n", 0, 0, 640, 480)
+        ui.Add(view)
+        ui.Update()
+        Testing.Assert.AreEqual("Title\nalpha beta gamma\none\ntwo\ncode line\n", view.PlainText)
+        // from the start of "alpha" to the end of "beta"
+        var box = view.st.boxes[1]
+        var p = box.pieces[0]
+        var x0 = view.ax + 1 + view.Padding + p.x + 1
+        var y0 = view.ay + 1 + view.Padding + box.y + p.y + 4
+        var q = box.pieces[1]
+        var x1 = view.ax + 1 + view.Padding + q.x + view.TextWidth(ui, "beta", q.font, q.size)
+        ui.Dispatch([8, 1, x0, y0])
+        ui.Dispatch([9, x1, y0])
+        ui.Dispatch([11, 1, x1, y0])
+        Testing.Assert.AreEqual("alpha beta", view.SelectedText)
+        MdView.Picture(ui, "selection.png")
+        ui.Dispatch([24, UI.Keys.A(), 0, 64, false])
+        Testing.Assert.AreEqual(view.PlainText, view.SelectedText)
+        // a double click selects the word
+        MdView.Click(ui, x1 - 4, y0)
+        MdView.Click(ui, x1 - 4, y0)
+        Testing.Assert.AreEqual("beta", view.SelectedText)
+    }
+
+    // A click on a link calls OnLink with its address; without OnLink a link to an anchor scrolls there.
+    [Test]
+    undefined Links() {
+        var fb = new Framebuffer(480, 240)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView("See [the docs](docs/ui.md) or [below](#far-away).\n\n" + MdView.Long(20) + "## Far away\n\nhere\n", 0, 0, 480, 240)
+        ui.Add(view)
+        var got = new List<string>()
+        view.OnLink = func (string url) on got => { Add(url) }
+        ui.Update()
+        var box = view.st.boxes[0]
+        Markdown.Piece target = undefined
+        foreach (piece in box.pieces) { if (piece.url == "docs/ui.md" && target == undefined) { target = piece } }
+        Testing.Assert.IsTrue(target != undefined)
+        var x = view.ax + 1 + view.Padding + target.x + 2
+        var y = view.ay + 1 + view.Padding + box.y + target.y + 4
+        MdView.Click(ui, x, y)
+        Testing.Assert.AreEqual(1, got.Count)
+        Testing.Assert.AreEqual("docs/ui.md", got[0])
+        Testing.Assert.IsTrue(view.CursorAt(ui, x, y) == UI.Cursor.Hand)
+        // without a handler: the anchor
+        view.OnLink = undefined
+        Markdown.Piece below = undefined
+        foreach (piece2 in box.pieces) { if (piece2.url == "#far-away" && below == undefined) { below = piece2 } }
+        MdView.Click(ui, view.ax + 1 + view.Padding + below.x + 2, view.ay + 1 + view.Padding + box.y + below.y + 4)
+        ui.Update()
+        Testing.Assert.IsTrue(view.ScrollOffset > 0)
+        Testing.Assert.AreEqual(UI.M.Min(view.st.boxes[view.st.boxes.Count - 2].y, view.vbar.Max()), view.ScrollOffset)
+    }
+
+    // Images come from the loader (scaled down to the width); without one the alternative text stands in a frame.
+    [Test]
+    undefined Images() {
+        var fb = new Framebuffer(400, 300)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView("Before ![a square](square.png) after.\n\n![missing](nothing.png)\n\n![wide](wide.png)\n", 0, 0, 400, 300)
+        var asked = new List<string>()
+        view.ImageLoader = func (string url) on asked => {
+            Add(url)
+            if (url == "square.png") {
+                var sq = new Framebuffer(24, 24)
+                var r = new Renderer(sq)
+                r.FillRect(0, 0, 24, 24, new SolidBrush(UI.Color.Rgb(200, 40, 40)))
+                return sq
+            }
+            if (url == "wide.png") {
+                var wide = new Framebuffer(1000, 40)
+                var r2 = new Renderer(wide)
+                r2.FillRect(0, 0, 1000, 40, new SolidBrush(UI.Color.Rgb(40, 120, 200)))
+                return wide
+            }
+            return undefined
+        }
+        ui.Add(view)
+        MdView.Picture(ui, "images.png")
+        Testing.Assert.AreEqual(3, asked.Count)
+        ui.Invalidate()
+        ui.Update()
+        Testing.Assert.AreEqual(3, asked.Count)
+    }
+
+    // The wheel scrolls, and a new text starts from the top again.
+    [Test]
+    undefined Scrolling() {
+        var fb = new Framebuffer(400, 200)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(MdView.Long(10), 0, 0, 400, 200)
+        ui.Add(view)
+        ui.Update()
+        ui.Dispatch([12, 0, -1, 100, 100])
+        ui.Update()
+        Testing.Assert.IsTrue(view.ScrollOffset > 0)
+        view.Text = "# New\n"
+        ui.Update()
+        Testing.Assert.AreEqual(0, view.ScrollOffset)
+        Testing.Assert.AreEqual(1, view.Document.Count)
+    }
+}
