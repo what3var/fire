@@ -16,6 +16,10 @@ contains "\"builtin\": \"model\""
 forge plan --json $ROOT/src/fire.Project/Samples/Language/HelloWorld/HelloWorld.fireproj
 contains "/src/fire.Project/Samples/Language/HelloWorld/main.fire\""
 lacks "\"path\": \"HelloWorld.fireproj\""
+# jedes Sample hat einen Plan ohne Fehler (jedes ein Programm mit Startprojekt)
+sh n=0; for f in "$ROOT"/src/fire.Project/Samples/*/*/*.fireproj; do "$FORGE" plan --json "$f" > "$OUT/sample.json" || { echo "no plan: $f"; exit 1; }; grep -q '"errors": \[\]' "$OUT/sample.json" || { echo "errors: $f"; exit 1; }; n=$((n+1)); done; echo "$n samples"
+contains " samples"
+lacks "no plan"
 # ein Sample mit Markup: die Quelle nennt ihren Generator
 forge plan --json "$ROOT/src/fire.Project/Samples/Graphics and UI/FxmlBinding/FxmlBinding.fireproj" --relative
 contains "\"generator\": \"fxml\""

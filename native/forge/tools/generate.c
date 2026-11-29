@@ -18,6 +18,7 @@
  * (FIRE_GENERATOR_TIMEOUT, 60 s), and on Linux a network namespace of its own when the kernel allows one (unshare without privileges). */
 
 #ifdef _WIN32
+#define gxPid() ((long)GetCurrentProcessId())
 static CRITICAL_SECTION gxMu;
 static void gxMuInit(void) { InitializeCriticalSection(&gxMu); }
 static void gxLock(void) { EnterCriticalSection(&gxMu); }
@@ -25,6 +26,7 @@ static void gxUnlock(void) { LeaveCriticalSection(&gxMu); }
 #else
 #include <sys/resource.h>
 #include <signal.h>
+#define gxPid() ((long)getpid())
 #if defined(__linux__)
 #include <sys/prctl.h>
 #include <sys/syscall.h>
@@ -540,7 +542,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
     r->code = -1;
     if (pipe(outPipe) != 0) return;
     if (pipe(errPipe) != 0) { close(outPipe[0]); close(outPipe[1]); return; }
-    snprintf(endWith, sizeof endWith, "FIRE_END_WITH_PARENT=%ld", (long)getpid());
+    snprintf(endWith, sizeof endWith, "FIRE_END_WITH_PARENT=%ld", gxPid());
     argv[0] = (char*)exe; argv[1] = (char*)"--sandbox"; argv[2] = (char*)program; argv[3] = NULL;
     envp[0] = endWith; envp[1] = (char*)"FIRE_GENERATOR=1"; envp[2] = NULL;
     pid = fork();
@@ -777,10 +779,10 @@ static void gxExecute(FcCtx* c, const GxDecl* d, const char* path, const uint8_t
         fcBufFree(&log);
         if (!vm) { gxAddDiag(c, r, "error", 0, 0, fcFmt(c, "the VM for the generator %s is not there: %s", d->className, vmError ? vmError : "?")); return; }
         fcShaInit(&h);
-        { const char* seed = fcFmt(c, "%s %ld %d %lld", p->key, (long)getpid(), gxRuns, (long long)time(NULL)); fcShaUpdate(&h, (const uint8_t*)seed, strlen(seed)); }
+        { const char* seed = fcFmt(c, "%s %ld %d %lld", p->key, gxPid(), gxRuns, (long long)time(NULL)); fcShaUpdate(&h, (const uint8_t*)seed, strlen(seed)); }
         mark = fcFmt(c, "@@gx%.20s", fcShaHex(c, &h));
         bytes = gxPatched(p, gxRequest(c, d, mark, full), input, n, &len);
-        run = nbCombine(c, nbCombine(c, gxCacheRoot(c), "run"), fcFmt(c, "%ld-%d", (long)getpid(), ++gxRuns));
+        run = nbCombine(c, nbCombine(c, gxCacheRoot(c), "run"), fcFmt(c, "%ld-%d", gxPid(), ++gxRuns));
         nbMkdirs(c, run);
         nbWriteBytes(c, nbCombine(c, run, "program.fbc"), bytes, len);
         free(bytes);
