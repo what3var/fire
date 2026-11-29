@@ -51,7 +51,7 @@ namespace UI {
         defined int Version = 0
         // Called after every edit with (first line, lines it replaced, lines that took their place): the lines before `first` are as before, those after the
         // replaced ones moved by added - removed. SetText reports (0, old line count, new line count).
-        lambda OnLines
+        lambda<int, int, int> OnLines
 
         // the most lines a block gets when it is built (it may grow to twice that by edits before it is split)
         static defined int BlockLines() { return 512 }
@@ -580,7 +580,7 @@ namespace UI {
         }
         // The widest of the known widths, and the first line from `from` whose width is not known (-1: all are).
         defined int MaxWidth() {
-            var most = 0
+            defined int most = 0
             for (var b = 0; b < this.blocks.Count; b = b + 1) {
                 UI.TextLines block = this.blocks[b]
                 var w = block.width
@@ -591,7 +591,7 @@ namespace UI {
         // Every width that is not known becomes the length of its line times `cell` (a font whose characters are all as wide, a text without tabs);
         // gives the widest of all.
         defined int MeasureByLength(defined int cell) {
-            var most = 0
+            defined int most = 0
             for (var b = 0; b < this.blocks.Count; b = b + 1) {
                 UI.TextLines block = this.blocks[b]
                 var w = block.width
@@ -621,6 +621,25 @@ namespace UI {
                 var w = block.width
                 while (j < block.n) {
                     if (w[j] < 0) { return this.bLine[b] + j }
+                    j = j + 1
+                }
+                b = b + 1
+                j = 0
+            }
+            return -1
+        }
+
+        // The first line from `from` whose state is not known (-1: all are).
+        defined int FirstUnknownState(defined int from) {
+            if (from < 0) { from = 0 }
+            if (from >= this.lineCount) { return -1 }
+            var b = this.BlockOfLine(from)
+            var j = from - this.bLine[b]
+            while (b < this.blocks.Count) {
+                UI.TextLines block = this.blocks[b]
+                var st = block.state
+                while (j < block.n) {
+                    if (st[j] < 0) { return this.bLine[b] + j }
                     j = j + 1
                 }
                 b = b + 1

@@ -1,0 +1,192 @@
+#import "regex"
+
+namespace UI.Code {
+    // What to look for: the text (or a pattern of the `regex` package), with or without regard to case, whole words only.
+    class SearchQuery {
+        string Text = ""
+        bool MatchCase = false
+        bool WholeWord = false
+        bool UseRegex = false
+        construct(string text = "", bool matchCase = false, bool wholeWord = false, bool useRegex = false) {
+            this.Text = text
+            this.MatchCase = matchCase
+            this.WholeWord = wholeWord
+            this.UseRegex = useRegex
+        }
+    }
+
+    // The places of a query in a buffer (pairs of start and length, in order) and the replacement of one place - plain or with the groups of a pattern
+    // ($0/$& the match, $1 ... $99, ${name}, $$). A pattern that cannot be read is an error (`Error`), not an exception.
+    class Search {
+        List<int> starts
+        List<int> lengths
+        // the groups of each match of a pattern (for the replacement): the regex and the text it ran over
+        Regex regex
+        string Error = ""
+
+        construct() {
+            this.starts = new List<int>()
+            this.lengths = new List<int>()
+        }
+
+        defined int Count { get { return this.starts.Count } }
+        defined int Start(defined int i) { return this.starts[i] }
+        defined int Length(defined int i) { return this.lengths[i] }
+
+        static bool IsWordChar(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 0xC0 }
+
+        // Finds every place (at most `limit`).
+        undefined Run(UI.TextBuffer buffer, UI.Code.SearchQuery query, defined int limit = 100000) {
+            this.starts.Clear()
+            this.lengths.Clear()
+            this.Error = ""
+            if (query == undefined || query.Text == "") { return }
+            if (query.UseRegex) {
+                var options = Regex.Multiline
+                if (!query.MatchCase) { options = options | Regex.IgnoreCase }
+                try {
+                    var re = new Regex(query.Text, options)
+                    var previous = this.regex
+                    this.regex = take re
+                    delete previous
+                } catch (RegexException e) {
+                    this.Error = e.message
+                    return
+                }
+                var text = buffer.Text()
+                var at = 0
+                while (at <= text.Length && this.starts.Count < limit) {
+                    var m = this.regex.Match(text, at)
+                    if (!m.Success) { break }
+                    if (m.Length == 0) {
+                        // an empty match is no place to show; the search goes on one character further
+                        at = m.Index + 1
+                        continue
+                    }
+                    if (!query.WholeWord || UI.Code.Search.Whole(buffer, m.Index, m.Length)) {
+                        this.starts.Add(m.Index)
+                        this.lengths.Add(m.Length)
+                    }
+                    at = m.Index + m.Length
+                }
+                return
+            }
+            var needle = query.Text
+            var n = needle.Length
+            if (query.MatchCase) {
+                var p = buffer.IndexOf(needle, 0)
+                while (p >= 0 && this.starts.Count < limit) {
+                    if (!query.WholeWord || UI.Code.Search.Whole(buffer, p, n)) {
+                        this.starts.Add(p)
+                        this.lengths.Add(n)
+                        p = buffer.IndexOf(needle, p + n)
+                    } else { p = buffer.IndexOf(needle, p + 1) }
+                }
+                return
+            }
+            // without regard to case: in the text in lower case (the same length)
+            var lower = buffer.Text().ToLower()
+            var low = needle.ToLower()
+            any q = lower.IndexOf(low)
+            while (q >= 0 && this.starts.Count < limit) {
+                if (!query.WholeWord || UI.Code.Search.Whole(buffer, q, n)) {
+                    this.starts.Add(q)
+                    this.lengths.Add(n)
+                    q = lower.IndexOf(low, q + n)
+                } else { q = lower.IndexOf(low, q + 1) }
+            }
+        }
+
+        // Is [start, start + length) a whole word (no letter or digit right before or after it)?
+        static bool Whole(UI.TextBuffer buffer, defined int start, defined int length) {
+            if (start > 0 && UI.Code.Search.IsWordChar(buffer.CodeAt(start - 1))) { return false }
+            var end = start + length
+            if (end < buffer.length && UI.Code.Search.IsWordChar(buffer.CodeAt(end))) { return false }
+            return true
+        }
+
+        // The first place at or after `offset` (wrapping around to the start; -1: none), and the last place before it (wrapping around to the end).
+        defined int Next(defined int offset) {
+            if (this.starts.Count == 0) { return -1 }
+            for (var i = 0; i < this.starts.Count; i = i + 1) {
+                if (this.starts[i] >= offset) { return i }
+            }
+            return 0
+        }
+        defined int Previous(defined int offset) {
+            if (this.starts.Count == 0) { return -1 }
+            for (var i = this.starts.Count - 1; i >= 0; i = i - 1) {
+                if (this.starts[i] < offset) { return i }
+            }
+            return this.starts.Count - 1
+        }
+        // The place that starts at `offset` exactly (-1: none).
+        defined int IndexAt(defined int offset) {
+            for (var i = 0; i < this.starts.Count; i = i + 1) {
+                if (this.starts[i] == offset) { return i }
+            }
+            return -1
+        }
+
+        // What place i is replaced by: the replacement as it is, or for a pattern with its groups put in.
+        string Replacement(UI.TextBuffer buffer, defined int i, UI.Code.SearchQuery query, string replacement) {
+            if (!query.UseRegex || this.regex == undefined || replacement.IndexOf("$") < 0) { return replacement }
+            var text = buffer.Text()
+            var m = this.regex.Match(text, this.starts[i])
+            if (!m.Success || m.Index != this.starts[i]) { return replacement }
+            return UI.Code.Search.Expand(m, replacement)
+        }
+
+        // The replacement with the groups of the match: $0 or $& the match, $1 ... $99 a group, ${name} or ${1}, $$ a $.
+        static string Expand(any m, string replacement) {
+            var sb = new StringBuilder()
+            var n = replacement.Length
+            var i = 0
+            while (i < n) {
+                var c = replacement.CharAt(i).ToInt()
+                if (c != 36 || i + 1 >= n) {
+                    sb.Append(replacement.CharAt(i))
+                    i = i + 1
+                    continue
+                }
+                var d = replacement.CharAt(i + 1).ToInt()
+                if (d == 36) {
+                    sb.Append("$")
+                    i = i + 2
+                } else if (d == 38) {
+                    sb.Append(m.Value)
+                    i = i + 2
+                } else if (d >= 48 && d <= 57) {
+                    var number = d - 48
+                    var j = i + 2
+                    if (j < n && replacement.CharAt(j).ToInt() >= 48 && replacement.CharAt(j).ToInt() <= 57 && number * 10 + replacement.CharAt(j).ToInt() - 48 < m.GroupCount) {
+                        number = number * 10 + replacement.CharAt(j).ToInt() - 48
+                        j = j + 1
+                    }
+                    if (number < m.GroupCount) { sb.Append(m.Group(number)) }
+                    else { sb.Append(replacement.Substring(i, j - i)) }
+                    i = j
+                } else if (d == 123) {
+                    any close = replacement.IndexOf("}", i + 2)
+                    if (close < 0) {
+                        sb.Append("$")
+                        i = i + 1
+                    } else {
+                        var name = replacement.Substring(i + 2, close - i - 2)
+                        var digits = name != ""
+                        for (var k = 0; k < name.Length; k = k + 1) {
+                            var e = name.CharAt(k).ToInt()
+                            if (e < 48 || e > 57) { digits = false }
+                        }
+                        if (digits) { sb.Append(m.Group(UI.M.ToInt(name))) } else { sb.Append(m.Group(name)) }
+                        i = close + 1
+                    }
+                } else {
+                    sb.Append("$")
+                    i = i + 1
+                }
+            }
+            return sb.ToString()
+        }
+    }
+}

@@ -451,6 +451,10 @@ namespace UI {
         undefined MouseMove(Root root, defined int px, defined int py) { }
         undefined KeyDown(Root root, defined int key, defined int mod) { }
         undefined TextInput(Root root, string text) { }
+        // The composition of an input method (IME) for the element with the focus: `text` is what is being composed ("" when it ended - the finished text
+        // comes as TextInput), `cursor` the position in it, `length` the part that is marked. An element that shows it tells the window where its caret is
+        // (Root.SetTextInputArea), so that the input method shows its candidates there.
+        undefined TextEditing(Root root, string text, defined int cursor, defined int length) { }
 
         // Does the element want this arrow/navigation key itself (for example a text field Left/Right, a list Up/Down)? Otherwise the root uses it to move the focus to the next element in the direction
         // (keyboard, joystick operation). A list releases the key at its edge so that you can get out of it.
