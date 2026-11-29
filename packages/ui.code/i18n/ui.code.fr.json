@@ -1,0 +1,18 @@
+{
+  "find.hint": "Rechercher",
+  "find.matchCase": "Respecter la casse (Alt+C)",
+  "find.wholeWord": "Mot entier (Alt+W)",
+  "find.regex": "Expression régulière (Alt+R)",
+  "find.previous": "Précédent (Maj+Entrée)",
+  "find.next": "Suivant (Entrée)",
+  "find.close": "Fermer (Échap)",
+  "find.error": "Erreur",
+  "find.none": "Aucun résultat",
+  "find.position": "{current} sur {total}",
+  "find.found.one": "{count} trouvé",
+  "find.found.other": "{count} trouvés",
+  "replace.hint": "Remplacer",
+  "replace.one": "Remplacer",
+  "replace.all": "Tout",
+  "replace.allTip": "Tout remplacer (Ctrl+Alt+Entrée)"
+}

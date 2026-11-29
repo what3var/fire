@@ -523,6 +523,7 @@ class FindBarTests {
     // Ctrl+F opens the editor's own bar over its corner; typing finds and highlights, Enter goes on, the switches, Ctrl+H, replace, replace all, Escape.
     [Test]
     undefined FindAndReplaceInTheBar() {
+        I18n.Culture = "en"
         var fb = new Framebuffer(640, 360)
         var ui = View.Root(fb)
         var e = new UI.Code.CodeEditor(View.Sample(), 0, 0, 640, 360)

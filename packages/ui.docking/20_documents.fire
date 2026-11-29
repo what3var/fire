@@ -510,10 +510,10 @@ namespace UI.Docking {
         // The context menu of the tabs: the tab under the pointer into a new group or into the next one, close it.
         undefined MakeMenu(UI.Docking.DocumentGroup g) {
             var holder = new UI.MenuItem("")
-            holder.Add(new UI.MenuItem("New group", func () on this => { this.MenuNewGroup() }))
-            holder.Add(new UI.MenuItem("Move to the next group", func () on this => { this.MenuNextGroup() }))
+            holder.Add(UI.Docking.Texts.Row("tabs.newGroup", func () on this => { this.MenuNewGroup() }))
+            holder.Add(UI.Docking.Texts.Row("tabs.nextGroup", func () on this => { this.MenuNextGroup() }))
             holder.Add(UI.MenuItem.Separator())
-            holder.Add(new UI.MenuItem("Close", func () on this => { this.MenuClose() }))
+            holder.Add(UI.Docking.Texts.Row("tabs.close", func () on this => { this.MenuClose() }))
             g.SetContextMenu(holder)
         }
 

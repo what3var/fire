@@ -1,0 +1,56 @@
+// The texts of ui.docking through i18n: the menu of the tabs of the documents (bound, it follows a change of the culture) and the menu of the caption of a pane.
+#import "testing"
+
+class DockTextTests {
+    static string Headers(List rows) {
+        var sb = new StringBuilder()
+        foreach (row in rows) {
+            if (row.separator) { continue }
+            if (sb.Length > 0) { sb.Append("|") }
+            sb.Append(row.Header)
+        }
+        return sb.ToString()
+    }
+
+    [Test]
+    undefined TabMenuFollowsTheCulture() {
+        I18n.Culture = "en"
+        var area = new UI.Docking.DocumentArea()
+        var g = area.AddGroup()
+        Testing.Assert.AreEqual("New group|Move to the next group|Close", DockTextTests.Headers(g.contextMenu))
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual("Neue Gruppe|In die nächste Gruppe verschieben|Schließen", DockTextTests.Headers(g.contextMenu))
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual("Nuevo grupo|Mover al grupo siguiente|Cerrar", DockTextTests.Headers(g.contextMenu))
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined CaptionMenu() {
+        I18n.Culture = "fr"
+        var root = new UI.Root(new Framebuffer(640, 400), systemScale: false)
+        var dm = new UI.Docking.DockManager()
+        root.Add(dm)
+        var a = dm.Add(new UI.Docking.ToolWindow("A", new UI.Panel()), UI.Dock.Left)
+        root.Update()
+        var pane = a.Pane()
+        root.Dispatch([8, 3, pane.ax + 10, pane.ay + 4])
+        root.Dispatch([11, 3, pane.ax + 10, pane.ay + 4])
+        Testing.Assert.IsTrue(root.popups.Count > 0, "a menu")
+        any popup = root.popups[root.popups.Count - 1]
+        Testing.Assert.AreEqual("Détacher|Fermer", DockTextTests.Headers(popup.entries))
+        popup.entries[0].Activate()
+        Testing.Assert.IsTrue(a.isFloating)
+        root.CloseAllPopups()
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined TranslationsComplete() {
+        UI.Docking.Texts.Ensure()
+        foreach (c in ["de", "fr", "es"]) {
+            var missing = I18n.Untranslated("ui.docking", c)
+            Testing.Assert.AreEqual(0, missing.length, c + ": " + ", ".Join(missing))
+        }
+    }
+}

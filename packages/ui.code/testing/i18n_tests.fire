@@ -1,0 +1,60 @@
+// The texts of ui.code through i18n: the find bar and the edit menu of the editor in the culture, and after it changes.
+#import "testing"
+
+class CodeTextTests {
+    [Test]
+    undefined FindBarFollowsTheCulture() {
+        I18n.Culture = "de"
+        var ui = new UI.Root(new Framebuffer(640, 360), systemScale: false)
+        var e = new UI.Code.CodeEditor("a count\nthe count\ncount", 0, 0, 640, 360)
+        ui.Add(e)
+        var bar = new UI.Code.FindBar(e)
+        ui.Add(bar)
+        Testing.Assert.AreEqual("Suchen", bar.findBox.Hint)
+        bar.findBox.SetText("count")
+        bar.Search()
+        Testing.Assert.AreEqual(3, e.MatchCount)
+        Testing.Assert.IsTrue(bar.CountText == "1 von 3" || bar.CountText == "3 Treffer", bar.CountText)
+        I18n.Culture = "fr"
+        Testing.Assert.AreEqual("Rechercher", bar.findBox.Hint)
+        Testing.Assert.AreEqual("Remplacer", bar.replaceBox.Hint)
+        // the count is written again (I18n.Subscribe)
+        Testing.Assert.IsTrue(bar.CountText == "1 sur 3" || bar.CountText == "3 trouvés", bar.CountText)
+        bar.findBox.SetText("nothing")
+        bar.Search()
+        Testing.Assert.AreEqual("Aucun résultat", bar.CountText)
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual("Sin resultados", bar.CountText)
+        I18n.Culture = "en"
+        Testing.Assert.AreEqual("No results", bar.CountText)
+    }
+
+    [Test]
+    undefined EditorMenu() {
+        I18n.Culture = "es"
+        var ui = new UI.Root(new Framebuffer(320, 200), systemScale: false)
+        var e = new UI.Code.CodeEditor("text", 0, 0, 320, 200)
+        ui.Add(e)
+        ui.Update()
+        ui.Dispatch([8, 3, 40, 40])
+        ui.Dispatch([11, 3, 40, 40])
+        any popup = ui.popups[ui.popups.Count - 1]
+        var sb = new StringBuilder()
+        foreach (row in popup.entries) {
+            if (row.separator) { continue }
+            if (sb.Length > 0) { sb.Append("|") }
+            sb.Append(row.Header)
+        }
+        Testing.Assert.AreEqual("Deshacer|Rehacer|Cortar|Copiar|Pegar|Seleccionar todo", sb.ToString())
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined TranslationsComplete() {
+        UI.Code.Texts.Ensure()
+        foreach (c in ["de", "fr", "es"]) {
+            var missing = I18n.Untranslated("ui.code", c)
+            Testing.Assert.AreEqual(0, missing.length, c + ": " + ", ".Join(missing))
+        }
+    }
+}

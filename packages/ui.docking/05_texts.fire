@@ -1,0 +1,31 @@
+#import "ui"
+#import "i18n"
+
+namespace UI.Docking {
+    // The texts of ui.docking (docs/i18n/README.md): the domain "ui.docking" of I18n, its resources in i18n/ui.docking.<culture>.json (embedded).
+    class Texts {
+        static bool added = false
+
+        static undefined Ensure() {
+            if (UI.Docking.Texts.added) { return }
+            UI.Docking.Texts.added = true
+            I18n.Add("ui.docking", "en", new Resource("i18n/ui.docking.en.json").Text())
+            I18n.Add("ui.docking", "de", new Resource("i18n/ui.docking.de.json").Text())
+            I18n.Add("ui.docking", "fr", new Resource("i18n/ui.docking.fr.json").Text())
+            I18n.Add("ui.docking", "es", new Resource("i18n/ui.docking.es.json").Text())
+        }
+
+        static string Get(string key) {
+            UI.Docking.Texts.Ensure()
+            return I18n.Text("ui.docking", key)
+        }
+
+        // A row of a menu whose header follows the culture (I18n.Bind).
+        static UI.MenuItem Row(string key, any onClick) {
+            UI.Docking.Texts.Ensure()
+            var row = new UI.MenuItem("", take onClick)
+            I18n.Bind(row, "Header", "ui.docking", key)
+            return row
+        }
+    }
+}

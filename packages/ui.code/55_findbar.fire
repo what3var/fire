@@ -18,28 +18,30 @@ namespace UI.Code {
         bool floating = false
         // after Escape or the close button
         lambda OnClose
+        // I18n.Subscribe: the count is written again in a new culture
+        defined int cultureHandler = 0
 
         construct(UI.Code.CodeEditor target = undefined) : base(0, 0, -1, -1, false, 4, 4) {
             this.Filled = true
             this.ShowBorder = true
             var top = new UI.StackPanel(0, 0, -1, -1, true, 4, 0)
             var find = new UI.TextBox("", 0, 0, 200, 24)
-            find.Hint = "Find"
+            UI.Code.Texts.Bind(find, "Hint", "find.hint")
             find.OnChange = func () on this => { this.Search() }
             this.findBox = find
             top.Add(find)
             var mc = new UI.CheckBox("Aa", 0, 0, false)
-            mc.ToolTip = "Match case (Alt+C)"
+            UI.Code.Texts.Bind(mc, "ToolTip", "find.matchCase")
             mc.OnChange = func () on this => { this.Search() }
             this.caseBox = mc
             top.Add(mc)
             var ww = new UI.CheckBox("W", 0, 0, false)
-            ww.ToolTip = "Whole word (Alt+W)"
+            UI.Code.Texts.Bind(ww, "ToolTip", "find.wholeWord")
             ww.OnChange = func () on this => { this.Search() }
             this.wordBox = ww
             top.Add(ww)
             var rx = new UI.CheckBox(".*", 0, 0, false)
-            rx.ToolTip = "Regular expression (Alt+R)"
+            UI.Code.Texts.Bind(rx, "ToolTip", "find.regex")
             rx.OnChange = func () on this => { this.Search() }
             this.regexBox = rx
             top.Add(rx)
@@ -49,35 +51,40 @@ namespace UI.Code {
             this.countLabel = count
             top.Add(count)
             var prev = new UI.Button("<", 0, 0, 26, 24)
-            prev.ToolTip = "Previous (Shift+Enter)"
+            UI.Code.Texts.Bind(prev, "ToolTip", "find.previous")
             prev.OnClick = func () on this => { this.Previous() }
             top.Add(prev)
             var next = new UI.Button(">", 0, 0, 26, 24)
-            next.ToolTip = "Next (Enter)"
+            UI.Code.Texts.Bind(next, "ToolTip", "find.next")
             next.OnClick = func () on this => { this.Next() }
             top.Add(next)
             var close = new UI.Button("x", 0, 0, 26, 24)
-            close.ToolTip = "Close (Escape)"
+            UI.Code.Texts.Bind(close, "ToolTip", "find.close")
             close.OnClick = func () on this => { this.Close() }
             top.Add(close)
             this.Add(top)
             var bottom = new UI.StackPanel(0, 0, -1, -1, true, 4, 0)
             var rbox = new UI.TextBox("", 0, 0, 200, 24)
-            rbox.Hint = "Replace"
+            UI.Code.Texts.Bind(rbox, "Hint", "replace.hint")
             this.replaceBox = rbox
             bottom.Add(rbox)
-            var one = new UI.Button("Replace", 0, 0, -1, 24)
+            var one = new UI.Button("", 0, 0, -1, 24)
+            UI.Code.Texts.Bind(one, "Text", "replace.one")
             one.OnClick = func () on this => { this.ReplaceOne() }
             bottom.Add(one)
-            var all = new UI.Button("All", 0, 0, -1, 24)
-            all.ToolTip = "Replace all (Ctrl+Alt+Enter)"
+            var all = new UI.Button("", 0, 0, -1, 24)
+            UI.Code.Texts.Bind(all, "Text", "replace.all")
+            UI.Code.Texts.Bind(all, "ToolTip", "replace.allTip")
             all.OnClick = func () on this => { this.ReplaceEvery() }
             bottom.Add(all)
             bottom.Visible = false
             this.replaceRow = bottom
             this.Add(bottom)
             if (target != undefined) { this.Target = target }
+            this.cultureHandler = I18n.Subscribe(func () on this => { this.ShowCount() })
         }
+
+        destruct() { I18n.Unsubscribe(this.cultureHandler) }
 
         override string StyleKey() { return "FindBar" }
         override defined int PopupRadius(UI.Root root) { return root.theme.radius }
@@ -145,10 +152,10 @@ namespace UI.Code {
             var label = ""
             if (t != undefined && this.findBox.Text != "") {
                 var n = t.MatchCount
-                if (t.SearchError != "") { label = "Error" }
-                else if (n == 0) { label = "No results" }
-                else if (t.CurrentMatch >= 0) { label = "" + (t.CurrentMatch + 1) + " of " + n }
-                else { label = "" + n + " found" }
+                if (t.SearchError != "") { label = UI.Code.Texts.Get("find.error") }
+                else if (n == 0) { label = UI.Code.Texts.Get("find.none") }
+                else if (t.CurrentMatch >= 0) { label = UI.Code.Texts.Format("find.position", "current", t.CurrentMatch + 1, "total", n) }
+                else { label = UI.Code.Texts.Plural("find.found", n) }
             }
             if (label != this.countLabel.Text) {
                 this.countLabel.Text = label

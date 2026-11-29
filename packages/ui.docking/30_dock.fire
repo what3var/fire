@@ -228,6 +228,26 @@ namespace UI.Docking {
             this.Invalidate()
         }
 
+        // A right click on the caption: Float (Dock when the pane floats) and Close, in the culture (docs/i18n/README.md).
+        override List BuiltInMenu(UI.Root root) {
+            var part = this.PartAt(root, root.mouseX, root.mouseY)
+            if (part != 1 && part != 3 && part != 4) { return undefined }
+            var holder = new UI.MenuItem("")
+            if (this.floating) { holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.dock"), func () on this => { this.ToggleFloat() })) }
+            else if (this.CanFloat()) { holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.float"), func () on this => { this.ToggleFloat() })) }
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.close"), func () on this => { this.CloseActive() }))
+            return this.KeepMenu(holder)
+        }
+
+        undefined ToggleFloat() {
+            if (this.manager != undefined) { this.manager.ToggleFloat(this) }
+        }
+
+        undefined CloseActive() {
+            var win = this.ActiveWindow()
+            if (win != undefined) { win.Close() }
+        }
+
         // Can the pane float (all its windows allow it)?
         bool CanFloat() {
             for (var i = 0; i < this.windows.Count; i = i + 1) {
@@ -1357,7 +1377,7 @@ namespace UI.Docking {
             hosted.x = x
             hosted.y = y
             hosted.pane = pane
-            string title = "Tool"
+            string title = UI.Docking.Texts.Get("window.tool")
             var active = pane.ActiveWindow()
             if (active != undefined) { title = active.title }
             hosted.framebuffer = new Framebuffer(w, h)

@@ -1,0 +1,40 @@
+#import "ui"
+#import "i18n"
+
+namespace UI.Code {
+    // The texts of ui.code (docs/i18n/README.md): the domain "ui.code" of I18n (the find bar), its resources in i18n/ui.code.<culture>.json (embedded);
+    // the edit menu of the editor comes from "ui".
+    class Texts {
+        static bool added = false
+
+        static undefined Ensure() {
+            if (UI.Code.Texts.added) { return }
+            UI.Code.Texts.added = true
+            I18n.Add("ui.code", "en", new Resource("i18n/ui.code.en.json").Text())
+            I18n.Add("ui.code", "de", new Resource("i18n/ui.code.de.json").Text())
+            I18n.Add("ui.code", "fr", new Resource("i18n/ui.code.fr.json").Text())
+            I18n.Add("ui.code", "es", new Resource("i18n/ui.code.es.json").Text())
+        }
+
+        static string Get(string key) {
+            UI.Code.Texts.Ensure()
+            return I18n.Text("ui.code", key)
+        }
+
+        static string Format(string key, string name1, any value1, string name2, any value2) {
+            UI.Code.Texts.Ensure()
+            return I18n.Format("ui.code", key, name1, value1, name2, value2)
+        }
+
+        static string Plural(string key, any count) {
+            UI.Code.Texts.Ensure()
+            return I18n.Plural("ui.code", key, count)
+        }
+
+        // A property of an element shows the text of a key, also after the culture changes (I18n.Bind).
+        static undefined Bind(any target, string property, string key) {
+            UI.Code.Texts.Ensure()
+            I18n.Bind(target, property, "ui.code", key)
+        }
+    }
+}
