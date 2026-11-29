@@ -407,8 +407,13 @@ die neuen Packages unter `packages/`. Größen in Zeilen fire (geschätzt, ohne 
 * Tests: `forge test packages/ui.code/ui.code.fireproj` (VM und nativ), dazu `packages/ui/testing/textarea_tests.fire`.
 
 **Offen:** IME mit echten Eingabemethoden (Windows IMM, ibus/fcitx, macOS) prüfen; Schriften mit verschieden breiten Zeichen sind unterstützt, aber nur
-mit der Konsolenschrift gemessen; die Rechteckauswahl zählt bei `WordWrap` x weiter vom Zeilenanfang; spark muss die Antwort `inactive` von serve noch
-an den Editor geben (bei jeder Analyse).
+mit der Konsolenschrift gemessen; spark-fire muss die Antwort `inactive` von serve noch an `SetInactiveRegions` geben (bei jeder Analyse; das C#-spark
+tut es, siehe unten).
+
+**Erledigt, dritter Teil** (29.11.2026): die **Rechteckauswahl mit `WordWrap`** geht nach Zeilen auf dem Schirm: Alt+Ziehen, Alt+Umschalt+Klick und
+Alt+Umschalt+Pfeile wandern von Teilzeile zu Teilzeile wie Auf/Ab, x zählt vom Anfang jeder Teilzeile - eine Zeile über drei Teilzeilen hat in jeder ein
+Stück des Rechtecks. Neu `SelectRows(row0, x0, row1, x1)`; `SelectColumn(line0, x0, line1, x1)` nimmt alle Teilzeilen der Zeilen. Test
+`WrapViewTests.RectangleInRows` mit Bild `wraprect.png` (VM und nativ, 35 Tests).
 
 **Stand Spur 4 (29.11.2026): erledigt** bis auf `spark.api` und das Markup-Modell. In forge-c: `forge plan --json` ([PLAN_JSON.md](spec/PLAN_JSON.md)),
 `forge templates`/`forge new` (die Vorlagen liegen jetzt in `templates/` des Repositorys, `package-dist` liefert sie als `Templates/` aus, das C#-spark
@@ -418,7 +423,17 @@ ein Generator, der hängt oder abstürzt, forge und serve nicht mitnimmt -, Erge
 mit Datei und Zeile der Eingabe; Build, `#include`, Ressourcen, serve), `forge generate`, in serve `checkProject` (alle Dateien eines Projekts in einer
 Anfrage) und `generate`. ember und forge lesen und prüfen `generators` und `spark` mit denselben Meldungen. Geprüft mit `forge conformance ide`
 (`tests/ide`, 7 Fälle). Offen: die Zeilen nach einem `#include` zählen die eingefügten mit (wie bei jedem `#include`); die Sandbox unter Windows ohne die
-Grenzen des Prozesses; das C#-spark benutzt `checkProject` und `forge templates` noch nicht (es hat seine eigenen Wege, auf denselben Dateien).
+Grenzen des Prozesses.
+
+**Das C#-spark benutzt die neuen Wege** (29.11.2026, vor dem Stillstand seiner Funktionen; [spark.md](tools/spark.md#live-errors)): die Fehlerliste der
+nicht offenen Dateien kommt aus **einem** `checkProject` je Projekt (ein Projekt einer Solution über die Solution; ohne die Fähigkeit wie bisher `diagnose`
+je Datei); die Diagnosen der Generatoren stehen mit Datei und Zeile der Eingabe in der Liste, ein Doppelklick öffnet die Eingabe an der Zeile (die
+Eingabe eines Package-Generators als Text, nicht als Skript); ein Generator, der an einer Quelle scheitert, ist in serve nur ein Problem des Plans
+(`lights.fsm: line 3: ...`) - spark macht daraus die Fehler dieser Datei und Zeile. Die grauen `#if`-Zweige kommen für die VM auf dieser Maschine aus
+`inactive` (mit jeder Prüfung), für eine andere Konfiguration (Ziel, Defines des Projekts) bleibt die eigene Regel, weil `inactive` keine Symbole
+annimmt. Die Dialoge für neue Dateien, Projekte und Solutions lesen `forge templates --json` und machen mit `forge new --json` (fire.Project, wenn forge
+fehlt). Geprüft mit `FIRE_TESTS_ONLY=editorchecks`, `serve`, `projects`. Offen in serve: eine Quelle, an der ihr Generator scheitert, fehlt in den
+`files` von `checkProject` (nur das Problem des Plans, ohne Zeile, die Datei nur mit Namen); `inactive` für andere Symbole (ein Parameter `symbols`).
 
 ### Phase F1 - Editor (Meilenstein **F-M1: man kann fire in spark-fire schreiben**)
 
