@@ -399,6 +399,32 @@ die neuen Packages unter `packages/`. Größen in Zeilen fire (geschätzt, ohne 
 Zusammen rund **45 000 Zeilen fire** (geschätzt; ein Drittel weniger als der C#-Bestand, weil forge den Plan, die Generatoren und das Markup-Modell
 liefert und Avalonia-Gerüst entfällt) plus die Arbeit in forge-c.
 
+**Stand Spur 2 (29.11.2026, Controls in `ui`/`ui.docking`):** umgesetzt, mit Tests ohne Fenster (`Dispatch`) und Referenzbildern
+(`packages/ui/testing`, `packages/ui.docking/testing`, `references/*.png`; VM und `--engine native` grün; Doku [ui/workbench.md](ui/workbench.md),
+[ui/docking.md](ui/docking.md#documents)):
+
+* `UI.TabControl` (Schließen-Knopf, Mittelklick, Punkt für ungespeichert, Umordnen per Ziehen, Überlaufmenü, Ctrl+Tab/Ctrl+Shift+Tab, Ctrl+PageUp/Down,
+  Ctrl+W/Ctrl+F4, Hooks `OnSelect`/`OnClosing`/`OnClosed`/`OnReorder`) und darauf `UI.Docking.DocumentArea` als Mittelbereich (`DockManager.Documents()`,
+  `Document` mit `Path`, `Find`, `DirtyDocuments`, `CloseAll`). Neu in `ui` dafür: `Element.PreviewKey` (Kurztasten der Elemente um den Fokus).
+* `UI.SplitPanel` (waagrecht/senkrecht, Ziehen, Mindestgrößen, `KeepRatio`, Doppelklick zurück auf `Ratio`).
+* `UI.PropertyGrid` (Kategorien zum Zuklappen, Editoren Text/Zahl/ganze Zahl/bool/Enum/Farbe, `AddCustom` und Hook `EditorFor`, mehrere Objekte mit
+  "(mixed)", `SetObject` über Reflection mit `[Category]`, `[Description]`, `[Browsable false]`, ziehbare Namensspalte).
+* `UI.DataGrid` (virtuelle Zeilen - 100 000 Zeilen, gezeichnet werden nur die sichtbaren -, Spaltenbreite ziehen, Sortieren nach Werten oder per Hook
+  `OnSort`, Bearbeiten an Ort und Stelle mit F2/Enter/Doppelklick, Escape, Tab, `OnCommit`/`OnCellEdited`, Häkchen für bool).
+* `UI.ProgressBar` (bestimmt mit Prozenttext, unbestimmt mit laufendem Stück).
+* Markup: `ToolTip` an jedem Element und `<ContextMenu>` in jedem Element (forge-c `markupschema.c`/`markupparser.c`/`serve_markup.c` und
+  `src/fire.UI.Markup` gleich; `libforge.c` neu erzeugt).
+* `UI.SparkTheme` (E5): die Farben des C#-spark (`EditorTheme.cs`, `App.axaml`, `MainWindow.axaml`) - spark hat nur dunkel, hell ist das helle `ui`
+  mit spark-Akzent -, Hintergrund `Backdrop.Acrylic`; `Root.BackdropShown()`, DockManager und Tab-Band lassen das Material durch.
+* Schwebende Werkzeugfenster als **echte Fenster** (`DockManager.SeparateWindows`, abschaltbar, Standard aus): eigene Wurzel je Fenster an `UI.Root.Attach`,
+  Aussehen übernommen, Andocken per Knopf/Doppelklick, Schließen versteckt die Werkzeuge; Elemente melden Änderungen an ihre jetzige Wurzel
+  (`Root.TouchedElement`), damit sie zwischen Wurzeln wandern können.
+
+Offen aus Spur 2: Dokumente in Gruppen nebeneinander; ein eigenes Fenster per Ziehen zurück auf die Führungen andocken (das Ziehen des Desktops meldet die
+Position nicht), DPI je Monitor; Ctrl+Tab in MRU-Reihenfolge; die neuen Controls im Markup (`TabControl`, `SplitPanel`, `PropertyGrid`, `DataGrid`,
+`ProgressBar`) und im Designer von spark; die Änderungen an `fire.UI.Markup` sind ohne .NET hier nicht übersetzt; beim Programmende eines Programms mit
+`UI.Root.Attach` meldet `windows` "No window manager with ID 1" (vorher schon so, unabhängig vom Docking).
+
 ### Parallel arbeiten
 
 Ohne Konflikte, weil die Ordner getrennt sind (jede Spur hat ihre Tests):

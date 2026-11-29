@@ -92,7 +92,24 @@ ui.Add(area)
 ui.Run()
 ```
 
-`ui.ShowMenu(items, x, y)` opens such a menu anywhere (it returns the `UI.MenuPopup`). Context menus are set in code for now.
+`ui.ShowMenu(items, x, y)` opens such a menu anywhere (it returns the `UI.MenuPopup`). `element.SetContextMenu(holder)` takes the rows of one `MenuItem`
+(its submenu) and keeps the holder - what the markup does:
+
+```xml
+<TextArea Name="area" Text="Right-click me" ToolTip="Notes">
+  <ContextMenu>
+    <MenuItem Header="Copy" OnClick="Copy"/>
+    <MenuItem Header="Paste" OnClick="Paste"/>
+    <MenuSeparator/>
+    <MenuItem Header="More">
+      <MenuItem Header="Select all" OnClick="SelectAll"/>
+    </MenuItem>
+  </ContextMenu>
+</TextArea>
+```
+
+`<ContextMenu>` may stand in any element of the interface (whatever it contains otherwise - a `Button` or a `TextArea` has no other children, a `Border` keeps
+its one child); it holds `MenuItem`s and `MenuSeparator`s as a `Menu` does.
 
 ## ToolBar
 
@@ -118,7 +135,7 @@ Menus, the list of a `ComboBox` and the suggestions of an `AutoSuggestBox` are s
 
 ## Tooltips
 
-Every element can have a short hint: `button.ToolTip = "Saves everything"` (in code; markup support is planned). When the pointer rests on the element
+Every element can have a short hint: `button.ToolTip = "Saves everything"`, in markup `<Button Text="Save" ToolTip="Saves everything"/>`. When the pointer rests on the element
 for `ui.toolTipDelay` milliseconds (500), the text appears below the pointer; a child without a tooltip shows its parent's. It takes no input and goes
 when the pointer moves to another element, a button is pressed, the wheel turns or a key is pressed. The time comes from `ui.clock` (see
 [double clicks](input.md#double-clicks)), else from the cycles.

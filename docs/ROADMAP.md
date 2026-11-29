@@ -821,7 +821,8 @@ Tests ohne Fenster über den seriellen Port bzw. die Konsole: DOSBox-X / dosemu2
 Oberflächen werden in erster Linie mit `.fxml` gebaut ([UI markup (.fxml)](ui/markup.md)). Einige Eigenschaften, die jedes `UI.Element` hat, kennt das Schema des
 Markups (`src/fire.UI.Markup/MarkupSchema.cs`, `Common`) noch nicht - sie gehen heute nur im Code-Behind:
 
-* **`ToolTip`** (Text; `Element.ToolTip`).
+* ~~**`ToolTip`** (Text; `Element.ToolTip`).~~ **Umgesetzt** (29.11.2026, F0 Spur 2): `ToolTip` in `Common` (forge-c und `fire.UI.Markup`), dazu
+  `<ContextMenu>` in jedem Element (`Element.SetContextMenu`, [Kontextmenüs](ui/menus.md#context-menus)). Offen: Properties-Fenster und Entwurfsansicht in spark.
 * **`Cursor`** (`UI.Cursor`: `Arrow`, `IBeam`, `Hand`, `SizeWE`, ...; `Element.Cursor`) - als Enum-Eigenschaft wie `HorizontalAlign`.
 * **Drag & Drop:** `AllowDrop` (bool) und die Ereignisse `OnDragStart(x, y)`, `OnDragOver(data, x, y)`, `OnDrop(data, x, y)`, `OnDragLeave()`,
   `OnDragDone(data, effect)` als Handler (mit Rückgabewert: `UI.DragData` bzw. `UI.DropEffect` - die Handler-Methoden des generierten Codes
