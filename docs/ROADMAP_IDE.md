@@ -469,3 +469,43 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
 | **E12** | Barrierefreiheit | (a) nicht vor dem Entfernen des C#-spark; (b) Voraussetzung dafür; (c) eigener Plan danach (UIA, AT-SPI, NSAccessibility für `ui`) | **(c)**, und vollständige Bedienung mit der Tastatur ab F1; der Benutzer sollte entscheiden, ob (b) gilt |
 | **E13** | Gemeinsame Natives der Erweiterungen | (a) eine Erweiterung mit eigenen C-Natives muss Art C sein; (b) erlaubt im Prozess | **(a)** empfohlen, (b) erlaubt mit Warnung im Manager |
 | **E14** | Ort und Name | `tools/spark/` (Projekt `spark.fireproj`, Erweiterungen `tools/spark/ext/*`), Packages `ui.code`, `markdown`, `ui.host`, `spark.api` | so, oder `spark.api` als Standard-Package unter `packages/` (dann können Dritte es mit `#import` finden) - **unter `packages/`** |
+
+## Entschieden (29.11.2026, mit dem Benutzer)
+
+* **E1** nativ, mit linkage `shared` (Plugins). **spark läuft nicht in der VM** - auch nicht als Rückfall; die VM bleibt für Programme, Vorschauen und Tests.
+* **E2** `forge serve` und die Befehlszeile bleiben eigene Prozesse - die Kapselung ist gewollt.
+* **E3** `ui.code` als allgemeines Package. Zusätzlich: das normale `UI.TextArea` bekommt den besseren Puffer (Piece Table, Zeilenindex), und das
+  **Textrendering von `ui` wird allgemein verbessert** (Hinting, Shaping/Kerning, Rückfallschriften, Subpixel/Gamma) - eine eigene Spur in F0.
+* **E4** Reihenfolge wie F3/F4. Neu: ein **Single-Document-Modus** - mit einer einzelnen Datei gestartet lädt spark nur das Nötigste an Leisten und
+  Panels (Editor, Ausgabe, Ausführen); sobald ein Projekt oder eine Solution geladen wird, kommt der Rest nach (F1).
+* **E5** gleiche Anordnung und Tasten; Menüs und Symbolleisten werden vielleicht neu gegliedert (der Benutzer legt das noch fest). Die **Designfarben
+  von spark werden übernommen**; der Hintergrund ist **Acryl** (Material `Backdrop.Acrylic` von `ui`), nicht die alte Hintergrundfarbe.
+* **E6** Linux, dann Windows, dann macOS.
+* **E7** zuerst Art A (Plugin) und B (Beschreibung). **Was verschoben wird, steht fest eingeplant** im Abschnitt "Fest eingeplant, später" unten -
+  nichts bleibt ohne Phase.
+* **E8** Generatoren laufen in forge; spark fragt forge. Neu: **Generatoren werden von den Plugins eingebunden** - eine Klasse, die ein Interface
+  (`Forge.IGenerator`: `Generate`/`Convert`, die Dateimuster) implementiert und über die Beschreibung des Packages registriert wird; forge findet sie
+  über das Manifest und ruft sie auf, spark über forge. Dieselbe Klasse läuft im Build und in der IDE.
+* **E9** Git über den Prozess `git` (immer gleichauf mit der Befehlszeile von Git). Die Installation von Git übernimmt der Assistent beim ersten
+  Start. Neu für die Sprache: einen **Prozess oder Task erhöht starten** (`Process.RunElevated`/`StartElevated`, mit der Rückfrage des Systems:
+  Windows `ShellExecuteEx` "runas", Linux `pkexec`, macOS die Autorisierung des Systems). Der **Erststart-Assistent läuft nach jedem Update** wieder:
+  spark merkt sich Version, Änderungs- und Erstelldatum seiner Programmdatei; ändert sich eins, startet der Assistent (überspringbar).
+* **E10** zuerst das eigene `dialogs`.
+* **E11** forge liefert den Plan (`forge plan --json`), spark schreibt die Projektdateien. Dazu: **forge liest und zählt die Vorlagen auf**
+  (`forge templates --json`, neue Projekte/Dateien aus einer Vorlage mit `forge new <vorlage>`), damit spark und die Befehlszeile dieselben haben.
+* **E12** Barrierefreiheit in einem eigenen Plan danach (volle Bedienung per Tastatur ab F1). Neu: **Internationalisierung von Anfang an** -
+  alle Texte von spark und `ui` aus Ressourcen (ein Package für übersetzte Texte, Pluralformen, Formate von Zahl und Datum), Sprachen zuerst
+  Englisch, Deutsch, Französisch, Spanisch, danach Chinesisch (vereinfacht; braucht Rückfallschriften - E3).
+* **E13** eine Erweiterung mit eigenen C-Natives ist Art C (eigener Prozess); im Prozess nur mit Warnung.
+* **E14** `tools/spark/` (`tools/spark/ext/*` für die Erweiterungen), Packages `ui.code`, `markdown`, `ui.host`, `spark.api`.
+
+### Fest eingeplant, später
+
+| Was | Phase |
+|---|---|
+| Erweiterungen als eigener Prozess (Art C, JSON über stdio, Ansicht über die Host-Anzeige) | F5 |
+| Dialoge des Betriebssystems als Option | F5 |
+| Barrierefreiheit: eigener Plan (UIA, AT-SPI, NSAccessibility für `ui`) | Plan in F2, Umsetzung nach F6 |
+| Chinesisch (Übersetzung und Schriften) | F4 |
+| libgit2 als Alternative zum Prozess `git` | nach F6, nur bei Bedarf |
+| Neugliederung von Menüs und Symbolleisten (Vorgabe des Benutzers) | F1, sobald festgelegt |
