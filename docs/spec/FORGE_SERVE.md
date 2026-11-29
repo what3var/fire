@@ -44,6 +44,12 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 * Fehlercodes: `parse` (keine JSON-Zeile), `method` (unbekannte Methode; nach `shutdown` alles außer `exit`), `params` (Feld fehlt), `document`
   (Dokument nicht offen), `cancelled` (`cancel` kam, bevor die Anfrage dran war), `internal` (Ausnahme im Server - die Anfrage scheitert, der
   Server läuft weiter).
+* **Keine Anfrage beendet den Server.** `params` heißt auch: ein Feld hat den falschen Typ (`"path":5`), `params` ist kein Objekt, ein `offset` ist keine
+  ganze Zahl in `0 ... Länge des Textes` (UTF-16-Einheiten), `preludeSource` ohne `name`. Eine `id` ist eine ganze Zahl `>= 0`; jede andere
+  (`"x"`, `-3`, `1.5`) bekommt `{"id":null,"error":{"code":"params","message":"id"}}`, die Anfrage läuft nicht. JSON tiefer als 512 Ebenen ist `parse`.
+* **Fatal** ist nur, was keine Antwort mehr erlaubt: der Speicher ist aus, stdout ist geschlossen, ein Fehler im Server selbst (eine Ausnahme ohne
+  Behandlung, ein Speicherfehler). Dann schreibt der Server eine Zeile `forge serve: fatal: <was> - the server ends` auf stderr (und ins `--log`) und
+  endet mit dem Code **70** - nie mit `abort()` oder einem Signal (SIGPIPE wird ignoriert). Geprüft von tests/ide/serve-errors.
 
 ## Lebenslauf
 
