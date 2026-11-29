@@ -1,5 +1,8 @@
 # Tabs, splitters, property grids, tables, progress
 
+All of them can be written in [markup](markup.md#elements-and-properties) as well (`<TabControl>` with `<TabItem>`s, `<SplitPanel>` with two elements,
+`<PropertyGrid SelectedObject="{Binding ...}">`, `<DataGrid>` with `<DataGridColumn>`s, `<ProgressBar>`), with their events bound to handlers.
+
 The controls an editor or a tool is made of: pages with tabs (`TabControl`), two panes with a splitter (`SplitPanel`), the properties of an object
 (`PropertyGrid`), a table that can be edited (`DataGrid`) and a progress bar (`ProgressBar`). They are part of `#import "ui"`; the documents in the centre of
 a dock manager build on the `TabControl` ([docking](docking.md#documents)).
@@ -35,6 +38,13 @@ ui.Run()
 
 ## TabControl
 
+```xml
+<TabControl OnClosing="Closing">
+  <TabItem Header="main.fire" CanClose="true"><TextArea Text="..."/></TabItem>
+  <TabItem Header="Output"><Label Text="ready"/></TabItem>
+</TabControl>
+```
+
 Pages with tabs on top; one page is shown at a time.
 
 | Member | Meaning |
@@ -48,7 +58,8 @@ Pages with tabs on top; one page is shown at a time.
 | `Shortcuts` (true) | Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown/PageUp go through the pages, Ctrl+W and Ctrl+F4 close the selected one - wherever the focus is inside the control |
 | `HandleKey(key, mod)` | the same keys for a program that wants them from elsewhere (`root.onKeyPreview`) |
 | `OnSelect`, `OnClosing` (`lambda<UI.TabItem>` -> `bool`), `OnClosed`, `OnReorder` (`lambda<int, int>`) | the hooks |
-| `MaxTabWidth` (220), `ShowBorder` | the look |
+| `MaxTabWidth` (220), `ShowBorder`, `FillContent` (true: the pages lose their fixed size and fill the control) | the look |
+| `MostRecentOrder` (true), `RecentTabs()` | Ctrl+Tab goes through the pages in the order they were last used: while Ctrl is held, every Tab goes one further (Shift+Tab back); letting Ctrl go makes the page reached the last used one. A closed page gives way to the one used before it. false: in the order of the tabs |
 
 A tab that can be closed has an x; one with unsaved changes (`IsDirty`) shows a dot instead, and the x while the pointer is on it. The middle button closes
 a tab as well. Tabs that do not fit go into the menu of the button at the right end; the selected tab is always visible. With the focus on the tab row,
@@ -97,7 +108,7 @@ A table that can be edited, with virtual rows: only the rows that can be seen ar
 
 | Member | Meaning |
 | --- | --- |
-| `AddColumn(header, member, width)` | a column (`UI.DataGridColumn`: `Header`, `Member` - a path, "" the row itself -, `Width`, `MinWidth`, `ReadOnly`, `Sortable`, `Format` - a `lambda<any>` giving the text of a value) |
+| `AddColumn(header, member, width)`, `InsertColumn(column)` | a column (`UI.DataGridColumn`: `Header`, `Member` - a path, "" the row itself -, `Width`, `MinWidth`, `ReadOnly`, `Sortable`, `Kind` - `UI.ColumnKind.Auto` (the kind of the value there), `Text`, `Number`, `Integer`, `Bool` (check boxes) -, `Format` - a `lambda<any>` giving the text of a value); in markup `<DataGridColumn Header="..." Member="..." Width="..." Type="Integer"/>` |
 | `Add(row)`, `ItemsSource` | the rows: objects of the table, or a list of the program (it stays its owner's) |
 | `Sort(column, descending = undefined)`, `SortDescending` | sorted by the values of the column (a stable sort; a click on the header, again: the other way); `OnSort` (`lambda<UI.DataGridColumn, bool>`): the program puts its list in order itself |
 | `SelectedIndex`, `SelectedItem`, `CurrentColumn`, `RowAt(i)`, `Select(i)`, `OnSelect` | the selection (as shown) |

@@ -164,9 +164,18 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `Line` | `X1 Y1 X2 Y2`, `Stroke` | |
 | `Path` | `Data` (`"M 0 0 L 40 0 L 20 30 Z"`, see [shapes](shapes.md#path-and-geometry)), `Fill`, `Stroke` | |
 | `DrawingCanvas` | `Continuous` | `OnPaint(canvas)`, `OnMouseDown(x, y, button)`, `OnMouseMove(x, y)`, `OnMouseUp(x, y, button)` |
+| `ProgressBar` | `Minimum`, `Maximum`, `Value` (numbers), `IsIndeterminate`, `ShowText`, `IndeterminateWidth`, `Speed` | |
+| `SplitPanel` (two elements at most: the first and the second pane) | `Orientation` (`Horizontal`/`Vertical`), `Horizontal`, `MinFirst`, `MinSecond`, `Position`, `Ratio` (a number), `KeepRatio`, `SplitterSize` | `OnSplitterMoved` |
+| `TabControl` (`<TabItem Header="..." CanClose="true" IsDirty="true" ToolTip="...">` with one element: the page) | `SelectedIndex`, `AllowReorder`, `Shortcuts`, `MostRecentOrder`, `ShowBorder`, `MaxTabWidth` | `OnSelect`, `OnClosing(tab)` -> `bool`, `OnClosed(tab)`, `OnReorder(from, to)` |
+| `PropertyGrid` | `NameWidth`, `Categorized`, `SelectedObject` (`{Binding ...}` or `{Expr ...}`) | `OnChanged(item)` |
+| `DataGrid` (`<DataGridColumn Header="Name" Member="name" Width="120" Type="Integer" ReadOnly="true" Sortable="false" MinWidth="40"/>`; `Type`: `Auto Text Number Integer Bool`) | `SelectedIndex`, `RowHeight`, `ItemsSource` | `OnSelect`, `OnCellEdited(row, column)`, `OnCommit(row, column, value)` -> `bool`, `OnSort(column, descending)` |
+| `DockManager` (of [`ui.docking`](docking.md#in-markup); the generated code imports it) | `LeftSize`, `TopSize`, `RightSize`, `BottomSize`, `SeparateWindows` | see [docking](docking.md#in-markup): `<ToolWindow>`, `<Documents>`, `<ToolStrip>`, `<StatusBar>` |
 
-Not yet in markup (set them in the code-behind): `Cursor`, `AllowDrop` and the drag & drop events, the controls of [the workbench](workbench.md)
-(`TabControl`, `SplitPanel`, `PropertyGrid`, `DataGrid`, `ProgressBar`) and the docking - see the
+**Handlers that give back a value:** `OnClosing` and `OnCommit` ask the program - the generated handler is `bool Closing(any sender, UI.TabItem tab) { return true }`,
+an override gives back false to keep the page (or refuse the value). The elements of another package (`CodeEditor`, the docking) make the generated code import it.
+
+Not yet in markup (set them in the code-behind): `Cursor`, `AllowDrop` and the drag & drop events, the items of a `PropertyGrid` (it shows `SelectedObject`;
+`Add...` in code) - see the
 [roadmap](../ROADMAP.md#14-ui-markup-fehlende-eigenschaften). The window's top element does not stretch to the window: give it the window's
 `Width` and `Height` ([filling the window](containers.md#filling-the-window)).
 

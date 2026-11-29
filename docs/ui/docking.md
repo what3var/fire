@@ -11,7 +11,7 @@ are made of to the [user interface library](README.md):
 * the **documents** in the centre: tabs with close buttons, the dot of unsaved changes, reordering, overflow, Ctrl+Tab and Ctrl+W ([below](#documents));
 * floating tool windows in **windows of their own** if wanted ([below](#windows-of-their-own)).
 
-Docking is built in code; the markup has no elements for it yet - a markup [view](markup.md#the-generated-class) can be the content of a tool window.
+Docking is built in code or in [markup](#in-markup) (a whole main window of an IDE: menus, tool strips, tool windows, documents, status bar).
 
 ![Tool windows, tool strips and a status bar](../images/ui-docking.png)
 
@@ -153,7 +153,21 @@ docs.OnClosing = func (UI.TabItem d) => { return !d.IsDirty }   // false keeps i
 | `EmptyText` | shown while no document is open |
 
 Every tab can be closed (its x, the middle button, Ctrl+W, Ctrl+F4), is dragged to another place, and those that do not fit are in the menu at the right end;
-Ctrl+Tab / Ctrl+Shift+Tab go through the documents wherever the focus is inside the area. Documents side by side in groups are not there yet.
+Ctrl+Tab / Ctrl+Shift+Tab go through all documents in the order they were last used, wherever the focus is inside the area (while Ctrl is held every Tab goes
+one further; letting it go makes the document reached the last used one - `RecentDocuments()`); Ctrl+PageDown/PageUp go through the tabs of the active group.
+
+**Groups side by side.** The area holds one or more `UI.Docking.DocumentGroup`s (each a `TabControl`) side by side (`Horizontal`, the default) or one above
+the other, with splitters between them that the user drags:
+
+| | |
+|---|---|
+| `MoveToNewGroup(document, before = false)`, `MoveToGroup(document, group)` | a new group next to the document's own (after it), or another group |
+| `GroupCount`, `GroupAt(i)`, `GroupOf(document)`, `ActiveGroup()` | the groups; the active one is where `Open` puts a document (`Document.Group` names one in the markup) |
+| `Documents()`, `Count`, `TabAt(i)`, `SelectedIndex`, `Select(i)`, `Close(document)` | all documents, group by group |
+
+With the mouse a tab dragged out of its band goes into another group (its middle) or into a new group (the outer quarter of a group, left or right); a
+shaded area shows where. The context menu of the tabs has "New group", "Move to the next group" and "Close". A group that becomes empty goes (the last one
+stays).
 
 ## Windows of their own
 
@@ -164,9 +178,56 @@ The desktop moves it (by its caption) and resizes it; its dock button or a doubl
 hides its tool windows (`Show()` opens the window again). A manager whose root has no window gives the pane a root without a window
 (`manager.hosts[i].root`), which the main root's `Tick` draws along - the tests drive it with `Dispatch`.
 
-Not there: dragging such a window back onto the guides of the main window (the drag of the desktop does not tell the program where the window is - dock it with its
-button), dragging a tab out of it, and the DPI of each monitor (the window takes the scale of the system). The elements in it report their changes to the root they
+**Docking back by dragging.** The program moves such a window itself while its caption is dragged (a client-side drag: the mouse events of the window it
+was pressed in tell the manager where the pointer is, relative to the window, and the manager knows where it put the window - `FloatHost.x/y`, the screen
+position of the main window and its scale). So the guides of the main window appear while it is dragged over it, and a drop on one docks it - at an edge, as
+a tab of a pane, before or after it. A tab dragged out of such a window gets a window of its own under the pointer and goes on the same way (onto a guide, or
+let go elsewhere: it stays a window). This works wherever the desktop tells and lets programs place windows (Windows, X11, macOS; `Window.Position()` and
+`SetPosition`). **Wayland** places windows itself and says nowhere where they are: there the desktop moves the window (`BeginMove`, as before) and it docks with
+its button or a double click on its caption. Not there: the DPI of each monitor (the window takes the scale of the system). The elements in it report their changes to the root they
 belong to now (`UI.Root.TouchedElement`), so a tool window can move between the roots.
+
+## In markup
+
+```xml
+<DockManager Name="dock" LeftSize="170" BottomSize="110" SeparateWindows="true">
+  <ToolStrip Text="Standard" Side="Top" Row="0">
+    <ToolStripButton Text="Open" Icon="Folder" ShowText="false" ToolTip="Open (Ctrl+O)" OnClick="OpenFile"/>
+    <ToolStripSeparator/>
+    <ToolStripButton Text="Quick" Checkable="true"/>
+  </ToolStrip>
+  <ToolWindow Title="Explorer" Side="Left" Group="left"><TreeView/></ToolWindow>
+  <ToolWindow Title="Git" Side="Left" Group="left"><Label Text="main"/></ToolWindow>
+  <ToolWindow Title="Output" Side="Bottom" OnClose="OutputClosed"><TextArea ReadOnly="true"/></ToolWindow>
+  <ToolWindow Title="Properties" Side="Right" Hidden="true"><PropertyGrid/></ToolWindow>
+  <Documents EmptyText="Open a file" OnClosing="Closing">
+    <Document Title="main.fire" Path="/src/main.fire"><TextArea/></Document>
+    <Document Title="Errors" Group="1" CanClose="false"><DataGrid/></Document>
+  </Documents>
+  <StatusBar>
+    <ToolStripLabel Text="Ready" Spring="true"/>
+    <ToolStripProgressBar Value="30"/>
+  </StatusBar>
+</DockManager>
+```
+
+| element | properties | events |
+|---|---|---|
+| `DockManager` (an element: common properties) | `LeftSize`, `TopSize`, `RightSize`, `BottomSize`, `SeparateWindows` | |
+| `ToolWindow` (one element: its content) | `Title`, `Icon`, `Side` (`Left Top Right Bottom`), `Group` (the tool windows of one group are tabs of one pane), `Floating` with `FloatX`, `FloatY`, `FloatWidth`, `FloatHeight`, `Hidden`, `CanClose`, `CanFloat` | `OnClose` |
+| `Documents` (`<Document>`s) | `EmptyText`, `Horizontal`, `Shortcuts` | `OnSelect`, `OnClosing(tab)` -> `bool`, `OnClosed(tab)`, `OnReorder(from, to)` |
+| `Document` (one element) | `Title`, `Path`, `ToolTip`, `IsDirty`, `CanClose`, `Group` (the group it opens in: 0, 1, ...) | |
+| `ToolStrip` (items) | `Text`, `Side`, `Row`, `ShowGrip`, `CanOverflow` | |
+| `StatusBar` (items) | | |
+| `ToolStripButton` | `Text`, `ToolTip`, `Icon`, `Checkable`, `IsChecked`, `ShowText`, `Spring`, `Enabled` | `OnClick` |
+| `ToolStripLabel` | `Text`, `ToolTip`, `Spring` | |
+| `ToolStripSeparator`, `ToolStripProgressBar` (`Value`, `Maximum`, `Width`) | | |
+
+The code behind them: `DockManager.Place(window)` (by `ToolWindow.DockSide`, `Group`, `Floating`, `Hidden`), `PlaceStrip(strip)` (by `ToolStrip.DockSide`,
+`row`). With a `MenuBar` above it in a `DockPanel` this is the whole main window of an IDE: `packages/ui.docking/testing/WorkbenchSample.fxml` (menus with short
+keys, a tool strip with symbols, tool windows docked, tabbed and hidden, documents in two groups, a status bar), loaded without a window by
+`workbench_tests.fire` and compared with `references/workbench.png`. The markup has no separate concept of commands: a menu row and a tool strip button name
+the same handler (`OnClick="Start"`), and the short key of the menu row runs it.
 
 ## The status bar
 
