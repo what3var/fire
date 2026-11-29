@@ -346,3 +346,272 @@ class PopupTests {
         Testing.Assert.AreEqual("line 1, column 5", e.hoverBox.Text)
     }
 }
+
+class WrapViewTests {
+    static string Long() {
+        return "var a = 1\n" +
+            "print(\"a long line that does not fit into the view and breaks at the spaces between its words\")\n" +
+            "var b = 2\n"
+    }
+
+    [Test]
+    undefined RowsCaretsAndThePicture() {
+        var fb = new Framebuffer(320, 160)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(WrapViewTests.Long(), 0, 0, 320, 160)
+        e.Lexer = new UI.Code.FireLexer()
+        e.WordWrap = true
+        ui.Add(e)
+        ui.SetFocus(e)
+        ui.Draw()
+        Testing.Assert.IsTrue(e.Wrapping())
+        var rows = e.RowsOfLine(1)
+        Testing.Assert.IsTrue(rows >= 3, "rows of the long line: " + rows)
+        Testing.Assert.AreEqual(rows + 3, e.RowCount())
+        Testing.Assert.IsFalse(e.showH)
+        // every row fits; a row ends after a space
+        for (var sub = 0; sub < rows; sub++) {
+            var rs = e.SubStart(1, sub)
+            var re = e.SubEnd(1, sub)
+            Testing.Assert.IsTrue(e.XOf(ui, 1, re) - e.XOf(ui, 1, rs) <= e.wrap.room + 8 * e.cellW, "row " + sub + " too wide")
+            if (sub < rows - 1) { Testing.Assert.AreEqual(32, e.Buffer.CodeAt(re - 1)) }
+        }
+        // Down goes by rows within the line, End to the end of the row first
+        e.SetCaret(e.OffsetOf(1, 2))
+        View.Key(ui, UI.Keys.Down())
+        Testing.Assert.AreEqual(1, e.CaretLine)
+        Testing.Assert.AreEqual(e.RowOfLine(1) + 1, e.RowOf(e.Caret))
+        Testing.Assert.AreEqual(e.SubStart(1, 1) + 2, e.Caret)
+        View.Key(ui, UI.Keys.End())
+        Testing.Assert.AreEqual(e.SubEnd(1, 1) - 1, e.Caret)
+        View.Key(ui, UI.Keys.Down())
+        View.Key(ui, UI.Keys.Down())
+        Testing.Assert.AreEqual(1, e.CaretLine)
+        View.Key(ui, UI.Keys.End())
+        View.Key(ui, UI.Keys.End())
+        Testing.Assert.AreEqual(e.Buffer.LineEnd(1), e.Caret)
+        View.Key(ui, UI.Keys.Home())
+        Testing.Assert.AreEqual(e.SubStart(1, rows - 1), e.Caret)
+        // a click on a row puts the caret into it
+        ui.cycles = ui.cycles + 100
+        View.Click(ui, e.textLeft() + 3 * e.cellW + 1, e.RowY(e.RowOfLine(1) + 1) + 3)
+        Testing.Assert.AreEqual(e.SubStart(1, 1) + 3, e.Caret)
+        // the line below is behind the rows of the long line
+        ui.cycles = ui.cycles + 100
+        View.Click(ui, e.textLeft() + 1, e.RowY(rows + 1) + 3)
+        Testing.Assert.AreEqual(2, e.CaretLine)
+        e.Select(e.OffsetOf(1, 20), 40)
+        View.Picture(ui, "wrap.png")
+        // a wrap column narrower than the view: more rows
+        e.WrapColumn = 20
+        ui.Update()
+        Testing.Assert.IsTrue(e.RowsOfLine(1) > rows)
+        // folded: the rows of the hidden lines are gone
+        e.WrapColumn = 0
+        e.SetFolding([0], [1])
+        e.Fold(0, true)
+        ui.Update()
+        Testing.Assert.AreEqual(3, e.RowCount())
+        Testing.Assert.AreEqual(2, e.LineOfRow(1))
+        Testing.Assert.AreEqual(1, e.RowOfLine(2))
+        e.WordWrap = false
+        ui.Update()
+        Testing.Assert.IsFalse(e.Wrapping())
+        Testing.Assert.AreEqual(3, e.RowCount())
+    }
+
+    // Typing that makes a row more or less repaints what it must: the same picture as one painted anew.
+    [Test]
+    undefined RepaintingWithRows() {
+        var fb = new Framebuffer(320, 160)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(WrapViewTests.Long(), 0, 0, 320, 160)
+        e.Lexer = new UI.Code.FireLexer()
+        e.WordWrap = true
+        ui.Add(e)
+        ui.SetFocus(e)
+        ui.Draw()
+        e.SetCaret(e.OffsetOf(1, 6))
+        ui.Update()
+        View.Type(ui, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        ui.Update()
+        View.Key(ui, UI.Keys.Down())
+        ui.Update()
+        View.Type(ui, "y")
+        ui.Update()
+        for (var i = 0; i < 30; i++) { View.Key(ui, UI.Keys.Backspace()) }
+        ui.Update()
+        View.Key(ui, UI.Keys.Enter())
+        ui.Update()
+        byte partial[] = ui.framebuffer.ReadBytes()
+        ui.Draw()
+        byte whole[] = ui.framebuffer.ReadBytes()
+        if (partial.Compare(whole) != 0) {
+            IO.File.WriteAllBytes(View.Folder() + "/wraprepaint.actual.png", ui.framebuffer.ToPng())
+            Testing.Assert.Fail("what was repainted differs from a whole picture")
+        }
+    }
+}
+
+class FindBarTests {
+    // Ctrl+F opens the editor's own bar over its corner; typing finds and highlights, Enter goes on, the switches, Ctrl+H, replace, replace all, Escape.
+    [Test]
+    undefined FindAndReplaceInTheBar() {
+        var fb = new Framebuffer(640, 360)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(View.Sample(), 0, 0, 640, 360)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        ui.SetFocus(e)
+        ui.Draw()
+        View.Key(ui, 102, 64)
+        Testing.Assert.IsTrue(e.FindOpen())
+        var bar = e.FindBar
+        Testing.Assert.IsFalse(bar.ReplaceMode)
+        Testing.Assert.IsTrue(ui.focusElement == bar.findBox, "the focus is in the field")
+        View.Type(ui, "count")
+        // (case does not matter: "Counter" too)
+        Testing.Assert.AreEqual(8, e.MatchCount)
+        Testing.Assert.AreEqual("1 of 8", bar.CountText)
+        Testing.Assert.AreEqual("count", e.SelectedText.ToLower())
+        View.Key(ui, UI.Keys.Enter())
+        Testing.Assert.AreEqual("2 of 8", bar.CountText)
+        View.Key(ui, UI.Keys.Enter(), 1)
+        Testing.Assert.AreEqual("1 of 8", bar.CountText)
+        // Alt+C: match case
+        View.Key(ui, UI.Keys.C(), 0x100)
+        Testing.Assert.IsTrue(bar.MatchCase)
+        Testing.Assert.AreEqual(6, e.MatchCount)
+        View.Picture(ui, "findbar.png")
+        // a pattern
+        bar.findBox.SetText("c\\.\\w+")
+        bar.UseRegex = true
+        bar.Search()
+        Testing.Assert.AreEqual(2, e.MatchCount)
+        // Ctrl+H: the replacement; Enter in it replaces the current place, Ctrl+Alt+Enter all of them (one step)
+        View.Key(ui, 104, 64)
+        Testing.Assert.IsTrue(bar.ReplaceMode)
+        Testing.Assert.IsTrue(ui.focusElement == bar.replaceBox, "the focus is in the replacement")
+        bar.UseRegex = false
+        bar.findBox.SetText("count")
+        bar.Search()
+        View.Type(ui, "total")
+        View.Key(ui, UI.Keys.Enter())
+        Testing.Assert.AreEqual(5, e.MatchCount)
+        View.Key(ui, UI.Keys.Enter(), 64 | 0x100)
+        Testing.Assert.AreEqual(0, e.MatchCount)
+        Testing.Assert.AreEqual(-1, e.Text.IndexOf("count"))
+        Testing.Assert.AreEqual("No results", bar.CountText)
+        e.Undo()
+        Testing.Assert.AreEqual(5, e.MatchCount)
+        // Escape: the bar goes, the places are no longer highlighted, the focus is back in the editor
+        ui.SetFocus(bar.findBox)
+        View.Key(ui, UI.Keys.Escape())
+        Testing.Assert.IsFalse(e.FindOpen())
+        Testing.Assert.IsTrue(ui.focusElement == e, "the focus is back")
+        Testing.Assert.AreEqual(0, e.MatchCount)
+    }
+
+    // A bar of the program's: Ctrl+F in the editor opens that one (it is shown again after Escape hid it).
+    [Test]
+    undefined ABarOfTheProgram() {
+        var fb = new Framebuffer(480, 240)
+        var ui = View.Root(fb)
+        var panel = new UI.StackPanel(0, 0, 480, 240)
+        var e = new UI.Code.CodeEditor("one two one", 0, 0, 480, 160)
+        var bar = new UI.Code.FindBar(e)
+        panel.Add(bar)
+        panel.Add(e)
+        ui.Add(panel)
+        ui.SetFocus(e)
+        ui.Draw()
+        Testing.Assert.IsTrue(e.FindBar == bar)
+        e.SetCaret(1)
+        View.Key(ui, 102, 64)
+        Testing.Assert.AreEqual("one", bar.FindText)
+        Testing.Assert.AreEqual(2, e.MatchCount)
+        View.Key(ui, UI.Keys.Escape())
+        Testing.Assert.IsFalse(bar.Visible)
+        View.Key(ui, 102, 64)
+        Testing.Assert.IsTrue(bar.Visible)
+    }
+}
+
+class SignatureTests {
+    // '(' asks for the signature, ',' and every edit in the call ask again (the active parameter follows), ')' and Escape close it; it is not the hover.
+    [Test]
+    undefined SignatureWhileTyping() {
+        var fb = new Framebuffer(480, 200)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor("var s = \"(\"\n\n\n\n\n", 0, 0, 480, 200)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        ui.SetFocus(e)
+        e.SetCaret(e.OffsetOf(4, 0))
+        ui.Draw()
+        e.OnSignatureHelp = func (int offset) on e => {
+            var paren = this.CallAt(offset)
+            this.ShowSignature("Draw(int x, int y, Brush brush)", ["int x", "int y", "Brush brush"], this.ArgumentAt(paren, offset), "Draws at (x, y).")
+        }
+        View.Type(ui, "Draw(")
+        Testing.Assert.IsTrue(e.SignatureOpen())
+        Testing.Assert.IsFalse(e.HoverOpen())
+        Testing.Assert.AreEqual("int x", e.signatureBox.ActiveText)
+        // above the line of the caret
+        Testing.Assert.IsTrue(e.signatureBox.Top + e.signatureBox.Height <= e.RowY(4), "above the caret")
+        View.Type(ui, "10, ")
+        Testing.Assert.AreEqual("int y", e.signatureBox.ActiveText)
+        // a comma in a string or in brackets of its own does not count
+        View.Type(ui, "f(\",\", 2), ")
+        Testing.Assert.AreEqual("Brush brush", e.signatureBox.ActiveText)
+        View.Picture(ui, "signature.png")
+        // keys move the caret and keep it open; Escape closes it
+        View.Key(ui, UI.Keys.Left())
+        Testing.Assert.IsTrue(e.SignatureOpen())
+        View.Key(ui, UI.Keys.Escape())
+        Testing.Assert.IsFalse(e.SignatureOpen())
+        // Ctrl+Shift+Space asks again; ')' closes it
+        View.Key(ui, UI.Keys.End())
+        View.Key(ui, UI.Code.CodeEditor.Space(), 64 | 1)
+        Testing.Assert.IsTrue(e.SignatureOpen())
+        View.Type(ui, "b)")
+        Testing.Assert.IsFalse(e.SignatureOpen())
+        // the '(' in the string of line 0 is no call
+        Testing.Assert.AreEqual(-1, e.CallAt(e.OffsetOf(0, 10)))
+    }
+
+    // Brackets in strings and comments do not count; a bracket in one has no partner.
+    [Test]
+    undefined BracketsSkipStringsAndComments() {
+        var fb = new Framebuffer(320, 120)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor("f(a, \")\", /* ) */ b) // )\nx", 0, 0, 320, 120)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        ui.Draw()
+        Testing.Assert.AreEqual(19, e.MatchingBracket(1))
+        Testing.Assert.AreEqual(1, e.MatchingBracket(19))
+        Testing.Assert.AreEqual(-1, e.MatchingBracket(6))
+        Testing.Assert.AreEqual(-1, e.MatchingBracket(13))
+        // without a lexer every bracket counts
+        e.Lexer = undefined
+        Testing.Assert.AreEqual(6, e.MatchingBracket(1))
+    }
+
+    // The lines #if/#else leave out are grey and move with the text.
+    [Test]
+    undefined InactiveRegions() {
+        var fb = new Framebuffer(320, 140)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor("#if windows\nvar w = \"win\"\n#else\nvar p = \"posix\"\n#endif\n", 0, 0, 320, 140)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        e.SetInactiveRegions([1], [1])
+        Testing.Assert.IsTrue(e.IsInactive(1))
+        Testing.Assert.IsFalse(e.IsInactive(3))
+        View.Picture(ui, "inactive.png")
+        e.Replace(0, 0, "// x\n")
+        Testing.Assert.IsTrue(e.IsInactive(2))
+        Testing.Assert.IsFalse(e.IsInactive(1))
+    }
+}

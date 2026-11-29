@@ -30,9 +30,18 @@ namespace UI {
                 this.Invalidate()
             }
         }
-        defined int caret = 0
+        // what changes with every key (in an object of its own: a field of the element that changes repaints all of it - these repaint only the rows they
+        // concern, see SelectionMoved and Splice)
+        UI.TextAreaState ts
+        defined int caret {
+            get { return this.ts.caret }
+            set { this.ts.caret = value }
+        }
         // the other end of the selection (-1 or equal to caret: nothing is selected)
-        defined int anchor = -1
+        defined int anchor {
+            get { return this.ts.anchor }
+            set { this.ts.anchor = value }
+        }
         // long lines are broken at the width of the area (at spaces where possible) instead of scrolling sideways
         bool WordWrap = false
         // Enter inserts a line break; Tab inserts a tab only with AcceptsTab (Shift+Tab and Ctrl+Tab always move the focus)
@@ -47,7 +56,7 @@ namespace UI {
         // Pixels at the bottom edge in which the text fades into the background while there is more text below (not scrolled to the end); 0: none.
         defined int FadeBottom = 0
         lambda OnChange
-        bool changed = false
+        bool changed { get { return this.ts.changed } set { this.ts.changed = value } }
         Scroller vbar
         Scroller hbar
         // at the last layout: the bars that are shown and the size of the visible section (inside the frame, without the bars)
@@ -64,16 +73,16 @@ namespace UI {
         string measuredKey = ""
 
         // The widest line in pixels (-1: unknown; the buffer keeps the width of each line, -1 where it is not measured yet).
-        defined int widest = -1
+        defined int widest { get { return this.ts.widest } set { this.ts.widest = value } }
         // With WordWrap: where each row on the screen starts, for the width `wrapWidth` (-1: not built; the rows are then the lines).
         int rowStart[]
         defined int rowCount = 0
         defined int wrapWidth = -1
 
         // Up/Down keep this x position (-1: that of the caret)
-        defined int goalX = -1
+        defined int goalX { get { return this.ts.goalX } set { this.ts.goalX = value } }
         // the caret is scrolled into view at the next layout
-        bool reveal = false
+        bool reveal { get { return this.ts.reveal } set { this.ts.reveal = value } }
         // the held mouse button selects: 1 characters, 2 words (after a double click), 3 lines (after a triple click); the first word or line stays selected
         bool selecting = false
         defined int selectMode = 1
@@ -82,7 +91,7 @@ namespace UI {
         // Undo/Redo (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z): at most UndoLimit steps (0: no history); what the next ReplaceSelection is (1 typing, 2 deleting, 0 other)
         UI.TextHistory history
         defined int UndoLimit = 100
-        defined int pendingKind = 0
+        defined int pendingKind { get { return this.ts.pendingKind } set { this.ts.pendingKind = value } }
         // dragging the selection (see TextBox): the press was on it, the drag came from here, a drop here moved it already, where a drop would go (-1: nowhere)
         bool pressInSelection = false
         defined int pressOffset = 0
@@ -91,12 +100,13 @@ namespace UI {
         bool dragMovedHere = false
         defined int dropPos = -1
         // an input method's composition at the caret ("" none) and its cursor; where the window was told the caret is
-        string composition = ""
-        defined int compositionCursor = 0
-        defined int inputAreaX = -1
-        defined int inputAreaY = -1
+        string composition { get { return this.ts.composition } set { this.ts.composition = value } }
+        defined int compositionCursor { get { return this.ts.compositionCursor } set { this.ts.compositionCursor = value } }
+        defined int inputAreaX { get { return this.ts.inputAreaX } set { this.ts.inputAreaX = value } }
+        defined int inputAreaY { get { return this.ts.inputAreaY } set { this.ts.inputAreaY = value } }
 
         construct(string text = "", defined int x = 0, defined int y = 0, defined int width = 240, defined int height = 120) : base(x, y, width, height) {
+            this.ts = new UI.TextAreaState()
             this.cursor = UI.Cursor.IBeam
             this.vbar = new Scroller(false)
             this.hbar = new Scroller(true)
@@ -115,13 +125,13 @@ namespace UI {
         override string StyleKey() { return "TextArea" }
 
         bool TakeChanged() {
-            var was = this.changed
-            this.changed = false
+            var was = this.ts.changed
+            this.ts.changed = false
             return was
         }
 
         undefined Changed() {
-            this.changed = true
+            this.ts.changed = true
             var callback = this.OnChange
             if (callback != undefined) { callback() }
         }
@@ -134,9 +144,9 @@ namespace UI {
             this.buffer.SetText(UI.TextArea.Normalize(value))
             this.Reindex()
             this.Invalidate()
-            this.caret = 0
-            this.anchor = -1
-            this.goalX = -1
+            this.ts.caret = 0
+            this.ts.anchor = -1
+            this.ts.goalX = -1
             this.vbar.Set(0)
             this.hbar.Set(0)
             this.ClearUndo()
@@ -146,9 +156,9 @@ namespace UI {
         undefined AppendText(string value) {
             var end = this.buffer.length
             this.Splice(end, 0, UI.TextArea.Normalize(value))
-            this.caret = this.buffer.length
-            this.anchor = -1
-            this.reveal = true
+            this.ts.caret = this.buffer.length
+            this.ts.anchor = -1
+            this.ts.reveal = true
             // (a change by the program: the history is cleared, as when Text is set)
             this.ClearUndo()
             this.Changed()
@@ -177,27 +187,27 @@ namespace UI {
         }
         undefined Apply(defined int start, defined int count, string value, defined int caret, defined int anchor) {
             this.Splice(start, count, value)
-            this.caret = caret
-            this.anchor = anchor
-            this.goalX = -1
-            this.reveal = true
+            this.ts.caret = caret
+            this.ts.anchor = anchor
+            this.ts.goalX = -1
+            this.ts.reveal = true
             this.history.Applied("")
             this.Changed()
         }
 
         // Replaces `count` characters from `start` by `value` (no MaxLength check here) and records it for Undo; the caret goes behind it.
         undefined EditText(defined int start, defined int count, string value, defined int kind) {
-            var caretBefore = this.caret
-            var anchorBefore = this.anchor
+            var caretBefore = this.ts.caret
+            var anchorBefore = this.ts.anchor
             if (anchorBefore == caretBefore) { anchorBefore = -1 }
             string removed = this.Splice(start, count, value)
-            this.caret = start + value.Length
-            this.anchor = -1
-            this.goalX = -1
-            this.reveal = true
+            this.ts.caret = start + value.Length
+            this.ts.anchor = -1
+            this.ts.goalX = -1
+            this.ts.reveal = true
             var now = 0
             if (this.host != undefined) { now = this.host.ClickTime() }
-            this.history.Record(start, removed, value, caretBefore, anchorBefore, this.caret, -1, kind, now, this.UndoLimit, "")
+            this.history.Record(start, removed, value, caretBefore, anchorBefore, this.ts.caret, -1, kind, now, this.UndoLimit, "")
             this.Changed()
         }
 
@@ -208,7 +218,7 @@ namespace UI {
 
         // After a new text: what was measured is gone.
         undefined Reindex() {
-            this.widest = -1
+            this.ts.widest = -1
             this.wrapWidth = -1
             this.Clamp()
         }
@@ -238,8 +248,8 @@ namespace UI {
         defined int LineStartOf(defined int line) { return this.buffer.LineStart(line) }
         defined int LineEnd(defined int line) { return this.buffer.LineEnd(line) }
         // The line and the column (in characters) of the caret, both from 0.
-        defined int CaretLine { get { return this.buffer.LineOf(this.caret) } }
-        int CaretColumn { get { return this.caret - this.buffer.LineStart(this.buffer.LineOf(this.caret)) } }
+        defined int CaretLine { get { return this.buffer.LineOf(this.ts.caret) } }
+        int CaretColumn { get { return this.ts.caret - this.buffer.LineStart(this.buffer.LineOf(this.ts.caret)) } }
 
         // The text of the lines around `offset` (the one before, its own, the one after); `aroundStart` is where it starts - enough for the words of a
         // double click and of Ctrl+Left/Right, which never go further than one line break.
@@ -394,19 +404,19 @@ namespace UI {
 
         // The widest line (measures the lines that are not measured yet).
         defined int Widest(Root root) {
-            if (this.widest >= 0) { return this.widest }
+            if (this.ts.widest >= 0) { return this.ts.widest }
             var b = this.buffer
             if (this.mono && !this.hasTabs) {
-                this.widest = b.MeasureByLength(this.cellW)
-                return this.widest
+                this.ts.widest = b.MeasureByLength(this.cellW)
+                return this.ts.widest
             }
             var i = b.FirstUnmeasured(0)
             while (i >= 0) {
                 b.SetLineWidth(i, this.MeasureLine(root, i))
                 i = b.FirstUnmeasured(i + 1)
             }
-            this.widest = b.MaxWidth()
-            return this.widest
+            this.ts.widest = b.MaxWidth()
+            return this.ts.widest
         }
 
         // ---- WordWrap: the rows of a line ----
@@ -486,27 +496,30 @@ namespace UI {
             }
             // was the widest line among the old ones?
             var lostWidest = false
-            if (this.widest >= 0) {
+            if (this.ts.widest >= 0) {
                 for (var i = l0; i <= l1 && !lostWidest; i = i + 1) {
-                    if (b.LineWidth(i) >= this.widest) { lostWidest = true }
+                    if (b.LineWidth(i) >= this.ts.widest) { lostWidest = true }
                 }
             }
 
             string removed = b.Replace(start, count, value)
-            this.Invalidate()
+            // what is repainted: the rows of the line when the lines and the rows stay as many, else everything from there on
+            var dirtyFrom = l0
+            var dirtyTo = l0
+            if (breaks != l1 - l0) { dirtyTo = -1 }
 
             // the new lines are measured now (the widest stays known), unless the widest one is gone and the new ones are narrower
-            if (this.widest >= 0 && root != undefined) {
+            if (this.ts.widest >= 0 && root != undefined) {
                 var most = 0
                 for (var m = l0; m <= l0 + breaks; m = m + 1) {
                     var w = this.MeasureLine(root, m)
                     b.SetLineWidth(m, w)
                     if (w > most) { most = w }
                 }
-                if (most >= this.widest) { this.widest = most }
-                else if (lostWidest) { this.widest = -1 }
+                if (most >= this.ts.widest) { this.ts.widest = most }
+                else if (lostWidest) { this.ts.widest = -1 }
             } else {
-                this.widest = -1
+                this.ts.widest = -1
             }
 
             if (wrapped) {
@@ -516,10 +529,14 @@ namespace UI {
                 var old = this.rowStart
                 var oldRows = this.rowCount
                 var total = oldRows - (r1 - r0) + added
+                dirtyFrom = r0
+                dirtyTo = r0 + added - 1
                 if (added == r1 - r0) {
                     for (var c = 0; c < added; c = c + 1) { old[r0 + c] = rows[c] }
                     for (var d = r1; d < oldRows; d = d + 1) { old[d] = old[d] + delta }
+                    if (breaks != l1 - l0) { dirtyTo = -1 }
                 } else {
+                    dirtyTo = -1
                     var nr = new int[total + 16]
                     for (var e = 0; e < r0; e = e + 1) { nr[e] = old[e] }
                     for (var f = 0; f < added; f = f + 1) { nr[r0 + f] = rows[f] }
@@ -529,31 +546,73 @@ namespace UI {
             } else {
                 this.wrapWidth = -1
             }
+            this.DirtyRows(dirtyFrom, dirtyTo)
             return removed
+        }
+
+        // Repaints the rows [r0, r1] (r1 -1: to the bottom of the area), the whole width.
+        undefined DirtyRows(defined int r0, defined int r1) {
+            var root = this.host
+            if (root == undefined) { return }
+            if (this.lineH <= 0 || this.viewH <= 0) {
+                this.Invalidate()
+                return
+            }
+            var top = this.ay + 1 + this.padding - this.vbar.offset
+            var y0 = UI.M.Max(this.ay, top + r0 * this.lineH)
+            var y1 = this.ay + this.actualHeight
+            if (r1 >= 0) { y1 = UI.M.Min(y1, top + (r1 + 1) * this.lineH) }
+            if (y1 <= y0) { return }
+            root.InvalidateRect(this.ax, y0, this.actualWidth, y1 - y0)
+        }
+
+        // Before every update: the caret or the other end of the selection moved since the last drawing - the rows they concern are repainted; the caret is
+        // to be scrolled into view - the area is arranged.
+        override undefined Poll(Root root) {
+            base.Poll(root)
+            var t = this.ts
+            if (t.caret != t.drawnCaret || t.anchor != t.drawnAnchor) {
+                this.SelectionMoved()
+                t.drawnCaret = t.caret
+                t.drawnAnchor = t.anchor
+            }
+            if (t.reveal) { root.dirty = true }
+        }
+
+        // The caret or the other end of the selection moved: the rows that showed the selection and the caret, and the rows that show them now, are repainted.
+        undefined SelectionMoved() {
+            var root = this.host
+            if (root == undefined || root.painting) { return }
+            if (this.ts.drawnTo >= this.ts.drawnFrom) { this.DirtyRows(this.ts.drawnFrom, this.ts.drawnTo) }
+            var n = this.buffer.length
+            var a = UI.M.Clamp(this.ts.caret, 0, n)
+            var z = a
+            if (this.ts.anchor >= 0) { z = UI.M.Clamp(this.ts.anchor, 0, n) }
+            this.DirtyRows(this.RowOf(UI.M.Min(a, z)), this.RowOf(UI.M.Max(a, z)))
         }
 
         // ---- the selection ----
 
         undefined Clamp() {
             var length = this.buffer.length
-            if (this.caret > length) { this.caret = length }
-            if (this.caret < 0) { this.caret = 0 }
-            if (this.anchor > length) { this.anchor = length }
+            if (this.ts.caret > length) { this.ts.caret = length }
+            if (this.ts.caret < 0) { this.ts.caret = 0 }
+            if (this.ts.anchor > length) { this.ts.anchor = length }
         }
         bool HasSelection() {
             this.Clamp()
-            return this.anchor >= 0 && this.anchor != this.caret
+            return this.ts.anchor >= 0 && this.ts.anchor != this.ts.caret
         }
         defined int SelectionStart {
             get {
-                if (!this.HasSelection()) { return this.caret }
-                return UI.M.Min(this.anchor, this.caret)
+                if (!this.HasSelection()) { return this.ts.caret }
+                return UI.M.Min(this.ts.anchor, this.ts.caret)
             }
         }
         defined int SelectionLength {
             get {
                 if (!this.HasSelection()) { return 0 }
-                return UI.M.Abs(this.caret - this.anchor)
+                return UI.M.Abs(this.ts.caret - this.ts.anchor)
             }
         }
         string SelectedText { get { return this.buffer.Sub(this.SelectionStart, this.SelectionLength) } }
@@ -563,10 +622,10 @@ namespace UI {
             var total = this.buffer.length
             start = UI.M.Clamp(start, 0, total)
             length = UI.M.Clamp(length, 0, total - start)
-            this.anchor = start
-            this.caret = start + length
-            this.goalX = -1
-            this.reveal = true
+            this.ts.anchor = start
+            this.ts.caret = start + length
+            this.ts.goalX = -1
+            this.ts.reveal = true
         }
         undefined SelectAll() { this.Select(0, this.buffer.length) }
 
@@ -582,8 +641,8 @@ namespace UI {
                 if (room < 0) { room = 0 }
                 value = value.Substring(0, room)
             }
-            var kind = this.pendingKind
-            this.pendingKind = 0
+            var kind = this.ts.pendingKind
+            this.ts.pendingKind = 0
             if (value == "" && count == 0) { return }
             this.EditText(start, count, value, kind)
         }
@@ -606,24 +665,24 @@ namespace UI {
         undefined MoveCaret(defined int position, bool extend, bool keepGoal = false) {
             this.Clamp()
             if (extend) {
-                if (this.anchor < 0) { this.anchor = this.caret }
+                if (this.ts.anchor < 0) { this.ts.anchor = this.ts.caret }
             } else {
-                this.anchor = -1
+                this.ts.anchor = -1
             }
-            this.caret = UI.M.Clamp(position, 0, this.buffer.length)
-            if (!keepGoal) { this.goalX = -1 }
-            this.reveal = true
+            this.ts.caret = UI.M.Clamp(position, 0, this.buffer.length)
+            if (!keepGoal) { this.ts.goalX = -1 }
+            this.ts.reveal = true
         }
 
         // Up/Down/PageUp/PageDown: `rows` rows further, at the x position the caret had when the moving began.
         undefined MoveRows(Root root, defined int rows, bool extend) {
-            var row = this.RowOf(this.caret)
-            if (this.goalX < 0) { this.goalX = this.XOf(root, this.RowStart(row), this.caret) }
+            var row = this.RowOf(this.ts.caret)
+            if (this.ts.goalX < 0) { this.ts.goalX = this.XOf(root, this.RowStart(row), this.ts.caret) }
             var target = row + rows
             var position = 0
             if (target < 0) { position = 0 }
             else if (target >= this.RowCount()) { position = this.buffer.length }
-            else { position = this.OffsetAtX(root, target, this.goalX) }
+            else { position = this.OffsetAtX(root, target, this.ts.goalX) }
             this.MoveCaret(position, extend, true)
         }
 
@@ -648,7 +707,7 @@ namespace UI {
                 var previousKey = this.measuredKey
                 this.measuredKey = key
                 this.buffer.ClearWidths()
-                this.widest = -1
+                this.ts.widest = -1
                 this.wrapWidth = -1
             }
             if (!this.WordWrap) { this.wrapWidth = -1 }
@@ -685,14 +744,21 @@ namespace UI {
             this.showH = sh
             this.viewW = vw
             this.viewH = vh
+            // the size of the content changed (a line more, a wider one): the thumbs of the bars are repainted (the rows that moved repaint themselves:
+            // Splice; bars that come or go change fields of the area, which repaints all of it)
+            var root2 = this.host
+            if (root2 != undefined) {
+                if (contentH != this.vbar.extent && sv) { root2.InvalidateRect(this.ax + 1 + vw, this.ay + 1, this.vbar.size, vh) }
+                if (contentW != this.hbar.extent && sh) { root2.InvalidateRect(this.ax + 1, this.ay + 1 + vh, vw, this.hbar.size) }
+            }
             this.vbar.extent = contentH
             this.vbar.viewport = vh
             this.hbar.extent = contentW
             this.hbar.viewport = vw
             this.vbar.Set(this.vbar.offset)
             this.hbar.Set(this.hbar.offset)
-            if (this.reveal) {
-                this.reveal = false
+            if (this.ts.reveal) {
+                this.ts.reveal = false
                 this.ScrollToCaret(root)
             }
         }
@@ -707,7 +773,7 @@ namespace UI {
         // Scrolls so that the caret can be seen.
         undefined ScrollToCaret(Root root) {
             var pad = this.padding
-            var row = this.RowOf(this.caret)
+            var row = this.RowOf(this.ts.caret)
             var y = row * this.lineH
             if (y < this.vbar.offset) { this.vbar.Set(y) }
             else if (y + this.lineH + 2 * pad > this.vbar.offset + this.viewH) { this.vbar.Set(y + this.lineH + 2 * pad - this.viewH) }
@@ -715,7 +781,7 @@ namespace UI {
                 this.hbar.Set(0)
                 return
             }
-            var x = this.XOf(root, this.RowStart(row), this.caret)
+            var x = this.XOf(root, this.RowStart(row), this.ts.caret)
             if (x < this.hbar.offset) { this.hbar.Set(x) }
             else if (x + 2 + 2 * pad > this.hbar.offset + this.viewW) { this.hbar.Set(x + 2 + 2 * pad - this.viewW) }
         }
@@ -740,6 +806,11 @@ namespace UI {
             var selStart = this.SelectionStart
             var selEnd = selStart + this.SelectionLength
             if (!this.Enabled) { selEnd = selStart }
+            // (the rows that show the selection and the caret now: repainted when they move)
+            this.ts.drawnFrom = this.RowOf(selStart)
+            this.ts.drawnTo = this.RowOf(UI.M.Max(selEnd, this.ts.caret))
+            this.ts.drawnCaret = this.ts.caret
+            this.ts.drawnAnchor = this.ts.anchor
             root.PushClip(ax + 1, ay + 1, this.viewW, this.viewH)
             var rows = this.RowCount()
             var first = UI.M.Max(0, (this.vbar.offset - pad) / lh)
@@ -750,26 +821,26 @@ namespace UI {
                 this.DrawRow(root, row, left, y, selStart, selEnd, color)
             }
             if (this.Focused && this.dropPos < 0) {
-                var cr = this.RowOf(this.caret)
-                var cx = left + this.XOf(root, this.RowStart(cr), this.caret)
+                var cr = this.RowOf(this.ts.caret)
+                var cx = left + this.XOf(root, this.RowStart(cr), this.ts.caret)
                 var cy = top + cr * lh
-                if (this.composition != "") {
+                if (this.ts.composition != "") {
                     // the composition of an input method at the caret, underlined; the rest of the row moves aside
-                    var cw = this.TextWidth(root, this.composition)
-                    if (this.mono) { cw = this.composition.Length * this.cellW }
+                    var cw = this.TextWidth(root, this.ts.composition)
+                    if (this.mono) { cw = this.ts.composition.Length * this.cellW }
                     var re = this.RowTextEnd(cr)
                     r.FillRect(cx, cy, UI.M.Max(0, ax + 1 + this.viewW - cx), lh, back)
-                    this.DrawString(root, cx, cy, this.composition, color)
+                    this.DrawString(root, cx, cy, this.ts.composition, color)
                     r.DrawLine(cx, cy + lh - 1, cx + cw, cy + lh - 1, theme.caret)
-                    if (re > this.caret) { this.DrawString(root, cx + cw, cy, this.Shown(this.RowStart(cr), this.caret, re), color) }
-                    var inner = this.TextWidth(root, this.composition.Substring(0, this.compositionCursor))
-                    if (this.mono) { inner = this.compositionCursor * this.cellW }
+                    if (re > this.ts.caret) { this.DrawString(root, cx + cw, cy, this.Shown(this.RowStart(cr), this.ts.caret, re), color) }
+                    var inner = this.TextWidth(root, this.ts.composition.Substring(0, this.ts.compositionCursor))
+                    if (this.mono) { inner = this.ts.compositionCursor * this.cellW }
                     cx = cx + inner
                 }
                 r.DrawLine(cx, cy, cx, cy + lh - 1, theme.caret)
-                if (cx != this.inputAreaX || cy != this.inputAreaY) {
-                    this.inputAreaX = cx
-                    this.inputAreaY = cy
+                if (cx != this.ts.inputAreaX || cy != this.ts.inputAreaY) {
+                    this.ts.inputAreaX = cx
+                    this.ts.inputAreaY = cy
                     root.SetTextInputArea(cx, cy, 2, lh)
                 }
             }
@@ -863,8 +934,8 @@ namespace UI {
                 return
             }
             this.selecting = true
-            this.goalX = -1
-            this.reveal = true
+            this.ts.goalX = -1
+            this.ts.reveal = true
             var clicks = root.clickCount
             if (clicks >= 3) {
                 var line = this.LineOf(this.OffsetAt(root, px, py))
@@ -872,8 +943,8 @@ namespace UI {
                 this.wordStart = this.buffer.LineStart(line)
                 this.wordEnd = this.buffer.length
                 if (line + 1 < this.lineCount) { this.wordEnd = this.buffer.LineStart(line + 1) }
-                this.anchor = this.wordStart
-                this.caret = this.wordEnd
+                this.ts.anchor = this.wordStart
+                this.ts.caret = this.wordEnd
                 return
             }
             if (clicks == 2) {
@@ -887,8 +958,8 @@ namespace UI {
                     this.wordStart = this.RunStartAt(at)
                     this.wordEnd = this.RunEndAt(at)
                 }
-                this.anchor = this.wordStart
-                this.caret = this.wordEnd
+                this.ts.anchor = this.wordStart
+                this.ts.caret = this.wordEnd
                 return
             }
             var position = this.OffsetAt(root, px, py)
@@ -900,8 +971,8 @@ namespace UI {
                 return
             }
             this.selectMode = 1
-            this.caret = position
-            this.anchor = this.caret
+            this.ts.caret = position
+            this.ts.anchor = this.ts.caret
         }
 
         // Is the point on the selected text?
@@ -925,32 +996,32 @@ namespace UI {
             var position = this.OffsetAt(root, px, py)
             if (this.selectMode == 2) {
                 if (position < this.wordStart) {
-                    this.anchor = this.wordEnd
+                    this.ts.anchor = this.wordEnd
                     position = this.RunStartAt(position)
                 } else if (position > this.wordEnd) {
-                    this.anchor = this.wordStart
+                    this.ts.anchor = this.wordStart
                     position = this.RunEndAt(position - 1)
                 } else {
-                    this.anchor = this.wordStart
+                    this.ts.anchor = this.wordStart
                     position = this.wordEnd
                 }
             } else if (this.selectMode == 3) {
                 var line = this.LineOf(position)
                 if (position < this.wordStart) {
-                    this.anchor = this.wordEnd
+                    this.ts.anchor = this.wordEnd
                     position = this.buffer.LineStart(line)
                 } else if (position >= this.wordEnd) {
-                    this.anchor = this.wordStart
+                    this.ts.anchor = this.wordStart
                     position = this.buffer.length
                     if (line + 1 < this.lineCount) { position = this.buffer.LineStart(line + 1) }
                 } else {
-                    this.anchor = this.wordStart
+                    this.ts.anchor = this.wordStart
                     position = this.wordEnd
                 }
             }
-            if (position != this.caret) {
-                this.caret = position
-                this.reveal = true
+            if (position != this.ts.caret) {
+                this.ts.caret = position
+                this.ts.reveal = true
             }
         }
 
@@ -1009,8 +1080,10 @@ namespace UI {
         // An input method composes text: it is shown at the caret (underlined) until the finished text comes as TextInput.
         override undefined TextEditing(Root root, string text, defined int cursor, defined int length) {
             if (this.ReadOnly) { return }
-            this.composition = text
-            this.compositionCursor = UI.M.Clamp(cursor, 0, text.Length)
+            this.ts.composition = text
+            this.ts.compositionCursor = UI.M.Clamp(cursor, 0, text.Length)
+            var row = this.RowOf(this.ts.caret)
+            this.DirtyRows(row, row)
         }
 
         // Tab is typed into the area only with AcceptsTab (and not ReadOnly); otherwise it moves the focus.
@@ -1036,13 +1109,13 @@ namespace UI {
                 if (shift) { this.Redo() } else { this.Undo() }
             } else if (shortcut && key == UI.Keys.Y()) { this.Redo() }
             else if (key == UI.Keys.Left()) {
-                if (shortcut) { this.MoveCaret(this.PreviousWord(this.caret), shift) }
+                if (shortcut) { this.MoveCaret(this.PreviousWord(this.ts.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart, false) }
-                else { this.MoveCaret(this.caret - 1, shift) }
+                else { this.MoveCaret(this.ts.caret - 1, shift) }
             } else if (key == UI.Keys.Right()) {
-                if (shortcut) { this.MoveCaret(this.NextWord(this.caret), shift) }
+                if (shortcut) { this.MoveCaret(this.NextWord(this.ts.caret), shift) }
                 else if (!shift && this.HasSelection()) { this.MoveCaret(this.SelectionStart + this.SelectionLength, false) }
-                else { this.MoveCaret(this.caret + 1, shift) }
+                else { this.MoveCaret(this.ts.caret + 1, shift) }
             } else if (key == UI.Keys.Up()) {
                 this.MoveRows(root, -1, shift)
             } else if (key == UI.Keys.Down()) {
@@ -1057,25 +1130,25 @@ namespace UI {
                 this.MoveRows(root, down, shift)
             } else if (key == UI.Keys.Home()) {
                 if (shortcut) { this.MoveCaret(0, shift) }
-                else { this.MoveCaret(this.RowStart(this.RowOf(this.caret)), shift) }
+                else { this.MoveCaret(this.RowStart(this.RowOf(this.ts.caret)), shift) }
             } else if (key == UI.Keys.End()) {
                 if (shortcut) { this.MoveCaret(length, shift) }
-                else { this.MoveCaret(this.RowLimit(this.RowOf(this.caret)), shift) }
+                else { this.MoveCaret(this.RowLimit(this.RowOf(this.ts.caret)), shift) }
             } else if (this.ReadOnly) {
                 return
             } else if (key == UI.Keys.Backspace()) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
-                else if (this.caret > 0) {
-                    var back = this.caret - 1
-                    if (shortcut) { back = this.PreviousWord(this.caret) }
-                    this.EditText(back, this.caret - back, "", 2)
+                else if (this.ts.caret > 0) {
+                    var back = this.ts.caret - 1
+                    if (shortcut) { back = this.PreviousWord(this.ts.caret) }
+                    this.EditText(back, this.ts.caret - back, "", 2)
                 }
             } else if (key == UI.Keys.Delete()) {
                 if (this.HasSelection()) { this.ReplaceSelection("") }
-                else if (this.caret < length) {
-                    var ahead = this.caret + 1
-                    if (shortcut) { ahead = this.NextWord(this.caret) }
-                    this.EditText(this.caret, ahead - this.caret, "", 2)
+                else if (this.ts.caret < length) {
+                    var ahead = this.ts.caret + 1
+                    if (shortcut) { ahead = this.NextWord(this.ts.caret) }
+                    this.EditText(this.ts.caret, ahead - this.ts.caret, "", 2)
                 }
             } else if (key == UI.Keys.Enter()) {
                 if (this.AcceptsReturn) { this.TextInput(root, "\n") }
@@ -1088,10 +1161,10 @@ namespace UI {
         override undefined TextInput(Root root, string value) {
             if (this.ReadOnly) { return }
             // (the composition of an input method is over: the finished text comes here)
-            this.composition = ""
+            this.ts.composition = ""
             value = UI.TextArea.Normalize(value)
             if (this.MaxLength > 0 && this.buffer.length - this.SelectionLength + value.Length > this.MaxLength) { return }
-            this.pendingKind = 1
+            this.ts.pendingKind = 1
             this.ReplaceSelection(value)
         }
 
@@ -1115,8 +1188,8 @@ namespace UI {
             if (own && effect == UI.DropEffect.Move && !moved && !this.ReadOnly) {
                 var n = data.Text.Length
                 if (this.dragFrom + n <= this.buffer.length && this.buffer.Sub(this.dragFrom, n) == data.Text) {
-                    this.anchor = -1
-                    this.caret = this.dragFrom
+                    this.ts.anchor = -1
+                    this.ts.caret = this.dragFrom
                     this.EditText(this.dragFrom, n, "", 0)
                 }
             }
@@ -1187,7 +1260,7 @@ namespace UI {
                     }
                     this.dragMovedHere = true
                 }
-                this.history.SetAfter(this.caret, this.anchor)
+                this.history.SetAfter(this.ts.caret, this.ts.anchor)
                 root.SetFocus(this)
                 return effect
             }
@@ -1200,16 +1273,38 @@ namespace UI {
                 }
             }
             if (text == "") { return UI.DropEffect.None }
-            this.caret = at
-            this.anchor = -1
+            this.ts.caret = at
+            this.ts.anchor = -1
             this.ReplaceSelection(text)
             // what was dropped stays selected
-            if (this.caret > at) {
-                this.Select(at, this.caret - at)
-                this.history.SetAfter(this.caret, this.anchor)
+            if (this.ts.caret > at) {
+                this.Select(at, this.ts.caret - at)
+                this.history.SetAfter(this.ts.caret, this.ts.anchor)
             }
             root.SetFocus(this)
             return UI.DropEffect.Copy
         }
+    }
+
+    // The state of a TextArea that changes with every key (see TextArea.ts): the probes of the root watch the fields of an element, and every field that
+    // changes would repaint the whole area - these repaint only the rows they concern.
+    class TextAreaState {
+        defined int caret = 0
+        defined int anchor = -1
+        bool changed = false
+        defined int widest = -1
+        defined int goalX = -1
+        bool reveal = false
+        defined int pendingKind = 0
+        string composition = ""
+        defined int compositionCursor = 0
+        defined int inputAreaX = -1
+        defined int inputAreaY = -1
+        // the rows that showed the selection and the caret at the last drawing
+        defined int drawnFrom = 0
+        defined int drawnTo = -1
+        // the caret and the other end at the last drawing (or the last update that repainted their rows)
+        defined int drawnCaret = 0
+        defined int drawnAnchor = -1
     }
 }

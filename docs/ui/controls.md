@@ -199,7 +199,9 @@ The composition of an input method is shown at the caret (see [Input](input.md))
 **Long texts stay fast.** The text is a `UI.TextBuffer` (`buffer`): a piece table - the text it started with and what was typed since are strings
 that never change, the text is a list of pieces of them, and an edit splits a piece and adds one instead of copying the whole text - with an index
 of the lines in blocks of 512 lines (an edit renumbers one block and moves the starts of the blocks behind it). With `WordWrap` the area also keeps
-where each row on the screen starts. Only the visible rows are drawn. Typing one character in the middle of a text, with the update of the
+where each row on the screen starts. Only the visible rows are drawn, and after a key only the rows that changed: the caret, the selection and what
+else changes with every key live in an object of their own (`UI.TextAreaState`, `ts` - a field of the element that changes would repaint all of it),
+a move of the caret repaints the rows it left and reached, an edit within a line that line, one that adds or removes lines everything below it. Typing one character in the middle of a text, with the update of the
 picture (1200 x 800, Linux x64, gcc; `tests/ui-bench/typing.fire`):
 
 | Text | VM, before | VM, now | native, before | native, now | the edit alone, native |
@@ -208,7 +210,8 @@ picture (1200 x 800, Linux x64, gcc; `tests/ui-bench/typing.fire`):
 | 100 000 lines, 5.8 MB | 15.7 ms | 1.4 ms | 8.5 ms | 0.8 ms | 0.007 ms |
 | 200 000 lines, 11.8 MB | 30.2 ms | 1.5 ms | 28.6 ms | 0.8 ms | 0.006 ms |
 
-What is left of the time is the drawing of the visible rows.
+What is left of the time is the drawing of the visible rows. Since the area repaints only the rows that changed, a key with the update costs
+0.06-0.09 ms natively and 0.23-0.36 ms in the VM in the same measurement (before: 0.85 / 1.4 ms).
 
 `Text` is a **property**: reading it puts the whole text together (once per edit; then the pieces are that one string again), setting it replaces
 the text and clears the undo history (as before; setting the same text changes nothing). Read `Text` only when the whole text is needed - the

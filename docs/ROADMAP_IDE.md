@@ -383,10 +383,32 @@ die neuen Packages unter `packages/`. Größen in Zeilen fire (geschätzt, ohne 
   `packages/ui.code/testing/images/*.png`, und ein Test, dass das teilweise Neuzeichnen dasselbe Bild gibt wie ein ganzes.
 * Registriert wie die anderen Standardpakete (`Packages.firesln`, die Listen in `native/forge/linker.c` und `project/projectmodel.c`, `tools/ember`).
 
-**Offen:** IME mit echten Eingabemethoden (Windows IMM, ibus/fcitx, macOS) prüfen; `WordWrap` im `CodeEditor` (die `TextArea` hat es; der Editor nicht);
-die Suchleiste selbst (der Editor hat die Aufrufe, die Leiste baut das Programm); Signaturhilfe als eigene Art (heute über `ShowHover`); Klammerpaare
-überspringen Strings und Kommentare nicht; `#if`-Bereiche des Präprozessors werden nicht grau; Schriften mit verschieden breiten Zeichen sind
-unterstützt, aber nur mit der Konsolenschrift gemessen; die `TextArea` könnte wie der Editor nur geänderte Zeilen zeichnen.
+**Erledigt, zweiter Teil** ([docs/ui/code.md](ui/code.md)):
+
+* **`WordWrap`** im `CodeEditor`: Umbruch an der Breite der Ansicht oder an `WrapColumn` Zeichen (nach dem letzten passenden Leerzeichen, ein zu langes
+  Wort, wo die Zeile voll ist); Zeilennummer, Marken und Faltung nur in der ersten Zeile auf dem Schirm, in den folgenden ein Pfeil; Cursor und Auswahl
+  gehen nach Zeilen auf dem Schirm (Auf/Ab, Pos1/Ende zuerst an Anfang/Ende der Teilzeile), Klicks treffen die Teilzeile. `UI.Code.Wrapping` hält die
+  Teilzeilen je Zeile mit Summen je Block von 256 Zeilen (Zeile -> Teilzeile und zurück ohne Lauf über den Text; eine Änderung in einer Zeile kostet einen
+  Block); Faltung wirkt mit. Teilweises Neuzeichnen bleibt (eine Zeile, die eine Teilzeile mehr bekommt, zeichnet alles neu).
+* **Suchleiste** `UI.Code.FindBar`: Strg+F / Strg+H im Editor, Weiter/Zurück (Enter, Umschalt+Enter, F3), Groß/Klein, ganzes Wort, Muster, Ersetzen und
+  alle Ersetzen (ein Schritt), Zähler ("3 of 12"), alle Treffer hervorgehoben, Escape schließt; ohne eigene Leiste des Programms legt der Editor eine über
+  seine obere rechte Ecke, eine Leiste des Programms (`Target`, `editor.FindBar`) wird stattdessen geöffnet. In Markup das Element `FindBar`.
+* **Signaturhilfe** als eigenes Popup (`UI.Code.SignatureBox`): `OnSignatureHelp(offset)` nach `(` und `,`, bei Strg+Umschalt+Leertaste und bei jeder
+  Änderung im Aufruf, solange es offen ist; `ShowSignature(label, parameters, active, documentation)` über der Zeile des Cursors, der aktive Parameter
+  farbig und unterstrichen; schließt bei `)`, Escape oder wenn der Cursor den Aufruf verlässt. `CallAt`/`ArgumentAt` helfen dem Programm.
+* **Klammerpaare** überspringen Strings und Kommentare (die Arten des Lexers; `KindAt(offset)`); eine Klammer in einem String hat kein Gegenstück.
+* **`#if`-Bereiche grau**: `SetInactiveRegions(starts, ends)`; dazu in forge serve die Anfrage **`inactive`** (`[{"start","end"}]`, Zeilen ab 1, für einen
+  Lauf in der VM auf dieser Maschine: die Symbole des Hosts und die `#define`/`#undef` der Datei darüber; `serve_nav.c`, 40 Zeilen).
+* **`TextArea`** zeichnet nur noch geänderte Zeilen: ihr wechselnder Zustand (Cursor, Auswahl, Breite, Ziel-x, ...) liegt in `UI.TextAreaState`, die
+  Bewegung von Cursor und Auswahl meldet `Poll`, eine Änderung `Splice` (eine Zeile, oder alles ab der Zeile, wenn Zeilen dazukommen oder wegfallen).
+  Gemessen (`tests/ui-bench/typing.fire`, 1-12 MB): ein Tastendruck samt `Update()` nativ 0,06-0,09 ms statt 0,85 ms, VM 0,23-0,36 ms statt 1,4 ms.
+* **Markup**: `CodeEditor` mit `WordWrap`, `WrapColumn`, `FindBar` (`{Expr ...}`) und `OnSignatureHelp`; das Element `FindBar` (`Target`, `MatchCase`,
+  `WholeWord`, `UseRegex`, `OnClose`) - Schema in forge-c und im C#-Spiegel. Fall 3219.
+* Tests: `forge test packages/ui.code/ui.code.fireproj` (VM und nativ), dazu `packages/ui/testing/textarea_tests.fire`.
+
+**Offen:** IME mit echten Eingabemethoden (Windows IMM, ibus/fcitx, macOS) prüfen; Schriften mit verschieden breiten Zeichen sind unterstützt, aber nur
+mit der Konsolenschrift gemessen; die Rechteckauswahl zählt bei `WordWrap` x weiter vom Zeilenanfang; spark muss die Antwort `inactive` von serve noch
+an den Editor geben (bei jeder Analyse).
 
 **Stand Spur 4 (29.11.2026): erledigt** bis auf `spark.api` und das Markup-Modell. In forge-c: `forge plan --json` ([PLAN_JSON.md](spec/PLAN_JSON.md)),
 `forge templates`/`forge new` (die Vorlagen liegen jetzt in `templates/` des Repositorys, `package-dist` liefert sie als `Templates/` aus, das C#-spark

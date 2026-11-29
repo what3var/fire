@@ -39,6 +39,12 @@ namespace UI.Code {
         bool ShowFolding = true
         bool HighlightCurrentLine = true
         bool MatchBrackets = true
+        // WordWrap: a line longer than the view breaks into rows (after the last space that fits; a word longer than a row where the row is full) - at the
+        // width of the view, or at WrapColumn characters when that is less (0: the view). A row that goes on below has an arrow in the gutter instead of
+        // the line number; the carets move by rows (Up/Down, Home/End first to the start/end of the row).
+        bool WordWrap = false
+        defined int WrapColumn = 0
+        UI.Code.Wrapping wrap
         // ask for completion by itself (after '.' and at the first letter of a word); Ctrl+Space always asks
         bool AutoComplete = true
         // milliseconds the pointer rests before OnHover (the clock of the root)
@@ -54,6 +60,9 @@ namespace UI.Code {
         lambda<int, int, int> OnHover
         lambda<int, int, bool> OnMarker
         lambda<int, bool> OnFold
+        // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
+        // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
+        lambda<int> OnSignatureHelp
 
         // what changes with every key and every move of the pointer (in an object of its own: a field of the element that changes repaints all of it)
         UI.Code.EditorState st
@@ -85,10 +94,18 @@ namespace UI.Code {
         List<UI.Code.CompletionItem> completionItems
         defined int completionStart = 0
         UI.Code.HoverBox hoverBox
+        UI.Code.SignatureBox signatureBox
+        // the lines the program said are left out by #if/#else (InactiveRegions; grey), pairs of first and last line
+        List<int> inactiveStarts
+        List<int> inactiveEnds
+        // the spans of one line for the kinds of the characters (bracket matching skips strings and comments), kept for the last line asked
+        UI.Code.Spans kindSpans
 
         // find: the query, its places, the current one (-1: none)
         UI.Code.SearchQuery query
         UI.Code.Search search
+        // the find bar (Ctrl+F, Ctrl+H): one of the program's (FindBar.Target) or the editor's own, made at the first Ctrl+F (floating over the editor)
+        UI.Code.FindBar finder
 
         // an input method's composition at the primary caret ("" none) and its cursor
 
@@ -111,9 +128,14 @@ namespace UI.Code {
             this.anchors.Add(0)
             this.carets.Add(0)
             this.spans = new UI.Code.Spans()
+            this.wrap = new UI.Code.Wrapping()
             this.completionList = new UI.Code.CompletionList(this)
             this.completionItems = new List<UI.Code.CompletionItem>(Owns.Values)
             this.hoverBox = new UI.Code.HoverBox(this)
+            this.signatureBox = new UI.Code.SignatureBox(this)
+            this.inactiveStarts = new List<int>()
+            this.inactiveEnds = new List<int>()
+            this.kindSpans = new UI.Code.Spans()
             this.query = new UI.Code.SearchQuery()
             this.search = new UI.Code.Search()
             this.buffer.OnLines = func (int first, int removed, int added) on this => { this.LinesChanged(first, removed, added) }
@@ -153,6 +175,7 @@ namespace UI.Code {
                 this.lexer = value
                 if (value == undefined) { this.lexer = new UI.Code.PlainLexer() }
                 this.highlighter.SetLexer(this.lexer)
+                this.st.kindLine = -1
                 this.Invalidate()
             }
         }
@@ -183,6 +206,253 @@ namespace UI.Code {
             this.markers.Shift(first, removed, added)
             this.diagnostics.Shift(first, removed, added)
             if (this.DebugLine >= 0) { this.DebugLine = UI.Code.Lines.Shift(this.DebugLine, first, removed, added) }
+            this.WrapLinesChanged(first, removed, added)
+            if (removed != added) {
+                for (var i = this.inactiveStarts.Count - 1; i >= 0; i = i - 1) {
+                    var s = UI.Code.Lines.Shift(this.inactiveStarts[i], first, removed, added)
+                    var e = UI.Code.Lines.Shift(this.inactiveEnds[i], first, removed, added)
+                    if (e < s) {
+                        this.inactiveStarts.RemoveAt(i)
+                        this.inactiveEnds.RemoveAt(i)
+                    } else {
+                        this.inactiveStarts[i] = s
+                        this.inactiveEnds[i] = e
+                    }
+                }
+            }
+        }
+
+        // ---- regions that #if/#else leave out ----
+
+        // The lines that are left out (by the conditions of #if, #elif, #else for the target of the program): pairs of first and last line (from 0) - serve's
+        // answer "inactive" (lines from 1 there). They are drawn grey, without the colours of the lexer, and move with the text until they are set anew.
+        undefined SetInactiveRegions(int starts[], int ends[]) {
+            this.inactiveStarts.Clear()
+            this.inactiveEnds.Clear()
+            for (var i = 0; i < starts.length && i < ends.length; i = i + 1) {
+                if (ends[i] < starts[i]) { continue }
+                this.inactiveStarts.Add(starts[i])
+                this.inactiveEnds.Add(ends[i])
+            }
+            this.Invalidate()
+        }
+        bool IsInactive(defined int line) {
+            for (var i = 0; i < this.inactiveStarts.Count; i = i + 1) {
+                if (line >= this.inactiveStarts[i] && line <= this.inactiveEnds[i]) { return true }
+            }
+            return false
+        }
+        defined int InactiveCount { get { return this.inactiveStarts.Count } }
+
+        // ---- the kinds of the characters (the lexer's spans) ----
+
+        // The TokenKind of the character at an offset (the lexer's; Plain where no span is).
+        defined int KindAt(defined int offset) {
+            var b = this.buffer
+            var line = b.LineOf(offset)
+            if (line != this.st.kindLine || this.st.kindVersion != b.Version) {
+                this.highlighter.LexLine(line, this.kindSpans)
+                this.st.kindLine = line
+                this.st.kindVersion = b.Version
+            }
+            return this.kindSpans.KindAt(offset - b.LineStart(line))
+        }
+        // Strings and comments: brackets there do not count.
+        bool InTextOrComment(defined int offset) {
+            var kind = this.KindAt(offset)
+            return kind == 4 || kind == 5
+        }
+
+        // ---- WordWrap: the rows of the lines ----
+
+        // (the buffer changed its lines) the rows of the new lines are measured; st.wrapChanged when a line now takes another number of rows
+        undefined WrapLinesChanged(defined int first, defined int removed, defined int added) {
+            var w = this.wrap
+            if (!w.Built) { return }
+            w.cacheLine = -1
+            var root = this.host
+            if (root == undefined || added > 4096 || w.count != this.buffer.lineCount - added + removed) {
+                w.Forget()
+                this.st.wrapChanged = true
+                return
+            }
+            if (removed != added) {
+                w.Shift(first, removed, added)
+                this.st.wrapChanged = true
+            }
+            for (var i = first; i < first + added; i = i + 1) {
+                if (w.Set(i, this.WrapLine(root, i, undefined))) { this.st.wrapChanged = true }
+            }
+        }
+
+        // The rows of a line for the width wrap.room: their number; `starts` (unless undefined) gets the offsets where the rows after the first start.
+        // A row breaks after the last space that fits (the spaces stay at its end); a word longer than a row breaks where the row is full.
+        defined int WrapLine(UI.Root root, defined int line, List<int> starts) {
+            var b = this.buffer
+            var ls = b.LineStart(line)
+            var le = b.LineEnd(line)
+            var room = UI.M.Max(1, this.wrap.room)
+            var simple = this.mono && !b.HasTabs
+            var perRow = UI.M.Max(1, room / UI.M.Max(1, this.cellW))
+            if (simple && le - ls <= perRow) { return 1 }
+            var count = 1
+            var pos = ls
+            var x0 = 0
+            while (true) {
+                if (simple) {
+                    if (le - pos <= perRow) { return count }
+                } else if (this.XOf(root, line, le) - x0 <= room) { return count }
+                var end = pos + 1
+                if (simple) { end = pos + perRow }
+                else {
+                    var lo = pos + 1
+                    var hi = le
+                    while (lo < hi) {
+                        var mid = (lo + hi + 1) / 2
+                        if (this.XOf(root, line, mid) - x0 <= room) { lo = mid } else { hi = mid - 1 }
+                    }
+                    end = lo
+                }
+                if (b.CodeAt(end) == 32) {
+                    while (end < le && b.CodeAt(end) == 32) { end = end + 1 }
+                } else {
+                    defined int space = trust b.Sub(pos, end - pos).LastIndexOf(" ")
+                    if (space > 0) { end = pos + space + 1 }
+                }
+                if (end >= le) { return count }
+                if (starts != undefined) { starts.Add(end) }
+                count = count + 1
+                pos = end
+                if (!simple) { x0 = this.XOf(root, line, pos) }
+            }
+            return count
+        }
+
+        // Measures the rows of every line for the width `room` (unless they are measured for it).
+        undefined EnsureWrap(UI.Root root, defined int room) {
+            var w = this.wrap
+            var n = this.buffer.lineCount
+            if (w.Built && w.room == room && w.key == this.measuredKey && w.count == n) { return }
+            w.Reset(n, room, this.measuredKey)
+            for (var i = 0; i < n; i = i + 1) {
+                var rows = this.WrapLine(root, i, undefined)
+                if (rows > 1) { w.Set(i, rows) }
+            }
+            this.Invalidate()
+        }
+
+        // The width of a row (WordWrap) when the view is `vw` wide.
+        defined int WrapRoom(defined int vw) {
+            var room = UI.M.Max(this.cellW, vw - this.gutterW - 2 * this.padding - 2)
+            if (this.WrapColumn > 0) { room = UI.M.Min(room, this.WrapColumn * this.cellW) }
+            return room
+        }
+
+        bool Wrapping() { return this.WordWrap && this.wrap.Built }
+
+        // The starts of the rows after the first of a wrapped line (kept for the last line asked).
+        List<int> Breaks(defined int line) {
+            var w = this.wrap
+            if (w.cacheLine != line || w.cacheVersion != this.buffer.Version) {
+                w.breaks.Clear()
+                if (w.Rows(line) > 1 && this.host != undefined) { this.WrapLine(this.host, line, w.breaks) }
+                w.cacheLine = line
+                w.cacheVersion = this.buffer.Version
+            }
+            return w.breaks
+        }
+
+        // ---- rows: the lines as they are shown (folded regions take one row, with WordWrap a line can take several) ----
+
+        defined int RowCount() {
+            if (!this.Wrapping()) { return this.folding.RowCount(this.buffer.lineCount) }
+            return UI.M.Max(1, this.wrap.Total - this.HiddenRows(this.buffer.lineCount))
+        }
+        // (WordWrap) the rows of the hidden lines before `line`
+        defined int HiddenRows(defined int line) {
+            var f = this.folding
+            f.Build()
+            var hidden = 0
+            for (var k = 0; k < f.hiddenCount; k = k + 1) {
+                if (line <= f.hs[k]) { break }
+                hidden = hidden + this.wrap.Before(UI.M.Min(f.he[k] + 1, line)) - this.wrap.Before(f.hs[k])
+            }
+            return hidden
+        }
+        // The first row of a line (a hidden line: that of the line its region starts on).
+        defined int RowOfLine(defined int line) {
+            if (!this.Wrapping()) { return this.folding.RowOfLine(line) }
+            if (this.folding.IsHidden(line)) { line = this.folding.LineOfRow(this.folding.RowOfLine(line)) }
+            return this.wrap.Before(line) - this.HiddenRows(line)
+        }
+        // The line a row shows (part of).
+        defined int LineOfRow(defined int row) {
+            if (!this.Wrapping()) { return this.folding.LineOfRow(row) }
+            var f = this.folding
+            f.Build()
+            var hidden = 0
+            for (var k = 0; k < f.hiddenCount; k = k + 1) {
+                if (row < this.wrap.Before(f.hs[k]) - hidden) { break }
+                hidden = hidden + this.wrap.Before(f.he[k] + 1) - this.wrap.Before(f.hs[k])
+            }
+            return UI.M.Clamp(this.wrap.LineAtRow(row + hidden), 0, this.buffer.lineCount - 1)
+        }
+        // The rows a line takes (1 without WordWrap).
+        defined int RowsOfLine(defined int line) {
+            if (!this.Wrapping()) { return 1 }
+            return this.wrap.Rows(line)
+        }
+        // Which row of its line an offset is in (0: the first; an offset where a row breaks belongs to the row it starts).
+        defined int SubRowOf(defined int line, defined int offset) {
+            if (this.RowsOfLine(line) < 2) { return 0 }
+            var bs = this.Breaks(line)
+            var n = 0
+            while (n < bs.Count && bs[n] <= offset) { n = n + 1 }
+            return n
+        }
+        // The row of an offset.
+        defined int RowOf(defined int offset) {
+            var line = this.buffer.LineOf(offset)
+            var row = this.RowOfLine(line)
+            if (this.RowsOfLine(line) > 1 && !this.folding.IsHidden(line)) { row = row + this.SubRowOf(line, offset) }
+            return row
+        }
+        // Where the row `sub` of a line starts and where its characters end (offsets).
+        defined int SubStart(defined int line, defined int sub) {
+            if (sub <= 0 || this.RowsOfLine(line) < 2) { return this.buffer.LineStart(line) }
+            var bs = this.Breaks(line)
+            if (sub - 1 < bs.Count) { return bs[sub - 1] }
+            return this.buffer.LineEnd(line)
+        }
+        defined int SubEnd(defined int line, defined int sub) {
+            if (this.RowsOfLine(line) < 2) { return this.buffer.LineEnd(line) }
+            var bs = this.Breaks(line)
+            if (sub < bs.Count) { return bs[sub] }
+            return this.buffer.LineEnd(line)
+        }
+        // The x position of an offset from the start of its row.
+        defined int XInRow(UI.Root root, defined int offset) {
+            var line = this.buffer.LineOf(offset)
+            var x = this.XOf(root, line, offset)
+            if (this.RowsOfLine(line) > 1) {
+                var rs = this.SubStart(line, this.SubRowOf(line, offset))
+                if (rs > this.buffer.LineStart(line)) { x = x - this.XOf(root, line, rs) }
+            }
+            return x
+        }
+        // The offset in a row nearest to x (from the start of the row); in a row that WordWrap broke off at most before its last character (its end is
+        // the start of the next row).
+        defined int OffsetInRow(UI.Root root, defined int row, defined int x, bool nearest = true) {
+            var line = this.LineOfRow(row)
+            if (this.RowsOfLine(line) < 2) { return this.OffsetAtX(root, line, x, nearest) }
+            var sub = UI.M.Clamp(row - this.RowOfLine(line), 0, this.RowsOfLine(line) - 1)
+            var rs = this.SubStart(line, sub)
+            var re = this.SubEnd(line, sub)
+            var limit = re
+            if (sub < this.RowsOfLine(line) - 1 && re > rs) { limit = re - 1 }
+            var x0 = 0
+            if (rs > this.buffer.LineStart(line)) { x0 = this.XOf(root, line, rs) }
+            return UI.M.Clamp(this.OffsetAtX(root, line, UI.M.Max(0, x) + x0, nearest), rs, limit)
         }
 
         // The line and the column (characters from the start of the line) of an offset, and the offset of a line and column.
@@ -349,6 +619,7 @@ namespace UI.Code {
             this.history.Seal()
             this.SelectionMoved()
             this.UpdateCompletion()
+            this.UpdateSignature()
             var callback = this.OnCaret
             if (callback != undefined) { callback() }
         }
@@ -392,6 +663,7 @@ namespace UI.Code {
                     if (b.LineWidth(i) >= this.st.widest) { lostWidest = true }
                 }
             }
+            this.st.wrapChanged = false
             string removed = b.Replace(start, count, value)
             var breaks = UI.TextBuffer.Count(value, "\n")
             if (this.st.widest >= 0 && this.host != undefined) {
@@ -416,9 +688,9 @@ namespace UI.Code {
             if (this.st.currentMatch >= 0) { this.st.currentMatch = -1 }
             // what is repainted: an edit within one line only that line - unless the colours of the lines behind it change (a comment opened) -,
             // anything else everything
-            if (l0 == l1 && breaks == 0 && this.host != undefined && this.lineH > 0) {
+            if (l0 == l1 && breaks == 0 && this.host != undefined && this.lineH > 0 && !this.st.wrapChanged) {
                 var lastRow = UI.M.Min(this.RowCount() - 1, (this.vbar.offset + this.viewH) / this.lineH)
-                var lastLine = this.folding.LineOfRow(lastRow)
+                var lastLine = this.LineOfRow(lastRow)
                 if (this.highlighter.Ensure(lastLine) > l0) { this.DirtyLines(l0, lastLine) } else { this.DirtyLines(l0, l0) }
             } else {
                 this.Invalidate()
@@ -435,8 +707,8 @@ namespace UI.Code {
                 l0 = l1
                 l1 = t
             }
-            var y0 = UI.M.Max(this.ay, this.RowY(this.folding.RowOfLine(l0)))
-            var y1 = UI.M.Min(this.ay + this.actualHeight, this.RowY(this.folding.RowOfLine(l1)) + this.lineH)
+            var y0 = UI.M.Max(this.ay, this.RowY(this.RowOfLine(l0)))
+            var y1 = UI.M.Min(this.ay + this.actualHeight, this.RowY(this.RowOfLine(l1)) + this.lineH * this.RowsOfLine(l1))
             if (y1 <= y0) { return }
             root.InvalidateRect(this.ax, y0, this.actualWidth, y1 - y0)
         }
@@ -539,6 +811,7 @@ namespace UI.Code {
             this.st.goalX = -1
             this.st.reveal = true
             this.UpdateCompletion()
+            this.UpdateSignature()
         }
 
         // Several lines pasted into as many carets: one line each; otherwise the text at every caret.
@@ -604,6 +877,7 @@ namespace UI.Code {
             this.st.goalX = -1
             this.st.reveal = true
             this.UpdateCompletion()
+            this.UpdateSignature()
         }
 
         // Is everything before the offset on its line a space?
@@ -806,13 +1080,23 @@ namespace UI.Code {
                     if (how == 3 || how == 7) { rows = -rows }
                     target = this.RowsFrom(root, c, rows, i == this.primary)
                 } else if (how == 5) {
-                    // the first character that is not a space, then the start of the line
+                    // the first character that is not a space, then the start of the line (WordWrap: in a row after the first, its start first)
                     var line = this.buffer.LineOf(c)
                     var start = this.buffer.LineStart(line)
                     var first = start + this.IndentOf(line).Length
-                    if (c == first) { target = start } else { target = first }
+                    var sub = this.SubRowOf(line, c)
+                    var rs = this.SubStart(line, sub)
+                    if (sub > 0 && c != rs) { target = rs }
+                    else if (c == first) { target = start } else { target = first }
                 } else if (how == 6) {
-                    target = this.buffer.LineEnd(this.buffer.LineOf(c))
+                    // the end of the line (WordWrap: the end of the row first)
+                    var line6 = this.buffer.LineOf(c)
+                    target = this.buffer.LineEnd(line6)
+                    var sub6 = this.SubRowOf(line6, c)
+                    if (sub6 < this.RowsOfLine(line6) - 1) {
+                        var rowEnd = UI.M.Max(this.SubStart(line6, sub6), this.SubEnd(line6, sub6) - 1)
+                        if (c != rowEnd) { target = rowEnd }
+                    }
                 } else if (how == 9) { target = 0 }
                 else if (how == 10) { target = this.buffer.length }
                 this.carets[i] = target
@@ -849,17 +1133,16 @@ namespace UI.Code {
         // `rows` rows up or down from the offset, at the x position the primary caret had when the moving began.
         defined int RowsFrom(UI.Root root, defined int c, defined int rows, bool keepGoal) {
             var b = this.buffer
-            var line = b.LineOf(c)
-            var x = this.XOf(root, line, c)
+            var x = this.XInRow(root, c)
             if (keepGoal) {
                 if (this.st.goalX < 0) { this.st.goalX = x }
                 x = this.st.goalX
             }
-            var row = this.folding.RowOfLine(line) + rows
+            var row = this.RowOf(c) + rows
             var count = this.RowCount()
             if (row < 0) { return 0 }
             if (row >= count) { return b.length }
-            return this.OffsetAtX(root, this.folding.LineOfRow(row), x)
+            return this.OffsetInRow(root, row, x)
         }
 
         defined int PageRows() { return UI.M.Max(1, this.viewH / UI.M.Max(1, this.lineH) - 1) }
@@ -868,12 +1151,11 @@ namespace UI.Code {
         undefined AddCaretVertical(defined int rows) {
             var root = this.host
             var c = this.carets[this.primary]
-            var line = this.buffer.LineOf(c)
-            var row = this.folding.RowOfLine(line) + rows
+            var row = this.RowOf(c) + rows
             if (row < 0 || row >= this.RowCount()) { return }
-            var x = this.XOf(root, line, c)
+            var x = this.XInRow(root, c)
             if (this.st.goalX >= 0) { x = this.st.goalX } else { this.st.goalX = x }
-            var target = this.OffsetAtX(root, this.folding.LineOfRow(row), x)
+            var target = this.OffsetInRow(root, row, x)
             this.anchors.Add(target)
             this.carets.Add(target)
             this.primary = this.carets.Count - 1
@@ -928,7 +1210,7 @@ namespace UI.Code {
                 if (up >= 0) { line = this.folding.LineOfRow(up) }
             } else if (how == 4) {
                 var down = this.folding.RowOfLine(line) + 1
-                if (down < this.RowCount()) { line = this.folding.LineOfRow(down) }
+                if (down < this.folding.RowCount(this.buffer.lineCount)) { line = this.folding.LineOfRow(down) }
             }
             this.st.goalX = x
             this.SelectColumn(this.st.columnLine, this.st.columnX, line, x)
@@ -1080,6 +1362,54 @@ namespace UI.Code {
             this.st.currentMatch = -1
             this.Invalidate()
         }
+        // The find bar: Ctrl+F opens it (Ctrl+H with the replacement). Setting one (a bar the program placed) makes Ctrl+F open that one.
+        UI.Code.FindBar FindBar {
+            get { return this.finder }
+            set {
+                this.finder = value
+                if (value != undefined && value.target != this) { value.Target = this }
+            }
+        }
+
+        // Opens the find bar (the editor's own over its top right corner unless the program gave it one) with the selection (one line) as the text.
+        undefined OpenFind(bool replacing) {
+            var root = this.host
+            if (root == undefined) { return }
+            if (this.finder == undefined) {
+                var own = new UI.Code.FindBar()
+                own.floating = true
+                own.Target = this
+                this.finder = own
+                own.TakeTo(this)
+            }
+            var bar = this.finder
+            if (bar.floating && !root.IsPopup(bar)) {
+                bar.Measure(root, -1, -1)
+                root.ShowPopup(bar, this.FindBarX(bar), this.ay + 2, false, this)
+            }
+            var text = ""
+            var s = this.SelectionStart
+            var n = this.SelectionLength
+            if (n > 0 && this.buffer.LineOf(s) == this.buffer.LineOf(s + n)) { text = this.buffer.Sub(s, n) }
+            else if (n == 0) {
+                var atCaret = this.WordAt(this.Caret)
+                if (atCaret != "" && bar.FindText == "") { text = atCaret }
+            }
+            bar.Open(replacing, text)
+        }
+        bool FindOpen() {
+            var bar = this.finder
+            if (bar == undefined) { return false }
+            var root = this.host
+            if (bar.floating) { return root != undefined && root.IsPopup(bar) }
+            return bar.Visible
+        }
+        defined int FindBarX(UI.Code.FindBar bar) {
+            var x = this.ax + this.actualWidth - bar.dw - 4
+            if (this.showV) { x = x - this.vbar.size }
+            return UI.M.Max(this.ax + 1, x)
+        }
+
         undefined GoToMatch(defined int i) {
             if (i < 0 || i >= this.search.Count) { return }
             var s = this.search.Start(i)
@@ -1200,9 +1530,8 @@ namespace UI.Code {
             list.Selected = 0
             list.top = 0
             list.Fit(root)
-            var line = this.buffer.LineOf(this.completionStart)
-            var x = this.textLeft() + this.XOf(root, line, this.completionStart) - this.hbar.offset - 4
-            var y = this.RowY(this.folding.RowOfLine(this.buffer.LineOf(caret))) + this.lineH
+            var x = this.textLeft() + this.XInRow(root, this.completionStart) - this.hbar.offset - 4
+            var y = this.RowY(this.RowOf(caret)) + this.lineH
             // below the line, or above it where there is no room below
             if (y + list.Height > root.height && y - this.lineH - list.Height >= 0) { y = y - this.lineH - list.Height }
             x = UI.M.Max(0, UI.M.Min(x, root.width - list.Width))
@@ -1268,9 +1597,8 @@ namespace UI.Code {
             if (offset < 0) { offset = this.Caret }
             var box = this.hoverBox
             box.SetText(root, text)
-            var line = this.buffer.LineOf(offset)
-            var x = this.textLeft() + this.XOf(root, line, offset) - this.hbar.offset
-            var y = this.RowY(this.folding.RowOfLine(line)) + this.lineH + 2
+            var x = this.textLeft() + this.XInRow(root, offset) - this.hbar.offset
+            var y = this.RowY(this.RowOf(offset)) + this.lineH + 2
             if (y + box.Height > root.height && y - this.lineH - box.Height - 4 >= 0) { y = y - this.lineH - box.Height - 4 }
             x = UI.M.Max(0, UI.M.Min(x, root.width - box.Width))
             if (!root.IsPopup(box)) { root.ShowPopup(box, x, y, false, this) }
@@ -1312,6 +1640,101 @@ namespace UI.Code {
                 this.st.hoverAsked = true
                 this.HoverAt(this.st.hoverX, this.st.hoverY)
             }
+        }
+
+        // ---- signature help ----
+
+        // The '(' of the call whose brackets hold the offset (brackets in strings and comments do not count; at most 4 000 characters back); -1: none.
+        defined int CallAt(defined int offset) {
+            var b = this.buffer
+            var depth = 0
+            var p = offset - 1
+            var limit = 4000
+            while (p >= 0 && limit > 0) {
+                var d = b.CodeAt(p)
+                if ((d == 40 || d == 41 || d == 91 || d == 93 || d == 123 || d == 125 || d == 59) && !this.InTextOrComment(p)) {
+                    if (d == 41 || d == 93) { depth = depth + 1 }
+                    else if (d == 91) {
+                        if (depth == 0) { return -1 }
+                        depth = depth - 1
+                    } else if (d == 40) {
+                        if (depth == 0) { return p }
+                        depth = depth - 1
+                    } else { return -1 }
+                }
+                p = p - 1
+                limit = limit - 1
+            }
+            return -1
+        }
+        // Which argument of the call that starts at the '(' `paren` the offset is in (the commas outside inner brackets, strings and comments; from 0).
+        defined int ArgumentAt(defined int paren, defined int offset) {
+            var b = this.buffer
+            var depth = 0
+            var n = 0
+            for (var p = paren + 1; p < offset && p < b.length; p = p + 1) {
+                var d = b.CodeAt(p)
+                if (d != 40 && d != 41 && d != 91 && d != 93 && d != 123 && d != 125 && d != 44) { continue }
+                if (this.InTextOrComment(p)) { continue }
+                if (d == 40 || d == 91 || d == 123) { depth = depth + 1 }
+                else if (d == 41 || d == 93 || d == 125) { depth = depth - 1 }
+                else if (depth == 0) { n = n + 1 }
+            }
+            return n
+        }
+
+        // Asks the program for the signature at the caret (a typed '(' or ',', Ctrl+Shift+Space; while the box is open after every change).
+        undefined RequestSignature() {
+            var callback = this.OnSignatureHelp
+            if (callback == undefined || this.carets.Count > 1) { return }
+            callback(this.Caret)
+        }
+
+        // Shows the signature of a call above the line of the caret: `label` (e.g. "Draw(int x, int y, Brush brush)"), its parameters as they are written
+        // in the label (each is looked for after the one before it), the one being typed (`active`, from 0; -1 none) marked, and below it `documentation`
+        // (lines separated by "\n"). "" closes it. It stays while the caret is in the call (ShowSignature again with another active parameter as the
+        // typing goes on); Escape closes it.
+        undefined ShowSignature(string label, string parameters[], defined int active = 0, string documentation = "") {
+            var root = this.host
+            if (root == undefined) { return }
+            if (label == "" || label == undefined) {
+                this.CloseSignature()
+                return
+            }
+            var paren = this.CallAt(this.Caret)
+            if (paren < 0) { paren = this.Caret }
+            this.st.signatureParen = paren
+            var box = this.signatureBox
+            box.Set(root, label, parameters, active, documentation)
+            var x = this.textLeft() + this.XInRow(root, paren) - this.hbar.offset - 4
+            var rowY = this.RowY(this.RowOf(this.Caret))
+            var y = rowY - box.Height - 2
+            if (y < 0) { y = rowY + this.lineH + 2 }
+            x = UI.M.Max(0, UI.M.Min(x, root.width - box.Width))
+            if (!root.IsPopup(box)) { root.ShowPopup(box, x, y, false, this) }
+            else if (box.Left != x || box.Top != y) {
+                box.Left = x
+                box.Top = y
+            }
+        }
+        bool SignatureOpen() {
+            var root = this.host
+            return root != undefined && root.IsPopup(this.signatureBox)
+        }
+        undefined CloseSignature() {
+            var root = this.host
+            if (root != undefined && root.IsPopup(this.signatureBox)) { root.ClosePopup(this.signatureBox) }
+            this.st.signatureParen = -1
+        }
+        // After an edit or a move of the caret: the box closes when the caret left its call, else the program is asked again (the active parameter).
+        undefined UpdateSignature() {
+            if (!this.SignatureOpen()) { return }
+            var paren = this.CallAt(this.Caret)
+            if (paren < 0 || paren != this.st.signatureParen || this.carets.Count > 1) {
+                this.CloseSignature()
+                return
+            }
+            this.RequestSignature()
         }
 
         // ---- the input method ----
@@ -1421,7 +1844,6 @@ namespace UI.Code {
 
         // ---- layout ----
 
-        defined int RowCount() { return this.folding.RowCount(this.buffer.lineCount) }
         // where the text starts (from the left edge of the element) and the y position of a row on the screen
         defined int textLeft() { return this.ax + 1 + this.gutterW + this.padding }
         defined int RowY(defined int row) { return this.ay + 1 + this.padding + row * this.lineH - this.vbar.offset }
@@ -1442,6 +1864,11 @@ namespace UI.Code {
                 this.measuredKey = key
                 this.buffer.ClearWidths()
                 this.st.widest = -1
+                this.wrap.Forget()
+            }
+            if (!this.WordWrap && this.wrap.Built) {
+                this.wrap.Forget()
+                this.Invalidate()
             }
             // the gutter: markers, line numbers (at least three digits), folding
             var digits = 3
@@ -1471,8 +1898,14 @@ namespace UI.Code {
             for (var pass = 0; pass < 4; pass = pass + 1) {
                 vw = UI.M.Max(0, innerW - (sv ? bar : 0))
                 vh = UI.M.Max(0, innerH - (sh ? bar : 0))
+                if (this.WordWrap) {
+                    // the rows for this width; nothing is wider than the view
+                    this.EnsureWrap(root, this.WrapRoom(vw))
+                    contentW = UI.M.Max(0, vw - this.gutterW)
+                } else {
+                    contentW = this.Widest(root) + 2 * pad + this.cellW * 2
+                }
                 contentH = this.RowCount() * this.lineH + 2 * pad
-                contentW = this.Widest(root) + 2 * pad + this.cellW * 2
                 var nv = contentH > vh
                 var nh = contentW > vw - this.gutterW
                 if (nv == sv && nh == sh) { break }
@@ -1498,9 +1931,19 @@ namespace UI.Code {
             this.hbar.viewport = UI.M.Max(0, vw - this.gutterW)
             this.vbar.Set(this.vbar.offset)
             this.hbar.Set(this.hbar.offset)
+            if (this.WordWrap) { this.hbar.Set(0) }
             if (this.st.reveal) {
                 this.st.reveal = false
                 this.ScrollToCaret(root)
+            }
+            // the editor's own find bar stays at its top right corner
+            var fb = this.finder
+            if (fb != undefined && fb.floating && root.IsPopup(fb)) {
+                var fx = this.FindBarX(fb)
+                if (fb.Left != fx || fb.Top != this.ay + 2) {
+                    fb.Left = fx
+                    fb.Top = this.ay + 2
+                }
             }
         }
 
@@ -1514,11 +1957,11 @@ namespace UI.Code {
                 c = this.buffer.LineStart(line)
                 this.st.revealLine = -1
             }
-            var row = this.folding.RowOfLine(line)
+            var row = this.RowOf(c)
             var y = row * this.lineH
             if (y < this.vbar.offset) { this.vbar.Set(y) }
             else if (y + this.lineH + 2 * pad > this.vbar.offset + this.viewH) { this.vbar.Set(y + this.lineH + 2 * pad - this.viewH) }
-            var x = this.XOf(root, line, c)
+            var x = this.XInRow(root, c)
             var room = this.viewW - this.gutterW
             if (x < this.hbar.offset) { this.hbar.Set(UI.M.Max(0, x - 4 * this.cellW)) }
             else if (x + 2 + 2 * pad > this.hbar.offset + room) { this.hbar.Set(x + 2 + 2 * pad - room + 4 * this.cellW) }
@@ -1540,8 +1983,7 @@ namespace UI.Code {
             var rows = this.RowCount()
             var first = UI.M.Max(0, (this.vbar.offset - pad) / lh)
             var last = UI.M.Min(rows - 1, (this.vbar.offset + this.viewH) / lh)
-            var firstLine = this.folding.LineOfRow(first)
-            var lastLine = this.folding.LineOfRow(last)
+            var lastLine = this.LineOfRow(last)
             this.highlighter.Ensure(lastLine)
             this.RunSearch()
             var left = ax + 1 + this.gutterW + pad - this.hbar.offset
@@ -1560,10 +2002,17 @@ namespace UI.Code {
             // the text
             root.PushClip(ax + 1 + this.gutterW, ay + 1, UI.M.Max(0, this.viewW - this.gutterW), this.viewH)
             for (var row = first; row <= last; row = row + 1) {
-                var line = this.folding.LineOfRow(row)
+                var line = this.LineOfRow(row)
                 var y = this.RowY(row)
                 if (!root.Needs(ax, y, this.actualWidth, lh)) { continue }
-                this.DrawTextLine(root, line, left, y, line == caretLine, bracketA, bracketB)
+                if (this.RowsOfLine(line) > 1) {
+                    // a row of a wrapped line: its part of the line
+                    var sub = row - this.RowOfLine(line)
+                    var ls = this.buffer.LineStart(line)
+                    this.DrawTextLine(root, line, left, y, line == caretLine, bracketA, bracketB, this.SubStart(line, sub) - ls, this.SubEnd(line, sub) - ls)
+                } else {
+                    this.DrawTextLine(root, line, left, y, line == caretLine, bracketA, bracketB)
+                }
             }
             // the carets
             if (this.Focused) {
@@ -1571,8 +2020,8 @@ namespace UI.Code {
                     var c = this.carets[i]
                     var cl = this.buffer.LineOf(c)
                     if (this.folding.IsHidden(cl)) { continue }
-                    var cy = this.RowY(this.folding.RowOfLine(cl))
-                    var cx = left + this.XOf(root, cl, c)
+                    var cy = this.RowY(this.RowOf(c))
+                    var cx = left + this.XInRow(root, c)
                     if (i == this.primary && this.st.composition != "") {
                         // the composition of the input method: at the caret, underlined, with its own cursor
                         var cw = this.TextWidth(root, this.st.composition)
@@ -1594,10 +2043,11 @@ namespace UI.Code {
                 root.PushClip(ax + 1, ay + 1, this.gutterW, this.viewH)
                 r.FillRect(ax + 1, ay + 1, this.gutterW, this.viewH, pal.gutterBack)
                 for (var row2 = first; row2 <= last; row2 = row2 + 1) {
-                    var line2 = this.folding.LineOfRow(row2)
+                    var line2 = this.LineOfRow(row2)
                     var y2 = this.RowY(row2)
                     if (!root.Needs(ax, y2, this.actualWidth, lh)) { continue }
-                    this.DrawGutterLine(root, line2, ax + 1, y2, line2 == caretLine)
+                    if (this.RowsOfLine(line2) > 1 && row2 > this.RowOfLine(line2)) { this.DrawWrapMark(root, ax + 1, y2) }
+                    else { this.DrawGutterLine(root, line2, ax + 1, y2, line2 == caretLine) }
                 }
                 root.PopClip()
             }
@@ -1621,7 +2071,8 @@ namespace UI.Code {
 
         // One line of text at (left, y): its background (current line, the debugger's line), the selections, the places found, the brackets, the text in
         // the colours of its spans, the squiggles of the diagnostics, and after a collapsed region a box with "...".
-        undefined DrawTextLine(UI.Root root, defined int line, defined int left, defined int y, bool current, defined int bracketA, defined int bracketB) {
+        // With WordWrap only the characters [from, to) of the line (one row of it), from the left edge of the text.
+        undefined DrawTextLine(UI.Root root, defined int line, defined int left, defined int y, bool current, defined int bracketA, defined int bracketB, defined int from = 0, defined int to = -1) {
             var pal = this.Palette
             var r = root.renderer
             var b = this.buffer
@@ -1629,6 +2080,9 @@ namespace UI.Code {
             var ls = b.LineStart(line)
             var le = b.LineEnd(line)
             var text = b.Sub(ls, le - ls)
+            if (to < 0 || to > text.Length) { to = text.Length }
+            from = UI.M.Clamp(from, 0, to)
+            var lastRow = to == text.Length
             var clipLeft = this.ax + 1 + this.gutterW
             var clipW = this.viewW - this.gutterW
             // the composition of an input method makes room for itself at the primary caret
@@ -1639,15 +2093,16 @@ namespace UI.Code {
                 this.st.shiftW = this.TextWidth(root, this.st.composition)
                 if (this.mono) { this.st.shiftW = this.st.composition.Length * this.cellW }
             }
+            if (from > 0) { left = left - this.XIn(root, text, from) }
             if (line == this.DebugLine) { r.FillRect(clipLeft, y, clipW, lh, pal.debugLineBack) }
             else if (current && this.HighlightCurrentLine && this.Focused && !this.HasSelection()) { r.FillRect(clipLeft, y, clipW, lh, pal.currentLineBack) }
             // places found
             var q = this.search
             if (q.Count > 0) {
-                var i = this.FirstMatchFrom(ls)
-                while (i >= 0 && i < q.Count && q.Start(i) <= le) {
-                    var s = q.Start(i)
-                    var e = UI.M.Min(le, s + q.Length(i))
+                var i = this.FirstMatchFrom(ls + from)
+                while (i >= 0 && i < q.Count && q.Start(i) <= ls + to) {
+                    var s = UI.M.Max(q.Start(i), ls + from)
+                    var e = UI.M.Min(ls + to, q.Start(i) + q.Length(i))
                     var x0 = left + this.XIn(root, text, s - ls)
                     var x1 = left + this.XIn(root, text, e - ls)
                     var brush = pal.match
@@ -1661,29 +2116,33 @@ namespace UI.Code {
             for (var k = 0; k < this.carets.Count; k = k + 1) {
                 var a = UI.M.Min(this.anchors[k], this.carets[k])
                 var z = UI.M.Max(this.anchors[k], this.carets[k])
-                if (z <= ls && !(z == ls && a < ls) || a > le + 1 || a == z) { continue }
-                if (a > le) { continue }
-                var sa = UI.M.Max(a, ls)
-                var sz = UI.M.Min(z, le)
+                if (a == z || z < ls + from || a > ls + to) { continue }
+                var sa = UI.M.Max(a, ls + from)
+                var sz = UI.M.Min(z, ls + to)
                 var x0s = left + this.XIn(root, text, sa - ls)
                 var x1s = left + this.XIn(root, text, sz - ls)
                 // the line break is selected too
-                if (z > le) { x1s = x1s + UI.M.Max(4, this.cellW / 2) }
+                if (z > le && lastRow) { x1s = x1s + UI.M.Max(4, this.cellW / 2) }
                 if (x1s > x0s) { r.FillRect(x0s, y, x1s - x0s, lh, sel) }
             }
             // brackets
-            if (bracketA >= ls && bracketA < le) { this.DrawBracket(root, text, bracketA - ls, left, y) }
-            if (bracketB >= ls && bracketB < le) { this.DrawBracket(root, text, bracketB - ls, left, y) }
+            if (bracketA >= ls + from && bracketA < ls + to) { this.DrawBracket(root, text, bracketA - ls, left, y) }
+            if (bracketB >= ls + from && bracketB < ls + to) { this.DrawBracket(root, text, bracketB - ls, left, y) }
             // the text: from the spans (what they leave out is plain)
             this.highlighter.LexLine(line, this.spans)
-            var c0 = 0
-            var c1 = text.Length
-            if (this.mono && text.IndexOf("\t") < 0) {
+            var c0 = from
+            var c1 = to
+            if (this.mono && from == 0 && text.IndexOf("\t") < 0) {
                 c0 = UI.M.Min(c1, this.hbar.offset / this.cellW)
                 c1 = UI.M.Min(c1, (this.hbar.offset + clipW) / this.cellW + 2)
             }
             var at = c0
             var sp = this.spans
+            if (this.inactiveStarts.Count > 0 && this.IsInactive(line)) {
+                // left out by #if: grey, without the colours of the lexer
+                this.DrawPiece(root, text, c0, c1, left, y, pal.inactive)
+                at = c1
+            }
             for (var n = 0; n < sp.Count && at < c1; n = n + 1) {
                 var s0 = sp.start[n]
                 var s1 = s0 + sp.length[n]
@@ -1693,9 +2152,9 @@ namespace UI.Code {
                     at = UI.M.Min(s0, c1)
                 }
                 if (at >= c1) { break }
-                var to = UI.M.Min(s1, c1)
-                this.DrawPiece(root, text, at, to, left, y, pal.Kind(sp.kind[n]))
-                at = to
+                var upto = UI.M.Min(s1, c1)
+                this.DrawPiece(root, text, at, upto, left, y, pal.Kind(sp.kind[n]))
+                at = upto
             }
             if (at < c1) { this.DrawPiece(root, text, at, c1, left, y, pal.Kind(0)) }
             // diagnostics: a squiggle under their part of the line
@@ -1703,23 +2162,42 @@ namespace UI.Code {
             for (var d = 0; d < diags.Count; d = d + 1) {
                 var diag = diags.Get(d)
                 if (line < diag.line || line > diag.endLine) { continue }
-                var from = 0
-                if (line == diag.line) { from = UI.M.Clamp(diag.column, 0, text.Length) }
+                var since = 0
+                if (line == diag.line) { since = UI.M.Clamp(diag.column, 0, text.Length) }
                 var until = text.Length
                 if (line == diag.endLine) { until = UI.M.Clamp(diag.endColumn, 0, text.Length) }
-                var dx0 = left + this.XIn(root, text, from)
+                // (WordWrap) the part in this row
+                if (until < from || since > to || (since == to && !lastRow && until <= to)) { continue }
+                since = UI.M.Max(since, from)
+                until = UI.M.Min(until, to)
+                var dx0 = left + this.XIn(root, text, since)
                 var dx1 = left + this.XIn(root, text, until)
                 if (dx1 <= dx0) { dx1 = dx0 + this.cellW }
                 this.Squiggle(root, dx0, dx1, y + lh - 3, pal.SeverityPen(diag.severity))
             }
             // a collapsed region: a box with "..." behind the line
-            if (this.folding.IsCollapsed(line)) {
+            if (lastRow && this.folding.IsCollapsed(line)) {
                 var bx = left + this.XIn(root, text, text.Length) + this.cellW
                 var bw = this.TextWidth(root, "...") + 6
                 if (this.mono) { bw = 3 * this.cellW + 6 }
                 r.FillRect(bx, y + 1, bw, lh - 2, pal.foldedBack)
                 this.DrawString(root, bx + 3, y, "...", pal.foldMarker)
             }
+        }
+
+        // (WordWrap) a row that goes on from the one above: an arrow in the gutter where the line number would be
+        undefined DrawWrapMark(UI.Root root, defined int gx, defined int y) {
+            var r = root.renderer
+            var pen = this.Palette.foldPen
+            var lh = this.lineH
+            var x1 = gx + this.markerW + this.numbersW - 6
+            if (this.numbersW == 0) { x1 = gx + this.markerW + this.foldW - 3 }
+            var x0 = x1 - UI.M.Max(6, lh / 2)
+            var cy = y + lh / 2 + 1
+            r.DrawLine(x0, y + 3, x0, cy, pen)
+            r.DrawLine(x0, cy, x1, cy, pen)
+            r.DrawLine(x1, cy, x1 - 3, cy - 3, pen)
+            r.DrawLine(x1, cy, x1 - 3, cy + 3, pen)
         }
 
         // the x position of character `index` of the line being drawn: behind the composition of an input method it moves by its width
@@ -1830,7 +2308,8 @@ namespace UI.Code {
             return -1
         }
         bool IsBracket(defined int c) { return c == 40 || c == 41 || c == 91 || c == 93 || c == 123 || c == 125 }
-        // The bracket that matches the one at `at` (looked for within 20 000 characters; brackets in strings and comments count as well); -1: none.
+        // The bracket that matches the one at `at` (looked for within 20 000 characters); brackets in strings and comments (the kinds of the lexer) do not
+        // count, and a bracket in one has no partner; -1: none.
         defined int MatchingBracket(defined int at) {
             var b = this.buffer
             var c = b.CodeAt(at)
@@ -1844,12 +2323,15 @@ namespace UI.Code {
             else if (c == 93) { open = 93; close = 91; step = -1 }
             else if (c == 125) { open = 125; close = 123; step = -1 }
             else { return -1 }
+            if (this.InTextOrComment(at)) { return -1 }
             var depth = 0
             var p = at
             var limit = 20000
             while (p >= 0 && p < b.length && limit > 0) {
                 var d = b.CodeAt(p)
-                if (d == open) { depth = depth + 1 }
+                if ((d == open || d == close) && p != at && this.InTextOrComment(p)) {
+                    // (in a string or a comment)
+                } else if (d == open) { depth = depth + 1 }
                 else if (d == close) {
                     depth = depth - 1
                     if (depth == 0) { return p }
@@ -1869,16 +2351,17 @@ namespace UI.Code {
             return px >= this.ax + 1 + this.gutterW && px < this.ax + 1 + this.viewW && py >= this.ay + 1 && py < this.ay + 1 + this.viewH
         }
 
-        // The line of the row under the point (above or below: the first or last).
-        defined int LineAtPoint(defined int py) {
+        // The row under the point and its line (above or below: the first or last).
+        defined int RowAtPoint(defined int py) {
             var y = py - (this.ay + 1 + this.padding) + this.vbar.offset
             var row = 0
             if (y > 0) { row = UI.M.Clamp(y / this.lineH, 0, this.RowCount() - 1) }
-            return this.folding.LineOfRow(row)
+            return row
         }
+        defined int LineAtPoint(defined int py) { return this.LineOfRow(this.RowAtPoint(py)) }
         defined int XInText(defined int px) { return px - (this.ax + 1 + this.gutterW + this.padding) + this.hbar.offset }
         defined int OffsetAt(UI.Root root, defined int px, defined int py, bool nearest = true) {
-            return this.OffsetAtX(root, this.LineAtPoint(py), this.XInText(px), nearest)
+            return this.OffsetInRow(root, this.RowAtPoint(py), this.XInText(px), nearest)
         }
 
         static bool Alt(defined int mod) { return (mod & 0x300) != 0 }
@@ -2096,7 +2579,14 @@ namespace UI.Code {
                 }
             }
             if (key != UI.Keys.Left() && key != UI.Keys.Right() && key != UI.Keys.Up() && key != UI.Keys.Down()) { this.st.columnSelect = false }
-            if (ctrl && key == UI.Code.CodeEditor.Space()) { this.RequestCompletion() }
+            if (key == UI.Keys.Escape() && this.SignatureOpen()) {
+                this.CloseSignature()
+                return
+            }
+            if (ctrl && shift && key == UI.Code.CodeEditor.Space()) { this.RequestSignature() }
+            else if (ctrl && key == UI.Code.CodeEditor.Space()) { this.RequestCompletion() }
+            else if (ctrl && !alt && key == 102) { this.OpenFind(false) }
+            else if (ctrl && !alt && key == 104) { this.OpenFind(true) }
             else if (ctrl && key == UI.Keys.A()) { this.SelectAll() }
             else if (ctrl && (key == UI.Keys.C() || key == UI.Keys.Insert())) { this.Copy() }
             else if ((ctrl && key == UI.Keys.X()) || (shift && key == UI.Keys.Delete())) { this.Cut() }
@@ -2110,6 +2600,7 @@ namespace UI.Code {
                 if (shift) { this.FindPrevious() } else { this.FindNext() }
             } else if (key == UI.Keys.Escape()) {
                 if (this.carets.Count > 1) { this.SingleCaret() }
+                else if (this.FindOpen()) { this.finder.Close() }
                 else if (this.HasSelection()) { this.SetCaret(this.Caret) }
             } else if (alt && shift && (key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Up() || key == UI.Keys.Down())) {
                 var how = 1
@@ -2148,6 +2639,8 @@ namespace UI.Code {
             value = UI.TextBuffer.Normalize(value)
             if (value == "") { return }
             this.InsertText(value, 1)
+            // signature help after '(' and ','
+            if (value == "(" || (value == "," && !this.SignatureOpen())) { this.RequestSignature() }
             // ask for completion: after a '.', at the first letter of a word
             if (!this.AutoComplete || this.CompletionOpen() || this.carets.Count > 1 || value.Length != 1) { return }
             var c = value.CharAt(0).ToInt()
@@ -2219,5 +2712,12 @@ namespace UI.Code {
         defined int drawnTo = -1
         // the first line of the selections (SelectionLines gives the last)
         defined int selectionFrom = 0
+        // the line whose spans CodeEditor.kindSpans holds, for the version of the text
+        defined int kindLine = -1
+        defined int kindVersion = -1
+        // the '(' of the call the signature box is for (-1: none)
+        defined int signatureParen = -1
+        // (WordWrap) an edit changed the number of rows of a line: everything is repainted
+        bool wrapChanged = false
     }
 }
