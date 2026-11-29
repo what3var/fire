@@ -1,0 +1,70 @@
+#include "markup/Controls4850.fxml"
+// The controls of the workbench from the markup: a SplitPanel with two children, a TabControl with <TabItem>s, a ProgressBar, a PropertyGrid and a DataGrid
+// with <DataGridColumn>s; handlers with parameters and with a value they give back (OnClosing, OnCommit).
+class Row {
+    string Name
+    int Count
+    construct(string name, int count) {
+        this.Name = name
+        this.Count = count
+    }
+}
+class Thing {
+    string Title = "box"
+    int Size = 3
+}
+class Main : Controls4850Base {
+    List rows
+    Thing thing
+    construct() : base() {
+        this.rows = new List()
+        var a = new Row("b", 2)
+        var b = new Row("a", 1)
+        a.TakeTo(this)
+        b.TakeTo(this)
+        this.rows.Add(a)
+        this.rows.Add(b)
+        this.table.ItemsSource = this.rows
+        this.thing = new Thing()
+        this.grid.SelectedObject = this.thing
+    }
+    override undefined Moved(any sender) { print("moved") }
+    override bool Closing(any sender, UI.TabItem tab) {
+        print("closing " + tab.Header)
+        return !tab.IsDirty
+    }
+    override undefined Closed(any sender, UI.TabItem tab) { print("closed " + tab.Header) }
+    override undefined Picked(any sender) { print("picked " + sender.SelectedTab.Header) }
+    override undefined Changed(any sender, UI.PropertyItem item) { print("changed " + item.Name) }
+    override bool Commit(any sender, any row, UI.DataGridColumn column, any value) {
+        print("commit " + column.Header + " " + value)
+        return value != 99
+    }
+    override undefined Edited(any sender, any row, UI.DataGridColumn column) { print("edited " + row.Name + " " + column.Header) }
+    override undefined Sorted(any sender, UI.DataGridColumn column, bool descending) { print("sort " + column.Header + " " + descending) }
+}
+var w = new Main()
+var root = w.UIRoot
+root.Draw()
+print("split " + w.split.Horizontal + " " + w.split.MinFirst + " " + w.split.Ratio + " first " + w.split.first.actualHeight)
+print("tabs " + w.tabs.Count + " " + w.tabs.TabAt(0).Header + " " + w.tabs.TabAt(0).ToolTip + " dirty " + w.tabs.TabAt(1).IsDirty)
+print("progress " + w.progress.PercentText())
+print("grid " + w.grid.NameWidth + " " + w.grid.items.Count + " " + w.grid.Find("Title").GetValue())
+print("table " + w.table.columns.Count + " " + w.table.Column(1).Kind + " rows " + w.table.Count)
+w.split.MoveSplitter(100)
+w.tabs.Select(1)
+print("close Two: " + w.tabs.Close(1))
+print("close One: " + w.tabs.Close(0))
+w.grid.Find("Size").SetValue(5)
+w.grid.Changed(w.grid.Find("Size"))
+print("size " + w.thing.Size)
+w.table.Sort(0)
+print("first row " + w.table.RowAt(0).Name)
+w.table.BeginEdit(0, 1)
+w.table.editor.SetText("7")
+w.table.CommitEdit()
+w.table.BeginEdit(0, 1)
+w.table.editor.SetText("99")
+w.table.CommitEdit()
+print("count " + w.table.RowAt(0).Count)
+//# name: Markup: SplitPanel, TabControl mit TabItem, ProgressBar, PropertyGrid, DataGrid mit DataGridColumn; Handler mit Rückgabewert (OnClosing, OnCommit)
