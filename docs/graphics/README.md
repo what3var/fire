@@ -242,7 +242,7 @@ print(first.kind == PathKind.Outline || first.kind == PathKind.Fill)   // True
 
 ## See also
 
-* [Fonts](fonts.md) - bitmap and TrueType text
+* [Fonts](fonts.md) - bitmap and TrueType/OpenType text: hinting, gamma-correct and LCD anti-aliasing, kerning and shaping, bidi, fallback fonts
 * [Resources](../stdlib/resources.md) - pictures and fonts inside the program
 * [3D scenes](3d.md)
 * For contributors: [the graphics layer](../spec/GRAPHICS_LAYER.md), [the display layer](../spec/UI_PLATFORM.md)
