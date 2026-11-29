@@ -90,6 +90,11 @@ namespace UI {
         defined int dragFrom = 0
         bool dragMovedHere = false
         defined int dropPos = -1
+        // an input method's composition at the caret ("" none) and its cursor; where the window was told the caret is
+        string composition = ""
+        defined int compositionCursor = 0
+        defined int inputAreaX = -1
+        defined int inputAreaY = -1
 
         construct(string text = "", defined int x = 0, defined int y = 0, defined int width = 240, defined int height = 120) : base(x, y, width, height) {
             this.cursor = UI.Cursor.IBeam
@@ -748,7 +753,25 @@ namespace UI {
                 var cr = this.RowOf(this.caret)
                 var cx = left + this.XOf(root, this.RowStart(cr), this.caret)
                 var cy = top + cr * lh
+                if (this.composition != "") {
+                    // the composition of an input method at the caret, underlined; the rest of the row moves aside
+                    var cw = this.TextWidth(root, this.composition)
+                    if (this.mono) { cw = this.composition.Length * this.cellW }
+                    var re = this.RowTextEnd(cr)
+                    r.FillRect(cx, cy, UI.M.Max(0, ax + 1 + this.viewW - cx), lh, back)
+                    this.DrawString(root, cx, cy, this.composition, color)
+                    r.DrawLine(cx, cy + lh - 1, cx + cw, cy + lh - 1, theme.caret)
+                    if (re > this.caret) { this.DrawString(root, cx + cw, cy, this.Shown(this.RowStart(cr), this.caret, re), color) }
+                    var inner = this.TextWidth(root, this.composition.Substring(0, this.compositionCursor))
+                    if (this.mono) { inner = this.compositionCursor * this.cellW }
+                    cx = cx + inner
+                }
                 r.DrawLine(cx, cy, cx, cy + lh - 1, theme.caret)
+                if (cx != this.inputAreaX || cy != this.inputAreaY) {
+                    this.inputAreaX = cx
+                    this.inputAreaY = cy
+                    root.SetTextInputArea(cx, cy, 2, lh)
+                }
             }
             if (this.dropPos >= 0 && this.dropPos <= this.buffer.length) {
                 // where a drop would go: a caret of its own
@@ -983,6 +1006,13 @@ namespace UI {
 
         // ---- the keyboard ----
 
+        // An input method composes text: it is shown at the caret (underlined) until the finished text comes as TextInput.
+        override undefined TextEditing(Root root, string text, defined int cursor, defined int length) {
+            if (this.ReadOnly) { return }
+            this.composition = text
+            this.compositionCursor = UI.M.Clamp(cursor, 0, text.Length)
+        }
+
         // Tab is typed into the area only with AcceptsTab (and not ReadOnly); otherwise it moves the focus.
         override bool TakesTab() { return this.AcceptsTab && !this.ReadOnly }
 
@@ -1057,6 +1087,8 @@ namespace UI {
         // Typed text replaces the selection; what does not fit as a whole (MaxLength) is not taken (pasting cuts instead).
         override undefined TextInput(Root root, string value) {
             if (this.ReadOnly) { return }
+            // (the composition of an input method is over: the finished text comes here)
+            this.composition = ""
             value = UI.TextArea.Normalize(value)
             if (this.MaxLength > 0 && this.buffer.length - this.SelectionLength + value.Length > this.MaxLength) { return }
             this.pendingKind = 1
