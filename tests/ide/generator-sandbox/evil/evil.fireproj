@@ -7,6 +7,9 @@
   "generators": [
     { "files": ["*.lib"], "class": "Evil.Loader" },
     { "files": ["*.loop"], "class": "Evil.Loop" },
-    { "files": ["*.crash"], "class": "Evil.Crash" }
+    { "files": ["*.crash"], "class": "Evil.Crash" },
+    { "files": ["*.hog"], "class": "Evil.Hog", "limits": { "memory": 200 } },
+    { "files": ["*.chatty"], "class": "Evil.Chatty", "limits": { "output": 1 } },
+    { "files": ["*.slow"], "class": "Evil.Slow", "limits": { "timeout": 2 } }
   ]
 }

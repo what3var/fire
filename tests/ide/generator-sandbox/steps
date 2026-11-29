@@ -1,4 +1,4 @@
-title: Die Sandbox der Generatoren: keine Bibliothek laden, keine Dateien einbetten, keine Packages mit Natives (Dateien, Netz), ein Zeitlimit; eine Ausnahme ist eine Diagnose der Eingabe
+title: Die Sandbox der Generatoren: keine Bibliothek laden, keine Dateien einbetten, keine Packages mit Natives (Dateien, Netz), Grenzen fuer Zeit, Speicher und Ausgabe (aus der Deklaration, FIRE_GENERATOR_*); eine Ausnahme ist eine Diagnose der Eingabe
 env FIRE_GENERATOR_CACHE=$OUT/gcache
 env FIRE_GENERATOR_TIMEOUT=5
 sh cp -r $CASE/. $OUT/
@@ -8,8 +8,26 @@ forge! generate app/x.lib
 err-contains "error GEN: the generator failed: The library 'libc.so.6' could not be loaded."
 # eine Schleife ohne Ende: das Zeitlimit beendet den Prozess
 forge! generate app/x.loop
-err-contains "error GEN: the generator did not end within 5 s (FIRE_GENERATOR_TIMEOUT)"
+err-contains "error GEN: the generator Evil.Loop (evil) did not end within 5 s - the limit 'limits.timeout' of its declaration or FIRE_GENERATOR_TIMEOUT"
 under 30
+# Speicher ohne Ende: die Grenze der Deklaration ("limits": {"memory": 200}), dann FIRE_GENERATOR_MEMORY darueber
+forge! generate app/x.hog
+err-contains "error GEN: the generator Evil.Hog (evil) needed more than 200 MB of memory - the limit 'limits.memory' of its declaration or FIRE_GENERATOR_MEMORY"
+under 30
+env FIRE_GENERATOR_MEMORY=100
+forge! generate app/x.hog
+err-contains "needed more than 100 MB of memory"
+unenv FIRE_GENERATOR_MEMORY
+# Ausgabe ohne Ende: 1 MB ("limits": {"output": 1})
+forge! generate app/x.chatty
+err-contains "error GEN: the generator Evil.Chatty (evil) wrote more than 1 MB of output - the limit 'limits.output' of its declaration or FIRE_GENERATOR_OUTPUT"
+under 30
+# die Zeit der Deklaration ("limits": {"timeout": 2}), wenn FIRE_GENERATOR_TIMEOUT nichts sagt
+unenv FIRE_GENERATOR_TIMEOUT
+forge! generate app/x.slow
+err-contains "error GEN: the generator Evil.Slow (evil) did not end within 2 s"
+under 15
+env FIRE_GENERATOR_TIMEOUT=5
 # eine Datei der Maschine einbetten (new Resource): schon beim Uebersetzen abgelehnt
 forge! generate app/x.res
 err-contains "the generator EvilRes.Embed of 'evilres' cannot be used: it embeds files of its own (`new Resource`)"

@@ -525,10 +525,45 @@ static uint8_t* gxPatched(const GxProgram* p, const char* request, const uint8_t
     return out;
 }
 
-typedef struct GxProc { FcBuf out, err; int code; bool timedOut; bool started; } GxProc;
-static int gxTimeout(void) { const char* e = getenv("FIRE_GENERATOR_TIMEOUT"); int s = e ? atoi(e) : 0; return s > 0 ? s : 60; }
+/* ---- the limits of a generator's process (docs/spec/GENERATORS.md "Limits") ----
+ * The time (wall clock and CPU), the memory (address space), the output (stdout and stderr together): the defaults (GX_DEFAULT_*), what the declaration
+ * asks for ("limits"), FIRE_GENERATOR_TIMEOUT / _MEMORY / _OUTPUT over both (for a machine or a CI run); never more than GX_MOST_*. */
+typedef struct GxLimits { int timeout; int memory; int output; } GxLimits;
+static int gxEnvLimit(const char* name, int most) {
+    const char* e = getenv(name);
+    long v = e ? strtol(e, NULL, 10) : 0;
+    return v > 0 ? (int)(v > most ? most : v) : 0;
+}
+static GxLimits gxLimitsOf(const GxDecl* d) {
+    GxLimits l;
+    int e;
+    l.timeout = d && d->timeout > 0 ? d->timeout : GX_DEFAULT_TIMEOUT;
+    l.memory = d && d->memory > 0 ? d->memory : GX_DEFAULT_MEMORY;
+    l.output = d && d->output > 0 ? d->output : GX_DEFAULT_OUTPUT;
+    if ((e = gxEnvLimit("FIRE_GENERATOR_TIMEOUT", GX_MOST_TIMEOUT)) > 0) l.timeout = e;
+    if ((e = gxEnvLimit("FIRE_GENERATOR_MEMORY", GX_MOST_MEMORY)) > 0) l.memory = e;
+    if ((e = gxEnvLimit("FIRE_GENERATOR_OUTPUT", GX_MOST_OUTPUT)) > 0) l.output = e;
+    return l;
+}
+
+/* which limit ended the process: none, the time, the memory, the output */
+typedef enum GxHit { GX_HIT_NONE, GX_HIT_TIME, GX_HIT_MEMORY, GX_HIT_OUTPUT } GxHit;
+typedef struct GxProc { FcBuf out, err; int code; bool timedOut; bool started; GxHit hit; } GxProc;
+/* (the VM says so when it gets no memory: fire.c outOfMemory) */
+static bool gxBufHas(const FcBuf* b, const char* needle) {
+    size_t n = strlen(needle), i;
+    for (i = 0; b->p && i + n <= b->len; i++) if (memcmp(b->p + i, needle, n) == 0) return true;
+    return false;
+}
+static bool gxSaysOutOfMemory(const GxProc* r) { return gxBufHas(&r->err, "out of memory") || gxBufHas(&r->err, "Out of memory") || gxBufHas(&r->err, "OutOfMemory"); }
+/* takes what a pipe gave; false: the output is over the limit (the process is to be ended) */
+static bool gxTake(GxProc* r, int k, const char* buf, size_t n, size_t most) {
+    if (r->out.len + r->err.len + n > most) { r->hit = GX_HIT_OUTPUT; return false; }
+    fcBufPut(k == 0 ? &r->out : &r->err, buf, n);
+    return true;
+}
 #ifndef _WIN32
-static void gxSpawn(const char* exe, const char* program, const char* cwd, int seconds, GxProc* r) {
+static void gxSpawn(const char* exe, const char* program, const char* cwd, GxLimits lim, GxProc* r) {
     int outPipe[2], errPipe[2];
     pid_t pid;
     int64_t deadline;
@@ -536,6 +571,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
     char endWith[64];
     char* argv[4];
     char* envp[3];
+    size_t most = (size_t)lim.output * 1024 * 1024;
     memset(r, 0, sizeof *r);
     fcBufStr(&r->out, "");
     fcBufStr(&r->err, "");
@@ -555,11 +591,14 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
         dup2(errPipe[1], 2);
         for (fd = 3; fd < 1024; fd++) close(fd);
         if (chdir(cwd) != 0) _exit(126);
-        l.rlim_cur = l.rlim_max = (rlim_t)seconds + 1;
+        l.rlim_cur = l.rlim_max = (rlim_t)lim.timeout + 1;
         setrlimit(RLIMIT_CPU, &l);
         l.rlim_cur = l.rlim_max = 0;
         setrlimit(RLIMIT_FSIZE, &l);   /* (no file grows: a generator writes nothing but its output) */
         setrlimit(RLIMIT_CORE, &l);
+        l.rlim_cur = l.rlim_max = (rlim_t)lim.memory * 1024 * 1024;   /* (the memory: the address space and the heap) */
+        setrlimit(RLIMIT_AS, &l);
+        setrlimit(RLIMIT_DATA, &l);
 #if defined(__linux__)
         prctl(38 /* PR_SET_NO_NEW_PRIVS */, 1, 0, 0, 0);
 #if defined(SYS_unshare)
@@ -573,7 +612,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
     close(outPipe[1]);
     close(errPipe[1]);
     clock_gettime(CLOCK_MONOTONIC, &now);
-    deadline = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 + (int64_t)seconds * 1000;
+    deadline = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 + (int64_t)lim.timeout * 1000;
     {
         struct pollfd fds[2];
         int live = 2, status = 0;
@@ -584,7 +623,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
             int k, n;
             clock_gettime(CLOCK_MONOTONIC, &now);
             left = deadline - ((int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
-            if (left <= 0) { r->timedOut = true; kill(pid, SIGKILL); break; }
+            if (left <= 0) { r->timedOut = true; r->hit = GX_HIT_TIME; kill(pid, SIGKILL); break; }
             n = poll(fds, 2, (int)(left > 1000 ? 1000 : left));
             if (n < 0) { if (errno == EINTR) continue; break; }
             for (k = 0; k < 2; k++) {
@@ -592,7 +631,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
                 ssize_t got;
                 if (fds[k].fd < 0 || !(fds[k].revents & (POLLIN | POLLHUP | POLLERR))) continue;
                 got = read(fds[k].fd, buf, sizeof buf);
-                if (got > 0) fcBufPut(k == 0 ? &r->out : &r->err, buf, (size_t)got);
+                if (got > 0) { if (!gxTake(r, k, buf, (size_t)got, most)) { kill(pid, SIGKILL); live = 0; break; } }
                 else { close(fds[k].fd); fds[k].fd = -1; live--; }
             }
         }
@@ -600,27 +639,133 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, int s
         if (fds[1].fd >= 0) close(fds[1].fd);
         while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
         r->code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+        if (r->hit == GX_HIT_NONE && WIFSIGNALED(status) && WTERMSIG(status) == SIGXCPU) { r->hit = GX_HIT_TIME; r->timedOut = true; }
+        if (r->hit == GX_HIT_NONE && r->code != 0 && gxSaysOutOfMemory(r)) r->hit = GX_HIT_MEMORY;
     }
 }
 #else
-static void gxSpawn(const char* exe, const char* program, const char* cwd, int seconds, GxProc* r) {
-    /* (Windows: the process without the limits of POSIX - the program is checked when it is compiled, the VM runs with --sandbox) */
+/* Windows: the process in a job object - its memory (JOB_OBJECT_LIMIT_PROCESS_MEMORY), one process (no child of its own), killed when the job's handle
+ * closes (forge ends: the generator ends too), the CPU time; the wall clock and the output as on POSIX (the pipes read here, the process ended at the limit). */
+static void gxSpawn(const char* exe, const char* program, const char* cwd, GxLimits lim, GxProc* r) {
     FcCtx t;
-    NbRunResult run;
-    (void)seconds;
+    FcBuf line = {0};
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    SECURITY_ATTRIBUTES sa;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
+    HANDLE outRead = NULL, outWrite = NULL, errRead = NULL, errWrite = NULL, job = NULL, nul;
+    char env[512];
+    const char* root = getenv("SystemRoot");
+    size_t at = 0, most = (size_t)lim.output * 1024 * 1024;
+    ULONGLONG deadline;
+    DWORD code = 1;
+    bool running = true;
     memset(r, 0, sizeof *r);
     fcBufStr(&r->out, "");
     fcBufStr(&r->err, "");
+    r->code = -1;
     fcCtxInit(&t);
-    run = nbRun(exe, fcFmt(&t, "--sandbox \"%s\"", program), cwd);
-    r->started = true;
-    r->code = run.ok ? 0 : 1;
-    if (run.text) fcBufPut(&r->out, run.text, run.len);
-    free(run.text);
+    memset(&sa, 0, sizeof sa);
+    sa.nLength = sizeof sa;
+    sa.bInheritHandle = TRUE;
+    if (!CreatePipe(&outRead, &outWrite, &sa, 0)) { fcCtxFree(&t); return; }
+    if (!CreatePipe(&errRead, &errWrite, &sa, 0)) { CloseHandle(outRead); CloseHandle(outWrite); fcCtxFree(&t); return; }
+    SetHandleInformation(outRead, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(errRead, HANDLE_FLAG_INHERIT, 0);
+    nul = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = nul;
+    si.hStdOutput = outWrite;
+    si.hStdError = errWrite;
+    /* the environment: as on POSIX, and SystemRoot (without it a process of Windows cannot start some of its own libraries) */
+    at += (size_t)snprintf(env + at, sizeof env - at, "FIRE_END_WITH_PARENT=%ld", gxPid()) + 1;
+    at += (size_t)snprintf(env + at, sizeof env - at, "FIRE_GENERATOR=1") + 1;
+    if (root && strlen(root) < 300) at += (size_t)snprintf(env + at, sizeof env - at, "SystemRoot=%s", root) + 1;
+    env[at] = 0;
+    fcBufStr(&line, "");
+    fwQuoteArg(&line, exe);
+    fcBufStr(&line, " --sandbox ");
+    fwQuoteArg(&line, program);
+    job = CreateJobObjectA(NULL, NULL);
+    if (job) {
+        memset(&info, 0, sizeof info);
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION | JOB_OBJECT_LIMIT_PROCESS_TIME;
+        info.BasicLimitInformation.ActiveProcessLimit = 1;
+        info.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart = (LONGLONG)(lim.timeout + 1) * 10000000LL;
+        info.ProcessMemoryLimit = (SIZE_T)lim.memory * 1024 * 1024;
+        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info)) { CloseHandle(job); job = NULL; }
+    }
+    if (!job || !CreateProcessA(exe, line.p, NULL, NULL, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, env, cwd, &si, &pi)) {
+        if (job) CloseHandle(job);
+        CloseHandle(outRead); CloseHandle(outWrite); CloseHandle(errRead); CloseHandle(errWrite);
+        if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+        fcBufFree(&line);
+        fcCtxFree(&t);
+        return;
+    }
+    if (!AssignProcessToJobObject(job, pi.hProcess)) { TerminateProcess(pi.hProcess, 1); running = false; }
+    else ResumeThread(pi.hThread);
+    r->started = running;
+    CloseHandle(outWrite);
+    CloseHandle(errWrite);
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    deadline = GetTickCount64() + (ULONGLONG)lim.timeout * 1000;
+    for (;;) {
+        HANDLE pipes[2];
+        int k;
+        bool any = false, open = false;
+        pipes[0] = outRead; pipes[1] = errRead;
+        for (k = 0; k < 2; k++) {
+            DWORD avail = 0, got = 0;
+            char buf[65536];
+            if (!pipes[k]) continue;
+            if (!PeekNamedPipe(pipes[k], NULL, 0, NULL, &avail, NULL)) { CloseHandle(pipes[k]); if (k == 0) outRead = NULL; else errRead = NULL; continue; }
+            open = true;
+            if (avail == 0) continue;
+            if (ReadFile(pipes[k], buf, avail < sizeof buf ? avail : (DWORD)sizeof buf, &got, NULL) && got > 0) {
+                any = true;
+                if (!gxTake(r, k, buf, got, most)) { TerminateJobObject(job, 1); open = false; break; }
+            }
+        }
+        if (r->hit == GX_HIT_OUTPUT || !open) break;
+        if (GetTickCount64() >= deadline) { r->timedOut = true; r->hit = GX_HIT_TIME; TerminateJobObject(job, 1); break; }
+        if (!any) Sleep(5);
+    }
+    if (outRead) CloseHandle(outRead);
+    if (errRead) CloseHandle(errRead);
+    WaitForSingleObject(pi.hProcess, 5000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    r->code = (int)code;
+    if (r->hit == GX_HIT_NONE && code != 0) {
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION acc;
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION used;
+        if (QueryInformationJobObject(job, JobObjectExtendedLimitInformation, &used, sizeof used, NULL) && used.PeakProcessMemoryUsed + 4 * 1024 * 1024 >= (SIZE_T)lim.memory * 1024 * 1024)
+            r->hit = GX_HIT_MEMORY;
+        else if (gxSaysOutOfMemory(r)) r->hit = GX_HIT_MEMORY;
+        else if (QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &acc, sizeof acc, NULL) && acc.TotalUserTime.QuadPart >= (LONGLONG)lim.timeout * 10000000LL) {
+            r->hit = GX_HIT_TIME; r->timedOut = true;
+        }
+    }
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    CloseHandle(job);   /* (KILL_ON_JOB_CLOSE: whatever is left of it ends) */
+    fcBufFree(&line);
     fcCtxFree(&t);
 }
 #endif
 
+/* the diagnostic of a limit the generator hit - with its name, the limit, and how to raise it */
+static const char* gxLimitText(FcCtx* c, const char* generator, const GxProc* p, GxLimits lim) {
+    switch (p->hit) {
+        case GX_HIT_TIME: return fcFmt(c, "the generator %s did not end within %d s - the limit 'limits.timeout' of its declaration or FIRE_GENERATOR_TIMEOUT", generator, lim.timeout);
+        case GX_HIT_MEMORY: return fcFmt(c, "the generator %s needed more than %d MB of memory - the limit 'limits.memory' of its declaration or FIRE_GENERATOR_MEMORY", generator, lim.memory);
+        case GX_HIT_OUTPUT: return fcFmt(c, "the generator %s wrote more than %d MB of output - the limit 'limits.output' of its declaration or FIRE_GENERATOR_OUTPUT", generator, lim.output);
+        default: return "";
+    }
+}
 /* the result as the cache keeps it */
 static void gxResultWrite(FcCtx* c, const char* file, const GxResult* r) {
     FcBuf b = {0};
@@ -673,7 +818,7 @@ static bool gxResultRead(FcCtx* c, const char* file, GxResult* r) {
 }
 static int gxHexValue(int ch) { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1; }
 /* what the program wrote: the lines with the mark, the result between them; the rest is the generator's own output (its log) */
-static void gxParseOutput(FcCtx* c, const char* mark, const GxProc* p, GxResult* r) {
+static void gxParseOutput(FcCtx* c, const char* mark, const GxProc* p, GxResult* r, GxLimits lim) {
     const char* out = p->out.p ? p->out.p : "";
     size_t n = p->out.len, at = 0, markLen = strlen(mark);
     const char* endMark = fcFmt(c, "\n%s end", mark);
@@ -719,8 +864,8 @@ static void gxParseOutput(FcCtx* c, const char* mark, const GxProc* p, GxResult*
         at = end + 1;
     }
     r->log = fcBufDone(c, &log);
-    if (!ended) {
-        const char* why = p->timedOut ? fcFmt(c, "the generator did not end within %d s (FIRE_GENERATOR_TIMEOUT)", gxTimeout())
+    if (!ended || p->hit != GX_HIT_NONE) {
+        const char* why = p->hit != GX_HIT_NONE ? gxLimitText(c, r->generator, p, lim)
                         : !p->started ? "the VM could not be started"
                         : fcFmt(c, "the generator ended without a result (exit code %d)%s%.*s", p->code, p->err.len ? ": " : "", (int)(p->err.len > 2000 ? 2000 : p->err.len), p->err.p ? p->err.p : "");
         while (*why && why[strlen(why) - 1] == '\n') why = fcStrN(c, why, strlen(why) - 1);
@@ -774,6 +919,7 @@ static void gxExecute(FcCtx* c, const GxDecl* d, const char* path, const uint8_t
         uint8_t* bytes;
         size_t len = 0;
         GxProc proc;
+        GxLimits lim;
         fcBufStr(&log, "");
         vm = nvLocate(c, 64, 64, &log, &vmError);
         fcBufFree(&log);
@@ -786,11 +932,12 @@ static void gxExecute(FcCtx* c, const GxDecl* d, const char* path, const uint8_t
         nbMkdirs(c, run);
         nbWriteBytes(c, nbCombine(c, run, "program.fbc"), bytes, len);
         free(bytes);
-        gxSpawn(vm, "program.fbc", run, gxTimeout(), &proc);
+        lim = gxLimitsOf(d);
+        gxSpawn(vm, "program.fbc", run, lim, &proc);
         nbDeleteTree(c, run);
-        gxParseOutput(c, mark, &proc, r);
+        gxParseOutput(c, mark, &proc, r, lim);
         gxSortDiags(r);
-        if (!proc.timedOut && proc.started) gxResultWrite(c, resultFile, r);
+        if (proc.hit == GX_HIT_NONE && proc.started) gxResultWrite(c, resultFile, r);   /* (a limit hit is not kept: another limit may let it through) */
         fcBufFree(&proc.out);
         fcBufFree(&proc.err);
     }

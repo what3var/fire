@@ -8,7 +8,8 @@
     { "files": [], "class": "Bad.Empty" },
     { "files": ["*.x"], "output": "picture", "class": "Bad.X", "extension": "f3d" },
     { "files": ["*.FSM"], "class": "Bad.Twice", "options": { "deep": { "a": 1 } } },
-    { "files": ["*.y"], "class": "Bad.Y", "import": "other" }
+    { "files": ["*.y"], "class": "Bad.Y", "import": "other" },
+    { "files": ["*.w"], "class": "Bad.W", "limits": { "timeout": 1.5, "memory": 0, "output": "big" } }
   ],
   "spark": {
     "api": "one",

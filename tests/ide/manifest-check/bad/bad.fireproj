@@ -8,7 +8,8 @@
     { "files": ["*.fsm"], "class": "not a class" },
     { "files": [], "class": "Bad.Empty" },
     { "files": ["*.x"], "output": "picture", "class": "Bad.X", "extension": "f3d" },
-    { "files": ["*.FSM"], "class": "Bad.Twice", "options": { "deep": { "a": 1 } } }
+    { "files": ["*.FSM"], "class": "Bad.Twice", "options": { "deep": { "a": 1 } } },
+    { "files": ["*.w"], "class": "Bad.W", "limits": 5 }
   ],
   "spark": {
     "api": "one",
