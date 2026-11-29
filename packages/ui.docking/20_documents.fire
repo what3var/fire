@@ -184,6 +184,8 @@ namespace UI.Docking {
             this.walking = false
             target.Select(target.IndexOf(tab))
             this.activeGroup = target
+            // (the first tab of a new group is selected without the hook: it is the last used one all the same)
+            this.Used(tab)
             if (hadFocus && root != undefined) { root.SetFocus(target) }
             this.DropEmptyGroups()
         }
