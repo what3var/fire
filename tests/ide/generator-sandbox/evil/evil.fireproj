@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "evil",
+  "type": "library",
+  "import": "evil",
+  "files": ["evil.fire"],
+  "generators": [
+    { "files": ["*.lib"], "class": "Evil.Loader" },
+    { "files": ["*.loop"], "class": "Evil.Loop" },
+    { "files": ["*.crash"], "class": "Evil.Crash" }
+  ]
+}

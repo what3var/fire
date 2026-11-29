@@ -143,7 +143,7 @@ static void gxRegisterProject(const PjProject* p) {
             x->package = fcStr(a, p->name);
             x->dir = fcStr(a, p->directory);
             x->projectFile = fcStr(a, p->filePath);
-            if (!x->import) x->import = pjImportName(a, p);
+            if (!x->import) x->import = fcStr(a, pjImportName(a, p));
             fcListInsert(a, gxDecls, 0, x);
         }
     }
@@ -690,10 +690,11 @@ static void gxParseOutput(FcCtx* c, const char* mark, const GxProc* p, GxResult*
             } else if (streq0(rest, "failed")) failed = true;
             else if (streq0(rest, "result") || streq0(rest, "hex")) {
                 /* the result runs to the last end mark */
-                size_t from = end + 1, to = from, k;
+                size_t from = end + 1, to = (size_t)-1, L = strlen(endMark), j;
                 bool hex = streq0(rest, "hex");
-                for (k = n; k >= from + strlen(endMark) - 1 && k > 0; k--) if (k - 1 + strlen(endMark) <= n && memcmp(out + k - 1, endMark, strlen(endMark)) == 0) { to = k - 1; break; }
-                if (to < from) break;
+                j = n >= L ? n - L + 1 : 0;
+                while (j > from) { j--; if (memcmp(out + j, endMark, L) == 0) { to = j; break; } }   /* (an empty result: its line break is the end mark's) */
+                if (to == (size_t)-1) break;
                 if (hex) {
                     size_t m = (to - from) / 2, j;
                     r->data = (uint8_t*)fcAlloc(c, m + 1);
@@ -800,7 +801,7 @@ static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* 
         const GxDiag* x = (const GxDiag*)r.diags->items[i];
         const char* m = x->column > 0 ? fcFmt(c, "%s (column %d)", x->message, x->column) : x->message;
         if (streq0(x->severity, "error")) fcListAdd(c, errors, fmDiag(c, x->line, m));
-        else if (c->collecting && streq0(x->severity, "warning")) fcCollect(c, fcDiagNew(c, x->line, fcFmt(c, "%s: %s", fcBaseName(path), m), FC_SEV_WARNING, "GEN", pjFull(c, path, "."), x->column));
+        else if (c->collecting && streq0(x->severity, "warning")) fcCollect(c, fcDiagNew(c, x->line, m, FC_SEV_WARNING, "GEN", pjFull(c, path, "."), x->column));
     }
     if (!r.ok && errors->count == 0) fcListAdd(c, errors, fmDiag(c, 0, fcFmt(c, "the generator %s made nothing", d->className)));
     if (errors->count > 0) fmThrow(c, errors);
