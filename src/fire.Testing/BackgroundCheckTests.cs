@@ -79,7 +79,17 @@ static class BackgroundCheckTests
         ShapeChecks();
         RememberedChecks();
         ProjectChecks();
+        InactiveChecks();
         Console.WriteLine(_failures == 0 ? "Alle Editor-Check-Pruefungen bestanden." : $"FEHLER: {_failures} Editor-Check-Pruefung(en) fehlgeschlagen.");
+        return _failures;
+    }
+
+    /// <summary>The diagnostics of package generators in the project check and in an `#include` (they need the standard packages: the group `serve`).</summary>
+    public static int RunGenerators()
+    {
+        Console.WriteLine("=== Editor checks: the diagnostics of generators ===");
+        _failures = 0;
+        GeneratorChecks();
         return _failures;
     }
 
@@ -415,10 +425,126 @@ static class BackgroundCheckTests
             Check("file texts: an unchanged file is not read again", FileTexts.Reads == reads);
             File.WriteAllText(helper, "class Helper {\n    static int Twice(int x) { return x + x }\n}\n// longer now\n");
             Check("file texts: a changed file is read again", FileTexts.Read(helper).Contains("x + x") && FileTexts.Reads == reads + 1);
+
+            // the check of a whole project in one request (`checkProject`): through the solution with the project's name; the server reads the files from the disk
+            var (target, name) = LiveDiagnostics.CheckTarget(ws, app);
+            Check("project check: a member of a solution is checked through the solution, by its name", target.EndsWith("All.firesln", StringComparison.Ordinal) && name == "App", $"{target} {name}");
+            bool whole = ServeClient.Shared?.Capabilities.Contains("checkProject") == true;
+            Check("project check: forge serve can check a whole project (capability checkProject)", whole);
+            File.WriteAllText(helper, "class Helper {\n    static int Twice(int x) { return x * notThere }\n}\n");
+            Write("App/view.fxml", "<Window Title=\"x\">\n  <Nope />\n</Window>\n");   // (markup: checked by its generator, with its file)
+            var plan2 = BuildPlan.Create(ws, app, path => FileTexts.Read(path));
+            var files2 = plan2.Sources.Where(f => !FireProject.IsMarkupFile(f.Path)).Select(f => (Path.GetFullPath(f.Path), f.Text)).ToList();
+            var checkedAll = LiveDiagnostics.CheckProjectFiles(target, name, app.FilePath, plan2, files2, "test:App") ?? new List<Diagnostic>();
+            string shown = string.Join("; ", checkedAll.Select(d => $"{d.File}:{d.Line} {d.Code} {d.Message}"));
+            Check("project check: checkProject finds the error of a file that is not open, with its file and line",
+                checkedAll.Any(d => d.IsError && d.File != null && ProjectFiles.PathComparer.Equals(d.File, helper) && d.Line == 2 && d.Message.Contains("notThere")), shown);
+            Check("project check: ... nothing in the file without errors", !checkedAll.Any(d => d.File != null && ProjectFiles.PathComparer.Equals(d.File, main) && d.IsError), shown);
+            Check("project check: the markup is checked by its generator, the diagnostic names the .fxml",
+                checkedAll.Any(d => d.File != null && ProjectFiles.PathComparer.Equals(d.File, Path.Combine(root, "App/view.fxml")) && d.Line >= 1), shown);
+            // the same with `diagnose` per file (a server without checkProject): the error of the script file is the same
+            var perFile = LiveDiagnostics.AnalyzeProjectFiles(plan2, files2) ?? new List<Diagnostic>();
+            Check("project check: diagnose per file (the fallback) finds the same error of the script",
+                perFile.Any(d => d.IsError && d.File != null && ProjectFiles.PathComparer.Equals(d.File, helper) && d.Line == 2), string.Join("; ", perFile));
+            // a broken project file: the problem of the plan is an error of the project file
+            var planError = new ServeProjectCheck("x", new List<string> { "x: 'y' is a program" }, new List<(string, int?, List<Diagnostic>)> { ("/p/a.fire", 3, new List<Diagnostic> { new(2, "m"), new(1, "g", DiagnosticSeverity.Warning, "GEN", "/p/a.fsm") }) }, 1);
+            var flat = planError.All("/p/x.fireproj");
+            Check("project check: the answer flattened - the problems of the plan with the project file, the items with their file (a generator's with its input)",
+                flat.Count == 3 && flat[0].File == "/p/x.fireproj" && flat[0].Code == "PLAN" && flat[1].File == "/p/a.fire" && flat[2].File == "/p/a.fsm", string.Join("; ", flat));
         }
         finally
         {
             try { Directory.Delete(root, recursive: true); } catch (Exception) { }
         }
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string here = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
+
+    private static void CopyFolder(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var dir in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories)) File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)), true);
+    }
+
+    /// <summary>The diagnostics of a package's generator (docs/spec/GENERATORS.md): a project with a `.fsm` whose generator is in a library of the solution (tests/ide/fsm) -
+    /// the error of the input comes from the project check with the file and line of the input, and the input is known as one (it opens as text, not as a script).</summary>
+    private static void GeneratorChecks()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "fire-editorchecks-gen-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            string ide = Path.Combine(RepoRoot(), "tests", "ide");
+            if (!Directory.Exists(Path.Combine(ide, "fsm"))) { Check("generators: tests/ide/fsm in the repository", false, ide); return; }
+            CopyFolder(Path.Combine(ide, "fsm"), Path.Combine(root, "fsm"));
+            CopyFolder(Path.Combine(ide, "generator-build", "app"), Path.Combine(root, "app"));
+            string lights = Path.Combine(root, "app", "lights.fsm");
+            File.WriteAllText(lights, "# the traffic light\nstate Red -> Green\nstate Green -> Nowhere\nstart Red\n");
+            var ws = Workspace.Open(Path.Combine(root, "app", "app.fireproj"));
+            var app = ws.FindByName("app")!;
+            var plan = BuildPlan.Create(ws, app, path => FileTexts.Read(path));
+            var files = plan.Sources.Where(f => !FireProject.IsMarkupFile(f.Path)).Select(f => (Path.GetFullPath(f.Path), f.Text)).ToList();
+            var (target, name) = LiveDiagnostics.CheckTarget(ws, app);
+            var found = LiveDiagnostics.CheckProjectFiles(target, name, app.FilePath, plan, files, "test:gen") ?? new List<Diagnostic>();
+            string shown = string.Join("; ", found.Select(d => $"{d.File}:{d.Line}:{d.Column} {d.Severity} {d.Code} {d.Message}"));
+            Check("generators: the error of a .fsm comes from the project check with the file and line of the input",
+                found.Any(d => d.IsError && d.File != null && ProjectFiles.PathComparer.Equals(d.File, lights) && d.Line == 3 && d.Message.Contains("Nowhere")), shown);
+            Check("generators: the input is known as one of a generator (spark opens it as text)", LiveDiagnostics.IsGeneratorInput(lights),
+                string.Join(", ", plan.Sources.Select(s => s.Path)));
+            Check("generators: the files of the plan are no generator inputs", !LiveDiagnostics.IsGeneratorInput(Path.Combine(root, "app", "main.fire")));
+            var item = found.FirstOrDefault(d => d.File != null && ProjectFiles.PathComparer.Equals(d.File, lights));
+            Check("generators: the diagnostic names the input with its whole path (the error list opens it)", item?.File != null && Path.IsPathRooted(item.File), item?.File);
+
+            // `#include "lights.fsm"` in a document: the error of the input with its file (the editor lists it under the .fsm, it squiggles nothing in the document)
+            string solo = Path.Combine(root, "app", "solo.fire");
+            string text = "#include \"lights.fsm\"\nprint(1)\n";
+            File.WriteAllText(solo, text);
+            var plan2 = BuildPlan.Create(ws, app, path => FileTexts.Read(path));
+            var others = plan2.Sources.Where(f => !ProjectFiles.PathComparer.Equals(Path.GetFullPath(f.Path), solo)).Select(f => (f.Path, f.Text)).ToList();
+            var included = ServeDocuments.AnalyzeInProject(solo, text, Path.GetDirectoryName(solo), plan2, others) ?? new List<Diagnostic>();
+            Check("generators: an #include of a broken input reports the error with the input's file and line",
+                included.Any(d => d.IsError && d.File != null && ProjectFiles.PathComparer.Equals(Path.GetFullPath(d.File), lights) && d.Line == 3),
+                string.Join("; ", included.Select(d => $"{d.File}:{d.Line} {d.Message}")));
+            // a good input: an error after the `#include` is on its own line of the document (the generated lines do not count)
+            File.WriteAllText(lights, "state Red -> Green\nstate Green -> Red\n");
+            string after = "#include \"lights.fsm\"\nvar door = new LightsMachine()\nprint(nothingHere)\n";
+            var afterFound = ServeDocuments.AnalyzeInProject(solo, after, Path.GetDirectoryName(solo), plan2, others) ?? new List<Diagnostic>();
+            Check("generators: an error after an #include of a generated input is reported in the document", afterFound.Any(d => d.IsError && d.File == null && d.Message.Contains("nothingHere")),
+                string.Join("; ", afterFound.Select(d => $"{d.File}:{d.Line} {d.Message}")));
+            // (open, forge serve: the line counts the generated lines - 12 here, not 3; tests/ide/generator-installed expects the same shift, line 13 for line 4)
+            var shifted = afterFound.FirstOrDefault(d => d.Message.Contains("nothingHere"));
+            Console.WriteLine(shifted != null && shifted.Line != 3 ? $"OFFEN: generators: the error after an #include of a generated input is on line {shifted.Line}, not 3 (forge serve counts the generated lines)" : "");
+            ServeDocuments.Close(solo);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (Exception) { }
+        }
+    }
+
+    /// <summary>The lines `#if` leaves out (forge serve's `inactive`, the grey lines of the editor): what the server says, the same as spark's own rule for the VM on
+    /// this machine, and the highlighter greys exactly the lines it is given.</summary>
+    private static void InactiveChecks()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "fire-editorchecks-inactive-" + Guid.NewGuid().ToString("N")[..8] + ".fire");
+        string text = "var a = 1\n#if not_defined_anywhere\nprint(1)\nprint(2)\n#else\nprint(3)\n#endif\n#if vm\nprint(4)\n#else\nprint(5)\n#endif\n";
+        var served = ServeDocuments.Inactive(path, text);
+        Check("inactive: forge serve can (capability inactive)", served != null);
+        Check("inactive: the lines of the branches not taken, from 1, without the directives", served != null && served.SequenceEqual(new[] { (3, 4), (11, 11) }),
+            served == null ? "null" : string.Join(", ", served));
+        var own = ConditionalSymbols.InactiveLines(text, ConditionalSymbols.For(null));
+        var ownRanges = new List<(int, int)>();
+        for (int i = 0; i < own.Length; i++)
+            if (own[i]) { int s = i; while (i + 1 < own.Length && own[i + 1]) i++; ownRanges.Add((s + 1, i + 1)); }
+        Check("inactive: the same lines as spark's own rule for the VM on this machine", served != null && served.SequenceEqual(ownRanges), string.Join(", ", ownRanges));
+        var defined = ServeDocuments.Inactive(path, "#define not_defined_anywhere\n" + text);
+        Check("inactive: a #define of the file counts", defined != null && defined.SequenceEqual(new[] { (7, 7), (12, 12) }), defined == null ? "null" : string.Join(", ", defined));
+        ServeDocuments.Close(path);
+        // the highlighter greys the lines it is given (forge serve's), not those of its own rule
+        var given = new bool[text.Split('\n').Length];
+        given[5] = true;   // (line 6: print(3))
+        var spans = SyntaxHighlighter.Highlight(text, ConditionalSymbols.For(null), given);
+        var grey = spans.Where(s => s.Category == HighlightCategory.Inactive).Select(s => text.Substring(s.Start, s.Length)).ToList();
+        Check("inactive: the highlighter greys the lines it is given", grey.SequenceEqual(new[] { "print(3)" }), string.Join(" | ", grey));
     }
 }

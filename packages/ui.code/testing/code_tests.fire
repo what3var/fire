@@ -404,3 +404,33 @@ class SearchTests {
         Testing.Assert.AreEqual("a1 B22 c333", e.Text)
     }
 }
+
+class WrapTests {
+    // The rows of the lines in blocks: the row of a line and the line of a row, after edits that change rows and lines.
+    [Test]
+    undefined RowsOfTheLinesInBlocks() {
+        var w = new UI.Code.Wrapping()
+        w.Reset(1000, 100, "k")
+        Testing.Assert.AreEqual(1000, w.Total)
+        w.Set(10, 3)
+        w.Set(700, 2)
+        Testing.Assert.AreEqual(1003, w.Total)
+        Testing.Assert.AreEqual(10, w.Before(10))
+        Testing.Assert.AreEqual(13, w.Before(11))
+        Testing.Assert.AreEqual(10, w.LineAtRow(12))
+        Testing.Assert.AreEqual(11, w.LineAtRow(13))
+        Testing.Assert.AreEqual(702, w.Before(700))
+        Testing.Assert.AreEqual(700, w.LineAtRow(703))
+        Testing.Assert.AreEqual(701, w.LineAtRow(704))
+        // 3 lines (one of them the line of 3 rows) become one; 5 new lines at 300
+        w.Shift(9, 3, 1)
+        Testing.Assert.AreEqual(998, w.count)
+        Testing.Assert.AreEqual(999, w.Total)
+        w.Shift(300, 0, 5)
+        Testing.Assert.AreEqual(1003, w.count)
+        Testing.Assert.AreEqual(2, w.Rows(703))
+        Testing.Assert.AreEqual(1004, w.Total)
+        Testing.Assert.AreEqual(703, w.LineAtRow(703))
+        Testing.Assert.AreEqual(1002, w.LineAtRow(5000))
+    }
+}

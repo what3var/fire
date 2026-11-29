@@ -1,0 +1,183 @@
+namespace UI.Code {
+    // WordWrap: how many rows on the screen each line takes (1 for a line that fits), with the rows before every block of 256 lines - the row of a line
+    // and the line of a row are found without walking all lines. The editor measures the rows of a line (CodeEditor.WrapLine) when the width changes and
+    // for the lines an edit touches; an edit within a line costs one block, one that adds or removes lines renumbers the blocks behind it. Folding is not
+    // counted here (the editor takes the rows of the hidden lines away: CodeEditor.RowOfLine).
+    class Wrapping {
+        // the rows of each line (`count` lines)
+        int rows[]
+        defined int count = 0
+        // the rows of each block and the rows before it (valid for the blocks below `baseValid`)
+        int blockSum[]
+        int blockBase[]
+        defined int baseValid = 0
+        // the width the rows were measured for (pixels; 0: not built) and what else they depend on (font, tab size)
+        defined int room = 0
+        string key = ""
+        // the starts of the rows of one line after its first (offsets in the text), for the line and the version of the text they were found for
+        List<int> breaks
+        defined int cacheLine = -1
+        defined int cacheVersion = -1
+
+        construct() {
+            this.rows = new int[64]
+            this.blockSum = new int[4]
+            this.blockBase = new int[4]
+            this.breaks = new List<int>()
+        }
+
+        static defined int Block() { return 256 }
+
+        bool Built { get { return this.room > 0 } }
+
+        // Not built any more (the next layout measures every line).
+        undefined Forget() {
+            this.room = 0
+            this.cacheLine = -1
+        }
+
+        // `lines` lines of one row each, for the width `room`.
+        undefined Reset(defined int lines, defined int room, string key) {
+            this.Capacity(lines)
+            for (var i = 0; i < lines; i = i + 1) { this.rows[i] = 1 }
+            this.count = lines
+            this.room = room
+            this.key = key
+            this.cacheLine = -1
+            this.SumBlocks(0)
+        }
+
+        undefined Capacity(defined int lines) {
+            if (lines <= this.rows.length) { return }
+            var size = UI.M.Max(lines + lines / 2, 64)
+            var nr = new int[size]
+            for (var i = 0; i < this.count; i = i + 1) { nr[i] = this.rows[i] }
+            var old = this.rows
+            this.rows = nr
+            nr.TakeTo(this)
+            delete old
+        }
+
+        defined int Blocks() { return (this.count + UI.Code.Wrapping.Block() - 1) / UI.Code.Wrapping.Block() }
+
+        // The sums of the blocks from `from` on anew.
+        undefined SumBlocks(defined int from) {
+            var n = UI.M.Max(1, this.Blocks())
+            if (n + 1 > this.blockSum.length) {
+                var size = n * 2 + 2
+                var ns = new int[size]
+                var nb = new int[size]
+                for (var i = 0; i < this.blockSum.length; i = i + 1) {
+                    ns[i] = this.blockSum[i]
+                    nb[i] = this.blockBase[i]
+                }
+                var os = this.blockSum
+                var ob = this.blockBase
+                this.blockSum = ns
+                ns.TakeTo(this)
+                this.blockBase = nb
+                nb.TakeTo(this)
+                delete os
+                delete ob
+            }
+            var size = UI.Code.Wrapping.Block()
+            for (var b = from; b < n; b = b + 1) {
+                var sum = 0
+                var end = UI.M.Min(this.count, (b + 1) * size)
+                for (var i = b * size; i < end; i = i + 1) { sum = sum + this.rows[i] }
+                this.blockSum[b] = sum
+            }
+            if (this.baseValid > from) { this.baseValid = from }
+        }
+
+        // The rows of a line.
+        defined int Rows(defined int line) {
+            if (line < 0 || line >= this.count) { return 1 }
+            return this.rows[line]
+        }
+        // Sets the rows of a line; true when they changed.
+        bool Set(defined int line, defined int value) {
+            if (line < 0 || line >= this.count) { return false }
+            value = UI.M.Max(1, value)
+            var was = this.rows[line]
+            if (was == value) { return false }
+            this.rows[line] = value
+            var b = line / UI.Code.Wrapping.Block()
+            this.blockSum[b] = this.blockSum[b] + value - was
+            if (this.baseValid > b + 1) { this.baseValid = b + 1 }
+            return true
+        }
+
+        // The lines [first, first + removed) became `added` lines (of one row each until the editor measures them).
+        undefined Shift(defined int first, defined int removed, defined int added) {
+            if (removed == added) {
+                for (var i = first; i < first + added && i < this.count; i = i + 1) { this.Set(i, 1) }
+                return
+            }
+            var n = this.count - removed + added
+            this.Capacity(n)
+            if (added > removed) {
+                for (var i = this.count - 1; i >= first + removed; i = i - 1) { this.rows[i + added - removed] = this.rows[i] }
+            } else {
+                for (var i = first + removed; i < this.count; i = i + 1) { this.rows[i + added - removed] = this.rows[i] }
+            }
+            for (var k = first; k < first + added; k = k + 1) { this.rows[k] = 1 }
+            this.count = n
+            this.SumBlocks(first / UI.Code.Wrapping.Block())
+        }
+
+        undefined EnsureBase(defined int block) {
+            if (this.baseValid == 0) {
+                this.blockBase[0] = 0
+                this.baseValid = 1
+            }
+            while (this.baseValid <= block) {
+                var b = this.baseValid
+                this.blockBase[b] = this.blockBase[b - 1] + this.blockSum[b - 1]
+                this.baseValid = b + 1
+            }
+        }
+
+        // The rows of the lines before `line` (0 .. count).
+        defined int Before(defined int line) {
+            if (line <= 0) { return 0 }
+            if (line >= this.count) { return this.Total }
+            var size = UI.Code.Wrapping.Block()
+            var b = line / size
+            this.EnsureBase(b)
+            var sum = this.blockBase[b]
+            for (var i = b * size; i < line; i = i + 1) { sum = sum + this.rows[i] }
+            return sum
+        }
+
+        defined int Total {
+            get {
+                var n = this.Blocks()
+                if (n == 0) { return 0 }
+                this.EnsureBase(n - 1)
+                return this.blockBase[n - 1] + this.blockSum[n - 1]
+            }
+        }
+
+        // The line whose rows hold the row `row` (counted over all lines).
+        defined int LineAtRow(defined int row) {
+            var n = this.Blocks()
+            if (n == 0 || row <= 0) { return 0 }
+            this.EnsureBase(n - 1)
+            var lo = 0
+            var hi = n - 1
+            while (lo < hi) {
+                var mid = (lo + hi + 1) / 2
+                if (this.blockBase[mid] <= row) { lo = mid } else { hi = mid - 1 }
+            }
+            var size = UI.Code.Wrapping.Block()
+            var acc = this.blockBase[lo]
+            var end = UI.M.Min(this.count, (lo + 1) * size)
+            for (var i = lo * size; i < end; i = i + 1) {
+                if (acc + this.rows[i] > row) { return i }
+                acc = acc + this.rows[i]
+            }
+            return this.count - 1
+        }
+    }
+}

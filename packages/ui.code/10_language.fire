@@ -108,6 +108,10 @@ namespace UI.Code {
         Brush foldMarker
         Brush foldedBack
         Brush compositionLine
+        // the text of the lines that #if/#else leave out (CodeEditor.SetInactiveRegions)
+        Brush inactive
+        // the parameter being typed in the signature box
+        Brush activeParameter
         Pen errorPen
         Pen warningPen
         Pen infoPen
@@ -150,6 +154,8 @@ namespace UI.Code {
             this.bracket = new SolidBrush(UI.Code.Palette.C(dark ? 0x3F4A57 : 0xD8E6F5))
             this.foldMarker = new SolidBrush(UI.Code.Palette.C(dark ? 0xA0A0A0 : 0x707070))
             this.compositionLine = new SolidBrush(UI.Code.Palette.C(dark ? 0xD4D4D4 : 0x202020))
+            this.inactive = new SolidBrush(UI.Code.Palette.C(dark ? 0x6A6A6A : 0xA8A8A8))
+            this.activeParameter = new SolidBrush(UI.Code.Palette.C(dark ? 0x4FC1FF : 0x0058C0))
             this.errorPen = new Pen(UI.Code.Palette.C(0xE51400))
             this.warningPen = new Pen(UI.Code.Palette.C(0xD49A00))
             this.infoPen = new Pen(UI.Code.Palette.C(0x1A85FF))

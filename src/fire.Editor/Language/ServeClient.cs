@@ -14,6 +14,21 @@ namespace fire.Editor
     /// asked for while they were computed (`Stale`), and the time of the analysis.</summary>
     public sealed record ServeDiagnostics(string Path, int Version, bool Stale, int Milliseconds, List<Diagnostic> Items);
 
+    /// <summary>The answer of `checkProject` (docs/spec/FORGE_SERVE.md): the project's name, the problems of its plan, and the diagnostics of each of its files (a file
+    /// that a generator makes source of has its generator's diagnostics, with the file and line of the generator's input).</summary>
+    public sealed record ServeProjectCheck(string? Project, List<string> Errors, List<(string Path, int? Version, List<Diagnostic> Items)> Files, int Milliseconds)
+    {
+        /// <summary>All the diagnostics, each with its file (the file it was found in when the item names none), the problems of the plan as errors of `projectFile`.</summary>
+        public List<Diagnostic> All(string? projectFile)
+        {
+            var list = new List<Diagnostic>();
+            foreach (var e in Errors) list.Add(new Diagnostic(0, e, DiagnosticSeverity.Error, "PLAN", projectFile));
+            foreach (var (path, _, items) in Files)
+                foreach (var d in items) list.Add(d.File == null ? d with { File = path } : d);
+            return list;
+        }
+    }
+
     /// <summary>A file the server knows besides a document: its path and text (null: the server reads the file).</summary>
     public sealed record ServeFile(string Path, string? Text);
 
@@ -341,6 +356,37 @@ namespace fire.Editor
             return (result?["version"]?.GetValue<int>() ?? 0, DiagnosticsOf(result?["items"]));
         }
 
+        /// <summary>The check of a whole project in one request (`checkProject`, capability `checkProject`): `project` a .fireproj or a .firesln (with `name` a project of
+        /// the solution); the server makes the plan as `build` does, the open documents count with their texts.</summary>
+        public ServeProjectCheck CheckProject(string project, string? name = null, int timeoutMs = 300000)
+        {
+            var p = new JsonObject { ["project"] = project };
+            if (name != null) p["name"] = name;
+            return ProjectCheckOf(Request("checkProject", p, timeoutMs));
+        }
+
+        /// <summary>The check of a project the client sent with <see cref="Project"/> (`checkProject` with `key`).</summary>
+        public ServeProjectCheck CheckProjectKey(string key, int timeoutMs = 300000) => ProjectCheckOf(Request("checkProject", new JsonObject { ["key"] = key }, timeoutMs));
+
+        private static ServeProjectCheck ProjectCheckOf(JsonNode? result)
+        {
+            var errors = (result?["errors"]?.AsArray() ?? new JsonArray()).Select(n => n?.GetValue<string>() ?? "").ToList();
+            var files = new List<(string, int?, List<Diagnostic>)>();
+            foreach (var node in result?["files"]?.AsArray() ?? new JsonArray())
+                if (node is JsonObject f && f["path"]?.GetValue<string>() is { } path)
+                    files.Add((path, f["version"]?.GetValue<int>(), DiagnosticsOf(f["items"])));
+            return new ServeProjectCheck(result?["project"]?.GetValue<string>(), errors, files, result?["ms"]?.GetValue<int>() ?? 0);
+        }
+
+        /// <summary>The lines (from 1, both included) that `#if`/`#elif`/`#else` leave out of a document for a run on this machine (`inactive`): an editor shows them grey.</summary>
+        public List<(int Start, int End)> Inactive(string path)
+        {
+            var list = new List<(int, int)>();
+            foreach (var node in Request("inactive", new JsonObject { ["path"] = path })?.AsArray() ?? new JsonArray())
+                if (node is JsonObject r) list.Add((r["start"]?.GetValue<int>() ?? 0, r["end"]?.GetValue<int>() ?? 0));
+            return list;
+        }
+
         private static List<Diagnostic> DiagnosticsOf(JsonNode? items)
         {
             var list = new List<Diagnostic>();
@@ -578,6 +624,28 @@ namespace fire.Editor
                 return Sync(path, text, null, key, baseDirectory, client)?.Diagnose(path).Items;
             }
             catch (Exception ex) when (ex is IOException or ServeException) { return null; }
+        }
+
+        /// <summary>The check of a whole project over the protocol (`checkProject`); null: the server is not there or cannot (no capability `checkProject`), or it failed - the
+        /// caller then checks file by file (LiveDiagnostics.AnalyzeProjectFiles).</summary>
+        public static ServeProjectCheck? CheckProject(string project, string? name, ServeClient? server = null)
+        {
+            var client = server ?? ServeClient.Shared;
+            if (client == null || !client.Capabilities.Contains("checkProject")) return null;
+            try { return client.CheckProject(project, name); }
+            catch (Exception ex) when (ex is IOException or ServeException or InvalidOperationException) { return null; }
+        }
+
+        /// <summary>The lines (from 1) the `#if`s of the document leave out (`inactive`), for the text of the editor; null: not available.</summary>
+        public static List<(int Start, int End)>? Inactive(string path, string text)
+        {
+            try
+            {
+                var client = ServeClient.Shared;
+                if (client == null || !client.Capabilities.Contains("inactive")) return null;
+                return Sync(path, text, null, null, null, client)?.Inactive(path);
+            }
+            catch (Exception ex) when (ex is IOException or ServeException or InvalidOperationException) { return null; }
         }
 
         /// <summary>The editor of a document closed.</summary>

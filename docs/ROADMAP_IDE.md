@@ -383,10 +383,37 @@ die neuen Packages unter `packages/`. Größen in Zeilen fire (geschätzt, ohne 
   `packages/ui.code/testing/images/*.png`, und ein Test, dass das teilweise Neuzeichnen dasselbe Bild gibt wie ein ganzes.
 * Registriert wie die anderen Standardpakete (`Packages.firesln`, die Listen in `native/forge/linker.c` und `project/projectmodel.c`, `tools/ember`).
 
-**Offen:** IME mit echten Eingabemethoden (Windows IMM, ibus/fcitx, macOS) prüfen; `WordWrap` im `CodeEditor` (die `TextArea` hat es; der Editor nicht);
-die Suchleiste selbst (der Editor hat die Aufrufe, die Leiste baut das Programm); Signaturhilfe als eigene Art (heute über `ShowHover`); Klammerpaare
-überspringen Strings und Kommentare nicht; `#if`-Bereiche des Präprozessors werden nicht grau; Schriften mit verschieden breiten Zeichen sind
-unterstützt, aber nur mit der Konsolenschrift gemessen; die `TextArea` könnte wie der Editor nur geänderte Zeilen zeichnen.
+**Erledigt, zweiter Teil** ([docs/ui/code.md](ui/code.md)):
+
+* **`WordWrap`** im `CodeEditor`: Umbruch an der Breite der Ansicht oder an `WrapColumn` Zeichen (nach dem letzten passenden Leerzeichen, ein zu langes
+  Wort, wo die Zeile voll ist); Zeilennummer, Marken und Faltung nur in der ersten Zeile auf dem Schirm, in den folgenden ein Pfeil; Cursor und Auswahl
+  gehen nach Zeilen auf dem Schirm (Auf/Ab, Pos1/Ende zuerst an Anfang/Ende der Teilzeile), Klicks treffen die Teilzeile. `UI.Code.Wrapping` hält die
+  Teilzeilen je Zeile mit Summen je Block von 256 Zeilen (Zeile -> Teilzeile und zurück ohne Lauf über den Text; eine Änderung in einer Zeile kostet einen
+  Block); Faltung wirkt mit. Teilweises Neuzeichnen bleibt (eine Zeile, die eine Teilzeile mehr bekommt, zeichnet alles neu).
+* **Suchleiste** `UI.Code.FindBar`: Strg+F / Strg+H im Editor, Weiter/Zurück (Enter, Umschalt+Enter, F3), Groß/Klein, ganzes Wort, Muster, Ersetzen und
+  alle Ersetzen (ein Schritt), Zähler ("3 of 12"), alle Treffer hervorgehoben, Escape schließt; ohne eigene Leiste des Programms legt der Editor eine über
+  seine obere rechte Ecke, eine Leiste des Programms (`Target`, `editor.FindBar`) wird stattdessen geöffnet. In Markup das Element `FindBar`.
+* **Signaturhilfe** als eigenes Popup (`UI.Code.SignatureBox`): `OnSignatureHelp(offset)` nach `(` und `,`, bei Strg+Umschalt+Leertaste und bei jeder
+  Änderung im Aufruf, solange es offen ist; `ShowSignature(label, parameters, active, documentation)` über der Zeile des Cursors, der aktive Parameter
+  farbig und unterstrichen; schließt bei `)`, Escape oder wenn der Cursor den Aufruf verlässt. `CallAt`/`ArgumentAt` helfen dem Programm.
+* **Klammerpaare** überspringen Strings und Kommentare (die Arten des Lexers; `KindAt(offset)`); eine Klammer in einem String hat kein Gegenstück.
+* **`#if`-Bereiche grau**: `SetInactiveRegions(starts, ends)`; dazu in forge serve die Anfrage **`inactive`** (`[{"start","end"}]`, Zeilen ab 1, für einen
+  Lauf in der VM auf dieser Maschine: die Symbole des Hosts und die `#define`/`#undef` der Datei darüber; `serve_nav.c`, 40 Zeilen).
+* **`TextArea`** zeichnet nur noch geänderte Zeilen: ihr wechselnder Zustand (Cursor, Auswahl, Breite, Ziel-x, ...) liegt in `UI.TextAreaState`, die
+  Bewegung von Cursor und Auswahl meldet `Poll`, eine Änderung `Splice` (eine Zeile, oder alles ab der Zeile, wenn Zeilen dazukommen oder wegfallen).
+  Gemessen (`tests/ui-bench/typing.fire`, 1-12 MB): ein Tastendruck samt `Update()` nativ 0,06-0,09 ms statt 0,85 ms, VM 0,23-0,36 ms statt 1,4 ms.
+* **Markup**: `CodeEditor` mit `WordWrap`, `WrapColumn`, `FindBar` (`{Expr ...}`) und `OnSignatureHelp`; das Element `FindBar` (`Target`, `MatchCase`,
+  `WholeWord`, `UseRegex`, `OnClose`) - Schema in forge-c und im C#-Spiegel. Fall 3219.
+* Tests: `forge test packages/ui.code/ui.code.fireproj` (VM und nativ), dazu `packages/ui/testing/textarea_tests.fire`.
+
+**Offen:** IME mit echten Eingabemethoden (Windows IMM, ibus/fcitx, macOS) prüfen; Schriften mit verschieden breiten Zeichen sind unterstützt, aber nur
+mit der Konsolenschrift gemessen; spark-fire muss die Antwort `inactive` von serve noch an `SetInactiveRegions` geben (bei jeder Analyse; das C#-spark
+tut es, siehe unten).
+
+**Erledigt, dritter Teil** (29.11.2026): die **Rechteckauswahl mit `WordWrap`** geht nach Zeilen auf dem Schirm: Alt+Ziehen, Alt+Umschalt+Klick und
+Alt+Umschalt+Pfeile wandern von Teilzeile zu Teilzeile wie Auf/Ab, x zählt vom Anfang jeder Teilzeile - eine Zeile über drei Teilzeilen hat in jeder ein
+Stück des Rechtecks. Neu `SelectRows(row0, x0, row1, x1)`; `SelectColumn(line0, x0, line1, x1)` nimmt alle Teilzeilen der Zeilen. Test
+`WrapViewTests.RectangleInRows` mit Bild `wraprect.png` (VM und nativ, 35 Tests).
 
 **Stand Spur 4 (29.11.2026): erledigt** bis auf `spark.api` und das Markup-Modell. In forge-c: `forge plan --json` ([PLAN_JSON.md](spec/PLAN_JSON.md)),
 `forge templates`/`forge new` (die Vorlagen liegen jetzt in `templates/` des Repositorys, `package-dist` liefert sie als `Templates/` aus, das C#-spark
@@ -400,7 +427,17 @@ Anfrage) und `generate`. ember und forge lesen und prüfen `generators` und `spa
 ein Job-Objekt (Speicher, ein Prozess, Ende mit forge, CPU-Zeit) mit Zeit- und Ausgabegrenze (unter Wine geprüft: Zeit und Ausgabe greifen, Wine
 setzt Speicher und Prozesszahl eines Jobs nicht durch). `forge serve` beendet keine Anfrage mehr (`params`/`internal`), ein fataler Zustand endet mit
 Meldung und Code 70 (tests/ide/serve-errors). Offen: die Zeilen nach einem `#include` zählen die eingefügten mit (wie bei jedem `#include`); Netz und
-Dateien unter Windows nur durch Übersetzen und `--sandbox` gesperrt; das C#-spark benutzt `checkProject` und `forge templates` noch nicht (es hat seine eigenen Wege, auf denselben Dateien).
+Dateien unter Windows nur durch Übersetzen und `--sandbox` gesperrt.
+
+**Das C#-spark benutzt die neuen Wege** (29.11.2026, vor dem Stillstand seiner Funktionen; [spark.md](tools/spark.md#live-errors)): die Fehlerliste der
+nicht offenen Dateien kommt aus **einem** `checkProject` je Projekt (ein Projekt einer Solution über die Solution; ohne die Fähigkeit wie bisher `diagnose`
+je Datei); die Diagnosen der Generatoren stehen mit Datei und Zeile der Eingabe in der Liste, ein Doppelklick öffnet die Eingabe an der Zeile (die
+Eingabe eines Package-Generators als Text, nicht als Skript); ein Generator, der an einer Quelle scheitert, ist in serve nur ein Problem des Plans
+(`lights.fsm: line 3: ...`) - spark macht daraus die Fehler dieser Datei und Zeile. Die grauen `#if`-Zweige kommen für die VM auf dieser Maschine aus
+`inactive` (mit jeder Prüfung), für eine andere Konfiguration (Ziel, Defines des Projekts) bleibt die eigene Regel, weil `inactive` keine Symbole
+annimmt. Die Dialoge für neue Dateien, Projekte und Solutions lesen `forge templates --json` und machen mit `forge new --json` (fire.Project, wenn forge
+fehlt). Geprüft mit `FIRE_TESTS_ONLY=editorchecks`, `serve`, `projects`. Offen in serve: eine Quelle, an der ihr Generator scheitert, fehlt in den
+`files` von `checkProject` (nur das Problem des Plans, ohne Zeile, die Datei nur mit Namen); `inactive` für andere Symbole (ein Parameter `symbols`).
 
 ### Phase F1 - Editor (Meilenstein **F-M1: man kann fire in spark-fire schreiben**)
 
@@ -604,6 +641,12 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
 * **Markup** (29.11.2026): **spark wird in Markup (FXML) gebaut**, nicht rein im Code - Fenster, Menüs, Symbolleisten, Statusleiste, Dock-Layout und
   Panels. Jedes Control von `ui`, `ui.docking` und `ui.code` muss deshalb auch in Markup gehen (Schema und Generator in forge-c, der Designer). Schwebende
   Fenster lassen sich per Ziehen wieder andocken.
+
+* **Symbolleisten** (29.11.2026): einheitliche Regel, wo eine Leiste sitzt. Im **Hauptfenster** nur, was für jedes Dokument gilt: Datei, Bearbeiten,
+  Ausführen/Debuggen, Bauen. Was zu **einem Editor** gehört, sitzt in dessen Editor (die Leiste der Simulation des Schaltplans zurück in den
+  Schaltplan-Editor); was zu **einem Panel** gehört, in dessen Panel (die Leiste des Standardgeräts in das Geräte-Panel). Die Leisten der Editoren und
+  Panels bestehen so weit wie möglich aus **Symbolen** (Text nur als Tooltip). In `spark.api` bringt eine Erweiterung ihre Leiste mit ihrem Editor bzw.
+  Panel mit, nicht ins Hauptfenster.
 
 ### Fest eingeplant, später
 

@@ -431,6 +431,43 @@ static void svFolding(SvIndex* x, FcBuf* b) {
     fcBufChar(b, ']');
 }
 
+/* "inactive": the lines that #if/#elif/#else leave out of a VM run on this machine (the symbols of fcSymbolsForHost and the #define/#undef of the file
+ * above them), as runs [{"start","end"}] (lines from 1; the directives themselves are not part of a run) - a code editor greys them. An #if the
+ * preprocessor cannot read ends the answer there (the runs before it). */
+static void svInactiveEmit(FcBuf* b, int* n, int from, int to) {
+    if (to < from) return;
+    if ((*n)++) fcBufChar(b, ',');
+    fcBufFmt(b, "{\"start\":%d,\"end\":%d}", from, to);
+}
+static void svInactive(SvIndex* x, FcBuf* b) {
+    FcCtx t;
+    FcCondState cond = {0};
+    int line, n = 0, runStart = 0;
+    fcCtxInit(&t);
+    fcBufChar(b, '[');
+    FC_TRY(&t) {
+        fcSymbolsForHost(&t, t.symbols);
+        for (line = 1; line <= x->nLines; line++) {
+            int s = x->lineStarts[line - 1], e = line < x->nLines ? x->lineStarts[line] : x->srcLen;
+            FcSlice text, arg;
+            const char* name = NULL;
+            bool hasArg = false, directive = false, active;
+            while (e > s && (x->src[e - 1] == '\n' || x->src[e - 1] == '\r')) e--;
+            text.p = x->src + s;
+            text.n = e - s;
+            if (fcDirectiveLine(&t, text, &name, &arg, &hasArg) && !fcAsciiIEq(name, "error")) directive = fcCondTryHandle(&t, &cond, name, arg, line, t.symbols);
+            active = fcCondActive(&cond);
+            if (!directive && !active && !runStart) runStart = line;
+            if ((directive || active) && runStart) { svInactiveEmit(b, &n, runStart, line - 1); runStart = 0; }
+        }
+        if (runStart) svInactiveEmit(b, &n, runStart, x->nLines);
+    } FC_CATCH(&t) {
+    } FC_END_TRY;
+    fcBufChar(b, ']');
+    free(cond.frames);
+    fcCtxFree(&t);
+}
+
 static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcBuf* b) {
     SvIndex* x = svDocIndex(S, d);
     FcCtx* t = S->lang.tmp;
@@ -456,6 +493,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
     } else if (strcmp(method, "references") == 0) svReferences(S, d, x, offset, b);
     else if (strcmp(method, "symbols") == 0) svSymbols(S, x, b);
     else if (strcmp(method, "folding") == 0) svFolding(x, b);
+    else if (strcmp(method, "inactive") == 0) svInactive(x, b);
     else fcBufStr(b, "null");
     (void)t;
 }

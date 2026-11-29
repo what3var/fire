@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Interactivity;
 using fire.Projects;
+using fire.Tooling;
 
 namespace fire.Editor
 {
@@ -12,7 +13,7 @@ namespace fire.Editor
         /// <summary>File > Templates > Open Template...: choose a template (the flat list of all) and edit its files - in the plain text editor, tied to no project, so that the placeholders are no errors.</summary>
         private async void OpenTemplate_Click(object? sender, RoutedEventArgs e)
         {
-            var dialog = new TemplateDialog(TemplateDialogMode.Pick, TemplateCatalog.Load(), title: "Open Template", button: "Open");
+            var dialog = new TemplateDialog(TemplateDialogMode.Pick, ForgeTemplates.Load(), title: "Open Template", button: "Open");
             if (await dialog.ShowDialog<bool?>(this) != true || dialog.Template == null) return;
             await OpenTemplate(dialog.Template);
         }
@@ -20,7 +21,7 @@ namespace fire.Editor
         /// <summary>File > Templates > Copy Template to My Templates...: a copy of any template (one that ships with fire, or from a package) in the folder of the user, to change it.</summary>
         private async void CopyTemplate_Click(object? sender, RoutedEventArgs e)
         {
-            var dialog = new TemplateDialog(TemplateDialogMode.Pick, TemplateCatalog.Load(), title: "Copy Template to My Templates", button: "Copy and Open");
+            var dialog = new TemplateDialog(TemplateDialogMode.Pick, ForgeTemplates.Load(), title: "Copy Template to My Templates", button: "Copy and Open");
             if (await dialog.ShowDialog<bool?>(this) != true || dialog.Template == null) return;
             var copy = await CopyToUserTemplates(dialog.Template);
             if (copy != null) await OpenTemplate(copy, askToCopy: false);

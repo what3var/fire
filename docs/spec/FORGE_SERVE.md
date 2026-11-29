@@ -61,7 +61,7 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | `invalidate` | Mitteilung | - | die installierten Pakete haben sich geändert: die Indizes der Preludes, die Importe und die gemerkten Analysen werden verworfen (`ForgetImports`, `LiveDiagnostics.Invalidate`), alle offenen Dokumente neu geprüft |
 | `cancel` | Mitteilung | `id` | eine noch wartende Anfrage wird mit `cancelled` beantwortet; eine laufende Analyse läuft zu Ende (siehe Diagnosen) |
 
-`capabilities`: `diagnostics`, `completion`, `hover`, `signature`, `definition`, `references`, `symbols`, `folding`, `preludeSource`, `tests`,
+`capabilities`: `diagnostics`, `completion`, `hover`, `signature`, `definition`, `references`, `symbols`, `folding`, `inactive`, `preludeSource`, `tests`,
 `checkProject`, `generate` (F0, 29.11.2026), und `markupCompletion` nur, wenn forge-c das Markup-Schema enthält. Was fehlt, kann der Client nicht (seit M3 hat spark keinen eigenen Weg mehr).
 
 ## Dokumente und Kontext
@@ -133,6 +133,7 @@ Alle mit `path` (offenes Dokument), wo eine Stelle gemeint ist mit `offset`. `do
 | `references` | `[{"path","offset","line","column","length"}]` - jedes Vorkommen des Namens unter `offset` im Dokument, das auf dieselbe Deklaration auflöst |
 | `symbols` | `[{"name","kind","line","children":[{"name","kind","line","detail"}]}]` - die Gliederung: Namespaces, Klassen mit ihren Mitgliedern, Enums des Dokuments |
 | `folding` | `[{"start","end","kind"}]` - Zeilenbereiche: `{}`-Blöcke über mehrere Zeilen (`block`), Folgen von `//`-Zeilen (`comment`), `#if`...`#endif` (`region`) |
+| `inactive` | `[{"start","end"}]` - die Zeilen (ab 1), die `#if`/`#elif`/`#else` für einen Lauf in der VM auf dieser Maschine weglassen (die Symbole des Hosts, die `#define`/`#undef` der Datei darüber; die Direktiven selbst gehören nicht dazu) - ein Editor zeigt sie grau; ein `#if`, das der Präprozessor nicht lesen kann, beendet die Antwort dort |
 | `preludeSource` | `{"title","text"}` für `name` (`standard` oder ein Import) |
 | `markupCompletion` | `{"replaceStart","items":[{"text","kind","caretBack","detail"?,"display"?}]}` für ein Dokument mit `kind` `fxml` (`MarkupCompletion.Suggest`; `kind`: `element`, `attribute`, `value`, `extension`, `namespace`) |
 

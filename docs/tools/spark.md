@@ -127,6 +127,17 @@ While you type, spark checks the document in the background - nothing of it runs
 - **Where errors show:** a squiggle under the line (red for an error, amber for a warning; the mouse over it shows the message), a bar in the
   margin next to the line number, the *Error List* (every open document, the files of the solution that are not open, and what the last build
   reported beyond that) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
+- **The files that are not open:** each project is checked with one request to `forge serve`, `checkProject` ([FORGE_SERVE.md](../spec/FORGE_SERVE.md)):
+  the server makes the plan as the build does (a project of a solution through the solution, so its settings count) and checks every file, the open
+  documents with their unsaved text. A server without that capability is asked file by file (`diagnose`), as before. Problems of the plan (a
+  reference to a program, a missing project) are listed under the project file.
+- **Generators:** the diagnostics of a generator ([generators](../spec/GENERATORS.md)) - the markup (`.fxml`), and the generators of packages (`.fsm`,
+  ...) - are listed with the file and line of the generator's **input**, whether they come from the check of the project or from an `#include` in an
+  open document; a double click opens that file at that line (an input of a package's generator opens in the plain text editor, not as a script). A
+  generator that fails on a source makes a problem of the plan (`lights.fsm: line 3: ...`); spark turns it into the errors of that file and line.
+- **Inactive `#if` branches:** the lines that `#if`/`#elif`/`#else` leave out are grey (and get no other colours). For a script built for the VM on this
+  machine (no target, no defines of the project) the lines are what `forge serve` says (`inactive`, asked with every check, so they follow the
+  typing); for another configuration (a native target, defines of the project) spark's own rule decides with the symbols of that configuration.
 
 `FIRE_EDITOR_TIMING=1` in the environment writes to stderr what the editor does on the UI thread and in the background (each step over a
 millisecond), the time from a key to the frame that shows it, and every stall of the UI thread - to measure a big solution.

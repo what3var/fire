@@ -19,6 +19,9 @@ namespace fire.Projects
 
         private TemplateCatalog(List<FireTemplate> all) { All = all; }
 
+        /// <summary>A list read elsewhere (`forge templates --json`: fire.Tooling.ForgeTemplates), in the order given.</summary>
+        public static TemplateCatalog Of(IEnumerable<FireTemplate> all) => new(all.ToList());
+
         public static string BuiltinRoot => Path.Combine(AppContext.BaseDirectory, "Templates");
         public static string UserRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "spark", "templates");
 

@@ -140,6 +140,7 @@ namespace fire.UI.Markup
             ["DockManager"] = "ui.docking", ["ToolWindow"] = "ui.docking", ["Documents"] = "ui.docking", ["Document"] = "ui.docking",
             ["ToolStrip"] = "ui.docking", ["StatusBar"] = "ui.docking", ["ToolStripButton"] = "ui.docking", ["ToolStripSeparator"] = "ui.docking",
             ["ToolStripLabel"] = "ui.docking", ["ToolStripProgressBar"] = "ui.docking",
+            ["FindBar"] = "ui.code",
         };
 
         /// <summary>The properties that a trigger can test besides the ones of an element: the state the library tracks.</summary>
@@ -336,13 +337,22 @@ namespace fire.UI.Markup
                 new("ShowMarkers", PropertyKind.Bool), new("ShowFolding", PropertyKind.Bool), new("TabSize", PropertyKind.Int), new("InsertSpaces", PropertyKind.Bool),
                 new("AutoIndent", PropertyKind.Bool), new("AutoComplete", PropertyKind.Bool), new("HighlightCurrentLine", PropertyKind.Bool),
                 new("MatchBrackets", PropertyKind.Bool), new("HoverDelay", PropertyKind.Int),
+                new("WordWrap", PropertyKind.Bool), new("WrapColumn", PropertyKind.Int), new("FindBar", PropertyKind.Code),
             },
                 new[]
                 {
                     new EventDef("OnChange"), new EventDef("OnCaret"),
                     new EventDef("OnCompletion", new[] { "offset" }) { ArgTypes = new[] { "int" } },
                     new EventDef("OnHover", new[] { "offset", "line", "column" }) { ArgTypes = new[] { "int", "int", "int" } },
+                    new EventDef("OnSignatureHelp", new[] { "offset" }) { ArgTypes = new[] { "int" } },
                 }) with { Class = "UI.Code.CodeEditor" },
+
+            // the find bar of ui.code: Target="{Expr this.code}" - the editor it searches in
+            Define("FindBar", ChildMode.None, "new UI.Code.FindBar()", new PropertyDef[]
+            {
+                new("Target", PropertyKind.Code), new("MatchCase", PropertyKind.Bool), new("WholeWord", PropertyKind.Bool), new("UseRegex", PropertyKind.Bool),
+            },
+                new[] { new EventDef("OnClose") }) with { Class = "UI.Code.FindBar" },
 
             // ---- parts: what the containers above contain (no common properties, no style) ----
             new ElementDef("Item", "", ChildMode.None, "", new PropertyDef[] { new("Text", PropertyKind.Text) { Default = "\"\"" } }, Array.Empty<EventDef>())

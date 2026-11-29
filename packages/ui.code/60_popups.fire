@@ -126,6 +126,98 @@ namespace UI.Code {
         }
     }
 
+    // The signature of the call being typed (CodeEditor.ShowSignature): its label with the parameter being typed marked (in colour, underlined), and the
+    // documentation below. It floats above the line of the caret and stays while the caret is in the call; the keys stay with the editor.
+    class SignatureBox : UI.Element {
+        UI.Code.CodeEditor editor
+        string Label = ""
+        List<string> docLines
+        // the parameter being typed: characters [activeStart, activeEnd) of the label (equal: none)
+        defined int activeStart = 0
+        defined int activeEnd = 0
+        defined int Active = -1
+        defined int padding = 5
+
+        construct(UI.Code.CodeEditor editor) : base(0, 0, 100, 30) {
+            this.editor = editor
+            this.docLines = new List<string>()
+            this.cursor = UI.Cursor.Arrow
+        }
+
+        override string StyleKey() { return "SignatureBox" }
+        override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+
+        // The label, its parameters as written in it (each is looked for after the one before), the active one, the documentation.
+        undefined Set(UI.Root root, string label, string parameters[], defined int active, string documentation) {
+            this.Label = label
+            this.Active = active
+            this.activeStart = 0
+            this.activeEnd = 0
+            defined int from = trust label.IndexOf("(")
+            if (from < 0) { from = 0 }
+            if (parameters != undefined) {
+                for (var i = 0; i < parameters.length; i = i + 1) {
+                    var p = parameters[i]
+                    if (p == "") { continue }
+                    defined int at = trust label.IndexOf(p, from)
+                    if (at < 0) { continue }
+                    if (i == active) {
+                        this.activeStart = at
+                        this.activeEnd = at + p.Length
+                    }
+                    from = at + p.Length
+                }
+            }
+            this.docLines.Clear()
+            if (documentation != undefined && documentation != "") {
+                foreach (part in documentation.Split("\n")) { this.docLines.Add(part) }
+            }
+            var widest = this.editor.TextWidth(root, label)
+            for (var k = 0; k < this.docLines.Count; k = k + 1) { widest = UI.M.Max(widest, this.editor.TextWidth(root, this.docLines[k])) }
+            this.Width = UI.M.Min(widest + 2 * this.padding + 2, 760)
+            this.Height = (1 + this.docLines.Count) * this.editor.TextHeight(root) + 2 * this.padding + 2
+            this.Invalidate()
+        }
+
+        // The parameter being typed ("": none).
+        string ActiveText { get { return this.Label.Substring(this.activeStart, this.activeEnd - this.activeStart) } }
+
+        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.theme
+            var r = root.renderer
+            var e = this.editor
+            r.FillRect(ax, ay, this.actualWidth, this.actualHeight, theme.menuBack)
+            var lh = e.TextHeight(root)
+            var x = ax + 1 + this.padding
+            var y = ay + 1 + this.padding
+            var label = this.Label
+            if (this.activeEnd > this.activeStart) {
+                var before = label.Substring(0, this.activeStart)
+                var mid = label.Substring(this.activeStart, this.activeEnd - this.activeStart)
+                var after = label.Substring(this.activeEnd)
+                var w0 = e.TextWidth(root, before)
+                var w1 = e.TextWidth(root, mid)
+                e.DrawString(root, x, y, before, theme.text)
+                var pal = e.Palette
+                Brush mark = theme.accent
+                if (pal != undefined) { mark = pal.activeParameter }
+                e.DrawString(root, x + w0, y, mid, mark)
+                r.FillRect(x + w0, y + lh - 1, w1, 1, mark)
+                e.DrawString(root, x + w0 + w1, y, after, theme.text)
+            } else {
+                e.DrawString(root, x, y, label, theme.text)
+            }
+            for (var i = 0; i < this.docLines.Count; i = i + 1) {
+                e.DrawString(root, x, y + (i + 1) * lh, this.docLines[i], theme.textDisabled)
+            }
+            r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
+        }
+
+        // a click on it gives the focus back to the editor; it stays open
+        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) { root.SetFocus(this.editor) }
+    }
+
     // A text that floats over the editor: the answer to a hover (a type, a documentation comment, a diagnostic), or the signature of a call. Lines are
     // separated by "\n"; it closes when the pointer moves on, a key comes, or a click lands anywhere.
     class HoverBox : UI.Element {
