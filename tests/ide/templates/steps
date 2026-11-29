@@ -16,7 +16,8 @@ contains "\"extension\": \".fxml\""
 contains "\"empty\": true"
 contains "name$.fireproj\""
 contains "\"source\": \"Local\""
-contains "/templates\""
+# (die Vorlagen von fire: templates/ des Repositorys, oder Templates/ neben dem forge einer Distribution)
+contains "emplates\",\n  \"templates\": ["
 # eigene Vorlagen des Benutzers (~/spark/templates) zaehlen mit
 # (the placeholders written as __name__: a step reads $name as a variable)
 sh mkdir -p "$OUT/home/spark/templates/Code/My Note" && printf '# __name__ of __project__\n' > "$OUT/home/spark/templates/Code/My Note/__name__.md"
