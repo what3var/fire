@@ -103,7 +103,8 @@ class Ember {
         return root.ToJson()
     }
 
-    /// <summary>`ember list --json`: [{name, version, author, description, imports:[...], origin, verified}] (origin, verified: of a package from GitHub, else null).</summary>
+    /// <summary>`ember list --json`: [{name, version, author, description, imports:[...], origin, verified, generators?, spark?}] (origin, verified: of a package
+    /// from GitHub, else null; generators and spark: what the package adds to forge and spark, when it has some).</summary>
     static string ListJson(PackageStore store) {
         var locked = PackageLock.Load(store)
         var list = JsonNode.MakeArray()
@@ -124,6 +125,9 @@ class Ember {
                 o.Put("origin", JsonNode.MakeNull())
                 o.Put("verified", JsonNode.MakeNull())
             }
+            // what the package adds to forge and spark (docs/spec/GENERATORS.md): only when it has some
+            if (p.manifest.generatorsJson != undefined) { o.Put("generators", JsonReader.Parse(p.manifest.generatorsJson)) }
+            if (p.manifest.sparkJson != undefined) { o.Put("spark", JsonReader.Parse(p.manifest.sparkJson)) }
             list.Push(take o)
         }
         return list.ToJson()

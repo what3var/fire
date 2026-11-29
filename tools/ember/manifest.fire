@@ -466,6 +466,9 @@ class PackageManifest {
     List<PackageImport> imports = new List<PackageImport>(Owns.Values)
     string templates = undefined
     List<string> documents = undefined
+    /// <summary>`generators` and `spark` as JSON text (undefined: none) - what the package adds to forge and spark (class Extensions).</summary>
+    string generatorsJson = undefined
+    string sparkJson = undefined
 
     static string[] Reserved() {
         return ["print", "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net", "process", "hash", "compression", "tls", "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "json", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86"]
@@ -524,6 +527,10 @@ class PackageManifest {
         }
         m.templates = Json2.Str(v, "templates", "$", undefined)
         m.documents = Json2.StrList(v, "documents", "$")
+        var generators = v.Get("generators")
+        if (generators != undefined && generators.kind != JsonKind.Null) { m.generatorsJson = Json2.Write(generators, true) }
+        var spark = v.Get("spark")
+        if (spark != undefined && spark.kind != JsonKind.Null) { m.sparkJson = Json2.Write(spark, true) }
         return m
     }
 
@@ -550,6 +557,8 @@ class PackageManifest {
         n.Put("imports", list)
         if (this.templates != undefined) { n.Put("templates", JsonNode.MakeText(this.templates)) }
         if (this.documents != undefined) { n.Put("documents", JsonNode.Strings(this.documents)) }
+        if (this.generatorsJson != undefined) { n.Put("generators", JsonReader.Parse(this.generatorsJson)) }
+        if (this.sparkJson != undefined) { n.Put("spark", JsonReader.Parse(this.sparkJson)) }
         return n
     }
 
@@ -627,6 +636,12 @@ class PackageManifest {
                 else if (files != undefined && !files.Exists(document)) { problems.Add("The document '" + document + "' does not exist.") }
             }
         }
+        if (this.generatorsJson != undefined) {
+            var names = new List<string>()
+            foreach (i in this.imports) { names.Add(i.name) }
+            Extensions.CheckGenerators(JsonReader.Parse(this.generatorsJson), problems, names)
+        }
+        if (this.sparkJson != undefined) { Extensions.CheckSpark(JsonReader.Parse(this.sparkJson), problems, files) }
         return problems
     }
 }
@@ -713,5 +728,204 @@ class NativeSourceOrder {
             }
         }
         return problems
+    }
+}
+
+/// <summary>What a package adds to forge and to spark (docs/spec/GENERATORS.md, docs/ROADMAP_IDE.md "Beschreibung und Auffinden"): `generators` at the top
+/// level (the source generators and resource converters forge runs) and `spark` (editors, commands, new files, settings). ember keeps both as they are
+/// and checks them with the rules of forge (native/forge/project/generators.c: the same messages).</summary>
+class Extensions {
+    static bool IsClassName(string s) {
+        if (s == undefined || s.Length == 0) { return false }
+        foreach (part in s.Split(".")) {
+            if (part.Length == 0) { return false }
+            for (int i = 0; i < part.Length; i++) {
+                char c = part[i]
+                bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
+                bool digit = c >= '0' && c <= '9'
+                if (i == 0 && !letter) { return false }
+                if (!letter && !digit) { return false }
+            }
+        }
+        return true
+    }
+
+    static string StrOf(JsonNode o, string key) {
+        var v = o.GetIgnoreCase(key)
+        if (v == undefined || v.kind != JsonKind.String) { return undefined }
+        return v.text
+    }
+
+    /// <summary>The problems of `generators` (undefined: none) - `imports`: the import names of the package (undefined: not checked).</summary>
+    static undefined CheckGenerators(JsonNode v, List<string> problems, List<string> imports) {
+        if (v == undefined || v.kind == JsonKind.Null) { return }
+        if (v.kind != JsonKind.Array) {
+            problems.Add("'generators' must be a list of declarations.")
+            return
+        }
+        var taken = new List<string>()
+        var owners = new List<string>()
+        for (int i = 0; i < v.items.Count; i++) {
+            var e = v.items[i]
+            string at = "generators[" + i + "]: "
+            if (e.kind != JsonKind.Object) {
+                problems.Add(at + "a declaration is an object ({\"files\": [...], \"class\": \"...\"}).")
+                continue
+            }
+            bool ok = true
+            string cls = Extensions.StrOf(e, "class")
+            if (!Extensions.IsClassName(cls)) {
+                problems.Add(at + "'class' must name the class of the generator ('Fsm.Generator').")
+                ok = false
+            }
+            var files = e.GetIgnoreCase("files")
+            var patterns = new List<string>()
+            if (files != undefined && files.kind == JsonKind.Array) {
+                foreach (f in files.items) {
+                    if (f.kind != JsonKind.String || Ci.IsBlank(f.text) || f.text.Contains("/") || f.text.Contains("\\")) {
+                        problems.Add(at + "a pattern of 'files' is a file name with * and ? ('*.fsm').")
+                        ok = false
+                    } else { patterns.Add(f.text) }
+                }
+            }
+            if (patterns.Count == 0) {
+                if (ok) { problems.Add(at + "'files' needs at least one pattern ('*.fsm').") }
+                ok = false
+            }
+            string output = Extensions.StrOf(e, "output")
+            if (output != undefined && !Ci.Eq(output, "source") && !Ci.Eq(output, "resource")) {
+                problems.Add(at + "'output' is '" + output + "' (source or resource).")
+                ok = false
+            }
+            string extension = Extensions.StrOf(e, "extension")
+            if (extension != undefined && !extension.StartsWith(".")) {
+                problems.Add(at + "'extension' starts with a dot ('.f3d').")
+                ok = false
+            }
+            string import = Extensions.StrOf(e, "import")
+            if (import != undefined && !Extensions.IsClassName(import)) {
+                problems.Add(at + "'import' is not an import name.")
+                ok = false
+            }
+            var options = e.GetIgnoreCase("options")
+            if (options != undefined && options.kind != JsonKind.Null) {
+                if (options.kind != JsonKind.Object) {
+                    problems.Add(at + "'options' is an object of texts, numbers and true/false.")
+                    ok = false
+                } else {
+                    for (int k = 0; k < options.items.Count; k++) {
+                        var kind = options.items[k].kind
+                        if (kind == JsonKind.Object || kind == JsonKind.Array || kind == JsonKind.Null) {
+                            problems.Add(at + "the option '" + options.keys[k] + "' is a text, a number or true/false.")
+                            ok = false
+                        }
+                    }
+                }
+            }
+            if (!ok) { continue }
+            foreach (p in patterns) {
+                for (int k = 0; k < taken.Count; k++) {
+                    if (Ci.Eq(taken[k], p)) { problems.Add(at + "the pattern '" + p + "' is taken by '" + owners[k] + "' already.") }
+                }
+            }
+            foreach (p in patterns) {
+                taken.Add(p)
+                owners.Add(cls)
+            }
+            if (import != undefined && imports != undefined && !Ci.InList(imports, import)) {
+                problems.Add("generators: the import '" + import + "' of '" + cls + "' is not one of the package.")
+            }
+        }
+    }
+
+    static undefined CheckList(JsonNode spark, string name, string required[], string idKey, List<string> problems, IFiles files) {
+        var v = spark.GetIgnoreCase(name)
+        if (v == undefined || v.kind == JsonKind.Null) { return }
+        if (v.kind != JsonKind.Array) {
+            problems.Add("spark." + name + " must be a list.")
+            return
+        }
+        var ids = new HashSet<string>()
+        for (int i = 0; i < v.items.Count; i++) {
+            var e = v.items[i]
+            string at = "spark." + name + "[" + i + "]: "
+            if (e.kind != JsonKind.Object) {
+                problems.Add(at + "an entry is an object.")
+                continue
+            }
+            foreach (r in required) {
+                if (Ci.IsBlank(Extensions.StrOf(e, r))) { problems.Add(at + "'" + r + "' is missing.") }
+            }
+            if (idKey != undefined) {
+                string id = Extensions.StrOf(e, idKey)
+                if (!Ci.IsBlank(id) && !ids.Add(id.ToLower())) { problems.Add(at + "the id '" + id + "' is used twice.") }
+            }
+            if (name == "editors") { Extensions.CheckEditor(e, at, problems) }
+            else if (name == "newFiles") { Extensions.CheckNewFile(e, at, problems, files) }
+            else if (name == "settings") { Extensions.CheckSetting(e, at, problems) }
+        }
+    }
+
+    static undefined CheckEditor(JsonNode e, string at, List<string> problems) {
+        string cls = Extensions.StrOf(e, "class")
+        if (!Ci.IsBlank(cls) && !Extensions.IsClassName(cls)) { problems.Add(at + "'class' must name a class ('Pixel.EditorFactory').") }
+        var files = e.GetIgnoreCase("files")
+        if (files == undefined || files.kind != JsonKind.Array || files.items.Count == 0) { problems.Add(at + "'files' needs at least one pattern ('*.png').") }
+        else {
+            foreach (f in files.items) { if (f.kind != JsonKind.String) { problems.Add(at + "a pattern of 'files' is a text.") } }
+        }
+        string priority = Extensions.StrOf(e, "priority")
+        if (priority != undefined && !Ci.Eq(priority, "default") && !Ci.Eq(priority, "option")) { problems.Add(at + "'priority' is '" + priority + "' (default or option).") }
+    }
+
+    static undefined CheckNewFile(JsonNode e, string at, List<string> problems, IFiles files) {
+        string t = Extensions.StrOf(e, "template")
+        if (t == undefined) { return }
+        if (t.StartsWith("/") || t.Contains("..")) { problems.Add(at + "'template' is a path in the package ('templates/image.png').") }
+        else if (files != undefined && !files.Exists(t)) { problems.Add(at + "the template '" + t + "' does not exist.") }
+    }
+
+    static undefined CheckSetting(JsonNode e, string at, List<string> problems) {
+        string type = Extensions.StrOf(e, "type")
+        if (type == undefined) { return }
+        if (!Ci.Eq(type, "bool") && !Ci.Eq(type, "int") && !Ci.Eq(type, "float") && !Ci.Eq(type, "string") && !Ci.Eq(type, "choice")) {
+            problems.Add(at + "'type' is '" + type + "' (bool, int, float, string or choice).")
+            return
+        }
+        if (Ci.Eq(type, "choice")) {
+            var choices = e.GetIgnoreCase("choices")
+            if (choices == undefined || choices.kind != JsonKind.Array || choices.items.Count == 0) { problems.Add(at + "a choice needs 'choices'.") }
+        }
+        var def = e.GetIgnoreCase("default")
+        if (def != undefined && def.kind != JsonKind.Null) {
+            bool fits = false
+            if (Ci.Eq(type, "bool")) { fits = def.kind == JsonKind.Bool }
+            else if (Ci.Eq(type, "int")) { fits = def.kind == JsonKind.Number && !def.text.Contains(".") && !def.text.Contains("e") && !def.text.Contains("E") }
+            else if (Ci.Eq(type, "float")) { fits = def.kind == JsonKind.Number }
+            else { fits = def.kind == JsonKind.String }
+            if (!fits) { problems.Add(at + "'default' is no " + type + ".") }
+        }
+    }
+
+    /// <summary>The problems of `spark` (undefined: none); `files` (undefined: not checked) says whether a file of the package exists.</summary>
+    static undefined CheckSpark(JsonNode spark, List<string> problems, IFiles files) {
+        if (spark == undefined || spark.kind == JsonKind.Null) { return }
+        if (spark.kind != JsonKind.Object) {
+            problems.Add("'spark' must be an object ({\"api\": \"1\", \"editors\": [...], ...}).")
+            return
+        }
+        string api = Extensions.StrOf(spark, "api")
+        if (api == undefined) { problems.Add("spark.api is missing (the main version of spark.api the extension is written against: \"1\").") }
+        else {
+            bool digits = api.Length > 0
+            for (int i = 0; i < api.Length; i++) { if (api[i] < '0' || api[i] > '9') { digits = false } }
+            if (!digits) { problems.Add("spark.api is '" + api + "' (a main version: \"1\").") }
+        }
+        Extensions.CheckList(spark, "editors", ["id", "class"], "id", problems, files)
+        Extensions.CheckList(spark, "commands", ["id", "title"], "id", problems, files)
+        Extensions.CheckList(spark, "newFiles", ["title", "template"], undefined, problems, files)
+        Extensions.CheckList(spark, "settings", ["id", "type", "title"], "id", problems, files)
+        var g = spark.GetIgnoreCase("generators")
+        if (g != undefined && g.kind == JsonKind.Array && g.items.Count > 0) { problems.Add("spark.generators is not read: declare the generators at the top level ('generators'), forge runs them.") }
     }
 }
