@@ -407,7 +407,7 @@ class Font {
 // otherwise the console font. Names are compared without case, spaces and punctuation ("DejaVu Sans" = "dejavusans" = "DejaVuSans").
 class Fonts {
     // Reads a TrueType font from an embedded file and makes it findable by name (see above); `alias` is an additional name. Error: GraphicsException if the data is no TrueType font
-    // (outlines in the "glyf" format; OpenType fonts with PostScript outlines are not supported).
+    // (outlines in the "glyf" format or PostScript outlines - CFF; a collection .ttc gives its first font).
     static Font Add(any resource, string alias = "") {
         var name = alias
         if (name == "") { name = resource.Name() }

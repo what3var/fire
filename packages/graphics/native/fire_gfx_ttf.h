@@ -134,7 +134,7 @@ static fire_gfx_int fire_ttf_gettable(const FireTtfFont* f, const char* tag, uin
 }
 
 static void fire_ttf_findCmap(FireTtfFont* f);
-static fire_gfx_int fire_cff_init(FireTtfFont* f, uint32_t cff);
+static fire_gfx_int fire_cff_init(FireTtfFont* f, uint32_t cff);   /* (fire_gfx_cff.h: fire_gfx_text.h includes it after this file) */
 
 static fire_gfx_int fire_ttf_initTables(FireTtfFont* f) {
     uint32_t scalerType, head, hhea, maxp;
@@ -922,6 +922,5 @@ static fire_gfx_int fire_ttf_rasterOutline(FireTtfOutline* outl, double xScale, 
     return 1;
 }
 
-#include "fire_gfx_cff.h"
 
 #endif

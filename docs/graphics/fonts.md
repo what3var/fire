@@ -101,7 +101,7 @@ so that a lookup is not tried on a glyph it cannot apply to.
 text before it goes to the atlas (as if over the opposite ground: white under dark text, black under light text - the approach of Skia). LCD is grey there.
 
 **Speed** (`tests/ui-bench/textdraw.fire`, a page of code - 80 x 50 characters of DejaVu Sans Mono 13 px - drawn 50 times, Linux x64, gcc): see
-[ROADMAP_IDE.md](../ROADMAP_IDE.md#stand-f0-spur-5-textrendering).
+[ROADMAP_IDE.md](../ROADMAP_IDE.md#stand-f0-spur-5-textrendering-29112026).
 
 ## Shaping, fallback fonts, bidi
 

@@ -9,6 +9,7 @@
 #include "fire_fs_c.h"   /* (the file system of io: "uses": [ "io" ] in graphics.fireproj) */
 #include "fire_gfx.h"
 #include "fire_gfx_ttf.h"
+#include "fire_gfx_cff.h"   /* (the PostScript outlines that fire_gfx_ttf.h declares) */
 #include "fire_gfx_hint.h"
 #include "fire_gfx_unicode.h"
 #include "fire_gfx_otl.h"
