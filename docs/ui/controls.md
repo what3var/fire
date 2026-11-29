@@ -210,7 +210,8 @@ picture (1200 x 800, Linux x64, gcc; `tests/ui-bench/typing.fire`):
 | 100 000 lines, 5.8 MB | 15.7 ms | 1.4 ms | 8.5 ms | 0.8 ms | 0.007 ms |
 | 200 000 lines, 11.8 MB | 30.2 ms | 1.5 ms | 28.6 ms | 0.8 ms | 0.006 ms |
 
-What is left of the time is the drawing of the visible rows.
+What is left of the time is the drawing of the visible rows. Since the area repaints only the rows that changed, a key with the update costs
+0.06-0.09 ms natively and 0.23-0.36 ms in the VM in the same measurement (before: 0.85 / 1.4 ms).
 
 `Text` is a **property**: reading it puts the whole text together (once per edit; then the pieces are that one string again), setting it replaces
 the text and clears the undo history (as before; setting the same text changes nothing). Read `Text` only when the whole text is needed - the

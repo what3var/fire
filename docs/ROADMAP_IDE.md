@@ -401,6 +401,7 @@ die neuen Packages unter `packages/`. Größen in Zeilen fire (geschätzt, ohne 
   Lauf in der VM auf dieser Maschine: die Symbole des Hosts und die `#define`/`#undef` der Datei darüber; `serve_nav.c`, 40 Zeilen).
 * **`TextArea`** zeichnet nur noch geänderte Zeilen: ihr wechselnder Zustand (Cursor, Auswahl, Breite, Ziel-x, ...) liegt in `UI.TextAreaState`, die
   Bewegung von Cursor und Auswahl meldet `Poll`, eine Änderung `Splice` (eine Zeile, oder alles ab der Zeile, wenn Zeilen dazukommen oder wegfallen).
+  Gemessen (`tests/ui-bench/typing.fire`, 1-12 MB): ein Tastendruck samt `Update()` nativ 0,06-0,09 ms statt 0,85 ms, VM 0,23-0,36 ms statt 1,4 ms.
 * **Markup**: `CodeEditor` mit `WordWrap`, `WrapColumn`, `FindBar` (`{Expr ...}`) und `OnSignatureHelp`; das Element `FindBar` (`Target`, `MatchCase`,
   `WholeWord`, `UseRegex`, `OnClose`) - Schema in forge-c und im C#-Spiegel. Fall 3219.
 * Tests: `forge test packages/ui.code/ui.code.fireproj` (VM und nativ), dazu `packages/ui/testing/textarea_tests.fire`.
