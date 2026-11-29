@@ -465,6 +465,11 @@ namespace fire.UI.Markup
                     errors.Add(new MarkupDiagnostic(Line(child), $"'{def.Tag}' cannot contain elements."));
                     continue;
                 }
+                if (def.MaxChildren > 0 && element.Children.Count(c => !MarkupSchema.IsContextMenu(c.Tag)) >= def.MaxChildren)
+                {
+                    errors.Add(new MarkupDiagnostic(Line(child), $"'{def.Tag}' contains at most {def.MaxChildren} elements."));
+                    continue;
+                }
                 if (def.Children == ChildMode.Single && element.Children.Count(c => !MarkupSchema.IsContextMenu(c.Tag)) >= 1)
                 {
                     errors.Add(new MarkupDiagnostic(Line(child), $"'{def.Tag}' contains only one element."));

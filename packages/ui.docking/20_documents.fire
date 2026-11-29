@@ -16,18 +16,6 @@ namespace UI.Docking {
             get { return this.Header }
             set { this.Header = value }
         }
-
-        // The element that shows the document; it belongs to the document (the one before is destroyed).
-        undefined SetContent(UI.Element content) {
-            var old = this.Content
-            this.Content = undefined
-            if (old != undefined) {
-                old.parent = undefined
-                delete old
-            }
-            content.TakeTo(this)
-            this.Content = content
-        }
     }
 
     // A group of documents: the tabs of one part of the DocumentArea. Its hooks go to the area; a tab dragged out of its band goes to another group, or to a
@@ -218,6 +206,8 @@ namespace UI.Docking {
 
         // Opens a document as the last tab of the active group (or of the group `Document.Group`, made if needed) and makes it the active one; it belongs to the area.
         UI.Docking.Document Open(UI.Docking.Document document) {
+            // (the path is the tooltip of the tab, unless it has one of its own)
+            if (document.ToolTip == "") { document.ToolTip = document.Path }
             var g = this.ActiveGroup()
             if (document.Group >= 0) {
                 while (this.groups.Count <= document.Group) { this.AddGroup(-1) }

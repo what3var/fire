@@ -130,6 +130,8 @@ namespace fire.UI.Markup
             code.Line($"// Generated from {file} - do not edit, change the markup. Derive from the class and override the methods named in on...=\"...\":");
             code.Line($"//     class {document.ClassName} : {document.BaseName} {{ override undefined Save(any sender) {{ ... }} }}");
             code.Line("#import \"ui\"");
+            // the elements of the docking (DockManager, ToolWindow, ...) come with ui.docking
+            if (infos.Values.Any(i => i.Def.Class.StartsWith("UI.Docking.", StringComparison.Ordinal))) code.Line("#import \"ui.docking\"");
             // the namespaces of the markup: an unqualified type name is looked up in them (a name that two of them have must be written with its prefix)
             foreach (var ns in document.Namespaces.Values.Distinct()) code.Line($"#using {ns}");
             bool inNamespace = document.Namespace != null && !preview;
@@ -228,19 +230,22 @@ namespace fire.UI.Markup
             // ---- handlers (empty here: the derived class overrides them) ----
             // (the parameters typed as the lambda of the event gets them: `undefined Down(any sender, int x, int y, int button)`; an override may take them as `any`)
             static string Parameters(EventDef e) => string.Concat(e.Args.Select((a, k) => $", {e.ArgType(k)} {a}"));
+            // (the signature: what it gives back and its parameters - two events with the same handler must agree on both)
+            static string Signature(EventDef e) => (e.Returns ?? "undefined") + Parameters(e);
             var handlers = new Dictionary<string, EventDef>();
             foreach (var element in preview ? Enumerable.Empty<MarkupElement>() : document.AllElements())
                 foreach (var (eventName, handler, line) in element.Handlers)
                 {
                     var eventDef = infos[element].Def.Event(eventName)!;
-                    if (handlers.TryGetValue(handler, out var existing) && Parameters(existing) != Parameters(eventDef))
+                    if (handlers.TryGetValue(handler, out var existing) && Signature(existing) != Signature(eventDef))
                         errors.Add(new MarkupDiagnostic(line, $"The method '{handler}' handles events with different parameters (sender{string.Concat(existing.Args.Select(a => ", " + a))} and sender{string.Concat(eventDef.Args.Select(a => ", " + a))})."));
                     else handlers[handler] = eventDef;
                 }
             foreach (var (handler, eventDef) in handlers)
             {
                 code.Line($"// the handler of an event in the markup - override it in the derived class");
-                code.Line($"undefined {handler}(any sender{Parameters(eventDef)}) {{ }}");
+                if (eventDef.Returns != null) code.Line($"{eventDef.Returns} {handler}(any sender{Parameters(eventDef)}) {{ return {eventDef.ReturnDefault} }}");
+                else code.Line($"undefined {handler}(any sender{Parameters(eventDef)}) {{ }}");
             }
             if (handlers.Count > 0) code.Line();
 
@@ -395,7 +400,9 @@ namespace fire.UI.Markup
                 string parameters = string.Join(", ", args.Select((a, k) => info.Def.Event(eventName)!.ArgType(k) + " " + a));
                 // (the handler finds its element through `this` - a field, or its place in the list of the template parts)
                 string element0 = info.Field != null ? "this." + info.Field : info.HandlerField != null ? "this." + info.HandlerField : $"this.fxTemplateEls[(taking {local}At)]";
-                code.Line($"{local}.{info.Def.Event(eventName)!.FieldName} = func ({parameters}) on this => {{ {handler}({element0}{string.Concat(args.Select(a => ", " + a))}) }}");
+                // (a handler that gives back a value: the lambda returns it - OnClosing, OnCommit)
+                string give = info.Def.Event(eventName)!.Returns != null ? "return " : "";
+                code.Line($"{local}.{info.Def.Event(eventName)!.FieldName} = func ({parameters}) on this => {{ {give}{handler}({element0}{string.Concat(args.Select(a => ", " + a))}) }}");
             }
 
             foreach (var child in element.Children) EmitElement(code, infos, child, local, info.Def, errors, partBindings, templateTarget, dataItem);

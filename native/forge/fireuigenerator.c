@@ -466,7 +466,8 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             }
             /* (the handler finds its element through `this` - a field, or its place in the list of the template parts) */
             element0 = info->field ? fcFmt(c, "this.%s", info->field) : info->handlerField ? fcFmt(c, "this.%s", info->handlerField) : fcFmt(c, "this.fxTemplateEls[(taking %sAt)]", local);
-            fmLineF(g, "%s.%s = func (%s) on this => { %s(%s%s) }", local, ev->name, fcBufDone(c, &params), h->handler, element0, fcBufDone(c, &args));
+            /* (a handler that gives back a value: the lambda returns it - OnClosing, OnCommit) */
+            fmLineF(g, "%s.%s = func (%s) on this => { %s%s(%s%s) }", local, fmEventField(ev), fcBufDone(c, &params), ev->ret ? "return " : "", h->handler, element0, fcBufDone(c, &args));
         }
 
     for (i = 0; i < element->children->count; i++) fmEmitElement(g, (FmElement*)element->children->items[i], local, info->def, partBindings, templateTarget, dataItem);
@@ -800,6 +801,8 @@ static const char* fmParameters(FcCtx* c, const FmEventDef* e) {
     for (k = 0; k < fmArgCount(e); k++) fcBufFmt(&b, ", %s %s", fmArgType(e, k), e->args[k]);
     return fcBufDone(c, &b);
 }
+/* the signature of a handler: what it gives back and its parameters (two events with the same handler must agree on both) */
+static const char* fmSignature(FcCtx* c, const FmEventDef* e) { return fcFmt(c, "%s%s", e->ret ? e->ret : "undefined", fmParameters(c, e)); }
 
 /* the converters in use (key, type) */
 typedef struct FmConvUse { FcList* keys; FcList* types; } FmConvUse;
@@ -920,6 +923,12 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
     fmLineF(g, "// Generated from %s - do not edit, change the markup. Derive from the class and override the methods named in on...=\"...\":", file);
     fmLineF(g, "//     class %s : %s { override undefined Save(any sender) { ... } }", document->className, document->baseName);
     fmLine(g, "#import \"ui\"");
+    /* the elements of the docking (DockManager, ToolWindow, ...) come with ui.docking */
+    {
+        bool docking = false;
+        for (i = 0; i < g->infoValues->count; i++) if (fcStartsWith(((FmInfo*)g->infoValues->items[i])->def->cls, "UI.Docking.")) docking = true;
+        if (docking) fmLine(g, "#import \"ui.docking\"");
+    }
     /* the namespaces of the markup: an unqualified type name is looked up in them (a name that two of them have must be written with its prefix) */
     for (i = 0; i < document->nsValues->count; i++) {
         bool dup = false;
@@ -1032,7 +1041,7 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
                 const FmEventDef* eventDef = fmEvent(fmInfoOf(g, element)->def, h->event);
                 int at = -1, m;
                 for (m = 0; m < handlerNames->count; m++) if (strcmp((const char*)handlerNames->items[m], h->handler) == 0) at = m;
-                if (at >= 0 && strcmp(fmParameters(c, (const FmEventDef*)handlerDefs->items[at]), fmParameters(c, eventDef)) != 0) {
+                if (at >= 0 && strcmp(fmSignature(c, (const FmEventDef*)handlerDefs->items[at]), fmSignature(c, eventDef)) != 0) {
                     const FmEventDef* existing = (const FmEventDef*)handlerDefs->items[at];
                     FcBuf a = {0}, b2 = {0};
                     fcBufStr(&a, "");
@@ -1045,8 +1054,10 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
             }
         }
     for (i = 0; i < handlerNames->count; i++) {
+        const FmEventDef* ev = (const FmEventDef*)handlerDefs->items[i];
         fmLine(g, "// the handler of an event in the markup - override it in the derived class");
-        fmLineF(g, "undefined %s(any sender%s) { }", (const char*)handlerNames->items[i], fmParameters(c, (const FmEventDef*)handlerDefs->items[i]));
+        if (ev->ret) fmLineF(g, "%s %s(any sender%s) { return %s }", ev->ret, (const char*)handlerNames->items[i], fmParameters(c, ev), ev->retDefault);
+        else fmLineF(g, "undefined %s(any sender%s) { }", (const char*)handlerNames->items[i], fmParameters(c, ev));
     }
     if (handlerNames->count > 0) fmLine(g, "");
 

@@ -1,0 +1,90 @@
+// The main window of an IDE in markup (WorkbenchSample.fxml): the layout comes out as written, the handlers and short keys run, the picture is the
+// reference (testing/references/workbench.png).
+#import "testing"
+#include "WorkbenchSample.fxml"
+
+class Workbench : WorkbenchSampleBase {
+    List said
+    construct() : base() {
+        this.said = new List()
+        // the same pictures everywhere (DockShots.Root): the console font, spark's colours, no transparency
+        var root = this.UIRoot
+        root.theme.font = ""
+        root.theme.fontSize = 14
+        root.Transparency = false
+        root.Glass = false
+        UI.SparkTheme.Apply(root, true, false)
+    }
+    override undefined NewFile(any sender) { this.said.Add("new") }
+    override undefined Save(any sender) { this.said.Add("save") }
+    override undefined Start(any sender) { this.said.Add("run") }
+    override undefined Build(any sender) { this.said.Add("build") }
+    override undefined OutputClosed(any sender) { this.said.Add("output closed") }
+    override bool Closing(any sender, UI.TabItem tab) {
+        this.said.Add("closing " + tab.Header)
+        return !tab.IsDirty
+    }
+}
+
+class WorkbenchTests {
+    [Test]
+    undefined LayoutFromTheMarkup() {
+        var w = new Workbench()
+        var root = w.UIRoot
+        root.Draw()
+        var dm = w.dock
+        Testing.Assert.AreEqual(1, dm.topStrips.strips.Count)
+        Testing.Assert.IsTrue(dm.statusBar != undefined)
+        // Explorer and Git are tabs of one pane at the left, Output at the bottom, Properties hidden
+        Testing.Assert.AreEqual(1, dm.leftPanes.Count)
+        Testing.Assert.AreEqual(2, w.explorer.Pane().windows.Count)
+        Testing.Assert.AreEqual(UI.Dock.Bottom, w.output.side)
+        Testing.Assert.IsTrue(dm.FindToolWindow("Properties").isHidden)
+        Testing.Assert.AreEqual(170, dm.leftSize)
+        // the documents in two groups
+        var docs = w.documents
+        Testing.Assert.IsTrue(dm.content == docs)
+        Testing.Assert.AreEqual(3, docs.Count)
+        Testing.Assert.AreEqual(2, docs.GroupCount)
+        Testing.Assert.IsTrue(docs.Find("/spark/util.fire").IsDirty)
+        Testing.Assert.AreEqual(2, w.errors.columns.Count)
+        Testing.Assert.AreEqual(UI.ColumnKind.Integer, w.errors.Column(0).Kind)
+        Testing.Assert.IsTrue(w.properties is of UI.PropertyGrid)
+    }
+
+    [Test]
+    undefined HandlersAndShortKeys() {
+        var w = new Workbench()
+        var root = w.UIRoot
+        root.Draw()
+        // short keys of the menus: Ctrl+S, F5, Ctrl+Shift+B
+        root.Dispatch([24, 115, 22, 0x40, false])
+        root.Dispatch([24, 1073741886, 62, 0, false])
+        root.Dispatch([24, 98, 5, 0x41, false])
+        // the button of the tool strip
+        var run = w.runButton
+        root.Dispatch([9, run.ax + 4, run.ay + 4])
+        root.Dispatch([8, 1, run.ax + 4, run.ay + 4])
+        root.Dispatch([11, 1, run.ax + 4, run.ay + 4])
+        Testing.Assert.AreEqual("save", w.said[0])
+        Testing.Assert.AreEqual("run", w.said[1])
+        Testing.Assert.AreEqual("build", w.said[2])
+        Testing.Assert.AreEqual("run", w.said[3])
+        // OnClosing of the documents (a handler that gives back a value): the dirty document stays
+        var docs = w.documents
+        var util = docs.Find("/spark/util.fire")
+        Testing.Assert.IsFalse(docs.Close(util))
+        Testing.Assert.IsTrue(docs.Close(docs.Find("/spark/main.fire")))
+        Testing.Assert.AreEqual("closing util.fire", w.said[4])
+        Testing.Assert.AreEqual(2, docs.Count)
+        // OnClose of a tool window
+        w.output.Close()
+        Testing.Assert.AreEqual("output closed", w.said[w.said.Count - 1])
+    }
+
+    [Test]
+    undefined Picture() {
+        var w = new Workbench()
+        DockShots.Check(w.UIRoot, "workbench")
+    }
+}

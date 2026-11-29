@@ -43,6 +43,8 @@ namespace UI {
         bool AllowReorder = true
         bool Shortcuts = true
         bool ShowBorder = true
+        // the pages fill the control (Add takes their fixed size away); false: they keep it
+        bool FillContent = true
         // the widest a tab gets (its text is cut)
         defined int MaxTabWidth = 220
         lambda OnSelect
@@ -102,7 +104,16 @@ namespace UI {
         // Adds a page (at `at`, -1: at the end); it belongs to the control. The first page is selected.
         UI.TabItem Add(UI.TabItem tab, defined int at = -1) {
             tab.TakeTo(this)
-            if (tab.Content != undefined) { tab.Content.parent = this }
+            if (tab.Content != undefined) {
+                tab.Content.parent = this
+                if (this.FillContent) {
+                    // (the page fills the control: no fixed size, stretched - as the content of a tool window)
+                    tab.Content.Width = -1
+                    tab.Content.Height = -1
+                    tab.Content.HorizontalAlign = UI.HAlign.Stretch
+                    tab.Content.VerticalAlign = UI.VAlign.Stretch
+                }
+            }
             if (at < 0 || at > this.tabs.Count) { at = this.tabs.Count }
             this.tabs.Insert(at, tab)
             this.mru.Add(tab)
