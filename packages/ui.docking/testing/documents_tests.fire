@@ -148,3 +148,119 @@ class SparkThemeTests {
         DockShots.Check(root, "spark-dark")
     }
 }
+
+class SeparateWindowTests {
+    [Test]
+    undefined FloatIntoAWindowOfItsOwn() {
+        var root = DockShots.Root(400, 200)
+        var dm = new UI.Docking.DockManager()
+        dm.SeparateWindows = true
+        var box = new UI.TextBox("tool text")
+        var tool = dm.Add(new UI.Docking.ToolWindow("Output", box), UI.Dock.Bottom)
+        dm.Documents().OpenNew("a.fire", new UI.Label("a"))
+        root.Add(dm)
+        root.Draw()
+        Testing.Assert.AreEqual(0, root.attached.Count)
+        // floated: a root of its own (without a window here, as the main root has none), attached to the main root
+        tool.Float(30, 40)
+        root.Draw()
+        Testing.Assert.IsTrue(tool.isFloating)
+        Testing.Assert.AreEqual(1, dm.hosts.Count)
+        Testing.Assert.AreEqual(0, dm.floats.Count)
+        Testing.Assert.AreEqual(1, root.attached.Count)
+        UI.Docking.FloatHost hosted = dm.hosts[0]
+        var other = hosted.root
+        Testing.Assert.AreEqual(260, other.width)
+        Testing.Assert.IsTrue(hosted.pane == tool.Pane())
+        // the main root's Tick draws the other one too; the tool window takes input there
+        root.Tick()
+        Testing.Assert.IsTrue(box.host == other)
+        other.Dispatch([8, 1, box.ax + 4, box.ay + 4])
+        other.Dispatch([11, 1, box.ax + 4, box.ay + 4])
+        Testing.Assert.IsTrue(box.Focused)
+        Testing.Assert.IsTrue(other.focusElement == box)
+        other.Dispatch([24, UI.Keys.End(), 0, 0, false])
+        other.Dispatch([3, "!"])
+        Testing.Assert.AreEqual("tool text!", box.Text)
+        // its dock button (in its own root) docks it again at the edge it came from
+        var pane = tool.Pane()
+        var fl = pane.FloatLeft(other)
+        other.Dispatch([8, 1, fl + 2, pane.ay + 5])
+        other.Dispatch([11, 1, fl + 2, pane.ay + 5])
+        root.Draw()
+        Testing.Assert.IsTrue(tool.isDocked)
+        Testing.Assert.AreEqual(UI.Dock.Bottom, tool.side)
+        Testing.Assert.AreEqual(0, dm.hosts.Count)
+        Testing.Assert.AreEqual(0, root.attached.Count)
+        Testing.Assert.IsTrue(box.host == root)
+        // a change of the text box after it came back reaches the main root
+        box.Text = "back"
+        root.Draw()
+        Testing.Assert.AreEqual("back", box.Text)
+    }
+
+    [Test]
+    undefined ClosingTheWindowHidesItsTools() {
+        var root = DockShots.Root(400, 200)
+        var dm = new UI.Docking.DockManager()
+        dm.SeparateWindows = true
+        var a = dm.Add(new UI.Docking.ToolWindow("A", new UI.Label("a")), UI.Dock.Left)
+        var b = dm.AddTabbed(new UI.Docking.ToolWindow("B", new UI.Label("b")), a)
+        root.Add(dm)
+        root.Draw()
+        dm.ToggleFloat(a.Pane())
+        root.Draw()
+        Testing.Assert.AreEqual(1, dm.hosts.Count)
+        Testing.Assert.AreEqual(2, dm.ToolWindows().Count)
+        Testing.Assert.IsTrue(a.isFloating && b.isFloating)
+        // the close event of its window
+        UI.Docking.FloatHost hosted = dm.hosts[0]
+        hosted.root.Dispatch([1])
+        root.Draw()
+        Testing.Assert.AreEqual(0, dm.hosts.Count)
+        Testing.Assert.IsTrue(a.isHidden && b.isHidden)
+        // shown again: in a window of its own again
+        a.Show()
+        root.Draw()
+        Testing.Assert.AreEqual(1, dm.hosts.Count)
+        Testing.Assert.IsTrue(a.isFloating)
+    }
+
+    [Test]
+    undefined DraggedOutAndLetGo() {
+        var root = DockShots.Root(400, 240)
+        var dm = new UI.Docking.DockManager()
+        dm.SeparateWindows = true
+        var a = dm.Add(new UI.Docking.ToolWindow("A", new UI.Label("a")), UI.Dock.Left)
+        dm.Documents()
+        root.Add(dm)
+        root.Draw()
+        var pane = a.Pane()
+        // the caption dragged into the middle of the documents, away from the guides
+        root.Dispatch([9, pane.ax + 20, pane.ay + 6])
+        root.Dispatch([8, 1, pane.ax + 20, pane.ay + 6])
+        root.Dispatch([9, 260, 70])
+        root.Draw()
+        Testing.Assert.AreEqual(1, dm.floats.Count)
+        Testing.Assert.AreEqual(0, dm.hosts.Count)
+        root.Dispatch([9, 280, 160])
+        root.Dispatch([11, 1, 280, 160])
+        root.Draw()
+        Testing.Assert.AreEqual(0, dm.floats.Count)
+        Testing.Assert.AreEqual(1, dm.hosts.Count)
+        Testing.Assert.IsTrue(a.isFloating)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = DockShots.Root(400, 160)
+        UI.SparkTheme.Apply(root)
+        var dm = DockShots.Manager(root)
+        dm.SeparateWindows = true
+        var tool = dm.FindToolWindow("Explorer")
+        tool.Float(10, 10)
+        root.Draw()
+        UI.Docking.FloatHost hosted = dm.hosts[0]
+        DockShots.Check(hosted.root, "separate-window")
+    }
+}
