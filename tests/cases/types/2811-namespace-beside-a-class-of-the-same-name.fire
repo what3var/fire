@@ -1,0 +1,26 @@
+// A namespace and a class of the same name (namespace I18n { class CultureInfo } beside class I18n): `I18n.CultureInfo` is the class of the namespace
+// (the compiler reads a chain that is a class name so first), `I18n.Current` the static field of the class - and the type checker reads them so too (no TC008).
+namespace I18n {
+  enum Kind { A, B }
+  class CultureInfo {
+    string name
+    static string Default = "en"
+    construct(string n) { this.name = n }
+    static string Normalize(string s) { return s.ToLower() }
+  }
+}
+class I18n {
+  static string Current = "en"
+  static I18n.CultureInfo Info { get { return new I18n.CultureInfo(I18n.CultureInfo.Normalize("FR")) } }
+  static string Norm(string s) { return I18n.CultureInfo.Normalize(s) }
+}
+var c = new I18n.CultureInfo("de")
+print(c.name)
+print(I18n.Current)
+I18n.CultureInfo d = c
+print(d.name)
+print(I18n.CultureInfo.Normalize("DE"))
+print(I18n.CultureInfo.Default)
+print(I18n.Norm("AT"))
+print(I18n.Info.name)
+print(I18n.Kind.B)

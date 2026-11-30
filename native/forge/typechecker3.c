@@ -63,6 +63,12 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     const char* staticClass;
     const FcST* member;
     if (resolvedRef && resolvedRef->kind == RR_EnumMember && resolvedRef->enumType) return stEnumOf(TC_, resolvedRef->enumType);
+    /* `I18n.CultureInfo` names the class CultureInfo of the namespace I18n, also when there is a class I18n as well: the resolver and the compiler read
+     * a chain that is a class name as that class first (TryResolveStaticMemberAccess) - it is no member of the class I18n (as `Geo.Shape` is none of `Geo`) */
+    if (m->target->kind == EK_IdentifierExpr || m->target->kind == EK_MemberExpr) {
+        const char* qualified = StaticClassRef(t, (FcExpr*)m);
+        if (qualified != NULL && strchr(qualified, '.') != NULL && !streq0(qualified, m->name)) return ST_DYNAMIC;
+    }
     target = Infer(t, m->target);
     if (streq0(m->name, "Bits") && use == MU_Read && stIsValueKind(target) && target->kind != STK_Array) {
         const char* baseName = target->kind == STK_Int ? (target->raw ? "byte" : "int") : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Char ? "char" : "word";

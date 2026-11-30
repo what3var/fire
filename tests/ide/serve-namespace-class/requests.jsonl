@@ -1,0 +1,8 @@
+{"method": "open", "params": {"path": "/t/a.fire", "version": 1, "text": "namespace I18n {\n  class CultureInfo {\n    string name\n    static string Normalize(string s) { return s }\n  }\n}\nclass I18n {\n  static string Current = \"en\"\n}\nvar a = I18n.\nvar b = I18n.CultureInfo.\n"}}
+{"method": "open", "params": {"path": "/t/b.fire", "version": 1, "text": "namespace I18n {\n  class CultureInfo {\n    static string Normalize(string s) { return s }\n  }\n}\nclass I18n {\n  static string Current = \"en\"\n  static string Norm(string s) { return I18n.CultureInfo.Normalize(s) }\n}\nprint(I18n.CultureInfo.Normalize(I18n.Current))\nint x = \"s\"\n"}}
+{"id": 1, "method": "completion", "params": {"path": "/t/a.fire", "offset": 171}}
+{"id": 2, "method": "completion", "params": {"path": "/t/a.fire", "offset": 197}}
+{"id": 3, "method": "hover", "params": {"path": "/t/b.fire", "offset": 239}}
+{"id": 4, "method": "diagnose", "params": {"path": "/t/b.fire"}}
+{"id": 9, "method": "shutdown"}
+{"method": "exit"}

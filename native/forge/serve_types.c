@@ -377,7 +377,14 @@ static SvMember* svFindMember(SvIndex* x, const char* cls, const char* name, int
 static SvType svMemberType(SvIndex* x, SvType receiver, const char* name, bool isCall, int depth) {
     switch (receiver.kind) {
         case TK_INSTANCE: case TK_STATIC: {
-            SvMember* m = svFindMember(x, receiver.name, name, isCall ? 0 : 1);
+            SvMember* m;
+            /* (a class and a namespace of the same name - `class I18n` beside `namespace I18n { class CultureInfo }`: `I18n.CultureInfo` is the class
+             * of the namespace, as the compiler reads such a chain (TryResolveStaticMemberAccess) and the type checker (InferMember)) */
+            if (receiver.kind == TK_STATIC && !isCall && svDictKey(&x->namespaces, receiver.name) != NULL) {
+                SvType inNamespace = svMemberType(x, svT(TK_NAMESPACE, svDictKey(&x->namespaces, receiver.name)), name, false, depth);
+                if (inNamespace.kind != TK_UNKNOWN) return inNamespace;
+            }
+            m = svFindMember(x, receiver.name, name, isCall ? 0 : 1);
             return m ? svTypeOfMember(x, m, depth) : svUnknown;
         }
         case TK_ENUM: {

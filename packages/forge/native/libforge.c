@@ -13031,10 +13031,11 @@ static const FcST* FromName(FcTC* t, const char* name, FcDict* map) {
     if (streq0(name, "class")) return ST_OBJECT;
     if (streq0(name, "undefined")) return ST_UNDEFINED;
     if (streq0(name, "any")) return ST_ANY;
+    /* (a type parameter in scope hides a class or an enum of the same name - `T` in `List<T>` next to a `class T`: SPEC 5.8) */
+    if ((tp = TypeParamRef(t, name)) != NULL) { FcST* r = stCopy(TC_, ST_DYNAMIC); r->typeParam = tp; return r; }
     plain = PlainName(t, name);
     if (tcKnown(t, plain)) return stClassOf(TC_, plain, NULL);
     if ((e = EnumNamed(t, name)) != NULL) return stEnumOf(TC_, e);
-    if ((tp = TypeParamRef(t, name)) != NULL) { FcST* r = stCopy(TC_, ST_DYNAMIC); r->typeParam = tp; return r; }
     return ST_DYNAMIC;
 }
 static const FcST* SignatureName(FcTC* t, const char* name, const FcLambdaSignature* signature, FcDict* map);
@@ -15130,6 +15131,12 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     const char* staticClass;
     const FcST* member;
     if (resolvedRef && resolvedRef->kind == RR_EnumMember && resolvedRef->enumType) return stEnumOf(TC_, resolvedRef->enumType);
+    /* `I18n.CultureInfo` names the class CultureInfo of the namespace I18n, also when there is a class I18n as well: the resolver and the compiler read
+     * a chain that is a class name as that class first (TryResolveStaticMemberAccess) - it is no member of the class I18n (as `Geo.Shape` is none of `Geo`) */
+    if (m->target->kind == EK_IdentifierExpr || m->target->kind == EK_MemberExpr) {
+        const char* qualified = StaticClassRef(t, (FcExpr*)m);
+        if (qualified != NULL && strchr(qualified, '.') != NULL && !streq0(qualified, m->name)) return ST_DYNAMIC;
+    }
     target = Infer(t, m->target);
     if (streq0(m->name, "Bits") && use == MU_Read && stIsValueKind(target) && target->kind != STK_Array) {
         const char* baseName = target->kind == STK_Int ? (target->raw ? "byte" : "int") : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Char ? "char" : "word";
@@ -80437,7 +80444,14 @@ static SvMember* svFindMember(SvIndex* x, const char* cls, const char* name, int
 static SvType svMemberType(SvIndex* x, SvType receiver, const char* name, bool isCall, int depth) {
     switch (receiver.kind) {
         case TK_INSTANCE: case TK_STATIC: {
-            SvMember* m = svFindMember(x, receiver.name, name, isCall ? 0 : 1);
+            SvMember* m;
+            /* (a class and a namespace of the same name - `class I18n` beside `namespace I18n { class CultureInfo }`: `I18n.CultureInfo` is the class
+             * of the namespace, as the compiler reads such a chain (TryResolveStaticMemberAccess) and the type checker (InferMember)) */
+            if (receiver.kind == TK_STATIC && !isCall && svDictKey(&x->namespaces, receiver.name) != NULL) {
+                SvType inNamespace = svMemberType(x, svT(TK_NAMESPACE, svDictKey(&x->namespaces, receiver.name)), name, false, depth);
+                if (inNamespace.kind != TK_UNKNOWN) return inNamespace;
+            }
+            m = svFindMember(x, receiver.name, name, isCall ? 0 : 1);
             return m ? svTypeOfMember(x, m, depth) : svUnknown;
         }
         case TK_ENUM: {
@@ -81175,31 +81189,34 @@ static void svAddFallbackMembers(SvCompletion* q, const char* prefix, const char
     }
 }
 
+/* the types and namespaces of a namespace after `Name.` */
+static void svAddNamespaceMembers(SvCompletion* q, const char* ns, int dotOffset, const char* prefix) {
+    bool afterNew = svIsQualifiedNameAfterNew(q->src, dotOffset);
+    FcList* ms = svMembersOfNamespace(q->x, ns);
+    int i;
+    for (i = 0; i < ms->count; i++) {
+        SvNsMember* m = (SvNsMember*)ms->items[i];
+        SvItemKind kind;
+        const char* detail;
+        if (!svMatchesPrefix(m->name, prefix)) continue;
+        if (afterNew && (m->kind == SN_INTERFACE || m->kind == SN_ENUM)) continue;
+        switch (m->kind) {
+            case SN_NAMESPACE: kind = CK_NAMESPACE; detail = fcFmt(q->t, "Namespace %s", m->fullName); break;
+            case SN_INTERFACE: kind = CK_CLASS; detail = "Interface"; break;
+            case SN_ENUM: kind = CK_ENUM; detail = "Enum"; break;
+            default: kind = CK_CLASS; detail = "Class"; break;
+        }
+        svAdd(q, m->name, kind, svCompareKeywords(prefix, m->name, 0.3f), detail, NULL);
+    }
+}
+
 static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, const char* prefix) {
     SvIndex* x = q->x;
     SvType receiver = svResolveReceiver(x, dotOffset);
     const char* fromClass = svEnclosingClassAt(x, offset);
     int i;
     switch (receiver.kind) {
-        case TK_NAMESPACE: {
-            bool afterNew = svIsQualifiedNameAfterNew(q->src, dotOffset);
-            FcList* ms = svMembersOfNamespace(x, receiver.name);
-            for (i = 0; i < ms->count; i++) {
-                SvNsMember* m = (SvNsMember*)ms->items[i];
-                SvItemKind kind;
-                const char* detail;
-                if (!svMatchesPrefix(m->name, prefix)) continue;
-                if (afterNew && (m->kind == SN_INTERFACE || m->kind == SN_ENUM)) continue;
-                switch (m->kind) {
-                    case SN_NAMESPACE: kind = CK_NAMESPACE; detail = fcFmt(q->t, "Namespace %s", m->fullName); break;
-                    case SN_INTERFACE: kind = CK_CLASS; detail = "Interface"; break;
-                    case SN_ENUM: kind = CK_ENUM; detail = "Enum"; break;
-                    default: kind = CK_CLASS; detail = "Class"; break;
-                }
-                svAdd(q, m->name, kind, svCompareKeywords(prefix, m->name, 0.3f), detail, NULL);
-            }
-            break;
-        }
+        case TK_NAMESPACE: svAddNamespaceMembers(q, receiver.name, dotOffset, prefix); break;
         case TK_ENUM: {
             FcList* members = (FcList*)fcDictGet(&x->enumMembers, receiver.name);
             if (members)
@@ -81220,6 +81237,8 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
                 if (!staticOk) continue;
                 svAddMemberItem(q, m, prefix, svMemberBaseScore(x, m, at->depth), at->depth > 0);
             }
+            /* (a class beside a namespace of the same name: `I18n.` reaches the static members of the class and the types of the namespace) */
+            if (receiver.kind == TK_STATIC && svDictKey(&x->namespaces, receiver.name) != NULL) svAddNamespaceMembers(q, svDictKey(&x->namespaces, receiver.name), dotOffset, prefix);
             break;
         }
         case TK_PRIMITIVE: case TK_ARRAY: {

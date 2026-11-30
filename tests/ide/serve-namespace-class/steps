@@ -1,0 +1,10 @@
+title: forge serve - a class and a namespace of the same name (class I18n beside namespace I18n { class CultureInfo }): `I18n.` completes the static members of the class and the types of the namespace, `I18n.CultureInfo.` the static members of the namespace's class, hover finds its method, and the diagnostics have no TC008 for I18n.CultureInfo (only the TC001 of the last line)
+sh $FORGE serve < $CASE/requests.jsonl 2> $OUT/serve.err
+contains "{\"id\":1,\"result\":{\"replaceStart\":171,\"items\":[{\"text\":\"CultureInfo\",\"kind\":\"class\""
+contains "{\"text\":\"Current\",\"kind\":\"field\""
+contains "{\"id\":2,\"result\":{\"replaceStart\":197,\"items\":[{\"text\":\"Normalize\",\"kind\":\"method\""
+contains "{\"id\":3,\"result\":{\"header\":\"(method) I18n.CultureInfo.Normalize(string s) \\u2192 string\""
+contains "{\"id\":4,\"result\":{\"version\":1,\"items\":[{\"line\":11,\"column\":0,\"severity\":\"warning\",\"code\":\"TC001\""
+contains "{\"id\":9,\"result\":null}"
+lacks "TC008"
+sh test ! -s $OUT/serve.err

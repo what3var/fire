@@ -226,31 +226,34 @@ static void svAddFallbackMembers(SvCompletion* q, const char* prefix, const char
     }
 }
 
+/* the types and namespaces of a namespace after `Name.` */
+static void svAddNamespaceMembers(SvCompletion* q, const char* ns, int dotOffset, const char* prefix) {
+    bool afterNew = svIsQualifiedNameAfterNew(q->src, dotOffset);
+    FcList* ms = svMembersOfNamespace(q->x, ns);
+    int i;
+    for (i = 0; i < ms->count; i++) {
+        SvNsMember* m = (SvNsMember*)ms->items[i];
+        SvItemKind kind;
+        const char* detail;
+        if (!svMatchesPrefix(m->name, prefix)) continue;
+        if (afterNew && (m->kind == SN_INTERFACE || m->kind == SN_ENUM)) continue;
+        switch (m->kind) {
+            case SN_NAMESPACE: kind = CK_NAMESPACE; detail = fcFmt(q->t, "Namespace %s", m->fullName); break;
+            case SN_INTERFACE: kind = CK_CLASS; detail = "Interface"; break;
+            case SN_ENUM: kind = CK_ENUM; detail = "Enum"; break;
+            default: kind = CK_CLASS; detail = "Class"; break;
+        }
+        svAdd(q, m->name, kind, svCompareKeywords(prefix, m->name, 0.3f), detail, NULL);
+    }
+}
+
 static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, const char* prefix) {
     SvIndex* x = q->x;
     SvType receiver = svResolveReceiver(x, dotOffset);
     const char* fromClass = svEnclosingClassAt(x, offset);
     int i;
     switch (receiver.kind) {
-        case TK_NAMESPACE: {
-            bool afterNew = svIsQualifiedNameAfterNew(q->src, dotOffset);
-            FcList* ms = svMembersOfNamespace(x, receiver.name);
-            for (i = 0; i < ms->count; i++) {
-                SvNsMember* m = (SvNsMember*)ms->items[i];
-                SvItemKind kind;
-                const char* detail;
-                if (!svMatchesPrefix(m->name, prefix)) continue;
-                if (afterNew && (m->kind == SN_INTERFACE || m->kind == SN_ENUM)) continue;
-                switch (m->kind) {
-                    case SN_NAMESPACE: kind = CK_NAMESPACE; detail = fcFmt(q->t, "Namespace %s", m->fullName); break;
-                    case SN_INTERFACE: kind = CK_CLASS; detail = "Interface"; break;
-                    case SN_ENUM: kind = CK_ENUM; detail = "Enum"; break;
-                    default: kind = CK_CLASS; detail = "Class"; break;
-                }
-                svAdd(q, m->name, kind, svCompareKeywords(prefix, m->name, 0.3f), detail, NULL);
-            }
-            break;
-        }
+        case TK_NAMESPACE: svAddNamespaceMembers(q, receiver.name, dotOffset, prefix); break;
         case TK_ENUM: {
             FcList* members = (FcList*)fcDictGet(&x->enumMembers, receiver.name);
             if (members)
@@ -271,6 +274,8 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
                 if (!staticOk) continue;
                 svAddMemberItem(q, m, prefix, svMemberBaseScore(x, m, at->depth), at->depth > 0);
             }
+            /* (a class beside a namespace of the same name: `I18n.` reaches the static members of the class and the types of the namespace) */
+            if (receiver.kind == TK_STATIC && svDictKey(&x->namespaces, receiver.name) != NULL) svAddNamespaceMembers(q, svDictKey(&x->namespaces, receiver.name), dotOffset, prefix);
             break;
         }
         case TK_PRIMITIVE: case TK_ARRAY: {
