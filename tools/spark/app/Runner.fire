@@ -5,15 +5,19 @@
 #import "json"
 
 namespace SparkApp {
-    // A row of the Tests panel.
+    // A result of the Tests panel: the class and method of the test (both "" for a problem or an error of the run), its status and message.
     class TestRow {
         string Status = ""
         string Name = ""
         string Message = ""
-        construct(string status, string name, string message) {
+        string Class = ""
+        string Method = ""
+        construct(string status, string name, string message, string cls = "", string method = "") {
             this.Status = status
             this.Name = name
             this.Message = message
+            this.Class = cls
+            this.Method = method
         }
     }
 
@@ -44,6 +48,8 @@ namespace SparkApp {
         Spark.Services.ProcessStats stats
         defined int sampleEvery = 500
         defined int sampledAt = 0
+        // the node of the Test Explorer that was selected (its value): it stays selected when the tree is made anew
+        string testChosen = ""
 
         construct(Workbench bench) {
             this.bench = bench
@@ -423,7 +429,98 @@ namespace SparkApp {
 
         // ---- tests ----
 
-        undefined RunTests() {
+        // ---- the Test Explorer: a tree of the classes and their tests, its strip (run all, run the selected, stop) ----
+
+        Spark.Toolbar MakeTestTools() {
+            var bar = new Spark.Toolbar()
+            var all = bar.AddCommand("tests.runAll", I18n.Text("spark", "tests.runAll"), "Play", I18n.Text("spark", "tests.runAll"), func () on this => { this.RunTests() })
+            all.ShowText = true
+            all.IconColor = 0x3FB950
+            bar.AddCommand("tests.runSelected", I18n.Text("spark", "tests.runSelected"), "StepInto", I18n.Text("spark", "tests.runSelected"), func () on this => { this.RunSelectedTest() })
+            bar.AddCommand("tests.stop", I18n.Text("spark", "tool.stop"), "Stop", I18n.Text("spark", "tests.stop"), func () on this => { this.StopTests() }).IconColor = 0xC84B31
+            bar.AddSeparator()
+            bar.AddCommand("tests.expand", I18n.Text("spark", "tests.expand"), "Down", I18n.Text("spark", "tests.expand"), func () on this => { this.ExpandTests(true) })
+            bar.AddCommand("tests.collapse", I18n.Text("spark", "tests.collapse"), "Up", I18n.Text("spark", "tests.collapse"), func () on this => { this.ExpandTests(false) })
+            return bar
+        }
+
+        // The filter of the selected node: a class ("T") or a test ("T.Good"); undefined: nothing that names tests.
+        string SelectedFilter {
+            get {
+                var n = this.bench.testTree.selected
+                if (n == undefined) { return undefined }
+                string v = n.value
+                if (v.StartsWith("class:")) { return v.Substring(6) }
+                if (v.StartsWith("test:")) { return v.Substring(5) }
+                return undefined
+            }
+        }
+
+        // The selected class or test again (a double click on it, the strip).
+        undefined RunSelectedTest() {
+            var filter = this.SelectedFilter
+            if (filter == undefined) {
+                this.bench.Status(I18n.Text("spark", "tests.nothingSelected"))
+                return
+            }
+            this.RunTests(filter)
+        }
+
+        undefined ExpandTests(bool open) {
+            foreach (n in this.bench.testTree.nodes) { n.Expanded = open }
+            this.bench.testTree.Invalidate()
+        }
+
+        // The tree anew from the rows: a node per class (passed of all), its tests below; the problems and errors of the run at the top level.
+        // What was open stays open; a class with a failed test opens by itself.
+        undefined FillTestTree() {
+            var tree = this.bench.testTree
+            var open = new List<string>()
+            foreach (n in tree.nodes) {
+                if (n.Expanded) { open.Add(n.value) }
+            }
+            string chosen = tree.selected == undefined ? this.testChosen : tree.selected.value
+            this.testChosen = chosen
+            tree.Clear()
+            var classes = new List<string>()
+            foreach (r in this.testRows) {
+                if (r.Class != "" && !classes.Contains(r.Class)) { classes.Add(r.Class) }
+            }
+            UI.TreeNode select = undefined
+            foreach (c in classes) {
+                defined int passed = 0
+                defined int all = 0
+                var bad = false
+                var node = new UI.TreeNode("", "class:" + c)
+                foreach (r in this.testRows) {
+                    if (r.Class != c) { continue }
+                    all = all + 1
+                    if (r.Status == "passed") { passed = passed + 1 }
+                    if (r.Status == "failed" || r.Status == "error") { bad = true }
+                    var text = I18n.Format("spark", "tests.node", "name", r.Name, "status", SparkApp.Runner.StatusText(r.Status))
+                    if (r.Message != "") { text = text + " - " + r.Message }
+                    var leaf = node.Add(new UI.TreeNode(text, "test:" + r.Class + "." + r.Method))
+                    if (leaf.value == chosen) { select = leaf }
+                }
+                node.Text = I18n.Format("spark", "tests.classNode", "name", c, "passed", passed, "all", all)
+                node.Expanded = bad || open.Contains(node.value)
+                var added = tree.AddNode(node)
+                if (added.value == chosen) { select = added }
+            }
+            foreach (r in this.testRows) {
+                if (r.Class == "") { tree.AddNode(new UI.TreeNode(SparkApp.Runner.StatusText(r.Status) + ": " + r.Name, "problem:")) }
+            }
+            if (select != undefined) { tree.SelectNode(select) }
+            tree.Invalidate()
+        }
+
+        static string StatusText(string status) {
+            if (status == "passed" || status == "failed" || status == "error" || status == "running" || status == "problem") { return I18n.Text("spark", "tests.status." + status) }
+            return status
+        }
+
+        // The tests of the target (filter: a class or "Class.Method" - forge test --filter; undefined: all).
+        undefined RunTests(string filter = undefined) {
             var tests = this.bench.services.tests
             if (tests.IsRunning) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
@@ -435,11 +532,21 @@ namespace SparkApp {
                 this.bench.Status(I18n.Text("spark", "run.nothing"))
                 return
             }
-            this.testRows.Clear()
-            this.bench.tests.Refresh()
+            if (filter == undefined) { this.testRows.Clear() }
+            else {
+                // the rows of what runs again go; the others stay
+                var i = this.testRows.Count - 1
+                while (i >= 0) {
+                    var r = this.testRows[i]
+                    if (r.Class == "" || r.Class == filter || r.Class + "." + r.Method == filter) { this.testRows.RemoveAt(i) }
+                    i = i - 1
+                }
+            }
+            this.FillTestTree()
             this.bench.panelTests.Show()
             this.bench.panelTests.Activate()
             tests.Engine = this.engine == 1 ? "native" : undefined
+            tests.Filter = filter
             this.bench.Status(I18n.Format("spark", "test.running", "file", IO.Path.GetFileName(target)))
             tests.Start(target)
         }
@@ -450,14 +557,14 @@ namespace SparkApp {
 
         undefined TestResult(Spark.Services.TestCase c) {
             var name = c.Name != "" ? c.Name : c.Class + "." + c.Method
-            this.testRows.Add(new TestRow(c.Status, name, c.Message))
-            this.bench.tests.Refresh()
+            this.testRows.Add(new TestRow(c.Status, name, c.Message, c.Class, c.Method))
+            this.FillTestTree()
         }
 
         undefined TestsEnded(Spark.Services.TestRun r) {
             foreach (p in r.Problems) { this.testRows.Add(new TestRow("problem", p, "")) }
             foreach (e in r.Errors) { this.testRows.Add(new TestRow("error", e, "")) }
-            this.bench.tests.Refresh()
+            this.FillTestTree()
             this.bench.Status(I18n.Format("spark", "test.ended", "passed", r.Passed, "failed", r.Failed + r.ErrorCount))
         }
     }

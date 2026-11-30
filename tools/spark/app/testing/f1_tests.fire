@@ -395,6 +395,53 @@ class F1Tests {
         Testing.Assert.AreEqual("", Spark.Services.ProcessStats.Bytes(512 * 1024) == "512 KB" ? "" : Spark.Services.ProcessStats.Bytes(512 * 1024))
         Testing.Assert.AreEqual("1.5 MB", Spark.Services.ProcessStats.Bytes(1536 * 1024))
     }
+
+    [Test "the Test Explorer is a tree: a class with its tests (a failed one opens it), its strip runs all, the selected class or test again, and stops"]
+    undefined TestTree() {
+        var w = SparkShots.Make("testtree")
+        w.Begin(new string[0])
+        var path = SparkShots.Sample("tree_tests.fire", "#import \"testing\"\nclass T {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(1, 1) }\n    [Test]\n    undefined Bad() { Testing.Assert.AreEqual(1, 2) }\n}\nclass U {\n    [Test]\n    undefined Fine() { Testing.Assert.IsTrue(true) }\n}\n")
+        w.OpenPath(path)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.testStrip != undefined)
+        w.ToolClickedId("tests", "tests.runAll")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 3 && !services.tests.IsRunning }, 120000), "tests: " + w.runner.testRows.Count)
+        var tree = w.testTree
+        Testing.Assert.AreEqual(2, tree.nodes.Count)
+        UI.TreeNode t = tree.nodes[0]
+        UI.TreeNode u = tree.nodes[1]
+        Testing.Assert.AreEqual("class:T", t.value)
+        Testing.Assert.IsTrue(Fixture.Has(t.Text, "1 of 2"), t.Text)
+        Testing.Assert.AreEqual(2, t.children.Count)
+        Testing.Assert.IsTrue(t.Expanded)
+        Testing.Assert.IsFalse(u.Expanded)
+        Testing.Assert.IsTrue(Fixture.Has(u.Text, "1 of 1"), u.Text)
+        var texts = ""
+        foreach (c in t.children) { texts = texts + c.Text + "|" }
+        Testing.Assert.IsTrue(Fixture.Has(texts, "failed"), texts)
+        Testing.Assert.IsTrue(Fixture.Has(texts, "passed"), texts)
+        // the selected test again: only it runs, the others stay
+        UI.TreeNode bad = undefined
+        foreach (c in t.children) {
+            if (c.value == "test:T.Bad") { bad = c }
+        }
+        tree.SelectNode(bad)
+        w.TestActivated(w)
+        Testing.Assert.AreEqual("T.Bad", w.services.tests.Filter)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 3 && !services.tests.IsRunning }, 120000), "again: " + w.runner.testRows.Count)
+        Testing.Assert.AreEqual(3, w.runner.testRows.Count)
+        Testing.Assert.AreEqual("test:T.Bad", w.testTree.selected.value)
+        // collapse and expand from the strip
+        w.ToolClickedId("tests", "tests.collapse")
+        Testing.Assert.IsFalse(w.testTree.nodes[0].Expanded)
+        w.ToolClickedId("tests", "tests.expand")
+        Testing.Assert.IsTrue(w.testTree.nodes[1].Expanded)
+        // nothing selected that names tests: a word in the status bar
+        w.testTree.selected = undefined
+        w.runner.RunSelectedTest()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Test Explorer"), w.statusText.Text)
+        SparkShots.Settle(w)
+    }
 }
 
 // A settings page of an extension (Spark.ISettingsPage) for the test: one field; Apply says no while `refuse`.

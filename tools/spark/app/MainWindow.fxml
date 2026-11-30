@@ -362,11 +362,10 @@
         </DataGrid>
       </ToolWindow>
       <ToolWindow Name="panelTests" Title="{I18n spark:panel.tests}" Side="Bottom" Group="bottom">
-        <DataGrid Name="tests">
-          <DataGridColumn Header="{I18n spark:panel.tests.status}" Member="Status" Width="80" ReadOnly="true"/>
-          <DataGridColumn Header="{I18n spark:panel.tests.name}" Member="Name" Width="320" ReadOnly="true"/>
-          <DataGridColumn Header="{I18n spark:panel.errors.message}" Member="Message" Width="420" ReadOnly="true"/>
-        </DataGrid>
+        <!-- the Test Explorer: a tree of the classes and their tests; its strip is data (Workbench.testTools), made in the code at the top -->
+        <DockPanel Name="testsPage">
+          <TreeView Name="testTree" Width="-1" Height="-1" OnActivate="TestActivated"/>
+        </DockPanel>
       </ToolWindow>
       <ToolWindow Name="panelThreads" Title="{I18n spark:panel.threads}" Side="Bottom" Group="bottom">
         <ListBox Name="threads"/>

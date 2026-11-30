@@ -407,5 +407,20 @@
     "title": "Run settings",
     "arguments": "The arguments of the program {name} (Environment.Args):",
     "hint": "Separated by spaces; \"...\" keeps spaces in one argument. Kept for this script, project or solution."
+  },
+  "tests": {
+    "runAll": "Run all",
+    "runSelected": "Run the selected class or test",
+    "stop": "Stop the tests",
+    "expand": "Open all classes",
+    "collapse": "Close all classes",
+    "nothingSelected": "Choose a class or a test in the Test Explorer.",
+    "node": "{name}: {status}",
+    "classNode": "{name} ({passed} of {all} passed)",
+    "status.passed": "passed",
+    "status.failed": "failed",
+    "status.error": "error",
+    "status.running": "running",
+    "status.problem": "problem"
   }
 }

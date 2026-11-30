@@ -47,6 +47,10 @@ namespace SparkApp {
         Spark.Toolbar errorTools
         UI.Docking.ToolStrip errorStrip
         defined int errorToolsShown = -1
+        // the strip of the Test Explorer (run all, run the selected, stop)
+        Spark.Toolbar testTools
+        UI.Docking.ToolStrip testStrip
+        defined int testToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root)
         SparkDialog dialog
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
@@ -107,7 +111,7 @@ namespace SparkApp {
             this.errorTools = this.MakeErrorTools()
             this.SyncPanelTools()
             this.references.ItemsSource = this.referenceRows
-            this.tests.ItemsSource = this.runner.testRows
+            this.testTools = this.runner.MakeTestTools()
             this.settings.Watch("spark", "", func (string key) on this => { this.SettingsChanged(key) })
             this.settings.Watch("editor", "", func (string key) on this => { this.ApplyEditorSettings() })
             this.settings.StartWatching()
@@ -771,6 +775,7 @@ namespace SparkApp {
         // The toolbar a strip shows: of the active editor, or of one of spark's panels ("errors").
         Spark.Toolbar ToolsOf(string owner) {
             if (owner == "errors") { return this.errorTools }
+            if (owner == "tests") { return this.testTools }
             if (this.active == undefined) { return undefined }
             Spark.Toolbar bar = undefined
             try { bar = this.active.editor.Tools() } catch (Exception e) { this.GuardFailed(this.active, e.message) }
@@ -1010,19 +1015,29 @@ namespace SparkApp {
         // The strips of spark's own panels follow their toolbars.
         undefined SyncPanelTools() {
             var bar = this.errorTools
-            if (bar == undefined || bar.Version == this.errorToolsShown) { return }
-            var page = this.errorsPage
-            if (this.errorStrip != undefined) { page.Remove(this.errorStrip) }
+            if (bar != undefined && bar.Version != this.errorToolsShown) {
+                this.errorStrip = this.PanelStrip(this.errorsPage, this.errorStrip, bar, "errors")
+                this.errorToolsShown = bar.Version
+            }
+            var tests = this.testTools
+            if (tests != undefined && tests.Version != this.testToolsShown) {
+                this.testStrip = this.PanelStrip(this.testsPage, this.testStrip, tests, "tests")
+                this.testToolsShown = tests.Version
+            }
+        }
+
+        // The strip of a panel's toolbar at the top of its page (the one before goes).
+        UI.Docking.ToolStrip PanelStrip(UI.DockPanel page, UI.Docking.ToolStrip old, Spark.Toolbar bar, string owner) {
+            if (old != undefined) { page.Remove(old) }
             var strip = new UI.Docking.ToolStrip("")
             strip.showGrip = false
-            this.FillStrip(strip, bar.Items, false, "errors")
+            this.FillStrip(strip, bar.Items, false, owner)
             strip.Dock = UI.Dock.Top
             page.children.Insert(0, strip)
             strip.TakeTo(page)
             strip.parent = page
-            this.errorStrip = strip
-            this.errorToolsShown = bar.Version
             page.Invalidate()
+            return strip
         }
 
         // The Error List: errors first, then warnings, by file and line - what the filters let through (the numbers on the strip count all of them,

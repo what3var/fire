@@ -285,5 +285,20 @@
     "title": "Paramètres d'exécution",
     "arguments": "Les arguments du programme {name} (Environment.Args) :",
     "hint": "Séparés par des espaces ; \"...\" garde les espaces dans un argument. Gardé pour ce script, ce projet ou cette solution."
+  },
+  "tests": {
+    "runAll": "Tout exécuter",
+    "runSelected": "Exécuter la classe ou le test choisi",
+    "stop": "Arrêter les tests",
+    "expand": "Déplier toutes les classes",
+    "collapse": "Replier toutes les classes",
+    "nothingSelected": "Choisissez une classe ou un test dans l'explorateur de tests.",
+    "node": "{name} : {status}",
+    "classNode": "{name} ({passed} sur {all} réussis)",
+    "status.passed": "réussi",
+    "status.failed": "échoué",
+    "status.error": "erreur",
+    "status.running": "en cours",
+    "status.problem": "problème"
   }
 }

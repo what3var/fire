@@ -407,5 +407,20 @@
     "title": "Ausführen-Einstellungen",
     "arguments": "Die Argumente des Programms {name} (Environment.Args):",
     "hint": "Durch Leerzeichen getrennt; \"...\" hält Leerzeichen in einem Argument. Gilt für dieses Skript, Projekt oder diese Solution."
+  },
+  "tests": {
+    "runAll": "Alle ausführen",
+    "runSelected": "Die gewählte Klasse oder den gewählten Test ausführen",
+    "stop": "Die Tests anhalten",
+    "expand": "Alle Klassen aufklappen",
+    "collapse": "Alle Klassen zuklappen",
+    "nothingSelected": "Im Test-Explorer eine Klasse oder einen Test wählen.",
+    "node": "{name}: {status}",
+    "classNode": "{name} ({passed} von {all} bestanden)",
+    "status.passed": "bestanden",
+    "status.failed": "fehlgeschlagen",
+    "status.error": "Fehler",
+    "status.running": "läuft",
+    "status.problem": "Problem"
   }
 }

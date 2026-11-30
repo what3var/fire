@@ -277,6 +277,8 @@ namespace SparkApp {
 
         override undefined RunSettings(any sender) { this.runner.AskArguments() }
 
+        override undefined TestActivated(any sender) { this.runner.RunSelectedTest() }
+
         override undefined NotYet(any sender) {
             var what = ""
             if (sender is of UI.MenuItem) { what = UI.MenuItem.LabelOf(sender.Header) }

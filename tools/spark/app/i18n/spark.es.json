@@ -285,5 +285,20 @@
     "title": "Configuración de ejecución",
     "arguments": "Los argumentos del programa {name} (Environment.Args):",
     "hint": "Separados por espacios; \"...\" mantiene los espacios en un argumento. Se guarda para este script, proyecto o solución."
+  },
+  "tests": {
+    "runAll": "Ejecutar todo",
+    "runSelected": "Ejecutar la clase o la prueba elegida",
+    "stop": "Detener las pruebas",
+    "expand": "Expandir todas las clases",
+    "collapse": "Contraer todas las clases",
+    "nothingSelected": "Elija una clase o una prueba en el explorador de pruebas.",
+    "node": "{name}: {status}",
+    "classNode": "{name} ({passed} de {all} superadas)",
+    "status.passed": "superada",
+    "status.failed": "fallida",
+    "status.error": "error",
+    "status.running": "en curso",
+    "status.problem": "problema"
   }
 }
