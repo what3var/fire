@@ -1042,7 +1042,8 @@ static void vmRun(Vm* vm, int32_t base) {
             uint32_t mode = *ip++;
             Value owner = POP(), v = sp[-1];
             SYNC();
-            if (mode == 2) { OwnList* lists[128]; int n = vmCallLists(vm, fr, lists, 128); sp[-1] = Bool(isFromLocal(v, lists, n, NULL)); }
+            if (mode == 4) sp[-1] = Bool(fireIsAlive(v));   /* `x is alive` */
+            else if (mode == 2) { OwnList* lists[128]; int n = vmCallLists(vm, fr, lists, 128); sp[-1] = Bool(isFromLocal(v, lists, n, NULL)); }
             else if (mode == 3) sp[-1] = Bool(isFromGlobal(v));
             else { bool r = isFrom(v, owner, mode != 0); CHECK(); sp[-1] = Bool(r); }
             break;

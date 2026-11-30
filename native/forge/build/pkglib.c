@@ -218,7 +218,69 @@ static const char* nlFunctionsJson(FcCtx* c, const FgPkgNativeM* n) {
     fcBufChar(&b, ']');
     return fcBufDone(c, &b);
 }
-/* StandardSources.NativeHashOf: the C of an import for this machine (its sources, name and text) and its functions */
+/* The headers the build of an import reads besides its sources: ReadNativeSources points an `#include` of a declared header ("headers" of the import and of
+ * the imports whose natives it uses) at the store (`pkg/<import>/<name>`) instead of putting it in, and such a header includes others by itself - so a
+ * change of one of them is not in the sources' text. Every file a source or one of these headers includes with quotes is followed, transitively: a declared
+ * header by its name, any other by its name in a folder of the sources or headers of these imports (fire_display_select.h -> fire_display_desktop.h ->
+ * fire_display_headless.h of windows). Hashed by name and text, in the ordinal order of the names. */
+static void nlHashIncludedHeaders(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp, FcList* keys, FcList* sources, FcSha256* h) {
+    FcList* withSelf = fcListNew(c);
+    FcList* used;
+    FcDict* declared = fcDictNew(c, FC_KEY_STR);   /* file name -> path */
+    FcList* folders = fcListNew(c);
+    FcDict* found = fcDictNew(c, FC_KEY_STR);      /* file name -> text */
+    FcList* queue = fcListNew(c);
+    FcList* names = fcListNew(c);
+    int i, k, m;
+    if (!imp->native) return;
+    fcListAdd(c, withSelf, (void*)imp);
+    used = fgUsedImports(c, cache, store, imp, keys);
+    for (i = 0; i < used->count; i++) fcListAdd(c, withSelf, used->items[i]);
+    for (i = 0; i < withSelf->count; i++) {
+        const FgInstImport* x = (const FgInstImport*)withSelf->items[i];
+        FcList* files = fgSourcesFor(c, x->native, keys, x != imp);
+        int nh = x->native->headers->count;
+        for (k = 0; k < nh + files->count; k++) {
+            const char* path = fgPkgFile(c, x->dir, (const char*)(k < nh ? x->native->headers->items[k] : files->items[k - nh]));
+            const char* slash = strrchr(path, '/');
+            bool have = false;
+            if (k < nh && !fcDictHas(declared, fgFileNameOf(c, path))) fcDictPut(declared, fgFileNameOf(c, path), (void*)path);
+            if (!slash) continue;
+            path = fcStrN(c, path, (size_t)(slash - path));
+            for (m = 0; m < folders->count && !have; m++) have = streq0((const char*)folders->items[m], path);
+            if (!have) fcListAdd(c, folders, (void*)path);
+        }
+    }
+    for (i = 0; i < sources->count; i++) fcListAdd(c, queue, (void*)((FgNamedText*)sources->items[i])->text);
+    for (i = 0; i < queue->count; i++) {
+        FcList* lines = fgLinesOf(c, (const char*)queue->items[i]);
+        for (k = 0; k < lines->count; k++) {
+            const char* line = (const char*)lines->items[k];
+            const char* name;
+            const char* after;
+            const char* fileName;
+            const char* path;
+            const char* text = NULL;
+            int nameLen;
+            if (!fgIncludeAt(line, line + strlen(line), true, &name, &nameLen, &after)) continue;
+            fileName = fgFileNameOf(c, fcStrN(c, name, (size_t)nameLen));
+            if (fcDictHas(found, fileName)) continue;
+            if ((path = (const char*)fcDictGet(declared, fileName)) != NULL) text = fgReadText(c, path);
+            for (m = 0; !text && m < folders->count; m++) text = fgReadText(c, fcFmt(c, "%s/%s", (const char*)folders->items[m], fileName));
+            if (!text) continue;   /* (the runtime's, a system header: the runtime key covers those) */
+            fcDictPut(found, fileName, (void*)text);
+            fcListAdd(c, names, (void*)fileName);
+            fcListAdd(c, queue, (void*)text);
+        }
+    }
+    if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fcCmpOrdinal);
+    for (i = 0; i < names->count; i++) {
+        nlHashFc8(h, fcFmt(c, "header %s\n", (const char*)names->items[i]));
+        nlHashFc8(h, (const char*)fcDictGet(found, (const char*)names->items[i]));
+        fcShaUpdate(h, (const uint8_t*)"\n", 1);
+    }
+}
+/* StandardSources.NativeHashOf: the C of an import for this machine (its sources, name and text, and the headers they include) and its functions */
 static const char* nlNativeHashOf(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp) {
     FcList* sources = fgReadNativeSources(c, cache, store, imp, nlHostPlatformKeys(c));
     FcSha256 h;
@@ -231,6 +293,7 @@ static const char* nlNativeHashOf(FcCtx* c, FcDict* cache, FcStore* store, const
         nlHashFc8(&h, t->text);
         fcShaUpdate(&h, (const uint8_t*)"\n", 1);
     }
+    nlHashIncludedHeaders(c, cache, store, imp, nlHostPlatformKeys(c), sources, &h);
     nlHashFc8(&h, nlFunctionsJson(c, imp->native));
     /* (the units of the import, `native.units` - forge-c, D8: their bytes; nothing for an import without) */
     for (i = 0; imp->native->units && i < imp->native->units->count; i++) {

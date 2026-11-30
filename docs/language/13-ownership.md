@@ -498,12 +498,47 @@ try { s.top = stale } catch (DestroyedException e) { print("field: " + e.message
 try { Item it = Shelf.last } catch (DestroyedException e) { print("variable: " + e.message) }
 ```
 
+### Destroyed objects in containers
+
 The containers keep and hand out what they hold: an element of a `List`, a key or value of a `Dictionary` or an element of a `HashSet` that is
-destroyed after it went in stays in. A lookup (`Contains`, `ContainsKey`, `ContainsValue`, `IndexOf`, `Remove`) passes over it without throwing - a
-destroyed object equals only itself (its `Equals` is not called) and is found by its reference (`set.Remove(stale)`); `foreach`, `list[i]`,
-`dict[key]`, `Keys`/`Values`, `RemoveAt` and `Insert` give and move it as it is. A field or a return value of a type parameter (`T value`,
-`T Get()`) passes it on for the same reason. Using it is the `DestroyedException`, and so is storing it into a declaration with a class
-(`Item i = list[0]`). In `#performance` nothing is checked (SPEC 2.5).
+destroyed after it went in stays in. **Holding** a dead object is allowed, **using** it is not:
+
+| | a dead object |
+|---|---|
+| a field or a return value of a type parameter (`T value`, `T Get()`, also in a `Box<Item>`) | holds and gives the reference as it is - that is what a container keeps |
+| a parameter or a variable of a type parameter whose type argument is a class (`List<Item>.Add(x)`, `T x = ...` in a `Box<Item>`) | `DestroyedException`, like `Item i = x` |
+| `foreach`, `list[i]`, `dict[key]`, `Keys`/`Values`, `RemoveAt`, `Insert`, a growing table | give and move it as it is |
+| a lookup (`Contains`, `ContainsKey`, `ContainsValue`, `IndexOf`, `Remove`) | passes over it without throwing; a dead object equals only itself and is found by its reference (`set.Remove(stale)`) |
+| a dead `IEquatable` key | matched by its reference, not by `Equals` (its `Equals` and `GetHashCode` cannot be called): an equal living key does not find its entry |
+| `Sort()`, `Sort(compare)` | `DestroyedException` when a comparison gets it (`operator<` of its class, the parameters of `compare`); the list keeps its order |
+| its fields, methods, properties, `is of Item`, `!Item`, printing it, `Item i = list[0]` | `DestroyedException` |
+
+In `#performance` nothing is checked (SPEC 2.5).
+
+### `is alive`
+
+`x is alive` is the test that does not throw: `False` for `undefined` and for a destroyed object, array or buffer (also one handed over to a
+thread), `True` for every other value - a living object, array or buffer, a number, a text, a bool, a lambda. It is the guard in front of a use:
+
+```fire
+class Item { string n; construct(string n) { this.n = n } }
+var items = new List<Item>()
+var keep = new Item("keep")
+var gone = new Item("gone")
+items.Add(keep)
+items.Add(gone)
+delete gone
+foreach (x in items) {
+    if (x is alive) { print(x.n) } else { print("(destroyed)") }
+}
+any nothing = undefined
+print(nothing is alive)             // False
+print(42 is alive)                  // True
+```
+
+`alive` is a word only after `is` (a variable may be called `alive`). There is no `is not alive` - write `!(x is alive)`; `!` binds tighter than
+`is`. While a scope is destroyed its objects are still alive for the destructors of that scope. In `#performance` a native program keeps no
+generations, so there only `undefined` is `False` (the VM still answers).
 
 ## `replace`
 

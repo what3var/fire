@@ -11,7 +11,7 @@ namespace UI.Code {
             var words = ["var", "func", "class", "construct", "destruct", "return", "if", "else", "while", "do", "for", "foreach", "in", "on", "new", "base", "this",
                 "try", "catch", "finally", "throw", "extern", "unsafe", "interface", "readonly", "override", "static", "public", "private", "protected", "namespace",
                 "enum", "with", "extends", "switch", "case", "default", "break", "continue", "fire", "taking", "handover", "operator", "sync", "flat", "copy", "take",
-                "replace", "leave", "terminate", "actor", "process", "and", "or", "is", "of", "from", "under", "where", "get", "set", "delete", "probe", "silence",
+                "replace", "leave", "terminate", "actor", "process", "and", "or", "is", "of", "from", "under", "alive", "where", "get", "set", "delete", "probe", "silence",
                 "trust", "inline", "global", "changed", "changing", "coerce"]
             foreach (w in words) { this.keywords.Add(w) }
             var typeWords = ["bool", "int", "float", "char", "string", "byte", "word", "any", "lambda", "defined", "void"]

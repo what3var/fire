@@ -68,7 +68,7 @@ Umwege in eine kurze Sequenz nativer Instruktionen übersetzen lassen
 | `Throw` | – | pop value; wirft (siehe VM.ThrowException) |
 | `IsInUnit` | u16 unitIdx | pop value; push (value.Unit dimensional kompatibel zu Units[unitIdx]) |
 | `IsOfType` | u16 typeNameIdx | pop value; push (value "is of" Typname) |
-| `IsFrom` | u8 transitive | pop ownerVal, pop operandVal; push Ownership-Check-Ergebnis |
+| `IsFrom` | u8 mode | pop ownerVal, pop operandVal; push Ownership-Check-Ergebnis (mode 0 `is from`, 1 `is under`, 2 `is from local`, 3 `is from global`, 4 `is alive`: ownerVal ist ein `undefined` und zählt nicht) |
 | `ResumeException` | – | pop resumeValue, pop excValue; setzt die eingefrorene Wurfstelle fort |
 | `ClearPendingResume` | – | pop excValue; verwirft eine nie fortgesetzte eingefrorene Wurfstelle sauber |
 | `Halt` | – | Ausführung beenden |
@@ -464,7 +464,7 @@ Basisklassen-Kette - alle Methoden des Interfaces per Name+Arität"). Weder
   Opcode wie zuvor (`Add`/`Eq`/...), unabhängig davon, ob der Operand am
   Ende ein Objekt mit Überladung ist.
 
-## 11. `is in`/`is of`/`is from`/`is under`
+## 11. `is in`/`is of`/`is from`/`is under`/`is alive`
 
 Alle vier nutzen bereits vorhandene Infrastruktur, keine neuen Laufzeit-
 Konzepte:
@@ -485,6 +485,10 @@ Konzepte:
   sind möglich (`obj is from anderesObjekt`) - ein Vergleich gegen einen
   Scope direkt (z.B. "ist das Objekt vom globalen Scope besessen") ist aus
   Skript-Code heraus nicht ausdrückbar, da Scopes keine eigenen Werte sind.
+- **`is alive`** (`IsFrom` mit mode 4, der Compiler legt als Besitzer ein
+  `undefined` hin): `fireIsAlive` der Laufzeit (fire_rt.h, VM und nativ
+  dieselbe) - `false` für `undefined` und ein zerstörtes Objekt, Array oder
+  einen Puffer (die Generation des Slots, wie `leafAlive`), sonst `true`.
 
 ## 12. `extern`-Linking (echte native Anbindung)
 

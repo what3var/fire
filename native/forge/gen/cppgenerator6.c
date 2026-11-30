@@ -742,7 +742,11 @@ static FgStep StepCore2(FgSC* x) {
         }
         case OP_IsFrom:
             Need(2);
-            if (ins->a[0] == 2) {
+            if (ins->a[0] == 4) {   /* `x is alive`: the owner slot is the undefined the compiler pushed */
+                const char* s = S(d - 2);
+                E("%s = Bool(fireIsAlive(%s));", s, s);
+            }
+            else if (ins->a[0] == 2) {
                 FcList* fromLists;
                 const char* fromDecl;
                 const char* s;

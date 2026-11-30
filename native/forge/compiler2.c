@@ -333,7 +333,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             CompileExpr(cm, ifr->operand);
             CompileExpr(cm, ifr->ownerExpr);
             E_op(cm, OP_IsFrom);
-            E_u8(cm, streq0(ifr->place, "local") ? 2 : streq0(ifr->place, "global") ? 3 : ifr->transitive ? 1 : 0);
+            E_u8(cm, streq0(ifr->place, "alive") ? 4 : streq0(ifr->place, "local") ? 2 : streq0(ifr->place, "global") ? 3 : ifr->transitive ? 1 : 0);
             break;
         }
         case EK_NewExpr: {

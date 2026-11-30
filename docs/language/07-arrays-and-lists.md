@@ -236,6 +236,24 @@ checked by the type checker: `list.Add("x")` on a `List<int>` is reported. `new 
 `List<float>`, `List<bool>` or `List<char>` keeps its elements in a typed array (like `int a[]`: raw numbers, natively 8 bytes or less each) - inside a
 generic class `new T[n]` makes such an array for the type argument it runs with.
 
+An element that is destroyed after it went in (its owner ended, `delete`) stays in the list: the list may hold it, but using it is a
+`DestroyedException` (see [Ownership](13-ownership.md#destroyed-objects-in-containers)). `Count`, `list[i]`, `RemoveAt`, `Insert` and `foreach` give
+and move it as it is; `Sort` throws the `DestroyedException` when a comparison gets it (`<` of its class, or the comparison you pass - its
+parameters are of the element type) and then leaves the list in the order it had. `x is alive` tells a living element from a dead one without
+throwing:
+
+```fire
+class Item { string n; construct(string n) { this.n = n } }
+var items = new List<Item>()
+var a = new Item("a")
+var b = new Item("b")
+items.Add(a)
+items.Add(b)
+delete a
+for (int i = items.Count - 1; i >= 0; i--) { if (!(items[i] is alive)) { items.RemoveAt(i) } }
+print(items.Count)                  // 1
+```
+
 ## Dictionaries and sets: `Dictionary<K, V>`, `HashSet<T>`
 
 `Dictionary<K, V>` maps keys to values, `HashSet<T>` holds each value once. Both keep the order in which the keys came in (`foreach`, `Keys`, `Values`).
@@ -292,6 +310,12 @@ var names = new Dictionary<Point, string>()
 names[new Point(1, 2)] = "home"
 print(names[new Point(1, 2)])       // home
 ```
+
+A key, a value or an element that is destroyed after it went in stays in the table, and the lookups pass over it without throwing. Such a dead
+key has no class any more - neither `Equals` nor `GetHashCode` can be called -, so it is **matched by its reference, not by `Equals`**: an equal
+living key does not find its entry (`names[new Point(1, 2)]` is then the `ArgumentException` of a missing key, `ContainsKey` is `False`), adding
+an equal key makes a new entry beside it, and the dead key itself is found (`names.Remove(deadKey)`, `set.Contains(deadKey)`). Use it only to
+remove it; reading `Keys`, `Values` or `foreach` gives it as it is, and `x is alive` sorts it out.
 
 ## Containers and ownership: `Owns`
 

@@ -175,7 +175,7 @@ process true false undefined bool int float char string byte word and or
 
 Some words are keywords only where they mean something, and names everywhere else - for example `delete` (in front of a name: `delete x`), `probe`,
 `silence`, `warn`, `await`, `until`, `dedicated`, `defined`, `trust`, `unit`, `coerce`, `inline`, `flag`, and the words of the tests and constraints
-**`is`, `of`, `from`, `under`, `where`**: `x is of T`, `x is in "m"`, `x is from o`, `x is under o`, `where T is of A`, `coerce from m`. A variable, a
+**`is`, `of`, `from`, `under`, `alive`, `where`**: `x is of T`, `x is in "m"`, `x is from o`, `x is under o`, `x is alive`, `where T is of A`, `coerce from m`. A variable, a
 parameter, a field or a lambda parameter may have such a name:
 
 ```fire
@@ -184,8 +184,8 @@ string where = "Paris"
 bool is = where is of string        // a variable `is`, and the test `is of`
 ```
 
-`is` is the test where `in`, `of`, `from` or `under` follows it (`x is of Dog` at the start of a statement is the test, not a variable `is` of the
-type `x`); `of`, `from` and `under` are words only after `is`, `where` only after the head of a generic class or method. Methods of the standard library
+`is` is the test where `in`, `of`, `from`, `under` or `alive` follows it (`x is of Dog` at the start of a statement is the test, not a variable `is` of the
+type `x`); `of`, `from`, `under` and `alive` are words only after `is`, `where` only after the head of a generic class or method. Methods of the standard library
 are written with a capital letter (`s.Replace(a, b)`), so they never meet a keyword.
 
 Some words stay keywords although they look contextual, because a name there would be ambiguous: `in` (`foreach (x in xs)`: a loop variable

@@ -2006,6 +2006,12 @@ FIRE_FN bool leafAlive(Value v) {
 #endif
 #endif
 }
+/* `x is alive` (SPEC 6, bytecode IsFrom 4): false for undefined and for a destroyed (or handed-over) object, array or buffer, true for every other value - one
+ * load and compare of the generation, like leafAlive (in `#performance` natively leafAlive is true: there only undefined is false). */
+FIRE_FN bool fireIsAlive(Value v) {
+    if (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) return leafAlive(v);
+    return v.kind != K_Undefined;
+}
 /* A dead Value of an object, array or buffer that still lives - in a fire thread it was handed over to (`fire handover`, handOverAll): the sender's reference
  * from before the handover. (A destroyed one is false.) */
 FIRE_FN bool handedOverRef(Value v) {
@@ -2205,10 +2211,18 @@ FIRE_COLD FIRE_FN Value kindError(const char* format, uint8_t kind) {
     snprintf(text, sizeof text, format, coerceKindName(kind));
     return fireError("ArgumentException", text);
 }
+/* An operand of an operator that has no meaning for it: a destroyed object (its operator overload is not known any more - `dead < other` in a Sort),
+ * array or buffer is the DestroyedException, like any other use (SPEC 2.3), not the ArgumentException of its kind. True: thrown. */
+FIRE_COLD FIRE_FN bool deadOperandError(Value a, Value b) {
+    if ((a.kind == K_Class || a.kind == K_Array || a.kind == K_Buffer) && !leafAlive(a)) { destroyedError(a); return true; }
+    if ((b.kind == K_Class || b.kind == K_Array || b.kind == K_Buffer) && !leafAlive(b)) { destroyedError(b); return true; }
+    return false;
+}
 /* An operand of an arithmetic operator that is no number (`undefined * 2`, `-"a"`): the ArgumentException of the VM (Value.RequireNumeric) - the first operand
  * that is no number is named. */
 FIRE_COLD FIRE_FN Value opFailed(Value a, Value b) {
     char text[80];
+    if (deadOperandError(a, b)) return Undef();
     snprintf(text, sizeof text, "Type %s is not numeric.", coerceKindName(!(a.kind == K_Int || a.kind == K_Float) ? a.kind : b.kind));
     fireError("ArgumentException", text);
     return Undef();   /* (the generated code tests for undefined, then for the unwinding flag) */
@@ -2865,6 +2879,7 @@ FIRE_FN int compare(Value a, Value b) {
     if (a.kind == K_Char && b.kind == K_Char) return a.i < b.i ? -1 : (a.i > b.i ? 1 : 0);
     if (a.kind == K_String && b.kind == K_String) return compareText(a, b);   /* texts by their codes (ordinal) */
     if (a.kind == K_Word || b.kind == K_Word) return wordCompare(a, b);
+    if (deadOperandError(a, b)) return 2;
     snprintf(msg, sizeof msg, "Type %s is not numeric.", coerceKindName(isNumeric(a) ? b.kind : a.kind));
     fireError("ArgumentException", msg);
     return 2;   /* failed (thrown): <, <=, > and >= are all false, the generated code then looks at the unwinding flag */

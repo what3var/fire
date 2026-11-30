@@ -1,0 +1,9 @@
+title: forge serve - 'alive' ist ein Wort nur nach 'is': completion bietet es nach 'is' an (nicht am Zeilenanfang), 'x is alive' ist bool ohne Diagnose, eine Variable 'alive' bleibt ein Name
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"var a = 1\nvar b = a is al"}}' '{"id":2,"method":"completion","params":{"path":"$OUT/a.fire","offset":25}}' '{"method":"open","params":{"path":"$OUT/b.fire","version":1,"text":"class D { int n = 1 }\nvar d = new D()\nbool b = d is alive && d.n > 0\nint alive = 3\nprint(b)\nprint(alive)\n"}}' '{"id":3,"method":"diagnose","params":{"path":"$OUT/b.fire"}}' '{"method":"open","params":{"path":"$OUT/c.fire","version":1,"text":"int alive = 1\nal"}}' '{"id":4,"method":"completion","params":{"path":"$OUT/c.fire","offset":16}}' '{"id":5,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"text\":\"alive\",\"kind\":\"keyword\""
+contains "{\"id\":3,\"result\":{\"version\":1,\"items\":[]}}"
+sh grep "^{\"id\":4," $OUT/serve.out | grep -q "{\"text\":\"alive\",\"kind\":\"variable\"" && ! grep "^{\"id\":4," $OUT/serve.out | grep -q "{\"text\":\"alive\",\"kind\":\"keyword\""
+contains "{\"id\":5,\"result\":null}"
+sh test ! -s $OUT/serve.err
