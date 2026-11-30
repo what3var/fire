@@ -1403,6 +1403,9 @@ FIRE_ERROR(E4078, RESOLVER, "The initialisers of static fields need each other i
 FIRE_ERROR(E4079, RESOLVER, "The initialiser of the static field '{*}' reads the top-level variable '{*}' - static fields are initialised before the top-level code runs, so it is still undefined there (make it a static field, or set the static field in the top-level code)")
 FIRE_ERROR(E4080, RESOLVER, "'replace' assigns a field - '{*}' is a variable (its old value goes with its scope; to destroy it now: 'delete {*}' and then the assignment)")
 FIRE_ERROR(E4081, RESOLVER, "'{*}' is 'static readonly' - only its initializer sets it")
+FIRE_ERROR(E4082, RESOLVER, "'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')")
+FIRE_ERROR(E4083, RESOLVER, "'base' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')")
+FIRE_ERROR(E4084, RESOLVER, "'{*}' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...')")
 FIRE_ERROR(E5001, COMPILER, "Only the first 16 parameters of a method can be 'ref'.")
 FIRE_ERROR(E5002, COMPILER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E5003, COMPILER, "Statement {*} is not supported.")
@@ -9189,7 +9192,9 @@ typedef struct FcResolveResult {
     FcDict* provenMembers;         /* AstNames.ProveMember: ConditionalAccessExpr* */
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
 } FcResolveResult;
-typedef struct FcLocalGuard { FcTypeRef* type; const char* what; } FcLocalGuard;
+/* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
+typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; } FcLocalGuard;
+#define FC_ALIVE_SPEC "\x07"
 
 /* ---- the walk of the tree in the order of the records' properties (AstNames.Walk/Collect by reflection) ---- */
 typedef enum FcNodeTag { FN_EXPR, FN_STMT, FN_LAMBDA_PARAM, FN_CATCH, FN_FIRE_CAPTURE, FN_FIRE_WITH, FN_TYPEREF, FN_OTHER } FcNodeTag;
@@ -9516,6 +9521,8 @@ typedef struct FcResolver {
     FcResolverScope* fireScope;
     int fireSharedSlots;
     bool inBoundLambda;
+    bool inUnboundLambda;        /* in the body of a lambda without 'on' (SPEC 4.2: it has no 'this') */
+    FcExpr* reboundLambda;       /* the lambda literal of `(x => ...) on obj`: it gets its 'this' from the 'on' */
     /* Resolver.StaticInits.cs */
     FcDict receiverClasses;      /* MemberExpr* -> fc8 */
     FcDict staticInitDeps;       /* "C\x01F" -> FcList* of "C\x01F" */
@@ -10742,6 +10749,7 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
             if (global != NULL) return fcGlobalRef(r, global, globalSlot, name);
             RERR(line, "'%s' is an instance member - a 'fire' block runs without 'this': give the thread what it needs with 'taking' or 'with'", name);
         }
+        if (r->inUnboundLambda) RERR(line, "'%s' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...')", name);
         if (!r->inStaticMethod) return fcRef(R_, RR_ImplicitThisMember);
         if (global == NULL) RERR(line, "'%s' is an instance member - it is not reachable in a static method or static field initializer without a bound 'this'", name);
     }
@@ -11275,9 +11283,11 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_IdentifierExpr: fcDictPut(&r->refs, expr, ResolveIdentifierRef(r, ((FcIdentifierExpr*)expr)->name, expr->line)); break;
         case EK_ThisExpr:
             if (r->inStaticMethod && !r->inBoundLambda) RERR(expr->line, "'this' is not valid in a static method or static field initializer (no instance bound)");
+            if (r->inUnboundLambda) RERR(expr->line, "'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')");
             break;
         case EK_BaseExpr:
             if (r->inStaticMethod) RERR(expr->line, "'base' is not valid in a static method (no instance bound)");
+            if (r->inUnboundLambda) RERR(expr->line, "'base' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')");
             if (r->currentClass == NULL || !r->currentClassHasBase) RERR(expr->line, "'base' is only valid inside a class with a base class");
             break;
         case EK_UnaryExpr: {
@@ -11290,7 +11300,14 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
             break;
         }
         case EK_BinaryExpr: ResolveExpr(r, ((FcBinaryExpr*)expr)->left); ResolveExpr(r, ((FcBinaryExpr*)expr)->right); break;
-        case EK_RebindExpr: ResolveExpr(r, ((FcRebindExpr*)expr)->lambda); ResolveExpr(r, ((FcRebindExpr*)expr)->target); break;
+        case EK_RebindExpr: {
+            FcExpr* savedRebound = r->reboundLambda;
+            r->reboundLambda = ((FcRebindExpr*)expr)->lambda;   /* (a lambda literal bound right here: its 'this' is the target) */
+            ResolveExpr(r, ((FcRebindExpr*)expr)->lambda);
+            r->reboundLambda = savedRebound;
+            ResolveExpr(r, ((FcRebindExpr*)expr)->target);
+            break;
+        }
         case EK_ConditionalExpr: {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
             ResolveExpr(r, ce->condition); ResolveExpr(r, ce->then); ResolveExpr(r, ce->otherwise);
@@ -11767,15 +11784,22 @@ static void DefineCaptures(FcResolver* r, FcLambdaExpr* lambda, FcResolverScope*
 
 static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda);
 static void ResolveLambda(FcResolver* r, FcLambdaExpr* lambda) {
-    bool savedBound = r->inBoundLambda;
-    r->inBoundLambda = lambda->onTarget != NULL;
+    bool savedBound = r->inBoundLambda, savedUnbound = r->inUnboundLambda;
+    bool rebound = r->reboundLambda == (FcExpr*)lambda;
+    r->reboundLambda = NULL;
+    if (lambda->onTarget != NULL) ResolveExpr(r, lambda->onTarget);   /* (in the code around: `func () on this` in a lambda without 'on' has no 'this' either) */
+    r->inBoundLambda = lambda->onTarget != NULL || rebound;
+    /* (SPEC 4.2: a lambda does not capture 'this' - without 'on' it has none; a nested lambda does not see the binding of the one around it) */
+    r->inUnboundLambda = !r->inBoundLambda;
     FC_TRY(R_) {
         ResolveLambdaCore(r, lambda);
     } FC_CATCH(R_) {
         r->inBoundLambda = savedBound;
+        r->inUnboundLambda = savedUnbound;
         fcRethrow(R_);
     } FC_END_TRY;
     r->inBoundLambda = savedBound;
+    r->inUnboundLambda = savedUnbound;
 }
 static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
     FcResolverScope* saved;
@@ -11783,7 +11807,6 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
     bool savedInConstructor;
     int savedLoopDepth, savedTryDepth, i;
     FcIntStack* savedLoopFinallyDepths;
-    if (lambda->onTarget != NULL) ResolveExpr(r, lambda->onTarget);
     saved = r->current;
     enclosing = r->current;
     r->current = fcScopeNew(r, r->globalScope, false);
@@ -13328,14 +13351,24 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
 }
 static void fcPutGuard(FcTC* t, FcExpr* valueExpr, FcTypeRef* type, const char* what) {
     FcLocalGuard* g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what;
+    g->type = type; g->what = what; g->aliveOnly = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 /* GuardLocalValue: a value going into a local declared `target` that its static type does not prove - checked at run time (LocalGuards) */
+/* A value of a class the static type proves going into a declaration of a class (SPEC 2.5): it may be a destroyed object - which is the DestroyedException,
+ * like `x is of Dog`; a new object and `this` are alive. */
+static void fcPutAliveGuard(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* what) {
+    FcLocalGuard* g;
+    if (target->kind != STK_Class || value->kind != STK_Class || valueExpr->kind == EK_NewExpr || valueExpr->kind == EK_ThisExpr) return;
+    g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
+    g->type = type; g->what = what; g->aliveOnly = true;
+    fcDictPut(t->rr->localGuards, valueExpr, g);
+}
 static void GuardLocalValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* name) {
     bool undefinedChecked = type->nonNull && value->nul != NUL_Defined;
     if (value->kind == STK_Undefined && !undefinedChecked) return;
     if (undefinedChecked || fcGuardNeeded(t, value, target)) fcPutGuard(t, valueExpr, type, TF(t, "Variable '%s'", name));
+    else fcPutAliveGuard(t, valueExpr, value, target, type, TF(t, "Variable '%s'", name));
 }
 /* GuardValue: like GuardLocalValue, for another declared target (a return value) */
 static void GuardValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* what) {
@@ -13345,6 +13378,7 @@ static void GuardValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST
         if (target->kind == STK_String && type->nonNull) { g = (FcTypeRef*)fcAlloc(TC_, sizeof *g); *g = *type; g->nonNull = false; }
         fcPutGuard(t, valueExpr, g, what);
     }
+    else fcPutAliveGuard(t, valueExpr, value, target, type, what);
 }
 
 static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name);
@@ -21629,9 +21663,15 @@ static void EmitOverloadHint(FcComp* cm, FcExpr* call) {
     E_u16(cm, E_str(cm, (const char*)hint));
 }
 
-static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what) {
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly) {
     int kind = fcDkOfStore(type, NULL);
     const char* spec;
+    if (aliveOnly) {   /* (the class is proven: only a destroyed object is checked - SPEC 2.5) */
+        E_op(cm, OP_GuardTopType);
+        E_u16(cm, E_str(cm, FC_ALIVE_SPEC));
+        E_u16(cm, E_str(cm, what));
+        return;
+    }
     if (kind != 0) {
         E_op(cm, OP_GuardTop);
         E_u8(cm, ((kind & 0x7F) - 1) & 0xFF);
@@ -21754,7 +21794,7 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
         void* guard;
         CompileExprCore(cm, expr);
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
-        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what);
+        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly);
     } FC_CATCH(c) {
         cm->wideLiteral = outerWide;
         if (c->err.kind == FC_ERR_NOTSUPPORTED) fcThrow(c, FC_ERR_COMPILE, expr->line, 0, NULL, c->err.message);
@@ -28706,14 +28746,28 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
     if (parsed->altCount > 0) {
         FcBuf fits = {0};
         int a, i;
+        bool kindOnly = false;   /* (`class`, `Exception`: the test looks only at the kind - a destroyed object would pass it) */
+        bool anyAlt = false;
         for (a = 0; a < parsed->altCount; a++) {
             if (a) fcBufStr(&fits, " || ");
             fcBufChar(&fits, '(');
-            for (i = 0; i < parsed->alts[a].count; i++) { if (i) fcBufStr(&fits, " && "); fcBufStr(&fits, HoldsExpr(g, value, parsed->alts[a].conds[i])); }
+            for (i = 0; i < parsed->alts[a].count; i++) {
+                const FgCond* cd = parsed->alts[a].conds[i];
+                if (i) fcBufStr(&fits, " && ");
+                fcBufStr(&fits, HoldsExpr(g, value, cd));
+                if (!cd->isUnit && (streq0(cd->name, "class") || streq0(cd->name, "Exception"))) kindOnly = true;
+                if (!cd->isUnit && (streq0(cd->name, "any") || !cd->name[0])) anyAlt = true;
+            }
             fcBufChar(&fits, ')');
         }
-        altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && (%s.kind != K_Class || leafAlive(%s)) && !(%s))) guardClassFailed(%s, %s, %s);",
-            value, value, value, fcBufDone(g->c, &fits), value, CString(g, parsed->display), CString(g, what));
+        /* (SPEC 2.5: a destroyed object given to a declaration with a type is the DestroyedException, like `x is of Dog` - its class is not known any more;
+         * the test of a class is false for it, so the check costs nothing on the way that fits) */
+        if (anyAlt)
+            altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && (%s.kind != K_Class || leafAlive(%s)) && !(%s))) guardClassFailed(%s, %s, %s);",
+                value, value, value, fcBufDone(g->c, &fits), value, CString(g, parsed->display), CString(g, what));
+        else
+            altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && !(%s%s))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else guardClassFailed(%s, %s, %s); }",
+                value, fcBufDone(g->c, &fits), kindOnly ? fcFmt(g->c, " && (%s.kind != K_Class || leafAlive(%s))", value, value) : "", value, value, value, value, CString(g, parsed->display), CString(g, what));
     }
     altCheck = fcFmt(g->c, "%s%s", undefCheck, altCheck);
     if (parsed->typeParamIndex < 0 && parsed->typeArgs && (genericRc = DeclaredClass(g, spec)) != NULL) {
@@ -28749,6 +28803,11 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
         : (callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", callTArgs, callTArgs, k) : NULL);
     if (!typeArg) return altCheck;
     param = (const char*)fgSplit(g->c, parsed->display, ' ')->items[0];
+    /* (a parameter or a variable of a type parameter whose type argument is a class: a destroyed object is the DestroyedException; a field or a return value
+     * of it keeps and hands out what a generic container holds - an element destroyed after it went in passes, like in the VM's vmGuardDead) */
+    if (!fcStartsWith(what, "Field ") && !fcStartsWith(what, "Return value"))
+        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga) { if (FIRE_UNLIKELY(!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(tga->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
+            typeArg, value, value, value, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
     return fcFmt(g->c, "{ const TArg* tga = %s; if (tga) { if (FIRE_UNLIKELY(!fitsTArg(&%s, tga))) { if (!strcmp(tga->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
         typeArg, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
 }
@@ -38951,6 +39010,16 @@ static FgStep StepCoreNative(FgSC* x) {
         Check();
         d = first + 1; SetR(first, false); return Next();
     }
+    if (streq0(native, "__array_copy") && argc == 5) {
+        const char* a = SR(first);
+        const char* b = SR(first + 1);
+        const char* c3 = SR(first + 2);
+        const char* c4 = SR(first + 3);
+        const char* c5 = SR(first + 4);
+        { const char* t0 = T(first); E("%s = fire_arrayMove(%s, %s, %s, %s, %s);", t0, a, b, c3, c4, c5); }
+        Check();
+        d = first + 1; SetR(first, false); return Next();
+    }
     {
         static const char* const cancel[] = { "__cancel_new", "__cancel_release", "__cancel_state", "__cancel_current", "__cancel_ref", "__cancel_cancel", "__cancel_after", "__cancel_time" };
         static const char* const chan[] = { "__chan_new", "__chan_ref", "__chan_release", "__chan_close", "__chan_closed", "__chan_count", "__chan_send", "__chan_receive", "__chan_watch" };
@@ -41924,6 +41993,12 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_GuardTopType: {
             Need(1);
+            if (Str(ins->a[0])[0] == '\x07') {   /* (the class is proven: only a destroyed object - SPEC 2.5, the VM's GuardTopType) */
+                const char* s = S(d - 1);
+                ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s);", s, s, s));
+                Check();
+                return Next();
+            }
             {
                 const char* s = S(d - 1);
                 ES(ClassGuard(g, s, Str(ins->a[0]), Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));
@@ -72122,6 +72197,9 @@ FIRE_ERROR(E4078, RESOLVER, "The initialisers of static fields need each other i
 FIRE_ERROR(E4079, RESOLVER, "The initialiser of the static field '{*}' reads the top-level variable '{*}' - static fields are initialised before the top-level code runs, so it is still undefined there (make it a static field, or set the static field in the top-level code)")
 FIRE_ERROR(E4080, RESOLVER, "'replace' assigns a field - '{*}' is a variable (its old value goes with its scope; to destroy it now: 'delete {*}' and then the assignment)")
 FIRE_ERROR(E4081, RESOLVER, "'{*}' is 'static readonly' - only its initializer sets it")
+FIRE_ERROR(E4082, RESOLVER, "'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')")
+FIRE_ERROR(E4083, RESOLVER, "'base' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')")
+FIRE_ERROR(E4084, RESOLVER, "'{*}' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...')")
 FIRE_ERROR(E5001, COMPILER, "Only the first 16 parameters of a method can be 'ref'.")
 FIRE_ERROR(E5002, COMPILER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E5003, COMPILER, "Statement {*} is not supported.")
