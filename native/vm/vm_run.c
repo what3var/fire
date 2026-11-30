@@ -1736,6 +1736,10 @@ static void vmRun(Vm* vm, int32_t base) {
             if (op == OP_GuardTopType) { spec = KNAME(U16(ip)); what = KNAME(U16(ip + 2)); v = &sp[-1]; ip += 4; }
             else { uint32_t slot = U16(ip); spec = KNAME(U16(ip + 2)); what = KNAME(U16(ip + 4)); ip += 6; v = slot < fr->scope->hi ? &fr->scope->slots[slot] : NULL; }
             SYNC();
+            if (spec && spec[0] == '\x07') {   /* (the class is proven: only a destroyed object - SPEC 2.5) */
+                if (v && v->kind == K_Class && !leafAlive(*v)) { destroyedError(*v); goto unwind; }
+                break;
+            }
             if (v && spec && vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, op == OP_GuardLocalType)) goto unwind;
             break;
         }

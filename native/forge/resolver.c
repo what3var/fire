@@ -54,7 +54,9 @@ typedef struct FcResolveResult {
     FcDict* provenMembers;         /* AstNames.ProveMember: ConditionalAccessExpr* */
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
 } FcResolveResult;
-typedef struct FcLocalGuard { FcTypeRef* type; const char* what; } FcLocalGuard;
+/* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
+typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; } FcLocalGuard;
+#define FC_ALIVE_SPEC "\x07"
 
 /* ---- the walk of the tree in the order of the records' properties (AstNames.Walk/Collect by reflection) ---- */
 typedef enum FcNodeTag { FN_EXPR, FN_STMT, FN_LAMBDA_PARAM, FN_CATCH, FN_FIRE_CAPTURE, FN_FIRE_WITH, FN_TYPEREF, FN_OTHER } FcNodeTag;

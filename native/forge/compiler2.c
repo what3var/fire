@@ -20,9 +20,15 @@ static void EmitOverloadHint(FcComp* cm, FcExpr* call) {
     E_u16(cm, E_str(cm, (const char*)hint));
 }
 
-static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what) {
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly) {
     int kind = fcDkOfStore(type, NULL);
     const char* spec;
+    if (aliveOnly) {   /* (the class is proven: only a destroyed object is checked - SPEC 2.5) */
+        E_op(cm, OP_GuardTopType);
+        E_u16(cm, E_str(cm, FC_ALIVE_SPEC));
+        E_u16(cm, E_str(cm, what));
+        return;
+    }
     if (kind != 0) {
         E_op(cm, OP_GuardTop);
         E_u8(cm, ((kind & 0x7F) - 1) & 0xFF);
@@ -145,7 +151,7 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
         void* guard;
         CompileExprCore(cm, expr);
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
-        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what);
+        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly);
     } FC_CATCH(c) {
         cm->wideLiteral = outerWide;
         if (c->err.kind == FC_ERR_NOTSUPPORTED) fcThrow(c, FC_ERR_COMPILE, expr->line, 0, NULL, c->err.message);

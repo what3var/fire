@@ -1111,9 +1111,13 @@ class __HashTable<K, V> {
 
     // (30 bits: the hash fits the int array `hashes` also where an int has 32 bits; the buckets take its low bits)
     // (a destroyed object - `__EnvCall(12, x)`: false - has no class any more: `is of IEquatable` would be the DestroyedException, SPEC 2.3; it is
-    // hashed and compared by its reference, so a lookup, a Remove or ContainsValue past it does not throw)
+    // compared by its reference, so a lookup, a Remove or ContainsValue past it does not throw. Its hash is -1: Find looks for the reference in every
+    // entry - the hash it went in with (GetHashCode while it lived) is not known any more)
     defined int HashOf(any key) {
-        if (key is of class && __EnvCall(12, key) && key is of IEquatable) { return key.GetHashCode() & 1073741823 }
+        if (key is of class) {
+            if (!__EnvCall(12, key)) { return -1 }
+            if (key is of IEquatable) { return key.GetHashCode() & 1073741823 }
+        }
         return __MathCall(15, key) & 1073741823
     }
 
@@ -1124,6 +1128,10 @@ class __HashTable<K, V> {
 
     // the entry of `key` (hash `h`), -1 if there is none (a native build reads the elements of the typed arrays in place)
     defined int Find(any key, defined int h) {
+        if (h < 0) {
+            for (defined int k = 0; k < this.used; k++) { if (this.live[k] && this.keys[k] == key) { return k } }
+            return -1
+        }
         defined int i = this.buckets[h & (this.buckets.length - 1)] - 1
         while (i >= 0) {
             if (this.hashes[i] == h && this.SameKey(this.keys[i], key)) { return i }

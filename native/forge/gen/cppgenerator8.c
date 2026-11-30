@@ -803,6 +803,12 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_GuardTopType: {
             Need(1);
+            if (Str(ins->a[0])[0] == '\x07') {   /* (the class is proven: only a destroyed object - SPEC 2.5, the VM's GuardTopType) */
+                const char* s = S(d - 1);
+                ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s);", s, s, s));
+                Check();
+                return Next();
+            }
             {
                 const char* s = S(d - 1);
                 ES(ClassGuard(g, s, Str(ins->a[0]), Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));
