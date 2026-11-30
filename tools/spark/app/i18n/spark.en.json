@@ -277,7 +277,9 @@
     "deleted": "Deleted {file}.",
     "noDefinition": "No definition found.",
     "references": "{name}: {n} reference(s).",
-    "reloaded": "{file} was read again from the disk."
+    "reloaded": "{file} was read again from the disk.",
+    "progress": "{done} of {total}",
+    "progress.tip": "Progress"
   },
   "documents": {
     "empty": "Open a file (Ctrl+O) or a project (Ctrl+Shift+O)",

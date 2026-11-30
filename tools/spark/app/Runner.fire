@@ -275,13 +275,35 @@ namespace SparkApp {
         undefined BuildEvent(Spark.Services.ForgeEvent e) {
             if (e.Type == "progress") {
                 var what = e.Phase == undefined ? "" : e.Phase
-                if (e.Total > 0) { this.bench.Status(I18n.Format("spark", "build.progress", "phase", what, "done", e.Done, "total", e.Total)) }
-                else { this.bench.Status(I18n.Format("spark", "build.phase", "phase", what)) }
+                if (e.Total > 0) {
+                    this.bench.Status(I18n.Format("spark", "build.progress", "phase", what, "done", e.Done, "total", e.Total))
+                    this.Progress(e.Done, e.Total)
+                } else {
+                    this.bench.Status(I18n.Format("spark", "build.phase", "phase", what))
+                }
             } else if (e.Type == "log" || e.Type == "text") {
                 this.Log(e.Text)
-            } else if (e.Type == "end" && e.Summary != undefined) {
-                this.Log(e.Summary)
+            } else if (e.Type == "end") {
+                if (e.Summary != undefined) { this.Log(e.Summary) }
+                this.Progress(0, 0)
             }
+        }
+
+        // The bar of the status bar: `done` of `total` (total 0: hidden - nothing with steps runs).
+        undefined Progress(defined int done, defined int total) {
+            var bar = this.bench.statusProgress
+            if (total <= 0) {
+                if (bar.Visible) {
+                    bar.Visible = false
+                    bar.Invalidate()
+                }
+                return
+            }
+            bar.maximum = total
+            bar.value = UI.M.Clamp(done, 0, total)
+            bar.ToolTip = I18n.Format("spark", "status.progress", "done", done, "total", total)
+            bar.Visible = true
+            bar.Invalidate()
         }
 
         // A diagnostic of a build: the Error List (and the squiggles of an open file).
@@ -294,6 +316,7 @@ namespace SparkApp {
         }
 
         undefined BuildEnded(Spark.Services.BuildResult r) {
+            this.Progress(0, 0)
             var summary = r.Summary == undefined ? "" : r.Summary
             if (r.Succeeded) {
                 this.bench.Status(I18n.Format("spark", "build.done", "summary", summary))
@@ -391,6 +414,7 @@ namespace SparkApp {
         }
 
         undefined ProgramEnded(int code) {
+            this.Progress(0, 0)
             this.exitCode = code
             var run = this.bench.services.run
             if (code == -1 && this.engine == 0 && run.Failure != "" && run.Failure != "stopped") {
@@ -547,23 +571,35 @@ namespace SparkApp {
             this.bench.panelTests.Activate()
             tests.Engine = this.engine == 1 ? "native" : undefined
             tests.Filter = filter
+            this.testsStarted = 0
+            this.testsDone = 0
             this.bench.Status(I18n.Format("spark", "test.running", "file", IO.Path.GetFileName(target)))
             tests.Start(target)
         }
 
         undefined StopTests() { this.bench.services.tests.Cancel() }
 
-        undefined TestStarted(Spark.Services.TestCase c) { }
+        // The tests of a run as they start and end: the bar counts the results against the tests that started (forge names them one by one).
+        defined int testsStarted = 0
+        defined int testsDone = 0
+
+        undefined TestStarted(Spark.Services.TestCase c) {
+            this.testsStarted = this.testsStarted + 1
+            this.Progress(this.testsDone, UI.M.Max(this.testsStarted, this.testsDone + 1))
+        }
 
         undefined TestResult(Spark.Services.TestCase c) {
             var name = c.Name != "" ? c.Name : c.Class + "." + c.Method
             this.testRows.Add(new TestRow(c.Status, name, c.Message, c.Class, c.Method))
+            this.testsDone = this.testsDone + 1
+            this.Progress(this.testsDone, UI.M.Max(this.testsStarted, this.testsDone))
             this.FillTestTree()
         }
 
         undefined TestsEnded(Spark.Services.TestRun r) {
             foreach (p in r.Problems) { this.testRows.Add(new TestRow("problem", p, "")) }
             foreach (e in r.Errors) { this.testRows.Add(new TestRow("error", e, "")) }
+            this.Progress(0, 0)
             this.FillTestTree()
             this.bench.Status(I18n.Format("spark", "test.ended", "passed", r.Passed, "failed", r.Failed + r.ErrorCount))
         }

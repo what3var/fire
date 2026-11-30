@@ -241,7 +241,9 @@
     "runtime.noStats": "CPU et mémoire : inconnus sur ce système"
   },
   "status": {
-    "reloaded": "{file} a été relu depuis le disque."
+    "reloaded": "{file} a été relu depuis le disque.",
+    "progress": "{done} sur {total}",
+    "progress.tip": "Progression"
   },
   "errors": {
     "errors": "Erreurs ({n})",

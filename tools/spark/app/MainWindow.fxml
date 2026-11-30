@@ -376,6 +376,7 @@
       <Documents Name="documents" EmptyText="{I18n spark:documents.empty}" OnSelect="DocumentSelected" OnClosing="DocumentClosing" OnClosed="DocumentClosed"/>
       <StatusBar>
         <ToolStripLabel Name="statusText" Text="{I18n spark:status.ready}" Spring="true"/>
+        <ToolStripProgressBar Name="statusProgress" Width="160"/>
         <ToolStripLabel Name="statusContext" Text=""/>
         <ToolStripLabel Name="statusPosition" Text=""/>
       </StatusBar>

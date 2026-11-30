@@ -442,6 +442,35 @@ class F1Tests {
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Test Explorer"), w.statusText.Text)
         SparkShots.Settle(w)
     }
+
+    [Test "progress as a bar in the status bar: the steps of a build (done of total), hidden at its end; the results of a test run"]
+    undefined ProgressBar() {
+        var w = SparkShots.Make("progress")
+        w.Begin(new string[0])
+        var bar = w.statusProgress
+        Testing.Assert.IsFalse(bar.Visible)
+        w.runner.BuildEvent(Spark.Services.ForgeEvent.Parse("{\"type\":\"progress\",\"phase\":\"compile\",\"done\":3,\"total\":12}"))
+        Testing.Assert.IsTrue(bar.Visible)
+        Testing.Assert.AreEqual(3, bar.value)
+        Testing.Assert.AreEqual(12, bar.maximum)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "3/12"), w.statusText.Text)
+        SparkShots.Settle(w)
+        // a phase without steps leaves the bar; the end hides it
+        w.runner.BuildEvent(Spark.Services.ForgeEvent.Parse("{\"type\":\"progress\",\"phase\":\"link\"}"))
+        Testing.Assert.IsTrue(bar.Visible)
+        w.runner.BuildEvent(Spark.Services.ForgeEvent.Parse("{\"type\":\"end\",\"ok\":true,\"exitCode\":0}"))
+        Testing.Assert.IsFalse(bar.Visible)
+        // a test run: the bar counts the results
+        var path = SparkShots.Sample("bar_tests.fire", "#import \"testing\"\nclass B {\n    [Test]\n    undefined One() { Testing.Assert.AreEqual(1, 1) }\n    [Test]\n    undefined Two() { Testing.Assert.AreEqual(2, 2) }\n}\n")
+        w.OpenPath(path)
+        w.runner.RunTests()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testsDone >= 1 }, 120000), "no result")
+        var seen = bar.maximum
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 2 && !services.tests.IsRunning }, 120000), "the run")
+        Testing.Assert.IsTrue(seen >= 1)
+        Testing.Assert.IsFalse(bar.Visible)
+        Testing.Assert.AreEqual(2, w.runner.testsDone)
+    }
 }
 
 // A settings page of an extension (Spark.ISettingsPage) for the test: one field; Apply says no while `refuse`.

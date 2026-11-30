@@ -112,6 +112,9 @@ namespace SparkApp {
             this.SyncPanelTools()
             this.references.ItemsSource = this.referenceRows
             this.testTools = this.runner.MakeTestTools()
+            // the bar of the status bar shows while something with steps runs (Runner.Progress)
+            this.statusProgress.Visible = false
+            this.statusProgress.ToolTip = I18n.Text("spark", "status.progress.tip")
             this.settings.Watch("spark", "", func (string key) on this => { this.SettingsChanged(key) })
             this.settings.Watch("editor", "", func (string key) on this => { this.ApplyEditorSettings() })
             this.settings.StartWatching()
