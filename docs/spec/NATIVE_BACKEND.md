@@ -599,6 +599,68 @@ Alles innerhalb des Rauschens (±4 %, Last auf dem Rechner ~1). Die gestrippten 
 Nach Phase A (Module; mit `linkage` `"source"` ändert sich am erzeugten C nur ein Feld der Tabellen von `try`) noch einmal gegen den Stand vor A0, dieselbe Messung:
 min-Verhältnis `alloc` 1,00, `exceptions` 1,03, `fib` 1,03, `list` 1,01, `method` 0,92, `string` 0,99, `virtual` 1,02 (Mediane 0,94-1,05) - Rauschen.
 
+### Speicher von forge-c beim Übersetzen (30.11.2026)
+
+Gemessen mit `FORGE_MEMSTAT` (eine zeitweilige Instrumentierung: Arena und VmHWM nach jeder Phase und jeder Runde des Fixpunkts, nicht im Repository) und
+einem Stichproben-Profiler der Arena (Aufrufstapel bei jedem neuen Block von 64 KB), am Beispiel spark (`tools/spark/app`, nativ):
+
+| Größe | spark |
+|---|---:|
+| Quellen (mit Prelude und Packages) | 50 Dateien, 2,19 Mio. UTF-16-Einheiten (4,4 MB) |
+| Tokens | 390 480 (je 88 Bytes) |
+| Klassen des Programms / erreicht | 471 / 309, 4 313 Methoden |
+| erzeugte Funktionen | 4 340 (Bytecode zusammen 637 KB) |
+| C der Funktionen / ganzes C | 36,8 MB / 49,3 MB (davon 21,7 MB `#line`-Zeilen: 387 882, eine je Instruktion, mit dem vollen Pfad) |
+| größte Funktion | 1,9 MB C (die aus `MainWindow.fxml` erzeugte) |
+| Runden des Fixpunkts | 16 |
+
+**Wohin der Speicher ging** (vorher, Stand clippy c66ba755): alles liegt in der einen Arena des Kontexts, nichts wird vor dem Ende frei. Der Fixpunkt (`Run`)
+erzeugt in jeder Runde *jede* Funktion neu; was eine Runde dabei anlegte (Texte, Schlüssel, Listen), blieb liegen - rund 1 GB je Runde bei 4 300 Funktionen,
+"out of memory" nach 10 Runden (über 10 GB ohne Grenze). Die größten Posten: der Schlüssel jeder Methodensuche (`fgCandidates`, 2,4 GB über alle Runden),
+`MethodsFor` (eine neue Liste je Aufruf, 1,2 GB), die sortierten Locals, Variablenschlüssel und Listen jeder Ausgangsmarke (`ExitLabel`/`ReleaseScopes`), der Text
+jeder Funktion in jeder Runde (zweimal: `fcBufDone` und `PointerArgs`), die dekodierten Instruktionen, die Tabelle der Aufgerufenen der Stack-Traces (bei jeder neuen
+Funktion neu gebaut), die Kopie der Klassenliste je Feld und Dispatcher (`RegisterTargets`), die Feldhelfer, die der Fixpunkt nur ihrer Registrierungen wegen
+erzeugt. Vor dem Generator: die Tokens (die Verdopplung ließ jede alte Liste in der Arena: doppelte Größe) und TC036 (`CheckStoredLocal` sammelte für jedes
+Local die Knoten des ganzen Blocks neu - quadratisch in der Blockgröße).
+
+**Was geändert ist** (das erzeugte C ist Byte für Byte gleich: 62 Fälle der Konformanz, Debug, `--split`, Docking, UI, ember): eine Scratch-Arena je Chunk
+(`FG_TMP`, freigegeben mit den Flusszuständen am Ende von `GenerateChunkCore`) für alles, was nur während des Chunks lebt (Suchschlüssel, sortierte Listen,
+die Zeilen von `E`/`EMIT`, Kommentare, `#line`, Ausgangsblöcke, Kopien zum Durchlaufen); Schlüssel auf dem Stack und nur beim Einfügen kopiert; `MethodsFor`
+einmal je Klasse/Name/Argumentzahl; eine leere Kandidatenmenge für alle Klassen ohne die Methode; jede Chunk-Dekodierung einmal; der Text einer Funktion bleibt,
+wenn eine Runde denselben macht; die Feldhelfer des Fixpunkts schreiben ihren Text in die Scratch-Arena; die Tokens in eigenem Speicher, einmal in passender
+Größe in die Arena; TC036 geht den Rest des Blocks direkt durch, die Namen eines Blocks einmal.
+
+| Programm | forge-c Spitze vorher | nachher | Zeit forge-c (bis C fertig) vorher | nachher |
+|---|---:|---:|---:|---:|
+| spark (`--quick` und ohne) | > 10 GB (OOM) | 1,63 GB | - | 47 s |
+| Docking (Sample) | 1 417 MB | 467 MB | 8,3 s | 5,0 s |
+| UI (Sample) | 863 MB | 325 MB | 4,3 s | 3,0 s |
+| ember | 1 148 MB | 338 MB | 6,2 s | 4,6 s |
+| Http (Sample) | 186 MB | 104 MB | 0,8 s | 0,9 s |
+| Scene3D (Sample) | 113 MB | 94 MB | 0,4 s | 0,4 s |
+
+spark nativ: `--quick` 135 s gesamt (40 Einheiten mit `-O0`), ohne `--quick` 458 s (`-O2`); cc1 braucht für die größte Einheit (4,1 MB C) 676 MB mit `-O2`,
+225 MB mit `-O0` - die Größe der Einheiten muss nicht angepasst werden. Das Programm läuft (`--picture`, `--play` von `tests/spark/solution`), `forge test
+tools/spark/app/spark.fireproj --engine native`: 19 von 19 (500 s, Spitze 2,0 GB).
+
+**Was noch fehlt bis unter 100 MB** (spark, nachher): Frontend 268 MB (Tokens 34, Parser 32, Resolver 45, Typprüfer 110, Compiler 46), Fixpunkt +1,17 GB
+(je Runde ~65 MB, 10 Mio. Allokationen, die keine Runde überleben, aber in der Arena des Kontexts liegen), Zusammenbau +160 MB (der Text 49 MB als Puffer und
+als Kopie, die Funktionen 37 MB). Die theoretische Untergrenze liegt bei einigen 10 MB: der Quelltext 4,4 MB, ein AST von etwa 0,65 Mio. Knoten (~20-30 MB),
+das übersetzte Programm < 10 MB (637 KB Bytecode plus Konstanten und Klassen), die Tabellen des Generators (4 340 Funktionen, 1 916 Dispatcher, 1 823 Feldnamen,
+1 624 Strings, Typen der Variablen) ~10-30 MB, das C muss nicht im Speicher stehen. Dafür braucht es Umbauten:
+
+1. **Fixpunkt in einer Arena je Chunk** (−1,1 GB): `GenerateChunkCore` arbeitet ganz auf einem Scratch-Kontext (`g->c` zeigt dorthin), nur die Registrierungen
+   (GetFunc/fgFuncNew, RegisterClass, Dispatcher, CString/Constant, UnitId, CAbi, Typ-Argumente, die Felder der Funktion, die andere Funktionen lesen) schreiben
+   mit dem dauerhaften Kontext. Absichern: ein Modus, der die freigegebenen Blöcke mit `mprotect(PROT_NONE)` sperrt statt sie freizugeben, und die Konformanz
+   `native` darin - jeder Zugriff auf Scratch-Speicher nach dem Chunk stürzt mit dem Ort ab.
+2. **Das C nicht im Speicher halten** (−~130 MB): der Text einer Funktion zählt nur in der letzten Runde - nach dem Fixpunkt eine Runde, die direkt in die Dateien
+   (die Einheiten von `--split`) schreibt; die Teile des Kopfs und der Tabellen ebenso.
+3. **Frontend in einem eigenen Kontext** (−~250 MB): Lexer, Parser, Resolver und Typprüfer arbeiten auf einem Kontext, der nach dem Bytecode-Compiler frei wird;
+   der Compiler legt das Programm (Chunks, Konstanten, `FcRtClass`, die Feldinformationen, die der Generator liest) im Kontext des Generators an.
+4. **Tokens je Datei** (−34 MB): der Parser hält nur die Tokens der Datei, die er gerade liest.
+5. **`#line` ohne Dateinamen**, wenn sich die Datei nicht ändert (C: `#line n` behält die Datei; in einem letzten linearen Durchlauf wie `ResolveLineResets`,
+   je Einheit): das C 49 → ~30 MB, der Übersetzungslauf von gcc kürzer.
+
 ## Stand
 
 Übersetzt wird eine Teilmenge der ISA:
