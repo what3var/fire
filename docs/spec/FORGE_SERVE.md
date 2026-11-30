@@ -93,6 +93,9 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
   findet, `ProjectLibraries.NamespaceOf`, die Bibliotheken, die sie braucht - `BuildPlan.LibraryOrder` -, ihre Dateien, ihre `.fireproj`). Ist eine Datei des
   Projekts als Dokument offen, gilt dessen Text (**Overlay**), für den Index und die Analyse jedes anderen Dokuments; eine Änderung eines
   Dokuments plant die anderen offenen Dokumente seiner Projekte neu (nach ihm).
+* **Dateilisten** (`files` eines Projekts und seiner `libraries`, `includes` eines Dokuments): ein Eintrag ist ein Objekt `{"path","text"?}`
+  **oder ein bloßer Pfad** (`"lib/a.fire"`, wie `forge plan --json` `libraries[].files` schreibt - docs/spec/PLAN_JSON.md); beide Formen dürfen
+  gemischt sein, ein bloßer Pfad liest die Datei vom Datenträger.
 * **Die Natives der Projekte** kennt die Analyse wie `build` (`project/linkplan.c`): aus `projectFile` des Projekts und seiner Bibliotheken liest
   der Server ihren Teil `native` (`ProjectNatives.Resolve`: die `functions`, mit `discover` die Funktionen der C/C++-Dateien) und stellt ihn vor die
   installierten Pakete (`ProjectNativeOverlay`) - die eigenen Natives des Projekts gelten immer, die einer Bibliothek, sobald sie importiert wird.

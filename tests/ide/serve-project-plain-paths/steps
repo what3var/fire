@@ -1,0 +1,12 @@
+title: forge serve - project: the files of a project and of its libraries may be plain paths (what `forge plan --json` writes in libraries[].files) or {"path","text"?} objects, mixed; a library given by plain paths is known (no E4022 for Lib), its file is read from the disk
+sh mkdir -p $OUT/pp/lib && printf 'class Lib {\n    static int Two() { return 2 }\n}\n' > $OUT/pp/lib/lib.fire && printf 'class Other {\n    static int Three() { return 3 }\n}\n' > $OUT/pp/lib/other.fire && printf '#import "mylib"\nprint(Lib.Two() + Other.Three())\nprint(missingHere)\n' > $OUT/pp/main.fire
+# 1: the library with plain paths, the project's own file a plain path; 2: the same with the library's files mixed (a plain path and an object)
+sh printf '%s\n' '{"method":"project","params":{"key":"k1","files":["$OUT/pp/main.fire"],"libraries":[{"names":["mylib"],"import":"mylib","name":"mylib","namespace":null,"requires":[],"files":["$OUT/pp/lib/lib.fire","$OUT/pp/lib/other.fire"]}]}}' '{"id":1,"method":"checkProject","params":{"key":"k1"}}' '{"method":"project","params":{"key":"k2","files":[{"path":"$OUT/pp/main.fire"}],"libraries":[{"names":["mylib"],"import":"mylib","name":"mylib","namespace":null,"requires":[],"files":["$OUT/pp/lib/lib.fire",{"path":"$OUT/pp/lib/other.fire"}]}]}}' '{"id":2,"method":"checkProject","params":{"key":"k2"}}' '{"id":3,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in 2> $OUT/serve.err
+save serve
+contains "{\"id\":1,\"result\":{\"project\":\"k1\",\"errors\":[],\"files\":[{\"path\":\"$OUT/pp/main.fire\",\"items\":[{\"line\":3,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'missingHere'\",\"file\":null}]}]"
+contains "{\"id\":2,\"result\":{\"project\":\"k2\",\"errors\":[],\"files\":[{\"path\":\"$OUT/pp/main.fire\",\"items\":[{\"line\":3,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'missingHere'\",\"file\":null}]}]"
+lacks "Unknown identifier 'Lib'"
+lacks "Unknown identifier 'Other'"
+contains "{\"id\":3,\"result\":null}"
+sh test ! -s $OUT/serve.err
