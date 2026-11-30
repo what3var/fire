@@ -318,6 +318,8 @@ namespace SparkApp {
             if (purpose != "delete") { return }
             try {
                 if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) } else { IO.File.Delete(path) }
+                // (the documents of what was deleted here close - the question is for files another program deletes)
+                this.bench.CloseDeleted(path)
             } catch (Exception e) {
                 this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
                 return

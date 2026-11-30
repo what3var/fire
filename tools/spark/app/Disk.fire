@@ -67,8 +67,17 @@ namespace SparkApp {
         bool Watches(string folder) { return this.folders.Contains(folder) }
 
         undefined Noticed(IO.FileSystemEvent e) {
-            if (e.Change == IO.WatcherChange.Deleted) { return }
             var path = e.FullPath
+            if (e.Change == IO.WatcherChange.Deleted) {
+                // (looked at in the next cycle: a program that writes a file anew - delete, then create - is no deletion)
+                foreach (d in this.bench.open) {
+                    if (d.doc.Path == path) {
+                        this.bench.Post(func () on this => { this.bench.DiskDeleted((taking path)) })
+                        return
+                    }
+                }
+                return
+            }
             foreach (d in this.bench.open) {
                 if (d.doc.Path == path) {
                     this.noticed = this.noticed + 1

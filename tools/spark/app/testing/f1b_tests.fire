@@ -65,6 +65,46 @@ class F1bTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Projects.Count == 2 && explorer.Plan.Projects[1].Path.EndsWith("Library.fireproj") }, 30000), "the plan did not follow the renamed project")
     }
 
+    [Test "the file of an open document deleted by another program: spark asks - keep it (unsaved; Save writes it again) or close it; a file written anew is no deletion"]
+    undefined DeletedFile() {
+        var w = SparkShots.Make("deleted")
+        w.Begin(new string[0])
+        var keep = SparkShots.Sample("deleted_keep.fire", "print(1)\n")
+        var gone = SparkShots.Sample("deleted_close.fire", "print(2)\n")
+        var anew = SparkShots.Sample("deleted_anew.fire", "print(3)\n")
+        w.OpenPath(gone)
+        w.OpenPath(anew)
+        w.OpenPath(keep)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return disk.Watches(IO.Path.GetDirectoryName((taking keep))) }, 10000), "not watched")
+        IO.File.Delete(keep)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.DeletedDialog }, 20000), "no question")
+        SparkApp.DeletedDialog ask = w.OpenDialog
+        Testing.Assert.AreEqual(keep, ask.path)
+        ask.Press("keep")
+        var d = w.OpenOfPath(keep)
+        Testing.Assert.IsTrue(d != undefined, "closed")
+        Testing.Assert.IsTrue(d.doc.IsDirty)
+        // Save writes it again
+        Testing.Assert.IsTrue(w.SaveDocument(d, false))
+        Testing.Assert.AreEqual("print(1)\n", IO.File.ReadAllText(keep))
+        Testing.Assert.IsFalse(d.doc.IsDirty)
+        // close
+        IO.File.Delete(gone)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.DeletedDialog }, 20000), "no second question")
+        SparkApp.DeletedDialog ask2 = w.OpenDialog
+        Testing.Assert.AreEqual(gone, ask2.path)
+        ask2.Press("close")
+        Testing.Assert.IsTrue(w.OpenOfPath(gone) == undefined, "still open")
+        // written anew right away (deleted and made again before the next cycle): no question
+        var asked = w.deletedNoticed
+        IO.File.Delete(anew)
+        IO.File.WriteAllText(anew, "print(4)\n")
+        F1.Idle(w, 1500)
+        Testing.Assert.AreEqual(asked, w.deletedNoticed)
+        Testing.Assert.IsTrue(w.OpenOfPath(anew) != undefined)
+    }
+
     [Test "a parameter is renamed (F2) without the field of the same name; the places of the name at the caret are highlighted"]
     undefined LocalRenameAndHighlight() {
         var sln = Fixture.Solution("locals")

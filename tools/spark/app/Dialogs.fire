@@ -162,6 +162,21 @@ namespace SparkApp {
         }
     }
 
+    // The file of an open document was deleted by another program: keep the document (unsaved) or close it.
+    class DeletedDialog : SparkDialog {
+        string path = ""
+
+        construct(Workbench bench, string title, string path) : base(bench, I18n.Text("spark", "dialog.deleted.title"), 460, 170) {
+            this.path = path
+            this.AddLabel(I18n.Format("spark", "dialog.deleted.text", "file", title))
+            this.AddButton(I18n.Text("spark", "dialog.deleted.keep"), "keep")
+            this.AddButton(I18n.Text("spark", "dialog.deleted.close"), "close")
+            this.defaultResult = "keep"
+        }
+
+        override undefined Closed(string result) { this.bench.DeletedAnswered(this.path, result != "close") }
+    }
+
     // The run settings of a target (Run > Program Arguments): the arguments the program gets (Environment.Args), kept per script, project or solution.
     class RunSettingsDialog : SparkDialog {
         UI.TextBox field

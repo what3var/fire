@@ -280,6 +280,8 @@
     "deleted": "Deleted {file}.",
     "noDefinition": "No definition found.",
     "references": "{name}: {n} reference(s).",
+    "deletedKept": "{file} is no longer on the disk - Save writes the file again.",
+    "deletedClosed": "{file} was deleted and closed.",
     "reloaded": "{file} was read again from the disk.",
     "progress": "{done} of {total}",
     "progress.tip": "Progress"
@@ -305,6 +307,10 @@
     "create": "Create",
     "noTemplate": "Choose a template.",
     "workspaceFilter": "Solutions and projects|*.firesln;*.fireproj|All files|*.*",
+    "deleted.title": "File deleted",
+    "deleted.text": "{file} was deleted by another program. Keep it as an unsaved document, or close it?",
+    "deleted.keep": "Keep",
+    "deleted.close": "Close",
     "reload.title": "File changed on disk",
     "reload.text": "{file} was changed by another program. Reload it and lose your changes?"
   },

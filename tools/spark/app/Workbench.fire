@@ -606,6 +606,51 @@ namespace SparkApp {
             this.ShowDialog(new ConfirmDialog(this, I18n.Text("spark", "dialog.reload.title"), I18n.Format("spark", "dialog.reload.text", "file", d.doc.Title), "reload", d.doc.Path))
         }
 
+        // The file of an open document was deleted by another program (DiskWatch; it is not there in the next cycle either): spark asks - keep it
+        // as a document with unsaved changes (Save writes the file again), or close it. One question per file at a time.
+        undefined DiskDeleted(string path) {
+            var d = this.OpenOfPath(path)
+            if (d == undefined || IO.File.Exists(path)) { return }
+            var open = this.OpenDialog
+            if (open is of DeletedDialog) {
+                DeletedDialog c = open
+                if (c.path == path) { return }
+            }
+            this.deletedNoticed = this.deletedNoticed + 1
+            this.ShowDialog(new DeletedDialog(this, d.doc.Title, path))
+        }
+        // how many deletions were asked about (the tests)
+        defined int deletedNoticed = 0
+
+        // spark deleted `path` itself (a file or a folder): its open documents close without a question.
+        undefined CloseDeleted(string path) {
+            var gone = new List<UI.TabItem>()
+            foreach (d in this.open) {
+                var p = d.doc.Path
+                if (p == "" || !(p == path || p.StartsWith(path + "/") || p.StartsWith(path + "\\"))) { continue }
+                d.doc.SetDirty(false)
+                if (d.tab != undefined) { gone.Add(d.tab) }
+            }
+            foreach (t in gone) { this.dock.Documents().Close(t) }
+        }
+
+        // The answer of the DeletedDialog: keep (the document has unsaved changes now: its text is not on the disk) or close (without a question).
+        undefined DeletedAnswered(string path, bool keep) {
+            var d = this.OpenOfPath(path)
+            if (d == undefined) { return }
+            if (keep) {
+                d.doc.diskText = undefined
+                d.doc.SetDirty(true)
+                this.Status(I18n.Format("spark", "status.deletedKept", "file", d.doc.Title))
+                return
+            }
+            var title = d.doc.Title
+            d.doc.SetDirty(false)
+            // (closing ends the document: what is needed of it is taken before)
+            if (d.tab != undefined) { this.dock.Documents().Close(d.tab) }
+            this.Status(I18n.Format("spark", "status.deletedClosed", "file", title))
+        }
+
         // The document takes the file from the disk ("disk"), its editor shows it again.
         undefined ReloadFromDisk(OpenDocument d) {
             var text = d.doc.ReadDisk()

@@ -233,6 +233,10 @@
     "ok": "OK",
     "yes": "_Oui",
     "no": "_Non",
+    "deleted.title": "Fichier supprimé",
+    "deleted.text": "{file} a été supprimé par un autre programme. Le garder comme document non enregistré, ou le fermer ?",
+    "deleted.keep": "Garder",
+    "deleted.close": "Fermer",
     "reload.title": "Fichier modifié sur le disque",
     "reload.text": "{file} a été modifié par un autre programme. Le recharger et perdre vos modifications ?",
     "save.title": "Enregistrer les modifications ?",
@@ -291,6 +295,8 @@
     "output.input": "Une ligne pour l'entrée du programme (Entrée l'envoie)"
   },
   "status": {
+    "deletedKept": "{file} n'est plus sur le disque - Enregistrer réécrit le fichier.",
+    "deletedClosed": "{file} a été supprimé et fermé.",
     "reloaded": "{file} a été relu depuis le disque.",
     "progress": "{done} sur {total}",
     "progress.tip": "Progression",

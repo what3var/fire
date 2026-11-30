@@ -280,6 +280,8 @@
     "deleted": "{file} gelöscht.",
     "noDefinition": "Keine Definition gefunden.",
     "references": "{name}: {n} Verweis(e).",
+    "deletedKept": "{file} ist nicht mehr auf der Platte - Speichern schreibt die Datei neu.",
+    "deletedClosed": "{file} wurde gelöscht und geschlossen.",
     "reloaded": "{file} wurde neu von der Platte gelesen.",
     "progress": "{done} von {total}",
     "progress.tip": "Fortschritt"
@@ -305,6 +307,10 @@
     "create": "Anlegen",
     "noTemplate": "Bitte eine Vorlage wählen.",
     "workspaceFilter": "Solutions und Projekte|*.firesln;*.fireproj|Alle Dateien|*.*",
+    "deleted.title": "Datei gelöscht",
+    "deleted.text": "{file} wurde von einem anderen Programm gelöscht. Als ungespeichertes Dokument behalten oder schließen?",
+    "deleted.keep": "Behalten",
+    "deleted.close": "Schließen",
     "reload.title": "Datei auf der Platte geändert",
     "reload.text": "{file} wurde von einem anderen Programm geändert. Neu laden und die eigenen Änderungen verwerfen?"
   },
