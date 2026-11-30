@@ -532,13 +532,13 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     linked->sourceHashes = fcListNew(c);
     for (i = 0; i < total; i++) { fcListAdd(c, linked->sourceFiles, NULL); fcListAdd(c, linked->sourceHashes, NULL); }
     for (i = 0; i < libraryPaths->count && 1 + i < total; i++) linked->sourceFiles->items[1 + i] = libraryPaths->items[i];
-    for (i = 0; i < plan->sources->count; i++) {
+    for (i = 0; i < plan->sources->count && firstUserSource + i < total; i++) {   /* (the program's files from firstUserSource on - `forge test`: the driver "<tests>" after them) */
         const PjSource* s = (const PjSource*)plan->sources->items[i];
-        linked->sourceFiles->items[total - plan->sources->count + i] = s->path ? (void*)pjFull(c, s->path, ".") : NULL;
-        linked->sourceHashes->items[total - plan->sources->count + i] = (void*)fcSha256OfText(c, s->text);
+        linked->sourceFiles->items[firstUserSource + i] = s->path ? (void*)pjFull(c, s->path, ".") : NULL;
+        linked->sourceHashes->items[firstUserSource + i] = (void*)fcSha256OfText(c, s->text);
     }
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
-    fcLinkTrace(c, linked, program, processed, plan->settings->stackTrace, t ? t->stackTrace - 1 : -1, total - plan->sources->count, plan->sources->count);
+    fcLinkTrace(c, linked, program, processed, plan->settings->stackTrace, t ? t->stackTrace - 1 : -1, firstUserSource, plan->sources->count);
     linked->optimize = in->o ? (in->o->optimize >= 0 ? in->o->optimize : t->optimize) : 0;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;

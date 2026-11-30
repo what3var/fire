@@ -1,0 +1,29 @@
+// `try take f` moves f only when the running call owns it (SPEC 2.2): a lambda literal passed to A belongs to A's call; A handing it on as a plain
+// reference (`this.B(f)`) leaves it there, so B's `try take f` does not take it and the stored handler dies when A's call ends - `this.B(take f)` and
+// `this.B(try take f)` hand it on, a lambda passed to B directly is taken (VM and native the same)
+class Holder {
+    any h = undefined
+    construct() { }
+    undefined B(lambda<int> f) {
+        bool took = this.h = try take f
+        print("B took: " + took)
+    }
+    undefined A(lambda<int> f) { this.B(f) }
+    undefined ATake(lambda<int> f) { this.B(take f) }
+    undefined ATry(lambda<int> f) { this.B(try take f) }
+}
+class Setup {
+    static Holder holder = new Holder()
+    static undefined Two() { Setup.holder.A((int x) => print("handler " + x)) }
+    static undefined TwoTake() { Setup.holder.ATake((int x) => print("handler " + x)) }
+    static undefined TwoTry() { Setup.holder.ATry((int x) => print("handler " + x)) }
+    static undefined One() { Setup.holder.B((int x) => print("direct " + x)) }
+}
+Setup.Two()
+try { Setup.holder.h(1) } catch (e) { print("A(f) -> B(f): " + e.message) }
+Setup.TwoTake()
+try { Setup.holder.h(2) } catch (e) { print("A(f) -> B(take f): " + e.message) }
+Setup.TwoTry()
+try { Setup.holder.h(3) } catch (e) { print("A(f) -> B(try take f): " + e.message) }
+Setup.One()
+try { Setup.holder.h(4) } catch (e) { print("B(f): " + e.message) }

@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "proj",
+  "type": "library",
+  "import": "proj"
+}

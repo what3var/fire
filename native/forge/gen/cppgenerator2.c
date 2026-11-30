@@ -956,8 +956,24 @@ static int BuiltinMethodsCount(const char* name, int argc) {
     return 0;
 }
 
+/* A class with a field `name` that may hold a lambda and no method `name`: `obj.name(args)` of the dispatcher calls the lambda in it (SPEC 4.2, as the VM's
+ * OP_CallMethod) - not for a name of narrow fields (numbers only) or a packed one */
+static void fgArmAdd(FgGen* g, FcList* arms, int id, const char* code);
+static const char* MergedCases(FgGen* g, FcList* arms, const char* indent);
+static bool LambdaFieldClass(FgGen* g, const FcRtClass* rc, const char* name) {
+    int index;
+    if (fgHasMethodNamed(rc, name) || (index = fgFieldIndexOf(g, rc, name)) < 0) return false;
+    return !NarrowName(g, name) && RawTypeAt(g, rc, index) == 0;
+}
+static bool AnyLambdaFieldClass(FgGen* g, const char* name) {
+    int i;
+    if (Modular) return false;
+    for (i = 0; i < g->classList->count; i++) if (LambdaFieldClass(g, ((FgClassInfo*)g->classList->items[i])->rc, name)) return true;
+    return false;
+}
 static bool DispatchNeedsList(FgGen* g, const char* name, int argc) {
-    return Modular || (streq0(name, "GetEnumerator") && argc == 0) || OwnMethodId(name, argc) != NULL || DispatchNeedsDefaults(g, name, argc) || BuiltinMethodsCount(name, argc) > 0;
+    return Modular || (streq0(name, "GetEnumerator") && argc == 0) || OwnMethodId(name, argc) != NULL || DispatchNeedsDefaults(g, name, argc) || BuiltinMethodsCount(name, argc) > 0
+        || AnyLambdaFieldClass(g, name);
 }
 static bool DispatchHasCaller(FgGen* g, const char* name) { return Modular || RestrictedMethodName(g, name); }
 /* The arguments after the operands of a dispatcher call */
@@ -1274,6 +1290,24 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             fcBufStr(&sb, "    }\n");
         }
         if (streq0(name, "ToString") && argc == 0) fcBufStr(&sb, "    if (self.kind == K_Class) return retainedV(toStringValue(self, list));\n");
+        if (AnyLambdaFieldClass(g, name)) {   /* (a field that holds a lambda: it is called - LambdaFieldClass) */
+            FcList* arms = fcListNew(g->c);
+            FcBuf args = {0};
+            for (i = 0; i < argc; i++) fcBufFmt(&args, "%sa%d", i ? ", " : "", i);
+            if (argc == 0) fcBufStr(&args, "Undef()");
+            for (i = 0; i < g->classList->count; i++) {
+                FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
+                int slotAt, halfAt;
+                if (!LambdaFieldClass(g, c->rc, name)) continue;
+                FieldPlace(g, c->rc, fgFieldIndexOf(g, c->rc, name), &slotAt, &halfAt);
+                fgArmAdd(g, arms, c->id, fcFmt(g->c, "f_ = objFields(asObj(self))[%d]; break;", slotAt));
+            }
+            fcBufStr(&sb, "    if (self.kind == K_Class && leafAlive(self)) {\n        Value f_ = Undef();\n        switch (asObj(self)->cls) {\n");
+            fcBufStr(&sb, MergedCases(g, arms, "            "));
+            fcBufStr(&sb, "            default: break;\n        }\n");
+            if (g->usesThreads) fcBufStr(&sb, "        FIRE_DOM_TAKE(&asObj(self)->h, f_);\n");
+            fcBufFmt(&sb, "        if (f_.kind == K_Lambda) { Value args_[] = { %s }; return callLamU(f_, %d, args_, list); }\n    }\n", fcBufDone(g->c, &args), argc);
+        }
         fcBufFmt(&sb, "    return missingMethod(self, %s, %d);\n", CString(g, name), argc);
     }
     fcBufStr(&sb, "}\n");

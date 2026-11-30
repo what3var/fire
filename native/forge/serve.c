@@ -319,8 +319,9 @@ static void svFileList(FcCtx* c, FcJson* arr, SvPFile** out, int* n) {
     *out = (SvPFile*)calloc((size_t)arr->items->count + 1, sizeof(SvPFile));
     for (i = 0; i < arr->items->count; i++) {
         FcJson* f = (FcJson*)arr->items->items[i];
-        const char* path = fcJsonStr(f, "path");
-        const char* text = fcJsonStr(f, "text");
+        /* (an item is {"path","text"?} or a plain path - what `forge plan --json` writes in libraries[].files, docs/spec/FORGE_SERVE.md) */
+        const char* path = f && f->kind == FJ_STR ? f->s : fcJsonStr(f, "path");
+        const char* text = f && f->kind == FJ_STR ? NULL : fcJsonStr(f, "text");
         if (!path) continue;
         (*out)[*n].path = svDup(path);
         (*out)[*n].text = text ? svTextFromFc8(text) : svTextFromFile(path);
