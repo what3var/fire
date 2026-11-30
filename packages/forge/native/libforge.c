@@ -68580,7 +68580,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pkWEnd(w, ']');
         pnSettings(o, "settings", plan->settings);
         pnNative(o, "native", plan->native);
-        /* the libraries as `forge serve` takes them (its `project` message: names, import, name, namespace, requires, files, projectFile) */
+        /* the libraries as `forge serve` takes them (its `project` message: names, import, name, namespace, requires, files, projectFile, inSolution) */
         pkWName(w, "libraries");
         pkWStart(w, '[');
         for (i = 0; i < plan->libraries->count; i++) {
@@ -68598,6 +68598,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
             pnStrs(o, "requires", l->requires);
             pnPaths(o, "files", files);
             pnPathProp(o, "projectFile", l->project->project->filePath);
+            pnBool(o, "inSolution", l->project->inSolution);
             pnStrs(o, "packages", packages);
             pnSettings(o, "settings", l->settings);
             pnNative(o, "native", l->native);
@@ -82431,7 +82432,7 @@ static char* svDup(const char* s) { size_t n; char* r; if (!s) return NULL; n = 
 
 /* ---- documents and projects ---- */
 typedef struct SvPFile { char* path; SvText* text; } SvPFile;
-typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; } SvPLib;
+typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; } SvPLib;
 typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; } SvProject;
 
 #define SV_REMEMBERED 4
@@ -82572,6 +82573,19 @@ static bool svSamePath(const char* a, const char* b) {
     return svEqIC(a, b);
 #else
     return strcmp(a, b) == 0;
+#endif
+}
+
+/* a path as a key of a set: as it is, on Windows in lower case (svSamePath) */
+static const char* svCanonicalKey(FcCtx* t, const char* path) {
+#ifdef _WIN32
+    char* k = (char*)fcStr(t, path);
+    char* q;
+    for (q = k; *q; q++) if (*q >= 'A' && *q <= 'Z') *q = (char)(*q - 'A' + 'a');
+    return k;
+#else
+    (void)t;
+    return path;
 #endif
 }
 
@@ -83086,7 +83100,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\"");
 #endif
@@ -83784,6 +83798,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                         pl->name = svDup(svJStr(l, "name") ? svJStr(l, "name") : pl->import);
                         pl->ns = svDup(svJStr(l, "namespace"));
                         pl->projectFile = svDup(svJStr(l, "projectFile"));
+                        pl->inSolution = svJBool(l, "inSolution");
                         pl->names = svStrArray(fcJsonGet(l, "names"), &pl->nnames);
                         if (pl->nnames == 0) { free(pl->names); pl->names = (char**)calloc(2, sizeof(char*)); pl->names[0] = svDup(pl->import); pl->nnames = 1; }
                         pl->requires = svStrArray(fcJsonGet(l, "requires"), &pl->nrequires);
@@ -84063,9 +84078,12 @@ static int svLineOfOffset(SvIndex* x, int offset) {
  * hover finds it), then from the innermost function outwards the last declaration of the function's own body before the name (`var x`, `T x`,
  * `List<T> x`, `foreach (x in` / `foreach (var x in`, `catch (E x)`; the bodies and parameter lists of other functions are skipped), else a parameter
  * of the function. Code outside every function (the globals of a script) has no locals. The declaration is a token of the document - two names are
- * the same local when they resolve to the same token -, so a local lives only in its document. */
+ * the same local when they resolve to the same token -, so a local lives only in its document.
+ * Globals (additive, capability `globals`): a name declared in the top-level code of the document (outside every function and class body: `var x`,
+ * `T x`, `foreach (x in` / `foreach (var x in`) is a global of the script - the first such declaration of the name. A name that is no local and no
+ * member of the enclosing class resolves to it, in the top-level code and in every function of the script; like a local it lives in its document. */
 
-enum { SV_LOCAL_VARIABLE = 1, SV_LOCAL_PARAMETER = 2, SV_LOCAL_LAMBDA = 3 };
+enum { SV_LOCAL_VARIABLE = 1, SV_LOCAL_PARAMETER = 2, SV_LOCAL_LAMBDA = 3, SV_LOCAL_GLOBAL = 4 };
 
 /* the token of the parameter `name` in the parameter list at `paren` (a `(`, or the one identifier of `x =>`); -1: none */
 static int svParamTokIn(SvIndex* x, int paren, const char* name) {
@@ -84094,7 +84112,7 @@ static int svParamTokIn(SvIndex* x, int paren, const char* name) {
 static bool svDeclaresLocal(SvIndex* x, int k) {
     const FcToken* p;
     if (k < 1 || SVTY(x, k) != TT_Identifier || SVT(x, k)->newlineBefore) return false;
-    if (k >= 2 && SVTY(x, k - 1) == TT_Var) return true;
+    if (SVTY(x, k - 1) == TT_Var) return true;
     if (k >= 2 && SVTY(x, k - 1) == TT_LParen && SVTY(x, k - 2) == TT_Foreach && k + 1 < x->ntok && SVTY(x, k + 1) == TT_In) return true;
     p = SVT(x, k - 1);
     if (p->type == TT_Identifier || svIsTypeKeyword(p->type)) {
@@ -84207,6 +84225,27 @@ static int svLocalAt(SvIndex* x, int k, const char* name, int* kind) {
     return -1;
 }
 
+/* the first declaration of the global `name` in the top-level code of the document (svDeclaresLocal outside the bodies of functions and classes, not
+ * in a parameter list, not the name of a function); -1: none */
+static int svGlobalDecl(SvIndex* x, const char* name) {
+    int k;
+    for (k = 0; k < x->ntok; k++) {
+        int end;
+        SvFunc* g;
+        FcTokenType t = SVTY(x, k);
+        if (svScopeBodyEnd(x, k, &end)) { k = end; continue; }
+        if ((g = svFunctionWithParams(x, k)) != NULL && g->bodyStartTok > k) { k = g->bodyStartTok - 1; continue; }
+        if (t == TT_LParen) {
+            int close = svMatchForward(x, k, TT_LParen, TT_RParen);
+            if (close > k && close + 1 < x->ntok && SVTY(x, close + 1) == TT_Arrow) { k = close; continue; }   /* (the parameters of an expression lambda) */
+        }
+        if (t != TT_Identifier || !svLex(x, k, name)) continue;
+        if (k + 1 < x->ntok && (SVTY(x, k + 1) == TT_LParen || SVTY(x, k + 1) == TT_Lt)) continue;   /* (a function) */
+        if (svDeclaresLocal(x, k)) return k;
+    }
+    return -1;
+}
+
 /* the written type of a declaration token (a local `T x`, a parameter `T x`); NULL: none (`var`, `x =>`) */
 static const char* svWrittenTypeBefore(SvIndex* x, int k) {
     FcCtx* t = x->lang->tmp;
@@ -84248,12 +84287,16 @@ static SvResolved* svLocalTarget(SvIndex* x, int decl, int kind, int use) {
     bool found = false;
     r->localTok = decl;
     r->localKind = kind;
-    if (!type) {
+    if (!type && kind != SV_LOCAL_GLOBAL) {
         SvType inferred = svFindLocal(x, name, svTokenOffset(x, use), 0, &found);
         type = found ? svTypeText(t, inferred) : NULL;
     }
-    r->text = fcFmt(t, "(%s) %s : %s", kind == SV_LOCAL_VARIABLE ? "local variable" : kind == SV_LOCAL_PARAMETER ? "parameter" : "lambda parameter", name,
-                    type ? type : kind == SV_LOCAL_VARIABLE ? "var" : "any");
+    if (!type && kind == SV_LOCAL_GLOBAL) {
+        SvType inferred = svScanDeclarations(x, name, 0, INT32_MAX, svTokenOffset(x, use), 0, x->usings, &found, svUnknown, false, true);
+        type = found ? svTypeText(t, inferred) : NULL;
+    }
+    r->text = fcFmt(t, "(%s) %s : %s", kind == SV_LOCAL_VARIABLE ? "local variable" : kind == SV_LOCAL_PARAMETER ? "parameter" : kind == SV_LOCAL_GLOBAL ? "global variable" : "lambda parameter", name,
+                    type ? type : kind == SV_LOCAL_VARIABLE || kind == SV_LOCAL_GLOBAL ? "var" : "any");
     r->doc = NULL;
     return r;
 }
@@ -84332,6 +84375,11 @@ static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
     if (key && fcDictHas(&x->enumDeclLines, key)) return svEnumTarget(x, key);
     key = svEnclosingClassAt(x, offset);
     if (key) { SvMember* m = svNavFindMember(x, key, identifier); if (m) return svMemberTarget(t, m); }
+    {
+        int tok = svFindTokenIndex(x, idStart), decl;
+        if (tok >= 0 && !(tok > 0 && (SVTY(x, tok - 1) == TT_Dot || SVTY(x, tok - 1) == TT_New)) && (decl = svGlobalDecl(x, identifier)) >= 0)
+            return svLocalTarget(x, decl, SV_LOCAL_GLOBAL, tok);
+    }
     return NULL;
 }
 
@@ -84475,7 +84523,7 @@ static void svTargetJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
 static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
     FcCtx* t = S->lang.tmp;
     const char* doc = svResolvedDoc(t, r);
-    const char* kind = r->localKind == SV_LOCAL_VARIABLE ? "local" : r->localKind == SV_LOCAL_PARAMETER ? "parameter" : r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
+    const char* kind = r->localKind == SV_LOCAL_VARIABLE ? "local" : r->localKind == SV_LOCAL_PARAMETER ? "parameter" : r->localKind == SV_LOCAL_GLOBAL ? "global" : r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
         : r->cls ? (r->cls->isInterface ? "interface" : "class") : r->include ? "include" : "enum";
     fcBufStr(b, "{\"header\":");
     svJsonEsc(b, svHeader(t, r));
@@ -84671,25 +84719,160 @@ static SvIndex* svProjectFileIndex(SvServer* S, SvProject* p, int at) {
     return svBuild(&S->lang, me->p, me->len, NULL, files, n);
 }
 
+/* the index of the file `at` of the library `lib` of a project as if it were a document of the library: the other files of the library around it,
+ * then the files of the other libraries its files import */
+static SvIndex* svLibraryFileIndex(SvServer* S, SvProject* p, SvPLib* lib, int at) {
+    FcCtx* t = S->lang.tmp;
+    SvText* me = svOverlay(S, &lib->files[at]);
+    FcList* imports = fcListNew(t);
+    SvFile* files;
+    int cap = lib->nfiles + 1, n = 0, i, k;
+    for (i = 0; i < p->nlibs; i++) cap += p->libs[i].nfiles;
+    files = (SvFile*)fcAlloc(t, sizeof(SvFile) * (size_t)cap);
+    svTextImports(me, t, imports);
+    for (i = 0; i < lib->nfiles; i++) {
+        SvText* o;
+        if (i == at) continue;
+        o = svOverlay(S, &lib->files[i]);
+        files[n].path = fcStr(t, lib->files[i].path); files[n].text = o->p; files[n].len = o->len;
+        n++;
+        svTextImports(o, t, imports);
+    }
+    for (i = 0; i < p->nlibs; i++) {
+        bool imported = false;
+        if (&p->libs[i] == lib) continue;
+        for (k = 0; k < imports->count; k++) if (svEqIC((const char*)imports->items[k], p->libs[i].import)) imported = true;
+        if (!imported) continue;
+        for (k = 0; k < p->libs[i].nfiles; k++) {
+            SvText* o = svOverlay(S, &p->libs[i].files[k]);
+            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].text = o->p; files[n].len = o->len;
+            n++;
+        }
+    }
+    return svBuild(&S->lang, me->p, me->len, NULL, files, n);
+}
+
+/* the library of the project `p` one of whose files is `path`; NULL: none */
+static SvPLib* svLibraryOfFile(SvProject* p, const char* path) {
+    int i, k;
+    if (!p || !path) return NULL;
+    for (i = 0; i < p->nlibs; i++)
+        for (k = 0; k < p->libs[i].nfiles; k++) if (svSamePath(p->libs[i].files[k].path, path)) return &p->libs[i];
+    return NULL;
+}
+
+/* whether `path` is one of the files of the project `p` itself */
+static bool svProjectHasFile(SvProject* p, const char* path) {
+    int i;
+    if (!p || !path) return false;
+    for (i = 0; i < p->nfiles; i++) if (svSamePath(p->files[i].path, path)) return true;
+    return false;
+}
+
 /* the places of `target` (the declaration under the offset of the document) in the document and in the other files of its project: a JSON array;
- * *count their number */
-static void svProjectReferences(SvServer* S, SvDoc* d, SvIndex* x, const SvResolved* target, const char* name, FcBuf* b, int* count) {
+ * *count their number. With `libraries` (rename, refused before when a declaration is outside the solution): also the files of the libraries that
+ * are projects of the solution (`inSolution` of a library of the `project` message) and the files of the other projects the client sent that use
+ * one of them - a declaration of such a library is renamed everywhere in the solution the server knows. */
+static void svProjectReferencesIn(SvServer* S, SvDoc* d, SvIndex* x, const SvResolved* target, const char* name, FcBuf* b, int* count, bool libraries) {
     SvProject* p = svFindProject(S, d->project);
-    int i, n = 0;
+    FcCtx* t = S->lang.tmp;
+    FcDict seen;
+    int i, k, q, n = 0;
     fcBufChar(b, '[');
+    fcDictInit(t, &seen, FC_KEY_STR);
     if (target && name && !target->include && (!target->text || target->localTok >= 0)) {
         n = svEmitOccurrences(x, d->path, name, target, d->path, b, n);
-        if (p && target->localTok < 0)
+        fcSetAdd(&seen, svCanonicalKey(t, d->path));
+        if (p && target->localTok < 0) {
             for (i = 0; i < p->nfiles; i++) {
                 SvIndex* other;
-                if (svSamePath(p->files[i].path, d->path) || !svTextHasName(svOverlay(S, &p->files[i]), name)) continue;
+                if (!fcSetAdd(&seen, svCanonicalKey(t, p->files[i].path)) || !svTextHasName(svOverlay(S, &p->files[i]), name)) continue;
                 other = svProjectFileIndex(S, p, i);
                 n = svEmitOccurrences(other, p->files[i].path, name, target, d->path, b, n);
                 svIndexFree(&S->lang, other);
             }
+            if (libraries) {
+                for (k = 0; k < p->nlibs; k++) {
+                    SvPLib* lib = &p->libs[k];
+                    if (!lib->inSolution) continue;
+                    for (i = 0; i < lib->nfiles; i++) {
+                        SvIndex* other;
+                        if (!fcSetAdd(&seen, svCanonicalKey(t, lib->files[i].path)) || !svTextHasName(svOverlay(S, &lib->files[i]), name)) continue;
+                        other = svLibraryFileIndex(S, p, lib, i);
+                        n = svEmitOccurrences(other, lib->files[i].path, name, target, d->path, b, n);
+                        svIndexFree(&S->lang, other);
+                    }
+                }
+                /* the other projects of the solution that use a library of it that this project has (or this project, a library) */
+                for (q = 0; q < S->nprojects; q++) {
+                    SvProject* o = S->projects[q];
+                    bool uses = false;
+                    if (o == p) continue;
+                    for (k = 0; k < o->nlibs && !uses; k++) {
+                        if (p->ownImport && p->projectFile && o->libs[k].projectFile && svSamePath(o->libs[k].projectFile, p->projectFile)) uses = true;
+                        for (i = 0; i < p->nlibs && !uses; i++)
+                            if (p->libs[i].inSolution && p->libs[i].projectFile && o->libs[k].projectFile && svSamePath(p->libs[i].projectFile, o->libs[k].projectFile)) uses = true;
+                    }
+                    if (!uses) continue;
+                    for (i = 0; i < o->nfiles; i++) {
+                        SvIndex* other;
+                        if (!fcSetAdd(&seen, svCanonicalKey(t, o->files[i].path)) || !svTextHasName(svOverlay(S, &o->files[i]), name)) continue;
+                        other = svProjectFileIndex(S, o, i);
+                        n = svEmitOccurrences(other, o->files[i].path, name, target, d->path, b, n);
+                        svIndexFree(&S->lang, other);
+                    }
+                }
+            }
+        }
     }
     fcBufChar(b, ']');
     if (count) *count = n;
+}
+static void svProjectReferences(SvServer* S, SvDoc* d, SvIndex* x, const SvResolved* target, const char* name, FcBuf* b, int* count) {
+    svProjectReferencesIn(S, d, x, target, name, b, count, false);
+}
+
+/* where a class of the index is declared, for a refusal: NULL inside the solution (the document, a file of the project, a library of the
+ * solution, an #include), else a text for the message: "the package 'x'" / "the library 'y', which is not a project of the solution" */
+static const char* svOutsideSolution(SvServer* S, SvProject* p, const char* prelude, const char* file) {
+    FcCtx* t = S->lang.tmp;
+    SvPLib* lib;
+    if (prelude) return strcmp(prelude, "standard") == 0 ? "the standard library" : fcFmt(t, "the package '%s'", prelude);
+    if (!file || svProjectHasFile(p, file)) return NULL;
+    lib = svLibraryOfFile(p, file);
+    if (lib && !lib->inSolution) return fcFmt(t, "the library '%s', which is not a project of the solution", lib->name ? lib->name : lib->import);
+    return NULL;
+}
+
+/* why the declaration `target` (named `name`) cannot be renamed (refused: it is declared outside the solution, or a method or property that it
+ * overrides or implements is); NULL: it can */
+static const char* svRenameRefusal(SvServer* S, SvDoc* d, SvIndex* x, SvResolved* target, const char* name) {
+    FcCtx* t = S->lang.tmp;
+    SvProject* p = svFindProject(S, d->project);
+    const char* where;
+    if (target->localTok >= 0 || target->include) return NULL;
+    where = svOutsideSolution(S, p, target->prelude, target->file);
+    if (where) return fcFmt(t, "'%s' is declared in %s - only names declared in the solution can be renamed", name, where);
+    if (target->member && (target->member->kind == SM_METHOD || target->member->kind == SM_PROPERTY)) {
+        bool inPrelude;
+        FcDict* family = svMemberFamily(x, target->member, &inPrelude);
+        int pass;
+        /* named: an interface it implements, else a class it overrides, else any other of its family */
+        for (pass = 0; pass < 3; pass++)
+            FC_DICT_EACH(family, e) {
+                SvClass* k = svClassGet(x, (const char*)e->key);
+                const char* how;
+                if (!k || strcmp(k->name, target->member->owner) == 0) continue;
+                if (pass == 0 && !k->isInterface) continue;
+                if (pass == 1 && !svDerivesFrom(x, target->member->owner, k->name)) continue;
+                where = svOutsideSolution(S, p, k->preludeName, k->source ? k->source->filePath : NULL);
+                if (!where) continue;
+                how = pass == 0 ? "implements" : pass == 1 ? "overrides" : "belongs with (an override or implementation of the same member)";
+                return fcFmt(t, "'%s' %s '%s.%s', which is declared in %s - renaming it would break that; only names declared in the solution can be renamed",
+                             name, how, k->name, name, where);
+            }
+    }
+    return NULL;
 }
 
 /* a name a declaration can get: a letter or `_`, then letters, digits, `_` - not a keyword */
@@ -84707,14 +84890,26 @@ static void svRename(SvServer* S, SvDoc* d, SvIndex* x, int offset, const char* 
     int idStart, n = 0;
     const char* name = svReadIdentifierAt(x, offset, &idStart);
     FcBuf places = {0};
+    const char* refusal;
     svWithFamily(x, target, hierarchy);
-    if (!target || !name || target->include || (target->text && target->localTok < 0) || target->prelude || target->line <= 0 || (target->cls && target->cls->isGenerated)
-        || target->familyInPrelude) {
+    if (!target || !name || target->include || (target->text && target->localTok < 0) || (!target->prelude && target->line <= 0) || (target->cls && target->cls->isGenerated)) {
         fcBufStr(b, "null");
         return;
     }
+    if ((refusal = svRenameRefusal(S, d, x, target, name)) != NULL) {
+        fcBufStr(b, "{\"name\":");
+        svJsonEsc(b, name);
+        fcBufStr(b, ",\"newName\":");
+        svJsonEsc(b, newName);
+        fcBufChar(b, ',');
+        svTargetJson(S, d, target, b);
+        fcBufStr(b, ",\"count\":0,\"edits\":[],\"refused\":");
+        svJsonEsc(b, refusal);
+        fcBufChar(b, '}');
+        return;
+    }
     fcBufStr(&places, "");
-    svProjectReferences(S, d, x, target, name, &places, &n);
+    svProjectReferencesIn(S, d, x, target, name, &places, &n, true);
     fcBufStr(b, "{\"name\":");
     svJsonEsc(b, name);
     fcBufStr(b, ",\"newName\":");

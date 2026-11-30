@@ -340,6 +340,7 @@
     "nothing": "Il n'y a pas de nom au curseur.",
     "badName": "Un nom commence par une lettre ou _ et contient des lettres, des chiffres et _.",
     "cannot": "{name} ne peut pas être renommé ici (un nom de la bibliothèque standard, une variable locale, rien de déclaré).",
+    "refused": "{name} ne peut pas être renommé : {reason}",
     "failed": "Le renommage a échoué : {reason}",
     "confirm": "Renommer {name} en {newName} : {n} endroit(s) dans {files} fichier(s) ?",
     "disk": "Ces fichiers ne sont pas ouverts et sont écrasés sur le disque : {files}",

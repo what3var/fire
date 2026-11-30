@@ -403,6 +403,7 @@
     "nothing": "Am Cursor steht kein Name.",
     "badName": "Ein Name beginnt mit einem Buchstaben oder _ und hat Buchstaben, Ziffern und _.",
     "cannot": "{name} lässt sich hier nicht umbenennen (ein Name der Standardbibliothek, eine lokale Variable, nichts deklariert).",
+    "refused": "{name} lässt sich nicht umbenennen: {reason}",
     "failed": "Das Umbenennen hat nicht geklappt: {reason}",
     "confirm": "{name} in {newName} umbenennen: {n} Stelle(n) in {files} Datei(en)?",
     "disk": "Diese Dateien sind nicht offen und werden auf der Platte überschrieben: {files}",

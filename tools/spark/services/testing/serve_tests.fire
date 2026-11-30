@@ -191,6 +191,42 @@ class ServeTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "rename across libraries: a library of the solution is renamed along; a name of a library outside the solution and an override of one are refused with the reason"]
+    undefined RenameAcrossLibraries() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-renamelib-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        var main = IO.Path.Combine(dir, "main.fire")
+        var core = IO.Path.Combine(dir, "core.fire")
+        var ext = IO.Path.Combine(dir, "ext.fire")
+        var text = "#import \"core\"\n#import \"ext\"\nprint(new Shape().Area())\nprint(new Tool().Run())\nclass Mine : Tool {\n    public override int Run() { return 2 }\n}\n"
+        IO.File.WriteAllText(main, text)
+        IO.File.WriteAllText(core, "class Shape {\n    public float Area() { return 1.0 }\n}\n")
+        IO.File.WriteAllText(ext, "class Tool {\n    public int Run() { return 1 }\n}\n")
+        var s = ServeTests.Started()
+        Testing.Assert.IsTrue(s.Has("renameRefusal"))
+        var w = new Spark.Services.JsonWriter()
+        w.BeginObject().Name("key").String("k").Name("files").Strings([main])
+        w.Name("libraries").BeginArray()
+        w.BeginObject().Name("names").Strings(["core"]).Name("import").String("core").Name("name").String("core").Name("files").Strings([core]).Name("inSolution").Bool(true).EndObject()
+        w.BeginObject().Name("names").Strings(["ext"]).Name("import").String("ext").Name("name").String("ext").Name("files").Strings([ext]).EndObject()
+        w.EndArray().EndObject()
+        s.Project("k", w.ToString())
+        s.Open(main, text, undefined, "k")
+        Spark.Services.RenamePlan along = s.Answer(s.Rename(main, text.IndexOf("Area") + 1, "Size"))
+        Testing.Assert.IsTrue(along.Found)
+        Testing.Assert.AreEqual("", along.Refused)
+        Testing.Assert.AreEqual(2, along.Edits.Count)
+        Testing.Assert.AreEqual(2, along.Files().Count)
+        Spark.Services.RenamePlan outside = s.Answer(s.Rename(main, text.IndexOf("Run") + 1, "Go"))
+        Testing.Assert.IsTrue(outside.Found)
+        Testing.Assert.AreEqual(0, outside.Edits.Count)
+        Testing.Assert.IsTrue(outside.Refused.Contains("the library 'ext', which is not a project of the solution"), outside.Refused)
+        Spark.Services.RenamePlan over = s.Answer(s.Rename(main, text.IndexOf("Run() {") + 1, "Go"))
+        Testing.Assert.IsTrue(over.Refused.Contains("overrides 'Tool.Run'"), over.Refused)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "a server that is killed is started again and gets the open documents"]
     undefined Restart() {
         if (Environment.Platform == "windows") { return }

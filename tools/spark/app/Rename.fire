@@ -37,6 +37,7 @@ namespace SparkApp {
         // how many renames were done (the tests)
         defined int done = 0
         string lastProblem = ""
+        string lastRefusal = ""
 
         construct(Workbench bench) {
             this.bench = bench
@@ -72,17 +73,26 @@ namespace SparkApp {
         // The new name came (the InputDialog): serve is asked.
         undefined To(string newName) {
             if (this.doc == undefined || newName == this.oldName) { return }
-            this.bench.fireLanguage.Rename(this.doc, this.offset, newName, func (bool found, string name, string next, List places, string problem) on this => { this.Planned(found, name, next, places, problem) })
+            this.bench.fireLanguage.Rename(this.doc, this.offset, newName, func (bool found, string name, string next, List places, string problem, string refused) on this => { this.Planned(found, name, next, places, problem, refused) })
         }
 
-        // serve's plan: the question with what will change.
-        undefined Planned(bool found, string name, string next, List places, string problem) {
+        // serve's plan: the question with what will change. Refused (a name declared outside the solution, an override or implementation of
+        // one): the reason serve gives, in the status bar.
+        undefined Planned(bool found, string name, string next, List places, string problem, string refused) {
             this.edits.Clear()
             this.writable.Clear()
             this.stale.Clear()
             this.lastProblem = problem
+            this.lastRefusal = refused
             if (problem != "") {
                 this.bench.Status(I18n.Format("spark", "rename.failed", "reason", problem))
+                return
+            }
+            if (refused != "") {
+                var why = new Dictionary<string, any>()
+                why["name"] = name == "" ? this.oldName : name
+                why["reason"] = refused
+                this.bench.Status(I18n.Format("spark", "rename.refused", why))
                 return
             }
             if (!found || places.Count == 0) {

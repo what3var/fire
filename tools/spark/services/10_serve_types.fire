@@ -246,9 +246,11 @@ namespace Spark.Services {
         }
     }
 
-    /// <summary>The answer of `rename`: the declaration and every place to change (Found false: nothing that can be renamed there).</summary>
+    /// <summary>The answer of `rename`: the declaration and every place to change (Found false: nothing that can be renamed there; Refused not "":
+    /// serve refuses it - a name declared outside the solution, or one that overrides or implements one of those - and says why).</summary>
     class RenamePlan : ServeAnswer {
         bool Found = false
+        string Refused = ""
         string Name = ""
         string NewName = ""
         string Path = undefined
@@ -259,6 +261,7 @@ namespace Spark.Services {
         undefined Read(any r) {
             if (!J.IsObject(r)) { return }
             this.Found = true
+            this.Refused = J.Str(r, "refused", "")
             this.Name = J.Str(r, "name", "")
             this.NewName = J.Str(r, "newName", "")
             this.Path = J.Str(r, "path")

@@ -788,10 +788,23 @@ bis unter 100 MB: [NATIVE_BACKEND.md](spec/NATIVE_BACKEND.md), "Speicher von for
   `markup-ctrlclick`), `forge conformance spark` 2, `forge conformance types --engine all` 295.
 
 **Was F-M1 noch fehlt:** die Einstellungsseiten kommen erst mit dem Laden der Erweiterungen (F3) aus Plugins - bis dahin registriert der Rahmen sie
-selbst; CPU und Speicher unter Windows und macOS sind auf diesen Systemen noch nicht gelaufen (siehe oben); Namen im Code außerhalb jeder
-Funktion (die Globalen eines Skripts, auch ihre `foreach`-Variablen) sind keine lokalen - serve löst sie wie bisher nicht auf; eine
-Bibliothek, deren Interface ein Projekt implementiert, wird beim Umbenennen nicht mitgeändert (serve schreibt nur in die Dateien des Projekts). Der
-native Build von spark geht seit dem 30.11.2026 (siehe oben); offen ist dort nur der Speicher von forge-c unter 100 MB (`docs/spec/NATIVE_BACKEND.md`).
+selbst; CPU und Speicher unter Windows und macOS sind auf diesen Systemen noch nicht gelaufen (siehe oben). Die Globalen eines Skripts und das
+Umbenennen über Bibliotheken hinweg kamen mit Spur 10 (unten). Der native Build von spark geht seit dem 30.11.2026 (siehe oben); offen ist dort nur
+der Speicher von forge-c unter 100 MB (`docs/spec/NATIVE_BACKEND.md`).
+
+#### Stand F1, Spur 10: Globale, Umbenennen über Bibliotheken (30.11.2026)
+
+* **Globale eines Skripts** in serve (additiv, Fähigkeit `globals`, [FORGE_SERVE.md](spec/FORGE_SERVE.md) "Globale Namen",
+  `tests/ide/serve-globals`): ein Name, der im Code außerhalb jeder Funktion und Klasse erklärt wird (auch eine `foreach`-Variable), ist eine
+  Globale - keine lokale: sie gilt im Code außerhalb der Funktionen und in den Funktionen des Skripts (nach lokalen Namen und den Mitgliedern
+  der Klasse). `definition`, `references`, `hover` (`global`), `rename` und damit die Hervorhebung in spark.
+* **Umbenennen über Bibliotheken** (Fähigkeit `renameRefusal`, `tests/ide/serve-rename-libraries`): eine Bibliothek, die ein Projekt der
+  eigenen Solution ist (`inSolution` an den `libraries` von `forge plan --json` und der Nachricht `project`), wird mit umbenannt - ihre Dateien, die
+  Überschreibungen und Implementierungen (`hierarchy`) und die anderen Projekte, die sie verwenden. Was außerhalb der Solution erklärt ist
+  (Packages, die Standardbibliothek, Bibliotheken, die keine Projekte der Solution sind), wird nicht umbenannt: `rename` gibt `refused` mit dem
+  Grund, auch für eine Methode, die eine solche überschreibt oder ein Interface von dort implementiert (das Umbenennen würde sie brechen).
+  spark zeigt den Grund in der Statusleiste (`rename.refused`; Tests: `tools/spark/app/testing/f1b_tests.fire`,
+  `tools/spark/services/testing/serve_tests.fire`).
 
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 
