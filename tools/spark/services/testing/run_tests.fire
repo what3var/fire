@@ -113,7 +113,8 @@ class RunTests {
         var file = RunTests.Write(dir, "native.fire", "print(\"native \" + (6 * 7))\n")
         var b = new Spark.Services.BuildClient()
         var got = new Got()
-        b.OnEvent = func (Spark.Services.ForgeEvent e) on got => { log.Add(e.Type) }
+        // "background" (waiting for another program that installs packages) may come first when something else installs at the same time
+        b.OnEvent = func (Spark.Services.ForgeEvent e) on got => { if (e.Type != "background") { log.Add(e.Type) } }
         Testing.Assert.IsTrue(b.Start("build", [file, "--engine", "native", "-o", IO.Path.Combine(dir, "native-program")]))
         Testing.Assert.IsTrue(b.Wait(300000))
         var r = b.Result
