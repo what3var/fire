@@ -1,0 +1,263 @@
+// ServeClient and BackgroundCheck against a fake server (testing/fake/fake_serve.fire.txt, compiled once by forge and run by fire): crashes with exit
+// code 70, restarts, cancel, timeouts, the order of the answers, resync, lines that are no JSON - and the debounce with a fake clock.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class FakeServe {
+    static string compiled = undefined
+    static int made = 0
+
+    // the source of the fake: found from the current folder upwards (forge test runs in the repository or below it)
+    static string Source() {
+        var dir = IO.Path.GetFullPath(".")
+        while (dir != undefined && dir != "") {
+            var candidate = IO.Path.Combine(dir, "tools/spark/services/testing/fake/fake_serve.fire.txt")
+            if (IO.File.Exists(candidate)) { return candidate }
+            var candidate2 = IO.Path.Combine(dir, "testing/fake/fake_serve.fire.txt")
+            if (IO.File.Exists(candidate2)) { return candidate2 }
+            var up = IO.Path.GetDirectoryName(dir)
+            if (up == dir) { break }
+            dir = up
+        }
+        Testing.Assert.Fail("fake_serve.fire.txt not found from " + IO.Path.GetFullPath("."))
+        return undefined
+    }
+
+    static string Folder() {
+        FakeServe.made = FakeServe.made + 1
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-fake-" + Spark.Services.Clock.Ticks() + "-" + FakeServe.made)
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    static string Program() {
+        if (FakeServe.compiled != undefined) { return FakeServe.compiled }
+        var out = IO.Path.Combine(FakeServe.Folder(), "fake_serve.fbc")
+        var r = Process.Run(Spark.Services.Tools.Forge(), ["bytecode", FakeServe.Source(), "-o", out])
+        Testing.Assert.AreEqual(0, r.ExitCode, r.Output + r.Error)
+        FakeServe.compiled = out
+        return out
+    }
+
+    // a client of the fake with these rules (lines); its log of what the client sent is <dir>/log.txt
+    static Spark.Services.ServeClient Client(string dir, string rules) {
+        var file = IO.Path.Combine(dir, "rules.txt")
+        IO.File.WriteAllText(file, rules)
+        var s = new Spark.Services.ServeClient()
+        s.Command = Spark.Services.Tools.Vm()
+        s.CommandArguments.Add("run")
+        s.CommandArguments.Add(FakeServe.Program())
+        s.CommandArguments.Add("--")
+        s.CommandArguments.Add(file)
+        s.CommandArguments.Add(IO.Path.Combine(dir, "log.txt"))
+        return s
+    }
+
+    static string Log(string dir) {
+        var file = IO.Path.Combine(dir, "log.txt")
+        if (!IO.File.Exists(file)) { return "" }
+        return IO.File.ReadAllText(file)
+    }
+
+    static int Count(string text, string part) {
+        var n = 0
+        var at = text.IndexOf(part)
+        while (at >= 0) {
+            n = n + 1
+            at = text.IndexOf(part, at + part.Length)
+        }
+        return n
+    }
+
+    // pumps until the client has no request waiting (at most 10 s)
+    static undefined Settle(Spark.Services.ServeClient s) {
+        var end = Spark.Services.Clock.Ticks() + 10000
+        while (s.PendingCount > 0 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(1) } }
+    }
+}
+
+class FakeServeTests {
+    [Test "exit code 70: the waiting requests get 'ended', the server comes again with the open documents"]
+    undefined Crash() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "crash-once completion 70 " + IO.Path.Combine(dir, "crashed") + "\nreply hover {\"header\":\"class Z\",\"kind\":\"class\",\"doc\":null,\"path\":\"/z.fire\",\"line\":4}\n")
+        var got = new Got()
+        s.OnEnded = func (int code, string why) on got => { log.Add(code + " " + why) }
+        s.OnReady = func (int n) on got => { count = n }
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        Testing.Assert.AreEqual("fake", s.ServerName)
+        s.Open("/a.fire", "one")
+        s.Change("/a.fire", "one two")
+        s.Completion("/a.fire", 3, func (Spark.Services.CompletionList c) on got => { log.Add("completion " + c.ErrorCode) })
+        var end = Spark.Services.Clock.Ticks() + 20000
+        while (got.count < 2 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(1) } }
+        Testing.Assert.AreEqual(2, got.count, s.LastError)
+        Testing.Assert.AreEqual("completion ended", got.log[0])
+        Testing.Assert.AreEqual("70 fatal: completion - the server ends", got.log[1])
+        Spark.Services.SymbolInfo h = s.Answer(s.Hover("/a.fire", 0))
+        Testing.Assert.AreEqual("class Z", h.Header)
+        var log = FakeServe.Log(dir)
+        // the second server got the document with its text and version as they were
+        Testing.Assert.AreEqual(2, FakeServe.Count(log, "\"method\":\"initialize\""))
+        Testing.Assert.IsTrue(log.Contains("{\"method\":\"open\",\"params\":{\"path\":\"/a.fire\",\"version\":2,\"text\":\"one two\"}}"), log)
+        s.Shutdown()
+    }
+
+    [Test "a server that always dies is not started again without end"]
+    undefined GiveUp() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "crash hover 70\n")
+        s.MaxRestarts = 2
+        var got = new Got()
+        s.OnEnded = func (int code, string why) on got => { count = count + 1 }
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var i = 0
+        while (i < 5) {
+            s.Answer(s.Hover("/x", 0), 10000)
+            var end = Spark.Services.Clock.Ticks() + 10000
+            while (!s.IsReady && s.IsRunning && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(1) } }
+            i = i + 1
+        }
+        Testing.Assert.AreEqual(3, got.count)
+        Testing.Assert.IsFalse(s.IsRunning)
+        Testing.Assert.IsTrue(s.LastError.Contains("not started again"), s.LastError)
+        Spark.Services.ServeAnswer late = s.Answer(s.Hover("/x", 0))
+        Testing.Assert.AreEqual("ended", late.ErrorCode)
+    }
+
+    [Test "cancel and timeout"]
+    undefined Cancel() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "silent completion\nsilent hover\n")
+        s.RequestTimeout = 300
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        s.Open("/c.fire", "c")
+        var got = new Got()
+        var id = s.Completion("/c.fire", 0, func (Spark.Services.CompletionList c) on got => { log.Add("completion " + c.ErrorCode) })
+        s.Cancel(id)
+        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { log.Add("hover " + h.ErrorCode) })
+        FakeServe.Settle(s)
+        Testing.Assert.AreEqual("completion cancelled|hover timeout", "|".Join(got.log))
+        // (a round trip: the fake has read the cancel of the timeout)
+        Testing.Assert.IsTrue(s.Request("ping", undefined).Ok)
+        var log = FakeServe.Log(dir)
+        Testing.Assert.IsTrue(log.Contains("{\"method\":\"cancel\",\"params\":{\"id\":" + id + "}}"), log)
+        Testing.Assert.AreEqual(2, FakeServe.Count(log, "\"method\":\"cancel\""), "the timeout cancels on the server too")
+        s.Shutdown()
+    }
+
+    [Test "a slow answer comes after a later one; each handler gets its own"]
+    undefined Order() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "delay checkProject\nreply checkProject {\"project\":\"P\",\"errors\":[\"no files\"],\"files\":[],\"ms\":5}\nreply hover {\"header\":\"h\",\"kind\":\"class\",\"line\":1}\ngarbage hover\n")
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var got = new Got()
+        s.CheckProject("/p.fireproj", func (Spark.Services.ProjectCheck p) on got => { log.Add("check " + p.Project + " " + p.Errors[0]) })
+        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { log.Add("hover " + h.Header) })
+        FakeServe.Settle(s)
+        Testing.Assert.AreEqual("hover h|check P no files", "|".Join(got.log))
+        s.Shutdown()
+    }
+
+    [Test "resync: the client sends the whole text again"]
+    undefined Resync() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "push-once change {\"method\":\"resync\",\"params\":{\"path\":\"$path$\"}}\n")
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        s.Open("/r.fire", "abc")
+        s.Change("/r.fire", "abXc")
+        Testing.Assert.AreEqual(2, s.VersionOf("/r.fire"))
+        // (the resync comes after the change; a request behind it makes sure it was read)
+        s.Answer(s.Hover("/r.fire", 0))
+        s.Answer(s.Hover("/r.fire", 0))
+        Testing.Assert.AreEqual(3, s.VersionOf("/r.fire"))
+        var log = FakeServe.Log(dir)
+        Testing.Assert.IsTrue(log.Contains("\"edits\":[{\"offset\":2,\"removed\":0,\"text\":\"X\"}]"), log)
+        Testing.Assert.IsTrue(log.Contains("{\"path\":\"/r.fire\",\"version\":3,\"text\":\"abXc\"}"), log)
+        s.Shutdown()
+    }
+
+    [Test "pushed diagnostics of a closed document are not delivered"]
+    undefined PushedVersions() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "push open {\"method\":\"diagnostics\",\"params\":{\"path\":\"$path$\",\"version\":$version$,\"stale\":false,\"ms\":1,\"items\":[{\"line\":1,\"column\":2,\"severity\":\"error\",\"code\":\"E1\",\"message\":\"m\",\"file\":null}]}}\npush close {\"method\":\"diagnostics\",\"params\":{\"path\":\"/gone.fire\",\"version\":1,\"items\":[]}}\n")
+        var got = new Got()
+        s.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on got => { log.Add(d.Path + " " + d.Version + " " + d.Items[0].ToString()) }
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        s.Open("/d.fire", "x")
+        s.Open("/gone.fire", "y")
+        s.Close("/gone.fire")
+        s.Answer(s.Hover("/d.fire", 0))
+        Testing.Assert.AreEqual("/d.fire 1 1:2: error E1: m", "|".Join(got.log))
+        s.Shutdown()
+    }
+
+    [Test "the background check waits for the pause, the newest change wins, an outdated analysis is cancelled"]
+    undefined Debounce() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "reply diagnose {\"version\":3,\"items\":[]}\n")
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var clock = new Spark.Services.FakeClock()
+        var check = new Spark.Services.BackgroundCheck(s)
+        check.Time = clock
+        check.Delay = 300
+        var got = new Got()
+        check.OnResult = func (Spark.Services.DocumentDiagnostics d) on got => { log.Add(d.Path + " " + d.Stale) }
+        check.Type("/t.fire", "a")
+        clock.Advance(100)
+        check.Pump()
+        check.Type("/t.fire", "ab")
+        clock.Advance(100)
+        check.Pump()
+        check.Type("/t.fire", "abc")
+        clock.Advance(299)
+        Testing.Assert.IsFalse(check.Pump(), "not yet: 299 ms after the last change")
+        Testing.Assert.AreEqual(0, check.Analyses)
+        clock.Advance(1)
+        Testing.Assert.IsTrue(check.Pump())
+        Testing.Assert.AreEqual(1, check.Analyses)
+        FakeServe.Settle(s)
+        Testing.Assert.AreEqual("/t.fire False", "|".Join(got.log))
+        Testing.Assert.IsFalse(check.IsBusy)
+        var log = FakeServe.Log(dir)
+        Testing.Assert.AreEqual(1, FakeServe.Count(log, "\"method\":\"diagnose\""))
+        s.Shutdown()
+    }
+
+    [Test "a change while the analysis runs: it is cancelled and the next one comes after the pause"]
+    undefined Outdated() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "silent diagnose\nreply checkProject {\"project\":\"P\",\"errors\":[],\"files\":[],\"ms\":1}\ndelay checkProject\n")
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var clock = new Spark.Services.FakeClock()
+        var check = new Spark.Services.BackgroundCheck(s)
+        check.Time = clock
+        check.ProjectFile = "/p/P.fireproj"
+        check.ProjectDelay = 1000
+        var got = new Got()
+        check.OnResult = func (Spark.Services.DocumentDiagnostics d) on got => { log.Add("doc") }
+        check.OnProject = func (Spark.Services.ProjectCheck p) on got => { log.Add("project " + p.Project) }
+        check.Type("/o.fire", "a")
+        clock.Advance(300)
+        check.Pump()
+        Testing.Assert.AreEqual(1, check.Analyses)
+        check.Type("/o.fire", "ab")
+        Testing.Assert.AreEqual(1, check.Cancels)
+        FakeServe.Settle(s)
+        Testing.Assert.AreEqual(0, got.log.Count, "the cancelled analysis is not delivered")
+        clock.Advance(300)
+        check.Pump()
+        Testing.Assert.AreEqual(2, check.Analyses)
+        // the project check after its pause
+        clock.Advance(700)
+        check.Pump()
+        check.Forget("/o.fire")
+        s.Answer(s.Hover("/o.fire", 0))
+        FakeServe.Settle(s)
+        var log = FakeServe.Log(dir)
+        Testing.Assert.AreEqual(1, FakeServe.Count(log, "\"method\":\"checkProject\""), log)
+        Testing.Assert.AreEqual("project P", "|".Join(got.log))
+        s.Shutdown()
+    }
+}

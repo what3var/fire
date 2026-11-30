@@ -1,0 +1,185 @@
+// The background check of the editor (ROADMAP_IDE F1 "Hintergrundprüfung", the C# spark's BackgroundCheck/DiagnosticsJob): while the user types, the
+// analysis of a document waits until the typing pauses (the debounce), the newest change wins, an analysis that a newer change made outdated is cancelled
+// on the server when it has not started yet, and a result never overwrites a newer one. The check of the whole project (checkProject, on the server's
+// own thread) runs after a longer pause and is cancelled by the next change.
+namespace Spark.Services {
+    // (the state of one document)
+    class CheckEntry {
+        string Path = ""
+        // when its analysis is due (ms of the clock; 0: nothing scheduled)
+        int Due = 0
+        // the order of the change (the newest first when several are due)
+        int Order = 0
+        // the request on its way (-1: none) and the version it was asked for
+        int InFlight = -1
+        int InFlightVersion = 0
+        // the version whose result was delivered last
+        int Delivered = 0
+        construct() { }
+    }
+
+    /// <summary>Plans the analyses of the open documents of a ServeClient:
+    ///
+    ///     var check = new Spark.Services.BackgroundCheck(serve)
+    ///     check.OnResult = func (Spark.Services.DocumentDiagnostics d) on this => { ShowErrors(d) }   // d.Stale: of an older text
+    ///     ... on every key: serve.Change(path, text); check.Changed(path)   (or check.Type(path, text), which does both)
+    ///     ... Pump() from the loop (or dispatcher.Add(check))
+    ///
+    /// One analysis at a time (the server answers in order anyway): the active document first, then the one changed last. With `ProjectFile` set, the
+    /// whole project is checked `ProjectDelay` ms after the last change (OnProject); a change while that check runs cancels it and plans it again.</summary>
+    class BackgroundCheck : IPumped {
+        /// The pause after the last change before the analysis (ms).
+        int Delay = 300
+        /// The pause before the check of the project (ms); 0: no project check.
+        int ProjectDelay = 1500
+        /// The project (or solution) to check in the background (undefined: none); `ProjectName` a project of a solution.
+        string ProjectFile = undefined
+        string ProjectName = undefined
+        /// The document the user types in: its analysis goes first.
+        string Active = undefined
+        /// The result of an analysis: Stale when the document changed while it ran (the errors of the text of a moment ago - better than none).
+        lambda<DocumentDiagnostics> OnResult
+        /// The result of a project check (only one that was not cancelled).
+        lambda<ProjectCheck> OnProject
+        /// The clock of the debounce (tests: a FakeClock).
+        Clock Time
+
+        private ServeClient serve
+        private Dictionary<string, CheckEntry> entries
+        private int order = 0
+        private int projectDue = 0
+        private int projectInFlight = -1
+        private bool projectAgain = false
+        private int analyses = 0
+        private int cancels = 0
+
+        construct(ServeClient serve) {
+            this.serve = serve
+            this.Time = new Clock()
+            this.entries = new Dictionary<string, CheckEntry>(Owns.Values)
+        }
+
+        /// How many analyses were asked of the server, how many outdated requests were cancelled (the tests, a log).
+        int Analyses { get { return this.analyses } }
+        int Cancels { get { return this.cancels } }
+
+        /// Whether something is scheduled or on its way.
+        bool IsBusy {
+            get {
+                if (this.projectDue > 0 || this.projectInFlight >= 0) { return true }
+                foreach (pair in this.entries) { if (pair.Value.Due > 0 || pair.Value.InFlight >= 0) { return true } }
+                return false
+            }
+        }
+
+        /// The text of a document changed (the client sent it already): its analysis waits for the pause; an outdated one is cancelled.
+        undefined Changed(string path) {
+            if (!this.entries.ContainsKey(path)) {
+                var e = new CheckEntry()
+                e.Path = path
+                this.entries[path] = take e
+            }
+            var entry = this.entries[path]
+            this.order = this.order + 1
+            entry.Order = this.order
+            entry.Due = this.Time.Now() + this.Delay
+            if (entry.InFlight >= 0) {
+                this.serve.Cancel(entry.InFlight)
+                this.cancels = this.cancels + 1
+            }
+            this.ProjectChanged()
+        }
+
+        /// Sends the new text to the server and plans the analysis (ServeClient.Change + Changed); opens the document when it is not open.
+        undefined Type(string path, string text) {
+            if (this.serve.IsOpen(path)) { this.serve.Change(path, text) } else { this.serve.Open(path, text) }
+            this.Changed(path)
+        }
+
+        /// The document was closed: nothing of it is delivered any more.
+        undefined Forget(string path) {
+            if (!this.entries.ContainsKey(path)) { return }
+            var e = this.entries[path]
+            if (e.InFlight >= 0) { this.serve.Forget(e.InFlight) }
+            this.entries.Remove(path)
+        }
+
+        /// Plans the check of the project (after ProjectDelay; a running one is cancelled and comes again).
+        undefined ProjectChanged() {
+            if (this.ProjectFile == undefined || this.ProjectDelay <= 0) { return }
+            this.projectDue = this.Time.Now() + this.ProjectDelay
+            if (this.projectInFlight >= 0) {
+                this.serve.Cancel(this.projectInFlight)
+                this.cancels = this.cancels + 1
+                this.projectAgain = true
+            }
+        }
+
+        /// Starts what is due. true when something was sent.
+        bool Pump() {
+            if (!this.serve.IsRunning) { return false }
+            var now = this.Time.Now()
+            var sent = false
+            if (!this.AnyInFlight()) {
+                var next = this.NextDue(now)
+                if (next != undefined) {
+                    next.Due = 0
+                    next.InFlightVersion = this.serve.VersionOf(next.Path)
+                    if (next.InFlightVersion == undefined) {
+                        this.entries.Remove(next.Path)
+                    } else {
+                        this.analyses = this.analyses + 1
+                        next.InFlight = this.serve.Diagnose(next.Path, func (DocumentDiagnostics d) on this => { Arrived(d) })
+                        sent = true
+                    }
+                }
+            }
+            if (this.projectDue > 0 && now >= this.projectDue && this.projectInFlight < 0) {
+                this.projectDue = 0
+                this.projectAgain = false
+                this.projectInFlight = this.serve.CheckProject(this.ProjectFile, func (ProjectCheck p) on this => { ProjectArrived(p) }, this.ProjectName)
+                sent = true
+            }
+            return sent
+        }
+
+        private bool AnyInFlight() {
+            foreach (pair in this.entries) { if (pair.Value.InFlight >= 0) { return true } }
+            return false
+        }
+
+        // the active document when it is due, else the one changed last
+        private CheckEntry NextDue(int now) {
+            CheckEntry best = undefined
+            foreach (pair in this.entries) {
+                var e = pair.Value
+                if (e.Due > 0 && now >= e.Due) {
+                    if (e.Path == this.Active) { return e }
+                    if (best == undefined || e.Order > best.Order) { best = e }
+                }
+            }
+            return best
+        }
+
+        private undefined Arrived(DocumentDiagnostics d) {
+            if (!this.entries.ContainsKey(d.Path)) { return }
+            var e = this.entries[d.Path]
+            if (e.InFlight != d.Id) { return }
+            e.InFlight = -1
+            if (!d.Ok) { return }
+            if (d.Version <= e.Delivered) { return }
+            e.Delivered = d.Version
+            var current = this.serve.VersionOf(d.Path)
+            d.Stale = current != undefined && d.Version < current
+            if (this.OnResult != undefined) { this.OnResult(d) }
+        }
+
+        private undefined ProjectArrived(ProjectCheck p) {
+            if (p.Id != this.projectInFlight) { return }
+            this.projectInFlight = -1
+            if (!p.Ok) { return }
+            if (this.projectAgain) { return }
+            if (this.OnProject != undefined) { this.OnProject(p) }
+        }
+    }
+}

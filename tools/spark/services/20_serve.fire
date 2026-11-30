@@ -39,6 +39,9 @@ namespace Spark.Services {
         bool Finished = false
         ServeAnswer Answer = undefined
         string Path = undefined
+        // an error to deliver at the next Pump (the server did not run when it was sent)
+        string FailCode = undefined
+        string FailMessage = ""
         construct() { }
     }
 
@@ -333,7 +336,7 @@ namespace Spark.Services {
             foreach (pair in this.pending) { ids.Add(pair.Key) }
             foreach (id in ids) {
                 if (this.pending.ContainsKey(id)) {
-                    var answer = new ServeAnswer()
+                    var answer = this.Shape(this.pending[id], undefined)
                     answer.Fail(code, message)
                     this.Finish(id, answer)
                 }
@@ -347,12 +350,18 @@ namespace Spark.Services {
             var late = new List<int>()
             foreach (pair in this.pending) {
                 var p = pair.Value
-                if (p.Deadline > 0 && now >= p.Deadline && !p.Finished) { late.Add(pair.Key) }
+                if (p.Finished) { continue }
+                if (p.FailCode != undefined || (p.Deadline > 0 && now >= p.Deadline)) { late.Add(pair.Key) }
             }
             foreach (id in late) {
-                this.Notify("cancel", "{\"id\":" + id + "}")
-                var answer = new ServeAnswer()
-                answer.Fail("timeout", "forge serve did not answer in time.")
+                var entry = this.pending[id]
+                var answer = this.Shape(entry, undefined)
+                if (entry.FailCode != undefined) {
+                    answer.Fail(entry.FailCode, entry.FailMessage)
+                } else {
+                    this.Notify("cancel", "{\"id\":" + id + "}")
+                    answer.Fail("timeout", "forge serve did not answer in time.")
+                }
                 this.Finish(id, answer)
             }
             return late.Count > 0
@@ -396,13 +405,13 @@ namespace Spark.Services {
             if (method == "checkProject") { limit = this.CheckTimeout }
             if (method == "initialize" || method == "shutdown") { limit = 0 }
             if (limit > 0) { p.Deadline = this.Time.Now() + limit }
-            this.pending[id] = take p
             if (!this.running) {
-                var answer = new ServeAnswer()
-                answer.Fail("ended", "forge serve does not run.")
-                this.Finish(id, answer)
-                return id
+                // (delivered by the next Pump: a handler never runs inside the call that sends)
+                p.FailCode = "ended"
+                p.FailMessage = "forge serve does not run."
             }
+            this.pending[id] = take p
+            if (!this.running) { return id }
             var line = "{\"id\":" + id + ",\"method\":" + JsonWriter.Quote(method)
             if (params != undefined) { line = line + ",\"params\":" + params }
             this.WriteLine(line + "}")
@@ -432,7 +441,7 @@ namespace Spark.Services {
             while (this.pending.ContainsKey(id) && !this.pending[id].Finished) {
                 if (Clock.Ticks() >= end) {
                     this.Cancel(id)
-                    var late = new ServeAnswer()
+                    var late = this.Shape(this.pending[id], undefined)
                     late.Fail("timeout", "forge serve did not answer within " + timeoutMs + " ms.")
                     this.Finish(id, late)
                     break
@@ -532,11 +541,12 @@ namespace Spark.Services {
 
         // the answer object for the shape of the request
         private ServeAnswer Shape(ServePending entry, any message) {
-            any r = message.Get("result")
+            any r = undefined
+            if (message != undefined) { r = message.Get("result") }
             var s = entry.Shape
             if (s == "raw") {
                 var raw = new ServeReply()
-                raw.message = take message
+                if (message != undefined) { raw.message = take message }
                 return raw
             }
             if (s == "diagnose") {

@@ -1,0 +1,155 @@
+// A fake `forge serve` for the tests of spark.services (not part of the tests' build: the tests compile it with `forge bytecode` and run it with `fire`).
+//
+//     fire run fake_serve.fbc -- <rules> <log>
+//
+// It reads one JSON message per line from stdin, appends each line to <log> (what the client sent), and answers by the rules - one per line of <rules>:
+//     reply <method> <json>              the result of every request of the method
+//     error <method> <code> <message>    an error instead
+//     silent <method>                    no answer (until a cancel comes: then `cancelled`)
+//     delay <method>                     the answer comes after the next message (a slow request: a later one is answered first)
+//     push <method> <line>               after the message (request or notification), this line ($path$ and $version$ from its params)
+//     push-once <method> <line>          the same, only after the first such message
+//     crash <method> <code>              on the message: "forge serve: fatal: <method> - the server ends" on stderr, then the exit code
+//     crash-once <method> <code> <file>  the same, only when <file> does not exist (it is made): a restarted fake goes on
+//     garbage <method>                   a line that is no JSON before the answer
+// Without a rule: initialize answers with a list of capabilities, shutdown with null, any other request with null; exit ends with 0.
+#import "io"
+#import "json"
+#import "filesystem"
+
+class Rule {
+    string kind = ""
+    string method = ""
+    string rest = ""
+    construct() { }
+}
+
+class Fake {
+    List<Rule> rules
+    List<string> waiting
+    List<string> delayed
+    string log = ""
+
+    construct() {
+        this.rules = new List<Rule>(Owns.Values)
+        this.waiting = new List<string>()
+        this.delayed = new List<string>()
+    }
+
+    undefined Load(string file) {
+        foreach (line in IO.File.ReadAllText(file).Split("\n")) {
+            string l = line.Trim()
+            if (l == "" || l.StartsWith("#")) { continue }
+            var r = new Rule()
+            var a = l.IndexOf(" ")
+            r.kind = l.Substring(0, a)
+            var b = l.IndexOf(" ", a + 1)
+            if (b < 0) {
+                r.method = l.Substring(a + 1)
+            } else {
+                r.method = l.Substring(a + 1, b - a - 1)
+                r.rest = l.Substring(b + 1)
+            }
+            this.rules.Add(r)
+        }
+    }
+
+    Rule Find(string kind, string method) {
+        foreach (r in this.rules) { if (r.kind == kind && r.method == method) { return r } }
+        return undefined
+    }
+
+    undefined Out(string line) {
+        IO.Stdio.WriteLine(line)
+        IO.Stdio.Flush()
+    }
+
+    undefined Handle(string line) {
+        IO.File.AppendAllText(this.log, line + "\n")
+        // the answers that waited for the next message
+        var later = new List<string>()
+        foreach (d in this.delayed) { later.Add(d) }
+        this.delayed.Clear()
+        any m = Json.Parse(line)
+        string method = m.Get("method")
+        any id = m.Get("id")
+        any p = m.Get("params")
+        var crash = this.Find("crash", method)
+        if (crash != undefined) { this.Die(method, crash.rest.ToInt()) }
+        var once = this.Find("crash-once", method)
+        if (once != undefined) {
+            var parts = once.rest.Split(" ")
+            if (!IO.File.Exists(parts[1])) {
+                IO.File.WriteAllText(parts[1], "crashed")
+                this.Die(method, parts[0].ToInt())
+            }
+        }
+        if (method == "exit") { terminate(0) }
+        if (method == "cancel") {
+            var target = "" + p.Get("id")
+            if (this.waiting.Contains(target)) {
+                this.waiting.Remove(target)
+                this.Out("{\"id\":" + target + ",\"error\":{\"code\":\"cancelled\",\"message\":\"cancelled\"}}")
+            }
+        }
+        if (id != undefined) {
+            if (this.Find("garbage", method) != undefined) { this.Out("this is no json {") }
+            var answer = this.AnswerOf(method, id)
+            if (this.Find("silent", method) != undefined) {
+                this.waiting.Add("" + id)
+            } else if (this.Find("delay", method) != undefined) {
+                this.delayed.Add(answer)
+            } else {
+                this.Out(answer)
+            }
+        }
+        foreach (d in later) { this.Out(d) }
+        var push = this.Find("push", method)
+        if (push == undefined) {
+            push = this.Find("push-once", method)
+            if (push != undefined) { push.kind = "pushed" }
+        }
+        if (push != undefined) {
+            var text = push.rest
+            if (p != undefined && p.Get("path") != undefined) { text = text.Replace("$path$", p.Get("path")) }
+            if (p != undefined && p.Get("version") != undefined) { text = text.Replace("$version$", "" + p.Get("version")) }
+            this.Out(text)
+        }
+    }
+
+    string AnswerOf(string method, any id) {
+        var err = this.Find("error", method)
+        if (err != undefined) {
+            var sp = err.rest.IndexOf(" ")
+            var code = err.rest
+            var msg = ""
+            if (sp > 0) {
+                code = err.rest.Substring(0, sp)
+                msg = err.rest.Substring(sp + 1)
+            }
+            return "{\"id\":" + id + ",\"error\":{\"code\":" + Json.Serialize(code) + ",\"message\":" + Json.Serialize(msg) + "}}"
+        }
+        var reply = this.Find("reply", method)
+        if (reply != undefined) { return "{\"id\":" + id + ",\"result\":" + reply.rest + "}" }
+        if (method == "initialize") {
+            return "{\"id\":" + id + ",\"result\":{\"server\":\"fake\",\"protocol\":1,\"capabilities\":[\"diagnostics\",\"completion\",\"hover\"]}}"
+        }
+        return "{\"id\":" + id + ",\"result\":null}"
+    }
+
+    undefined Die(string method, int code) {
+        IO.Stdio.ErrorLine("forge serve: fatal: " + method + " - the server ends")
+        IO.Stdio.Flush()
+        terminate(code)
+    }
+}
+
+var fake = new Fake()
+fake.Load(Environment.Args[0])
+fake.log = Environment.Args[1]
+while (true) {
+    var line = IO.Stdio.ReadLine()
+    if (line == undefined) { break }
+    if (line.Trim() == "") { continue }
+    fake.Handle(line)
+}
