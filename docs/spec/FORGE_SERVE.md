@@ -71,7 +71,7 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | `cancel` | Mitteilung | `id` | eine noch wartende Anfrage wird mit `cancelled` beantwortet; eine laufende Analyse läuft zu Ende (siehe Diagnosen); ein `checkProject`, das in der Schlange des Prüffadens wartet oder läuft, endet am nächsten **sicheren Punkt** (vor seinem Plan, zwischen zwei Dateien) mit `cancelled` - eine Datei, deren Analyse schon läuft, wird noch fertig, ihr Ergebnis verworfen |
 
 `capabilities`: `diagnostics`, `completion`, `hover`, `signature`, `definition`, `references`, `symbols`, `folding`, `inactive`, `preludeSource`, `tests`,
-`checkProject`, `generate` (F0, 29.11.2026), `referencesProject` und `rename` (F1, 30.11.2026), `locals` und `hierarchy` (F1, Spur 9, 30.11.2026), und `markupCompletion` nur, wenn forge-c das Markup-Schema enthält. Was fehlt, kann der Client nicht (seit M3 hat spark keinen eigenen Weg mehr).
+`checkProject`, `generate` (F0, 29.11.2026), `referencesProject` und `rename` (F1, 30.11.2026), `locals` und `hierarchy` (F1, Spur 9, 30.11.2026), `globals` (F1, Spur 10), und `markupCompletion` nur, wenn forge-c das Markup-Schema enthält. Was fehlt, kann der Client nicht (seit M3 hat spark keinen eigenen Weg mehr).
 
 ## Dokumente und Kontext
 
@@ -139,7 +139,7 @@ Alle mit `path` (offenes Dokument), wo eine Stelle gemeint ist mit `offset`. `do
 | Methode | Ergebnis |
 |---|---|
 | `completion` | `{"replaceStart","items":[{"text","kind","score","detail"?,"doc"?}]}` - **das beste zuerst** (absteigend nach `score`; bei Gleichstand nach Text ohne Groß-/Kleinschreibung, wie spark sortiert). `kind`: `keyword`, `typeKeyword`, `class`, `enum`, `enumMember`, `namespace`, `field`, `method`, `property`, `variable`, `parameter`. Die kontextuellen Wörter `is`, `of`, `from`, `under`, `where` (sonst Namen, [Keywords](../language/01-basics.md#keywords)) kommen nur, wo sie etwas bedeuten: `is` nach einem Operanden auf derselben Zeile, `of`/`under` nach `is`, `from` nach `is` oder `coerce`, `where` nach `>` oder `)` (dem Kopf einer generischen Klasse oder Methode) - wie die Syntaxfarben von spark (`SyntaxHighlighter.IsContextKeyword`) |
-| `hover` | `{"header","kind","doc","path"|"prelude","line"}` oder `null` - das Symbol unter `offset` (`TryResolveSymbol`; `header` wie `ResolvedSymbol.Header`, `kind`: `class`, `interface`, `enum`, `method`, `constructor`, `property`, `field`, `lambdaParameter`, mit der Fähigkeit `locals` auch `local` und `parameter` - siehe "Lokale Namen" unten) |
+| `hover` | `{"header","kind","doc","path"|"prelude","line"}` oder `null` - das Symbol unter `offset` (`TryResolveSymbol`; `header` wie `ResolvedSymbol.Header`, `kind`: `class`, `interface`, `enum`, `method`, `constructor`, `property`, `field`, `lambdaParameter`, mit der Fähigkeit `locals` auch `local` und `parameter`, mit `globals` auch `global` - siehe "Lokale Namen" und "Globale Namen" unten) |
 | `signature` | `{"paren","active","symbol":{wie hover},"parameters":[...]}` oder `null` - der Aufruf, in dessen Klammern `offset` steht (`FindOpenCall`, `TryResolveCall`: die dokumentierte Überladung, die zu den begonnenen Argumenten passt) |
 | `definition` | `{"path"|"prelude","line"}` oder `null` - die Deklaration: im Dokument, in einer anderen Datei, in einer Prelude (`standard` oder ein Import; Text per `preludeSource`), bei einer `#include`-Zeile die Datei (Zeile 1); eine lokale Variable, ein Parameter, ein Lambda-Parameter: die Zeile seiner Deklaration im Dokument |
 | `references` | `[{"path","offset","line","column","length"}]` - jedes Vorkommen des Namens unter `offset` im Dokument, das auf dieselbe Deklaration auflöst. Mit **`scope`: `"project"`** (Fähigkeit `referencesProject`) zuerst die des Dokuments, dann die der anderen Dateien seines Projekts (der Reihe nach wie in `files`; der Text eines offenen Dokuments gilt): jede wird wie ein Dokument des Projekts indiziert (die anderen Dateien und die importierten Bibliotheken um sie), ein Name dort ist dieselbe Deklaration, wenn sie in derselben Datei, auf derselben Zeile, mit demselben Namen und Besitzer steht. Eine Datei, in deren Text der Name nicht vorkommt, wird übersprungen. Ohne Projekt: nur das Dokument. Mit `scope` `project` gehören **Überschreibungen und Implementierungen** dazu (Fähigkeit `hierarchy`; `"hierarchy": false`: nur die Deklaration selbst) - siehe unten. Ein lokaler Name hat seine Stellen nur im Dokument |
@@ -158,6 +158,14 @@ sind derselbe lokale, wenn sie auf dasselbe Token der Deklaration auflösen - zw
 Konstruktor trennt das Feld vom Parameter. Code außerhalb jeder Funktion (die Globalen eines Skripts) hat keine lokalen Namen. `hover` gibt
 `(local variable) x : T`, `(parameter) x : T`, `(lambda parameter) x : T` (der geschriebene Typ, sonst der hergeleitete; `var`/`any`: keiner),
 `definition` die Zeile der Deklaration, `references`/`rename` die Stellen im Dokument. Geprüft von tests/ide/serve-locals.
+
+**Globale Namen** (Fähigkeit `globals`, F1 Spur 10, additiv): ein Name, der im Code eines Skripts außerhalb jeder Funktion und Klasse erklärt wird
+(`var x`, `T x`, `foreach (x in` / `foreach (var x in`, auch in einem Block dieses Codes), ist eine **Globale** des Skripts - die erste solche
+Deklaration des Namens. Ein Name ohne Empfänger, der kein lokaler Name und kein Mitglied der umgebenden Klasse ist, löst auf sie auf: im Code
+außerhalb der Funktionen und in jeder Funktion des Skripts (ein Feld gleichen Namens einer Klasse bleibt in ihr das Feld). `hover` gibt
+`(global variable) x : T` (`kind` `global`; der geschriebene Typ, sonst der hergeleitete, sonst `var`), `definition` die Zeile der Deklaration,
+`references`/`rename` die Stellen im Dokument (wie ein lokaler Name lebt eine Globale in ihrem Dokument); spark hebt sie hervor wie lokale
+Namen. Geprüft von tests/ide/serve-globals.
 
 **Überschreibungen und Implementierungen** (Fähigkeit `hierarchy`, F1 Spur 9, additiv; für `references` mit `scope` `project` und `rename`):
 eine Methode oder Eigenschaft M einer Klasse C gehört mit jedem M gleichen Namens, gleicher Art und gleicher Zahl der Parameter zusammen, das M

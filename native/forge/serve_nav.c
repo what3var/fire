@@ -100,9 +100,12 @@ static int svLineOfOffset(SvIndex* x, int offset) {
  * hover finds it), then from the innermost function outwards the last declaration of the function's own body before the name (`var x`, `T x`,
  * `List<T> x`, `foreach (x in` / `foreach (var x in`, `catch (E x)`; the bodies and parameter lists of other functions are skipped), else a parameter
  * of the function. Code outside every function (the globals of a script) has no locals. The declaration is a token of the document - two names are
- * the same local when they resolve to the same token -, so a local lives only in its document. */
+ * the same local when they resolve to the same token -, so a local lives only in its document.
+ * Globals (additive, capability `globals`): a name declared in the top-level code of the document (outside every function and class body: `var x`,
+ * `T x`, `foreach (x in` / `foreach (var x in`) is a global of the script - the first such declaration of the name. A name that is no local and no
+ * member of the enclosing class resolves to it, in the top-level code and in every function of the script; like a local it lives in its document. */
 
-enum { SV_LOCAL_VARIABLE = 1, SV_LOCAL_PARAMETER = 2, SV_LOCAL_LAMBDA = 3 };
+enum { SV_LOCAL_VARIABLE = 1, SV_LOCAL_PARAMETER = 2, SV_LOCAL_LAMBDA = 3, SV_LOCAL_GLOBAL = 4 };
 
 /* the token of the parameter `name` in the parameter list at `paren` (a `(`, or the one identifier of `x =>`); -1: none */
 static int svParamTokIn(SvIndex* x, int paren, const char* name) {
@@ -131,7 +134,7 @@ static int svParamTokIn(SvIndex* x, int paren, const char* name) {
 static bool svDeclaresLocal(SvIndex* x, int k) {
     const FcToken* p;
     if (k < 1 || SVTY(x, k) != TT_Identifier || SVT(x, k)->newlineBefore) return false;
-    if (k >= 2 && SVTY(x, k - 1) == TT_Var) return true;
+    if (SVTY(x, k - 1) == TT_Var) return true;
     if (k >= 2 && SVTY(x, k - 1) == TT_LParen && SVTY(x, k - 2) == TT_Foreach && k + 1 < x->ntok && SVTY(x, k + 1) == TT_In) return true;
     p = SVT(x, k - 1);
     if (p->type == TT_Identifier || svIsTypeKeyword(p->type)) {
@@ -244,6 +247,27 @@ static int svLocalAt(SvIndex* x, int k, const char* name, int* kind) {
     return -1;
 }
 
+/* the first declaration of the global `name` in the top-level code of the document (svDeclaresLocal outside the bodies of functions and classes, not
+ * in a parameter list, not the name of a function); -1: none */
+static int svGlobalDecl(SvIndex* x, const char* name) {
+    int k;
+    for (k = 0; k < x->ntok; k++) {
+        int end;
+        SvFunc* g;
+        FcTokenType t = SVTY(x, k);
+        if (svScopeBodyEnd(x, k, &end)) { k = end; continue; }
+        if ((g = svFunctionWithParams(x, k)) != NULL && g->bodyStartTok > k) { k = g->bodyStartTok - 1; continue; }
+        if (t == TT_LParen) {
+            int close = svMatchForward(x, k, TT_LParen, TT_RParen);
+            if (close > k && close + 1 < x->ntok && SVTY(x, close + 1) == TT_Arrow) { k = close; continue; }   /* (the parameters of an expression lambda) */
+        }
+        if (t != TT_Identifier || !svLex(x, k, name)) continue;
+        if (k + 1 < x->ntok && (SVTY(x, k + 1) == TT_LParen || SVTY(x, k + 1) == TT_Lt)) continue;   /* (a function) */
+        if (svDeclaresLocal(x, k)) return k;
+    }
+    return -1;
+}
+
 /* the written type of a declaration token (a local `T x`, a parameter `T x`); NULL: none (`var`, `x =>`) */
 static const char* svWrittenTypeBefore(SvIndex* x, int k) {
     FcCtx* t = x->lang->tmp;
@@ -285,12 +309,16 @@ static SvResolved* svLocalTarget(SvIndex* x, int decl, int kind, int use) {
     bool found = false;
     r->localTok = decl;
     r->localKind = kind;
-    if (!type) {
+    if (!type && kind != SV_LOCAL_GLOBAL) {
         SvType inferred = svFindLocal(x, name, svTokenOffset(x, use), 0, &found);
         type = found ? svTypeText(t, inferred) : NULL;
     }
-    r->text = fcFmt(t, "(%s) %s : %s", kind == SV_LOCAL_VARIABLE ? "local variable" : kind == SV_LOCAL_PARAMETER ? "parameter" : "lambda parameter", name,
-                    type ? type : kind == SV_LOCAL_VARIABLE ? "var" : "any");
+    if (!type && kind == SV_LOCAL_GLOBAL) {
+        SvType inferred = svScanDeclarations(x, name, 0, INT32_MAX, svTokenOffset(x, use), 0, x->usings, &found, svUnknown, false, true);
+        type = found ? svTypeText(t, inferred) : NULL;
+    }
+    r->text = fcFmt(t, "(%s) %s : %s", kind == SV_LOCAL_VARIABLE ? "local variable" : kind == SV_LOCAL_PARAMETER ? "parameter" : kind == SV_LOCAL_GLOBAL ? "global variable" : "lambda parameter", name,
+                    type ? type : kind == SV_LOCAL_VARIABLE || kind == SV_LOCAL_GLOBAL ? "var" : "any");
     r->doc = NULL;
     return r;
 }
@@ -369,6 +397,11 @@ static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
     if (key && fcDictHas(&x->enumDeclLines, key)) return svEnumTarget(x, key);
     key = svEnclosingClassAt(x, offset);
     if (key) { SvMember* m = svNavFindMember(x, key, identifier); if (m) return svMemberTarget(t, m); }
+    {
+        int tok = svFindTokenIndex(x, idStart), decl;
+        if (tok >= 0 && !(tok > 0 && (SVTY(x, tok - 1) == TT_Dot || SVTY(x, tok - 1) == TT_New)) && (decl = svGlobalDecl(x, identifier)) >= 0)
+            return svLocalTarget(x, decl, SV_LOCAL_GLOBAL, tok);
+    }
     return NULL;
 }
 
@@ -512,7 +545,7 @@ static void svTargetJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
 static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
     FcCtx* t = S->lang.tmp;
     const char* doc = svResolvedDoc(t, r);
-    const char* kind = r->localKind == SV_LOCAL_VARIABLE ? "local" : r->localKind == SV_LOCAL_PARAMETER ? "parameter" : r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
+    const char* kind = r->localKind == SV_LOCAL_VARIABLE ? "local" : r->localKind == SV_LOCAL_PARAMETER ? "parameter" : r->localKind == SV_LOCAL_GLOBAL ? "global" : r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
         : r->cls ? (r->cls->isInterface ? "interface" : "class") : r->include ? "include" : "enum";
     fcBufStr(b, "{\"header\":");
     svJsonEsc(b, svHeader(t, r));
