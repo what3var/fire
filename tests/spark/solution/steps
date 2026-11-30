@@ -1,0 +1,26 @@
+title: spark (der Rahmen headless in der VM): eine Solution oeffnen, einen Fehler tippen - er kommt in die Fehlerliste -, die Vervollstaendigung nach dem Punkt, F12 in die andere Datei, F5 mit einer Eingabezeile, die Ausgabe
+# spark --play: tools/spark/app/Play.fire; forge serve, forge plan und die VM sind die des Laufs (FIRE_FORGE, FIRE_VM)
+env FIRE_DISPLAY=headless
+env FIRE_SYSTEM_THEME=off
+env FIRE_FORGE=$FORGE
+env FIRE_VM=$FIRE
+env FIRE_SPARK_HOME=$OUT/home
+timeout 600
+forge bytecode ../../../tools/spark/app/spark.fireproj -o $OUT/spark.fbc
+sh cp -r S $OUT/S
+cd $OUT/S
+vm run $OUT/spark.fbc -- --play $CASE/play.txt
+contains "spark: planned"
+contains "spark: project App (2 files)"
+contains "spark: error: main.fire:6: E4022 Unknown identifier 'nope'"
+contains "spark: no errors"
+contains "spark: completion "
+contains "Text"
+contains "spark: active greeter.fire"
+contains "spark: output: hello e2e"
+contains "spark: output: > fine"
+contains "spark: output: read fine"
+contains "spark: state ended"
+contains "spark: done"
+lacks "TIMEOUT"
+lacks "FAILED"

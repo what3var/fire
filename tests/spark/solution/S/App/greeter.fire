@@ -1,0 +1,5 @@
+class Greeter {
+    string name
+    construct(string name) { this.name = name }
+    string Text() { return "hello " + this.name }
+}

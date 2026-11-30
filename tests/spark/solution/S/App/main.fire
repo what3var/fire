@@ -1,0 +1,5 @@
+#import "io"
+var g = new Greeter("e2e")
+print(g.Text())
+var line = IO.Stdio.ReadLine()
+print("read " + line)

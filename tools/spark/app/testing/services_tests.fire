@@ -166,6 +166,33 @@ class ServicesTests {
         Testing.Assert.AreEqual("bad.fire", w.errorRows[0].File)
     }
 
+    [Test "Test runs forge test and lists the results; a native build of a file with an error: the Build Log and the Error List"]
+    undefined TestsAndBuild() {
+        var w = SparkShots.Make("tests")
+        w.Begin(new string[0])
+        var path = SparkShots.Sample("t_tests.fire", "#import \"testing\"\nclass T {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(1, 1) }\n    [Test]\n    undefined Bad() { Testing.Assert.AreEqual(1, 2) }\n}\n")
+        w.OpenPath(path)
+        w.RunTests(w)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.testRows.Count >= 2 && !services.tests.IsRunning }, 120000), "tests: " + w.runner.testRows.Count)
+        var passed = 0
+        var failed = 0
+        foreach (r in w.runner.testRows) {
+            if (r.Status == "passed") { passed = passed + 1 }
+            if (r.Status == "failed") { failed = failed + 1 }
+        }
+        Testing.Assert.AreEqual(1, passed)
+        Testing.Assert.AreEqual(1, failed)
+        Testing.Assert.IsFalse(w.panelTests.isHidden)
+        // Build: forge build --engine native (the error comes before the C compiler)
+        var bad = SparkShots.Sample("badbuild.fire", "print(nothing)\n")
+        w.OpenPath(bad)
+        w.Build(w)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return !services.build.IsRunning && runner.state != "building" }, 120000), "build")
+        Testing.Assert.IsTrue(w.errorRows.Count > 0, w.buildLog.Text)
+        Testing.Assert.AreEqual("badbuild.fire", w.errorRows[0].File)
+        Testing.Assert.IsTrue(w.buildLog.Text != "")
+    }
+
     [Test "the input line goes to the program's stdin; Stop ends a program that waits"]
     undefined InputAndStop() {
         var w = SparkShots.Make("input")

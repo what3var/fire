@@ -1,0 +1,197 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+
+namespace SparkApp {
+    // `spark --play <script> [file | project | solution]`: drives the window without a desktop (FIRE_DISPLAY=headless) step by step, for the end-to-end
+    // cases of tests/spark (forge-c conformance spark). One step per line (`#` a comment; the texts take \n and \t):
+    //
+    //     open <path>            a file, a project or a solution (relative to the working folder)
+    //     wait-plan              until the plan of the solution was read
+    //     wait-check             until the background check is quiet
+    //     caret <line> <column>  the caret of the active editor (from 1); `caret end`: the end of the text
+    //     type <text>            typed into the active editor, character by character, as the keys do
+    //     undo-all               undoes every edit of the active editor
+    //     key <keys>             F5, Shift+F5, Ctrl+Shift+F5, F12, Shift+F12, Ctrl+S, Escape
+    //     input <line>           the input line of the Output panel (Enter)
+    //     wait-error <text>      until a row of the Error List has the text
+    //     wait-no-errors         until the Error List is empty
+    //     wait-output <text>     until the Output panel has the text
+    //     wait-state <state>     until the run is in that state (running, ended, failed)
+    //     wait-title <text>      until the active document has that title
+    //     wait-completion        until the completion list is open (it prints its items)
+    //     errors | output        prints the rows of the Error List / the Output panel
+    //     picture <file.png>     the picture of the window
+    //
+    // Every step prints a line ("spark: ..."); a wait that does not come within 60 s prints "spark: TIMEOUT ..." and the program ends with 1.
+    class Player {
+        MainWindow window
+        bool failed = false
+
+        construct(MainWindow window) { this.window = window }
+
+        static string Unescape(string s) { return s.Replace("\\n", "\n").Replace("\\t", "\t") }
+
+        defined int Play(string script) {
+            foreach (raw in IO.File.ReadAllText(script).Split("\n")) {
+                var line = raw.Trim()
+                if (line == "" || line.StartsWith("#")) { continue }
+                var space = line.IndexOf(" ")
+                var verb = space < 0 ? line : line.Substring(0, space)
+                var rest = space < 0 ? "" : SparkApp.Player.Unescape(line.Substring(space + 1).Trim())
+                try { this.Step(verb, rest) } catch (Exception e) {
+                    print("spark: FAILED " + line + ": " + e.message)
+                    this.failed = true
+                }
+                if (this.failed) { return 1 }
+            }
+            return 0
+        }
+
+        undefined Settle() {
+            for (var i = 0; i < 2; i = i + 1) {
+                this.window.Cycle()
+                this.window.UIRoot.Draw()
+            }
+        }
+
+        undefined Wait(string what, bool lambda condition) {
+            var w = this.window
+            var end = Spark.Services.Clock.Ticks() + 60000
+            while (!condition()) {
+                if (Spark.Services.Clock.Ticks() >= end) {
+                    print("spark: TIMEOUT " + what)
+                    this.failed = true
+                    return
+                }
+                w.Cycle()
+                w.UIRoot.Draw()
+                Sleep(5)
+            }
+            print("spark: " + what)
+        }
+
+        TextEditor Editor() {
+            var d = this.window.ActiveDocument
+            if (d == undefined || !(d.editor is of TextEditor)) { return undefined }
+            TextEditor t = d.editor
+            return t
+        }
+
+        undefined Step(string verb, string rest) {
+            var w = this.window
+            var root = w.UIRoot
+            if (verb == "open") {
+                var ext = IO.Path.GetExtension(rest).ToLower()
+                if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(rest)) { w.explorer.Open(rest) } else { w.OpenPath(rest) }
+                this.Settle()
+                print("spark: opened " + IO.Path.GetFileName(rest) + (w.IsSmall ? " (small mode)" : " (full mode)"))
+            } else if (verb == "wait-plan") {
+                this.Wait("planned", func () on w => { return explorer.plans > 0 && !services.plans.IsBusy })
+                if (w.explorer.Plan != undefined) { foreach (p in w.explorer.Plan.Projects) { print("spark: project " + p.Name + " (" + p.Files.Count + " files)") } }
+            } else if (verb == "wait-check") {
+                this.Wait("checked", func () on w => { return services.check.Analyses > 0 && !services.check.IsBusy })
+            } else if (verb == "caret") {
+                var t = this.Editor()
+                if (rest == "end") { t.code.SetCaret(t.code.Text.Length) } else {
+                    var parts = rest.Split(" ")
+                    t.code.GoTo(parts[0].ToInt() - 1, parts[1].ToInt() - 1)
+                }
+                root.SetFocus(t.code)
+                print("spark: caret " + (t.code.CaretLine + 1) + ":" + (t.code.CaretColumn + 1))
+            } else if (verb == "type") {
+                var t = this.Editor()
+                root.SetFocus(t.code)
+                for (var i = 0; i < rest.Length; i = i + 1) {
+                    var ch = rest.Substring(i, 1)
+                    if (ch == "\n") {
+                        root.Dispatch([24, 13, 0, 0, false])
+                        root.Dispatch([25, 13, 0, 0])
+                    } else { root.Dispatch([3, ch]) }
+                }
+                this.Settle()
+                print("spark: typed " + rest.Length + " characters")
+            } else if (verb == "undo-all") {
+                var t = this.Editor()
+                while (t.code.CanUndo) { t.code.Undo() }
+                this.Settle()
+                print("spark: undone")
+            } else if (verb == "key") {
+                this.Key(rest)
+                this.Settle()
+                print("spark: key " + rest)
+            } else if (verb == "input") {
+                w.input.Text = rest
+                w.SendInput(w)
+                print("spark: input " + rest)
+            } else if (verb == "wait-error") {
+                this.Wait("error with '" + rest + "'", func () on this => { return this.HasError(taking rest) })
+                this.PrintErrors()
+            } else if (verb == "wait-no-errors") {
+                this.Wait("no errors", func () on w => { return errorRows.Count == 0 })
+            } else if (verb == "wait-output") {
+                this.Wait("output with '" + rest + "'", func () on w => { return output.Text.IndexOf(taking rest) >= 0 })
+            } else if (verb == "wait-state") {
+                this.Wait("state " + rest, func () on w => { return runner.state == (taking rest) })
+            } else if (verb == "wait-title") {
+                this.Wait("active " + rest, func () on w => { return ActiveDocument != undefined && ActiveDocument.doc.Title == (taking rest) })
+                var t = this.Editor()
+                if (t != undefined) { print("spark: caret " + (t.code.CaretLine + 1) + ":" + (t.code.CaretColumn + 1)) }
+            } else if (verb == "wait-completion") {
+                var t = this.Editor()
+                this.Wait("completion", func () on t => { return code.CompletionOpen() })
+                var labels = new List<string>()
+                foreach (item in t.code.completionItems) { labels.Add(item.Label) }
+                print("spark: completion " + ", ".Join(labels))
+            } else if (verb == "errors") {
+                this.PrintErrors()
+            } else if (verb == "output") {
+                foreach (l in w.output.Text.Split("\n")) { print("spark: output: " + l) }
+            } else if (verb == "picture") {
+                this.Settle()
+                IO.File.WriteAllBytes(rest, root.framebuffer.ToPng())
+                print("spark: picture " + IO.Path.GetFileName(rest))
+            } else {
+                print("spark: FAILED unknown step " + verb)
+                this.failed = true
+            }
+        }
+
+        bool HasError(string text) {
+            foreach (r in this.window.errorRows) {
+                if (r.Message.IndexOf(text) >= 0) { return true }
+            }
+            return false
+        }
+
+        undefined PrintErrors() {
+            foreach (r in this.window.errorRows) { print("spark: error: " + r.File + ":" + r.Line + ": " + r.Code + " " + r.Message) }
+        }
+
+        // a key by its name ("Ctrl+Shift+F5"), as the display sends it
+        undefined Key(string name) {
+            defined int mods = 0
+            var key = name
+            while (true) {
+                if (key.StartsWith("Ctrl+")) {
+                    mods = mods | 0x40
+                    key = key.Substring(5)
+                } else if (key.StartsWith("Shift+")) {
+                    mods = mods | 0x1
+                    key = key.Substring(6)
+                } else if (key.StartsWith("Alt+")) {
+                    mods = mods | 0x100
+                    key = key.Substring(4)
+                } else { break }
+            }
+            defined int code = 0
+            if (key.StartsWith("F") && key.Length > 1) { code = 1073741881 + key.Substring(1).ToInt() }
+            else if (key == "Escape") { code = 27 }
+            else if (key == "Enter") { code = 13 }
+            else { code = key.ToLower()[0].ToInt() }
+            var root = this.window.UIRoot
+            root.Dispatch([24, code, 0, mods, false])
+            root.Dispatch([25, code, 0, 0])
+        }
+    }
+}

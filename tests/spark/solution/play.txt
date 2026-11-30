@@ -1,0 +1,26 @@
+# spark headless in the VM (Player, tools/spark/app/Play.fire): the solution, an error typed, the completion, F12 into the other file, F5 with input.
+open S.firesln
+wait-plan
+open App/main.fire
+wait-check
+errors
+caret end
+type var z = nope\n
+wait-error Unknown identifier 'nope'
+undo-all
+wait-no-errors
+caret end
+type g.
+wait-completion
+key Escape
+undo-all
+caret 2 13
+key F12
+wait-title greeter.fire
+open App/main.fire
+key F5
+wait-output hello e2e
+input fine
+wait-output read fine
+wait-state ended
+output

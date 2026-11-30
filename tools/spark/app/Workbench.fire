@@ -400,6 +400,7 @@ namespace SparkApp {
             this.dock.Documents().Open(tab)
             this.Activate(added)
             this.ShowDiagnosticsOf(added)
+            this.RunStateChanged()
             return added
         }
 

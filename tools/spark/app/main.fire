@@ -1,13 +1,17 @@
 // spark - the development environment of fire, in fire (docs/spark/API.md). `spark [file | project | solution]`:
 // a file opens in the small mode (E4: editor, output, run), a project or solution - or nothing - in the full mode with the welcome page.
 // `spark --picture <out.png> [file]`: lays the window out once, writes its picture and ends (a check of the native program without a desktop:
-// FIRE_DISPLAY=headless).
+// FIRE_DISPLAY=headless). `spark --play <script> [file]`: plays the steps of a script against the window (Play.fire; the cases of tests/spark).
 var args = Environment.Args
 var picture = ""
+var play = ""
 var rest = new List<string>()
 for (var i = 0; i < args.length; i = i + 1) {
     if (args[i] == "--picture" && i + 1 < args.length) {
         picture = args[i + 1]
+        i = i + 1
+    } else if (args[i] == "--play" && i + 1 < args.length) {
+        play = args[i + 1]
         i = i + 1
     } else {
         rest.Add(args[i])
@@ -16,8 +20,15 @@ for (var i = 0; i < args.length; i = i + 1) {
 string files[] = new string[rest.Count]
 for (var k = 0; k < rest.Count; k = k + 1) { files[k] = rest[k] }
 var window = new SparkApp.MainWindow()
+if (play != "") { window.askFirstStart = false }
 window.Begin(files)
-if (picture != "") {
+if (play != "") {
+    var player = new SparkApp.Player(window)
+    var code = player.Play(play)
+    window.services.Shutdown()
+    print("spark: " + (code == 0 ? "done" : "failed"))
+    Environment.Exit(code)
+} else if (picture != "") {
     for (var c = 0; c < 3; c = c + 1) {
         window.Cycle()
         window.UIRoot.Draw()
