@@ -1277,11 +1277,34 @@ namespace SparkApp {
             var panels = this.Panels()
             for (var i = 0; i < panels.Count; i = i + 1) {
                 var p = panels[i]
-                w.Name(names[i]).BeginObject().Name("hidden").Bool(p.isHidden).Name("side").String(p.isHidden ? "" : SparkApp.Workbench.SideName(p.side)).EndObject()
+                w.Name(names[i]).BeginObject().Name("hidden").Bool(p.isHidden).Name("side").String(p.isHidden ? "" : (p.isFloating ? "float" : SparkApp.Workbench.SideName(p.side)))
+                // a floating panel: where its frame is, and the edge it goes back to (a double click on its caption)
+                if (p.isFloating) {
+                    var f = SparkApp.Workbench.FrameOf(p)
+                    if (f != undefined) { w.Name("x").Int(f.Left).Name("y").Int(f.Top).Name("width").Int(f.Width).Name("height").Int(f.Height) }
+                    w.Name("dock").String(SparkApp.Workbench.SideName(p.lastSide))
+                }
+                w.EndObject()
             }
             w.EndObject()
             w.EndObject()
             return w.ToString()
+        }
+
+        // The frame a floating panel is in (undefined: it does not float, or it floats in a window of its own).
+        static UI.Docking.FloatWindow FrameOf(UI.Docking.ToolWindow p) {
+            var pane = p.Pane()
+            if (pane == undefined || !pane.floating) { return undefined }
+            any f = pane.parent
+            if (f != undefined && f is of UI.Docking.FloatWindow) { return f }
+            return undefined
+        }
+
+        static UI.Dock SideOf(string name) {
+            if (name == "right") { return UI.Dock.Right }
+            if (name == "top") { return UI.Dock.Top }
+            if (name == "bottom") { return UI.Dock.Bottom }
+            return UI.Dock.Left
         }
 
         // Saved in the full mode only (the small mode has its own fixed set of panels).
@@ -1315,6 +1338,18 @@ namespace SparkApp {
                         continue
                     }
                     if (p.isHidden) { p.Show() }
+                    if (side == "float") {
+                        // where it floated: its frame, and the edge it docks at again
+                        var dock = Spark.Services.J.Str(one, "dock", "")
+                        if (dock != "") { p.lastSide = SparkApp.Workbench.SideOf(dock) }
+                        if (Spark.Services.J.Int(one, "width") > 0) { p.floatWidth = Spark.Services.J.Int(one, "width") }
+                        if (Spark.Services.J.Int(one, "height") > 0) { p.floatHeight = Spark.Services.J.Int(one, "height") }
+                        var fx = Spark.Services.J.Int(one, "x")
+                        var fy = Spark.Services.J.Int(one, "y")
+                        p.Float(fx == undefined ? -1 : UI.M.Max(0, fx), fy == undefined ? -1 : UI.M.Max(0, fy))
+                        continue
+                    }
+                    if (p.isFloating) { p.DockTo(SparkApp.Workbench.SideOf(side)) }
                     var want = SparkApp.Workbench.SideName(p.side)
                     if (side == "left" && want != side) { p.DockTo(UI.Dock.Left) }
                     if (side == "right" && want != side) { p.DockTo(UI.Dock.Right) }

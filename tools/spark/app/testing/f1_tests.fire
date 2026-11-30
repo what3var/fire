@@ -471,6 +471,45 @@ class F1Tests {
         Testing.Assert.IsFalse(bar.Visible)
         Testing.Assert.AreEqual(2, w.runner.testsDone)
     }
+
+    [Test "a floating panel is in the saved layout: it floats again where it was, with its size and the edge it docks back to; docked again, it stays docked"]
+    undefined FloatingLayout() {
+        var home = SparkShots.Home("floatlayout")
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w.askFirstStart = false
+        w.Begin(new string[0])
+        SparkShots.Settle(w)
+        w.panelOutline.Float(100, 120)
+        Testing.Assert.IsTrue(w.panelOutline.isFloating)
+        var f = SparkApp.Workbench.FrameOf(w.panelOutline)
+        Testing.Assert.IsTrue(f != undefined)
+        f.Width = 300
+        f.Height = 220
+        w.SaveLayoutIfChanged()
+        Testing.Assert.IsTrue(Fixture.Has(w.settings.Json("spark.layout"), "\"float\""), w.settings.Json("spark.layout"))
+        w.settings.Save()
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        again.askFirstStart = false
+        again.Begin(new string[0])
+        SparkShots.Settle(again)
+        Testing.Assert.IsTrue(again.panelOutline.isFloating, again.settings.Json("spark.layout"))
+        var g = SparkApp.Workbench.FrameOf(again.panelOutline)
+        Testing.Assert.AreEqual(100, g.Left)
+        Testing.Assert.AreEqual(120, g.Top)
+        Testing.Assert.AreEqual(300, g.Width)
+        Testing.Assert.AreEqual(220, g.Height)
+        Testing.Assert.AreEqual(UI.Dock.Left, again.panelOutline.lastSide)
+        Testing.Assert.IsFalse(again.panelSolution.isFloating)
+        // docked again: the next start has it at the edge
+        again.panelOutline.DockTo(UI.Dock.Right)
+        again.SaveLayoutIfChanged()
+        again.settings.Save()
+        var third = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        third.askFirstStart = false
+        third.Begin(new string[0])
+        Testing.Assert.IsFalse(third.panelOutline.isFloating)
+        Testing.Assert.AreEqual(UI.Dock.Right, third.panelOutline.side)
+    }
 }
 
 // A settings page of an extension (Spark.ISettingsPage) for the test: one field; Apply says no while `refuse`.
