@@ -86,6 +86,17 @@ namespace SparkApp {
             f(places)
         }
 
+        // The plan of a rename: its places with spark's paths (the reply: found, the old name, the new one, the RenameEdits, a problem or "").
+        undefined Renamed(Spark.Services.RenamePlan r) {
+            this.done = true
+            var places = new List<RenameEdit>(Owns.Values)
+            if (r.Ok && r.Found) {
+                foreach (x in r.Edits) { places.Add(new RenameEdit(this.language.FilePath(x.Path == "" ? this.path : x.Path), x.Offset, x.Length, x.Line)) }
+            }
+            var f = this.reply
+            f(r.Ok && r.Found, r.Name, r.NewName, places, r.Ok ? "" : r.ErrorMessage)
+        }
+
         undefined Ranges(Spark.Services.LineRanges r) {
             this.done = true
             var n = r.Ok ? r.Items.Count : 0
@@ -342,7 +353,16 @@ namespace SparkApp {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
-            this.Serve.References(s.path, offset, func (Spark.Services.ReferenceList r) on c => { this.References(r) })
+            this.Serve.ProjectReferences(s.path, offset, func (Spark.Services.ReferenceList r) on c => { this.References(r) })
+        }
+
+        // What renaming the name at `offset` to `newName` changes in the project (serve's `rename`; nothing is changed yet):
+        // reply(found, name, newName, List<RenameEdit>, problem).
+        undefined Rename(Spark.IDocument doc, defined int offset, string newName, lambda<bool, string, string, List, string> reply) {
+            var s = this.Current(doc)
+            if (s == undefined) { return }
+            var c = this.Call(reply, s.path, offset)
+            this.Serve.Rename(s.path, offset, newName, func (Spark.Services.RenamePlan r) on c => { this.Renamed(r) })
         }
 
         undefined Folding(Spark.IDocument doc, lambda<any, any> reply) {

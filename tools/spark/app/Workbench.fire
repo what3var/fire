@@ -18,6 +18,8 @@ namespace SparkApp {
         List<OpenDocument> open
         // the factories by editor id ("text": the built-in one), and the descriptions of the extensions (their editors by file pattern)
         Dictionary<string, any> factories
+        // the settings pages of the extensions (Spark.ISettingsPage) by "<extension>:<id>" of their description (settingsPages)
+        Dictionary<string, any> settingsPages
         List<Spark.Description> extensions
         // failures per extension (three switch it off for the session)
         Dictionary<string, any> failures
@@ -32,11 +34,23 @@ namespace SparkApp {
         Services services
         Explorer explorer
         Runner runner
+        // the folders of the open documents, watched: a file changed by another program is read again (or, with changes, asked)
+        DiskWatch disk
+        // Edit > Rename (a symbol in the whole project)
+        Renamer renamer
         // every diagnostic that is shown (Error List, squiggles), by path and source ("serve", "project", "build"); the rows of the Error List and the
         // References panel (the grids show these lists)
         List<Spark.Diagnostic> diagnostics
         List<ErrorRow> errorRows
         List<ErrorRow> referenceRows
+        // the filters of the Error List (its strip, as data: errors, warnings, messages, only the active document) and the strip shown
+        Spark.Toolbar errorTools
+        UI.Docking.ToolStrip errorStrip
+        defined int errorToolsShown = -1
+        // the strip of the Test Explorer (run all, run the selected, stop)
+        Spark.Toolbar testTools
+        UI.Docking.ToolStrip testStrip
+        defined int testToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root)
         SparkDialog dialog
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
@@ -62,6 +76,7 @@ namespace SparkApp {
             if (this.settings == undefined) { this.settings = new Settings() }
             this.open = new List<OpenDocument>(Owns.Values)
             this.factories = new Dictionary<string, any>()
+            this.settingsPages = new Dictionary<string, any>()
             this.extensions = new List<Spark.Description>(Owns.Values)
             this.failures = new Dictionary<string, any>()
             this.disabled = new List<string>()
@@ -73,6 +88,9 @@ namespace SparkApp {
             this.services = new Services(this)
             this.explorer = new Explorer(this)
             this.runner = new Runner(this)
+            this.disk = new DiskWatch(this)
+            this.renamer = new Renamer(this)
+            this.explorer.Hook(this.solutionTree)
             this.services.dispatcher.Add(this.runner)
             this.forge = new Forge(this)
             this.host = new EditorHost(this)
@@ -90,8 +108,13 @@ namespace SparkApp {
             this.window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.window) })
             this.Resized(root.width, root.height)
             this.errors.ItemsSource = this.errorRows
+            this.errorTools = this.MakeErrorTools()
+            this.SyncPanelTools()
             this.references.ItemsSource = this.referenceRows
-            this.tests.ItemsSource = this.runner.testRows
+            this.testTools = this.runner.MakeTestTools()
+            // the bar of the status bar shows while something with steps runs (Runner.Progress)
+            this.statusProgress.Visible = false
+            this.statusProgress.ToolTip = I18n.Text("spark", "status.progress.tip")
             this.settings.Watch("spark", "", func (string key) on this => { this.SettingsChanged(key) })
             this.settings.Watch("editor", "", func (string key) on this => { this.ApplyEditorSettings() })
             this.settings.StartWatching()
@@ -220,12 +243,14 @@ namespace SparkApp {
             this.cycle = this.cycle + 1
             this.services.Drain()
             this.settings.Poll()
+            this.disk.Poll()
             if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
             while (this.posted.Count > 0) {
                 lambda work = this.posted.TakeAt(0)
                 try { work() } catch (Exception e) { this.Output("spark: " + e.message) }
             }
             this.SyncTools()
+            this.SyncPanelTools()
             this.SyncCommands()
         }
 
@@ -241,6 +266,7 @@ namespace SparkApp {
             else if (key == UI.Keys.F5) { this.Start(this) }
             else if (key == UI.Keys.F12 && shift) { this.FindReferences(this) }
             else if (key == UI.Keys.F12) { this.GoToDefinition(this) }
+            else if (key == UI.Keys.F2 && !shift && !ctrl) { this.RenameSymbol(this) }
             else if (ctrl && shift && key == UI.Keys.B) { this.Build(this) }
             else if (ctrl && !shift && key == UI.Keys.S) { this.Save(this) }
             else if (ctrl && !shift && key == UI.Keys.O) { this.OpenFile(this) }
@@ -352,6 +378,15 @@ namespace SparkApp {
             return this.Show(new Document("", title, Spark.DocumentKind.Text))
         }
 
+        // The settings page `id` of an extension (its description's settingsPages) - what the extension made when it was loaded.
+        undefined RegisterSettingsPage(string extension, string id, Spark.ISettingsPage page) { this.settingsPages[extension + ":" + id] = page }
+
+        Spark.ISettingsPage SettingsPageOf(string extension, string id) {
+            var key = extension + ":" + id
+            if (!this.settingsPages.ContainsKey(key)) { return undefined }
+            return this.settingsPages.Get(key)
+        }
+
         // The editor for a document: the editor of an extension whose pattern matches (priority default), else the built-in text editor.
         Spark.IEditorFactory FactoryFor(string path, any into) {
             foreach (x in this.extensions) {
@@ -401,6 +436,7 @@ namespace SparkApp {
             this.Activate(added)
             this.ShowDiagnosticsOf(added)
             this.RunStateChanged()
+            this.disk.Sync()
             return added
         }
 
@@ -431,12 +467,14 @@ namespace SparkApp {
             this.UpdateTitle()
             this.outline.Clear()
             this.RefreshOutline()
+            if (this.errorTools != undefined && this.ErrorFilter("errors.current")) { this.RebuildErrors() }
         }
 
         OpenDocument ActiveDocument { get { return this.active } }
 
         // A document changed: its tab shows the dirty mark, the title follows its name.
         undefined DocumentEvent(string what) {
+            if (what == "path") { this.disk.Sync() }
             foreach (d in this.open) {
                 if (d.tab.IsDirty != d.doc.IsDirty) { d.tab.IsDirty = d.doc.IsDirty }
                 if (d.tab.Header != d.doc.Title) {
@@ -523,6 +561,7 @@ namespace SparkApp {
                     break
                 }
             }
+            this.disk.Sync()
             this.titleVersion = -1
             this.UpdateTitle()
         }
@@ -532,17 +571,91 @@ namespace SparkApp {
             if (d != undefined) { d.editor.Dispose() }
         }
 
+        // ---- files changed on the disk ----
+
+        // The text an editor shows now (a text editor's own; else the document's).
+        string CurrentText(OpenDocument d) {
+            if (d.editor is of TextEditor) {
+                TextEditor t = d.editor
+                return t.code.Text
+            }
+            return d.doc.Text()
+        }
+
+        // Another program changed the file of an open document (DiskWatch): without changes it is read again, with changes spark asks first (one
+        // question per file at a time). What spark wrote itself, or what the editor shows already, is no change.
+        undefined DiskChanged(OpenDocument d) {
+            var text = d.doc.ReadDisk()
+            if (text == undefined) { return }
+            if (d.doc.Kind == Spark.DocumentKind.Text) {
+                if (text == d.doc.diskText) { return }
+                if (text == this.CurrentText(d)) {
+                    d.doc.diskText = text
+                    return
+                }
+            }
+            if (!d.doc.IsDirty) {
+                this.ReloadFromDisk(d)
+                return
+            }
+            var open = this.OpenDialog
+            if (open is of ConfirmDialog) {
+                ConfirmDialog c = open
+                if (c.purpose == "reload" && c.path == d.doc.Path) { return }
+            }
+            this.ShowDialog(new ConfirmDialog(this, I18n.Text("spark", "dialog.reload.title"), I18n.Format("spark", "dialog.reload.text", "file", d.doc.Title), "reload", d.doc.Path))
+        }
+
+        // The document takes the file from the disk ("disk"), its editor shows it again.
+        undefined ReloadFromDisk(OpenDocument d) {
+            var text = d.doc.ReadDisk()
+            if (text == undefined) { return }
+            d.doc.TakeDisk(text)
+            try { d.editor.Reload(d.doc) } catch (Exception e) { this.Failed(d.extension, d.doc.Title, e.message) }
+            this.Status(I18n.Format("spark", "status.reloaded", "file", d.doc.Title))
+        }
+
+        OpenDocument OpenOfPath(string path) {
+            foreach (d in this.open) {
+                if (d.doc.Path == path) { return d }
+            }
+            return undefined
+        }
+
+        // The answer of a ConfirmDialog: delete (the explorer), reload a changed file (no: the document keeps its changes, the text on the disk is
+        // known now - spark asks again only when it changes once more).
+        undefined Confirmed(string purpose, string path, bool yes) {
+            if (purpose == "renameSymbol") {
+                if (yes) { this.renamer.Apply() }
+                return
+            }
+            if (purpose == "reload") {
+                var d = this.OpenOfPath(path)
+                if (d == undefined) { return }
+                if (yes) { this.ReloadFromDisk(d) }
+                else {
+                    var text = d.doc.ReadDisk()
+                    if (text != undefined) { d.doc.diskText = text }
+                }
+                return
+            }
+            if (yes) { this.explorer.Confirmed(purpose, path) }
+        }
+
         // ---- the guard of the extensions: a call into an editor that throws closes it, three failures switch the extension off ----
 
         undefined Guard(OpenDocument d, lambda call) {
-            try { call() } catch (Exception e) {
-                if (d == undefined) {
-                    this.Output("spark: " + e.message)
-                    return
-                }
-                this.Failed(d.extension, d.doc.Title, e.message)
-                if (d.extension != "spark") { this.Post(func () on this => { this.CloseFailed() }) }
+            try { call() } catch (Exception e) { this.GuardFailed(d, e.message) }
+        }
+
+        // A call into the editor of `d` threw (undefined: no editor).
+        undefined GuardFailed(OpenDocument d, string message) {
+            if (d == undefined) {
+                this.Output("spark: " + message)
+                return
             }
+            this.Failed(d.extension, d.doc.Title, message)
+            if (d.extension != "spark") { this.Post(func () on this => { this.CloseFailed() }) }
         }
 
         undefined Failed(string extension, string file, string reason) {
@@ -627,15 +740,18 @@ namespace SparkApp {
             this.titleTools.Add(commands)
         }
 
-        undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors) {
+        // The buttons of a toolbar (its items stay where they are: a click finds its item again by the id - in the toolbar of the active editor, or
+        // of spark's panel `owner` - so the click changes the toolbar itself, not a copy of the item).
+        undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors, string owner = "editor") {
             foreach (item in items) {
                 Spark.ToolItem t = item
+                string id = t.Id
                 if (t.Kind == Spark.ToolKind.Separator) {
                     strip.AddSeparator()
                 } else if (t.Kind == Spark.ToolKind.Selector) {
-                    this.AddSelector(strip, t)
+                    this.AddSelector(strip, t, owner)
                 } else {
-                    var b = strip.AddButton(t.Text, func () on this => { this.ToolClicked(item) }, SparkApp.Icons.Named(t.Icon))
+                    var b = strip.AddButton(t.Text, func () on this => { this.ToolClickedId((taking owner), (taking id)) }, SparkApp.Icons.Named(t.Icon))
                     b.ToolTip = t.ToolTip
                     b.showText = t.ShowText || t.Icon == ""
                     b.Enabled = t.Enabled
@@ -646,20 +762,42 @@ namespace SparkApp {
             }
         }
 
-        undefined AddSelector(UI.Docking.ToolStrip strip, Spark.ToolItem t) {
-            var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector(t) }, SparkApp.Icons.Named(""))
+        undefined AddSelector(UI.Docking.ToolStrip strip, Spark.ToolItem t, string owner) {
+            string id = t.Id
+            var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector((taking id)) }, SparkApp.Icons.Named(""))
             s.ToolTip = t.ToolTip
             s.Enabled = t.Enabled
             for (var i = 0; i < t.Choices.Count; i = i + 1) {
                 defined int index = i
-                s.AddItem(t.Choices[i], func () on this => { this.SelectorChosen(t, index) })
+                s.AddItem(t.Choices[i], func () on this => { this.SelectorChosenId((taking owner), (taking id), (taking index)) })
             }
         }
 
-        undefined OpenSelector(Spark.ToolItem t) { this.said.Add("selector " + t.Id) }
+        undefined OpenSelector(string id) { this.said.Add("selector " + id) }
 
-        undefined SelectorChosen(Spark.ToolItem t, defined int index) {
-            this.Guard(this.active, func () on this => { this.Choose(t, index) })
+        // The toolbar a strip shows: of the active editor, or of one of spark's panels ("errors").
+        Spark.Toolbar ToolsOf(string owner) {
+            if (owner == "errors") { return this.errorTools }
+            if (owner == "tests") { return this.testTools }
+            if (this.active == undefined) { return undefined }
+            Spark.Toolbar bar = undefined
+            try { bar = this.active.editor.Tools() } catch (Exception e) { this.GuardFailed(this.active, e.message) }
+            return bar
+        }
+
+        undefined ToolClickedId(string owner, string id) {
+            var bar = this.ToolsOf(owner)
+            if (bar == undefined) { return }
+            var t = bar.Find(id)
+            if (t != undefined) { this.ToolClicked(t) }
+        }
+
+        undefined SelectorChosenId(string owner, string id, defined int index) {
+            var bar = this.ToolsOf(owner)
+            if (bar == undefined) { return }
+            var t = bar.Find(id)
+            if (t == undefined) { return }
+            try { this.Choose(t, index) } catch (Exception e) { this.GuardFailed(this.active, e.message) }
         }
 
         undefined Choose(Spark.ToolItem t, defined int index) {
@@ -685,7 +823,7 @@ namespace SparkApp {
                 this.RunCommand(t.Command)
                 return
             }
-            this.Guard(this.active, func () on this => { this.RunTool(t) })
+            try { this.RunTool(t) } catch (Exception e) { this.GuardFailed(this.active, e.message) }
         }
 
         undefined RunTool(Spark.ToolItem t) {
@@ -826,12 +964,102 @@ namespace SparkApp {
 
         static string PathAtServe(OpenDocument d) { return d.doc.Path == "" ? SparkApp.FireLanguage.PathOf(d.doc) : d.doc.Path }
 
-        // The Error List: errors first, then warnings, by file and line.
+        // ---- the filters of the Error List ----
+
+        // The strip of the Error List (the rule of the toolbars: it belongs to its panel): errors, warnings, messages - each with its number, on or
+        // off - and only the active document.
+        Spark.Toolbar MakeErrorTools() {
+            var bar = new Spark.Toolbar()
+            foreach (x in [["errors.errors", "Error"], ["errors.warnings", "Warning"], ["errors.messages", "Info"]]) {
+                string id = x[0]
+                var t = bar.AddCommand(id, "", x[1], "", func () on this => { this.ErrorFilterChanged() })
+                t.Checkable = true
+                t.IsChecked = true
+                t.ShowText = true
+            }
+            bar.AddSeparator()
+            var cur = bar.AddCommand("errors.current", "", "File", "", func () on this => { this.ErrorFilterChanged() })
+            cur.Checkable = true
+            cur.ShowText = true
+            this.ErrorToolTexts(bar, 0, 0, 0)
+            return bar
+        }
+
+        undefined ErrorToolTexts(Spark.Toolbar bar, defined int errors, defined int warnings, defined int messages) {
+            bar.Find("errors.errors").Text = I18n.Format("spark", "errors.errors", "n", errors)
+            bar.Find("errors.errors").ToolTip = I18n.Text("spark", "errors.errors.tip")
+            bar.Find("errors.warnings").Text = I18n.Format("spark", "errors.warnings", "n", warnings)
+            bar.Find("errors.warnings").ToolTip = I18n.Text("spark", "errors.warnings.tip")
+            bar.Find("errors.messages").Text = I18n.Format("spark", "errors.messages", "n", messages)
+            bar.Find("errors.messages").ToolTip = I18n.Text("spark", "errors.messages.tip")
+            bar.Find("errors.current").Text = I18n.Text("spark", "errors.current")
+            bar.Find("errors.current").ToolTip = I18n.Text("spark", "errors.current.tip")
+            bar.Changed()
+        }
+
+        bool ErrorFilter(string id) {
+            var t = this.errorTools.Find(id)
+            return t != undefined && t.IsChecked
+        }
+
+        // Sets a filter (the tests, the play steps): "errors", "warnings", "messages", "current".
+        undefined SetErrorFilter(string which, bool value) {
+            var t = this.errorTools.Find("errors." + which)
+            if (t == undefined || t.IsChecked == value) { return }
+            t.IsChecked = value
+            this.ErrorFilterChanged()
+        }
+
+        undefined ErrorFilterChanged() {
+            this.errorTools.Changed()
+            this.RebuildErrors()
+        }
+
+        // The strips of spark's own panels follow their toolbars.
+        undefined SyncPanelTools() {
+            var bar = this.errorTools
+            if (bar != undefined && bar.Version != this.errorToolsShown) {
+                this.errorStrip = this.PanelStrip(this.errorsPage, this.errorStrip, bar, "errors")
+                this.errorToolsShown = bar.Version
+            }
+            var tests = this.testTools
+            if (tests != undefined && tests.Version != this.testToolsShown) {
+                this.testStrip = this.PanelStrip(this.testsPage, this.testStrip, tests, "tests")
+                this.testToolsShown = tests.Version
+            }
+        }
+
+        // The strip of a panel's toolbar at the top of its page (the one before goes).
+        UI.Docking.ToolStrip PanelStrip(UI.DockPanel page, UI.Docking.ToolStrip old, Spark.Toolbar bar, string owner) {
+            if (old != undefined) { page.Remove(old) }
+            var strip = new UI.Docking.ToolStrip("")
+            strip.showGrip = false
+            this.FillStrip(strip, bar.Items, false, owner)
+            strip.Dock = UI.Dock.Top
+            page.children.Insert(0, strip)
+            strip.TakeTo(page)
+            strip.parent = page
+            page.Invalidate()
+            return strip
+        }
+
+        // The Error List: errors first, then warnings, by file and line - what the filters let through (the numbers on the strip count all of them,
+        // of the active document when only it is shown).
         undefined RebuildErrors() {
             this.errorRows.Clear()
+            var onlyActive = this.errorTools != undefined && this.ErrorFilter("errors.current")
+            string activePath = undefined
+            if (onlyActive && this.active != undefined) { activePath = SparkApp.Workbench.PathAtServe(this.active) }
+            defined int nErrors = 0
+            defined int nWarnings = 0
+            defined int nMessages = 0
             foreach (kind in [1, 2, 3]) {
+                var shown = this.errorTools == undefined || this.ErrorFilter(kind == 1 ? "errors.errors" : (kind == 2 ? "errors.warnings" : "errors.messages"))
                 foreach (d in this.diagnostics) {
                     if (d.Kind!int != kind) { continue }
+                    if (onlyActive && d.Path != activePath) { continue }
+                    if (kind == 1) { nErrors = nErrors + 1 } else if (kind == 2) { nWarnings = nWarnings + 1 } else { nMessages = nMessages + 1 }
+                    if (!shown) { continue }
                     var row = new ErrorRow(IO.Path.GetFileName(d.Path), d.Line, d.Message)
                     row.Path = d.Path
                     row.Column = d.Column
@@ -839,6 +1067,7 @@ namespace SparkApp {
                     this.errorRows.Add(row)
                 }
             }
+            if (this.errorTools != undefined) { this.ErrorToolTexts(this.errorTools, nErrors, nWarnings, nMessages) }
             this.errors.Refresh()
             this.errors.Invalidate()
             this.panelErrors.title = this.errorRows.Count == 0 ? I18n.Text("spark", "panel.errors") : I18n.Format("spark", "panel.errorsCount", "n", this.errorRows.Count)
@@ -1048,11 +1277,34 @@ namespace SparkApp {
             var panels = this.Panels()
             for (var i = 0; i < panels.Count; i = i + 1) {
                 var p = panels[i]
-                w.Name(names[i]).BeginObject().Name("hidden").Bool(p.isHidden).Name("side").String(p.isHidden ? "" : SparkApp.Workbench.SideName(p.side)).EndObject()
+                w.Name(names[i]).BeginObject().Name("hidden").Bool(p.isHidden).Name("side").String(p.isHidden ? "" : (p.isFloating ? "float" : SparkApp.Workbench.SideName(p.side)))
+                // a floating panel: where its frame is, and the edge it goes back to (a double click on its caption)
+                if (p.isFloating) {
+                    var f = SparkApp.Workbench.FrameOf(p)
+                    if (f != undefined) { w.Name("x").Int(f.Left).Name("y").Int(f.Top).Name("width").Int(f.Width).Name("height").Int(f.Height) }
+                    w.Name("dock").String(SparkApp.Workbench.SideName(p.lastSide))
+                }
+                w.EndObject()
             }
             w.EndObject()
             w.EndObject()
             return w.ToString()
+        }
+
+        // The frame a floating panel is in (undefined: it does not float, or it floats in a window of its own).
+        static UI.Docking.FloatWindow FrameOf(UI.Docking.ToolWindow p) {
+            var pane = p.Pane()
+            if (pane == undefined || !pane.floating) { return undefined }
+            any f = pane.parent
+            if (f != undefined && f is of UI.Docking.FloatWindow) { return f }
+            return undefined
+        }
+
+        static UI.Dock SideOf(string name) {
+            if (name == "right") { return UI.Dock.Right }
+            if (name == "top") { return UI.Dock.Top }
+            if (name == "bottom") { return UI.Dock.Bottom }
+            return UI.Dock.Left
         }
 
         // Saved in the full mode only (the small mode has its own fixed set of panels).
@@ -1086,6 +1338,18 @@ namespace SparkApp {
                         continue
                     }
                     if (p.isHidden) { p.Show() }
+                    if (side == "float") {
+                        // where it floated: its frame, and the edge it docks at again
+                        var dock = Spark.Services.J.Str(one, "dock", "")
+                        if (dock != "") { p.lastSide = SparkApp.Workbench.SideOf(dock) }
+                        if (Spark.Services.J.Int(one, "width") > 0) { p.floatWidth = Spark.Services.J.Int(one, "width") }
+                        if (Spark.Services.J.Int(one, "height") > 0) { p.floatHeight = Spark.Services.J.Int(one, "height") }
+                        var fx = Spark.Services.J.Int(one, "x")
+                        var fy = Spark.Services.J.Int(one, "y")
+                        p.Float(fx == undefined ? -1 : UI.M.Max(0, fx), fy == undefined ? -1 : UI.M.Max(0, fy))
+                        continue
+                    }
+                    if (p.isFloating) { p.DockTo(SparkApp.Workbench.SideOf(side)) }
                     var want = SparkApp.Workbench.SideName(p.side)
                     if (side == "left" && want != side) { p.DockTo(UI.Dock.Left) }
                     if (side == "right" && want != side) { p.DockTo(UI.Dock.Right) }

@@ -155,6 +155,42 @@ class ServeTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "references in the whole project and rename: the places in the other file, the declaration, a bad name is an error"]
+    undefined ProjectReferencesAndRename() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-rename-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        var main = IO.Path.Combine(dir, "main.fire")
+        var lib = IO.Path.Combine(dir, "greeter.fire")
+        IO.File.WriteAllText(main, "var g = new Greeter()\nprint(g.Text())\n")
+        var text = "class Greeter {\n    string Text() { return \"hi\" }\n}\n"
+        IO.File.WriteAllText(lib, text)
+        var s = ServeTests.Started()
+        Testing.Assert.IsTrue(s.Has("referencesProject"))
+        Testing.Assert.IsTrue(s.Has("rename"))
+        var w = new Spark.Services.JsonWriter()
+        w.BeginObject().Name("key").String("k").Name("files").Strings([main, lib]).EndObject()
+        s.Project("k", w.ToString())
+        s.Open(lib, text, undefined, "k")
+        Spark.Services.ReferenceList refs = s.Answer(s.ProjectReferences(lib, text.IndexOf("Text") + 1))
+        Testing.Assert.IsTrue(refs.Ok, refs.ErrorMessage)
+        Testing.Assert.AreEqual(2, refs.Items.Count)
+        Testing.Assert.AreEqual(main, refs.Items[1].Path)
+        Testing.Assert.AreEqual(2, refs.Items[1].Line)
+        Spark.Services.ReferenceList own = s.Answer(s.References(lib, text.IndexOf("Text") + 1))
+        Testing.Assert.AreEqual(1, own.Items.Count)
+        Spark.Services.RenamePlan plan = s.Answer(s.Rename(lib, text.IndexOf("Greeter") + 1, "Hello"))
+        Testing.Assert.IsTrue(plan.Found)
+        Testing.Assert.AreEqual("Greeter", plan.Name)
+        Testing.Assert.AreEqual(2, plan.Edits.Count)
+        Testing.Assert.AreEqual(2, plan.Files().Count)
+        Testing.Assert.AreEqual(7, plan.Edits[0].Length)
+        Spark.Services.RenamePlan bad = s.Answer(s.Rename(lib, text.IndexOf("Greeter") + 1, "1x"))
+        Testing.Assert.IsFalse(bad.Ok)
+        Testing.Assert.IsFalse(bad.Found)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "a server that is killed is started again and gets the open documents"]
     undefined Restart() {
         if (Environment.Platform == "windows") { return }

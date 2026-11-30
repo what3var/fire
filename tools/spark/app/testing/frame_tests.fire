@@ -222,10 +222,10 @@ class FrameTests {
         Testing.Assert.AreEqual("Fichier", w.menuFile.Label())
         w.SetCulture("en")
         Testing.Assert.AreEqual("Save", w.menuSave.Label())
-        // every key of English is in German; French and Spanish have at least the menus
+        // every key of English is in German, French and Spanish
         Testing.Assert.AreEqual(0, I18n.Untranslated("spark", "de").length)
-        foreach (key in I18n.Untranslated("spark", "fr")) { Testing.Assert.IsFalse(key.StartsWith("menu."), "fr: " + key) }
-        foreach (key in I18n.Untranslated("spark", "es")) { Testing.Assert.IsFalse(key.StartsWith("menu."), "es: " + key) }
+        Testing.Assert.AreEqual(0, I18n.Untranslated("spark", "fr").length, "fr: " + ",".Join(I18n.Untranslated("spark", "fr")))
+        Testing.Assert.AreEqual(0, I18n.Untranslated("spark", "es").length, "es: " + ",".Join(I18n.Untranslated("spark", "es")))
         I18n.Culture = "en"
     }
 

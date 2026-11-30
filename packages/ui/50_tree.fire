@@ -48,6 +48,9 @@ namespace UI {
         Scroller scroller
         lambda OnSelect
         lambda OnActivate
+        // OnContextMenu(node, holder): a right click on a row (or next to the rows: node undefined) - the node is selected first, the program adds the
+        // rows of the menu to `holder` (holder.Add(new UI.MenuItem(...))); no rows: no menu. Without it the tree has no menu of its own.
+        lambda<UI.TreeNode, UI.MenuItem> OnContextMenu
         bool changed = false
         bool activated = false
         // the node of the last click on a row: a double click on the same one (Root.clickCount) activates it
@@ -237,6 +240,24 @@ namespace UI {
 
         // A drag of a node shows the label with its text, not a picture of the whole tree.
         override bool DragSnapshot() { return false }
+
+        // The node of the row at a point (undefined: none) - for OnContextMenu, OnDragStart, OnDragOver, OnDrop.
+        UI.TreeNode NodeAt(Root root, defined int px, defined int py) {
+            var index = this.RowAt(root, px, py)
+            if (index < 0) { return undefined }
+            return this.visibleNodes[index]
+        }
+
+        override List BuiltInMenu(Root root) {
+            var callback = this.OnContextMenu
+            if (callback == undefined) { return undefined }
+            var node = this.NodeAt(root, root.mouseX, root.mouseY)
+            if (node != undefined) { this.SelectNode(node) }
+            var holder = new UI.MenuItem("")
+            callback(node, holder)
+            if (holder.items.Count == 0) { return undefined }
+            return this.KeepMenu(holder)
+        }
 
         // Scrolls until the node is visible (it must be visible, i.e. its parent path expanded).
         undefined EnsureVisible(Root root, TreeNode node) {

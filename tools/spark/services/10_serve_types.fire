@@ -246,6 +246,46 @@ namespace Spark.Services {
         }
     }
 
+    /// <summary>The answer of `rename`: the declaration and every place to change (Found false: nothing that can be renamed there).</summary>
+    class RenamePlan : ServeAnswer {
+        bool Found = false
+        string Name = ""
+        string NewName = ""
+        string Path = undefined
+        int Line = 0
+        List<Reference> Edits
+        construct() { this.Edits = new List<Reference>(Owns.Values) }
+
+        undefined Read(any r) {
+            if (!J.IsObject(r)) { return }
+            this.Found = true
+            this.Name = J.Str(r, "name", "")
+            this.NewName = J.Str(r, "newName", "")
+            this.Path = J.Str(r, "path")
+            this.Line = J.Int(r, "line")
+            var list = new ReferenceList()
+            list.Read(J.Get(r, "edits"))
+            foreach (x in list.Items) {
+                var e = new Reference()
+                e.Path = x.Path
+                e.Offset = x.Offset
+                e.Line = x.Line
+                e.Column = x.Column
+                e.Length = x.Length
+                this.Edits.Add(e)
+            }
+        }
+
+        /// The paths the edits touch, each once, in their order.
+        List<string> Files() {
+            var list = new List<string>()
+            foreach (e in this.Edits) {
+                if (!list.Contains(e.Path)) { list.Add(e.Path) }
+            }
+            return list
+        }
+    }
+
     /// <summary>One entry of the outline (`symbols`): a namespace, a class with its members, an enum.</summary>
     class OutlineSymbol {
         string Name = ""

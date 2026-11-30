@@ -27,6 +27,9 @@ namespace SparkApp {
         static UI.Geometry Comment() { return UI.Geometry.Parse("M 6 2 L 2 14 M 11 2 L 7 14") }
         static UI.Geometry Rename() { return UI.Geometry.Parse("M 1 15 L 4 15 L 14 5 L 11 2 L 1 12 Z M 9 4 L 12 7") }
         static UI.Geometry Delete() { return UI.Geometry.Parse("M 2 4 L 14 4 M 6 4 L 6 1 L 10 1 L 10 4 M 4 4 L 5 15 L 11 15 L 12 4") }
+        static UI.Geometry Error() { return UI.Geometry.Parse("M 5 1 L 11 1 L 15 5 L 15 11 L 11 15 L 5 15 L 1 11 L 1 5 L 5 1 M 5 5 L 11 11 M 11 5 L 5 11") }
+        static UI.Geometry Warning() { return UI.Geometry.Parse("M 8 1 L 15 14 L 1 14 L 8 1 M 8 5 L 8 9 M 8 11 L 8 12") }
+        static UI.Geometry Info() { return UI.Geometry.Parse("M 5 1 L 11 1 L 15 5 L 15 11 L 11 15 L 5 15 L 1 11 L 1 5 L 5 1 M 8 7 L 8 12 M 8 4 L 8 5") }
         static UI.Geometry Fold() { return UI.Geometry.Parse("M 2 2 L 14 2 L 14 14 L 2 14 L 2 2 M 5 8 L 11 8") }
 
         // A symbol by its name (the names above, and those of UI.Icons), or path data; undefined for "".
@@ -54,6 +57,9 @@ namespace SparkApp {
             if (name == "Wrap") { return SparkApp.Icons.Wrap() }
             if (name == "Comment") { return SparkApp.Icons.Comment() }
             if (name == "Fold") { return SparkApp.Icons.Fold() }
+            if (name == "Error") { return SparkApp.Icons.Error() }
+            if (name == "Warning") { return SparkApp.Icons.Warning() }
+            if (name == "Info") { return SparkApp.Icons.Info() }
             if (name == "Up") { return UI.Icons.Up() }
             if (name == "Down") { return UI.Icons.Down() }
             if (name == "Back") { return UI.Icons.Back() }

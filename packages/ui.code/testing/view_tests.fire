@@ -273,6 +273,37 @@ class MouseTests {
     }
 }
 
+class CtrlClickTests {
+    // A click with Ctrl puts the caret there and calls OnCtrlClick with its offset (a program goes to the definition); without a handler it is a click.
+    [Test]
+    undefined CtrlClickCallsTheHandler() {
+        var fb = new Framebuffer(640, 360)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(View.Sample(), 0, 0, 640, 360)
+        ui.Add(e)
+        ui.Draw()
+        var got = new List<int>()
+        var x = e.textLeft() + 6 * e.cellW + 2
+        var y = e.RowY(2) + 3
+        ui.cycles = ui.cycles + 100
+        ui.modifiers = UI.KeyMods.LeftCtrl
+        View.Click(ui, x, y)
+        Testing.Assert.AreEqual(e.OffsetOf(2, 6), e.Caret)
+        e.OnCtrlClick = func (int offset) on got => { this.Add(offset) }
+        ui.cycles = ui.cycles + 100
+        View.Click(ui, x, y)
+        ui.modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual(1, got.Count)
+        Testing.Assert.AreEqual(e.OffsetOf(2, 6), got[0])
+        Testing.Assert.AreEqual(0, e.SelectionLength)
+        // without Ctrl: no call
+        ui.cycles = ui.cycles + 100
+        View.Click(ui, e.textLeft() + 2 * e.cellW + 2, y)
+        Testing.Assert.AreEqual(1, got.Count)
+        Testing.Assert.AreEqual(e.OffsetOf(2, 2), e.Caret)
+    }
+}
+
 class PopupTests {
     [Test]
     undefined CompletionAndHover() {

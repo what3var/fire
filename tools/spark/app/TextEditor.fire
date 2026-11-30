@@ -32,6 +32,8 @@ namespace SparkApp {
             this.code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
             this.code.OnHover = func (int offset, int line, int column) on this => { this.HoverAt(offset) }
             this.code.OnSignatureHelp = func (int offset) on this => { this.SignatureAt(offset) }
+            // Ctrl+click (Cmd+click): the definition of the name there, like F12
+            if (this.isScript) { this.code.OnCtrlClick = func (int offset) on this => { this.GoToDefinition() } }
             this.tools = this.MakeTools()
         }
 
@@ -60,7 +62,7 @@ namespace SparkApp {
                 bar.AddSparkCommand(Spark.CommandIds.StepOver(), I18n.Text("spark", "tool.stepOver"), "StepOver", I18n.Text("spark", "tool.stepOver"))
                 bar.AddSparkCommand(Spark.CommandIds.StepInto(), I18n.Text("spark", "tool.stepInto"), "StepInto", I18n.Text("spark", "tool.stepInto"))
             } else {
-                var wrap = bar.AddCommand("text.wrap", "Wrap", "Wrap", "Word wrap", func () on this => { this.ToggleWrap() })
+                var wrap = bar.AddCommand("text.wrap", I18n.Text("spark", "tool.wrap"), "Wrap", I18n.Text("spark", "tool.wrap"), func () on this => { this.ToggleWrap() })
                 wrap.Checkable = true
                 bar.AddSparkCommand(Spark.CommandIds.Find(), I18n.Text("spark", "tool.find"), "Find", I18n.Text("spark", "tool.find"))
             }
@@ -127,6 +129,15 @@ namespace SparkApp {
             }
         }
 
+        // F2: the name at the caret gets a new one, in the whole project (the workbench asks and applies; Renamer).
+        undefined RenameSymbol() {
+            if (this.language == undefined || this.code.ReadOnly) { return }
+            if (this.host is of EditorHost) {
+                EditorHost h = this.host
+                h.bench.renamer.Ask(this.document, this.code.Caret, this.WordAtCaret())
+            }
+        }
+
         string WordAtCaret() {
             var c = this.code
             var text = c.Text
@@ -189,6 +200,7 @@ namespace SparkApp {
             this.loading = true
             this.code.SetText(doc.Text())
             this.loading = false
+            if (this.language != undefined) { this.language.Changed(this.document, this.code.Text) }
         }
 
         override bool OwnUndo { get { return true } }
@@ -202,6 +214,7 @@ namespace SparkApp {
             if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.code.ReadOnly }
             if (command == "toggleComment") { return !this.code.ReadOnly && this.isScript }
             if (command == "goToDefinition" || command == "findReferences") { return this.isScript }
+            if (command == "renameSymbol") { return this.isScript && !this.code.ReadOnly }
             return false
         }
 
@@ -219,6 +232,7 @@ namespace SparkApp {
             else if (command == "toggleComment") { this.ToggleComment() }
             else if (command == "goToDefinition") { this.GoToDefinition() }
             else if (command == "findReferences") { this.FindReferences() }
+            else if (command == "renameSymbol") { this.RenameSymbol() }
             else { return false }
             return true
         }

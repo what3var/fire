@@ -166,7 +166,8 @@
     "help.about": "À _propos de spark...",
     "edit.findReferences": "Rechercher les _références",
     "view.references": "_Références",
-    "view.outline": "_Plan"
+    "view.outline": "_Plan",
+    "edit.rename": "Re_nommer le symbole..."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -204,11 +205,15 @@
     "publish": "Publier les projets dont la publication est activée",
     "mode": "Mode d’exécution : Debug, Release ou Performance",
     "engine": "Moteur : la machine virtuelle ou une génération native",
-    "more": "Plus d’outils"
+    "more": "Plus d’outils",
+    "wrap": "Retour à la ligne"
   },
   "selector": {
     "vm": "VM",
-    "native": "Natif"
+    "native": "Natif",
+    "debug": "Debug",
+    "release": "Release",
+    "performance": "Performance"
   },
   "settings": {
     "title": "Paramètres",
@@ -218,16 +223,207 @@
     "dark": "Sombre",
     "light": "Clair",
     "fontSize": "Taille de police de l'éditeur",
-    "tabSize": "Largeur de tabulation"
+    "tabSize": "Largeur de tabulation",
+    "general": "Général",
+    "notLoaded": "L'extension {name} n'est pas chargée : sa page ne peut pas être affichée.",
+    "notNumber": "{name} : saisissez un nombre.",
+    "pageSaysNo": "La page {page} n'a pas accepté ses valeurs."
   },
   "dialog": {
     "ok": "OK",
     "yes": "_Oui",
-    "no": "_Non"
+    "no": "_Non",
+    "reload.title": "Fichier modifié sur le disque",
+    "reload.text": "{file} a été modifié par un autre programme. Le recharger et perdre vos modifications ?",
+    "save.title": "Enregistrer les modifications ?",
+    "save.text": "{file} a des modifications non enregistrées.",
+    "save.yes": "_Enregistrer",
+    "save.no": "Ne _pas enregistrer",
+    "cancel": "Annuler",
+    "newFile": "Nouveau fichier",
+    "newProject": "Nouveau projet",
+    "name": "Nom",
+    "folder": "Dossier",
+    "withSolution": "Une solution autour du projet",
+    "create": "Créer",
+    "noTemplate": "Choisissez un modèle.",
+    "workspaceFilter": "Solutions et projets|*.firesln;*.fireproj|Tous les fichiers|*.*"
   },
   "panel": {
     "outline": "Plan",
     "references": "Références",
-    "tests": "Tests"
+    "tests": "Tests",
+    "runtime.cpuNow": "CPU {value} %",
+    "runtime.memoryNow": "Mémoire {value}",
+    "runtime.noStats": "CPU et mémoire : inconnus sur ce système",
+    "solution": "Explorateur de solutions",
+    "solution.empty": "Ouvrez un dossier, un projet ou une solution (Fichier > Ouvrir un projet ou une solution...).",
+    "output": "Sortie",
+    "buildLog": "Journal de génération",
+    "errors": "Liste d'erreurs",
+    "threads": "Threads",
+    "scope": "Portée",
+    "runtime": "Exécution",
+    "runtime.idle": "Aucun programme ne s'exécute.",
+    "runtime.hint": "Lancez un programme (F5) : ce panneau montre sa charge, la mémoire qu'il prend et ce qui se passe.",
+    "runtime.cpu": "CPU",
+    "runtime.memory": "Mémoire",
+    "devices": "Appareils",
+    "devices.none": "Aucun appareil trouvé.",
+    "properties": "Propriétés",
+    "properties.hint": "Choisissez quelque chose dans un schéma, placez le curseur dans un élément d'un fichier de balisage UI ou choisissez un fichier dans l'explorateur de solutions pour voir ici ses propriétés.",
+    "properties.sort": "A-Z",
+    "properties.categories": "Catégories",
+    "errors.line": "Ligne",
+    "errors.file": "Fichier",
+    "errors.message": "Message",
+    "runtime.building": "Génération ...",
+    "runtime.running": "En cours d'exécution.",
+    "runtime.ended": "Terminé (code de sortie {code}).",
+    "runtime.failed": "N'a pas été généré ou n'a pas démarré.",
+    "errorsCount": "Liste d'erreurs ({n})",
+    "referencesOf": "Références : {name} ({n})",
+    "references.text": "Ligne",
+    "tests.status": "Résultat",
+    "tests.name": "Test",
+    "errors.code": "Code",
+    "output.send": "Envoyer",
+    "output.input": "Une ligne pour l'entrée du programme (Entrée l'envoie)"
+  },
+  "status": {
+    "reloaded": "{file} a été relu depuis le disque.",
+    "progress": "{done} sur {total}",
+    "progress.tip": "Progression",
+    "ready": "Prêt.",
+    "position": "Ln {line}, Col {column}",
+    "opened": "{file} ouvert.",
+    "saved": "{file} enregistré.",
+    "notFound": "Le fichier {file} n'existe pas.",
+    "cannotOpen": "{file} ne peut pas être ouvert : {reason}",
+    "notYet": "{what} : pas encore dans spark-fire.",
+    "editorFailed": "L'éditeur de {file} a échoué et a été fermé : {reason}. Le texte est gardé - l'ouvrir comme texte ?",
+    "extensionOff": "L'extension {name} a échoué trois fois et est désactivée pour cette session.",
+    "single": "{file} (fichier seul)",
+    "noForge": "forge n'est pas encore connecté : l'éditeur de code ne montre que les couleurs.",
+    "serveFailed": "Les services de langage n'ont pas démarré : {reason}",
+    "serveRestarted": "Les services de langage ont été redémarrés ({n}).",
+    "serveEnded": "forge serve s'est terminé (code de sortie {code}) : {reason}",
+    "planning": "Lecture de {file} ...",
+    "planned": "{name} : {projects} projet(s).",
+    "planFailed": "Le plan de la solution n'a pas pu être lu : {reason}",
+    "fileFailed": "Cela n'a pas fonctionné : {reason}",
+    "deleted": "{file} supprimé.",
+    "noDefinition": "Aucune définition trouvée.",
+    "references": "{name} : {n} référence(s)."
+  },
+  "errors": {
+    "errors": "Erreurs ({n})",
+    "warnings": "Avertissements ({n})",
+    "messages": "Messages ({n})",
+    "current": "Document actif",
+    "errors.tip": "Afficher les erreurs",
+    "warnings.tip": "Afficher les avertissements",
+    "messages.tip": "Afficher les messages",
+    "current.tip": "Seulement ce qui est dans le document actif"
+  },
+  "rename": {
+    "title": "Renommer",
+    "prompt": "Le nouveau nom de {name} (partout dans le projet) :",
+    "nothing": "Il n'y a pas de nom au curseur.",
+    "badName": "Un nom commence par une lettre ou _ et contient des lettres, des chiffres et _.",
+    "cannot": "{name} ne peut pas être renommé ici (un nom de la bibliothèque standard, une variable locale, rien de déclaré).",
+    "failed": "Le renommage a échoué : {reason}",
+    "confirm": "Renommer {name} en {newName} : {n} endroit(s) dans {files} fichier(s) ?",
+    "disk": "Ces fichiers ne sont pas ouverts et sont écrasés sur le disque : {files}",
+    "stale": "Ces fichiers ont changé depuis leur lecture et restent tels quels : {files}",
+    "done": "{name} s'appelle maintenant {newName} ({files} fichier(s))."
+  },
+  "explorer": {
+    "open": "Ouvrir",
+    "newProject": "Nouveau projet...",
+    "setStartup": "Définir comme projet de démarrage",
+    "addReference": "Ajouter une référence...",
+    "noSolution": "Il n'y a pas de solution : un projet seul démarre de lui-même.",
+    "startupSet": "{name} est maintenant le projet de démarrage.",
+    "referenceAdded": "{project} référence maintenant {name}.",
+    "exists": "{file} existe déjà à cet endroit.",
+    "moved": "{file} déplacé dans {folder}.",
+    "solution": "Solution '{name}' ({count} projet(s))",
+    "nameEmpty": "Saisissez un nom.",
+    "nameBad": "Un nom ne doit pas contenir {char}.",
+    "newFile": "Nouveau fichier à partir d'un modèle",
+    "newFolder": "Nouveau dossier",
+    "newFolderIn": "Un nouveau dossier dans {folder} :",
+    "rename": "Renommer",
+    "renameOf": "Le nouveau nom de {file} :",
+    "delete": "Supprimer",
+    "deleteOf": "Supprimer {file} ? Cela ne peut pas être annulé.",
+    "refresh": "Relire la solution"
+  },
+  "reference": {
+    "of": "Ce que {project} utilise : une bibliothèque de la solution",
+    "package": "ou un paquet installé (son nom) :",
+    "none": "Choisissez une bibliothèque ou saisissez un paquet."
+  },
+  "runSettings": {
+    "title": "Paramètres d'exécution",
+    "arguments": "Les arguments du programme {name} (Environment.Args) :",
+    "hint": "Séparés par des espaces ; \"...\" garde les espaces dans un argument. Gardé pour ce script, ce projet ou cette solution."
+  },
+  "tests": {
+    "runAll": "Tout exécuter",
+    "runSelected": "Exécuter la classe ou le test choisi",
+    "stop": "Arrêter les tests",
+    "expand": "Déplier toutes les classes",
+    "collapse": "Replier toutes les classes",
+    "nothingSelected": "Choisissez une classe ou un test dans l'explorateur de tests.",
+    "node": "{name} : {status}",
+    "classNode": "{name} ({passed} sur {all} réussis)",
+    "status.passed": "réussi",
+    "status.failed": "échoué",
+    "status.error": "erreur",
+    "status.running": "en cours",
+    "status.problem": "problème"
+  },
+  "documents": {
+    "empty": "Ouvrez un fichier (Ctrl+O) ou un projet (Ctrl+Maj+O)",
+    "welcome": "Bienvenue"
+  },
+  "welcome": {
+    "text": "# Bienvenue dans spark\n\nspark est l'environnement de développement de **fire**, écrit en fire.\n\n## Démarrer\n\n- **Ouvrir un fichier** - `Ctrl+O`, ou *Fichier > Ouvrir...*\n- **Ouvrir un projet ou une solution** - `Ctrl+Maj+O`\n- **Un nouveau script** - `Ctrl+N`\n\n## Fichiers récents\n\n{recent}\n\n## Touches\n\n| Touche | |\n|---|---|\n| `F10`, `Alt` + lettre | les menus |\n| `Ctrl+Tab` | les documents dans l'ordre d'utilisation |\n| `F5` / `Maj+F5` | démarrer / arrêter |\n| `Ctrl+Maj+B` | générer la solution |\n| `F1` | premiers pas |\n\nspark-fire est un aperçu (phase F1) : d'abord l'éditeur, la sortie et l'exécution.\n",
+    "noRecent": "Pas encore de fichiers."
+  },
+  "first": {
+    "title": "Bienvenue dans spark",
+    "intro": "Quelques choix avant de commencer - tous modifiables plus tard (Outils > Options).",
+    "gitFound": "git est là : {path} {version}",
+    "gitMissing": "git n'a pas été trouvé. spark peut l'installer : {plan}",
+    "install": "Installer git",
+    "installed": "L'installation s'est terminée avec le code de sortie {code}.",
+    "installFailed": "git n'a pas pu être installé : {reason}",
+    "done": "Terminé",
+    "skip": "Passer"
+  },
+  "run": {
+    "busy": "Un programme, une génération ou des tests sont encore en cours.",
+    "nothing": "Il n'y a rien à exécuter : ouvrez un script, un projet ou une solution.",
+    "starting": "Exécution de {file} ({mode}, {engine}) ...",
+    "noInput": "Aucun programme en cours ne peut recevoir l'entrée.",
+    "failed": "Le programme n'a pas démarré : {reason}",
+    "stopped": "Le programme a été arrêté.",
+    "ended": "Le programme s'est terminé avec le code de sortie {code}."
+  },
+  "build": {
+    "starting": "Génération de {file} ...",
+    "noForge": "forge n'a pas été trouvé (FIRE_FORGE, à côté de spark, PATH).",
+    "progress": "Génération : {phase} {done}/{total}",
+    "phase": "Génération : {phase}",
+    "done": "Généré. {summary}",
+    "cancelled": "La génération a été annulée.",
+    "failed": "La génération a échoué : {reason}"
+  },
+  "test": {
+    "running": "Test de {file} ...",
+    "ended": "Tests : {passed} réussis, {failed} échoués."
   }
 }

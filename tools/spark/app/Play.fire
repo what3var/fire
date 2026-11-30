@@ -147,6 +147,37 @@ namespace SparkApp {
                 this.PrintErrors()
             } else if (verb == "output") {
                 foreach (l in w.output.Text.Split("\n")) { print("spark: output: " + l) }
+            } else if (verb == "answer") {
+                // the text of the open question (rename, a new name) and OK
+                this.Wait("question", func () on w => { return OpenDialog is of InputDialog })
+                if (this.failed) { return }
+                InputDialog d = w.OpenDialog
+                d.field.Text = rest
+                d.Press("ok")
+                this.Settle()
+                print("spark: answered " + rest)
+            } else if (verb == "press") {
+                // a button of the dialog that is open (or comes): yes, ok, cancel
+                this.Wait("dialog", func () on w => { return OpenDialog != undefined })
+                if (this.failed) { return }
+                var d = w.OpenDialog
+                var kind = d is of ConfirmDialog ? "ConfirmDialog" : (d is of InputDialog ? "InputDialog" : "SparkDialog")
+                d.Press(rest)
+                this.Settle()
+                print("spark: pressed " + rest + " in " + kind)
+            } else if (verb == "write") {
+                // another program writes a file: "write <path> <text>"
+                var at = rest.IndexOf(" ")
+                var file = IO.Path.GetFullPath(rest.Substring(0, at))
+                IO.File.WriteAllText(file, rest.Substring(at + 1))
+                print("spark: wrote " + IO.Path.GetFileName(file))
+            } else if (verb == "wait-text") {
+                this.Wait("text with '" + rest + "'", func () on this => { return this.Editor() != undefined && this.Editor().code.Text.IndexOf(taking rest) >= 0 })
+            } else if (verb == "file") {
+                // a file as it is on the disk, line by line
+                foreach (l in IO.File.ReadAllText(rest).Split("\n")) { print("spark: file " + IO.Path.GetFileName(rest) + ": " + l) }
+            } else if (verb == "status") {
+                print("spark: status " + w.statusText.Text)
             } else if (verb == "picture") {
                 this.Settle()
                 IO.File.WriteAllBytes(rest, root.framebuffer.ToPng())

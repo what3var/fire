@@ -1,0 +1,81 @@
+#import "spark.api"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The folders of the open documents, watched (IO.FileWatcher, one per folder, without subfolders): a file that another program changed comes back
+    // to the workbench (DiskChanged) - a document without changes is read again (the "disk" event of its document, the editor reloads), one with
+    // changes asks first. spark's own saves are no change: the document remembers the text it read or wrote last (Document.diskText).
+    class DiskWatch {
+        Workbench bench
+        // the folders watched and their watchers (the same order)
+        List<string> folders
+        List<IO.FileWatcher> watchers
+        // how many changes came (the tests)
+        defined int noticed = 0
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.folders = new List<string>()
+            this.watchers = new List<IO.FileWatcher>(Owns.Values)
+        }
+
+        destruct() { this.StopAll() }
+
+        // The watchers follow the open documents: a folder no document is in any more is not watched; a new one is.
+        undefined Sync() {
+            var want = new List<string>()
+            foreach (d in this.bench.open) {
+                if (d.doc.Path == "") { continue }
+                var folder = IO.Path.GetDirectoryName(d.doc.Path)
+                if (!want.Contains(folder)) { want.Add(folder) }
+            }
+            var i = this.folders.Count - 1
+            while (i >= 0) {
+                if (!want.Contains(this.folders[i])) {
+                    try { this.watchers[i].Stop() } catch (Exception e) { }
+                    this.folders.RemoveAt(i)
+                    this.watchers.RemoveAt(i)
+                }
+                i = i - 1
+            }
+            foreach (f in want) {
+                if (this.folders.Contains(f) || !IO.Directory.Exists(f)) { continue }
+                try {
+                    var w = new IO.FileWatcher(f, "*", false)
+                    w.OnEvent = func (IO.FileSystemEvent e) on this => { this.Noticed(e) }
+                    w.Start()
+                    this.folders.Add(f)
+                    this.watchers.Add(w)
+                } catch (Exception e) { }
+            }
+        }
+
+        // From the cycle of the window: a watcher without a thread of its own is asked here.
+        undefined Poll() {
+            foreach (w in this.watchers) {
+                if (!w.Listening) { w.Poll() }
+            }
+        }
+
+        undefined StopAll() {
+            foreach (w in this.watchers) { try { w.Stop() } catch (Exception e) { } }
+            this.watchers.Clear()
+            this.folders.Clear()
+        }
+
+        bool Watches(string folder) { return this.folders.Contains(folder) }
+
+        undefined Noticed(IO.FileSystemEvent e) {
+            if (e.Change == IO.WatcherChange.Deleted) { return }
+            var path = e.FullPath
+            foreach (d in this.bench.open) {
+                if (d.doc.Path == path) {
+                    this.noticed = this.noticed + 1
+                    this.bench.DiskChanged(d)
+                    return
+                }
+            }
+        }
+    }
+}

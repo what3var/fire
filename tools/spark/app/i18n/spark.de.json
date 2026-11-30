@@ -166,7 +166,8 @@
     "help.about": "Über _spark...",
     "edit.findReferences": "_Verweise suchen",
     "view.references": "_Verweise",
-    "view.outline": "_Gliederung"
+    "view.outline": "_Gliederung",
+    "edit.rename": "Symbol _umbenennen..."
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -204,7 +205,8 @@
     "publish": "Die Projekte veröffentlichen, die das eingeschaltet haben",
     "mode": "Ausführungsmodus: Debug, Release oder Performance",
     "engine": "Engine: die virtuelle Maschine oder ein nativer Build",
-    "more": "Weitere Werkzeuge"
+    "more": "Weitere Werkzeuge",
+    "wrap": "Zeilenumbruch"
   },
   "selector": {
     "debug": "Debug",
@@ -249,7 +251,10 @@
     "tests.name": "Test",
     "errors.code": "Code",
     "output.send": "Senden",
-    "output.input": "Eine Zeile für die Eingabe des Programms (Enter schickt sie)"
+    "output.input": "Eine Zeile für die Eingabe des Programms (Enter schickt sie)",
+    "runtime.cpuNow": "CPU {value} %",
+    "runtime.memoryNow": "Speicher {value}",
+    "runtime.noStats": "CPU und Speicher: auf diesem System nicht bekannt"
   },
   "status": {
     "ready": "Bereit.",
@@ -272,7 +277,10 @@
     "fileFailed": "Das ging nicht: {reason}",
     "deleted": "{file} gelöscht.",
     "noDefinition": "Keine Definition gefunden.",
-    "references": "{name}: {n} Verweis(e)."
+    "references": "{name}: {n} Verweis(e).",
+    "reloaded": "{file} wurde neu von der Platte gelesen.",
+    "progress": "{done} von {total}",
+    "progress.tip": "Fortschritt"
   },
   "documents": {
     "empty": "Eine Datei öffnen (Strg+O) oder ein Projekt (Strg+Umschalt+O)",
@@ -294,7 +302,9 @@
     "withSolution": "Eine Solution um das Projekt",
     "create": "Anlegen",
     "noTemplate": "Bitte eine Vorlage wählen.",
-    "workspaceFilter": "Solutions und Projekte|*.firesln;*.fireproj|Alle Dateien|*.*"
+    "workspaceFilter": "Solutions und Projekte|*.firesln;*.fireproj|Alle Dateien|*.*",
+    "reload.title": "Datei auf der Platte geändert",
+    "reload.text": "{file} wurde von einem anderen Programm geändert. Neu laden und die eigenen Änderungen verwerfen?"
   },
   "welcome": {
     "text": "# Willkommen in spark\n\nspark ist die Entwicklungsumgebung von **fire**, geschrieben in fire.\n\n## Loslegen\n\n- **Eine Datei öffnen** - `Strg+O` oder *Datei > Öffnen...*\n- **Ein Projekt oder eine Solution öffnen** - `Strg+Umschalt+O`\n- **Ein neues Skript** - `Strg+N`\n\n## Zuletzt geöffnet\n\n{recent}\n\n## Tasten\n\n| Taste | |\n|---|---|\n| `F10`, `Alt` + Buchstabe | die Menüs |\n| `Strg+Tab` | die Dokumente in der Reihenfolge der Benutzung |\n| `F5` / `Umschalt+F5` | starten / stoppen |\n| `Strg+Umschalt+B` | die Solution bauen |\n| `F1` | erste Schritte |\n\nspark-fire ist eine Vorschau (Phase F1): zuerst Editor, Ausgabe und Ausführen.\n",
@@ -308,7 +318,11 @@
     "system": "System",
     "dark": "Dunkel",
     "light": "Hell",
-    "tabSize": "Tabulatorbreite"
+    "tabSize": "Tabulatorbreite",
+    "general": "Allgemein",
+    "notLoaded": "Die Erweiterung {name} ist nicht geladen: ihre Seite kann nicht gezeigt werden.",
+    "notNumber": "{name}: eine Zahl eingeben.",
+    "pageSaysNo": "Die Seite {page} hat ihre Werte nicht übernommen."
   },
   "explorer": {
     "solution": "Solution '{name}' ({count} Projekt(e))",
@@ -321,7 +335,16 @@
     "renameOf": "Der neue Name von {file}:",
     "delete": "Löschen",
     "deleteOf": "{file} löschen? Das lässt sich nicht rückgängig machen.",
-    "refresh": "Die Solution neu lesen"
+    "refresh": "Die Solution neu lesen",
+    "open": "Öffnen",
+    "newProject": "Neues Projekt...",
+    "setStartup": "Als Startprojekt festlegen",
+    "addReference": "Verweis hinzufügen...",
+    "noSolution": "Es gibt keine Solution: ein einzelnes Projekt startet von selbst.",
+    "startupSet": "{name} ist jetzt das Startprojekt.",
+    "referenceAdded": "{project} verweist jetzt auf {name}.",
+    "exists": "{file} gibt es dort schon.",
+    "moved": "{file} nach {folder} verschoben."
   },
   "first": {
     "title": "Willkommen bei spark",
@@ -355,5 +378,52 @@
   "test": {
     "running": "{file} wird getestet ...",
     "ended": "Tests: {passed} bestanden, {failed} fehlgeschlagen."
+  },
+  "errors": {
+    "errors": "Fehler ({n})",
+    "warnings": "Warnungen ({n})",
+    "messages": "Meldungen ({n})",
+    "current": "Aktuelles Dokument",
+    "errors.tip": "Fehler zeigen",
+    "warnings.tip": "Warnungen zeigen",
+    "messages.tip": "Meldungen zeigen",
+    "current.tip": "Nur, was im aktiven Dokument steht"
+  },
+  "rename": {
+    "title": "Umbenennen",
+    "prompt": "Der neue Name von {name} (überall im Projekt):",
+    "nothing": "Am Cursor steht kein Name.",
+    "badName": "Ein Name beginnt mit einem Buchstaben oder _ und hat Buchstaben, Ziffern und _.",
+    "cannot": "{name} lässt sich hier nicht umbenennen (ein Name der Standardbibliothek, eine lokale Variable, nichts deklariert).",
+    "failed": "Das Umbenennen hat nicht geklappt: {reason}",
+    "confirm": "{name} in {newName} umbenennen: {n} Stelle(n) in {files} Datei(en)?",
+    "disk": "Diese Dateien sind nicht offen und werden auf der Platte überschrieben: {files}",
+    "stale": "Diese Dateien haben sich geändert, seit sie gelesen wurden, und bleiben, wie sie sind: {files}",
+    "done": "{name} heißt jetzt {newName} ({files} Datei(en))."
+  },
+  "reference": {
+    "of": "Was {project} benutzt: eine Bibliothek der Solution",
+    "package": "oder ein installiertes Paket (sein Name):",
+    "none": "Eine Bibliothek wählen oder ein Paket eingeben."
+  },
+  "runSettings": {
+    "title": "Ausführen-Einstellungen",
+    "arguments": "Die Argumente des Programms {name} (Environment.Args):",
+    "hint": "Durch Leerzeichen getrennt; \"...\" hält Leerzeichen in einem Argument. Gilt für dieses Skript, Projekt oder diese Solution."
+  },
+  "tests": {
+    "runAll": "Alle ausführen",
+    "runSelected": "Die gewählte Klasse oder den gewählten Test ausführen",
+    "stop": "Die Tests anhalten",
+    "expand": "Alle Klassen aufklappen",
+    "collapse": "Alle Klassen zuklappen",
+    "nothingSelected": "Im Test-Explorer eine Klasse oder einen Test wählen.",
+    "node": "{name}: {status}",
+    "classNode": "{name} ({passed} von {all} bestanden)",
+    "status.passed": "bestanden",
+    "status.failed": "fehlgeschlagen",
+    "status.error": "Fehler",
+    "status.running": "läuft",
+    "status.problem": "Problem"
   }
 }

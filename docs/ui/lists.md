@@ -113,6 +113,8 @@ Nodes with children that open and close:
 | `OnSelect` / `TakeChanged()`, `OnActivate` / `TakeActivated()` | as with the lists; a double click also opens or closes the node |
 | `Indent` | pixels per level (16) |
 | `Clear()` | removes all nodes |
+| `OnContextMenu(node, holder)` (code) | a right click on a row selects its node, then the program adds the rows of the menu to `holder` (`holder.Add(new UI.MenuItem(...))`; `node` undefined next to the rows; no rows: no menu) |
+| `NodeAt(root, x, y)` | the node of the row at a point - for the context menu and drag & drop (`OnDragStart`, `OnDragOver`, `OnDrop`) |
 
 Keys: Up/Down move, Right opens a node or goes to its first child, Left closes it or goes to its parent, Enter activates. A click on the box opens or
 closes, a click on the row selects.

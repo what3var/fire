@@ -63,6 +63,9 @@ namespace UI.Code {
         // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
         // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
         lambda<int> OnSignatureHelp
+        // OnCtrlClick(offset): a click with Ctrl (Cmd on macOS) - the caret goes there first; a program goes to the definition of the name there.
+        // Without a handler Ctrl+click is an ordinary click.
+        lambda<int> OnCtrlClick
 
         // what changes with every key and every move of the pointer (in an object of its own: a field of the element that changes repaints all of it)
         UI.Code.EditorState st
@@ -2436,6 +2439,12 @@ namespace UI.Code {
                 this.st.columnX = UI.M.Max(0, this.XInText(px))
                 this.st.selecting = true
                 this.AddCaret(position)
+                return
+            }
+            if (UI.Keyboard.Shortcut(mod) && !UI.Keyboard.Shift(mod) && clicks < 2 && this.OnCtrlClick != undefined) {
+                this.SetCaret(position)
+                var go = this.OnCtrlClick
+                go(position)
                 return
             }
             this.st.selecting = true

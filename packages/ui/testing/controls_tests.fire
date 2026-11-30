@@ -662,3 +662,35 @@ class ShortcutTests {
         Testing.Assert.IsTrue(save.IsChecked)
     }
 }
+
+class TreeMenuTests {
+    // A right click on a row of a tree: its node is selected, OnContextMenu fills the rows (a menu shows); no rows - no menu.
+    [Test]
+    undefined ContextMenuOfANode() {
+        var root = Shots.Root(240, 160)
+        var tree = new UI.TreeView(0, 0, 240, 160)
+        var a = tree.AddNode(new UI.TreeNode("a", "A"))
+        tree.AddNode(new UI.TreeNode("b", "B"))
+        root.Add(tree)
+        root.Draw()
+        var seen = new List<string>()
+        tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on seen => {
+            this.Add(node == undefined ? "-" : node.value)
+            if (node != undefined && node.value == "B") { holder.Add(new UI.MenuItem("Rename")) }
+        }
+        var h = tree.RowHeight(root)
+        root.Dispatch([8, 3, 20, tree.ay + 1 + h + 3])
+        root.Dispatch([11, 3, 20, tree.ay + 1 + h + 3])
+        Testing.Assert.AreEqual("B", seen[0])
+        Testing.Assert.AreEqual("B", tree.selected.value)
+        Testing.Assert.IsTrue(root.popups.Count == 1, "no menu")
+        root.Dispatch([24, UI.Keys.Escape, 0, 0, false])
+        // the first row: no rows, no menu
+        root.Dispatch([8, 3, 20, tree.ay + 1 + 3])
+        root.Dispatch([11, 3, 20, tree.ay + 1 + 3])
+        Testing.Assert.AreEqual("A", seen[1])
+        Testing.Assert.IsTrue(tree.selected == a)
+        Testing.Assert.AreEqual(0, root.popups.Count)
+        Testing.Assert.IsTrue(tree.NodeAt(root, 20, tree.ay + 1 + 5 * h) == undefined)
+    }
+}

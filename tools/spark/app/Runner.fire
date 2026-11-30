@@ -2,17 +2,22 @@
 #import "spark.services"
 #import "filesystem"
 #import "i18n"
+#import "json"
 
 namespace SparkApp {
-    // A row of the Tests panel.
+    // A result of the Tests panel: the class and method of the test (both "" for a problem or an error of the run), its status and message.
     class TestRow {
         string Status = ""
         string Name = ""
         string Message = ""
-        construct(string status, string name, string message) {
+        string Class = ""
+        string Method = ""
+        construct(string status, string name, string message, string cls = "", string method = "") {
             this.Status = status
             this.Name = name
             this.Message = message
+            this.Class = cls
+            this.Method = method
         }
     }
 
@@ -29,6 +34,7 @@ namespace SparkApp {
         // a native program that runs (engine native), and the file the build writes
         Spark.Services.Job program
         string nativeFile = ""
+        string nativeTarget = ""
         // a build that runs for Start (native), a restart that waits for the end
         bool startAfterBuild = false
         bool restartPending = false
@@ -38,10 +44,17 @@ namespace SparkApp {
         defined int programs = 0
         List<TestRow> testRows
         defined int buildLines = 0
+        // CPU and memory of the running program (the runtime panel), sampled every `sampleEvery` ms
+        Spark.Services.ProcessStats stats
+        defined int sampleEvery = 500
+        defined int sampledAt = 0
+        // the node of the Test Explorer that was selected (its value): it stays selected when the tree is made anew
+        string testChosen = ""
 
         construct(Workbench bench) {
             this.bench = bench
             this.testRows = new List<TestRow>(Owns.Values)
+            this.stats = new Spark.Services.ProcessStats()
         }
 
         destruct() {
@@ -95,6 +108,7 @@ namespace SparkApp {
             this.programs = this.programs + 1
             if (this.engine == 1) {
                 this.nativeFile = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-run"), IO.Path.GetFileNameWithoutExtension(target) + "-native-" + Spark.Services.Clock.Ticks())
+                this.nativeTarget = target
                 this.startAfterBuild = true
                 this.BuildNative(target, this.nativeFile)
                 return
@@ -103,7 +117,78 @@ namespace SparkApp {
             run.BuildArguments.Clear()
             run.BuildArguments.Add("-m")
             run.BuildArguments.Add(this.ModeName)
-            run.Start(target)
+            this.stats.Reset()
+            run.Start(target, this.ArgumentsFor(target))
+        }
+
+        // ---- the program arguments (Run > Program Arguments): per target (a script, a project, a solution), in the settings ----
+
+        // The arguments as the user wrote them ("" none).
+        string ArgumentsText(string target) {
+            if (target == undefined) { return "" }
+            var all = this.ArgumentsTable()
+            if (all == undefined) { return "" }
+            var one = all.Get(target)
+            if (one == undefined) { return "" }
+            return one.AsString()
+        }
+
+        JsonNode ArgumentsTable() {
+            var text = this.bench.settings.Json("spark.runArguments")
+            if (text == undefined || text == "") { return undefined }
+            try { return JsonNode.Parse(text) } catch (Exception e) { return undefined }
+        }
+
+        undefined SetArguments(string target, string text) {
+            var all = this.ArgumentsTable()
+            if (all == undefined) { all = JsonNode.MakeObject() }
+            all.Set(target, JsonNode.MakeText(text.Trim()))
+            this.bench.settings.SetJson("spark.runArguments", all.ToJson())
+        }
+
+        // The arguments of a target as the program gets them: split at spaces, "..." or '...' keeps spaces in one.
+        List<string> ArgumentsFor(string target) { return SparkApp.Runner.Split(this.ArgumentsText(target)) }
+
+        static List<string> Split(string text) {
+            var list = new List<string>()
+            var now = ""
+            var has = false
+            string quote = ""
+            for (var i = 0; i < text.Length; i = i + 1) {
+                var c = text.Substring(i, 1)
+                if (quote != "") {
+                    if (c == quote) { quote = "" } else { now = now + c }
+                } else if (c == "\"" || c == "'") {
+                    quote = c
+                    has = true
+                } else if (c == " " || c == "\t") {
+                    if (has || now != "") { list.Add(now) }
+                    now = ""
+                    has = false
+                } else {
+                    now = now + c
+                }
+            }
+            if (has || now != "") { list.Add(now) }
+            return list
+        }
+
+        // What Start runs now, without saving anything (the dialog names it): the solution or project, else the active file.
+        string CurrentTarget() {
+            if (this.bench.explorer.IsOpen) { return this.bench.explorer.workspace }
+            var d = this.bench.active
+            if (d == undefined) { return undefined }
+            if (d.doc.Path != "") { return d.doc.Path }
+            return IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled"), d.doc.Title)
+        }
+
+        undefined AskArguments() {
+            var target = this.CurrentTarget()
+            if (target == undefined) {
+                this.bench.Status(I18n.Text("spark", "run.nothing"))
+                return
+            }
+            this.bench.ShowDialog(new RunSettingsDialog(this.bench, target, this.ArgumentsText(target)))
         }
 
         undefined Stop() {
@@ -190,13 +275,35 @@ namespace SparkApp {
         undefined BuildEvent(Spark.Services.ForgeEvent e) {
             if (e.Type == "progress") {
                 var what = e.Phase == undefined ? "" : e.Phase
-                if (e.Total > 0) { this.bench.Status(I18n.Format("spark", "build.progress", "phase", what, "done", e.Done, "total", e.Total)) }
-                else { this.bench.Status(I18n.Format("spark", "build.phase", "phase", what)) }
+                if (e.Total > 0) {
+                    this.bench.Status(I18n.Format("spark", "build.progress", "phase", what, "done", e.Done, "total", e.Total))
+                    this.Progress(e.Done, e.Total)
+                } else {
+                    this.bench.Status(I18n.Format("spark", "build.phase", "phase", what))
+                }
             } else if (e.Type == "log" || e.Type == "text") {
                 this.Log(e.Text)
-            } else if (e.Type == "end" && e.Summary != undefined) {
-                this.Log(e.Summary)
+            } else if (e.Type == "end") {
+                if (e.Summary != undefined) { this.Log(e.Summary) }
+                this.Progress(0, 0)
             }
+        }
+
+        // The bar of the status bar: `done` of `total` (total 0: hidden - nothing with steps runs).
+        undefined Progress(defined int done, defined int total) {
+            var bar = this.bench.statusProgress
+            if (total <= 0) {
+                if (bar.Visible) {
+                    bar.Visible = false
+                    bar.Invalidate()
+                }
+                return
+            }
+            bar.maximum = total
+            bar.value = UI.M.Clamp(done, 0, total)
+            bar.ToolTip = I18n.Format("spark", "status.progress", "done", done, "total", total)
+            bar.Visible = true
+            bar.Invalidate()
         }
 
         // A diagnostic of a build: the Error List (and the squiggles of an open file).
@@ -209,6 +316,7 @@ namespace SparkApp {
         }
 
         undefined BuildEnded(Spark.Services.BuildResult r) {
+            this.Progress(0, 0)
             var summary = r.Summary == undefined ? "" : r.Summary
             if (r.Succeeded) {
                 this.bench.Status(I18n.Format("spark", "build.done", "summary", summary))
@@ -232,7 +340,8 @@ namespace SparkApp {
             }
             var exe = r.Output("program")
             if (exe == undefined) { exe = this.nativeFile }
-            this.program = new Spark.Services.Job(exe, new List<string>())
+            this.stats.Reset()
+            this.program = new Spark.Services.Job(exe, this.ArgumentsFor(this.nativeTarget))
             this.program.KeepOutput = false
             this.program.Variables["FIRE_STDOUT_LINES"] = "1"
             this.program.OnOutput = func (string line) on this => { this.ProgramLine(line, false) }
@@ -254,7 +363,37 @@ namespace SparkApp {
 
         defined int programEnd = -999
 
+        // The process of the running program (the native program, else the VM of the run client; undefined: none).
+        int ProgramProcess {
+            get {
+                if (this.program != undefined) { return this.program.ProcessId }
+                return this.bench.services.run.ProcessId
+            }
+        }
+
+        // A sample of CPU and memory every sampleEvery ms while a program runs: the labels and the graphs of the runtime panel follow.
+        undefined SampleStats() {
+            var now = Spark.Services.Clock.Ticks()
+            if (now - this.sampledAt < this.sampleEvery) { return }
+            this.sampledAt = now
+            var pid = this.ProgramProcess
+            if (pid == undefined) { return }
+            if (!this.stats.Sample(pid)) {
+                this.bench.runtimeCpu.Text = I18n.Text("spark", "panel.runtime.noStats")
+                return
+            }
+            this.ShowStats()
+        }
+
+        undefined ShowStats() {
+            this.bench.runtimeCpu.Text = I18n.Format("spark", "panel.runtime.cpuNow", "value", Math.Round(this.stats.Cpu)!int)
+            this.bench.runtimeMemory.Text = I18n.Format("spark", "panel.runtime.memoryNow", "value", Spark.Services.ProcessStats.Bytes(this.stats.Memory))
+            this.bench.cpuGraph.Invalidate()
+            this.bench.memoryGraph.Invalidate()
+        }
+
         bool Pump() {
+            this.SampleStats()
             if (this.program == undefined) { return false }
             var busy = this.program.Pump()
             if (this.program.Finished) {
@@ -275,6 +414,7 @@ namespace SparkApp {
         }
 
         undefined ProgramEnded(int code) {
+            this.Progress(0, 0)
             this.exitCode = code
             var run = this.bench.services.run
             if (code == -1 && this.engine == 0 && run.Failure != "" && run.Failure != "stopped") {
@@ -313,7 +453,98 @@ namespace SparkApp {
 
         // ---- tests ----
 
-        undefined RunTests() {
+        // ---- the Test Explorer: a tree of the classes and their tests, its strip (run all, run the selected, stop) ----
+
+        Spark.Toolbar MakeTestTools() {
+            var bar = new Spark.Toolbar()
+            var all = bar.AddCommand("tests.runAll", I18n.Text("spark", "tests.runAll"), "Play", I18n.Text("spark", "tests.runAll"), func () on this => { this.RunTests() })
+            all.ShowText = true
+            all.IconColor = 0x3FB950
+            bar.AddCommand("tests.runSelected", I18n.Text("spark", "tests.runSelected"), "StepInto", I18n.Text("spark", "tests.runSelected"), func () on this => { this.RunSelectedTest() })
+            bar.AddCommand("tests.stop", I18n.Text("spark", "tool.stop"), "Stop", I18n.Text("spark", "tests.stop"), func () on this => { this.StopTests() }).IconColor = 0xC84B31
+            bar.AddSeparator()
+            bar.AddCommand("tests.expand", I18n.Text("spark", "tests.expand"), "Down", I18n.Text("spark", "tests.expand"), func () on this => { this.ExpandTests(true) })
+            bar.AddCommand("tests.collapse", I18n.Text("spark", "tests.collapse"), "Up", I18n.Text("spark", "tests.collapse"), func () on this => { this.ExpandTests(false) })
+            return bar
+        }
+
+        // The filter of the selected node: a class ("T") or a test ("T.Good"); undefined: nothing that names tests.
+        string SelectedFilter {
+            get {
+                var n = this.bench.testTree.selected
+                if (n == undefined) { return undefined }
+                string v = n.value
+                if (v.StartsWith("class:")) { return v.Substring(6) }
+                if (v.StartsWith("test:")) { return v.Substring(5) }
+                return undefined
+            }
+        }
+
+        // The selected class or test again (a double click on it, the strip).
+        undefined RunSelectedTest() {
+            var filter = this.SelectedFilter
+            if (filter == undefined) {
+                this.bench.Status(I18n.Text("spark", "tests.nothingSelected"))
+                return
+            }
+            this.RunTests(filter)
+        }
+
+        undefined ExpandTests(bool open) {
+            foreach (n in this.bench.testTree.nodes) { n.Expanded = open }
+            this.bench.testTree.Invalidate()
+        }
+
+        // The tree anew from the rows: a node per class (passed of all), its tests below; the problems and errors of the run at the top level.
+        // What was open stays open; a class with a failed test opens by itself.
+        undefined FillTestTree() {
+            var tree = this.bench.testTree
+            var open = new List<string>()
+            foreach (n in tree.nodes) {
+                if (n.Expanded) { open.Add(n.value) }
+            }
+            string chosen = tree.selected == undefined ? this.testChosen : tree.selected.value
+            this.testChosen = chosen
+            tree.Clear()
+            var classes = new List<string>()
+            foreach (r in this.testRows) {
+                if (r.Class != "" && !classes.Contains(r.Class)) { classes.Add(r.Class) }
+            }
+            UI.TreeNode select = undefined
+            foreach (c in classes) {
+                defined int passed = 0
+                defined int all = 0
+                var bad = false
+                var node = new UI.TreeNode("", "class:" + c)
+                foreach (r in this.testRows) {
+                    if (r.Class != c) { continue }
+                    all = all + 1
+                    if (r.Status == "passed") { passed = passed + 1 }
+                    if (r.Status == "failed" || r.Status == "error") { bad = true }
+                    var text = I18n.Format("spark", "tests.node", "name", r.Name, "status", SparkApp.Runner.StatusText(r.Status))
+                    if (r.Message != "") { text = text + " - " + r.Message }
+                    var leaf = node.Add(new UI.TreeNode(text, "test:" + r.Class + "." + r.Method))
+                    if (leaf.value == chosen) { select = leaf }
+                }
+                node.Text = I18n.Format("spark", "tests.classNode", "name", c, "passed", passed, "all", all)
+                node.Expanded = bad || open.Contains(node.value)
+                var added = tree.AddNode(node)
+                if (added.value == chosen) { select = added }
+            }
+            foreach (r in this.testRows) {
+                if (r.Class == "") { tree.AddNode(new UI.TreeNode(SparkApp.Runner.StatusText(r.Status) + ": " + r.Name, "problem:")) }
+            }
+            if (select != undefined) { tree.SelectNode(select) }
+            tree.Invalidate()
+        }
+
+        static string StatusText(string status) {
+            if (status == "passed" || status == "failed" || status == "error" || status == "running" || status == "problem") { return I18n.Text("spark", "tests.status." + status) }
+            return status
+        }
+
+        // The tests of the target (filter: a class or "Class.Method" - forge test --filter; undefined: all).
+        undefined RunTests(string filter = undefined) {
             var tests = this.bench.services.tests
             if (tests.IsRunning) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
@@ -325,29 +556,51 @@ namespace SparkApp {
                 this.bench.Status(I18n.Text("spark", "run.nothing"))
                 return
             }
-            this.testRows.Clear()
-            this.bench.tests.Refresh()
+            if (filter == undefined) { this.testRows.Clear() }
+            else {
+                // the rows of what runs again go; the others stay
+                var i = this.testRows.Count - 1
+                while (i >= 0) {
+                    var r = this.testRows[i]
+                    if (r.Class == "" || r.Class == filter || r.Class + "." + r.Method == filter) { this.testRows.RemoveAt(i) }
+                    i = i - 1
+                }
+            }
+            this.FillTestTree()
             this.bench.panelTests.Show()
             this.bench.panelTests.Activate()
             tests.Engine = this.engine == 1 ? "native" : undefined
+            tests.Filter = filter
+            this.testsStarted = 0
+            this.testsDone = 0
             this.bench.Status(I18n.Format("spark", "test.running", "file", IO.Path.GetFileName(target)))
             tests.Start(target)
         }
 
         undefined StopTests() { this.bench.services.tests.Cancel() }
 
-        undefined TestStarted(Spark.Services.TestCase c) { }
+        // The tests of a run as they start and end: the bar counts the results against the tests that started (forge names them one by one).
+        defined int testsStarted = 0
+        defined int testsDone = 0
+
+        undefined TestStarted(Spark.Services.TestCase c) {
+            this.testsStarted = this.testsStarted + 1
+            this.Progress(this.testsDone, UI.M.Max(this.testsStarted, this.testsDone + 1))
+        }
 
         undefined TestResult(Spark.Services.TestCase c) {
             var name = c.Name != "" ? c.Name : c.Class + "." + c.Method
-            this.testRows.Add(new TestRow(c.Status, name, c.Message))
-            this.bench.tests.Refresh()
+            this.testRows.Add(new TestRow(c.Status, name, c.Message, c.Class, c.Method))
+            this.testsDone = this.testsDone + 1
+            this.Progress(this.testsDone, UI.M.Max(this.testsStarted, this.testsDone))
+            this.FillTestTree()
         }
 
         undefined TestsEnded(Spark.Services.TestRun r) {
             foreach (p in r.Problems) { this.testRows.Add(new TestRow("problem", p, "")) }
             foreach (e in r.Errors) { this.testRows.Add(new TestRow("error", e, "")) }
-            this.bench.tests.Refresh()
+            this.Progress(0, 0)
+            this.FillTestTree()
             this.bench.Status(I18n.Format("spark", "test.ended", "passed", r.Passed, "failed", r.Failed + r.ErrorCount))
         }
     }

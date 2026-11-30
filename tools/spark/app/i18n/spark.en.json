@@ -166,7 +166,8 @@
     "help.about": "_About spark...",
     "edit.findReferences": "Find _References",
     "view.references": "_References",
-    "view.outline": "O_utline"
+    "view.outline": "O_utline",
+    "edit.rename": "Re_name Symbol..."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -204,7 +205,8 @@
     "publish": "Publish the projects that have publishing on",
     "mode": "Execution mode: Debug, Release or Performance",
     "engine": "Run engine: the virtual machine or a native build",
-    "more": "More tools"
+    "more": "More tools",
+    "wrap": "Word wrap"
   },
   "selector": {
     "debug": "Debug",
@@ -249,7 +251,10 @@
     "tests.name": "Test",
     "errors.code": "Code",
     "output.send": "Send",
-    "output.input": "A line for the program's input (Enter sends it)"
+    "output.input": "A line for the program's input (Enter sends it)",
+    "runtime.cpuNow": "CPU {value} %",
+    "runtime.memoryNow": "Memory {value}",
+    "runtime.noStats": "CPU and memory: not known on this system"
   },
   "status": {
     "ready": "Ready.",
@@ -272,7 +277,10 @@
     "fileFailed": "That did not work: {reason}",
     "deleted": "Deleted {file}.",
     "noDefinition": "No definition found.",
-    "references": "{name}: {n} reference(s)."
+    "references": "{name}: {n} reference(s).",
+    "reloaded": "{file} was read again from the disk.",
+    "progress": "{done} of {total}",
+    "progress.tip": "Progress"
   },
   "documents": {
     "empty": "Open a file (Ctrl+O) or a project (Ctrl+Shift+O)",
@@ -294,7 +302,9 @@
     "withSolution": "A solution around the project",
     "create": "Create",
     "noTemplate": "Choose a template.",
-    "workspaceFilter": "Solutions and projects|*.firesln;*.fireproj|All files|*.*"
+    "workspaceFilter": "Solutions and projects|*.firesln;*.fireproj|All files|*.*",
+    "reload.title": "File changed on disk",
+    "reload.text": "{file} was changed by another program. Reload it and lose your changes?"
   },
   "welcome": {
     "text": "# Welcome to spark\n\nspark is the development environment of **fire**, written in fire.\n\n## Start\n\n- **Open a file** - `Ctrl+O`, or *File > Open...*\n- **Open a project or a solution** - `Ctrl+Shift+O`\n- **A new script** - `Ctrl+N`\n\n## Recent files\n\n{recent}\n\n## Keys\n\n| Key | |\n|---|---|\n| `F10`, `Alt` + letter | the menus |\n| `Ctrl+Tab` | the documents in the order of use |\n| `F5` / `Shift+F5` | start / stop |\n| `Ctrl+Shift+B` | build the solution |\n| `F1` | first steps |\n\nspark-fire is a preview (phase F1): editor, output and run first.\n",
@@ -308,7 +318,11 @@
     "system": "System",
     "dark": "Dark",
     "light": "Light",
-    "tabSize": "Tab width"
+    "tabSize": "Tab width",
+    "general": "General",
+    "notLoaded": "The extension {name} is not loaded: its page cannot be shown.",
+    "notNumber": "{name}: enter a number.",
+    "pageSaysNo": "The page {page} did not take its values."
   },
   "explorer": {
     "solution": "Solution '{name}' ({count} project(s))",
@@ -321,7 +335,16 @@
     "renameOf": "The new name of {file}:",
     "delete": "Delete",
     "deleteOf": "Delete {file}? This cannot be undone.",
-    "refresh": "Read the solution again"
+    "refresh": "Read the solution again",
+    "open": "Open",
+    "newProject": "New project...",
+    "setStartup": "Set as startup project",
+    "addReference": "Add reference...",
+    "noSolution": "There is no solution: a single project starts by itself.",
+    "startupSet": "{name} is the startup project now.",
+    "referenceAdded": "{project} references {name} now.",
+    "exists": "{file} is there already.",
+    "moved": "Moved {file} to {folder}."
   },
   "first": {
     "title": "Welcome to spark",
@@ -355,5 +378,52 @@
   "test": {
     "running": "Testing {file} ...",
     "ended": "Tests: {passed} passed, {failed} failed."
+  },
+  "errors": {
+    "errors": "Errors ({n})",
+    "warnings": "Warnings ({n})",
+    "messages": "Messages ({n})",
+    "current": "Current document",
+    "errors.tip": "Show the errors",
+    "warnings.tip": "Show the warnings",
+    "messages.tip": "Show the messages",
+    "current.tip": "Only what is in the active document"
+  },
+  "rename": {
+    "title": "Rename",
+    "prompt": "The new name of {name} (everywhere in the project):",
+    "nothing": "There is no name at the caret.",
+    "badName": "A name begins with a letter or _ and has letters, digits and _.",
+    "cannot": "{name} cannot be renamed here (a name of the standard library, a local variable, nothing declared).",
+    "failed": "The rename did not work: {reason}",
+    "confirm": "Rename {name} to {newName}: {n} place(s) in {files} file(s)?",
+    "disk": "These files are not open and are overwritten on the disk: {files}",
+    "stale": "These files changed since they were read and stay as they are: {files}",
+    "done": "{name} is now {newName} ({files} file(s))."
+  },
+  "reference": {
+    "of": "What {project} uses: a library of the solution",
+    "package": "or an installed package (its name):",
+    "none": "Choose a library or enter a package."
+  },
+  "runSettings": {
+    "title": "Run settings",
+    "arguments": "The arguments of the program {name} (Environment.Args):",
+    "hint": "Separated by spaces; \"...\" keeps spaces in one argument. Kept for this script, project or solution."
+  },
+  "tests": {
+    "runAll": "Run all",
+    "runSelected": "Run the selected class or test",
+    "stop": "Stop the tests",
+    "expand": "Open all classes",
+    "collapse": "Close all classes",
+    "nothingSelected": "Choose a class or a test in the Test Explorer.",
+    "node": "{name}: {status}",
+    "classNode": "{name} ({passed} of {all} passed)",
+    "status.passed": "passed",
+    "status.failed": "failed",
+    "status.error": "error",
+    "status.running": "running",
+    "status.problem": "problem"
   }
 }

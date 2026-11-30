@@ -83071,7 +83071,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\"");
 #endif
@@ -83083,6 +83083,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
 static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
+static bool svIsNewName(const char* s);
 
 /* `tests` (M3, the test explorer of spark - TestDiscovery.InFile of the C# forge): the methods with [Test] of the classes of one file, found by parsing only - its
  * `#include` lines left out (blank, so the lines stay), nothing compiled or run. params: `path`, `text?` (else the file is read). Result:
@@ -83645,7 +83646,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "inactive", "markupCompletion", "generate", "tests", NULL };
+            "folding", "inactive", "markupCompletion", "generate", "tests", "rename", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -83808,7 +83809,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svUnlock(&S->mu);
         } else if (strcmp(method, "completion") == 0 || strcmp(method, "hover") == 0 || strcmp(method, "signature") == 0 || strcmp(method, "definition") == 0
                    || strcmp(method, "references") == 0 || strcmp(method, "symbols") == 0 || strcmp(method, "folding") == 0 || strcmp(method, "inactive") == 0
-                   || strcmp(method, "markupCompletion") == 0) {
+                   || strcmp(method, "markupCompletion") == 0 || strcmp(method, "rename") == 0) {
             SvDoc* d = svFindDoc(S, path);
             FcBuf b = {0};
             FcJson* at = params ? fcJsonGet(params, "offset") : NULL;
@@ -83820,6 +83821,8 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 offset = (int)at->n;
             }
             fcBufStr(&b, "");
+            /* (rename: the new name is a name - a letter or `_`, letters, digits, `_` - and no keyword; else `params`) */
+            if (strcmp(method, "rename") == 0 && !svIsNewName(svJStr(params, "newName"))) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
             if (strcmp(method, "completion") == 0) svCompletionResult(S, d, offset, &b);
             else if (strcmp(method, "markupCompletion") == 0) svMarkupCompletion(S, d, offset, &b);
             else {
@@ -84277,6 +84280,140 @@ static void svReferences(SvServer* S, SvDoc* d, SvIndex* x, int offset, FcBuf* b
     (void)S;
 }
 
+/* ---- references in the whole project and rename (F1 of ROADMAP_IDE, additive): `references` with "scope":"project", `rename` ----
+ * The other files of the document's project are indexed as if each were the document (its project files around it, the open documents as overlay);
+ * a name there is the same declaration when it is declared in the same file, at the same line, with the same name and owner - the indexes of two files
+ * have copies of their classes and members of their own, so pointers do not compare. A file whose text does not contain the name is not indexed. */
+
+/* the file a declaration is in, as a key: its prelude, its file, or (NULL) the document of the index it was found in */
+static const char* svDeclFileKey(const SvResolved* r, const char* docPath) { return r->prelude ? r->prelude : r->file ? r->file : docPath; }
+
+static bool svSameDecl(const SvResolved* a, const char* aDoc, const SvResolved* b, const char* bDoc) {
+    const char* fa;
+    const char* fb;
+    if (a->text || b->text || a->include || b->include) return false;
+    if ((a->member != NULL) != (b->member != NULL) || (a->cls != NULL) != (b->cls != NULL) || (a->prelude != NULL) != (b->prelude != NULL)) return false;
+    fa = svDeclFileKey(a, aDoc);
+    fb = svDeclFileKey(b, bDoc);
+    if (!fa || !fb || !(a->prelude ? strcmp(fa, fb) == 0 : svSamePath(fa, fb))) return false;
+    if (a->member) return a->member->kind == b->member->kind && a->member->declLine == b->member->declLine && strcmp(a->member->name, b->member->name) == 0
+                          && strcmp(a->member->owner, b->member->owner) == 0;
+    if (a->cls) return a->cls->declLine == b->cls->declLine && strcmp(a->cls->name, b->cls->name) == 0;
+    return a->line == b->line;
+}
+
+/* every identifier `name` of the index that resolves to `target` (found in the document `targetDoc`), as {"path","offset","line","column","length"} */
+static int svEmitOccurrences(SvIndex* x, const char* path, const char* name, const SvResolved* target, const char* targetDoc, FcBuf* b, int n) {
+    int i;
+    for (i = 0; i < x->ntok; i++) {
+        const FcToken* tk = SVT(x, i);
+        SvResolved* r;
+        if (tk->type != TT_Identifier || strcmp(tk->lexeme, name) != 0) continue;
+        r = svResolveSymbol(x, svTokenOffset(x, i));
+        if (!r || !svSameDecl(r, path, target, targetDoc)) continue;
+        if (n++) fcBufChar(b, ',');
+        fcBufStr(b, "{\"path\":");
+        svJsonEsc(b, path);
+        fcBufFmt(b, ",\"offset\":%d,\"line\":%d,\"column\":%d,\"length\":%d}", svTokenOffset(x, i), tk->line, tk->column, tk->length);
+    }
+    return n;
+}
+
+/* whether a text contains the (ASCII) name at all; a name with other letters: always (no filter) */
+static bool svTextHasName(const SvText* t, const char* name) {
+    int n = (int)strlen(name), i, k;
+    for (k = 0; k < n; k++) if ((unsigned char)name[k] >= 0x80) return true;
+    for (i = 0; i + n <= t->len; i++) {
+        for (k = 0; k < n && t->p[i + k] == (uint16_t)(unsigned char)name[k]; k++) { }
+        if (k == n) return true;
+    }
+    return false;
+}
+
+/* the index of the file `at` of a project as if it were the document: the other files around it (the open documents' texts), then the files of the
+ * libraries it imports - what svDocIndex gives a document of the project */
+static SvIndex* svProjectFileIndex(SvServer* S, SvProject* p, int at) {
+    FcCtx* t = S->lang.tmp;
+    SvText* me = svOverlay(S, &p->files[at]);
+    FcList* imports = fcListNew(t);
+    SvFile* files;
+    int cap = p->nfiles + 1, n = 0, i, k;
+    for (i = 0; i < p->nlibs; i++) cap += p->libs[i].nfiles;
+    files = (SvFile*)fcAlloc(t, sizeof(SvFile) * (size_t)cap);
+    svTextImports(me, t, imports);
+    for (i = 0; i < p->nfiles; i++) {
+        SvText* o;
+        if (i == at || svSamePath(p->files[i].path, p->files[at].path)) continue;
+        o = svOverlay(S, &p->files[i]);
+        files[n].path = fcStr(t, p->files[i].path); files[n].text = o->p; files[n].len = o->len;
+        n++;
+        svTextImports(o, t, imports);
+    }
+    for (i = 0; i < p->nlibs; i++) {
+        bool imported = false;
+        for (k = 0; k < imports->count; k++) if (svEqIC((const char*)imports->items[k], p->libs[i].import)) imported = true;
+        if (!imported) continue;
+        for (k = 0; k < p->libs[i].nfiles; k++) {
+            SvText* o = svOverlay(S, &p->libs[i].files[k]);
+            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].text = o->p; files[n].len = o->len;
+            n++;
+        }
+    }
+    return svBuild(&S->lang, me->p, me->len, NULL, files, n);
+}
+
+/* the places of `target` (the declaration under the offset of the document) in the document and in the other files of its project: a JSON array;
+ * *count their number */
+static void svProjectReferences(SvServer* S, SvDoc* d, SvIndex* x, const SvResolved* target, const char* name, FcBuf* b, int* count) {
+    SvProject* p = svFindProject(S, d->project);
+    int i, n = 0;
+    fcBufChar(b, '[');
+    if (target && name && !target->include && !target->text) {
+        n = svEmitOccurrences(x, d->path, name, target, d->path, b, n);
+        if (p)
+            for (i = 0; i < p->nfiles; i++) {
+                SvIndex* other;
+                if (svSamePath(p->files[i].path, d->path) || !svTextHasName(svOverlay(S, &p->files[i]), name)) continue;
+                other = svProjectFileIndex(S, p, i);
+                n = svEmitOccurrences(other, p->files[i].path, name, target, d->path, b, n);
+                svIndexFree(&S->lang, other);
+            }
+    }
+    fcBufChar(b, ']');
+    if (count) *count = n;
+}
+
+/* a name a declaration can get: a letter or `_`, then letters, digits, `_` - not a keyword */
+static bool svIsNewName(const char* s) {
+    const unsigned char* c = (const unsigned char*)s;
+    if (!s || !*s || (*c >= '0' && *c <= '9')) return false;
+    for (; *c; c++) if (!(isalnum(*c) || *c == '_' || *c >= 0x80)) return false;
+    return !fcIsKeyword(s);
+}
+
+/* rename: the declaration under `offset` and every place of it in the project - or null (no name there, a name of a prelude, an #include, a lambda
+ * parameter, a generated class) */
+static void svRename(SvServer* S, SvDoc* d, SvIndex* x, int offset, const char* newName, FcBuf* b) {
+    SvResolved* target = svResolveSymbol(x, offset);
+    int idStart, n = 0;
+    const char* name = svReadIdentifierAt(x, offset, &idStart);
+    FcBuf places = {0};
+    if (!target || !name || target->include || target->text || target->prelude || target->line <= 0 || (target->cls && target->cls->isGenerated)) {
+        fcBufStr(b, "null");
+        return;
+    }
+    fcBufStr(&places, "");
+    svProjectReferences(S, d, x, target, name, &places, &n);
+    fcBufStr(b, "{\"name\":");
+    svJsonEsc(b, name);
+    fcBufStr(b, ",\"newName\":");
+    svJsonEsc(b, newName);
+    fcBufChar(b, ',');
+    svTargetJson(S, d, target, b);
+    fcBufFmt(b, ",\"count\":%d,\"edits\":%s}", n, places.p);
+    fcBufFree(&places);
+}
+
 static int svCmpClassLine(const void* a, const void* b) {
     const SvClass* p = *(const SvClass* const*)a;
     const SvClass* q = *(const SvClass* const*)b;
@@ -84468,7 +84605,14 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
             if (r->member) for (i = 0; i < r->member->paramNames->count; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, (const char*)r->member->paramNames->items[i]); }
             fcBufStr(b, "]}");
         }
-    } else if (strcmp(method, "references") == 0) svReferences(S, d, x, offset, b);
+    } else if (strcmp(method, "references") == 0) {
+        const char* scope = params ? svJStr(params, "scope") : NULL;
+        if (scope && strcmp(scope, "project") == 0) {
+            int idStart;
+            const char* name = svReadIdentifierAt(x, offset, &idStart);
+            svProjectReferences(S, d, x, svResolveSymbol(x, offset), name, b, NULL);
+        } else svReferences(S, d, x, offset, b);
+    } else if (strcmp(method, "rename") == 0) svRename(S, d, x, offset, svJStr(params, "newName"), b);
     else if (strcmp(method, "symbols") == 0) svSymbols(S, x, b);
     else if (strcmp(method, "folding") == 0) svFolding(x, b);
     else if (strcmp(method, "inactive") == 0) { if (!svInactive(x, params, b)) fcBufStr(b, "[]"); }
