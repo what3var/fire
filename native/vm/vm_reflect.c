@@ -614,6 +614,7 @@ static Value vmReflNative(Vm* vm, VmFrame* fr, uint32_t which, const Value* a, O
     (void)fr;
     switch (which) {
         case 0:   /* __refl_class_name(x) */
+            if (a[0].kind == K_Class && !leafAlive(a[0])) return destroyedError(a[0]);   /* (a destroyed object has no class any more: like `is of`, SPEC 6 - its memory may be gone) */
             if (a[0].kind == K_Class) { VmClass* c = vmClassOfValue(vm, a[0]); return strFromUtf8(c ? c->name : className(asObj(a[0])->cls), list); }
             if (a[0].kind == K_String) { VmClass* c = vmReflClass(vm, a[0]); if (c) return strFromUtf8(c->name, list); }
             return Undef();

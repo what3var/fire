@@ -602,7 +602,7 @@ static const char* ReflectionCode(FgGen* g) {
     /* ---- the natives ---- */
     fcBufStr(&sb,
         "FIRE_MAYBE_UNUSED static Value rf_class_name(Value x, OwnList* list) {\n"
-        "    if (x.kind == K_Class) return leafAlive(x) ? strFromUtf8(className(asObj(x)->cls), list) : Undef();   /* (a destroyed object has no class any more, SPEC 6) */\n"
+        "    if (x.kind == K_Class) return leafAlive(x) ? strFromUtf8(className(asObj(x)->cls), list) : destroyedError(x);   /* (a destroyed object has no class any more: like `is of`, SPEC 6) */\n"
         "    if (x.kind == K_String) { const RfClass* c = rf_find(x); if (c) return strFromUtf8(c->name, list); if (rf_isStripped(x)) return rf_strippedClass(x); }\n"
         "    return Undef();\n"
         "}\n"
