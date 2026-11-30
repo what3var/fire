@@ -37,6 +37,8 @@ class Box<K> {
     construct(K i) { this.item = i; this.items = new K[2]; this.items[0] = i }
     K Get() { return this.items[0] }
     M Map<M>(M lambda<K> f) { return f(this.item) }
+    // (the K here is the type parameter, not the class K, which has no Count: no TC008)
+    int CountOf() { K x = this.item; return x.Count }
 }
 class Util {
     static T Id<T>(T x) { return x }
@@ -50,3 +52,5 @@ var k2 = new K()
 var bk = new Box<K>(k2)
 print(bk.Get().name)
 print(Util.Id("id").length)
+var lists = new List<int>([1, 2, 3])
+print(new Box<List<int>>(lists).CountOf())
