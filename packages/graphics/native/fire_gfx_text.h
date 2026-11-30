@@ -326,7 +326,7 @@ static void fire_gfx_fontDrawBitmap(const FireGfxTextFont* f, FireGfxSurface* s,
     fgVisible = fire_gfx_visible(s, fg);
     if (!fgVisible && !hasBg) return;
     for (i = 0; i < n; i++) {
-        uint32_t c = text[i] < 256 ? text[i] : '?';
+        uint32_t c = fire_gfx_cp437(text[i]);
         const uint8_t* rows = f->smallBitmap ? g_fireGfxGlyphs8x8[c] : g_fireGfxGlyphs8x14[c];
         if (hasBg) fire_gfx_rect(s, x, y, cw, ch, bg);
         if (fgVisible)

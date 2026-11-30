@@ -948,7 +948,7 @@ static void fire_gfx_rendererClampCursor(FireGfxRenderer* r) {
     r->cursorRow = fire_gfx_imax(0, fire_gfx_imin(r->cursorRow, fire_gfx_imax(0, fire_gfx_rendererRows(r) - 1)));
     r->cursorColumn = fire_gfx_imax(0, fire_gfx_imin(r->cursorColumn, fire_gfx_imax(0, fire_gfx_rendererColumns(r) - 1)));
 }
-static const uint8_t* fire_gfx_rendererGlyph(const FireGfxRenderer* r, uint32_t c) { uint32_t i = c < 256 ? c : '?'; return r->smallFont ? g_fireGfxGlyphs8x8[i] : g_fireGfxGlyphs8x14[i]; }
+static const uint8_t* fire_gfx_rendererGlyph(const FireGfxRenderer* r, uint32_t c) { uint32_t i = fire_gfx_cp437(c); return r->smallFont ? g_fireGfxGlyphs8x8[i] : g_fireGfxGlyphs8x14[i]; }
 
 static void fire_gfx_rendererLocate(FireGfxRenderer* r, fire_gfx_int row, fire_gfx_int column) {
     r->cursorRow = fire_gfx_imax(0, fire_gfx_imin(row, fire_gfx_imax(0, fire_gfx_rendererRows(r) - 1)));

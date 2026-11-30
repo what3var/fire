@@ -1654,7 +1654,7 @@ static fire_gfx_int fire_gfx_gpuText(FireGfxFramebuffer* fb, const fire_gfx_int*
         fire_gfx_int sm = font == NULL ? small : font->smallBitmap;
         fire_gfx_int cw = font == NULL ? cellW : fire_gfx_fontCellWidth(font), ch = font == NULL ? cellH : fire_gfx_fontCellHeight(font);
         for (i = 0; i < n; i++) {
-            uint32_t c = text[i] < 256 ? text[i] : '?';
+            uint32_t c = fire_gfx_cp437(text[i]);
             const uint8_t* rows = sm ? g_fireGfxGlyphs8x8[c] : g_fireGfxGlyphs8x14[c];
             if (hasBg && !fire_gfx_gpuShape(fb, clip[0], clip[1], clip[2], clip[3], x, y, cw, ch, 0, 0, bg, copy)) return 0;
             if (fgVisible && !fire_gfx_gpuGlyph(t, clip, ((uint64_t)(sm ? 1 : 2) << 32) | c, x, y, cw, ch, NULL, rows, fg, copy)) return 0;
