@@ -1184,7 +1184,10 @@ static void vmRun(Vm* vm, int32_t base) {
             RELOAD();
             goto afterReturn;
         }
-        case OP_LoadThis: PUSH(fr->self); break;
+        case OP_LoadThis:
+            /* (a lambda bound to nothing - `f on undefined`: the error of the native backend, SPEC 4.2) */
+            if (FIRE_UNLIKELY(fr->self.kind == K_Undefined) && fr->proto && !fr->proto->name) { SYNC(); fireError("ArgumentException", "'this' is not bound at this point."); goto unwind; }
+            PUSH(fr->self); break;
         case OP_CallProtoWithThis: {
             VmProto* p = fr->chunk->fn[U16(ip)];
             uint32_t argc = ip[2];
