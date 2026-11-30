@@ -29,12 +29,14 @@ namespace SparkApp {
             this.bench = bench
             this.forgePath = Spark.Services.Tools.Forge()
             this.dispatcher = new Spark.Services.Dispatcher()
+            this.dispatcher.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
             this.jobs = new List(Owns.Values)
             this.serve = new Spark.Services.ServeClient()
             this.serve.ForgePath = this.forgePath
             this.serve.Debounce = 150
             this.serve.OnReady = func (int n) on this => { this.Ready(n) }
             this.serve.OnEnded = func (int code, string why) on this => { this.Ended(code, why) }
+            this.serve.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
             this.check = new Spark.Services.BackgroundCheck(this.serve)
             this.check.Delay = 250
             this.check.OnResult = func (Spark.Services.DocumentDiagnostics d) on this => { this.bench.fireLanguage.Delivered(d) }
@@ -87,7 +89,13 @@ namespace SparkApp {
             var i = this.jobs.Count - 1
             while (i >= 0) {
                 ForgeJob j = this.jobs[i]
-                if (j.Pump()) { busy = true }
+                try {
+                    if (j.Pump()) { busy = true }
+                } catch (Exception e) {
+                    // (a handler of an extension threw: the job ends, the fault is shown)
+                    j.finished = true
+                    this.bench.HandlerFailed(new Spark.Services.HandlerFault("forge job", e))
+                }
                 if (j.finished) { this.jobs.RemoveAt(i) }
                 i = i - 1
             }

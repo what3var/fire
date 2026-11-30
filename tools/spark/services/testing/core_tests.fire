@@ -7,6 +7,15 @@ class Counter {
     construct() { }
 }
 
+class ThrowingPump : Spark.Services.IPumped {
+    int calls = 0
+    construct() { }
+    bool Pump() {
+        this.calls = this.calls + 1
+        throw new Exception("pump boom")
+    }
+}
+
 class CoreTests {
     [Test "JsonWriter writes objects, arrays and escapes strings"]
     undefined Writer() {
@@ -31,6 +40,36 @@ class CoreTests {
         Testing.Assert.IsTrue(d.Drain())
         Testing.Assert.AreEqual(11, c.n)
         Testing.Assert.IsFalse(d.Drain())
+    }
+
+    [Test "An exception of a Pump or a posted action goes to OnFault with its trace; Drain goes on"]
+    undefined DispatchFault() {
+        var d = new Spark.Services.Dispatcher()
+        var c = new Counter()
+        var faults = new List<string>()
+        d.OnFault = func (Spark.Services.HandlerFault f) on faults => { Add(f.Source + "|" + f.Error + "|" + f.StackTrace) }
+        var bad = new ThrowingPump()
+        d.Add(bad)
+        d.Post(func () on c => { throw new Exception("posted boom") })
+        d.Post(func () on c => { n = n + 1 })
+        Testing.Assert.IsTrue(d.Drain())
+        Testing.Assert.AreEqual(1, c.n, "the action after the one that threw still ran")
+        Testing.Assert.AreEqual(2, faults.Count)
+        Testing.Assert.AreEqual(2, d.Faults)
+        Testing.Assert.IsTrue(faults[0].StartsWith("dispatcher: pump|Exception: pump boom|"), faults[0])
+        Testing.Assert.IsTrue(faults[0].Contains("ThrowingPump.Pump"), "the trace names the pump: " + faults[0])
+        Testing.Assert.IsTrue(faults[1].StartsWith("dispatcher: post|Exception: posted boom|"), faults[1])
+        // the next Drain pumps the client again
+        d.Drain()
+        Testing.Assert.AreEqual(2, bad.calls)
+        Testing.Assert.AreEqual(3, faults.Count)
+        // a fault handler that throws itself does not leave Drain either
+        d.OnFault = func (Spark.Services.HandlerFault f) on c => { throw new Exception("sink boom") }
+        d.Drain()
+        Testing.Assert.AreEqual(4, d.Faults)
+        d.Remove(bad)
+        var f = new Spark.Services.HandlerFault("x", new Exception("m"))
+        Testing.Assert.AreEqual("spark.services: a handler of x failed: Exception: m", f.Text())
     }
 
     [Test "The tools are found"]

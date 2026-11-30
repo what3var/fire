@@ -270,6 +270,8 @@
     "noForge": "forge ist noch nicht verbunden: der Code-Editor zeigt nur Farben.",
     "serveFailed": "Die Sprachdienste sind nicht gestartet: {reason}",
     "serveRestarted": "Die Sprachdienste wurden neu gestartet ({n}).",
+    "handlerFailed": "Interner Fehler in {source}: {error}",
+    "handlerFailedShort": "Interner Fehler in {source} - siehe Ausgabe",
     "serveEnded": "forge serve hat sich beendet (Exit-Code {code}): {reason}",
     "planning": "{file} wird gelesen ...",
     "planned": "{name}: {projects} Projekt(e).",

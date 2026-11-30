@@ -1,0 +1,35 @@
+// The last open items of F1 (ROADMAP_IDE "Was F-M1 noch fehlt", Spur 9): faults of handlers, locals, overrides, comments in project files, the places
+// of tests, deleted files, the layout of other windows. Headless (the tests set FIRE_DISPLAY=headless and FIRE_SYSTEM_THEME=off themselves), against the
+// real forge serve, forge plan and the VM that `forge test` names.
+#import "testing"
+#import "filesystem"
+
+class F1bTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "an exception of a handler (a posted action, the answer of serve) shows in the output with its trace and as a hint in the status bar; spark goes on"]
+    undefined HandlerFault() {
+        var w = SparkShots.Make("fault")
+        w.Begin(new string[0])
+        var before = w.handlerFaults
+        w.services.dispatcher.Post(func () on w => { throw new Exception("posted boom") })
+        w.Cycle()
+        Testing.Assert.AreEqual(before + 1, w.handlerFaults)
+        var out = w.output.Text
+        Testing.Assert.IsTrue(Fixture.Has(out, "dispatcher: post") && Fixture.Has(out, "Exception: posted boom"), out)
+        Testing.Assert.IsTrue(Fixture.Has(out, "f1b_tests.fire"), "with the trace: " + out)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "dispatcher: post"), w.statusText.Text)
+        // a handler of an answer of serve
+        var path = SparkShots.Sample("fault.fire", "undefined F(int x) {\n    print(x)\n}\n")
+        w.OpenPath(path)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return services.serve.IsReady }, 30000))
+        w.services.serve.Hover(path, 0, func (Spark.Services.SymbolInfo h) on w => { throw new Exception("hover boom") })
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return handlerFaults >= 2 }, 30000), w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "serve: hover") && Fixture.Has(w.output.Text, "hover boom"), w.output.Text)
+        // and serve still answers
+        var got = new List<string>()
+        w.services.serve.Hover(path, 16, func (Spark.Services.SymbolInfo h) on got => { Add(h.Header) })
+        Testing.Assert.IsTrue(F1.Until(w, func () on got => { return Count > 0 }, 30000))
+    }
+}

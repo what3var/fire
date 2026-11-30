@@ -13,16 +13,67 @@ namespace Spark.Services {
         bool Pump()
     }
 
+    /// <summary>An exception that a handler threw (a lambda of the frame that a client or the Dispatcher called): where it happened, the exception as
+    /// text (`Class: message`) and its stack trace. A client does not let it end its own work - it hands it to its `OnFault` (undefined: the text goes
+    /// to the output of the program) and goes on with the next message.</summary>
+    class HandlerFault {
+        /// What called the handler ("serve: completion", "dispatcher: pump", "dispatcher: post", ...).
+        string Source
+        /// The exception as text: `Class: message`.
+        string Error
+        /// The message of the exception.
+        string Message
+        /// Its stack trace (a line `   at Function (file:line)` per frame; "" when the program shows no traces).
+        string StackTrace
+
+        construct(string source, Exception e) {
+            this.Source = source
+            this.Error = "" + e
+            this.Message = e.message
+            this.StackTrace = e.StackTrace
+            if (this.StackTrace == undefined) { this.StackTrace = "" }
+        }
+
+        /// The fault as text for a log: a line with the source and the exception, then the trace.
+        string Text() {
+            var head = "spark.services: a handler of " + this.Source + " failed: " + this.Error
+            if (this.StackTrace == "") { return head }
+            return head + "\n" + this.StackTrace
+        }
+
+        /// Hands the fault of `e` in `source` to `sink`; without one (or when the sink itself throws) the text goes to the output of the program - a
+        /// fault is never lost.
+        static undefined Report(lambda<HandlerFault> sink, string source, Exception e) {
+            var fault = new HandlerFault(source, e)
+            if (sink != undefined) {
+                try {
+                    sink(fault)
+                    return
+                } catch (Exception again) {
+                    print(new HandlerFault("the fault handler", again).Text())
+                }
+            }
+            print(fault.Text())
+        }
+    }
+
     /// <summary>The place where the clients deliver: the frame calls `Drain()` from the loop of its window (Root.onTick) - every client added with `Add`
     /// is pumped, then what was posted with `Post` runs, all on the thread of the caller.
     ///
     ///     var dispatcher = new Spark.Services.Dispatcher()
     ///     dispatcher.Add(serve)
     ///     root.onTick = func () on dispatcher => { Drain() }
+    ///
+    /// An exception of a client's Pump or of a posted action does not leave Drain: it goes to `OnFault` (with its trace; undefined: the output of the
+    /// program), the other clients and actions still run.
     /// </summary>
     class Dispatcher {
         private List<IPumped> sources
         private List<lambda> queue
+        /// Gets what a Pump or a posted action threw (undefined: the text goes to the output of the program).
+        lambda<HandlerFault> OnFault
+        /// How many faults Drain caught.
+        int Faults = 0
 
         construct() {
             this.sources = new List<IPumped>()
@@ -48,13 +99,22 @@ namespace Spark.Services {
             var busy = false
             var i = 0
             while (i < this.sources.Count) {
-                if (this.sources[i].Pump()) { busy = true }
+                try {
+                    if (this.sources[i].Pump()) { busy = true }
+                } catch (Exception e) {
+                    this.Faults = this.Faults + 1
+                    HandlerFault.Report(this.OnFault, "dispatcher: pump", e)
+                    busy = true
+                }
                 i = i + 1
             }
             var n = this.queue.Count
             while (n > 0 && this.queue.Count > 0) {
                 var action = this.queue.TakeAt(0)
-                action()
+                try { action() } catch (Exception e) {
+                    this.Faults = this.Faults + 1
+                    HandlerFault.Report(this.OnFault, "dispatcher: post", e)
+                }
                 busy = true
                 n = n - 1
             }

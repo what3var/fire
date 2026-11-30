@@ -167,6 +167,25 @@ class FakeServeTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "a handler of an answer that throws: OnFault gets it with its trace, the client goes on"]
+    undefined HandlerFault() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "reply hover {\"header\":\"h\",\"kind\":\"class\",\"line\":1}\n")
+        var got = new Got()
+        s.OnFault = func (Spark.Services.HandlerFault f) on got => { log.Add(f.Source + "|" + f.Error + "|" + f.StackTrace) }
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { throw new Exception("handler boom " + h.Header) })
+        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { count = count + 1 })
+        FakeServe.Settle(s)
+        Testing.Assert.AreEqual(1, got.count, "the next answer still reached its handler")
+        Testing.Assert.AreEqual(1, got.log.Count)
+        Testing.Assert.IsTrue(got.log[0].StartsWith("serve: hover|Exception: handler boom h|"), got.log[0])
+        Testing.Assert.IsTrue(got.log[0].Contains("fake_serve_tests.fire"), "with the trace: " + got.log[0])
+        Testing.Assert.IsTrue(s.IsRunning)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "resync: the client sends the whole text again"]
     undefined Resync() {
         var dir = FakeServe.Folder()

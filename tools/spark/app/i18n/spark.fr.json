@@ -307,6 +307,8 @@
     "noForge": "forge n'est pas encore connecté : l'éditeur de code ne montre que les couleurs.",
     "serveFailed": "Les services de langage n'ont pas démarré : {reason}",
     "serveRestarted": "Les services de langage ont été redémarrés ({n}).",
+    "handlerFailed": "Erreur interne dans {source} : {error}",
+    "handlerFailedShort": "Erreur interne dans {source} - voir la sortie",
     "serveEnded": "forge serve s'est terminé (code de sortie {code}) : {reason}",
     "planning": "Lecture de {file} ...",
     "planned": "{name} : {projects} projet(s).",

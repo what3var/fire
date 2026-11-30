@@ -94,6 +94,9 @@ namespace Spark.Services {
         lambda<int, string> OnEnded
         /// A line of the server's stderr.
         lambda<string> OnLog
+        /// An exception of one of these handlers or of the handler of an answer (with its trace): the client goes on (undefined: the text goes to the
+        /// output of the program).
+        lambda<HandlerFault> OnFault
 
         // ---- state ----
         private Process child = undefined
@@ -287,7 +290,10 @@ namespace Spark.Services {
             if (why == "") { why = "EOF" }
             if (!this.stopping) { this.lastError = "forge serve ended (exit code " + code + "): " + why }
             this.FailAll("ended", "forge serve ended (exit code " + code + ").")
-            if (this.OnEnded != undefined) { this.OnEnded(code, why) }
+            // (a handler that throws does not stop the restart)
+            if (this.OnEnded != undefined) {
+                try { this.OnEnded(code, why) } catch (Exception x) { HandlerFault.Report(this.OnFault, "serve: ended", x) }
+            }
             if (this.stopping || !this.AutoRestart) { return }
             var now = this.Time.Now()
             var i = 0
@@ -498,7 +504,7 @@ namespace Spark.Services {
                 if (this.documents.ContainsKey(d.Path) && d.Version <= this.documents[d.Path].Version && this.OnDiagnostics != undefined) {
                     // (of a text the client has changed since: stale, whatever the server knew when it sent them)
                     if (d.Version < this.documents[d.Path].Version) { d.Stale = true }
-                    this.OnDiagnostics(d)
+                    try { this.OnDiagnostics(d) } catch (Exception x) { HandlerFault.Report(this.OnFault, "serve: diagnostics", x) }
                 }
                 return
             }
@@ -520,7 +526,9 @@ namespace Spark.Services {
             foreach (c in J.Strings(result, "capabilities")) { this.capabilities.Add(c) }
             this.serverName = J.Str(result, "server", "")
             this.ready = true
-            if (this.OnReady != undefined) { this.OnReady(this.starts) }
+            if (this.OnReady != undefined) {
+                try { this.OnReady(this.starts) } catch (Exception x) { HandlerFault.Report(this.OnFault, "serve: ready", x) }
+            }
         }
 
         // the answer delivered: to the handler, or kept for WaitAnswer
@@ -539,10 +547,8 @@ namespace Spark.Services {
             // class of the program has a method of that name)
             any handler = e.Done
             if (handler != undefined) {
-                try { handler(answer) } catch (Exception x) {
-                    // (a problem of a handler is not the protocol's)
-                    if (this.OnLog != undefined) { this.OnLog("spark.services: a handler of '" + e.Method + "' failed: " + x.message) }
-                }
+                // (a problem of a handler is not the protocol's: the fault with its trace goes to OnFault, the client goes on)
+                try { handler(answer) } catch (Exception x) { HandlerFault.Report(this.OnFault, "serve: " + e.Method, x) }
             }
         }
 

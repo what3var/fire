@@ -247,7 +247,7 @@ namespace SparkApp {
             if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
             while (this.posted.Count > 0) {
                 lambda work = this.posted.TakeAt(0)
-                try { work() } catch (Exception e) { this.Output("spark: " + e.message) }
+                try { work() } catch (Exception e) { this.HandlerFailed(new Spark.Services.HandlerFault("spark: post", e)) }
             }
             this.SyncTools()
             this.SyncPanelTools()
@@ -656,6 +656,16 @@ namespace SparkApp {
             }
             this.Failed(d.extension, d.doc.Title, message)
             if (d.extension != "spark") { this.Post(func () on this => { this.CloseFailed() }) }
+        }
+
+        // An exception of a handler that the clients (spark.services) or the posted work caught: the output gets it with its trace, the status a hint.
+        // spark goes on.
+        defined int handlerFaults = 0
+        undefined HandlerFailed(Spark.Services.HandlerFault f) {
+            this.handlerFaults = this.handlerFaults + 1
+            this.Output(I18n.Format("spark", "status.handlerFailed", "source", f.Source, "error", f.Error))
+            if (f.StackTrace != "") { this.Output(f.StackTrace) }
+            this.Status(I18n.Format("spark", "status.handlerFailedShort", "source", f.Source))
         }
 
         undefined Failed(string extension, string file, string reason) {

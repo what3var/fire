@@ -270,6 +270,8 @@
     "noForge": "forge is not connected yet: the code editor shows colours only.",
     "serveFailed": "The language services did not start: {reason}",
     "serveRestarted": "The language services were restarted ({n}).",
+    "handlerFailed": "Internal error in {source}: {error}",
+    "handlerFailedShort": "Internal error in {source} - see Output",
     "serveEnded": "forge serve ended (exit code {code}): {reason}",
     "planning": "Reading {file} ...",
     "planned": "{name}: {projects} project(s).",
