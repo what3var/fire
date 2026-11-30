@@ -44,6 +44,8 @@
  *   int  fire_display_setFullscreen(w, on)                  [FIRE_DISPLAY_FULLSCREEN] Window.Fullscreen: 1 - without a frame over the whole screen (the monitor the window is on),
  *                                                             0 - back to the size, place and frame from before; the new size comes as FIRE_EV_RESIZE. Returns the state now
  *   int  fire_display_fullscreen(w)                         [FIRE_DISPLAY_FULLSCREEN] the state now - a window manager, the browser (Esc) or the user may change it
+ *   void fire_display_setTitle(w, title (UTF-8))            [FIRE_DISPLAY_TITLE] Window.Title after the window was opened: the text of its title bar, task bar entry and
+ *                                                             Alt+Tab (the browser: the page's title). Without it the bridge only keeps the text (a window opened later takes it)
  *   int  fire_display_presentPath(w)                        [FIRE_DISPLAY_PRESENT_PATH] how the window shows its frames: 2 through DirectComposition (Windows),
  *                                                             1 the display's usual way (Window.PresentPath)
  * fire's own displays (fire_display_win32.h, _x11.h, _wayland.h, _cocoa.h, _web.h, _headless.h) share fire_display_common.h: the keys (fire_display_keys.h), the queue of a

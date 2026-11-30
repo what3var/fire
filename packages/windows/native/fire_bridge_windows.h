@@ -43,7 +43,8 @@ static void fire_winb_unlock(FireWinMutex* m) { (void)m; }
 typedef struct FireWinShared {
     FireWinMutex m;
     FireDisplayWindow display;
-    char* title;
+    char* title;                  /* (UTF-8; Window.Title replaces it under m: a window opened later - also afresh on another thread - takes it) */
+    int titleReq;                 /* Window.Title changed: for the thread */
     int width, height;            /* the size it opens with */
     int opened, failed;
     const char* idleHome;         /* opened by the main program, whose waits pump it (fire_winb_idlePump): the token of its thread (NULL: none) */
@@ -490,6 +491,11 @@ static void fire_winb_dropBlocked(FireWinState* w, FireDisplayEvents* events) {
 /* What the program asked for of the window that only the display can do (on the thread that owns the window, under s->m when it is threaded): where the text cursor is,
  * what lies behind the window; and what the display says about its scale. */
 static void fire_winb_applyRequests(FireWinShared* s) {
+#ifdef FIRE_DISPLAY_TITLE
+    if (s->titleReq) { fire_display_setTitle(&s->display, s->title != NULL ? s->title : ""); s->titleReq = 0; }
+#else
+    s->titleReq = 0;   /* (a display without it: the text is only kept) */
+#endif
 #ifdef FIRE_DISPLAY_TEXT_INPUT_RECT
     if (s->textRectReq) { fire_display_setTextInputRect(&s->display, s->textRect[0], s->textRect[1], s->textRect[2], s->textRect[3]); s->textRectReq = 0; }
 #endif
@@ -1617,6 +1623,22 @@ static Value fire_win_WinBeginMove(Value id) {
     int threaded = fire_winb_threaded(w);
     if (threaded) fire_winb_lock(&s->m);
     s->beginMoveReq = 1;
+    if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    if (threaded) fire_winb_unlock(&s->m);
+    return Undef();
+}
+/* Window.Title = text: the title bar, the task bar and Alt+Tab (the browser: the page's title). The text is kept for a window that opens later (or afresh). */
+static Value fire_win_WinSetTitle(Value id, Value title) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w);
+    char* text;
+    if (title.kind != K_String) return Undef();
+    text = fire_winb_toUtf8(title);
+    if (threaded) fire_winb_lock(&s->m);
+    free(s->title);
+    s->title = text;
+    s->titleReq = 1;
     if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();

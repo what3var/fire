@@ -1,0 +1,14 @@
+#import "windows"
+// (the window is never shown - no Tick: the case needs no display; the title is what the program set, the display gets it when the window opens)
+var fb = new Framebuffer(64, 48)
+var win = new Window(fb, "first")
+print(win.Title)
+win.Title = "main.fire - spark"
+print(win.Title)
+win.Title = "Grüße ✓"
+print(win.Title)
+win.Title = undefined
+print("[" + win.Title + "]")
+win.Title = "last"
+print(win.Title + " " + win.IsMaximized)
+//# name: Fenster: Window.Title nach dem Erzeugen setzen (Umlaute, undefined = ""), ohne dass das Fenster sich oeffnet

@@ -59,6 +59,7 @@
 #define FIRE_DISPLAY_TEXT_INPUT_RECT 1
 #define FIRE_DISPLAY_BACKDROP 1
 #define FIRE_DISPLAY_PLACEMENT 1
+#define FIRE_DISPLAY_TITLE 1
 #define FIRE_DISPLAY_FULLSCREEN 1
 #define FIRE_DISPLAY_SCALE 1
 #define FIRE_DISPLAY_PRESENT_AREA 1
@@ -278,6 +279,12 @@ static int fire_display_windowOp(FireDisplayWindow* w, int op) {
     FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
 #undef FIRE_DD_B
     return 0;
+}
+/* Window.Title: the new text of the title bar (UTF-8), for a window that is open. */
+static void fire_display_setTitle(FireDisplayWindow* w, const char* title) {
+#define FIRE_DD_B(m, p) fire_##p##_setTitle(&w->u.m, title); return;
+    FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
+#undef FIRE_DD_B
 }
 /* Where the window takes clicks: rectangles x, y, w, h in framebuffer pixels (count -1: everywhere). */
 static void fire_display_setInputShape(FireDisplayWindow* w, const int* rects, int count, int fbW, int fbH) {

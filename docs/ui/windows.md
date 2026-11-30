@@ -147,12 +147,42 @@ the window (ask whether to save first).
 | | Windows | X11 | Wayland | macOS | headless |
 |---|---|---|---|---|---|
 | `Minimize()` | `ShowWindow` | `WM_CHANGE_STATE` (iconic) | `xdg_toplevel.set_minimized` | `miniaturize:` | the state |
-| `Maximize()`, `Restore()` | `ShowWindow` | `_NET_WM_STATE_MAXIMIZED_VERT/HORZ` | `set_maximized`, `unset_maximized` | `zoom:` | the state |
+| `Maximize()`, `Restore()` with the frame | `ShowWindow` | `_NET_WM_STATE_MAXIMIZED_VERT/HORZ` | `set_maximized`, `unset_maximized` | `zoom:` | the state |
+| `Maximize()`, `Restore()` frameless | `ShowWindow` (a popup: the whole monitor) | `_NET_WM_STATE_FULLSCREEN`; without a window manager that has it: moved over the monitor (XRandR) and back | `set_fullscreen`, `unset_fullscreen` | the frame of the screen, menu bar and Dock auto-hidden | the state |
 | `IsMaximized`, `IsMinimized` | `IsZoomed`, `IsIconic` | `_NET_WM_STATE` (with its PropertyNotify) | the configure (minimized: never said) | `isZoomed`, `isMiniaturized` | the state |
 | `BeginResize(edge)` | `WM_NCLBUTTONDOWN` with the edge | `_NET_WM_MOVERESIZE` | `xdg_toplevel.resize` | the window's own edges | - |
 
 Edges: 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left. Only Linux (X11, headless) is tried; the Windows part is
-compiled with MinGW, macOS not compiled. A frameless window maximized on Windows covers the task bar (a popup window; `WM_GETMINMAXINFO` is to do).
+compiled with MinGW, macOS not compiled.
+
+**Maximized is the whole monitor for a frameless window, the work area for one with its frame** - on every desktop. A window that draws its own title bar
+is maximized over its whole monitor, the task bar, panels and the menu bar too (what Windows does for a window without a caption, and how a video plays
+in full screen); a window with the desktop's frame gets the work area (without the panels), as usual. `IsMaximized` says `true` for both, `IsFullscreen`
+stays `false`, and `Restore()` brings back the place and size from before (from minimized: the state before - a maximized window comes back maximized).
+A window that gets or loses its frame while maximized is maximized the other way.
+
+| Display | A frameless window maximized |
+| --- | --- |
+| Windows | `ShowWindow(SW_MAXIMIZE)` of a popup window (no caption): Windows gives it the whole monitor (`rcMonitor`) |
+| X11 | `_NET_WM_STATE_FULLSCREEN` when the window manager has it (EWMH: GNOME/Mutter, KWin, Xfwm, Openbox, i3 ... - it picks the monitor the window is on and keeps the old geometry); without one that has it (no window manager: Xvfb, a kiosk) the window moves itself over its monitor (XRandR 1.5's monitors, else the X screen) and back |
+| Wayland | `xdg_toplevel.set_fullscreen` on the output the compositor chooses (the one the window is on); `Restore`: `unset_fullscreen`, the compositor gives the size from before |
+| macOS | the window's frame becomes the frame of its screen (the strip of the menu bar too), the menu bar and the Dock hide while the program is in front and come when the mouse goes to them (`NSApplicationPresentationAutoHideMenuBar` and `AutoHideDock`) - at once, without the animation and the Space of its own of `toggleFullScreen:` |
+| Browser | nothing (the page is the window) |
+| headless | only the state |
+
+## The title
+
+`new Window(framebuffer, title)` names the window; `window.Title` reads and sets that text at any time - the title bar, the button in the task bar and
+Alt+Tab follow (a frameless window still sets it: the task bar shows it). spark names the open file: `main.fire - spark`.
+
+| Display | `Title = text` |
+| --- | --- |
+| Windows | `SetWindowTextW` (Windows 3.x: `SetWindowText`) |
+| X11 | `_NET_WM_NAME` (UTF-8) and `WM_NAME` |
+| Wayland | `xdg_toplevel.set_title`; fire's own title bar shows it |
+| macOS | `setTitle:` |
+| Browser | `document.title` (the window of the page's canvas) |
+| headless, DOS | kept (a window opened later takes it) |
 
 ## Full screen
 

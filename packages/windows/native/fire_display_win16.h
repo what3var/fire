@@ -227,6 +227,9 @@ static void fire_display_setCursor(FireDisplayWindow* w, int c) {
     GetWindowRect(w->hwnd, &r);
     if (PtInRect(&r, p)) SendMessage(w->hwnd, WM_SETCURSOR, (WPARAM)w->hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));   /* (at once, not with the next move) */
 }
+/* Window.Title: SetWindowText (the title as the program gives it: Windows 3.x knows no UTF-8 - the characters of ASCII come out right) */
+#define FIRE_DISPLAY_TITLE 1
+static void fire_display_setTitle(FireDisplayWindow* w, const char* title) { if (w->hwnd != 0) SetWindowText(w->hwnd, (LPCSTR)(title ? title : "")); }
 static int fire_display_vsync(const FireDisplayWindow* w) { return w->vsync; }
 static void fire_display_setTouchMouse(FireDisplayWindow* w, int v) { w->touchMouse = v; }
 static int fire_display_touchMouse(const FireDisplayWindow* w) { return w->touchMouse; }

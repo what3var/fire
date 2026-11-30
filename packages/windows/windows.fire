@@ -17,6 +17,7 @@ class Window {
     defined int blockedBy = 0
 
     construct(Framebuffer framebuffer, string title, WindowManager manager = undefined) {
+        if (title != undefined) { this.title = title }
         this.id = __GRPHWinCreate(framebuffer.id, title)
         if (this.id == -1) {
             throw new HandleUnavailableException("The window could not be created.")
@@ -90,6 +91,22 @@ class Window {
         any open = __GRPHWinTick(this.id)
         if (!open) { this.IsClosed = true }
         return open
+    }
+
+    string title = ""
+
+    // The text of the title bar, the button in the task bar and Alt+Tab (the constructor's `title`; the browser: the page's title). Set it at any time - an
+    // editor names the open file ("<file> - spark"). A window that draws its own title bar (Frameless, UI.TitleBar) still sets it: the task bar shows it.
+    // Windows: SetWindowTextW; X11: _NET_WM_NAME (UTF-8) and WM_NAME; Wayland: xdg_toplevel.set_title; macOS: setTitle:; the browser: document.title;
+    // Windows 3.x: SetWindowText; headless and DOS: only kept. undefined counts as "".
+    string Title {
+        get { return this.title }
+        set {
+            string text = value
+            if (text == undefined) { text = "" }
+            this.title = text
+            __GRPHWinSetTitle(this.id, text)
+        }
     }
 
     defined int cursor = 0
@@ -187,8 +204,12 @@ class Window {
     // bar of a frameless window.
     undefined BeginMove() { __GRPHWinBeginMove(this.id) }
 
-    // The buttons of a title bar the program draws itself (a Frameless window): to the task bar, over the screen (the work area), back to the size it had.
-    // Windows: ShowWindow; X11: WM_CHANGE_STATE and _NET_WM_STATE_MAXIMIZED_*; Wayland: xdg_toplevel; macOS: miniaturize:/zoom:; headless: only the state.
+    // The buttons of a title bar the program draws itself (a Frameless window): to the task bar, over the screen, back to the size it had (from minimized:
+    // the state before). Maximized is the whole monitor for a Frameless window - over the task bar, the panels and the menu bar too, as Windows does it for a
+    // window without a caption (a video, an editor with its own title bar) - and the work area for one with its frame, on every desktop (IsFullscreen stays
+    // false). Windows: ShowWindow; X11: WM_CHANGE_STATE, _NET_WM_STATE_MAXIMIZED_* (frameless: _NET_WM_STATE_FULLSCREEN, without a window manager that has
+    // it the monitor's geometry from XRandR); Wayland: xdg_toplevel (frameless: set_fullscreen); macOS: miniaturize:/zoom: (frameless: the screen's frame,
+    // the menu bar and the Dock auto-hidden); headless: only the state. docs/ui/windows.md, "A title bar of your own".
     undefined Minimize() { __GRPHWinWindowOp(this.id, 1) }
     undefined Maximize() { __GRPHWinWindowOp(this.id, 2) }
     undefined Restore() { __GRPHWinWindowOp(this.id, 3) }

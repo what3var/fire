@@ -265,6 +265,7 @@ typedef struct FireDwlWindow {
     int serverDecorations, csd;   /* the compositor draws the frame / the window draws its title bar */
     int frameless;                /* Window.Frameless: neither (the compositor is asked for client side decorations, and the window draws none) */
     int fullscreen, pendingFull;  /* Window.Fullscreen: the state of the last configure acknowledged, and of the one coming (fire's own title bar is away meanwhile) */
+    int maxFull;                  /* Maximize of a frameless window: through set_fullscreen (1 asked or given, 2 being left) - IsMaximized, not IsFullscreen */
     int fsW, fsH;                 /* the size before full screen (a compositor may leave the size of the window to it afterwards: configure 0 x 0) */
     int winW, winH;          /* the framebuffer's part of the window (logical pixels) */
     int vsync, touchMouse, cursor, direct, backdrop;
@@ -413,6 +414,7 @@ static void fire_dwl_xdgConfigure(void* data, void* xs, uint32_t serial) {
     FIRE_WL_REQ(w->l, xs, 4, serial);   /* ack_configure */
     if (w->pendingFull != w->fullscreen) {
         if (w->pendingFull) { w->fsW = w->winW; w->fsH = w->winH; }
+        else w->maxFull = 0;   /* (a frameless window maximized over the output: left - by Restore or the compositor) */
         w->fullscreen = w->pendingFull;
         w->damageAll = 1;
         /* (out of full screen with a size of the window's choice: the one from before) */
@@ -1418,6 +1420,9 @@ static int fire_dwl_setStyle(FireDwlWindow* w, int flags) {
         if (w->deco != NULL) FIRE_WL_REQ(w->l, w->deco, 1, frameless ? 1u : 2u);   /* set_mode: client side / server side */
         w->csd = !w->serverDecorations && fire_dwl_ownTitleBar() && !frameless;
         w->damageAll = 1;
+        /* maximized and the frame comes back or goes: maximized the other way (the work area / the whole output) */
+        if (w->toplevel != NULL && !frameless && w->maxFull == 1) { w->maxFull = 2; FIRE_WL_REQ0(w->l, w->toplevel, 12); FIRE_WL_REQ0(w->l, w->toplevel, 9); }
+        else if (w->toplevel != NULL && frameless && w->maximized && !w->fullscreen) { w->maxFull = 1; FIRE_WL_REQ0(w->l, w->toplevel, 10); FIRE_WL_REQ(w->l, w->toplevel, 11, (void*)NULL); }
         if (w->lastFrame != NULL && !w->direct) fire_dwl_draw(w);
         w->l->flush(w->d);
     }
@@ -1429,13 +1434,28 @@ static int fire_dwl_setStyle(FireDwlWindow* w, int flags) {
 static int fire_dwl_setFullscreen(FireDwlWindow* w, int on) {
     if (w->d == NULL || w->toplevel == NULL) return 0;
     pthread_mutex_lock(&w->lock);
+    w->maxFull = 0;   /* (a frameless window maximized through full screen: now the program's full screen, or it ends) */
     if (on) FIRE_WL_REQ(w->l, w->toplevel, 11, (void*)NULL);   /* set_fullscreen(output: none) */
     else FIRE_WL_REQ0(w->l, w->toplevel, 12);                   /* unset_fullscreen */
     w->l->flush(w->d);
     pthread_mutex_unlock(&w->lock);
     return w->fullscreen;
 }
-static int fire_dwl_fullscreen(FireDwlWindow* w) { return w->fullscreen; }
+static int fire_dwl_fullscreen(FireDwlWindow* w) { return w->fullscreen && !w->maxFull; }
+/* Window.Title: xdg_toplevel.set_title (the task bar, the switcher), and fire's own title bar shows it. */
+static void fire_dwl_setTitle(FireDwlWindow* w, const char* title) {
+    char* copy = (char*)fire_display_copyBytes(title ? title : "", strlen(title ? title : ""));
+    if (copy == NULL) return;
+    pthread_mutex_lock(&w->lock);
+    free(w->title);
+    w->title = copy;
+    if (w->d != NULL && w->toplevel != NULL) {
+        FIRE_WL_REQ(w->l, w->toplevel, 2, w->title);
+        if (w->csd && w->lastFrame != NULL && !w->direct) { w->damageAll = 1; fire_dwl_draw(w); }
+        w->l->flush(w->d);
+    }
+    pthread_mutex_unlock(&w->lock);
+}
 static void fire_dwl_move(FireDwlWindow* w, int x, int y) { (void)w; (void)x; (void)y; }
 /* xdg_toplevel.move with the serial of the press: the compositor moves the window with the held button. */
 static int fire_dwl_beginMove(FireDwlWindow* w) {
@@ -1446,22 +1466,28 @@ static int fire_dwl_beginMove(FireDwlWindow* w) {
     pthread_mutex_unlock(&w->lock);
     return 1;
 }
-/* Window.Minimize/Maximize/Restore: xdg_toplevel.set_minimized/set_maximized/unset_maximized; BeginResize: xdg_toplevel.resize with the serial of the press and
- * the edge (xdg's bits). The compositor says maximized in its configure; minimized it never says (0). */
+/* Window.Minimize/Maximize/Restore: xdg_toplevel.set_minimized/set_maximized/unset_maximized - a frameless window is maximized over its whole output, the panels
+ * too (as on Windows: set_fullscreen on the output the compositor chooses; Restore: unset_fullscreen, the compositor gives the size from before); BeginResize:
+ * xdg_toplevel.resize with the serial of the press and the edge (xdg's bits). The compositor says maximized (and full screen) in its configure; minimized it never
+ * says (0). */
 static int fire_dwl_windowOp(FireDwlWindow* w, int op) {
     static const uint32_t edges[8] = { 5 /* top left */, 1 /* top */, 9 /* top right */, 8 /* right */, 10 /* bottom right */, 2 /* bottom */, 6 /* bottom left */, 4 /* left */ };
     if (w->d == NULL || w->toplevel == NULL) return 0;
     if (op != FIRE_WINOP_STATE) {
         pthread_mutex_lock(&w->lock);
         if (op == FIRE_WINOP_MINIMIZE) FIRE_WL_REQ0(w->l, w->toplevel, 13);
+        else if (op == FIRE_WINOP_MAXIMIZE && w->frameless) {
+            if (w->maxFull != 1 && !(w->fullscreen && !w->maxFull)) { w->maxFull = 1; FIRE_WL_REQ(w->l, w->toplevel, 11, (void*)NULL); }   /* set_fullscreen(output: none) */
+        }
         else if (op == FIRE_WINOP_MAXIMIZE) FIRE_WL_REQ0(w->l, w->toplevel, 9);
+        else if (op == FIRE_WINOP_RESTORE && w->maxFull == 1) { w->maxFull = 2; FIRE_WL_REQ0(w->l, w->toplevel, 12); }   /* unset_fullscreen */
         else if (op == FIRE_WINOP_RESTORE) FIRE_WL_REQ0(w->l, w->toplevel, 10);
         else if (op >= FIRE_WINOP_RESIZE && op < FIRE_WINOP_RESIZE + 8 && w->seat != NULL && w->pressSerial != 0)
             FIRE_WL_REQ(w->l, w->toplevel, 6, w->seat, w->pressSerial, edges[op - FIRE_WINOP_RESIZE]);
         w->l->flush(w->d);
         pthread_mutex_unlock(&w->lock);
     }
-    return w->maximized ? 1 : 0;
+    return (w->maximized || w->maxFull == 1) ? 1 : 0;
 }
 /* (the picture of a window comes from its .desktop file: xdg-toplevel-icon is not common yet; a task bar entry is the compositor's choice) */
 static void fire_dwl_setIcon(FireDwlWindow* w, const uint32_t* rgba, int width, int height) { (void)w; (void)rgba; (void)width; (void)height; }
