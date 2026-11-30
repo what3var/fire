@@ -654,8 +654,9 @@ Bibliotheken als Pfade, serve liest nur `[{"path"}]` (der Client wandelt um; bes
 
 **Offen / nächste Schritte F1:** `spark.services` anbinden (der Merge von clippy war in dieser Spur nicht erlaubt: `IForge` ist ein Stub, fire hat nur
 Farben) - serve, Hintergrundprüfung, Fehlerliste, Ausführen mit Ausgabe und Eingabezeile, Plan und Solution Explorer; Dialoge für Einstellungen; Neu laden
-von der Platte (`IO.FileWatcher`); das Layout speichern; `Window` hat keinen Titel zum Ändern nach dem Erzeugen; ein maximiertes randloses Fenster
-deckt unter Windows die Taskleiste; Andocken/Snap des eigenen Fensters nur über `BeginMove` des Desktops.
+von der Platte (`IO.FileWatcher`); das Layout speichern; Andocken/Snap des eigenen Fensters nur über `BeginMove` des Desktops. (Erledigt: `Window.Title`
+setzbar - der Rahmen heißt `<Datei> - spark`; ein maximiertes randloses Fenster deckt auf allen Systemen den ganzen Monitor samt Taskleiste/Panels/Menüleiste,
+so gewollt - docs/ui/windows.md.)
 
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 

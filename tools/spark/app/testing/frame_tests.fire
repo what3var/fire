@@ -121,6 +121,7 @@ class FrameTests {
         SparkApp.TextEditor t = d.editor
         Testing.Assert.IsTrue(t.code.Lexer is of UI.Code.FireLexer)
         Testing.Assert.AreEqual("hello.fire", d.doc.Title)
+        Testing.Assert.AreEqual("hello.fire - spark", w.window.Title)   // (the title of the window: task bar, Alt+Tab)
         // the tools of a script: in full mode a strip at the top of its page, with the selectors and Start
         Testing.Assert.IsTrue(d.strip != undefined)
         Testing.Assert.AreEqual(2, t.Tools().Selectors().Count)
@@ -130,6 +131,7 @@ class FrameTests {
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(d.doc.IsDirty)
         Testing.Assert.IsTrue(d.tab.IsDirty)
+        Testing.Assert.AreEqual("hello.fire * - spark", w.window.Title)
         Testing.Assert.IsTrue(w.menuUndo.Enabled)
         SparkShots.Key(w.UIRoot, 115, 0x40)     // Ctrl+S
         Testing.Assert.IsFalse(d.doc.IsDirty)
@@ -166,6 +168,15 @@ class FrameTests {
         var bar = w.titleBar
         bar.ToggleMaximize(w.UIRoot)
         Testing.Assert.AreEqual("maximize", bar.lastAction)
+        Testing.Assert.AreEqual("MyScript.fire - spark", w.window.Title)
+        // the window itself (headless: the state; a frameless window maximized covers its whole monitor on the desktops) - and back
+        Testing.Assert.IsTrue(w.window.Frameless)
+        w.window.Tick()
+        Testing.Assert.IsTrue(w.window.IsMaximized)
+        Testing.Assert.IsFalse(w.window.IsFullscreen)
+        bar.ToggleMaximize(w.UIRoot)
+        Testing.Assert.AreEqual("restore", bar.lastAction)
+        Testing.Assert.IsFalse(w.window.IsMaximized)
         // Start in the title bar runs spark's command
         var start = w.ActiveDocument.editor.Tools().Find("run.start")
         w.ToolClicked(start)
