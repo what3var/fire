@@ -143,6 +143,8 @@ namespace SparkApp {
                 return
             }
             this.SetSmallMode(false)
+            // floating panels in windows of their own (the setting spark.separateWindows; the default: frames in the main window)
+            this.dock.SeparateWindows = this.settings.Get("spark", "separateWindows", false)
             this.RestoreLayout()
             this.OpenWelcome()
             if (first != "") { this.explorer.Open(first) }
@@ -1330,14 +1332,20 @@ namespace SparkApp {
             w.Name("panels").BeginObject()
             var names = SparkApp.Workbench.PanelNames()
             var panels = this.Panels()
+            // the floating frames (a pane each - in the manager or in a window of its own): panels in the same one are a group, its tabs in order
+            var groups = new List<UI.Docking.DockPane>()
             for (var i = 0; i < panels.Count; i = i + 1) {
                 var p = panels[i]
                 w.Name(names[i]).BeginObject().Name("hidden").Bool(p.isHidden).Name("side").String(p.isHidden ? "" : (p.isFloating ? "float" : SparkApp.Workbench.SideName(p.side)))
-                // a floating panel: where its frame is, and the edge it goes back to (a double click on its caption)
+                // a floating panel: where its frame is (or its own window), the edge it goes back to (a double click on its caption), its group and tab
                 if (p.isFloating) {
-                    var f = SparkApp.Workbench.FrameOf(p)
-                    if (f != undefined) { w.Name("x").Int(f.Left).Name("y").Int(f.Top).Name("width").Int(f.Width).Name("height").Int(f.Height) }
+                    var pane = p.Pane()
+                    var place = this.FloatPlace(p)
+                    if (place != undefined) { w.Name("x").Int(place[0]).Name("y").Int(place[1]).Name("width").Int(place[2]).Name("height").Int(place[3]) }
                     w.Name("dock").String(SparkApp.Workbench.SideName(p.lastSide))
+                    if (!groups.Contains(pane)) { groups.Add(pane) }
+                    w.Name("group").Int(groups.IndexOf(pane)).Name("tab").Int(pane.windows.IndexOf(p)).Name("active").Bool(pane.ActiveWindow() == p)
+                    w.Name("window").Bool(dock.HostOf(pane) != undefined)
                 }
                 w.EndObject()
             }
@@ -1346,7 +1354,31 @@ namespace SparkApp {
             return w.ToString()
         }
 
-        // The frame a floating panel is in (undefined: it does not float, or it floats in a window of its own).
+        // Where a floating panel is: [x, y, width, height] relative to the manager - its frame, or its window of its own (where the desktop has it now);
+        // undefined: it does not float.
+        int[] FloatPlace(UI.Docking.ToolWindow p) {
+            var pane = p.Pane()
+            if (pane == undefined || !pane.floating) { return undefined }
+            var r = new int[4]
+            var hosted = this.dock.HostOf(pane)
+            if (hosted != undefined) {
+                this.dock.RefreshHost(hosted)
+                r[0] = hosted.x
+                r[1] = hosted.y
+                r[2] = hosted.root.width
+                r[3] = hosted.root.height
+                return r
+            }
+            var f = SparkApp.Workbench.FrameOf(p)
+            if (f == undefined) { return undefined }
+            r[0] = f.Left
+            r[1] = f.Top
+            r[2] = f.Width
+            r[3] = f.Height
+            return r
+        }
+
+        // The frame a floating panel is in (undefined: it does not float; a panel in a window of its own: the frame that fills that window).
         static UI.Docking.FloatWindow FrameOf(UI.Docking.ToolWindow p) {
             var pane = p.Pane()
             if (pane == undefined || !pane.floating) { return undefined }
@@ -1383,6 +1415,8 @@ namespace SparkApp {
                 any panels = Spark.Services.J.Get(o, "panels")
                 var names = SparkApp.Workbench.PanelNames()
                 var list = this.Panels()
+                // the floating ones come after the docked ones, a group at a time (see RestoreFloating)
+                var floating = new List<int>()
                 for (var i = 0; i < list.Count; i = i + 1) {
                     any one = Spark.Services.J.Get(panels, names[i])
                     if (one == undefined) { continue }
@@ -1394,14 +1428,7 @@ namespace SparkApp {
                     }
                     if (p.isHidden) { p.Show() }
                     if (side == "float") {
-                        // where it floated: its frame, and the edge it docks at again
-                        var dock = Spark.Services.J.Str(one, "dock", "")
-                        if (dock != "") { p.lastSide = SparkApp.Workbench.SideOf(dock) }
-                        if (Spark.Services.J.Int(one, "width") > 0) { p.floatWidth = Spark.Services.J.Int(one, "width") }
-                        if (Spark.Services.J.Int(one, "height") > 0) { p.floatHeight = Spark.Services.J.Int(one, "height") }
-                        var fx = Spark.Services.J.Int(one, "x")
-                        var fy = Spark.Services.J.Int(one, "y")
-                        p.Float(fx == undefined ? -1 : UI.M.Max(0, fx), fy == undefined ? -1 : UI.M.Max(0, fy))
+                        floating.Add(i)
                         continue
                     }
                     if (p.isFloating) { p.DockTo(SparkApp.Workbench.SideOf(side)) }
@@ -1411,9 +1438,67 @@ namespace SparkApp {
                     if (side == "bottom" && want != side) { p.DockTo(UI.Dock.Bottom) }
                     if (side == "top" && want != side) { p.DockTo(UI.Dock.Top) }
                 }
+                this.RestoreFloating(panels, floating)
                 this.savedLayout = this.LayoutJson()
             } catch (Exception e) {
                 this.Output("spark: the layout could not be restored (" + e.message + ")")
+            }
+        }
+
+        // The floating panels of a saved layout (`indexes` into Panels()): a group (one floating frame, or one window of its own with
+        // SeparateWindows) at a time - its first tab floats where the frame was, the others join it as tabs in their order, the active one is shown.
+        // A layout without groups (older ones): each panel floats by itself.
+        undefined RestoreFloating(any panels, List<int> indexes) {
+            var names = SparkApp.Workbench.PanelNames()
+            var list = this.Panels()
+            var done = new List<int>()
+            foreach (i in indexes) {
+                if (done.Contains(i)) { continue }
+                any one = Spark.Services.J.Get(panels, names[i])
+                var group = Spark.Services.J.Int(one, "group", -1)
+                // the members of the group, by their tab
+                var members = new List<int>()
+                foreach (k in indexes) {
+                    any other = Spark.Services.J.Get(panels, names[k])
+                    if (k == i || (group >= 0 && Spark.Services.J.Int(other, "group", -1) == group)) { members.Add(k) }
+                }
+                var sorted = new List<int>()
+                while (members.Count > 0) {
+                    var best = 0
+                    for (var m = 1; m < members.Count; m = m + 1) {
+                        if (Spark.Services.J.Int(Spark.Services.J.Get(panels, names[members[m]]), "tab") < Spark.Services.J.Int(Spark.Services.J.Get(panels, names[members[best]]), "tab")) { best = m }
+                    }
+                    sorted.Add(members[best])
+                    members.RemoveAt(best)
+                }
+                var first = list[sorted[0]]
+                any head = Spark.Services.J.Get(panels, names[sorted[0]])
+                var dockSide = Spark.Services.J.Str(head, "dock", "")
+                if (dockSide != "") { first.lastSide = SparkApp.Workbench.SideOf(dockSide) }
+                if (Spark.Services.J.Int(head, "width") > 0) { first.floatWidth = Spark.Services.J.Int(head, "width") }
+                if (Spark.Services.J.Int(head, "height") > 0) { first.floatHeight = Spark.Services.J.Int(head, "height") }
+                defined int fx = Spark.Services.J.Int(head, "x", -1)
+                defined int fy = Spark.Services.J.Int(head, "y", -1)
+                // in a window of its own as it was (the manager opens one only with SeparateWindows)
+                var separate = this.dock.SeparateWindows
+                this.dock.SeparateWindows = Spark.Services.J.Bool(head, "window", separate)
+                // (a window of its own hangs on the root of the manager: it knows it once it was drawn)
+                if (this.dock.SeparateWindows && this.dock.host == undefined) { this.UIRoot.Update() }
+                first.Float(fx < 0 ? -1 : UI.M.Max(0, fx), fy < 0 ? -1 : UI.M.Max(0, fy))
+                this.dock.SeparateWindows = separate
+                var active = first
+                for (var m = 0; m < sorted.Count; m = m + 1) {
+                    var p = list[sorted[m]]
+                    any entry = Spark.Services.J.Get(panels, names[sorted[m]])
+                    if (m > 0) {
+                        var dockOf = Spark.Services.J.Str(entry, "dock", "")
+                        this.dock.AddTabbed(p, first)
+                        if (dockOf != "") { p.lastSide = SparkApp.Workbench.SideOf(dockOf) }
+                    }
+                    if (Spark.Services.J.Bool(entry, "active")) { active = p }
+                    done.Add(sorted[m])
+                }
+                active.Activate()
             }
         }
 

@@ -105,6 +105,53 @@ class F1bTests {
         Testing.Assert.IsTrue(w.OpenOfPath(anew) != undefined)
     }
 
+    [Test "the layout keeps groups: panels as tabs of one floating frame and panels in a window of their own (SeparateWindows) come back together, with their active tab"]
+    undefined FloatingGroups() {
+        var home = SparkShots.Home("floatgroups")
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w.askFirstStart = false
+        w.Begin(new string[0])
+        SparkShots.Settle(w)
+        // a frame with three tabs
+        w.panelOutline.Float(90, 110)
+        w.dock.AddTabbed(w.panelTests, w.panelOutline)
+        w.dock.AddTabbed(w.panelReferences, w.panelOutline)
+        w.panelTests.Activate()
+        var f = SparkApp.Workbench.FrameOf(w.panelOutline)
+        f.Width = 320
+        f.Height = 240
+        // two panels in a window of their own
+        w.dock.SeparateWindows = true
+        w.panelErrors.Float(200, 60)
+        w.dock.AddTabbed(w.panelBuildLog, w.panelErrors)
+        w.dock.SeparateWindows = false
+        Testing.Assert.IsTrue(w.dock.HostOf(w.panelErrors.Pane()) != undefined, "no window of its own")
+        Testing.Assert.IsTrue(w.panelBuildLog.Pane() == w.panelErrors.Pane())
+        w.SaveLayoutIfChanged()
+        var layout = w.settings.Json("spark.layout")
+        Testing.Assert.IsTrue(Fixture.Has(layout, "\"group\":0") && Fixture.Has(layout, "\"group\":1") && Fixture.Has(layout, "\"window\":true"), layout)
+        w.settings.Save()
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        again.askFirstStart = false
+        again.Begin(new string[0])
+        SparkShots.Settle(again)
+        var pane = again.panelOutline.Pane()
+        Testing.Assert.IsTrue(again.panelOutline.isFloating, again.settings.Json("spark.layout"))
+        Testing.Assert.AreEqual(3, pane.windows.Count)
+        Testing.Assert.IsTrue(pane.windows[0] == again.panelOutline && pane.windows[1] == again.panelTests && pane.windows[2] == again.panelReferences, "the order of the tabs")
+        Testing.Assert.IsTrue(pane.ActiveWindow() == again.panelTests, "the active tab")
+        var g = SparkApp.Workbench.FrameOf(again.panelOutline)
+        Testing.Assert.AreEqual(90, g.Left)
+        Testing.Assert.AreEqual(110, g.Top)
+        Testing.Assert.AreEqual(320, g.Width)
+        Testing.Assert.AreEqual(240, g.Height)
+        var own = again.panelErrors.Pane()
+        Testing.Assert.IsTrue(own != undefined && own == again.panelBuildLog.Pane(), "the window of its own is not one group")
+        Testing.Assert.IsTrue(again.dock.HostOf(own) != undefined, "not in a window of its own again")
+        Testing.Assert.IsFalse(again.dock.SeparateWindows, "the setting stays as it was")
+        Testing.Assert.IsFalse(again.panelSolution.isFloating)
+    }
+
     [Test "a parameter is renamed (F2) without the field of the same name; the places of the name at the caret are highlighted"]
     undefined LocalRenameAndHighlight() {
         var sln = Fixture.Solution("locals")
