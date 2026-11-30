@@ -25074,6 +25074,7 @@ FIRE_BRIDGE_NATIVE(windows, 48, "__GRPHWinSetClickThrough")
 FIRE_BRIDGE_NATIVE(windows, 49, "__GRPHWinSetFullscreen")
 FIRE_BRIDGE_NATIVE(windows, 50, "__GRPHWinGetFullscreen")
 FIRE_BRIDGE_NATIVE(windows, 51, "__GRPHWinPresentPath")
+FIRE_BRIDGE_NATIVE(windows, 52, "__GRPHWinWindowOp")
 FIRE_BRIDGE_NATIVE(reflection, 0, "__refl_class_name")
 FIRE_BRIDGE_NATIVE(reflection, 1, "__refl_class_info")
 FIRE_BRIDGE_NATIVE(reflection, 2, "__refl_members")
@@ -53636,7 +53637,12 @@ static const FmPropDef fmWrapOwn[] = { FM_P("ShowBorder", PK_Bool), FM_P("Filled
 static const FmPropDef fmFlowOwn[] = { FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool), FM_P("LineSpacing", PK_Int) };
 static const FmPropDef fmRunOwn[] = { FM_P("Text", PK_Text), FM_P("Color", PK_Color) };
 static const FmPropDef fmGridOwn[] = { FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool), FM_PM("Rows", PK_Text, "SetRows"), FM_PM("Columns", PK_Text, "SetColumns") };
-static const FmPropDef fmBorderOwn[] = { FM_P("Padding", PK_Thickness), FM_P("Thickness", PK_Int) };
+static const FmPropDef fmBorderOwn[] = { FM_P("Padding", PK_Thickness), FM_P("Thickness", PK_Int), FM_P("CornerRadius", PK_Int) };
+/* the title bar of a window that draws its own (UI.TitleBar, a DockPanel with the buttons of the window) */
+static const FmPropDef fmTitleBarOwn[] = {
+    FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool), FM_P("LastChildFill", PK_Bool), FM_P("ShowButtons", PK_Bool), FM_P("ShowMinimize", PK_Bool),
+    FM_P("ShowMaximize", PK_Bool), FM_P("ButtonWidth", PK_Int), FM_P("MakeFrameless", PK_Bool), FM_P("ResizeBorder", PK_Int),
+};
 static const FmPropDef fmScrollOwn[] = { FM_PE("VerticalScrollMode", "UI.ScrollMode", fmChoicesScroll), FM_PE("HorizontalScrollMode", "UI.ScrollMode", fmChoicesScroll) };
 static const FmPropDef fmLabelOwn[] = { FM_P("Text", PK_Text), FM_P("Color", PK_Color) };
 static const FmPropDef fmButtonOwn[] = { FM_P("Text", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Image", PK_Image), FM_P("IconSize", PK_Int) };
@@ -53837,6 +53843,7 @@ static const FmElementSpec fmElementSpecs[] = {
     { "StackPanel", NULL, CM_Elements, "new UI.StackPanel(0, 0, -1, -1)", true, NULL, -1, {0}, NULL, NULL, NULL, NULL, NULL },
     { "Canvas", NULL, CM_Elements, "new UI.Canvas(0, 0, -1, -1)", true, FM_OWN(fmPanelLook), {0}, NULL, NULL, NULL, NULL, NULL },
     { "DockPanel", NULL, CM_Elements, "new UI.DockPanel(0, 0, -1, -1)", true, FM_OWN(fmDockOwn), {0}, NULL, NULL, NULL, NULL, NULL },
+    { "TitleBar", NULL, CM_Elements, "new UI.TitleBar(0, 0, -1, -1)", true, FM_OWN(fmTitleBarOwn), { &fmEvOnFindClose }, NULL, NULL, NULL, NULL, NULL },
     { "WrapPanel", NULL, CM_Elements, "new UI.WrapPanel(0, 0, -1, -1)", true, FM_OWN(fmWrapOwn), {0}, NULL, NULL, NULL, NULL, NULL },
     { "FlowPanel", NULL, CM_Elements, "new UI.FlowPanel(0, 0, -1, -1)", true, FM_OWN(fmFlowOwn), {0}, NULL, NULL, NULL, NULL, NULL },
     { "Run", NULL, CM_None, "new UI.Run(\"\")", true, FM_OWN(fmRunOwn), {0}, NULL, NULL, NULL, NULL, NULL },

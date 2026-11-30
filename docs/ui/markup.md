@@ -139,7 +139,8 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `Run` (a piece of text in a `FlowPanel`) | `Text`, `Color` (and `Font`, `FontSize`) | |
 | `LineBreak` (a new line in a `FlowPanel`) | | |
 | `Grid` (container) | `Rows`, `Columns` (`"60, *, auto"`); the children say `Grid.Row` and so on | |
-| `Border` (one child) | `Padding`, `Thickness` | |
+| `Border` (one child) | `Padding`, `Thickness`, `CornerRadius` (rounded corners; half the height: a pill) | |
+| `TitleBar` (container: a `DockPanel` - children at `DockPanel.Dock="Left"`/`Right`, the last one fills - with the buttons of the window at its right end; [windows](windows.md#a-title-bar-of-your-own)) | `ShowButtons`, `ShowMinimize`, `ShowMaximize`, `ButtonWidth`, `MakeFrameless`, `ResizeBorder`, `LastChildFill`, `ShowBorder`, `Filled` | `OnClose` (instead of closing the window) |
 | `ScrollViewer` (one child) | `VerticalScrollMode`, `HorizontalScrollMode` (`Disabled Auto Visible`) | |
 | `ToolBar` (container: buttons and `Separator`s) | `ShowBorder`, `Filled` | |
 | `Label` | `Text`, `Color` (the text brush) | |

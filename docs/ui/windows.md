@@ -135,6 +135,25 @@ The program can size the window itself: `ui.SetSize(width, height)` (logical pix
 interface out anew - for a window that is as big as what it shows (the assistant's bubble grows with its text; with `window.Position()` and `SetPosition` its
 bottom stays where it was).
 
+## A title bar of your own
+
+`window.Frameless = true` takes away the frame and title bar of the desktop; the program draws its own. `UI.TitleBar` is such a bar (in markup
+`<TitleBar>`): a `DockPanel` for the program's elements, with minimize, maximize/restore and close at its right end. A press where nothing takes the mouse
+(the bar, a label, an image, a panel in it) moves the window (`window.BeginMove()` - the desktop moves it, with its snapping), a double click maximizes or
+restores it, and with `ResizeBorder` (5) the root resizes the window at its edges (`Root.ResizeBorder`, the arrows of the pointer there,
+`window.BeginResize(edge)`). The bar makes the window frameless the first time it is laid out (`MakeFrameless`, default true); `OnClose` replaces closing
+the window (ask whether to save first).
+
+| | Windows | X11 | Wayland | macOS | headless |
+|---|---|---|---|---|---|
+| `Minimize()` | `ShowWindow` | `WM_CHANGE_STATE` (iconic) | `xdg_toplevel.set_minimized` | `miniaturize:` | the state |
+| `Maximize()`, `Restore()` | `ShowWindow` | `_NET_WM_STATE_MAXIMIZED_VERT/HORZ` | `set_maximized`, `unset_maximized` | `zoom:` | the state |
+| `IsMaximized`, `IsMinimized` | `IsZoomed`, `IsIconic` | `_NET_WM_STATE` (with its PropertyNotify) | the configure (minimized: never said) | `isZoomed`, `isMiniaturized` | the state |
+| `BeginResize(edge)` | `WM_NCLBUTTONDOWN` with the edge | `_NET_WM_MOVERESIZE` | `xdg_toplevel.resize` | the window's own edges | - |
+
+Edges: 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left. Only Linux (X11, headless) is tried; the Windows part is
+compiled with MinGW, macOS not compiled. A frameless window maximized on Windows covers the task bar (a popup window; `WM_GETMINMAXINFO` is to do).
+
 ## Full screen
 
 `window.Fullscreen = true` puts the window over the whole screen it is on, without a frame or title bar (a game); `false` brings back the size, place

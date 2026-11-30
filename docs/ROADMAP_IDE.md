@@ -603,6 +603,38 @@ nicht übersetzt. Offen: ein echter Lauf unter Windows und macOS; `sudo -A` meld
   über `Dispatch`, Bilder); ein Ende-zu-Ende-Lauf in `tests/spark/` (Ordner je Fall mit `steps`, wie `tests/linkage`): Solution öffnen, tippen,
   Diagnose erscheint, Start, Ausgabe.
 
+#### Stand F1, Spur 6: `spark.api` und der Rahmen (30.11.2026)
+
+**Erledigt** ([docs/spark/API.md](spark/API.md), Bild [voller Modus](images/spark-fire-full-dark-de.png), [kleiner Modus](images/spark-fire-small-dark-de.png)):
+
+* **`spark.api`** (`tools/spark/api`, Import `spark.api`, Namensraum `Spark`, Version 1): `IEditorFactory`, `IEditor` (Basisklasse `EditorBase`),
+  `IDocument`, `IUndoStack`/`IUndoStep`, `IEditorHost`, `ISettings`, `ICommand`, `IPanel` (`PanelBase`), `ISettingsPage`, `ILanguage` (`LexerLanguage`),
+  `IForge` (JSON-Text hinein und heraus, wie die Protokolle), dazu `Diagnostic`, `Location`, `Symbol`. **Werkzeugleisten als Daten** (`Toolbar`,
+  `ToolItem`: Befehle mit Symbol, Tooltip, aktiv, eingeschaltet, Priorität - oder die Kennung eines Befehls von spark, `CommandIds` -, und Auswahlen mit
+  Wert und Möglichkeiten): der Rahmen setzt sie im vollen Modus in die eigene Leiste des Editors, im kleinen Modus Auswahlen in die Pille und Befehle in
+  die Titelleiste, mit Überlaufmenü. Die **Beschreibung** (`Spark.Description.FromProject`) liest den Eintrag `spark` (editors, commands, newFiles,
+  settings wie ember/forge, neu panels, languages, settingsPages) samt Dateimustern.
+* **Der Rahmen** (`tools/spark/app`, Solution `tools/spark/spark.firesln`), **im Markup** (`MainWindow.fxml`): Titelleiste des kleinen Modus (Symbol,
+  ☰-Menü, Speichern/Rückgängig/Wiederholen, Pille, Werkzeuge, Fensterknöpfe), die Menüs des C#-spark (gleiche Gliederung und Tasten), die vier
+  Hauptleisten Datei/Bearbeiten/Ausführen-Debuggen/Bauen mit Symbolen und Tooltips, DockManager mit Solution Explorer, Laufzeit | Geräte,
+  Eigenschaften, Ausgabe | Build-Log | Fehlerliste | Threads | Scope, Dokumente, Statusleiste; Willkommen (`MarkdownView`), zuletzt geöffnet,
+  Einstellungen als JSON im Ordner von spark, hell/dunkel nach dem System (oder gewählt) mit `UI.SparkTheme` auf Acryl, Kultur umschaltbar
+  (Extras > Sprache). Alle Texte über `{I18n spark:...}` (en, de vollständig; fr, es Menüs und Werkzeuge). Dokumente öffnen über `IEditorFactory`;
+  der eingebaute Text-/Code-Editor (`CodeEditor`, Sprache fire mit `FireLexer`) ist der erste Editor gegen spark.api; der Wächter schließt einen
+  Editor, der wirft, und schaltet eine Erweiterung nach drei Fehlern ab. **Kleiner Modus** (E4, Entwurf des Benutzers): mit einer Datei gestartet.
+* **`ui`/`windows`/Markup**: `Window.Minimize/Maximize/Restore/IsMaximized/IsMinimized/BeginResize` (Win32, X11, Wayland, Cocoa, headless; ein neues
+  Native `__GRPHWinWindowOp`), `UI.TitleBar` (Ziehen, Doppelklick, Fensterknöpfe), `Root.ResizeBorder`, `Border.CornerRadius`; Menüs ganz mit der
+  Tastatur: Zugriffstasten `_Datei` (Alt+Buchstabe, unterstrichen), F10, Links/Rechts zwischen den Menüs, Pos1/Ende; Markup `TitleBar` und
+  `CornerRadius` (forge-c, C#-Spiegel, `libforge.c` neu erzeugt).
+* **Tests**: `forge test tools/spark/api/spark.api.fireproj` (4) und `FIRE_SYSTEM_THEME=off FIRE_DISPLAY=headless forge test tools/spark/app/spark.fireproj`
+  (9: Hauptfenster aus dem Markup mit Bild, Datei im Code-Editor öffnen/tippen/Strg+S, kleiner Modus mit Bild, Kulturwechsel de/en/fr der Menüs und
+  Vollständigkeit der Übersetzungen, Menüs mit der Tastatur, Wächter, Einstellungen, Undo-Stapel), VM; `FIRE_SPARK_SHOTS=<ordner>` schreibt die Bilder.
+
+**Offen / nächste Schritte F1:** `spark.services` anbinden (der Merge von clippy war in dieser Spur nicht erlaubt: `IForge` ist ein Stub, fire hat nur
+Farben) - serve, Hintergrundprüfung, Fehlerliste, Ausführen mit Ausgabe und Eingabezeile, Plan und Solution Explorer; Dialoge für Einstellungen; Neu laden
+von der Platte (`IO.FileWatcher`); das Layout speichern; `Window` hat keinen Titel zum Ändern nach dem Erzeugen; ein maximiertes randloses Fenster
+deckt unter Windows die Taskleiste; Andocken/Snap des eigenen Fensters nur über `BeginMove` des Desktops.
+
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 
 * Build, Build virtual, Build Solution, Clean, Publish, Pack (`--report json`, Overlays ungesicherter Texte, Abbrechen, Build-Fenster, Hase).
