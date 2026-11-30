@@ -660,7 +660,10 @@ so gewollt - docs/ui/windows.md.)
 #### Stand F1, Spur 7: `spark.services` im Rahmen (30.11.2026, Meilenstein F-M1)
 
 **Erledigt** (Bilder: [Solution mit Fehler](images/spark-fire-solution-dark-de.png)): **man kann fire in spark-fire schreiben** - in der VM
-geprüft, nativ übersetzt (`--quick`).
+geprüft. **Nativ nicht gebaut:** `forge build tools/spark/app/spark.fireproj --engine native --quick` braucht in forge-c selbst (vor dem
+C-Compiler) mehr als 10 GB Speicher (ohne Grenze gemessen 10,4 GB nach 90 s, mit `ulimit -v 6500000` "forge-c: out of memory" nach 43 s) - der
+Stand von clippy ohne die Dienste ebenso (OOM nach 46 s bei derselben Grenze); auf der Maschine mit einem laufenden Konformanzlauf (15 GB geteilt)
+nicht zu prüfen. Das ist ein Speicherproblem von forge-c bei großen UI-Programmen, nicht der neuen Teile.
 
 * **Ein `Dispatcher`** je Fenster (`tools/spark/app/Services.fire`), geleert aus `Workbench.Cycle` (dem Tick der Wurzel): `ServeClient`,
   `BackgroundCheck`, `PlanClient`, `RunClient`, `BuildClient`, `TestClient`, der Runner des nativen Programms und die Jobs von `IForge.Run`/`Plan`;
