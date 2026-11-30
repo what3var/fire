@@ -334,9 +334,9 @@
           <DockPanel Name="inputRow" DockPanel.Dock="Bottom" Height="30" Margin="4,2,4,2">
             <Label Text="&gt;" DockPanel.Dock="Left" Margin="2,0,6,0" VerticalAlign="Center" Color="#A094A8"/>
             <Button Name="inputSend" DockPanel.Dock="Right" Text="{I18n spark:panel.output.send}" Width="80" Height="26" OnClick="SendInput"/>
-            <TextBox Name="input" Height="26" ToolTip="{I18n spark:panel.output.input}" OnEnter="SendInput"/>
+            <TextBox Name="input" Width="-1" Height="26" ToolTip="{I18n spark:panel.output.input}" OnEnter="SendInput"/>
           </DockPanel>
-          <TextArea Name="output" ReadOnly="true"/>
+          <TextArea Name="output" Width="-1" Height="-1" ReadOnly="true"/>
         </DockPanel>
       </ToolWindow>
       <ToolWindow Name="panelBuildLog" Title="{I18n spark:panel.buildLog}" Side="Bottom" Group="bottom">

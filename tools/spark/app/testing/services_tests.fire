@@ -1,0 +1,375 @@
+// The frame with spark.services (ROADMAP_IDE F1, milestone F-M1): a solution opened, an error typed into the Error List, the completion after a dot,
+// F12 into another file, the outline, a program run with F5 (its output, the input line, Stop), the explorer's files, the settings dialog, the first-start
+// assistant. Everything is headless (FIRE_DISPLAY=headless FIRE_SYSTEM_THEME=off) against the real forge serve, forge plan and the VM that `forge test`
+// names (FIRE_FORGE, FIRE_VM); the handlers run through Workbench.Cycle, which drains the one dispatcher of the window.
+#import "testing"
+#import "filesystem"
+
+class Fixture {
+    // A solution S with the program App: main.fire uses the class Greeter of greeter.fire.
+    static string Solution(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-sln-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "var g = new Greeter(\"fire\")\nprint(g.Text())\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "greeter.fire"), "class Greeter {\n    string name\n    construct(string name) { this.name = name }\n    string Text() { return \"Hello, \" + this.name }\n}\n")
+        return IO.Path.Combine(dir, "S.firesln")
+    }
+
+    static string Main(string sln) { return IO.Path.Combine(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App"), "main.fire") }
+
+    // The window with the solution open and its plan read.
+    static SparkApp.MainWindow Opened(string name, string sln) {
+        var w = SparkShots.Make(name)
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(w.explorer.Open(sln))
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return explorer.plans > 0 }, 60000), "the plan: " + w.explorer.problem)
+        return w
+    }
+
+    static SparkApp.TextEditor Editor(SparkApp.MainWindow w) {
+        SparkApp.TextEditor t = w.ActiveDocument.editor
+        return t
+    }
+
+    static undefined Type(UI.Root root, string text) {
+        for (var i = 0; i < text.Length; i = i + 1) { root.Dispatch([3, text.Substring(i, 1)]) }
+    }
+
+    static bool Has(string text, string part) { return text.IndexOf(part) >= 0 }
+}
+
+class ServicesTests {
+    [Test "a solution: the explorer from its plan, an error typed appears in the Error List and as a squiggle, a click on it goes there"]
+    undefined SolutionAndErrorList() {
+        var sln = Fixture.Solution("errors")
+        var w = Fixture.Opened("errors", sln)
+        Testing.Assert.IsFalse(w.IsSmall)
+        // the tree: the solution, its project, the project file and the two sources
+        var tree = w.solutionTree
+        Testing.Assert.AreEqual(1, tree.nodes.Count)
+        UI.TreeNode solution = tree.nodes[0]
+        Testing.Assert.IsTrue(Fixture.Has(solution.Text, "S"), solution.Text)
+        Testing.Assert.AreEqual(1, solution.children.Count)
+        UI.TreeNode app = solution.children[0]
+        Testing.Assert.AreEqual(3, app.children.Count)
+        // the project went to serve with its files
+        Testing.Assert.AreEqual(1, w.explorer.keys.Count)
+        // open main.fire (as the explorer does: a double click on its node)
+        var main = Fixture.Main(sln)
+        foreach (n in app.children) {
+            if (n.Text == "main.fire") { tree.SelectNode(n) }
+        }
+        w.explorer.Activated()
+        Testing.Assert.AreEqual("main.fire", w.ActiveDocument.doc.Title)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(t.language is of SparkApp.FireLanguage)
+        // a correct file: no errors (Greeter comes from the other file of the project)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return services.check.Analyses > 0 && !services.check.IsBusy }, 60000))
+        Testing.Assert.AreEqual(0, w.errorRows.Count, w.errorRows.Count > 0 ? w.errorRows[0].Message : "")
+        // type an error
+        t.code.SetCaret(t.code.Text.Length)
+        t.code.InsertText("var z = nope\n")
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return errorRows.Count > 0 }, 60000), "no error came")
+        var row = w.errorRows[0]
+        Testing.Assert.IsTrue(Fixture.Has(row.Message, "nope"), row.Message)
+        Testing.Assert.AreEqual(3, row.Line)
+        Testing.Assert.AreEqual(main, row.Path)
+        Testing.Assert.IsTrue(t.code.diagnostics.Count >= 1)
+        Testing.Assert.IsTrue(Fixture.Has(w.panelErrors.title, "1"), w.panelErrors.title)
+        // a click on the row: the caret goes to its line
+        t.code.SetCaret(0)
+        w.ErrorChosenAt(0)
+        Testing.Assert.AreEqual(2, t.code.CaretLine)
+        // the outline of the active document (greeter.fire: the class and its members); a double click on a member goes there
+        w.OpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire"))
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return outline.nodes.Count > 0 }, 20000), "the outline")
+        UI.TreeNode greeter = w.outline.nodes[0]
+        Testing.Assert.IsTrue(Fixture.Has(greeter.Text, "Greeter"), greeter.Text)
+        Testing.Assert.AreEqual(3, greeter.children.Count)
+        w.outline.SelectNode(greeter.children[2])
+        w.OutlineChosen()
+        Testing.Assert.AreEqual(3, Fixture.Editor(w).code.CaretLine)
+        w.OpenPath(main)
+        t = Fixture.Editor(w)
+        // fixed again: the list is empty
+        t.code.SetText("var g = new Greeter(\"fire\")\nprint(g.Text())\n")
+        t.Edited()
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return errorRows.Count == 0 }, 60000), "the error stays")
+        SparkShots.Settle(w)
+    }
+
+    [Test "completion after a dot, signature help, F12 opens the file of the definition, Shift+F12 the references"]
+    undefined Completion() {
+        var sln = Fixture.Solution("complete")
+        var w = Fixture.Opened("complete", sln)
+        w.OpenPath(Fixture.Main(sln))
+        var t = Fixture.Editor(w)
+        var root = w.UIRoot
+        root.SetFocus(t.code)
+        SparkShots.Settle(w)
+        // "g." at the end: the editor asks after the dot, serve answers with the members of Greeter
+        t.code.SetCaret(t.code.Text.Length)
+        Fixture.Type(root, "g.")
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on t => { return code.CompletionOpen() }, 30000), "the completion did not open")
+        var labels = new List<string>()
+        foreach (item in t.code.completionItems) { labels.Add(item.Label) }
+        Testing.Assert.IsTrue(labels.Contains("Text"), ",".Join(labels))
+        SparkShots.Key(root, 27)
+        // signature help inside a call
+        t.code.SetText("class P {\n    int Add(int a, int b) { return a + b }\n}\nvar p = new P()\np.Add(1, ")
+        t.Edited()
+        t.code.SetCaret(t.code.Text.Length)
+        t.SignatureAt(t.code.Text.Length)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on t => { return code.SignatureOpen() }, 30000), "no signature")
+        // F12 on Greeter: greeter.fire opens at the class
+        t.code.SetText("var g = new Greeter(\"fire\")\nprint(g.Text())\n")
+        t.Edited()
+        t.code.SetCaret(t.code.Text.IndexOf("Greeter") + 2)
+        SparkShots.Key(root, 1073741893)   // F12 (Edit > Go to Definition)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return ActiveDocument.doc.Title == "greeter.fire" }, 30000), "F12 did not open greeter.fire")
+        Testing.Assert.AreEqual(0, Fixture.Editor(w).code.CaretLine)
+        // Shift+F12 on Text in greeter.fire: the References panel (the declaration; main.fire is another document)
+        var g = Fixture.Editor(w)
+        g.code.SetCaret(g.code.Text.IndexOf("Text()") + 1)
+        SparkShots.Key(root, 1073741893, 0x1)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return referenceRows.Count > 0 }, 30000), "no references")
+        Testing.Assert.IsTrue(Fixture.Has(w.panelReferences.title, "Text"), w.panelReferences.title)
+        Testing.Assert.IsFalse(w.panelReferences.isHidden)
+    }
+
+    [Test "F5 in the small mode runs the script in the VM: its output and exit code in the Output panel"]
+    undefined RunHello() {
+        var w = SparkShots.Make("run")
+        var path = SparkShots.Sample("hello.fire", "print(\"hello spark\")\nprint(6 * 7)\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.IsSmall)
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.programs > 0 && runner.state == "ended" }, 60000), "state " + w.runner.state + ": " + w.output.Text)
+        var out = w.output.Text
+        Testing.Assert.IsTrue(Fixture.Has(out, "hello spark"), out)
+        Testing.Assert.IsTrue(Fixture.Has(out, "42"), out)
+        Testing.Assert.IsTrue(Fixture.Has(out, "exit code 0"), out)
+        Testing.Assert.AreEqual(0, w.runner.exitCode)
+        Testing.Assert.IsTrue(Fixture.Has(w.runtimeState.Text, "0"), w.runtimeState.Text)
+        // a program that does not build: its error in the Error List
+        var bad = SparkShots.Sample("bad.fire", "print(nothing)\n")
+        w.OpenPath(bad)
+        w.Start(w)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.state == "failed" }, 60000), "state " + w.runner.state)
+        Testing.Assert.IsTrue(w.errorRows.Count > 0, w.output.Text)
+        Testing.Assert.AreEqual("bad.fire", w.errorRows[0].File)
+    }
+
+    [Test "the input line goes to the program's stdin; Stop ends a program that waits"]
+    undefined InputAndStop() {
+        var w = SparkShots.Make("input")
+        var path = SparkShots.Sample("echo.fire", "#import \"io\"\nwhile (true) {\n    var line = IO.Stdio.ReadLine()\n    if (line == undefined) { break }\n    print(\"got \" + line)\n}\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        w.Start(w)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.state == "running" }, 60000), "state " + w.runner.state + ": " + w.output.Text)
+        Testing.Assert.IsTrue(w.toolStop.Enabled)
+        w.input.Text = "abc"
+        w.SendInput(w)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return output.Text.IndexOf("got abc") >= 0 }, 30000), w.output.Text)
+        Testing.Assert.AreEqual("", w.input.Text)
+        SparkShots.Key(w.UIRoot, 1073741886, 0x1)   // Shift+F5
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.state == "ended" }, 30000), "state " + w.runner.state)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "stopped"), w.output.Text)
+        Testing.Assert.IsFalse(w.toolStop.Enabled)
+    }
+
+    [Test "the explorer makes, renames and deletes files (asking first); a new file from a template opens"]
+    undefined ExplorerFiles() {
+        var sln = Fixture.Solution("files")
+        var w = Fixture.Opened("files", sln)
+        var dir = IO.Path.GetDirectoryName(Fixture.Main(sln))
+        // select the project: a new file from the template Script goes into its folder
+        UI.TreeNode app = w.solutionTree.nodes[0].children[0]
+        w.solutionTree.SelectNode(app)
+        w.explorer.NewFile()
+        SparkApp.TemplateDialog d = w.OpenDialog
+        Testing.Assert.IsTrue(d.ids.Count > 0)
+        d.list.SelectedIndex = d.ids.IndexOf("Code/Script")
+        d.Chosen()
+        d.name.Text = "extra"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, d.problem.Text)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "extra.fire")))
+        Testing.Assert.AreEqual("extra.fire", w.ActiveDocument.doc.Title)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return explorer.plans > 1 && !services.plans.IsBusy }, 60000))
+        // rename it (the open document follows)
+        UI.TreeNode file = undefined
+        foreach (n in w.solutionTree.nodes[0].children[0].children) { if (n.Text == "extra.fire") { file = n } }
+        Testing.Assert.IsTrue(file != undefined)
+        w.solutionTree.SelectNode(file)
+        w.explorer.Rename()
+        SparkApp.InputDialog r = w.OpenDialog
+        r.field.Text = "bad/name"
+        r.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog != undefined, "a bad name keeps it open")
+        r.field.Text = "renamed.fire"
+        r.Press("ok")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
+        Testing.Assert.AreEqual("renamed.fire", w.ActiveDocument.doc.Title)
+        // delete asks; No keeps it, Yes deletes it
+        var planned = w.explorer.plans
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return !services.plans.IsBusy }, 60000))
+        foreach (n in w.solutionTree.nodes[0].children[0].children) { if (n.Text == "renamed.fire") { w.solutionTree.SelectNode(n) } }
+        Testing.Assert.IsTrue(w.explorer.Selected.EndsWith("renamed.fire"), w.explorer.Selected)
+        w.explorer.Delete()
+        SparkApp.ConfirmDialog c = w.OpenDialog
+        c.Press("cancel")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
+        w.explorer.Delete()
+        SparkApp.ConfirmDialog c2 = w.OpenDialog
+        c2.Press("yes")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
+        // a new folder
+        w.solutionTree.SelectNode(w.solutionTree.nodes[0].children[0])
+        w.explorer.NewFolder()
+        SparkApp.InputDialog f = w.OpenDialog
+        f.field.Text = "lib"
+        f.Press("ok")
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "lib")))
+        // the recent solutions
+        Testing.Assert.AreEqual(sln, w.settings.recentSolutions[0])
+    }
+
+    [Test "the settings dialog changes the culture, the theme and the editor; settings.json changed on the disk is read again"]
+    undefined SettingsDialog() {
+        var w = SparkShots.Make("options", "en")
+        w.Begin(new string[0])
+        var path = SparkShots.Sample("opt.fire", "var a = 1\n")
+        w.OpenPath(path)
+        w.Options(w)
+        SparkApp.SettingsDialog d = w.OpenDialog
+        Testing.Assert.IsTrue(d != undefined)
+        SparkShots.Settle(w)
+        d.culture.SelectedIndex = 2
+        d.fontSize.Value = 18.0
+        d.tabSize.Value = 2.0
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual("Datei", w.menuFile.Label())
+        Testing.Assert.AreEqual("de", w.settings.Get("spark", "culture", ""))
+        Testing.Assert.AreEqual(18, w.settings.Get("editor", "fontSize", 0))
+        Testing.Assert.AreEqual(18, Fixture.Editor(w).code.FontSize)
+        Testing.Assert.AreEqual(2, Fixture.Editor(w).code.TabSize)
+        // Escape cancels
+        w.Options(w)
+        SparkApp.SettingsDialog e = w.OpenDialog
+        e.culture.SelectedIndex = 1
+        w.UIRoot.SetFocus(e.culture)
+        SparkShots.Key(w.UIRoot, 27)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual("Datei", w.menuFile.Label())
+        // another program writes the file: spark reads it again (the watcher), the culture and the theme follow
+        var file = w.settings.SettingsFile()
+        IO.File.WriteAllText(file, "{ \"spark\": { \"culture\": \"en\", \"theme\": \"light\" }, \"editor\": { \"fontSize\": 12 } }\n")
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return themeChoice == "light" }, 20000), "not read again")
+        Testing.Assert.AreEqual("File", w.menuFile.Label())
+        Testing.Assert.AreEqual(12, Fixture.Editor(w).code.FontSize)
+        Testing.Assert.IsTrue(w.settings.reloads >= 1)
+        I18n.Culture = "en"
+    }
+
+    [Test "the first-start assistant comes when the stamp of spark changed and not after Done"]
+    undefined FirstStart() {
+        var home = SparkShots.Home("first")
+        I18n.Culture = "en"
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w.Begin(new string[0])
+        SparkApp.FirstStartDialog d = w.OpenDialog
+        Testing.Assert.IsTrue(d != undefined, "the assistant did not come")
+        // git: found, or the plan to install it (only planned here - Install would ask the system for the rights)
+        Testing.Assert.IsTrue(d.gitState.Text != "")
+        if (d.plan != undefined) { Testing.Assert.IsTrue(Fixture.Has(d.gitState.Text, "git")) }
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.settings.Store.Has("setup.stamp"))
+        // started again: no assistant
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        again.Begin(new string[0])
+        Testing.Assert.IsTrue(again.OpenDialog == undefined)
+        // an update (another stamp): it comes again; Skip keeps the new stamp too
+        again.settings.Store.Set("setup.stamp", "0.0.1|1|1")
+        var updated = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        updated.Begin(new string[0])
+        SparkApp.FirstStartDialog u = updated.OpenDialog
+        Testing.Assert.IsTrue(u != undefined, "no assistant after an update")
+        u.Press("cancel")
+        var last = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        last.Begin(new string[0])
+        Testing.Assert.IsTrue(last.OpenDialog == undefined)
+    }
+
+    [Test "the layout of the panels is saved and restored"]
+    undefined Layout() {
+        var home = SparkShots.Home("layout")
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w.askFirstStart = false
+        w.Begin(new string[0])
+        w.panelDevices.Hide()
+        w.dock.SetSideSize(UI.Dock.Left, 300)
+        w.SaveLayoutIfChanged()
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        again.askFirstStart = false
+        again.Begin(new string[0])
+        Testing.Assert.IsTrue(again.panelDevices.isHidden)
+        Testing.Assert.AreEqual(300, again.dock.leftSize)
+        again.ResetPanels()
+        Testing.Assert.IsFalse(again.panelDevices.isHidden)
+    }
+
+    // The pictures of the documentation with the services (FIRE_SPARK_SHOTS): German, dark - the full mode with a solution and an error in the list,
+    // the small mode running a program with its output.
+    [Test]
+    undefined ScreenshotsWithServices() {
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder == undefined || folder == "") { return }
+        if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+        I18n.Culture = "de"
+        var sln = Fixture.Solution("shots")
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-sln")))
+        w.askFirstStart = false
+        w.UIRoot.theme.font = "DejaVu Sans"
+        w.UIRoot.theme.fontSize = 13
+        w.SetTheme("dark")
+        w.Begin(new string[0])
+        w.explorer.Open(sln)
+        w.services.RunUntil(func () on w => { return explorer.plans > 0 }, 60000)
+        w.OpenPath(Fixture.Main(sln))
+        var t = Fixture.Editor(w)
+        t.code.SetCaret(t.code.Text.Length)
+        t.code.InsertText("var gruss = g.Txt()\nprint(nirgends)\n")
+        w.services.RunUntil(func () on w => { return errorRows.Count > 0 }, 60000)
+        w.panelErrors.Activate()
+        w.services.RunUntil(func () on w => { return outline.nodes.Count > 0 }, 20000)
+        w.panelOutline.Activate()
+        w.panelSolution.Activate()
+        SparkShots.Settle(w)
+        IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-fire-solution-dark-de.png"), w.UIRoot.framebuffer.ToPng())
+        var code = "// Ein kleines Skript in spark\nclass Gruss {\n    string name\n    construct(string name) { this.name = name }\n    string Text() { return \"Hallo, \" + this.name + \"!\" }\n}\n\nvar g = new Gruss(\"fire\")\nfor (var i = 0; i < 3; i = i + 1) {\n    print(g.Text() + \" \" + i)\n}\n"
+        var path = SparkShots.Sample("MeinSkript.fire", code)
+        var s = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-run")))
+        s.askFirstStart = false
+        s.UIRoot.theme.font = "DejaVu Sans"
+        s.UIRoot.theme.fontSize = 13
+        s.SetTheme("dark")
+        string args[] = new string[1]
+        args[0] = path
+        s.Begin(args)
+        s.Start(s)
+        s.services.RunUntil(func () on s => { return runner.state == "ended" }, 60000)
+        SparkShots.Settle(s)
+        IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-fire-run-small-dark-de.png"), s.UIRoot.framebuffer.ToPng())
+        I18n.Culture = "en"
+    }
+}

@@ -85,6 +85,7 @@ namespace SparkApp {
             this.ApplyTheme()
             var root = this.UIRoot
             root.onResize = func (int w, int h) on this => { this.Resized(w, h) }
+            root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.SmallKeys(key, mod) }
             this.window.AutoClose = false
             this.window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.window) })
             this.Resized(root.width, root.height)
@@ -229,6 +230,24 @@ namespace SparkApp {
         }
 
         undefined Post(lambda work) { this.posted.Add(take work) }
+
+        // The keys of the menus in the small mode (there is no menu bar to take them): run, build, save, open, new, definition, references.
+        bool SmallKeys(UI.Keys key, UI.KeyMods mod) {
+            if (!this.small) { return false }
+            var shift = UI.Keyboard.Shift(mod)
+            var ctrl = UI.Keyboard.Shortcut(mod)
+            if (key == UI.Keys.F5 && ctrl && shift) { this.Restart(this) }
+            else if (key == UI.Keys.F5 && shift) { this.Stop(this) }
+            else if (key == UI.Keys.F5) { this.Start(this) }
+            else if (key == UI.Keys.F12 && shift) { this.FindReferences(this) }
+            else if (key == UI.Keys.F12) { this.GoToDefinition(this) }
+            else if (ctrl && shift && key == UI.Keys.B) { this.Build(this) }
+            else if (ctrl && !shift && key == UI.Keys.S) { this.Save(this) }
+            else if (ctrl && !shift && key == UI.Keys.O) { this.OpenFile(this) }
+            else if (ctrl && !shift && key == UI.Keys.N) { this.NewScript(this) }
+            else { return false }
+            return true
+        }
 
         // ---- the modes ----
 
@@ -409,6 +428,8 @@ namespace SparkApp {
             this.Guard(d, func () on this => { this.active.editor.Activate() })
             this.titleVersion = -1
             this.UpdateTitle()
+            this.outline.Clear()
+            this.RefreshOutline()
         }
 
         OpenDocument ActiveDocument { get { return this.active } }
