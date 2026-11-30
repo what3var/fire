@@ -603,6 +603,28 @@ nicht übersetzt. Offen: ein echter Lauf unter Windows und macOS; `sudo -A` meld
   über `Dispatch`, Bilder); ein Ende-zu-Ende-Lauf in `tests/spark/` (Ordner je Fall mit `steps`, wie `tests/linkage`): Solution öffnen, tippen,
   Diagnose erscheint, Start, Ausgabe.
 
+#### Stand F1, Spur 5: Clients ohne Oberfläche (30.11.2026)
+
+`tools/spark/services` (Bibliothek `spark.services`, Namespace `Spark.Services`, 3 800 Zeilen fire, dazu 900 Zeilen Tests;
+[docs/spark/SERVICES.md](spark/SERVICES.md)). Alles läuft auf dem Faden, der pumpt: jeder Client ist ein `IPumped`, der Rahmen hängt sie an einen
+`Dispatcher` und ruft `Drain()` aus der Schleife des Fensters - kein Client wartet auf einen Prozess, jeder Handler läuft dort (gebunden mit `on`).
+**`ServeClient`**: `forge serve` als Kind, Ids, typisierte Antworten (`CompletionList`, `SymbolInfo`, `SignatureInfo`, `DefinitionInfo`,
+`ReferenceList`, `Outline`, `LineRanges` für Faltung und `inactive`, `DocumentDiagnostics`, `ProjectCheck`, `PreludeText`, `TestList`,
+`GenerateResult`), `initialize` mit den Fähigkeiten, Dokumente mit Versionen (`Open`, `Change` mit einem Edit, `Edit`, `Close`, `resync` selbst
+beantwortet), Projekte (`Project`, aus dem Plan mit `PlanProject.ServeParams`), `Cancel`/`Forget`, Zeitlimits, Neustart nach Exit-Code 70, EOF oder
+Absturz mit allen offenen Dokumenten und Projekten (höchstens 5-mal in 60 s), `Shutdown`/`exit`. **`BackgroundCheck`**: Entprellen, das Neueste
+gewinnt, eine veraltete Analyse und eine laufende Projektprüfung (`checkProject`) werden auf dem Server abgebrochen, ein altes Ergebnis überschreibt
+nie ein neues. **`PlanClient`/`SolutionPlan`**: `forge plan --json` als Modell, neu geladen nach Ereignissen von `IO.FileWatcher` (Projekt- und
+Solution-Dateien, neue, gelöschte, umbenannte Dateien; nicht `bin/`, `obj/`); **`Templates`** (`forge templates --json`, `forge new`).
+**`Job`**, **`BuildClient`** (`--report json`, `cancel`), **`RunClient`** (`forge bytecode` + `fire run` mit `FIRE_STDOUT_LINES=1` und
+`FIRE_PKG_PATH`, Zeilen, Eingabezeile, *Stop*, die unbehandelte Ausnahme), **`TestClient`** (`forge test --report json`), `DiagnosticText` für die
+Textform. **`Settings`** (JSON im Ordner von spark, Punkt-Schlüssel, typisiert, `OnChanged`, Reihenfolge und unbekannte Glieder bleiben, kaputte
+Datei beiseite), **`RecentList`**, **`FirstStart`** (`Setup.ProgramStamp` in `setup.stamp`, `Setup.Tools.Find("git")`). Geprüft: 32 Tests, VM und
+nativ grün - gegen das echte `forge serve` (jede Anfrage von F1, Neustart nach `kill -9`), gegen ein falsches serve (ein fire-Programm mit Regeln je
+Test: Exit 70, Aufgeben, Abbruch, Zeitlimit, Reihenfolge, resync, kaputte Zeilen; die Hintergrundprüfung mit einer falschen Uhr), der Plan einer
+Solution mit Bibliothek, ein Hallo-Programm in der VM, ein nativer Build, `forge test`, die Einstellungen. Offen: der Plan schreibt die `files` der
+Bibliotheken als Pfade, serve liest nur `[{"path"}]` (der Client wandelt um; besser nimmt serve beides); Debug-Client, ember, MCP-Werkzeuge (F2).
+
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 
 * Build, Build virtual, Build Solution, Clean, Publish, Pack (`--report json`, Overlays ungesicherter Texte, Abbrechen, Build-Fenster, Hase).

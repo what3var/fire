@@ -495,7 +495,11 @@ namespace Spark.Services {
                 var d = DocumentDiagnostics.Of(params)
                 d.Method = "diagnostics"
                 // (only for a document that is open, and not older than what the client sent last - a restart may bring old ones)
-                if (this.documents.ContainsKey(d.Path) && d.Version <= this.documents[d.Path].Version && this.OnDiagnostics != undefined) { this.OnDiagnostics(d) }
+                if (this.documents.ContainsKey(d.Path) && d.Version <= this.documents[d.Path].Version && this.OnDiagnostics != undefined) {
+                    // (of a text the client has changed since: stale, whatever the server knew when it sent them)
+                    if (d.Version < this.documents[d.Path].Version) { d.Stale = true }
+                    this.OnDiagnostics(d)
+                }
                 return
             }
             if (method == "resync") {

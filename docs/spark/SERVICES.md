@@ -1,0 +1,156 @@
+# spark.services - the clients without a user interface
+
+Status: **F1, track 5** of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (decisions I2, I5, E9, E11). Code: `tools/spark/services` (library project
+`services.fireproj`, import `spark.services`, namespace `Spark.Services`), tests: `tools/spark/services/testing`.
+
+```
+forge test tools/spark/services/services.fireproj                                   # VM
+FIRE_FORGE=<dist>/forge forge test tools/spark/services/services.fireproj --engine native
+```
+
+Everything spark does through a process lives here, as plain fire classes with doc comments and without `ui`: the language services
+(`forge serve`), the background check, the plan of a solution and the templates (`forge plan --json`, `forge templates --json`, `forge new`),
+build/run/test (`forge build|publish|bytecode --report json`, `fire run`, `forge test --report json`), the settings, the recent files, the
+first-start check. `spark.api` (`IForge`, `ILanguage`) and the frame (`tools/spark/app`) wrap them; they never need a thread of their own.
+
+## The model: pumped on the caller's thread
+
+No client waits for a process. Each one implements `Spark.Services.IPumped` (`bool Pump()`): it reads what its child wrote (without
+waiting), turns lines into answers and events and calls the handlers **from `Pump`**, on the thread that pumps. The frame adds the clients to one
+`Dispatcher` and drains it from the loop of the window:
+
+```fire
+var dispatcher = new Spark.Services.Dispatcher()
+dispatcher.Add(serve)        // ServeClient
+dispatcher.Add(check)        // BackgroundCheck
+dispatcher.Add(plans)        // PlanClient
+dispatcher.Add(run)          // RunClient (and BuildClient, TestClient, Job)
+root.onTick = func () on dispatcher => { Drain() }
+```
+
+`Dispatcher.Post(lambda)` runs an action at the next `Drain`; `RunUntil(condition, timeout)` drains until a condition holds (tests, a synchronous
+caller). A handler is never called inside the call that sends a request: even a request to a server that does not run is answered at the next pump.
+
+Rules for handlers (they follow from [ownership](../language/13-ownership.md) and [lambdas](../language/12-lambdas.md)):
+
+* bind them with `on`: `serve.Hover(path, offset, func (Spark.Services.SymbolInfo h) on this => { ShowTip(h) })` - never `this` in a lambda without `on`.
+* the answer object belongs to the call of the handler: copy what you need, or keep it with `take` (`value = take h`).
+* the clients keep the handlers they are given (`take`); a lambda bound to an object must not outlive that object - remove a client from the
+  dispatcher (and `Shutdown`/`Kill` it) before its owner ends.
+
+Synchronous forms exist for tests and for code that may block (a command line tool): `ServeClient.StartAndWait`, `Request`, `Answer(id)`,
+`Wait(id)`, `Job.Wait`, `BuildClient.Wait`, `RunClient.Wait`, `PlanClient.LoadNow`/`WaitIdle`, `Templates.List`/`New`.
+
+## ServeClient (`20_serve.fire`, answers in `10_serve_types.fire`)
+
+`forge serve` as a child, one JSON line per message ([FORGE_SERVE.md](../spec/FORGE_SERVE.md)).
+
+| Group | API |
+|---|---|
+| configuration | `ForgePath` (default `Tools.Forge()`), `Packages` (`--packages`), `Debounce` (initialize), `LogFile` (`--log`), `ClientName`, `AutoRestart`, `MaxRestarts`/`RestartWindow` (5 within 60 s), `RequestTimeout` (0: none), `CheckTimeout` (checkProject, 300 s), `Environment`, `Command`/`CommandArguments` (another program: the fake of the tests), `Time` (a `Clock`) |
+| life | `Start()` (initialize is sent at once; the documents and projects the client keeps follow without waiting - the server takes messages in order), `StartAndWait(ms)`, `Shutdown(ms)` (shutdown - it waits for earlier checkProjects -, exit, kill after the time), `Kill()`, `IsRunning`, `IsReady`, `Capabilities`, `Has(name)`, `ServerName`, `Starts`, `LastError`, `ErrorOutput` (stderr, 64 KB), `ProcessId`, `PendingCount` |
+| events | `OnReady(int start)` (initialized: 1 the first, 2.. after a restart), `OnEnded(int code, string why)` (`why`: the `fatal:` line of exit code 70, the last stderr line, or `EOF`), `OnDiagnostics(DocumentDiagnostics)` (the pushes of the server: only for open documents and not newer than the client's version; older than it: `Stale`), `OnLog(string)` (stderr lines, a handler that threw) |
+| documents | `Open(path, text, kind?, project?, baseFolder?, includes?)` -> version (1, or one more), `Change(path, text)` -> version (one edit: the changed middle), `Edit(path, offset, removed, inserted)` -> version (an edit the editor knows; UTF-16 offsets = fire string indexes), `SetContext(path, project, includes?)`, `Close(path)`, `IsOpen`, `VersionOf`, `TextOf`, `OpenDocuments()`; a `resync` of the server is answered with the whole text (a new version) by the client itself |
+| projects | `Project(key, paramsJson)` (kept, sent again after a restart; `PlanProject.ServeParams(key)` makes it), `DropProject(key)`, `Invalidate()` |
+| requests (each returns the id; the handler gets the typed answer) | `Diagnose(path)` -> `DocumentDiagnostics`, `CheckProject(file, done, name?)` / `CheckProjectKey(key)` -> `ProjectCheck`, `Completion(path, offset)` / `MarkupCompletion` -> `CompletionList`, `Hover` -> `SymbolInfo`, `Signature` -> `SignatureInfo`, `Definition` -> `DefinitionInfo`, `References` -> `ReferenceList`, `Symbols` -> `Outline`, `Folding` / `Inactive(path, done, target?, defines?)` -> `LineRanges`, `PreludeSource(name)` -> `PreludeText`, `Tests(path, done, text?)` -> `TestList`, `Generate(path, done, text?)` -> `GenerateResult`; raw: `Send(method, paramsJson, lambda<ServeReply>)`, `Notify(method, paramsJson)` |
+| control | `Cancel(id)` (`cancel` to the server: a waiting request is answered `cancelled`, a checkProject stops at its next safe point; the handler gets that answer - or the result when it was too late), `Forget(id)` (cancel and drop the handler), `Wait(id, ms)`, `Answer(id, ms)` (the typed answer of a request sent without handler, owned by the caller), `Request(method, params, ms)` (raw, synchronous) |
+
+Every answer derives from `ServeAnswer`: `Id`, `Method`, `Ok`, `ErrorCode`, `ErrorMessage`, `Cancelled`. Error codes are the server's (`parse`,
+`method`, `params`, `document`, `cancelled`, `internal`) and the client's: `ended` (the server ended before it answered, or did not run),
+`timeout` (`RequestTimeout`, or the time of `Answer`; the request is cancelled on the server too). After an error the answer has its defaults
+(`Found` false, empty lists).
+
+**Restart:** when the server ends without `Shutdown` (exit code 70, a crash, EOF, killed), every waiting request gets `ended`, `OnEnded` comes, and
+the client starts it again (`AutoRestart`) - `initialize`, then every project and every open document with its current text and version; `OnReady(n)`
+says it is back (the frame resubscribes nothing; the diagnostics come again from the server). After `MaxRestarts` ends within `RestartWindow` it
+stays down (`LastError`: "... not started again").
+
+## BackgroundCheck (`30_check.fire`)
+
+The planning of the analyses while the user types (C# `BackgroundCheck`/`DiagnosticsJob`): `Changed(path)` (after `serve.Change`) or `Type(path,
+text)` (both), `Forget(path)`, `Delay` (300 ms of calm), `Active` (its document first; otherwise the one changed last), `OnResult(DocumentDiagnostics)`
+(`Stale` when the text changed meanwhile; an older result never follows a newer one), `ProjectFile`/`ProjectName`/`ProjectDelay` (1.5 s) and
+`OnProject(ProjectCheck)` for the check of the whole project. One analysis at a time; a change while one is on its way **cancels it on the server**
+(`Cancels` counts), a change during a project check cancels that and plans it anew. `Time` takes a `FakeClock` (the tests move the time themselves).
+The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, after its `Debounce`): the frame uses one of the two ways per document
+(the C# spark used `diagnose` from its own check; `OnDiagnostics` costs nothing extra).
+
+## PlanClient, SolutionPlan, Templates (`40_plan.fire`, `45_templates.fire`)
+
+* `SolutionPlan.Parse(json)` - `Workspace`, `SolutionPath`/`SolutionName`/`SolutionFolders`, `Startup` (`StartupProject`), `BuildOrder`,
+  `Projects` (`PlanProject`: `Name`, `Path`, `Directory`, `Type` (`IsProgram`, `IsLibrary`), `Import`, `Namespace`, `Standard`, `InSolution`,
+  `Entry`, `Problems`, `References` (`PlanReference`), `Files`, `TestFiles`, `ContentFiles`, `IgnoredFiles`, `CopyFiles`, `BuildActions`, `Folders`,
+  `OutputFolder`, `Program`, and of the plan `Errors`, `Sources` (`PlanSource` with `Generator`), `Packages`, `LibraryOrder`, `SettingsJson`,
+  `TypeChecking`, `LibrariesJson`), `Generators`; `Project(name)`, `ProjectOf(path)`, `AllProblems()`.
+* `PlanProject.ServeParams(key)` - the message `project` of serve: the files and test files, the libraries, the type checking, its own import for a
+  library, the project file. (The plan writes the `files` of a library as paths, serve reads `[{"path"}]` - the client converts them,
+  `PlanProject.LibrariesForServe`; see "Open points".)
+* `PlanClient`: `Open(file)` (loads in the background, then watches the folder with `IO.FileWatcher`), `Close()`, `Refresh()`, `OnPlan(SolutionPlan)`
+  (`Current` belongs to the client), `OnError(string)`, `RefreshDelay` (300 ms), `Watch`, `Loads`, `IsBusy`, `LastError`, `LoadNow(file)`,
+  `WaitIdle()`. A change of a `.fireproj`/`.firesln`, and a file or folder that is created, deleted or renamed (not below `bin/`, `obj/`, `.git/`), plans
+  again; a changed source alone does not (`PlanClient.Matters`). One load at a time, a change during a load brings one more.
+* `Templates`: `List()` -> `TemplateList` (`Items` of `TemplateInfo`: `Scope`, `Id`, `Title`, `Description`, `IconKey`, `DefaultName`, `Extension`,
+  `Type`, `Files`, ...; `Find(id)`, `OfScope("project"|"code")`), `New(template, folder, name?, project?, solution?)` -> `NewResult` (`Project`,
+  `Solution`, `Made`, `OpenFiles`); `Roots`, `User`, `Packages`. These two wait for forge (well under a second).
+
+## Job, BuildClient, RunClient, TestClient (`35_job.fire`, `50_run.fire`)
+
+* `Job` - any child: `Program`, `Arguments`, `WorkingDirectory`, `Variables` (on top of the environment), `MergeError`, `KeepOutput`, `CancelLine`
+  + `CancelGrace`; `OnOutput`, `OnError`, `OnExit`; `Start()`, `WriteLine`, `CloseInput`, `Cancel()` (the cancel line, kill after the grace; else
+  kill), `Kill()`, `Pump()`, `Wait()`, `IsRunning`, `Finished`, `ExitCode`, `Cancelled`, `Output`, `Error`, `StartError`. Git, ember and the MCP tools
+  can run through it as well.
+* `BuildClient.Start(command, args)` - `forge build|publish|bytecode ... --report json`; `OnEvent(ForgeEvent)` (every line: `start`, `progress`,
+  `background`, `log`, `diagnostic`, `output`, `project`, `end`, and `text` for a line that is none), `OnDiagnostic`, `OnEnd(BuildResult)`
+  (`Succeeded`, `ExitCode` 0/1/2/3, `WasCancelled`, `Summary`, `Error`, `Diagnostics`, `Outputs`, `OutputsOf(kind)`, `Output(kind)`, `Log`); `Cancel()`
+  writes `cancel` to forge (exit code 3; killed after ten seconds).
+* `RunClient.Start(target, args)` - `forge bytecode <target> -o <tmp.fbc> --report json` (`Project` -p, `BuildArguments`), then the VM the report
+  names (output `vm`: the `fire` of the program's widths) with `run x.fbc -- args`, `FIRE_STDOUT_LINES=1`, `FIRE_PKG_PATH` with the folders of the
+  `library` outputs. `OnBuild`, `OnDiagnostic`, `OnOutput`, `OnError`, `OnExit(code)` (-1: did not build or start - `Failure`), `OnState`
+  (`building`, `running`, `ended`, `failed`); `WriteLine` (the input line), `CloseInput`, `Stop()` (cancels the build or kills the program;
+  `Stopped`), `Unhandled` (the line "Unhandled exception of type ..."), `Diagnostics`, `StartProgram(fbc, args, vm?)` (no build).
+* `TestClient.Start(target)` - `forge test ... --report json` with `Engine`, `Filter`, `Arguments`; `OnStart(TestCase)`, `OnResult(TestCase)`
+  (`Status` passed/failed/error, `Message`, `Output`), `OnLog`, `OnEnd(TestRun)` (`Cases`, `Find(class, method)`, `Passed`, `Failed`, `ErrorCount`,
+  `Problems`, `Errors`, `Seconds`, `ExitCode`, `Succeeded`); `Cancel()` kills.
+* `ForgeEvent.Parse(line)`, `DiagnosticText.Parse(line)` (the text forge prints without a report: `error E4022: ... (line 3)`,
+  `lib: a.fire(96): error E3046: ...`).
+
+## Settings, RecentList, FirstStart (`60_settings.fire`)
+
+* `Settings.Open(path?)` - `DefaultPath()`: `FIRE_SPARK_SETTINGS`, else `settings.json` in the folder of the program (spark's folder). Dotted keys
+  (`editor.fontSize` is `{"editor":{"fontSize":..}}`), `GetString`/`GetInt`/`GetFloat`/`GetBool`/`GetStrings` with a default (also for a member of
+  another kind), `GetJson`/`SetJson` (a value of its own shape: the dock layout), `Set(key, value)` (string, int, float, bool, list of strings;
+  undefined removes), `Remove`, `Has`, `Keys(key)`; `OnChanged(key)` only when the value changed (`""` after `Reload()`), `AutoSave` (default on),
+  `Save()` (indented, through a temporary file), `LoadError`/`SaveError`, `IsDirty`. Read with comments and trailing commas allowed; unknown members and
+  their order stay; a broken file gives empty settings and is kept as `settings.json.broken` when it is saved over. `Language` (`ui.language`),
+  `ApplyLanguage()` (I18n.Use, the system's culture without a setting).
+* `RecentList(settings, key, max)` - `Items()` (the newest first), `Add`, `Remove`, `Prune()` (paths that are gone), `Clear()`; spark uses
+  `recent.files` and `recent.solutions`.
+* `FirstStart(settings, version, program?)` - `ShouldRun` (no stamp yet, or `Setup.ProgramStamp.Changed`: another version, modification or creation
+  time of the program file - an update), `HadStamp`, `Stamp`, `Git` (`Setup.Tools.Find("git")`, once; undefined: offer `Setup.Tools.InstallPlan`),
+  `Done()` (the stamp goes to `setup.stamp`).
+
+## Tools (`00_core.fire`)
+
+`Tools.Forge()` (`FIRE_FORGE`, next to the running program, PATH) and `Tools.Vm(forge?)` (`FIRE_VM`, next to forge, the program itself when it is
+`fire`, PATH). A native program outside the distribution folder (a native test) needs `FIRE_FORGE`. `JsonWriter` (compact JSON, `Value` writes a
+parsed value back), `J` (reading what `Json.Parse` gives without checks at each step), `Clock`/`FakeClock`.
+
+## Tests
+
+| File | What |
+|---|---|
+| `core_tests.fire` | JsonWriter, the dispatcher, the tools are found |
+| `serve_tests.fire` | the real `forge serve`: initialize, every request of F1, edits, pushed diagnostics, errors of the server, handlers through Pump in order, checkProject of a solution with an open document, a killed server is restarted and has the documents again |
+| `fake_serve_tests.fire` | a fake server (`testing/fake/fake_serve.fire.txt`, rules per test, compiled by forge, run by fire; it logs what the client sent): exit code 70 and the restart with the documents, giving up after `MaxRestarts`, cancel and timeout, a slow answer after a later one, resync, a line that is no JSON, pushes of a closed document; the background check with a fake clock (debounce, latest wins, cancel of an outdated analysis, the project check) |
+| `plan_tests.fire` | templates (list, new, an unknown one), the plan of a solution with a library (projects, files, references, build order, libraries), the plan as the context of serve, a refresh when a file comes |
+| `run_tests.fire` | a hello program in the VM (lines, exit code, arguments), input and Stop, a program that does not build, an unhandled exception, the startup project of a solution, a native build (program, report, errors, cancel), `forge test` with a filter, the readers |
+| `settings_tests.fire` | the round trip, a broken file, the recent list, the first start |
+
+## Open points
+
+* **Plan and serve disagree on library files**: `forge plan --json` writes `plan.libraries[].files` as paths, `forge serve` (`project`) reads only
+  `[{"path","text"?}]` and ignores a bare path - the library is then unknown ("Unknown identifier 'Lib'"). The client converts; better would be that
+  serve takes both (native/forge `serve.c`), as PLAN_JSON.md promises "the form of the message project".
+* The debug client (`NativeDebugTarget`/`Transport`, NATIVE_DEBUG_PROTOCOL.md), ember and the MCP tools are F2 and later; `Job` is their base.
+* Reading the settings of the C# spark at the first start (Übergang) is not done yet.
+* The messages of the clients (`LastError`, `Failure`) are English and meant for a log; the frame shows its own texts (i18n) by `ErrorCode`/`State`.
