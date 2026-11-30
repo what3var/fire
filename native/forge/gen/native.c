@@ -257,7 +257,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     FG_P(cRet); FG_P(cAbiParams); FG_P(funcDebug); FG_D(dbgLines); FG_D(globalNames); FG_D(overloadSelectors); FG_D(ovClassNames); FG_D(ovGenericTests); FG_D(rawType); FG_P(rawLayouts);
     FG_D(foreignClasses); FG_P(usedModules); FG_D(demandedClasses); FG_D(madeBy); FG_D(libDispatchers); FG_D(libFields); FG_D(libFieldAddresses);
     FG_D(externTables); FG_D(libraryClassTables); FG_D(sharedNatives); FG_D(hostImports); FG_D(hostArrays); FG_D(moduleOfSource); FG_D(modules);
-    FG_D(literalClasses); FG_D(reflNativesUsed); FG_D(literalMembers); FG_P(literalChunks); FG_P(instImports); FG_D(bridgeCache); FG_P(jsonFields); FG_D(pointerFuncs); FG_P(rtNames); FG_P(rtIndex); FG_D(rtCands); FG_D(specCache); FG_D(condCache); FG_D(nativeImportOf);
+    FG_D(literalClasses); FG_D(reflNativesUsed); FG_D(literalMembers); FG_P(literalChunks); FG_P(instImports); FG_D(bridgeCache); FG_P(jsonFields); FG_D(pointerFuncs); FG_P(rtNames); FG_P(rtIndex); FG_D(rtCands); FG_D(specCache); FG_D(condCache); FG_D(nativeImportOf); FG_P(decodedChunks);
 #undef FG_D
 #undef FG_P
     g->splitMode = -1;

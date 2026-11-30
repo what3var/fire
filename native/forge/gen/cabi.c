@@ -26,7 +26,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     if (f->specParams || f->specTArgs || f->specClassOwner || !proto || f->chunk->handlers->count > 0) return NULL;
     if (proto->specializations) return NULL;
     if (MethodKey(g, proto, &mname, &margc) && fcStartsWith(mname, "set_")) return NULL;
-    code = fgDecode(g->c, f->chunk);
+    code = fgDecodedOf(g, f->chunk);
     for (i = 0; i < code.n; i++) if (code.p[i].op == OP_TakeCallTypeArgs) return NULL;
     if (fgHasSelf(f))
         for (i = 0; i < code.n; i++)

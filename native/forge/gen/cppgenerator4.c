@@ -123,7 +123,7 @@ static void xE(FgSC* x, const char* text) {
 }
 static void xEmitFn(FgEmit* e, const char* text) { xE((FgSC*)e->buf, text); }
 static FgEmit xEmitter(FgSC* x) { FgEmit e; e.fn = xEmitFn; e.buf = (FcBuf*)x; e.indent = NULL; return e; }
-#define E(...) xE(x, fcFmt(g->c, __VA_ARGS__))
+#define E(...) xE(x, fcFmt(FG_TMP, __VA_ARGS__))   /* (xE copies the line) */
 #define ES(text) xE(x, (text))
 static const char* xS(FgSC* x, int k) {
     FgEmit e = xEmitter(x);

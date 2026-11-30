@@ -23,7 +23,7 @@ static void NoteReflectionLiterals(FgGen* g, FgFunc* f) {
     FgCode code;
     int i;
     if (fgIsReflectionHelperClass(f->chunk->ownerClass) || !fcSetAdd(g->literalChunks, f->chunk)) return;
-    code = fgDecode(g->c, f->chunk);
+    code = fgDecodedOf(g, f->chunk);
     for (i = 0; i < code.n; i++) {
         const FcConst* c;
         const char* text;

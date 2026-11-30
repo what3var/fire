@@ -179,6 +179,17 @@ static FgCode fgDecode(FcCtx* c, const FcChunk* chunk) {
     r.n = n;
     return r;
 }
+/* The instructions of a chunk, decoded once: the generator looks at a chunk many times (each round of the fixpoint, the trampolines, the C interface, ...);
+ * nothing writes them */
+static FgCode fgDecodedOf(FgGen* g, const FcChunk* chunk) {
+    FgCode* code = (FgCode*)fcDictGet(g->decodedChunks, chunk);
+    if (!code) {
+        code = (FgCode*)fcAlloc(g->c, sizeof *code);
+        *code = fgDecode(g->c, chunk);
+        fcDictPut(g->decodedChunks, chunk, code);
+    }
+    return *code;
+}
 
 /* Chunk.GetLocation */
 static void fgLocation(const FcChunk* chunk, int ip, int* source, int* line) {
@@ -379,17 +390,30 @@ static bool fgNeedsRuntimeChoice(FcProto** protos, int count, int argc) {
     return false;
 }
 static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, const char* name, int argc) {
-    /* (the key on the stack: the lookup runs for every call the generator looks at, in every round of the fixpoint - copied into the arena only when new) */
     char small[256];
-    int n = snprintf(small, sizeof small, "%p\x01%s\x01%d", (const void*)self, name, argc);
-    const char* key = n >= 0 && (size_t)n < sizeof small ? small : fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
-    FgCands* r = (FgCands*)fcDictGet(cache, key);
+    const char* key;
+    int n;
+    FgCands* r;
     FcList* protos;
     FcList* declaring;
     FcList* seen;
     const FcRtClass* rc;
     int i;
-    if (r) return r;
+    /* (no class of the chain has a method of that name - most of what the dispatchers ask, every class for every name: one empty set for all of them) */
+    for (rc = self; rc && !fcDictHas(rc->methods, name); rc = rc->base) { }
+    if (!rc) {
+        if (!(r = (FgCands*)fcDictGet(cache, "\x01none"))) {
+            r = (FgCands*)fcAlloc(c, sizeof *r);
+            r->protos = (FcProto**)fcAlloc(c, sizeof(void*));
+            r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*));
+            fcDictPut(cache, "\x01none", r);
+        }
+        return r;
+    }
+    /* (the key on the stack: the lookup runs for every call the generator looks at, in every round of the fixpoint - copied into the arena only when new) */
+    n = snprintf(small, sizeof small, "%p\x01%s\x01%d", (const void*)self, name, argc);
+    key = n >= 0 && (size_t)n < sizeof small ? small : fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
+    if ((r = (FgCands*)fcDictGet(cache, key)) != NULL) return r;
     protos = fcListNew(c); declaring = fcListNew(c); seen = fcListNew(c);
     for (rc = self; rc; rc = rc->base) {
         FcList* overloads = (FcList*)fcDictGet(rc->methods, name);

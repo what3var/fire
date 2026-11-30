@@ -4,7 +4,7 @@
  * ported yet refuses (FG_UNPORTED). */
 
 /* an emitter that prefixes its lines (the `x => E("  " + x)` of the C#) */
-static void xEmitPrefixFn(FgEmit* e, const char* text) { FgSC* x = (FgSC*)e->buf; xE(x, fcFmt(g->c, "%s%s", e->indent, text)); }
+static void xEmitPrefixFn(FgEmit* e, const char* text) { FgSC* x = (FgSC*)e->buf; xE(x, fcFmt(FG_TMP, "%s%s", e->indent, text)); }
 static FgEmit xEmitterPrefix(FgSC* x, const char* prefix) { FgEmit e; e.fn = xEmitPrefixFn; e.buf = (FcBuf*)x; e.indent = prefix; return e; }
 static FgStep fgStepEnd(const FgEdges* edges) { FgStep r; memset(&r, 0, sizeof r); if (edges) { r.extra = edges->items; r.extraCount = edges->count; } return r; }
 static FgStep fgStepJump(int target, bool fallsThrough) { FgStep r; memset(&r, 0, sizeof r); r.hasJump = true; r.jumpTarget = target; r.fallsThrough = fallsThrough; return r; }
@@ -363,7 +363,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* sfVar;
             int access;
             if (!fgFindStaticFieldOwner(getRc, Str(ins->a[1]))) {
-                FgFound found = FG_FIND(getRc, fcFmt(g->c, "get_%s", Str(ins->a[1])), 0);
+                FgFound found = FG_FIND(getRc, fcFmt(FG_TMP, "get_%s", Str(ins->a[1])), 0);
                 if (found.proto && found.proto->isStatic) {
                     xAccessCheck(x, found.declaring, found.access, fcFmt(g->c, "'get_%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), found.declaring->name, DescribeAccess(found.access)));
                     E("%s = %s();", S(d), GetFunc(g, found.proto, FK_Static, 0)->name);
@@ -392,7 +392,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             Need(1);
             setRc = FindClass(g, Str(ins->a[0]));
             if (!fgFindStaticFieldOwner(setRc, Str(ins->a[1]))) {
-                FgFound found = FG_FIND(setRc, fcFmt(g->c, "set_%s", Str(ins->a[1])), 1);
+                FgFound found = FG_FIND(setRc, fcFmt(FG_TMP, "set_%s", Str(ins->a[1])), 1);
                 if (found.proto && found.proto->isStatic) {
                     if (ins->op == OP_SetStaticField)
                         xAccessCheck(x, found.declaring, found.access, fcFmt(g->c, "'set_%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), found.declaring->name, DescribeAccess(found.access)));

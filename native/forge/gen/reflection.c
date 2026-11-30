@@ -54,7 +54,7 @@ static FcList* ComputedSources(FgGen* g, const FcRtClass* rc, const char* name) 
     FcDict* seen;
     FcList* pending;
     int head = 0, i;
-    if (fgHasField(g, rc, name) || FG_FIND(rc, fcFmt(g->c, "set_%s", name), 1).proto || !FG_FIND(rc, fcFmt(g->c, "get_%s", name), 0).proto) return NULL;
+    if (fgHasField(g, rc, name) || FG_FIND(rc, fcFmt(FG_TMP, "set_%s", name), 1).proto || !FG_FIND(rc, fcFmt(FG_TMP, "get_%s", name), 0).proto) return NULL;
     sources = fcListNew(g->c);
     seen = fcDictNew(g->c, FC_KEY_STR);
     pending = fcListNew(g->c);
@@ -68,7 +68,7 @@ static FcList* ComputedSources(FgGen* g, const FcRtClass* rc, const char* name) 
         if (!reads) continue;
         for (i = 0; i < reads->count; i++) {
             const char* read = (const char*)reads->items[i];
-            bool isField = fgHasField(g, rc, read), hasSetter = FG_FIND(rc, fcFmt(g->c, "set_%s", read), 1).proto != NULL;
+            bool isField = fgHasField(g, rc, read), hasSetter = FG_FIND(rc, fcFmt(FG_TMP, "set_%s", read), 1).proto != NULL;
             const char* getter = fcFmt(g->c, "get_%s", read);
             if ((isField || hasSetter) && !fcListHasStr(sources, read)) fcListAdd(g->c, sources, (void*)read);
             if (!isField && FG_FIND(rc, getter, 0).proto && !fcDictHas(seen, getter)) { fcSetAdd(seen, getter); fcListAdd(g->c, pending, (void*)getter); }
@@ -864,7 +864,7 @@ static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text)
     FcBuf sb = {0};
     FcList* arms = fcListNew(g->c);
     int i;
-    text = fgReplace(g->c, text, fcFmt(g->c, "%svoid sf_%s(", HelperInline, m), fcFmt(g->c, "static inline void sfo_%s(", m));
+    text = fgReplace(FG_HELPER_OUT, text, fcFmt(g->c, "%svoid sf_%s(", HelperInline, m), fcFmt(g->c, "static inline void sfo_%s(", m));
     fcBufStr(&sb, text);
     fcBufFmt(&sb, "static void sfa_%s(Value v, Value x, OwnList* list, uint32_t caller) { (void)list; (void)caller; sfo_%s(v, x%s); }\n", m, m, callArgs);
     /* the old value as the probe sees it: the field, else the getter, else undefined (no access check) */
@@ -873,7 +873,7 @@ static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text)
         void* index;
         FcProto* getter;
         if (fcDictTry(FG_INDEX(cls->rc), name, &index)) fgArmAdd(g, arms, cls->id, fcFmt(g->c, "return %s;", FieldRead(g, cls->rc, FC_VALI(index) - 1, "o")));
-        else if ((getter = FG_FIND(cls->rc, fcFmt(g->c, "get_%s", name), 0).proto) != NULL && !getter->isStatic)
+        else if ((getter = FG_FIND(cls->rc, fcFmt(FG_TMP, "get_%s", name), 0).proto) != NULL && !getter->isStatic)
             fgArmAdd(g, arms, cls->id, fcFmt(g->c, "{ Value r = %s(v); adopt(r, list); return r; }", GetFunc(g, getter, FK_Method, 0)->name));
     }
     fcBufFmt(&sb, "static Value gfp_%s(Value v, OwnList* list) {\n    Obj* o = asObj(v); (void)list;\n    switch (o->cls) {\n%s        default: return Undef();\n    }\n}\n", m, MergedCases(g, arms, NULL));
@@ -881,7 +881,7 @@ static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text)
     fcBufFmt(&sb, "    if (FIRE_UNLIKELY(v.kind == K_Class && leafAlive(v) && (asObj(v)->h.flags & 2))) { probedSet(v, %s, x, sfa_%s, gfp_%s, %s); return; }   /* (not an object, a destroyed one: sfo_ reports it - its memory may be gone) */\n", CString(g, name), m, m, caller ? "caller" : "0xFFFFFFFFu");
     fcBufFmt(&sb, "    sfo_%s(v, x%s);\n", m, callArgs);
     fcBufStr(&sb, "}\n");
-    return fcBufDone(g->c, &sb);
+    return fcBufDone(FG_HELPER_OUT, &sb);
 }
 
 /* `probe`/`silence`: the registration of probes and the natives (SPEC 8.14); the setters are wrapped by WrapProbeSetter. */
@@ -914,7 +914,7 @@ static const char* ProbeCode(FgGen* g, FcList* fieldNames) {
             const char* key;
             void* known;
             int id, s;
-            if (!sources || !(getter = FG_FIND(cls->rc, fcFmt(g->c, "get_%s", name), 0).proto) || getter->isStatic || !(getterFunc = (FgFunc*)fcDictGet(g->funcByProto, getter))) continue;
+            if (!sources || !(getter = FG_FIND(cls->rc, fcFmt(FG_TMP, "get_%s", name), 0).proto) || getter->isStatic || !(getterFunc = (FgFunc*)fcDictGet(g->funcByProto, getter))) continue;
             fcBufStr(&sourceList, "");
             for (s = 0; s < sources->count; s++) fcBufFmt(&sourceList, "%s, ", CString(g, (const char*)sources->items[s]));
             key = fcFmt(g->c, "%s|%s", getterFunc->name, fcBufDone(g->c, &sourceList));

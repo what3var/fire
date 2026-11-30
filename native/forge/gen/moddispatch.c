@@ -274,9 +274,9 @@ static void RegisterServedTargets(FgGen* g) {
                 }
                 continue;
             }
-            getter = FG_FIND(cls->rc, fcFmt(g->c, "get_%s", field), 0).proto;
+            getter = FG_FIND(cls->rc, fcFmt(FG_TMP, "get_%s", field), 0).proto;
             if (getter && !getter->isStatic) GetFunc(g, getter, FK_Method, 0);
-            setter = FG_FIND(cls->rc, fcFmt(g->c, "set_%s", field), 1).proto;
+            setter = FG_FIND(cls->rc, fcFmt(FG_TMP, "set_%s", field), 1).proto;
             if (setter && !setter->isStatic) GetFunc(g, setter, FK_Method, 0);
         }
     }
@@ -541,7 +541,7 @@ static const char* ModFieldHelpers(FgGen* g, const char* name) {
             int index = fgFieldIndexOf(g, cls->rc, name);
             FcProto* getter;
             if (index >= 0) fgArmAdd(g, arms, cls->id, fcFmt(g->c, "return %s;", FieldRead(g, cls->rc, index, "o")));
-            else if ((getter = FG_FIND(cls->rc, fcFmt(g->c, "get_%s", name), 0).proto) != NULL && !getter->isStatic)
+            else if ((getter = FG_FIND(cls->rc, fcFmt(FG_TMP, "get_%s", name), 0).proto) != NULL && !getter->isStatic)
                 fgArmAdd(g, arms, cls->id, fcFmt(g->c, "{ Value r = %s(v); adopt(r, list); return r; }", GetFunc(g, getter, FK_Method, 0)->name));
         }
         /* (an object of a class of another module - a class of the program that extends one of this library: its field through the runtime's tables) */

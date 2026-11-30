@@ -394,11 +394,13 @@ struct FgGen {
     FcDict* condCache;          /* text -> FgCond* */
     FcDict* nativeImportOf;     /* native -> import key */
     FcDict* typeIsOfNamesCache;
+    FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */
     /* the flow states of the chunk that is being generated */
     FbArena flowArena;
     /* what the generation of a chunk needs only while it runs (keys of lookups, sorted lists of its locals, the copies of a list it walks): only its arena
      * is used (FG_TMP), freed with the flow states when the chunk is done - the fixpoint generates every chunk again in each round */
     FcCtx tmp;
+    bool helpersScratch;        /* the fixpoint makes the field helpers only for what they register: their text into FG_TMP (FG_HELPER_OUT) */
 };
 
 typedef struct FgSelectorPath { const char* name; FcList* path; } FgSelectorPath;
@@ -407,6 +409,7 @@ typedef struct FgUnitConv { int index; FgFunc* to; FgFunc* from; } FgUnitConv;
 /* an exception of the generator: NativeNotSupportedException (FC_ERR_NOTSUPPORTED with the message) */
 #define FG_FMT(...) fcFmt(g->c, __VA_ARGS__)
 #define FG_TMP (&g->tmp)
+#define FG_HELPER_OUT (g->helpersScratch ? FG_TMP : g->c)
 /* a part of the generator that is not ported yet: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
 #define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))
 

@@ -134,7 +134,8 @@ static FcList* CallLists(FgGen* g, FgFunc* f, FgFlow* st) {
 typedef struct FgEmit { void (*fn)(struct FgEmit* e, const char* text); FcBuf* buf; const char* indent; } FgEmit;
 static void fgEmitLine(FgEmit* e, const char* text) { if (e->buf) { fcBufStr(e->buf, e->indent ? e->indent : ""); fcBufStr(e->buf, text); fcBufChar(e->buf, '\n'); } }
 static FgEmit fgEmitTo(FcBuf* buf, const char* indent) { FgEmit e; e.fn = fgEmitLine; e.buf = buf; e.indent = indent; return e; }
-#define EMIT(e, ...) (e)->fn((e), fcFmt(g->c, __VA_ARGS__))
+/* (every emitter copies the line: the text lives in the chunk's scratch, FG_TMP) */
+#define EMIT(e, ...) (e)->fn((e), fcFmt(FG_TMP, __VA_ARGS__))
 #define EMITS(e, text) (e)->fn((e), (text))
 /* Leaving a scope: its temporaries first (they are the youngest), then the scope's own list. */
 static void EmitLeave(FgGen* g, FgFunc* f, int scopeId, FgEmit* emit) {
@@ -304,7 +305,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     name = f->name;
     /* (the instructions once per chunk: the fixpoint generates the function again in every round, its bytecode does not change - nothing writes them) */
     if (f->decodedFrom != chunk || !f->indexOf || f->indexOfLen != chunk->len + 1) {
-        code = fgDecode(g->c, chunk);
+        code = fgDecodedOf(g, chunk);
         f->decoded = code;
         f->decodedFrom = chunk;
         f->indexOfLen = chunk->len + 1;
@@ -419,12 +420,12 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         if (traceFiles) TraceBeforeInstruction(g, f, chunk, ins, i, o, fgISetHas(g->c, targets, ins->addr), traceFiles);
         fcBufFmt(&cb, "// %d: %s", ins->addr, fgOpName(ins->op));
         for (k = 0; k < ins->n; k++) fcBufFmt(&cb, "%s%d", k ? "," : " ", ins->a[k]);
-        comment = fcBufDone(g->c, &cb);
+        comment = fcBufDone(FG_TMP, &cb);   /* (the comment and the #line go into the code at once) */
         g->lineDir = NULL;
         if (g->target->lineDirectives) {
             int src, line;
             fgLocation(chunk, ins->addr, &src, &line);
-            if (line > 0) o->lineDir = fcFmt(g->c, "#line %d %s", line, LineFileLiteral(g, src));
+            if (line > 0) o->lineDir = fcFmt(FG_TMP, "#line %d %s", line, LineFileLiteral(g, src));
             g->lineDir = o->lineDir;
         }
         if (g->lineDir) { fcBufFmt(&o->code, "%s %s\n", g->lineDir, comment); g->lineFresh = true; }
@@ -978,7 +979,7 @@ static const char* ExitLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals) {
     else if (st->region) EMITS(&e, "return;");
     else if (fgIsTop(f)) { HaltCode(g, f, &e); EMITS(&e, "return;"); }
     else { if (f->accTrack) EMITS(&e, "if (g_acc.top > ACCB) g_acc.top = ACCB;"); EMIT(&e, "return %s;", UndefReturnOf(f->cabi)); }
-    text = fcBufDone(g->c, &body);
+    text = fcBufDone(FG_TMP, &body);   /* (a key of the exits of this chunk, copied into its tail) */
     if (fcDictTry(o->exits, text, &v)) id = FC_VALI(v);
     else {
         id = fcDictCount(o->exits);

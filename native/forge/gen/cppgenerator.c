@@ -448,7 +448,7 @@ static const char* KindTest(FgGen* g, const char* value, int kind, int unit) {
 /* The parameters of a generic method that a copy for these type arguments types; NULL when there is none. */
 static FcList* SpecParamsFor(FgGen* g, const FcProto* proto, const char* owner, FcList* parts) {
     FcList* specParams = fcListNew(g->c);
-    FgCode code = fgDecode(g->c, proto->chunk);
+    FgCode code = fgDecodedOf(g, proto->chunk);
     int i;
     for (i = 0; i < code.n; i++) {
         FgInstr* c = &code.p[i];
@@ -696,7 +696,7 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
     }
     /* the type arguments of the object (a method of a generic class, or of a class derived from one) */
     if (fgHasSelf(f)) {
-        FgCode code = fgDecode(g->c, proto->chunk);
+        FgCode code = fgDecodedOf(g, proto->chunk);
         FcList* owners = fcListNew(g->c);
         for (i = 0; i < code.n; i++) {
             const char* o;
@@ -824,7 +824,7 @@ static bool SpecArgsFit(FgGen* g, FcList* specArgs, const char* known) {
 
 /* The declaration of what a method returns when it is a number or a bool: the DeclaredKind its return is checked against; -1 otherwise. */
 static int DeclaredReturn(FgGen* g, const FcProto* proto) {
-    FgCode code = fgDecode(g->c, proto->chunk);
+    FgCode code = fgDecodedOf(g, proto->chunk);
     int declared = -1, i;
     for (i = 1; i < code.n; i++) {
         int d, before;
@@ -890,7 +890,7 @@ static const FcConst* ConstantStatic(FgGen* g, const char* className, const char
     if (!rc || !(owner = fgFindStaticFieldOwner(rc, field)) || !owner->readonlyStatics || !fcDictHas(owner->readonlyStatics, field)) return NULL;
     for (i = 0; i < owner->staticFieldNames->count; i++) if (streq0((const char*)owner->staticFieldNames->items[i], field)) { init = (FcProto*)owner->staticFieldInits->items[i]; break; }
     if (!init) return NULL;
-    code = fgDecode(g->c, init->chunk);
+    code = fgDecodedOf(g, init->chunk);
     if (code.n < 2 || code.p[0].op != OP_LoadConst || code.p[1].op != OP_Return) return NULL;
     c = fgConst(init->chunk, code.p[0].a[0]);
     return c->kind == CK_Int || c->kind == CK_Float || c->kind == CK_Bool || c->kind == CK_Char || c->kind == CK_Word || c->kind == CK_String ? c : NULL;
@@ -1893,7 +1893,7 @@ static const char* OwnMethodId(const char* name, int argc) {
 static int OwnMethodIdKind(const char* name, int argc) { return OwnMethodId(name, argc) ? 1 : 0; }
 /* Has the class (or a base) a field, a property accessor or a method of this name (VM.ReflectHas)? */
 static bool ClassHasMember(FgGen* g, const FcRtClass* rc, const char* name) {
-    if (fcListHasStr(FG_NAMES(rc), name) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(g->c, "get_%s", name), 0) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(g->c, "set_%s", name), 1)) return true;
+    if (fcListHasStr(FG_NAMES(rc), name) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(FG_TMP, "get_%s", name), 0) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(FG_TMP, "set_%s", name), 1)) return true;
     return fgHasMethodNamed(rc, name);
 }
 static bool OwnMethodIsTry(const char* name) { return fcStartsWith(name, "tryTake"); }

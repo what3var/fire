@@ -102,7 +102,9 @@ static const char* Run(FgGen* g) {
         if (Modular) ModularHelpers(g);   /* (modules: all of its helpers - their checks register strings, units, `is of` tests, type arguments and functions) */
         else {
             FcList* names = fgSortedKeys(g->c, g->fieldNames, true);
+            g->helpersScratch = true;   /* (the text is dropped: only what the helpers register counts here) */
             for (i = 0; i < names->count; i++) FieldHelpers(g, (const char*)names->items[i]);
+            g->helpersScratch = false;
             TArgTables(g, true);
         }
         if ((!LibraryRole || g->plugin) && (g->usesStringCall || g->program->program->customUnits->count > 0)) {
@@ -872,7 +874,7 @@ static const char* DefaultArgsPre(FgGen* g, FcProto* proto, int argc, const char
 }
 /* A default value that is a constant: the C of the constant; NULL for any other default value. */
 static const char* ConstantDefault(FgGen* g, FcProto* defaultProto) {
-    FgCode code = fgDecode(g->c, defaultProto->chunk);
+    FgCode code = fgDecodedOf(g, defaultProto->chunk);
     const FcConst* c;
     if (code.n != 2 || code.p[0].op != OP_LoadConst || code.p[1].op != OP_Return) return NULL;
     c = fgConst(defaultProto->chunk, code.p[0].a[0]);
@@ -1468,7 +1470,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         fcBufFmt(&sb, "static inline Value gf_%s(Value v) {\n%s    return missingField(v, %s);\n}\n", m, lengthCode, CString(g, name));
         fcBufFmt(&sb, "static inline void sf_%s(Value v, Value x) { (void)x; if (v.kind != K_Class) { notObjectAssign(v); return; } if (!leafAlive(v)) { destroyedError(v); return; } missingFieldSet(v, %s); }\n", m, CString(g, name));
         if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) { (void)v; fatal(\"Field '%s' not found on this object.\"); }\n", m, name);
-        return fcBufDone(g->c, &sb);
+        return fcBufDone(FG_HELPER_OUT, &sb);
     }
     allSame = true;
     for (i = 1; i < idx->count; i++) if (FC_VALI(idx->items[i]) != FC_VALI(idx->items[0])) allSame = false;
@@ -1521,7 +1523,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         g->usesThreads ? "sfb_" : "sf_", m, voidIndex, unitCode,
         narrow ? "    nvSet(&objFields(o)[idx >> 1], (int)(idx & 1u), x);\n}\n" : "    Value old = objFields(o)[idx];\n    objFields(o)[idx] = x;\n    FIRE_DOM_STORE(&o->h, x);\n    retain(x);\n    release(old);\n}\n");
     if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    return PtrV(&objFields(o)[idx]);\n}\n", m, valueIndex);
-    return fcBufDone(g->c, &sb);
+    return fcBufDone(FG_HELPER_OUT, &sb);
 }
 
 /* The names of fields the type checker derived `defined` (FieldInfo.DerivedDefined) */
@@ -1696,8 +1698,8 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             continue;
         }
         {
-            FgFound gf = FG_FIND(cls->rc, fcFmt(g->c, "get_%s", name), 0);
-            FgFound sf = FG_FIND(cls->rc, fcFmt(g->c, "set_%s", name), 1);
+            FgFound gf = FG_FIND(cls->rc, fcFmt(FG_TMP, "get_%s", name), 0);
+            FgFound sf = FG_FIND(cls->rc, fcFmt(FG_TMP, "set_%s", name), 1);
             FcProto* getter = gf.proto && !gf.proto->isStatic ? gf.proto : NULL;
             FcProto* setter = sf.proto && !sf.proto->isStatic ? sf.proto : NULL;
             if (!getter && !setter) continue;
@@ -1740,7 +1742,7 @@ static const char* PropertyHelpers(FgGen* g, const char* name) {
         g->usesThreads ? "static inline " : HelperInline, g->usesThreads ? "sfb_" : "sf_", m, lp, unusedLp, set, CString(g, name));
     if (fgFieldAddressTaken(g, name))
         fcBufFmt(&sb, "%sValue fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: fatal(\"The address of '%s' cannot be taken (it is a property or does not exist).\");\n    }\n}\n", HelperInline, m, ptr, name);
-    return fcBufDone(g->c, &sb);
+    return fcBufDone(FG_HELPER_OUT, &sb);
 }
 
 /* `a[i]` and `a[i] = v`: arrays, buffers and strings directly, objects through their GetIndex/SetIndex methods. */
