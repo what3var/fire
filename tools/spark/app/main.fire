@@ -1,5 +1,29 @@
-// spark - the development environment of fire, in fire (docs/spark/README.md). `spark [file | project | solution]`:
+// spark - the development environment of fire, in fire (docs/spark/API.md). `spark [file | project | solution]`:
 // a file opens in the small mode (E4: editor, output, run), a project or solution - or nothing - in the full mode with the welcome page.
+// `spark --picture <out.png> [file]`: lays the window out once, writes its picture and ends (a check of the native program without a desktop:
+// FIRE_DISPLAY=headless).
+var args = Environment.Args
+var picture = ""
+var rest = new List<string>()
+for (var i = 0; i < args.length; i = i + 1) {
+    if (args[i] == "--picture" && i + 1 < args.length) {
+        picture = args[i + 1]
+        i = i + 1
+    } else {
+        rest.Add(args[i])
+    }
+}
+string files[] = new string[rest.Count]
+for (var k = 0; k < rest.Count; k = k + 1) { files[k] = rest[k] }
 var window = new SparkApp.MainWindow()
-window.Begin(Environment.Args)
-window.Run()
+window.Begin(files)
+if (picture != "") {
+    for (var c = 0; c < 3; c = c + 1) {
+        window.Cycle()
+        window.UIRoot.Draw()
+    }
+    IO.File.WriteAllBytes(picture, window.UIRoot.framebuffer.ToPng())
+    print("spark: " + (window.IsSmall ? "small" : "full") + " mode, " + window.dock.Documents().Count + " document(s), picture " + picture)
+} else {
+    window.Run()
+}
