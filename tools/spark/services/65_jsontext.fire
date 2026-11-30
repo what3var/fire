@@ -1,0 +1,343 @@
+#import "json"
+
+namespace Spark.Services {
+    /// <summary>A member of the object at the top of a JsonText: its name and where its name and value stand in the text.</summary>
+    class JsonTextMember {
+        string Name = ""
+        int NameStart = 0
+        int ValueStart = 0
+        int ValueEnd = 0
+        construct() { }
+    }
+
+    /// <summary>JSON text changed in place - a project or solution file that keeps its comments, its order, its spaces and line breaks: only the value
+    /// that changes is replaced, a new member or array element is put after the last one with the indentation of its line. The text may hold comments
+    /// (`//`, `/* */`) and trailing commas (as forge reads them); a text that is no object at the top cannot be changed (the methods give false).
+    ///
+    ///     var t = new Spark.Services.JsonText(IO.File.ReadAllText(path))
+    ///     t.SetMember("startup", JsonWriter.Quote("App"))
+    ///     t.AppendTo("references", "{ \"project\": \"../Lib/Lib.fireproj\" }")
+    ///     IO.File.WriteAllText(path, t.Text)
+    /// </summary>
+    class JsonText {
+        /// The text as it is now.
+        string Text = ""
+
+        construct(string text) { this.Text = text }
+
+        // ---- reading the text: spaces, comments, strings, values ----
+
+        // the position after spaces and comments from `i`
+        private int Skip(int i) {
+            var s = this.Text
+            var n = s.Length
+            while (i < n) {
+                var c = s[i]
+                if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+                    i = i + 1
+                } else if (c == '/' && i + 1 < n && s[i + 1] == '/') {
+                    while (i < n && s[i] != '\n') { i = i + 1 }
+                } else if (c == '/' && i + 1 < n && s[i + 1] == '*') {
+                    var end = s.IndexOf("*/", i + 2)
+                    if (end < 0) { return n }
+                    i = end + 2
+                } else {
+                    return i
+                }
+            }
+            return n
+        }
+
+        // the end of the string that starts at `i` (after its closing quote); -1: it does not end
+        private int StringEnd(int i) {
+            var s = this.Text
+            var n = s.Length
+            var k = i + 1
+            while (k < n) {
+                var c = s[k]
+                if (c == '\\') { k = k + 2 } else if (c == '"') { return k + 1 } else { k = k + 1 }
+            }
+            return -1
+        }
+
+        // the end of the value that starts at `i` (a string, an object, an array, a number, a word); -1: none there
+        private int ValueEnd(int i) {
+            var s = this.Text
+            var n = s.Length
+            if (i >= n) { return -1 }
+            var c = s[i]
+            if (c == '"') { return this.StringEnd(i) }
+            if (c == '{' || c == '[') {
+                var depth = 0
+                var k = i
+                while (k < n) {
+                    var d = s[k]
+                    if (d == '"') {
+                        k = this.StringEnd(k)
+                        if (k < 0) { return -1 }
+                        continue
+                    }
+                    if (d == '/' && k + 1 < n && (s[k + 1] == '/' || s[k + 1] == '*')) {
+                        k = this.Skip(k)
+                        continue
+                    }
+                    if (d == '{' || d == '[') { depth = depth + 1 }
+                    if (d == '}' || d == ']') {
+                        depth = depth - 1
+                        if (depth == 0) { return k + 1 }
+                    }
+                    k = k + 1
+                }
+                return -1
+            }
+            var w = i
+            while (w < n) {
+                var d = s[w]
+                if (d == ',' || d == '}' || d == ']' || d == ' ' || d == '\t' || d == '\n' || d == '\r' || d == '/') { break }
+                w = w + 1
+            }
+            if (w == i) { return -1 }
+            return w
+        }
+
+        // the elements of the array or the members of the object at `open` ({ or [): for an array [start, end] pairs, for an object the members;
+        // `close` gets the position of the closing bracket. false: the text there cannot be read.
+        private bool Items(int open, List<int> spans, List<JsonTextMember> members, List<int> close) {
+            var s = this.Text
+            var isObject = s[open] == '{'
+            var i = this.Skip(open + 1)
+            while (i < s.Length) {
+                var c = s[i]
+                if ((isObject && c == '}') || (!isObject && c == ']')) {
+                    close.Add(i)
+                    return true
+                }
+                if (isObject) {
+                    if (c != '"') { return false }
+                    var nameEnd = this.StringEnd(i)
+                    if (nameEnd < 0) { return false }
+                    var m = new JsonTextMember()
+                    m.NameStart = i
+                    any decoded = Json.Parse(s.Substring(i, nameEnd - i))
+                    m.Name = "" + decoded
+                    var colon = this.Skip(nameEnd)
+                    if (colon >= s.Length || s[colon] != ':') { return false }
+                    var v = this.Skip(colon + 1)
+                    var e = this.ValueEnd(v)
+                    if (e < 0) { return false }
+                    m.ValueStart = v
+                    m.ValueEnd = e
+                    members.Add(m)
+                    i = this.Skip(e)
+                } else {
+                    var e = this.ValueEnd(i)
+                    if (e < 0) { return false }
+                    spans.Add(i)
+                    spans.Add(e)
+                    i = this.Skip(e)
+                }
+                if (i < s.Length && s[i] == ',') { i = this.Skip(i + 1) }
+            }
+            return false
+        }
+
+        // the members of the object at the top; `close` its closing brace; false: no object there
+        private bool Top(List<JsonTextMember> members, List<int> close) {
+            var i = this.Skip(0)
+            if (i >= this.Text.Length || this.Text[i] != '{') { return false }
+            return this.Items(i, new List<int>(), members, close)
+        }
+
+        // the member `name` of the object at the top (undefined: none)
+        private JsonTextMember Find(List<JsonTextMember> members, string name) {
+            foreach (m in members) { if (m.Name == name) { return m } }
+            return undefined
+        }
+
+        // the spaces at the start of the line of position `i`
+        private string IndentOf(int i) {
+            var s = this.Text
+            var start = i
+            while (start > 0 && s[start - 1] != '\n') { start = start - 1 }
+            var k = start
+            while (k < s.Length && (s[k] == ' ' || s[k] == '\t')) { k = k + 1 }
+            return s.Substring(start, k - start)
+        }
+
+        // whether there is a line break between `a` and `b`
+        private bool LineBetween(int a, int b) { return this.Text.Substring(a, b - a).IndexOf("\n") >= 0 }
+
+        // `item` after the last of a list whose last one ends at `lastEnd` (the closing bracket at `close`): on a line of its own (with `indent`)
+        // when `multiLine`, else after a comma and a space; the comma goes right after the last one, a comment behind it on its line stays there.
+        private undefined InsertAfter(int lastEnd, int close, string item, bool multiLine, string indent) {
+            var s = this.Text
+            // a trailing comma already there?
+            var after = this.Skip(lastEnd)
+            var hasComma = after < close && s[after] == ','
+            if (!multiLine) {
+                if (hasComma) {
+                    this.Text = s.Substring(0, after + 1) + " " + item + s.Substring(after + 1)
+                } else {
+                    this.Text = s.Substring(0, lastEnd) + ", " + item + s.Substring(lastEnd)
+                }
+                return
+            }
+            // the end of the line of the last one (what stands behind it there - spaces, a comma, a comment - stays on that line)
+            var lineEnd = hasComma ? after + 1 : lastEnd
+            while (lineEnd < s.Length && s[lineEnd] != '\n' && lineEnd < close) { lineEnd = lineEnd + 1 }
+            if (lineEnd >= close) {
+                // the closing bracket is on the same line: the item goes before it
+                var before = s.Substring(0, close).TrimEnd()
+                var cut = before.Length
+                var comma = hasComma ? "" : ","
+                if (hasComma) {
+                    this.Text = s.Substring(0, cut) + "\n" + indent + item + "\n" + this.IndentOf(close) + s.Substring(close)
+                } else {
+                    this.Text = s.Substring(0, lastEnd) + comma + s.Substring(lastEnd, cut - lastEnd) + "\n" + indent + item + "\n" + this.IndentOf(close) + s.Substring(close)
+                }
+                return
+            }
+            if (s[lineEnd - 1] == '\r') { lineEnd = lineEnd - 1 }
+            var nl = s.IndexOf("\r\n") >= 0 ? "\r\n" : "\n"
+            if (hasComma) {
+                this.Text = s.Substring(0, lineEnd) + nl + indent + item + s.Substring(lineEnd)
+            } else {
+                this.Text = s.Substring(0, lastEnd) + "," + s.Substring(lastEnd, lineEnd - lastEnd) + nl + indent + item + s.Substring(lineEnd)
+            }
+        }
+
+        // `item` into an empty object or array that opens at `open` and closes at `close`
+        private undefined InsertInto(int open, int close, string item) {
+            var s = this.Text
+            if (this.LineBetween(open, close)) {
+                var indent = this.IndentOf(open) + "  "
+                this.Text = s.Substring(0, open + 1) + "\n" + indent + item + "\n" + this.IndentOf(close) + s.Substring(close)
+                return
+            }
+            var spaced = s[open] == '{'
+            this.Text = s.Substring(0, open + 1) + (spaced ? " " : "") + item + (spaced ? " " : "") + s.Substring(close)
+        }
+
+        // ---- the changes ----
+
+        /// The value of the member `name` of the object at the top as JSON text (undefined: no such member, or no object).
+        string Member(string name) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            var close = new List<int>()
+            if (!this.Top(members, close)) { return undefined }
+            var m = this.Find(members, name)
+            if (m == undefined) { return undefined }
+            return this.Text.Substring(m.ValueStart, m.ValueEnd - m.ValueStart)
+        }
+
+        /// Sets the member `name` of the object at the top to `json` (a value as JSON text): an existing value is replaced where it is, a new member
+        /// goes after the last one. false: the text is no object (nothing changed).
+        bool SetMember(string name, string json) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            var close = new List<int>()
+            if (!this.Top(members, close)) { return false }
+            var s = this.Text
+            var m = this.Find(members, name)
+            if (m != undefined) {
+                this.Text = s.Substring(0, m.ValueStart) + json + s.Substring(m.ValueEnd)
+                return true
+            }
+            var item = JsonWriter.Quote(name) + ": " + json
+            if (members.Count == 0) {
+                var open = this.Skip(0)
+                this.InsertInto(open, close[0], item)
+                return true
+            }
+            var last = members[members.Count - 1]
+            var multiLine = this.LineBetween(this.Skip(0), last.NameStart)
+            this.InsertAfter(last.ValueEnd, close[0], item, multiLine, this.IndentOf(last.NameStart))
+            return true
+        }
+
+        /// Appends `json` (a value as JSON text) to the array member `name` (a new member `[json]` when there is none). false: the text is no object,
+        /// or the member is no array.
+        bool AppendTo(string name, string json) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            var close = new List<int>()
+            if (!this.Top(members, close)) { return false }
+            var m = this.Find(members, name)
+            if (m == undefined) { return this.SetMember(name, "[" + json + "]") }
+            if (this.Text[m.ValueStart] != '[') { return false }
+            var spans = new List<int>()
+            var end = new List<int>()
+            if (!this.Items(m.ValueStart, spans, new List<JsonTextMember>(Owns.Values), end)) { return false }
+            if (spans.Count == 0) {
+                this.InsertInto(m.ValueStart, end[0], json)
+                return true
+            }
+            var lastStart = spans[spans.Count - 2]
+            var lastEnd = spans[spans.Count - 1]
+            var multiLine = this.LineBetween(m.ValueStart, lastStart)
+            this.InsertAfter(lastEnd, end[0], json, multiLine, this.IndentOf(lastStart))
+            return true
+        }
+
+        /// In the objects of the array member `name`, replaces the string member `key` that reads `oldValue` by `newValue` (a reference
+        /// `{"project": "../Lib/Lib.fireproj"}` of a project). The number replaced.
+        int ReplaceInObjects(string name, string key, string oldValue, string newValue) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            var close = new List<int>()
+            if (!this.Top(members, close)) { return 0 }
+            var m = this.Find(members, name)
+            if (m == undefined || this.Text[m.ValueStart] != '[') { return 0 }
+            var spans = new List<int>()
+            var end = new List<int>()
+            if (!this.Items(m.ValueStart, spans, new List<JsonTextMember>(Owns.Values), end)) { return 0 }
+            var n = 0
+            var i = spans.Count - 2
+            while (i >= 0) {
+                var a = spans[i]
+                if (this.Text[a] == '{') {
+                    var inner = new List<JsonTextMember>(Owns.Values)
+                    var innerClose = new List<int>()
+                    if (this.Items(a, new List<int>(), inner, innerClose)) {
+                        var x = this.Find(inner, key)
+                        if (x != undefined && this.Text[x.ValueStart] == '"') {
+                            any value = Json.Parse(this.Text.Substring(x.ValueStart, x.ValueEnd - x.ValueStart))
+                            if (value == oldValue) {
+                                this.Text = this.Text.Substring(0, x.ValueStart) + JsonWriter.Quote(newValue) + this.Text.Substring(x.ValueEnd)
+                                n = n + 1
+                            }
+                        }
+                    }
+                }
+                i = i - 2
+            }
+            return n
+        }
+
+        /// Replaces every string `oldValue` of the array member `name` by `newValue` (the strings compared as they read, not as written). The number replaced.
+        int ReplaceInArray(string name, string oldValue, string newValue) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            var close = new List<int>()
+            if (!this.Top(members, close)) { return 0 }
+            var m = this.Find(members, name)
+            if (m == undefined || this.Text[m.ValueStart] != '[') { return 0 }
+            var spans = new List<int>()
+            var end = new List<int>()
+            if (!this.Items(m.ValueStart, spans, new List<JsonTextMember>(Owns.Values), end)) { return 0 }
+            var n = 0
+            // (from the last: the earlier positions stay right)
+            var i = spans.Count - 2
+            while (i >= 0) {
+                var a = spans[i]
+                var b = spans[i + 1]
+                var s = this.Text
+                if (s[a] == '"') {
+                    any value = Json.Parse(s.Substring(a, b - a))
+                    if (value == oldValue) {
+                        this.Text = s.Substring(0, a) + JsonWriter.Quote(newValue) + s.Substring(b)
+                        n = n + 1
+                    }
+                }
+                i = i - 2
+            }
+            return n
+        }
+    }
+}

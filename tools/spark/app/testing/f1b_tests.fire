@@ -34,6 +34,37 @@ class F1bTests {
         Testing.Assert.AreEqual("(parameter) x : int", got[0])
     }
 
+    [Test "project files keep their comments: set as startup project, add a reference, a renamed entry file and a renamed project follow"]
+    undefined ProjectFileComments() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-sln-comments")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        var sln = IO.Path.Combine(dir, "S.firesln")
+        IO.File.WriteAllText(sln, "// the solution\n{\n  \"format\": 1,\n  \"name\": \"S\",\n  \"projects\": [\n    \"App/App.fireproj\", // the program\n    \"Lib/Lib.fireproj\"\n  ],\n  /* what F5 runs */\n  \"startup\": \"App\"\n}\n")
+        var app = IO.Path.Combine(dir, "App", "App.fireproj")
+        IO.File.WriteAllText(app, "{\n  \"format\": 1,\n  \"name\": \"App\", // the name\n  \"type\": \"exe\",\n  \"entry\": \"main.fire\" // where it starts\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" } // a library\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class L { }\n")
+        var w = Fixture.Opened("comments", sln)
+        Testing.Assert.AreEqual("", w.explorer.SetStartup("Lib"))
+        Testing.Assert.AreEqual("// the solution\n{\n  \"format\": 1,\n  \"name\": \"S\",\n  \"projects\": [\n    \"App/App.fireproj\", // the program\n    \"Lib/Lib.fireproj\"\n  ],\n  /* what F5 runs */\n  \"startup\": \"Lib\"\n}\n", IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Startup == "Lib" }, 30000), "the plan did not follow")
+        Testing.Assert.AreEqual("", w.explorer.AddReference(app, IO.Path.Combine(dir, "Lib", "Lib.fireproj")))
+        Testing.Assert.AreEqual("{\n  \"format\": 1,\n  \"name\": \"App\", // the name\n  \"type\": \"exe\",\n  \"entry\": \"main.fire\", // where it starts\n  \"references\": [{ \"project\": \"../Lib/Lib.fireproj\" }]\n}\n", IO.File.ReadAllText(app))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Projects[0].References.Count == 1 }, 30000), "the reference is not in the plan")
+        // the entry file renamed: the project follows
+        w.explorer.InputDone("rename", IO.Path.Combine(dir, "App", "main.fire"), "start.fire")
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(app), "\"entry\": \"start.fire\", // where it starts"), IO.File.ReadAllText(app))
+        // the library's project file renamed: the solution follows
+        w.explorer.InputDone("rename", IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "Library.fireproj")
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "    \"Lib/Library.fireproj\"\n  ],\n  /* what F5 runs */"), IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"App/App.fireproj\", // the program"), IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(app), "\"references\": [{ \"project\": \"../Lib/Library.fireproj\" }]"), IO.File.ReadAllText(app))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Projects.Count == 2 && explorer.Plan.Projects[1].Path.EndsWith("Library.fireproj") }, 30000), "the plan did not follow the renamed project")
+    }
+
     [Test "a parameter is renamed (F2) without the field of the same name; the places of the name at the caret are highlighted"]
     undefined LocalRenameAndHighlight() {
         var sln = Fixture.Solution("locals")

@@ -1,0 +1,55 @@
+// JsonText: a project or solution file changed in place - its comments, order, spaces and line breaks stay.
+#import "testing"
+#import "json"
+
+class JsonTextTests {
+    [Test "a member is replaced where it is, a new one goes after the last; comments and trailing commas stay"]
+    undefined Members() {
+        var text = "// the solution\n{\n  \"format\": 1, // the format\n  /* the projects */\n  \"projects\": [\"App/App.fireproj\"],\n  \"startup\": \"App\" // run this\n}\n"
+        var t = new Spark.Services.JsonText(text)
+        Testing.Assert.AreEqual("\"App\"", t.Member("startup"))
+        Testing.Assert.IsTrue(t.SetMember("startup", Spark.Services.JsonWriter.Quote("Lib")))
+        Testing.Assert.AreEqual("// the solution\n{\n  \"format\": 1, // the format\n  /* the projects */\n  \"projects\": [\"App/App.fireproj\"],\n  \"startup\": \"Lib\" // run this\n}\n", t.Text)
+        Testing.Assert.IsTrue(t.SetMember("name", "\"S\""))
+        Testing.Assert.AreEqual("// the solution\n{\n  \"format\": 1, // the format\n  /* the projects */\n  \"projects\": [\"App/App.fireproj\"],\n  \"startup\": \"Lib\", // run this\n  \"name\": \"S\"\n}\n", t.Text)
+        // still JSON for forge (with comments)
+        any back = Json.Parse(t.Text, new JsonReadOptions(true))
+        Testing.Assert.AreEqual("S", Spark.Services.J.Str(back, "name"))
+        // a trailing comma: the new member after it
+        var u = new Spark.Services.JsonText("{\n    \"a\": 1,\n}")
+        u.SetMember("b", "2")
+        Testing.Assert.AreEqual("{\n    \"a\": 1,\n    \"b\": 2\n}", u.Text)
+        // on one line; an empty object
+        var v = new Spark.Services.JsonText("{ \"a\": 1 }")
+        v.SetMember("b", "true")
+        Testing.Assert.AreEqual("{ \"a\": 1, \"b\": true }", v.Text)
+        var e = new Spark.Services.JsonText("{}")
+        e.SetMember("a", "1")
+        Testing.Assert.AreEqual("{ \"a\": 1 }", e.Text)
+        // no object: nothing changes
+        var bad = new Spark.Services.JsonText("[1]")
+        Testing.Assert.IsFalse(bad.SetMember("a", "1"))
+        Testing.Assert.AreEqual("[1]", bad.Text)
+    }
+
+    [Test "an element is appended to an array (made when missing); strings of an array are replaced"]
+    undefined Arrays() {
+        var text = "{\n  \"name\": \"App\",\n  // what it uses\n  \"references\": [\n    { \"project\": \"../A/A.fireproj\" } // the first\n  ]\n}\n"
+        var t = new Spark.Services.JsonText(text)
+        Testing.Assert.IsTrue(t.AppendTo("references", "{ \"package\": \"json\" }"))
+        Testing.Assert.AreEqual("{\n  \"name\": \"App\",\n  // what it uses\n  \"references\": [\n    { \"project\": \"../A/A.fireproj\" }, // the first\n    { \"package\": \"json\" }\n  ]\n}\n", t.Text)
+        var n = new Spark.Services.JsonText("{\n  \"name\": \"App\" /* the name */\n}\n")
+        Testing.Assert.IsTrue(n.AppendTo("references", "{ \"package\": \"json\" }"))
+        Testing.Assert.AreEqual("{\n  \"name\": \"App\", /* the name */\n  \"references\": [{ \"package\": \"json\" }]\n}\n", n.Text)
+        var one = new Spark.Services.JsonText("{ \"projects\": [\"A/A.fireproj\", \"B/B.fireproj\"] }")
+        Testing.Assert.IsTrue(one.AppendTo("projects", "\"C/C.fireproj\""))
+        Testing.Assert.AreEqual("{ \"projects\": [\"A/A.fireproj\", \"B/B.fireproj\", \"C/C.fireproj\"] }", one.Text)
+        var empty = new Spark.Services.JsonText("{ \"r\": [] }")
+        empty.AppendTo("r", "1")
+        Testing.Assert.AreEqual("{ \"r\": [1] }", empty.Text)
+        Testing.Assert.AreEqual(1, one.ReplaceInArray("projects", "B/B.fireproj", "Bee/Bee.fireproj"))
+        Testing.Assert.AreEqual("{ \"projects\": [\"A/A.fireproj\", \"Bee/Bee.fireproj\", \"C/C.fireproj\"] }", one.Text)
+        Testing.Assert.AreEqual(0, one.ReplaceInArray("projects", "X", "Y"))
+        Testing.Assert.IsFalse(new Spark.Services.JsonText("{ \"r\": 1 }").AppendTo("r", "2"))
+    }
+}

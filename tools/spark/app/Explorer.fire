@@ -303,6 +303,7 @@ namespace SparkApp {
                     if (IO.Directory.Exists(path)) { IO.Directory.Move(path, target) } else {
                         IO.File.Move(path, target)
                         this.bench.Renamed(path, target)
+                        this.FollowRename(path, target)
                     }
                 }
             } catch (Exception e) {
@@ -375,10 +376,47 @@ namespace SparkApp {
 
         // ---- the project files (E11: forge gives the plan, spark writes the files) ----
 
-        // A project or solution file as JSON (the order of its members stays).
-        static JsonNode ReadJson(string path) { return JsonNode.Parse(IO.File.ReadAllText(path), new JsonReadOptions(true)) }
+        // A project or solution file to change in place: its comments, order and spaces stay (Spark.Services.JsonText); Save writes it back.
+        static Spark.Services.JsonText EditJson(string path) { return new Spark.Services.JsonText(IO.File.ReadAllText(path)) }
 
-        static undefined WriteJson(string path, JsonNode node) { IO.File.WriteAllText(path, node.ToJson(new JsonWriteOptions(true, JsonEscaping.Relaxed)) + "\n") }
+        static undefined Save(string path, Spark.Services.JsonText t) { IO.File.WriteAllText(path, t.Text) }
+
+        // A file or folder was renamed or moved (`from` -> `to`): the project files that name it follow - the "entry" of a project, a project of the
+        // solution ("projects"); what they said else stays as it was (with its comments).
+        undefined FollowRename(string from, string to) {
+            var plan = this.Plan
+            if (plan == undefined) { return }
+            try {
+                foreach (p in plan.Projects) {
+                    if (p.Path == undefined || !IO.File.Exists(p.Path)) { continue }
+                    var dir = IO.Path.GetDirectoryName(p.Path)
+                    var t = SparkApp.Explorer.EditJson(p.Path)
+                    var changed = false
+                    var old = IO.Path.GetRelativePath(dir, from).Replace("\\", "/")
+                    var now = IO.Path.GetRelativePath(dir, to).Replace("\\", "/")
+                    var entry = t.Member("entry")
+                    if (entry != undefined) {
+                        any written = Json.Parse(entry)
+                        if (written is of string && IO.Path.GetFullPath(IO.Path.Combine(dir, written)) == IO.Path.GetFullPath(from)) {
+                            t.SetMember("entry", Spark.Services.JsonWriter.Quote(now))
+                            changed = true
+                        }
+                    }
+                    // a referenced project that moved
+                    if (from.ToLower().EndsWith(".fireproj") && t.ReplaceInObjects("references", "project", old, now) > 0) { changed = true }
+                    if (changed) { SparkApp.Explorer.Save(p.Path, t) }
+                }
+                if (plan.SolutionPath != undefined && IO.File.Exists(plan.SolutionPath) && from.ToLower().EndsWith(".fireproj")) {
+                    var sdir = IO.Path.GetDirectoryName(plan.SolutionPath)
+                    var t = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                    var old = IO.Path.GetRelativePath(sdir, from).Replace("\\", "/")
+                    var now = IO.Path.GetRelativePath(sdir, to).Replace("\\", "/")
+                    if (t.ReplaceInArray("projects", old, now) > 0) { SparkApp.Explorer.Save(plan.SolutionPath, t) }
+                }
+            } catch (Exception e) {
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+            }
+        }
 
         undefined SetStartupSelected() {
             var p = this.SelectedProject
@@ -390,9 +428,9 @@ namespace SparkApp {
             var plan = this.Plan
             if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
             try {
-                var sln = SparkApp.Explorer.ReadJson(plan.SolutionPath)
-                sln.Set("startup", JsonNode.MakeText(name))
-                SparkApp.Explorer.WriteJson(plan.SolutionPath, sln)
+                var sln = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                if (!sln.SetMember("startup", Spark.Services.JsonWriter.Quote(name))) { throw new Exception(plan.SolutionPath) }
+                SparkApp.Explorer.Save(plan.SolutionPath, sln)
             } catch (Exception e) {
                 var why = I18n.Format("spark", "status.fileFailed", "reason", e.message)
                 this.bench.Status(why)
@@ -434,21 +472,16 @@ namespace SparkApp {
         // A reference of a project: another project (a .fireproj: relative to it) or a package ({"package": name}). "" when it worked.
         string AddReference(string project, string target) {
             try {
-                var node = SparkApp.Explorer.ReadJson(project)
-                var refs = node.Get("references")
-                if (refs == undefined) {
-                    node.Set("references", JsonNode.MakeArray())
-                    refs = node.Get("references")
-                }
-                var one = JsonNode.MakeObject()
+                var node = SparkApp.Explorer.EditJson(project)
+                var one = ""
                 if (target.ToLower().EndsWith(".fireproj")) {
                     var relative = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(project), target).Replace("\\", "/")
-                    one.Set("project", JsonNode.MakeText(relative))
+                    one = "{ \"project\": " + Spark.Services.JsonWriter.Quote(relative) + " }"
                 } else {
-                    one.Set("package", JsonNode.MakeText(target))
+                    one = "{ \"package\": " + Spark.Services.JsonWriter.Quote(target) + " }"
                 }
-                refs.Push(take one)
-                SparkApp.Explorer.WriteJson(project, node)
+                if (!node.AppendTo("references", one)) { throw new Exception(project) }
+                SparkApp.Explorer.Save(project, node)
             } catch (Exception e) {
                 return I18n.Format("spark", "status.fileFailed", "reason", e.message)
             }
@@ -509,6 +542,7 @@ namespace SparkApp {
                     if (IO.Directory.Exists(from)) { IO.Directory.Move(from, to) } else {
                         IO.File.Move(from, to)
                         this.bench.Renamed(from, to)
+                        this.FollowRename(from, to)
                     }
                     this.bench.Status(I18n.Format("spark", "explorer.moved", "file", IO.Path.GetFileName(to), "folder", IO.Path.GetFileName(folder)))
                 } else {
