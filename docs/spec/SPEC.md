@@ -304,7 +304,8 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   does not throw is `x is alive` (6).
 - **Dead objects in the containers of the prelude.** An element of a `List`, a key or value of a `Dictionary`, an element of a `HashSet` that dies after it went in stays in. Lookups pass over it without
   throwing: a dead key or value equals only itself (`Equals` of an `IEquatable` is not called for it, nor with it as the argument) and a dead object looked up is found by its reference
-  (`set.Remove(dead)`; its `GetHashCode` is not known any more, so the table is searched). So a dead `IEquatable` key is **matched by its reference, not by `Equals`**: `dict[otherEqualKey]` does not
+  (`set.Remove(dead)` of a `HashSet<any>`; its `GetHashCode` is not known any more, so the table is searched) - where the parameter takes it: a parameter of a class type argument checks it
+  (`HashSet<Dog>.Remove(dead)`, `Dictionary<Dog, V>.ContainsKey(dead)` are the `DestroyedException`); such a container is cleaned by keeping the living ones (`is alive`, 6). So a dead `IEquatable` key is **matched by its reference, not by `Equals`**: `dict[otherEqualKey]` does not
   find the entry of a dead key that was equal to it, and an equal key that is added is a new entry beside it. Enumerating (`foreach`, `Keys`, `Values`, the `KeyValuePair`s), `list[i]`, `dict[key]`, `RemoveAt`, `Insert`
   and growing the table move and give it **as it is** (the moves go through `__array_copy`, which does not check); using it then throws, and so does storing it into a typed declaration
   (`Dog d = list[0]`, `foreach (p in dict) { Dog k = p.Key }`). **Sorting** a `List` that holds a dead element throws the `DestroyedException` when a comparison gets it: `Sort()` compares

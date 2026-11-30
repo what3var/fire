@@ -314,8 +314,9 @@ print(names[new Point(1, 2)])       // home
 A key, a value or an element that is destroyed after it went in stays in the table, and the lookups pass over it without throwing. Such a dead
 key has no class any more - neither `Equals` nor `GetHashCode` can be called -, so it is **matched by its reference, not by `Equals`**: an equal
 living key does not find its entry (`names[new Point(1, 2)]` is then the `ArgumentException` of a missing key, `ContainsKey` is `False`), adding
-an equal key makes a new entry beside it, and the dead key itself is found (`names.Remove(deadKey)`, `set.Contains(deadKey)`). Use it only to
-remove it; reading `Keys`, `Values` or `foreach` gives it as it is, and `x is alive` sorts it out.
+an equal key makes a new entry beside it. The dead key itself is found where the parameter takes it - in a `Dictionary<any, V>` or a
+`HashSet<any>` (`names.Remove(deadKey)`); a parameter of a class (`Dictionary<Point, string>.Remove(deadKey)`) is the `DestroyedException`.
+`Keys`, `Values` and `foreach` give it as it is, and `x is alive` sorts it out.
 
 ## Containers and ownership: `Owns`
 

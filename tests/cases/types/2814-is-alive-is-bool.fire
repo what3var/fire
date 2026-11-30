@@ -1,0 +1,27 @@
+// `x is alive` is a bool (SPEC 6): a typed bool, a condition, the result of a lambda, an argument of a bool parameter - no warning; `alive` is a name elsewhere
+class Item {
+    int n = 1
+    bool Usable() { return this is alive }
+}
+class Check {
+    static bool Both(bool x, bool y) { return x && y }
+}
+var a = new Item()
+Item b = new Item()
+bool live = a is alive
+bool lambda<any> test = (any x) => x is alive
+defined bool d = b is alive && b.n > 0
+if (a is alive) { print("a") }
+while (!(b is alive)) { print("never") }
+print(live == true)
+print(test(a))
+print(Check.Both(a is alive, b is alive))
+print(b.Usable())
+print(d ? 1 : 0)
+var alive = 3
+print(alive + 1)
+string text = $"{a is alive}"
+print(text)
+delete a
+print(test(a))
+print(a is alive ? "yes" : "no")

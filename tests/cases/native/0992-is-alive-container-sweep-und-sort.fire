@@ -31,20 +31,27 @@ print(dogs[2].name)
 for (int i = dogs.Count - 1; i >= 0; i--) { if (!(dogs[i] is alive)) { dogs.RemoveAt(i) } }
 dogs.Sort()
 foreach (x in dogs) { print(x.name) }
-// HashSet and Dictionary
+// HashSet: a typed parameter takes no dead object (Contains of a HashSet<Dog>), a HashSet<any> finds it by its reference; the living ones by is alive
 var set = new HashSet<Dog>()
 var s1 = new Dog("s1")
 var s2 = new Dog("s2")
 set.Add(s1)
 set.Add(s2)
 delete s1
-int liveInSet = 0
-foreach (x in set) { if (x is alive) { liveInSet++ } }
-print(liveInSet)
-print(set.Contains(s1))
-print(set.Remove(s1))
-print(set.Count)
-var names = new Dictionary<Key, string>()
+try { print(set.Contains(s1)) } catch (DestroyedException e) { print("contains: " + e.message) }
+var living = new HashSet<Dog>()
+foreach (x in set) { if (x is alive) { living.Add(x) } }
+print(living.Count)
+var anys = new HashSet<any>()
+var s3 = new Dog("s3")
+anys.Add(s3)
+anys.Add(s2)
+delete s3
+print(anys.Contains(s3))
+print(anys.Remove(s3))
+print(anys.Count)
+// a dead IEquatable key: matched by its reference, not by Equals
+var names = new Dictionary<any, string>()
 var k1 = new Key(1)
 names[k1] = "one"
 names[new Key(2)] = "two"

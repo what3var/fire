@@ -42,7 +42,7 @@ print(b)
 // a field that held an object that died
 var box = new Box()
 box.item = new Dog("inner")
-var inner = box.item
+any inner = box.item
 print(box.item is alive)
 delete inner
 print(box.item is alive)

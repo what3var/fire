@@ -508,7 +508,7 @@ destroyed after it went in stays in. **Holding** a dead object is allowed, **usi
 | a field or a return value of a type parameter (`T value`, `T Get()`, also in a `Box<Item>`) | holds and gives the reference as it is - that is what a container keeps |
 | a parameter or a variable of a type parameter whose type argument is a class (`List<Item>.Add(x)`, `T x = ...` in a `Box<Item>`) | `DestroyedException`, like `Item i = x` |
 | `foreach`, `list[i]`, `dict[key]`, `Keys`/`Values`, `RemoveAt`, `Insert`, a growing table | give and move it as it is |
-| a lookup (`Contains`, `ContainsKey`, `ContainsValue`, `IndexOf`, `Remove`) | passes over it without throwing; a dead object equals only itself and is found by its reference (`set.Remove(stale)`) |
+| a lookup (`Contains`, `ContainsKey`, `ContainsValue`, `IndexOf`, `Remove`) | passes over the dead elements without throwing; a dead object equals only itself, and as the argument it is found by its reference where the parameter takes it (`set.Remove(stale)` of a `HashSet<any>`; `HashSet<Item>.Remove(stale)` is the `DestroyedException` of its parameter) |
 | a dead `IEquatable` key | matched by its reference, not by `Equals` (its `Equals` and `GetHashCode` cannot be called): an equal living key does not find its entry |
 | `Sort()`, `Sort(compare)` | `DestroyedException` when a comparison gets it (`operator<` of its class, the parameters of `compare`); the list keeps its order |
 | its fields, methods, properties, `is of Item`, `!Item`, printing it, `Item i = list[0]` | `DestroyedException` |
