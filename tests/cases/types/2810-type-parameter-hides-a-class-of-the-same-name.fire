@@ -1,0 +1,52 @@
+// A type parameter hides a class of the same name inside its generic class or method (SPEC 8.4.2): a user class `T`, `K` or `V`
+// does not change the `T` of `List<T>` or the `K`/`V` of `Dictionary<K, V>` in the prelude, nor the `K` of the program's own `Box<K>`.
+enum Color { Red, Green }
+class T { List<Color> p }
+class K { string name = "k" }
+class V { int n = 1 }
+class Dog { string name; construct(string n) { this.name = n } }
+
+var l = new List<Color>()
+l.Add(Color.Green)
+l.Add(Color.Red)
+print(l[0])
+print(l.Count)
+var dogs = new List<Dog>()
+dogs.Add(new Dog("rex"))
+print(dogs[0].name)
+var ts = new List<T>()
+ts.Add(new T())
+print(ts.Count)
+var nums = new List<int>([3, 1, 2])
+nums.Sort()
+print(", ".Join(nums))
+
+var d = new Dictionary<string, int>()
+d["x"] = 3
+d.Add("y", 4)
+print(d["x"] + d["y"])
+foreach (var key in d.Keys) { print(key) }
+var kv = new Dictionary<K, V>()
+var k1 = new K()
+kv[k1] = new V()
+print(kv[k1].n)
+
+class Box<K> {
+    K item
+    K items[]
+    construct(K i) { this.item = i; this.items = new K[2]; this.items[0] = i }
+    K Get() { return this.items[0] }
+    M Map<M>(M lambda<K> f) { return f(this.item) }
+}
+class Util {
+    static T Id<T>(T x) { return x }
+}
+var b = new Box<string>("hi")
+print(b.Get().length)
+print(b.Map(s => s.length))
+var bc = new Box<Color>(Color.Green)
+print(bc.Get())
+var k2 = new K()
+var bk = new Box<K>(k2)
+print(bk.Get().name)
+print(Util.Id("id").length)

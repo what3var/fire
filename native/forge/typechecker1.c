@@ -584,10 +584,11 @@ static const FcST* FromName(FcTC* t, const char* name, FcDict* map) {
     if (streq0(name, "class")) return ST_OBJECT;
     if (streq0(name, "undefined")) return ST_UNDEFINED;
     if (streq0(name, "any")) return ST_ANY;
+    /* (a type parameter in scope hides a class or an enum of the same name - `T` in `List<T>` next to a `class T`: SPEC 5.8) */
+    if ((tp = TypeParamRef(t, name)) != NULL) { FcST* r = stCopy(TC_, ST_DYNAMIC); r->typeParam = tp; return r; }
     plain = PlainName(t, name);
     if (tcKnown(t, plain)) return stClassOf(TC_, plain, NULL);
     if ((e = EnumNamed(t, name)) != NULL) return stEnumOf(TC_, e);
-    if ((tp = TypeParamRef(t, name)) != NULL) { FcST* r = stCopy(TC_, ST_DYNAMIC); r->typeParam = tp; return r; }
     return ST_DYNAMIC;
 }
 static const FcST* SignatureName(FcTC* t, const char* name, const FcLambdaSignature* signature, FcDict* map);
