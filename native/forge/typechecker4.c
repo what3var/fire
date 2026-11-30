@@ -736,48 +736,64 @@ static bool CallReturnsOwned(FcTC* t, FcExpr* e, int depth) {
     }
     return true;
 }
-static void CheckStoredLocal(FcTC* t, const char* name, FcTLFrame* frame) {
-    FcDict* inner = fcDictNew(TC_, FC_KEY_STR);
-    FcList* restT = fcListNew(TC_);
-    FcList* restN = fcListNew(TC_);
+/* the nodes of a statement (AllNodes with catches, not into lambdas), made once: every local of a block that holds a new object looks at all
+ * statements of its block - the tree is not changed here */
+static FcNodes StmtNodes(FcTC* t, void* stmt) {
+    FcNodes* known = (FcNodes*)fcDictGet(t->tlStmtNodes, stmt);
+    if (!known) {
+        known = (FcNodes*)fcAlloc(TC_, sizeof *known);
+        *known = AllNodes(t, FN_STMT, stmt, true, false);
+        fcDictPut(t->tlStmtNodes, stmt, known);
+    }
+    return *known;
+}
+/* the names declared in a block (its frame's own and every `var` of its statements), made once per block */
+typedef struct FcTLInner { FcList* declared; FcDict* names; } FcTLInner;
+static FcDict* BlockInner(FcTC* t, FcTLFrame* frame) {
+    FcTLInner* known = (FcTLInner*)fcDictGet(t->tlBlockInner, frame->statements);
     int k, q;
-    for (k = 0; k < frame->declared->count; k++) fcSetAdd(inner, frame->declared->items[k]);
+    if (known && known->declared == frame->declared) return known->names;
+    known = (FcTLInner*)fcAlloc(TC_, sizeof *known);
+    known->declared = frame->declared;
+    known->names = fcDictNew(TC_, FC_KEY_STR);
+    for (k = 0; k < frame->declared->count; k++) fcSetAdd(known->names, frame->declared->items[k]);
     for (k = 0; k < frame->statements->count; k++) {
-        FcNodes nodes;
-        /* (every local of a block that holds a new object looks at all statements of its block: their nodes once - the tree is not changed here) */
-        FcNodes* known = (FcNodes*)fcDictGet(t->tlStmtNodes, frame->statements->items[k]);
-        if (!known) {
-            known = (FcNodes*)fcAlloc(TC_, sizeof *known);
-            *known = AllNodes(t, FN_STMT, frame->statements->items[k], true, false);
-            fcDictPut(t->tlStmtNodes, frame->statements->items[k], known);
-        }
-        nodes = *known;
+        FcNodes nodes = StmtNodes(t, frame->statements->items[k]);
         for (q = 0; q < nodes.nodes->count; q++) {
-            FcNodeTag tag = (FcNodeTag)FC_VALI(nodes.tags->items[q]);
             void* node = nodes.nodes->items[q];
-            if (tag == FN_STMT && ((FcStmt*)node)->kind == SK_VarDeclStmt) fcSetAdd(inner, ((FcVarDeclStmt*)node)->name);
-            if (k > frame->index) { fcListAdd(TC_, restT, nodes.tags->items[q]); fcListAdd(TC_, restN, node); }
+            if (FC_VALI(nodes.tags->items[q]) == FN_STMT && ((FcStmt*)node)->kind == SK_VarDeclStmt) fcSetAdd(known->names, ((FcVarDeclStmt*)node)->name);
         }
     }
-    /* (given away, returned or overwritten anywhere in the block: no warning - the order is not followed) */
-    for (q = 0; q < restN->count; q++) {
-        FcNodeTag tag = (FcNodeTag)FC_VALI(restT->items[q]);
-        void* node = restN->items[q];
-        if (Moves(tag, node, name)) return;
-        if (tag == FN_STMT && ((FcStmt*)node)->kind == SK_ReturnStmt && ((FcReturnStmt*)node)->value && fcIsName(((FcReturnStmt*)node)->value, name)) return;
-        if (tag == FN_EXPR && (((FcExpr*)node)->kind == EK_CallExpr || ((FcExpr*)node)->kind == EK_NewExpr)) {
-            FcList* args = ((FcExpr*)node)->kind == EK_CallExpr ? ((FcCallExpr*)node)->args : ((FcNewExpr*)node)->args;
-            int a;
-            for (a = 0; a < args->count; a++) if (fcIsName((FcExpr*)args->items[a], name)) return;
+    fcDictPut(t->tlBlockInner, frame->statements, known);
+    return known->names;
+}
+static void CheckStoredLocal(FcTC* t, const char* name, FcTLFrame* frame) {
+    FcDict* inner = BlockInner(t, frame);
+    int k, q;
+    /* (given away, returned or overwritten anywhere in the rest of the block: no warning - the order is not followed) */
+    for (k = frame->index + 1; k < frame->statements->count; k++) {
+        FcNodes rest = StmtNodes(t, frame->statements->items[k]);
+        for (q = 0; q < rest.nodes->count; q++) {
+            FcNodeTag tag = (FcNodeTag)FC_VALI(rest.tags->items[q]);
+            void* node = rest.nodes->items[q];
+            if (Moves(tag, node, name)) return;
+            if (tag == FN_STMT && ((FcStmt*)node)->kind == SK_ReturnStmt && ((FcReturnStmt*)node)->value && fcIsName(((FcReturnStmt*)node)->value, name)) return;
+            if (tag == FN_EXPR && (((FcExpr*)node)->kind == EK_CallExpr || ((FcExpr*)node)->kind == EK_NewExpr)) {
+                FcList* args = ((FcExpr*)node)->kind == EK_CallExpr ? ((FcCallExpr*)node)->args : ((FcNewExpr*)node)->args;
+                int a;
+                for (a = 0; a < args->count; a++) if (fcIsName((FcExpr*)args->items[a], name)) return;
+            }
         }
     }
-    for (q = 0; q < restN->count; q++) {
-        FcNodeTag tag = (FcNodeTag)FC_VALI(restT->items[q]);
+    for (k = frame->index + 1; k < frame->statements->count; k++) {
+      FcNodes rest = StmtNodes(t, frame->statements->items[k]);
+      for (q = 0; q < rest.nodes->count; q++) {
+        FcNodeTag tag = (FcNodeTag)FC_VALI(rest.tags->items[q]);
         FcAssignExpr* a;
         const char* where = NULL;
         const char* r;
-        if (tag != FN_EXPR || ((FcExpr*)restN->items[q])->kind != EK_AssignExpr) continue;
-        a = (FcAssignExpr*)restN->items[q];
+        if (tag != FN_EXPR || ((FcExpr*)rest.nodes->items[q])->kind != EK_AssignExpr) continue;
+        a = (FcAssignExpr*)rest.nodes->items[q];
         if (!fcIsName(a->value, name)) continue;
         if (a->target->kind == EK_MemberExpr) {
             FcMemberExpr* m = (FcMemberExpr*)a->target;
@@ -788,6 +804,7 @@ static void CheckStoredLocal(FcTC* t, const char* name, FcTLFrame* frame) {
         if (where != NULL)
             Report(t, TC_StoredLocalCode, TF(t, "'%s' holds a new value of its block, and %s only refers to it: the value is destroyed when the block ends, and %s then holds a destroyed object (DestroyedException at its next use). Give it to the field with '= take %s' (or '%s.TakeTo(...)'), or make it where it is kept",
                 name, where, where, name, name), a->h.line);
+      }
     }
 }
 static void fcCollectPropertyNames(FcTC* t, FcList* statements, FcDict* names) {
@@ -878,6 +895,7 @@ static void CheckBlockTakeLocals(FcTC* t, FcList* program) {
     FcDict* topLevel = fcDictNew(TC_, FC_KEY_STR);
     t->tlProperties = fcDictNew(TC_, FC_KEY_STR);
     t->tlStmtNodes = fcDictNew(TC_, FC_KEY_PTR);
+    t->tlBlockInner = fcDictNew(TC_, FC_KEY_PTR);
     fcCollectPropertyNames(t, program, t->tlProperties);
     for (i = 0; i < program->count; i++) {
         FcStmt* stmt = (FcStmt*)program->items[i];

@@ -125,6 +125,7 @@ typedef struct FcTC {
     FcDict otherFieldNames, fieldBad, fieldNeeds;
     FcDict* tlProperties;         /* TC036: the names of the properties of the program */
     FcDict* tlStmtNodes;          /* TC036: statement -> FcNodes* (AllNodes with catches, not into lambdas), made once per statement */
+    FcDict* tlBlockInner;         /* TC036: the statements of a block -> FcTLInner* (the names declared in it) */
     FcList* tlProgramTop;         /* TC036: the statements of the top level of the program being walked */
     const FcST* memberReceiver;   /* TC037: the type of the target of the last member InferMember saw (its class for a static one) */
 } FcTC;
