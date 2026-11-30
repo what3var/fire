@@ -40,10 +40,12 @@ static FgStep xMakeLambda(FgSC* x) {
         FgSelectorPath* sp = (FgSelectorPath*)fcDictGet(g->selectorPaths, key);
         UseReflection(g);
         if (!sp) {
+            fgPermIn(g);
             sp = (FgSelectorPath*)fcAlloc(g->c, sizeof *sp);
             sp->name = fcFmt(g->c, "%skSel%d", Px, fcDictCount(g->selectorPaths));
             sp->path = proto->selectorPath;
             fcDictPut(g->selectorPaths, key, sp);
+            fgPermOut(g);
             g->version++;
         }
         fcBufFmt(&defaultsInit, " l->sel = %s; l->nsel = %d;", sp->name, proto->selectorPath->count);
@@ -1191,7 +1193,7 @@ static FgStep StepCore4(FgSC* x) {
             const FgInstr* next = &f->decoded.p[f->indexOf[ins->addr]];
             void* jumps;
             if (next->op != OP_Jump) FG_NOTSUP("PushJump without Jump at %d in %s", ins->addr, x->fn);
-            if (!fgIMapTry(f->finJumps, next->a[0], &jumps)) { jumps = fcDictNew(g->c, FC_KEY_STR); fgIMapPut(g->c, f->finJumps, next->a[0], jumps); }
+            if (!fgIMapTry(f->finJumps, next->a[0], &jumps)) { jumps = FG_PERM(FcDict*, fcDictNew(g->c, FC_KEY_STR)); fgIMapPut(g->c, f->finJumps, next->a[0], jumps); }   /* (kept for the rounds) */
             fgISetAdd(g->c, (FcDict*)jumps, ins->a[0]);
             {
                 const char* a = S(d);
@@ -1244,7 +1246,7 @@ static FgStep StepCore4(FgSC* x) {
             handler = GetFunc(g, (FcProto*)x->chunk->functions->items[ins->a[0]], FK_Static, 0);
             lambda = fcFmt(g->c, "%scb_%s", Px, handler->name);
             paramCount = handler->proto ? handler->proto->paramCount : 0;
-            fcDictPut(g->catchCallbacks, lambda, (void*)(paramCount >= 1 ? fcFmt(g->c, "return %s(e);", handler->name) : fcFmt(g->c, "(void)e; return %s();", handler->name)));
+            fcDictPut(g->catchCallbacks, lambda, (void*)fcStrBeside(g->c, g->catchCallbacks, paramCount >= 1 ? fcFmt(g->c, "return %s(e);", handler->name) : fcFmt(g->c, "(void)e; return %s();", handler->name)));
             if (ins->op == OP_RegisterThreadsCatch) E("registerThreadsCatch(%s, %s);", ins->a[1] == 0 ? "-1" : LibraryRole ? fcFmt(g->c, "fire_exct_%s[%d]", g->self->id, ExcTypeId(g, Str(ins->a[2]))) : fcFmt(g->c, "%d", ExcTypeId(g, Str(ins->a[2]))), lambda);
             else E("registerTerminateCatch(%s);", lambda);
             return Next();

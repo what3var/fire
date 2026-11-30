@@ -103,6 +103,7 @@ typedef struct FgFunc {
     FgOut* root;
     FgCAbi* cabi;
     const char* csig;
+    const char* csigKept;       /* (the last csig, in the context's arena) */
     FgFuncStat* stat;
     bool usesTryTake;
 } FgFunc;
@@ -400,6 +401,7 @@ struct FgGen {
     /* what the generation of a chunk needs only while it runs (keys of lookups, sorted lists of its locals, the copies of a list it walks): only its arena
      * is used (FG_TMP), freed with the flow states when the chunk is done - the fixpoint generates every chunk again in each round */
     FcCtx tmp;
+    int permDepth; bool permSaved;   /* FG_PERM */
     bool helpersScratch;        /* the fixpoint makes the field helpers only for what they register: their text into FG_TMP (FG_HELPER_OUT) */
 };
 
@@ -409,6 +411,13 @@ typedef struct FgUnitConv { int index; FgFunc* to; FgFunc* from; } FgUnitConv;
 /* an exception of the generator: NativeNotSupportedException (FC_ERR_NOTSUPPORTED with the message) */
 #define FG_FMT(...) fcFmt(g->c, __VA_ARGS__)
 #define FG_TMP (&g->tmp)
+/* what a chunk registers for later chunks and rounds (functions, classes, dispatchers, strings, units, the C interface, ...): in the context's arena,
+ * not in the scratch of the chunk (GenerateChunk) - FG_PERM(expression) */
+static inline void fgPermIn(FgGen* g) { if (g->permDepth++ == 0) { g->permSaved = g->c->scratchOn; g->c->scratchOn = false; } }
+static inline void fgPermOut(FgGen* g) { if (g->permDepth > 0 && --g->permDepth == 0) g->c->scratchOn = g->permSaved; }
+static inline void* fgPermValue(FgGen* g, void* v) { fgPermOut(g); return v; }
+#define FG_PERM(T, expr) (fgPermIn(g), (T)fgPermValue(g, (void*)(expr)))
+#define FG_PERM_DO(stmt) do { fgPermIn(g); stmt; fgPermOut(g); } while (0)
 #define FG_HELPER_OUT (g->helpersScratch ? FG_TMP : g->c)
 /* a part of the generator that is not ported yet: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
 #define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))

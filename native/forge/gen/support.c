@@ -184,9 +184,11 @@ static FgCode fgDecode(FcCtx* c, const FcChunk* chunk) {
 static FgCode fgDecodedOf(FgGen* g, const FcChunk* chunk) {
     FgCode* code = (FgCode*)fcDictGet(g->decodedChunks, chunk);
     if (!code) {
+        fgPermIn(g);
         code = (FgCode*)fcAlloc(g->c, sizeof *code);
         *code = fgDecode(g->c, chunk);
         fcDictPut(g->decodedChunks, chunk, code);
+        fgPermOut(g);
     }
     return *code;
 }
@@ -234,12 +236,16 @@ static const FcU* fgDemandUnitParse(FcCtx* c, const char* text);
 static FgCond* fgConditionOf(FcCtx* c, FcDict* cache, const char* text) {
     FgCond* cond = (FgCond*)fcDictGet(cache, text);
     const char* kind;
+    bool was;
     if (cond) return cond;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
+    text = fcStr(c, text);
     cond = (FgCond*)fcAlloc(c, sizeof *cond);
     if (fcStartsWith(text, "in:")) { cond->isUnit = true; cond->name = text + 3; cond->unit = fgDemandUnitParse(c, text + 3); }
     else if (fgNumberDemand(c, text, &kind, NULL)) cond->name = kind;
     else cond->name = text;
-    fcDictPut(cache, fcStr(c, text), cond);
+    fcDictPut(cache, text, cond);
+    fcScratchResume(c, was);
     return cond;
 }
 static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const char* text) {
@@ -248,7 +254,10 @@ static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const cha
     const char* end;
     const char* rest;
     const char* marks;
+    bool was;
     if (spec) return spec;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
+    t = text = fcStr(c, text);
     spec = (FgSpec*)fcAlloc(c, sizeof *spec);
     spec->typeParamIndex = -1;
     spec->nonNull = t[0] == DT_NonNullMark;
@@ -282,7 +291,8 @@ static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const cha
             for (k = 0; k < conds->count; k++) spec->alts[i].conds[k] = fgConditionOf(c, condCache, (const char*)conds->items[k]);
         }
     }
-    fcDictPut(cache, fcStr(c, text), spec);
+    fcDictPut(cache, text, spec);
+    fcScratchResume(c, was);
     return spec;
 }
 static const char* fgSpecSingleName(const FgSpec* s) { return s->altCount == 1 && s->alts[0].count == 1 && !s->alts[0].conds[0]->isUnit ? s->alts[0].conds[0]->name : NULL; }
@@ -341,10 +351,13 @@ typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; int coun
 static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* rc) {
     FcList* names = (FcList*)fcDictGet(cache, rc);
     int i;
+    bool was;
     if (names) return names;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = rc->base ? fcListCopy(c, fgFlattenedFieldNames(c, cache, rc->base)) : fcListNew(c);
     for (i = 0; i < rc->fieldNames->count; i++) fcListAdd(c, names, rc->fieldNames->items[i]);
     fcDictPut(cache, rc, names);
+    fcScratchResume(c, was);
     return names;
 }
 /* FieldIndex: name -> index + 1 (the last of a name wins, as the C# dictionary's indexer) */
@@ -352,11 +365,14 @@ static FcDict* fgFieldIndex(FcCtx* c, FcDict* namesCache, FcDict* cache, const F
     FcDict* index = (FcDict*)fcDictGet(cache, rc);
     FcList* names;
     int i;
+    bool was;
     if (index) return index;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = fgFlattenedFieldNames(c, namesCache, rc);
     index = fcDictNew(c, FC_KEY_STR);
     for (i = 0; i < names->count; i++) fcDictPut(index, names->items[i], FC_IVAL(i + 1));
     fcDictPut(cache, rc, index);
+    fcScratchResume(c, was);
     return index;
 }
 
@@ -399,14 +415,17 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     FcList* seen;
     const FcRtClass* rc;
     int i;
+    bool was;
     /* (no class of the chain has a method of that name - most of what the dispatchers ask, every class for every name: one empty set for all of them) */
     for (rc = self; rc && !fcDictHas(rc->methods, name); rc = rc->base) { }
     if (!rc) {
         if (!(r = (FgCands*)fcDictGet(cache, "\x01none"))) {
+            bool was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
             r = (FgCands*)fcAlloc(c, sizeof *r);
             r->protos = (FcProto**)fcAlloc(c, sizeof(void*));
             r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*));
             fcDictPut(cache, "\x01none", r);
+            fcScratchResume(c, was);
         }
         return r;
     }
@@ -414,6 +433,7 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     n = snprintf(small, sizeof small, "%p\x01%s\x01%d", (const void*)self, name, argc);
     key = n >= 0 && (size_t)n < sizeof small ? small : fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
     if ((r = (FgCands*)fcDictGet(cache, key)) != NULL) return r;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation; the lists for the search too - rare) */
     protos = fcListNew(c); declaring = fcListNew(c); seen = fcListNew(c);
     for (rc = self; rc; rc = rc->base) {
         FcList* overloads = (FcList*)fcDictGet(rc->methods, name);
@@ -447,6 +467,7 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     for (i = 0; i < protos->count; i++) { r->protos[i] = (FcProto*)protos->items[i]; r->declaring[i] = (const FcRtClass*)declaring->items[i]; }
     r->runtimeChoice = fgNeedsRuntimeChoice(r->protos, r->count, argc);
     fcDictPut(cache, key == small ? fcStr(c, small) : key, r);
+    fcScratchResume(c, was);
     return r;
 }
 static int fgAccessOf(const FcProto* p) { return p->access < 0 ? ACC_Public : p->access; }

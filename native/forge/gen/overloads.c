@@ -11,7 +11,7 @@ static FcList* MethodsFor(FgGen* g, const FcRtClass* rc, const char* name, int a
     FcList* l;
     int i;
     if (set->methodsFor) return set->methodsFor;
-    l = fcListNew(g->c);
+    l = (FcList*)fcAllocBeside(g->c, set, sizeof(FcList));   /* (kept with the candidates: it grows where it lives) */
     if (set->runtimeChoice) { for (i = 0; i < set->count; i++) fcListAdd(g->c, l, set->protos[i]); }
     else if (set->count > 0) fcListAdd(g->c, l, set->protos[0]);
     set->methodsFor = l;

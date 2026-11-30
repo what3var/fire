@@ -154,9 +154,11 @@ static const char* SharedNative(FgGen* g, const char* function, int argc, bool n
     if (!g->separate) return function;
     owner = NativesOwnerSpec(g, import);
     if (!owner ? !LibraryRole : owner == g->self) return function;
+    fgPermIn(g);
     sn = (FgSharedNative*)fcAlloc(g->c, sizeof *sn);
-    sn->argc = argc; sn->needsList = needsList; sn->import = import;
+    sn->argc = argc; sn->needsList = needsList; sn->import = fcStr(g->c, import);
     fcDictPut(g->sharedNatives, function, sn);
+    fgPermOut(g);
     return fcFmt(g->c, "fire_cn_%s", function);
 }
 

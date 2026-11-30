@@ -165,13 +165,28 @@ static const char* TraceStartAt(FgGen* g, FcChunk* chunk, FgInstr* ins);
 static const char* CTypeOf(int type);
 /* (gen/stats.c) */
 static FgFuncStat* StatOf(FgGen* g, FgFunc* f, int valueLocals, int cLocals);
+/* Runs `fn` on the scratch of the context (FcCtx.scratch): the fixpoint generates every chunk again in each round - what the generation allocates
+ * lives in the scratch, emptied when `fn` is done; only what later chunks and rounds read is made in the context's arena (FG_PERM). An exception leaves
+ * the scratch's blocks allocated (its message may be there). */
+static void fgOnScratch(FgGen* g, void (*fn)(FgGen* g, void* arg), void* arg) {
+    if (!g->c->scratch) g->c->scratch = fcScratchNew();
+    g->c->scratchOn = true;
+    g->permDepth = 0;
+    FC_TRY(g->c) { fn(g, arg); }
+    FC_CATCH(g->c) { g->c->scratchOn = false; g->permDepth = 0; fcScratchKeep(g->c->scratch); fcRethrow(g->c); }
+    FC_END_TRY;
+    g->c->scratchOn = false;
+    g->permDepth = 0;
+    fcScratchReset(g->c->scratch);
+}
+static void GenerateChunkOn(FgGen* g, void* f) { GenerateChunkCore(g, (FgFunc*)f); }
 static void GenerateChunk(FgGen* g, FgFunc* f) {
     const char* owner;
     if (f->external) return;   /* (a member of another module: that module generates it) */
     /* (a library: what this function makes and calls counts for its class - the program follows only the classes it reaches, CollectNeeds MadeBy) */
     owner = g->demandOwner;
     g->demandOwner = LibraryRole ? DemandOwnerOf(f->chunk) : NULL;
-    FC_TRY(g->c) { GenerateChunkCore(g, f); }
+    FC_TRY(g->c) { fgOnScratch(g, GenerateChunkOn, f); }
     FC_CATCH(g->c) { g->demandOwner = owner; fcRethrow(g->c); }
     FC_END_TRY;
     g->demandOwner = owner;
@@ -309,7 +324,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         f->decoded = code;
         f->decodedFrom = chunk;
         f->indexOfLen = chunk->len + 1;
-        f->indexOf = (int*)fcAlloc(g->c, sizeof(int) * (size_t)f->indexOfLen);
+        f->indexOf = (int*)fcAllocBeside(g->c, f, sizeof(int) * (size_t)f->indexOfLen);   /* (kept for the next rounds) */
         for (i = 0; i < code.n; i++) f->indexOf[code.p[i].addr] = i + 1;
     }
     code = f->decoded;
@@ -670,7 +685,12 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     inFrame = fcDictNew(g->c, FC_KEY_STR);
     for (i = 0; i < members->count; i++) fcSetAdd(inFrame, ((FgMember*)members->items[i])->name);
     defSignature = framed ? fgSignatureOfFn(g, f, defName, fgSuffixInFrame, inFrame) : fgSignatureOf(g, f, defName, "");
-    if (f->cabi) defSignature = f->csig = CSignature(g, f, f->cabi);
+    if (f->cabi) {
+        /* (the prototypes read it when the file is put together: the text of the round before stays when it is the same) */
+        defSignature = CSignature(g, f, f->cabi);
+        if (!f->csigKept || strcmp(f->csigKept, defSignature) != 0) f->csigKept = FG_PERM(const char*, fcStr(g->c, defSignature));
+        f->csig = f->csigKept;
+    }
     if (framed) {
         fcBufFmt(&sb, "typedef struct %s { ", frame);
         for (i = 0; i < members->count; i++) fcBufFmt(&sb, "%s%s;", i ? " " : "", ((FgMember*)members->items[i])->decl);
@@ -739,7 +759,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         PointerArgsTo(sb.p ? sb.p : "", &text);
         fcBufFree(&sb);
         if (f->codeArgs && strcmp(f->codeArgs, text.p) == 0) fcBufFree(&text);
-        else f->codeArgs = fcBufDone(g->c, &text);
+        else f->codeArgs = FG_PERM(const char*, fcBufDone(g->c, &text));   /* (the text of the function stays) */
         f->code = f->codeArgs;
     }
     fcBufFree(&pre); fcBufFree(&decl); fcBufFree(&post); fcBufFree(&catchCode);
@@ -748,6 +768,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (PointerCallsOn && !framed && !dbg && streq0(defName, f->name) && !f->exportName && !f->external && !(f->kind == FK_Main || f->kind == FK_FireBody)) {
         f->code = PointerFunction(g, f->cabi ? CName(g, f) : f->name, f->code, defSignature);
         if (f->cabi) f->code = PointerFunction(g, f->name, f->code, fgSignature(g, f));
+        if (f->code != f->codeArgs) f->code = FG_PERM(const char*, fcStr(g->c, f->code));
     }
     NoteCReturn(g, f);
     fbArenaFree(&g->flowArena);
@@ -825,6 +846,7 @@ static const char* LineFileLiteral(FgGen* g, int sourceIndex) {
     if (g->program->sourceFiles && sourceIndex < g->program->sourceFiles->count) file = (const char*)g->program->sourceFiles->items[sourceIndex];
     nameText = file ? file : sourceIndex < g->program->firstUserSource ? fcFmt(g->c, "fire:prelude/%d", sourceIndex) : fcFmt(g->c, "fire:source/%d", sourceIndex);
     literal = fcFmt(g->c, "\"%s\"", fgReplace(g->c, fgReplace(g->c, nameText, "\\", "\\\\"), "\"", "\\\""));
+    literal = fcStrBeside(g->c, g->lineFiles, literal);   /* (made once) */
     fgIMapPut(g->c, g->lineFiles, sourceIndex, (void*)literal);
     return literal;
 }

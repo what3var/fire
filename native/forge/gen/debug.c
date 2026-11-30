@@ -36,7 +36,7 @@ static FgFuncDebug* DebugBegin(FgGen* g, FgFunc* f, FgCode code, FgFlow** entry)
     int i;
     d->names = fcDictNew(g->c, FC_KEY_STR); d->levels = fcListNew(g->c); d->levelIndex = fcDictNew(g->c, FC_KEY_STR);
     d->dvNames = fcListNew(g->c); d->dvIndex = fcDictNew(g->c, FC_KEY_STR);
-    fcDictPut(g->funcDebug, f, d);
+    /* (C#: _funcDebug[f] = d - nothing reads it again; the information lives in the scratch of the chunk) */
     for (i = 0; i < code.n; i++) {
         FgFlow* st = entry[i];
         int id, declared;
@@ -196,6 +196,7 @@ static const char* DebugFunctionName(FgGen* g, FgFunc* f) {
     if (f->kind == FK_FireBody) return "<fire>";
     if (f->kind == FK_Lambda) return "<lambda>";
     if (!g->protoNames) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->protoNames = fcDictNew(g->c, FC_KEY_PTR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FcRtClass* rc = (FcRtClass*)e->value;
@@ -208,6 +209,7 @@ static const char* DebugFunctionName(FgGen* g, FgFunc* f) {
             for (k = 0; k < ctors->count; k++) if (!fcDictHas(g->protoNames, ctors->items[k])) fcDictPut(g->protoNames, ctors->items[k], (void*)fcFmt(g->c, "%s.construct", rc->name));
             if (rc->destructor && !fcDictHas(g->protoNames, rc->destructor)) fcDictPut(g->protoNames, rc->destructor, (void*)fcFmt(g->c, "%s.destruct", rc->name));
         }
+        fgPermOut(g);
     }
     if (f->proto && (known = (const char*)fcDictGet(g->protoNames, f->proto)) != NULL) return known;
     return f->chunk->ownerClass ? fcFmt(g->c, "%s.<%s>", f->chunk->ownerClass->name, fgKindLower(f->kind)) : fcFmt(g->c, "<%s>", fgKindLower(f->kind));
@@ -230,6 +232,7 @@ static bool IsHiddenFunc(FgGen* g, FgFunc* f) {
     if (f->kind == FK_Dtor) return true;
     if (!f->proto) return false;
     if (!g->hiddenProtos) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         FcDict* seen = fcDictNew(g->c, FC_KEY_PTR);
         g->hiddenProtos = fcDictNew(g->c, FC_KEY_PTR);
         fgHiddenVisitChunk(g, seen, g->program->program->topLevel);
@@ -254,6 +257,7 @@ static bool IsHiddenFunc(FgGen* g, FgFunc* f) {
             if (cv->to->proto) fcSetAdd(g->hiddenProtos, cv->to->proto);
             if (cv->from->proto) fcSetAdd(g->hiddenProtos, cv->from->proto);
         }
+        fgPermOut(g);
     }
     return fcDictHas(g->hiddenProtos, f->proto);
 }

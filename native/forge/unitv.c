@@ -194,7 +194,9 @@ static const char* fcRenderTerms(FcCtx* c, const FcTerms* terms) {
 /* Terms(): of the name, or of the dimensions when the factor is 1 */
 static const FcTerms* fcUTerms(FcCtx* c, const FcU* uc) {
     FcU* u = (FcU*)uc;
+    bool was;
     if (u->termsKnown) return u->terms;
+    was = fcScratchPause(c, u);   /* (made once, where the unit lives) */
     if (u->display) u->terms = fcTermsOfText(c, u->display);
     else if (fabs(u->u.scale - 1.0) <= 1e-12) {
         int order[FC_MAX_DIMS], i;
@@ -203,6 +205,7 @@ static const FcTerms* fcUTerms(FcCtx* c, const FcU* uc) {
         for (i = 0; i < u->u.dimCount; i++) fcTermsAdd(c, u->terms, u->u.dimSym[order[i]], u->u.dimExp[order[i]]);
     } else u->terms = NULL;
     u->termsKnown = true;
+    fcScratchResume(c, was);
     return u->terms;
 }
 static const char* fcCombinedName(FcCtx* c, const FcU* a, const FcU* b, int sign) {

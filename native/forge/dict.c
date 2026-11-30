@@ -51,7 +51,7 @@ static int fcDictFind(const FcDict* d, const void* key, uint32_t h) {
 static void fcDictReindex(FcDict* d, int cap) {
     int i;
     uint32_t mask = (uint32_t)cap - 1;
-    d->index = (int32_t*)fcAlloc(d->ctx, sizeof(int32_t) * (size_t)cap);
+    d->index = (int32_t*)fcAllocBeside(d->ctx, d, sizeof(int32_t) * (size_t)cap);   /* (a dictionary of the context's arena grows there, also while the scratch is on) */
     memset(d->index, 0xff, sizeof(int32_t) * (size_t)cap);
     d->indexCap = cap;
     d->indexFill = 0;
@@ -76,7 +76,11 @@ static bool fcDictTry(const FcDict* d, const void* key, void** value) { void** v
 static bool fcDictPut(FcDict* d, const void* key, void* value) {
     uint32_t h = fcDictHashOf(d, key), mask, k;
     int at = fcDictFind(d, key, h), slot;
+    if (d->ctx->scratch && d->ctx->scratch->poison) fcScratchEscape(d->ctx, d, value, "a value of a dictionary");
     if (at >= 0) { d->entries[d->index[at]].value = value; return false; }
+    /* (a new text key of a dictionary of the context's arena, made in the scratch: a copy beside the dictionary) */
+    if (d->ctx->scratch && d->kind == FC_KEY_STR && fcScratchHas(d->ctx->scratch, key) && !fcScratchHas(d->ctx->scratch, d)) key = fbStrDup(&d->ctx->arena, (const char*)key, strlen((const char*)key));
+    if (d->ctx->scratch && d->ctx->scratch->poison && d->kind != FC_KEY_STR) fcScratchEscape(d->ctx, d, key, "a key of a dictionary");
     if (d->freeCount > 0) {
         slot = d->freeList;
         d->freeList = -3 - d->entries[slot].next;
@@ -84,7 +88,7 @@ static bool fcDictPut(FcDict* d, const void* key, void* value) {
     } else {
         if (d->used == d->cap) {
             int ncap = d->cap ? d->cap * 2 : 4;
-            FcDictEntry* n = (FcDictEntry*)fcAlloc(d->ctx, sizeof(FcDictEntry) * (size_t)ncap);
+            FcDictEntry* n = (FcDictEntry*)fcAllocBeside(d->ctx, d, sizeof(FcDictEntry) * (size_t)ncap);
             if (d->used) memcpy(n, d->entries, sizeof(FcDictEntry) * (size_t)d->used);
             d->entries = n;
             d->cap = ncap;

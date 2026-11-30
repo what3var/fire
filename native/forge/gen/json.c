@@ -48,6 +48,7 @@ static FcList* JsonFieldsOf(FgGen* g, const FcRtClass* c) {
     const FcRtClass* r;
     int i, k, m;
     if (result) return result;
+    fgPermIn(g);   /* (a cache of the whole generation) */
     result = fcListNew(g->c);
     seen = fcDictNew(g->c, FC_KEY_STR);
     chain = fcListNew(g->c);
@@ -81,6 +82,7 @@ static FcList* JsonFieldsOf(FgGen* g, const FcRtClass* c) {
         }
     }
     fcDictPut(g->jsonFields, c, result);
+    fgPermOut(g);
     return result;
 }
 static bool HasOnDeserialized(FgGen* g, const FcRtClass* rc) { FcProto* p = FG_FIND(rc, "OnDeserialized", 0).proto; return p && !p->isStatic; }

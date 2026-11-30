@@ -53,9 +53,11 @@ static void fgProtoKeyAdd(FgGen* g, FcProto* p, const char* k, FgModuleSpec* cla
     if (src >= 0) mod = fgIMapTry(g->moduleOfSource, src, &m) ? (FgModuleSpec*)m : NULL;
     else mod = parentKnown ? parentModule : classModule;
     if (fcDictHas(g->protoKeys, p)) return;
+    fgPermIn(g);
     pk = (FgProtoKey*)fcAlloc(g->c, sizeof *pk);
-    pk->module = mod; pk->key = k;
+    pk->module = mod; pk->key = fcStr(g->c, k);
     fcDictPut(g->protoKeys, p, pk);
+    fgPermOut(g);
     for (j = 0; j < p->paramDefaults->count; j++)
         if (p->paramDefaults->items[j]) fgProtoKeyAdd(g, (FcProto*)p->paramDefaults->items[j], fcFmt(g->c, "%s.d%d", k, j), classModule, true, mod);
 }
@@ -64,6 +66,7 @@ static void fgProtoKeyAdd(FgGen* g, FcProto* p, const char* k, FgModuleSpec* cla
 static bool ProtoKey(FgGen* g, const FcProto* proto, FgModuleSpec** module, const char** key) {
     FgProtoKey* found;
     if (!g->protoKeys) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         FcList* classes;
         int i, k;
         g->protoKeys = fcDictNew(g->c, FC_KEY_PTR);
@@ -94,6 +97,7 @@ static bool ProtoKey(FgGen* g, const FcProto* proto, FgModuleSpec** module, cons
             for (k = 0; k < rc->extraConstructors->count; k++) fgProtoKeyAdd(g, (FcProto*)rc->extraConstructors->items[k], fcFmt(g->c, "%s.xctor%d", rc->name, k), classModule, false, NULL);
             if (rc->destructor) fgProtoKeyAdd(g, rc->destructor, fcFmt(g->c, "%s.dtor", rc->name), classModule, false, NULL);
         }
+        fgPermOut(g);
     }
     found = (FgProtoKey*)fcDictGet(g->protoKeys, proto);
     if (found) { if (module) *module = found->module; if (key) *key = found->key; return true; }
@@ -127,9 +131,11 @@ static FgClassInfo* ForeignClass(FgGen* g, const char* name, FcRtClass* rc) {
     if (!mod) FG_NOTSUP("the library module '%s' uses the class '%s' of the program", g->self->name, name);
     k = fgListIndexOfStr(mod->classes, rc->name);
     if (k < 0) FG_NOTSUP("the class '%s' is not part of its module '%s'", name, mod->name);
+    fgPermIn(g);
     info = (FgClassInfo*)fcAlloc(g->c, sizeof *info);
     info->rc = rc; info->id = -1; info->idText = fcFmt(g->c, "(%s + %du)", ModuleBase(g, mod), k);
     fcDictPut(g->foreignClasses, name, info);
+    fgPermOut(g);
     fcSetAdd(g->usedModules, mod);
     return info;
 }
@@ -699,7 +705,7 @@ static void NoteMadeBy(FgGen* g, const char* cls) {
     if (!LibraryRole || g->keeping) return;
     owner = g->demandOwner ? g->demandOwner : "";
     if (streq0(owner, cls)) return;
-    if (!(set = (FcDict*)fcDictGet(g->madeBy, owner))) { set = fcDictNew(g->c, FC_KEY_STR); fcDictPut(g->madeBy, owner, set); }
+    if (!(set = (FcDict*)fcDictGet(g->madeBy, owner))) { set = FG_PERM(FcDict*, fcDictNew(g->c, FC_KEY_STR)); fcDictPut(g->madeBy, owner, set); }
     fcSetAdd(set, cls);
 }
 

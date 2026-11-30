@@ -3,6 +3,7 @@
  * 1971-3512, in its order). */
 
 static void GenerateChunk(FgGen* g, FgFunc* f);
+static void fgOnScratch(FgGen* g, void (*fn)(FgGen* g, void* arg), void* arg);
 static const char* FieldHelpers(FgGen* g, const char* name);
 static const char* Dispatcher(FgGen* g, const char* name, int argc);
 static const char* InterfaceDispatcher(FgGen* g, const char* iface, const char* name, int argc);
@@ -61,6 +62,28 @@ static const char* MainSetArgs(FgGen* g) { return streq0(g->target->platform, "w
 
 static int fgCmpDims(const void* a, const void* b) { return fgCultureCmp(*(const char* const*)a, *(const char* const*)b); }
 
+/* The part of a round of the fixpoint after the chunks: the targets the code reached, the helpers (only for what they register), the units of texts */
+static void RoundTail(FgGen* g, void* arg) {
+    int i;
+    (void)arg;
+    RegisterTargets(g);
+    if (g->role == FG_ROLE_PROGRAM) ReachLibraryClasses(g);   /* (the classes of the libraries the code reached so far can make) */
+    /* (made once more when the file is put together: the strings, units and type arguments they use are registered by now) */
+    if (Modular) ModularHelpers(g);   /* (modules: all of its helpers - their checks register strings, units, `is of` tests, type arguments and functions) */
+    else {
+        FcList* names = fgSortedKeys(g->c, g->fieldNames, true);
+        g->helpersScratch = true;   /* (the text is dropped: only what the helpers register counts here) */
+        for (i = 0; i < names->count; i++) FieldHelpers(g, (const char*)names->items[i]);
+        g->helpersScratch = false;
+        TArgTables(g, true);
+    }
+    if ((!LibraryRole || g->plugin) && (g->usesStringCall || g->program->program->customUnits->count > 0)) {
+        size_t s;
+        for (s = 0; s < sizeof fgBuiltInSymbols / sizeof fgBuiltInSymbols[0]; s++) UnitId(g, fcUParse(g->c, fgBuiltInSymbols[s]));
+        for (i = 0; i < g->program->program->customUnits->count; i++) UnitId(g, fgUnitOfCustom(g, (const FcCustomUnit*)g->program->program->customUnits->items[i]));
+    }
+}
+
 static const char* Run(FgGen* g) {
     FgFunc* main;
     FcBuf sb = {0};
@@ -96,22 +119,8 @@ static const char* Run(FgGen* g) {
                 f->code = UnsupportedStub(g, f, g->c->err.message);
             } FC_END_TRY;
         }
-        RegisterTargets(g);
-        if (g->role == FG_ROLE_PROGRAM) ReachLibraryClasses(g);   /* (the classes of the libraries the code reached so far can make) */
-        /* (made once more when the file is put together: the strings, units and type arguments they use are registered by now) */
-        if (Modular) ModularHelpers(g);   /* (modules: all of its helpers - their checks register strings, units, `is of` tests, type arguments and functions) */
-        else {
-            FcList* names = fgSortedKeys(g->c, g->fieldNames, true);
-            g->helpersScratch = true;   /* (the text is dropped: only what the helpers register counts here) */
-            for (i = 0; i < names->count; i++) FieldHelpers(g, (const char*)names->items[i]);
-            g->helpersScratch = false;
-            TArgTables(g, true);
-        }
-        if ((!LibraryRole || g->plugin) && (g->usesStringCall || g->program->program->customUnits->count > 0)) {
-            size_t s;
-            for (s = 0; s < sizeof fgBuiltInSymbols / sizeof fgBuiltInSymbols[0]; s++) UnitId(g, fcUParse(g->c, fgBuiltInSymbols[s]));
-            for (i = 0; i < g->program->program->customUnits->count; i++) UnitId(g, fgUnitOfCustom(g, (const FcCustomUnit*)g->program->program->customUnits->items[i]));
-        }
+        /* (what the round does after the chunks counts only for what it registers: in the scratch, like a chunk) */
+        fgOnScratch(g, RoundTail, NULL);
         if (g->version == before) break;
         if (round > 40) FG_NOTSUP("code generation does not settle");
     }
@@ -1529,11 +1538,13 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
 /* The names of fields the type checker derived `defined` (FieldInfo.DerivedDefined) */
 static FcDict* DerivedFieldNames(FgGen* g) {
     if (!g->derivedFieldNames) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->derivedFieldNames = fcDictNew(g->c, FC_KEY_STR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FcRtClass* rc = (FcRtClass*)e->value;
             FC_DICT_EACH(rc->ownFieldInfo, f) if (((FcFieldInfo*)f->value)->derivedDefined) fcSetAdd(g->derivedFieldNames, f->key);
         }
+        fgPermOut(g);
     }
     return g->derivedFieldNames;
 }
@@ -1615,6 +1626,7 @@ static int KindOfDeclared(int declared) {
 static bool IsSetterFunc(FgGen* g, const FgFunc* f) {
     if (f->kind != FK_Method || !f->proto) return false;
     if (!g->setterProtos) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->setterProtos = fcDictNew(g->c, FC_KEY_PTR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FcRtClass* rc = (FcRtClass*)e->value;
@@ -1625,12 +1637,14 @@ static bool IsSetterFunc(FgGen* g, const FgFunc* f) {
                 for (i = 0; i < protos->count; i++) { FcProto* p = (FcProto*)protos->items[i]; if (!p->isStatic && p->paramCount == 1) fcSetAdd(g->setterProtos, p); }
             }
         }
+        fgPermOut(g);
     }
     return fcDictHas(g->setterProtos, f->proto);
 }
 /* Does some class of the program declare a property of this name (`get_name`/`set_name`)? */
 static bool HasProperty(FgGen* g, const char* name) {
     if (!g->propertyNames) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->propertyNames = fcDictNew(g->c, FC_KEY_STR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FC_DICT_EACH(((FcRtClass*)e->value)->methods, m) {
@@ -1638,6 +1652,7 @@ static bool HasProperty(FgGen* g, const char* name) {
                 if (fcStartsWith(method, "get_") || fcStartsWith(method, "set_")) fcSetAdd(g->propertyNames, method + 4);
             }
         }
+        fgPermOut(g);
     }
     return fcDictHas(g->propertyNames, name);
 }
