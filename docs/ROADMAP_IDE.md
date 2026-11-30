@@ -750,8 +750,8 @@ abgeleiteten Klassen und Implementierungen eines Interfaces sind beim Umbenennen
 Kommentare; CPU und Speicher nur unter Linux (Windows, macOS: "nicht bekannt"); ein Test im Baum springt nicht zu seiner Zeile (`forge test --report
 json` nennt keine Stelle; serve `tests` kennt sie); Panels in eigenen Fenstern (`SeparateWindows`) und mehrere Panels als Tabs eines schwebenden
 Rahmens werden einzeln gespeichert; `OnCtrlClick` im Markup-Schema; eine gelöschte Datei eines offenen Dokuments wird nicht gemeldet; die
-Einstellungsseiten kommen erst mit dem Laden der Erweiterungen (F3) aus Plugins - bis dahin registriert der Rahmen sie selbst. Weiter offen von vorher:
-der native Build von spark (Speicher von forge-c).
+Einstellungsseiten kommen erst mit dem Laden der Erweiterungen (F3) aus Plugins - bis dahin registriert der Rahmen sie selbst. Der native Build von
+spark geht seit dem 30.11.2026 (siehe oben); offen ist dort nur der Speicher von forge-c unter 100 MB (`docs/spec/NATIVE_BACKEND.md`).
 
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 
