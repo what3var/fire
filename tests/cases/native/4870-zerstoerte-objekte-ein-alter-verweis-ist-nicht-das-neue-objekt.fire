@@ -1,0 +1,74 @@
+interface INamed { string Name() }
+class Item : INamed {
+    string name
+    int n = 0
+    Item next
+    construct(string name) { this.name = name }
+    string Name() { return this.name }
+}
+class Holder {
+    INamed named
+    any thing
+    static Item keep
+    static List<Item> items = new List<Item>()
+    static List<any> anys = new List<any>()
+    static HashSet<Item> set = new HashSet<Item>()
+    static Dictionary<Item, string> keys = new Dictionary<Item, string>()
+    static Dictionary<string, Item> byName = new Dictionary<string, Item>()
+    static List<lambda> subs = new List<lambda>()
+}
+class Fill {
+    // the objects die with the call: only references stay in the static lists, the dictionaries and a field
+    static undefined Gone(Holder h) {
+        for (int i = 0; i < 4; i++) {
+            var a = new Item("old" + i)
+            Holder.keep = a
+            Holder.items.Add(a)
+            Holder.anys.Add(a)
+            Holder.set.Add(a)
+            Holder.keys[a] = "old" + i
+            Holder.byName["old" + i] = a
+            Holder.subs.Add(func () on a => { this.n = this.n + 1; return this.name })
+            h.named = a
+            h.thing = a
+        }
+    }
+}
+var h = new Holder()
+Fill.Gone(h)
+// new objects take the memory (and the handle slots) of the destroyed ones
+var fresh = new List<Item>(Owns.Values)
+for (int i = 0; i < 16; i++) { fresh.Add(new Item("new" + i)) }
+int equal = 0
+int unequal = 0
+int found = 0
+foreach (f in fresh) {
+    foreach (old in Holder.items) { if (old == f) { equal++ } if (old != f) { unequal++ } }
+    if (Holder.keep == f || h.named == f || h.thing == f) { equal++ }
+    if (Holder.items.Contains(f) || Holder.anys.Contains(f) || Holder.items.IndexOf(f) >= 0) { found++ }
+}
+print("equal " + equal + ", unequal " + unequal + ", found " + found)
+// a dead reference still equals itself and the other references to the same object
+print("same " + (Holder.keep == Holder.items[3]) + " " + (h.thing == Holder.items[3]) + " " + (Holder.byName["old3"] == Holder.keep))
+print("kind " + (h.thing is of class) + " " + (h.thing == undefined))
+try { print(Holder.items[0].name) } catch (DestroyedException e) { print("list read: " + e.message) }
+try { Holder.items[0].n = 5 } catch (DestroyedException e) { print("list write: " + e.message) }
+try { print(Holder.items[1].Name()) } catch (DestroyedException e) { print("list call: " + e.message) }
+try { print(Holder.keep.name) } catch (DestroyedException e) { print("static read: " + e.message) }
+try { Holder.keep.next = fresh[0] } catch (DestroyedException e) { print("static write: " + e.message) }
+try { print(Holder.byName["old2"].Name()) } catch (DestroyedException e) { print("dictionary value: " + e.message) }
+try { print(h.named.Name()) } catch (DestroyedException e) { print("interface call: " + e.message) }
+try { print(Holder.subs[0]()) } catch (DestroyedException e) { print("lambda: " + e.message) }
+try { print(h.thing is of INamed) } catch (DestroyedException e) { print("is of: " + e.message) }
+try { var c = h.thing!Item } catch (DestroyedException e) { print("cast: " + e.message) }
+try { any x = h.thing; x.name = "z" } catch (DestroyedException e) { print("untyped write: " + e.message) }
+// the keys of the dead objects are not the keys of the new ones
+int keys = 0
+foreach (f in fresh) { if (Holder.set.Contains(f)) { keys++ } if (Holder.keys.ContainsKey(f)) { keys++ } }
+print("keys " + keys + " of " + Holder.keys.Count)
+// the new objects are untouched
+string names = ""
+int sum = 0
+foreach (f in fresh) { sum = sum + f.n; if (f.next != undefined) { names = names + "!" } }
+print("fresh " + fresh[0].name + " " + fresh[15].name + " " + sum + names)
+//# name: zerstoerte Objekte: ein alter Verweis (statische Liste, Dictionary, Feld, Lambda mit on) ist nicht das neue Objekt an derselben Stelle - == ist false, jede Benutzung die DestroyedException
