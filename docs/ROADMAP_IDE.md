@@ -799,6 +799,25 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
   Panels bestehen so weit wie möglich aus **Symbolen** (Text nur als Tooltip). In `spark.api` bringt eine Erweiterung ihre Leiste mit ihrem Editor bzw.
   Panel mit, nicht ins Hauptfenster.
 
+* **Kleiner Modus (Single-Document-Modus, E4) - das Aussehen** (30.11.2026, Entwurf des Benutzers: [Bild](images/spark-single-document-concept.png);
+  die Abstände sind nicht endgültig, das grobe Aussehen gilt):
+  * **Eigene Titelleiste** (vom Programm gezeichnet, die ganze oberste Zeile ist eine Leiste in der dunklen Farbe des Rahmens): links das Symbol von
+    spark, ein **Drei-Balken-Menü** (Neu, Öffnen, Bauen, Einstellungen, *Voller Modus*, Beenden), dann Speichern, Rückgängig und Wiederholen als Symbole.
+    In der Mitte eine abgerundete **Pille** mit den **Auswahlen des Dokuments neben dem Dateinamen** - bei Skripten die Konfiguration (Debug ▾) und die
+    Engine (VM ▾), bei Schaltungen die Geschwindigkeit der Simulation, bei Grafik der Zoom usw. -, dann der Dateiname. Rechts ein **Symbolbereich des
+    Dokuments** - bei Skripten Start (grün, mit Text), Neu starten, Stopp, Schritt über, Schritt hinein; bei Schaltungen und Grafik ihre wichtigsten
+    Werkzeuge -, dann Minimieren, Maximieren, Schließen. Wo die Leiste leer ist, zieht sie das Fenster (Doppelklick maximiert).
+  * **Idee des Benutzers:** im kleinen Modus sitzt die Symbolleiste des Editors in diesem Bereich der Titelleiste, im vollen Modus ist sie Teil des
+    Editors (Regel der Symbolleisten oben). Hat ein Editor mehr Werkzeuge, als hineinpassen, darf er sie auch in seiner Fläche (im Designer) zeigen; der
+    Bereich muss dann sinnvoll schrumpfen (was nicht passt, geht in ein Überlaufmenü »).
+  * **Fläche:** der Editor links; rechts eine Spalte mit der Gruppe *Laufzeit | Geräte* (Tabs; Laufzeit zeigt "Kein Programm läuft." mit einem Hinweis
+    und die Verläufe von CPU und Speicher), darunter *Eigenschaften* (mit Umschalter Kategorien/A-Z); unter dem Editor die Ausgabe mit den Tabs Ausgabe,
+    Build-Log, Fehlerliste, Threads, Scope. Die Panels haben einen Kopf mit ▾, Anheften und Schließen.
+  * **Folgen für `spark.api`:** ein Editor (und ein Panel, wo es passt) beschreibt seine Leiste **als Daten** - Befehle mit Symbol, Tooltip, aktiv und
+    eingeschaltet, dazu **Auswahlen** (Klappmenüs mit dem jetzigen Wert und den Möglichkeiten) für die Pille. Der Rahmen setzt sie entweder in die
+    Titelleiste (kleiner Modus) oder in die eigene Leiste des Editors (voller Modus); ein Editor baut seine Leiste nicht nur als festes `UI.Element`.
+    Auswahlen der Pille kommen ebenfalls vom Editor bzw. vom Dokumenttyp. Alles im Markup, alle Texte über i18n.
+
 ### Fest eingeplant, später
 
 | Was | Phase |
