@@ -1,0 +1,836 @@
+#import "json"
+#import "process"
+#import "filesystem"
+#import "io"
+
+// The client of the language services (docs/spec/FORGE_SERVE.md, ROADMAP_IDE I2): `forge serve` as a child process, one JSON message per line over
+// stdio. Requests get ids and their answers come later - ServeClient.Pump() (or a Dispatcher) reads the lines and calls the handler of each request,
+// the pushed diagnostics (OnDiagnostics) and the other events on the thread that pumps. The open documents and the projects are kept by the client:
+// when the server dies (exit code 70, EOF, a crash) it is started again and gets them anew (OnRestarted).
+namespace Spark.Services {
+    /// <summary>A document the server knows: its text and version as last sent (ServeClient.Open/Change).</summary>
+    class ServeDocument {
+        string Path = ""
+        int Version = 0
+        string Text = ""
+        /// "fire" or "fxml" (undefined: fire).
+        string Kind = undefined
+        /// The key of its project (ServeClient.Project), undefined: none.
+        string Project = undefined
+        /// The folder of its #include lines (undefined: the one of Path).
+        string Base = undefined
+        /// The raw JSON of its `includes` (undefined: the server takes the files of its project).
+        string Includes = undefined
+        construct() { }
+    }
+
+    // (a request that waits for its answer)
+    class ServePending {
+        int Id = 0
+        string Method = ""
+        // how the answer is read: "raw", "diagnose", "completion", "hover", ...
+        string Shape = "raw"
+        // the handler (a lambda with one parameter, or undefined)
+        any Done = undefined
+        // when it is given up (ms of the clock; 0: never)
+        int Deadline = 0
+        // a synchronous Request keeps the answer here
+        bool Keep = false
+        bool Finished = false
+        ServeAnswer Answer = undefined
+        string Path = undefined
+        construct() { }
+    }
+
+    /// <summary>The client of `forge serve`.
+    ///
+    ///     var serve = new Spark.Services.ServeClient()
+    ///     serve.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on this => { Show(d) }
+    ///     serve.Start()
+    ///     serve.Open("/p/main.fire", text)
+    ///     serve.Completion("/p/main.fire", offset, func (Spark.Services.CompletionList c) on this => { Popup(c) })
+    ///     ...  serve.Pump() from the loop of the window (or dispatcher.Add(serve))
+    ///     serve.Shutdown()
+    ///
+    /// Every method that sends returns at once; an answer is never waited for, except by Request/Wait (tests, a synchronous caller). A handler gets an
+    /// answer object (ServeAnswer.Ok false: an error of the server, `cancelled`, `ended` - the server ended before it answered -, `timeout`); the object
+    /// belongs to the call of the handler (copy what is needed or `take` it).</summary>
+    class ServeClient : IPumped {
+        // ---- configuration (before Start) ----
+        /// The program forge (undefined: Tools.Forge()).
+        string ForgePath = undefined
+        /// Another program instead of `forge serve` (tests: a fake server) and its arguments; undefined: forge serve.
+        string Command = undefined
+        List<string> CommandArguments
+        /// The installed packages (`--packages`; undefined: forge's default).
+        string Packages = undefined
+        /// The rest of the server before its analysis (ms, `initialize`).
+        int Debounce = 300
+        /// A log of the server for people (`--log`).
+        string LogFile = undefined
+        /// The name of the client in `initialize`.
+        string ClientName = "spark"
+        /// Start the server again when it ends without Shutdown (at most MaxRestarts times within RestartWindow ms).
+        bool AutoRestart = true
+        int MaxRestarts = 5
+        int RestartWindow = 60000
+        /// The time a request may wait for its answer (ms) before the client gives it up with `timeout` (0: no limit). checkProject has its own.
+        int RequestTimeout = 0
+        int CheckTimeout = 300000
+        /// The environment of the server (undefined: the one of this program).
+        Dictionary<string, string> Environment = undefined
+        /// The clock of the timeouts (tests: a FakeClock).
+        Clock Time
+
+        // ---- events (called by Pump) ----
+        /// The server pushed the diagnostics of a document (after its own debounce) - only those of the version the client has or a newer one.
+        lambda<DocumentDiagnostics> OnDiagnostics
+        /// The server started (again) and was initialized: Capabilities are known, the documents and projects were sent anew. The number of the start (1: the first).
+        lambda<int> OnReady
+        /// The server ended: its exit code and why (a line of its stderr, "fatal: ...", or "EOF").
+        lambda<int, string> OnEnded
+        /// A line of the server's stderr.
+        lambda<string> OnLog
+
+        // ---- state ----
+        private Process child = undefined
+        private bool running = false
+        private bool ready = false
+        private bool stopping = false
+        private bool endedFlag = false
+        private int endedCode = 0
+        private int nextId = 0
+        private int starts = 0
+        private List<int> restartTimes
+        private Dictionary<int, ServePending> pending
+        private Dictionary<string, ServeDocument> documents
+        private Dictionary<string, string> projects
+        private List<string> capabilities
+        private StringBuilder stderr
+        private string lastError = ""
+        private string serverName = ""
+        private int initializeId = -1
+
+        construct() {
+            this.CommandArguments = new List<string>()
+            this.Time = new Clock()
+            this.restartTimes = new List<int>()
+            this.pending = new Dictionary<int, ServePending>(Owns.Values)
+            this.documents = new Dictionary<string, ServeDocument>(Owns.Values)
+            this.projects = new Dictionary<string, string>()
+            this.capabilities = new List<string>()
+            this.stderr = new StringBuilder()
+        }
+
+        destruct() {
+            try { this.Kill() } catch (Exception e) { }
+        }
+
+        // ================================================================== the process ==================================================================
+
+        /// Whether the server process runs.
+        bool IsRunning { get { return this.running } }
+        /// Whether the server answered `initialize` (the capabilities are known).
+        bool IsReady { get { return this.ready } }
+        /// What the server said it can do (`initialize`): diagnostics, completion, hover, signature, definition, references, symbols, folding, inactive, ...
+        List<string> Capabilities { get { return this.capabilities } }
+        /// Whether the server can do `name` (a capability).
+        bool Has(string name) { return this.capabilities.Contains(name) }
+        /// The name of the server ("forge-c").
+        string ServerName { get { return this.serverName } }
+        /// How often the server was started.
+        int Starts { get { return this.starts } }
+        /// Why the last start failed or the server ended ("" when nothing went wrong).
+        string LastError { get { return this.lastError } }
+        /// What the server wrote to stderr (the last 64 KB).
+        string ErrorOutput { get { return this.stderr.ToString() } }
+        /// The number of requests that wait for their answer.
+        int PendingCount { get { return this.pending.Count } }
+
+        /// Starts the server and sends `initialize` (its answer comes through Pump: OnReady). false when the program cannot be started (LastError).
+        bool Start() {
+            if (this.running) { return true }
+            this.stopping = false
+            var program = this.Command
+            var args = new List<string>()
+            if (program == undefined) {
+                program = this.ForgePath
+                if (program == undefined) { program = Tools.Forge() }
+                if (program == undefined) {
+                    this.lastError = "forge was not found (FIRE_FORGE, next to the program, PATH)."
+                    return false
+                }
+                args.Add("serve")
+                if (this.Packages != undefined) {
+                    args.Add("--packages")
+                    args.Add(this.Packages)
+                }
+                if (this.LogFile != undefined) {
+                    args.Add("--log")
+                    args.Add(this.LogFile)
+                }
+            } else {
+                foreach (a in this.CommandArguments) { args.Add(a) }
+            }
+            var options = new ProcessOptions()
+            options.RedirectInput = true
+            options.RedirectOutput = true
+            options.RedirectError = true
+            if (this.Environment != undefined) { options.Environment = this.Environment }
+            try {
+                this.child = Process.Start(program, args, options)
+            } catch (ProcessException e) {
+                this.lastError = "forge serve did not start: " + e.message
+                return false
+            }
+            this.child.OnOutput = func (string line) on this => { Received(line) }
+            this.child.OnError = func (string line) on this => { ErrorLine(line) }
+            this.child.OnExit = func (int code) on this => { Exited(code) }
+            this.running = true
+            this.ready = false
+            this.endedFlag = false
+            this.starts = this.starts + 1
+            this.lastError = ""
+            this.capabilities.Clear()
+            var w = new JsonWriter()
+            w.BeginObject().Name("debounce").Int(this.Debounce).Name("client").String(this.ClientName).EndObject()
+            this.initializeId = this.Send("initialize", w.ToString())
+            // (what the client keeps goes again: a new server knows nothing; the server takes the messages in order, so no waiting for initialize)
+            foreach (pair in this.projects) { this.Notify("project", pair.Value) }
+            foreach (pair in this.documents) { this.SendOpen(pair.Value) }
+            return true
+        }
+
+        /// Start, then pump until the server is initialized (at most `timeoutMs`). false when it did not start or answer.
+        bool StartAndWait(int timeoutMs = 20000) {
+            if (!this.Start()) { return false }
+            var end = Clock.Ticks() + timeoutMs
+            while (!this.ready && this.running) {
+                if (Clock.Ticks() >= end) {
+                    this.lastError = "forge serve did not answer 'initialize' within " + timeoutMs + " ms."
+                    return false
+                }
+                if (!this.Pump()) { Sleep(1) }
+            }
+            return this.ready
+        }
+
+        /// Ends the server: `shutdown` (it answers once every earlier checkProject is answered), then `exit`; kills it when it does not end within
+        /// `timeoutMs`. The documents are kept (a later Start sends them again).
+        undefined Shutdown(int timeoutMs = 5000) {
+            if (!this.running) { return }
+            this.stopping = true
+            var end = Clock.Ticks() + timeoutMs
+            var id = this.Send("shutdown", undefined)
+            this.Wait(id, timeoutMs)
+            if (this.running) { this.Notify("exit", undefined) }
+            while (this.running && Clock.Ticks() < end) {
+                if (!this.Pump()) { Sleep(1) }
+            }
+            if (this.running) { this.Kill() }
+        }
+
+        /// Ends the server at once (no shutdown); the requests that wait get `ended`.
+        undefined Kill() {
+            if (this.child == undefined) { return }
+            this.stopping = true
+            try { this.child.Kill() } catch (ProcessException e) { }
+            this.child.Close()
+            this.child = undefined
+            this.running = false
+            this.ready = false
+            this.FailAll("ended", "forge serve was ended.")
+        }
+
+        /// The process id of the server (undefined when it does not run) - for a test that kills it from outside.
+        int ProcessId {
+            get {
+                if (this.child == undefined) { return undefined }
+                return this.child.Id
+            }
+        }
+
+        /// Reads what the server wrote and calls the handlers; restarts a server that ended (AutoRestart); gives up requests that waited too long.
+        /// true when something happened. Call it from the loop of the window (or add the client to a Dispatcher).
+        bool Pump() {
+            var busy = false
+            if (this.child != undefined) {
+                try {
+                    if (this.child.Pump()) { busy = true }
+                } catch (ProcessException e) {
+                    this.endedFlag = true
+                    this.endedCode = -1
+                }
+            }
+            if (this.endedFlag) {
+                this.endedFlag = false
+                this.AfterEnd()
+                busy = true
+            }
+            if (this.Expire()) { busy = true }
+            return busy
+        }
+
+        // (the process ended: everything that waits fails; a restart when it was not asked to end)
+        private undefined AfterEnd() {
+            var code = this.endedCode
+            if (this.child != undefined) {
+                this.child.Close()
+                this.child = undefined
+            }
+            this.running = false
+            this.ready = false
+            var why = this.FatalLine()
+            if (why == "") { why = "EOF" }
+            if (!this.stopping) { this.lastError = "forge serve ended (exit code " + code + "): " + why }
+            this.FailAll("ended", "forge serve ended (exit code " + code + ").")
+            if (this.OnEnded != undefined) { this.OnEnded(code, why) }
+            if (this.stopping || !this.AutoRestart) { return }
+            var now = this.Time.Now()
+            var i = 0
+            while (i < this.restartTimes.Count) {
+                if (now - this.restartTimes[i] > this.RestartWindow) { this.restartTimes.RemoveAt(i) } else { i = i + 1 }
+            }
+            if (this.restartTimes.Count >= this.MaxRestarts) {
+                this.lastError = "forge serve ended " + this.restartTimes.Count + " times within " + (this.RestartWindow / 1000) + " s - it is not started again. " + why
+                return
+            }
+            this.restartTimes.Add(now)
+            this.stderr.Clear()
+            this.Start()
+        }
+
+        // the line of a fatal end ("forge serve: fatal: ..."), else the last line of stderr
+        private string FatalLine() {
+            var text = this.stderr.ToString()
+            var at = text.LastIndexOf("fatal:")
+            if (at >= 0) {
+                var end = text.IndexOf("\n", at)
+                if (end < 0) { end = text.Length }
+                return text.Substring(at, end - at).Trim()
+            }
+            var lines = text.Trim().Split("\n")
+            if (lines.length == 0) { return "" }
+            return lines[lines.length - 1].Trim()
+        }
+
+        private undefined ErrorLine(string line) {
+            if (this.stderr.Length < 65536) {
+                this.stderr.Append(line)
+                this.stderr.Append("\n")
+            }
+            if (this.OnLog != undefined) { this.OnLog(line) }
+        }
+
+        private undefined Exited(int code) {
+            this.endedFlag = true
+            this.endedCode = code
+        }
+
+        // every waiting request gets the error (their handlers run now)
+        private undefined FailAll(string code, string message) {
+            var ids = new List<int>()
+            foreach (pair in this.pending) { ids.Add(pair.Key) }
+            foreach (id in ids) {
+                if (this.pending.ContainsKey(id)) {
+                    var answer = new ServeAnswer()
+                    answer.Fail(code, message)
+                    this.Finish(id, answer)
+                }
+            }
+        }
+
+        // requests whose time ran out: cancelled on the server, `timeout` for the handler
+        private bool Expire() {
+            if (this.pending.Count == 0) { return false }
+            var now = this.Time.Now()
+            var late = new List<int>()
+            foreach (pair in this.pending) {
+                var p = pair.Value
+                if (p.Deadline > 0 && now >= p.Deadline && !p.Finished) { late.Add(pair.Key) }
+            }
+            foreach (id in late) {
+                this.Notify("cancel", "{\"id\":" + id + "}")
+                var answer = new ServeAnswer()
+                answer.Fail("timeout", "forge serve did not answer in time.")
+                this.Finish(id, answer)
+            }
+            return late.Count > 0
+        }
+
+        // ================================================================== messages ==================================================================
+
+        private undefined WriteLine(string line) {
+            if (this.child == undefined || !this.running) { return }
+            try {
+                var bytes = IO.Utf8.GetBytes(line + "\n")
+                this.child.StandardInput.Write(bytes, 0, bytes.length)
+            } catch (Exception e) {
+                // (the server is gone: Pump notices its end)
+                this.lastError = "writing to forge serve failed: " + e.message
+            }
+        }
+
+        /// A message without an answer: `params` is a JSON object as text (undefined: none).
+        undefined Notify(string method, string params) {
+            var line = "{\"method\":" + JsonWriter.Quote(method)
+            if (params != undefined) { line = line + ",\"params\":" + params }
+            this.WriteLine(line + "}")
+        }
+
+        /// A request; `done` (a lambda<ServeReply>, or undefined) gets its answer through Pump. The id (for Cancel/Wait).
+        int Send(string method, string params, any done = undefined) {
+            return this.SendShaped(method, params, "raw", done, undefined)
+        }
+
+        private int SendShaped(string method, string params, string shape, any done, string path) {
+            this.nextId = this.nextId + 1
+            var id = this.nextId
+            var p = new ServePending()
+            p.Id = id
+            p.Method = method
+            p.Shape = shape
+            p.Path = path
+            if (done != undefined) { p.Done = take done }
+            var limit = this.RequestTimeout
+            if (method == "checkProject") { limit = this.CheckTimeout }
+            if (method == "initialize" || method == "shutdown") { limit = 0 }
+            if (limit > 0) { p.Deadline = this.Time.Now() + limit }
+            this.pending[id] = take p
+            if (!this.running) {
+                var answer = new ServeAnswer()
+                answer.Fail("ended", "forge serve does not run.")
+                this.Finish(id, answer)
+                return id
+            }
+            var line = "{\"id\":" + id + ",\"method\":" + JsonWriter.Quote(method)
+            if (params != undefined) { line = line + ",\"params\":" + params }
+            this.WriteLine(line + "}")
+            return id
+        }
+
+        /// A request and its answer, waited for (pumping, at most `timeoutMs`): the caller owns the reply. A test or a synchronous caller; the UI uses Send.
+        ServeReply Request(string method, string params, int timeoutMs = 10000) {
+            var id = this.SendShaped(method, params, "raw", undefined, undefined)
+            return this.WaitAnswer(id, timeoutMs)
+        }
+
+        /// Waits (pumping) until the answer of `id` came (its handler ran) - at most `timeoutMs`. true when it came.
+        bool Wait(int id, int timeoutMs = 10000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (this.pending.ContainsKey(id)) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(1) }
+            }
+            return true
+        }
+
+        // waits for a request sent with Keep and gives its answer (typed as sent) to the caller
+        private any WaitAnswer(int id, int timeoutMs) {
+            if (this.pending.ContainsKey(id)) { this.pending[id].Keep = true }
+            var end = Clock.Ticks() + timeoutMs
+            while (this.pending.ContainsKey(id) && !this.pending[id].Finished) {
+                if (Clock.Ticks() >= end) {
+                    this.Cancel(id)
+                    var late = new ServeAnswer()
+                    late.Fail("timeout", "forge serve did not answer within " + timeoutMs + " ms.")
+                    this.Finish(id, late)
+                    break
+                }
+                if (!this.Pump()) { Sleep(1) }
+            }
+            if (!this.pending.ContainsKey(id)) { return undefined }
+            var entry = this.pending.Take(id)
+            var answer = take entry.Answer
+            return answer
+        }
+
+        /// Cancels a request: the server answers it with `cancelled` if it has not started it yet (a checkProject stops at its next safe point); the
+        /// handler gets that answer (or the result, when it was too late).
+        undefined Cancel(int id) {
+            if (!this.pending.ContainsKey(id)) { return }
+            this.Notify("cancel", "{\"id\":" + id + "}")
+        }
+
+        /// Forgets the handler of a request (its answer is dropped when it comes) - and cancels it on the server.
+        undefined Forget(int id) {
+            if (!this.pending.ContainsKey(id)) { return }
+            this.Cancel(id)
+            this.pending[id].Done = undefined
+        }
+
+        // a line of the server
+        private undefined Received(string line) {
+            if (line.Trim() == "") { return }
+            any message = undefined
+            try { message = Json.Parse(line) } catch (Exception e) { return }
+            if (!J.IsObject(message)) { return }
+            any id = message.Get("id")
+            if (id != undefined && !message.Has("method")) {
+                if (!(id is of int) || !this.pending.ContainsKey(id)) { return }
+                var entry = this.pending[id]
+                var answer = this.Shape(entry, message)
+                answer.Id = id
+                answer.Method = entry.Method
+                if (message.Has("error")) {
+                    any err = message.Get("error")
+                    answer.Fail(J.Str(err, "code", "internal"), J.Str(err, "message", ""))
+                }
+                if (id == this.initializeId) { this.Initialized(message.Get("result")) }
+                this.Finish(id, answer)
+                return
+            }
+            string method = J.Str(message, "method", "")
+            any params = message.Get("params")
+            if (method == "diagnostics") {
+                var d = DocumentDiagnostics.Of(params)
+                d.Method = "diagnostics"
+                // (only for a document that is open, and not older than what the client sent last - a restart may bring old ones)
+                if (this.documents.ContainsKey(d.Path) && d.Version <= this.documents[d.Path].Version && this.OnDiagnostics != undefined) { this.OnDiagnostics(d) }
+                return
+            }
+            if (method == "resync") {
+                var path = J.Str(params, "path")
+                if (path != undefined && this.documents.ContainsKey(path)) {
+                    var doc = this.documents[path]
+                    doc.Version = doc.Version + 1
+                    var w = new JsonWriter()
+                    w.BeginObject().Name("path").String(path).Name("version").Int(doc.Version).Name("text").String(doc.Text).EndObject()
+                    this.Notify("change", w.ToString())
+                }
+                return
+            }
+        }
+
+        private undefined Initialized(any result) {
+            this.capabilities.Clear()
+            foreach (c in J.Strings(result, "capabilities")) { this.capabilities.Add(c) }
+            this.serverName = J.Str(result, "server", "")
+            this.ready = true
+            if (this.OnReady != undefined) { this.OnReady(this.starts) }
+        }
+
+        // the answer delivered: to the handler, or kept for WaitAnswer
+        private undefined Finish(int id, ServeAnswer answer) {
+            if (!this.pending.ContainsKey(id)) { return }
+            var entry = this.pending[id]
+            answer.Id = id
+            if (answer.Method == "") { answer.Method = entry.Method }
+            if (entry.Keep) {
+                entry.Answer = take answer
+                entry.Finished = true
+                return
+            }
+            var e = this.pending.Take(id)
+            if (e.Done != undefined) {
+                try { e.Done(answer) } catch (Exception x) {
+                    // (a problem of a handler is not the protocol's)
+                    if (this.OnLog != undefined) { this.OnLog("spark.services: a handler of '" + e.Method + "' failed: " + x.message) }
+                }
+            }
+        }
+
+        // the answer object for the shape of the request
+        private ServeAnswer Shape(ServePending entry, any message) {
+            any r = message.Get("result")
+            var s = entry.Shape
+            if (s == "raw") {
+                var raw = new ServeReply()
+                raw.message = take message
+                return raw
+            }
+            if (s == "diagnose") {
+                var d = DocumentDiagnostics.Of(r, entry.Path)
+                return d
+            }
+            if (s == "completion") {
+                var c = new CompletionList()
+                c.Read(r)
+                return c
+            }
+            if (s == "hover") {
+                var h = new SymbolInfo()
+                h.Read(r)
+                return h
+            }
+            if (s == "signature") {
+                var g = new SignatureInfo()
+                g.Read(r)
+                return g
+            }
+            if (s == "definition") {
+                var f = new DefinitionInfo()
+                f.Read(r)
+                return f
+            }
+            if (s == "references") {
+                var x = new ReferenceList()
+                x.Read(r)
+                return x
+            }
+            if (s == "symbols") {
+                var o = new Outline()
+                o.Read(r)
+                return o
+            }
+            if (s == "ranges") {
+                var l = new LineRanges()
+                l.Read(r)
+                return l
+            }
+            if (s == "checkProject") {
+                var k = new ProjectCheck()
+                k.Read(r)
+                return k
+            }
+            if (s == "prelude") {
+                var t = new PreludeText()
+                t.Read(r)
+                return t
+            }
+            if (s == "tests") {
+                var u = new TestList()
+                u.Read(r)
+                return u
+            }
+            if (s == "generate") {
+                var gen = new GenerateResult()
+                gen.Read(r)
+                return gen
+            }
+            return new ServeAnswer()
+        }
+
+        // ================================================================== documents and projects ==================================================================
+
+        /// Opens a document (or replaces its text): `kind` "fxml" for markup (completion only), `project` the key of its project, `base` the folder of its
+        /// #include lines, `includes` what the symbol index knows besides it (List<ServeFile>; undefined: the files of its project). Version 1, or one
+        /// more than before. The version.
+        int Open(string path, string text, string kind = undefined, string project = undefined, string baseFolder = undefined, any includes = undefined) {
+            var version = 1
+            if (this.documents.ContainsKey(path)) { version = this.documents[path].Version + 1 }
+            var doc = new ServeDocument()
+            doc.Path = path
+            doc.Version = version
+            doc.Text = text
+            doc.Kind = kind
+            doc.Project = project
+            doc.Base = baseFolder
+            doc.Includes = ServeClient.FilesJson(includes)
+            this.documents[path] = take doc
+            this.SendOpen(this.documents[path])
+            return version
+        }
+
+        private undefined SendOpen(ServeDocument doc) {
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(doc.Path).Name("version").Int(doc.Version).Name("text").String(doc.Text)
+            if (doc.Kind != undefined) { w.Name("kind").String(doc.Kind) }
+            if (doc.Project != undefined) { w.Name("project").String(doc.Project) }
+            if (doc.Base != undefined) { w.Name("base").String(doc.Base) }
+            if (doc.Includes != undefined) { w.Name("includes").Raw(doc.Includes) }
+            w.EndObject()
+            this.Notify("open", w.ToString())
+        }
+
+        /// The new text of an open document: the client sends the one edit between the text it sent last and this one (the changed middle between
+        /// the common start and end). The new version (undefined when the document is not open).
+        int Change(string path, string text) {
+            if (!this.documents.ContainsKey(path)) { return undefined }
+            var doc = this.documents[path]
+            var old = doc.Text
+            if (old == text) { return doc.Version }
+            var a = old.Length
+            var b = text.Length
+            var start = 0
+            while (start < a && start < b && old[start] == text[start]) { start = start + 1 }
+            var endOld = a
+            var endNew = b
+            while (endOld > start && endNew > start && old[endOld - 1] == text[endNew - 1]) {
+                endOld = endOld - 1
+                endNew = endNew - 1
+            }
+            return this.SendEdit(doc, start, endOld - start, text.Substring(start, endNew - start), text)
+        }
+
+        /// An edit of an open document that the editor knows already: at `offset` (UTF-16 units) `removed` characters became `inserted`. The new version
+        /// (undefined when the document is not open or the edit does not fit the text the client has - then the whole text goes with Change).
+        int Edit(string path, int offset, int removed, string inserted) {
+            if (!this.documents.ContainsKey(path)) { return undefined }
+            var doc = this.documents[path]
+            if (offset < 0 || removed < 0 || offset + removed > doc.Text.Length) { return undefined }
+            var text = doc.Text.Substring(0, offset) + inserted + doc.Text.Substring(offset + removed)
+            return this.SendEdit(doc, offset, removed, inserted, text)
+        }
+
+        private int SendEdit(ServeDocument doc, int offset, int removed, string inserted, string text) {
+            doc.Version = doc.Version + 1
+            doc.Text = text
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(doc.Path).Name("version").Int(doc.Version)
+            w.Name("edits").BeginArray().BeginObject().Name("offset").Int(offset).Name("removed").Int(removed).Name("text").String(inserted).EndObject().EndArray()
+            w.EndObject()
+            this.Notify("change", w.ToString())
+            return doc.Version
+        }
+
+        /// Gives an open document another project (its key) or other includes - sent at once as `change` with the whole text. The new version.
+        int SetContext(string path, string project, any includes = undefined) {
+            if (!this.documents.ContainsKey(path)) { return undefined }
+            var doc = this.documents[path]
+            doc.Project = project
+            doc.Includes = ServeClient.FilesJson(includes)
+            doc.Version = doc.Version + 1
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(path).Name("version").Int(doc.Version).Name("text").String(doc.Text)
+            if (project != undefined) { w.Name("project").String(project) }
+            if (doc.Includes != undefined) { w.Name("includes").Raw(doc.Includes) }
+            w.EndObject()
+            this.Notify("change", w.ToString())
+            return doc.Version
+        }
+
+        /// Closes a document.
+        undefined Close(string path) {
+            if (!this.documents.ContainsKey(path)) { return }
+            this.documents.Remove(path)
+            this.Notify("close", "{\"path\":" + JsonWriter.Quote(path) + "}")
+        }
+
+        /// Whether a document is open.
+        bool IsOpen(string path) { return this.documents.ContainsKey(path) }
+        /// The version of an open document (undefined: not open).
+        int VersionOf(string path) {
+            if (!this.documents.ContainsKey(path)) { return undefined }
+            return this.documents[path].Version
+        }
+        /// The text of an open document as the server has it.
+        string TextOf(string path) {
+            if (!this.documents.ContainsKey(path)) { return undefined }
+            return this.documents[path].Text
+        }
+        /// The paths of the open documents.
+        List<string> OpenDocuments() {
+            var list = new List<string>()
+            foreach (pair in this.documents) { list.Add(pair.Key) }
+            return list
+        }
+
+        /// The context of the analyses of a project's documents (`project`): `params` is the whole JSON object of the message ({"key","files",
+        /// "libraries",...}; PlanProject.ServeParams makes it from a plan). Kept and sent again after a restart.
+        undefined Project(string key, string params) {
+            this.projects[key] = params
+            this.Notify("project", params)
+        }
+
+        /// Forgets a project.
+        undefined DropProject(string key) {
+            if (!this.projects.ContainsKey(key)) { return }
+            this.projects.Remove(key)
+            this.Notify("dropProject", "{\"key\":" + JsonWriter.Quote(key) + "}")
+        }
+
+        /// The installed packages changed: the server forgets its indexes of preludes and imports and checks the open documents again.
+        undefined Invalidate() { this.Notify("invalidate", undefined) }
+
+        /// The JSON of a list of ServeFile (undefined for undefined).
+        static string FilesJson(any files) {
+            if (files == undefined) { return undefined }
+            var w = new JsonWriter()
+            w.BeginArray()
+            foreach (f in files) {
+                w.BeginObject().Name("path").String(f.Path)
+                if (f.Text != undefined) { w.Name("text").String(f.Text) }
+                w.EndObject()
+            }
+            w.EndArray()
+            return w.ToString()
+        }
+
+        // ================================================================== requests ==================================================================
+
+        private static string At(string path, int offset) {
+            return "{\"path\":" + JsonWriter.Quote(path) + ",\"offset\":" + offset + "}"
+        }
+        private static string PathOnly(string path) { return "{\"path\":" + JsonWriter.Quote(path) + "}" }
+
+        /// The analysis of a document right now (`diagnose`, no debounce): lambda<DocumentDiagnostics>.
+        int Diagnose(string path, any done = undefined) { return this.SendShaped("diagnose", ServeClient.PathOnly(path), "diagnose", done, path) }
+
+        /// The check of a whole project (`checkProject`, on the server's own thread: other requests are answered while it runs): a .fireproj or .firesln
+        /// (with `name` a project of the solution). lambda<ProjectCheck>. Cancel(id) stops it at its next safe point.
+        int CheckProject(string projectFile, any done = undefined, string name = undefined) {
+            var w = new JsonWriter()
+            w.BeginObject().Name("project").String(projectFile)
+            if (name != undefined) { w.Name("name").String(name) }
+            w.EndObject()
+            return this.SendShaped("checkProject", w.ToString(), "checkProject", done, undefined)
+        }
+
+        /// The check of a project sent with Project (its key): lambda<ProjectCheck>.
+        int CheckProjectKey(string key, any done = undefined) {
+            return this.SendShaped("checkProject", "{\"key\":" + JsonWriter.Quote(key) + "}", "checkProject", done, undefined)
+        }
+
+        /// The completion at `offset`: lambda<CompletionList>, the best first.
+        int Completion(string path, int offset, any done = undefined) { return this.SendShaped("completion", ServeClient.At(path, offset), "completion", done, path) }
+
+        /// The completion of a markup document (opened with kind "fxml"): lambda<CompletionList>.
+        int MarkupCompletion(string path, int offset, any done = undefined) { return this.SendShaped("markupCompletion", ServeClient.At(path, offset), "completion", done, path) }
+
+        /// The symbol under `offset`: lambda<SymbolInfo> (Found false: none).
+        int Hover(string path, int offset, any done = undefined) { return this.SendShaped("hover", ServeClient.At(path, offset), "hover", done, path) }
+
+        /// The call around `offset`: lambda<SignatureInfo>.
+        int Signature(string path, int offset, any done = undefined) { return this.SendShaped("signature", ServeClient.At(path, offset), "signature", done, path) }
+
+        /// The declaration of the name under `offset`: lambda<DefinitionInfo>.
+        int Definition(string path, int offset, any done = undefined) { return this.SendShaped("definition", ServeClient.At(path, offset), "definition", done, path) }
+
+        /// Every place of the name under `offset` in the document: lambda<ReferenceList>.
+        int References(string path, int offset, any done = undefined) { return this.SendShaped("references", ServeClient.At(path, offset), "references", done, path) }
+
+        /// The outline of a document: lambda<Outline>.
+        int Symbols(string path, any done = undefined) { return this.SendShaped("symbols", ServeClient.PathOnly(path), "symbols", done, path) }
+
+        /// The folds of a document: lambda<LineRanges> (Kind block, comment, region).
+        int Folding(string path, any done = undefined) { return this.SendShaped("folding", ServeClient.PathOnly(path), "ranges", done, path) }
+
+        /// The lines #if leaves out: lambda<LineRanges>. `target` a native target (its symbols), `defines` those of the project (List<string>).
+        int Inactive(string path, any done = undefined, string target = undefined, any defines = undefined) {
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(path)
+            if (target != undefined) { w.Name("target").String(target) }
+            if (defines != undefined) { w.Name("defines").Strings(defines) }
+            w.EndObject()
+            return this.SendShaped("inactive", w.ToString(), "ranges", done, path)
+        }
+
+        /// The text of a prelude ("standard" or an import): lambda<PreludeText>.
+        int PreludeSource(string name, any done = undefined) {
+            return this.SendShaped("preludeSource", "{\"name\":" + JsonWriter.Quote(name) + "}", "prelude", done, undefined)
+        }
+
+        /// The [Test] methods of a file (`text`: its text, undefined: the server reads it): lambda<TestList>.
+        int Tests(string path, any done = undefined, string text = undefined) {
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(path)
+            if (text != undefined) { w.Name("text").String(text) }
+            w.EndObject()
+            return this.SendShaped("tests", w.ToString(), "tests", done, path)
+        }
+
+        /// What the generator of a file makes of it (the preview): lambda<GenerateResult>.
+        int Generate(string path, any done = undefined, string text = undefined) {
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(path)
+            if (text != undefined) { w.Name("text").String(text) }
+            w.EndObject()
+            return this.SendShaped("generate", w.ToString(), "generate", done, path)
+        }
+
+        /// The answer of a typed request sent without a handler, waited for (pumping, at most `timeoutMs`) - a test or a synchronous caller:
+        /// `var c = serve.Answer(serve.Completion(path, 12))`. A DocumentDiagnostics, CompletionList, ... (or a ServeAnswer with Ok false); the caller owns it.
+        any Answer(int id, int timeoutMs = 10000) { return this.WaitAnswer(id, timeoutMs) }
+    }
+}

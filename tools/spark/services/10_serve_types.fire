@@ -1,0 +1,436 @@
+#import "json"
+
+// The answers of forge serve as classes (docs/spec/FORGE_SERVE.md): what ServeClient hands to the handlers. Each answer derives from ServeAnswer, which
+// says whether the request worked (Ok) or why not (ErrorCode: parse, method, params, document, cancelled, internal - and "ended" when the server ended
+// before it answered, "timeout" for a request that waited too long).
+namespace Spark.Services {
+    /// <summary>What every answer of the server has: the request (Id, Method), whether it worked, and the error of the server otherwise.</summary>
+    class ServeAnswer {
+        /// The id of the request.
+        int Id = 0
+        /// The method of the request ("completion", ...).
+        string Method = ""
+        /// false: the server answered with an error, the request was cancelled, or the server ended first.
+        bool Ok = true
+        /// The code of the error: parse, method, params, document, cancelled, internal (the server); ended, timeout (the client).
+        string ErrorCode = ""
+        /// The message of the error.
+        string ErrorMessage = ""
+
+        construct() { }
+
+        /// Whether the request was cancelled (by Cancel, or because a newer one replaced it).
+        bool Cancelled { get { return this.ErrorCode == "cancelled" } }
+
+        /// Fills in the error of a reply (a JsonObject {"code","message"}) or of the client.
+        undefined Fail(string code, string message) {
+            this.Ok = false
+            this.ErrorCode = code
+            this.ErrorMessage = message
+        }
+    }
+
+    /// <summary>The raw reply of a request (ServeClient.Send without a typed method): `Result` is what Json.Parse made of "result" (a JsonObject, an
+    /// array, a number, a string, undefined for null). The reply owns the parsed message.</summary>
+    class ServeReply : ServeAnswer {
+        any message
+        construct() { }
+        /// The result of the server (undefined for null or after an error).
+        any Result { get { return J.Get(this.message, "result") } }
+    }
+
+    /// <summary>One diagnostic (an error or a warning): its line (from 1), column (0: unknown), severity ("error", "warning"), code, message, and the
+    /// file it is in (undefined: the document itself; a library, an included file, the input of a generator otherwise).</summary>
+    class Diagnostic {
+        int Line = 0
+        int Column = 0
+        string Severity = "error"
+        string Code = ""
+        string Message = ""
+        string File = undefined
+        /// The project the diagnostic belongs to (a report of forge build; undefined from serve).
+        string Project = undefined
+
+        construct(int line = 0, string message = "", string severity = "error", string code = "", string file = undefined, int column = 0) {
+            this.Line = line
+            this.Message = message
+            this.Severity = severity
+            this.Code = code
+            this.File = file
+            this.Column = column
+        }
+
+        bool IsError { get { return this.Severity == "error" } }
+
+        /// A diagnostic of an item of the protocol (also the `diagnostic` of a report of forge).
+        static Diagnostic Of(any o) {
+            var d = new Diagnostic(J.Int(o, "line"), J.Str(o, "message", ""), J.Str(o, "severity", "error"), J.Str(o, "code", ""), J.Str(o, "file"), J.Int(o, "column"))
+            d.Project = J.Str(o, "project")
+            return d
+        }
+
+        /// The diagnostics of an array of items.
+        static List<Diagnostic> ListOf(any items) {
+            var list = new List<Diagnostic>(Owns.Values)
+            if (!J.IsArray(items)) { return list }
+            foreach (o in items) { list.Add(Diagnostic.Of(o)) }
+            return list
+        }
+
+        /// "file:line:column: severity code: message" (the file left out when there is none).
+        string ToString() {
+            var where = ""
+            if (this.File != undefined) { where = this.File + ":" }
+            return where + this.Line + ":" + this.Column + ": " + this.Severity + " " + this.Code + ": " + this.Message
+        }
+    }
+
+    /// <summary>The diagnostics of a document: pushed by the server (`diagnostics`, after the debounce of the server) or the answer of `diagnose`.
+    /// `Version` is the version of the text they belong to; `Stale`: a newer version was asked for while they were computed.</summary>
+    class DocumentDiagnostics : ServeAnswer {
+        string Path = ""
+        int Version = 0
+        bool Stale = false
+        /// How long the analysis took (0: remembered).
+        int Ms = 0
+        List<Diagnostic> Items
+
+        construct() { this.Items = new List<Diagnostic>(Owns.Values) }
+
+        static DocumentDiagnostics Of(any p, string path = undefined) {
+            var d = new DocumentDiagnostics()
+            d.Path = J.Str(p, "path", path)
+            d.Version = J.Int(p, "version")
+            d.Stale = J.Bool(p, "stale")
+            d.Ms = J.Int(p, "ms")
+            d.Items = Diagnostic.ListOf(J.Get(p, "items"))
+            return d
+        }
+
+        int Errors {
+            get {
+                var n = 0
+                foreach (d in this.Items) { if (d.IsError) { n = n + 1 } }
+                return n
+            }
+        }
+    }
+
+    /// <summary>A suggestion of the completion: the text to insert, its kind (keyword, typeKeyword, class, enum, enumMember, namespace, field, method,
+    /// property, variable, parameter; for markup: element, attribute, value, extension), the score, the detail and the raw `///` text (Doc).</summary>
+    class CompletionItem {
+        string Text = ""
+        string Kind = ""
+        float Score = 0.0
+        string Detail = undefined
+        string Doc = undefined
+        /// Markup: how far the caret goes back after the insertion; the text to show (undefined: Text).
+        int CaretBack = 0
+        string Display = undefined
+        construct() { }
+    }
+
+    /// <summary>The answer of `completion` and `markupCompletion`: where the word at the caret starts (the items replace from there) and the items, the best first.</summary>
+    class CompletionList : ServeAnswer {
+        int ReplaceStart = 0
+        List<CompletionItem> Items
+        construct() { this.Items = new List<CompletionItem>(Owns.Values) }
+
+        undefined Read(any r) {
+            this.ReplaceStart = J.Int(r, "replaceStart")
+            foreach (o in J.Arr(r, "items")) {
+                var item = new CompletionItem()
+                item.Text = J.Str(o, "text", "")
+                item.Kind = J.Str(o, "kind", "")
+                item.Score = J.Float(o, "score")
+                item.Detail = J.Str(o, "detail")
+                item.Doc = J.Str(o, "doc")
+                item.CaretBack = J.Int(o, "caretBack")
+                item.Display = J.Str(o, "display")
+                this.Items.Add(item)
+            }
+        }
+    }
+
+    /// <summary>The symbol under a place (`hover`) - also the symbol of a signature. Found false: nothing there (the server said null). `Path` is the
+    /// file of the declaration, `Prelude` the prelude it is in instead ("standard" or an import; its text through ServeClient.PreludeSource).</summary>
+    class SymbolInfo : ServeAnswer {
+        bool Found = false
+        string Header = ""
+        string Kind = ""
+        /// The raw text of the `///` lines above the declaration (undefined: none).
+        string Doc = undefined
+        string Path = undefined
+        string Prelude = undefined
+        int Line = 0
+        construct() { }
+
+        undefined Read(any r) {
+            if (!J.IsObject(r)) { return }
+            this.Found = true
+            this.Header = J.Str(r, "header", "")
+            this.Kind = J.Str(r, "kind", "")
+            this.Doc = J.Str(r, "doc")
+            this.Path = J.Str(r, "path")
+            this.Prelude = J.Str(r, "prelude")
+            this.Line = J.Int(r, "line")
+        }
+    }
+
+    /// <summary>The call around a place (`signature`): the offset of its "(", the index of the active parameter, the symbol of the overload and the names of
+    /// its parameters. Found false: the place is in no call.</summary>
+    class SignatureInfo : ServeAnswer {
+        bool Found = false
+        int Paren = 0
+        int Active = 0
+        SymbolInfo Symbol
+        List<string> Parameters
+        construct() {
+            this.Symbol = new SymbolInfo()
+            this.Parameters = new List<string>()
+        }
+
+        undefined Read(any r) {
+            if (!J.IsObject(r)) { return }
+            this.Found = true
+            this.Paren = J.Int(r, "paren")
+            this.Active = J.Int(r, "active")
+            this.Symbol.Read(J.Get(r, "symbol"))
+            this.Parameters = J.Strings(r, "parameters")
+        }
+    }
+
+    /// <summary>Where a declaration is (`definition`): a file and a line, or a prelude. Found false: none.</summary>
+    class DefinitionInfo : ServeAnswer {
+        bool Found = false
+        string Path = undefined
+        string Prelude = undefined
+        int Line = 0
+        construct() { }
+
+        undefined Read(any r) {
+            if (!J.IsObject(r)) { return }
+            this.Found = true
+            this.Path = J.Str(r, "path")
+            this.Prelude = J.Str(r, "prelude")
+            this.Line = J.Int(r, "line")
+        }
+    }
+
+    /// <summary>One place of a name (`references`).</summary>
+    class Reference {
+        string Path = ""
+        int Offset = 0
+        int Line = 0
+        int Column = 0
+        int Length = 0
+        construct() { }
+    }
+
+    /// <summary>The answer of `references`: every place of the name under the offset that means the same declaration.</summary>
+    class ReferenceList : ServeAnswer {
+        List<Reference> Items
+        construct() { this.Items = new List<Reference>(Owns.Values) }
+
+        undefined Read(any r) {
+            if (!J.IsArray(r)) { return }
+            foreach (o in r) {
+                var x = new Reference()
+                x.Path = J.Str(o, "path", "")
+                x.Offset = J.Int(o, "offset")
+                x.Line = J.Int(o, "line")
+                x.Column = J.Int(o, "column")
+                x.Length = J.Int(o, "length")
+                this.Items.Add(x)
+            }
+        }
+    }
+
+    /// <summary>One entry of the outline (`symbols`): a namespace, a class with its members, an enum.</summary>
+    class OutlineSymbol {
+        string Name = ""
+        string Kind = ""
+        int Line = 0
+        string Detail = undefined
+        List<OutlineSymbol> Children
+        construct() { this.Children = new List<OutlineSymbol>(Owns.Values) }
+
+        static OutlineSymbol Of(any o) {
+            var s = new OutlineSymbol()
+            s.Name = J.Str(o, "name", "")
+            s.Kind = J.Str(o, "kind", "")
+            s.Line = J.Int(o, "line")
+            s.Detail = J.Str(o, "detail")
+            foreach (c in J.Arr(o, "children")) { s.Children.Add(OutlineSymbol.Of(c)) }
+            return s
+        }
+    }
+
+    /// <summary>The answer of `symbols`: the outline of the document.</summary>
+    class Outline : ServeAnswer {
+        List<OutlineSymbol> Items
+        construct() { this.Items = new List<OutlineSymbol>(Owns.Values) }
+        undefined Read(any r) {
+            if (!J.IsArray(r)) { return }
+            foreach (o in r) { this.Items.Add(OutlineSymbol.Of(o)) }
+        }
+    }
+
+    /// <summary>A range of lines (from 1, both included): a fold (Kind "block", "comment", "region") or lines that #if leaves out (Kind "").</summary>
+    class LineRange {
+        int Start = 0
+        int End = 0
+        string Kind = ""
+        construct(int start = 0, int end = 0, string kind = "") {
+            this.Start = start
+            this.End = end
+            this.Kind = kind
+        }
+    }
+
+    /// <summary>The answer of `folding` and `inactive`: ranges of lines.</summary>
+    class LineRanges : ServeAnswer {
+        List<LineRange> Items
+        construct() { this.Items = new List<LineRange>(Owns.Values) }
+        undefined Read(any r) {
+            if (!J.IsArray(r)) { return }
+            foreach (o in r) { this.Items.Add(new LineRange(J.Int(o, "start"), J.Int(o, "end"), J.Str(o, "kind", ""))) }
+        }
+    }
+
+    /// <summary>The diagnostics of one file of a project check.</summary>
+    class FileDiagnostics {
+        string Path = ""
+        /// The version of the document when the file was open at the request (undefined: the file on disk).
+        int Version = undefined
+        List<Diagnostic> Items
+        construct() { this.Items = new List<Diagnostic>(Owns.Values) }
+    }
+
+    /// <summary>The answer of `checkProject`: the project's name, the errors of its plan, the diagnostics of each file, the time.</summary>
+    class ProjectCheck : ServeAnswer {
+        string Project = undefined
+        List<string> Errors
+        List<FileDiagnostics> Files
+        int Ms = 0
+        construct() {
+            this.Errors = new List<string>()
+            this.Files = new List<FileDiagnostics>(Owns.Values)
+        }
+
+        undefined Read(any r) {
+            this.Project = J.Str(r, "project")
+            this.Errors = J.Strings(r, "errors")
+            this.Ms = J.Int(r, "ms")
+            foreach (o in J.Arr(r, "files")) {
+                var f = new FileDiagnostics()
+                f.Path = J.Str(o, "path", "")
+                if (J.Get(o, "version") != undefined) { f.Version = J.Int(o, "version") }
+                f.Items = Diagnostic.ListOf(J.Get(o, "items"))
+                this.Files.Add(f)
+            }
+        }
+
+        /// Every diagnostic with its file (the file it was found in when the item names none); the errors of the plan as errors of `projectFile`.
+        List<Diagnostic> All(string projectFile = undefined) {
+            var list = new List<Diagnostic>(Owns.Values)
+            foreach (e in this.Errors) { list.Add(new Diagnostic(0, e, "error", "PLAN", projectFile)) }
+            foreach (f in this.Files) {
+                foreach (d in f.Items) {
+                    var c = new Diagnostic(d.Line, d.Message, d.Severity, d.Code, d.File, d.Column)
+                    if (c.File == undefined) { c.File = f.Path }
+                    list.Add(c)
+                }
+            }
+            return list
+        }
+
+        /// The number of errors (of the plan and the files).
+        int ErrorCount {
+            get {
+                var n = this.Errors.Count
+                foreach (f in this.Files) { foreach (d in f.Items) { if (d.IsError) { n = n + 1 } } }
+                return n
+            }
+        }
+    }
+
+    /// <summary>The text of a prelude (`preludeSource`): its title and text - what the editor opens for a definition in a prelude.</summary>
+    class PreludeText : ServeAnswer {
+        string Title = ""
+        string Text = ""
+        construct() { }
+        undefined Read(any r) {
+            this.Title = J.Str(r, "title", "")
+            this.Text = J.Str(r, "text", "")
+        }
+    }
+
+    /// <summary>One test of a file (`tests`).</summary>
+    class TestInfo {
+        string Class = ""
+        string Method = ""
+        string Title = ""
+        string Description = ""
+        int Line = 0
+        construct() { }
+    }
+
+    /// <summary>The answer of `tests`: the [Test] methods of a file, and what could not be read.</summary>
+    class TestList : ServeAnswer {
+        List<TestInfo> Tests
+        List<string> Problems
+        construct() {
+            this.Tests = new List<TestInfo>(Owns.Values)
+            this.Problems = new List<string>()
+        }
+        undefined Read(any r) {
+            foreach (o in J.Arr(r, "tests")) {
+                var t = new TestInfo()
+                t.Class = J.Str(o, "class", "")
+                t.Method = J.Str(o, "method", "")
+                t.Title = J.Str(o, "title", "")
+                t.Description = J.Str(o, "description", "")
+                t.Line = J.Int(o, "line")
+                this.Tests.Add(t)
+            }
+            this.Problems = J.Strings(r, "problems")
+        }
+    }
+
+    /// <summary>The answer of `generate` (the preview of a generator): what it made of the file - a text (or Base64 for a binary output), its diagnostics, its log.</summary>
+    class GenerateResult : ServeAnswer {
+        string Path = ""
+        string Generator = ""
+        string Output = ""
+        /// Whether the generator succeeded (Ok of ServeAnswer is the request).
+        bool Generated = false
+        bool Cached = false
+        string Text = undefined
+        string Base64 = undefined
+        string Log = ""
+        List<Diagnostic> Items
+        construct() { this.Items = new List<Diagnostic>(Owns.Values) }
+        undefined Read(any r) {
+            this.Path = J.Str(r, "path", "")
+            this.Generator = J.Str(r, "generator", "")
+            this.Output = J.Str(r, "output", "")
+            this.Generated = J.Bool(r, "ok")
+            this.Cached = J.Bool(r, "cached")
+            this.Text = J.Str(r, "text")
+            this.Base64 = J.Str(r, "base64")
+            this.Log = J.Str(r, "log", "")
+            this.Items = Diagnostic.ListOf(J.Get(r, "items"))
+        }
+    }
+
+    /// <summary>A file of a project as the server gets it: its path and text (undefined: the server reads the file).</summary>
+    class ServeFile {
+        string Path = ""
+        string Text = undefined
+        construct(string path, string text = undefined) {
+            this.Path = path
+            this.Text = text
+        }
+    }
+}

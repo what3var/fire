@@ -1,0 +1,179 @@
+// ServeClient against the real `forge serve` (the forge next to the VM, or FIRE_FORGE).
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class Got {
+    any value = undefined
+    int count = 0
+    List<string> log
+    construct() { this.log = new List<string>() }
+}
+
+class ServeTests {
+    static string Text() { return "class A {\n  /// adds\n  int Add(int x, int y) { return x }\n  int n\n}\nvar a = new A()\na.Add(1, \n#if NOPE\nprint(1)\n#endif\n" }
+
+    static Spark.Services.ServeClient Started() {
+        var s = new Spark.Services.ServeClient()
+        s.Debounce = 20
+        Testing.Assert.IsTrue(s.StartAndWait(20000), "start: " + s.LastError)
+        return s
+    }
+
+    [Test "initialize: the server and its capabilities"]
+    undefined Initialize() {
+        var s = ServeTests.Started()
+        Testing.Assert.AreEqual("forge-c", s.ServerName)
+        Testing.Assert.IsTrue(s.Has("completion"))
+        Testing.Assert.IsTrue(s.Has("checkProject"))
+        Testing.Assert.IsTrue(s.Has("inactive"))
+        Testing.Assert.IsFalse(s.Has("teleport"))
+        s.Shutdown()
+        Testing.Assert.IsFalse(s.IsRunning)
+    }
+
+    [Test "completion, hover, signature, definition, references, outline, folding, inactive"]
+    undefined Requests() {
+        var s = ServeTests.Started()
+        var path = "/p/a.fire"
+        Testing.Assert.AreEqual(1, s.Open(path, ServeTests.Text()))
+        // a.Add(1, |  -> the offset after "a.Add(1, "
+        var call = ServeTests.Text().IndexOf("a.Add(1, ") + 9
+        Spark.Services.SignatureInfo sig = s.Answer(s.Signature(path, call))
+        Testing.Assert.IsTrue(sig.Ok, sig.ErrorMessage)
+        Testing.Assert.IsTrue(sig.Found)
+        Testing.Assert.AreEqual(1, sig.Active)
+        Testing.Assert.AreEqual("x,y", ",".Join(sig.Parameters))
+        Testing.Assert.AreEqual("adds", sig.Symbol.Doc)
+        Spark.Services.SymbolInfo hover = s.Answer(s.Hover(path, 6))
+        Testing.Assert.IsTrue(hover.Found)
+        Testing.Assert.AreEqual("class A", hover.Header)
+        Spark.Services.ReferenceList refs = s.Answer(s.References(path, 6))
+        Testing.Assert.AreEqual(2, refs.Items.Count)
+        Testing.Assert.AreEqual(1, refs.Items[0].Line)
+        Spark.Services.DefinitionInfo def = s.Answer(s.Definition(path, ServeTests.Text().IndexOf("new A") + 4))
+        Testing.Assert.IsTrue(def.Found)
+        Testing.Assert.AreEqual(1, def.Line)
+        Spark.Services.Outline outline = s.Answer(s.Symbols(path))
+        Testing.Assert.AreEqual(1, outline.Items.Count)
+        Testing.Assert.AreEqual("A", outline.Items[0].Name)
+        Testing.Assert.AreEqual(2, outline.Items[0].Children.Count)
+        Spark.Services.LineRanges folds = s.Answer(s.Folding(path))
+        Testing.Assert.AreEqual(2, folds.Items.Count)
+        Testing.Assert.AreEqual("block", folds.Items[0].Kind)
+        Spark.Services.LineRanges inactive = s.Answer(s.Inactive(path))
+        Testing.Assert.AreEqual(1, inactive.Items.Count)
+        Testing.Assert.AreEqual(9, inactive.Items[0].Start)
+        // an edit: "a." at the end, then the completion of the members
+        var text = ServeTests.Text() + "a."
+        Testing.Assert.AreEqual(2, s.Change(path, text))
+        Spark.Services.CompletionList c = s.Answer(s.Completion(path, text.Length))
+        Testing.Assert.IsTrue(c.Ok, c.ErrorMessage)
+        Testing.Assert.AreEqual(text.Length, c.ReplaceStart)
+        var names = new List<string>()
+        foreach (item in c.Items) { names.Add(item.Text) }
+        Testing.Assert.IsTrue(names.Contains("n"), ",".Join(names))
+        Testing.Assert.IsTrue(names.Contains("Add"), ",".Join(names))
+        // the edit API: insert "n" after the dot
+        Testing.Assert.AreEqual(3, s.Edit(path, text.Length, 0, "n"))
+        Testing.Assert.AreEqual(text + "n", s.TextOf(path))
+        Spark.Services.SymbolInfo hoverN = s.Answer(s.Hover(path, text.Length))
+        Testing.Assert.IsTrue(hoverN.Found, "the server has the edited text")
+        s.Shutdown()
+    }
+
+    [Test "diagnose and the pushed diagnostics, an error of the server"]
+    undefined Diagnostics() {
+        var s = ServeTests.Started()
+        var got = new Got()
+        s.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on got => {
+            count = count + 1
+            log.Add(d.Path + " v" + d.Version + " " + d.Items.Count)
+        }
+        var path = "/p/b.fire"
+        s.Open(path, "var x = 1\nvar y = q\n")
+        Spark.Services.DocumentDiagnostics d = s.Answer(s.Diagnose(path))
+        Testing.Assert.IsTrue(d.Ok)
+        Testing.Assert.AreEqual(1, d.Version)
+        Testing.Assert.AreEqual(1, d.Items.Count)
+        Testing.Assert.AreEqual(2, d.Items[0].Line)
+        Testing.Assert.AreEqual("E4022", d.Items[0].Code)
+        var end = Spark.Services.Clock.Ticks() + 10000
+        while (got.count == 0 && Spark.Services.Clock.Ticks() < end) { s.Pump(); Sleep(2) }
+        Testing.Assert.AreEqual("/p/b.fire v1 1", got.log[0])
+        // a document that is not open: the error of the server
+        Spark.Services.ServeAnswer bad = s.Answer(s.Hover("/p/none.fire", 0))
+        Testing.Assert.IsFalse(bad.Ok)
+        Testing.Assert.AreEqual("document", bad.ErrorCode)
+        // a raw request
+        var raw = s.Request("preludeSource", "{\"name\":\"standard\"}")
+        Testing.Assert.IsTrue(raw.Ok)
+        Testing.Assert.IsTrue(Spark.Services.J.Str(raw.Result, "text", "").Length > 1000)
+        var unknown = s.Request("nope", undefined)
+        Testing.Assert.AreEqual("method", unknown.ErrorCode)
+        s.Shutdown()
+    }
+
+    [Test "a handler gets its answer through Pump, in the order of the requests"]
+    undefined Handlers() {
+        var s = ServeTests.Started()
+        var got = new Got()
+        s.Open("/p/c.fire", "class C { int k }\nvar c = new C()\nc.")
+        s.Completion("/p/c.fire", 36, func (Spark.Services.CompletionList c) on got => { log.Add("completion " + c.Items.Count) })
+        s.Hover("/p/c.fire", 6, func (Spark.Services.SymbolInfo h) on got => { log.Add("hover " + h.Header) })
+        s.Symbols("/p/c.fire", func (Spark.Services.Outline o) on got => { log.Add("symbols " + o.Items.Count) })
+        Testing.Assert.AreEqual(3, s.PendingCount)
+        var end = Spark.Services.Clock.Ticks() + 10000
+        while (s.PendingCount > 0 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(1) } }
+        Testing.Assert.AreEqual("completion 1|hover class C|symbols 1", "|".Join(got.log))
+        s.Shutdown()
+    }
+
+    [Test "checkProject of a solution; the open documents count"]
+    undefined Check() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-check-" + Process.Which("sh").Length + "-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\"] }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\" }")
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        IO.File.WriteAllText(main, "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "other.fire"), "var z = w\n")
+        var s = ServeTests.Started()
+        Spark.Services.ProjectCheck r = s.Answer(s.CheckProject(IO.Path.Combine(dir, "S.firesln")), 60000)
+        Testing.Assert.IsTrue(r.Ok, r.ErrorMessage)
+        Testing.Assert.AreEqual("App", r.Project)
+        Testing.Assert.AreEqual(2, r.Files.Count)
+        Testing.Assert.AreEqual(1, r.ErrorCount)
+        // the open document with an error of its own
+        s.Open(main, "print(1)\nvar t = u\n")
+        Spark.Services.ProjectCheck r2 = s.Answer(s.CheckProject(IO.Path.Combine(dir, "S.firesln")), 60000)
+        Testing.Assert.AreEqual(2, r2.ErrorCount)
+        var all = r2.All(undefined)
+        Testing.Assert.AreEqual(2, all.Count)
+        Testing.Assert.IsNotUndefined(all[0].File)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a server that is killed is started again and gets the open documents"]
+    undefined Restart() {
+        if (Environment.Platform == "windows") { return }
+        var s = ServeTests.Started()
+        var got = new Got()
+        s.OnReady = func (int n) on got => { count = n }
+        s.OnEnded = func (int code, string why) on got => { log.Add("ended " + code) }
+        s.Open("/p/r.fire", "class R { int q }\nvar r = new R()\nr.")
+        Spark.Services.CompletionList first = s.Answer(s.Completion("/p/r.fire", 36))
+        Testing.Assert.AreEqual(1, first.Items.Count)
+        Process.Run("kill", ["-9", "" + s.ProcessId])
+        var end = Spark.Services.Clock.Ticks() + 20000
+        while (got.count < 2 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual(2, got.count, s.LastError)
+        Testing.Assert.AreEqual(2, s.Starts)
+        Testing.Assert.AreEqual("ended 137", got.log[0])
+        Spark.Services.CompletionList again = s.Answer(s.Completion("/p/r.fire", 36))
+        Testing.Assert.IsTrue(again.Ok, again.ErrorMessage)
+        Testing.Assert.AreEqual("q", again.Items[0].Text)
+        s.Shutdown()
+    }
+}
