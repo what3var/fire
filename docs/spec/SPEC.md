@@ -293,7 +293,17 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   takes `arg` along. A returned **lambda** takes along what it captured from them (`return () => list.Count`). A value that belongs to someone else (an object that stays, the caller, the global scope) is not touched -
   and is not unclaimed at the caller.
 - **Destroyed objects.** A destroyed object is **dead** when the destruction that destroyed it is over (the scope is left, `delete` returned): using it - a field, a method, a property - throws a catchable
-  `DestroyedException`, like an array (2.5). While the destruction is still running (the destructors of one scope), the objects of that scope can still be used, also those that were destroyed before - the destructor of a
+  `DestroyedException`, like an array (2.5). A **declaration with a type** is a type check like `is of` (6), so storing a dead object into one throws the same `DestroyedException`: a variable, a parameter
+  (also of a property setter), a field (`obj.f = x`), a return value, an element of a typed array (`Dog ds[]`, also an array typed by a type argument, `new T[n]` of a `List<Dog>`) and a parameter
+  or variable of a type parameter whose type argument is a class, an interface or a record (`List<Dog>.Add(x)`). Also where the static type proves the class (`Dog d = otherDog`: a check of the generation
+  only). `undefined` stays allowed where the declaration allows it; `var`, `any`, an untyped declaration and a type parameter whose type argument is not known (or `any`) take the reference as it is - only its
+  use throws. A **field or a return value of a type parameter** (`T value`, `T Get()`) passes a dead object on: that is what a generic container keeps and hands out. `== undefined` of a dead object is `false`
+  (the reference is still there; `==` compares references), `is of class` is `true`.
+- **Dead objects in the containers of the prelude.** An element of a `List`, a key or value of a `Dictionary`, an element of a `HashSet` that dies after it went in stays in. Lookups pass over it without
+  throwing: a dead key or value equals only itself (`Equals` of an `IEquatable` is not called for it, nor with it as the argument) and a dead object looked up is found by its reference
+  (`set.Remove(dead)`; its `GetHashCode` is not known any more, so the table is searched). Enumerating (`foreach`, `Keys`, `Values`, the `KeyValuePair`s), `list[i]`, `dict[key]`, `RemoveAt`, `Insert`
+  and growing the table move and give it **as it is** (the moves go through `__array_copy`, which does not check); using it then throws, and so does storing it into a typed declaration
+  (`Dog d = list[0]`, `foreach (p in dict) { Dog k = p.Key }`). In `#performance` nothing is checked (2.5). While the destruction is still running (the destructors of one scope), the objects of that scope can still be used, also those that were destroyed before - the destructor of a
   writer can flush a stream that was destroyed before it. The same holds for the arrays and buffers destroyed in it (those of the scope and those of its objects, e.g. the elements of a `List`):
   they die when the destruction is over, so a destructor at the end of the program can still read a static `List`. What reaches the scope while it is destroyed (an exception a destructor throws and
   catches - it belongs to the global scope -, an object a destructor stores in a global variable at the end of the program) is released with it, without its destructor. A reference does not keep anything alive: what a function wants to hand out has to be returned, taken (`Take...`) or stored in an owner that lives on.
@@ -313,7 +323,8 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   an element, a pointer and a compound assignment are parse errors (`E3165`, `E3166`). Bytecode: `GetField`/`GetStaticField` of the old value, the
   assignment, the field again, `ReplaceOld mode` (0: [old, holder, now], 1: [old, now] for a static field).
 - **Using a destroyed array or buffer is an error**: reading, writing, `Length` and `foreach` throw a catchable `DestroyedException` in the execution modes Debug and Release. In `#performance` mode
-  nothing is checked (the behaviour is undefined; natively that is a read of freed memory). A destroyed **object** is treated the same way (2.3): dead objects throw `DestroyedException` (a shallow copy, 2.4, may point to one).
+  nothing is checked (the behaviour is undefined; natively that is a read of freed memory). A destroyed **object** is treated the same way (2.3): dead objects throw `DestroyedException` (a shallow copy, 2.4, may point to one),
+  also when one is stored into a declaration with a type (2.3) - in `#performance` natively not (the generation is not kept), the VM checks there too (the behaviour is undefined either way).
 - **References from before a `fire handover`** (THREADING_DESIGN.md section 1) are dead the same way: the handed-over value and everything reachable from it
   belong to the thread, and every other reference to them that existed before - in the sender or anywhere else, in any thread - throws the
   `DestroyedException` "Access to an object that was handed over to a thread ('fire handover')." (`an array`, `a buffer`; "Access to a destroyed object."
@@ -612,6 +623,7 @@ float:m Width() { ... }         // returns meters (a value in cm is converted)
 - `on obj` binds an object as the `this` context, at definition (`func (X) on obj => { ... }`). `a on obj2` rebinds an existing lambda value: a NEW lambda with the same body, captures and default values and `obj2` as `this` (`a` stays as it is; a value that is not a lambda is an `ArgumentException`).
 - `obj.name(args)`: when no class declares a method `name` but a field or property `name` that can hold a lambda (`lambda`, `any` or untyped), the lambda in it is called (also `name(args)` inside the class; likewise `Class.name(args)` for a static field or property of the class that holds a lambda, `I18n.Loader(domain, culture)`).
 - Member variables of the bound `this` object are visible unqualified in the lambda body: for a lambda with `on target` (`func (x) on win => { n = n + x; Hello() }`) unknown names are members of the target - reading, writing, `++` and method calls act as if `this.` were in front (the class is only known at run time, an unknown name there is a run-time error). Local variables, parameters and captures take precedence. A lambda without `on` knows no members (an unknown name is a compile error).
+- A lambda without `on` has no `this`: `this` (`E4082`), `base` (`E4083`) and a member of the class around used without `this.` - a field, a property, a method (`E4084`, "'n' is an instance member - a lambda without 'on' has no 'this' ...") - are resolver errors, in a method, a constructor, a field initializer and in a lambda nested in one with `on` (the nested lambda does not see the binding around it; it is bound with its own `func (...) on this`). The only later binding is `a on obj` (a new lambda): a lambda literal written directly before it (`(() => n++) on counter`) counts as bound and may use them; a lambda value rebound later must have been written with `on` (`func () on this => ...`) - so no lambda reaches a `this` at run time that it does not have. Static members, locals, parameters and captures are unaffected.
 - Ownership of the lambda value follows section 2.1 (field assignment → object owner, otherwise scope owner) – independent of the `on` binding.
 - For a type annotation that expects a lambda value (field, parameter, return type, `var`), the type name **`lambda`** is available, optionally with a signature: `[ReturnType] lambda[<ParamType1,...,ParamTypeN>]`. Deliberately **not** `func` (that introduces a lambda *expression*, `func (x) => ...`, and as a type name it would collide with that expression syntax). See 4.3 for details.
 
@@ -641,7 +653,7 @@ class T {
 - **Objects** are copied as a reference (the value is the reference): the lambda sees and modifies the same object. It stays owned by its original owner - if the lambda
   outlives it, the object is destroyed afterwards. A copy of its own is forced with `copy x`/`flat x` in a local variable beforehand.
 - **Global** variables are not copied, they stay alive (`g = 7` is visible in the lambda). This also applies to top-level variables.
-- `this` is not captured (use `on this` for that). `fire global { }` captures nothing - only `taking` applies there.
+- `this` is not captured (use `on this` for that; without `on` a use of `this` or of an instance member is a compile error, 4.2). `fire global { }` captures nothing - only `taking` applies there.
 - Names that are not a local of the enclosing code (class members, natives, classes) are not captured: they resolve as before.
 
 ### 4.3 Lambda types with a signature

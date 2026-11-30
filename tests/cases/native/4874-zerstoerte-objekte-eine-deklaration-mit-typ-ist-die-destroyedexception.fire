@@ -1,0 +1,58 @@
+interface INamed { string Name() }
+class Dog : INamed {
+    string name = "rex"
+    string Name() { return this.name }
+}
+class Hold {
+    Dog d
+    INamed n
+    static Dog keep
+    Dog Pet { get { return this.d } set { this.d = value } }
+    static Dog Pass(Dog x) { return x }
+    static Dog Back(Dog x) { Dog y = undefined; return x }
+    static INamed AsNamed(Dog x) { return x }
+    static Dog FromAny(any x) { return x }
+    static Dog Kept() { return Hold.keep }
+}
+class Box<T> {
+    T value
+    T Get() { return this.value }
+    undefined Set(T v) { this.value = v }
+    undefined Local(any x) { T t = x }
+}
+class Make {
+    static undefined Fill(List<Dog> l) { var d = new Dog(); l.Add(d); Hold.keep = d }
+}
+var dl = new List<Dog>()
+Make.Fill(dl)
+var h = new Hold()
+try { Dog d = dl[0]; print("proven local ok") } catch (DestroyedException e) { print("proven local: " + e.message) }
+try { Dog d = undefined; d = Hold.keep; print("proven assign ok") } catch (DestroyedException e) { print("proven assign: " + e.message) }
+try { h.d = Hold.keep; print("proven field ok") } catch (DestroyedException e) { print("proven field: " + e.message) }
+try { h.n = Hold.keep; print("proven iface field ok") } catch (DestroyedException e) { print("proven iface field: " + e.message) }
+try { h.Pet = Hold.keep; print("setter ok") } catch (DestroyedException e) { print("setter: " + e.message) }
+try { Hold.Pass(Hold.keep); print("proven param ok") } catch (DestroyedException e) { print("proven param: " + e.message) }
+try { INamed n = Hold.keep; print("iface local ok") } catch (DestroyedException e) { print("iface local: " + e.message) }
+try { Dog ds[] = new Dog[2]; ds[1] = Hold.keep; print("elem ok") } catch (DestroyedException e) { print("elem: " + e.message) }
+try { var x = Hold.keep; any y = x; print("untyped ok") } catch (DestroyedException e) { print("untyped: " + e.message) }
+try { Dog u = undefined; print("undefined ok") } catch (DestroyedException e) { print("undefined: " + e.message) }
+try { foreach (d in dl) { Dog t = d; print("typed in foreach ok") } } catch (DestroyedException e) { print("typed in foreach: " + e.message) }
+foreach (d in dl) { print("foreach ok") }
+try { print(dl[0] == Hold.keep) } catch (DestroyedException e) { print("eq: " + e.message) }
+try { Hold.FromAny(Hold.keep); print("return any ok") } catch (DestroyedException e) { print("return any: " + e.message) }
+try { Hold.Kept(); print("return ok") } catch (DestroyedException e) { print("return: " + e.message) }
+var b = new Box<Dog>()
+try { b.Set(Hold.keep); print("T param ok") } catch (DestroyedException e) { print("T param: " + e.message) }
+try { b.Local(Hold.keep); print("T local ok") } catch (DestroyedException e) { print("T local: " + e.message) }
+// a field and a return value of a type parameter keep and hand out what a container holds
+b.value = Hold.keep
+print("T field ok " + (b.Get() == Hold.keep))
+var anyBox = new Box<any>()
+anyBox.Set(Hold.keep)
+print("T any ok")
+try { dl.Add(Hold.keep) } catch (DestroyedException e) { print("List.Add: " + e.message) }
+var fresh = new Dog()
+Dog f = fresh
+h.d = f
+print("alive " + h.d.Name() + " " + Hold.Pass(f).Name() + " " + Hold.AsNamed(f).Name())
+//# name: zerstoerte Objekte: ein toter Verweis in eine Deklaration mit Typ (Variable, Feld, Setter, Parameter, Rueckgabe, Element, T eines Parameters) ist die DestroyedException, auch wenn der statische Typ die Klasse beweist; untypisiert, ein Feld und eine Rueckgabe von T gehen

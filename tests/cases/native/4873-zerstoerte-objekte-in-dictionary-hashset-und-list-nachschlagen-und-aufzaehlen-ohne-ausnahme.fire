@@ -1,0 +1,66 @@
+class Key : IEquatable {
+    string name
+    construct(string name) { this.name = name }
+    bool Equals(any other) { return other is of Key && other.name == this.name }
+    int GetHashCode() { return this.name.Length }
+}
+class Item {
+    string name
+    construct(string name) { this.name = name }
+}
+class Keep {
+    static Dictionary<Key, Item> byKey = new Dictionary<Key, Item>()
+    static Dictionary<string, Item> byName = new Dictionary<string, Item>()
+    static Dictionary<any, any> loose = new Dictionary<any, any>()
+    static HashSet<Key> keys = new HashSet<Key>()
+    static HashSet<any> anys = new HashSet<any>()
+    static List<Item> items = new List<Item>()
+    static Key live = new Key("live")
+}
+class Fill {
+    static undefined Gone() {
+        for (int i = 0; i < 3; i++) {
+            var k = new Key("k" + i)
+            var it = new Item("i" + i)
+            Keep.byKey[k] = it
+            Keep.byName["n" + i] = it
+            Keep.loose[k] = it
+            Keep.keys.Add(k)
+            Keep.anys.Add(it)
+            Keep.items.Add(it)
+        }
+        Keep.byKey[Keep.live] = new Item("kept")
+        Keep.keys.Add(Keep.live)
+    }
+}
+Fill.Gone()
+var probe = new Key("k1")
+print("byKey " + Keep.byKey.ContainsKey(probe) + " " + Keep.byKey.ContainsKey(Keep.live) + " " + Keep.byKey.Count)
+print("keys " + Keep.keys.Contains(probe) + " " + Keep.keys.Contains(Keep.live))
+print("value " + Keep.byName.ContainsValue(new Item("x")) + " " + Keep.byName.ContainsKey("n1"))
+int n = 0
+foreach (k in Keep.keys) { n++ }
+foreach (p in Keep.byKey) { n++ }
+foreach (p in Keep.byName) { n++ }
+foreach (x in Keep.anys) { n++ }
+foreach (x in Keep.items) { n++ }
+print("iterated " + n)
+try { foreach (p in Keep.byName) { print(p.Value.name) } } catch (DestroyedException e) { print("use: " + e.message) }
+print("keys list " + Keep.byKey.Keys.Count + " values " + Keep.byName.Values.Count)
+any first = Keep.items[0]
+print("anys remove " + Keep.anys.Remove(first) + " " + Keep.anys.Count)
+print("loose remove " + Keep.loose.Remove(Keep.loose.Keys[0]) + " " + Keep.loose.Count)
+Keep.items.RemoveAt(0)
+Keep.items.Insert(0, new Item("fresh"))
+Keep.items.Add(new Item("later"))
+print("items " + Keep.items.Count + " " + Keep.items[0].name + " " + Keep.items[3].name)
+// growing the tables past the dead entries
+for (int i = 0; i < 40; i++) { Keep.byName["m" + i] = Keep.items[0]; Keep.keys.Add(new Key("x" + i)) }
+Keep.byName.Remove("n0")
+for (int i = 0; i < 40; i++) { Keep.byName["z" + i] = Keep.items[0] }
+print("grown " + Keep.byName.Count + " " + Keep.keys.Count)
+try { Item it = Keep.byName["n1"]; print("typed ok") } catch (DestroyedException e) { print("typed: " + e.message) }
+var it2 = Keep.byName["n1"]
+print("untyped read ok")
+try { Keep.items.Add(it2) } catch (DestroyedException e) { print("add: " + e.message) }
+//# name: zerstoerte Objekte in Dictionary, HashSet und List: ContainsKey, Contains, ContainsValue, Remove, foreach, Keys/Values, RemoveAt/Insert und Wachsen werfen nicht wegen eines toten Elements; erst seine Benutzung oder eine Deklaration mit Typ

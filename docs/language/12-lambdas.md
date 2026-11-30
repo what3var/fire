@@ -118,7 +118,10 @@ Demo.Run()
 - A captured object is copied **deep**, with everything it owns: what the lambda gives back of it (`(x) => self.Get("a")`) belongs to the copy and
   dies with it - also when the copy is lent to the calls. A copy of an object that keeps a resource by its number (a mesh, a texture) frees that
   resource when it dies. To use the object itself, give it to the lambda as a parameter, use a global, or bind it with `on`.
-- `this` is not captured; bind it with `on` (below).
+- `this` is not captured; bind it with `on` (below). `this`, `base` or a member of the class around used without `this.` (a field, a property, a
+  method) in a lambda without `on` is a compile error (`E4082`, `E4083`, `E4084`) - also in a field initializer and in a lambda inside a lambda
+  with `on`: a nested lambda does not see the binding of the one around it, it needs its own `on`. A lambda written directly before `on`
+  (`(() => n++) on counter`) is bound there and may use them.
 
 ```fire
 var fs = new List<lambda>()

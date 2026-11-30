@@ -1,0 +1,30 @@
+// What a lambda without 'on' may use in a class: statics, locals, parameters, captures; with 'on this' (also in a field initializer and nested with its
+// own 'on'), and a lambda literal written directly before 'on' (bound there), also the members of 'this'
+class Counter {
+    int n = 0
+    static int made = 0
+    lambda inc = func () on this => { n++ }
+    construct() { Counter.made++ }
+    static int Twice(int x) { return x * 2 }
+    int lambda<int> Plain() { return (int x) => Counter.Twice(x) + Counter.made }
+    lambda Bound() { return func () on this => n + (func () on this => n * 10)() }
+    lambda Rebound() { return (() => n + 100) on this }
+    lambda Local() {
+        int n = 7   // (a local hides the field: no member)
+        return () => (taking n)
+    }
+    int lambda<int> Param() { return (int n) => n + 1 }
+}
+var c = new Counter()
+c.inc()
+c.inc()
+print(c.Plain()(4))
+print(c.Bound()())
+print(c.Rebound()())
+print(c.Local()())
+print(c.Param()(1))
+var other = new Counter()
+var moved = c.Bound() on other
+print(moved())
+//# modes: Release
+//# name: types: ein Lambda mit 'on this' (auch im Feld-Initialisierer, verschachtelt mit eigenem 'on'), eines direkt vor 'on' und ohne 'on' mit statischen Membern, Locals und Parametern
