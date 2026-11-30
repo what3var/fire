@@ -8,7 +8,7 @@
     "version": "1.0.0",
     "author": "fire",
     "license": "fire",
-    "description": "The standard library 'process' of fire: starting programs, pipes, exit codes (prelude and C sources)."
+    "description": "The standard library 'process' of fire: starting programs, pipes, exit codes, elevated processes (pkexec, sudo -A, osascript, runas) (prelude and C sources)."
   },
   "native": {
     "sources": [
@@ -95,6 +95,34 @@
         "returns": "bool",
         "arguments": 1,
         "c": "fire_proc_Close"
+      },
+      {
+        "name": "__ProcIsElevated",
+        "returns": "bool",
+        "arguments": 0,
+        "c": "fire_proc_IsElevated"
+      },
+      {
+        "name": "__ProcWhich",
+        "returns": "string",
+        "arguments": 2,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_proc_Which"
+      },
+      {
+        "name": "__ProcElevatedCommand",
+        "returns": "any[]",
+        "arguments": 6,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_proc_ElevatedCommand"
+      },
+      {
+        "name": "__ProcStartElevated",
+        "returns": "int",
+        "arguments": 6,
+        "c": "fire_proc_StartElevated"
       }
     ],
     "reset": "fire_proc_reset",

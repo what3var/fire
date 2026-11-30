@@ -175,6 +175,29 @@ namespace IO {
             return DateTime.FromUnixSeconds(t)
         }
 
+        // The time the file was created (UTC; local time): Windows its CreationTime, macOS and FreeBSD its birth time, Linux the birth time of statx where
+        // the file system keeps it (ext4, btrfs, xfs, tmpfs since 5.x) - else the last change of its status (ctime: also its rights, owner and links), else
+        // the last change of its content. IO.File.GetTimes(path).CreatedFrom says which.
+        static DateTime GetCreationTimeUtc(string path) { return IO.File.GetTimes(path).Created }
+        static DateTime GetCreationTime(string path) { return IO.File.GetCreationTimeUtc(path).ToLocal() }
+
+        // The times of the file as precise as the system keeps them (100 ns; whole seconds where it keeps no more), see IO.FileTimes.
+        static IO.FileTimes GetTimes(string path) {
+            var modified = __IOFileTimes(path, 1)
+            if (modified == undefined) { IO.IOErrors.Throw() }
+            var created = __IOFileTimes(path, 2)
+            var from = "creation"
+            if (created == undefined) {
+                created = __IOFileTimes(path, 3)
+                from = "change"
+            }
+            if (created == undefined) {
+                created = modified
+                from = "modification"
+            }
+            return new IO.FileTimes(modified, created, from)
+        }
+
         // A missing file is not an error.
         static undefined Delete(string path) {
             if (!__IOFileDelete(path)) { IO.IOErrors.Throw() }
@@ -261,6 +284,21 @@ namespace IO {
     }
 
     // Directories. The lists are full paths, sorted.
+    // The times of a file (IO.File.GetTimes), UTC: Modified the last change of its content, Created its creation - CreatedFrom: "creation" (the system
+    // keeps it: Windows, macOS, FreeBSD, Linux with statx on most file systems), "change" (the last change of its status, ctime: Linux without a
+    // birth time, other POSIX systems) or "modification" (only the time of the last change is known).
+    class FileTimes {
+        DateTime Modified
+        DateTime Created
+        string CreatedFrom
+        // (the times in ticks since 1970, 100 ns)
+        construct(defined int[64] modifiedUnix, defined int[64] createdUnix, string createdFrom) {
+            this.Modified = DateTime.FromTicks(TimeSpan.UnixEpoch + modifiedUnix, "utc")
+            this.Created = DateTime.FromTicks(TimeSpan.UnixEpoch + createdUnix, "utc")
+            this.CreatedFrom = createdFrom
+        }
+    }
+
     class Directory {
         static bool Exists(string path) {
             var r = __IODirExists(path)

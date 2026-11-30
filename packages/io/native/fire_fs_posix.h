@@ -79,6 +79,67 @@ static int fire_fs_fileTime(const char* path, int64_t* unixSeconds, FireFsStatus
     return 1;
 }
 
+/* The times of a file in 100 ns since 1970 (fire_fs_c.h): t[0] the last change of its content, t[1] its creation (the birth time: Linux statx, macOS and
+ * FreeBSD st_birthtime - known[1] 0 where the system does not keep it), t[2] the last change of its status (ctime: content, rights, owner, links).
+ * Nanoseconds on Linux, macOS and the BSDs, else whole seconds. */
+#define FIRE_FS_HAS_FILETIMES 1
+#if defined(__linux__) && !defined(__EMSCRIPTEN__) && !defined(ESP_PLATFORM)
+#include <sys/syscall.h>
+#if defined(SYS_statx)
+#define FIRE_FS_STATX 1
+extern long syscall(long, ...);   /* (declared by <unistd.h> only with _GNU_SOURCE/_DEFAULT_SOURCE) */
+typedef struct FireStatxTime { int64_t sec; uint32_t nsec; int32_t reserved; } FireStatxTime;
+typedef struct FireStatx {   /* struct statx of Linux 4.11 (the headers of an older C library do not have it): 256 bytes */
+    uint32_t mask, blksize;
+    uint64_t attributes;
+    uint32_t nlink, uid, gid;
+    uint16_t mode, spare0;
+    uint64_t ino, size, blocks, attributesMask;
+    FireStatxTime atime, btime, ctime, mtime;
+    uint64_t spare[16];
+} FireStatx;
+#endif
+#endif
+static int fire_fs_fileTimes(const char* path, int64_t t[3], int known[3], FireFsStatus* st) {
+    struct stat s;
+    known[0] = 1; known[1] = 0; known[2] = 1;
+    if (stat(path, &s) != 0) return fire_fs_fromErrno(st, errno, path, 0);
+#if defined(__linux__) && !defined(__EMSCRIPTEN__) && !defined(ESP_PLATFORM)
+    t[0] = (int64_t)s.st_mtim.tv_sec * 10000000 + s.st_mtim.tv_nsec / 100;
+    t[2] = (int64_t)s.st_ctim.tv_sec * 10000000 + s.st_ctim.tv_nsec / 100;
+#if defined(FIRE_FS_STATX)
+    {
+        FireStatx x;
+        memset(&x, 0, sizeof x);
+        /* AT_FDCWD (-100), no flags, STATX_BTIME (0x800): a file system that does not keep it leaves the bit out of the mask */
+        if (syscall(SYS_statx, -100, path, 0, 0x800, &x) == 0 && (x.mask & 0x800)) {
+            t[1] = x.btime.sec * 10000000 + x.btime.nsec / 100;
+            known[1] = 1;
+        }
+    }
+#endif
+#elif defined(__APPLE__)
+#if !defined(_POSIX_C_SOURCE) || defined(_DARWIN_C_SOURCE)
+    t[0] = (int64_t)s.st_mtimespec.tv_sec * 10000000 + s.st_mtimespec.tv_nsec / 100;
+    t[1] = (int64_t)s.st_birthtimespec.tv_sec * 10000000 + s.st_birthtimespec.tv_nsec / 100;
+    t[2] = (int64_t)s.st_ctimespec.tv_sec * 10000000 + s.st_ctimespec.tv_nsec / 100;
+#else
+    t[0] = (int64_t)s.st_mtime * 10000000 + s.st_mtimensec / 100;
+    t[1] = (int64_t)s.st_birthtime * 10000000 + s.st_birthtimensec / 100;
+    t[2] = (int64_t)s.st_ctime * 10000000 + s.st_ctimensec / 100;
+#endif
+    known[1] = 1;
+#elif defined(__FreeBSD__)
+    t[0] = (int64_t)s.st_mtim.tv_sec * 10000000 + s.st_mtim.tv_nsec / 100;
+    t[2] = (int64_t)s.st_ctim.tv_sec * 10000000 + s.st_ctim.tv_nsec / 100;
+    if (s.st_birthtim.tv_sec >= 0) { t[1] = (int64_t)s.st_birthtim.tv_sec * 10000000 + s.st_birthtim.tv_nsec / 100; known[1] = 1; }
+#else
+    t[0] = (int64_t)s.st_mtime * 10000000;
+    t[2] = (int64_t)s.st_ctime * 10000000;
+#endif
+    return 1;
+}
+
 /* A file that is not there is not an error. */
 static int fire_fs_removeFile(const char* path, FireFsStatus* st) {
     int isDir = 0;

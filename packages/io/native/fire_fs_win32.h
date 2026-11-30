@@ -127,6 +127,24 @@ static int fire_fs_fileTime(const char* path, int64_t* unixSeconds, FireFsStatus
     return 1;
 }
 
+/* The times of a file in 100 ns since 1970 (fire_fs_c.h): t[0] the last write, t[1] the creation (CreationTime), t[2] - Windows keeps no ctime: unknown. */
+#define FIRE_FS_HAS_FILETIMES 1
+static int64_t fire_fs_ticksOf(FILETIME f) {
+    ULARGE_INTEGER t;
+    t.LowPart = f.dwLowDateTime;
+    t.HighPart = f.dwHighDateTime;
+    return (int64_t)t.QuadPart - 116444736000000000LL;   /* 100 ns since 1601 -> since 1970 */
+}
+static int fire_fs_fileTimes(const char* path, int64_t t[3], int known[3], FireFsStatus* st) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!fire_fs_data(path, &d, st)) return 0;
+    t[0] = fire_fs_ticksOf(d.ftLastWriteTime);
+    t[1] = fire_fs_ticksOf(d.ftCreationTime);
+    t[2] = 0;
+    known[0] = 1; known[1] = 1; known[2] = 0;
+    return 1;
+}
+
 /* A file that is not there is not an error. */
 static int fire_fs_removeFile(const char* path, FireFsStatus* st) {
     int isDir = 0;

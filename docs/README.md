@@ -36,7 +36,7 @@ The [language reference](language/README.md) - one page per topic, with examples
 | **Audio** | [Sound output and input](audio/README.md) · [Tracker modules](audio/tracker.md) |
 | **Circuits** | [Simulation, schematics, the circuit editor](circuits/README.md) |
 | **Devices** | [Device framework](devices/README.md) · [GPIO](devices/gpio.md) · [I2C](devices/i2c.md) · [SPI](devices/spi.md) · [USB](devices/usb.md) |
-| **Standard library** | [Files](stdlib/filesystem.md) · [Streams](stdlib/io.md) · [Console](stdlib/console.md) · [Machine](stdlib/machine.md) · [DOS and XMS](stdlib/dos.md) · [JSON](stdlib/json.md) · [Hashes](stdlib/hash.md) · [Compression, Zip and Tar](stdlib/compression.md) · [Regular expressions](stdlib/regex.md) · [Processes](stdlib/process.md) · [Resources](stdlib/resources.md) · [Random, Guid, LINQ](stdlib/more.md) · [Translations, plurals, number and date formats (`i18n`)](i18n/README.md) |
+| **Standard library** | [Files](stdlib/filesystem.md) · [Streams](stdlib/io.md) · [Console](stdlib/console.md) · [Machine](stdlib/machine.md) · [DOS and XMS](stdlib/dos.md) · [JSON](stdlib/json.md) · [Hashes](stdlib/hash.md) · [Compression, Zip and Tar](stdlib/compression.md) · [Regular expressions](stdlib/regex.md) · [Processes](stdlib/process.md) · [Resources](stdlib/resources.md) · [Random, Guid, LINQ](stdlib/more.md) · [Setup: program stamp, tools](stdlib/setup.md) · [Translations, plurals, number and date formats (`i18n`)](i18n/README.md) |
 
 ## Building and sharing code
 

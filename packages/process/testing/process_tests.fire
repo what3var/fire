@@ -1,6 +1,7 @@
 // The tests of Process: `forge test packages/process/process.fireproj` (they start `sh`, on Windows `cmd`).
 #import "testing"
 #import "io"
+#import "filesystem"
 
 class ProcessTests {
     // a command line for the shell of the system: `posix` for sh, `windows` for cmd
@@ -91,5 +92,214 @@ class ProcessTests {
         Testing.Assert.IsTrue(p.WaitForExit(10000))
         Testing.Assert.IsTrue(p.HasExited)
         p.Close()
+    }
+
+    // ---- elevated (no real pkexec, sudo or osascript is asked: fakes in a temporary folder take their place) ----
+
+    // the special characters every way of quoting must pass through unchanged
+    static string[] Nasty() { return ["%s|", "a b", "it's", "say \"hi\"", "$HOME", "`id`", "x;y", "back\\slash", "", "*", "a&b|c>d"] }
+    static string NastyOutput() { return "a b|it's|say \"hi\"|$HOME|`id`|x;y|back\\slash||*|a&b|c>d|" }
+
+    // a new folder with fake tools (sh scripts, executable); `scripts`: [name, text, ...]
+    static string FakeTools(string scripts[]) {
+        var dir = Process.Run("mktemp", ["-d"]).Output.Trim()
+        for (int i = 0; i + 1 < scripts.length; i = i + 2) {
+            var path = dir + "/" + scripts[i]
+            IO.File.WriteAllText(path, "#!/bin/sh\n" + scripts[i + 1])
+            Process.Run("chmod", ["+x", path])
+        }
+        return dir
+    }
+    static undefined RemoveTools(string dir) { Process.Run("rm", ["-rf", dir]) }
+
+    [Test "IsElevated is whether the program runs as root"]
+    undefined IsElevated() {
+        if (Environment.Platform == "windows") { return }
+        var uid = Process.Run("id", ["-u"]).Output.Trim()
+        Testing.Assert.AreEqual(uid == "0", Process.IsElevated)
+        if (Process.IsElevated) { Testing.Assert.AreEqual("elevated", Process.ElevationMethod) }
+    }
+
+    [Test "Which finds programs in PATH, not elsewhere"]
+    undefined Which() {
+        if (Environment.Platform == "windows") { return }
+        Testing.Assert.IsNotUndefined(Process.Which("sh"))
+        Testing.Assert.IsUndefined(Process.Which("sh", "/no/such/folder"))
+        Testing.Assert.IsUndefined(Process.Which("no-such-program-for-fire-tests"))
+        var dir = ProcessTests.FakeTools(["fake-tool", "exit 0"])
+        IO.File.WriteAllText(dir + "/not-executable", "x")
+        Testing.Assert.AreEqual(dir + "/fake-tool", Process.Which("fake-tool", "/no/such:" + dir))
+        Testing.Assert.AreEqual(dir + "/fake-tool", Process.Which("fake-tool", dir + "/"))
+        Testing.Assert.IsUndefined(Process.Which("not-executable", dir))
+        Testing.Assert.IsUndefined(Process.Which("fake-tool", "::"))
+        Testing.Assert.AreEqual(dir + "/fake-tool", Process.Which(dir + "/fake-tool"))
+        ProcessTests.RemoveTools(dir)
+    }
+
+    [Test "The way to elevate: already elevated, UAC, macOS, pkexec, sudo only with SUDO_ASKPASS, else none"]
+    undefined ElevationMethod() {
+        if (Environment.Platform == "windows") { return }
+        Testing.Assert.AreEqual("elevated", Process.ElevationMethodOf("linux", true, "/no/such", undefined))
+        Testing.Assert.AreEqual("runas", Process.ElevationMethodOf("windows", false, "", undefined))
+        Testing.Assert.AreEqual("osascript", Process.ElevationMethodOf("macos", false, "", undefined))
+        Testing.Assert.IsUndefined(Process.ElevationMethodOf("linux", false, "/no/such", "/usr/bin/askpass"))
+        var dir = ProcessTests.FakeTools(["sudo", "exit 0"])
+        Testing.Assert.IsUndefined(Process.ElevationMethodOf("linux", false, dir, undefined))
+        Testing.Assert.IsUndefined(Process.ElevationMethodOf("linux", false, dir, ""))
+        Testing.Assert.AreEqual("sudo", Process.ElevationMethodOf("linux", false, dir, "/usr/bin/askpass"))
+        var both = ProcessTests.FakeTools(["sudo", "exit 0", "pkexec", "exit 0"])
+        Testing.Assert.AreEqual("pkexec", Process.ElevationMethodOf("freebsd", false, both, "/usr/bin/askpass"))
+        ProcessTests.RemoveTools(dir)
+        ProcessTests.RemoveTools(both)
+    }
+
+    [Test "Without a way to elevate: ElevationUnavailable"]
+    undefined Unavailable() {
+        try {
+            Process.RunElevatedWith(undefined, "true")
+            Testing.Assert.Fail("no exception")
+        } catch (ProcessException e) {
+            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.code)
+        }
+        try {
+            Process.StartElevatedWith(undefined, "true")
+            Testing.Assert.Fail("no exception")
+        } catch (ProcessException e) {
+            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.code)
+        }
+        if (Environment.Platform == "windows") { return }
+        // a tool that is not there
+        var old = Environment.Get("PATH")
+        Environment.Set("PATH", "/no/such/folder")
+        try {
+            Process.RunElevatedWith("pkexec", "/bin/true")
+            Testing.Assert.Fail("no exception")
+        } catch (ProcessException e) {
+            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.code)
+        }
+        Environment.Set("PATH", old)
+        try {
+            Process.ElevatedCommand("magic", "/x", "true")
+            Testing.Assert.Fail("no exception")
+        } catch (ProcessException e) {
+            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.code)
+        }
+    }
+
+    [Test "The words of pkexec, sudo, osascript and runas"]
+    undefined ElevatedCommand() {
+        Testing.Assert.AreEqual("/usr/bin/pkexec|/bin/printf|a b|it's", "|".Join(Process.ElevatedCommand("pkexec", "/usr/bin/pkexec", "/bin/printf", ["a b", "it's"])))
+        Testing.Assert.AreEqual("/usr/bin/sudo|-A|--|/bin/printf|$HOME", "|".Join(Process.ElevatedCommand("sudo", "/usr/bin/sudo", "/bin/printf", ["$HOME"])))
+        Testing.Assert.AreEqual("/usr/bin/pkexec|/bin/sh|-c|cd \"$1\" || exit 1; shift; exec \"$@\"|sh|./-odd dir|/bin/pwd",
+                                "|".Join(Process.ElevatedCommand("pkexec", "/usr/bin/pkexec", "/bin/pwd", [], "-odd dir")))
+        var sh = Process.ElevatedCommand("sh", undefined, "printf", ProcessTests.Nasty())
+        Testing.Assert.AreEqual(1, sh.length)
+        Testing.Assert.AreEqual("'printf' '%s|' 'a b' 'it'\\''s' 'say \"hi\"' '$HOME' '`id`' 'x;y' 'back\\slash' '' '*' 'a&b|c>d'", sh[0])
+        var apple = Process.ElevatedCommand("osascript", "/usr/bin/osascript", "/bin/echo", ["it's \"x\"", "a\\b"], "/my dir")
+        Testing.Assert.AreEqual(3, apple.length)
+        Testing.Assert.AreEqual("-e", apple[1])
+        Testing.Assert.AreEqual("do shell script \"cd '/my dir' && '/bin/echo' 'it'\\\\''s \\\"x\\\"' 'a\\\\b'\" with administrator privileges without altering line endings", apple[2])
+        var runas = Process.ElevatedCommand("runas", undefined, "C:\\Program Files\\x.exe", ["plain", "a b", "", "q\"uote", "c:\\path with\\", "a\\\"b", "back\\\\"])
+        Testing.Assert.AreEqual("C:\\Program Files\\x.exe", runas[0])
+        Testing.Assert.AreEqual("plain \"a b\" \"\" \"q\\\"uote\" \"c:\\path with\\\\\" \"a\\\\\\\"b\" back\\\\", runas[1])
+    }
+
+    [Test "The line for sh gives every argument back as it is"]
+    undefined ShellLine() {
+        if (Environment.Platform == "windows") { return }
+        var sh = Process.ElevatedCommand("sh", undefined, "printf", ProcessTests.Nasty())
+        Testing.Assert.AreEqual(ProcessTests.NastyOutput(), Process.Run("sh", ["-c", sh[0]]).Output)
+    }
+
+    [Test "RunElevated through a fake pkexec: arguments, folder, output, a declined question"]
+    undefined FakePkexec() {
+        if (Environment.Platform == "windows") { return }
+        var dir = ProcessTests.FakeTools(["pkexec", "case \"$1\" in /*) ;; *) echo 'not a full path' >&2; exit 99 ;; esac\nexec \"$@\"\n"])
+        var deny = ProcessTests.FakeTools(["pkexec", "echo 'Not authorized.' >&2\nexit 126\n"])
+        var work = dir + "/a folder; with `odd` $name"
+        Process.Run("mkdir", [work])
+        var old = Environment.Get("PATH")
+        Environment.Set("PATH", dir + ":" + old)
+        var r = Process.RunElevatedWith("pkexec", "printf", ProcessTests.Nasty())
+        Testing.Assert.AreEqual(0, r.ExitCode)
+        Testing.Assert.AreEqual(ProcessTests.NastyOutput(), r.Output)
+        var options = new ProcessOptions()
+        options.WorkingDirectory = work
+        r = Process.RunElevatedWith("pkexec", "sh", ["-c", "pwd; echo err >&2; exit 5"], options)
+        Testing.Assert.AreEqual(5, r.ExitCode)
+        Testing.Assert.AreEqual(work + "\n", r.Output)
+        Testing.Assert.AreEqual("err\n", r.Error)
+        var p = Process.StartElevatedWith("pkexec", "sh", ["-c", "exit 4"])
+        Testing.Assert.IsTrue(p.WaitForExit(10000))
+        Testing.Assert.AreEqual(4, p.ExitCode)
+        p.Close()
+        options.WorkingDirectory = dir + "/no such folder"
+        try {
+            Process.RunElevatedWith("pkexec", "true", [], options)
+            Testing.Assert.Fail("no exception")
+        } catch (ProcessException e) {
+            Testing.Assert.AreEqual(ProcessCodes.DirectoryNotFound, e.code)
+        }
+        try {
+            Process.RunElevatedWith("pkexec", "no-such-program-for-fire-tests")
+            Testing.Assert.Fail("no exception")
+        } catch (ProcessException e) {
+            Testing.Assert.AreEqual(ProcessCodes.FileNotFound, e.code)
+        }
+        Environment.Set("PATH", deny + ":" + old)
+        try {
+            Process.RunElevatedWith("pkexec", "true")
+            Testing.Assert.Fail("no exception")
+        } catch (ProcessException e) {
+            Testing.Assert.AreEqual(ProcessCodes.ElevationDenied, e.code)
+            Testing.Assert.IsTrue(e.message.Contains("Not authorized."))
+        }
+        Environment.Set("PATH", old)
+        ProcessTests.RemoveTools(dir)
+        ProcessTests.RemoveTools(deny)
+    }
+
+    [Test "RunElevated through a fake sudo -A"]
+    undefined FakeSudo() {
+        if (Environment.Platform == "windows") { return }
+        var dir = ProcessTests.FakeTools(["sudo", "[ \"$1\" = -A ] && [ \"$2\" = -- ] || exit 98\nshift 2\nexec \"$@\"\n"])
+        var old = Environment.Get("PATH")
+        Environment.Set("PATH", dir + ":" + old)
+        var r = Process.RunElevatedWith("sudo", "printf", ProcessTests.Nasty())
+        Environment.Set("PATH", old)
+        Testing.Assert.AreEqual(0, r.ExitCode)
+        Testing.Assert.AreEqual(ProcessTests.NastyOutput(), r.Output)
+        ProcessTests.RemoveTools(dir)
+    }
+
+    [Test "RunElevated through a fake osascript: the AppleScript is read back, the exit code comes through"]
+    undefined FakeOsascript() {
+        if (Environment.Platform == "windows") { return }
+        // reads `do shell script "..." with administrator privileges without altering line endings` back (\x -> x) and runs the line with sh
+        var fake = "[ \"$1\" = -e ] || exit 99\ns=$2\np='do shell script \"'\nq='\" with administrator privileges without altering line endings'\n"
+                 + "case \"$s\" in \"$p\"*\"$q\") ;; *) exit 98 ;; esac\nbody=${s#\"$p\"}\nbody=${body%\"$q\"}\n"
+                 + "cmd=$(printf '%s' \"$body\" | sed 's/\\\\\\(.\\)/\\1/g')\nexec /bin/sh -c \"$cmd\"\n"
+        var dir = ProcessTests.FakeTools(["osascript", fake])
+        var deny = ProcessTests.FakeTools(["osascript", "echo '0:1: execution error: User canceled. (-128)' >&2\nexit 1\n"])
+        var old = Environment.Get("PATH")
+        Environment.Set("PATH", dir + ":" + old)
+        var r = Process.RunElevatedWith("osascript", "printf", ProcessTests.Nasty())
+        Testing.Assert.AreEqual(0, r.ExitCode)
+        Testing.Assert.AreEqual(ProcessTests.NastyOutput(), r.Output)
+        var options = new ProcessOptions()
+        options.WorkingDirectory = dir
+        r = Process.RunElevatedWith("osascript", "sh", ["-c", "pwd; echo err >&2; exit 3"], options)
+        Testing.Assert.AreEqual(3, r.ExitCode)
+        Testing.Assert.AreEqual(dir + "\nerr\n", r.Output)
+        Environment.Set("PATH", deny + ":" + old)
+        try {
+            Process.RunElevatedWith("osascript", "true")
+            Testing.Assert.Fail("no exception")
+        } catch (ProcessException e) {
+            Testing.Assert.AreEqual(ProcessCodes.ElevationDenied, e.code)
+        }
+        Environment.Set("PATH", old)
+        ProcessTests.RemoveTools(dir)
+        ProcessTests.RemoveTools(deny)
     }
 }
