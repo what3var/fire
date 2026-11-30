@@ -381,6 +381,8 @@ typedef struct FcResolver {
     FcResolverScope* fireScope;
     int fireSharedSlots;
     bool inBoundLambda;
+    bool inUnboundLambda;        /* in the body of a lambda without 'on' (SPEC 4.2: it has no 'this') */
+    FcExpr* reboundLambda;       /* the lambda literal of `(x => ...) on obj`: it gets its 'this' from the 'on' */
     /* Resolver.StaticInits.cs */
     FcDict receiverClasses;      /* MemberExpr* -> fc8 */
     FcDict staticInitDeps;       /* "C\x01F" -> FcList* of "C\x01F" */
@@ -1607,6 +1609,7 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
             if (global != NULL) return fcGlobalRef(r, global, globalSlot, name);
             RERR(line, "'%s' is an instance member - a 'fire' block runs without 'this': give the thread what it needs with 'taking' or 'with'", name);
         }
+        if (r->inUnboundLambda) RERR(line, "'%s' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...')", name);
         if (!r->inStaticMethod) return fcRef(R_, RR_ImplicitThisMember);
         if (global == NULL) RERR(line, "'%s' is an instance member - it is not reachable in a static method or static field initializer without a bound 'this'", name);
     }
@@ -2140,9 +2143,11 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_IdentifierExpr: fcDictPut(&r->refs, expr, ResolveIdentifierRef(r, ((FcIdentifierExpr*)expr)->name, expr->line)); break;
         case EK_ThisExpr:
             if (r->inStaticMethod && !r->inBoundLambda) RERR(expr->line, "'this' is not valid in a static method or static field initializer (no instance bound)");
+            if (r->inUnboundLambda) RERR(expr->line, "'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')");
             break;
         case EK_BaseExpr:
             if (r->inStaticMethod) RERR(expr->line, "'base' is not valid in a static method (no instance bound)");
+            if (r->inUnboundLambda) RERR(expr->line, "'base' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')");
             if (r->currentClass == NULL || !r->currentClassHasBase) RERR(expr->line, "'base' is only valid inside a class with a base class");
             break;
         case EK_UnaryExpr: {
@@ -2155,7 +2160,14 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
             break;
         }
         case EK_BinaryExpr: ResolveExpr(r, ((FcBinaryExpr*)expr)->left); ResolveExpr(r, ((FcBinaryExpr*)expr)->right); break;
-        case EK_RebindExpr: ResolveExpr(r, ((FcRebindExpr*)expr)->lambda); ResolveExpr(r, ((FcRebindExpr*)expr)->target); break;
+        case EK_RebindExpr: {
+            FcExpr* savedRebound = r->reboundLambda;
+            r->reboundLambda = ((FcRebindExpr*)expr)->lambda;   /* (a lambda literal bound right here: its 'this' is the target) */
+            ResolveExpr(r, ((FcRebindExpr*)expr)->lambda);
+            r->reboundLambda = savedRebound;
+            ResolveExpr(r, ((FcRebindExpr*)expr)->target);
+            break;
+        }
         case EK_ConditionalExpr: {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
             ResolveExpr(r, ce->condition); ResolveExpr(r, ce->then); ResolveExpr(r, ce->otherwise);
@@ -2632,15 +2644,22 @@ static void DefineCaptures(FcResolver* r, FcLambdaExpr* lambda, FcResolverScope*
 
 static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda);
 static void ResolveLambda(FcResolver* r, FcLambdaExpr* lambda) {
-    bool savedBound = r->inBoundLambda;
-    r->inBoundLambda = lambda->onTarget != NULL;
+    bool savedBound = r->inBoundLambda, savedUnbound = r->inUnboundLambda;
+    bool rebound = r->reboundLambda == (FcExpr*)lambda;
+    r->reboundLambda = NULL;
+    if (lambda->onTarget != NULL) ResolveExpr(r, lambda->onTarget);   /* (in the code around: `func () on this` in a lambda without 'on' has no 'this' either) */
+    r->inBoundLambda = lambda->onTarget != NULL || rebound;
+    /* (SPEC 4.2: a lambda does not capture 'this' - without 'on' it has none; a nested lambda does not see the binding of the one around it) */
+    r->inUnboundLambda = !r->inBoundLambda;
     FC_TRY(R_) {
         ResolveLambdaCore(r, lambda);
     } FC_CATCH(R_) {
         r->inBoundLambda = savedBound;
+        r->inUnboundLambda = savedUnbound;
         fcRethrow(R_);
     } FC_END_TRY;
     r->inBoundLambda = savedBound;
+    r->inUnboundLambda = savedUnbound;
 }
 static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
     FcResolverScope* saved;
@@ -2648,7 +2667,6 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
     bool savedInConstructor;
     int savedLoopDepth, savedTryDepth, i;
     FcIntStack* savedLoopFinallyDepths;
-    if (lambda->onTarget != NULL) ResolveExpr(r, lambda->onTarget);
     saved = r->current;
     enclosing = r->current;
     r->current = fcScopeNew(r, r->globalScope, false);

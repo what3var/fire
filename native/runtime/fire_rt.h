@@ -5166,6 +5166,8 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
         case 11:   /* `await [ ... ]` (__Await.All): the exception of a task thrown again here gets the section of the waiting one (`--- awaited at ---`) */
             fire_exc_awaited(a);
             return Undef();
+        case 12:   /* the prelude's containers: is `a` usable - not a destroyed object (SPEC 2.3: `is of` a class would throw) */
+            return Bool(a.kind != K_Class || leafAlive(a));
         case 10:   /* e.Frames: b -1 the number of frames, else frame b / 4, part b % 4 */
             if (b.kind != K_Int || b.i < 0) return fire_exc_frames(a, Int(-1), Int(0), list);
             return fire_exc_frames(a, Int(b.i / 4), Int(b.i % 4), list);
@@ -5711,6 +5713,11 @@ FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
         return true;
     }
     return false;
+}
+/* fitsTArg of a parameter or a variable (SPEC 2.5): a destroyed object fits only a type argument `any` - the caller throws the DestroyedException. */
+FIRE_FN bool fitsTArgLive(Value* v, const TArg* ta) {
+    if (v->kind == K_Class && FIRE_UNLIKELY(!leafAlive(*v))) return ta->display && !strcmp(ta->display, "any");
+    return fitsTArg(v, ta);
 }
 
 /* The type arguments of a `new` or a call that names a type parameter of the running code (`new Box<T>()`): the same list for the same arguments. The
@@ -6916,7 +6923,11 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
     }
     /* (an array of a class, a string or an enum: what fits stays as it is - a destroyed object too, every use of it reports that) */
     if (t->flags & TU_CLASS) {
-        if (v.kind == K_Undefined || (v.kind == K_Class && !leafAlive(v)) || g_arrClasses[t->unit - 1].fits(v)) return v;
+        if (v.kind == K_Undefined) return v;
+        /* (SPEC 2.5: an element of an array of a class is a declaration with a type - a destroyed object is the DestroyedException, like `x is of Dog`; the
+         * prelude's containers move what they hold with __array_copy, which does not check) */
+        if (FIRE_UNLIKELY(v.kind == K_Class && !leafAlive(v))) { destroyedError(v); *ok = false; return Undef(); }
+        if (g_arrClasses[t->unit - 1].fits(v)) return v;
         /* (`string names[]`, DECISIONS D14: any other value becomes its text - x.ToString(), a new string of the pool; its exception propagates) */
         if (!strcmp(g_arrClasses[t->unit - 1].display, "string")) {
             v = guardStr(v);
@@ -7435,6 +7446,49 @@ FIRE_FN Value fire_arrayCopy(Value src, Value dst, Value count) {
         return Undef();
     }
     for (i = 0; i < n; i++) { arraySet(dst, Int((FireInt)i), arrayGet(src, Int((FireInt)i))); if (FIRE_UNLIKELY(g_unwind.active)) break; }
+    return Undef();
+}
+/* `__array_copy(src, dst, count, srcAt, dstAt)`: `count` elements from `src[srcAt]` on to `dst[dstAt]` on - also within one array (the prelude's
+ * List.RemoveAt/Insert/SortBy and the Resize of a Dictionary/HashSet). The elements move as they are, without the checks of an assignment: an element that
+ * was destroyed after it went in moves along (SPEC 2.5 - a store of a destroyed object into a typed declaration is the DestroyedException). */
+FIRE_FN Value fire_arrayMove(Value src, Value dst, Value count, Value srcAt, Value dstAt) {
+    Arr *s, *d;
+    uint32_t n, so, dO, i;
+    if (src.kind != K_Array || dst.kind != K_Array || count.kind != K_Int || srcAt.kind != K_Int || dstAt.kind != K_Int)
+        return fireError("ArgumentException", "__array_copy needs two arrays, a count and two places.");
+    if (!leafAlive(src) || !leafAlive(dst)) return fireError("DestroyedException", "Access to a destroyed array.");
+    s = arrOf(src); d = arrOf(dst);
+    if (count.i < 0 || srcAt.i < 0 || dstAt.i < 0 || (uint64_t)count.i + (uint64_t)srcAt.i > s->length || (uint64_t)count.i + (uint64_t)dstAt.i > d->length)
+        return fireError("IndexOutOfBoundsException", "__array_copy: the count is outside the arrays.");
+    n = (uint32_t)count.i; so = (uint32_t)srcAt.i; dO = (uint32_t)dstAt.i;
+    if (n == 0 || (s == d && so == dO)) return Undef();
+    if (s->typed && d->typed && s->typed->packed && d->typed->packed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit
+        && (s->typed->flags & ~TU_DEFINED) == (d->typed->flags & ~TU_DEFINED) && (!(d->typed->flags & TU_DEFINED) || (s->typed->flags & TU_DEFINED))) {
+        size_t size = arrElemSize(s->typed->elem);
+        memmove((char*)d->typed->data + (size_t)dO * size, (const char*)s->typed->data + (size_t)so * size, (size_t)n * size);
+        if (s->typed->real || d->typed->real) {
+            if (s == d && dO > so) { for (i = n; i-- > 0;) arrSetReal(d->typed, dO + i, d->length, arrIsReal(s->typed, so + i)); }
+            else for (i = 0; i < n; i++) arrSetReal(d->typed, dO + i, d->length, arrIsReal(s->typed, so + i));
+        }
+        return Undef();
+    }
+    if (!s->open && !d->open && arrValues(s) && arrValues(d)
+        && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && s->typed->flags == d->typed->flags))) {
+        Value* from = arrValues(s);
+        Value* to = arrValues(d);
+        bool back = s == d && dO > so;   /* (within one array towards the end: from the last one, so that none is overwritten before it moved) */
+        for (i = 0; i < n; i++) {
+            uint32_t k = back ? n - 1 - i : i;
+            Value v = from[so + k], old = to[dO + k];
+            to[dO + k] = v;
+            FIRE_DOM_STORE(&d->h, v);
+            retain(v);
+            release(old);
+        }
+        return Undef();
+    }
+    if (s == d && dO > so) { for (i = n; i-- > 0;) { arraySet(dst, Int((FireInt)(dO + i)), arrayGet(src, Int((FireInt)(so + i)))); if (FIRE_UNLIKELY(g_unwind.active)) break; } }
+    else for (i = 0; i < n; i++) { arraySet(dst, Int((FireInt)(dO + i)), arrayGet(src, Int((FireInt)(so + i)))); if (FIRE_UNLIKELY(g_unwind.active)) break; }
     return Undef();
 }
 

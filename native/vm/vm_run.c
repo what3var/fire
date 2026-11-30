@@ -375,10 +375,28 @@ static const char* vmDeclaredDisplayFor(Vm* vm, const char* text, Value self, TA
 /* GuardLocalType/GuardTopType, a field declared with a class (VM.OpGuardLocalType): the value fits, or - a number for a `T` that stands for a number
  * (`int`, `float : cm`) - is converted into it (DeclaredType.FitsOrConvert), or becomes its text for a `T` that stands for `string` (DECISIONS D14); otherwise
  * the ArgumentException. True when it threw. */
+/* A destroyed object given to a declaration with a type (SPEC 2.5: the declaration is a type check, like `x is of Dog`): the DestroyedException - not for
+ * `any`, a type parameter whose type argument is not known or `any`, and a field or a return value of a type parameter (what a generic container keeps
+ * and hands out: an element that was destroyed after it went in comes out as it is). True: it threw. */
+static bool vmGuardDead(Vm* vm, Value v, const char* text, Value self, TArgs ctargs, const char* what) {
+    VmSpec* sp = vmSpec(vm, text);
+    if (sp->typeParam >= 0) {
+        const char* targ = NULL;
+        if (what && (!strncmp(what, "Field ", 6) || !strncmp(what, "Return value", 12))) return false;
+        if (sp->owner[0]) targ = vmTypeArgOf(vm, self, sp->owner, sp->typeParam);
+        else if (ctargs && ctargs[sp->typeParam] && ctargs[sp->typeParam]->display && ctargs[sp->typeParam]->display[0]) targ = ctargs[sp->typeParam]->display;
+        if (!targ || !strcmp(targ, "any")) return false;
+    }
+    else if (!sp->alts[0] || !strcmp(sp->alts, "any")) return false;
+    destroyedError(v);
+    return true;
+}
+
 static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
     VmSpec* sp;
     const char* targ = NULL;
     char db[240];
+    if (text && v->kind == K_Class && !leafAlive(*v)) return vmGuardDead(vm, *v, text, self, ctargs, what);
     if (!text || vmFitsDeclared(vm, *v, text, self, ctargs)) return false;
     sp = vmSpec(vm, text);
     if (sp->typeParam >= 0) {
