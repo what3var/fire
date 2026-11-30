@@ -2,6 +2,7 @@ title: Der Hash der C-Quellen einer Package-Bibliothek (.hash neben einer vorgeb
 env FIRE_PACKAGES=$OUT/store
 sh printf 'print(1)\n' > $OUT/a.fire
 # (installs the standard packages into the store of the case)
+cd $OUT
 forge run a.fire
 contains "1"
 sh $FORGE pkglibplan graphics+windows | grep '^hash ' > $OUT/gfx1 && $FORGE pkglibplan windows | grep '^hash ' > $OUT/win1 && test -s $OUT/gfx1 && test -s $OUT/win1

@@ -3,7 +3,7 @@ sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"me
 sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
 save serve
 contains "{\"text\":\"alive\",\"kind\":\"keyword\""
+contains "{\"id\":5,\"result\":null}"
 contains "{\"id\":3,\"result\":{\"version\":1,\"items\":[]}}"
 sh grep "^{\"id\":4," $OUT/serve.out | grep -q "{\"text\":\"alive\",\"kind\":\"variable\"" && ! grep "^{\"id\":4," $OUT/serve.out | grep -q "{\"text\":\"alive\",\"kind\":\"keyword\""
-contains "{\"id\":5,\"result\":null}"
 sh test ! -s $OUT/serve.err
