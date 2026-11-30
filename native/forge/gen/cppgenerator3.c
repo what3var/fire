@@ -4,10 +4,12 @@
  * lines 3513-4679, in its order). */
 
 /* ---- Flow ---- */
-static FgFlow* fgFlowNew(FgGen* g) { return (FgFlow*)fbAlloc(&g->flowArena, sizeof(FgFlow)); }
-static void* fgFlowDup(FgGen* g, const void* p, size_t n) { void* q; if (!n) return NULL; q = fbAlloc(&g->flowArena, n); memcpy(q, p, n); return q; }
+/* (the flow states of a chunk live in its scratch - FcCtx.scratch, emptied when the chunk is done -, even inside FG_PERM) */
+static void* fgFlowAlloc(FgGen* g, size_t n) { return g->c->scratch ? fcScratchAllocIn(g->c->scratch, n) : fbAlloc(&g->flowArena, n); }
+static FgFlow* fgFlowNew(FgGen* g) { return (FgFlow*)fgFlowAlloc(g, sizeof(FgFlow)); }
+static void* fgFlowDup(FgGen* g, const void* p, size_t n) { void* q; if (!n) return NULL; q = fgFlowAlloc(g, n); memcpy(q, p, n); return q; }
 static FgFlow* fgFlowClone(FgGen* g, const FgFlow* o) {
-    FgFlow* f = (FgFlow*)fbAlloc(&g->flowArena, sizeof(FgFlow));
+    FgFlow* f = (FgFlow*)fgFlowAlloc(g, sizeof(FgFlow));
     *f = *o;
     f->scopes = (FgScope*)fgFlowDup(g, o->scopes, sizeof(FgScope) * (size_t)o->scopeCount); f->scopeCap = o->scopeCount;
     f->handlers = (FgHEntry*)fgFlowDup(g, o->handlers, sizeof(FgHEntry) * (size_t)o->handlerCount); f->handlerCap = o->handlerCount;
@@ -15,15 +17,15 @@ static FgFlow* fgFlowClone(FgGen* g, const FgFlow* o) {
     return f;
 }
 static void fgFlowPushScope(FgGen* g, FgFlow* f, int id, int declared) {
-    if (f->scopeCount == f->scopeCap) { int cap = f->scopeCap ? f->scopeCap * 2 : 4; FgScope* n = (FgScope*)fbAlloc(&g->flowArena, sizeof(FgScope) * (size_t)cap); if (f->scopeCount) memcpy(n, f->scopes, sizeof(FgScope) * (size_t)f->scopeCount); f->scopes = n; f->scopeCap = cap; }
+    if (f->scopeCount == f->scopeCap) { int cap = f->scopeCap ? f->scopeCap * 2 : 4; FgScope* n = (FgScope*)fgFlowAlloc(g, sizeof(FgScope) * (size_t)cap); if (f->scopeCount) memcpy(n, f->scopes, sizeof(FgScope) * (size_t)f->scopeCount); f->scopes = n; f->scopeCap = cap; }
     f->scopes[f->scopeCount].id = id; f->scopes[f->scopeCount].declared = declared; f->scopeCount++;
 }
 static void fgFlowPushHandler(FgGen* g, FgFlow* f, FgRegion* r, bool finOnly) {
-    if (f->handlerCount == f->handlerCap) { int cap = f->handlerCap ? f->handlerCap * 2 : 4; FgHEntry* n = (FgHEntry*)fbAlloc(&g->flowArena, sizeof(FgHEntry) * (size_t)cap); if (f->handlerCount) memcpy(n, f->handlers, sizeof(FgHEntry) * (size_t)f->handlerCount); f->handlers = n; f->handlerCap = cap; }
+    if (f->handlerCount == f->handlerCap) { int cap = f->handlerCap ? f->handlerCap * 2 : 4; FgHEntry* n = (FgHEntry*)fgFlowAlloc(g, sizeof(FgHEntry) * (size_t)cap); if (f->handlerCount) memcpy(n, f->handlers, sizeof(FgHEntry) * (size_t)f->handlerCount); f->handlers = n; f->handlerCap = cap; }
     f->handlers[f->handlerCount].region = r; f->handlers[f->handlerCount].finOnly = finOnly; f->handlerCount++;
 }
 static void fgFlowPushFin(FgGen* g, FgFlow* f, int addr) {
-    if (f->finCount == f->finCap) { int cap = f->finCap ? f->finCap * 2 : 4; int* n = (int*)fbAlloc(&g->flowArena, sizeof(int) * (size_t)cap); if (f->finCount) memcpy(n, f->fins, sizeof(int) * (size_t)f->finCount); f->fins = n; f->finCap = cap; }
+    if (f->finCount == f->finCap) { int cap = f->finCap ? f->finCap * 2 : 4; int* n = (int*)fgFlowAlloc(g, sizeof(int) * (size_t)cap); if (f->finCount) memcpy(n, f->fins, sizeof(int) * (size_t)f->finCount); f->fins = n; f->finCap = cap; }
     f->fins[f->finCount++] = addr;
 }
 /* Forgets the types of the slots from `from` on. */
@@ -200,7 +202,7 @@ static const char* fgMaxStr(const char* a) { return a; }
 /* ---- the two passes over a chunk ---- */
 typedef struct FgWork { int* items; int count, cap; } FgWork;
 static void fgWorkPush(FgGen* g, FgWork* w, int v) {
-    if (w->count == w->cap) { int cap = w->cap ? w->cap * 2 : 64; int* n = (int*)fbAlloc(&g->flowArena, sizeof(int) * (size_t)cap); if (w->count) memcpy(n, w->items, sizeof(int) * (size_t)w->count); w->items = n; w->cap = cap; }
+    if (w->count == w->cap) { int cap = w->cap ? w->cap * 2 : 64; int* n = (int*)fgFlowAlloc(g, sizeof(int) * (size_t)cap); if (w->count) memcpy(n, w->items, sizeof(int) * (size_t)w->count); w->items = n; w->cap = cap; }
     w->items[w->count++] = v;
 }
 typedef struct FgPropagate { FgGen* g; FgFunc* f; FgFlow** entry; FgWork* work; FcDict* finAddrs; const char* name; } FgPropagate;
@@ -223,7 +225,7 @@ static void Propagate(FgPropagate* p, int addr, FgFlow* state, int from, bool ow
         bool except = false;
         for (k = 0; k < existing->arrayCount; k++) if (!fgFlowHasArray(state, existing->arrays[k])) except = true;
         if (except) {
-            const char** kept = (const char**)fbAlloc(&g->flowArena, sizeof(char*) * (size_t)(existing->arrayCount + 1));
+            const char** kept = (const char**)fgFlowAlloc(g, sizeof(char*) * (size_t)(existing->arrayCount + 1));
             int n = 0, m;
             for (k = 0; k < existing->arrayCount; k++) {
                 bool dup = false;
@@ -342,7 +344,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     finAddrs = fcDictNew(g->c, FC_KEY_STR);
     for (i = 0; i < chunk->handlers->count; i++) { FcHandler* t = (FcHandler*)chunk->handlers->items[i]; if (t->finallyAddr >= 0) fgISetAdd(g->c, finAddrs, t->finallyAddr); }
 
-    entry = (FgFlow**)fbAlloc(&g->flowArena, sizeof(FgFlow*) * (size_t)(code.n + 1));
+    entry = (FgFlow**)fgFlowAlloc(g, sizeof(FgFlow*) * (size_t)(code.n + 1));
     f->entry = entry;
     start = fgFlowNew(g);
     start->selfAlive = f->kind == FK_Ctor && fgHasSelf(f);
@@ -779,7 +781,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     NoteCReturn(g, f);
     fbArenaFree(&g->flowArena);
     memset(&g->flowArena, 0, sizeof g->flowArena);
-    fbArenaFree(&g->tmp.arena);
+    fcScratchReset(g->tmp.scratch);
     f->entry = NULL;
 }
 
@@ -1034,7 +1036,7 @@ static const char* ExitLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals) {
 /* A `return` of the C variable `r` from the code described by `st`; returns the edges of the flow graph (the entries of the finally blocks). */
 typedef struct FgEdges { FgEdge* items; int count, cap; } FgEdges;
 static void fgEdgeAdd(FgGen* g, FgEdges* es, int addr, FgFlow* st) {
-    if (es->count == es->cap) { int cap = es->cap ? es->cap * 2 : 4; FgEdge* n = (FgEdge*)fbAlloc(&g->flowArena, sizeof(FgEdge) * (size_t)cap); if (es->count) memcpy(n, es->items, sizeof(FgEdge) * (size_t)es->count); es->items = n; es->cap = cap; }
+    if (es->count == es->cap) { int cap = es->cap ? es->cap * 2 : 4; FgEdge* n = (FgEdge*)fgFlowAlloc(g, sizeof(FgEdge) * (size_t)cap); if (es->count) memcpy(n, es->items, sizeof(FgEdge) * (size_t)es->count); es->items = n; es->cap = cap; }
     es->items[es->count].addr = addr; es->items[es->count].state = st; es->count++;
 }
 static void ReturnSeq(FgGen* g, FgFunc* f, FgFlow* st, bool rIsRef, bool retain, FgEmit* emit, FcDict* locals, FgEdges* edges) {

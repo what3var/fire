@@ -1,8 +1,9 @@
 /* native/forge/gen/gen.h - the generator bytecode -> C in C (docs/ROADMAP_C_PORT.md Phase D 1, docs/spec/FORGE_C.md "Phase D"): a 1:1 port of
  * src/fire.Native/CppGenerator*.cs and ProgramSplit.cs (commit 808e9788). This header: the types of the generator - CppGenerator's nested classes
  * (Func, ClassInfo, Flow, Out, Region, HEntry, StepResult), the decoded instruction (OpInfo.cs: Instr), the target (src/fire/Runtime/TargetProfile.cs),
- * and the generator itself (FgGen: the fields of the partial class CppGenerator, every file). Memory: the arena of the context; the flow states of
- * one chunk in an arena of their own (FgGen.flowArena), freed when the chunk is done (C#: garbage). Texts are fc8 as in the frontend; the C the
+ * and the generator itself (FgGen: the fields of the partial class CppGenerator, every file). Memory: what lives for the whole generation in the arena of
+ * the context; a chunk (and the rest of each round of the fixpoint) on the scratch of the context (FcCtx.scratch, fgOnScratch), its flow states too,
+ * emptied when it is done (C#: garbage) - what later chunks and rounds read is made in the arena (FG_PERM). Texts are fc8 as in the frontend; the C the
  * generator writes is ASCII except in comments and #line paths. */
 #ifndef FIRE_GEN_H
 #define FIRE_GEN_H
@@ -397,10 +398,10 @@ struct FgGen {
     FcDict* nativeImportOf;     /* native -> import key */
     FcDict* typeIsOfNamesCache;
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */
-    /* the flow states of the chunk that is being generated */
+    /* the flow states of the chunk that is being generated (in its scratch, fgFlowAlloc; this arena only without one) */
     FbArena flowArena;
-    /* what the generation of a chunk needs only while it runs (keys of lookups, sorted lists of its locals, the copies of a list it walks): only its arena
-     * is used (FG_TMP), freed with the flow states when the chunk is done - the fixpoint generates every chunk again in each round */
+    /* what the generation of a chunk needs only while it runs (keys of lookups, sorted lists of its locals, the copies of a list it walks): only its
+     * allocations are used (FG_TMP), in a scratch of its own (fcScratchNewOwned), emptied when the chunk and when the round is done */
     FcCtx tmp;
     int permDepth; bool permSaved;   /* FG_PERM */
 };

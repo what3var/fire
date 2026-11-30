@@ -97,6 +97,7 @@ struct FcCtx {
      * that lives in the arena of the context grows there all the same, and a new text key of such a dictionary is copied into it (util.c, dict.c) */
     struct FcScratch* scratch;
     bool scratchOn;
+    struct FcScratch* scratchOwned;   /* (fcScratchNewOwned) */
 };
 
 void fcCtxInit(FcCtx* c);
@@ -120,6 +121,9 @@ void fcScratchFree(FcScratch* s);
 void fcScratchReset(FcScratch* s);
 void fcScratchKeep(FcScratch* s);
 bool fcScratchHas(const FcScratch* s, const void* p);
+void* fcScratchAllocIn(FcScratch* s, size_t n);   /* (zeroed) */
+FcScratch* fcScratchNewOwned(FcCtx* owner);       /* (a scratch that fcCtxFree of `owner` frees) */
+void fcScratchFreeOwned(FcScratch* s);             /* (those of a context: the chain) */
 bool fcScratchPoison(void);   /* FORGE_ARENA_POISON is set */
 void* fcAllocBeside(FcCtx* c, const void* owner, size_t n);   /* memory where `owner` lives: the scratch only when it is there */
 const char* fcStrBeside(FcCtx* c, const void* owner, const char* s);

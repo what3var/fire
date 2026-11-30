@@ -72,6 +72,8 @@ void fcCtxFree(FcCtx* c) {
     fbMapFree(&c->unitWords);
     fcScratchFree(c->scratch);
     c->scratch = NULL;
+    fcScratchFreeOwned(c->scratchOwned);
+    c->scratchOwned = NULL;
     c->scratchOn = false;
     fbArenaFree(&c->arena);
 }
@@ -92,6 +94,7 @@ struct FcScratch {
     uintptr_t* ranges;       /* [lo, hi) of the blocks in use and spare, sorted by lo */
     int rangeCount, rangeCap;
     int poison;
+    struct FcScratch* nextOwned;   /* (fcScratchNewOwned: the other scratches the same context frees) */
 };
 #define FC_SCRATCH_BLOCK ((size_t)1 << 20)
 #define FC_SCRATCH_SPARE 8
@@ -111,6 +114,8 @@ static int fcScratchFind(const FcScratch* s, uintptr_t p) {   /* the index of th
     while (lo <= hi) { int m = (lo + hi) / 2; if (s->ranges[2 * m] <= p) { at = m; lo = m + 1; } else hi = m - 1; }
     return at;
 }
+void fcScratchFreeOwned(FcScratch* s) { while (s) { FcScratch* next = s->nextOwned; fcScratchFree(s); s = next; } }
+FcScratch* fcScratchNewOwned(FcCtx* owner) { FcScratch* s = fcScratchNew(); s->nextOwned = owner->scratchOwned; owner->scratchOwned = s; return s; }
 bool fcScratchHas(const FcScratch* s, const void* p) {
     int at;
     if (!s || !s->rangeCount) return false;
@@ -208,6 +213,7 @@ void fcScratchFree(FcScratch* s) {
     free(s->ranges);
     free(s);
 }
+void* fcScratchAllocIn(FcScratch* s, size_t n) { return fcScratchAlloc(s, n); }
 void* fcAllocBeside(FcCtx* c, const void* owner, size_t n) {
     if (c->scratchOn && !fcScratchHas(c->scratch, owner)) return fbAlloc(&c->arena, n);
     return fcAlloc(c, n);

@@ -129,7 +129,7 @@ static const char* Run(FgGen* g) {
             for (i = 0; i < names->count; i++) fgOnScratch(g, RoundFieldHelpers, names->items[i]);
         }
         fgOnScratch(g, RoundRest, NULL);
-        fbArenaFree(&g->tmp.arena);
+        fcScratchReset(g->tmp.scratch);
         if (g->version == before) break;
         if (round > 40) FG_NOTSUP("code generation does not settle");
     }

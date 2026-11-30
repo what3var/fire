@@ -312,6 +312,7 @@ struct FcCtx {
      * that lives in the arena of the context grows there all the same, and a new text key of such a dictionary is copied into it (util.c, dict.c) */
     struct FcScratch* scratch;
     bool scratchOn;
+    struct FcScratch* scratchOwned;   /* (fcScratchNewOwned) */
 };
 
 void fcCtxInit(FcCtx* c);
@@ -335,6 +336,9 @@ void fcScratchFree(FcScratch* s);
 void fcScratchReset(FcScratch* s);
 void fcScratchKeep(FcScratch* s);
 bool fcScratchHas(const FcScratch* s, const void* p);
+void* fcScratchAllocIn(FcScratch* s, size_t n);   /* (zeroed) */
+FcScratch* fcScratchNewOwned(FcCtx* owner);       /* (a scratch that fcCtxFree of `owner` frees) */
+void fcScratchFreeOwned(FcScratch* s);             /* (those of a context: the chain) */
 bool fcScratchPoison(void);   /* FORGE_ARENA_POISON is set */
 void* fcAllocBeside(FcCtx* c, const void* owner, size_t n);   /* memory where `owner` lives: the scratch only when it is there */
 const char* fcStrBeside(FcCtx* c, const void* owner, const char* s);
@@ -889,6 +893,8 @@ void fcCtxFree(FcCtx* c) {
     fbMapFree(&c->unitWords);
     fcScratchFree(c->scratch);
     c->scratch = NULL;
+    fcScratchFreeOwned(c->scratchOwned);
+    c->scratchOwned = NULL;
     c->scratchOn = false;
     fbArenaFree(&c->arena);
 }
@@ -909,6 +915,7 @@ struct FcScratch {
     uintptr_t* ranges;       /* [lo, hi) of the blocks in use and spare, sorted by lo */
     int rangeCount, rangeCap;
     int poison;
+    struct FcScratch* nextOwned;   /* (fcScratchNewOwned: the other scratches the same context frees) */
 };
 #define FC_SCRATCH_BLOCK ((size_t)1 << 20)
 #define FC_SCRATCH_SPARE 8
@@ -928,6 +935,8 @@ static int fcScratchFind(const FcScratch* s, uintptr_t p) {   /* the index of th
     while (lo <= hi) { int m = (lo + hi) / 2; if (s->ranges[2 * m] <= p) { at = m; lo = m + 1; } else hi = m - 1; }
     return at;
 }
+void fcScratchFreeOwned(FcScratch* s) { while (s) { FcScratch* next = s->nextOwned; fcScratchFree(s); s = next; } }
+FcScratch* fcScratchNewOwned(FcCtx* owner) { FcScratch* s = fcScratchNew(); s->nextOwned = owner->scratchOwned; owner->scratchOwned = s; return s; }
 bool fcScratchHas(const FcScratch* s, const void* p) {
     int at;
     if (!s || !s->rangeCount) return false;
@@ -1025,6 +1034,7 @@ void fcScratchFree(FcScratch* s) {
     free(s->ranges);
     free(s);
 }
+void* fcScratchAllocIn(FcScratch* s, size_t n) { return fcScratchAlloc(s, n); }
 void* fcAllocBeside(FcCtx* c, const void* owner, size_t n) {
     if (c->scratchOn && !fcScratchHas(c->scratch, owner)) return fbAlloc(&c->arena, n);
     return fcAlloc(c, n);
@@ -25813,8 +25823,9 @@ static bool fcStrictTag(const char* path);
 /* native/forge/gen/gen.h - the generator bytecode -> C in C (docs/ROADMAP_C_PORT.md Phase D 1, docs/spec/FORGE_C.md "Phase D"): a 1:1 port of
  * src/fire.Native/CppGenerator*.cs and ProgramSplit.cs (commit 808e9788). This header: the types of the generator - CppGenerator's nested classes
  * (Func, ClassInfo, Flow, Out, Region, HEntry, StepResult), the decoded instruction (OpInfo.cs: Instr), the target (src/fire/Runtime/TargetProfile.cs),
- * and the generator itself (FgGen: the fields of the partial class CppGenerator, every file). Memory: the arena of the context; the flow states of
- * one chunk in an arena of their own (FgGen.flowArena), freed when the chunk is done (C#: garbage). Texts are fc8 as in the frontend; the C the
+ * and the generator itself (FgGen: the fields of the partial class CppGenerator, every file). Memory: what lives for the whole generation in the arena of
+ * the context; a chunk (and the rest of each round of the fixpoint) on the scratch of the context (FcCtx.scratch, fgOnScratch), its flow states too,
+ * emptied when it is done (C#: garbage) - what later chunks and rounds read is made in the arena (FG_PERM). Texts are fc8 as in the frontend; the C the
  * generator writes is ASCII except in comments and #line paths. */
 #ifndef FIRE_GEN_H
 #define FIRE_GEN_H
@@ -26209,10 +26220,10 @@ struct FgGen {
     FcDict* nativeImportOf;     /* native -> import key */
     FcDict* typeIsOfNamesCache;
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */
-    /* the flow states of the chunk that is being generated */
+    /* the flow states of the chunk that is being generated (in its scratch, fgFlowAlloc; this arena only without one) */
     FbArena flowArena;
-    /* what the generation of a chunk needs only while it runs (keys of lookups, sorted lists of its locals, the copies of a list it walks): only its arena
-     * is used (FG_TMP), freed with the flow states when the chunk is done - the fixpoint generates every chunk again in each round */
+    /* what the generation of a chunk needs only while it runs (keys of lookups, sorted lists of its locals, the copies of a list it walks): only its
+     * allocations are used (FG_TMP), in a scratch of its own (fcScratchNewOwned), emptied when the chunk and when the round is done */
     FcCtx tmp;
     int permDepth; bool permSaved;   /* FG_PERM */
 };
@@ -30248,7 +30259,7 @@ static const char* Run(FgGen* g) {
             for (i = 0; i < names->count; i++) fgOnScratch(g, RoundFieldHelpers, names->items[i]);
         }
         fgOnScratch(g, RoundRest, NULL);
-        fbArenaFree(&g->tmp.arena);
+        fcScratchReset(g->tmp.scratch);
         if (g->version == before) break;
         if (round > 40) FG_NOTSUP("code generation does not settle");
     }
@@ -32144,10 +32155,12 @@ static const char* RecInitLeave(const FgClassInfo* cls) { return cls->rc->isReco
  * lines 3513-4679, in its order). */
 
 /* ---- Flow ---- */
-static FgFlow* fgFlowNew(FgGen* g) { return (FgFlow*)fbAlloc(&g->flowArena, sizeof(FgFlow)); }
-static void* fgFlowDup(FgGen* g, const void* p, size_t n) { void* q; if (!n) return NULL; q = fbAlloc(&g->flowArena, n); memcpy(q, p, n); return q; }
+/* (the flow states of a chunk live in its scratch - FcCtx.scratch, emptied when the chunk is done -, even inside FG_PERM) */
+static void* fgFlowAlloc(FgGen* g, size_t n) { return g->c->scratch ? fcScratchAllocIn(g->c->scratch, n) : fbAlloc(&g->flowArena, n); }
+static FgFlow* fgFlowNew(FgGen* g) { return (FgFlow*)fgFlowAlloc(g, sizeof(FgFlow)); }
+static void* fgFlowDup(FgGen* g, const void* p, size_t n) { void* q; if (!n) return NULL; q = fgFlowAlloc(g, n); memcpy(q, p, n); return q; }
 static FgFlow* fgFlowClone(FgGen* g, const FgFlow* o) {
-    FgFlow* f = (FgFlow*)fbAlloc(&g->flowArena, sizeof(FgFlow));
+    FgFlow* f = (FgFlow*)fgFlowAlloc(g, sizeof(FgFlow));
     *f = *o;
     f->scopes = (FgScope*)fgFlowDup(g, o->scopes, sizeof(FgScope) * (size_t)o->scopeCount); f->scopeCap = o->scopeCount;
     f->handlers = (FgHEntry*)fgFlowDup(g, o->handlers, sizeof(FgHEntry) * (size_t)o->handlerCount); f->handlerCap = o->handlerCount;
@@ -32155,15 +32168,15 @@ static FgFlow* fgFlowClone(FgGen* g, const FgFlow* o) {
     return f;
 }
 static void fgFlowPushScope(FgGen* g, FgFlow* f, int id, int declared) {
-    if (f->scopeCount == f->scopeCap) { int cap = f->scopeCap ? f->scopeCap * 2 : 4; FgScope* n = (FgScope*)fbAlloc(&g->flowArena, sizeof(FgScope) * (size_t)cap); if (f->scopeCount) memcpy(n, f->scopes, sizeof(FgScope) * (size_t)f->scopeCount); f->scopes = n; f->scopeCap = cap; }
+    if (f->scopeCount == f->scopeCap) { int cap = f->scopeCap ? f->scopeCap * 2 : 4; FgScope* n = (FgScope*)fgFlowAlloc(g, sizeof(FgScope) * (size_t)cap); if (f->scopeCount) memcpy(n, f->scopes, sizeof(FgScope) * (size_t)f->scopeCount); f->scopes = n; f->scopeCap = cap; }
     f->scopes[f->scopeCount].id = id; f->scopes[f->scopeCount].declared = declared; f->scopeCount++;
 }
 static void fgFlowPushHandler(FgGen* g, FgFlow* f, FgRegion* r, bool finOnly) {
-    if (f->handlerCount == f->handlerCap) { int cap = f->handlerCap ? f->handlerCap * 2 : 4; FgHEntry* n = (FgHEntry*)fbAlloc(&g->flowArena, sizeof(FgHEntry) * (size_t)cap); if (f->handlerCount) memcpy(n, f->handlers, sizeof(FgHEntry) * (size_t)f->handlerCount); f->handlers = n; f->handlerCap = cap; }
+    if (f->handlerCount == f->handlerCap) { int cap = f->handlerCap ? f->handlerCap * 2 : 4; FgHEntry* n = (FgHEntry*)fgFlowAlloc(g, sizeof(FgHEntry) * (size_t)cap); if (f->handlerCount) memcpy(n, f->handlers, sizeof(FgHEntry) * (size_t)f->handlerCount); f->handlers = n; f->handlerCap = cap; }
     f->handlers[f->handlerCount].region = r; f->handlers[f->handlerCount].finOnly = finOnly; f->handlerCount++;
 }
 static void fgFlowPushFin(FgGen* g, FgFlow* f, int addr) {
-    if (f->finCount == f->finCap) { int cap = f->finCap ? f->finCap * 2 : 4; int* n = (int*)fbAlloc(&g->flowArena, sizeof(int) * (size_t)cap); if (f->finCount) memcpy(n, f->fins, sizeof(int) * (size_t)f->finCount); f->fins = n; f->finCap = cap; }
+    if (f->finCount == f->finCap) { int cap = f->finCap ? f->finCap * 2 : 4; int* n = (int*)fgFlowAlloc(g, sizeof(int) * (size_t)cap); if (f->finCount) memcpy(n, f->fins, sizeof(int) * (size_t)f->finCount); f->fins = n; f->finCap = cap; }
     f->fins[f->finCount++] = addr;
 }
 /* Forgets the types of the slots from `from` on. */
@@ -32340,7 +32353,7 @@ static const char* fgMaxStr(const char* a) { return a; }
 /* ---- the two passes over a chunk ---- */
 typedef struct FgWork { int* items; int count, cap; } FgWork;
 static void fgWorkPush(FgGen* g, FgWork* w, int v) {
-    if (w->count == w->cap) { int cap = w->cap ? w->cap * 2 : 64; int* n = (int*)fbAlloc(&g->flowArena, sizeof(int) * (size_t)cap); if (w->count) memcpy(n, w->items, sizeof(int) * (size_t)w->count); w->items = n; w->cap = cap; }
+    if (w->count == w->cap) { int cap = w->cap ? w->cap * 2 : 64; int* n = (int*)fgFlowAlloc(g, sizeof(int) * (size_t)cap); if (w->count) memcpy(n, w->items, sizeof(int) * (size_t)w->count); w->items = n; w->cap = cap; }
     w->items[w->count++] = v;
 }
 typedef struct FgPropagate { FgGen* g; FgFunc* f; FgFlow** entry; FgWork* work; FcDict* finAddrs; const char* name; } FgPropagate;
@@ -32363,7 +32376,7 @@ static void Propagate(FgPropagate* p, int addr, FgFlow* state, int from, bool ow
         bool except = false;
         for (k = 0; k < existing->arrayCount; k++) if (!fgFlowHasArray(state, existing->arrays[k])) except = true;
         if (except) {
-            const char** kept = (const char**)fbAlloc(&g->flowArena, sizeof(char*) * (size_t)(existing->arrayCount + 1));
+            const char** kept = (const char**)fgFlowAlloc(g, sizeof(char*) * (size_t)(existing->arrayCount + 1));
             int n = 0, m;
             for (k = 0; k < existing->arrayCount; k++) {
                 bool dup = false;
@@ -32482,7 +32495,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     finAddrs = fcDictNew(g->c, FC_KEY_STR);
     for (i = 0; i < chunk->handlers->count; i++) { FcHandler* t = (FcHandler*)chunk->handlers->items[i]; if (t->finallyAddr >= 0) fgISetAdd(g->c, finAddrs, t->finallyAddr); }
 
-    entry = (FgFlow**)fbAlloc(&g->flowArena, sizeof(FgFlow*) * (size_t)(code.n + 1));
+    entry = (FgFlow**)fgFlowAlloc(g, sizeof(FgFlow*) * (size_t)(code.n + 1));
     f->entry = entry;
     start = fgFlowNew(g);
     start->selfAlive = f->kind == FK_Ctor && fgHasSelf(f);
@@ -32919,7 +32932,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     NoteCReturn(g, f);
     fbArenaFree(&g->flowArena);
     memset(&g->flowArena, 0, sizeof g->flowArena);
-    fbArenaFree(&g->tmp.arena);
+    fcScratchReset(g->tmp.scratch);
     f->entry = NULL;
 }
 
@@ -33174,7 +33187,7 @@ static const char* ExitLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals) {
 /* A `return` of the C variable `r` from the code described by `st`; returns the edges of the flow graph (the entries of the finally blocks). */
 typedef struct FgEdges { FgEdge* items; int count, cap; } FgEdges;
 static void fgEdgeAdd(FgGen* g, FgEdges* es, int addr, FgFlow* st) {
-    if (es->count == es->cap) { int cap = es->cap ? es->cap * 2 : 4; FgEdge* n = (FgEdge*)fbAlloc(&g->flowArena, sizeof(FgEdge) * (size_t)cap); if (es->count) memcpy(n, es->items, sizeof(FgEdge) * (size_t)es->count); es->items = n; es->cap = cap; }
+    if (es->count == es->cap) { int cap = es->cap ? es->cap * 2 : 4; FgEdge* n = (FgEdge*)fgFlowAlloc(g, sizeof(FgEdge) * (size_t)cap); if (es->count) memcpy(n, es->items, sizeof(FgEdge) * (size_t)es->count); es->items = n; es->cap = cap; }
     es->items[es->count].addr = addr; es->items[es->count].state = st; es->count++;
 }
 static void ReturnSeq(FgGen* g, FgFunc* f, FgFlow* st, bool rIsRef, bool retain, FgEmit* emit, FcDict* locals, FgEdges* edges) {
@@ -38585,7 +38598,7 @@ static void xForgetArray(FgSC* x, const char* v) {
     int i, n = 0;
     const char** kept;
     if (!fgFlowHasArray(st, v)) return;
-    kept = (const char**)fbAlloc(&g->flowArena, sizeof(char*) * (size_t)(st->arrayCount + 1));
+    kept = (const char**)fgFlowAlloc(g, sizeof(char*) * (size_t)(st->arrayCount + 1));
     for (i = 0; i < st->arrayCount; i++) if (!streq0(st->arrays[i], v)) kept[n++] = st->arrays[i];
     st->arrays = kept; st->arrayCount = n;
 }
@@ -39018,7 +39031,7 @@ static void xKnowArray(FgSC* x, const char* v, int slot) {
     if (g->usesThreads) { fcDictPut(f->scalars, fcFmt(g->c, "%s_dom", v), (void*)"bool"); fcDictPut(f->scalars, fcFmt(g->c, "%s_seen", v), (void*)"uint32_t"); }
     fgSetKnownArrayElem(g, f, v, elem);
     ES(ArrayCheckText(g, v, elem));
-    arr = (const char**)fbAlloc(&g->flowArena, sizeof(char*) * (size_t)(st->arrayCount + 2));
+    arr = (const char**)fgFlowAlloc(g, sizeof(char*) * (size_t)(st->arrayCount + 2));
     if (st->arrayCount) memcpy(arr, st->arrays, sizeof(char*) * (size_t)st->arrayCount);
     arr[st->arrayCount] = v;
     st->arrays = arr; st->arrayCount++;
@@ -40646,7 +40659,7 @@ static FgStep StepCore2(FgSC* x) {
             exitState = fgFlowClone(g, st);
             exitState->region = targetRegion;
             memset(&res, 0, sizeof res);
-            res.extra = (FgEdge*)fbAlloc(&g->flowArena, sizeof(FgEdge));
+            res.extra = (FgEdge*)fgFlowAlloc(g, sizeof(FgEdge));
             res.extra[0].addr = target; res.extra[0].state = exitState; res.extraCount = 1;
             return res;
         }
@@ -47119,6 +47132,8 @@ static FcLinked* fgLinkNative(FcCtx* c, const char* path, const char* preludePat
 static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target) {
     FgGen* g = (FgGen*)fcAlloc(c, sizeof *g);
     g->c = c;
+    g->tmp.scratch = fcScratchNewOwned(c);   /* (FG_TMP: blocks of its own, emptied after each chunk and each round; freed with the context) */
+    g->tmp.scratchOn = true;
     g->program = program;
     g->natives = natives;
     g->target = target;
