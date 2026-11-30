@@ -38,6 +38,12 @@ Rules for handlers (they follow from [ownership](../language/13-ownership.md) an
 * the clients keep the handlers they are given (`take`); a lambda bound to an object must not outlive that object - remove a client from the
   dispatcher (and `Shutdown`/`Kill` it) before its owner ends.
 
+**Faults of handlers** do not vanish and do not end a client: an exception of a handler goes to a `HandlerFault` (`Source` - "serve: hover",
+"dispatcher: pump", "dispatcher: post" -, `Error` as `Class: message`, `Message`, `StackTrace`, `Text()`), handed to `OnFault` of the
+`ServeClient` (the handler of an answer, `OnDiagnostics`, `OnReady`, `OnEnded` - a throwing `OnEnded` does not stop the restart) or of the
+`Dispatcher` (whatever a `Pump` of any client or a posted action throws; `Faults` counts them); the next answer, client and action still run.
+Without an `OnFault` the text goes to the output of the program. spark shows it in *Output* with the trace and a hint in the status bar.
+
 Synchronous forms exist for tests and for code that may block (a command line tool): `ServeClient.StartAndWait`, `Request`, `Answer(id)`,
 `Wait(id)`, `Job.Wait`, `BuildClient.Wait`, `RunClient.Wait`, `PlanClient.LoadNow`/`WaitIdle`, `Templates.List`/`New`.
 
@@ -110,9 +116,12 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
   `Stopped`), `Unhandled` (the line "Unhandled exception of type ..."), `Diagnostics`, `StartProgram(fbc, args, vm?)` (no build), `ProcessId` (the VM
   that runs the program).
 * `ProcessStats.Sample(pid)` - CPU (percent of one core since the sample before) and resident memory of a process, with `CpuHistory`/`MemoryHistory`
-  (`Keep` samples); from `/proc` on Linux, elsewhere `Available` stays false. `ProcessStats.Bytes(n)` as text. The runtime panel of spark.
+  (`Keep` samples); from `/proc` on Linux, on Windows and macOS from `Process.CpuTimeOf`/`MemoryOf` of the package `process`
+  (`GetProcessTimes`/`K32GetProcessMemoryInfo`, `proc_pidinfo`); `SampleWithNatives(pid)` takes that way on any platform (the tests: on Linux the
+  same natives read `/proc`). Only run on Linux: the Windows code is compiled and linked with MinGW but has not run; the macOS code is neither compiled nor run here.
+  `ProcessStats.Bytes(n)` as text. The runtime panel of spark.
 * `TestClient.Start(target)` - `forge test ... --report json` with `Engine`, `Filter`, `Arguments`; `OnStart(TestCase)`, `OnResult(TestCase)`
-  (`Status` passed/failed/error, `Message`, `Output`), `OnLog`, `OnEnd(TestRun)` (`Cases`, `Find(class, method)`, `Passed`, `Failed`, `ErrorCount`,
+  (`Status` passed/failed/error, `Message`, `Output`, `File` and `Line` - where the test is), `OnLog`, `OnEnd(TestRun)` (`Cases`, `Find(class, method)`, `Passed`, `Failed`, `ErrorCount`,
   `Problems`, `Errors`, `Seconds`, `ExitCode`, `Succeeded`); `Cancel()` kills.
 * `ForgeEvent.Parse(line)`, `DiagnosticText.Parse(line)` (the text forge prints without a report: `error E4022: ... (line 3)`,
   `lib: a.fire(96): error E3046: ...`).
@@ -132,6 +141,15 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
   time of the program file - an update), `HadStamp`, `Stamp`, `Git` (`Setup.Tools.Find("git")`, once; undefined: offer `Setup.Tools.InstallPlan`),
   `Done()` (the stamp goes to `setup.stamp`).
 
+## JsonText (`65_jsontext.fire`)
+
+A project or solution file changed in place: `new JsonText(text)`, `Member(name)` (the value as JSON text), `SetMember(name, json)` (replaced where
+it is; a new member after the last one, with the indentation of its line), `AppendTo(name, json)` (an element after the last one of an array,
+the array made when missing), `ReplaceInArray(name, old, new)` (strings of an array), `ReplaceInObjects(name, key, old, new)` (a member of the
+objects of an array: the references of a project); `Text` is the result. Comments (`//`, `/* */`), trailing commas, the order, spaces and line breaks
+stay; a comment behind the last member stays on its line (the comma goes before it). spark writes `startup`, `references`, `entry` and the
+`projects` of a solution this way.
+
 ## Tools (`00_core.fire`)
 
 `Tools.Forge()` (`FIRE_FORGE`, next to the running program, PATH) and `Tools.Vm(forge?)` (`FIRE_VM`, next to forge, the program itself when it is
@@ -142,11 +160,12 @@ parsed value back), `J` (reading what `Json.Parse` gives without checks at each 
 
 | File | What |
 |---|---|
-| `core_tests.fire` | JsonWriter, the dispatcher, the tools are found |
+| `core_tests.fire` | JsonWriter, the dispatcher (also the faults of a Pump and of a posted action), the tools are found |
+| `jsontext_tests.fire` | JsonText: members and array elements with comments, trailing commas, on one line and on many |
 | `serve_tests.fire` | the real `forge serve`: initialize, every request of F1, edits, pushed diagnostics, errors of the server, handlers through Pump in order, checkProject of a solution with an open document, a killed server is restarted and has the documents again |
-| `fake_serve_tests.fire` | a fake server (`testing/fake/fake_serve.fire.txt`, rules per test, compiled by forge, run by fire; it logs what the client sent): exit code 70 and the restart with the documents, giving up after `MaxRestarts`, cancel and timeout, a slow answer after a later one, resync, a line that is no JSON, pushes of a closed document; the background check with a fake clock (debounce, latest wins, cancel of an outdated analysis, the project check) |
+| `fake_serve_tests.fire` | a fake server (`testing/fake/fake_serve.fire.txt`, rules per test, compiled by forge, run by fire; it logs what the client sent): exit code 70 and the restart with the documents, giving up after `MaxRestarts`, cancel and timeout, a slow answer after a later one, a handler that throws (OnFault with its trace), resync, a line that is no JSON, pushes of a closed document; the background check with a fake clock (debounce, latest wins, cancel of an outdated analysis, the project check) |
 | `plan_tests.fire` | templates (list, new, an unknown one), the plan of a solution with a library (projects, files, references, build order, libraries), the plan as the context of serve, a refresh when a file comes |
-| `run_tests.fire` | a hello program in the VM (lines, exit code, arguments), input and Stop, a program that does not build, an unhandled exception, the startup project of a solution, a native build (program, report, errors, cancel), `forge test` with a filter, the readers |
+| `run_tests.fire` | a hello program in the VM (lines, exit code, arguments), input and Stop, a program that does not build, an unhandled exception, the startup project of a solution, a native build (program, report, errors, cancel), `forge test` with a filter and the places of the tests, `ProcessStats` (from `/proc` and from the natives), the readers |
 | `settings_tests.fire` | the round trip, a broken file, the recent list, the first start |
 
 ## Open points

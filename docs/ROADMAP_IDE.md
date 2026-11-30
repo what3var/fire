@@ -745,13 +745,53 @@ bis unter 100 MB: [NATIVE_BACKEND.md](spec/NATIVE_BACKEND.md), "Speicher von for
 * **Tests**: `forge test tools/spark/app/spark.fireproj` 28 (19 von vorher, 9 neu in `f1_tests.fire`), `tools/spark/services` 33, `packages/ui.code` 39,
   `packages/ui` 34; `forge conformance spark` 2 (neu `spark/f1`), `forge conformance ide` 17 (neu `ide/serve-rename`).
 
-**Was F-M1 noch fehlt:** lokale Variablen umbenennen (der Index von serve löst sie nicht auf - sie haben auch kein `definition`); Überschreibungen in
-abgeleiteten Klassen und Implementierungen eines Interfaces sind beim Umbenennen eigene Deklarationen; spark schreibt Projektdateien ohne ihre
-Kommentare; CPU und Speicher nur unter Linux (Windows, macOS: "nicht bekannt"); ein Test im Baum springt nicht zu seiner Zeile (`forge test --report
-json` nennt keine Stelle; serve `tests` kennt sie); Panels in eigenen Fenstern (`SeparateWindows`) und mehrere Panels als Tabs eines schwebenden
-Rahmens werden einzeln gespeichert; `OnCtrlClick` im Markup-Schema; eine gelöschte Datei eines offenen Dokuments wird nicht gemeldet; die
-Einstellungsseiten kommen erst mit dem Laden der Erweiterungen (F3) aus Plugins - bis dahin registriert der Rahmen sie selbst. Der native Build von
-spark geht seit dem 30.11.2026 (siehe oben); offen ist dort nur der Speicher von forge-c unter 100 MB (`docs/spec/NATIVE_BACKEND.md`).
+#### Stand F1, Spur 9: die letzten offenen Punkte (30.11.2026)
+
+**Erledigt** (jedes mit Tests; spark: `tools/spark/app/testing/f1b_tests.fire`, VM):
+
+* **Ausnahmen in Handlern** verschwinden nicht mehr: `Spark.Services.HandlerFault` (Quelle, `Klasse: Meldung`, Stack-Trace) an `OnFault` des
+  `ServeClient` (Handler einer Antwort, `OnDiagnostics`, `OnReady`, `OnEnded` - ein werfendes `OnEnded` hält den Neustart nicht auf) und des
+  `Dispatcher` (was ein `Pump` oder eine gepostete Aktion wirft); der Client und die übrigen Aktionen laufen weiter. spark schreibt es mit dem Trace in
+  die *Ausgabe* und einen Hinweis in die Statusleiste ("Interner Fehler in serve: hover - siehe Ausgabe"), auch für seine eigene gepostete Arbeit
+  und die Jobs von `IForge`.
+* **Lokale Namen** in serve (additiv, Fähigkeit `locals`, [FORGE_SERVE.md](spec/FORGE_SERVE.md) "Lokale Namen", `tests/ide/serve-locals`): lokale
+  Variablen, Parameter von Methoden/Konstruktoren/Lambdas und Lambda-Parameter lösen auf das Token ihrer Deklaration auf - `definition` (die
+  Zeile), `hover` (`local`, `parameter`, `lambdaParameter` mit Typ), `references` und `rename` (nur im Dokument). Zwei Schleifen mit `var i` sind
+  zwei Variablen, `this.n = n` trennt Feld und Parameter (vorher nahm das Umbenennen des Feldes den Parameter mit). In spark: F2, F12, Strg+Klick,
+  Umschalt+F12 und neu die **Hervorhebung** der Stellen des Namens am Cursor (`CodeEditor.SetSymbolHighlights`/`ClearSymbolHighlights`, eine Farbe
+  der Palette `symbol`; ein Edit löscht sie; spark fragt serve `references` im Dokument, wenn der Cursor auf einen anderen Namen kommt).
+* **Überschreibungen und Implementierungen** (Fähigkeit `hierarchy`, `tests/ide/serve-hierarchy`): `rename` und `references` mit `scope` `project`
+  nehmen die Familie einer Methode oder Eigenschaft mit - die Wurzeln über ihrer Klasse und alles, was sie trifft (eine Klasse mit zwei Interfaces
+  verbindet beide); `"hierarchy": false` gibt das alte Verhalten. Reicht die Familie in eine Prelude, ist `rename` `null`.
+* **Kommentare in Projektdateien bleiben**: `json` liest Kommentare nur und schreibt ohne sie, darum `Spark.Services.JsonText` - minimale Edits am
+  Text (ein Wert wird an seiner Stelle ersetzt, ein neues Glied oder Element mit der Einrückung seiner Zeile hinter das letzte, ein Kommentar
+  hinter dem letzten bleibt auf seiner Zeile). Startprojekt, Verweis hinzufügen und jetzt auch Umbenennen/Verschieben: die `entry` eines Projekts,
+  die `projects` der Solution und die `references` der anderen Projekte folgen einer umbenannten Datei bzw. Projektdatei.
+* **Die Stelle eines Tests**: `forge test --report json` nennt in `start` und `result` additiv `file` (voller Pfad) und `line` (die Zeile der
+  Methode; die Zeile `S` des Treibers trägt beides). `TestCase.File`/`Line`; der Test-Explorer springt mit Doppelklick und *Zum Test gehen* (Leiste)
+  dorthin, eine Klasse zu ihrem ersten Test (*Erneut ausführen* bleibt in der Leiste).
+* **Gelöschte Dateien**: löscht ein anderes Programm die Datei eines offenen Dokuments (im nächsten Zyklus noch weg - neu schreiben ist kein
+  Löschen), fragt spark: behalten (ungespeichert, Speichern schreibt sie neu) oder schließen. Was der Solution Explorer selbst löscht, schließt ohne
+  Frage.
+* **Layout anderer Fenster**: `spark.layout` hält je schwebendem Panel `group` (sein Rahmen), `tab`, `active` und `window` (ein eigenes Fenster,
+  `SeparateWindows`); beim Start schwebt je Gruppe der erste Tab an Ort und Größe des Rahmens bzw. Fensters, die anderen kommen als Tabs dazu, der
+  aktive wird gezeigt. `spark.separateWindows` (Einstellung) schaltet eigene Fenster für schwebende Panels ein.
+* **`OnCtrlClick(offset)` im Markup-Schema** von `CodeEditor` (forge-c `markupschema.c`, C#-Spiegel, `libforge.c` neu erzeugt; `tests/ide/markup-ctrlclick`).
+* **CPU und Speicher unter Windows und macOS**: `Process.CpuTimeOf(pid)`/`MemoryOf(pid)` im Package `process` (Windows `GetProcessTimes` und
+  `K32GetProcessMemoryInfo` über `OpenProcess`, macOS `proc_pidinfo` `PROC_PIDTASKINFO` mit `mach_timebase_info`, Linux `/proc`); `ProcessStats`
+  nimmt sie unter Windows und macOS, unter Linux bleibt der Weg über `/proc`. **Nur unter Linux gelaufen** (dort lesen dieselben Natives `/proc`, der
+  Test vergleicht beide Wege). Windows: mit MinGW übersetzt und gebunden (`forge build -t windows`, `GetProcessTimes`/`OpenProcess` im Import,
+  `K32GetProcessMemoryInfo` zur Laufzeit geladen), nicht ausgeführt (kein Wine hier); macOS: geschrieben, hier weder übersetzt noch ausgeführt
+  (kein SDK).
+* **Tests**: `forge test tools/spark/app/spark.fireproj` 33 (28 + 5; auch `--engine native` 33/33), `tools/spark/services` 38 (33 + 5),
+  `packages/ui.code` 40, `packages/ui` 34, `tools/spark/api` 4; `forge conformance ide` 20 (neu `serve-locals`, `serve-hierarchy`,
+  `markup-ctrlclick`), `forge conformance spark` 2, `forge conformance types --engine all` 295.
+
+**Was F-M1 noch fehlt:** die Einstellungsseiten kommen erst mit dem Laden der Erweiterungen (F3) aus Plugins - bis dahin registriert der Rahmen sie
+selbst; CPU und Speicher unter Windows und macOS sind auf diesen Systemen noch nicht gelaufen (siehe oben); Namen im Code außerhalb jeder
+Funktion (die Globalen eines Skripts, auch ihre `foreach`-Variablen) sind keine lokalen - serve löst sie wie bisher nicht auf; eine
+Bibliothek, deren Interface ein Projekt implementiert, wird beim Umbenennen nicht mitgeändert (serve schreibt nur in die Dateien des Projekts). Der
+native Build von spark geht seit dem 30.11.2026 (siehe oben); offen ist dort nur der Speicher von forge-c unter 100 MB (`docs/spec/NATIVE_BACKEND.md`).
 
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 

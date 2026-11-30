@@ -129,6 +129,11 @@ solution, it starts in the **full mode** with the welcome page; *View > Small Mo
 
 ## Not yet
 
+* The frame since F1, track 9: a fault of a handler shows in *Output* with its trace; F2, Shift+F12 and the highlighting of the name at the caret
+  (`CodeEditor.SetSymbolHighlights`) work for locals, parameters and lambda parameters, F2 and Shift+F12 follow overrides and implementations;
+  project and solution files keep their comments (`Spark.Services.JsonText`); the Test Explorer goes to a test (double click, *Go to test*); a
+  deleted file of an open document asks (keep it unsaved, or close it); the layout keeps floating groups and windows of their own
+  (`spark.separateWindows` in the settings: floating panels in windows of their own).
 * (spark.services is wired in since F1, track 7 of ROADMAP_IDE: `IForge` sits on `ServeClient.Send`, jobs of forge and `generate`; the language
   fire is `SparkApp.FireLanguage`.) What F-M1 still lacks is listed there.
 * Loading extensions as plugins (F3): the descriptions are read, the factories are registered by spark itself (statically built in).
