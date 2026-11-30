@@ -1308,14 +1308,28 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
     if (parsed->altCount > 0) {
         FcBuf fits = {0};
         int a, i;
+        bool kindOnly = false;   /* (`class`, `Exception`: the test looks only at the kind - a destroyed object would pass it) */
+        bool anyAlt = false;
         for (a = 0; a < parsed->altCount; a++) {
             if (a) fcBufStr(&fits, " || ");
             fcBufChar(&fits, '(');
-            for (i = 0; i < parsed->alts[a].count; i++) { if (i) fcBufStr(&fits, " && "); fcBufStr(&fits, HoldsExpr(g, value, parsed->alts[a].conds[i])); }
+            for (i = 0; i < parsed->alts[a].count; i++) {
+                const FgCond* cd = parsed->alts[a].conds[i];
+                if (i) fcBufStr(&fits, " && ");
+                fcBufStr(&fits, HoldsExpr(g, value, cd));
+                if (!cd->isUnit && (streq0(cd->name, "class") || streq0(cd->name, "Exception"))) kindOnly = true;
+                if (!cd->isUnit && (streq0(cd->name, "any") || !cd->name[0])) anyAlt = true;
+            }
             fcBufChar(&fits, ')');
         }
-        altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && (%s.kind != K_Class || leafAlive(%s)) && !(%s))) guardClassFailed(%s, %s, %s);",
-            value, value, value, fcBufDone(g->c, &fits), value, CString(g, parsed->display), CString(g, what));
+        /* (SPEC 2.5: a destroyed object given to a declaration with a type is the DestroyedException, like `x is of Dog` - its class is not known any more;
+         * the test of a class is false for it, so the check costs nothing on the way that fits) */
+        if (anyAlt)
+            altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && (%s.kind != K_Class || leafAlive(%s)) && !(%s))) guardClassFailed(%s, %s, %s);",
+                value, value, value, fcBufDone(g->c, &fits), value, CString(g, parsed->display), CString(g, what));
+        else
+            altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && !(%s%s))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else guardClassFailed(%s, %s, %s); }",
+                value, fcBufDone(g->c, &fits), kindOnly ? fcFmt(g->c, " && (%s.kind != K_Class || leafAlive(%s))", value, value) : "", value, value, value, value, CString(g, parsed->display), CString(g, what));
     }
     altCheck = fcFmt(g->c, "%s%s", undefCheck, altCheck);
     if (parsed->typeParamIndex < 0 && parsed->typeArgs && (genericRc = DeclaredClass(g, spec)) != NULL) {
@@ -1351,6 +1365,11 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
         : (callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", callTArgs, callTArgs, k) : NULL);
     if (!typeArg) return altCheck;
     param = (const char*)fgSplit(g->c, parsed->display, ' ')->items[0];
+    /* (a parameter or a variable of a type parameter whose type argument is a class: a destroyed object is the DestroyedException; a field or a return value
+     * of it keeps and hands out what a generic container holds - an element destroyed after it went in passes, like in the VM's vmGuardDead) */
+    if (!fcStartsWith(what, "Field ") && !fcStartsWith(what, "Return value"))
+        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga) { if (FIRE_UNLIKELY(!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(tga->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
+            typeArg, value, value, value, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
     return fcFmt(g->c, "{ const TArg* tga = %s; if (tga) { if (FIRE_UNLIKELY(!fitsTArg(&%s, tga))) { if (!strcmp(tga->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
         typeArg, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
 }

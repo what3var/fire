@@ -624,7 +624,7 @@ class ChannelIter<T> : IEnumerator<T> {
     T current
     construct(any ch) { this.ch = ch }
     bool MoveNext() {
-        T v = this.ch.Receive()
+        any v = this.ch.Receive()   // (`any`: a lent value its owner destroyed meanwhile is handed on as it is - its use throws, SPEC 2.5)
         if (v == undefined) { return false }
         this.current = try take v   // (a lent record stays its owner's)
         return true
@@ -881,6 +881,13 @@ class List<T> : IEnumerable<T> {
         this.count = this.count + 1
     }
 
+    // (Dictionary.Keys/Values: an element of a table as it is - it stays the table's; one that was destroyed after it went in is passed on, SPEC 2.5)
+    undefined __AppendFrom(any from, int at) {
+        if (this.count >= this.items.length) { this.Grow() }
+        __array_copy(from, this.items, 1, at, this.count)
+        this.count = this.count + 1
+    }
+
     // (a number has no owner: nothing to take - the typed array of the list takes it as it is)
     undefined Add<int>(defined int value) {
         if (this.count >= this.items.length) { this.Grow() }
@@ -926,11 +933,8 @@ class List<T> : IEnumerable<T> {
     // removes the element at `index` (the ones behind it move up); the element itself is destroyed if the list owns it
     undefined RemoveAt(int index) {
         any old = this.items[index]
-        var i = index
-        while (i < this.count - 1) {
-            this.items[i] = this.items[i + 1]
-            i = i + 1
-        }
+        // (the ones behind it move as they are - also an element that was destroyed after it went in, which no typed store takes: SPEC 2.5)
+        if (index >= 0 && index < this.count - 1) { __array_copy(this.items, this.items, this.count - index - 1, index + 1, index) }
         this.count = this.count - 1
         this.items[this.count] = undefined
         this.DropElement(old)
@@ -951,11 +955,8 @@ class List<T> : IEnumerable<T> {
         if (this.count >= this.items.length) {
             this.Grow()
         }
-        var i = this.count
-        while (i > index) {
-            this.items[i] = this.items[i - 1]
-            i = i - 1
-        }
+        // (the elements from `index` on move as they are, a destroyed one too)
+        if (index >= 0 && index < this.count) { __array_copy(this.items, this.items, this.count - index, index, index + 1) }
         // (it takes what belongs to the call - `??.`: a number has no TakeTo, it is passed by at once; with Owns.Values also an object or a lambda of someone else)
         if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (value is of class || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
         this.items[index] = value
@@ -1059,7 +1060,7 @@ class List<T> : IEnumerable<T> {
                     if (!right && b < hi) {
                         if (compare == undefined) { right = src[b] < src[a] } else { right = compare(src[a], src[b]) > 0 }
                     }
-                    if (right) { dst[k] = src[b]; b = b + 1 } else { dst[k] = src[a]; a = a + 1 }
+                    if (right) { __array_copy(src, dst, 1, b, k); b = b + 1 } else { __array_copy(src, dst, 1, a, k); a = a + 1 }
                     k = k + 1
                 }
                 lo = hi
@@ -1071,7 +1072,7 @@ class List<T> : IEnumerable<T> {
         }
         // (the sorted run ended in the second array: back into the items)
         if (src != this.items) {
-            for (int i = 0; i < n; i = i + 1) { this.items[i] = src[i] }
+            __array_copy(src, this.items, n)
         }
         delete spare
     }
@@ -1109,18 +1110,28 @@ class __HashTable<K, V> {
     }
 
     // (30 bits: the hash fits the int array `hashes` also where an int has 32 bits; the buckets take its low bits)
+    // (a destroyed object - `__EnvCall(12, x)`: false - has no class any more: `is of IEquatable` would be the DestroyedException, SPEC 2.3; it is
+    // compared by its reference, so a lookup, a Remove or ContainsValue past it does not throw. Its hash is -1: Find looks for the reference in every
+    // entry - the hash it went in with (GetHashCode while it lived) is not known any more)
     defined int HashOf(any key) {
-        if (key is of IEquatable) { return key.GetHashCode() & 1073741823 }
+        if (key is of class) {
+            if (!__EnvCall(12, key)) { return -1 }
+            if (key is of IEquatable) { return key.GetHashCode() & 1073741823 }
+        }
         return __MathCall(15, key) & 1073741823
     }
 
     bool SameKey(any a, any b) {
-        if (a is of IEquatable) { return a.Equals(b) }
+        if (a is of class && __EnvCall(12, a) && (!(b is of class) || __EnvCall(12, b)) && a is of IEquatable) { return a.Equals(b) }
         return a == b
     }
 
     // the entry of `key` (hash `h`), -1 if there is none (a native build reads the elements of the typed arrays in place)
     defined int Find(any key, defined int h) {
+        if (h < 0) {
+            for (defined int k = 0; k < this.used; k++) { if (this.live[k] && this.keys[k] == key) { return k } }
+            return -1
+        }
         defined int i = this.buckets[h & (this.buckets.length - 1)] - 1
         while (i >= 0) {
             if (this.hashes[i] == h && this.SameKey(this.keys[i], key)) { return i }
@@ -1246,8 +1257,9 @@ class __HashTable<K, V> {
         else {
             for (defined int i = 0; i < this.used; i++) {
                 if (this.live[i]) {
-                    nk[j] = this.keys[i]
-                    nv[j] = this.vals[i]
+                    // (key and value as they are - one destroyed after it went in too, SPEC 2.5)
+                    __array_copy(this.keys, nk, 1, i, j)
+                    __array_copy(this.vals, nv, 1, i, j)
                     nh[j] = this.hashes[i]
                     nl[j] = true
                     defined int b = nh[j] & (cap - 1)
@@ -1317,7 +1329,8 @@ class __HashTable<K, V> {
 class KeyValuePair<K, V> {
     K Key
     V Value
-    construct(K key, V value) {
+    // (`any`: the enumerator of a Dictionary gives a key or value that was destroyed after it went in as it is - SPEC 2.5; the fields check the rest)
+    construct(any key, any value) {
         this.Key = key
         this.Value = value
     }
@@ -1482,7 +1495,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     List<K> Keys {
         get {
             var list = new List<K>()
-            for (var i = 0; i < this.used; i = i + 1) { if (this.live[i]) { list.Add(this.keys[i]) } }
+            for (var i = 0; i < this.used; i = i + 1) { if (this.live[i]) { list.__AppendFrom(this.keys, i) } }
             return list
         }
     }
@@ -1491,7 +1504,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     List<V> Values {
         get {
             var list = new List<V>()
-            for (var i = 0; i < this.used; i = i + 1) { if (this.live[i]) { list.Add(this.vals[i]) } }
+            for (var i = 0; i < this.used; i = i + 1) { if (this.live[i]) { list.__AppendFrom(this.vals, i) } }
             return list
         }
     }

@@ -331,6 +331,9 @@ configuration of the native build, a toolchain that is missing).
 | `E4079` | The initialiser of the static field '…' reads the top-level variable '…' - static fields are initialised before the top-level code runs, so it is still undefined there (make it a static field, or set the static field in the top-level code) |
 | `E4080` | 'replace' assigns a field - '…' is a variable (its old value goes with its scope; to destroy it now: 'delete …' and then the assignment) |
 | `E4081` | '….…' is 'static readonly' - only its initializer sets it (`ClassName.field = ...` or `this.field = ...` of a `static readonly` field) |
+| `E4082` | 'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...') ([lambdas](../language/12-lambdas.md#on-a-lambda-with-an-object); a nested lambda does not see the binding of the lambda around it; `(() => this.n) on obj` is bound) |
+| `E4083` | 'base' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...') |
+| `E4084` | '…' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...') (a field, property or method of the class around used without `this.` in a lambda without `on`) |
 
 ### E5xxx - Bytecode compiler
 

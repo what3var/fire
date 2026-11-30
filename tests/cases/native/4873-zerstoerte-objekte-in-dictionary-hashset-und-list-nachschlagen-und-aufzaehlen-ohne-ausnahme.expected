@@ -1,0 +1,13 @@
+byKey False True 4
+keys False True
+value False True
+iterated 17
+use: Access to a destroyed object.
+keys list 4 values 3
+anys remove True 2
+loose remove True 2
+items 4 fresh later
+grown 82 44
+typed: Access to a destroyed object.
+untyped read ok
+add: Access to a destroyed object.

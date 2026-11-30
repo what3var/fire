@@ -881,14 +881,24 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
 }
 static void fcPutGuard(FcTC* t, FcExpr* valueExpr, FcTypeRef* type, const char* what) {
     FcLocalGuard* g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what;
+    g->type = type; g->what = what; g->aliveOnly = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 /* GuardLocalValue: a value going into a local declared `target` that its static type does not prove - checked at run time (LocalGuards) */
+/* A value of a class the static type proves going into a declaration of a class (SPEC 2.5): it may be a destroyed object - which is the DestroyedException,
+ * like `x is of Dog`; a new object and `this` are alive. */
+static void fcPutAliveGuard(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* what) {
+    FcLocalGuard* g;
+    if (target->kind != STK_Class || value->kind != STK_Class || valueExpr->kind == EK_NewExpr || valueExpr->kind == EK_ThisExpr) return;
+    g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
+    g->type = type; g->what = what; g->aliveOnly = true;
+    fcDictPut(t->rr->localGuards, valueExpr, g);
+}
 static void GuardLocalValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* name) {
     bool undefinedChecked = type->nonNull && value->nul != NUL_Defined;
     if (value->kind == STK_Undefined && !undefinedChecked) return;
     if (undefinedChecked || fcGuardNeeded(t, value, target)) fcPutGuard(t, valueExpr, type, TF(t, "Variable '%s'", name));
+    else fcPutAliveGuard(t, valueExpr, value, target, type, TF(t, "Variable '%s'", name));
 }
 /* GuardValue: like GuardLocalValue, for another declared target (a return value) */
 static void GuardValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* what) {
@@ -898,6 +908,7 @@ static void GuardValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST
         if (target->kind == STK_String && type->nonNull) { g = (FcTypeRef*)fcAlloc(TC_, sizeof *g); *g = *type; g->nonNull = false; }
         fcPutGuard(t, valueExpr, g, what);
     }
+    else fcPutAliveGuard(t, valueExpr, value, target, type, what);
 }
 
 static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name);

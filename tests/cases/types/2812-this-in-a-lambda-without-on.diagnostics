@@ -1,0 +1,8 @@
+error E4082: 'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...') (line 9)
+error E4082: 'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...') (line 12)
+error E4084: 'n' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...') (line 13)
+error E4084: 'Twice' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...') (line 14)
+error E4083: 'base' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...') (line 15)
+error E4084: 'n' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...') (line 16)
+error E4082: 'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...') (line 17)
+error E4084: 'H' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...') (line 19)

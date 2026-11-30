@@ -566,6 +566,16 @@ static FgStep StepCoreNative(FgSC* x) {
         Check();
         d = first + 1; SetR(first, false); return Next();
     }
+    if (streq0(native, "__array_copy") && argc == 5) {
+        const char* a = SR(first);
+        const char* b = SR(first + 1);
+        const char* c3 = SR(first + 2);
+        const char* c4 = SR(first + 3);
+        const char* c5 = SR(first + 4);
+        { const char* t0 = T(first); E("%s = fire_arrayMove(%s, %s, %s, %s, %s);", t0, a, b, c3, c4, c5); }
+        Check();
+        d = first + 1; SetR(first, false); return Next();
+    }
     {
         static const char* const cancel[] = { "__cancel_new", "__cancel_release", "__cancel_state", "__cancel_current", "__cancel_ref", "__cancel_cancel", "__cancel_after", "__cancel_time" };
         static const char* const chan[] = { "__chan_new", "__chan_ref", "__chan_release", "__chan_close", "__chan_closed", "__chan_count", "__chan_send", "__chan_receive", "__chan_watch" };

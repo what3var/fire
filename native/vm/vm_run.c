@@ -375,10 +375,28 @@ static const char* vmDeclaredDisplayFor(Vm* vm, const char* text, Value self, TA
 /* GuardLocalType/GuardTopType, a field declared with a class (VM.OpGuardLocalType): the value fits, or - a number for a `T` that stands for a number
  * (`int`, `float : cm`) - is converted into it (DeclaredType.FitsOrConvert), or becomes its text for a `T` that stands for `string` (DECISIONS D14); otherwise
  * the ArgumentException. True when it threw. */
+/* A destroyed object given to a declaration with a type (SPEC 2.5: the declaration is a type check, like `x is of Dog`): the DestroyedException - not for
+ * `any`, a type parameter whose type argument is not known or `any`, and a field or a return value of a type parameter (what a generic container keeps
+ * and hands out: an element that was destroyed after it went in comes out as it is). True: it threw. */
+static bool vmGuardDead(Vm* vm, Value v, const char* text, Value self, TArgs ctargs, const char* what) {
+    VmSpec* sp = vmSpec(vm, text);
+    if (sp->typeParam >= 0) {
+        const char* targ = NULL;
+        if (what && (!strncmp(what, "Field ", 6) || !strncmp(what, "Return value", 12))) return false;
+        if (sp->owner[0]) targ = vmTypeArgOf(vm, self, sp->owner, sp->typeParam);
+        else if (ctargs && ctargs[sp->typeParam] && ctargs[sp->typeParam]->display && ctargs[sp->typeParam]->display[0]) targ = ctargs[sp->typeParam]->display;
+        if (!targ || !strcmp(targ, "any")) return false;
+    }
+    else if (!sp->alts[0] || !strcmp(sp->alts, "any")) return false;
+    destroyedError(v);
+    return true;
+}
+
 static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
     VmSpec* sp;
     const char* targ = NULL;
     char db[240];
+    if (text && v->kind == K_Class && !leafAlive(*v)) return vmGuardDead(vm, *v, text, self, ctargs, what);
     if (!text || vmFitsDeclared(vm, *v, text, self, ctargs)) return false;
     sp = vmSpec(vm, text);
     if (sp->typeParam >= 0) {
@@ -1171,7 +1189,10 @@ static void vmRun(Vm* vm, int32_t base) {
             RELOAD();
             goto afterReturn;
         }
-        case OP_LoadThis: PUSH(fr->self); break;
+        case OP_LoadThis:
+            /* (a lambda bound to nothing - `f on undefined`: the error of the native backend, SPEC 4.2) */
+            if (FIRE_UNLIKELY(fr->self.kind == K_Undefined) && fr->proto && !fr->proto->name) { SYNC(); fireError("ArgumentException", "'this' is not bound at this point."); goto unwind; }
+            PUSH(fr->self); break;
         case OP_CallProtoWithThis: {
             VmProto* p = fr->chunk->fn[U16(ip)];
             uint32_t argc = ip[2];
@@ -1735,6 +1756,10 @@ static void vmRun(Vm* vm, int32_t base) {
             if (op == OP_GuardTopType) { spec = KNAME(U16(ip)); what = KNAME(U16(ip + 2)); v = &sp[-1]; ip += 4; }
             else { uint32_t slot = U16(ip); spec = KNAME(U16(ip + 2)); what = KNAME(U16(ip + 4)); ip += 6; v = slot < fr->scope->hi ? &fr->scope->slots[slot] : NULL; }
             SYNC();
+            if (spec && spec[0] == '\x07') {   /* (the class is proven: only a destroyed object - SPEC 2.5) */
+                if (v && v->kind == K_Class && !leafAlive(*v)) { destroyedError(*v); goto unwind; }
+                break;
+            }
             if (v && spec && vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, op == OP_GuardLocalType)) goto unwind;
             break;
         }

@@ -1,0 +1,21 @@
+proven local: Access to a destroyed object.
+proven assign: Access to a destroyed object.
+proven field: Access to a destroyed object.
+proven iface field: Access to a destroyed object.
+setter: Access to a destroyed object.
+proven param: Access to a destroyed object.
+iface local: Access to a destroyed object.
+elem: Access to a destroyed object.
+untyped ok
+undefined ok
+typed in foreach: Access to a destroyed object.
+foreach ok
+True
+return any: Access to a destroyed object.
+return: Access to a destroyed object.
+T param: Access to a destroyed object.
+T local: Access to a destroyed object.
+T field ok True
+T any ok
+List.Add: Access to a destroyed object.
+alive rex rex rex

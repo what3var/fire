@@ -474,7 +474,36 @@ try {
 ```
 
 A destroyed object has no class any more: `x is of Item`, `x!Item`, `throw x` and printing it (`print(x)`, `"" + x`, `$"{x}"`) throw the
-`DestroyedException` as well. Only the kind of the value is still known - `x is of class` is `True`.
+`DestroyedException` as well. Only the kind of the value is still known - `x is of class` is `True`; `x == undefined` is `False` (the reference is
+still there), and `==` compares the reference.
+
+A declaration with a type is a type check, so it throws the `DestroyedException` for a destroyed object too: a variable `Item i = x`, a parameter, a
+field (also `obj.f = x` and a property setter), a return value `Item F()`, an element of `Item items[]`, and a parameter or variable of a type
+parameter whose type argument is a class (`List<Item>.Add(x)`, `Box<Item>.Set(x)`). `undefined` stays allowed where the declaration allows it;
+`var`, `any` and an untyped declaration take the reference as it is - only a use of it throws:
+
+```fire
+class Item { string n = "" }
+class Shelf {
+    Item top
+    static Item last
+}
+class Fill {
+    static undefined Run() { var i = new Item(); Shelf.last = i }    // `i` dies with the call
+}
+Fill.Run()
+var s = new Shelf()
+var stale = Shelf.last              // fine: an untyped variable
+try { s.top = stale } catch (DestroyedException e) { print("field: " + e.message) }
+try { Item it = Shelf.last } catch (DestroyedException e) { print("variable: " + e.message) }
+```
+
+The containers keep and hand out what they hold: an element of a `List`, a key or value of a `Dictionary` or an element of a `HashSet` that is
+destroyed after it went in stays in. A lookup (`Contains`, `ContainsKey`, `ContainsValue`, `IndexOf`, `Remove`) passes over it without throwing - a
+destroyed object equals only itself (its `Equals` is not called) and is found by its reference (`set.Remove(stale)`); `foreach`, `list[i]`,
+`dict[key]`, `Keys`/`Values`, `RemoveAt` and `Insert` give and move it as it is. A field or a return value of a type parameter (`T value`,
+`T Get()`) passes it on for the same reason. Using it is the `DestroyedException`, and so is storing it into a declaration with a class
+(`Item i = list[0]`). In `#performance` nothing is checked (SPEC 2.5).
 
 ## `replace`
 

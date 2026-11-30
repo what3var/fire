@@ -1,0 +1,23 @@
+// A lambda does not capture 'this' (SPEC 4.2): without 'on' a use of 'this', 'base' or of an instance member of the class around is a resolver error -
+// in a method, a field initializer, a lambda nested in one with 'on', and the 'on this' of a lambda inside a lambda without 'on'
+class Base {
+    int b = 1
+    int Get() { return this.b }
+}
+class C : Base {
+    int n = 0
+    lambda init = () => this.n
+    construct() { }
+    int Twice() { return this.n * 2 }
+    lambda A() { return () => this.n }
+    lambda B() { return x => n + x }
+    lambda D() { return () => Twice() }
+    lambda E() { return () => base.Get() }
+    lambda F() { return func () on this => (() => n)() }
+    lambda G() { return () => func () on this => this.n }
+    int H { get { return 1 } }
+    lambda I() { return () => H }
+}
+print(new C().A())
+//# modes: Release
+//# name: types: 'this', 'base' und ein Member der Klasse in einem Lambda ohne 'on' sind E4082/E4083/E4084 - auch im Feld-Initialisierer, verschachtelt in einem Lambda mit 'on' und als 'on this' darin

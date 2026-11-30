@@ -298,14 +298,14 @@ static Value vmcJson(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList
 static Value vmcEnv(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return envCall(a[0].i, VM_A(1), VM_A(2), list); }
 static Value vmcLib(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)fr; return vmLibraryCall(vm, argc, a, list); }
 static Value vmcBits(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return bitsCall(a[0].i, a[1], VM_A(2), VM_A(3)); }
-static Value vmcArrayCopy(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)argc; (void)list; return fire_arrayCopy(a[0], a[1], a[2]); }
+static Value vmcArrayCopy(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return argc == 5 ? fire_arrayMove(a[0], a[1], a[2], a[3], a[4]) : fire_arrayCopy(a[0], a[1], a[2]); }
 static Value vmcTypeArg(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)argc; return vmTypeArgText(fr, a[0], list); }
 static Value vmcSb(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return sbCall(a[0].i, a[1], VM_A(2), list); }
 #undef VM_A
 static const VmCoreNative g_vmCoreNatives[] = {
     {"print", 1, 1, vmcPrint}, {"__StringCall", 2, 4, vmcString}, {"__CharCall", 2, 2, vmcChar}, {"__ResourceCall", 2, 2, vmcResource},
     {"__MathCall", 2, 3, vmcMath}, {"__JsonCall", 2, 3, vmcJson}, {"__EnvCall", 1, 3, vmcEnv}, {"__LibCall", 2, 5, vmcLib}, {"__BitsCall", 2, 4, vmcBits},
-    {"__array_copy", 3, 3, vmcArrayCopy}, {"__type_arg", 1, 1, vmcTypeArg}, {"__SbCall", 2, 3, vmcSb},
+    {"__array_copy", 3, 5, vmcArrayCopy}, {"__type_arg", 1, 1, vmcTypeArg}, {"__SbCall", 2, 3, vmcSb},
     /* (the natives of the threads, tasks, channels and completions: phase B step 3) */
     {NULL, 0, 0, NULL}
 };
