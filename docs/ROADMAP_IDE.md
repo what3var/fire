@@ -540,6 +540,29 @@ und `UI.Code.MarkerKind` (Marken der Randspalte) sind Enums, `NetException.code`
 Namen. Der Typprüfer gibt `~` eines Flag-Enums das Enum (wie zur Laufzeit, `tests/cases/types/2800`). Offen: die Codes der Geräte-Packages (usb, gpio,
 spi, i2c, wifi, audio, io, ...) sind weiter Zahlen ohne Namen.
 
+#### Stand F0: Erhöht starten, Programmstempel, Werkzeuge für den Assistenten (30.11.2026)
+
+Die Grundlage für den Erststart-Assistenten aus E9 (er selbst kommt mit spark in F1). **`process`**: `Process.RunElevated`/`StartElevated`
+(mit `...With(method, ...)` für einen bestimmten Weg), `Process.IsElevated`, `Process.ElevationMethod`, `Process.Which` (`which`/`where`, ohne den
+aktuellen Ordner) und `Process.ElevatedCommand` (die Wörter, die laufen würden); neue Codes `ProcessCodes.ElevationUnavailable` und `ElevationDenied`
+([docs/stdlib/process.md](stdlib/process.md#elevated-as-root-or-administrator)). Wege: schon erhöht - ein gewöhnlicher Start; Linux/BSD `pkexec`
+(ein Arbeitsordner über ein festes `sh -c 'cd "$1" ...' sh <ordner> <programm> <args>`), sonst `sudo -A` nur mit `SUDO_ASKPASS`, sonst
+`ElevationUnavailable`; macOS `osascript ... do shell script "..." with administrator privileges` (jedes Wort für sh gequotet, die Zeile als
+AppleScript-String; der Exit-Code kommt über eine Marke zurück, -128 ist `ElevationDenied`); Windows `ShellExecuteExW` "runas" mit
+`SEE_MASK_NOCLOSEPROCESS` (Warten und Exit-Code über das Handle, keine Ausgabe - `Output`/`Error` sind `undefined`; UAC abgelehnt: `ElevationDenied`).
+pkexec 126/127 gilt als abgelehnt. Die Argumente gehen nie als Shell-Zeile aus ungequotetem Text: die Tests schicken Leerzeichen, Anführungszeichen,
+`$`, Backticks, `;`, `*`, `&`, `|`, `>` und Backslashes durch gefälschte `pkexec`, `sudo` und `osascript` (dieses liest das AppleScript zurück und
+führt die Zeile mit sh aus) und vergleichen die runas-Zeile mit den Regeln der C-Laufzeit. **`filesystem`**: `IO.File.GetTimes` (`IO.FileTimes`:
+Änderung auf 100 ns, Erstellung - Windows CreationTime, macOS/FreeBSD birthtime, Linux `statx` btime, sonst ctime, `CreatedFrom` sagt welche),
+`GetCreationTime(Utc)`. **`setup`** (neues Standardpaket, nur fire): `Setup.ProgramStamp` (`Current(version)`, `Of`, `Changed`, `ToString`/`Parse`
+als `1|<version>|<ticks>|<ticks>` für die Einstellungen - fire hat keine Version im Programm, das Programm gibt seine), `Setup.Tools.Find` (PATH, dann
+die typischen Orte, Version über `git --version`), `Setup.Tools.InstallPlan` (winget `Git.Git` oder die Installer-Seite als Daten; apt-get, dnf,
+pacman, zypper, apk, pkg nach `os-release` und PATH; brew oder `xcode-select --install`) und `Setup.Tools.Install` (über `RunElevated`, wo nötig);
+Werkzeuge und Paketmanager sind Tabellen (`Tools.Define`, `DefineManager` - ein C-Compiler kommt ohne neuen Code dazu), `Setup.HostInfo` macht die
+Pläne für ein vorgetäuschtes System prüfbar ([docs/stdlib/setup.md](stdlib/setup.md)). Geprüft mit `forge test` von process, filesystem und setup,
+VM und nativ; der Windows-Teil (ShellExecuteEx, Token-Elevation, CreationTime) nur mit MinGW übersetzt, der macOS-Teil (osascript echt, birthtime)
+nicht übersetzt. Offen: ein echter Lauf unter Windows und macOS; `sudo -A` meldet ein Abbrechen nur mit seinem Exit-Code 1.
+
 ### Phase F1 - Editor (Meilenstein **F-M1: man kann fire in spark-fire schreiben**)
 
 * Rahmen: Hauptfenster mit DockManager, Menüs, Tasten (wie heute), Werkzeugleisten, Statusleiste, Einstellungen (JSON im Ordner von spark),

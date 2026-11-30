@@ -44,6 +44,19 @@ overwrite = false)`, `Move(source, target, overwrite = false)`; whole files: `Re
 `AppendAllLines` (a `List` or an array), `ReadAllBytes`, `WriteAllBytes`, `AppendAllBytes`; streams: `Open(path, mode, access)`, `OpenRead`, `OpenWrite`, `Create`
 (an `IO.FileStream`), `OpenText` (an `IO.TextReader`), `CreateText`, `AppendText` (an `IO.TextWriter`). Text is UTF-8.
 
+The times of a file: `GetLastWriteTime(Utc)` is in whole seconds; `GetTimes(path)` gives an `IO.FileTimes` as precise as the system keeps them (100 ns):
+`Modified` (the last change of the content), `Created` and `CreatedFrom` - `GetCreationTime` / `GetCreationTimeUtc` is the same `Created`:
+
+| System | `Created` | `CreatedFrom` |
+|---|---|---|
+| Windows | `CreationTime` | `"creation"` |
+| macOS, FreeBSD | the birth time (`st_birthtime`) | `"creation"` |
+| Linux | the birth time of `statx` (`STATX_BTIME`: ext4, btrfs, xfs, tmpfs since 5.x, ...) | `"creation"` |
+| Linux on a file system without a birth time, other POSIX systems | the last change of the status (`ctime`: the content, but also the rights, the owner, the links) | `"change"` |
+| a file system that only keeps the time of the last change (a board, DOS) | the modification time, in whole seconds | `"modification"` |
+
+`Setup.ProgramStamp` ([setup](setup.md)) uses them to notice that an update replaced the program file.
+
 ## `IO.Directory`
 
 `Exists`, `CreateDirectory` (also the folders in between), `Delete(path, recursive = false)`, `Move(source, target)`; lists of full paths, sorted:

@@ -96,6 +96,56 @@ stream yourself then.
 The natives of the library only ask - is there output, has the process ended - and never wait themselves; the waiting is done in fire with short `Sleep`s (1
 ms at first, up to 10 ms). A fire thread that waits for a process does not hold the library: the other threads, `terminate` and the main program go on.
 
+## Elevated: as root or administrator
+
+A program that has to change the system - install git, write to `Program Files` or `/usr` - starts that one step **elevated**: the system asks the user
+(the UAC dialog on Windows, the polkit dialog of `pkexec` on Linux and the BSDs, the authorization dialog of macOS), and only the started process runs with
+the rights; this program stays as it is.
+
+```fire
+#import "process"
+
+if (Process.ElevationMethod == undefined) { print("this system cannot ask for root here") }
+try {
+    var r = Process.RunElevated("apt-get", ["install", "-y", "git"])
+    print("exit code " + r.ExitCode)
+    print(r.Output)
+} catch (ProcessException e) {
+    if (e.code == ProcessCodes.ElevationDenied) { print("the user said no") }
+    else { print(e.message) }
+}
+```
+
+| `Process` | |
+|---|---|
+| `Process.IsElevated` | whether this program runs elevated already: root (effective user 0), or an elevated administrator on Windows |
+| `Process.ElevationMethod` | how the system is asked here: `"elevated"` (already elevated: an ordinary start, no question), `"runas"` (Windows), `"pkexec"`, `"sudo"`, `"osascript"` (macOS); `undefined`: no way |
+| `Process.RunElevated(file, args, options, timeout)` | runs it elevated to its end: a `ProcessResult` (below what each way can give) |
+| `Process.StartElevated(file, args, options)` | starts it elevated and returns its `Process` (waiting, `ExitCode`, `Kill`, the redirected pipes as with `Start`) |
+| `Process.RunElevatedWith(method, ...)`, `StartElevatedWith(method, ...)` | the same with a given way (the tool - `pkexec`, `sudo`, `osascript` - is looked up in `PATH`) |
+| `Process.ElevationMethodOf(platform, elevated, path, askpass)` | the choice of `ElevationMethod` for a given system (for tests and for a first-start assistant that explains it) |
+| `Process.ElevatedCommand(method, tool, file, args, workingDirectory)` | the words that would run, without running them (to show the user, and for the tests of the quoting) |
+| `Process.Which(name, path)` | the path of a program as `which` / `where` find it (`path` undefined: `PATH`; on Windows with `PATHEXT`); `undefined` when there is none |
+
+How each way runs the program - **every argument is passed as a word of its own, never through a shell line made from the text of the arguments**:
+
+| Way | What runs | Output | Declined |
+|---|---|---|---|
+| `pkexec` (Linux, BSD; first choice) | `pkexec /full/path args...`; with a `WorkingDirectory`: `pkexec /bin/sh -c 'cd "$1" \|\| exit 1; shift; exec "$@"' sh <folder> /full/path args...` (a fixed script, the folder and the arguments as its parameters) | `Output`, `Error` (or merged) | exit code 126 (dismissed, not authorized) or 127 (no agent that can ask): `ElevationDenied` |
+| `sudo` (only when `SUDO_ASKPASS` is set) | `sudo -A -- /full/path args...` (the folder as with pkexec) | `Output`, `Error` | sudo's own exit code 1 - it cannot be told from the program's |
+| `osascript` (macOS) | `osascript -e 'do shell script "…" with administrator privileges without altering line endings'`: each argument quoted for `sh` (`'…'`, a `'` as `'\''`), that line as an AppleScript string (`\` and `"` escaped) | `Output` with the error in it; the exit code of the program comes back (RunElevated appends `printf '\nfire-exit:%d' "$?"` and takes it off) | error -128: `ElevationDenied` |
+| `runas` (Windows) | `ShellExecuteExW` with the verb `runas`, `SEE_MASK_NOCLOSEPROCESS`: the arguments quoted by the rules of the C runtime; the exit code from the handle of the process | **none**: an elevated process cannot write into the pipes of a process that is not - `Output`/`Error` are `undefined`, the program gets a console of its own | UAC declined (`ERROR_CANCELLED`): `ElevationDenied` |
+
+A program without a `/` is looked up in `PATH` first (pkexec, sudo and macOS give the elevated program a `PATH` of their own; an empty entry of `PATH`,
+the current folder, is skipped). `ProcessOptions.Environment` is not passed on: the elevated process gets the environment that pkexec, sudo, macOS or
+Windows give it. The standard input is that of this program (pkexec and sudo may ask for the password in its terminal when there is no dialog). Without
+a way at all (no pkexec, `sudo` without `SUDO_ASKPASS`, a board) `RunElevated` and `StartElevated` throw `ElevationUnavailable` - the program tells the
+user to run the step in a terminal with `sudo` then. With `ElevationMethod` `"elevated"` everything is an ordinary `Run`/`Start`, output included.
+
+The tests run without asking anybody: they put fake `pkexec`, `sudo` and `osascript` scripts first in `PATH` (the fake `osascript` reads the AppleScript
+back and runs the line with `sh`) and pass arguments with blanks, quotes, `$`, backticks, `;`, `*`, `&`, `|`, `>` and backslashes through every way;
+the line of `runas` is compared with what the C runtime splits back. The real `ShellExecuteEx` path is compiled with MinGW but cannot run here.
+
 ## Errors
 
 Everything that goes wrong is a `ProcessException` with `code`, a value of the enum `ProcessCodes` (printed it shows its name, `e.code!int` is the number
@@ -109,6 +159,8 @@ of the bridge):
 | `NotSupported` | this platform has no processes |
 | `NotExited` | `ExitCode` of a process that still runs |
 | `InvalidHandle` | the process was closed |
+| `ElevationUnavailable` | there is no way to start a process elevated here (`RunElevated`, `StartElevated`) |
+| `ElevationDenied` | the user declined the question of the system (UAC, pkexec, macOS) |
 | `InvalidArgument`, `Other` | a wrong argument; any other error of the operating system (with its message) |
 
 ## How it works
@@ -116,4 +168,4 @@ of the bridge):
 `packages/process/native/fire_bridge_process.h` (C99, also with TinyCC) is the one implementation (in the VM a shared library built from it, natively part of the program). POSIX:
 `fork` and `execvp` (an error of `exec` comes back through a pipe, so `Start` reports "not found" at once), pipes that do not block. Windows: `CreateProcessW`
 with anonymous pipes (the ends of this program do not wait), the command line quoted by the rules of the C runtime (each argument arrives as it was given),
-a Unicode environment block. The tests: `forge test packages/process/process.fireproj` (also with `--engine native`).
+a Unicode environment block. Elevated: `pkexec`/`sudo -A`/`osascript` are started like any process (the words built in C, `fire_proc_elevatedArgv`), Windows uses `ShellExecuteExW` "runas" and waits on the handle of the process. The tests: `forge test packages/process/process.fireproj` (also with `--engine native`).

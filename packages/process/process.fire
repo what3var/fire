@@ -262,7 +262,7 @@ class Process {
         return result
     }
 
-    // ---- elevated: as root / an administrator, after the question of the system (docs/stdlib/process.md#elevated) ----
+    // ---- elevated: as root / an administrator, after the question of the system (docs/stdlib/process.md#elevated-as-root-or-administrator) ----
 
     /// Whether this program runs elevated already: as root (POSIX: the effective user 0) or as an elevated administrator (Windows: the token is elevated).
     static bool IsElevated { get { return __ProcIsElevated() } }

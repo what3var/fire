@@ -471,7 +471,7 @@ class PackageManifest {
     string sparkJson = undefined
 
     static string[] Reserved() {
-        return ["print", "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net", "process", "hash", "compression", "tls", "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "markdown", "ui.host", "json", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86"]
+        return ["print", "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net", "process", "setup", "hash", "compression", "tls", "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "markdown", "ui.host", "json", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86"]
     }
 
     static bool IsReservedImport(string name) {

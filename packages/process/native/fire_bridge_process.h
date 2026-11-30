@@ -11,7 +11,10 @@
  * that waits for a process does not hold the library and the other fire threads keep running). A process is an integer handle in a table of this bridge. Every
  * function reports an error the same way: a result of -1/false/undefined and the code and message of this thread (`__ProcLastError`, `__ProcLastErrorMessage`, in
  * the bridge error slot of the runtime), from which the fire code throws a ProcessException. The calls are serialised (the lock of the library in the VM, the
- * one lock of the fire threads in a native program): the table needs no lock of its own. */
+ * one lock of the fire threads in a native program): the table needs no lock of its own.
+ *
+ * Elevated processes (Process.RunElevated/StartElevated, see "elevated" below): pkexec, sudo -A and osascript are started like any other process with
+ * the words built here (never a shell line of the arguments' text); Windows asks UAC with ShellExecuteExW "runas" and keeps the handle of the process. */
 #ifndef FIRE_BRIDGE_PROCESS_H
 #define FIRE_BRIDGE_PROCESS_H
 
@@ -439,7 +442,7 @@ static int64_t fire_proc_start(const char* file, char** args, uint32_t argc, con
 }
 #endif
 
-/* ---- elevated: as another user (root, an administrator) after the question of the system (docs/stdlib/process.md#elevated) ------------------------
+/* ---- elevated: as another user (root, an administrator) after the question of the system (docs/stdlib/process.md#elevated-as-root-or-administrator) ------------------------
  * The command that runs `file args` elevated is built here word by word, never as a shell line of unescaped text:
  *   pkexec     [pkexec, file, args...]                      with a working directory: [pkexec, /bin/sh, -c, FIRE_PROC_CD, sh, dir, file, args...]
  *   sudo       [sudo, -A, --, file, args...]                (only with SUDO_ASKPASS: the password comes from that program, not from a terminal)
@@ -1035,6 +1038,7 @@ static Value fire_proc_StartElevated(Value method, Value tool, Value file, Value
         free(found); free(full);
     }
 #else
+    (void)f;   /* (runas: no pipes) */
     if (strcmp(a.method, "runas") != 0) {
         h = fire_proc_fail2(FIRE_PROC_ELEVATION_UNAVAILABLE, "'", a.method, "' cannot start a process elevated on Windows (only runas).");
     } else {
