@@ -327,7 +327,7 @@ static const char* nbWriteFiles(FcCtx* c, FcStore* store, FcDict* instImports, c
     nbMkdirs(c, directory);
     nbWriteText(c, path, cpp);
     /* (a split program: its header and its other units next to it - unit 0 is cpp) */
-    if (units) for (i = 0; i < units->count; i++) { FgSplitUnit* u = (FgSplitUnit*)units->items[i]; if (u->kind != SUK_Runtime) nbWriteText(c, nbCombine(c, directory, u->name), u->text); }
+    if (units) for (i = 0; i < units->count; i++) { FgSplitUnit* u = (FgSplitUnit*)units->items[i]; if (u->kind != SUK_Runtime) fgSplitUnitWrite(u, nbCombine(c, directory, u->name), nbWriteText, c); }
     if (natives) nbWriteText(c, nativesPath, natives);
     else if (nbFileExists(nativesPath)) remove(nativesPath);   /* (of an earlier build into the same folder) */
     nbRuntimeFilesWriteTo(c, store, instImports, directory, target->platform);

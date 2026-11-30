@@ -484,6 +484,6 @@ static void fgDumpNative(FcCtx* c, const char* options, const char* path, const 
         for (i = 0; i < s.units->count; i++) {
             FgSplitUnit* u = (FgSplitUnit*)s.units->items[i];
             fcBufFmt(out, "//==== %s %s %" PRId64 "\n", u->name, fgSplitUnitKindNames[u->kind], u->cost);
-            fcOut8(out, u->text);
+            fgSplitUnitAppend(u, out);
         }
 }

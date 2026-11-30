@@ -368,15 +368,18 @@ static int psInitializerStart(const PsItem* item) {
 }
 
 /* The definition of an exported item as its unit writes it. */
-static const char* psExportedDefinition(FcCtx* c, const PsItem* item) {
+/* (the same written after `sb`: the head through psExported, the rest of the item as it is - no copy of it) */
+static void psExportedDefinitionTo(FcCtx* c, const PsItem* item, FcBuf* sb) {
     const char* s = item->src;
-    if (item->kind == PS_Func) return fcFmt(c, "%s%.*s", psExported(c, s + item->start, item->body - item->start, true), item->end - item->body, s + item->body);
+    if (item->kind == PS_Func) { fcBufStr(sb, psExported(c, s + item->start, item->body - item->start, true)); fcBufPut(sb, s + item->body, (size_t)(item->end - item->body)); return; }
     if (item->kind == PS_Data) {
         int eq = psInitializerStart(item);
-        return fcFmt(c, "%s%.*s", psExported(c, s + item->start, eq - item->start, false), item->end - eq, s + eq);
+        fcBufStr(sb, psExported(c, s + item->start, eq - item->start, false));
+        fcBufPut(sb, s + eq, (size_t)(item->end - eq));
+        return;
     }
-    if (item->kind == PS_Proto) return psExported(c, s + item->start, item->end - item->start, true);
-    return fcStrN(c, s + item->start, (size_t)(item->end - item->start));
+    if (item->kind == PS_Proto) { fcBufStr(sb, psExported(c, s + item->start, item->end - item->start, true)); return; }
+    fcBufPut(sb, s + item->start, (size_t)(item->end - item->start));
 }
 
 /* The declaration of an item in the header: a function its prototype, data an `extern` declaration (without the initializers); `exported`: it is
@@ -528,7 +531,7 @@ static void psWrite(PsUnitCtx* u, PsItem* item) {
     if (item->kind == PS_Group) { for (i = 0; i < item->children->count; i++) psWrite(u, (PsItem*)item->children->items[i]); return; }
     /* (items of different places meet here: each starts on a line of its own) */
     if (sb->len > 0 && sb->p[sb->len - 1] != '\n' && item->src[item->start] != '\n') fcBufChar(sb, '\n');
-    if (item->isStatic && (item->kind == PS_Func || item->kind == PS_Data || item->kind == PS_Proto) && psIsExported(u->st, item)) fcBufStr(sb, psExportedDefinition(u->st->c, item));
+    if (item->isStatic && (item->kind == PS_Func || item->kind == PS_Data || item->kind == PS_Proto) && psIsExported(u->st, item)) psExportedDefinitionTo(u->st->c, item, sb);
     else fcBufPut(sb, item->src + item->start, (size_t)(item->end - item->start));
     /* (a function with lines of the fire sources: the lines after it are this file's again - its own marker may have stayed with the item after it) */
     if (item->kind == PS_Func && psIndexOfStr(item->src, item->srcLen, "#line ", item->start, item->end) >= 0) fcBufStr(sb, "\n" LineResetMarker "\n");
@@ -536,13 +539,58 @@ static void psWrite(PsUnitCtx* u, PsItem* item) {
 
 static FgSplitUnit* psUnit(FcCtx* c, const char* name, const char* text, int kind, int64_t cost) {
     FgSplitUnit* u = (FgSplitUnit*)fcAlloc(c, sizeof *u);
-    u->name = name; u->text = text; u->kind = kind; u->cost = cost;
+    u->name = fcStr(c, name); u->text = text; u->kind = kind; u->cost = cost;
     return u;
+}
+/* A unit made of the text of `b` (which goes): the resets of `#line` resolved, then its bytes in a temporary file - unit 0 (the runtime's, the program's text)
+ * and a unit without a temporary file keep their text in the arena */
+static void ResolveLineResetsInto(FgGen* g, FcBuf* b, const char* fileName);
+static FgSplitUnit* psUnitOf(FgGen* g, const char* name, FcBuf* b, int kind, int64_t cost) {
+    FcCtx* c = g->c;
+    FgSplitUnit* u;
+    FILE* spill = NULL;
+    fcBufStr(b, "");
+    ResolveLineResetsInto(g, b, name);
+    if (kind != SUK_Runtime && (spill = tmpfile()) != NULL) {
+        FcBuf bytes = {0};
+        fcBufStr(&bytes, "");
+        fcOut8(&bytes, b->p);
+        if (fwrite(bytes.p, 1, bytes.len, spill) != bytes.len || fflush(spill) != 0) { fclose(spill); spill = NULL; }
+        fcBufFree(&bytes);
+    }
+    u = psUnit(c, name, spill ? NULL : fcBufDone(c, b), kind, cost);
+    u->spill = spill;
+    fcBufFree(b);
+    return u;
+}
+/* Writes the unit to `path` (a spilled one: its bytes, and the temporary file goes); false when it cannot be written */
+static bool fgSplitUnitWrite(FgSplitUnit* u, const char* path, bool (*writeText)(FcCtx* c, const char* path, const char* fc8), FcCtx* c) {
+    FILE* out;
+    char buf[65536];
+    size_t n;
+    bool ok = true;
+    if (!u->spill) return writeText(c, path, u->text);
+    if (!(out = fopen(path, "wb"))) return false;
+    rewind(u->spill);
+    while ((n = fread(buf, 1, sizeof buf, u->spill)) > 0) if (fwrite(buf, 1, n, out) != n) ok = false;
+    if (fclose(out) != 0) ok = false;
+    fclose(u->spill);
+    u->spill = NULL;
+    return ok;
+}
+/* The bytes of the unit (UTF-8) after `out` (`forge native` with the units): a spilled one stays spilled */
+static void fgSplitUnitAppend(const FgSplitUnit* u, FcBuf* out) {
+    char buf[65536];
+    size_t n;
+    if (!u->spill) { fcOut8(out, u->text); return; }
+    rewind(u->spill);
+    while ((n = fread(buf, 1, sizeof buf, u->spill)) > 0) fcBufPut(out, buf, n);
 }
 
 /* ProgramSplit.Split: the units of the text (the marks in it). funcs: the key of each `func N` mark (FgFuncKey*); natives: the natives in C the code may
  * call (FgNativeFn*); the last step on each file is ResolveLineResets with its name. */
-static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList* natives, int64_t unitCost) {
+/* (`text` is the program's own buffer: its parts are cut out of it in place - a 0 where a mark begins - instead of copied; it lives until the units are made) */
+static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* natives, int64_t unitCost) {
     FcCtx* c = g->c;
     const char* head = NULL; const char* p1 = NULL; const char* tail = NULL;
     FcList* nativeBlocks = fcListNew(c);   /* PsBlock* */
@@ -562,15 +610,15 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
     size_t ml = strlen(PS_MarkPrefix);
     /* ---- the parts between the marks */
     {
-        const char* pos = text;
+        char* pos = text;
+        char* partStart = text;   /* (the lines since the last mark: the part, ended by a 0 where the next mark begins) */
         const char* current = "head";
         const char* arg = NULL;
-        FcBuf buffer = {0};
         FcBuf p1Parts = {0};
         fcBufStr(&p1Parts, "");
-#define PS_FLUSH() do { \
-            const char* t_ = buffer.len ? fcStrN(c, buffer.p, buffer.len) : ""; \
-            buffer.len = 0; \
+#define PS_FLUSH(end) do { \
+            const char* t_ = (end) > partStart ? partStart : ""; \
+            *(end) = 0; \
             if (streq0(current, "head")) head = t_; \
             else if (streq0(current, "natives")) { PsBlock* b_ = (PsBlock*)fcAlloc(c, sizeof *b_); b_->group = arg; b_->text = t_; fcListAdd(c, nativeBlocks, b_); } \
             else if (streq0(current, "program")) fcBufStr(&p1Parts, t_); \
@@ -579,8 +627,8 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
             else if (streq0(current, "tail")) tail = t_; \
         } while (0)
         while (*pos) {
-            const char* e = strchr(pos, '\n');
-            const char* next = e ? e + 1 : pos + strlen(pos);
+            char* e = strchr(pos, '\n');
+            char* next = e ? e + 1 : pos + strlen(pos);
             if (strncmp(pos, PS_MarkPrefix, ml) == 0) {
                 const char* m = pos + ml;
                 size_t mlen = (size_t)(next - m);
@@ -589,7 +637,8 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
                 while (mlen > 0 && (m[mlen - 1] == '\n' || m[mlen - 1] == '\r')) mlen--;
                 if (mlen >= 2 && m[mlen - 2] == '@' && m[mlen - 1] == '@') mlen -= 2;
                 mark = fcStrN(c, m, mlen);
-                PS_FLUSH();
+                PS_FLUSH(pos);
+                partStart = next;
                 sp = strchr(mark, ' ');
                 arg = sp ? sp + 1 : NULL;
                 {
@@ -599,12 +648,10 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
                 pos = next;
                 continue;
             }
-            fcBufPut(&buffer, pos, (size_t)(next - pos));
             pos = next;
         }
-        PS_FLUSH();
+        PS_FLUSH(pos);
 #undef PS_FLUSH
-        fcBufFree(&buffer);
         p1 = fcBufDone(c, &p1Parts);
     }
     if (!head) head = "";
@@ -888,8 +935,9 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
     fcBufStr(&h, "#endif /* FIRE_NATIVES_UNIT */\n#endif /* FIRE_PROGRAM_H */\n");
 
     /* ---- the units */
-    result = fcListNew(c);
-    fcListAdd(c, result, psUnit(c, PS_HeaderName, ResolveLineResets(g, fcBufDone(c, &h), PS_HeaderName), SUK_Header, 0));
+    /* (the units are what stays of the split: in the context's arena - the rest is in the scratch, ProgramSplitSplit) */
+    result = FG_PERM(FcList*, fcListNew(c));
+    FG_PERM_DO(fcListAdd(c, result, psUnitOf(g, PS_HeaderName, &h, SUK_Header, 0)));
     for (i = 0; i < units->count; i++) {
         PsPlace* p = (PsPlace*)units->items[i];
         FcBuf sb = {0};
@@ -942,7 +990,7 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
             fcBufStr(&sb, "#endif\n");
         }
         fcBufChar(&sb, '\n');
-        fcListAdd(c, result, psUnit(c, p->name, ResolveLineResets(g, fcBufDone(c, &sb), p->name), p->kind, p == unit0 ? psCostOf(unit0->items) : p->cost));
+        FG_PERM_DO(fcListAdd(c, result, psUnitOf(g, p->name, &sb, p->kind, p == unit0 ? psCostOf(unit0->items) : p->cost)));
     }
     for (i = 0; i < nativesUnits->count; i++) {
         PsPlace* p = (PsPlace*)nativesUnits->items[i];
@@ -968,7 +1016,7 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
             }
             fcBufFmt(&sb, "FIRE_PS %s fire_cn_%s(%s) { %s%s(%s); }\n", nf->ret, nf->function, ps->count == 0 ? "void" : fgJoin(c, ps, ", "), streq0(nf->ret, "void") ? "" : "return ", nf->function, fgJoin(c, args, ", "));
         }
-        fcListAdd(c, result, psUnit(c, p->name, fcBufDone(c, &sb), SUK_Natives, p->cost));
+        FG_PERM_DO(fcListAdd(c, result, psUnitOf(g, p->name, &sb, SUK_Natives, p->cost)));
     }
     return result;
 }
@@ -1154,6 +1202,12 @@ static int64_t fgSplitUnitCost(void) {
     long long k = kb ? atoll(kb) : 0;
     return k > 0 ? (int64_t)k * 1024 : 600 * 1024;
 }
-static FcList* ProgramSplitSplit(FgGen* g, const char* programText, FcList* splitKeys) {
-    return fgProgramSplit(g, programText, splitKeys, SplitNatives(g), fgSplitUnitCost());
+typedef struct FgSplitRun { char* text; FcList* keys; FcList* units; } FgSplitRun;
+static void fgSplitOn(FgGen* g, void* arg) { FgSplitRun* r = (FgSplitRun*)arg; r->units = fgProgramSplit(g, r->text, r->keys, SplitNatives(g), fgSplitUnitCost()); }
+static FcList* ProgramSplitSplit(FgGen* g, char* programText, FcList* splitKeys) {
+    /* (the work of the split in the scratch: only the units stay) */
+    FgSplitRun r;
+    r.text = programText; r.keys = splitKeys; r.units = NULL;
+    fgOnScratch(g, fgSplitOn, &r);
+    return r.units;
 }

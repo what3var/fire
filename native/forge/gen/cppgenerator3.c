@@ -754,12 +754,18 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         else fcBufFmt(&sb, f->kind == FK_FireBody ? "{ %s(%s); }\n" : "{ return %s(%s); }\n", defName, fgJoin(g->c, args, ", "));
     }
     {
-        /* (the fixpoint generates the function again in every round: the text of the round before is kept when it is the same) */
+        /* (the fixpoint generates the function again in every round: its text lives in memory of its own - the text of the round before is kept when it
+         * is the same, freed when it is not; the file takes it when it is put together, FgFuncTextDone) */
         FcBuf text = {0};
         PointerArgsTo(sb.p ? sb.p : "", &text);
         fcBufFree(&sb);
-        if (f->codeArgs && strcmp(f->codeArgs, text.p) == 0) fcBufFree(&text);
-        else f->codeArgs = FG_PERM(const char*, fcBufDone(g->c, &text));   /* (the text of the function stays) */
+        if (f->codeOwned && strcmp(f->codeOwned, text.p) == 0) fcBufFree(&text);
+        else {
+            char* t = (char*)realloc(text.p, text.len + 1);   /* (at its size) */
+            free(f->codeOwned);
+            f->codeOwned = t ? t : text.p;
+        }
+        f->codeArgs = f->codeOwned;
         f->code = f->codeArgs;
     }
     fcBufFree(&pre); fcBufFree(&decl); fcBufFree(&post); fcBufFree(&catchCode);
@@ -851,21 +857,35 @@ static const char* LineFileLiteral(FgGen* g, int sourceIndex) {
     return literal;
 }
 /* Replaces the markers after the functions with `#line` directives that name the C file and its own line again. */
-static const char* ResolveLineResets(FgGen* g, const char* text, const char* fileName) {
-    FcBuf result = {0};
+static void fgResolveLineResetsTo(const char* text, const char* fileName, FcBuf* result) {
     size_t ml = strlen(LineResetMarker);
     int lineNo = 1;
     const char* p = text;
-    if (!strstr(text, LineResetMarker)) return text;
     while (*p) {
         const char* end = strchr(p, '\n');
         const char* next = end ? end + 1 : p + strlen(p);
-        if (strncmp(p, LineResetMarker, ml) == 0) fcBufFmt(&result, "#line %d \"%s\"\n", lineNo + 1, fileName);
-        else fcBufPut(&result, p, (size_t)(next - p));
+        if (strncmp(p, LineResetMarker, ml) == 0) fcBufFmt(result, "#line %d \"%s\"\n", lineNo + 1, fileName);
+        else fcBufPut(result, p, (size_t)(next - p));
         lineNo++;
         p = next;
     }
+}
+static const char* ResolveLineResets(FgGen* g, const char* text, const char* fileName) {
+    FcBuf result = {0};
+    if (!strstr(text, LineResetMarker)) return text;
+    fgResolveLineResetsTo(text, fileName, &result);
     return fcBufDone(g->c, &result);
+}
+/* (the same on the text of a buffer: the buffer gets the result) */
+static void ResolveLineResetsInto(FgGen* g, FcBuf* b, const char* fileName) {
+    FcBuf result = {0};
+    (void)g;
+    fcBufStr(b, "");
+    if (!strstr(b->p, LineResetMarker)) return;
+    fcBufStr(&result, "");
+    fgResolveLineResetsTo(b->p, fileName, &result);
+    fcBufFree(b);
+    *b = result;
 }
 
 /* ---- Exceptions: unwinding, landing sites, return through `finally` ---- */

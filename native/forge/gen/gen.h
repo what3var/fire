@@ -90,6 +90,7 @@ typedef struct FgFunc {
     FcList* specClassArgs;      /* fc8, NULL: none */
     const char* code;
     const char* codeArgs;       /* the code as GenerateChunk made it last (before PointerFunction) */
+    char* codeOwned;            /* (the text of codeArgs in memory of its own, malloc: replaced when a round makes another, freed once the file has it) */
     FcDict* regions;            /* int (template) -> FgRegion* */
     FcDict* finReturn;          /* HashSet<int> */
     FcDict* finJumps;           /* int -> SortedSet<int> (FcDict of int keys) */
@@ -402,7 +403,6 @@ struct FgGen {
      * is used (FG_TMP), freed with the flow states when the chunk is done - the fixpoint generates every chunk again in each round */
     FcCtx tmp;
     int permDepth; bool permSaved;   /* FG_PERM */
-    bool helpersScratch;        /* the fixpoint makes the field helpers only for what they register: their text into FG_TMP (FG_HELPER_OUT) */
 };
 
 typedef struct FgSelectorPath { const char* name; FcList* path; } FgSelectorPath;
@@ -418,7 +418,7 @@ static inline void fgPermOut(FgGen* g) { if (g->permDepth > 0 && --g->permDepth 
 static inline void* fgPermValue(FgGen* g, void* v) { fgPermOut(g); return v; }
 #define FG_PERM(T, expr) (fgPermIn(g), (T)fgPermValue(g, (void*)(expr)))
 #define FG_PERM_DO(stmt) do { fgPermIn(g); stmt; fgPermOut(g); } while (0)
-#define FG_HELPER_OUT (g->helpersScratch ? FG_TMP : g->c)
+#define FG_HELPER_OUT g->c   /* (the fixpoint makes the helpers on the scratch: their text goes with it) */
 /* a part of the generator that is not ported yet: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
 #define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))
 

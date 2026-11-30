@@ -854,7 +854,7 @@ static const char* LibraryBody(FgGen* g) {
     /* its helpers: they serve its own classes, the others through the tables of the runtime (ROADMAP 9 B2) - and its tables */
     fcBufStr(&sb, ModularHelpers(g));
     fcBufStr(&sb, LibraryReflectionRows(g));
-    for (i = 0; i < g->funcs->count; i++) fcBufFmt(&sb, "%s\n", ((FgFunc*)g->funcs->items[i])->code);
+    for (i = 0; i < g->funcs->count; i++) { fcBufFmt(&sb, "%s\n", ((FgFunc*)g->funcs->items[i])->code); FgFuncTextDone((FgFunc*)g->funcs->items[i]); }
     fcBufStr(&sb, PluginTrailer(g));
     return fcBufDone(g->c, &sb);   /* (the resets of `#line` are resolved in the file it ends up in) */
 }

@@ -189,6 +189,12 @@ static FgFunc* fgFuncNew(FgGen* g, FcProto* proto, FcChunk* chunk, FgFuncKind ki
     fgPermOut(g);
     return f;
 }
+/* The file has the text of the function: it goes (nothing reads it again) */
+static void FgFuncTextDone(FgFunc* f) {
+    free(f->codeOwned);
+    f->codeOwned = NULL;
+    f->code = f->codeArgs = "";
+}
 static bool fgIsTop(const FgFunc* f) { return f->kind == FK_Main || f->kind == FK_FireBody; }
 static bool fgHasSelf(const FgFunc* f) { return f->kind == FK_Method || f->kind == FK_Ctor || f->kind == FK_Init || f->kind == FK_Dtor; }
 static int fgParamCount(const FgFunc* f) { return f->kind == FK_FireBody ? 0 : f->proto ? f->proto->paramCount : 0; }
