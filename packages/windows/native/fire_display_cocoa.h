@@ -593,20 +593,17 @@ static void fire_dns_restoreFull(FireDnsWindow* w) {
 static int fire_dns_setStyle(FireDnsWindow* w, int flags) {
     void* pool;
     FireNSSize size;
+    int zoomAfter, fullAfter, was = w->style;
     w->style = flags;
     if (w->window == NULL) return 0;
     if (w->fullscreen) return flags;   /* (given when the window leaves full screen) */
     pool = objc_autoreleasePoolPush();
-    if (w->maxFull && !(flags & FIRE_STYLE_FRAMELESS)) {
-        /* (maximized over the screen and the frame comes back: maximized as a window with a frame, zoom: - the visible frame) */
-        fire_dns_restoreFull(w);
-        FIRE_NS(void, (FireId, FireSel, unsigned long), w->window, "setStyleMask:", 15ul);
-        FIRE_NS(void, (FireId, FireSel, FireId), w->window, "zoom:", NULL);
-        FIRE_NS(void, (FireId, FireSel, long), w->window, "setLevel:", (flags & FIRE_STYLE_TOPMOST) ? 3L /* NSFloatingWindowLevel */ : 0L);
-        FIRE_NS(signed char, (FireId, FireSel, FireId), w->window, "makeFirstResponder:", w->view);
-        objc_autoreleasePoolPop(pool);
-        return flags;
-    }
+    /* (maximized over the screen and the frame comes back: maximized as a window with a frame afterwards, zoom: - the visible frame) */
+    zoomAfter = w->maxFull && !(flags & FIRE_STYLE_FRAMELESS);
+    if (zoomAfter) fire_dns_restoreFull(w);
+    /* (zoomed and the frame goes: maximized over the whole screen afterwards, from the frame before the zoom) */
+    fullAfter = (flags & FIRE_STYLE_FRAMELESS) && !(was & FIRE_STYLE_FRAMELESS) && !w->maxFull && FIRE_NS0(signed char, w->window, "isZoomed") != 0;
+    if (fullAfter) FIRE_NS(void, (FireId, FireSel, FireId), w->window, "zoom:", NULL);
     FIRE_NS(void, (FireId, FireSel, unsigned long), w->window, "setStyleMask:", (flags & FIRE_STYLE_FRAMELESS) ? 0ul /* borderless */ : 15ul);
     size.width = w->winW; size.height = w->winH;
     FIRE_NS(void, (FireId, FireSel, FireNSSize), w->window, "setContentSize:", size);
@@ -615,6 +612,8 @@ static int fire_dns_setStyle(FireDnsWindow* w, int flags) {
     /* not in the task bar: the Dock has no windows, only programs - a program of such windows becomes an accessory (no Dock icon, no menu bar of its own) */
     FIRE_NS(signed char, (FireId, FireSel, long), FIRE_NS0(FireId, FIRE_CLS("NSApplication"), "sharedApplication"), "setActivationPolicy:",
         (flags & FIRE_STYLE_NOTASKBAR) ? 1L /* NSApplicationActivationPolicyAccessory */ : 0L /* Regular */);
+    if (zoomAfter && !FIRE_NS0(signed char, w->window, "isZoomed")) FIRE_NS(void, (FireId, FireSel, FireId), w->window, "zoom:", NULL);
+    if (fullAfter) fire_dns_maximizeFull(w);
     objc_autoreleasePoolPop(pool);
     return flags;
 }
