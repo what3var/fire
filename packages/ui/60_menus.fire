@@ -34,6 +34,73 @@ namespace UI {
 
         bool HasSubmenu() { return this.items.Count > 0 }
 
+        // The header as it is shown: a "_" marks the access key (the letter after it, underlined while the keyboard drives the menu; "_File" is Alt+F in a
+        // menu bar, F in an open menu), "__" is an underscore itself.
+        string Label() { return UI.MenuItem.LabelOf(this.Header) }
+
+        static string LabelOf(string header) {
+            if (header.IndexOf("_") < 0) { return header }
+            var out = ""
+            var i = 0
+            while (i < header.Length) {
+                var c = header.Substring(i, 1)
+                if (c == "_" && i + 1 < header.Length) {
+                    out = out + header.Substring(i + 1, 1)
+                    i = i + 2
+                    continue
+                }
+                out = out + c
+                i = i + 1
+            }
+            return out
+        }
+
+        // Where the access key is in Label() (-1: none).
+        defined int AccessIndex() {
+            var h = this.Header
+            if (h.IndexOf("_") < 0) { return -1 }
+            var at = 0
+            var i = 0
+            while (i < h.Length) {
+                if (h.Substring(i, 1) == "_" && i + 1 < h.Length) {
+                    if (h.Substring(i + 1, 1) != "_") { return at }
+                    i = i + 2
+                    at = at + 1
+                    continue
+                }
+                i = i + 1
+                at = at + 1
+            }
+            return -1
+        }
+
+        // The access key in lower case ("" : none).
+        string AccessKey() {
+            var at = this.AccessIndex()
+            if (at < 0) { return "" }
+            return this.Label().Substring(at, 1).ToLower()
+        }
+
+        // Does the key (a letter or digit) choose this row?
+        bool HasAccessKey(UI.Keys key) {
+            var k = this.AccessKey()
+            if (k == "") { return false }
+            return UI.Shortcut.KeyOf(k) == key
+        }
+
+        // Draws the label at (x, y) with the access key underlined when `mark`.
+        undefined DrawLabel(Element e, Root root, defined int x, defined int y, Brush brush, bool mark) {
+            var label = this.Label()
+            e.DrawString(root, x, y, label, brush)
+            if (!mark) { return }
+            var at = this.AccessIndex()
+            if (at < 0) { return }
+            var x0 = x + e.TextWidth(root, label.Substring(0, at))
+            var w = e.TextWidth(root, label.Substring(at, 1))
+            var ly = y + e.TextHeight(root)
+            root.renderer.DrawLine(x0, ly, x0 + w - 1, ly, new Pen(UI.Theme.ColorOf(brush, 0), 1))
+        }
+
         // Executes the action (toggle the check mark, call the lambda).
         undefined Activate() {
             if (this.Checkable) { this.IsChecked = !this.IsChecked }
@@ -120,6 +187,8 @@ namespace UI {
         MenuPopup sub
         defined int subIndex = -1
         MenuPopup parentMenu
+        // opened from the keyboard (F10, Alt+letter, the arrows): the access keys are underlined
+        bool keyboard = false
 
         construct(List entries) : base(0, 0, -1, -1) {
             this.entries = try take entries
@@ -144,7 +213,7 @@ namespace UI {
                 any item = this.entries[i]
                 h = h + this.HeightOf(root, item)
                 if (item.separator) { continue }
-                var line = 28 + this.TextWidth(root, item.Header) + 12
+                var line = 28 + this.TextWidth(root, item.Label()) + 12
                 if (item.Shortcut != "") { line = line + 24 + this.TextWidth(root, item.Shortcut) }
                 if (item.HasSubmenu()) { line = line + 12 }
                 w = UI.M.Max(w, line)
@@ -203,7 +272,7 @@ namespace UI {
                     r.DrawLine(cx + 3, cy + 4, cx + 10, cy - 4, tick)
                 }
                 var ty = y + (h - this.TextHeight(root)) / 2
-                this.DrawString(root, ax + 28, ty, item.Header, text)
+                item.DrawLabel(this, root, ax + 28, ty, text, this.keyboard || UI.Keyboard.Alt(root.modifiers))
                 var right = ax + this.actualWidth - 12
                 if (item.HasSubmenu()) {
                     // an arrow to the right
@@ -235,6 +304,7 @@ namespace UI {
             if (!item.HasSubmenu() || !item.Enabled) { return }
             var menu = new MenuPopup(item.items)
             menu.parentMenu = this
+            menu.keyboard = this.keyboard
             root.ShowPopup(menu, this.ax + this.actualWidth - 2, this.RowTop(root, index), true, this)
             this.sub = menu
             this.subIndex = index
@@ -288,11 +358,41 @@ namespace UI {
                 if (this.hot >= 0 && this.entries[this.hot].HasSubmenu()) {
                     this.OpenSub(root, this.hot)
                     if (this.sub != undefined) { this.sub.hot = this.sub.FirstRow() }
+                } else {
+                    // a row without a submenu: the next menu of the bar (also from a submenu)
+                    var top = this
+                    while (top.parentMenu != undefined) { top = top.parentMenu }
+                    if (top.owner is of UI.MenuBar) {
+                        any bar = top.owner
+                        bar.OpenNext(root, 1)
+                    }
                 }
             } else if (key == UI.Keys.Left) {
                 if (this.parentMenu != undefined) { this.parentMenu.CloseSub(root) }
+                else if (this.owner is of UI.MenuBar) {
+                    any bar = this.owner
+                    bar.OpenNext(root, -1)
+                }
+            } else if (key == UI.Keys.Home) {
+                this.hot = -1
+                this.Step(1)
+            } else if (key == UI.Keys.End) {
+                this.hot = 0
+                this.Step(-1)
             } else if (key == UI.Keys.Enter || key == UI.Keys.Space) {
                 if (this.hot >= 0) { this.Choose(root, this.hot) }
+            } else if (!UI.Keyboard.Shortcut(mod)) {
+                // a letter chooses the row whose access key it is
+                for (var i = 0; i < this.entries.Count; i = i + 1) {
+                    any item = this.entries[i]
+                    if (!item.separator && item.Enabled && item.HasAccessKey(key)) {
+                        this.hot = i
+                        this.keyboard = true
+                        this.Choose(root, i)
+                        if (this.sub != undefined) { this.sub.hot = this.sub.FirstRow() }
+                        return
+                    }
+                }
             }
         }
 
@@ -328,9 +428,43 @@ namespace UI {
         // the title under the pointer (-1: none)
         defined int hotIndex = -1
         MenuPopup open
+        // the open menu came from the keyboard (its access keys are underlined, the first row is chosen)
+        bool keyboard = false
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.menus = new List()
+        }
+
+        // The first enabled title from `index` on in the direction (1 or -1), around the end; -1: none.
+        defined int Usable(defined int index, defined int direction) {
+            var n = this.menus.Count
+            if (n == 0) { return -1 }
+            var i = ((index % n) + n) % n
+            for (var k = 0; k < n; k = k + 1) {
+                if (this.menus[i].Enabled) { return i }
+                i = (((i + direction) % n) + n) % n
+            }
+            return -1
+        }
+
+        // Opens the menu from the keyboard: its first row is chosen, the access keys are underlined.
+        undefined OpenByKey(Root root, defined int index) {
+            if (index < 0) { return }
+            this.Open(root, index)
+            this.keyboard = true
+            if (this.open != undefined) {
+                this.open.keyboard = true
+                this.open.hot = this.open.FirstRow()
+            }
+            this.Invalidate()
+        }
+
+        // Left/Right in an open menu of the bar: the menu before or after it.
+        undefined OpenNext(Root root, defined int direction) {
+            if (this.menus.Count == 0) { return }
+            var from = this.openIndex
+            if (from < 0) { from = 0 }
+            this.OpenByKey(root, this.Usable(from + direction, direction))
         }
 
         override string StyleKey() { return "MenuBar" }
@@ -342,7 +476,7 @@ namespace UI {
             return item
         }
 
-        defined int HeaderWidth(Root root, any item) { return this.TextWidth(root, item.Header) + 16 }
+        defined int HeaderWidth(Root root, any item) { return this.TextWidth(root, item.Label()) + 16 }
 
         override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
@@ -354,6 +488,20 @@ namespace UI {
         // The bar takes the short keys of its rows (MenuItem.Shortcut, "Ctrl+S"): it registers itself with the root when it is polled (Root.MenuShortcut).
         // The row whose Shortcut is the key (in the menus and their submenus, enabled ones only): it runs; true if there was one.
         bool RunShortcut(Root root, UI.Keys key, UI.KeyMods mod) {
+            // the keyboard: F10 opens the first menu, Alt and the access key of a title ("_File": Alt+F) opens its menu
+            if (key == UI.Keys.F10 && !UI.Keyboard.Shift(mod) && !UI.Keyboard.Shortcut(mod) && !UI.Keyboard.Alt(mod)) {
+                if (this.open != undefined) { root.CloseAllPopups() }
+                else { this.OpenByKey(root, this.Usable(0, 1)) }
+                return true
+            }
+            if (UI.Keyboard.Alt(mod) && !UI.Keyboard.Shortcut(mod) && !UI.Keyboard.Shift(mod)) {
+                for (var k = 0; k < this.menus.Count; k = k + 1) {
+                    if (this.menus[k].Enabled && this.menus[k].HasAccessKey(key)) {
+                        this.OpenByKey(root, k)
+                        return true
+                    }
+                }
+            }
             for (var i = 0; i < this.menus.Count; i = i + 1) {
                 any menu = this.menus[i]
                 if (!menu.Enabled) { continue }
@@ -391,6 +539,8 @@ namespace UI {
             if (this.open != undefined && !root.IsPopup(this.open)) {
                 this.open = undefined
                 this.openIndex = -1
+                this.keyboard = false
+                this.Invalidate()
             }
         }
 
@@ -413,7 +563,7 @@ namespace UI {
                     root.Box(x + 1, ay + 2, w - 2, this.actualHeight - 4, theme.faceHover, undefined, UI.M.Min(theme.radius, 4))
                 }
                 if (!item.Enabled) { text = theme.textDisabled }
-                this.DrawString(root, x + 8, ay + (this.actualHeight - this.TextHeight(root)) / 2, item.Header, text)
+                item.DrawLabel(this, root, x + 8, ay + (this.actualHeight - this.TextHeight(root)) / 2, text, this.keyboard || UI.Keyboard.Alt(root.modifiers))
                 x = x + w
             }
         }
@@ -436,6 +586,7 @@ namespace UI {
         override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             var index = this.IndexAt(root, px)
+            this.keyboard = false
             if (index >= 0) { this.Open(root, index) }
         }
 

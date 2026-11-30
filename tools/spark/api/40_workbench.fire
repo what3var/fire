@@ -1,0 +1,60 @@
+namespace Spark {
+    // A command of an extension: a row of a menu and a key (the description says where: "menu", "keys", "when"), run with the host.
+    interface ICommand {
+        // may it run now (the menu row is greyed otherwise; `editor` is the id of the active editor, "" none)
+        bool CanRun(Spark.IEditorHost host, string editor)
+        undefined Run(Spark.IEditorHost host)
+    }
+
+    // A tool window of an extension (Git, Devices, Tests): an element in the DockManager, with its tools as data (shown in the panel's own strip).
+    interface IPanel {
+        UI.Element View()
+        Spark.Toolbar Tools()
+        // shown / hidden by the user (a panel that is not shown should not work in the background)
+        undefined Shown()
+        undefined Hidden()
+        undefined Dispose()
+    }
+
+    // A page of the settings, when the description's settings (bool, int, float, string, choice - shown by spark) are not enough.
+    interface ISettingsPage {
+        UI.Element View(Spark.ISettings settings)
+        // the user pressed OK / Apply: take the values of the view; false keeps the dialog open (the page shows why)
+        bool Apply(Spark.ISettings settings)
+    }
+
+    class PanelBase : Spark.IPanel {
+        Spark.IEditorHost host
+        Spark.Toolbar tools
+
+        construct(Spark.IEditorHost host = undefined) { this.host = host }
+
+        UI.Element View() { return undefined }
+        Spark.Toolbar Tools() { return this.tools }
+        undefined Shown() { }
+        undefined Hidden() { }
+        undefined Dispose() { }
+    }
+
+    // A command from a lambda (the built-in commands of spark are made this way).
+    class LambdaCommand : Spark.ICommand {
+        lambda run
+        lambda can
+
+        construct(lambda run, lambda can = undefined) {
+            this.run = take run
+            this.can = take can
+        }
+
+        bool CanRun(Spark.IEditorHost host, string editor) {
+            var f = this.can
+            if (f == undefined) { return true }
+            return f(editor) == true
+        }
+
+        undefined Run(Spark.IEditorHost host) {
+            var f = this.run
+            if (f != undefined) { f() }
+        }
+    }
+}

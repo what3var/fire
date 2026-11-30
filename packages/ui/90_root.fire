@@ -105,6 +105,9 @@ namespace UI {
         // before, within `doubleClickTime` milliseconds and `doubleClickDistance` pixels of it. The time comes from `clock` (a lambda that gives milliseconds, for
         // example `func () => { return DateTime.Now.Ticks / 10000 }` with #import "time"); without it the cycles of the root count (one is about 1/60 s with VSync).
         defined int clickCount = 0
+        // A frameless window that draws its own title bar (UI.TitleBar): this many pixels at its edges resize it (Window.BeginResize), the pointer shows the
+        // arrows there. 0 (default): none. Not while the window is maximized or in full screen.
+        defined int ResizeBorder = 0
         defined int doubleClickTime = 400
         defined int doubleClickDistance = 4
         int lambda clock
@@ -1441,6 +1444,14 @@ namespace UI {
             this.mouseX = px
             this.mouseY = py
             this.CountClick(button, px, py)
+            // the edge of a frameless window: the desktop resizes it
+            if (button == 1 && this.popups.Count == 0) {
+                var edge = this.ResizeEdgeAt(px, py)
+                if (edge >= 0) {
+                    this.window.BeginResize(edge)
+                    return
+                }
+            }
             // a click next to the floating elements: the topmost says whether it closes and whether the click is thereby consumed
             if (this.popups.Count > 0 && !this.InsidePopup(px, py)) {
                 var consumed = false
@@ -1490,6 +1501,30 @@ namespace UI {
             } else {
                 this.SetFocus(undefined)
             }
+        }
+
+        // The edge of a frameless window under the point (ResizeBorder): 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left,
+        // 7 left (as Window.BeginResize counts them); -1: none.
+        defined int ResizeEdgeAt(defined int px, defined int py) {
+            var b = this.ResizeBorder
+            if (b <= 0 || this.window == undefined) { return -1 }
+            var corner = b * 3
+            var w = this.width
+            var h = this.height
+            var left = px < b
+            var right = px >= w - b
+            var top = py < b
+            var bottom = py >= h - b
+            if (!left && !right && !top && !bottom) { return -1 }
+            if (!this.window.Frameless || this.window.IsMaximized || this.window.IsFullscreen) { return -1 }
+            if ((top && px < corner) || (left && py < corner)) { return 0 }
+            if ((top && px >= w - corner) || (right && py < corner)) { return 2 }
+            if ((bottom && px >= w - corner) || (right && py >= h - corner)) { return 4 }
+            if ((bottom && px < corner) || (left && py >= h - corner)) { return 6 }
+            if (top) { return 1 }
+            if (right) { return 3 }
+            if (bottom) { return 5 }
+            return 7
         }
 
         // Does the point lie in a floating element?
@@ -1855,7 +1890,15 @@ namespace UI {
                 return UI.Cursor.Hand
             }
             Element e = this.pressedElement
-            if (e == undefined) { e = this.Hit(px, py) }
+            if (e == undefined) {
+                // the arrows at the edges of a frameless window (ResizeBorder)
+                var edge = this.ResizeEdgeAt(px, py)
+                if (edge == 0 || edge == 4) { return UI.Cursor.SizeNWSE }
+                if (edge == 2 || edge == 6) { return UI.Cursor.SizeNESW }
+                if (edge == 1 || edge == 5) { return UI.Cursor.SizeNS }
+                if (edge == 3 || edge == 7) { return UI.Cursor.SizeWE }
+                e = this.Hit(px, py)
+            }
             while (e != undefined) {
                 var c = e.CursorAt(this, px, py)
                 if (c >= 0) { return c }

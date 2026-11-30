@@ -1,0 +1,229 @@
+#import "spark.api"
+#import "filesystem"
+
+namespace SparkApp {
+    // The undo history of a document (Spark.IUndoStack): steps in order, the current position, the position of the last save, groups.
+    class UndoStack : Spark.IUndoStack {
+        List steps
+        // steps[0 .. position - 1] are done
+        defined int position = 0
+        defined int saved = 0
+        // the open group (nested groups are one): it collects its steps into one GroupStep
+        GroupStep group
+        defined int depth = 0
+        lambda onChange
+
+        construct() {
+            this.steps = new List(Owns.Values)
+        }
+
+        undefined Push(Spark.IUndoStep step) {
+            if (this.depth > 0) {
+                this.group.steps.Add(take step)
+                return
+            }
+            // what was undone is gone
+            while (this.steps.Count > this.position) { this.steps.RemoveAt(this.steps.Count - 1) }
+            if (this.saved > this.position) { this.saved = -1 }
+            this.steps.Add(take step)
+            this.position = this.steps.Count
+            this.Changed()
+        }
+
+        undefined BeginGroup(string title) {
+            if (this.depth == 0) { replace this.group = new GroupStep(title) }
+            this.depth = this.depth + 1
+        }
+
+        undefined EndGroup() {
+            if (this.depth == 0) { return }
+            this.depth = this.depth - 1
+            if (this.depth > 0 || this.group.steps.Count == 0) { return }
+            this.Push(take this.group)
+        }
+
+        bool CanUndo { get { return this.position > 0 } }
+        bool CanRedo { get { return this.position < this.steps.Count } }
+        string UndoTitle { get { return this.position > 0 ? this.steps[this.position - 1].Title : "" } }
+        string RedoTitle { get { return this.position < this.steps.Count ? this.steps[this.position].Title : "" } }
+
+        undefined Undo() {
+            if (this.position == 0) { return }
+            this.position = this.position - 1
+            this.steps[this.position].Undo()
+            this.Changed()
+        }
+
+        undefined Redo() {
+            if (this.position >= this.steps.Count) { return }
+            this.steps[this.position].Redo()
+            this.position = this.position + 1
+            this.Changed()
+        }
+
+        undefined MarkSaved() {
+            this.saved = this.position
+            this.Changed()
+        }
+
+        bool AtSaved { get { return this.saved == this.position } }
+
+        undefined Clear() {
+            this.steps.Clear()
+            this.position = 0
+            this.saved = 0
+            this.Changed()
+        }
+
+        defined int Count { get { return this.steps.Count } }
+
+        undefined Changed() {
+            var f = this.onChange
+            if (f != undefined) { f() }
+        }
+    }
+
+    // Several steps as one (BeginGroup .. EndGroup).
+    class GroupStep : Spark.IUndoStep {
+        string title
+        List steps
+
+        construct(string title) {
+            this.title = title
+            this.steps = new List(Owns.Values)
+        }
+
+        string Title { get { return this.title } }
+
+        undefined Undo() {
+            for (var i = this.steps.Count - 1; i >= 0; i = i - 1) { this.steps[i].Undo() }
+        }
+
+        undefined Redo() {
+            for (var i = 0; i < this.steps.Count; i = i + 1) { this.steps[i].Redo() }
+        }
+    }
+
+    // An open file (Spark.IDocument). It belongs to the workbench, not to its editor: the content stays when an editor fails.
+    class Document : Spark.IDocument {
+        string path = ""
+        string title = ""
+        Spark.DocumentKind kind = Spark.DocumentKind.Text
+        defined int version = 0
+        bool dirty = false
+        bool readOnly = false
+        string text = ""
+        byte bytes[]
+        UndoStack undo
+        // the handlers of Watch: ids and lambdas
+        List watchIds
+        List watchers
+        defined int nextWatch = 1
+        // the editor's own undo says whether the content is at the saved state (a text editor with its own history); -1: the document's stack decides
+        defined int savedVersion = 0
+
+        construct(string path, string title, Spark.DocumentKind kind) {
+            this.path = path
+            this.title = title
+            this.kind = kind
+            this.undo = new UndoStack()
+            this.undo.onChange = func () on this => { this.UndoChanged() }
+            this.watchIds = new List()
+            this.watchers = new List(Owns.Values)
+        }
+
+        // A document of a file on the disk (text unless the name says it is a picture or other bytes).
+        static Document Load(string path) {
+            var kind = Spark.DocumentKind.Text
+            if (Document.IsBinary(path)) { kind = Spark.DocumentKind.Bytes }
+            var d = new Document(path, IO.Path.GetFileName(path), kind)
+            if (kind == Spark.DocumentKind.Text) { d.text = IO.File.ReadAllText(path).Replace("\r\n", "\n") }
+            else { d.bytes = IO.File.ReadAllBytes(path) }
+            return d
+        }
+
+        static bool IsBinary(string path) {
+            var ext = IO.Path.GetExtension(path).ToLower()
+            return ext == ".png" || ext == ".bmp" || ext == ".gif" || ext == ".jpg" || ext == ".fbc" || ext == ".f3d" || ext == ".fpk" || ext == ".zip"
+        }
+
+        string Path { get { return this.path } }
+        string Title { get { return this.title } }
+        Spark.DocumentKind Kind { get { return this.kind } }
+        defined int Version { get { return this.version } }
+        bool IsDirty { get { return this.dirty } }
+        bool ReadOnly { get { return this.readOnly } }
+        Spark.IUndoStack Undo { get { return this.undo } }
+
+        string Text() { return this.text }
+        byte[] Bytes() {
+            if (this.kind == Spark.DocumentKind.Text) { return this.text.ToUtf8() }
+            return this.bytes
+        }
+
+        undefined MarkChanged() {
+            this.version = this.version + 1
+            this.SetDirty(true)
+            this.Tell("changed")
+        }
+
+        undefined SetText(string text) {
+            this.text = text
+            this.version = this.version + 1
+            this.Tell("changed")
+        }
+
+        undefined SetBytes(byte bytes[]) {
+            this.bytes = bytes
+            this.version = this.version + 1
+            this.Tell("changed")
+        }
+
+        undefined SetDirty(bool value) {
+            if (this.dirty == value) { return }
+            this.dirty = value
+            this.Tell("dirty")
+        }
+
+        undefined UndoChanged() {
+            if (this.undo.Count > 0) { this.SetDirty(!this.undo.AtSaved) }
+        }
+
+        // Writes the content to `path` (the editor put it into the document first); the document is clean then.
+        undefined WriteTo(string path) {
+            if (this.kind == Spark.DocumentKind.Text) { IO.File.WriteAllText(path, this.text) }
+            else { IO.File.WriteAllBytes(path, this.bytes) }
+            if (path != this.path) {
+                this.path = path
+                this.title = IO.Path.GetFileName(path)
+                this.Tell("path")
+            }
+            this.undo.MarkSaved()
+            this.savedVersion = this.version
+            this.SetDirty(false)
+            this.Tell("saved")
+        }
+
+        defined int Watch(lambda<string> handler) {
+            var id = this.nextWatch
+            this.nextWatch = this.nextWatch + 1
+            this.watchIds.Add(id)
+            this.watchers.Add(take handler)
+            return id
+        }
+
+        undefined Unwatch(defined int id) {
+            var i = this.watchIds.IndexOf(id)
+            if (i < 0) { return }
+            this.watchIds.RemoveAt(i)
+            this.watchers.RemoveAt(i)
+        }
+
+        undefined Tell(string what) {
+            for (var i = 0; i < this.watchers.Count; i = i + 1) {
+                var f = this.watchers[i]
+                f(what)
+            }
+        }
+    }
+}

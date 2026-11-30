@@ -625,6 +625,38 @@ Test: Exit 70, Aufgeben, Abbruch, Zeitlimit, Reihenfolge, resync, kaputte Zeilen
 Solution mit Bibliothek, ein Hallo-Programm in der VM, ein nativer Build, `forge test`, die Einstellungen. Offen: der Plan schreibt die `files` der
 Bibliotheken als Pfade, serve liest nur `[{"path"}]` (der Client wandelt um; besser nimmt serve beides); Debug-Client, ember, MCP-Werkzeuge (F2).
 
+#### Stand F1, Spur 6: `spark.api` und der Rahmen (30.11.2026)
+
+**Erledigt** ([docs/spark/API.md](spark/API.md), Bild [voller Modus](images/spark-fire-full-dark-de.png), [kleiner Modus](images/spark-fire-small-dark-de.png)):
+
+* **`spark.api`** (`tools/spark/api`, Import `spark.api`, Namensraum `Spark`, Version 1): `IEditorFactory`, `IEditor` (Basisklasse `EditorBase`),
+  `IDocument`, `IUndoStack`/`IUndoStep`, `IEditorHost`, `ISettings`, `ICommand`, `IPanel` (`PanelBase`), `ISettingsPage`, `ILanguage` (`LexerLanguage`),
+  `IForge` (JSON-Text hinein und heraus, wie die Protokolle), dazu `Diagnostic`, `Location`, `Symbol`. **Werkzeugleisten als Daten** (`Toolbar`,
+  `ToolItem`: Befehle mit Symbol, Tooltip, aktiv, eingeschaltet, Priorität - oder die Kennung eines Befehls von spark, `CommandIds` -, und Auswahlen mit
+  Wert und Möglichkeiten): der Rahmen setzt sie im vollen Modus in die eigene Leiste des Editors, im kleinen Modus Auswahlen in die Pille und Befehle in
+  die Titelleiste, mit Überlaufmenü. Die **Beschreibung** (`Spark.Description.FromProject`) liest den Eintrag `spark` (editors, commands, newFiles,
+  settings wie ember/forge, neu panels, languages, settingsPages) samt Dateimustern.
+* **Der Rahmen** (`tools/spark/app`, Solution `tools/spark/spark.firesln`), **im Markup** (`MainWindow.fxml`): Titelleiste des kleinen Modus (Symbol,
+  ☰-Menü, Speichern/Rückgängig/Wiederholen, Pille, Werkzeuge, Fensterknöpfe), die Menüs des C#-spark (gleiche Gliederung und Tasten), die vier
+  Hauptleisten Datei/Bearbeiten/Ausführen-Debuggen/Bauen mit Symbolen und Tooltips, DockManager mit Solution Explorer, Laufzeit | Geräte,
+  Eigenschaften, Ausgabe | Build-Log | Fehlerliste | Threads | Scope, Dokumente, Statusleiste; Willkommen (`MarkdownView`), zuletzt geöffnet,
+  Einstellungen als JSON im Ordner von spark, hell/dunkel nach dem System (oder gewählt) mit `UI.SparkTheme` auf Acryl, Kultur umschaltbar
+  (Extras > Sprache). Alle Texte über `{I18n spark:...}` (en, de vollständig; fr, es Menüs und Werkzeuge). Dokumente öffnen über `IEditorFactory`;
+  der eingebaute Text-/Code-Editor (`CodeEditor`, Sprache fire mit `FireLexer`) ist der erste Editor gegen spark.api; der Wächter schließt einen
+  Editor, der wirft, und schaltet eine Erweiterung nach drei Fehlern ab. **Kleiner Modus** (E4, Entwurf des Benutzers): mit einer Datei gestartet.
+* **`ui`/`windows`/Markup**: `Window.Minimize/Maximize/Restore/IsMaximized/IsMinimized/BeginResize` (Win32, X11, Wayland, Cocoa, headless; ein neues
+  Native `__GRPHWinWindowOp`), `UI.TitleBar` (Ziehen, Doppelklick, Fensterknöpfe), `Root.ResizeBorder`, `Border.CornerRadius`; Menüs ganz mit der
+  Tastatur: Zugriffstasten `_Datei` (Alt+Buchstabe, unterstrichen), F10, Links/Rechts zwischen den Menüs, Pos1/Ende; Markup `TitleBar` und
+  `CornerRadius` (forge-c, C#-Spiegel, `libforge.c` neu erzeugt).
+* **Tests**: `forge test tools/spark/api/spark.api.fireproj` (4) und `FIRE_SYSTEM_THEME=off FIRE_DISPLAY=headless forge test tools/spark/app/spark.fireproj`
+  (9: Hauptfenster aus dem Markup mit Bild, Datei im Code-Editor öffnen/tippen/Strg+S, kleiner Modus mit Bild, Kulturwechsel de/en/fr der Menüs und
+  Vollständigkeit der Übersetzungen, Menüs mit der Tastatur, Wächter, Einstellungen, Undo-Stapel), VM; `FIRE_SPARK_SHOTS=<ordner>` schreibt die Bilder.
+
+**Offen / nächste Schritte F1:** `spark.services` anbinden (der Merge von clippy war in dieser Spur nicht erlaubt: `IForge` ist ein Stub, fire hat nur
+Farben) - serve, Hintergrundprüfung, Fehlerliste, Ausführen mit Ausgabe und Eingabezeile, Plan und Solution Explorer; Dialoge für Einstellungen; Neu laden
+von der Platte (`IO.FileWatcher`); das Layout speichern; `Window` hat keinen Titel zum Ändern nach dem Erzeugen; ein maximiertes randloses Fenster
+deckt unter Windows die Taskleiste; Andocken/Snap des eigenen Fensters nur über `BeginMove` des Desktops.
+
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 
 * Build, Build virtual, Build Solution, Clean, Publish, Pack (`--report json`, Overlays ungesicherter Texte, Abbrechen, Build-Fenster, Hase).
@@ -820,6 +852,25 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
   Schaltplan-Editor); was zu **einem Panel** gehört, in dessen Panel (die Leiste des Standardgeräts in das Geräte-Panel). Die Leisten der Editoren und
   Panels bestehen so weit wie möglich aus **Symbolen** (Text nur als Tooltip). In `spark.api` bringt eine Erweiterung ihre Leiste mit ihrem Editor bzw.
   Panel mit, nicht ins Hauptfenster.
+
+* **Kleiner Modus (Single-Document-Modus, E4) - das Aussehen** (30.11.2026, Entwurf des Benutzers: [Bild](images/spark-single-document-concept.png);
+  die Abstände sind nicht endgültig, das grobe Aussehen gilt):
+  * **Eigene Titelleiste** (vom Programm gezeichnet, die ganze oberste Zeile ist eine Leiste in der dunklen Farbe des Rahmens): links das Symbol von
+    spark, ein **Drei-Balken-Menü** (Neu, Öffnen, Bauen, Einstellungen, *Voller Modus*, Beenden), dann Speichern, Rückgängig und Wiederholen als Symbole.
+    In der Mitte eine abgerundete **Pille** mit den **Auswahlen des Dokuments neben dem Dateinamen** - bei Skripten die Konfiguration (Debug ▾) und die
+    Engine (VM ▾), bei Schaltungen die Geschwindigkeit der Simulation, bei Grafik der Zoom usw. -, dann der Dateiname. Rechts ein **Symbolbereich des
+    Dokuments** - bei Skripten Start (grün, mit Text), Neu starten, Stopp, Schritt über, Schritt hinein; bei Schaltungen und Grafik ihre wichtigsten
+    Werkzeuge -, dann Minimieren, Maximieren, Schließen. Wo die Leiste leer ist, zieht sie das Fenster (Doppelklick maximiert).
+  * **Idee des Benutzers:** im kleinen Modus sitzt die Symbolleiste des Editors in diesem Bereich der Titelleiste, im vollen Modus ist sie Teil des
+    Editors (Regel der Symbolleisten oben). Hat ein Editor mehr Werkzeuge, als hineinpassen, darf er sie auch in seiner Fläche (im Designer) zeigen; der
+    Bereich muss dann sinnvoll schrumpfen (was nicht passt, geht in ein Überlaufmenü »).
+  * **Fläche:** der Editor links; rechts eine Spalte mit der Gruppe *Laufzeit | Geräte* (Tabs; Laufzeit zeigt "Kein Programm läuft." mit einem Hinweis
+    und die Verläufe von CPU und Speicher), darunter *Eigenschaften* (mit Umschalter Kategorien/A-Z); unter dem Editor die Ausgabe mit den Tabs Ausgabe,
+    Build-Log, Fehlerliste, Threads, Scope. Die Panels haben einen Kopf mit ▾, Anheften und Schließen.
+  * **Folgen für `spark.api`:** ein Editor (und ein Panel, wo es passt) beschreibt seine Leiste **als Daten** - Befehle mit Symbol, Tooltip, aktiv und
+    eingeschaltet, dazu **Auswahlen** (Klappmenüs mit dem jetzigen Wert und den Möglichkeiten) für die Pille. Der Rahmen setzt sie entweder in die
+    Titelleiste (kleiner Modus) oder in die eigene Leiste des Editors (voller Modus); ein Editor baut seine Leiste nicht nur als festes `UI.Element`.
+    Auswahlen der Pille kommen ebenfalls vom Editor bzw. vom Dokumenttyp. Alles im Markup, alle Texte über i18n.
 
 ### Fest eingeplant, später
 

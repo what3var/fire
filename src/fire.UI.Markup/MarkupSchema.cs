@@ -198,6 +198,12 @@ namespace fire.UI.Markup
             Define("StackPanel", true, "new UI.StackPanel(0, 0, -1, -1)", StackProperties.Concat(PanelLook).ToArray()),
             Define("Canvas", true, "new UI.Canvas(0, 0, -1, -1)", PanelLook),
             Define("DockPanel", true, "new UI.DockPanel(0, 0, -1, -1)", PanelLook.Append(new("LastChildFill", PropertyKind.Bool)).ToArray()),
+            // the title bar of a window that draws its own (UI.TitleBar: a DockPanel with the buttons of the window)
+            Define("TitleBar", ChildMode.Elements, "new UI.TitleBar(0, 0, -1, -1)", PanelLook.Concat(new PropertyDef[]
+            {
+                new("LastChildFill", PropertyKind.Bool), new("ShowButtons", PropertyKind.Bool), new("ShowMinimize", PropertyKind.Bool), new("ShowMaximize", PropertyKind.Bool),
+                new("ButtonWidth", PropertyKind.Int), new("MakeFrameless", PropertyKind.Bool), new("ResizeBorder", PropertyKind.Int),
+            }).ToArray(), new[] { new EventDef("OnClose") }),
             Define("WrapPanel", true, "new UI.WrapPanel(0, 0, -1, -1)", PanelLook.Concat(new PropertyDef[] { new("Vertical", PropertyKind.Bool), new("ItemWidth", PropertyKind.Int), new("ItemHeight", PropertyKind.Int) }).ToArray()),
             Define("FlowPanel", true, "new UI.FlowPanel(0, 0, -1, -1)", PanelLook.Append(new("LineSpacing", PropertyKind.Int)).ToArray()),
             Define("Run", false, "new UI.Run(\"\")", new PropertyDef[] { new("Text", PropertyKind.Text), new("Color", PropertyKind.Color) }),
@@ -208,7 +214,7 @@ namespace fire.UI.Markup
             }).ToArray()),
             Define("Border", ChildMode.Single, "new UI.Border(0, 0, -1, -1)", new PropertyDef[]
             {
-                new("Padding", PropertyKind.Thickness), new("Thickness", PropertyKind.Int),
+                new("Padding", PropertyKind.Thickness), new("Thickness", PropertyKind.Int), new("CornerRadius", PropertyKind.Int),
             }) with { AddCall = "{p}.SetChild({e})" },
             Define("ScrollViewer", ChildMode.Single, "new UI.ScrollViewer(0, 0, -1, -1)", new PropertyDef[]
             {

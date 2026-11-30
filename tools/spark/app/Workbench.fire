@@ -1,0 +1,696 @@
+#import "spark.api"
+#import "ui.docking"
+#import "ui.code"
+#import "markdown"
+#import "dialogs"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The main window of spark: the markup (MainWindow.fxml) and what it does. Documents open through the factories of the editors (spark.api); the
+    // built-in text and code editor is the first of them. Two modes (E4): the small mode for one file (a title bar of its own, editor, output, run) and
+    // the full mode (menus, tool strips, all panels) - opening a project or a solution switches to it.
+    class Workbench : MainWindowMarkupBase {
+        Settings settings
+        Spark.IForge forge
+        EditorHost host
+        List<OpenDocument> open
+        // the factories by editor id ("text": the built-in one), and the descriptions of the extensions (their editors by file pattern)
+        Dictionary<string, any> factories
+        List<Spark.Description> extensions
+        // failures per extension (three switch it off for the session)
+        Dictionary<string, any> failures
+        List<string> disabled
+        // work for the next cycle (host.Post)
+        List posted
+        bool small = false
+        defined int untitled = 0
+        Spark.ILanguage fireLanguage
+        Spark.ILanguage plainLanguage
+        OpenDocument active
+        // the toolbar shown in the title bar (small mode) and its version
+        Spark.Toolbar titleShown
+        defined int titleVersion = -1
+        // the welcome page (a document without an editor)
+        UI.Docking.Document welcome
+        // for the tests: the answer of a question that would open a dialog (Dialogs.DialogResult), and what the commands said
+        any answer
+        List<string> said
+        string themeChoice = "system"
+        defined int cycle = 0
+
+        construct(Settings settings = undefined) : base() {
+            SparkApp.Texts.Register()
+            this.settings = try take settings
+            if (this.settings == undefined) { this.settings = new Settings() }
+            this.open = new List<OpenDocument>(Owns.Values)
+            this.factories = new Dictionary<string, any>()
+            this.extensions = new List<Spark.Description>(Owns.Values)
+            this.failures = new Dictionary<string, any>()
+            this.disabled = new List<string>()
+            this.posted = new List(Owns.Values)
+            this.said = new List<string>()
+            this.forge = new ForgeStub(this)
+            this.host = new EditorHost(this)
+            this.fireLanguage = new Spark.LexerLanguage("fire", "fire")
+            this.plainLanguage = new Spark.LexerLanguage("text", "plain")
+            this.factories["text"] = new TextEditorFactory()
+            string culture = this.settings.Get("spark", "culture", "")
+            if (culture != "") { I18n.Culture = culture }
+            this.themeChoice = this.settings.Get("spark", "theme", "system")
+            this.ApplyTheme()
+            var root = this.UIRoot
+            root.onResize = func (int w, int h) on this => { this.Resized(w, h) }
+            this.window.AutoClose = false
+            this.window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.window) })
+            this.Resized(root.width, root.height)
+            this.FillRecent()
+            this.CheckCulture()
+        }
+
+        // The start (E4): one file - the small mode with only that file; a project or a solution, or nothing - the full mode (the welcome page).
+        undefined Begin(string args[]) {
+            string first = ""
+            for (var i = 0; i < args.length; i = i + 1) {
+                if (!args[i].StartsWith("-")) {
+                    first = args[i]
+                    break
+                }
+            }
+            var ext = IO.Path.GetExtension(first).ToLower()
+            if (first != "" && ext != ".firesln" && ext != ".fireproj" && !IO.Directory.Exists(first)) {
+                this.SetSmallMode(true)
+                this.OpenPath(first)
+                return
+            }
+            this.SetSmallMode(false)
+            this.OpenWelcome()
+            if (first != "") { this.Status(I18n.Format("spark", "status.notYet", "what", first)) }
+        }
+
+        // ---- look ----
+
+        // spark's colours on acrylic (E5): dark or light after the system, or as the user chose (View > Theme).
+        undefined ApplyTheme() {
+            var dark = SystemTheme.Current().dark
+            if (this.themeChoice == "dark") { dark = true }
+            if (this.themeChoice == "light") { dark = false }
+            var root = this.UIRoot
+            if (!dark) { root.Dark = false }
+            UI.SparkTheme.Apply(root, dark, true)
+            defined int shell = dark ? UI.SparkTheme.Shell() : 0xEDE8EF
+            defined int face = dark ? UI.SparkTheme.Panel() : 0xFFFFFF
+            defined int line = dark ? UI.SparkTheme.Border() : 0xD6CFDA
+            this.titleBar.Background = new SolidBrush(UI.Theme.FromRgb(shell))
+            this.pill.Background = new SolidBrush(UI.Theme.FromRgb(face))
+            this.pill.Pen = new Pen(UI.Theme.FromRgb(line), 1)
+            // the buttons of the title bar are flat on it (the look of the concept)
+            foreach (b in [this.hamburger, this.titleSave, this.titleUndo, this.titleRedo]) {
+                b.Background = new SolidBrush(UI.Theme.FromRgb(shell))
+                b.Pen = new Pen(UI.Theme.FromRgb(shell), 1)
+            }
+            this.menuThemeSystem.IsChecked = this.themeChoice == "system"
+            this.menuThemeDark.IsChecked = this.themeChoice == "dark"
+            this.menuThemeLight.IsChecked = this.themeChoice == "light"
+            root.Invalidate()
+        }
+
+        undefined SetTheme(string choice) {
+            this.themeChoice = choice
+            this.settings.Set("spark", "theme", choice)
+            this.ApplyTheme()
+        }
+
+        undefined Resized(defined int w, defined int h) {
+            this.frame.Width = w
+            this.frame.Height = h
+        }
+
+        // ---- the cycle ----
+
+        override undefined OnTick() { this.Cycle() }
+
+        // What runs once per cycle of the window (also from the tests): the posted work, the tools of the active editor, the state of the commands.
+        undefined Cycle() {
+            this.cycle = this.cycle + 1
+            while (this.posted.Count > 0) {
+                lambda work = this.posted.TakeAt(0)
+                try { work() } catch (Exception e) { this.Output("spark: " + e.message) }
+            }
+            this.SyncTools()
+            this.SyncCommands()
+        }
+
+        undefined Post(lambda work) { this.posted.Add(take work) }
+
+        // ---- the modes ----
+
+        bool IsSmall { get { return this.small } }
+
+        // The small mode (one document): the title bar of spark instead of the frame of the desktop, no menus and main strips, the panels the concept
+        // names (output, runtime, devices, properties); the full mode: menus, strips, the solution explorer.
+        undefined SetSmallMode(bool small) {
+            this.small = small
+            this.titleBar.Visible = small
+            this.menu.Visible = !small
+            foreach (strip in this.dock.ToolStrips()) { strip.Visible = !small && this.menuViewToolbars.IsChecked }
+            if (small) { this.panelSolution.Hide() } else { this.panelSolution.Show() }
+            this.panelErrors.Show()
+            this.panelOutput.Activate()
+            this.panelRuntime.Activate()
+            var w = this.window
+            if (w != undefined) {
+                w.Frameless = small
+                this.UIRoot.ResizeBorder = small ? 5 : 0
+            }
+            foreach (d in this.open) { d.shownVersion = -1 }
+            this.titleVersion = -1
+            this.titleShown = undefined
+            this.SyncTools()
+            this.UpdateTitle()
+            this.UIRoot.Invalidate()
+        }
+
+        // ---- documents ----
+
+        // Opens a file in its editor (or activates its tab); line > 0 goes there.
+        bool OpenPath(string path, defined int line = 0, defined int column = 0) {
+            var full = IO.Path.GetFullPath(path)
+            foreach (d in this.open) {
+                if (d.doc.Path == full) {
+                    this.dock.Documents().Activate(d.tab)
+                    if (line > 0) { d.editor.GoTo(line, column) }
+                    return true
+                }
+            }
+            if (!IO.File.Exists(full)) {
+                this.Status(I18n.Format("spark", "status.notFound", "file", full))
+                return false
+            }
+            Document doc = undefined
+            try { doc = Document.Load(full) } catch (Exception e) {
+                this.Status(I18n.Format("spark", "status.cannotOpen", "file", full, "reason", e.message))
+                return false
+            }
+            var o = this.Show(take doc)
+            if (o == undefined) { return false }
+            this.settings.AddRecent(full)
+            this.FillRecent()
+            this.Status(I18n.Format("spark", "status.opened", "file", o.doc.Title))
+            if (line > 0) { o.editor.GoTo(line, column) }
+            return true
+        }
+
+        // A new document without a file ("Untitled 1"), a script or Markdown.
+        OpenDocument NewDocument(string extension) {
+            this.untitled = this.untitled + 1
+            var title = I18n.Format("spark", "app.untitled", "n", this.untitled) + extension
+            return this.Show(new Document("", title, Spark.DocumentKind.Text))
+        }
+
+        // The editor for a document: the editor of an extension whose pattern matches (priority default), else the built-in text editor.
+        Spark.IEditorFactory FactoryFor(string path, any into) {
+            foreach (x in this.extensions) {
+                if (this.disabled.IndexOf(x.Name) >= 0) { continue }
+                var e = x.EditorFor(path)
+                if (e != undefined && this.factories.ContainsKey(e.Id)) {
+                    into.extension = x.Name
+                    return this.factories.Get(e.Id)
+                }
+            }
+            into.extension = "spark"
+            return this.factories.Get("text")
+        }
+
+        OpenDocument Show(Document doc) {
+            var o = new OpenDocument()
+            o.doc = take doc
+            Spark.IEditorFactory factory = this.FactoryFor(o.doc.Path == "" ? o.doc.Title : o.doc.Path, o)
+            try {
+                o.editor = factory.Create(o.doc, this.host)
+            } catch (Exception e) {
+                this.Failed(o.extension, o.doc.Title, e.message)
+                if (o.extension == "spark") { return undefined }
+                o.editor = this.factories.Get("text").Create(o.doc, this.host)
+                o.extension = "spark"
+            }
+            // code in a monospaced font of the system (with the console font of the tests it stays that)
+            if (o.editor is of TextEditor && this.UIRoot.theme.font != "") {
+                TextEditor t = o.editor
+                t.code.Font = TextEditor.CodeFont()
+            }
+            o.page = new UI.DockPanel(0, 0, -1, -1)
+            o.page.Add(o.editor.View())
+            var tab = new UI.Docking.Document(o.doc.Title)
+            tab.Path = o.doc.Path
+            tab.SetContent(o.page)
+            o.tab = tab
+            o.watch = o.doc.Watch(func (string what) on this => { this.DocumentEvent(what) })
+            this.open.Add(o)
+            var added = this.open[this.open.Count - 1]
+            this.dock.Documents().Open(tab)
+            this.Activate(added)
+            return added
+        }
+
+        OpenDocument OpenOf(UI.TabItem tab) {
+            foreach (d in this.open) {
+                if (d.tab == tab) { return d }
+            }
+            return undefined
+        }
+
+        override undefined DocumentSelected(any sender) { this.TabSelected(this.dock.Documents().ActiveDocument) }
+
+        undefined TabSelected(UI.TabItem tab) {
+            var d = this.OpenOf(tab)
+            if (d != undefined) { this.Activate(d) }
+            else {
+                this.active = undefined
+                this.UpdateTitle()
+            }
+        }
+
+        undefined Activate(OpenDocument d) {
+            if (this.active == d) { return }
+            if (this.active != undefined) { this.Guard(this.active, func () on this => { this.active.editor.Deactivate() }) }
+            this.active = d
+            this.Guard(d, func () on this => { this.active.editor.Activate() })
+            this.titleVersion = -1
+            this.UpdateTitle()
+        }
+
+        OpenDocument ActiveDocument { get { return this.active } }
+
+        // A document changed: its tab shows the dirty mark, the title follows its name.
+        undefined DocumentEvent(string what) {
+            foreach (d in this.open) {
+                if (d.tab.IsDirty != d.doc.IsDirty) { d.tab.IsDirty = d.doc.IsDirty }
+                if (d.tab.Header != d.doc.Title) {
+                    d.tab.Header = d.doc.Title
+                    d.tab.Path = d.doc.Path
+                }
+            }
+            this.UpdateTitle()
+        }
+
+        undefined UpdateTitle() {
+            var name = "spark"
+            if (this.active != undefined) { name = this.active.doc.Title + (this.active.doc.IsDirty ? " *" : "") }
+            this.titleFile.Text = name
+            if (this.active != undefined && this.active.doc.Path == "") { this.statusContext.Text = "" }
+            else if (this.active != undefined) { this.statusContext.Text = I18n.Format("spark", "status.single", "file", this.active.doc.Title) }
+            else { this.statusContext.Text = "" }
+        }
+
+        // Saves a document (Save As when it has no file yet, or `asNew`); false when it was not saved.
+        bool SaveDocument(OpenDocument d, bool asNew) {
+            if (d == undefined) { return false }
+            var path = d.doc.Path
+            if (path == "" || asNew) {
+                path = this.AskSavePath(d.doc.Title)
+                if (path == undefined) { return false }
+            }
+            var ok = false
+            try {
+                d.editor.Save(d.doc)
+                d.doc.WriteTo(path)
+                ok = true
+            } catch (Exception e) {
+                this.Status(I18n.Format("spark", "status.cannotOpen", "file", path, "reason", e.message))
+                return false
+            }
+            this.settings.AddRecent(path)
+            this.FillRecent()
+            this.Status(I18n.Format("spark", "status.saved", "file", d.doc.Title))
+            return ok
+        }
+
+        // Where to save a new document (the tests answer with `answer` = a path).
+        string AskSavePath(string name) {
+            if (this.answer is of string) { return this.answer }
+            return Dialogs.SaveFileDialog.Show("fire|*.fire|Markdown|*.md|*|*.*", name)
+        }
+
+        // Before a document with changes closes: save, don't save, or keep it open.
+        bool MayClose(OpenDocument d) {
+            if (d == undefined || !d.doc.IsDirty) { return true }
+            any r = this.answer
+            if (r == undefined || r is of string) {
+                r = Dialogs.MessageBox.Show(I18n.Format("spark", "dialog.save.text", "file", d.doc.Title), I18n.Text("spark", "dialog.save.title"), Dialogs.MessageBoxButtons.YesNoCancel)
+            }
+            if (r == Dialogs.DialogResult.Cancel) { return false }
+            if (r == Dialogs.DialogResult.Yes) { return this.SaveDocument(d, false) }
+            return true
+        }
+
+        override bool DocumentClosing(any sender, UI.TabItem tab) {
+            var d = this.OpenOf(tab)
+            if (tab == this.welcome) { return true }
+            return this.MayClose(d)
+        }
+
+        override undefined DocumentClosed(any sender, UI.TabItem tab) {
+            if (tab == this.welcome) {
+                this.welcome = undefined
+                return
+            }
+            for (var i = 0; i < this.open.Count; i = i + 1) {
+                var d = this.open[i]
+                if (d.tab == tab) {
+                    if (this.active == d) { this.active = undefined }
+                    this.Guard(d, func () on this => { this.Closing(tab) })
+                    d.doc.Unwatch(d.watch)
+                    this.open.RemoveAt(i)
+                    break
+                }
+            }
+            this.titleVersion = -1
+            this.UpdateTitle()
+        }
+
+        undefined Closing(UI.TabItem tab) {
+            var d = this.OpenOf(tab)
+            if (d != undefined) { d.editor.Dispose() }
+        }
+
+        // ---- the guard of the extensions: a call into an editor that throws closes it, three failures switch the extension off ----
+
+        undefined Guard(OpenDocument d, lambda call) {
+            try { call() } catch (Exception e) {
+                if (d == undefined) {
+                    this.Output("spark: " + e.message)
+                    return
+                }
+                this.Failed(d.extension, d.doc.Title, e.message)
+                if (d.extension != "spark") { this.Post(func () on this => { this.CloseFailed() }) }
+            }
+        }
+
+        undefined Failed(string extension, string file, string reason) {
+            var n = 1
+            if (this.failures.ContainsKey(extension)) { n = this.failures.Get(extension) + 1 }
+            this.failures[extension] = n
+            this.Status(I18n.Format("spark", "status.editorFailed", "file", file, "reason", reason))
+            this.Output(I18n.Format("spark", "status.editorFailed", "file", file, "reason", reason))
+            if (n >= 3 && extension != "spark" && this.disabled.IndexOf(extension) < 0) {
+                this.disabled.Add(extension)
+                this.Output(I18n.Format("spark", "status.extensionOff", "name", extension))
+            }
+        }
+
+        // The editors of the extensions that failed: their tabs close (the documents stay in the list of recent files); the text opens in the text editor.
+        undefined CloseFailed() {
+            foreach (d in this.open) {
+                if (this.disabled.IndexOf(d.extension) >= 0 && d.tab != undefined) { this.dock.Documents().Close(d.tab) }
+            }
+        }
+
+        // ---- the tools of the active editor (spark.api: a toolbar is data) ----
+
+        undefined SyncTools() {
+            var docs = this.dock.Documents()
+            foreach (d in this.open) {
+                Spark.Toolbar bar = undefined
+                try { bar = d.editor.Tools() } catch (Exception e) {
+                    this.Failed(d.extension, d.doc.Title, e.message)
+                    continue
+                }
+                var want = !this.small && bar != undefined && bar.Items.Count > 0
+                if (want && (d.strip == undefined || d.shownVersion != bar.Version)) {
+                    this.BuildEditorStrip(d, bar)
+                } else if (!want && d.strip != undefined) {
+                    d.page.Remove(d.strip)
+                    d.strip = undefined
+                    d.shownVersion = -1
+                }
+            }
+            // the title bar of the small mode shows the tools of the active editor
+            if (!this.small) { return }
+            Spark.Toolbar tools = undefined
+            if (this.active != undefined) { tools = this.active.editor.Tools() }
+            var version = tools == undefined ? -2 : tools.Version
+            if (tools == this.titleShown && version == this.titleVersion) { return }
+            this.titleShown = tools
+            this.titleVersion = version
+            this.BuildTitleTools(tools)
+        }
+
+        // The strip of an editor in full mode: at the top of its page.
+        undefined BuildEditorStrip(OpenDocument d, Spark.Toolbar bar) {
+            if (d.strip != undefined) { d.page.Remove(d.strip) }
+            var strip = new UI.Docking.ToolStrip("")
+            strip.showGrip = false
+            this.FillStrip(strip, bar.Items, true)
+            strip.Dock = UI.Dock.Top
+            d.page.children.Insert(0, strip)
+            strip.TakeTo(d.page)
+            strip.parent = d.page
+            d.strip = strip
+            d.shownVersion = bar.Version
+            d.page.Invalidate()
+        }
+
+        // The title bar: the selectors into the pill, the commands right of it (an overflow menu takes what does not fit).
+        undefined BuildTitleTools(Spark.Toolbar tools) {
+            this.titleTools.Clear()
+            this.pillSelectors.Clear()
+            if (tools == undefined) { return }
+            var selectors = new UI.Docking.ToolStrip("")
+            selectors.showGrip = false
+            selectors.canOverflow = false
+            selectors.Filled = false
+            this.FillStrip(selectors, tools.Selectors(), false)
+            if (selectors.children.Count > 0) { this.pillSelectors.Add(selectors) }
+            var commands = new UI.Docking.ToolStrip("")
+            commands.showGrip = false
+            commands.Filled = false
+            this.FillStrip(commands, tools.Commands(), false)
+            this.titleTools.Add(commands)
+        }
+
+        undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors) {
+            foreach (item in items) {
+                Spark.ToolItem t = item
+                if (t.Kind == Spark.ToolKind.Separator) {
+                    strip.AddSeparator()
+                } else if (t.Kind == Spark.ToolKind.Selector) {
+                    this.AddSelector(strip, t)
+                } else {
+                    var b = strip.AddButton(t.Text, func () on this => { this.ToolClicked(item) }, SparkApp.Icons.Named(t.Icon))
+                    b.ToolTip = t.ToolTip
+                    b.showText = t.ShowText || t.Icon == ""
+                    b.Enabled = t.Enabled
+                    b.Checkable = t.Checkable
+                    b.IsChecked = t.IsChecked
+                    if (t.IconColor >= 0) { b.Foreground = new SolidBrush(UI.Theme.FromRgb(t.IconColor)) }
+                }
+            }
+        }
+
+        undefined AddSelector(UI.Docking.ToolStrip strip, Spark.ToolItem t) {
+            var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector(t) }, SparkApp.Icons.Named(""))
+            s.ToolTip = t.ToolTip
+            s.Enabled = t.Enabled
+            for (var i = 0; i < t.Choices.Count; i = i + 1) {
+                defined int index = i
+                s.AddItem(t.Choices[i], func () on this => { this.SelectorChosen(t, index) })
+            }
+        }
+
+        undefined OpenSelector(Spark.ToolItem t) { this.said.Add("selector " + t.Id) }
+
+        undefined SelectorChosen(Spark.ToolItem t, defined int index) {
+            this.Guard(this.active, func () on this => { this.Choose(t, index) })
+        }
+
+        undefined Choose(Spark.ToolItem t, defined int index) {
+            t.Choose(index)
+            this.titleVersion = -1
+            if (this.active != undefined) { this.active.shownVersion = -1 }
+        }
+
+        // A tool was clicked: a command of spark by its id, or the editor's own.
+        undefined ToolClicked(Spark.ToolItem t) {
+            if (t.Command != "") {
+                this.RunCommand(t.Command)
+                return
+            }
+            this.Guard(this.active, func () on this => { this.RunTool(t) })
+        }
+
+        undefined RunTool(Spark.ToolItem t) {
+            t.Run()
+            if (this.active != undefined) { this.active.shownVersion = -1 }
+            this.titleVersion = -1
+        }
+
+        undefined ToolsChanged() {
+            this.titleVersion = -1
+            foreach (d in this.open) { d.shownVersion = -1 }
+        }
+
+        // spark's own commands by id (the tools of the editors name them: Spark.Commands).
+        undefined RunCommand(string id) {
+            this.said.Add(id)
+            if (id == "run.start") { this.Start(this) }
+            else if (id == "run.restart") { this.Restart(this) }
+            else if (id == "run.stop") { this.Stop(this) }
+            else if (id == "run.stepOver") { this.StepOver(this) }
+            else if (id == "run.stepInto") { this.StepInto(this) }
+            else if (id == "run.stepOut") { this.StepOut(this) }
+            else if (id == "run.breakpoint") { this.ToggleBreakpoint(this) }
+            else if (id == "build.build") { this.Build(this) }
+            else if (id == "edit.find") { this.Find(this) }
+            else if (id == "file.save") { this.Save(this) }
+            else { this.Status(I18n.Format("spark", "status.notYet", "what", id)) }
+        }
+
+        // The rows and buttons that depend on the active document.
+        undefined SyncCommands() {
+            var d = this.active
+            var canSave = d != undefined
+            var canUndo = false
+            var canRedo = false
+            if (d != undefined) {
+                if (d.editor.OwnUndo) {
+                    canUndo = d.editor.CanUndo
+                    canRedo = d.editor.CanRedo
+                } else {
+                    canUndo = d.doc.Undo.CanUndo
+                    canRedo = d.doc.Undo.CanRedo
+                }
+                var pos = d.editor.Position()
+                if (this.statusPosition.Text != pos) { this.statusPosition.Text = pos }
+            } else if (this.statusPosition.Text != "") { this.statusPosition.Text = "" }
+            this.menuSave.Enabled = canSave
+            this.menuSaveAs.Enabled = canSave
+            if (this.menuUndo.Enabled != canUndo) {
+                this.menuUndo.Enabled = canUndo
+                this.toolUndo.Enabled = canUndo
+                this.titleUndo.Enabled = canUndo
+            }
+            if (this.menuRedo.Enabled != canRedo) {
+                this.menuRedo.Enabled = canRedo
+                this.toolRedo.Enabled = canRedo
+                this.titleRedo.Enabled = canRedo
+            }
+        }
+
+        // ---- what the editors get ----
+
+        Spark.ILanguage LanguageFor(string path) {
+            var ext = IO.Path.GetExtension(path).ToLower()
+            if (ext == ".fire" || ext == ".fi" || ext == ".fic" || ext == ".script") { return this.fireLanguage }
+            return this.plainLanguage
+        }
+
+        undefined Status(string text) {
+            if (text == "") { return }
+            this.statusText.Text = text
+        }
+
+        undefined Output(string text) {
+            var o = this.output
+            o.ReadOnly = false
+            o.SetText(o.Text == "" ? text : o.Text + "\n" + text)
+            o.ReadOnly = true
+        }
+
+        undefined Publish(string path, string source, List<Spark.Diagnostic> items) {
+            foreach (d in items) {
+                this.errors.Add(new ErrorRow(IO.Path.GetFileName(d.Path), d.Line, d.Message))
+            }
+            this.errors.Refresh()
+        }
+
+        undefined ShowProperties(any target) {
+            this.propertiesHint.Visible = target == undefined
+            if (target == undefined) { this.properties.Clear() } else { this.properties.SetObject(target) }
+        }
+
+        // ---- recent files, welcome ----
+
+        undefined FillRecent() {
+            var m = this.menuRecent
+            m.items.Clear()
+            if (this.settings.recent.Count == 0) {
+                var none = new UI.MenuItem(I18n.Text("spark", "menu.file.recent.none"))
+                none.Enabled = false
+                m.Add(none)
+                return
+            }
+            for (var i = 0; i < this.settings.recent.Count; i = i + 1) {
+                string path = this.settings.recent[i]
+                var label = (i < 9 ? "_" + (i + 1) + " " : "") + path.Replace("_", "__")
+                m.Add(new UI.MenuItem(label, func () on this => { this.OpenPath(path) }))
+            }
+            m.Add(UI.MenuItem.Separator())
+            m.Add(new UI.MenuItem(I18n.Text("spark", "menu.file.recent.clear"), func () on this => { this.ClearRecent() }))
+        }
+
+        undefined ClearRecent() {
+            this.settings.ClearRecent()
+            this.FillRecent()
+        }
+
+        string WelcomeText() {
+            var recent = ""
+            for (var i = 0; i < this.settings.recent.Count && i < 8; i = i + 1) { recent = recent + "- `" + this.settings.recent[i] + "`\n" }
+            if (recent == "") { recent = I18n.Text("spark", "welcome.noRecent") }
+            return I18n.Text("spark", "welcome.text").Replace("{recent}", recent)
+        }
+
+        undefined OpenWelcome() {
+            var docs = this.dock.Documents()
+            if (this.welcome != undefined) {
+                docs.Activate(this.welcome)
+                return
+            }
+            var view = new Markdown.MarkdownView(this.WelcomeText(), 0, 0, -1, -1)
+            view.Padding = 24
+            var tab = new UI.Docking.Document(I18n.Text("spark", "documents.welcome"))
+            tab.SetContent(view)
+            this.welcome = tab
+            docs.Open(tab)
+        }
+
+        // ---- the culture ----
+
+        undefined SetCulture(string name) {
+            this.settings.Set("spark", "culture", name)
+            if (name == "") { I18n.Culture = I18n.SystemCultureName() } else { I18n.Culture = name }
+            this.CheckCulture()
+            this.FillRecent()
+            if (this.welcome != undefined) { this.welcome.Header = I18n.Text("spark", "documents.welcome") }
+            foreach (d in this.open) {
+                // the editors' tools carry texts: they are made anew by the editor at its next Tools() (a text editor reads I18n at creation)
+                d.shownVersion = -1
+            }
+            this.titleVersion = -1
+            this.UIRoot.Invalidate()
+        }
+
+        undefined CheckCulture() {
+            string chosen = this.settings.Get("spark", "culture", "")
+            this.menuCultureSystem.IsChecked = chosen == ""
+            this.menuCultureEn.IsChecked = chosen == "en"
+            this.menuCultureDe.IsChecked = chosen == "de"
+            this.menuCultureFr.IsChecked = chosen == "fr"
+            this.menuCultureEs.IsChecked = chosen == "es"
+        }
+    }
+
+    // A row of the error list.
+    class ErrorRow {
+        string File
+        defined int Line
+        string Message
+
+        construct(string file, defined int line, string message) {
+            this.File = file
+            this.Line = line
+            this.Message = message
+        }
+    }
+}

@@ -1,0 +1,107 @@
+namespace Spark {
+    // An editor of one document: what spark shows in a document tab. Made by the IEditorFactory of its extension, owned by spark (closing the tab
+    // calls Dispose and destroys it). Derive from Spark.EditorBase: it has the defaults of everything optional.
+    interface IEditor {
+        // the element in the tab (made once; spark takes it into the document area)
+        UI.Element View()
+        // the tools of the editor (undefined: none) - data, placed by spark (Spark.Toolbar)
+        Spark.Toolbar Tools()
+        // the tab became the active one / another one did
+        undefined Activate()
+        undefined Deactivate()
+        // put the content of the editor into the document (SetText/SetBytes) - spark writes the file; false: it cannot (the message went to the host)
+        bool Save(Spark.IDocument doc)
+        // the document changed under the editor (on the disk, or by another editor of it): show its content again
+        undefined Reload(Spark.IDocument doc)
+        // an editor with an undo of its own (the code editor has one) answers these; one without lets spark use the document's IUndoStack
+        bool OwnUndo { get; }
+        bool CanUndo { get; }
+        bool CanRedo { get; }
+        undefined Undo()
+        undefined Redo()
+        // the commands of the Edit menu: "cut", "copy", "paste", "delete", "selectAll", "find", "replace", "findNext", "findPrevious", "goToLine",
+        // "toggleComment", "goToDefinition"; false: the editor does not have it (the menu row is greyed)
+        bool CanEdit(string command)
+        bool Edit(string command)
+        // the selected text (for copying, the MCP tools): "" when nothing is selected or the editor has no text
+        string SelectedText()
+        // where the caret is, for the status bar ("Ln 12, Col 5"; "" none)
+        string Position()
+        // go to a place (line and column from 1): a diagnostic, a definition, a breakpoint
+        undefined GoTo(defined int line, defined int column)
+        // the tab closes: let go of what the editor holds outside its objects (threads, watches)
+        undefined Dispose()
+    }
+
+    // Makes the editors of an extension: one per opened document. The description names the class and the file patterns (Spark.EditorInfo).
+    interface IEditorFactory {
+        Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host)
+    }
+
+    // What spark gives an editor (and a panel, a command): everything an extension may do with spark itself.
+    interface IEditorHost {
+        // back onto the user interface thread: `work()` runs in spark's next cycle (from a fire thread, after handover of the result)
+        undefined Post(lambda work)
+        // the diagnostics of a file (replacing the ones the same source said before): the error list, the squiggles of an open editor
+        undefined Publish(string path, string source, List<Spark.Diagnostic> items)
+        // the status bar of spark (until the next message)
+        undefined Status(string text)
+        // a line in the Output panel
+        undefined Output(string text)
+        // open a file in its editor (and go to the line when it is > 0); false: it could not be opened
+        bool Open(string path, defined int line = 0, defined int column = 0)
+        // the Properties panel shows the object (undefined: empty); the PropertyGrid edits its public fields
+        undefined ShowProperties(any target)
+        // the settings of an extension (its id; "spark" for spark's own)
+        Spark.ISettings Settings(string extension)
+        // forge: serve requests, builds, the plan, a generator
+        Spark.IForge Forge { get; }
+        // the language of a file for the code editor (undefined: none)
+        Spark.ILanguage LanguageFor(string path)
+        // the toolbar of the active editor changed in a way Version does not show (another Toolbar object): spark reads Tools() again
+        undefined ToolsChanged()
+    }
+
+    // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);
+    // Get gives the default when nothing is stored.
+    interface ISettings {
+        any Get(string key, any fallback)
+        undefined Set(string key, any value)
+        bool Bool(string key, bool fallback)
+        defined int Int(string key, defined int fallback)
+        string Text(string key, string fallback)
+        // a handler for a change of the key ("" every key): handler(key)
+        defined int Watch(string key, lambda<string> handler)
+        undefined Unwatch(defined int id)
+    }
+
+    // The defaults of IEditor: an editor overrides what it has.
+    class EditorBase : Spark.IEditor {
+        Spark.IDocument document
+        Spark.IEditorHost host
+        Spark.Toolbar tools
+
+        construct(Spark.IDocument doc = undefined, Spark.IEditorHost host = undefined) {
+            this.document = doc
+            this.host = host
+        }
+
+        UI.Element View() { return undefined }
+        Spark.Toolbar Tools() { return this.tools }
+        undefined Activate() { }
+        undefined Deactivate() { }
+        bool Save(Spark.IDocument doc) { return true }
+        undefined Reload(Spark.IDocument doc) { }
+        bool OwnUndo { get { return false } }
+        bool CanUndo { get { return false } }
+        bool CanRedo { get { return false } }
+        undefined Undo() { }
+        undefined Redo() { }
+        bool CanEdit(string command) { return false }
+        bool Edit(string command) { return false }
+        string SelectedText() { return "" }
+        string Position() { return "" }
+        undefined GoTo(defined int line, defined int column) { }
+        undefined Dispose() { }
+    }
+}

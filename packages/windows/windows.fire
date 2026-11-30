@@ -187,6 +187,20 @@ class Window {
     // bar of a frameless window.
     undefined BeginMove() { __GRPHWinBeginMove(this.id) }
 
+    // The buttons of a title bar the program draws itself (a Frameless window): to the task bar, over the screen (the work area), back to the size it had.
+    // Windows: ShowWindow; X11: WM_CHANGE_STATE and _NET_WM_STATE_MAXIMIZED_*; Wayland: xdg_toplevel; macOS: miniaturize:/zoom:; headless: only the state.
+    undefined Minimize() { __GRPHWinWindowOp(this.id, 1) }
+    undefined Maximize() { __GRPHWinWindowOp(this.id, 2) }
+    undefined Restore() { __GRPHWinWindowOp(this.id, 3) }
+    // Maximized or minimized now (the display's answer: a window manager answers a little later; Wayland never says minimized).
+    bool IsMaximized { get { return __GRPHWinWindowOp(this.id, 0) == 1 } }
+    bool IsMinimized { get { return __GRPHWinWindowOp(this.id, 0) == 2 } }
+    // Like BeginMove, for an edge of a frameless window: the desktop resizes the window with the held button. `edge`: 0 top left, 1 top, 2 top right,
+    // 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left. (macOS resizes a borderless window at its edges by itself.)
+    undefined BeginResize(defined int edge) {
+        if (edge >= 0 && edge < 8) { __GRPHWinWindowOp(this.id, 16 + edge) }
+    }
+
     // The desktop without its panels and task bars, in screen pixels: [x, y, width, height]; [-1, -1, -1, -1] while it is not known (a window on a manager's
     // thread answers after its next cycle - ask again then). Wayland does not say.
     int[] WorkArea() {

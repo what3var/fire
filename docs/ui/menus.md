@@ -72,8 +72,14 @@ PgDn, Enter, Esc, Tab, Space, Backspace and the arrows). Only keys with Ctrl or 
 a letter; rows that are disabled (or in a disabled menu) do not run; the elements around the focus (`PreviewKey`) and `ui.onKeyPreview` get the key first. A bar
 registers itself with its root when it is drawn (`Root.RegisterShortcuts`).
 
-A click on a title opens its menu; while a menu is open, moving the pointer over another title switches to it. In a menu, Up/Down move, Right opens a
+A click on a title opens its menu; while a menu is open, moving the pointer over another title switches to it. In a menu, Up/Down (Home/End) move, Right opens a
 submenu, Left closes it, Enter chooses, Escape closes. `bar.Open(root, index)` opens a menu from code.
+
+**The keyboard.** A `_` in a header marks its **access key** (`"_File"`, `"Save _As..."`; `"__"` is an underscore): **Alt** and the key opens that menu
+of the bar, **F10** opens the first one (and closes an open one); a menu opened so has its first row chosen and its access keys underlined (they are also
+underlined while Alt is held). In an open menu the access key of a row chooses it (a submenu opens with its first row), **Left/Right** at the top level
+(or Right on a row without a submenu) go to the menu before/after it, around the ends. `UI.MenuItem.Label()` is the header without the marks,
+`AccessKey()` the key.
 
 Menus lie on **acrylic** - what is behind them, blurred and tinted - with a fine shadow ([appearance](windows.md#corners-shadows-glass-and-acrylic)).
 

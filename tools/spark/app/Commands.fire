@@ -1,0 +1,214 @@
+#import "spark.api"
+#import "ui.docking"
+#import "dialogs"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The handlers of the menus, the tool strips and the title bar (MainWindow.fxml): what they do lives in Workbench; what F1 does not have yet
+    // says so in the status bar (NotYet).
+    class MainWindow : Workbench {
+        construct(Settings settings = undefined) : base(try take settings) { }
+
+        // ---- File ----
+        override undefined NewScript(any sender) { this.NewDocument(".fire") }
+        override undefined NewMarkdown(any sender) { this.NewDocument(".md") }
+
+        override undefined OpenFile(any sender) {
+            string path = this.answer is of string ? this.answer : Dialogs.OpenFileDialog.Show("fire|*.fire;*.fi;*.fxml|Markdown|*.md|*|*.*")
+            if (path != undefined) { this.OpenPath(path) }
+        }
+
+        // a project or a solution: the full mode (E4); the solution explorer comes with spark.services (forge plan --json)
+        override undefined OpenWorkspace(any sender) {
+            this.SetSmallMode(false)
+            this.Status(I18n.Format("spark", "status.notYet", "what", UI.MenuItem.LabelOf(I18n.Text("spark", "menu.file.openWorkspace"))))
+        }
+
+        override undefined CloseWorkspace(any sender) { this.NotYet(sender) }
+        override undefined Save(any sender) { this.SaveDocument(this.active, false) }
+        override undefined SaveAs(any sender) { this.SaveDocument(this.active, true) }
+
+        override undefined SaveAll(any sender) {
+            foreach (d in this.open) {
+                if (d.doc.IsDirty) { this.SaveDocument(d, false) }
+            }
+        }
+
+        override undefined CloseDocument(any sender) {
+            var docs = this.dock.Documents()
+            var tab = docs.ActiveDocument
+            if (tab != undefined) { docs.Close(tab) }
+        }
+
+        override undefined Exit(any sender) { this.CloseRequested(sender) }
+
+        // The window closes when every document with changes was saved or let go.
+        override undefined CloseRequested(any sender) {
+            foreach (d in this.open) {
+                if (!this.MayClose(d)) { return }
+            }
+            this.settings.Save()
+            if (this.window != undefined) { this.window.Close() }
+        }
+
+        // ---- Edit: the active editor (its own undo, or the document's) ----
+        override undefined Undo(any sender) {
+            var d = this.active
+            if (d == undefined) { return }
+            if (d.editor.OwnUndo) { this.Guard(d, func () on this => { this.active.editor.Undo() }) } else { d.doc.Undo.Undo() }
+        }
+
+        override undefined Redo(any sender) {
+            var d = this.active
+            if (d == undefined) { return }
+            if (d.editor.OwnUndo) { this.Guard(d, func () on this => { this.active.editor.Redo() }) } else { d.doc.Undo.Redo() }
+        }
+
+        undefined EditCommand(string command) {
+            var d = this.active
+            if (d == undefined) { return }
+            this.Guard(d, func () on this => { this.active.editor.Edit(command) })
+        }
+
+        override undefined Cut(any sender) { this.EditCommand("cut") }
+        override undefined Copy(any sender) { this.EditCommand("copy") }
+        override undefined Paste(any sender) { this.EditCommand("paste") }
+        override undefined Delete(any sender) { this.EditCommand("delete") }
+        override undefined SelectAll(any sender) { this.EditCommand("selectAll") }
+        override undefined Find(any sender) { this.EditCommand("find") }
+        override undefined FindReplace(any sender) { this.EditCommand("replace") }
+        override undefined FindNext(any sender) { this.EditCommand("findNext") }
+        override undefined FindPrevious(any sender) { this.EditCommand("findPrevious") }
+        override undefined GoToLine(any sender) { this.EditCommand("goToLine") }
+        override undefined GoToDefinition(any sender) { this.EditCommand("goToDefinition") }
+        override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
+
+        // ---- Run and Build: spark.services (RunClient, BuildClient) comes next; until then the status says so ----
+        override undefined Start(any sender) { this.NotYetNamed("menu.run.start") }
+        override undefined StartWithoutDebugging(any sender) { this.NotYetNamed("menu.run.startWithout") }
+        override undefined Restart(any sender) { this.NotYetNamed("menu.run.restart") }
+        override undefined Stop(any sender) { this.NotYetNamed("menu.run.stop") }
+        override undefined StepOver(any sender) { this.NotYetNamed("menu.run.stepOver") }
+        override undefined StepInto(any sender) { this.NotYetNamed("menu.run.stepInto") }
+        override undefined StepOut(any sender) { this.NotYetNamed("menu.run.stepOut") }
+        override undefined Build(any sender) { this.NotYetNamed("menu.run.build") }
+        override undefined BuildSolution(any sender) { this.NotYetNamed("menu.run.buildSolution") }
+
+        override undefined ToggleBreakpoint(any sender) {
+            var d = this.active
+            if (d == undefined || !(d.editor is of TextEditor)) { return }
+            TextEditor t = d.editor
+            t.code.ToggleBreakpoint(t.code.CaretLine)
+        }
+
+        undefined Mode(defined int which) {
+            this.menuModeDebug.IsChecked = which == 0
+            this.menuModeRelease.IsChecked = which == 1
+            this.menuModePerformance.IsChecked = which == 2
+            this.SelectTool("run.mode", which)
+        }
+
+        override undefined ModeDebug(any sender) { this.Mode(0) }
+        override undefined ModeRelease(any sender) { this.Mode(1) }
+        override undefined ModePerformance(any sender) { this.Mode(2) }
+
+        override undefined EngineVm(any sender) {
+            this.menuEngineVm.IsChecked = true
+            this.menuEngineNative.IsChecked = false
+            this.SelectTool("run.engine", 0)
+        }
+
+        override undefined EngineNative(any sender) {
+            this.menuEngineVm.IsChecked = false
+            this.menuEngineNative.IsChecked = true
+            this.SelectTool("run.engine", 1)
+        }
+
+        // the menu and the selector of the active script say the same
+        undefined SelectTool(string id, defined int index) {
+            if (this.active == undefined) { return }
+            var tools = this.active.editor.Tools()
+            if (tools == undefined) { return }
+            var item = tools.Find(id)
+            if (item != undefined) { this.Choose(item, index) }
+        }
+
+        // ---- View ----
+        undefined Toggle(UI.Docking.ToolWindow w, UI.MenuItem row) {
+            if (row.IsChecked) { w.Show() } else { w.Hide() }
+        }
+
+        override undefined ViewOutput(any sender) { this.Toggle(this.panelOutput, this.menuViewOutput) }
+        override undefined ViewBuildLog(any sender) { this.Toggle(this.panelBuildLog, this.menuViewBuildLog) }
+        override undefined ViewErrors(any sender) { this.Toggle(this.panelErrors, this.menuViewErrors) }
+        override undefined ViewThreads(any sender) { this.Toggle(this.panelThreads, this.menuViewThreads) }
+        override undefined ViewScope(any sender) { this.Toggle(this.panelScope, this.menuViewScope) }
+        override undefined ViewDevices(any sender) { this.Toggle(this.panelDevices, this.menuViewDevices) }
+        override undefined ViewSolution(any sender) { this.Toggle(this.panelSolution, this.menuViewSolution) }
+        override undefined ViewProperties(any sender) { this.Toggle(this.panelProperties, this.menuViewProperties) }
+        override undefined ViewRuntime(any sender) { this.Toggle(this.panelRuntime, this.menuViewRuntime) }
+
+        override undefined ViewToolbars(any sender) {
+            foreach (strip in this.dock.ToolStrips()) { strip.Visible = this.menuViewToolbars.IsChecked && !this.small }
+        }
+
+        override undefined SmallMode(any sender) { this.SetSmallMode(true) }
+        override undefined FullMode(any sender) { this.SetSmallMode(false) }
+        override undefined ThemeSystem(any sender) { this.SetTheme("system") }
+        override undefined ThemeDark(any sender) { this.SetTheme("dark") }
+        override undefined ThemeLight(any sender) { this.SetTheme("light") }
+        override undefined ResetLayout(any sender) { this.NotYet(sender) }
+
+        // ---- Tools, Help ----
+        override undefined CultureSystem(any sender) { this.SetCulture("") }
+        override undefined CultureEn(any sender) { this.SetCulture("en") }
+        override undefined CultureDe(any sender) { this.SetCulture("de") }
+        override undefined CultureFr(any sender) { this.SetCulture("fr") }
+        override undefined CultureEs(any sender) { this.SetCulture("es") }
+        override undefined Options(any sender) { this.NotYet(sender) }
+        override undefined ShowWelcome(any sender) { this.OpenWelcome() }
+
+        // ---- the title bar ----
+
+        // The menu of the small mode: the rows of the context menu of the button (in the markup), below the button.
+        override undefined OpenHamburger(any sender) {
+            var b = this.hamburger
+            var popup = this.UIRoot.ShowMenu(b.contextMenu, b.ax, b.ay + b.actualHeight, b)
+            popup.keyboard = this.UIRoot.modifiers != UI.KeyMods.None
+            popup.hot = popup.FirstRow()
+        }
+
+        // ---- panels ----
+        override undefined PropertiesCategorized(any sender) { this.properties.Categorized = true }
+        override undefined PropertiesSorted(any sender) { this.properties.Categorized = false }
+
+        // the graphs of the runtime panel: empty until a program runs (the run client of spark.services)
+        override undefined PaintCpu(any sender, UI.DrawingCanvas canvas) { this.PaintGraph(canvas) }
+        override undefined PaintMemory(any sender, UI.DrawingCanvas canvas) { this.PaintGraph(canvas) }
+
+        undefined PaintGraph(UI.DrawingCanvas canvas) {
+            var r = canvas.renderer
+            if (r == undefined) { return }
+            var w = canvas.framebuffer.Width()
+            var h = canvas.framebuffer.Height()
+            var dark = this.UIRoot.Dark
+            r.FillRect(0, 0, w, h, new SolidBrush(UI.Theme.FromRgb(dark ? 0x1E1A22 : 0xF4F1F6)))
+            var grid = new Pen(UI.Theme.FromRgb(dark ? 0x2E2935 : 0xE2DCE6), 1)
+            for (var y = h / 4; y < h; y = y + h / 4) { r.DrawLine(0, y, w - 1, y, grid) }
+        }
+
+        override undefined NotYet(any sender) {
+            var what = ""
+            if (sender is of UI.MenuItem) { what = UI.MenuItem.LabelOf(sender.Header) }
+            this.Status(I18n.Format("spark", "status.notYet", "what", what))
+            this.said.Add("notYet " + what)
+        }
+
+        undefined NotYetNamed(string key) {
+            var what = UI.MenuItem.LabelOf(I18n.Text("spark", key))
+            this.Status(I18n.Format("spark", "status.notYet", "what", what))
+            this.said.Add("notYet " + what)
+        }
+    }
+}

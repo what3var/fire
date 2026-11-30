@@ -1,0 +1,76 @@
+// spark.api: the description of an extension, the toolbar as data.
+#import "testing"
+
+class ApiTests {
+    [Test]
+    undefined ReadsTheDescription() {
+        var json = "{ \"name\": \"fire-spark-pixel\", \"type\": \"library\", \"import\": \"spark.pixel\", \"spark\": { \"api\": \"1\","
+            + " \"editors\": [ { \"id\": \"pixel\", \"class\": \"Pixel.EditorFactory\", \"files\": [\"*.png\", \"*.bmp\"], \"priority\": \"default\", \"title\": \"Pixel Editor\" } ],"
+            + " \"commands\": [ { \"id\": \"pixel.resize\", \"title\": \"Resize...\", \"menu\": \"Image\", \"keys\": \"Ctrl+Alt+R\", \"when\": \"editor == pixel\" } ],"
+            + " \"panels\": [ { \"id\": \"pixel.palette\", \"class\": \"Pixel.Palette\", \"title\": \"Palette\", \"side\": \"Left\" } ],"
+            + " \"settings\": [ { \"id\": \"pixel.grid\", \"type\": \"bool\", \"default\": true, \"title\": \"Grid\", \"page\": \"Editors/Pixel\" },"
+            + "                 { \"id\": \"pixel.zoom\", \"type\": \"int\", \"default\": 4, \"title\": \"Zoom\" } ] } }"
+        var d = Spark.Description.FromProject(json)
+        Testing.Assert.AreEqual(0, d.Problems.Count)
+        Testing.Assert.AreEqual("spark.pixel", d.Import)
+        Testing.Assert.AreEqual("1", d.Api)
+        Testing.Assert.AreEqual(1, d.Editors.Count)
+        Testing.Assert.AreEqual("Pixel.EditorFactory", d.Editors[0].Class)
+        Testing.Assert.IsTrue(d.Editors[0].Matches("/home/me/Logo.PNG"))
+        Testing.Assert.IsFalse(d.Editors[0].Matches("logo.png.txt"))
+        Testing.Assert.IsTrue(d.EditorFor("a/b/c.bmp") != undefined)
+        Testing.Assert.IsTrue(d.EditorFor("c.gif") == undefined)
+        Testing.Assert.AreEqual("Ctrl+Alt+R", d.Commands[0].Keys)
+        Testing.Assert.AreEqual("left", d.Panels[0].Side)
+        Testing.Assert.AreEqual(true, d.Settings[0].Default)
+        Testing.Assert.AreEqual(4, d.Settings[1].Default)
+    }
+
+    [Test]
+    undefined ReportsProblems() {
+        var d = Spark.Description.FromProject("{ \"name\": \"x\", \"spark\": { \"api\": \"one\", \"editors\": [ { \"id\": \"e\" } ], \"panels\": 3 } }")
+        Testing.Assert.IsTrue(d.Problems.Count >= 3)
+        Testing.Assert.IsTrue(Spark.Description.FromProject("{ \"name\": \"plain\" }") == undefined)
+        var newer = Spark.Description.FromProject("{ \"name\": \"x\", \"spark\": { \"api\": \"7\" } }")
+        Testing.Assert.AreEqual(1, newer.Problems.Count)
+    }
+
+    [Test]
+    undefined Patterns() {
+        var p = new List<string>()
+        p.Add("*.f*")
+        p.Add("Makefile")
+        Testing.Assert.IsTrue(Spark.Description.MatchesAny(p, "x/y.fire"))
+        Testing.Assert.IsTrue(Spark.Description.MatchesAny(p, "C:\\src\\makefile"))
+        Testing.Assert.IsFalse(Spark.Description.MatchesAny(p, "y.c"))
+        p.Add("a?c.txt")
+        Testing.Assert.IsTrue(Spark.Description.MatchesAny(p, "abc.txt"))
+        Testing.Assert.IsFalse(Spark.Description.MatchesAny(p, "ac.txt"))
+    }
+
+    [Test]
+    undefined ToolbarAsData() {
+        var log = new List<string>()
+        var bar = new Spark.Toolbar()
+        bar.AddSelector("run.mode", "Configuration", "Debug|Release|Performance", 0, func (int i) on log => { this.Add("mode " + i) })
+        var start = bar.AddCommand("run.start", "Start", "Forward", "Start (F5)", func () on log => { this.Add("start") })
+        start.ShowText = true
+        bar.AddSeparator()
+        var wrap = bar.AddCommand("view.wrap", "Wrap", "M 0 0 L 8 8", "Word wrap", func () on log => { this.Add("wrap") })
+        wrap.Checkable = true
+        Testing.Assert.AreEqual(1, bar.Selectors().Count)
+        Testing.Assert.AreEqual(3, bar.Commands().Count)
+        var v = bar.Version
+        Testing.Assert.IsTrue(bar.Find("run.start").Run())
+        Testing.Assert.IsTrue(bar.Find("view.wrap").Run())
+        Testing.Assert.IsTrue(bar.Find("view.wrap").IsChecked)
+        Testing.Assert.IsTrue(bar.Find("run.mode").Choose(2))
+        Testing.Assert.AreEqual("Performance", bar.Find("run.mode").SelectedText())
+        bar.SetEnabled("run.start", false)
+        Testing.Assert.IsFalse(bar.Find("run.start").Run())
+        Testing.Assert.IsTrue(bar.Version > v)
+        var all = ""
+        foreach (x in log) { all = all + x + "|" }
+        Testing.Assert.AreEqual("start|wrap|mode 2|", all)
+    }
+}

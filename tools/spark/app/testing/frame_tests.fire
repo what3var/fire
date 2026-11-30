@@ -1,0 +1,373 @@
+// The frame of spark without a window (FIRE_DISPLAY=headless): the main window from the markup, a file in the code editor, the small mode, the culture,
+// the menus by keyboard, the guard of the editors, the settings - and pictures of the root against testing/references/*.png
+// (FIRE_UPDATE_REFERENCES=1 writes them anew). Run with FIRE_SYSTEM_THEME=off FIRE_DISPLAY=headless (the font of the desktop stays out).
+// FIRE_SPARK_SHOTS=<folder> writes the screenshots of the documentation there (TrueType font, dark and light, German).
+#import "testing"
+#import "filesystem"
+
+class SparkShots {
+    static string Folder() {
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var fromRepo = IO.Path.Combine(cwd, "tools/spark/app/testing")
+        if (IO.Directory.Exists(fromRepo)) { return IO.Path.Combine(fromRepo, "references") }
+        var here = IO.Path.Combine(cwd, "testing")
+        if (IO.Directory.Exists(here)) { return IO.Path.Combine(here, "references") }
+        return IO.Path.Combine(cwd, "references")
+    }
+
+    // A temporary folder for spark's settings (a test never sees the user's).
+    static string Home(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-tests-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    // The window with the same look everywhere: the console font, no transparency, the culture given.
+    static SparkApp.MainWindow Make(string name, string culture = "en") {
+        I18n.Culture = culture
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home(name)))
+        var root = w.UIRoot
+        root.theme.font = ""
+        root.theme.fontSize = 14
+        root.Transparency = false
+        root.Glass = false
+        w.SetTheme("dark")
+        return w
+    }
+
+    static string Sample(string name, string text) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files")
+        if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+        var path = IO.Path.Combine(dir, name)
+        IO.File.WriteAllText(path, text)
+        return path
+    }
+
+    static undefined Settle(SparkApp.MainWindow w) {
+        for (var i = 0; i < 3; i = i + 1) {
+            w.Cycle()
+            w.UIRoot.Draw()
+        }
+    }
+
+    static undefined Check(SparkApp.MainWindow w, string name) {
+        SparkShots.Settle(w)
+        var root = w.UIRoot
+        var folder = SparkShots.Folder()
+        var path = IO.Path.Combine(folder, name + ".png")
+        if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            IO.File.WriteAllBytes(path, root.framebuffer.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        var fb = root.framebuffer
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var b = new Renderer(fb)
+        var differ = 0
+        for (var y = 0; y < fb.Height(); y = y + 2) {
+            for (var x = 0; x < fb.Width(); x = x + 2) {
+                if (a.GetPixel(x, y) != b.GetPixel(x, y)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) { IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng()) }
+        Testing.Assert.AreEqual(0, differ, name + ": pixels that differ")
+    }
+
+    static string Join(List<string> l) {
+        var out = ""
+        for (var i = 0; i < l.Count; i = i + 1) { out = out + (i > 0 ? "," : "") + l[i] }
+        return out
+    }
+
+    // keys as the display sends them: [24, key, scancode, mods, repeat]
+    static undefined Key(UI.Root root, defined int key, defined int mods = 0) { root.Dispatch([24, key, 0, mods, false]) }
+}
+
+class FrameTests {
+    [Test]
+    undefined MainWindowFromTheMarkup() {
+        var w = SparkShots.Make("main")
+        w.Begin(new string[0])
+        SparkShots.Settle(w)
+        var dock = w.dock
+        Testing.Assert.AreEqual(4, dock.topStrips.strips.Count)
+        Testing.Assert.IsFalse(w.titleBar.Visible)
+        Testing.Assert.IsTrue(w.menu.Visible)
+        Testing.Assert.IsFalse(w.panelSolution.isHidden)
+        Testing.Assert.AreEqual(UI.Dock.Bottom, w.panelOutput.side)
+        Testing.Assert.AreEqual(5, w.panelOutput.Pane().windows.Count)
+        Testing.Assert.AreEqual(2, w.panelRuntime.Pane().windows.Count)
+        // the welcome page is the first document
+        Testing.Assert.AreEqual(1, dock.Documents().Count)
+        Testing.Assert.AreEqual("Welcome", dock.Documents().TabAt(0).Header)
+        SparkShots.Check(w, "main-full")
+    }
+
+    [Test]
+    undefined OpensAFileInTheCodeEditor() {
+        var w = SparkShots.Make("open")
+        w.Begin(new string[0])
+        var path = SparkShots.Sample("hello.fire", "// hello\nvar x = 1\nprint(\"x is \" + x)\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkShots.Settle(w)
+        var d = w.ActiveDocument
+        Testing.Assert.IsTrue(d != undefined)
+        Testing.Assert.IsTrue(d.editor is of SparkApp.TextEditor)
+        SparkApp.TextEditor t = d.editor
+        Testing.Assert.IsTrue(t.code.Lexer is of UI.Code.FireLexer)
+        Testing.Assert.AreEqual("hello.fire", d.doc.Title)
+        // the tools of a script: in full mode a strip at the top of its page, with the selectors and Start
+        Testing.Assert.IsTrue(d.strip != undefined)
+        Testing.Assert.AreEqual(2, t.Tools().Selectors().Count)
+        // typing makes it dirty, Save writes it and makes it clean
+        w.UIRoot.SetFocus(t.code)
+        t.code.InsertText("// more\n")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(d.doc.IsDirty)
+        Testing.Assert.IsTrue(d.tab.IsDirty)
+        Testing.Assert.IsTrue(w.menuUndo.Enabled)
+        SparkShots.Key(w.UIRoot, 115, 0x40)     // Ctrl+S
+        Testing.Assert.IsFalse(d.doc.IsDirty)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(path).StartsWith("// more"))
+        // the recent files
+        Testing.Assert.AreEqual(path, w.settings.recent[0])
+        Testing.Assert.IsTrue(w.menuRecent.items.Count >= 3)
+        // opening it again activates the tab
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.AreEqual(2, w.dock.Documents().Count)
+    }
+
+    [Test]
+    undefined SingleDocumentMode() {
+        var w = SparkShots.Make("small")
+        var path = SparkShots.Sample("MyScript.fire", "// newfile\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.IsSmall)
+        Testing.Assert.IsTrue(w.titleBar.Visible)
+        Testing.Assert.IsFalse(w.menu.Visible)
+        foreach (strip in w.dock.ToolStrips()) { Testing.Assert.IsFalse(strip.Visible) }
+        Testing.Assert.IsTrue(w.panelSolution.isHidden)
+        Testing.Assert.IsFalse(w.panelOutput.isHidden)
+        Testing.Assert.AreEqual(1, w.dock.Documents().Count)
+        Testing.Assert.AreEqual("MyScript.fire", w.titleFile.Text)
+        // the tools of the editor are in the title bar, not in its page
+        Testing.Assert.IsTrue(w.ActiveDocument.strip == undefined)
+        Testing.Assert.AreEqual(1, w.titleTools.children.Count)
+        Testing.Assert.AreEqual(1, w.pillSelectors.children.Count)
+        // the title bar: a double click maximizes (only the state without a window manager), the close button asks the window to close
+        var bar = w.titleBar
+        bar.ToggleMaximize(w.UIRoot)
+        Testing.Assert.AreEqual("maximize", bar.lastAction)
+        // Start in the title bar runs spark's command
+        var start = w.ActiveDocument.editor.Tools().Find("run.start")
+        w.ToolClicked(start)
+        Testing.Assert.AreEqual("run.start", w.said[0])
+        SparkShots.Check(w, "small-mode")
+        // the full mode brings back menus, strips and the explorer
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.menu.Visible)
+        Testing.Assert.IsFalse(w.panelSolution.isHidden)
+        Testing.Assert.IsTrue(w.ActiveDocument.strip != undefined)
+    }
+
+    [Test]
+    undefined CultureSwitchChangesTheMenus() {
+        var w = SparkShots.Make("culture", "en")
+        w.Begin(new string[0])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("_File", w.menuFile.Header)
+        Testing.Assert.AreEqual("File", w.menuFile.Label())
+        Testing.Assert.AreEqual("_Save", w.menuSave.Header)
+        w.SetCulture("de")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Datei", w.menuFile.Label())
+        Testing.Assert.AreEqual("Speichern", w.menuSave.Label())
+        Testing.Assert.AreEqual("Ausgabe", w.panelOutput.title)
+        Testing.Assert.IsTrue(w.menuCultureDe.IsChecked)
+        Testing.Assert.AreEqual("de", w.settings.Get("spark", "culture", ""))
+        w.SetCulture("fr")
+        Testing.Assert.AreEqual("Fichier", w.menuFile.Label())
+        w.SetCulture("en")
+        Testing.Assert.AreEqual("Save", w.menuSave.Label())
+        // every key of English is in German; French and Spanish have at least the menus
+        Testing.Assert.AreEqual(0, I18n.Untranslated("spark", "de").length)
+        foreach (key in I18n.Untranslated("spark", "fr")) { Testing.Assert.IsFalse(key.StartsWith("menu."), "fr: " + key) }
+        foreach (key in I18n.Untranslated("spark", "es")) { Testing.Assert.IsFalse(key.StartsWith("menu."), "es: " + key) }
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined MenusByKeyboard() {
+        var w = SparkShots.Make("keys")
+        w.Begin(new string[0])
+        SparkShots.Settle(w)
+        var root = w.UIRoot
+        var bar = w.menu
+        // F10 opens the first menu with its first row chosen
+        SparkShots.Key(root, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, bar.openIndex)
+        Testing.Assert.IsTrue(bar.open.keyboard)
+        Testing.Assert.AreEqual(0, bar.open.hot)
+        // Right opens the submenu of the first row (New), Right again goes on to the next menu (Edit); Left: back, Left again: around to the last (?)
+        SparkShots.Key(root, 1073741903)
+        Testing.Assert.IsTrue(bar.open.sub != undefined)
+        SparkShots.Key(root, 1073741903)
+        Testing.Assert.AreEqual(1, bar.openIndex)
+        SparkShots.Key(root, 1073741904)
+        SparkShots.Key(root, 1073741904)
+        Testing.Assert.AreEqual(bar.menus.Count - 1, bar.openIndex)
+        SparkShots.Key(root, 27)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(bar.open == undefined)
+        // Alt+V opens View (the access key of "_View"); its W key... Down and Enter choose a row: Output is hidden and shown again
+        SparkShots.Key(root, 118, 0x100)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(8, bar.openIndex)
+        SparkShots.Key(root, 13)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.panelOutput.isHidden)
+        Testing.Assert.IsFalse(w.menuViewOutput.IsChecked)
+        // Alt+V, then the access key O of "_Output" in the open menu
+        SparkShots.Key(root, 118, 0x100)
+        SparkShots.Key(root, 111)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.panelOutput.isHidden)
+        // Alt+F, R: the submenu of the recent files opens with its first row
+        SparkShots.Key(root, 102, 0x100)
+        SparkShots.Key(root, 114)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(bar.open.sub != undefined)
+        SparkShots.Key(root, 27)
+        SparkShots.Key(root, 27)
+        // the keys of the rows still work: Ctrl+N makes a new script
+        SparkShots.Key(root, 110, 0x40)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.dock.Documents().Count)
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.Title.EndsWith(".fire"))
+    }
+
+    [Test]
+    undefined AFailingEditorIsClosedAndSwitchedOff() {
+        var w = SparkShots.Make("guard")
+        w.Begin(new string[0])
+        var d = new Spark.Description()
+        d.Name = "broken"
+        var e = new Spark.EditorInfo()
+        e.Id = "broken"
+        e.Class = "BrokenFactory"
+        e.Files.Add("*.broken")
+        d.Editors.Add(e)
+        w.extensions.Add(d)
+        w.factories["broken"] = new BrokenFactory()
+        var path = SparkShots.Sample("a.broken", "some text")
+        // the factory throws: the file opens in the text editor, the failure is counted
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual(1, w.failures["broken"])
+        Testing.Assert.AreEqual("some text", w.ActiveDocument.doc.Text())
+        for (var i = 0; i < 2; i = i + 1) {
+            w.dock.Documents().Close(w.ActiveDocument.tab)
+            w.OpenPath(path)
+        }
+        Testing.Assert.IsTrue(w.disabled.IndexOf("broken") >= 0)
+        Testing.Assert.IsTrue(w.output.Text.IndexOf("broken") >= 0)
+    }
+
+    [Test]
+    undefined SettingsAreJson() {
+        var home = SparkShots.Home("settings")
+        var s = new SparkApp.Settings(home)
+        s.Set("spark", "theme", "light")
+        s.Set("pixel", "pixel.grid", true)
+        s.Set("pixel", "pixel.zoom", 4)
+        s.AddRecent("/a.fire")
+        s.AddRecent("/b.fire")
+        s.AddRecent("/a.fire")
+        var again = new SparkApp.Settings(home)
+        Testing.Assert.AreEqual("light", again.Get("spark", "theme", "system"))
+        var x = new SparkApp.ExtensionSettings(again, "pixel")
+        Testing.Assert.IsTrue(x.Bool("pixel.grid", false))
+        Testing.Assert.AreEqual(4, x.Int("pixel.zoom", 1))
+        Testing.Assert.AreEqual("none", x.Text("pixel.missing", "none"))
+        Testing.Assert.AreEqual(2, again.recent.Count)
+        Testing.Assert.AreEqual("/a.fire", again.recent[0])
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(home, "settings.json")).IndexOf("pixel.zoom") >= 0)
+    }
+
+    [Test]
+    undefined UndoStackOfADocument() {
+        var doc = new SparkApp.Document("", "x", Spark.DocumentKind.Text)
+        var log = new List<string>()
+        doc.Undo.Push(new LogStep("a", log))
+        doc.Undo.BeginGroup("ab")
+        doc.Undo.Push(new LogStep("b", log))
+        doc.Undo.Push(new LogStep("c", log))
+        doc.Undo.EndGroup()
+        Testing.Assert.AreEqual(2, doc.Undo.Count)
+        Testing.Assert.IsTrue(doc.IsDirty)
+        doc.Undo.Undo()
+        Testing.Assert.AreEqual("undo c,undo b", SparkShots.Join(log))
+        doc.Undo.Undo()
+        Testing.Assert.IsFalse(doc.IsDirty)
+        doc.Undo.Redo()
+        Testing.Assert.IsTrue(doc.IsDirty)
+        Testing.Assert.AreEqual("ab", doc.Undo.RedoTitle)
+    }
+
+    // The pictures of the documentation: German, dark and light, the full and the small mode, in a TrueType font.
+    [Test]
+    undefined Screenshots() {
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder == undefined || folder == "") { return }
+        if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+        var code = "// Ein kleines Skript in spark\nclass Gruss {\n    string name\n    construct(string name) { this.name = name }\n    string Text() { return \"Hallo, \" + this.name + \"!\" }\n}\n\nvar g = new Gruss(\"fire\")\nfor (var i = 0; i < 3; i = i + 1) {\n    print(g.Text() + \" \" + i)\n}\n"
+        var path = SparkShots.Sample("MeinSkript.fire", code)
+        foreach (look in ["dark", "light"]) {
+            foreach (mode in ["full", "small"]) {
+                I18n.Culture = "de"
+                var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-" + look + mode)))
+                w.UIRoot.theme.font = "DejaVu Sans"
+                w.UIRoot.theme.fontSize = 13
+                w.SetTheme(look)
+                if (mode == "small") {
+                    string args[] = new string[1]
+                    args[0] = path
+                    w.Begin(args)
+                } else {
+                    w.Begin(new string[0])
+                    w.OpenPath(path)
+                    w.Output("Ausgabe von MeinSkript.fire ...")
+                }
+                SparkShots.Settle(w)
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-" + mode + "-" + look + "-de.png"), w.UIRoot.framebuffer.ToPng())
+            }
+        }
+        I18n.Culture = "en"
+    }
+}
+
+class LogStep : Spark.IUndoStep {
+    string name
+    List<string> log
+    construct(string name, List<string> log) {
+        this.name = name
+        this.log = log
+    }
+    string Title { get { return this.name } }
+    undefined Undo() { this.log.Add("undo " + this.name) }
+    undefined Redo() { this.log.Add("redo " + this.name) }
+}
+
+class BrokenFactory : Spark.IEditorFactory {
+    Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { throw new Exception("this editor always fails") }
+}

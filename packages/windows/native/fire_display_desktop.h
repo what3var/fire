@@ -271,6 +271,14 @@ static int fire_display_beginMove(FireDisplayWindow* w) {
 #undef FIRE_DD_B
     return 0;
 }
+/* Window.Minimize/Maximize/Restore/BeginResize (FIRE_WINOP_*): what a frameless window's own title bar does; FIRE_WINOP_STATE only asks. The answer is the
+ * state now: 1 maximized, 2 minimized, 0 neither (cheap: the displays keep it from their events). */
+static int fire_display_windowOp(FireDisplayWindow* w, int op) {
+#define FIRE_DD_B(m, p) return fire_##p##_windowOp(&w->u.m, op);
+    FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
+#undef FIRE_DD_B
+    return 0;
+}
 /* Where the window takes clicks: rectangles x, y, w, h in framebuffer pixels (count -1: everywhere). */
 static void fire_display_setInputShape(FireDisplayWindow* w, const int* rects, int count, int fbW, int fbH) {
 #define FIRE_DD_B(m, p) fire_##p##_setInputShape(&w->u.m, rects, count, fbW, fbH); return;

@@ -636,6 +636,26 @@ static int fire_dns_beginMove(FireDnsWindow* w) {
     return 1;
 }
 
+/* Window.Minimize/Maximize/Restore: miniaturize:, zoom: (zoomed is what macOS calls maximized), deminiaturize:. A resize from an edge is the window's own
+ * (a borderless window keeps NSWindowStyleMaskResizable). */
+static int fire_dns_windowOp(FireDnsWindow* w, int op) {
+    int zoomed, mini;
+    if (w->window == NULL) return 0;
+    zoomed = FIRE_NS0(signed char, w->window, "isZoomed") != 0;
+    mini = FIRE_NS0(signed char, w->window, "isMiniaturized") != 0;
+    if (op == FIRE_WINOP_MINIMIZE && !mini) FIRE_NS(void, (FireId, FireSel, FireId), w->window, "miniaturize:", NULL);
+    else if (op == FIRE_WINOP_MAXIMIZE && !zoomed) FIRE_NS(void, (FireId, FireSel, FireId), w->window, "zoom:", NULL);
+    else if (op == FIRE_WINOP_RESTORE) {
+        if (mini) FIRE_NS(void, (FireId, FireSel, FireId), w->window, "deminiaturize:", NULL);
+        else if (zoomed) FIRE_NS(void, (FireId, FireSel, FireId), w->window, "zoom:", NULL);
+    }
+    if (op != FIRE_WINOP_STATE) {
+        zoomed = FIRE_NS0(signed char, w->window, "isZoomed") != 0;
+        mini = FIRE_NS0(signed char, w->window, "isMiniaturized") != 0;
+    }
+    return mini ? 2 : zoomed ? 1 : 0;
+}
+
 /* The visible frame of the screen of the window (without the menu bar and the Dock), from the top left. */
 /* The top left corner of the window on the screen (y downwards from the top of the primary screen, as SetPosition takes it). */
 static int fire_dns_position(FireDnsWindow* w, int* r) {
