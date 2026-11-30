@@ -319,7 +319,7 @@ namespace Spark.Services {
         string WorkingDirectory = undefined
         /// Variables for the program.
         Dictionary<string, string> Variables
-        /// The .fbc that is written (undefined: one in the temporary folder for this client).
+        /// The .fbc that is written (undefined: one in the temporary folder, deleted when the client ends).
         string ProgramFile = undefined
 
         /// An event of the report of the build (progress, log).
@@ -344,6 +344,7 @@ namespace Spark.Services {
         private string unhandled = undefined
         private bool stopped = false
         private List<Diagnostic> diagnostics
+        private string ownFile = undefined
 
         construct() {
             this.BuildArguments = new List<string>()
@@ -355,7 +356,12 @@ namespace Spark.Services {
             this.build.OnEnd = func (BuildResult r) on this => { Built(r) }
         }
 
-        destruct() { this.Stop() }
+        destruct() {
+            this.Stop()
+            if (this.ownFile != undefined) {
+                try { if (IO.File.Exists(this.ownFile)) { IO.File.Delete(this.ownFile) } } catch (Exception e) { }
+            }
+        }
 
         string State { get { return this.state } }
         /// Why it failed ("" otherwise).
@@ -384,11 +390,16 @@ namespace Spark.Services {
             this.stopped = false
             this.diagnostics.Clear()
             var file = this.ProgramFile
+            if (file != undefined && file == this.ownFile && !IO.Path.GetFileName(file).StartsWith(IO.Path.GetFileNameWithoutExtension(this.target) + "-")) {
+                try { if (IO.File.Exists(file)) { IO.File.Delete(file) } } catch (Exception e) { }
+                file = undefined
+            }
             if (file == undefined) {
                 var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-run")
                 if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
                 file = IO.Path.Combine(dir, IO.Path.GetFileNameWithoutExtension(this.target) + "-" + Clock.Ticks() + ".fbc")
                 this.ProgramFile = file
+                this.ownFile = file
             }
             var b = new List<string>()
             b.Add(this.target)

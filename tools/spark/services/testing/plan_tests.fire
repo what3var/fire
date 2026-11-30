@@ -32,7 +32,9 @@ class PlanTests {
         Testing.Assert.IsTrue(list.OfScope("code").Count >= 2)
         var script = list.Find("Code/Script")
         Testing.Assert.AreEqual(".fire", script.Extension)
-        var bad = t.New("Project/NoSuchThing", FakeServe.Folder(), "X")
+        var empty = FakeServe.Folder()
+        var bad = t.New("Project/NoSuchThing", empty, "X")
+        IO.Directory.Delete(empty, true)
         Testing.Assert.IsFalse(bad.Ok)
         Testing.Assert.IsTrue(bad.ErrorMessage.Contains("NoSuchThing"), bad.ErrorMessage)
     }

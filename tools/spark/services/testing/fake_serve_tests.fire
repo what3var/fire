@@ -33,7 +33,10 @@ class FakeServe {
 
     static string Program() {
         if (FakeServe.compiled != undefined) { return FakeServe.compiled }
-        var out = IO.Path.Combine(FakeServe.Folder(), "fake_serve.fbc")
+        // (one folder for every run: the program is made anew each time)
+        var folder = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-fake-serve")
+        if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+        var out = IO.Path.Combine(folder, "fake_serve.fbc")
         var r = Process.Run(Spark.Services.Tools.Forge(), ["bytecode", FakeServe.Source(), "-o", out])
         Testing.Assert.AreEqual(0, r.ExitCode, r.Output + r.Error)
         FakeServe.compiled = out
@@ -102,6 +105,7 @@ class FakeServeTests {
         Testing.Assert.AreEqual(2, FakeServe.Count(log, "\"method\":\"initialize\""))
         Testing.Assert.IsTrue(log.Contains("{\"method\":\"open\",\"params\":{\"path\":\"/a.fire\",\"version\":2,\"text\":\"one two\"}}"), log)
         s.Shutdown()
+        IO.Directory.Delete(dir, true)
     }
 
     [Test "a server that always dies is not started again without end"]
@@ -124,6 +128,7 @@ class FakeServeTests {
         Testing.Assert.IsTrue(s.LastError.Contains("not started again"), s.LastError)
         Spark.Services.ServeAnswer late = s.Answer(s.Hover("/x", 0))
         Testing.Assert.AreEqual("ended", late.ErrorCode)
+        IO.Directory.Delete(dir, true)
     }
 
     [Test "cancel and timeout"]
@@ -145,6 +150,7 @@ class FakeServeTests {
         Testing.Assert.IsTrue(log.Contains("{\"method\":\"cancel\",\"params\":{\"id\":" + id + "}}"), log)
         Testing.Assert.AreEqual(2, FakeServe.Count(log, "\"method\":\"cancel\""), "the timeout cancels on the server too")
         s.Shutdown()
+        IO.Directory.Delete(dir, true)
     }
 
     [Test "a slow answer comes after a later one; each handler gets its own"]
@@ -158,6 +164,7 @@ class FakeServeTests {
         FakeServe.Settle(s)
         Testing.Assert.AreEqual("hover h|check P no files", "|".Join(got.log))
         s.Shutdown()
+        IO.Directory.Delete(dir, true)
     }
 
     [Test "resync: the client sends the whole text again"]
@@ -176,6 +183,7 @@ class FakeServeTests {
         Testing.Assert.IsTrue(log.Contains("\"edits\":[{\"offset\":2,\"removed\":0,\"text\":\"X\"}]"), log)
         Testing.Assert.IsTrue(log.Contains("{\"path\":\"/r.fire\",\"version\":3,\"text\":\"abXc\"}"), log)
         s.Shutdown()
+        IO.Directory.Delete(dir, true)
     }
 
     [Test "pushed diagnostics of a closed document are not delivered"]
@@ -191,6 +199,7 @@ class FakeServeTests {
         s.Answer(s.Hover("/d.fire", 0))
         Testing.Assert.AreEqual("/d.fire 1 1:2: error E1: m", "|".Join(got.log))
         s.Shutdown()
+        IO.Directory.Delete(dir, true)
     }
 
     [Test "the background check waits for the pause, the newest change wins, an outdated analysis is cancelled"]
@@ -223,6 +232,7 @@ class FakeServeTests {
         var log = FakeServe.Log(dir)
         Testing.Assert.AreEqual(1, FakeServe.Count(log, "\"method\":\"diagnose\""))
         s.Shutdown()
+        IO.Directory.Delete(dir, true)
     }
 
     [Test "a change while the analysis runs: it is cancelled and the next one comes after the pause"]
@@ -259,5 +269,6 @@ class FakeServeTests {
         Testing.Assert.AreEqual(1, FakeServe.Count(log, "\"method\":\"checkProject\""), log)
         Testing.Assert.AreEqual("project P", "|".Join(got.log))
         s.Shutdown()
+        IO.Directory.Delete(dir, true)
     }
 }

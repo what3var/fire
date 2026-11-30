@@ -531,8 +531,11 @@ namespace Spark.Services {
                 return
             }
             var e = this.pending.Take(id)
-            if (e.Done != undefined) {
-                try { e.Done(answer) } catch (Exception x) {
+            // (through a local: `e.Done(answer)` would look for a method Done of the class - a field that holds a lambda is called only when no
+            // class of the program has a method of that name)
+            any handler = e.Done
+            if (handler != undefined) {
+                try { handler(answer) } catch (Exception x) {
                     // (a problem of a handler is not the protocol's)
                     if (this.OnLog != undefined) { this.OnLog("spark.services: a handler of '" + e.Method + "' failed: " + x.message) }
                 }

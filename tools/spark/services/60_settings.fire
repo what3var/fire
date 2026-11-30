@@ -1,0 +1,358 @@
+#import "json"
+#import "filesystem"
+#import "setup"
+#import "i18n"
+
+// spark's settings (ROADMAP_IDE F1 "Einstellungen (JSON im Ordner von spark)", "zuletzt geöffnet", E9 the first-start assistant after every update):
+// one JSON file, read and written with JsonNode (the members keep their order, unknown ones stay), typed accessors by a dotted key ("editor.fontSize"
+// is {"editor":{"fontSize":..}}), an event per change; the recent files and solutions; the check whether the assistant should run.
+namespace Spark.Services {
+    /// <summary>The settings of spark in a JSON file:
+    ///
+    ///     var settings = Spark.Services.Settings.Open()                 // DefaultPath(): settings.json next to spark (FIRE_SPARK_SETTINGS before it)
+    ///     var size = settings.GetInt("editor.fontSize", 13)
+    ///     settings.OnChanged = func (string key) on this => { Apply(key) }
+    ///     settings.Set("editor.fontSize", 14)                          // OnChanged("editor.fontSize"); saved at once with AutoSave
+    ///
+    /// A file that is missing or broken gives empty settings (LoadError says why; the broken file is kept as settings.json.broken when it is saved over).</summary>
+    class Settings {
+        /// The file.
+        string Path = ""
+        /// Save after every change (default); off: Save() by the caller.
+        bool AutoSave = true
+        /// A setting changed: its key ("" after Reload: everything may have changed).
+        lambda<string> OnChanged
+
+        private JsonNode root
+        private string loadError = ""
+        private bool dirty = false
+
+        construct(string path = "") {
+            this.Path = path
+            this.root = JsonNode.MakeObject()
+        }
+
+        /// The settings file of spark: FIRE_SPARK_SETTINGS, else settings.json in the folder of the program (the folder of spark - in the VM the one of
+        /// its main source file).
+        static string DefaultPath() {
+            any env = Environment.Get("FIRE_SPARK_SETTINGS")
+            if (env != undefined && env != "") { return env }
+            any program = Environment.ProgramPath
+            if (program == undefined || program == "") { return IO.Path.GetFullPath("settings.json") }
+            return IO.Path.Combine(IO.Path.GetDirectoryName(program), "settings.json")
+        }
+
+        /// The settings of a file (DefaultPath() when undefined), read now.
+        static Settings Open(string path = undefined) {
+            if (path == undefined) { path = Settings.DefaultPath() }
+            var s = new Settings(path)
+            s.Load()
+            return s
+        }
+
+        /// Why the file could not be read ("" when it was, or when there was none).
+        string LoadError { get { return this.loadError } }
+        /// Whether there are changes that are not saved.
+        bool IsDirty { get { return this.dirty } }
+
+        /// Reads the file (a missing one: empty settings).
+        undefined Load() {
+            this.loadError = ""
+            this.dirty = false
+            if (this.Path == "" || !IO.File.Exists(this.Path)) {
+                this.root = JsonNode.MakeObject()
+                return
+            }
+            try {
+                var node = JsonNode.Parse(IO.File.ReadAllText(this.Path), new JsonReadOptions(true))
+                if (node.kind != JsonKind.Object) {
+                    this.loadError = "the settings are no JSON object"
+                    this.root = JsonNode.MakeObject()
+                    return
+                }
+                this.root = take node
+            } catch (Exception e) {
+                this.loadError = e.message
+                this.root = JsonNode.MakeObject()
+            }
+        }
+
+        /// Reads the file again (another program changed it): OnChanged("").
+        undefined Reload() {
+            this.Load()
+            if (this.OnChanged != undefined) { this.OnChanged("") }
+        }
+
+        /// Writes the file (indented; through a temporary file, so that a crash leaves the old one). false with LastError when it cannot be written.
+        bool Save() {
+            if (this.Path == "") { return false }
+            try {
+                var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(this.Path))
+                if (dir != "" && !IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                if (this.loadError != "" && IO.File.Exists(this.Path)) { IO.File.Move(this.Path, this.Path + ".broken", true) }
+                var temp = this.Path + ".tmp"
+                IO.File.WriteAllText(temp, this.root.ToJson(new JsonWriteOptions(true, JsonEscaping.Relaxed)) + "\n")
+                IO.File.Move(temp, this.Path, true)
+                this.dirty = false
+                this.loadError = ""
+                return true
+            } catch (Exception e) {
+                this.saveError = e.message
+                return false
+            }
+        }
+
+        private string saveError = ""
+        /// Why the last Save failed.
+        string SaveError { get { return this.saveError } }
+
+        /// The settings as JSON text (indented).
+        string ToJson() { return this.root.ToJson(new JsonWriteOptions(true, JsonEscaping.Relaxed)) }
+
+        // ---- reading ----
+
+        // the node of a dotted key (undefined: none)
+        private JsonNode Find(string key) {
+            JsonNode node = this.root
+            foreach (part in key.Split(".")) {
+                if (node == undefined || node.kind != JsonKind.Object) { return undefined }
+                node = node.Get(part)
+            }
+            return node
+        }
+
+        /// Whether a setting is there.
+        bool Has(string key) { return this.Find(key) != undefined }
+
+        string GetString(string key, string fallback = undefined) {
+            var n = this.Find(key)
+            if (n == undefined || n.kind != JsonKind.String) { return fallback }
+            return n.text
+        }
+        int GetInt(string key, int fallback = 0) {
+            var n = this.Find(key)
+            if (n == undefined || n.kind != JsonKind.Number) { return fallback }
+            try { return n.AsInt() } catch (Exception e) { return fallback }
+        }
+        float GetFloat(string key, float fallback = 0.0) {
+            var n = this.Find(key)
+            if (n == undefined || n.kind != JsonKind.Number) { return fallback }
+            return n.AsFloat()
+        }
+        bool GetBool(string key, bool fallback = false) {
+            var n = this.Find(key)
+            if (n == undefined || n.kind != JsonKind.Bool) { return fallback }
+            return n.flag
+        }
+        /// An array of strings (an empty list when there is none).
+        List<string> GetStrings(string key) {
+            var list = new List<string>()
+            var n = this.Find(key)
+            if (n == undefined || n.kind != JsonKind.Array) { return list }
+            foreach (x in n.items) { if (x.kind == JsonKind.String) { list.Add(x.text) } }
+            return list
+        }
+        /// The names of the members of an object setting ("recent", "editor").
+        List<string> Keys(string key = "") {
+            var list = new List<string>()
+            JsonNode n = this.root
+            if (key != "") { n = this.Find(key) }
+            if (n == undefined || n.kind != JsonKind.Object) { return list }
+            foreach (k in n.keys) { list.Add(k) }
+            return list
+        }
+        /// The JSON of a setting (undefined: none) - for a value of its own shape (the layout of the docks).
+        string GetJson(string key) {
+            var n = this.Find(key)
+            if (n == undefined) { return undefined }
+            return n.ToJson()
+        }
+
+        // ---- writing ----
+
+        /// Sets a setting: a string, an int, a float, a bool, a List<string>/string[] (an array), undefined (removes it). OnChanged when the value is new.
+        undefined Set(string key, any value) {
+            if (value == undefined) {
+                this.Remove(key)
+                return
+            }
+            JsonNode node = undefined
+            if (value is of string) { node = JsonNode.MakeText(value) }
+            else if (value is of bool) { node = JsonNode.MakeBool(value) }
+            else if (value is of int) { node = JsonNode.MakeInt(value) }
+            else if (value is of float) { node = JsonNode.MakeNumber(Json.Serialize(value)) }
+            else { node = JsonNode.Strings(value) }
+            this.Put(key, take node)
+        }
+
+        /// Sets a setting to a piece of JSON (an object, an array of objects - the layout of the docks).
+        undefined SetJson(string key, string json) {
+            var node = JsonNode.Parse(json)
+            this.Put(key, take node)
+        }
+
+        private undefined Put(string key, JsonNode node) {
+            var before = this.GetJson(key)
+            var parts = key.Split(".")
+            JsonNode parent = this.root
+            for (var i = 0; i < parts.length - 1; i++) {
+                var next = parent.Get(parts[i])
+                if (next == undefined || next.kind != JsonKind.Object) {
+                    parent.Set(parts[i], JsonNode.MakeObject())
+                    next = parent.Get(parts[i])
+                }
+                parent = next
+            }
+            var after = node.ToJson()
+            parent.Set(parts[parts.length - 1], take node)
+            if (before == after) { return }
+            this.Changed(key)
+        }
+
+        /// Removes a setting.
+        undefined Remove(string key) {
+            var parts = key.Split(".")
+            JsonNode parent = this.root
+            for (var i = 0; i < parts.length - 1; i++) {
+                parent = parent.Get(parts[i])
+                if (parent == undefined || parent.kind != JsonKind.Object) { return }
+            }
+            var last = parts[parts.length - 1]
+            for (int j = parent.keys.Count - 1; j >= 0; j--) {
+                if (parent.keys[j] == last) {
+                    parent.keys.RemoveAt(j)
+                    parent.items.RemoveAt(j)
+                    this.Changed(key)
+                    return
+                }
+            }
+        }
+
+        private undefined Changed(string key) {
+            this.dirty = true
+            if (this.AutoSave) { this.Save() }
+            if (this.OnChanged != undefined) { this.OnChanged(key) }
+        }
+
+        // ---- what spark keeps ----
+
+        /// The language of the user interface ("en", "de", "fr", "es"; undefined: the system's) - "ui.language".
+        string Language {
+            get { return this.GetString("ui.language") }
+            set { this.Set("ui.language", value) }
+        }
+
+        /// Uses the language of the settings (or the system's) for I18n.
+        undefined ApplyLanguage() {
+            var name = this.Language
+            if (name == undefined || name == "") { name = I18n.SystemCultureName() }
+            I18n.Use(name)
+        }
+    }
+
+    /// <summary>The files (or solutions) opened last, the newest first, in a setting (an array of paths):
+    ///
+    ///     var recent = new Spark.Services.RecentList(settings, "recent.solutions", 10)
+    ///     recent.Add(path)          // to the front; the oldest beyond Max goes
+    ///     foreach (p in recent.Items()) { menu.Add(p) }
+    /// </summary>
+    class RecentList {
+        string Key = ""
+        int Max = 10
+        private Settings settings
+
+        construct(Settings settings, string key, int max = 10) {
+            // (kept when it is given a temporary: new RecentList(Settings.Open(path), ...))
+            this.settings = try take settings
+            this.Key = key
+            this.Max = max
+        }
+
+        /// The paths, the newest first.
+        List<string> Items() { return this.settings.GetStrings(this.Key) }
+
+        /// Puts a path to the front (once; the same path in another case counts as the same on Windows).
+        undefined Add(string path) {
+            var list = this.Without(path)
+            list.Insert(0, path)
+            while (list.Count > this.Max) { list.RemoveAt(list.Count - 1) }
+            this.settings.Set(this.Key, list)
+        }
+
+        /// Removes a path (a file that is gone).
+        undefined Remove(string path) { this.settings.Set(this.Key, this.Without(path)) }
+
+        /// Removes the paths whose files are gone; how many.
+        int Prune() {
+            var list = new List<string>()
+            var gone = 0
+            foreach (p in this.Items()) {
+                if (IO.File.Exists(p) || IO.Directory.Exists(p)) { list.Add(p) } else { gone = gone + 1 }
+            }
+            if (gone > 0) { this.settings.Set(this.Key, list) }
+            return gone
+        }
+
+        undefined Clear() { this.settings.Set(this.Key, new List<string>()) }
+
+        private List<string> Without(string path) {
+            var list = new List<string>()
+            var windows = Environment.Platform == "windows"
+            foreach (p in this.Items()) {
+                var same = p == path
+                if (windows && !same) { same = p.ToLower() == path.ToLower() }
+                if (!same) { list.Add(p) }
+            }
+            return list
+        }
+    }
+
+    /// <summary>Whether the first-start assistant should run (E9: after the first start and after every update): the stamp of spark's program file
+    /// (Setup.ProgramStamp: version, modification and creation time) against the one kept in the settings ("setup.stamp"), and whether git is there.
+    ///
+    ///     var first = new Spark.Services.FirstStart(settings, "0.1.0")
+    ///     if (first.ShouldRun) { assistant.Show(first.Git) }      // Git: undefined when there is no git -> offer Setup.Tools.InstallPlan("git")
+    ///     ... first.Done()                                       // the assistant ended or was skipped: the stamp is kept
+    /// </summary>
+    class FirstStart {
+        /// The key of the stamp in the settings.
+        string Key = "setup.stamp"
+        private Settings settings
+        private Setup.ProgramStamp now
+        private bool changed = false
+        private bool gitLooked = false
+        private Setup.FoundTool git = undefined
+
+        /// `version`: spark's own version (fire keeps none in a program); `program`: the file to stamp (undefined: the running program).
+        construct(Settings settings, string version = undefined, string program = undefined) {
+            this.settings = try take settings
+            if (program == undefined) { this.now = Setup.ProgramStamp.Current(version) } else { this.now = Setup.ProgramStamp.Of(program, version) }
+            var previous = Setup.ProgramStamp.Parse(settings.GetString(this.Key, ""))
+            this.changed = this.now.Changed(previous)
+        }
+
+        /// Whether the assistant should run: the first start (no stamp), or the program file changed (an update).
+        bool ShouldRun { get { return this.changed } }
+        /// Whether a stamp was kept before (false: the very first start).
+        bool HadStamp { get { return this.settings.Has(this.Key) } }
+        /// The stamp of the program now.
+        Setup.ProgramStamp Stamp { get { return this.now } }
+
+        /// git as Setup.Tools.Find finds it (PATH, its typical places; undefined: not there) - looked up once.
+        Setup.FoundTool Git {
+            get {
+                if (!this.gitLooked) {
+                    this.gitLooked = true
+                    this.git = Setup.Tools.Find("git")
+                }
+                return this.git
+            }
+        }
+
+        /// The assistant ended (or the user skipped it): the stamp goes into the settings; ShouldRun is false from now on.
+        undefined Done() {
+            this.settings.Set(this.Key, this.now.ToString())
+            this.changed = false
+        }
+    }
+}

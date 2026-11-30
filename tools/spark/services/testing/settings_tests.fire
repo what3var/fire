@@ -1,0 +1,116 @@
+// Settings, RecentList and FirstStart: the round trip through the file, dotted keys, the change events, a broken file, the recent paths, the stamp
+// of the program file.
+#import "testing"
+#import "filesystem"
+#import "time"
+
+class SettingsTests {
+    [Test "settings: a round trip through the file, typed, nested, with change events"]
+    undefined RoundTrip() {
+        var dir = FakeServe.Folder()
+        var path = IO.Path.Combine(dir, "sub", "settings.json")
+        var s = Spark.Services.Settings.Open(path)
+        Testing.Assert.AreEqual("", s.LoadError)
+        Testing.Assert.AreEqual(13, s.GetInt("editor.fontSize", 13))
+        var got = new Got()
+        s.OnChanged = func (string key) on got => { log.Add(key) }
+        s.Set("editor.fontSize", 14)
+        s.Set("editor.font", "Fira Code ä")
+        s.Set("editor.wrap", true)
+        s.Set("ui.scale", 1.25)
+        s.Set("recent.x", ["a", "b"])
+        s.Set("editor.fontSize", 14)
+        Testing.Assert.AreEqual("editor.fontSize|editor.font|editor.wrap|ui.scale|recent.x", "|".Join(got.log), "the same value again is no change")
+        Testing.Assert.IsTrue(IO.File.Exists(path), "AutoSave")
+        var back = Spark.Services.Settings.Open(path)
+        Testing.Assert.AreEqual(14, back.GetInt("editor.fontSize"))
+        Testing.Assert.AreEqual("Fira Code ä", back.GetString("editor.font"))
+        Testing.Assert.IsTrue(back.GetBool("editor.wrap"))
+        Testing.Assert.AreNear(1.25, back.GetFloat("ui.scale"), 0.0001)
+        Testing.Assert.AreEqual("a,b", ",".Join(back.GetStrings("recent.x")))
+        Testing.Assert.AreEqual("fontSize,font,wrap", ",".Join(back.Keys("editor")))
+        // the wrong kind gives the default
+        Testing.Assert.AreEqual(7, back.GetInt("editor.font", 7))
+        Testing.Assert.IsUndefined(back.GetString("editor.fontSize"))
+        back.Remove("editor.wrap")
+        Testing.Assert.IsFalse(back.Has("editor.wrap"))
+        back.Set("editor.font", undefined)
+        Testing.Assert.IsFalse(back.Has("editor.font"))
+        back.SetJson("layout", "{\"left\":[\"explorer\"],\"width\":240}")
+        Testing.Assert.AreEqual("{\"left\":[\"explorer\"],\"width\":240}", back.GetJson("layout"))
+        // unknown members and their order stay
+        IO.File.WriteAllText(path, "{\n  // a comment\n  \"zeta\": {\"keep\": [1, 2]},\n  \"alpha\": 1,\n}\n")
+        var c = Spark.Services.Settings.Open(path)
+        Testing.Assert.AreEqual("", c.LoadError)
+        c.Set("beta", "b")
+        var text = IO.File.ReadAllText(path)
+        Testing.Assert.IsTrue(text.IndexOf("zeta") < text.IndexOf("alpha") && text.IndexOf("alpha") < text.IndexOf("beta"), text)
+        Testing.Assert.IsTrue(text.Contains("\"keep\""), text)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a broken settings file gives empty settings and is kept aside when saved over"]
+    undefined Broken() {
+        var dir = FakeServe.Folder()
+        var path = IO.Path.Combine(dir, "settings.json")
+        IO.File.WriteAllText(path, "{ not json")
+        var s = Spark.Services.Settings.Open(path)
+        Testing.Assert.IsTrue(s.LoadError != "")
+        Testing.Assert.AreEqual(5, s.GetInt("a", 5))
+        s.Set("a", 6)
+        Testing.Assert.IsTrue(IO.File.Exists(path + ".broken"))
+        Testing.Assert.AreEqual("{ not json", IO.File.ReadAllText(path + ".broken"))
+        Testing.Assert.AreEqual(6, Spark.Services.Settings.Open(path).GetInt("a"))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "recent files: the newest first, once, at most Max, pruned"]
+    undefined Recent() {
+        var dir = FakeServe.Folder()
+        var s = Spark.Services.Settings.Open(IO.Path.Combine(dir, "settings.json"))
+        var recent = new Spark.Services.RecentList(s, "recent.files", 3)
+        var a = IO.Path.Combine(dir, "a.fire")
+        IO.File.WriteAllText(a, "")
+        recent.Add(a)
+        recent.Add("/gone/b.fire")
+        recent.Add("/gone/c.fire")
+        recent.Add(a)
+        Testing.Assert.AreEqual(a + ",/gone/c.fire,/gone/b.fire", ",".Join(recent.Items()))
+        recent.Add("/gone/d.fire")
+        Testing.Assert.AreEqual("/gone/d.fire," + a + ",/gone/c.fire", ",".Join(recent.Items()))
+        Testing.Assert.AreEqual(2, recent.Prune())
+        Testing.Assert.AreEqual(a, ",".Join(recent.Items()))
+        var again = new Spark.Services.RecentList(Spark.Services.Settings.Open(IO.Path.Combine(dir, "settings.json")), "recent.files", 3)
+        Testing.Assert.AreEqual(a, ",".Join(again.Items()))
+        recent.Clear()
+        Testing.Assert.AreEqual(0, recent.Items().Count)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the first start: the assistant runs at the first start and after an update of the program file"]
+    undefined First() {
+        var dir = FakeServe.Folder()
+        var s = Spark.Services.Settings.Open(IO.Path.Combine(dir, "settings.json"))
+        var program = IO.Path.Combine(dir, "spark")
+        IO.File.WriteAllText(program, "version 1")
+        var first = new Spark.Services.FirstStart(s, "0.1.0", program)
+        Testing.Assert.IsTrue(first.ShouldRun)
+        Testing.Assert.IsFalse(first.HadStamp)
+        first.Done()
+        Testing.Assert.IsFalse(first.ShouldRun)
+        Testing.Assert.IsTrue(s.GetString("setup.stamp").StartsWith("1|0.1.0|"), s.GetString("setup.stamp"))
+        var second = new Spark.Services.FirstStart(Spark.Services.Settings.Open(IO.Path.Combine(dir, "settings.json")), "0.1.0", program)
+        Testing.Assert.IsFalse(second.ShouldRun, "the same program")
+        Testing.Assert.IsTrue(new Spark.Services.FirstStart(s, "0.2.0", program).ShouldRun, "another version")
+        Sleep(20)
+        IO.File.WriteAllText(program, "version 2, written by an update")
+        Testing.Assert.IsTrue(new Spark.Services.FirstStart(s, "0.1.0", program).ShouldRun, "the file was written anew")
+        // git: found or not, the answer is a FoundTool or undefined
+        var git = first.Git
+        if (Process.Which("git") != undefined) {
+            Testing.Assert.IsNotUndefined(git)
+            Testing.Assert.IsTrue(git.Path != "")
+        }
+        IO.Directory.Delete(dir, true)
+    }
+}
