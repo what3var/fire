@@ -62,7 +62,7 @@ namespace SparkApp {
                 bar.AddSparkCommand(Spark.CommandIds.StepOver(), I18n.Text("spark", "tool.stepOver"), "StepOver", I18n.Text("spark", "tool.stepOver"))
                 bar.AddSparkCommand(Spark.CommandIds.StepInto(), I18n.Text("spark", "tool.stepInto"), "StepInto", I18n.Text("spark", "tool.stepInto"))
             } else {
-                var wrap = bar.AddCommand("text.wrap", "Wrap", "Wrap", "Word wrap", func () on this => { this.ToggleWrap() })
+                var wrap = bar.AddCommand("text.wrap", I18n.Text("spark", "tool.wrap"), "Wrap", I18n.Text("spark", "tool.wrap"), func () on this => { this.ToggleWrap() })
                 wrap.Checkable = true
                 bar.AddSparkCommand(Spark.CommandIds.Find(), I18n.Text("spark", "tool.find"), "Find", I18n.Text("spark", "tool.find"))
             }

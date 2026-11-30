@@ -205,7 +205,8 @@
     "publish": "Die Projekte veröffentlichen, die das eingeschaltet haben",
     "mode": "Ausführungsmodus: Debug, Release oder Performance",
     "engine": "Engine: die virtuelle Maschine oder ein nativer Build",
-    "more": "Weitere Werkzeuge"
+    "more": "Weitere Werkzeuge",
+    "wrap": "Zeilenumbruch"
   },
   "selector": {
     "debug": "Debug",

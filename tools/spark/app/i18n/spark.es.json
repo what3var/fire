@@ -205,11 +205,15 @@
     "publish": "Publicar los proyectos que tienen la publicación activada",
     "mode": "Modo de ejecución: Debug, Release o Performance",
     "engine": "Motor: la máquina virtual o una compilación nativa",
-    "more": "Más herramientas"
+    "more": "Más herramientas",
+    "wrap": "Ajuste de línea"
   },
   "selector": {
     "vm": "VM",
-    "native": "Nativo"
+    "native": "Nativo",
+    "debug": "Debug",
+    "release": "Release",
+    "performance": "Rendimiento"
   },
   "settings": {
     "title": "Configuración",
@@ -230,7 +234,20 @@
     "yes": "_Sí",
     "no": "_No",
     "reload.title": "Archivo cambiado en el disco",
-    "reload.text": "Otro programa cambió {file}. ¿Volver a cargarlo y perder sus cambios?"
+    "reload.text": "Otro programa cambió {file}. ¿Volver a cargarlo y perder sus cambios?",
+    "save.title": "¿Guardar los cambios?",
+    "save.text": "{file} tiene cambios sin guardar.",
+    "save.yes": "_Guardar",
+    "save.no": "_No guardar",
+    "cancel": "Cancelar",
+    "newFile": "Nuevo archivo",
+    "newProject": "Nuevo proyecto",
+    "name": "Nombre",
+    "folder": "Carpeta",
+    "withSolution": "Una solución alrededor del proyecto",
+    "create": "Crear",
+    "noTemplate": "Elija una plantilla.",
+    "workspaceFilter": "Soluciones y proyectos|*.firesln;*.fireproj|Todos los archivos|*.*"
   },
   "panel": {
     "outline": "Esquema",
@@ -238,12 +255,66 @@
     "tests": "Pruebas",
     "runtime.cpuNow": "CPU {value} %",
     "runtime.memoryNow": "Memoria {value}",
-    "runtime.noStats": "CPU y memoria: no se conocen en este sistema"
+    "runtime.noStats": "CPU y memoria: no se conocen en este sistema",
+    "solution": "Explorador de soluciones",
+    "solution.empty": "Abra una carpeta, un proyecto o una solución (Archivo > Abrir proyecto o solución...).",
+    "output": "Salida",
+    "buildLog": "Registro de compilación",
+    "errors": "Lista de errores",
+    "threads": "Subprocesos",
+    "scope": "Ámbito",
+    "runtime": "Ejecución",
+    "runtime.idle": "No se está ejecutando ningún programa.",
+    "runtime.hint": "Inicie un programa (F5): este panel muestra cuánto trabaja, cuánta memoria usa y qué ocurre.",
+    "runtime.cpu": "CPU",
+    "runtime.memory": "Memoria",
+    "devices": "Dispositivos",
+    "devices.none": "No se encontraron dispositivos.",
+    "properties": "Propiedades",
+    "properties.hint": "Seleccione algo en un esquema, ponga el cursor en un elemento de un archivo de marcado de interfaz o seleccione un archivo en el explorador de soluciones para ver aquí sus propiedades.",
+    "properties.sort": "A-Z",
+    "properties.categories": "Categorías",
+    "errors.line": "Línea",
+    "errors.file": "Archivo",
+    "errors.message": "Mensaje",
+    "runtime.building": "Compilando ...",
+    "runtime.running": "En ejecución.",
+    "runtime.ended": "Terminado (código de salida {code}).",
+    "runtime.failed": "No se compiló o no se inició.",
+    "errorsCount": "Lista de errores ({n})",
+    "referencesOf": "Referencias: {name} ({n})",
+    "references.text": "Línea",
+    "tests.status": "Resultado",
+    "tests.name": "Prueba",
+    "errors.code": "Código",
+    "output.send": "Enviar",
+    "output.input": "Una línea para la entrada del programa (Intro la envía)"
   },
   "status": {
     "reloaded": "{file} se volvió a leer del disco.",
     "progress": "{done} de {total}",
-    "progress.tip": "Progreso"
+    "progress.tip": "Progreso",
+    "ready": "Listo.",
+    "position": "Lín {line}, Col {column}",
+    "opened": "{file} abierto.",
+    "saved": "{file} guardado.",
+    "notFound": "El archivo {file} no existe.",
+    "cannotOpen": "No se puede abrir {file}: {reason}",
+    "notYet": "{what}: todavía no está en spark-fire.",
+    "editorFailed": "El editor de {file} falló y se cerró: {reason}. El texto se conserva: ¿abrirlo como texto?",
+    "extensionOff": "La extensión {name} falló tres veces y queda desactivada en esta sesión.",
+    "single": "{file} (archivo solo)",
+    "noForge": "forge aún no está conectado: el editor de código solo muestra los colores.",
+    "serveFailed": "Los servicios de lenguaje no se iniciaron: {reason}",
+    "serveRestarted": "Los servicios de lenguaje se reiniciaron ({n}).",
+    "serveEnded": "forge serve terminó (código de salida {code}): {reason}",
+    "planning": "Leyendo {file} ...",
+    "planned": "{name}: {projects} proyecto(s).",
+    "planFailed": "No se pudo leer el plan de la solución: {reason}",
+    "fileFailed": "No funcionó: {reason}",
+    "deleted": "{file} eliminado.",
+    "noDefinition": "No se encontró ninguna definición.",
+    "references": "{name}: {n} referencia(s)."
   },
   "errors": {
     "errors": "Errores ({n})",
@@ -276,7 +347,18 @@
     "startupSet": "{name} es ahora el proyecto de inicio.",
     "referenceAdded": "{project} ahora hace referencia a {name}.",
     "exists": "{file} ya existe allí.",
-    "moved": "{file} se movió a {folder}."
+    "moved": "{file} se movió a {folder}.",
+    "solution": "Solución '{name}' ({count} proyecto(s))",
+    "nameEmpty": "Escriba un nombre.",
+    "nameBad": "Un nombre no debe contener {char}.",
+    "newFile": "Nuevo archivo a partir de una plantilla",
+    "newFolder": "Nueva carpeta",
+    "newFolderIn": "Una carpeta nueva en {folder}:",
+    "rename": "Cambiar el nombre",
+    "renameOf": "El nuevo nombre de {file}:",
+    "delete": "Eliminar",
+    "deleteOf": "¿Eliminar {file}? No se puede deshacer.",
+    "refresh": "Volver a leer la solución"
   },
   "reference": {
     "of": "Lo que usa {project}: una biblioteca de la solución",
@@ -302,5 +384,46 @@
     "status.error": "error",
     "status.running": "en curso",
     "status.problem": "problema"
+  },
+  "documents": {
+    "empty": "Abra un archivo (Ctrl+O) o un proyecto (Ctrl+Mayús+O)",
+    "welcome": "Bienvenida"
+  },
+  "welcome": {
+    "text": "# Bienvenido a spark\n\nspark es el entorno de desarrollo de **fire**, escrito en fire.\n\n## Empezar\n\n- **Abrir un archivo** - `Ctrl+O`, o *Archivo > Abrir...*\n- **Abrir un proyecto o una solución** - `Ctrl+Mayús+O`\n- **Un script nuevo** - `Ctrl+N`\n\n## Archivos recientes\n\n{recent}\n\n## Teclas\n\n| Tecla | |\n|---|---|\n| `F10`, `Alt` + letra | los menús |\n| `Ctrl+Tab` | los documentos en el orden de uso |\n| `F5` / `Mayús+F5` | iniciar / detener |\n| `Ctrl+Mayús+B` | compilar la solución |\n| `F1` | primeros pasos |\n\nspark-fire es una versión preliminar (fase F1): primero el editor, la salida y la ejecución.\n",
+    "noRecent": "Todavía no hay archivos."
+  },
+  "first": {
+    "title": "Bienvenido a spark",
+    "intro": "Algunas cosas antes de empezar: todas se pueden cambiar después (Herramientas > Opciones).",
+    "gitFound": "git está disponible: {path} {version}",
+    "gitMissing": "No se encontró git. spark puede instalarlo: {plan}",
+    "install": "Instalar git",
+    "installed": "La instalación terminó con el código de salida {code}.",
+    "installFailed": "No se pudo instalar git: {reason}",
+    "done": "Listo",
+    "skip": "Omitir"
+  },
+  "run": {
+    "busy": "Todavía se está ejecutando un programa, una compilación o unas pruebas.",
+    "nothing": "No hay nada que ejecutar: abra un script, un proyecto o una solución.",
+    "starting": "Ejecutando {file} ({mode}, {engine}) ...",
+    "noInput": "No hay ningún programa en ejecución que pueda recibir la entrada.",
+    "failed": "El programa no se inició: {reason}",
+    "stopped": "El programa se detuvo.",
+    "ended": "El programa terminó con el código de salida {code}."
+  },
+  "build": {
+    "starting": "Compilando {file} ...",
+    "noForge": "No se encontró forge (FIRE_FORGE, junto a spark, PATH).",
+    "progress": "Compilando: {phase} {done}/{total}",
+    "phase": "Compilando: {phase}",
+    "done": "Compilado. {summary}",
+    "cancelled": "La compilación se canceló.",
+    "failed": "La compilación falló: {reason}"
+  },
+  "test": {
+    "running": "Probando {file} ...",
+    "ended": "Pruebas: {passed} superadas, {failed} fallidas."
   }
 }

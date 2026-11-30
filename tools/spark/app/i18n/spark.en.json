@@ -205,7 +205,8 @@
     "publish": "Publish the projects that have publishing on",
     "mode": "Execution mode: Debug, Release or Performance",
     "engine": "Run engine: the virtual machine or a native build",
-    "more": "More tools"
+    "more": "More tools",
+    "wrap": "Word wrap"
   },
   "selector": {
     "debug": "Debug",
