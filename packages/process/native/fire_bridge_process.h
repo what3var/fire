@@ -786,6 +786,109 @@ static Value fire_proc_Start(Value file, Value args, Value cwd, Value env, Value
 #endif
 }
 
+/* ---- what a running process uses (Process.CpuTimeOf, Process.MemoryOf): by its id, any process this program may look at ----------------------
+ * Windows: GetProcessTimes (user + kernel time) and K32GetProcessMemoryInfo (the working set) on a handle of OpenProcess with
+ * PROCESS_QUERY_LIMITED_INFORMATION; macOS: proc_pidinfo PROC_PIDTASKINFO (pti_total_user + pti_total_system in the units of mach_absolute_time,
+ * pti_resident_size); Linux: /proc/<pid>/stat (utime + stime in clock ticks) and /proc/<pid>/statm (resident pages). -1: not known (no such process,
+ * not allowed, a platform without processes). */
+#if defined(FIRE_PROC_WIN32)
+#include <psapi.h>
+typedef BOOL (WINAPI* FireProcMemoryInfoFn)(HANDLE, PPROCESS_MEMORY_COUNTERS, DWORD);
+#elif defined(__APPLE__) && defined(FIRE_PROC_POSIX)
+#include <libproc.h>
+#include <mach/mach_time.h>
+#endif
+
+static int64_t fire_proc_cpuTimeMs(int64_t pid) {
+#if defined(FIRE_PROC_WIN32)
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    FILETIME created, exited, kernel, user;
+    int64_t ms = -1;
+    if (h == NULL) return -1;
+    if (GetProcessTimes(h, &created, &exited, &kernel, &user)) {
+        uint64_t k = ((uint64_t)kernel.dwHighDateTime << 32) | kernel.dwLowDateTime;
+        uint64_t u = ((uint64_t)user.dwHighDateTime << 32) | user.dwLowDateTime;
+        ms = (int64_t)((k + u) / 10000u);   /* (100 ns units) */
+    }
+    CloseHandle(h);
+    return ms;
+#elif defined(__APPLE__) && defined(FIRE_PROC_POSIX)
+    struct proc_taskinfo ti;
+    mach_timebase_info_data_t tb;
+    uint64_t units;
+    if (proc_pidinfo((int)pid, PROC_PIDTASKINFO, 0, &ti, (int)sizeof ti) != (int)sizeof ti) return -1;
+    if (mach_timebase_info(&tb) != 0 || tb.denom == 0) { tb.numer = 1; tb.denom = 1; }
+    units = ti.pti_total_user + ti.pti_total_system;
+    return (int64_t)(units / 1000000u * tb.numer / tb.denom);
+#elif defined(FIRE_PROC_POSIX)
+    char path[64], line[1024];
+    FILE* f;
+    size_t n;
+    const char* p;
+    unsigned long long utime = 0, stime = 0;
+    long hz = sysconf(_SC_CLK_TCK);
+    int field = 0;
+    snprintf(path, sizeof path, "/proc/%lld/stat", (long long)pid);
+    f = fopen(path, "r");
+    if (f == NULL) return -1;
+    n = fread(line, 1, sizeof line - 1, f);
+    fclose(f);
+    line[n] = 0;
+    p = strrchr(line, ')');   /* (the name in brackets may hold spaces) */
+    if (p == NULL || hz <= 0) return -1;
+    for (p = p + 1; *p; p++) {
+        if (*p != ' ') continue;
+        field++;   /* the field after the name is the 3rd: state */
+        if (field == 12) utime = strtoull(p + 1, NULL, 10);
+        else if (field == 13) { stime = strtoull(p + 1, NULL, 10); break; }
+    }
+    if (field < 13) return -1;
+    return (int64_t)((utime + stime) * 1000u / (unsigned long long)hz);
+#else
+    (void)pid;
+    return -1;
+#endif
+}
+
+static int64_t fire_proc_memoryBytes(int64_t pid) {
+#if defined(FIRE_PROC_WIN32)
+    static FireProcMemoryInfoFn info = NULL;
+    HANDLE h;
+    PROCESS_MEMORY_COUNTERS pmc;
+    int64_t bytes = -1;
+    if (info == NULL) info = (FireProcMemoryInfoFn)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "K32GetProcessMemoryInfo");
+    if (info == NULL) return -1;
+    h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (h == NULL) return -1;
+    memset(&pmc, 0, sizeof pmc);
+    if (info(h, &pmc, (DWORD)sizeof pmc)) bytes = (int64_t)pmc.WorkingSetSize;
+    CloseHandle(h);
+    return bytes;
+#elif defined(__APPLE__) && defined(FIRE_PROC_POSIX)
+    struct proc_taskinfo ti;
+    if (proc_pidinfo((int)pid, PROC_PIDTASKINFO, 0, &ti, (int)sizeof ti) != (int)sizeof ti) return -1;
+    return (int64_t)ti.pti_resident_size;
+#elif defined(FIRE_PROC_POSIX)
+    char path[64];
+    FILE* f;
+    unsigned long long size = 0, resident = 0;
+    long page = sysconf(_SC_PAGESIZE);
+    snprintf(path, sizeof path, "/proc/%lld/statm", (long long)pid);
+    f = fopen(path, "r");
+    if (f == NULL) return -1;
+    if (fscanf(f, "%llu %llu", &size, &resident) != 2) resident = 0;
+    fclose(f);
+    if (page <= 0 || resident == 0) return -1;
+    return (int64_t)(resident * (unsigned long long)page);
+#else
+    (void)pid;
+    return -1;
+#endif
+}
+
+static Value fire_proc_CpuTime(Value pid) { return Int(pid.kind == K_Int && pid.i > 0 ? fire_proc_cpuTimeMs(pid.i) : -1); }
+static Value fire_proc_Memory(Value pid) { return Int(pid.kind == K_Int && pid.i > 0 ? fire_proc_memoryBytes(pid.i) : -1); }
+
 static Value fire_proc_Id(Value handle) {
     FireProc* p = fire_proc_find(handle);
     if (p == NULL) return Int(-1);

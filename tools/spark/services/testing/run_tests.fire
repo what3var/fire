@@ -2,6 +2,7 @@
 // a cancelled build, a test run; the readers of the report and of the text diagnostics.
 #import "testing"
 #import "filesystem"
+#import "process"
 
 class RunTests {
     static string Write(string dir, string name, string text) {
@@ -175,6 +176,31 @@ class RunTests {
         Testing.Assert.AreEqual(0, t.Result.Failed)
         Testing.Assert.IsTrue(t.Result.Succeeded)
         IO.Directory.Delete(dir, true)
+    }
+
+    [Test "ProcessStats: CPU and memory of a running process - from /proc, and the natives of Windows and macOS (Process.CpuTimeOf/MemoryOf)"]
+    undefined Stats() {
+        if (Environment.Platform == "windows") { return }
+        var p = Process.Start("sh", ["-c", "i=0; while [ $i -lt 30000 ]; do i=$((i+1)); done; sleep 2"])
+        var linux = new Spark.Services.ProcessStats()
+        var natives = new Spark.Services.ProcessStats()
+        Testing.Assert.IsTrue(natives.SampleWithNatives(p.Id), "natives")
+        if (Environment.Platform == "linux") { Testing.Assert.IsTrue(linux.Sample(p.Id), "/proc") }
+        Sleep(200)
+        Testing.Assert.IsTrue(natives.SampleWithNatives(p.Id))
+        Testing.Assert.IsTrue(natives.Available)
+        Testing.Assert.IsTrue(natives.Memory > 4096, "memory " + natives.Memory)
+        Testing.Assert.IsTrue(natives.Cpu >= 0.0)
+        Testing.Assert.AreEqual(2, natives.MemoryHistory.Count)
+        if (Environment.Platform == "linux") {
+            Testing.Assert.IsTrue(linux.Sample(p.Id))
+            // the two ways see the same process (the resident memory within a few pages)
+            Testing.Assert.IsTrue(Math.Abs(linux.Memory - natives.Memory) < 1048576, linux.Memory + " / " + natives.Memory)
+        }
+        p.Kill()
+        p.WaitForExit()
+        Testing.Assert.IsFalse(natives.SampleWithNatives(999999999))
+        Testing.Assert.IsFalse(natives.Available)
     }
 
     [Test "the report and the text diagnostics are read"]

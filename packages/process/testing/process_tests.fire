@@ -120,6 +120,21 @@ class ProcessTests {
         if (Process.IsElevated) { Testing.Assert.AreEqual("elevated", Process.ElevationMethod) }
     }
 
+    [Test "CpuTimeOf and MemoryOf a running process; -1 for one that is not there"]
+    undefined Usage() {
+        if (Environment.Platform == "windows") { return }
+        var p = Process.Start("sh", ["-c", "i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; sleep 2"])
+        Sleep(300)
+        var cpu = Process.CpuTimeOf(p.Id)
+        var memory = Process.MemoryOf(p.Id)
+        Testing.Assert.IsTrue(cpu >= 0, "cpu " + cpu)
+        Testing.Assert.IsTrue(memory > 4096, "memory " + memory)
+        p.Kill()
+        p.WaitForExit()
+        Testing.Assert.AreEqual(-1, Process.CpuTimeOf(-5))
+        Testing.Assert.AreEqual(-1, Process.MemoryOf(0))
+    }
+
     [Test "Which finds programs in PATH, not elsewhere"]
     undefined Which() {
         if (Environment.Platform == "windows") { return }

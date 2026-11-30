@@ -153,6 +153,14 @@ class Process {
     /// Whether this platform can start processes (false on FreeRTOS, ESP32, in the browser).
     static bool IsSupported { get { return __ProcSupported() } }
 
+    /// The CPU time (user and system, milliseconds) the process with the id `pid` has used so far - any process this program may look at, not only
+    /// one it started; -1: not known (no such process, not allowed, a platform without processes). Windows: GetProcessTimes, macOS: proc_pidinfo,
+    /// Linux: /proc.
+    static int CpuTimeOf(int pid) { return __ProcCpuTime(pid) }
+
+    /// The memory the process with the id `pid` holds now (bytes: the resident set, on Windows the working set); -1: not known.
+    static int MemoryOf(int pid) { return __ProcMemory(pid) }
+
     /// Starts `file` (a path, or a name that is looked up in PATH) with the arguments - each one reaches the program as it is (no shell, no quoting needed).
     /// `args` is a `string[]` or a `List<string>` (or undefined: none).
     static Process Start(string file, any args = undefined, ProcessOptions options = undefined) {

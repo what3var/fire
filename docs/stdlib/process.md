@@ -125,6 +125,8 @@ try {
 | `Process.RunElevatedWith(method, ...)`, `StartElevatedWith(method, ...)` | the same with a given way (the tool - `pkexec`, `sudo`, `osascript` - is looked up in `PATH`) |
 | `Process.ElevationMethodOf(platform, elevated, path, askpass)` | the choice of `ElevationMethod` for a given system (for tests and for a first-start assistant that explains it) |
 | `Process.ElevatedCommand(method, tool, file, args, workingDirectory)` | the words that would run, without running them (to show the user, and for the tests of the quoting) |
+| `Process.CpuTimeOf(pid)` | the CPU time (user + system, ms) of any process this program may look at - Windows `GetProcessTimes`, macOS `proc_pidinfo`, Linux `/proc` (run on Linux only so far; Windows compiled with MinGW, macOS not compiled yet); `-1`: not known |
+| `Process.MemoryOf(pid)` | its memory now (bytes: the resident set, on Windows the working set); `-1`: not known |
 | `Process.Which(name, path)` | the path of a program as `which` / `where` find it (`path` undefined: `PATH`; on Windows with `PATHEXT`); `undefined` when there is none |
 
 How each way runs the program - **every argument is passed as a word of its own, never through a shell line made from the text of the arguments**:

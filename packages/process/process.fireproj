@@ -123,6 +123,18 @@
         "returns": "int",
         "arguments": 6,
         "c": "fire_proc_StartElevated"
+      },
+      {
+        "name": "__ProcCpuTime",
+        "returns": "int",
+        "arguments": 1,
+        "c": "fire_proc_CpuTime"
+      },
+      {
+        "name": "__ProcMemory",
+        "returns": "int",
+        "arguments": 1,
+        "c": "fire_proc_Memory"
       }
     ],
     "reset": "fire_proc_reset",

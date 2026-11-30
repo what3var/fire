@@ -778,7 +778,8 @@ namespace Spark.Services {
     }
 
     /// <summary>How busy a process is and how much memory it holds, sampled now and then (the runtime panel of spark): CPU in percent of one core
-    /// since the sample before, the resident memory in bytes. Read from /proc on Linux; elsewhere `Available` is false (no numbers yet).</summary>
+    /// since the sample before, the resident memory in bytes. Read from /proc on Linux; on Windows and macOS from `Process.CpuTimeOf`/`MemoryOf`
+    /// (GetProcessTimes/GetProcessMemoryInfo, proc_pidinfo); where neither tells, `Available` is false (no numbers).</summary>
     class ProcessStats {
         /// The last values: CPU (percent of one core, 0 at the first sample), memory (bytes), and whether there are numbers at all.
         float Cpu = 0.0
@@ -812,6 +813,7 @@ namespace Spark.Services {
         /// One sample of `pid` (undefined: nothing runs - nothing is added). true when it gave numbers.
         bool Sample(int pid) {
             if (pid == undefined) { return false }
+            if (Environment.Platform == "windows" || Environment.Platform == "macos") { return this.SampleNative(pid) }
             var stat = "/proc/" + pid + "/stat"
             var status = "/proc/" + pid + "/status"
             if (!IO.File.Exists(stat)) {
@@ -833,6 +835,45 @@ namespace Spark.Services {
                 this.Available = false
                 return false
             }
+            var now = Clock.Ticks()
+            float cpu = 0.0
+            if (this.lastPid == pid && now > this.lastAt) {
+                cpu = 100.0 * (ticks - this.lastTicks) / this.TicksPerSecond / ((now - this.lastAt) / 1000.0)
+                if (cpu < 0.0) { cpu = 0.0 }
+            }
+            this.lastPid = pid
+            this.lastTicks = ticks
+            this.lastAt = now
+            this.Cpu = cpu
+            this.Memory = memory
+            this.Available = true
+            this.CpuHistory.Add(cpu)
+            this.MemoryHistory.Add(memory)
+            while (this.CpuHistory.Count > this.Keep) { this.CpuHistory.RemoveAt(0) }
+            while (this.MemoryHistory.Count > this.Keep) { this.MemoryHistory.RemoveAt(0) }
+            return true
+        }
+
+        // Windows and macOS: the natives of `process` (the CPU time in ms; compiled and checked on Linux, where the same natives read /proc - the Linux
+        // path above stays the one spark uses there).
+        private bool SampleNative(int pid) {
+            var ms = Process.CpuTimeOf(pid)
+            var memory = Process.MemoryOf(pid)
+            if (ms < 0 || memory < 0) {
+                this.Available = false
+                return false
+            }
+            return this.Add(pid, ms * this.TicksPerSecond / 1000, memory)
+        }
+
+        /// One sample of the native way (tests: on any platform) - what Sample does on Windows and macOS.
+        bool SampleWithNatives(int pid) {
+            if (pid == undefined) { return false }
+            return this.SampleNative(pid)
+        }
+
+        // a sample with the CPU ticks (TicksPerSecond) and the memory so far
+        private bool Add(int pid, int ticks, int memory) {
             var now = Clock.Ticks()
             float cpu = 0.0
             if (this.lastPid == pid && now > this.lastAt) {
