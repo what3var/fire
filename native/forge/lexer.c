@@ -61,10 +61,13 @@ static const char* lxText(FcLexer* l, int start, int end) { return fc8FromU16(l-
 _Noreturn static void lxError(FcLexer* l, const char* message, int line, int col) { fcThrow(l->ctx, FC_ERR_LEX, line, col, NULL, message); }
 
 static void lxAdd(FcCtx* c, FcTokens* ts, FcToken t) {
+    /* (the tokens grow in memory of their own - fcTokenize copies them into the arena once, at their size: the arrays a doubling left behind in the
+     * arena were twice the tokens) */
+    (void)c;
     if (ts->count == ts->cap) {
         int cap = ts->cap ? ts->cap * 2 : 256;
-        FcToken* items = (FcToken*)fcAlloc(c, sizeof(FcToken) * (size_t)cap);
-        if (ts->count) memcpy(items, ts->items, sizeof(FcToken) * (size_t)ts->count);
+        FcToken* items = (FcToken*)realloc(ts->items, sizeof(FcToken) * (size_t)cap);
+        if (!items) { fbOutOfMemory(); return; }
         ts->items = items;
         ts->cap = cap;
     }
@@ -501,10 +504,10 @@ static FcToken lxReadOperatorOrPunctuation(FcLexer* l, int line, int col, bool n
 #undef TOK
 }
 
-FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length) {
+static void lxTokenizeInto(FcCtx* c, const uint16_t* source, int length, FcTokens* out) {
     FcLexer lx;
     FcLexer* l = &lx;
-    FcTokens tokens = {0};
+#define tokens (*out)
     bool pendingNewline = true;
     memset(&lx, 0, sizeof lx);
     lx.ctx = c; lx.src = source; lx.n = length; lx.line = 1; lx.col = 1;
@@ -534,7 +537,20 @@ FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length) {
         pendingNewline = false;
         lxNoteInlineC(l, &tokens);
     }
-    return tokens;
+#undef tokens
+}
+FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length) {
+    FcTokens staged = {0};
+    FcTokens* volatile at = &staged;
+    FcTokens r;
+    FC_TRY(c) { lxTokenizeInto(c, source, length, at); }
+    FC_CATCH(c) { free(at->items); fcRethrow(c); }
+    FC_END_TRY;
+    r.count = r.cap = at->count;
+    r.items = (FcToken*)fcAlloc(c, sizeof(FcToken) * (size_t)(r.count ? r.count : 1));
+    if (r.count) memcpy(r.items, at->items, sizeof(FcToken) * (size_t)r.count);
+    free(at->items);
+    return r;
 }
 
 FcTokens fcTokenizeFc8(FcCtx* c, const char* source) {

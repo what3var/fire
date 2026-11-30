@@ -559,7 +559,7 @@ static const char* Run(FgGen* g) {
     }
     if (DebugBuild) fcBufStr(&sb, DebugProgramTables(g));
     fcBufStr(&sb, SharedLibraryChecks(g));
-    fcBufStr(&sb, HostTable(g, fcStrN(g->c, sb.p, sb.len)));
+    fcBufStr(&sb, HostTable(g, g->dllModules ? fcStrN(g->c, sb.p, sb.len) : ""));   /* (it reads the text only with DLL modules: no copy of the whole C otherwise) */
     fcBufStr(&sb, PluginHostCode(g));
     fcBufStr(&sb, "static void fire_init(void) {\n");
     fcBufStr(&sb, SharedLibraryCheckCalls(g));   /* (linkage "shared": the libraries first) */
