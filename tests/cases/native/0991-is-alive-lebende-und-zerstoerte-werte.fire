@@ -1,0 +1,52 @@
+// `x is alive` (SPEC 6): false for undefined and a destroyed object, array or buffer, true for everything else - never throws
+class Dog {
+    string name
+    construct(string n) { this.name = n }
+}
+class Box { any item }
+var d = new Dog("rex")
+print(d is alive)
+var alias = d
+delete d
+print(d is alive)
+print(alias is alive)
+any u = undefined
+print(u is alive)
+print(undefined is alive)
+print(0 is alive)
+print(-1.5 is alive)
+print(3m is alive)
+print("" is alive)
+print(false is alive)
+print('c' is alive)
+var arr = new int[3]
+print(arr is alive)
+delete arr
+print(arr is alive)
+var buf = new byte[4]
+print(buf is alive)
+delete buf
+print(buf is alive)
+var f = () => 1
+print(f is alive)
+// in a lambda, in a condition with && (the right side is not evaluated for a dead one)
+var g = new Dog("bo")
+var check = (any x) => x is alive
+print(check(g))
+delete g
+print(check(g))
+if (g is alive && g.name == "bo") { print("wrong") } else { print("guarded") }
+if (!(g is alive)) { print("not alive") }
+bool b = alias is alive || false
+print(b)
+// a field that held an object that died
+var box = new Box()
+box.item = new Dog("inner")
+any inner = box.item
+print(box.item is alive)
+delete inner
+print(box.item is alive)
+// a variable called alive is a name
+int alive = 2
+print(alive is alive)
+//# name: is alive: lebende Objekte, Arrays, Puffer und Werte true, zerstoerte und undefined false

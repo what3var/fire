@@ -167,9 +167,10 @@ _Noreturn static void ParseError(FcParser* p, const char* message, int line, int
 /* A contextual word (`is`, `of`, `from`, `under`, `where`, ...): an identifier with that text, read as a word only where it means something. */
 static bool CheckWord(FcParser* p, const char* word, int offset) { FcToken* t = PeekAt(p, offset); return t->type == TT_Identifier && streq(t->lexeme, word); }
 static bool MatchWord(FcParser* p, const char* word) { if (!CheckWord(p, word, 0)) return false; Advance(p); return true; }
-/* `is in`, `is of`, `is from`, `is under` at `offset`: the operator, not a variable `is` */
+/* `is in`, `is of`, `is from`, `is under`, `is alive` at `offset`: the operator, not a variable `is` */
 static bool IsOperatorAt(FcParser* p, int offset) {
-    return CheckWord(p, "is", offset) && (PeekAt(p, offset + 1)->type == TT_In || CheckWord(p, "of", offset + 1) || CheckWord(p, "from", offset + 1) || CheckWord(p, "under", offset + 1));
+    return CheckWord(p, "is", offset) && (PeekAt(p, offset + 1)->type == TT_In || CheckWord(p, "of", offset + 1) || CheckWord(p, "from", offset + 1) || CheckWord(p, "under", offset + 1)
+        || CheckWord(p, "alive", offset + 1));
 }
 
 static FcToken* Expect(FcParser* p, FcTokenType type, const char* message) {
@@ -3687,7 +3688,10 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
             } else if (MatchWord(p, "under")) {
                 FcExpr* owner = ParseShift(p);
                 left = (FcExpr*)FC_NEW(C_, FcIsFromExpr, .h = {EK_IsFromExpr, line}, .operand = left, .ownerExpr = owner, .transitive = true);
-            } else Error(p, "Expected 'in', 'of', 'from' or 'under' after 'is'", Peek(p));
+            } else if (MatchWord(p, "alive")) {
+                /* (`x is alive`, SPEC 6: an IsFromExpr with the place "alive" - no owner, the walkers see the operand; bytecode IsFrom 4) */
+                left = (FcExpr*)FC_NEW(C_, FcIsFromExpr, .h = {EK_IsFromExpr, line}, .operand = left, .ownerExpr = mkUndefined(p, line), .place = "alive");
+            } else Error(p, "Expected 'in', 'of', 'from', 'under' or 'alive' after 'is'", Peek(p));
         } else break;
     }
     return left;

@@ -1,0 +1,70 @@
+// a container that holds elements that died after they went in: `is alive` sweeps them out; Sort with a dead element throws and keeps the order;
+// a dead IEquatable key is matched by its reference, not by Equals
+class Dog {
+    string name
+    construct(string n) { this.name = n }
+    bool operator<(Dog other) { return this.name < other.name }
+}
+class Key : IEquatable {
+    int k
+    construct(int k) { this.k = k }
+    bool Equals(any other) { return other is of Key && other.k == this.k }
+    int GetHashCode() { return this.k }
+}
+var dogs = new List<Dog>()
+var c = new Dog("c")
+var a = new Dog("a")
+var b = new Dog("b")
+dogs.Add(c)
+dogs.Add(a)
+dogs.Add(b)
+delete a
+int alive = 0
+foreach (x in dogs) { if (x is alive) { alive++ } }
+print(alive)
+try { dogs.Sort() } catch (DestroyedException e) { print("sort: " + e.message) }
+try { dogs.Sort((p, q) => p.name < q.name ? -1 : 1) } catch (DestroyedException e) { print("sort by: " + e.message) }
+print(dogs.Count)
+print(dogs[0].name)
+print(dogs[1] is alive)
+print(dogs[2].name)
+for (int i = dogs.Count - 1; i >= 0; i--) { if (!(dogs[i] is alive)) { dogs.RemoveAt(i) } }
+dogs.Sort()
+foreach (x in dogs) { print(x.name) }
+// HashSet: a typed parameter takes no dead object (Contains of a HashSet<Dog>), a HashSet<any> finds it by its reference; the living ones by is alive
+var set = new HashSet<Dog>()
+var s1 = new Dog("s1")
+var s2 = new Dog("s2")
+set.Add(s1)
+set.Add(s2)
+delete s1
+try { print(set.Contains(s1)) } catch (DestroyedException e) { print("contains: " + e.message) }
+var living = new HashSet<Dog>()
+foreach (x in set) { if (x is alive) { living.Add(x) } }
+print(living.Count)
+var anys = new HashSet<any>()
+var s3 = new Dog("s3")
+anys.Add(s3)
+anys.Add(s2)
+delete s3
+print(anys.Contains(s3))
+print(anys.Remove(s3))
+print(anys.Count)
+// a dead IEquatable key: matched by its reference, not by Equals
+var names = new Dictionary<any, string>()
+var k1 = new Key(1)
+names[k1] = "one"
+names[new Key(2)] = "two"
+print(names[new Key(1)])
+delete k1
+print(names.ContainsKey(new Key(1)))
+print(names.ContainsKey(k1))
+names[new Key(1)] = "one again"
+print(names.Count)
+int deadKeys = 0
+foreach (p in names) { if (!(p.Key is alive)) { deadKeys++ } }
+print(deadKeys)
+print(names.Remove(k1))
+print(names[new Key(1)])
+print(names.Count)
+//# name: is alive in Containern: List, HashSet, Dictionary fegen, Sort mit totem Element wirft und behaelt die Reihenfolge, toter IEquatable-Schluessel per Referenz

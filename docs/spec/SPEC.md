@@ -297,13 +297,20 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   (also of a property setter), a field (`obj.f = x`), a return value, an element of a typed array (`Dog ds[]`, also an array typed by a type argument, `new T[n]` of a `List<Dog>`) and a parameter
   or variable of a type parameter whose type argument is a class, an interface or a record (`List<Dog>.Add(x)`). Also where the static type proves the class (`Dog d = otherDog`: a check of the generation
   only). `undefined` stays allowed where the declaration allows it; `var`, `any`, an untyped declaration and a type parameter whose type argument is not known (or `any`) take the reference as it is - only its
-  use throws. A **field or a return value of a type parameter** (`T value`, `T Get()`) passes a dead object on: that is what a generic container keeps and hands out. `== undefined` of a dead object is `false`
-  (the reference is still there; `==` compares references), `is of class` is `true`.
+  use throws. A **field or a return value of a type parameter** (`T value`, `T Get()`, also when the type argument is a class) passes a dead object on: that is what a generic container keeps and hands
+  out - **holding** a dead object is allowed (a field, an element, a return value of `T` take and give the reference as it is), **using** it is not (a field, a method, a property, `is of` a class,
+  `!`, `throw`, printing it: the `DestroyedException`). A **parameter or a variable of `T`** whose type argument is a class, an interface or a record checks like a declaration of that class and throws
+  (`List<Dog>.Add(dead)`, `T x = dead` in a `Box<Dog>`). `== undefined` of a dead object is `false` (the reference is still there; `==` compares references), `is of class` is `true`; the test that
+  does not throw is `x is alive` (6).
 - **Dead objects in the containers of the prelude.** An element of a `List`, a key or value of a `Dictionary`, an element of a `HashSet` that dies after it went in stays in. Lookups pass over it without
   throwing: a dead key or value equals only itself (`Equals` of an `IEquatable` is not called for it, nor with it as the argument) and a dead object looked up is found by its reference
-  (`set.Remove(dead)`; its `GetHashCode` is not known any more, so the table is searched). Enumerating (`foreach`, `Keys`, `Values`, the `KeyValuePair`s), `list[i]`, `dict[key]`, `RemoveAt`, `Insert`
+  (`set.Remove(dead)` of a `HashSet<any>`; its `GetHashCode` is not known any more, so the table is searched) - where the parameter takes it: a parameter of a class type argument checks it
+  (`HashSet<Dog>.Remove(dead)`, `Dictionary<Dog, V>.ContainsKey(dead)` are the `DestroyedException`); such a container is cleaned by keeping the living ones (`is alive`, 6). So a dead `IEquatable` key is **matched by its reference, not by `Equals`**: `dict[otherEqualKey]` does not
+  find the entry of a dead key that was equal to it, and an equal key that is added is a new entry beside it. Enumerating (`foreach`, `Keys`, `Values`, the `KeyValuePair`s), `list[i]`, `dict[key]`, `RemoveAt`, `Insert`
   and growing the table move and give it **as it is** (the moves go through `__array_copy`, which does not check); using it then throws, and so does storing it into a typed declaration
-  (`Dog d = list[0]`, `foreach (p in dict) { Dog k = p.Key }`). In `#performance` nothing is checked (2.5). While the destruction is still running (the destructors of one scope), the objects of that scope can still be used, also those that were destroyed before - the destructor of a
+  (`Dog d = list[0]`, `foreach (p in dict) { Dog k = p.Key }`). **Sorting** a `List` that holds a dead element throws the `DestroyedException` when a comparison gets it: `Sort()` compares
+  with `<` (the `operator<` of the class uses it), `Sort(compare)` passes it to the comparison, whose parameters are of the type argument. The list keeps the order it had (the sort works
+  in arrays of its own and puts the result back only at the end). To drop the dead ones first: a loop with `is alive` (`for (int i = list.Count - 1; i >= 0; i--) { if (!(list[i] is alive)) { list.RemoveAt(i) } }`). In `#performance` nothing is checked (2.5). While the destruction is still running (the destructors of one scope), the objects of that scope can still be used, also those that were destroyed before - the destructor of a
   writer can flush a stream that was destroyed before it. The same holds for the arrays and buffers destroyed in it (those of the scope and those of its objects, e.g. the elements of a `List`):
   they die when the destruction is over, so a destructor at the end of the program can still read a static `List`. What reaches the scope while it is destroyed (an exception a destructor throws and
   catches - it belongs to the global scope -, an object a destructor stores in a global variable at the end of the program) is released with it, without its destructor. A reference does not keep anything alive: what a function wants to hand out has to be returned, taken (`Take...`) or stored in an owner that lives on.
@@ -1309,7 +1316,7 @@ schematic marks its ports so ([Circuits](../circuits/README.md)).
 The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusive, descending when `b < a`; the unit of `a` stays on every element. In
 `[Parameters]` a range runs a test once per element.
 
-## 6. Test operators: `is in`, `is of`, `is from`
+## 6. Test operators: `is in`, `is of`, `is from`, `is alive`
 
 - **`value is in unit`** → `bool`. Checks whether `value` (int/float/undefined) carries a unit that is dimensionally compatible with `unit` (see 3.4), regardless of prefix/scaling factor. Example: `5mm is in m` → `true`, `5mm is in kg` → `false`.
 - **`value is of Type`** → `bool`. Checks type membership **recursively**: for base types a simple kind comparison; for `class` instances the inheritance chain is searched upwards (the instance itself or one of its parent classes matches `Type`). Example: `a is of float`. An **interface** is also allowed as a type (`value is of IEnumerable`): true if the class (or a base class) names it in `class X : IFoo`; **arrays and buffers** satisfy `IEnumerable`.
@@ -1318,6 +1325,11 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
   `undefined is of Dog` stays `false`. `x is from`/`is under` of a destroyed object is `false` (it belongs to nothing).
 - **`object is from ownerExpression`** → `bool`. Checks whether the current owner of `object` is exactly `ownerExpression` (direct owner comparison). Example: `obj is from objList`.
 - **`object is under ownerExpression`** → `bool`. Like `is from`, but **transitive**: checks whether `ownerExpression` is anywhere in the ownership chain above `object` (direct owner, its owner, and so on, arbitrarily deep).
+- **`value is alive`** → `bool`, never throws: `false` for `undefined` and for a **dead** object, array or buffer (destroyed - 2.3, 2.5 - or handed over to a thread), `true` for every other value
+  (a living object, array or buffer, a number, a text, a `bool`, a `char`, an enum value, a lambda). It is the test before a use that would throw: `if (x is alive && x.n > 0)`, `var d = list[i]; if (d is
+  alive) { ... }`. It looks at the value only (no class, no type argument): the same in the VM and natively, a load and a compare of the generation natively. While the destruction of a scope runs,
+  its objects are still alive (2.3). In `#performance` nothing is checked: natively the generation is not kept, so there only `undefined` is `false` (the VM still answers). There is no `is not alive`
+  (as there is no `is not of`): `!(x is alive)` - `!` binds tighter than `is`. `alive` is a word only after `is` (a name everywhere else). Bytecode: `IsFrom 4` (BYTECODE.md).
 
 ## 7. Exceptions
 

@@ -169,9 +169,9 @@ namespace fire.Editor
                 "unit" => At(i + 2).Type == TokenType.Colon && (i == 0 || t.NewlineBefore || tokens[i - 1].Lexeme is "prefixed" or "unprefixed" or ";" or "}"),
                 "coerce" => (t.NewlineBefore || i > 0 && tokens[i - 1].Type == TokenType.LBrace) && At(i + 1).Type != TokenType.Assign,
                 "to" => i > 0 && tokens[i - 1].Lexeme == "coerce",
-                // `x is of T`, `x is in "m"`, `x is from o`, `x is under o`, `where T is of A`, `coerce from m` - contextual words (names elsewhere), like the parser
-                "is" => At(i + 1).Type == TokenType.In || At(i + 1).Type == TokenType.Identifier && At(i + 1).Lexeme is "of" or "from" or "under",
-                "of" or "under" => i > 0 && tokens[i - 1].Type == TokenType.Identifier && tokens[i - 1].Lexeme == "is",
+                // `x is of T`, `x is in "m"`, `x is from o`, `x is under o`, `x is alive`, `where T is of A`, `coerce from m` - contextual words (names elsewhere), like the parser
+                "is" => At(i + 1).Type == TokenType.In || At(i + 1).Type == TokenType.Identifier && At(i + 1).Lexeme is "of" or "from" or "under" or "alive",
+                "of" or "under" or "alive" => i > 0 && tokens[i - 1].Type == TokenType.Identifier && tokens[i - 1].Lexeme == "is",
                 "from" => i > 0 && tokens[i - 1].Type == TokenType.Identifier && tokens[i - 1].Lexeme is "is" or "coerce",
                 "where" => i > 0 && tokens[i - 1].Type is TokenType.Gt or TokenType.RParen && At(i + 1).Type == TokenType.Identifier,
                 "inline" => At(i + 1).Lexeme == "c" && At(i + 1).Type == TokenType.Identifier && At(i + 1).Line == t.Line && At(i + 2).Type != TokenType.Assign,

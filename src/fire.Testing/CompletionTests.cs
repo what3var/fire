@@ -164,7 +164,7 @@ static class CompletionTests
         Check("kontextuelle Woerter: nicht nach einem Schluesselwort", "var a = 1\nreturn i|", "", "is");
         Check("kontextuelle Woerter: eine Variable 'where' ist ein Name", "string where = \"x\"\nprint(wh|", "where,while");
         Check("is nach einem Operanden", "var a = 1\nvar b = a i|", "is,in");
-        Check("of, from, under nach is", "var a = 1\nvar b = a is |", "of,from,under", "is,where");
+        Check("of, from, under, alive nach is", "var a = 1\nvar b = a is |", "of,from,under,alive", "is,where");
         Check("from nach coerce, nicht of", "unit Foot: ft\ncoerce |", "from", "of,under");
         Check("where nach dem Kopf einer generischen Klasse", "class A { }\nclass Box<T> wh|", "where");
         {

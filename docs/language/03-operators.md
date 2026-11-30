@@ -15,7 +15,7 @@ From the loosest to the tightest binding:
 | `#` | bitwise exclusive or (int only) |
 | `&` | bitwise and (int only) |
 | `==` `!=` `##` | equality (`##` is the same as `!=`) |
-| `<` `<=` `>` `>=` `is of` `is in` `is from` `is under` | comparison and tests (see below), left to right |
+| `<` `<=` `>` `>=` `is of` `is in` `is from` `is under` `is alive` | comparison and tests (see below), left to right |
 | `a..b` | range: the whole numbers from `a` to `b` (see below) |
 | `<<` `>>` `>>>` | bit shift (int and word only; `>>>` is the logical shift right) |
 | `+` `-` | addition, subtraction, joining texts |
@@ -151,7 +151,7 @@ if (i < list.length && list[i] > 0) { print("never reached: the index check stop
 print(!(1 > 2))
 ```
 
-## Tests: `is of`, `is in`, `is from`, `is under`
+## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`
 
 | Test | True when |
 |---|---|
@@ -160,6 +160,7 @@ print(!(1 > 2))
 | `object is from owner` | the object's owner is exactly `owner` (see [Ownership](13-ownership.md)) |
 | `object is under owner` | `owner` is anywhere in the chain of owners above the object |
 | `x is from local`, `x is from global` | `x` belongs to a scope of the running call / to the global scope (see [Ownership](13-ownership.md#testing-the-owner)) |
+| `x is alive` | `x` is not `undefined` and not a destroyed object, array or buffer - never throws (see [Ownership](13-ownership.md#is-alive)) |
 
 ```fire
 print(5mm is in m)          // True

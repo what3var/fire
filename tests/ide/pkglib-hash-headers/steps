@@ -1,0 +1,16 @@
+title: Der Hash der C-Quellen einer Package-Bibliothek (.hash neben einer vorgebauten, Locate/prebuild-standard) deckt die Header, die der Build einliest: eine Aenderung eines Headers, den nur ein anderer Header einschliesst (windows: fire_display_select.h -> fire_display_desktop.h -> fire_display_headless.h), auch eines Headers eines anderen Packages der Bibliothek (libfire_gfx: graphics und windows), aendert ihn - die vorgebaute Bibliothek wird neu gebaut
+env FIRE_PACKAGES=$OUT/store
+sh printf 'print(1)\n' > $OUT/a.fire
+# (installs the standard packages into the store of the case)
+cd $OUT
+forge run a.fire
+contains "1"
+sh $FORGE pkglibplan graphics+windows | grep '^hash ' > $OUT/gfx1 && $FORGE pkglibplan windows | grep '^hash ' > $OUT/win1 && test -s $OUT/gfx1 && test -s $OUT/win1
+# the same sources: the same hash
+sh $FORGE pkglibplan graphics+windows | grep '^hash ' | cmp -s - $OUT/gfx1
+# a header that only fire_display_desktop.h includes
+sh printf '\n/* changed */\n' >> $OUT/store/fire-windows/windows/fire_display_headless.h
+sh $FORGE pkglibplan graphics+windows | grep '^hash ' > $OUT/gfx2 && $FORGE pkglibplan windows | grep '^hash ' > $OUT/win2 && ! cmp -s $OUT/gfx1 $OUT/gfx2 && ! cmp -s $OUT/win1 $OUT/win2
+# a declared header of graphics ("headers": pointed at the store, not put in), which fire_gfx_gpu.h includes
+sh printf '\n/* changed */\n' >> $OUT/store/fire-graphics/graphics/fire_gfx_vk.h
+sh $FORGE pkglibplan graphics+windows | grep '^hash ' > $OUT/gfx3 && ! cmp -s $OUT/gfx2 $OUT/gfx3

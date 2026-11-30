@@ -110,7 +110,7 @@ configuration of the native build, a toolchain that is missing).
 | `E3031` | 'ref' parameters are only possible in methods and constructors |
 | `E3032` | A 'ref' parameter cannot have a default value |
 | `E3033` | Invalid assignment target |
-| `E3034` | Expected 'in', 'of', 'from' or 'under' after 'is' |
+| `E3034` | Expected 'in', 'of', 'from', 'under' or 'alive' after 'is' |
 | `E3035` | 'try sync globals' does not exist |
 | `E3036` | Expected 'sync', 'process' or a function call after 'try' |
 | `E3037` | '.' at the start of an expression is only valid inside a 'with' block |

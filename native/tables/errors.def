@@ -79,7 +79,7 @@ FIRE_ERROR(E3030, PARSER, "Expected an overloadable operator after 'operator' ('
 FIRE_ERROR(E3031, PARSER, "'ref' parameters are only possible in methods and constructors")
 FIRE_ERROR(E3032, PARSER, "A 'ref' parameter cannot have a default value")
 FIRE_ERROR(E3033, PARSER, "Invalid assignment target")
-FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from' or 'under' after 'is'")
+FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under' or 'alive' after 'is'")
 FIRE_ERROR(E3035, PARSER, "'try sync globals' does not exist")
 FIRE_ERROR(E3036, PARSER, "Expected 'sync', 'process' or a function call after 'try'")
 FIRE_ERROR(E3037, PARSER, "'.' at the start of an expression is only valid inside a 'with' block")

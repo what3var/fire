@@ -1038,14 +1038,17 @@ class List<T> : IEnumerable<T> {
     // sorts the elements by `compare(a, b)`: below 0 - a comes first, 0 - equal (they keep their order), above 0 - b comes first
     undefined Sort(int lambda<T, T> compare) { this.SortBy(compare) }
 
-    // (a merge sort from below: runs of 1, 2, 4, ... merged between the items and a second array, which goes away at the end; the elements
-    // stay the list's - only their places change)
+    // (a merge sort from below: runs of 1, 2, 4, ... merged between two arrays of its own, which go away at the end; the elements stay the
+    // list's - only their places change. The items are written only at the end: a comparison that throws - a destroyed element, SPEC 2.3 -
+    // leaves the list as it was)
     private undefined SortBy(any compare) {
         int n = this.count
         if (n < 2) { return }
-        any src = this.items
+        any src = new T[n]
         any dst = new T[n]
+        any first = src
         any spare = dst
+        __array_copy(this.items, src, n)
         int width = 1
         while (width < n) {
             int lo = 0
@@ -1070,10 +1073,8 @@ class List<T> : IEnumerable<T> {
             dst = swap
             width = width * 2
         }
-        // (the sorted run ended in the second array: back into the items)
-        if (src != this.items) {
-            __array_copy(src, this.items, n)
-        }
+        __array_copy(src, this.items, n)
+        delete first
         delete spare
     }
 }
@@ -1110,19 +1111,19 @@ class __HashTable<K, V> {
     }
 
     // (30 bits: the hash fits the int array `hashes` also where an int has 32 bits; the buckets take its low bits)
-    // (a destroyed object - `__EnvCall(12, x)`: false - has no class any more: `is of IEquatable` would be the DestroyedException, SPEC 2.3; it is
+    // (a destroyed object - not `is alive` - has no class any more: `is of IEquatable` would be the DestroyedException, SPEC 2.3; it is
     // compared by its reference, so a lookup, a Remove or ContainsValue past it does not throw. Its hash is -1: Find looks for the reference in every
     // entry - the hash it went in with (GetHashCode while it lived) is not known any more)
     defined int HashOf(any key) {
         if (key is of class) {
-            if (!__EnvCall(12, key)) { return -1 }
+            if (!(key is alive)) { return -1 }
             if (key is of IEquatable) { return key.GetHashCode() & 1073741823 }
         }
         return __MathCall(15, key) & 1073741823
     }
 
     bool SameKey(any a, any b) {
-        if (a is of class && __EnvCall(12, a) && (!(b is of class) || __EnvCall(12, b)) && a is of IEquatable) { return a.Equals(b) }
+        if (a is of class && a is alive && (!(b is of class) || b is alive) && a is of IEquatable) { return a.Equals(b) }
         return a == b
     }
 
