@@ -582,6 +582,9 @@ namespace Spark.Services {
         string Status = "running"
         string Message = ""
         string Output = ""
+        /// Where the test is: its file (a full path; "" when forge does not say) and the line of its method (0: not known).
+        string File = ""
+        int Line = 0
         construct() { }
         bool Passed { get { return this.Status == "passed" } }
     }
@@ -712,6 +715,8 @@ namespace Spark.Services {
                 }
                 c.Name = J.Str(o, "name", "")
                 c.Description = J.Str(o, "description", "")
+                c.File = J.Str(o, "file", c.File)
+                c.Line = J.Int(o, "line", c.Line)
                 if (type == "start") {
                     c.Status = "running"
                     if (this.OnStart != undefined) { this.OnStart(c) }

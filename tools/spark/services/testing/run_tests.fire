@@ -163,6 +163,10 @@ class RunTests {
         Testing.Assert.AreEqual("T.fails", b.Name)
         Testing.Assert.IsTrue(b.Message.StartsWith("expected 1, got 2"), b.Message)
         Testing.Assert.AreEqual("out of b\n", b.Output)
+        // where the tests are (the line of the method)
+        Testing.Assert.AreEqual(IO.Path.GetFullPath(file), b.File)
+        Testing.Assert.AreEqual(6, b.Line)
+        Testing.Assert.AreEqual(4, r.Find("T", "A").Line)
         // only one of them
         t.Filter = "T.A"
         Testing.Assert.IsTrue(t.Start(file))

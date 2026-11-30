@@ -419,6 +419,8 @@
     "stop": "Die Tests anhalten",
     "expand": "Alle Klassen aufklappen",
     "collapse": "Alle Klassen zuklappen",
+    "goTo": "Zum Test gehen",
+    "noPlace": "Für diesen Eintrag ist keine Stelle bekannt - erst die Tests ausführen.",
     "nothingSelected": "Im Test-Explorer eine Klasse oder einen Test wählen.",
     "node": "{name}: {status}",
     "classNode": "{name} ({passed} von {all} bestanden)",

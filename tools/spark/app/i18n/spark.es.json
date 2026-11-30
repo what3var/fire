@@ -378,6 +378,8 @@
     "stop": "Detener las pruebas",
     "expand": "Expandir todas las clases",
     "collapse": "Contraer todas las clases",
+    "goTo": "Ir a la prueba",
+    "noPlace": "No se conoce ninguna posición para esta entrada: ejecute primero las pruebas.",
     "nothingSelected": "Elija una clase o una prueba en el explorador de pruebas.",
     "node": "{name}: {status}",
     "classNode": "{name} ({passed} de {all} superadas)",

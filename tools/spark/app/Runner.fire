@@ -12,6 +12,9 @@ namespace SparkApp {
         string Message = ""
         string Class = ""
         string Method = ""
+        // where the test is (forge test --report json: its file and the line of its method; "" / 0: not known)
+        string File = ""
+        defined int Line = 0
         construct(string status, string name, string message, string cls = "", string method = "") {
             this.Status = status
             this.Name = name
@@ -462,6 +465,7 @@ namespace SparkApp {
             all.IconColor = 0x3FB950
             bar.AddCommand("tests.runSelected", I18n.Text("spark", "tests.runSelected"), "StepInto", I18n.Text("spark", "tests.runSelected"), func () on this => { this.RunSelectedTest() })
             bar.AddCommand("tests.stop", I18n.Text("spark", "tool.stop"), "Stop", I18n.Text("spark", "tests.stop"), func () on this => { this.StopTests() }).IconColor = 0xC84B31
+            bar.AddCommand("tests.goTo", I18n.Text("spark", "tests.goTo"), "Forward", I18n.Text("spark", "tests.goTo"), func () on this => { this.GoToSelectedTest() })
             bar.AddSeparator()
             bar.AddCommand("tests.expand", I18n.Text("spark", "tests.expand"), "Down", I18n.Text("spark", "tests.expand"), func () on this => { this.ExpandTests(true) })
             bar.AddCommand("tests.collapse", I18n.Text("spark", "tests.collapse"), "Up", I18n.Text("spark", "tests.collapse"), func () on this => { this.ExpandTests(false) })
@@ -488,6 +492,30 @@ namespace SparkApp {
                 return
             }
             this.RunTests(filter)
+        }
+
+        // Go to test (a double click, the strip): the file of the selected test opens at the line of its method; a class: at its first test.
+        bool GoToSelectedTest() {
+            var n = this.bench.testTree.selected
+            TestRow row = undefined
+            if (n != undefined) {
+                string v = n.value
+                foreach (r in this.testRows) {
+                    if (r.File == "" || r.Line <= 0) { continue }
+                    if (v == "test:" + r.Class + "." + r.Method || (v == "class:" + r.Class && (row == undefined || r.Line < row.Line))) {
+                        if (v.StartsWith("test:")) {
+                            row = r
+                            break
+                        }
+                        row = r
+                    }
+                }
+            }
+            if (row == undefined) {
+                this.bench.Status(I18n.Text("spark", "tests.noPlace"))
+                return false
+            }
+            return this.bench.OpenPath(row.File, row.Line, 1)
         }
 
         undefined ExpandTests(bool open) {
@@ -590,7 +618,10 @@ namespace SparkApp {
 
         undefined TestResult(Spark.Services.TestCase c) {
             var name = c.Name != "" ? c.Name : c.Class + "." + c.Method
-            this.testRows.Add(new TestRow(c.Status, name, c.Message, c.Class, c.Method))
+            var row = new TestRow(c.Status, name, c.Message, c.Class, c.Method)
+            row.File = c.File
+            row.Line = c.Line
+            this.testRows.Add(take row)
             this.testsDone = this.testsDone + 1
             this.Progress(this.testsDone, UI.M.Max(this.testsStarted, this.testsDone))
             this.FillTestTree()

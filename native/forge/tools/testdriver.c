@@ -91,10 +91,12 @@ typedef const char* (*TdFileOf)(FcCtx* c, void* state, int source);
 
 static const char* tdCall(FcCtx* c, const FcClassDecl* cls, const FcMethodDecl* m, const char* args) { return fcFmt(c, "%s.%s(%s)", m->isStatic ? cls->name : "o", m->name, args); }
 
+/* (the line `S` names the test, then where it is - its file as fileOf gives it, its line: additive fields after the description, ROADMAP_IDE F1) */
 static void tdEmitCase(FcCtx* c, FcBuf* sb, const char* indent, const FcClassDecl* cls, const FcMethodDecl* test, const char* nameExpr, const char* description,
-                       FcList* prepare, const char* call, FcList* clean) {
+                       FcList* prepare, const char* call, FcList* clean, const char* file) {
     int i;
-    fcBufFmt(sb, "%s__Tests.Say(\"S|%s|%s|\" + (%s).Replace(\"|\", \"/\") + \"|%s\")\n", indent, tdEscape(c, cls->name), tdEscape(c, test->name), nameExpr, tdEscape(c, description));
+    fcBufFmt(sb, "%s__Tests.Say(\"S|%s|%s|\" + (%s).Replace(\"|\", \"/\") + \"|%s|%s|%d\")\n", indent, tdEscape(c, cls->name), tdEscape(c, test->name), nameExpr,
+             tdEscape(c, fgReplace(c, description, "|", "/")), tdEscape(c, fgReplace(c, file, "|", "/")), test->h.line);
     fcBufFmt(sb, "%stry {\n", indent);
     for (i = 0; i < prepare->count; i++) fcBufFmt(sb, "%s    %s\n", indent, tdCall(c, cls, (const FcMethodDecl*)prepare->items[i], ""));
     fcBufFmt(sb, "%s    %s\n", indent, call);
@@ -201,7 +203,7 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
                     continue;
                 }
                 (*testCount)++;
-                tdEmitCase(c, &sb, "        ", cls, test, tdQuote(c, title), description, prepare, tdCall(c, cls, test, ""), clean);
+                tdEmitCase(c, &sb, "        ", cls, test, tdQuote(c, title), description, prepare, tdCall(c, cls, test, ""), clean, file);
                 continue;
             }
             for (q = 0; q < sets->count; q++) {
@@ -233,7 +235,7 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
                     }
                 }
                 name = fcFmt(c, "%s + %s + \")\"", tdQuote(c, fcFmt(c, "%s(", title)), shown.p);
-                tdEmitCase(c, &sb, indent.p, cls, test, name, description, prepare, tdCall(c, cls, test, values.p), clean);
+                tdEmitCase(c, &sb, indent.p, cls, test, name, description, prepare, tdCall(c, cls, test, values.p), clean, file);
                 for (j = 0; j < depth; j++) { indent.len -= 4; indent.p[indent.len] = 0; fcBufFmt(&sb, "%s}\n", indent.p); }
                 fcBufFree(&indent); fcBufFree(&values); fcBufFree(&shown);
             }

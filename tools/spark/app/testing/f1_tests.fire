@@ -426,7 +426,17 @@ class F1Tests {
             if (c.value == "test:T.Bad") { bad = c }
         }
         tree.SelectNode(bad)
+        // a double click goes to the test: its file at the line of its method (forge test --report json names the place)
         w.TestActivated(w)
+        Testing.Assert.AreEqual(path, w.ActiveDocument.doc.Path)
+        SparkApp.TextEditor te = w.ActiveDocument.editor
+        Testing.Assert.AreEqual(5, te.code.CaretLine, "the line of Bad (from 0)")
+        // the strip: Go to test on a class goes to its first test
+        tree.SelectNode(u)
+        w.ToolClickedId("tests", "tests.goTo")
+        Testing.Assert.AreEqual(9, te.code.CaretLine, "the line of U.Fine (from 0)")
+        tree.SelectNode(bad)
+        w.ToolClickedId("tests", "tests.runSelected")
         Testing.Assert.AreEqual("T.Bad", w.services.tests.Filter)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 3 && !services.tests.IsRunning }, 120000), "again: " + w.runner.testRows.Count)
         Testing.Assert.AreEqual(3, w.runner.testRows.Count)

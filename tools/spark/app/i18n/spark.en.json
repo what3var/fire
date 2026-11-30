@@ -419,6 +419,8 @@
     "stop": "Stop the tests",
     "expand": "Open all classes",
     "collapse": "Close all classes",
+    "goTo": "Go to test",
+    "noPlace": "No place is known for this entry - run the tests first.",
     "nothingSelected": "Choose a class or a test in the Test Explorer.",
     "node": "{name}: {status}",
     "classNode": "{name} ({passed} of {all} passed)",

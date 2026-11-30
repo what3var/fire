@@ -11,9 +11,11 @@
  * line's. */
 
 typedef enum TrStatus { TR_PASSED, TR_FAILED, TR_ERROR } TrStatus;
-typedef struct TrResult { const char* cls; const char* method; const char* name; const char* description; TrStatus status; const char* message; bool finished; FcBuf output; } TrResult;
+typedef struct TrResult { const char* cls; const char* method; const char* name; const char* description; TrStatus status; const char* message; bool finished; FcBuf output;
+                         const char* file; int line; /* where the test is: its file (a full path; NULL: not known) and the line of its method */ } TrResult;
 typedef struct TrRun { const char* title; FcList* results; FcList* problems; double seconds; } TrRun;
-typedef struct TrProtocol { FcCtx* c; TrRun* run; TrResult* current; bool done; } TrProtocol;
+typedef struct TrProtocol { FcCtx* c; TrRun* run; TrResult* current; bool done; const char* base; /* the folder the files of the driver are relative to */
+                            FcList* paths; /* without a plan: the files of the command line (the driver names them by their names) */ } TrProtocol;
 
 static int trCount(const TrRun* r, TrStatus s) { int i, n = 0; for (i = 0; i < r->results->count; i++) if (((const TrResult*)r->results->items[i])->status == s) n++; return n; }
 static bool trOk(const TrRun* r) { return trCount(r, TR_FAILED) == 0 && trCount(r, TR_ERROR) == 0 && r->problems->count == 0; }
@@ -84,6 +86,7 @@ static void trEmitResult(const TrResult* r, bool started) {
     fcBufStr(&b, "");
     trEmitBegin(&b, started ? "start" : "result");
     trEmitStr(&b, "class", r->cls); trEmitStr(&b, "method", r->method); trEmitStr(&b, "name", r->name); trEmitStr(&b, "description", r->description);
+    if (r->file) { trEmitStr(&b, "file", r->file); fcBufFmt(&b, ",\"line\":%d", r->line); }   /* (additive: where the test is, F1 of ROADMAP_IDE) */
     if (!started) {
         trEmitStr(&b, "status", r->status == TR_PASSED ? "passed" : r->status == TR_FAILED ? "failed" : "error");
         trEmitStr(&b, "message", r->message);
@@ -128,6 +131,15 @@ static void trLine(TrProtocol* p, const char* line) {
         trClose(p);
         memset(r, 0, sizeof *r);
         r->cls = trPart(c, parts, 1); r->method = trPart(c, parts, 2); r->name = fcFmt(c, "%s.%s", trPart(c, parts, 1), trPart(c, parts, 3)); r->description = trPart(c, parts, 4);
+        if (parts->count > 6 && trPart(c, parts, 5)[0] && strcmp(trPart(c, parts, 5), "?") != 0) {
+            const char* file = trPart(c, parts, 5);
+            int k;
+            if (!p->base && p->paths)
+                for (k = 0; k < p->paths->count; k++)
+                    if (strcmp(fcBaseName((const char*)p->paths->items[k]), file) == 0) { file = (const char*)p->paths->items[k]; break; }
+            r->file = fcFullPath(c, p->base ? p->base : ".", file);
+            r->line = atoi(trPart(c, parts, 6));
+        }
         r->status = TR_ERROR; r->message = "";
         fcBufStr(&r->output, "");
         fcListAdd(c, p->run->results, r);
@@ -395,7 +407,7 @@ static TrRun* trRunInVm(FcCtx* c, const char* title, const TrArgs* a, PjPlan* pl
     FcLinked* linked;
     double start = trNow();
     run->title = title; run->results = fcListNew(c); run->problems = fcListNew(c);
-    memset(&p, 0, sizeof p); p.c = c; p.run = run;
+    memset(&p, 0, sizeof p); p.c = c; p.run = run; p.base = plan ? plan->project->project->directory : NULL; p.paths = a->files;
     memset(&d, 0, sizeof d); d.run = run; d.plan = plan; d.files = files; d.filter = filter;
     c->testDriver = trDriverText;
     c->testDriverState = &d;
@@ -465,7 +477,7 @@ static TrRun* trRunNative(FcCtx* c, const char* title, const TrArgs* a, PjPlan* 
     NbBuild b;
     NbResult r;
     run->title = title; run->results = fcListNew(c); run->problems = fcListNew(c);
-    memset(&p, 0, sizeof p); p.c = c; p.run = run;
+    memset(&p, 0, sizeof p); p.c = c; p.run = run; p.base = plan ? plan->project->project->directory : NULL; p.paths = a->files;
     memset(&d, 0, sizeof d); d.run = run; d.plan = plan; d.files = files; d.filter = filter;
     target = nbResolveTarget(c, config, NULL);
     toolchain = nbResolveToolchain(c, config, target, a->toolchainName, NB_PURPOSE_BUILD);
