@@ -769,7 +769,9 @@ namespace UI {
             this.dirty = true
         }
 
-        bool IsPopup(Element popup) {
+        // Whether `popup` is an open popup. It takes `any`: callers ask with what they remember of a popup, which may already be closed and destroyed
+        // (a typed parameter would throw the DestroyedException before the question); `==` with a dead reference is simply false.
+        bool IsPopup(any popup) {
             for (var i = 0; i < this.popups.Count; i = i + 1) {
                 if (this.popups[i] == popup) { return true }
             }
