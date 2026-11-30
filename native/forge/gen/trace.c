@@ -164,9 +164,12 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
     static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY" };
     size_t i = 0, n = strlen(code), k;
     if (!g->traceCallees || g->traceCalleesCount != g->funcs->count) {
-        int j;
-        g->traceCallees = fcDictNew(g->c, FC_KEY_STR);
-        for (j = 0; j < g->funcs->count; j++) {
+        /* (the functions are only ever appended: the ones added since the last time join the table - the same table as made anew, without making it
+         * anew for each new function) */
+        int j = 0;
+        if (!g->traceCallees || g->traceCalleesCount > g->funcs->count) g->traceCallees = fcDictNew(g->c, FC_KEY_STR);
+        else j = g->traceCalleesCount;
+        for (; j < g->funcs->count; j++) {
             FgFunc* h = (FgFunc*)g->funcs->items[j];
             const char* cn = fcFmt(g->c, "%s_c", h->name);
             if (!fcDictHas(g->traceCallees, h->name)) fcDictPut(g->traceCallees, h->name, (void*)h->name);
@@ -197,7 +200,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
         known = false;
         for (k = 0; k < sizeof pure / sizeof pure[0]; k++) if (strlen(pure[k]) == i - s && memcmp(pure[k], code + s, i - s) == 0) known = true;
         if (known) continue;
-        id = fcStrN(g->c, code + s, i - s);
+        id = fcStrN(FG_TMP, code + s, i - s);   /* (only for the lookup) */
         if (!(callee = (const char*)fcDictGet(g->traceCallees, id))) return false;
         if (streq0(callee, f->name)) continue;
         if (!g->traceFrameless || !fcDictTry(g->traceFrameless, callee, &frameless) || !FC_VALI(frameless)) return false;
@@ -292,7 +295,7 @@ static const char* TraceReturns(FgGen* g, const char* code, const char* leave, c
         i = j + 1;
     }
     fcBufPut(&sb, code + copied, n - copied);
-    return fcBufDone(g->c, &sb);
+    return fcBufDone(FG_TMP, &sb);   /* (its callers copy it into the function's code) */
 }
 
 /* Around the call of a native of a package or of the windows bridge (they can call back into fire: fire_cbCall): the native whose callbacks get its frame -

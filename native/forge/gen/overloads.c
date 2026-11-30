@@ -5,13 +5,16 @@
 enum { FGOV_NoMatch = -1, FGOV_AnyScore = 10, FGOV_GenericScore = 20, FGOV_ObjectScore = 15, FGOV_InterfaceScore = 30, FGOV_ClassExact = 1000, FGOV_ExactKind = 1000, FGOV_IntToFloat = 900, FGOV_IntToWord = 950, FGOV_UndefinedScore = 1 };
 
 /* The implementations a call of `name` with `argc` arguments on an object of `rc` can reach */
+/* (the list is made once per class, name and argc - the candidates do not change while the generator runs - and kept with them: the callers only read it) */
 static FcList* MethodsFor(FgGen* g, const FcRtClass* rc, const char* name, int argc) {
-    FcList* l = fcListNew(g->c);
-    FgCands* set;
-    FcProto* proto;
+    FgCands* set = fgCandidates(g->c, g->rtCands, rc, name, argc);
+    FcList* l;
     int i;
-    if (FG_OVERLOADED(rc, name, argc)) { set = fgCandidates(g->c, g->rtCands, rc, name, argc); for (i = 0; i < set->count; i++) fcListAdd(g->c, l, set->protos[i]); return l; }
-    if ((proto = FG_FIND(rc, name, argc).proto) != NULL) fcListAdd(g->c, l, proto);
+    if (set->methodsFor) return set->methodsFor;
+    l = fcListNew(g->c);
+    if (set->runtimeChoice) { for (i = 0; i < set->count; i++) fcListAdd(g->c, l, set->protos[i]); }
+    else if (set->count > 0) fcListAdd(g->c, l, set->protos[0]);
+    set->methodsFor = l;
     return l;
 }
 /* A method that is not generic takes no type arguments: the ones a call named are dropped (like the VM). */

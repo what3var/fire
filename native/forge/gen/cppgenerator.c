@@ -387,7 +387,8 @@ static void MarkVarRef(FgGen* g, const char* key) {
     g->version++;
 }
 /* Key of a variable in _varRef: parameters and block locals belong to one function, globals and statics are shared. */
-static const char* VarKey(FgGen* g, const FgFunc* f, const char* name) { return name[0] == 'G' || fcStartsWith(name, "SF") ? name : fcFmt(g->c, "%s:%s", f->name, name); }
+/* (the key is for lookups - MarkVarRef and JoinVarType copy a key they keep - so it lives as long as the chunk, FG_TMP) */
+static const char* VarKey(FgGen* g, const FgFunc* f, const char* name) { return name[0] == 'G' || fcStartsWith(name, "SF") ? name : fcFmt(FG_TMP, "%s:%s", f->name, name); }
 
 /* Where two types meet: the same type, a type and `undefined` (nullable), else unknown. */
 static int JoinTypes(int a, int b) {

@@ -326,7 +326,7 @@ static bool fgHasDestructorInChain(const FcRtClass* rc) { for (; rc; rc = rc->ba
 static bool fgHasMethodNamed(const FcRtClass* rc, const char* name) { for (; rc; rc = rc->base) if (fcDictHas(rc->methods, name)) return true; return false; }
 
 /* the caches of the queries of the classes (FlattenedFieldNames, FieldIndex, Candidates): per context */
-typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; int count; bool runtimeChoice; } FgCands;
+typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; int count; bool runtimeChoice; FcList* methodsFor; } FgCands;   /* methodsFor: MethodsFor (gen/overloads.c), made once */
 static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* rc) {
     FcList* names = (FcList*)fcDictGet(cache, rc);
     int i;
@@ -379,7 +379,10 @@ static bool fgNeedsRuntimeChoice(FcProto** protos, int count, int argc) {
     return false;
 }
 static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, const char* name, int argc) {
-    const char* key = fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
+    /* (the key on the stack: the lookup runs for every call the generator looks at, in every round of the fixpoint - copied into the arena only when new) */
+    char small[256];
+    int n = snprintf(small, sizeof small, "%p\x01%s\x01%d", (const void*)self, name, argc);
+    const char* key = n >= 0 && (size_t)n < sizeof small ? small : fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
     FgCands* r = (FgCands*)fcDictGet(cache, key);
     FcList* protos;
     FcList* declaring;
@@ -419,7 +422,7 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
     for (i = 0; i < protos->count; i++) { r->protos[i] = (FcProto*)protos->items[i]; r->declaring[i] = (const FcRtClass*)declaring->items[i]; }
     r->runtimeChoice = fgNeedsRuntimeChoice(r->protos, r->count, argc);
-    fcDictPut(cache, key, r);
+    fcDictPut(cache, key == small ? fcStr(c, small) : key, r);
     return r;
 }
 static int fgAccessOf(const FcProto* p) { return p->access < 0 ? ACC_Public : p->access; }

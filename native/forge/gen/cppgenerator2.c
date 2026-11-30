@@ -688,7 +688,8 @@ static const char* HeadTail(FgGen* g, int dimCount) {
 }
 
 static const char* DefaultArgsPre(FgGen* g, FcProto* proto, int argc, const char* self, const char* list, const char** args);
-static FcList* fgClassListCopy(FgGen* g) { return fcListCopy(g->c, g->classList); }
+/* (a copy to walk while the walk may register classes: RegisterTargets, between the chunks - FG_TMP, freed when the next chunk is done) */
+static FcList* fgClassListCopy(FgGen* g) { return fcListCopy(FG_TMP, g->classList); }
 
 /* Pulls in what dispatching needs: the method of every class for every called name, destructors, ToString, the index methods, and the enumerator
  * class that `foreach` over an array creates. */
@@ -779,9 +780,9 @@ static void RegisterTargets(FgGen* g) {
                 FcProto* getter;
                 FcProto* setter;
                 if (fgHasField(g, cls->rc, field)) continue;
-                getter = FG_FIND(cls->rc, fcFmt(g->c, "get_%s", field), 0).proto;
+                getter = FG_FIND(cls->rc, fcFmt(FG_TMP, "get_%s", field), 0).proto;   /* (the name only for the lookup) */
                 if (getter && !getter->isStatic) GetFunc(g, getter, FK_Method, 0);
-                setter = FG_FIND(cls->rc, fcFmt(g->c, "set_%s", field), 1).proto;
+                setter = FG_FIND(cls->rc, fcFmt(FG_TMP, "set_%s", field), 1).proto;
                 if (setter && !setter->isStatic) GetFunc(g, setter, FK_Method, 0);
             }
         }

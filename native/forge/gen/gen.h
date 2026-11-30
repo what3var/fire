@@ -89,10 +89,12 @@ typedef struct FgFunc {
     const char* specClassOwner;
     FcList* specClassArgs;      /* fc8, NULL: none */
     const char* code;
+    const char* codeArgs;       /* the code as GenerateChunk made it last (before PointerFunction) */
     FcDict* regions;            /* int (template) -> FgRegion* */
     FcDict* finReturn;          /* HashSet<int> */
     FcDict* finJumps;           /* int -> SortedSet<int> (FcDict of int keys) */
     FgCode decoded;
+    const FcChunk* decodedFrom;   /* the chunk `decoded` and `indexOf` are of */
     FcDict* guardAddr;          /* int slot -> int addr */
     int* indexOf; int indexOfLen;   /* address -> index + 1 (0: no instruction there) */
     FcDict* targets;            /* HashSet<int> */
@@ -394,6 +396,9 @@ struct FgGen {
     FcDict* typeIsOfNamesCache;
     /* the flow states of the chunk that is being generated */
     FbArena flowArena;
+    /* what the generation of a chunk needs only while it runs (keys of lookups, sorted lists of its locals, the copies of a list it walks): only its arena
+     * is used (FG_TMP), freed with the flow states when the chunk is done - the fixpoint generates every chunk again in each round */
+    FcCtx tmp;
 };
 
 typedef struct FgSelectorPath { const char* name; FcList* path; } FgSelectorPath;
@@ -401,6 +406,7 @@ typedef struct FgUnitConv { int index; FgFunc* to; FgFunc* from; } FgUnitConv;
 
 /* an exception of the generator: NativeNotSupportedException (FC_ERR_NOTSUPPORTED with the message) */
 #define FG_FMT(...) fcFmt(g->c, __VA_ARGS__)
+#define FG_TMP (&g->tmp)
 /* a part of the generator that is not ported yet: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
 #define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))
 

@@ -159,6 +159,7 @@ static void TraceStripLines(FcBuf* code);
 static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code);
 static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless);
 static const char* TraceReturns(FgGen* g, const char* code, const char* leave, const char* retType);
+static void PointerArgsTo(const char* code, FcBuf* out);
 static const char* TraceStartAt(FgGen* g, FcChunk* chunk, FgInstr* ins);
 static const char* CTypeOf(int type);
 /* (gen/stats.c) */
@@ -226,7 +227,7 @@ static void Propagate(FgPropagate* p, int addr, FgFlow* state, int from, bool ow
     if (typesChanged) fgWorkPush(g, p->work, target);
 }
 
-static FcList* fgSortedLocals(FgGen* g, FcDict* locals) { return fgSortedKeys(g->c, locals, true); }
+static FcList* fgSortedLocals(FgGen* g, FcDict* locals) { return fgSortedKeys(FG_TMP, locals, true); }   /* (a list of the chunk's time) */
 typedef struct FgMember { const char* decl; const char* name; const char* init; } FgMember;
 static void fgMemberAdd(FgGen* g, FcList* members, const char* type, const char* name, const char* init) {
     FgMember* m = (FgMember*)fcAlloc(g->c, sizeof *m);
@@ -301,11 +302,16 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     f->cabi = CAbiOf(g, f);
     f->csig = NULL;
     name = f->name;
-    code = fgDecode(g->c, chunk);
-    f->decoded = code;
-    f->indexOfLen = chunk->len + 1;
-    f->indexOf = (int*)fcAlloc(g->c, sizeof(int) * (size_t)f->indexOfLen);
-    for (i = 0; i < code.n; i++) f->indexOf[code.p[i].addr] = i + 1;
+    /* (the instructions once per chunk: the fixpoint generates the function again in every round, its bytecode does not change - nothing writes them) */
+    if (f->decodedFrom != chunk || !f->indexOf || f->indexOfLen != chunk->len + 1) {
+        code = fgDecode(g->c, chunk);
+        f->decoded = code;
+        f->decodedFrom = chunk;
+        f->indexOfLen = chunk->len + 1;
+        f->indexOf = (int*)fcAlloc(g->c, sizeof(int) * (size_t)f->indexOfLen);
+        for (i = 0; i < code.n; i++) f->indexOf[code.p[i].addr] = i + 1;
+    }
+    code = f->decoded;
     f->hasCallTArgs = false;
     for (i = 0; i < code.n; i++) if (code.p[i].op == OP_TakeCallTypeArgs) f->hasCallTArgs = true;
     g->pendingNewTArgs = NULL;
@@ -726,7 +732,15 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         if (dbg) fcBufFmt(&sb, "%s\n", DebugWrapper(g, f, fcFmt(g->c, "%s(%s)", defName, fgJoin(g->c, args, ", "))));
         else fcBufFmt(&sb, f->kind == FK_FireBody ? "{ %s(%s); }\n" : "{ return %s(%s); }\n", defName, fgJoin(g->c, args, ", "));
     }
-    f->code = PointerArgs(g, fcBufDone(g->c, &sb));
+    {
+        /* (the fixpoint generates the function again in every round: the text of the round before is kept when it is the same) */
+        FcBuf text = {0};
+        PointerArgsTo(sb.p ? sb.p : "", &text);
+        fcBufFree(&sb);
+        if (f->codeArgs && strcmp(f->codeArgs, text.p) == 0) fcBufFree(&text);
+        else f->codeArgs = fcBufDone(g->c, &text);
+        f->code = f->codeArgs;
+    }
     fcBufFree(&pre); fcBufFree(&decl); fcBufFree(&post); fcBufFree(&catchCode);
     fcBufFree(&f->root->code); fcBufFree(&f->root->tail);
     for (i = 0; i < regionsSorted->count; i++) { FgRegion* r = (FgRegion*)regionsSorted->items[i]; fcBufFree(&r->out->code); fcBufFree(&r->out->tail); }
@@ -737,18 +751,24 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     NoteCReturn(g, f);
     fbArenaFree(&g->flowArena);
     memset(&g->flowArena, 0, sizeof g->flowArena);
+    fbArenaFree(&g->tmp.arena);
     f->entry = NULL;
 }
 
 /* The runtime functions that only read a Value take it by its address when it is a variable or a slot (fire_rt.h `leafAliveP`, ...) */
 static bool fgIsIdChar(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
 static bool fgIsIdStart(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'; }
+static void PointerArgsTo(const char* code, FcBuf* out);
 static const char* PointerArgs(FgGen* g, const char* code) {
+    FcBuf b = {0};
+    PointerArgsTo(code, &b);
+    return fcBufDone(g->c, &b);
+}
+static void PointerArgsTo(const char* code, FcBuf* out) {
     static const char* const one[] = { "leafAlive", "destroyedError", "retain", "release", "truthy", "objAt", "ctorEnd" };
     static const char* const two[] = { "adopt", "hoistFrom", "transferTree", "finishArgs", "claimToList" };
-    FcBuf b = {0};
     const char* p = code;
-    fcBufStr(&b, "");
+    fcBufStr(out, "");
     while (*p) {
         bool matched = false;
         if (fgIsIdChar(*p) && (p == code || !fgIsIdChar(p[-1]))) {
@@ -761,9 +781,9 @@ static const char* PointerArgs(FgGen* g, const char* code) {
                 if (!fgIsIdStart(*q)) continue;
                 while (fgIsIdChar(*q)) q++;
                 if (*q != ')') continue;
-                fcBufFmt(&b, "%sP(&", one[k]);
-                fcBufPut(&b, p + n + 1, (size_t)(q - (p + n + 1)));
-                fcBufChar(&b, ')');
+                fcBufFmt(out, "%sP(&", one[k]);
+                fcBufPut(out, p + n + 1, (size_t)(q - (p + n + 1)));
+                fcBufChar(out, ')');
                 p = q + 1;
                 matched = true;
             }
@@ -775,23 +795,22 @@ static const char* PointerArgs(FgGen* g, const char* code) {
                 if (!fgIsIdStart(*q)) continue;
                 while (fgIsIdChar(*q)) q++;
                 if (q[0] != ',' || q[1] != ' ') continue;
-                fcBufFmt(&b, "%sP(&", two[k]);
-                fcBufPut(&b, p + n + 1, (size_t)(q - (p + n + 1)));
-                fcBufStr(&b, ", ");
+                fcBufFmt(out, "%sP(&", two[k]);
+                fcBufPut(out, p + n + 1, (size_t)(q - (p + n + 1)));
+                fcBufStr(out, ", ");
                 p = q + 2;
                 matched = true;
             }
             if (!matched) {
                 const char* q = p;
                 while (fgIsIdChar(*q)) q++;
-                fcBufPut(&b, p, (size_t)(q - p));
+                fcBufPut(out, p, (size_t)(q - p));
                 p = q;
             }
             continue;
         }
-        fcBufChar(&b, *p++);
+        fcBufChar(out, *p++);
     }
-    return fcBufDone(g->c, &b);
 }
 
 /* ---- `#line` ---- */
@@ -866,20 +885,22 @@ static FgFlow* LandingFlow(FgGen* g, FgRegion* region) {
     return flow;
 }
 /* The variables that belong to a scope of the function (parameters and base-scope locals for the function scope). */
+/* (a list of the chunk's time, FG_TMP: its callers only read it) */
 static FcList* ScopeVariables(FgGen* g, FgFunc* f, int scopeId, FcDict* locals) {
-    FcList* l = fcListNew(g->c);
+    FcList* l = fcListNew(FG_TMP);
     FcList* sorted;
     int i;
     if (scopeId == GlobalScope) return l;
     sorted = fgSortedLocals(g, locals);
     if (scopeId == FunctionScope) {
-        for (i = 0; i < fgParamLike(f); i++) fcListAdd(g->c, l, (void*)fcFmt(g->c, "P%d", i));
-        for (i = 0; i < sorted->count; i++) { const char* s = (const char*)sorted->items[i]; if (s[0] == 'P' && atoi(s + 1) >= fgParamLike(f)) fcListAdd(g->c, l, (void*)s); }
+        for (i = 0; i < fgParamLike(f); i++) fcListAdd(FG_TMP, l, (void*)fcFmt(FG_TMP, "P%d", i));
+        for (i = 0; i < sorted->count; i++) { const char* s = (const char*)sorted->items[i]; if (s[0] == 'P' && atoi(s + 1) >= fgParamLike(f)) fcListAdd(FG_TMP, l, (void*)s); }
         return l;
     }
     {
-        const char* prefix = fcFmt(g->c, "B%d_", scopeId);
-        for (i = 0; i < sorted->count; i++) if (fcStartsWith((const char*)sorted->items[i], prefix)) fcListAdd(g->c, l, sorted->items[i]);
+        char prefix[32];
+        snprintf(prefix, sizeof prefix, "B%d_", scopeId);
+        for (i = 0; i < sorted->count; i++) if (fcStartsWith((const char*)sorted->items[i], prefix)) fcListAdd(FG_TMP, l, sorted->items[i]);
     }
     return l;
 }
