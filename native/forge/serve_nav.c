@@ -13,6 +13,8 @@ typedef struct SvResolved {
     const char* text;      /* a header of its own (a lambda parameter, a local) */
     int localTok;          /* a local (SV_LOCAL_* in localKind): the token of its declaration in the document; -1: none */
     int localKind;
+    FcDict* family;        /* a method or property and its overrides/implementations (svMemberFamily): the set of the classes that declare one; NULL: just it */
+    bool familyInPrelude;  /* one of them is declared in a prelude */
     const char* doc;       /* a documentation of its own */
     bool include;          /* an #include line: `file` is the path as written */
 } SvResolved;
@@ -558,10 +560,83 @@ static void svReferences(SvServer* S, SvDoc* d, SvIndex* x, int offset, FcBuf* b
 /* the file a declaration is in, as a key: its prelude, its file, or (NULL) the document of the index it was found in */
 static const char* svDeclFileKey(const SvResolved* r, const char* docPath) { return r->prelude ? r->prelude : r->file ? r->file : docPath; }
 
+/* ---- overrides and implementations (F1 of ROADMAP_IDE, additive: "hierarchy" of `references` with scope project and of `rename`) ----
+ * A method or property M of a class C belongs together with every M of the same name, kind and number of parameters that overrides it, that it
+ * overrides, that implements it or that it implements: the roots of M are the topmost classes and interfaces above C (transitively) that declare
+ * it (C itself when none does); the family are all classes declaring M whose roots meet the roots of the family - grown until nothing changes, so a
+ * class that implements two interfaces with M joins them both. Classes are compared by their full names (one name is one class in a program). */
+
+static bool svDeclaresLike(SvClass* k, const SvMember* like) {
+    int i;
+    if (!k) return false;
+    for (i = 0; i < k->members->count; i++) {
+        const SvMember* m = (const SvMember*)k->members->items[i];
+        if (m->kind == like->kind && m->paramCount == like->paramCount && strcmp(m->name, like->name) == 0) return true;
+    }
+    return false;
+}
+
+/* the roots of `like` seen from the class `key` into the set `roots`; true when a class at or above `key` declares it */
+static bool svMemberRoots(SvIndex* x, const char* key, const SvMember* like, FcDict* roots, FcDict* visiting, int depth) {
+    SvClass* k = svClassGet(x, key);
+    FcList* bases;
+    bool above = false;
+    int i;
+    if (!k || depth > 64 || !fcSetAdd(visiting, key)) return false;
+    bases = svResolvedBases(x, k);
+    for (i = 0; i < bases->count; i++) if (svMemberRoots(x, (const char*)bases->items[i], like, roots, visiting, depth + 1)) above = true;
+    fcDictRemove(visiting, key);
+    if (above) return true;
+    if (!svDeclaresLike(k, like)) return false;
+    fcSetAdd(roots, k->name);
+    return true;
+}
+
+/* the family of the member `m` (see above) as a set of class names in t; *inPrelude: one of them is a class of a prelude */
+static FcDict* svMemberFamily(SvIndex* x, const SvMember* m, bool* inPrelude) {
+    FcCtx* t = x->lang->tmp;
+    FcDict* family = fcDictNew(t, FC_KEY_STR);
+    FcDict rootSet, visiting;
+    bool grew = true;
+    *inPrelude = false;
+    fcDictInit(t, &rootSet, FC_KEY_STR);
+    fcDictInit(t, &visiting, FC_KEY_STR);
+    if (m->kind != SM_METHOD && m->kind != SM_PROPERTY) { fcSetAdd(family, m->owner); return family; }
+    svMemberRoots(x, m->owner, m, &rootSet, &visiting, 0);
+    fcSetAdd(family, m->owner);
+    while (grew) {
+        grew = false;
+        FC_DICT_EACH(&x->classes, e) {
+            SvClass* k = (SvClass*)e->value;
+            FcDict mine;
+            bool meets = false;
+            if (fcDictHas(family, k->name)) continue;
+            if (!svDeclaresLike(k, m)) continue;
+            fcDictInit(t, &mine, FC_KEY_STR);
+            svMemberRoots(x, k->name, m, &mine, &visiting, 0);
+            FC_DICT_EACH(&mine, r) if (fcDictHas(&rootSet, r->key)) meets = true;
+            if (!meets) continue;
+            FC_DICT_EACH(&mine, r) if (fcSetAdd(&rootSet, r->key)) grew = true;
+            if (fcSetAdd(family, k->name)) grew = true;
+        }
+    }
+    FC_DICT_EACH(family, e) { SvClass* k = svClassGet(x, (const char*)e->key); if (k && k->preludeName) *inPrelude = true; }
+    return family;
+}
+
+/* gives a resolved method or property its family (when `hierarchy`) */
+static void svWithFamily(SvIndex* x, SvResolved* r, bool hierarchy) {
+    if (!r || !hierarchy || !r->member || r->localTok >= 0) return;
+    r->family = svMemberFamily(x, r->member, &r->familyInPrelude);
+    if (fcDictCount(r->family) <= 1) r->family = NULL;
+}
+
 static bool svSameDecl(const SvResolved* a, const char* aDoc, const SvResolved* b, const char* bDoc) {
     const char* fa;
     const char* fb;
     if (a->localTok >= 0 || b->localTok >= 0) return a->localTok == b->localTok && svSamePath(aDoc, bDoc);   /* (a local: only in its document) */
+    if (b->family && a->member && b->member && a->member->kind == b->member->kind && a->member->paramCount == b->member->paramCount
+        && strcmp(a->member->name, b->member->name) == 0 && fcDictHas(b->family, a->member->owner)) return true;
     if (a->text || b->text || a->include || b->include) return false;
     if ((a->member != NULL) != (b->member != NULL) || (a->cls != NULL) != (b->cls != NULL) || (a->prelude != NULL) != (b->prelude != NULL)) return false;
     fa = svDeclFileKey(a, aDoc);
@@ -664,12 +739,14 @@ static bool svIsNewName(const char* s) {
 
 /* rename: the declaration under `offset` and every place of it in the project - or null (no name there, a name of a prelude, an #include, a lambda
  * parameter, a generated class) */
-static void svRename(SvServer* S, SvDoc* d, SvIndex* x, int offset, const char* newName, FcBuf* b) {
+static void svRename(SvServer* S, SvDoc* d, SvIndex* x, int offset, const char* newName, bool hierarchy, FcBuf* b) {
     SvResolved* target = svResolveSymbol(x, offset);
     int idStart, n = 0;
     const char* name = svReadIdentifierAt(x, offset, &idStart);
     FcBuf places = {0};
-    if (!target || !name || target->include || (target->text && target->localTok < 0) || target->prelude || target->line <= 0 || (target->cls && target->cls->isGenerated)) {
+    svWithFamily(x, target, hierarchy);
+    if (!target || !name || target->include || (target->text && target->localTok < 0) || target->prelude || target->line <= 0 || (target->cls && target->cls->isGenerated)
+        || target->familyInPrelude) {
         fcBufStr(b, "null");
         return;
     }
@@ -854,6 +931,12 @@ static bool svInactive(SvIndex* x, FcJson* params, FcBuf* b) {
     return true;
 }
 
+/* "hierarchy" of references (scope project) and rename: overrides and implementations belong to it - true unless the request says false */
+static bool svHierarchy(FcJson* params) {
+    FcJson* v = params ? fcJsonGet(params, "hierarchy") : NULL;
+    return !(v && v->kind == FJ_BOOL && !v->b);
+}
+
 static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcJson* params, FcBuf* b) {
     SvIndex* x = svDocIndex(S, d);
     FcCtx* t = S->lang.tmp;
@@ -881,9 +964,11 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
         if (scope && strcmp(scope, "project") == 0) {
             int idStart;
             const char* name = svReadIdentifierAt(x, offset, &idStart);
-            svProjectReferences(S, d, x, svResolveSymbol(x, offset), name, b, NULL);
+            SvResolved* target = svResolveSymbol(x, offset);
+            svWithFamily(x, target, svHierarchy(params));
+            svProjectReferences(S, d, x, target, name, b, NULL);
         } else svReferences(S, d, x, offset, b);
-    } else if (strcmp(method, "rename") == 0) svRename(S, d, x, offset, svJStr(params, "newName"), b);
+    } else if (strcmp(method, "rename") == 0) svRename(S, d, x, offset, svJStr(params, "newName"), svHierarchy(params), b);
     else if (strcmp(method, "symbols") == 0) svSymbols(S, x, b);
     else if (strcmp(method, "folding") == 0) svFolding(x, b);
     else if (strcmp(method, "inactive") == 0) { if (!svInactive(x, params, b)) fcBufStr(b, "[]"); }
