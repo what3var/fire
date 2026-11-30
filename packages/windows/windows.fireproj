@@ -118,7 +118,8 @@
       { "name": "__GRPHWinSetClickThrough", "arguments": 2, "c": "fire_win_WinSetClickThrough" },
       { "name": "__GRPHWinSetFullscreen", "arguments": 2, "c": "fire_win_WinSetFullscreen" },
       { "name": "__GRPHWinGetFullscreen", "arguments": 2, "c": "fire_win_WinGetFullscreen" },
-      { "name": "__GRPHWinWindowOp", "arguments": 2, "c": "fire_win_WinWindowOp" }
+      { "name": "__GRPHWinWindowOp", "arguments": 2, "c": "fire_win_WinWindowOp" },
+      { "name": "__GRPHWinSetTitle", "arguments": 2, "c": "fire_win_WinSetTitle" }
     ]
   }
 }

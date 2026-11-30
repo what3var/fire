@@ -58,7 +58,8 @@ typedef struct FireDhlWindow {
     int backdrop;
     int textX, textY, textW, textH;   /* where the program's text cursor is */
     int fullscreen, savedW, savedH;   /* Window.Fullscreen: on, and the size to go back to */
-    int winState;                 /* Window.Maximize/Minimize: 1 maximized, 2 minimized (only the state: there is no screen) */
+    int winState, minFrom;        /* Window.Maximize/Minimize: 1 maximized, 2 minimized (only the state: there is no screen), and the state a Restore of a minimized window gives */
+    char* title;                  /* Window.Title (kept: there is no title bar) */
 } FireDhlWindow;
 
 static void fire_dhl_threadDone(void) {}
@@ -69,9 +70,17 @@ static void fire_dhl_init(FireDhlWindow* w) {
     w->touchMouse = 1;
 }
 
+static void fire_dhl_setTitle(FireDhlWindow* w, const char* title) {
+    size_t n = strlen(title ? title : "");
+    char* copy = (char*)malloc(n + 1);
+    if (copy == NULL) return;
+    memcpy(copy, title ? title : "", n + 1);
+    free(w->title);
+    w->title = copy;
+}
 static int fire_dhl_open(FireDhlWindow* w, const char* title, int width, int height, int vsync) {
-    (void)title;
     if (width <= 0 || height <= 0) return 0;
+    fire_dhl_setTitle(w, title);
     fire_display_queueInit(&w->queue);
     w->open = 1; w->vsync = vsync; w->winW = width; w->winH = height;
     w->id = ++g_fireDhlSerial;
@@ -85,6 +94,7 @@ static void fire_dhl_close(FireDhlWindow* w) {
     fire_display_queueFree(&w->queue);
     free(w->frame);
     w->frame = NULL; w->frameW = w->frameH = 0;
+    free(w->title); w->title = NULL;
     w->open = 0;
 }
 
@@ -123,11 +133,12 @@ static void fire_dhl_screen(int* width, int* height) {
 static int fire_dhl_setStyle(FireDhlWindow* w, int flags) { (void)w; return flags; }
 static void fire_dhl_move(FireDhlWindow* w, int x, int y) { (void)w; (void)x; (void)y; }
 static int fire_dhl_beginMove(FireDhlWindow* w) { (void)w; return 0; }
-/* Minimize, maximize, restore: only the state (a test reads it back); a resize from an edge does nothing. */
+/* Minimize, maximize, restore: only the state (a test reads it back) - Restore of a minimized window brings back the state before (maximized stays maximized,
+ * as on the desktops); a resize from an edge does nothing. */
 static int fire_dhl_windowOp(FireDhlWindow* w, int op) {
-    if (op == FIRE_WINOP_MINIMIZE) w->winState = 2;
+    if (op == FIRE_WINOP_MINIMIZE && w->winState != 2) { w->minFrom = w->winState; w->winState = 2; }
     else if (op == FIRE_WINOP_MAXIMIZE) w->winState = 1;
-    else if (op == FIRE_WINOP_RESTORE) w->winState = 0;
+    else if (op == FIRE_WINOP_RESTORE) w->winState = w->winState == 2 ? w->minFrom : 0;
     return w->winState;
 }
 static void fire_dhl_setInputShape(FireDhlWindow* w, const int* rects, int count, int fbW, int fbH) { (void)w; (void)rects; (void)count; (void)fbW; (void)fbH; }

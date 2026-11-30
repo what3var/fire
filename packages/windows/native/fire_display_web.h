@@ -45,7 +45,8 @@ EM_JS(int, fire_dwebjs_create, (int width, int height, const char* title), {
     canvas.style.touchAction = "none";
     canvas.tabIndex = 0;
     w.ctx = canvas.getContext("2d");
-    if (!w.ownCanvas || M.fireWins.length == 0) document.title = UTF8ToString(title);
+    w.ownsTitle = !w.ownCanvas || M.fireWins.length == 0;   /* (the window of the page's canvas - or the first one - names the page; Window.Title follows) */
+    if (w.ownsTitle) document.title = UTF8ToString(title);
     /* the text field: invisible, over the canvas at the program's text cursor */
     var ta = document.createElement("textarea");
     ta.setAttribute("autocomplete", "off"); ta.setAttribute("autocorrect", "off"); ta.setAttribute("autocapitalize", "off"); ta.setAttribute("spellcheck", "false");
@@ -228,6 +229,10 @@ EM_JS(int, fire_dwebjs_fullscreen, (int id), {
     var w = Module.fireWins[id];
     return w && (document.fullscreenElement || document.webkitFullscreenElement || null) === w.canvas ? 1 : 0;
 });
+EM_JS(void, fire_dwebjs_setTitle, (int id, const char* title), {
+    var w = Module.fireWins[id];
+    if (w && w.ownsTitle) document.title = UTF8ToString(title);
+});
 EM_JS(void, fire_dwebjs_setTouchMouse, (int id, int v), { var w = Module.fireWins[id]; if (w) w.touchMouse = v; });
 EM_JS(double, fire_dwebjs_scale, (void), { return window.devicePixelRatio || 1; });
 EM_JS(void, fire_dwebjs_copy, (const char* text), {
@@ -272,6 +277,8 @@ static void fire_dweb_setTextInputRect(FireDwebWindow* w, int x, int y, int widt
 static int fire_dweb_setStyle(FireDwebWindow* w, int flags) { (void)w; return flags & FIRE_STYLE_FRAMELESS; }
 static void fire_dweb_move(FireDwebWindow* w, int x, int y) { (void)w; (void)x; (void)y; }
 static int fire_dweb_beginMove(FireDwebWindow* w) { (void)w; return 0; }
+/* Window.Title: the page's title (document.title) for the window of the page's canvas (a further window has no title of its own) */
+static void fire_dweb_setTitle(FireDwebWindow* w, const char* title) { if (w->id >= 0) fire_dwebjs_setTitle(w->id, title ? title : ""); }
 /* (the page is the window: nothing to minimize, maximize or resize) */
 static int fire_dweb_windowOp(FireDwebWindow* w, int op) { (void)w; (void)op; return 0; }
 static void fire_dweb_setInputShape(FireDwebWindow* w, const int* rects, int count, int fbW, int fbH) { (void)w; (void)rects; (void)count; (void)fbW; (void)fbH; }

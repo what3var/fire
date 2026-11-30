@@ -633,6 +633,14 @@ static void fire_dw32_close(FireDw32Window* w) {
     fire_display_queueFree(&w->queue);
 }
 
+/* Window.Title: SetWindowTextW (the title bar, the task bar, Alt+Tab); kept for a window made anew. */
+static void fire_dw32_setTitle(FireDw32Window* w, const char* title) {
+    WCHAR* wide = fire_dw32_wide(title ? title : "");
+    if (wide == NULL) return;
+    free(w->title);
+    w->title = wide;
+    if (w->hwnd != NULL) SetWindowTextW(w->hwnd, w->title);
+}
 static void fire_dw32_setVSync(FireDw32Window* w, int v) { w->vsync = v; }
 static void fire_dw32_setTouchMouse(FireDw32Window* w, int v) { w->touchMouse = v; }
 static void fire_dw32_setSize(FireDw32Window* w, int width, int height) {
@@ -785,7 +793,8 @@ static int fire_dw32_beginMove(FireDw32Window* w) {
     return 1;
 }
 
-/* Window.Minimize/Maximize/Restore: ShowWindow; BeginResize: as if the edge of the frame were pressed (posted like beginMove). */
+/* Window.Minimize/Maximize/Restore: ShowWindow - a frameless window (WS_POPUP, no caption) maximized covers its whole monitor, the task bar too (what Windows
+ * does for a window without a caption: rcMonitor, as a video in full screen); one with its frame gets the work area. BeginResize: as if the edge of the frame were pressed (posted like beginMove). */
 static int fire_dw32_windowOp(FireDw32Window* w, int op) {
     static const WPARAM edges[8] = { 13 /* HTTOPLEFT */, 12 /* HTTOP */, 14 /* HTTOPRIGHT */, 11 /* HTRIGHT */, 17 /* HTBOTTOMRIGHT */, 15 /* HTBOTTOM */, 16 /* HTBOTTOMLEFT */, 10 /* HTLEFT */ };
     if (w->hwnd == NULL) return 0;

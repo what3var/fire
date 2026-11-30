@@ -298,6 +298,10 @@ namespace SparkApp {
             var name = "spark"
             if (this.active != undefined) { name = this.active.doc.Title + (this.active.doc.IsDirty ? " *" : "") }
             this.titleFile.Text = name
+            // the title of the window (task bar, Alt+Tab): "<file> - spark"
+            var w = this.window
+            string windowTitle = this.active != undefined ? name + " - spark" : "spark"
+            if (w != undefined && w.Title != windowTitle) { w.Title = windowTitle }
             if (this.active != undefined && this.active.doc.Path == "") { this.statusContext.Text = "" }
             else if (this.active != undefined) { this.statusContext.Text = I18n.Format("spark", "status.single", "file", this.active.doc.Title) }
             else { this.statusContext.Text = "" }
