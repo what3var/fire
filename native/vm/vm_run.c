@@ -646,6 +646,7 @@ static void vmRun(Vm* vm, int32_t base) {
     const uint8_t* ip;
     Value* sp;
     VmProgram* const prog = vm->prog;
+    uint32_t lamArgc = 0;   /* (OP_Call's number of arguments: callLambdaValue) */
     RELOAD();
     for (;;) {
         uint32_t op;
@@ -1080,9 +1081,13 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_RebindLambda: { Value on = POP(); SYNC(); sp[-1] = rebindLam(sp[-1], on, &fr->scope->temp); CHECK(); break; }
         case OP_CheckLambdaSignature: { uint32_t n = *ip++; SYNC(); checkLambda(sp[-1], (int)n); CHECK(); break; }
         case OP_Call: {
-            uint32_t argc = *ip++;
-            Value callee = sp[-(int)argc - 1];
+            uint32_t argc;
+            Value callee;
             Lam* l;
+            lamArgc = *ip++;
+        callLambdaValue:   /* (also `obj.name(args)` of a field `name` that holds a lambda in a class without a method `name` - OP_CallMethod) */
+            argc = lamArgc;
+            callee = sp[-(int)argc - 1];
             SYNC();
             if (FIRE_UNLIKELY(callee.kind != K_Lambda)) {
                 char text[200];
@@ -1320,6 +1325,18 @@ static void vmRun(Vm* vm, int32_t base) {
                     break;
                 }
                 if (!strcmp(name, "ToString") && argc == 0) { Value r = toStringValue(recv, &fr->scope->temp); sp -= 1; CHECK(); PUSH(r); break; }
+                if (c && !vm->pendingArgNames && !vmHasMethodNamed(c, name)) {   /* a field `name` that holds a lambda: the lambda is called (SPEC 4.2; the receiver's class unknown to the compiler) */
+                    int32_t fidx = vmFieldIndex(c, name);
+                    if (fidx >= 0 && objFields(asObj(recv))[fidx].kind == K_Lambda) {
+                        VmClass* fdecl = NULL;
+                        const VmFieldInfo* fi = vmFieldInfo(c, name, &fdecl);
+                        if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, fdecl, fi->access)) { vmAccessDenied("Field", name, fdecl, fi->access, "accessed"); goto unwind; }
+                        sp[-(int)argc - 1] = objFields(asObj(recv))[fidx];
+                        if (isRef(sp[-(int)argc - 1])) holdTemp(sp[-(int)argc - 1], &fr->scope->temp);
+                        lamArgc = argc;
+                        goto callLambdaValue;
+                    }
+                }
                 vmMethodNotFound(c, name, (int)argc);
                 goto unwind;
             }

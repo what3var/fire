@@ -25482,7 +25482,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     FcCompiled* compiled = (fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4), fcCompile(c, fe->program, fe->resolved, &L->registry, false));
     FcLinked* linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     FcDict* notSerializable = fcDictNew(c, FC_KEY_STR);
-    int i, total = fe->processed->count;
+    int i, user, total = fe->processed->count;
     for (i = 0; i < fe->processed->count; i++) if (((FcProcessed*)fe->processed->items[i])->notSerializable) fcSetAdd(notSerializable, fcFmt(c, "%d", i));
     if (fcDictCount(notSerializable) > 0)
         FC_DICT_EACH(compiled->classes, e) {
@@ -25513,16 +25513,17 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     linked->nativeImports = &L->nativeImports;
     fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries);
     linked->graphicsNatives = NULL;
-    /* SourceFilesOf / SourceHashesOf: the user's file is the last source */
+    /* SourceFilesOf / SourceHashesOf: the user's file is the last source (`forge test`: before the driver, "<tests>") */
     linked->sourceFiles = fcListNew(c);
     linked->sourceHashes = fcListNew(c);
     for (i = 0; i < total; i++) { fcListAdd(c, linked->sourceFiles, NULL); fcListAdd(c, linked->sourceHashes, NULL); }
-    if (total >= 1) {
-        linked->sourceFiles->items[total - 1] = (void*)fcFullPath(c, ".", path);
-        linked->sourceHashes->items[total - 1] = (void*)fcSha256OfText(c, fc8FromU16(c, fe->userText, fe->userLength));
+    user = c->testDriver && total >= 2 ? total - 2 : total - 1;
+    if (user >= 0) {
+        linked->sourceFiles->items[user] = (void*)fcFullPath(c, ".", path);
+        linked->sourceHashes->items[user] = (void*)fcSha256OfText(c, fc8FromU16(c, fe->userText, fe->userLength));
     }
     fcLinkIncludedFiles(c, linked);
-    fcLinkTrace(c, linked, fe->program, NULL, NULL, -1, total - 1, 1);
+    fcLinkTrace(c, linked, fe->program, NULL, NULL, -1, user, 1);
     /* (LinkedProgram.SourceModules: "core", then the module of each source - a plugin's bytecode, build/plugin.c) */
     linked->sourceModules = fcListNew(c);
     for (i = 0; i < fe->processed->count; i++) fcListAdd(c, linked->sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)fe->processed->items[i])->module);
@@ -30664,8 +30665,24 @@ static int BuiltinMethodsCount(const char* name, int argc) {
     return 0;
 }
 
+/* A class with a field `name` that may hold a lambda and no method `name`: `obj.name(args)` of the dispatcher calls the lambda in it (SPEC 4.2, as the VM's
+ * OP_CallMethod) - not for a name of narrow fields (numbers only) or a packed one */
+static void fgArmAdd(FgGen* g, FcList* arms, int id, const char* code);
+static const char* MergedCases(FgGen* g, FcList* arms, const char* indent);
+static bool LambdaFieldClass(FgGen* g, const FcRtClass* rc, const char* name) {
+    int index;
+    if (fgHasMethodNamed(rc, name) || (index = fgFieldIndexOf(g, rc, name)) < 0) return false;
+    return !NarrowName(g, name) && RawTypeAt(g, rc, index) == 0;
+}
+static bool AnyLambdaFieldClass(FgGen* g, const char* name) {
+    int i;
+    if (Modular) return false;
+    for (i = 0; i < g->classList->count; i++) if (LambdaFieldClass(g, ((FgClassInfo*)g->classList->items[i])->rc, name)) return true;
+    return false;
+}
 static bool DispatchNeedsList(FgGen* g, const char* name, int argc) {
-    return Modular || (streq0(name, "GetEnumerator") && argc == 0) || OwnMethodId(name, argc) != NULL || DispatchNeedsDefaults(g, name, argc) || BuiltinMethodsCount(name, argc) > 0;
+    return Modular || (streq0(name, "GetEnumerator") && argc == 0) || OwnMethodId(name, argc) != NULL || DispatchNeedsDefaults(g, name, argc) || BuiltinMethodsCount(name, argc) > 0
+        || AnyLambdaFieldClass(g, name);
 }
 static bool DispatchHasCaller(FgGen* g, const char* name) { return Modular || RestrictedMethodName(g, name); }
 /* The arguments after the operands of a dispatcher call */
@@ -30982,6 +30999,24 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             fcBufStr(&sb, "    }\n");
         }
         if (streq0(name, "ToString") && argc == 0) fcBufStr(&sb, "    if (self.kind == K_Class) return retainedV(toStringValue(self, list));\n");
+        if (AnyLambdaFieldClass(g, name)) {   /* (a field that holds a lambda: it is called - LambdaFieldClass) */
+            FcList* arms = fcListNew(g->c);
+            FcBuf args = {0};
+            for (i = 0; i < argc; i++) fcBufFmt(&args, "%sa%d", i ? ", " : "", i);
+            if (argc == 0) fcBufStr(&args, "Undef()");
+            for (i = 0; i < g->classList->count; i++) {
+                FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
+                int slotAt, halfAt;
+                if (!LambdaFieldClass(g, c->rc, name)) continue;
+                FieldPlace(g, c->rc, fgFieldIndexOf(g, c->rc, name), &slotAt, &halfAt);
+                fgArmAdd(g, arms, c->id, fcFmt(g->c, "f_ = objFields(asObj(self))[%d]; break;", slotAt));
+            }
+            fcBufStr(&sb, "    if (self.kind == K_Class && leafAlive(self)) {\n        Value f_ = Undef();\n        switch (asObj(self)->cls) {\n");
+            fcBufStr(&sb, MergedCases(g, arms, "            "));
+            fcBufStr(&sb, "            default: break;\n        }\n");
+            if (g->usesThreads) fcBufStr(&sb, "        FIRE_DOM_TAKE(&asObj(self)->h, f_);\n");
+            fcBufFmt(&sb, "        if (f_.kind == K_Lambda) { Value args_[] = { %s }; return callLamU(f_, %d, args_, list); }\n    }\n", fcBufDone(g->c, &args), argc);
+        }
         fcBufFmt(&sb, "    return missingMethod(self, %s, %d);\n", CString(g, name), argc);
     }
     fcBufStr(&sb, "}\n");
@@ -64955,13 +64990,13 @@ FIRE_NATIVE(37, "__SbCall", 0)
     linked->sourceHashes = fcListNew(c);
     for (i = 0; i < total; i++) { fcListAdd(c, linked->sourceFiles, NULL); fcListAdd(c, linked->sourceHashes, NULL); }
     for (i = 0; i < libraryPaths->count && 1 + i < total; i++) linked->sourceFiles->items[1 + i] = libraryPaths->items[i];
-    for (i = 0; i < plan->sources->count; i++) {
+    for (i = 0; i < plan->sources->count && firstUserSource + i < total; i++) {   /* (the program's files from firstUserSource on - `forge test`: the driver "<tests>" after them) */
         const PjSource* s = (const PjSource*)plan->sources->items[i];
-        linked->sourceFiles->items[total - plan->sources->count + i] = s->path ? (void*)pjFull(c, s->path, ".") : NULL;
-        linked->sourceHashes->items[total - plan->sources->count + i] = (void*)fcSha256OfText(c, s->text);
+        linked->sourceFiles->items[firstUserSource + i] = s->path ? (void*)pjFull(c, s->path, ".") : NULL;
+        linked->sourceHashes->items[firstUserSource + i] = (void*)fcSha256OfText(c, s->text);
     }
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
-    fcLinkTrace(c, linked, program, processed, plan->settings->stackTrace, t ? t->stackTrace - 1 : -1, total - plan->sources->count, plan->sources->count);
+    fcLinkTrace(c, linked, program, processed, plan->settings->stackTrace, t ? t->stackTrace - 1 : -1, firstUserSource, plan->sources->count);
     linked->optimize = in->o ? (in->o->optimize >= 0 ? in->o->optimize : t->optimize) : 0;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
@@ -69191,13 +69226,45 @@ static void trLiveFlush(void) {
 
 /* a program with its arguments: what it writes to stdout and stderr, its exit code (Process.ExitCode: 128 + the signal when one ended it) */
 static const char* trPkgPath;   /* FIRE_PKG_PATH of the program that runs (NULL: as it is) */
+/* FIRE_FORGE / FIRE_VM of the program that runs, unless they are set: this forge and the VM `fire` next to it - a test that starts forge or the VM
+ * (spark.services, ui.host's HostView) finds them, also a native test program, which has neither next to it (trLocateTools) */
+static char trForge[4096], trVm[4096];
+static void trLocateTools(const char* argv0) {
+    char* slash;
+    trForge[0] = trVm[0] = 0;
+#ifdef _WIN32
+    if (!fwSelfPath(trForge, sizeof trForge)) trForge[0] = 0;
+    (void)argv0;
+#else
+    {
+        ssize_t n = readlink("/proc/self/exe", trForge, sizeof trForge - 1);
+        if (n > 0) trForge[n] = 0;
+        else if (!argv0 || !realpath(argv0, trForge)) trForge[0] = 0;
+    }
+#endif
+    if (!trForge[0] || !nbFileExists(trForge)) { trForge[0] = 0; return; }
+    snprintf(trVm, sizeof trVm, "%s", trForge);
+    slash = strrchr(trVm, '/');
+#ifdef _WIN32
+    { char* bs = strrchr(trVm, '\\'); if (bs && (!slash || bs > slash)) slash = bs; }
+#endif
+    if (!slash) { trVm[0] = 0; return; }
+#ifdef _WIN32
+    snprintf(slash + 1, sizeof trVm - (size_t)(slash + 1 - trVm), "fire.exe");
+#else
+    snprintf(slash + 1, sizeof trVm - (size_t)(slash + 1 - trVm), "fire");
+#endif
+    if (!nbFileExists(trVm)) trVm[0] = 0;
+}
 #ifdef _WIN32
 static int trExec(FcCtx* c, char** argv, FcBuf* out, FcBuf* err) {
-    char* env[2] = { NULL, NULL };
-    int code;
+    char* env[4] = { NULL, NULL, NULL, NULL };
+    int code, ne = 0;
     fflush(stdout);
     fflush(stderr);
-    if (trPkgPath && *trPkgPath) env[0] = (char*)fcFmt(c, "FIRE_PKG_PATH=%s", trPkgPath);
+    if (trPkgPath && *trPkgPath) env[ne++] = (char*)fcFmt(c, "FIRE_PKG_PATH=%s", trPkgPath);
+    if (trForge[0] && !(getenv("FIRE_FORGE") && *getenv("FIRE_FORGE"))) env[ne++] = (char*)fcFmt(c, "FIRE_FORGE=%s", trForge);
+    if (trVm[0] && !(getenv("FIRE_VM") && *getenv("FIRE_VM"))) env[ne++] = (char*)fcFmt(c, "FIRE_VM=%s", trVm);
     code = fwRun(argv[0], fwCommandLineOf(c, argv), NULL, (const char* const*)env, out, err);
     return code;
 }
@@ -69214,6 +69281,8 @@ static int trExec(FcCtx* c, char** argv, FcBuf* out, FcBuf* err) {
         dup2(o[1], 1); dup2(e[1], 2);
         close(o[0]); close(o[1]); close(e[0]); close(e[1]);
         if (trPkgPath && *trPkgPath) setenv("FIRE_PKG_PATH", trPkgPath, 1);
+        if (trForge[0] && !(getenv("FIRE_FORGE") && *getenv("FIRE_FORGE"))) setenv("FIRE_FORGE", trForge, 1);
+        if (trVm[0] && !(getenv("FIRE_VM") && *getenv("FIRE_VM"))) setenv("FIRE_VM", trVm, 1);
         execv(argv[0], argv);
         _exit(127);
     }
@@ -69592,6 +69661,7 @@ static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
     volatile bool compileFailed = false;
     volatile int i;
     fcCtxInit(c);
+    trLocateTools(NULL);
     if (!a.files) a.files = fcListNew(c);
     if (a.files->count > 0) a.file = (const char*)a.files->items[0];
     if (!a.file) {
@@ -82280,8 +82350,9 @@ static void svFileList(FcCtx* c, FcJson* arr, SvPFile** out, int* n) {
     *out = (SvPFile*)calloc((size_t)arr->items->count + 1, sizeof(SvPFile));
     for (i = 0; i < arr->items->count; i++) {
         FcJson* f = (FcJson*)arr->items->items[i];
-        const char* path = fcJsonStr(f, "path");
-        const char* text = fcJsonStr(f, "text");
+        /* (an item is {"path","text"?} or a plain path - what `forge plan --json` writes in libraries[].files, docs/spec/FORGE_SERVE.md) */
+        const char* path = f && f->kind == FJ_STR ? f->s : fcJsonStr(f, "path");
+        const char* text = f && f->kind == FJ_STR ? NULL : fcJsonStr(f, "text");
         if (!path) continue;
         (*out)[*n].path = svDup(path);
         (*out)[*n].text = text ? svTextFromFc8(text) : svTextFromFile(path);

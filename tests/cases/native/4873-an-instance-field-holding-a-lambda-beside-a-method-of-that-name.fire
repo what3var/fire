@@ -1,0 +1,45 @@
+// A field that holds a lambda is called (SPEC 4.2) also when another class declares a method of that name: the call goes to the method of the
+// object's class if it has one, else to the lambda in its field - for a receiver the compiler knows (var a = new A()), one it does not (any),
+// `this.Done(x)` and `Done(x)` in the class, a field of the base class, a lambda-typed field and one of type lambda; a field without a lambda: MissingMemberException
+class A {
+    any Done = undefined
+    construct() { }
+    undefined Fire(int x) { this.Done(x) }
+    undefined FireBare(int x) { Done(x) }
+}
+class B {
+    undefined Done(int x) { print("B.Done " + x) }
+}
+class C : A {
+    construct() { }
+}
+class D {
+    string lambda<int> Done
+    lambda Format
+    construct() { }
+}
+class E {
+    string Format(int x) { return "E.Format " + x }
+}
+var a = new A()
+a.Done = (int x) => print("a " + x)
+a.Done(1)
+a.Fire(2)
+a.FireBare(3)
+any b = new A()
+b.Done = (int x) => print("b " + x)
+b.Done(4)
+any m = new B()
+m.Done(5)
+var c = new C()
+c.Done = (int x) => print("c " + x)
+c.Done(6)
+any d = new D()
+d.Done = (int x) => "d " + x
+print(d.Done(7))
+d.Format = (int x) => "format " + x
+print(d.Format(8))
+any ee = new E()
+print(ee.Format(10))
+var e = new A()
+try { e.Done(9) } catch (MissingMemberException x) { print(x.message) }
