@@ -770,7 +770,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\"");
 #endif
@@ -782,6 +782,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
 static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
+static bool svIsNewName(const char* s);
 
 /* `tests` (M3, the test explorer of spark - TestDiscovery.InFile of the C# forge): the methods with [Test] of the classes of one file, found by parsing only - its
  * `#include` lines left out (blank, so the lines stay), nothing compiled or run. params: `path`, `text?` (else the file is read). Result:
@@ -1344,7 +1345,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "inactive", "markupCompletion", "generate", "tests", NULL };
+            "folding", "inactive", "markupCompletion", "generate", "tests", "rename", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -1507,7 +1508,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svUnlock(&S->mu);
         } else if (strcmp(method, "completion") == 0 || strcmp(method, "hover") == 0 || strcmp(method, "signature") == 0 || strcmp(method, "definition") == 0
                    || strcmp(method, "references") == 0 || strcmp(method, "symbols") == 0 || strcmp(method, "folding") == 0 || strcmp(method, "inactive") == 0
-                   || strcmp(method, "markupCompletion") == 0) {
+                   || strcmp(method, "markupCompletion") == 0 || strcmp(method, "rename") == 0) {
             SvDoc* d = svFindDoc(S, path);
             FcBuf b = {0};
             FcJson* at = params ? fcJsonGet(params, "offset") : NULL;
@@ -1519,6 +1520,8 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 offset = (int)at->n;
             }
             fcBufStr(&b, "");
+            /* (rename: the new name is a name - a letter or `_`, letters, digits, `_` - and no keyword; else `params`) */
+            if (strcmp(method, "rename") == 0 && !svIsNewName(svJStr(params, "newName"))) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
             if (strcmp(method, "completion") == 0) svCompletionResult(S, d, offset, &b);
             else if (strcmp(method, "markupCompletion") == 0) svMarkupCompletion(S, d, offset, &b);
             else {

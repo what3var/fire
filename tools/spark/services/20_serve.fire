@@ -585,6 +585,11 @@ namespace Spark.Services {
                 x.Read(r)
                 return x
             }
+            if (s == "rename") {
+                var n = new RenamePlan()
+                n.Read(r)
+                return n
+            }
             if (s == "symbols") {
                 var o = new Outline()
                 o.Read(r)
@@ -806,6 +811,23 @@ namespace Spark.Services {
 
         /// Every place of the name under `offset` in the document: lambda<ReferenceList>.
         int References(string path, int offset, any done = undefined) { return this.SendShaped("references", ServeClient.At(path, offset), "references", done, path) }
+
+        /// Every place of the name under `offset` in the document and in the other files of its project (capability `referencesProject`; without
+        /// it: the document's): lambda<ReferenceList>.
+        int ProjectReferences(string path, int offset, any done = undefined) {
+            if (!this.Has("referencesProject")) { return this.References(path, offset, done) }
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(path).Name("offset").Int(offset).Name("scope").String("project").EndObject()
+            return this.SendShaped("references", w.ToString(), "references", done, path)
+        }
+
+        /// What renaming the declaration under `offset` to `newName` changes (`rename`; the server changes nothing): lambda<RenamePlan>. A new name
+        /// that is no name is the error `params`.
+        int Rename(string path, int offset, string newName, any done = undefined) {
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(path).Name("offset").Int(offset).Name("newName").String(newName).EndObject()
+            return this.SendShaped("rename", w.ToString(), "rename", done, path)
+        }
 
         /// The outline of a document: lambda<Outline>.
         int Symbols(string path, any done = undefined) { return this.SendShaped("symbols", ServeClient.PathOnly(path), "symbols", done, path) }
