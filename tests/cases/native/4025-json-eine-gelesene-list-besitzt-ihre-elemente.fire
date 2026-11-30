@@ -9,7 +9,7 @@ class Data {
     construct() { }
 }
 class Check {
-    static string Alive(Prop p) { try { return p.kind } catch (DestroyedException e) { return "destroyed" } }
+    static string Alive(any p) { try { return p.kind } catch (DestroyedException e) { return "destroyed" } }
     static string Show(List<Prop> l) {
         string s = ""
         for (int i = 0; i < l.Count; i++) { s = s + Check.Alive(l[i]) + " " }

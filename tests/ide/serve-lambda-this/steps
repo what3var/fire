@@ -2,3 +2,6 @@ title: forge serve - 'this' und ein Member der Klasse in einem Lambda ohne 'on' 
 sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"class C {\n    int n = 0\n    lambda A() { return () => this.n }\n    lambda B() { return () => n }\n    lambda D() { return func () on this => n }\n    lambda E() { return (() => n) on this }\n}\nprint(new C().D()())\n"}}' '{"id":2,"method":"diagnose","params":{"path":"$OUT/a.fire"}}' '{"id":3,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
 sh $FORGE serve < $OUT/serve.in 2> $OUT/serve.err
 save serve
+contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[{\"line\":3,\"column\":0,\"severity\":\"error\",\"code\":\"E4082\",\"message\":\"'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')\",\"file\":null},{\"line\":4,\"column\":0,\"severity\":\"error\",\"code\":\"E4084\",\"message\":\"'n' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...')\",\"file\":null}]}}"
+contains "{\"id\":3,\"result\":null}"
+sh test ! -s $OUT/serve.err

@@ -624,7 +624,7 @@ class ChannelIter<T> : IEnumerator<T> {
     T current
     construct(any ch) { this.ch = ch }
     bool MoveNext() {
-        T v = this.ch.Receive()
+        any v = this.ch.Receive()   // (`any`: a lent value its owner destroyed meanwhile is handed on as it is - its use throws, SPEC 2.5)
         if (v == undefined) { return false }
         this.current = try take v   // (a lent record stays its owner's)
         return true
