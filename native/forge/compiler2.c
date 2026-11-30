@@ -826,6 +826,15 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 E_u8(cm, call->args->count);
                 return;
             }
+            if (resolved->kind == RR_StaticMember && fcRpIsStaticLambdaField(cm, resolved->className, calleeId->name)) {
+                /* (`Loader(a, b)` in the class of a static field `Loader` that holds a lambda: the lambda in it is called, SPEC 4.2) */
+                CompileExpr(cm, (FcExpr*)calleeId);
+                EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, NULL));
+                RejectArgNames(cm, call, "a lambda");
+                E_op(cm, OP_Call);
+                E_u8(cm, call->args->count);
+                return;
+            }
             if (resolved->kind == RR_StaticMember) {
                 uint64_t callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, calleeId->name, call->args->count));
                 EmitCallTypeArgs(cm, call);
@@ -873,6 +882,15 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             return;
         }
         calleeMemberRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, me);
+        if (calleeMemberRef && calleeMemberRef->kind == RR_StaticMember && fcRpIsStaticLambdaField(cm, calleeMemberRef->className, me->name)) {
+            /* `I18n.Loader(a, b)`: a static field (or property) that holds a lambda - the lambda in it is called, as for `obj.cb(x)` (SPEC 4.2) */
+            CompileExpr(cm, (FcExpr*)me);
+            EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, NULL));
+            RejectArgNames(cm, call, "a lambda");
+            E_op(cm, OP_Call);
+            E_u8(cm, call->args->count);
+            return;
+        }
         if (calleeMemberRef && calleeMemberRef->kind == RR_StaticMember) {
             uint64_t memberCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
             EmitCallTypeArgs(cm, call);

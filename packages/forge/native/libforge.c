@@ -19544,6 +19544,27 @@ static FcBoolMask* fcRpForConstructor(FcComp* cm, const char* cls, int argc) { r
 static int fcRpFieldWidth(FcComp* cm, const char* name) { void* v; return fcDictTry(cm->sh->refParams->fieldWidths, name, &v) && FC_VALI(v) > 0 ? FC_VALI(v) : 0; }
 static const char* fcRpFieldUnit(FcComp* cm, const char* name) { return (const char*)fcDictGet(cm->sh->refParams->fieldUnits, name); }
 static bool fcRpIsLambdaField(FcComp* cm, const char* name) { return fcDictHas(cm->sh->refParams->lambdaFieldNames, name) && !fcDictHas(cm->sh->refParams->methodNames, name); }
+/* fcRpIsStaticLambdaField: `Cls.name(args)` with a static field or property `name` of the class that can hold a lambda (`lambda`, a lambda type, `any`,
+ * untyped) and no method `name` in it - the lambda in it is called (SPEC 4.2, as `obj.name(args)`) */
+static bool fcRpIsStaticLambdaField(FcComp* cm, const char* className, const char* name) {
+    FcClassDecl* cls = className ? (FcClassDecl*)fcDictGet(cm->sh->refParams->classDecls, className) : NULL;
+    bool field = false;
+    int i;
+    if (cls == NULL) return false;
+    for (i = 0; i < cls->members->count; i++) {
+        FcStmt* m = (FcStmt*)cls->members->items[i];
+        if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, name)) return false;
+        if (m->kind == SK_FieldDecl && ((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, name)) {
+            FcFieldDecl* fd = (FcFieldDecl*)m;
+            field = fd->arrayRanks->count == 0 && (fd->type == NULL || fd->type->lambdaSignature != NULL || streq0(fd->type->baseName, "lambda") || streq0(fd->type->baseName, "any"));
+        }
+        if (m->kind == SK_PropertyDecl && ((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, name)) {
+            FcPropertyDecl* pd = (FcPropertyDecl*)m;
+            field = pd->type == NULL || pd->type->lambdaSignature != NULL || streq0(pd->type->baseName, "lambda") || streq0(pd->type->baseName, "any");
+        }
+    }
+    return field;
+}
 static bool fcRpIsTypeParam(FcComp* cm, const char* name) { return fcDictHas(cm->sh->refParams->typeParamNames, name); }
 
 /* Reflection: the program imports `reflection` */
@@ -22414,6 +22435,15 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 E_u8(cm, call->args->count);
                 return;
             }
+            if (resolved->kind == RR_StaticMember && fcRpIsStaticLambdaField(cm, resolved->className, calleeId->name)) {
+                /* (`Loader(a, b)` in the class of a static field `Loader` that holds a lambda: the lambda in it is called, SPEC 4.2) */
+                CompileExpr(cm, (FcExpr*)calleeId);
+                EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, NULL));
+                RejectArgNames(cm, call, "a lambda");
+                E_op(cm, OP_Call);
+                E_u8(cm, call->args->count);
+                return;
+            }
             if (resolved->kind == RR_StaticMember) {
                 uint64_t callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, calleeId->name, call->args->count));
                 EmitCallTypeArgs(cm, call);
@@ -22461,6 +22491,15 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             return;
         }
         calleeMemberRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, me);
+        if (calleeMemberRef && calleeMemberRef->kind == RR_StaticMember && fcRpIsStaticLambdaField(cm, calleeMemberRef->className, me->name)) {
+            /* `I18n.Loader(a, b)`: a static field (or property) that holds a lambda - the lambda in it is called, as for `obj.cb(x)` (SPEC 4.2) */
+            CompileExpr(cm, (FcExpr*)me);
+            EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, NULL));
+            RejectArgNames(cm, call, "a lambda");
+            E_op(cm, OP_Call);
+            E_u8(cm, call->args->count);
+            return;
+        }
         if (calleeMemberRef && calleeMemberRef->kind == RR_StaticMember) {
             uint64_t memberCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
             EmitCallTypeArgs(cm, call);
