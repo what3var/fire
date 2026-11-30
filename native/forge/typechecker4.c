@@ -93,17 +93,17 @@ static FcNodes AllNodes(FcTC* t, FcNodeTag tag, void* root, bool catches, bool i
     FcNodes out;
     FcList* stackT = fcListNew(TC_);
     FcList* stackN = fcListNew(TC_);
+    FcList* kt = fcListNew(TC_);   /* (the children of one node: the same two lists for every node) */
+    FcList* kn = fcListNew(TC_);
     out.tags = fcListNew(TC_); out.nodes = fcListNew(TC_);
     fcListAdd(TC_, stackT, FC_IVAL(tag)); fcListAdd(TC_, stackN, root);
     while (stackN->count > 0) {
         FcNodeTag nt = (FcNodeTag)FC_VALI(stackT->items[--stackT->count]);
         void* node = stackN->items[--stackN->count];
-        FcList* kt;
-        FcList* kn;
         int k;
         fcListAdd(TC_, out.tags, FC_IVAL(nt)); fcListAdd(TC_, out.nodes, node);
         if (nt == FN_EXPR && ((FcExpr*)node)->kind == EK_LambdaExpr && !intoLambdas) continue;
-        kt = fcListNew(TC_); kn = fcListNew(TC_);
+        kt->count = 0; kn->count = 0;
         fcKids(t, nt, node, catches, kt, kn);
         for (k = kn->count - 1; k >= 0; k--) { fcListAdd(TC_, stackT, kt->items[k]); fcListAdd(TC_, stackN, kn->items[k]); }
     }
@@ -743,7 +743,15 @@ static void CheckStoredLocal(FcTC* t, const char* name, FcTLFrame* frame) {
     int k, q;
     for (k = 0; k < frame->declared->count; k++) fcSetAdd(inner, frame->declared->items[k]);
     for (k = 0; k < frame->statements->count; k++) {
-        FcNodes nodes = AllNodes(t, FN_STMT, frame->statements->items[k], true, false);
+        FcNodes nodes;
+        /* (every local of a block that holds a new object looks at all statements of its block: their nodes once - the tree is not changed here) */
+        FcNodes* known = (FcNodes*)fcDictGet(t->tlStmtNodes, frame->statements->items[k]);
+        if (!known) {
+            known = (FcNodes*)fcAlloc(TC_, sizeof *known);
+            *known = AllNodes(t, FN_STMT, frame->statements->items[k], true, false);
+            fcDictPut(t->tlStmtNodes, frame->statements->items[k], known);
+        }
+        nodes = *known;
         for (q = 0; q < nodes.nodes->count; q++) {
             FcNodeTag tag = (FcNodeTag)FC_VALI(nodes.tags->items[q]);
             void* node = nodes.nodes->items[q];
@@ -869,6 +877,7 @@ static void CheckBlockTakeLocals(FcTC* t, FcList* program) {
     int saved = t->source, i;
     FcDict* topLevel = fcDictNew(TC_, FC_KEY_STR);
     t->tlProperties = fcDictNew(TC_, FC_KEY_STR);
+    t->tlStmtNodes = fcDictNew(TC_, FC_KEY_PTR);
     fcCollectPropertyNames(t, program, t->tlProperties);
     for (i = 0; i < program->count; i++) {
         FcStmt* stmt = (FcStmt*)program->items[i];
