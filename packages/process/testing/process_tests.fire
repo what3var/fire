@@ -28,8 +28,8 @@ class ProcessTests {
         options.MergeError = true
         var p = Process.Start(ProcessTests.ShellName(), ProcessTests.ShellArgs("echo a; echo b >&2; echo c", "echo a& echo b 1>&2& echo c"), options)
         var seen = new List<string>()
-        p.OnOutput = (string line) => seen.Add(line.Trim())
-        p.OnExit = (int code) => seen.Add("exit " + code)
+        p.OnOutput = func (string line) on seen => { this.Add(line.Trim()) }
+        p.OnExit = func (int code) on seen => { this.Add("exit " + code) }
         Testing.Assert.IsTrue(p.WaitForExit(10000))
         Testing.Assert.AreEqual("a,b,c,exit 0", ",".Join(seen))
         p.Close()
