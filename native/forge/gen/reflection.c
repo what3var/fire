@@ -602,7 +602,7 @@ static const char* ReflectionCode(FgGen* g) {
     /* ---- the natives ---- */
     fcBufStr(&sb,
         "FIRE_MAYBE_UNUSED static Value rf_class_name(Value x, OwnList* list) {\n"
-        "    if (x.kind == K_Class) return strFromUtf8(className(asObj(x)->cls), list);\n"
+        "    if (x.kind == K_Class) return leafAlive(x) ? strFromUtf8(className(asObj(x)->cls), list) : Undef();   /* (a destroyed object has no class any more, SPEC 6) */\n"
         "    if (x.kind == K_String) { const RfClass* c = rf_find(x); if (c) return strFromUtf8(c->name, list); if (rf_isStripped(x)) return rf_strippedClass(x); }\n"
         "    return Undef();\n"
         "}\n"
@@ -659,11 +659,11 @@ static const char* ReflectionCode(FgGen* g) {
         "    return Bool(rf_isSub(a, b));\n"
         "}\n"
         "FIRE_MAYBE_UNUSED static Value rf_has(Value obj, Value name) {\n"
-        "    if (obj.kind != K_Class) return Bool(false);\n"
+        "    if (obj.kind != K_Class || !leafAlive(obj)) return Bool(false);   /* (a destroyed object has no members: its memory may be gone - like the VM) */\n"
         "    return Bool(rf_kind(rf_classOf(asObj(obj)->cls), name) != 0);\n"
         "}\n"
         "FIRE_MAYBE_UNUSED static Value rf_member_kind(Value obj, Value name, OwnList* list) {\n"
-        "    if (obj.kind != K_Class) return Undef();\n"
+        "    if (obj.kind != K_Class || !leafAlive(obj)) return Undef();\n"
         "    switch (rf_kind(rf_classOf(asObj(obj)->cls), name)) {\n"
         "        case 1: return strFromUtf8(\"field\", list);\n"
         "        case 2: return strFromUtf8(\"property\", list);\n"
@@ -730,6 +730,7 @@ static const char* ReflectionCode(FgGen* g) {
         "FIRE_MAYBE_UNUSED static Value rf_get(Value obj, Value name, OwnList* list, uint32_t caller) {\n"
         "    (void)list; (void)caller;\n"
         "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Get: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
+        "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);   /* (before its memory is touched, like the VM) */\n"
         "    const RfClass* c = rf_classOf(asObj(obj)->cls);\n"
         "    int kind = rf_kind(c, name);\n"
         "    const RfMember* getter = rf_member(c, name, \"property\");\n"
@@ -742,6 +743,7 @@ static const char* ReflectionCode(FgGen* g) {
         "FIRE_MAYBE_UNUSED static Value rf_set(Value obj, Value name, Value value, OwnList* list, uint32_t caller) {\n"
         "    (void)list; (void)caller;\n"
         "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Set: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
+        "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);\n"
         "    const RfClass* c = rf_classOf(asObj(obj)->cls);\n"
         "    int kind = rf_kind(c, name);\n"
         "    const RfMember* prop = rf_member(c, name, \"property\");\n"
@@ -797,6 +799,7 @@ static const char* ReflectionCode(FgGen* g) {
         "FIRE_MAYBE_UNUSED static Value rf_call(Value obj, Value name, Value args, OwnList* list, uint32_t caller) {\n"
         "    (void)list; (void)caller;\n"
         "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Call: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
+        "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);\n"
         "    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;\n"
         "    const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL; (void)items;\n"
         "%s    { const RfClass* in = NULL; const char* s = rf_stripped(rf_classOf(asObj(obj)->cls), name, &in); if (s) return rf_strippedMember(in, s); }\n"
@@ -875,7 +878,7 @@ static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text)
     }
     fcBufFmt(&sb, "static Value gfp_%s(Value v, OwnList* list) {\n    Obj* o = asObj(v); (void)list;\n    switch (o->cls) {\n%s        default: return Undef();\n    }\n}\n", m, MergedCases(g, arms, NULL));
     fcBufFmt(&sb, "%svoid sf_%s(Value v, Value x%s) {\n", HelperInline, m, lp);
-    fcBufFmt(&sb, "    if (FIRE_UNLIKELY(asObj(v)->h.flags & 2)) { probedSet(v, %s, x, sfa_%s, gfp_%s, %s); return; }\n", CString(g, name), m, m, caller ? "caller" : "0xFFFFFFFFu");
+    fcBufFmt(&sb, "    if (FIRE_UNLIKELY(v.kind == K_Class && leafAlive(v) && (asObj(v)->h.flags & 2))) { probedSet(v, %s, x, sfa_%s, gfp_%s, %s); return; }   /* (not an object, a destroyed one: sfo_ reports it - its memory may be gone) */\n", CString(g, name), m, m, caller ? "caller" : "0xFFFFFFFFu");
     fcBufFmt(&sb, "    sfo_%s(v, x%s);\n", m, callArgs);
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
@@ -970,6 +973,7 @@ static const char* ProbeCode(FgGen* g, FcList* fieldNames) {
         "    if (target.kind != K_Class) { snprintf(err, cap, \"'probe' expects an object, got: %s.\", kindName(target)); return -1; }\n"
         "    if (handler.kind != K_Lambda) { snprintf(err, cap, \"The handler of a probe must be a lambda, got: %s.\", kindName(handler)); return -1; }\n"
         "    if (lamOf(handler)->nparams > 4) { snprintf(err, cap, \"The handler of a probe may have at most 4 parameters (object, name, old, new), it has %u.\", (unsigned)lamOf(handler)->nparams); return -1; }\n"
+        "    if (!leafAlive(target)) { destroyedError(target); return -2; }   // (a destroyed object: the DestroyedException is on its way, like the VM)\n"
         "    if (member) {\n"
         "        const char* cname = className(asObj(target)->cls);\n"
         "        if (!rf_probeHas(asObj(target)->cls, member)) { snprintf(err, cap, \"'%s' has no member '%s' - no probe can be registered there.\", cname, member); return -1; }\n"
@@ -990,7 +994,7 @@ static const char* ProbeCode(FgGen* g, FcList* fieldNames) {
         "}\n"
         "FIRE_MAYBE_UNUSED static bool rf_silenceCore(Value target, const char* member, char* err, size_t cap) {\n"
         "    if (target.kind != K_Class) { snprintf(err, cap, \"'silence' expects an object, got: %s.\", kindName(target)); return false; }\n"
-        "    probeSilence(asObj(target), member);\n"
+        "    if (leafAlive(target)) probeSilence(asObj(target), member);   /* (a destroyed object has no probes any more) */\n"
         "    return true;\n"
         "}\n"
         "FIRE_MAYBE_UNUSED static bool rf_silenceValue(Value v, char* err, size_t cap) {\n"
