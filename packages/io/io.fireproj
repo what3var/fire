@@ -167,6 +167,12 @@
         "c": "fire_io_FileTime"
       },
       {
+        "name": "__IOFileTimes",
+        "returns": "int[64]",
+        "arguments": 2,
+        "c": "fire_io_FileTimes"
+      },
+      {
         "name": "__IOFileDelete",
         "returns": "bool",
         "arguments": 1,

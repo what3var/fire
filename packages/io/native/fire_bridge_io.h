@@ -657,6 +657,39 @@ static Value fire_io_FileTime(Value path) {
     fire_io_ok();
     return Int(seconds);   /* the prelude gives it the unit `s` (units do not cross the package ABI) */
 }
+#ifndef FIRE_FS_HAS_FILETIMES
+/* (a file system without more than the time of the last change: that one, in whole seconds) */
+static int fire_fs_fileTimes(const char* path, int64_t t[3], int known[3], FireFsStatus* st) {
+    int64_t seconds = 0;
+    if (!fire_fs_fileTime(path, &seconds, st)) return 0;
+    t[0] = seconds * 10000000; t[1] = 0; t[2] = 0;
+    known[0] = 1; known[1] = 0; known[2] = 0;
+    return 1;
+}
+#endif
+/* FileTimes(path, which) -> 100 ns since 1970: 1 the last change of the content, 2 the creation (birth time), 3 the last change of the status (ctime);
+ * undefined when the system does not keep that time (the error code is 0 then) or on an error (a file or a folder) */
+static Value fire_io_FileTimes(Value path, Value which) {
+    char* full = fire_io_authorize(path, FIRE_IO_A_READ);
+    int64_t t[3] = {0, 0, 0};
+    int known[3] = {0, 0, 0};
+    int w = which.kind == K_Int ? (int)which.i : 0, isDir = 0, ok;
+    FireFsStatus st;
+    if (full == NULL) return Undef();
+    if (!fire_fs_exists(full, &isDir)) {
+        char text[176];
+        snprintf(text, sizeof text, "The file '%s' does not exist.", full);
+        free(full);
+        fire_io_fail(FIRE_IO_FILE_NOT_FOUND, text);
+        return Undef();
+    }
+    ok = fire_fs_fileTimes(full, t, known, &st);
+    free(full);
+    if (!ok) { fire_io_failStatus(&st); return Undef(); }
+    fire_io_ok();
+    if (w < 1 || w > 3 || !known[w - 1]) return Undef();
+    return Int(t[w - 1]);
+}
 static Value fire_io_FileDelete(Value path) {
     char* full = fire_io_authorize(path, FIRE_IO_A_DELETE);
     FireFsStatus st;
