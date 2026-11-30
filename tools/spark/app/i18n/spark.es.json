@@ -234,5 +234,15 @@
   },
   "status": {
     "reloaded": "{file} se volvió a leer del disco."
+  },
+  "errors": {
+    "errors": "Errores ({n})",
+    "warnings": "Advertencias ({n})",
+    "messages": "Mensajes ({n})",
+    "current": "Documento actual",
+    "errors.tip": "Mostrar los errores",
+    "warnings.tip": "Mostrar las advertencias",
+    "messages.tip": "Mostrar los mensajes",
+    "current.tip": "Solo lo que está en el documento activo"
   }
 }

@@ -69,4 +69,58 @@ class F1Tests {
         w.dock.Documents().Close(w.ActiveDocument.tab)
         Testing.Assert.IsFalse(w.disk.Watches(dir))
     }
+
+    [Test "Ctrl+click goes to the definition (another file opens); the Error List filters errors, warnings, messages and the active document"]
+    undefined CtrlClickAndFilters() {
+        var sln = Fixture.Solution("ctrlclick")
+        var w = Fixture.Opened("ctrlclick", sln)
+        var main = Fixture.Main(sln)
+        w.OpenPath(main)
+        var t = Fixture.Editor(w)
+        var root = w.UIRoot
+        SparkShots.Settle(w)
+        // Ctrl+click on "Greeter" in main.fire: greeter.fire opens at the class
+        var c = t.code
+        var at = c.Text.IndexOf("Greeter") + 2
+        var x = c.textLeft() + c.XInRow(root, at) - c.hbar.offset + 1
+        var y = c.RowY(0) + 3
+        root.modifiers = UI.KeyMods.LeftCtrl
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        root.modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual(at, c.Caret)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ActiveDocument.doc.Title == "greeter.fire" }, 30000), "Ctrl+click did not open greeter.fire")
+        Testing.Assert.AreEqual(0, Fixture.Editor(w).code.CaretLine)
+        // an ordinary click only moves the caret
+        w.OpenPath(main)
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        F1.Idle(w, 300)
+        Testing.Assert.AreEqual("main.fire", w.ActiveDocument.doc.Title)
+        // an error in main.fire: the filter of the errors hides it, the strip still counts it
+        t.code.SetCaret(t.code.Text.Length)
+        t.code.InsertText("var z = nope\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return errorRows.Count > 0 }, 60000), "no error came")
+        Testing.Assert.AreEqual("Errors (1)", w.errorTools.Find("errors.errors").Text)
+        Testing.Assert.IsTrue(w.errorStrip != undefined)
+        w.SetErrorFilter("errors", false)
+        Testing.Assert.AreEqual(0, w.errorRows.Count)
+        Testing.Assert.AreEqual("Errors (1)", w.errorTools.Find("errors.errors").Text)
+        w.SetErrorFilter("errors", true)
+        Testing.Assert.AreEqual(1, w.errorRows.Count)
+        // a click on the button of the strip toggles it as well
+        w.ToolClicked(w.errorTools.Find("errors.errors"))
+        Testing.Assert.AreEqual(0, w.errorRows.Count)
+        w.ToolClicked(w.errorTools.Find("errors.errors"))
+        // only the active document: greeter.fire has none, main.fire one
+        w.SetErrorFilter("current", true)
+        Testing.Assert.AreEqual(1, w.errorRows.Count)
+        w.OpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire"))
+        Testing.Assert.AreEqual(0, w.errorRows.Count)
+        Testing.Assert.AreEqual("Errors (0)", w.errorTools.Find("errors.errors").Text)
+        w.OpenPath(main)
+        Testing.Assert.AreEqual(1, w.errorRows.Count)
+        w.SetErrorFilter("current", false)
+        SparkShots.Settle(w)
+    }
 }

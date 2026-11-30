@@ -234,5 +234,15 @@
   },
   "status": {
     "reloaded": "{file} a été relu depuis le disque."
+  },
+  "errors": {
+    "errors": "Erreurs ({n})",
+    "warnings": "Avertissements ({n})",
+    "messages": "Messages ({n})",
+    "current": "Document actif",
+    "errors.tip": "Afficher les erreurs",
+    "warnings.tip": "Afficher les avertissements",
+    "messages.tip": "Afficher les messages",
+    "current.tip": "Seulement ce qui est dans le document actif"
   }
 }

@@ -358,5 +358,15 @@
   "test": {
     "running": "{file} wird getestet ...",
     "ended": "Tests: {passed} bestanden, {failed} fehlgeschlagen."
+  },
+  "errors": {
+    "errors": "Fehler ({n})",
+    "warnings": "Warnungen ({n})",
+    "messages": "Meldungen ({n})",
+    "current": "Aktuelles Dokument",
+    "errors.tip": "Fehler zeigen",
+    "warnings.tip": "Warnungen zeigen",
+    "messages.tip": "Meldungen zeigen",
+    "current.tip": "Nur, was im aktiven Dokument steht"
   }
 }

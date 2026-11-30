@@ -32,6 +32,8 @@ namespace SparkApp {
             this.code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
             this.code.OnHover = func (int offset, int line, int column) on this => { this.HoverAt(offset) }
             this.code.OnSignatureHelp = func (int offset) on this => { this.SignatureAt(offset) }
+            // Ctrl+click (Cmd+click): the definition of the name there, like F12
+            if (this.isScript) { this.code.OnCtrlClick = func (int offset) on this => { this.GoToDefinition() } }
             this.tools = this.MakeTools()
         }
 

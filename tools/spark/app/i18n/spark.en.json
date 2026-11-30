@@ -358,5 +358,15 @@
   "test": {
     "running": "Testing {file} ...",
     "ended": "Tests: {passed} passed, {failed} failed."
+  },
+  "errors": {
+    "errors": "Errors ({n})",
+    "warnings": "Warnings ({n})",
+    "messages": "Messages ({n})",
+    "current": "Current document",
+    "errors.tip": "Show the errors",
+    "warnings.tip": "Show the warnings",
+    "messages.tip": "Show the messages",
+    "current.tip": "Only what is in the active document"
   }
 }

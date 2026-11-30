@@ -185,6 +185,8 @@ The editor asks, the program answers:
 * `OnHover(offset, line, column)` is called when the pointer rested `HoverDelay` milliseconds (500, the clock of the root) on the text; the program
   answers with `ShowHover(text, offset)` (several lines separated by `"\n"`). The box closes when the pointer moves, a key comes or a click lands.
   `HoverAt(x, y)` asks at once.
+* `OnCtrlClick(offset)` (code only, not in markup) is called after a click with Ctrl (Cmd on macOS, `UI.Keyboard.Shortcut`) on the text: the caret
+  is put there first, nothing is selected - a program goes to the definition of the name (spark). Without a handler Ctrl+click is an ordinary click.
 
 ## Signature help
 

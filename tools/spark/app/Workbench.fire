@@ -39,6 +39,10 @@ namespace SparkApp {
         List<Spark.Diagnostic> diagnostics
         List<ErrorRow> errorRows
         List<ErrorRow> referenceRows
+        // the filters of the Error List (its strip, as data: errors, warnings, messages, only the active document) and the strip shown
+        Spark.Toolbar errorTools
+        UI.Docking.ToolStrip errorStrip
+        defined int errorToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root)
         SparkDialog dialog
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
@@ -93,6 +97,8 @@ namespace SparkApp {
             this.window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.window) })
             this.Resized(root.width, root.height)
             this.errors.ItemsSource = this.errorRows
+            this.errorTools = this.MakeErrorTools()
+            this.SyncPanelTools()
             this.references.ItemsSource = this.referenceRows
             this.tests.ItemsSource = this.runner.testRows
             this.settings.Watch("spark", "", func (string key) on this => { this.SettingsChanged(key) })
@@ -230,6 +236,7 @@ namespace SparkApp {
                 try { work() } catch (Exception e) { this.Output("spark: " + e.message) }
             }
             this.SyncTools()
+            this.SyncPanelTools()
             this.SyncCommands()
         }
 
@@ -436,6 +443,7 @@ namespace SparkApp {
             this.UpdateTitle()
             this.outline.Clear()
             this.RefreshOutline()
+            if (this.errorTools != undefined && this.ErrorFilter("errors.current")) { this.RebuildErrors() }
         }
 
         OpenDocument ActiveDocument { get { return this.active } }
@@ -609,14 +617,17 @@ namespace SparkApp {
         // ---- the guard of the extensions: a call into an editor that throws closes it, three failures switch the extension off ----
 
         undefined Guard(OpenDocument d, lambda call) {
-            try { call() } catch (Exception e) {
-                if (d == undefined) {
-                    this.Output("spark: " + e.message)
-                    return
-                }
-                this.Failed(d.extension, d.doc.Title, e.message)
-                if (d.extension != "spark") { this.Post(func () on this => { this.CloseFailed() }) }
+            try { call() } catch (Exception e) { this.GuardFailed(d, e.message) }
+        }
+
+        // A call into the editor of `d` threw (undefined: no editor).
+        undefined GuardFailed(OpenDocument d, string message) {
+            if (d == undefined) {
+                this.Output("spark: " + message)
+                return
             }
+            this.Failed(d.extension, d.doc.Title, message)
+            if (d.extension != "spark") { this.Post(func () on this => { this.CloseFailed() }) }
         }
 
         undefined Failed(string extension, string file, string reason) {
@@ -701,15 +712,18 @@ namespace SparkApp {
             this.titleTools.Add(commands)
         }
 
-        undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors) {
+        // The buttons of a toolbar (its items stay where they are: a click finds its item again by the id - in the toolbar of the active editor, or
+        // of spark's panel `owner` - so the click changes the toolbar itself, not a copy of the item).
+        undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors, string owner = "editor") {
             foreach (item in items) {
                 Spark.ToolItem t = item
+                string id = t.Id
                 if (t.Kind == Spark.ToolKind.Separator) {
                     strip.AddSeparator()
                 } else if (t.Kind == Spark.ToolKind.Selector) {
-                    this.AddSelector(strip, t)
+                    this.AddSelector(strip, t, owner)
                 } else {
-                    var b = strip.AddButton(t.Text, func () on this => { this.ToolClicked(item) }, SparkApp.Icons.Named(t.Icon))
+                    var b = strip.AddButton(t.Text, func () on this => { this.ToolClickedId((taking owner), (taking id)) }, SparkApp.Icons.Named(t.Icon))
                     b.ToolTip = t.ToolTip
                     b.showText = t.ShowText || t.Icon == ""
                     b.Enabled = t.Enabled
@@ -720,20 +734,41 @@ namespace SparkApp {
             }
         }
 
-        undefined AddSelector(UI.Docking.ToolStrip strip, Spark.ToolItem t) {
-            var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector(t) }, SparkApp.Icons.Named(""))
+        undefined AddSelector(UI.Docking.ToolStrip strip, Spark.ToolItem t, string owner) {
+            string id = t.Id
+            var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector((taking id)) }, SparkApp.Icons.Named(""))
             s.ToolTip = t.ToolTip
             s.Enabled = t.Enabled
             for (var i = 0; i < t.Choices.Count; i = i + 1) {
                 defined int index = i
-                s.AddItem(t.Choices[i], func () on this => { this.SelectorChosen(t, index) })
+                s.AddItem(t.Choices[i], func () on this => { this.SelectorChosenId((taking owner), (taking id), (taking index)) })
             }
         }
 
-        undefined OpenSelector(Spark.ToolItem t) { this.said.Add("selector " + t.Id) }
+        undefined OpenSelector(string id) { this.said.Add("selector " + id) }
 
-        undefined SelectorChosen(Spark.ToolItem t, defined int index) {
-            this.Guard(this.active, func () on this => { this.Choose(t, index) })
+        // The toolbar a strip shows: of the active editor, or of one of spark's panels ("errors").
+        Spark.Toolbar ToolsOf(string owner) {
+            if (owner == "errors") { return this.errorTools }
+            if (this.active == undefined) { return undefined }
+            Spark.Toolbar bar = undefined
+            try { bar = this.active.editor.Tools() } catch (Exception e) { this.GuardFailed(this.active, e.message) }
+            return bar
+        }
+
+        undefined ToolClickedId(string owner, string id) {
+            var bar = this.ToolsOf(owner)
+            if (bar == undefined) { return }
+            var t = bar.Find(id)
+            if (t != undefined) { this.ToolClicked(t) }
+        }
+
+        undefined SelectorChosenId(string owner, string id, defined int index) {
+            var bar = this.ToolsOf(owner)
+            if (bar == undefined) { return }
+            var t = bar.Find(id)
+            if (t == undefined) { return }
+            try { this.Choose(t, index) } catch (Exception e) { this.GuardFailed(this.active, e.message) }
         }
 
         undefined Choose(Spark.ToolItem t, defined int index) {
@@ -759,7 +794,7 @@ namespace SparkApp {
                 this.RunCommand(t.Command)
                 return
             }
-            this.Guard(this.active, func () on this => { this.RunTool(t) })
+            try { this.RunTool(t) } catch (Exception e) { this.GuardFailed(this.active, e.message) }
         }
 
         undefined RunTool(Spark.ToolItem t) {
@@ -900,12 +935,92 @@ namespace SparkApp {
 
         static string PathAtServe(OpenDocument d) { return d.doc.Path == "" ? SparkApp.FireLanguage.PathOf(d.doc) : d.doc.Path }
 
-        // The Error List: errors first, then warnings, by file and line.
+        // ---- the filters of the Error List ----
+
+        // The strip of the Error List (the rule of the toolbars: it belongs to its panel): errors, warnings, messages - each with its number, on or
+        // off - and only the active document.
+        Spark.Toolbar MakeErrorTools() {
+            var bar = new Spark.Toolbar()
+            foreach (x in [["errors.errors", "Error"], ["errors.warnings", "Warning"], ["errors.messages", "Info"]]) {
+                string id = x[0]
+                var t = bar.AddCommand(id, "", x[1], "", func () on this => { this.ErrorFilterChanged() })
+                t.Checkable = true
+                t.IsChecked = true
+                t.ShowText = true
+            }
+            bar.AddSeparator()
+            var cur = bar.AddCommand("errors.current", "", "File", "", func () on this => { this.ErrorFilterChanged() })
+            cur.Checkable = true
+            cur.ShowText = true
+            this.ErrorToolTexts(bar, 0, 0, 0)
+            return bar
+        }
+
+        undefined ErrorToolTexts(Spark.Toolbar bar, defined int errors, defined int warnings, defined int messages) {
+            bar.Find("errors.errors").Text = I18n.Format("spark", "errors.errors", "n", errors)
+            bar.Find("errors.errors").ToolTip = I18n.Text("spark", "errors.errors.tip")
+            bar.Find("errors.warnings").Text = I18n.Format("spark", "errors.warnings", "n", warnings)
+            bar.Find("errors.warnings").ToolTip = I18n.Text("spark", "errors.warnings.tip")
+            bar.Find("errors.messages").Text = I18n.Format("spark", "errors.messages", "n", messages)
+            bar.Find("errors.messages").ToolTip = I18n.Text("spark", "errors.messages.tip")
+            bar.Find("errors.current").Text = I18n.Text("spark", "errors.current")
+            bar.Find("errors.current").ToolTip = I18n.Text("spark", "errors.current.tip")
+            bar.Changed()
+        }
+
+        bool ErrorFilter(string id) {
+            var t = this.errorTools.Find(id)
+            return t != undefined && t.IsChecked
+        }
+
+        // Sets a filter (the tests, the play steps): "errors", "warnings", "messages", "current".
+        undefined SetErrorFilter(string which, bool value) {
+            var t = this.errorTools.Find("errors." + which)
+            if (t == undefined || t.IsChecked == value) { return }
+            t.IsChecked = value
+            this.ErrorFilterChanged()
+        }
+
+        undefined ErrorFilterChanged() {
+            this.errorTools.Changed()
+            this.RebuildErrors()
+        }
+
+        // The strips of spark's own panels follow their toolbars.
+        undefined SyncPanelTools() {
+            var bar = this.errorTools
+            if (bar == undefined || bar.Version == this.errorToolsShown) { return }
+            var page = this.errorsPage
+            if (this.errorStrip != undefined) { page.Remove(this.errorStrip) }
+            var strip = new UI.Docking.ToolStrip("")
+            strip.showGrip = false
+            this.FillStrip(strip, bar.Items, false, "errors")
+            strip.Dock = UI.Dock.Top
+            page.children.Insert(0, strip)
+            strip.TakeTo(page)
+            strip.parent = page
+            this.errorStrip = strip
+            this.errorToolsShown = bar.Version
+            page.Invalidate()
+        }
+
+        // The Error List: errors first, then warnings, by file and line - what the filters let through (the numbers on the strip count all of them,
+        // of the active document when only it is shown).
         undefined RebuildErrors() {
             this.errorRows.Clear()
+            var onlyActive = this.errorTools != undefined && this.ErrorFilter("errors.current")
+            string activePath = undefined
+            if (onlyActive && this.active != undefined) { activePath = SparkApp.Workbench.PathAtServe(this.active) }
+            defined int nErrors = 0
+            defined int nWarnings = 0
+            defined int nMessages = 0
             foreach (kind in [1, 2, 3]) {
+                var shown = this.errorTools == undefined || this.ErrorFilter(kind == 1 ? "errors.errors" : (kind == 2 ? "errors.warnings" : "errors.messages"))
                 foreach (d in this.diagnostics) {
                     if (d.Kind!int != kind) { continue }
+                    if (onlyActive && d.Path != activePath) { continue }
+                    if (kind == 1) { nErrors = nErrors + 1 } else if (kind == 2) { nWarnings = nWarnings + 1 } else { nMessages = nMessages + 1 }
+                    if (!shown) { continue }
                     var row = new ErrorRow(IO.Path.GetFileName(d.Path), d.Line, d.Message)
                     row.Path = d.Path
                     row.Column = d.Column
@@ -913,6 +1028,7 @@ namespace SparkApp {
                     this.errorRows.Add(row)
                 }
             }
+            if (this.errorTools != undefined) { this.ErrorToolTexts(this.errorTools, nErrors, nWarnings, nMessages) }
             this.errors.Refresh()
             this.errors.Invalidate()
             this.panelErrors.title = this.errorRows.Count == 0 ? I18n.Text("spark", "panel.errors") : I18n.Format("spark", "panel.errorsCount", "n", this.errorRows.Count)
