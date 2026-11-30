@@ -223,11 +223,16 @@
   "dialog": {
     "ok": "OK",
     "yes": "_Oui",
-    "no": "_Non"
+    "no": "_Non",
+    "reload.title": "Fichier modifié sur le disque",
+    "reload.text": "{file} a été modifié par un autre programme. Le recharger et perdre vos modifications ?"
   },
   "panel": {
     "outline": "Plan",
     "references": "Références",
     "tests": "Tests"
+  },
+  "status": {
+    "reloaded": "{file} a été relu depuis le disque."
   }
 }

@@ -272,7 +272,8 @@
     "fileFailed": "That did not work: {reason}",
     "deleted": "Deleted {file}.",
     "noDefinition": "No definition found.",
-    "references": "{name}: {n} reference(s)."
+    "references": "{name}: {n} reference(s).",
+    "reloaded": "{file} was read again from the disk."
   },
   "documents": {
     "empty": "Open a file (Ctrl+O) or a project (Ctrl+Shift+O)",
@@ -294,7 +295,9 @@
     "withSolution": "A solution around the project",
     "create": "Create",
     "noTemplate": "Choose a template.",
-    "workspaceFilter": "Solutions and projects|*.firesln;*.fireproj|All files|*.*"
+    "workspaceFilter": "Solutions and projects|*.firesln;*.fireproj|All files|*.*",
+    "reload.title": "File changed on disk",
+    "reload.text": "{file} was changed by another program. Reload it and lose your changes?"
   },
   "welcome": {
     "text": "# Welcome to spark\n\nspark is the development environment of **fire**, written in fire.\n\n## Start\n\n- **Open a file** - `Ctrl+O`, or *File > Open...*\n- **Open a project or a solution** - `Ctrl+Shift+O`\n- **A new script** - `Ctrl+N`\n\n## Recent files\n\n{recent}\n\n## Keys\n\n| Key | |\n|---|---|\n| `F10`, `Alt` + letter | the menus |\n| `Ctrl+Tab` | the documents in the order of use |\n| `F5` / `Shift+F5` | start / stop |\n| `Ctrl+Shift+B` | build the solution |\n| `F1` | first steps |\n\nspark-fire is a preview (phase F1): editor, output and run first.\n",

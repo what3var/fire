@@ -1,0 +1,72 @@
+// What F-M1 still lacked (ROADMAP_IDE "Was F-M1 noch fehlt"): a file changed on the disk, Ctrl+Click, the filters of the Error List, renaming a symbol,
+// the settings pages of the extensions, the explorer's context menu and dragging, the program arguments, CPU and memory, the test tree, the progress
+// bar, floating panels in the layout. Headless (the tests set FIRE_DISPLAY=headless and FIRE_SYSTEM_THEME=off themselves), against the real forge serve,
+// forge plan and the VM that `forge test` names.
+#import "testing"
+#import "filesystem"
+
+class F1 {
+    // Cycles of the window until `condition()` holds (the watchers and the clients are pumped there).
+    static bool Until(SparkApp.MainWindow w, bool lambda condition, defined int ms = 20000) { return w.services.RunUntil(condition, ms) }
+
+    // Cycles for `ms` milliseconds (to see that nothing comes).
+    static undefined Idle(SparkApp.MainWindow w, defined int ms) {
+        var end = Spark.Services.Clock.Ticks() + ms
+        w.services.RunUntil(func () => { return Spark.Services.Clock.Ticks() >= (taking end) }, ms + 1000)
+    }
+}
+
+class F1Tests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "a file changed on the disk: read again without changes; with changes spark asks - No keeps them, Yes reloads; spark's own save is no change"]
+    undefined DiskReload() {
+        var w = SparkShots.Make("disk")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-disk")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var path = IO.Path.Combine(dir, "notes.txt")
+        IO.File.WriteAllText(path, "one\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(w.disk.Watches(dir))
+        // another program writes it: the document is clean, so it is read again
+        IO.File.WriteAllText(path, "two\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on t => { return code.Text == "two\n" }), "not read again: " + t.code.Text)
+        Testing.Assert.IsFalse(w.ActiveDocument.doc.IsDirty)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        // with changes: spark asks; No keeps the text of the editor
+        t.code.SetCaret(0)
+        t.code.InsertText("x")
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        IO.File.WriteAllText(path, "three\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog != undefined }), "no question")
+        SparkApp.ConfirmDialog c = w.OpenDialog
+        Testing.Assert.AreEqual("reload", c.purpose)
+        c.Press("cancel")
+        Testing.Assert.AreEqual("xtwo\n", t.code.Text)
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        // the same text again is no new question
+        F1.Idle(w, 400)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        // changed once more: Yes takes the file
+        IO.File.WriteAllText(path, "four\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog != undefined }), "no second question")
+        SparkApp.ConfirmDialog c2 = w.OpenDialog
+        c2.Press("yes")
+        Testing.Assert.AreEqual("four\n", t.code.Text)
+        Testing.Assert.IsFalse(w.ActiveDocument.doc.IsDirty)
+        // spark saves: no question, no reload
+        t.code.SetCaret(0)
+        t.code.InsertText("y")
+        w.Save(w)
+        F1.Idle(w, 600)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual("yfour\n", t.code.Text)
+        // a closed document's folder is not watched any more
+        w.dock.Documents().Close(w.ActiveDocument.tab)
+        Testing.Assert.IsFalse(w.disk.Watches(dir))
+    }
+}

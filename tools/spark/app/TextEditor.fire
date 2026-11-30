@@ -189,6 +189,7 @@ namespace SparkApp {
             this.loading = true
             this.code.SetText(doc.Text())
             this.loading = false
+            if (this.language != undefined) { this.language.Changed(this.document, this.code.Text) }
         }
 
         override bool OwnUndo { get { return true } }

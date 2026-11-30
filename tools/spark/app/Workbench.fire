@@ -32,6 +32,8 @@ namespace SparkApp {
         Services services
         Explorer explorer
         Runner runner
+        // the folders of the open documents, watched: a file changed by another program is read again (or, with changes, asked)
+        DiskWatch disk
         // every diagnostic that is shown (Error List, squiggles), by path and source ("serve", "project", "build"); the rows of the Error List and the
         // References panel (the grids show these lists)
         List<Spark.Diagnostic> diagnostics
@@ -73,6 +75,7 @@ namespace SparkApp {
             this.services = new Services(this)
             this.explorer = new Explorer(this)
             this.runner = new Runner(this)
+            this.disk = new DiskWatch(this)
             this.services.dispatcher.Add(this.runner)
             this.forge = new Forge(this)
             this.host = new EditorHost(this)
@@ -220,6 +223,7 @@ namespace SparkApp {
             this.cycle = this.cycle + 1
             this.services.Drain()
             this.settings.Poll()
+            this.disk.Poll()
             if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
             while (this.posted.Count > 0) {
                 lambda work = this.posted.TakeAt(0)
@@ -401,6 +405,7 @@ namespace SparkApp {
             this.Activate(added)
             this.ShowDiagnosticsOf(added)
             this.RunStateChanged()
+            this.disk.Sync()
             return added
         }
 
@@ -437,6 +442,7 @@ namespace SparkApp {
 
         // A document changed: its tab shows the dirty mark, the title follows its name.
         undefined DocumentEvent(string what) {
+            if (what == "path") { this.disk.Sync() }
             foreach (d in this.open) {
                 if (d.tab.IsDirty != d.doc.IsDirty) { d.tab.IsDirty = d.doc.IsDirty }
                 if (d.tab.Header != d.doc.Title) {
@@ -523,6 +529,7 @@ namespace SparkApp {
                     break
                 }
             }
+            this.disk.Sync()
             this.titleVersion = -1
             this.UpdateTitle()
         }
@@ -530,6 +537,73 @@ namespace SparkApp {
         undefined Closing(UI.TabItem tab) {
             var d = this.OpenOf(tab)
             if (d != undefined) { d.editor.Dispose() }
+        }
+
+        // ---- files changed on the disk ----
+
+        // The text an editor shows now (a text editor's own; else the document's).
+        string CurrentText(OpenDocument d) {
+            if (d.editor is of TextEditor) {
+                TextEditor t = d.editor
+                return t.code.Text
+            }
+            return d.doc.Text()
+        }
+
+        // Another program changed the file of an open document (DiskWatch): without changes it is read again, with changes spark asks first (one
+        // question per file at a time). What spark wrote itself, or what the editor shows already, is no change.
+        undefined DiskChanged(OpenDocument d) {
+            var text = d.doc.ReadDisk()
+            if (text == undefined) { return }
+            if (d.doc.Kind == Spark.DocumentKind.Text) {
+                if (text == d.doc.diskText) { return }
+                if (text == this.CurrentText(d)) {
+                    d.doc.diskText = text
+                    return
+                }
+            }
+            if (!d.doc.IsDirty) {
+                this.ReloadFromDisk(d)
+                return
+            }
+            var open = this.OpenDialog
+            if (open is of ConfirmDialog) {
+                ConfirmDialog c = open
+                if (c.purpose == "reload" && c.path == d.doc.Path) { return }
+            }
+            this.ShowDialog(new ConfirmDialog(this, I18n.Text("spark", "dialog.reload.title"), I18n.Format("spark", "dialog.reload.text", "file", d.doc.Title), "reload", d.doc.Path))
+        }
+
+        // The document takes the file from the disk ("disk"), its editor shows it again.
+        undefined ReloadFromDisk(OpenDocument d) {
+            var text = d.doc.ReadDisk()
+            if (text == undefined) { return }
+            d.doc.TakeDisk(text)
+            try { d.editor.Reload(d.doc) } catch (Exception e) { this.Failed(d.extension, d.doc.Title, e.message) }
+            this.Status(I18n.Format("spark", "status.reloaded", "file", d.doc.Title))
+        }
+
+        OpenDocument OpenOfPath(string path) {
+            foreach (d in this.open) {
+                if (d.doc.Path == path) { return d }
+            }
+            return undefined
+        }
+
+        // The answer of a ConfirmDialog: delete (the explorer), reload a changed file (no: the document keeps its changes, the text on the disk is
+        // known now - spark asks again only when it changes once more).
+        undefined Confirmed(string purpose, string path, bool yes) {
+            if (purpose == "reload") {
+                var d = this.OpenOfPath(path)
+                if (d == undefined) { return }
+                if (yes) { this.ReloadFromDisk(d) }
+                else {
+                    var text = d.doc.ReadDisk()
+                    if (text != undefined) { d.doc.diskText = text }
+                }
+                return
+            }
+            if (yes) { this.explorer.Confirmed(purpose, path) }
         }
 
         // ---- the guard of the extensions: a call into an editor that throws closes it, three failures switch the extension off ----

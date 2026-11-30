@@ -121,6 +121,8 @@ namespace SparkApp {
         defined int nextWatch = 1
         // the editor's own undo says whether the content is at the saved state (a text editor with its own history); -1: the document's stack decides
         defined int savedVersion = 0
+        // the text as it is on the disk, as far as spark knows (read or written last): a change on the disk that is this is spark's own
+        string diskText = ""
 
         construct(string path, string title, Spark.DocumentKind kind) {
             this.path = path
@@ -139,6 +141,7 @@ namespace SparkApp {
             var d = new Document(path, IO.Path.GetFileName(path), kind)
             if (kind == Spark.DocumentKind.Text) { d.text = IO.File.ReadAllText(path).Replace("\r\n", "\n") }
             else { d.bytes = IO.File.ReadAllBytes(path) }
+            d.diskText = d.text
             return d
         }
 
@@ -193,6 +196,7 @@ namespace SparkApp {
         undefined WriteTo(string path) {
             if (this.kind == Spark.DocumentKind.Text) { IO.File.WriteAllText(path, this.text) }
             else { IO.File.WriteAllBytes(path, this.bytes) }
+            this.diskText = this.text
             if (path != this.path) {
                 this.path = path
                 this.title = IO.Path.GetFileName(path)
@@ -202,6 +206,31 @@ namespace SparkApp {
             this.savedVersion = this.version
             this.SetDirty(false)
             this.Tell("saved")
+        }
+
+        // The text on the disk now (undefined: it cannot be read; a document of bytes: "" - it is compared by its bytes).
+        string ReadDisk() {
+            if (this.path == "" || !IO.File.Exists(this.path)) { return undefined }
+            try {
+                if (this.kind == Spark.DocumentKind.Text) { return IO.File.ReadAllText(this.path).Replace("\r\n", "\n") }
+                return ""
+            } catch (Exception e) { return undefined }
+        }
+
+        // The file changed on the disk and the document takes it (the editor reloads on "disk"): clean again, a new version.
+        undefined TakeDisk(string text) {
+            if (this.kind == Spark.DocumentKind.Text) {
+                this.text = text
+                this.diskText = text
+            } else {
+                this.bytes = IO.File.ReadAllBytes(this.path)
+            }
+            this.version = this.version + 1
+            this.undo.Clear()
+            this.undo.MarkSaved()
+            this.savedVersion = this.version
+            this.SetDirty(false)
+            this.Tell("disk")
         }
 
         // The file was renamed or moved (the explorer): the document follows it.

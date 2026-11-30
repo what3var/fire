@@ -272,7 +272,8 @@
     "fileFailed": "Das ging nicht: {reason}",
     "deleted": "{file} gelöscht.",
     "noDefinition": "Keine Definition gefunden.",
-    "references": "{name}: {n} Verweis(e)."
+    "references": "{name}: {n} Verweis(e).",
+    "reloaded": "{file} wurde neu von der Platte gelesen."
   },
   "documents": {
     "empty": "Eine Datei öffnen (Strg+O) oder ein Projekt (Strg+Umschalt+O)",
@@ -294,7 +295,9 @@
     "withSolution": "Eine Solution um das Projekt",
     "create": "Anlegen",
     "noTemplate": "Bitte eine Vorlage wählen.",
-    "workspaceFilter": "Solutions und Projekte|*.firesln;*.fireproj|Alle Dateien|*.*"
+    "workspaceFilter": "Solutions und Projekte|*.firesln;*.fireproj|Alle Dateien|*.*",
+    "reload.title": "Datei auf der Platte geändert",
+    "reload.text": "{file} wurde von einem anderen Programm geändert. Neu laden und die eigenen Änderungen verwerfen?"
   },
   "welcome": {
     "text": "# Willkommen in spark\n\nspark ist die Entwicklungsumgebung von **fire**, geschrieben in fire.\n\n## Loslegen\n\n- **Eine Datei öffnen** - `Strg+O` oder *Datei > Öffnen...*\n- **Ein Projekt oder eine Solution öffnen** - `Strg+Umschalt+O`\n- **Ein neues Skript** - `Strg+N`\n\n## Zuletzt geöffnet\n\n{recent}\n\n## Tasten\n\n| Taste | |\n|---|---|\n| `F10`, `Alt` + Buchstabe | die Menüs |\n| `Strg+Tab` | die Dokumente in der Reihenfolge der Benutzung |\n| `F5` / `Umschalt+F5` | starten / stoppen |\n| `Strg+Umschalt+B` | die Solution bauen |\n| `F1` | erste Schritte |\n\nspark-fire ist eine Vorschau (Phase F1): zuerst Editor, Ausgabe und Ausführen.\n",

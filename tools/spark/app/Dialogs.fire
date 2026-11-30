@@ -156,7 +156,7 @@ namespace SparkApp {
         }
 
         override undefined Closed(string result) {
-            if (result == "yes") { this.bench.explorer.Confirmed(this.purpose, this.path) }
+            this.bench.Confirmed(this.purpose, this.path, result == "yes")
         }
     }
 

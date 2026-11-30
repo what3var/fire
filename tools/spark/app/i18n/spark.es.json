@@ -223,11 +223,16 @@
   "dialog": {
     "ok": "Aceptar",
     "yes": "_Sí",
-    "no": "_No"
+    "no": "_No",
+    "reload.title": "Archivo cambiado en el disco",
+    "reload.text": "Otro programa cambió {file}. ¿Volver a cargarlo y perder sus cambios?"
   },
   "panel": {
     "outline": "Esquema",
     "references": "Referencias",
     "tests": "Pruebas"
+  },
+  "status": {
+    "reloaded": "{file} se volvió a leer del disco."
   }
 }
