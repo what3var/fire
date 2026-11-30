@@ -52,7 +52,7 @@ class PixelEditor : Spark.EditorBase {
 | `ISettings` | spark | `Get(key, fallback)`, `Set(key, value)`, `Bool`/`Int`/`Text`, `Watch(key, handler)`/`Unwatch` - JSON in spark's settings, one section per extension |
 | `ICommand` (`LambdaCommand`) | extension | `CanRun(host, editor)`, `Run(host)` - a menu row and a key from the description |
 | `IPanel` (`PanelBase`) | extension | `View()`, `Tools()` (data, shown in the panel's own strip), `Shown`/`Hidden`, `Dispose` |
-| `ISettingsPage` | extension | `View(settings)`, `Apply(settings)` - only when the declared settings (bool, int, float, string, choice) are not enough |
+| `ISettingsPage` | extension | `View(settings)`, `Apply(settings)` (false keeps the dialog open on that page) - only when the declared settings (bool, int, float, string, choice; spark shows them on a page per `page`) are not enough. Until extensions are loaded (F3) the frame registers a page with `Workbench.RegisterSettingsPage(extension, id, page)` |
 | `ILanguage` (`LexerLanguage`) | extension | for the code editor: `Lexer()` (a `UI.Code.ILexer`, line by line, never waits), `Opened`/`Changed`/`Closed`, and asynchronously with a reply lambda: `Complete`, `Hover`, `Signature`, `Definition`, `References`, `Folding`, `Inactive`, `Symbols`; diagnostics come through `host.Publish` |
 | `IForge` | spark | `Available`, `Serve(method, paramsJson, reply)`, `Run(arguments, line, done)` (build, bytecode, test, ... with `--report json`), `Plan(path, reply)`, `Generate(path, text, reply)`, `Cancel(id)` - JSON text in and out (the protocols of FORGE_SERVE.md and PLAN_JSON.md), so an extension never starts forge itself |
 | `Diagnostic`, `Location`, `Symbol` | data | lines and columns from 1 |

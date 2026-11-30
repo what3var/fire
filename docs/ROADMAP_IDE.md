@@ -706,12 +706,52 @@ nicht zu prüfen. Das ist ein Speicherproblem von forge-c bei großen UI-Program
   play.txt` (`Play.fire`: Schritte `open`, `type`, `key`, `wait-error`, `wait-output`, `input`, ...) in der VM - Solution, Fehler, Vervollständigung,
   F12, F5 mit Eingabe. Bilder: `FIRE_SPARK_SHOTS=<ordner>` schreibt auch `spark-fire-solution-dark-de.png` und `spark-fire-run-small-dark-de.png`.
 
-**Was F-M1 noch fehlt:** Neu laden eines offenen Dokuments, das sich auf der Platte ändert (`"disk"`-Ereignis; nur die Einstellungen werden neu
-gelesen); Strg+Klick für die Definition; Umbenennen eines Symbols; die Fehlerliste filtern (Fehler/Warnungen, aktuelles Dokument); Verweise nur aus dem
-Dokument (serve sucht nicht projektweit); Einstellungsseiten der Erweiterungen (`ISettingsPage`) und die deklarierten Einstellungen im Dialog;
-Kontextmenü im Solution Explorer, Ziehen von Dateien, Startprojekt setzen, Referenzen hinzufügen; Programmargumente; CPU/Speicher im Laufzeit-Panel;
-der Testexplorer als Baum (nur eine Liste); die Rückfrage vor dem Überschreiben geänderter Dateien beim Umbenennen; Fortschritt als Balken (nur Text);
-das Layout schwebender Panels; die Übersetzung fr/es der neuen Texte außerhalb der Menüs.
+#### Stand F1, Spur 8: was F-M1 noch fehlte (30.11.2026)
+
+**Erledigt** (jedes mit Tests, `tools/spark/app/testing/f1_tests.fire`, VM; Ende-zu-Ende `tests/spark/f1`):
+
+* **Neu laden von der Platte** (`Disk.fire`, `DiskWatch`): die Ordner der offenen Dokumente werden beobachtet (`IO.FileWatcher`, einer je Ordner,
+  ohne Unterordner); ändert ein anderes Programm eine Datei, liest spark sie neu (Ereignis `"disk"` des Dokuments, der Editor lädt neu und sagt es der
+  Sprache), ein Dokument mit Änderungen fragt erst (Nein behält sie und fragt erst bei der nächsten Änderung wieder). Das eigene Speichern ist keine
+  Änderung (`Document.diskText`).
+* **Strg+Klick** geht zur Definition: `ui.code` hat `CodeEditor.OnCtrlClick(offset)` (Strg, auf dem Mac Cmd; nur im Code, nicht im Markup).
+* **Die Fehlerliste filtert**: eine eigene Leiste als Daten (`Workbench.errorTools`) - Fehler, Warnungen, Meldungen je mit ihrer Zahl ein/aus und nur
+  das aktive Dokument. Nebenbei: die Leisten finden ihren Eintrag beim Klick über die Kennung wieder (vorher bekam der Klick eine Kopie des Eintrags,
+  die das Lambda gefangen hatte - ein umschaltbares Werkzeug und eine Auswahl änderten die Leiste selbst nicht).
+* **Umbenennen eines Symbols** (Bearbeiten > Symbol umbenennen, F2, auch im kleinen Modus): **serve** kann jetzt projektweit - `references` mit
+  `"scope":"project"` und die neue Anfrage `rename` (Fähigkeiten `referencesProject`, `rename`; additiv, [FORGE_SERVE.md](spec/FORGE_SERVE.md), geprüft
+  von `tests/ide/serve-rename`): die anderen Dateien des Projekts werden wie ein Dokument indiziert, derselbe Name ist dieselbe Deklaration bei gleicher
+  Datei, Zeile, gleichem Namen und Besitzer. spark fragt den neuen Namen, zeigt, was sich ändert, und fragt **vor dem Überschreiben**: die offenen
+  Dokumente bekommen die Edits im Editor (ein Schritt Rückgängig), die anderen Dateien werden auf der Platte geschrieben; eine Datei, die sich seit
+  dem Lesen durch serve geändert hat (an einer Stelle steht nicht mehr der alte Name), wird genannt und nicht angefasst. Verweise suchen (Umschalt+F12)
+  sucht jetzt im ganzen Projekt (`ServeClient.ProjectReferences`, `Rename` -> `RenamePlan`).
+* **Einstellungsseiten der Erweiterungen**: der Dialog hat eine Liste von Seiten - Allgemein, je Seite der deklarierten Einstellungen der
+  Beschreibungen (bool, choice, int, float, string; gruppiert nach `page`) und die `ISettingsPage` der Erweiterungen
+  (`Workbench.RegisterSettingsPage`); OK prüft erst (keine Zahl, eine Seite sagt nein: die Seite kommt nach vorn, der Dialog bleibt).
+* **Solution Explorer**: Kontextmenü passend zum Knoten (Datei/Ordner: Öffnen, Neu, Umbenennen, Löschen; Projekt: Neu, **Als Startprojekt
+  festlegen** - `startup` der Solution -, **Verweis hinzufügen** - eine Bibliothek der Solution, relativ, oder ein Paket; Solution: Neues Projekt;
+  Neu lesen), `ui`: `TreeView.OnContextMenu(node, holder)` und `NodeAt`. **Ziehen**: eine Datei oder ein Ordner auf einen Ordner, ein Projekt oder
+  eine Datei verschiebt dorthin (ein offenes Dokument folgt), Dateien eines anderen Programms werden kopiert. spark schreibt die Projekt- und
+  Solution-Dateien mit `JsonNode` (die Reihenfolge bleibt).
+* **Programmargumente** (Ausführen > Programmargumente): je Ziel (Skript, Projekt, Solution) in `spark.runArguments`, getrennt an Leerzeichen,
+  `"..."`/`'...'` halten Leerzeichen; die VM und das native Programm bekommen sie. **CPU und Speicher** im Laufzeit-Panel als Text und Verlauf
+  (`ProcessStats` in spark.services: alle 500 ms aus `/proc`, `Job.ProcessId`, `RunClient.ProcessId`).
+* **Test-Explorer als Baum**: Klassen mit ihren Tests (bestanden von allen; eine Klasse mit einem Fehler klappt auf), eigene Leiste als Daten (alle
+  ausführen, die gewählte Klasse oder den gewählten Test erneut - auch Doppelklick, `--filter` -, anhalten, auf-/zuklappen).
+* **Fortschritt als Balken** in der Statusleiste (`ToolStripProgressBar`): die Schritte eines Builds (auch des Builds vor einem Lauf) und die
+  Ergebnisse eines Testlaufs; versteckt, wenn nichts mit Schritten läuft.
+* **Schwebende Panels im Layout**: `spark.layout` hält ein schwebendes Panel mit Ort und Größe seines Rahmens und dem Rand, an den es zurückgeht.
+* **Texte** fr/es vollständig (der Test der Kulturen prüft jetzt alle vier Sprachen).
+* **Tests**: `forge test tools/spark/app/spark.fireproj` 28 (19 von vorher, 9 neu in `f1_tests.fire`), `tools/spark/services` 33, `packages/ui.code` 39,
+  `packages/ui` 34; `forge conformance spark` 2 (neu `spark/f1`), `forge conformance ide` 17 (neu `ide/serve-rename`).
+
+**Was F-M1 noch fehlt:** lokale Variablen umbenennen (der Index von serve löst sie nicht auf - sie haben auch kein `definition`); Überschreibungen in
+abgeleiteten Klassen und Implementierungen eines Interfaces sind beim Umbenennen eigene Deklarationen; spark schreibt Projektdateien ohne ihre
+Kommentare; CPU und Speicher nur unter Linux (Windows, macOS: "nicht bekannt"); ein Test im Baum springt nicht zu seiner Zeile (`forge test --report
+json` nennt keine Stelle; serve `tests` kennt sie); Panels in eigenen Fenstern (`SeparateWindows`) und mehrere Panels als Tabs eines schwebenden
+Rahmens werden einzeln gespeichert; `OnCtrlClick` im Markup-Schema; eine gelöschte Datei eines offenen Dokuments wird nicht gemeldet; die
+Einstellungsseiten kommen erst mit dem Laden der Erweiterungen (F3) aus Plugins - bis dahin registriert der Rahmen sie selbst. Weiter offen von vorher:
+der native Build von spark (Speicher von forge-c).
 
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 
