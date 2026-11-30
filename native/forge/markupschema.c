@@ -218,7 +218,8 @@ static const char* const fmTypesOffset[] = { "int", NULL };
 static const char* const fmArgsHover[] = { "offset", "line", "column", NULL };
 static const char* const fmTypesHover[] = { "int", "int", "int", NULL };
 static const FmEventDef fmEvOnCaret = { "OnCaret", NULL, NULL }, fmEvOnCompletion = { "OnCompletion", fmArgsOffset, fmTypesOffset },
-    fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover }, fmEvOnSignatureHelp = { "OnSignatureHelp", fmArgsOffset, fmTypesOffset }, fmEvOnFindClose = { "OnClose", NULL, NULL };
+    fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover }, fmEvOnSignatureHelp = { "OnSignatureHelp", fmArgsOffset, fmTypesOffset }, fmEvOnFindClose = { "OnClose", NULL, NULL },
+    fmEvOnCtrlClick = { "OnCtrlClick", fmArgsOffset, fmTypesOffset };
 /* the document view of the package markdown (Markdown.MarkdownView) and the view of a program in another process of ui.host (UI.Host.HostView) */
 static const FmPropDef fmMarkdownViewOwn[] = { FM_P("Text", PK_Text), FM_P("BasePath", PK_Text), FM_P("Padding", PK_Int), FM_P("HighlightCode", PK_Bool) };
 static const FmPropDef fmHostViewOwn[] = { FM_P("Program", PK_Text), FM_P("Arguments", PK_Text), FM_P("WorkingDirectory", PK_Text), FM_P("AutoStart", PK_Bool) };
@@ -311,7 +312,7 @@ typedef struct FmElementSpec {
     bool common;
     const FmPropDef* own;
     int ownCount;
-    const FmEventDef* events[5];
+    const FmEventDef* events[6];
     const char* addCall;    /* NULL: "{p}.Add({e})" */
     const char* styleKey;
     const char* const* partTags;
@@ -363,7 +364,7 @@ static const FmElementSpec fmElementSpecs[] = {
     { "PropertyGrid", NULL, CM_None, "new UI.PropertyGrid(0, 0, -1, -1)", true, FM_OWN(fmPropertyGridOwn), { &fmEvOnChanged }, NULL, NULL, NULL, NULL, NULL },
     { "DataGrid", NULL, CM_Parts, "new UI.DataGrid(0, 0, -1, -1)", true, FM_OWN(fmDataGridOwn), { &fmEvOnSelect, &fmEvOnCellEdited, &fmEvOnCommit, &fmEvOnSort }, NULL, NULL, fmPartsDataGrid, NULL, NULL },
     { "DockManager", "UI.Docking.DockManager", CM_Parts, "new UI.Docking.DockManager(0, 0, -1, -1)", true, FM_OWN(fmDockManagerOwn), {0}, NULL, NULL, fmPartsDockManager, NULL, NULL },
-    { "CodeEditor", "UI.Code.CodeEditor", CM_None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", true, FM_OWN(fmCodeEditorOwn), { &fmEvOnChange, &fmEvOnCaret, &fmEvOnCompletion, &fmEvOnHover, &fmEvOnSignatureHelp }, NULL, NULL, NULL, NULL, NULL },
+    { "CodeEditor", "UI.Code.CodeEditor", CM_None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", true, FM_OWN(fmCodeEditorOwn), { &fmEvOnChange, &fmEvOnCaret, &fmEvOnCompletion, &fmEvOnHover, &fmEvOnSignatureHelp, &fmEvOnCtrlClick }, NULL, NULL, NULL, NULL, NULL },
     { "FindBar", "UI.Code.FindBar", CM_None, "new UI.Code.FindBar()", true, FM_OWN(fmFindBarOwn), { &fmEvOnFindClose }, NULL, NULL, NULL, NULL, NULL },
     { "MarkdownView", "Markdown.MarkdownView", CM_None, "new Markdown.MarkdownView(\"\", 0, 0, -1, -1)", true, FM_OWN(fmMarkdownViewOwn), { &fmEvOnLink }, NULL, NULL, NULL, NULL, NULL },
     { "HostView", "UI.Host.HostView", CM_None, "new UI.Host.HostView(0, 0, -1, -1)", true, FM_OWN(fmHostViewOwn), { &fmEvOnMessage, &fmEvOnExited }, NULL, NULL, NULL, NULL, NULL },

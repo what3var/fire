@@ -352,6 +352,7 @@ namespace fire.UI.Markup
                     new EventDef("OnCompletion", new[] { "offset" }) { ArgTypes = new[] { "int" } },
                     new EventDef("OnHover", new[] { "offset", "line", "column" }) { ArgTypes = new[] { "int", "int", "int" } },
                     new EventDef("OnSignatureHelp", new[] { "offset" }) { ArgTypes = new[] { "int" } },
+                    new EventDef("OnCtrlClick", new[] { "offset" }) { ArgTypes = new[] { "int" } },
                 }) with { Class = "UI.Code.CodeEditor" },
 
             // the find bar of ui.code: Target="{Expr this.code}" - the editor it searches in

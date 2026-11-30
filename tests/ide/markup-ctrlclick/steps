@@ -1,0 +1,9 @@
+title: Markup - OnCtrlClick(offset) of a CodeEditor (ui.code): the generator binds it like OnSignatureHelp, the handler of the code-behind gets the editor and the offset
+env FIRE_DISPLAY=headless
+sh mkdir -p $OUT/cc && printf '<Window Class="Edit" Width="320" Height="200">\n  <CodeEditor Name="code" Language="fire" OnCtrlClick="Go"/>\n</Window>\n' > $OUT/cc/Edit.fxml && printf '#include "Edit.fxml"\nclass Edit : EditBase {\n    override undefined Go(any sender, int offset) { print("go " + offset + " " + (sender == this.code)) }\n}\nvar e = new Edit()\nvar f = e.code.OnCtrlClick\nf(7)\n' > $OUT/cc/main.fire
+cd $OUT/cc
+forge generate Edit.fxml
+contains "e0.OnCtrlClick = func (int offset) on this => { Go(this.code, offset) }"
+contains "undefined Go(any sender, int offset) { }"
+forge run main.fire
+contains "go 7 True"
