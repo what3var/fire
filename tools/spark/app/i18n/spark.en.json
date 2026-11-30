@@ -329,7 +329,16 @@
     "renameOf": "The new name of {file}:",
     "delete": "Delete",
     "deleteOf": "Delete {file}? This cannot be undone.",
-    "refresh": "Read the solution again"
+    "refresh": "Read the solution again",
+    "open": "Open",
+    "newProject": "New project...",
+    "setStartup": "Set as startup project",
+    "addReference": "Add reference...",
+    "noSolution": "There is no solution: a single project starts by itself.",
+    "startupSet": "{name} is the startup project now.",
+    "referenceAdded": "{project} references {name} now.",
+    "exists": "{file} is there already.",
+    "moved": "Moved {file} to {folder}."
   },
   "first": {
     "title": "Welcome to spark",
@@ -385,5 +394,10 @@
     "disk": "These files are not open and are overwritten on the disk: {files}",
     "stale": "These files changed since they were read and stay as they are: {files}",
     "done": "{name} is now {newName} ({files} file(s))."
+  },
+  "reference": {
+    "of": "What {project} uses: a library of the solution",
+    "package": "or an installed package (its name):",
+    "none": "Choose a library or enter a package."
   }
 }

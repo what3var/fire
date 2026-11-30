@@ -86,6 +86,7 @@ namespace SparkApp {
             this.runner = new Runner(this)
             this.disk = new DiskWatch(this)
             this.renamer = new Renamer(this)
+            this.explorer.Hook(this.solutionTree)
             this.services.dispatcher.Add(this.runner)
             this.forge = new Forge(this)
             this.host = new EditorHost(this)

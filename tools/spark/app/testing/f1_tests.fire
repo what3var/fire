@@ -266,6 +266,92 @@ class F1Tests {
         Testing.Assert.AreEqual("4", again.declared[1].field.Text)
         again.Press("cancel")
     }
+
+    [Test "the explorer's context menu: what fits the node (files, a project, the solution), set as startup project, add a reference; a file dragged into a folder moves (an open document follows)"]
+    undefined ExplorerMenuAndDrag() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-sln-menu")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "sub"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        var sln = IO.Path.Combine(dir, "S.firesln")
+        IO.File.WriteAllText(sln, "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "helper.fire"), "class Helper { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "sub", "x.fire"), "class X { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class L { }\n")
+        var w = Fixture.Opened("menu", sln)
+        var tree = w.solutionTree
+        var root = w.UIRoot
+        SparkShots.Settle(w)
+        UI.TreeNode top = tree.nodes[0]
+        Testing.Assert.AreEqual(2, top.children.Count)
+        UI.TreeNode lib = top.children[1]
+        // a right click on the row of Lib: it is selected, the rows of a project
+        var index = tree.visibleNodes.IndexOf(lib)
+        Testing.Assert.IsTrue(index >= 0)
+        root.mouseX = tree.ax + 30
+        root.mouseY = tree.ay + 1 + index * tree.RowHeight(root) + 3 - tree.scroller.offset
+        List rows = tree.BuiltInMenu(root)
+        Testing.Assert.IsTrue(rows != undefined, "no menu")
+        Testing.Assert.IsTrue(tree.selected == lib)
+        var headers = new List<string>()
+        foreach (r in rows) { headers.Add(r.Header) }
+        Testing.Assert.IsTrue(headers.Contains("Set as startup project"), ",".Join(headers))
+        Testing.Assert.IsTrue(headers.Contains("Add reference..."), ",".Join(headers))
+        Testing.Assert.IsFalse(headers.Contains("Delete"), ",".Join(headers))
+        foreach (r in rows) {
+            if (r.Header == "Set as startup project") { r.OnClick() }
+        }
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"startup\": \"Lib\""), IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Startup == "Lib" }, 30000), "the plan did not follow")
+        // a file: open, new, rename, delete
+        UI.TreeNode file = undefined
+        foreach (n in w.solutionTree.nodes[0].children[0].children) {
+            if (n.Text == "helper.fire") { file = n }
+        }
+        var menu = new UI.MenuItem("")
+        w.explorer.MenuFor(file, menu)
+        var fileRows = new List<string>()
+        foreach (r in menu.items) { fileRows.Add(r.Header) }
+        Testing.Assert.IsTrue(fileRows.Contains("Open") && fileRows.Contains("Rename") && fileRows.Contains("Delete"), ",".Join(fileRows))
+        Testing.Assert.IsFalse(fileRows.Contains("Set as startup project"))
+        // Add reference on App: the dialog offers Lib (a library, not referenced yet)
+        foreach (n in w.solutionTree.nodes[0].children) {
+            if (n.Text.StartsWith("App")) { w.solutionTree.SelectNode(n) }
+        }
+        w.explorer.AddReferenceSelected()
+        SparkApp.ReferenceDialog rd = w.OpenDialog
+        Testing.Assert.AreEqual(1, rd.candidates.Count)
+        rd.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "the dialog stayed")
+        var proj = IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj"))
+        Testing.Assert.IsTrue(Fixture.Has(proj, "\"project\": \"../Lib/Lib.fireproj\""), proj)
+        Testing.Assert.IsTrue(Fixture.Has(proj, "\"entry\": \"main.fire\""), proj)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Projects[0].References.Count == 1 }, 30000), "the reference is not in the plan")
+        Testing.Assert.AreEqual(0, w.explorer.ReferenceCandidates(IO.Path.Combine(dir, "App", "App.fireproj")).Count)
+        // drag helper.fire (open) onto the folder sub: it moves, the document follows
+        var helper = IO.Path.Combine(dir, "App", "helper.fire")
+        w.OpenPath(helper)
+        UI.TreeNode helperNode = undefined
+        UI.TreeNode subNode = undefined
+        foreach (n in w.solutionTree.nodes[0].children[0].children) {
+            if (n.Text == "helper.fire") { helperNode = n }
+            if (n.Text == "sub") { subNode = n }
+        }
+        Testing.Assert.IsTrue(subNode != undefined, "no folder sub")
+        var data = w.explorer.DragOf(helperNode)
+        Testing.Assert.IsTrue(data != undefined)
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(helperNode, data))
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.explorer.DropEffectOn(subNode, data))
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.explorer.DropOnto(subNode, data))
+        var moved = IO.Path.Combine(dir, "App", "sub", "helper.fire")
+        Testing.Assert.IsTrue(IO.File.Exists(moved))
+        Testing.Assert.IsFalse(IO.File.Exists(helper))
+        Testing.Assert.AreEqual(moved, w.ActiveDocument.doc.Path)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Projects[0].Files.Contains((taking moved)) }, 30000), "the plan did not follow the move")
+    }
 }
 
 // A settings page of an extension (Spark.ISettingsPage) for the test: one field; Apply says no while `refuse`.
@@ -286,4 +372,3 @@ class ColoursPage : Spark.ISettingsPage {
         return true
     }
 }
-

@@ -2,6 +2,7 @@
 #import "spark.services"
 #import "filesystem"
 #import "i18n"
+#import "json"
 
 namespace SparkApp {
     // The Solution Explorer (ROADMAP_IDE F1): a folder, a project or a solution is opened with the PlanClient (`forge plan --json`, read again when the
@@ -322,6 +323,216 @@ namespace SparkApp {
             }
             this.bench.Status(I18n.Format("spark", "status.deleted", "file", IO.Path.GetFileName(path)))
             this.Refresh()
+        }
+
+        // ---- the context menu of the tree (UI.TreeView.OnContextMenu): what fits the node ----
+
+        // The rows for a node (selected already; undefined: next to the rows): files and folders - open, new, rename, delete; a project - new, set as
+        // startup project, add reference; the solution - new project, read again.
+        undefined MenuFor(UI.TreeNode node, UI.MenuItem holder) {
+            if (!this.IsOpen) { return }
+            string v = node == undefined ? "" : node.value
+            if (v.StartsWith("file:")) {
+                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.open"), func () on this => { this.Activated() }))
+                holder.Add(UI.MenuItem.Separator())
+            }
+            if (v.StartsWith("file:") || v.StartsWith("dir:") || v.StartsWith("project:")) {
+                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.newFile"), func () on this => { this.NewFile() }))
+                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.newFolder"), func () on this => { this.NewFolder() }))
+            }
+            if (v.StartsWith("file:") || v.StartsWith("dir:")) {
+                holder.Add(UI.MenuItem.Separator())
+                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.rename"), func () on this => { this.Rename() }))
+                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.delete"), func () on this => { this.Delete() }))
+            }
+            if (v.StartsWith("project:")) {
+                holder.Add(UI.MenuItem.Separator())
+                var startup = new UI.MenuItem(I18n.Text("spark", "explorer.setStartup"), func () on this => { this.SetStartupSelected() })
+                startup.Enabled = this.Plan != undefined && this.Plan.SolutionPath != undefined
+                holder.Add(startup)
+                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.addReference"), func () on this => { this.AddReferenceSelected() }))
+            }
+            if (v.StartsWith("solution:") || v == "") {
+                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.newProject"), func () on this => { this.NewProject(false) }))
+            }
+            holder.Add(UI.MenuItem.Separator())
+            holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.refresh"), func () on this => { this.Refresh() }))
+        }
+
+        // The project of the selected node (undefined: none).
+        Spark.Services.PlanProject SelectedProject {
+            get {
+                var v = this.Selected
+                var plan = this.Plan
+                if (!v.StartsWith("project:") || plan == undefined) { return undefined }
+                var path = SparkApp.Explorer.PathOf(v)
+                foreach (p in plan.Projects) {
+                    if (p.Path == path) { return p }
+                }
+                return undefined
+            }
+        }
+
+        // ---- the project files (E11: forge gives the plan, spark writes the files) ----
+
+        // A project or solution file as JSON (the order of its members stays).
+        static JsonNode ReadJson(string path) { return JsonNode.Parse(IO.File.ReadAllText(path), new JsonReadOptions(true)) }
+
+        static undefined WriteJson(string path, JsonNode node) { IO.File.WriteAllText(path, node.ToJson(new JsonWriteOptions(true, JsonEscaping.Relaxed)) + "\n") }
+
+        undefined SetStartupSelected() {
+            var p = this.SelectedProject
+            if (p != undefined) { this.SetStartup(p.Name) }
+        }
+
+        // The startup project of the solution (its "startup"): what Start runs. "" when it worked, else why not.
+        string SetStartup(string name) {
+            var plan = this.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            try {
+                var sln = SparkApp.Explorer.ReadJson(plan.SolutionPath)
+                sln.Set("startup", JsonNode.MakeText(name))
+                SparkApp.Explorer.WriteJson(plan.SolutionPath, sln)
+            } catch (Exception e) {
+                var why = I18n.Format("spark", "status.fileFailed", "reason", e.message)
+                this.bench.Status(why)
+                return why
+            }
+            this.bench.Status(I18n.Format("spark", "explorer.startupSet", "name", name))
+            this.Refresh()
+            return ""
+        }
+
+        undefined AddReferenceSelected() {
+            var p = this.SelectedProject
+            if (p == undefined) { return }
+            this.bench.ShowDialog(new ReferenceDialog(this.bench, p.Path, this.ReferenceCandidates(p.Path)))
+        }
+
+        // The projects of the solution a project can reference: the libraries that are not it and that it does not reference yet.
+        List<string> ReferenceCandidates(string project) {
+            var list = new List<string>()
+            var plan = this.Plan
+            if (plan == undefined) { return list }
+            Spark.Services.PlanProject me = undefined
+            foreach (p in plan.Projects) {
+                if (p.Path == project) { me = p }
+            }
+            foreach (p in plan.Projects) {
+                if (p.Path == project || p.Type == "exe") { continue }
+                var has = false
+                if (me != undefined) {
+                    foreach (r in me.References) {
+                        if (r.Path == p.Path) { has = true }
+                    }
+                }
+                if (!has) { list.Add(p.Path) }
+            }
+            return list
+        }
+
+        // A reference of a project: another project (a .fireproj: relative to it) or a package ({"package": name}). "" when it worked.
+        string AddReference(string project, string target) {
+            try {
+                var node = SparkApp.Explorer.ReadJson(project)
+                var refs = node.Get("references")
+                if (refs == undefined) {
+                    node.Set("references", JsonNode.MakeArray())
+                    refs = node.Get("references")
+                }
+                var one = JsonNode.MakeObject()
+                if (target.ToLower().EndsWith(".fireproj")) {
+                    var relative = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(project), target).Replace("\\", "/")
+                    one.Set("project", JsonNode.MakeText(relative))
+                } else {
+                    one.Set("package", JsonNode.MakeText(target))
+                }
+                refs.Push(take one)
+                SparkApp.Explorer.WriteJson(project, node)
+            } catch (Exception e) {
+                return I18n.Format("spark", "status.fileFailed", "reason", e.message)
+            }
+            this.bench.Status(I18n.Format("spark", "explorer.referenceAdded", "name", IO.Path.GetFileNameWithoutExtension(target), "project", IO.Path.GetFileNameWithoutExtension(project)))
+            this.Refresh()
+            return ""
+        }
+
+        // ---- dragging files and folders in the tree ----
+
+        // A drag starts on a file or a folder of the tree (its path goes as the value; it stays inside spark).
+        UI.DragData DragOf(UI.TreeNode node) {
+            if (node == undefined) { return undefined }
+            string v = node.value
+            if (!v.StartsWith("file:") && !v.StartsWith("dir:")) { return undefined }
+            var path = SparkApp.Explorer.PathOf(v)
+            var d = new UI.DragData(IO.Path.GetFileName(path), path, "spark.file")
+            d.AllowExternal = false
+            return d
+        }
+
+        // The folder a drop onto a node goes into: a folder, the folder of a project or of a file (undefined: none).
+        static string FolderOf(UI.TreeNode node) {
+            if (node == undefined) { return undefined }
+            string v = node.value
+            var path = SparkApp.Explorer.PathOf(v)
+            if (v.StartsWith("dir:")) { return path }
+            if (v.StartsWith("project:") || v.StartsWith("file:")) { return IO.Path.GetDirectoryName(path) }
+            return undefined
+        }
+
+        // What a drop would do: a file of the tree moves into the folder (not into itself or where it is), files of another program are copied.
+        UI.DropEffect DropEffectOn(UI.TreeNode node, UI.DragData data) {
+            var folder = SparkApp.Explorer.FolderOf(node)
+            if (folder == undefined) { return UI.DropEffect.None }
+            if (data.Kind == "spark.file") {
+                string from = data.Value
+                if (IO.Path.GetDirectoryName(from) == folder || folder == from || folder.StartsWith(from + "/")) { return UI.DropEffect.None }
+                return UI.DropEffect.Move
+            }
+            if (data.HasFiles) { return UI.DropEffect.Copy }
+            return UI.DropEffect.None
+        }
+
+        // The drop: moved (an open document follows) or copied into the folder; the plan is read again.
+        UI.DropEffect DropOnto(UI.TreeNode node, UI.DragData data) {
+            var effect = this.DropEffectOn(node, data)
+            if (effect == UI.DropEffect.None) { return effect }
+            var folder = SparkApp.Explorer.FolderOf(node)
+            try {
+                if (effect == UI.DropEffect.Move) {
+                    string from = data.Value
+                    var to = IO.Path.Combine(folder, IO.Path.GetFileName(from))
+                    if (IO.File.Exists(to) || IO.Directory.Exists(to)) {
+                        this.bench.Status(I18n.Format("spark", "explorer.exists", "file", IO.Path.GetFileName(to)))
+                        return UI.DropEffect.None
+                    }
+                    if (IO.Directory.Exists(from)) { IO.Directory.Move(from, to) } else {
+                        IO.File.Move(from, to)
+                        this.bench.Renamed(from, to)
+                    }
+                    this.bench.Status(I18n.Format("spark", "explorer.moved", "file", IO.Path.GetFileName(to), "folder", IO.Path.GetFileName(folder)))
+                } else {
+                    foreach (f in data.Files) {
+                        string source = f
+                        var to = IO.Path.Combine(folder, IO.Path.GetFileName(source))
+                        if (!IO.File.Exists(to) && IO.File.Exists(source)) { IO.File.Copy(source, to) }
+                    }
+                }
+            } catch (Exception e) {
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+                return UI.DropEffect.None
+            }
+            this.Refresh()
+            return effect
+        }
+
+        // The lambdas of the tree (Workbench: once, on the tree of the markup).
+        undefined Hook(UI.TreeView tree) {
+            tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.MenuFor(node, holder) }
+            tree.OnDragStart = func (int x, int y) on this => { return this.DragOf(this.bench.solutionTree.NodeAt(this.bench.UIRoot, x, y)) }
+            tree.AllowDrop = true
+            tree.OnDragOver = func (UI.DragData data, int x, int y) on this => { return this.DropEffectOn(this.bench.solutionTree.NodeAt(this.bench.UIRoot, x, y), data) }
+            tree.OnDrop = func (UI.DragData data, int x, int y) on this => { return this.DropOnto(this.bench.solutionTree.NodeAt(this.bench.UIRoot, x, y), data) }
         }
 
         // ---- templates ----

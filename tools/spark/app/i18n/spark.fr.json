@@ -261,5 +261,21 @@
     "disk": "Ces fichiers ne sont pas ouverts et sont écrasés sur le disque : {files}",
     "stale": "Ces fichiers ont changé depuis leur lecture et restent tels quels : {files}",
     "done": "{name} s'appelle maintenant {newName} ({files} fichier(s))."
+  },
+  "explorer": {
+    "open": "Ouvrir",
+    "newProject": "Nouveau projet...",
+    "setStartup": "Définir comme projet de démarrage",
+    "addReference": "Ajouter une référence...",
+    "noSolution": "Il n'y a pas de solution : un projet seul démarre de lui-même.",
+    "startupSet": "{name} est maintenant le projet de démarrage.",
+    "referenceAdded": "{project} référence maintenant {name}.",
+    "exists": "{file} existe déjà à cet endroit.",
+    "moved": "{file} déplacé dans {folder}."
+  },
+  "reference": {
+    "of": "Ce que {project} utilise : une bibliothèque de la solution",
+    "package": "ou un paquet installé (son nom) :",
+    "none": "Choisissez une bibliothèque ou saisissez un paquet."
   }
 }

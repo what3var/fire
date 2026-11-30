@@ -162,6 +162,52 @@ namespace SparkApp {
         }
     }
 
+    // A reference of a project (the explorer's context menu): a library of the solution, or a package by its name.
+    class ReferenceDialog : SparkDialog {
+        UI.ListBox list
+        UI.TextBox package
+        UI.Label problem
+        string project = ""
+        List<string> candidates
+
+        construct(Workbench bench, string project, List<string> candidates) : base(bench, I18n.Text("spark", "explorer.addReference"), 520, 380) {
+            this.project = project
+            this.candidates = new List<string>()
+            this.AddLabel(I18n.Format("spark", "reference.of", "project", IO.Path.GetFileNameWithoutExtension(project)))
+            this.list = new UI.ListBox(0, 0, -1, 150)
+            foreach (c in candidates) {
+                this.candidates.Add(c)
+                this.list.Add(IO.Path.GetFileNameWithoutExtension(c))
+            }
+            this.AddElement(this.list)
+            this.AddLabel(I18n.Text("spark", "reference.package"))
+            this.package = new UI.TextBox("", 0, 0, -1, 28)
+            this.AddElement(this.package)
+            this.problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            if (this.candidates.Count > 0) { this.list.SelectedIndex = 0 }
+        }
+
+        // A package name wins over the chosen project.
+        string Target {
+            get {
+                var name = this.package.Text.Trim()
+                if (name != "") { return name }
+                var i = this.list.SelectedIndex
+                if (i < 0 || i >= this.candidates.Count) { return "" }
+                return this.candidates[i]
+            }
+        }
+
+        override bool Accept(string result) {
+            var target = this.Target
+            var why = target == "" ? I18n.Text("spark", "reference.none") : this.bench.explorer.AddReference(this.project, target)
+            this.problem.Text = why
+            return why == ""
+        }
+    }
+
     // A new file or project from a template of forge (`forge templates --json`, `forge new`): the templates of the scope, the name, (for a project) the
     // folder and whether a solution goes around it.
     class TemplateDialog : SparkDialog {

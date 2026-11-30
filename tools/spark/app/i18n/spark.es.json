@@ -261,5 +261,21 @@
     "disk": "Estos archivos no están abiertos y se sobrescriben en el disco: {files}",
     "stale": "Estos archivos cambiaron desde que se leyeron y se quedan como están: {files}",
     "done": "{name} ahora se llama {newName} ({files} archivo(s))."
+  },
+  "explorer": {
+    "open": "Abrir",
+    "newProject": "Nuevo proyecto...",
+    "setStartup": "Establecer como proyecto de inicio",
+    "addReference": "Agregar referencia...",
+    "noSolution": "No hay solución: un proyecto solo se inicia por sí mismo.",
+    "startupSet": "{name} es ahora el proyecto de inicio.",
+    "referenceAdded": "{project} ahora hace referencia a {name}.",
+    "exists": "{file} ya existe allí.",
+    "moved": "{file} se movió a {folder}."
+  },
+  "reference": {
+    "of": "Lo que usa {project}: una biblioteca de la solución",
+    "package": "o un paquete instalado (su nombre):",
+    "none": "Elija una biblioteca o escriba un paquete."
   }
 }

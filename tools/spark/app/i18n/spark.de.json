@@ -329,7 +329,16 @@
     "renameOf": "Der neue Name von {file}:",
     "delete": "Löschen",
     "deleteOf": "{file} löschen? Das lässt sich nicht rückgängig machen.",
-    "refresh": "Die Solution neu lesen"
+    "refresh": "Die Solution neu lesen",
+    "open": "Öffnen",
+    "newProject": "Neues Projekt...",
+    "setStartup": "Als Startprojekt festlegen",
+    "addReference": "Verweis hinzufügen...",
+    "noSolution": "Es gibt keine Solution: ein einzelnes Projekt startet von selbst.",
+    "startupSet": "{name} ist jetzt das Startprojekt.",
+    "referenceAdded": "{project} verweist jetzt auf {name}.",
+    "exists": "{file} gibt es dort schon.",
+    "moved": "{file} nach {folder} verschoben."
   },
   "first": {
     "title": "Willkommen bei spark",
@@ -385,5 +394,10 @@
     "disk": "Diese Dateien sind nicht offen und werden auf der Platte überschrieben: {files}",
     "stale": "Diese Dateien haben sich geändert, seit sie gelesen wurden, und bleiben, wie sie sind: {files}",
     "done": "{name} heißt jetzt {newName} ({files} Datei(en))."
+  },
+  "reference": {
+    "of": "Was {project} benutzt: eine Bibliothek der Solution",
+    "package": "oder ein installiertes Paket (sein Name):",
+    "none": "Eine Bibliothek wählen oder ein Paket eingeben."
   }
 }
