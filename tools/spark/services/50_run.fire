@@ -1,0 +1,756 @@
+#import "json"
+#import "filesystem"
+
+// Build, run and test through the command line (ROADMAP_IDE I2, F1 "Ausführen in der VM", F2 "Build"): `forge build|publish|bytecode --report json`
+// (docs/tools/forge.md "The report for tools") read line by line, `fire run x.fbc` with its output as it comes (FIRE_STDOUT_LINES=1), its input and
+// Stop, and `forge test --report json`. Each is a Job, pumped on the caller's thread, cancellable.
+namespace Spark.Services {
+    /// <summary>One object of the report of forge (`--report json`): `Type` says which fields mean something - start (Command, Version), progress
+    /// (Phase, Text, Done, Total), background (Text; without: over), log (Text), diagnostic (Diagnostic), output (Kind: program, folder, package,
+    /// publish, library, vm; Path; Project), project (Project, Ok, Skipped, UpToDate, Error), end (Ok, ExitCode, Cancelled, Summary, Error). A line
+    /// that is no object of the report has Type "text" (and Text: the line).</summary>
+    class ForgeEvent {
+        string Type = ""
+        string Text = undefined
+        string Phase = undefined
+        int Done = 0
+        int Total = 0
+        Diagnostic Diagnostic = undefined
+        string Kind = undefined
+        string Path = undefined
+        string Project = undefined
+        bool Ok = false
+        bool Skipped = false
+        bool UpToDate = false
+        bool Cancelled = false
+        int ExitCode = 0
+        string Summary = undefined
+        string Error = undefined
+        string Command = undefined
+        int Version = 0
+        construct() { }
+
+        /// Reads a line of the report; a line that is not one gives Type "text".
+        static ForgeEvent Parse(string line) {
+            var e = new ForgeEvent()
+            any o = undefined
+            if (line.StartsWith("{")) {
+                try { o = Json.Parse(line) } catch (Exception x) { o = undefined }
+            }
+            if (!J.IsObject(o) || J.Str(o, "type") == undefined) {
+                e.Type = "text"
+                e.Text = line
+                return e
+            }
+            e.Type = J.Str(o, "type")
+            e.Text = J.Str(o, "text")
+            e.Phase = J.Str(o, "phase")
+            e.Done = J.Int(o, "done")
+            e.Total = J.Int(o, "total")
+            e.Kind = J.Str(o, "kind")
+            e.Path = J.Str(o, "path")
+            e.Project = J.Str(o, "project")
+            if (e.Type == "project") { e.Project = J.Str(o, "name") }
+            e.Ok = J.Bool(o, "ok")
+            e.Skipped = J.Bool(o, "skipped")
+            e.UpToDate = J.Bool(o, "upToDate")
+            e.Cancelled = J.Bool(o, "cancelled")
+            e.ExitCode = J.Int(o, "exitCode")
+            e.Summary = J.Str(o, "summary")
+            e.Error = J.Str(o, "error")
+            e.Command = J.Str(o, "command")
+            e.Version = J.Int(o, "version")
+            if (e.Type == "diagnostic") { e.Diagnostic = Diagnostic.Of(o) }
+            return e
+        }
+    }
+
+    /// <summary>Diagnostics in the text forge prints for people ("error E4022: Unknown identifier 'y' (line 3)", "lib: a.fire(96): error E3046: ...",
+    /// "warning TC020: ... (line 17)") - for output that has no report (forge run, forge test, an old forge).</summary>
+    class DiagnosticText {
+        /// The diagnostic of a line, undefined when the line is none.
+        static Diagnostic Parse(string line) {
+            var severity = "error"
+            var at = DiagnosticText.Word(line, "error ")
+            if (at < 0) {
+                at = DiagnosticText.Word(line, "warning ")
+                severity = "warning"
+            }
+            if (at < 0) { return undefined }
+            var rest = line.Substring(at + severity.Length + 1)
+            var colon = rest.IndexOf(": ")
+            if (colon <= 0 || rest.Substring(0, colon).Contains(" ")) { return undefined }
+            var code = rest.Substring(0, colon)
+            // (a code: capitals, then digits - E4022, TC020, W204)
+            if (!DiagnosticText.IsCode(code)) { return undefined }
+            var message = rest.Substring(colon + 2)
+            var number = 0
+            var tail = message.LastIndexOf(" (line ")
+            if (tail >= 0 && message.EndsWith(")")) {
+                number = message.Substring(tail + 7, message.Length - tail - 8).Trim().ToInt()
+                message = message.Substring(0, tail)
+            }
+            string file = undefined
+            var head = line.Substring(0, at).Trim()
+            if (head.EndsWith(":")) {
+                head = head.Substring(0, head.Length - 1)
+                var paren = head.LastIndexOf("(")
+                if (paren > 0 && head.EndsWith(")")) {
+                    number = head.Substring(paren + 1, head.Length - paren - 2).ToInt()
+                    head = head.Substring(0, paren)
+                }
+                var space = head.LastIndexOf(": ")
+                if (space >= 0) { head = head.Substring(space + 2) }
+                if (head != "") { file = head }
+            }
+            if (number == undefined) { number = 0 }
+            return new Diagnostic(number, message, severity, code, file, 0)
+        }
+
+        private static bool IsCode(string code) {
+            var i = 0
+            while (i < code.Length && code[i] >= 'A' && code[i] <= 'Z') { i = i + 1 }
+            if (i == 0 || i == code.Length) { return false }
+            while (i < code.Length && code[i] >= '0' && code[i] <= '9') { i = i + 1 }
+            return i == code.Length
+        }
+
+        // where `w` starts a word of the line (at its start or after a blank)
+        private static int Word(string line, string w) {
+            if (line.StartsWith(w)) { return 0 }
+            var at = line.IndexOf(" " + w)
+            if (at < 0) { return -1 }
+            return at + 1
+        }
+    }
+
+    /// <summary>The end of a build (`forge build|publish|bytecode --report json`): whether it worked, the exit code (0 built, 1 errors, 2 a wrong command
+    /// line or a missing file, 3 cancelled), the summary, the first error, every diagnostic and every output.</summary>
+    class BuildResult : ServeAnswer {
+        bool Succeeded = false
+        int ExitCode = undefined
+        bool WasCancelled = false
+        string Summary = undefined
+        string Error = undefined
+        List<Diagnostic> Diagnostics
+        /// The outputs: "kind path" in the order forge wrote them (OutputsOf for one kind).
+        List<string> Outputs
+        /// The lines of the log and the lines that were no part of the report.
+        List<string> Log
+        construct() {
+            this.Diagnostics = new List<Diagnostic>(Owns.Values)
+            this.Outputs = new List<string>()
+            this.Log = new List<string>()
+        }
+
+        /// The paths of the outputs of a kind ("program", "library", "vm", "folder", "package", "publish").
+        List<string> OutputsOf(string kind) {
+            var list = new List<string>()
+            foreach (o in this.Outputs) { if (o.StartsWith(kind + " ")) { list.Add(o.Substring(kind.Length + 1)) } }
+            return list
+        }
+
+        /// The first output of a kind (undefined: none).
+        string Output(string kind) {
+            var list = this.OutputsOf(kind)
+            if (list.Count == 0) { return undefined }
+            return list[0]
+        }
+
+        int Errors {
+            get {
+                var n = 0
+                foreach (d in this.Diagnostics) { if (d.IsError) { n = n + 1 } }
+                return n
+            }
+        }
+    }
+
+    /// <summary>A build through forge with its report:
+    ///
+    ///     var build = new Spark.Services.BuildClient()
+    ///     build.OnEvent = func (Spark.Services.ForgeEvent e) on this => { ShowProgress(e) }
+    ///     build.OnEnd = func (Spark.Services.BuildResult r) on this => { ShowErrors(r.Diagnostics) }
+    ///     build.Start("build", ["App.firesln", "--engine", "native"])
+    ///     ... Pump(); Cancel() writes "cancel" to forge (killed after ten seconds)
+    ///
+    /// The command is "build", "publish" or "bytecode"; `--report json` is added.</summary>
+    class BuildClient : IPumped {
+        /// The program forge (undefined: Tools.Forge()).
+        string ForgePath = undefined
+        string WorkingDirectory = undefined
+        /// Variables for forge on top of this program's environment.
+        Dictionary<string, string> Variables
+        /// Every event of the report (also the lines that are none: Type "text").
+        lambda<ForgeEvent> OnEvent
+        /// A diagnostic (also in OnEvent).
+        lambda<Diagnostic> OnDiagnostic
+        /// The end (after the last event).
+        lambda<BuildResult> OnEnd
+
+        private Job job = undefined
+        private BuildResult result = undefined
+        private bool sawEnd = false
+
+        construct() { this.Variables = new Dictionary<string, string>() }
+
+        bool IsRunning { get { return this.job != undefined } }
+        /// The result of the last build (undefined while the first runs); it belongs to the client.
+        BuildResult Result { get { return this.result } }
+
+        /// Starts `forge <command> <arguments...> --report json`. false when forge cannot be started (then OnEnd comes with Ok false at the next Pump).
+        bool Start(string command, any arguments) {
+            if (this.job != undefined) { return false }
+            var forge = this.ForgePath
+            if (forge == undefined) { forge = Tools.Forge() }
+            this.result = new BuildResult()
+            this.sawEnd = false
+            var args = new List<string>()
+            args.Add(command)
+            foreach (a in arguments) { args.Add("" + a) }
+            args.Add("--report")
+            args.Add("json")
+            this.job = new Job(forge, args)
+            this.job.WorkingDirectory = this.WorkingDirectory
+            foreach (pair in this.Variables) { this.job.Variables[pair.Key] = pair.Value }
+            this.job.KeepOutput = false
+            this.job.CancelLine = "cancel"
+            this.job.OnOutput = func (string line) on this => { Line(line) }
+            this.job.OnError = func (string line) on this => { Line(line) }
+            if (forge == undefined || !this.job.Start()) {
+                var why = "forge was not found (FIRE_FORGE, next to the program, PATH)."
+                if (forge != undefined) { why = "forge did not start: " + this.job.StartError }
+                this.result.Fail("start", why)
+                this.result.Error = why
+                return false
+            }
+            return true
+        }
+
+        /// Cancels the build ("cancel" on forge's input: it ends its tools and cleans up; exit code 3).
+        undefined Cancel() {
+            if (this.job != undefined) { this.job.Cancel() }
+        }
+
+        private undefined Line(string line) {
+            var e = ForgeEvent.Parse(line)
+            var r = this.result
+            if (e.Type == "text" || e.Type == "log") { r.Log.Add(e.Text) }
+            if (e.Type == "diagnostic") {
+                r.Diagnostics.Add(e.Diagnostic)
+                if (this.OnDiagnostic != undefined) { this.OnDiagnostic(e.Diagnostic) }
+            }
+            if (e.Type == "output") { r.Outputs.Add(e.Kind + " " + e.Path) }
+            if (e.Type == "end") {
+                this.sawEnd = true
+                r.Succeeded = e.Ok
+                r.ExitCode = e.ExitCode
+                r.WasCancelled = e.Cancelled
+                r.Summary = e.Summary
+                r.Error = e.Error
+            }
+            if (this.OnEvent != undefined) { this.OnEvent(e) }
+        }
+
+        /// Delivers the events and the end. true when something happened.
+        bool Pump() {
+            if (this.job == undefined) {
+                if (this.result != undefined && !this.result.Ok && this.result.ErrorCode == "start") {
+                    // (a build that did not start: its end once)
+                    this.result.ErrorCode = "start-reported"
+                    if (this.OnEnd != undefined) { this.OnEnd(this.result) }
+                    return true
+                }
+                return false
+            }
+            var busy = this.job.Pump()
+            if (this.job.Finished) {
+                var r = this.result
+                if (!this.sawEnd) {
+                    r.ExitCode = this.job.ExitCode
+                    r.Succeeded = this.job.ExitCode == 0
+                    r.WasCancelled = this.job.Cancelled
+                    if (r.Error == undefined && !r.Succeeded) { r.Error = "forge ended without a report (exit code " + this.job.ExitCode + ")." }
+                }
+                if (this.job.Cancelled) { r.WasCancelled = true }
+                if (!r.Succeeded) { r.Fail(r.WasCancelled ? "cancelled" : "build", r.Error == undefined ? "" : r.Error) }
+                this.job = undefined
+                if (this.OnEnd != undefined) { this.OnEnd(r) }
+                busy = true
+            }
+            return busy
+        }
+
+        /// Pumps until the build ended (at most `timeoutMs`). true when it ended.
+        bool Wait(int timeoutMs = 600000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (this.job != undefined) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+            this.Pump()
+            return true
+        }
+    }
+
+    /// <summary>Runs a program in the VM as spark's Run does (the C# CVmLaunch): `forge bytecode <target> -o <file.fbc> --report json`, then the VM forge
+    /// names (output "vm": the `fire` of the program's widths) with `run <file.fbc> -- <arguments>`, FIRE_STDOUT_LINES=1 (its lines as they come) and
+    /// FIRE_PKG_PATH with the folders of the libraries of its packages.
+    ///
+    ///     var run = new Spark.Services.RunClient()
+    ///     run.OnOutput = func (string line) on this => { output.Append(line) }
+    ///     run.OnError = func (string line) on this => { output.AppendError(line) }
+    ///     run.OnDiagnostic = func (Spark.Services.Diagnostic d) on this => { errors.Add(d) }
+    ///     run.OnExit = func (int code) on this => { status.Show(code) }
+    ///     run.Start("App.firesln", ["--verbose"])           // a .fire, a .fireproj or a .firesln (its startup project; Project: another one)
+    ///     run.WriteLine("input for the program")
+    ///     run.Stop()
+    ///
+    /// `State`: "idle", "building", "running", "ended" (the program ended: ExitCode), "failed" (it did not build or start: Failure).</summary>
+    class RunClient : IPumped {
+        string ForgePath = undefined
+        /// The VM when forge does not name one (undefined: Tools.Vm()).
+        string VmPath = undefined
+        /// A project of a solution (`-p`); undefined: its startup project.
+        string Project = undefined
+        /// More arguments of `forge bytecode` (-m DEBUG, -D NAME, --overlay src=file, ...).
+        List<string> BuildArguments
+        /// The folder the program runs in (undefined: the one of the target).
+        string WorkingDirectory = undefined
+        /// Variables for the program.
+        Dictionary<string, string> Variables
+        /// The .fbc that is written (undefined: one in the temporary folder for this client).
+        string ProgramFile = undefined
+
+        /// An event of the report of the build (progress, log).
+        lambda<ForgeEvent> OnBuild
+        /// A diagnostic of the build.
+        lambda<Diagnostic> OnDiagnostic
+        /// A line of the program's stdout / stderr.
+        lambda<string> OnOutput
+        lambda<string> OnError
+        /// The program ended (its exit code), or did not build or start (-1; Failure says why).
+        lambda<int> OnExit
+        /// The state changed.
+        lambda<string> OnState
+
+        private BuildClient build
+        private Job program = undefined
+        private string state = "idle"
+        private string failure = ""
+        private int exitCode = undefined
+        private List<string> args
+        private string target = undefined
+        private string unhandled = undefined
+        private bool stopped = false
+        private List<Diagnostic> diagnostics
+
+        construct() {
+            this.BuildArguments = new List<string>()
+            this.Variables = new Dictionary<string, string>()
+            this.args = new List<string>()
+            this.diagnostics = new List<Diagnostic>(Owns.Values)
+            this.build = new BuildClient()
+            this.build.OnEvent = func (ForgeEvent e) on this => { BuildEvent(e) }
+            this.build.OnEnd = func (BuildResult r) on this => { Built(r) }
+        }
+
+        destruct() { this.Stop() }
+
+        string State { get { return this.state } }
+        /// Why it failed ("" otherwise).
+        string Failure { get { return this.failure } }
+        int ExitCode { get { return this.exitCode } }
+        /// The line of an exception nobody caught ("Unhandled exception of type 'X': message"), undefined: none.
+        string Unhandled { get { return this.unhandled } }
+        /// The diagnostics of the last build.
+        List<Diagnostic> Diagnostics { get { return this.diagnostics } }
+        bool IsBusy { get { return this.state == "building" || this.state == "running" } }
+
+        private undefined SetState(string s) {
+            this.state = s
+            if (this.OnState != undefined) { this.OnState(s) }
+        }
+
+        /// Builds `target` (a .fire, .fireproj or .firesln) and runs it with `arguments` (a List or an array of strings). false when it is busy.
+        bool Start(string target, any arguments = undefined) {
+            if (this.IsBusy) { return false }
+            this.target = IO.Path.GetFullPath(target)
+            this.args.Clear()
+            if (arguments != undefined) { foreach (a in arguments) { this.args.Add("" + a) } }
+            this.failure = ""
+            this.exitCode = undefined
+            this.unhandled = undefined
+            this.stopped = false
+            this.diagnostics.Clear()
+            var file = this.ProgramFile
+            if (file == undefined) {
+                var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-run")
+                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                file = IO.Path.Combine(dir, IO.Path.GetFileNameWithoutExtension(this.target) + "-" + Clock.Ticks() + ".fbc")
+                this.ProgramFile = file
+            }
+            var b = new List<string>()
+            b.Add(this.target)
+            if (this.Project != undefined) {
+                b.Add("-p")
+                b.Add(this.Project)
+            }
+            b.Add("-o")
+            b.Add(file)
+            foreach (x in this.BuildArguments) { b.Add(x) }
+            this.build.ForgePath = this.ForgePath
+            this.SetState("building")
+            this.build.Start("bytecode", b)
+            return true
+        }
+
+        /// Runs a program that is built already (a .fbc) in `vm` (undefined: VmPath, Tools.Vm()) - no build, FIRE_PKG_PATH as given in Variables.
+        bool StartProgram(string fbc, any arguments = undefined, string vm = undefined) {
+            if (this.IsBusy) { return false }
+            this.args.Clear()
+            if (arguments != undefined) { foreach (a in arguments) { this.args.Add("" + a) } }
+            this.failure = ""
+            this.exitCode = undefined
+            this.unhandled = undefined
+            this.stopped = false
+            this.target = IO.Path.GetFullPath(fbc)
+            return this.Launch(this.target, vm, new List<string>())
+        }
+
+        private undefined BuildEvent(ForgeEvent e) {
+            if (e.Type == "diagnostic") {
+                this.diagnostics.Add(new Diagnostic(e.Diagnostic.Line, e.Diagnostic.Message, e.Diagnostic.Severity, e.Diagnostic.Code, e.Diagnostic.File, e.Diagnostic.Column))
+                if (this.OnDiagnostic != undefined) { this.OnDiagnostic(e.Diagnostic) }
+            }
+            if (this.OnBuild != undefined) { this.OnBuild(e) }
+        }
+
+        private undefined Built(BuildResult r) {
+            if (this.stopped) {
+                this.Fail("stopped")
+                return
+            }
+            if (!r.Succeeded) {
+                var why = r.Error
+                if (why == undefined || why == "") { why = "the build failed (exit code " + r.ExitCode + ")." }
+                this.Fail(why)
+                return
+            }
+            var fbc = r.Output("program")
+            if (fbc == undefined) { fbc = this.ProgramFile }
+            this.Launch(fbc, r.Output("vm"), r.OutputsOf("library"))
+        }
+
+        private bool Launch(string fbc, string vm, List<string> libraries) {
+            if (vm == undefined) { vm = this.VmPath }
+            if (vm == undefined) { vm = Tools.Vm(this.ForgePath) }
+            if (vm == undefined) {
+                this.Fail("the VM fire was not found (FIRE_VM, next to forge, PATH).")
+                return false
+            }
+            var a = new List<string>()
+            a.Add("run")
+            a.Add(fbc)
+            if (this.args.Count > 0) {
+                a.Add("--")
+                foreach (x in this.args) { a.Add(x) }
+            }
+            this.program = new Job(vm, a)
+            this.program.KeepOutput = false
+            var wd = this.WorkingDirectory
+            if (wd == undefined) { wd = IO.Path.GetDirectoryName(this.target) }
+            this.program.WorkingDirectory = wd
+            this.program.Variables["FIRE_STDOUT_LINES"] = "1"
+            var folders = new List<string>()
+            foreach (l in libraries) {
+                var d = IO.Path.GetDirectoryName(IO.Path.GetFullPath(l))
+                if (d != "" && !folders.Contains(d)) { folders.Add(d) }
+            }
+            any before = Environment.Get("FIRE_PKG_PATH")
+            if (before != undefined && before != "") { folders.Add(before) }
+            var separator = ":"
+            if (Environment.Platform == "windows") { separator = ";" }
+            if (folders.Count > 0) { this.program.Variables["FIRE_PKG_PATH"] = separator.Join(folders) }
+            foreach (pair in this.Variables) { this.program.Variables[pair.Key] = pair.Value }
+            this.program.OnOutput = func (string line) on this => { Out(line) }
+            this.program.OnError = func (string line) on this => { Err(line) }
+            if (!this.program.Start()) {
+                var why = this.program.StartError
+                this.program = undefined
+                this.Fail("the program did not start: " + why)
+                return false
+            }
+            this.SetState("running")
+            return true
+        }
+
+        private undefined Out(string line) {
+            if (this.OnOutput != undefined) { this.OnOutput(line) }
+        }
+
+        private undefined Err(string line) {
+            if (this.unhandled == undefined && line.Contains("Unhandled exception of type ")) { this.unhandled = line.Substring(line.IndexOf("Unhandled exception of type ")) }
+            if (this.OnError != undefined) { this.OnError(line) }
+        }
+
+        private undefined Fail(string why) {
+            this.failure = why
+            this.exitCode = -1
+            this.SetState("failed")
+            if (this.OnExit != undefined) { this.OnExit(-1) }
+        }
+
+        /// A line for the program's standard input (the input line of the output panel). false when no program runs.
+        bool WriteLine(string line) {
+            if (this.program == undefined) { return false }
+            return this.program.WriteLine(line)
+        }
+
+        /// Closes the program's input (it reads the end).
+        undefined CloseInput() {
+            if (this.program != undefined) { this.program.CloseInput() }
+        }
+
+        /// Stops: cancels the build, or ends the program (its end comes through Pump: OnExit).
+        undefined Stop() {
+            if (this.state == "building") {
+                this.stopped = true
+                this.build.Cancel()
+            }
+            if (this.program != undefined) {
+                this.stopped = true
+                this.program.Kill()
+            }
+        }
+
+        /// Whether Stop ended the last run.
+        bool Stopped { get { return this.stopped } }
+
+        bool Pump() {
+            var busy = this.build.Pump()
+            if (this.program != undefined) {
+                if (this.program.Pump()) { busy = true }
+                if (this.program.Finished) {
+                    this.exitCode = this.program.ExitCode
+                    this.program = undefined
+                    this.SetState("ended")
+                    if (this.OnExit != undefined) { this.OnExit(this.exitCode) }
+                    busy = true
+                }
+            }
+            return busy
+        }
+
+        /// Pumps until the run is over (at most `timeoutMs`). true when it is.
+        bool Wait(int timeoutMs = 120000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (this.IsBusy) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+            return true
+        }
+    }
+
+    /// <summary>One test of a run of `forge test` (its `start`, then its `result`): Status "running", "passed", "failed", "error".</summary>
+    class TestCase {
+        string Run = ""
+        string Class = ""
+        string Method = ""
+        /// The name forge shows ("Class.title").
+        string Name = ""
+        string Description = ""
+        string Status = "running"
+        string Message = ""
+        string Output = ""
+        construct() { }
+        bool Passed { get { return this.Status == "passed" } }
+    }
+
+    /// <summary>The end of `forge test`: the cases, the problems (files that could not be read) and errors (a run that did not compile), the counts.</summary>
+    class TestRun : ServeAnswer {
+        List<TestCase> Cases
+        List<string> Problems
+        List<string> Errors
+        int Passed = 0
+        int Failed = 0
+        int ErrorCount = 0
+        float Seconds = 0.0
+        int ExitCode = undefined
+        bool Succeeded = false
+        bool WasCancelled = false
+        construct() {
+            this.Cases = new List<TestCase>(Owns.Values)
+            this.Problems = new List<string>()
+            this.Errors = new List<string>()
+        }
+
+        /// The case of a class and method (undefined: none).
+        TestCase Find(string cls, string method) {
+            foreach (c in this.Cases) { if (c.Class == cls && c.Method == method) { return c } }
+            return undefined
+        }
+    }
+
+    /// <summary>`forge test <target> --report json` (the test explorer): OnStart and OnResult for each test as the run goes, OnEnd with all of them.
+    /// `Engine` "native" runs them natively (forge builds them with the C compiler); `Filter` "Class" or "Class.Method".</summary>
+    class TestClient : IPumped {
+        string ForgePath = undefined
+        string Engine = undefined
+        string Filter = undefined
+        /// More arguments (-m, -p, --overlay ...).
+        List<string> Arguments
+        string WorkingDirectory = undefined
+        Dictionary<string, string> Variables
+
+        lambda<TestCase> OnStart
+        lambda<TestCase> OnResult
+        /// A line that is no event (what forge printed besides).
+        lambda<string> OnLog
+        lambda<TestRun> OnEnd
+
+        private Job job = undefined
+        private TestRun run = undefined
+        private bool startFailed = false
+
+        construct() {
+            this.Arguments = new List<string>()
+            this.Variables = new Dictionary<string, string>()
+        }
+
+        bool IsRunning { get { return this.job != undefined } }
+        /// The last run (it belongs to the client).
+        TestRun Result { get { return this.run } }
+
+        /// Starts the tests of a file, project or solution. false when forge cannot be started (OnEnd with Ok false at the next Pump).
+        bool Start(string target) {
+            if (this.job != undefined) { return false }
+            var forge = this.ForgePath
+            if (forge == undefined) { forge = Tools.Forge() }
+            this.run = new TestRun()
+            var a = new List<string>()
+            a.Add("test")
+            a.Add(target)
+            if (this.Engine != undefined) {
+                a.Add("--engine")
+                a.Add(this.Engine)
+            }
+            if (this.Filter != undefined) {
+                a.Add("--filter")
+                a.Add(this.Filter)
+            }
+            foreach (x in this.Arguments) { a.Add(x) }
+            a.Add("--report")
+            a.Add("json")
+            this.job = new Job(forge, a)
+            this.job.WorkingDirectory = this.WorkingDirectory
+            foreach (pair in this.Variables) { this.job.Variables[pair.Key] = pair.Value }
+            this.job.KeepOutput = false
+            this.job.OnOutput = func (string line) on this => { Line(line) }
+            this.job.OnError = func (string line) on this => { Log(line) }
+            if (forge == undefined || !this.job.Start()) {
+                this.run.Fail("start", forge == undefined ? "forge was not found." : "forge did not start: " + this.job.StartError)
+                this.job = undefined
+                this.startFailed = true
+                return false
+            }
+            return true
+        }
+
+        /// Ends the run (forge and the tests are killed).
+        undefined Cancel() {
+            if (this.job == undefined) { return }
+            this.run.WasCancelled = true
+            this.job.Kill()
+        }
+
+        private undefined Log(string line) {
+            if (this.OnLog != undefined) { this.OnLog(line) }
+        }
+
+        private undefined Line(string line) {
+            any o = undefined
+            if (line.StartsWith("{")) {
+                try { o = Json.Parse(line) } catch (Exception e) { o = undefined }
+            }
+            var type = J.Str(o, "type")
+            if (type == undefined) {
+                this.Log(line)
+                return
+            }
+            var r = this.run
+            if (type == "start" || type == "result") {
+                var cls = J.Str(o, "class", "")
+                var method = J.Str(o, "method", "")
+                var c = r.Find(cls, method)
+                if (c == undefined) {
+                    var made = new TestCase()
+                    made.Run = J.Str(o, "run", "")
+                    made.Class = cls
+                    made.Method = method
+                    r.Cases.Add(made)
+                    c = r.Cases[r.Cases.Count - 1]
+                }
+                c.Name = J.Str(o, "name", "")
+                c.Description = J.Str(o, "description", "")
+                if (type == "start") {
+                    c.Status = "running"
+                    if (this.OnStart != undefined) { this.OnStart(c) }
+                } else {
+                    c.Status = J.Str(o, "status", "error")
+                    c.Message = J.Str(o, "message", "")
+                    c.Output = J.Str(o, "output", "")
+                    if (c.Status == "passed") { r.Passed = r.Passed + 1 }
+                    else if (c.Status == "failed") { r.Failed = r.Failed + 1 }
+                    else { r.ErrorCount = r.ErrorCount + 1 }
+                    if (this.OnResult != undefined) { this.OnResult(c) }
+                }
+                return
+            }
+            if (type == "problem") { r.Problems.Add(J.Str(o, "text", "")) }
+            if (type == "error") { r.Errors.Add(J.Str(o, "text", "")) }
+            if (type == "done") { r.Seconds = r.Seconds + J.Float(o, "seconds") }
+            if (type == "end") {
+                r.ExitCode = J.Int(o, "exitCode")
+                r.Succeeded = J.Bool(o, "ok")
+            }
+        }
+
+        bool Pump() {
+            if (this.job == undefined) {
+                if (this.startFailed) {
+                    this.startFailed = false
+                    if (this.OnEnd != undefined) { this.OnEnd(this.run) }
+                    return true
+                }
+                return false
+            }
+            var busy = this.job.Pump()
+            if (this.job.Finished) {
+                var r = this.run
+                if (r.ExitCode == undefined) { r.ExitCode = this.job.ExitCode }
+                if (!r.Succeeded) {
+                    var why = "tests failed"
+                    if (r.WasCancelled) { why = "cancelled" }
+                    if (r.Errors.Count > 0) { why = r.Errors[0] }
+                    r.Fail(r.WasCancelled ? "cancelled" : "tests", why)
+                }
+                this.job = undefined
+                if (this.OnEnd != undefined) { this.OnEnd(r) }
+                busy = true
+            }
+            return busy
+        }
+
+        /// Pumps until the run ended (at most `timeoutMs`).
+        bool Wait(int timeoutMs = 600000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (this.job != undefined || this.startFailed) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+            return true
+        }
+    }
+}

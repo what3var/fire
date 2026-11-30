@@ -1,0 +1,195 @@
+// RunClient, BuildClient, TestClient against the real forge and fire: a hello program in the VM, its input, Stop, a build error, a native build,
+// a cancelled build, a test run; the readers of the report and of the text diagnostics.
+#import "testing"
+#import "filesystem"
+
+class RunTests {
+    static string Write(string dir, string name, string text) {
+        var path = IO.Path.Combine(dir, name)
+        IO.File.WriteAllText(path, text)
+        return path
+    }
+
+    // runs until the client is idle; the lines it wrote
+    static undefined Finish(Spark.Services.RunClient run) {
+        Testing.Assert.IsTrue(run.Wait(120000), "the run did not end: " + run.State)
+    }
+
+    [Test "a hello program in the VM: its lines, its exit code, its arguments"]
+    undefined Hello() {
+        var dir = FakeServe.Folder()
+        var file = RunTests.Write(dir, "hello.fire", "print(\"Hello, World!\")\nprint(\"args: \" + \",\".Join(Environment.Args))\nIO.Stdio.ErrorLine(\"to stderr\")\nterminate(4)\n")
+        RunTests.Write(dir, "hello.fire", "#import \"io\"\nprint(\"Hello, World!\")\nprint(\"args: \" + \",\".Join(Environment.Args))\nIO.Stdio.ErrorLine(\"to stderr\")\nterminate(4)\n")
+        var run = new Spark.Services.RunClient()
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add("out " + line) }
+        run.OnError = func (string line) on got => { log.Add("err " + line) }
+        run.OnState = func (string s) on got => { log.Add("state " + s) }
+        run.OnExit = func (int code) on got => { count = code }
+        Testing.Assert.IsTrue(run.Start(file, ["a b", "c"]))
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual("ended", run.State, run.Failure)
+        Testing.Assert.AreEqual(4, run.ExitCode)
+        Testing.Assert.AreEqual(4, got.count)
+        Testing.Assert.AreEqual("state building|state running|out Hello, World!|out args: a b,c|err to stderr|state ended", "|".Join(got.log))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the input line reaches the program, Stop ends it"]
+    undefined Input() {
+        var dir = FakeServe.Folder()
+        var file = RunTests.Write(dir, "echo.fire", "#import \"io\"\nwhile (true) {\n    var line = IO.Stdio.ReadLine()\n    if (line == undefined) { break }\n    print(\"got \" + line)\n}\nprint(\"end\")\n")
+        var run = new Spark.Services.RunClient()
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add(line) }
+        Testing.Assert.IsTrue(run.Start(file))
+        var end = Spark.Services.Clock.Ticks() + 60000
+        while (run.State != "running" && run.IsBusy && Spark.Services.Clock.Ticks() < end) { if (!run.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual("running", run.State, run.Failure)
+        Testing.Assert.IsTrue(run.WriteLine("eins"))
+        Testing.Assert.IsTrue(run.WriteLine("zwei ä"))
+        while (got.log.Count < 2 && Spark.Services.Clock.Ticks() < end) { if (!run.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual("got eins|got zwei ä", "|".Join(got.log))
+        run.CloseInput()
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual("got eins|got zwei ä|end", "|".Join(got.log))
+        Testing.Assert.AreEqual(0, run.ExitCode)
+        // a program that never ends: Stop
+        var loop = RunTests.Write(dir, "loop.fire", "#import \"time\"\nprint(\"started\")\nwhile (true) { Sleep(10) }\n")
+        var got2 = new Got()
+        run.OnOutput = func (string line) on got2 => { log.Add(line) }
+        Testing.Assert.IsTrue(run.Start(loop))
+        while (got2.log.Count < 1 && Spark.Services.Clock.Ticks() < end) { if (!run.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual("started", "|".Join(got2.log))
+        run.Stop()
+        RunTests.Finish(run)
+        Testing.Assert.IsTrue(run.Stopped)
+        Testing.Assert.AreEqual("ended", run.State)
+        Testing.Assert.IsTrue(run.ExitCode != 0)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a program that does not build: its diagnostics, state failed; an exception nobody caught"]
+    undefined Broken() {
+        var dir = FakeServe.Folder()
+        var file = RunTests.Write(dir, "bad.fire", "class A {\n}\nvar x = y\n")
+        var run = new Spark.Services.RunClient()
+        var got = new Got()
+        run.OnDiagnostic = func (Spark.Services.Diagnostic d) on got => { log.Add(d.ToString()) }
+        run.OnExit = func (int code) on got => { count = code }
+        Testing.Assert.IsTrue(run.Start(file))
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual("failed", run.State)
+        Testing.Assert.AreEqual(-1, got.count)
+        Testing.Assert.AreEqual("3:0: error E4022: Unknown identifier 'y'", "|".Join(got.log))
+        Testing.Assert.AreEqual(1, run.Diagnostics.Count)
+        Testing.Assert.IsTrue(run.Failure.Contains("E4022"), run.Failure)
+        var thrower = RunTests.Write(dir, "throw.fire", "throw new ArgumentException(\"boom\")\n")
+        Testing.Assert.IsTrue(run.Start(thrower))
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual(1, run.ExitCode)
+        Testing.Assert.IsNotUndefined(run.Unhandled)
+        Testing.Assert.IsTrue(run.Unhandled.Contains("boom"), run.Unhandled)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a project of a solution runs (its startup project)"]
+    undefined Solution() {
+        var dir = PlanTests.MakeSolution()
+        var run = new Spark.Services.RunClient()
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add(line) }
+        Testing.Assert.IsTrue(run.Start(IO.Path.Combine(dir, "App.firesln")))
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual("ended", run.State, run.Failure)
+        Testing.Assert.AreEqual("hello", "|".Join(got.log))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "forge build natively: the program, the report; a cancelled build"]
+    undefined NativeBuild() {
+        if (Process.Which("gcc") == undefined && Process.Which("cc") == undefined) { return }
+        var dir = FakeServe.Folder()
+        var file = RunTests.Write(dir, "native.fire", "print(\"native \" + (6 * 7))\n")
+        var b = new Spark.Services.BuildClient()
+        var got = new Got()
+        b.OnEvent = func (Spark.Services.ForgeEvent e) on got => { log.Add(e.Type) }
+        Testing.Assert.IsTrue(b.Start("build", [file, "--engine", "native", "-o", IO.Path.Combine(dir, "native-program")]))
+        Testing.Assert.IsTrue(b.Wait(300000))
+        var r = b.Result
+        Testing.Assert.IsTrue(r.Succeeded, r.Error + " " + "|".Join(r.Log))
+        Testing.Assert.AreEqual(0, r.ExitCode)
+        var program = r.Output("program")
+        Testing.Assert.IsNotUndefined(program, "|".Join(r.Outputs))
+        Testing.Assert.AreEqual("start", got.log[0])
+        Testing.Assert.AreEqual("end", got.log[got.log.Count - 1])
+        var ran = Process.Run(program)
+        Testing.Assert.AreEqual("native 42", ran.Output.Trim())
+        // errors of a native build
+        var bad = RunTests.Write(dir, "bad.fire", "var q = nope\n")
+        Testing.Assert.IsTrue(b.Start("build", [bad, "--engine", "native", "-o", IO.Path.Combine(dir, "bad-program")]))
+        Testing.Assert.IsTrue(b.Wait(300000))
+        Testing.Assert.IsFalse(b.Result.Succeeded)
+        Testing.Assert.AreEqual(1, b.Result.ExitCode)
+        Testing.Assert.AreEqual(1, b.Result.Errors)
+        Testing.Assert.AreEqual("E4022", b.Result.Diagnostics[0].Code)
+        // cancelled at once: exit code 3 (or killed before the report began)
+        Testing.Assert.IsTrue(b.Start("build", [file, "--engine", "native", "-o", IO.Path.Combine(dir, "cancelled-program")]))
+        b.Cancel()
+        Testing.Assert.IsTrue(b.Wait(60000))
+        Testing.Assert.IsFalse(b.Result.Succeeded)
+        Testing.Assert.IsTrue(b.Result.WasCancelled)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "forge test: each case as it comes, the counts"]
+    undefined Tests() {
+        var dir = FakeServe.Folder()
+        var file = RunTests.Write(dir, "t.fire", "#import \"testing\"\nclass T {\n    [Test \"passes\"]\n    undefined A() { Testing.Assert.AreEqual(1, 1) }\n    [Test \"fails\"]\n    undefined B() { print(\"out of b\"); Testing.Assert.AreEqual(1, 2) }\n}\n")
+        var t = new Spark.Services.TestClient()
+        var got = new Got()
+        t.OnStart = func (Spark.Services.TestCase c) on got => { log.Add("start " + c.Method) }
+        t.OnResult = func (Spark.Services.TestCase c) on got => { log.Add(c.Method + " " + c.Status) }
+        Testing.Assert.IsTrue(t.Start(file))
+        Testing.Assert.IsTrue(t.Wait(120000))
+        var r = t.Result
+        Testing.Assert.AreEqual("start A|A passed|start B|B failed", "|".Join(got.log))
+        Testing.Assert.AreEqual(1, r.Passed)
+        Testing.Assert.AreEqual(1, r.Failed)
+        Testing.Assert.AreEqual(1, r.ExitCode)
+        Testing.Assert.IsFalse(r.Succeeded)
+        var b = r.Find("T", "B")
+        Testing.Assert.AreEqual("T.fails", b.Name)
+        Testing.Assert.IsTrue(b.Message.StartsWith("expected 1, got 2"), b.Message)
+        Testing.Assert.AreEqual("out of b\n", b.Output)
+        // only one of them
+        t.Filter = "T.A"
+        Testing.Assert.IsTrue(t.Start(file))
+        Testing.Assert.IsTrue(t.Wait(120000))
+        Testing.Assert.AreEqual(1, t.Result.Passed)
+        Testing.Assert.AreEqual(0, t.Result.Failed)
+        Testing.Assert.IsTrue(t.Result.Succeeded)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the report and the text diagnostics are read"]
+    undefined Readers() {
+        var e = Spark.Services.ForgeEvent.Parse("{\"type\":\"diagnostic\",\"severity\":\"error\",\"code\":\"E4022\",\"file\":null,\"line\":2,\"column\":0,\"message\":\"Unknown identifier 'y'\"}")
+        Testing.Assert.AreEqual("diagnostic", e.Type)
+        Testing.Assert.AreEqual(2, e.Diagnostic.Line)
+        var p = Spark.Services.ForgeEvent.Parse("{\"type\":\"progress\",\"phase\":\"compile-fire\",\"text\":\"Compiling\",\"done\":1,\"total\":4}")
+        Testing.Assert.AreEqual("compile-fire", p.Phase)
+        Testing.Assert.AreEqual(4, p.Total)
+        Testing.Assert.AreEqual("text", Spark.Services.ForgeEvent.Parse("gcc: warning: something").Type)
+        Testing.Assert.AreEqual("text", Spark.Services.ForgeEvent.Parse("{not json").Type)
+        var d = Spark.Services.DiagnosticText.Parse("error E4022: Unknown identifier 'y' (line 3)")
+        Testing.Assert.AreEqual("3:0: error E4022: Unknown identifier 'y'", d.ToString())
+        var w = Spark.Services.DiagnosticText.Parse("warning TC020: 'back' becomes 'any' (line 17)")
+        Testing.Assert.AreEqual("warning", w.Severity)
+        Testing.Assert.AreEqual(17, w.Line)
+        var f = Spark.Services.DiagnosticText.Parse("spark.services: 20_serve.fire(96): error E3046: Expected ';' or a line break between statements")
+        Testing.Assert.AreEqual("20_serve.fire:96:0: error E3046: Expected ';' or a line break between statements", f.ToString())
+        Testing.Assert.IsUndefined(Spark.Services.DiagnosticText.Parse("Hello, World!"))
+        Testing.Assert.IsUndefined(Spark.Services.DiagnosticText.Parse("an error happened: here"))
+    }
+}
