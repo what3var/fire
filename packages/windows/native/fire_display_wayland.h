@@ -547,7 +547,16 @@ static void fire_dwl_drawTitle(FireDwlWindow* w, uint32_t* px, int bw, int th, d
         int scale = s >= 1.5 ? (int)(s + 0.25) : 1, gw = 8 * scale, gh = 14 * scale, x0, y0, n = 0, maxChars = (bw - 3 * bwid - 24) / gw;
         const unsigned char* t = (const unsigned char*)w->title;
         unsigned char shown[256];
-        while (*t && n < 255 && n < maxChars) { unsigned char c = *t++; if (c >= 0x80) { while ((*t & 0xC0) == 0x80) t++; c = '?'; } shown[n++] = c; }
+        while (*t && n < 255 && n < maxChars) {
+            /* the title is UTF-8, the font code page 437 */
+            uint32_t cp = *t++;
+            if (cp >= 0xC0) {
+                int more = cp >= 0xF0 ? 3 : cp >= 0xE0 ? 2 : 1;
+                cp &= more == 3 ? 0x07 : more == 2 ? 0x0F : 0x1F;
+                while (more-- > 0 && (*t & 0xC0) == 0x80) cp = (cp << 6) | (*t++ & 0x3F);
+            } else if (cp >= 0x80) cp = '?';
+            shown[n++] = (unsigned char)fire_gfx_cp437(cp);
+        }
         len = n;
         x0 = (bw - len * gw) / 2; if (x0 < 12) x0 = 12;
         y0 = (th - gh) / 2;
