@@ -18,6 +18,8 @@ namespace SparkApp {
         List<OpenDocument> open
         // the factories by editor id ("text": the built-in one), and the descriptions of the extensions (their editors by file pattern)
         Dictionary<string, any> factories
+        // the settings pages of the extensions (Spark.ISettingsPage) by "<extension>:<id>" of their description (settingsPages)
+        Dictionary<string, any> settingsPages
         List<Spark.Description> extensions
         // failures per extension (three switch it off for the session)
         Dictionary<string, any> failures
@@ -70,6 +72,7 @@ namespace SparkApp {
             if (this.settings == undefined) { this.settings = new Settings() }
             this.open = new List<OpenDocument>(Owns.Values)
             this.factories = new Dictionary<string, any>()
+            this.settingsPages = new Dictionary<string, any>()
             this.extensions = new List<Spark.Description>(Owns.Values)
             this.failures = new Dictionary<string, any>()
             this.disabled = new List<string>()
@@ -365,6 +368,15 @@ namespace SparkApp {
             this.untitled = this.untitled + 1
             var title = I18n.Format("spark", "app.untitled", "n", this.untitled) + extension
             return this.Show(new Document("", title, Spark.DocumentKind.Text))
+        }
+
+        // The settings page `id` of an extension (its description's settingsPages) - what the extension made when it was loaded.
+        undefined RegisterSettingsPage(string extension, string id, Spark.ISettingsPage page) { this.settingsPages[extension + ":" + id] = page }
+
+        Spark.ISettingsPage SettingsPageOf(string extension, string id) {
+            var key = extension + ":" + id
+            if (!this.settingsPages.ContainsKey(key)) { return undefined }
+            return this.settingsPages.Get(key)
         }
 
         // The editor for a document: the editor of an extension whose pattern matches (priority default), else the built-in text editor.

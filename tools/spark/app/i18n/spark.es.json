@@ -219,7 +219,11 @@
     "dark": "Oscuro",
     "light": "Claro",
     "fontSize": "Tamaño de letra del editor",
-    "tabSize": "Ancho de tabulación"
+    "tabSize": "Ancho de tabulación",
+    "general": "General",
+    "notLoaded": "La extensión {name} no está cargada: su página no se puede mostrar.",
+    "notNumber": "{name}: escriba un número.",
+    "pageSaysNo": "La página {page} no aceptó sus valores."
   },
   "dialog": {
     "ok": "Aceptar",

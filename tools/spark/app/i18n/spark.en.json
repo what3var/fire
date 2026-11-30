@@ -312,7 +312,11 @@
     "system": "System",
     "dark": "Dark",
     "light": "Light",
-    "tabSize": "Tab width"
+    "tabSize": "Tab width",
+    "general": "General",
+    "notLoaded": "The extension {name} is not loaded: its page cannot be shown.",
+    "notNumber": "{name}: enter a number.",
+    "pageSaysNo": "The page {page} did not take its values."
   },
   "explorer": {
     "solution": "Solution '{name}' ({count} project(s))",

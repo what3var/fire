@@ -236,41 +236,242 @@ namespace SparkApp {
         }
     }
 
-    // The settings (Tools > Options, ☰ > Settings): the language of spark, the theme, the font size and the tab width of the editor. OK applies them.
+    // One control of a setting an extension declared ("settings" of its description): the extension, the setting, the control that shows it.
+    class DeclaredSetting {
+        string extension = ""
+        Spark.SettingInfo info
+        UI.CheckBox check
+        UI.TextBox field
+        UI.RadioButtons choice
+        construct() { }
+    }
+
+    // A page of the settings dialog: its title in the list, its view, and (an extension's page) the ISettingsPage and the extension.
+    class SettingsDialogPage {
+        string title = ""
+        UI.StackPanel view
+        Spark.ISettingsPage page
+        string extension = ""
+        construct() { }
+    }
+
+    // The settings (Tools > Options, ☰ > Settings): a list of pages on the left - spark's own (the language of spark, the theme, the font size and
+    // the tab width of the editor), then one per page of the settings the extensions declare (bool: a check box, choice: buttons, int, float,
+    // string: a field; grouped by their "page"), then the settings pages of the extensions (ISettingsPage, registered with
+    // Workbench.RegisterSettingsPage). OK checks every page first (a value that is no number, a page whose Apply says no: that page is shown, the
+    // dialog stays open), then applies them.
     class SettingsDialog : SparkDialog {
         UI.RadioButtons culture
         UI.RadioButtons theme
         UI.Slider fontSize
         UI.Slider tabSize
+        UI.ListBox pageList
+        UI.StackPanel pageHost
+        UI.Label problem
+        List<SettingsDialogPage> pages
+        List<DeclaredSetting> declared
 
         static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es"]) }
         static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
 
-        construct(Workbench bench) : base(bench, I18n.Text("spark", "settings.title"), 620, 400) {
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "settings.title"), 760, 460) {
             var s = bench.settings
-            this.AddLabel(I18n.Text("spark", "settings.culture"))
+            this.pages = new List<SettingsDialogPage>(Owns.Values)
+            this.declared = new List<DeclaredSetting>(Owns.Values)
+            var row = new UI.DockPanel(0, 0, -1, 330)
+            this.pageList = new UI.ListBox(0, 0, 180, -1)
+            this.pageList.Dock = UI.Dock.Left
+            this.pageList.Margin = new UI.Thickness(0, 0, 12, 0)
+            this.pageList.OnSelect = func () on this => { this.ShowPage(this.pageList.SelectedIndex) }
+            row.Add(this.pageList)
+            this.pageHost = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
+            row.Add(this.pageHost)
+            this.AddElement(row)
+            this.problem = this.AddLabel("", true)
+            // spark's own page
+            var general = this.NewPage(I18n.Text("spark", "settings.general"), "")
+            general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.culture")))
             var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español"])
             this.culture = SparkDialog.Choice(names, UI.M.Max(0, SettingsDialog.Cultures().IndexOf(s.Get("spark", "culture", ""))))
-            this.AddElement(this.culture)
-            this.AddLabel(I18n.Text("spark", "settings.theme"))
+            general.Add(this.culture)
+            general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.theme")))
             var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
             this.theme = SparkDialog.Choice(looks, UI.M.Max(0, SettingsDialog.Themes().IndexOf(s.Get("spark", "theme", "system"))))
-            this.AddElement(this.theme)
-            this.AddLabel(I18n.Text("spark", "settings.fontSize"))
+            general.Add(this.theme)
+            general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.fontSize")))
             this.fontSize = new UI.Slider(8.0, 32.0, 0.0 + bench.EditorFontSize(), 0, 0, -1, 24)
             this.fontSize.ShowValue = true
-            this.AddElement(this.fontSize)
-            this.AddLabel(I18n.Text("spark", "settings.tabSize"))
+            general.Add(this.fontSize)
+            general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.tabSize")))
             this.tabSize = new UI.Slider(1.0, 8.0, 0.0 + bench.EditorTabSize(), 0, 0, -1, 24)
             this.tabSize.ShowValue = true
-            this.AddElement(this.tabSize)
+            general.Add(this.tabSize)
+            this.AddDeclared()
+            this.AddExtensionPages()
             this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.pageList.SelectedIndex = 0
+            this.ShowPage(0)
+        }
+
+        static UI.Label Caption(string text) { return new UI.Label(text) }
+
+        // A new page (its view is added to the host, hidden until it is chosen).
+        UI.StackPanel NewPage(string title, string extension) {
+            var p = new SettingsDialogPage()
+            p.title = title
+            p.extension = extension
+            p.view = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
+            p.view.Visible = false
+            this.pageHost.Add(p.view)
+            this.pageList.Add(title)
+            this.pages.Add(p)
+            return this.pages[this.pages.Count - 1].view
+        }
+
+        defined int PageCount { get { return this.pages.Count } }
+
+        // The index of the page with this title (-1: none).
+        defined int PageNamed(string title) {
+            for (var i = 0; i < this.pages.Count; i = i + 1) {
+                if (this.pages[i].title == title) { return i }
+            }
+            return -1
+        }
+
+        undefined ShowPage(defined int index) {
+            for (var i = 0; i < this.pages.Count; i = i + 1) { this.pages[i].view.Visible = i == index }
+            if (index >= 0 && index < this.pages.Count && this.pageList.SelectedIndex != index) { this.pageList.SelectedIndex = index }
+            this.pageHost.Invalidate()
+        }
+
+        // The settings the extensions declare, a page for each of their pages ("Editors/Pixel"; none: the extension's name).
+        undefined AddDeclared() {
+            foreach (x in this.bench.extensions) {
+                if (this.bench.disabled.IndexOf(x.Name) >= 0) { continue }
+                var store = new ExtensionSettings(this.bench.settings, x.Name)
+                foreach (info in x.Settings) {
+                    var title = info.Page != "" ? info.Page : x.Name
+                    var at = this.PageNamed(title)
+                    UI.StackPanel view = at >= 0 ? this.pages[at].view : this.NewPage(title, x.Name)
+                    var d = new DeclaredSetting()
+                    d.extension = x.Name
+                    d.info = info
+                    var label = SettingsDialog.TitleOf(info.Title != "" ? info.Title : info.Id, x.Name)
+                    var now = store.Get(info.Id, info.Default)
+                    if (info.Type == "bool") {
+                        d.check = new UI.CheckBox(label, 0, 0, now == true)
+                        view.Add(d.check)
+                    } else if (info.Type == "choice") {
+                        view.Add(SettingsDialog.Caption(label))
+                        var i = now == undefined ? 0 : UI.M.Max(0, info.Choices.IndexOf("" + now))
+                        d.choice = SparkDialog.Choice(info.Choices, i)
+                        view.Add(d.choice)
+                    } else {
+                        view.Add(SettingsDialog.Caption(label))
+                        d.field = new UI.TextBox(now == undefined ? "" : "" + now, 0, 0, -1, 28)
+                        view.Add(d.field)
+                    }
+                    this.declared.Add(d)
+                }
+            }
+        }
+
+        // A title of a description: "@key" is a text of the extension's i18n domain.
+        static string TitleOf(string title, string extension) {
+            if (title.StartsWith("@")) { return I18n.Text(extension, title.Substring(1)) }
+            return title
+        }
+
+        // The settings pages of the extensions (ISettingsPage): their views; one that is not registered (its extension is not loaded) says so.
+        undefined AddExtensionPages() {
+            foreach (x in this.bench.extensions) {
+                if (this.bench.disabled.IndexOf(x.Name) >= 0) { continue }
+                foreach (info in x.SettingsPages) {
+                    var title = SettingsDialog.TitleOf(info.Title != "" ? info.Title : (info.Page != "" ? info.Page : info.Id), x.Name)
+                    var view = this.NewPage(title, x.Name)
+                    var p = this.pages[this.pages.Count - 1]
+                    Spark.ISettingsPage page = this.bench.SettingsPageOf(x.Name, info.Id)
+                    if (page == undefined) {
+                        view.Add(SettingsDialog.Caption(I18n.Format("spark", "settings.notLoaded", "name", x.Name)))
+                        continue
+                    }
+                    p.page = page
+                    UI.Element shown = undefined
+                    try { shown = page.View(new ExtensionSettings(this.bench.settings, x.Name)) } catch (Exception e) {
+                        this.bench.Failed(x.Name, title, e.message)
+                    }
+                    if (shown != undefined) { view.Add(shown) }
+                }
+            }
+        }
+
+        // The value a declared setting has in its control (a field: a number for int and float; undefined with `why` set when it is none).
+        any ValueOf(DeclaredSetting d, any why) {
+            if (d.check != undefined) { return d.check.IsChecked }
+            if (d.choice != undefined) {
+                var i = d.choice.SelectedIndex
+                if (i < 0 || i >= d.info.Choices.Count) { return undefined }
+                return d.info.Choices[i]
+            }
+            var text = d.field.Text.Trim()
+            if (d.info.Type == "int") {
+                var n = text.TryToInt()
+                if (n != undefined) { return n }
+                why.text = I18n.Format("spark", "settings.notNumber", "name", SettingsDialog.TitleOf(d.info.Title != "" ? d.info.Title : d.info.Id, d.extension))
+                return undefined
+            }
+            if (d.info.Type == "float") {
+                var f = text.TryToFloat()
+                if (f != undefined) { return f }
+                why.text = I18n.Format("spark", "settings.notNumber", "name", SettingsDialog.TitleOf(d.info.Title != "" ? d.info.Title : d.info.Id, d.extension))
+                return undefined
+            }
+            return text
+        }
+
+        // OK: every declared value must be one, every page of an extension must take its values; else that page is shown with why.
+        override bool Accept(string result) {
+            this.problem.Text = ""
+            foreach (d in this.declared) {
+                var why = new SettingsProblem()
+                var v = this.ValueOf(d, why)
+                if (why.text != "") {
+                    this.problem.Text = why.text
+                    this.ShowPage(this.PageOf(d))
+                    return false
+                }
+            }
+            for (var i = 0; i < this.pages.Count; i = i + 1) {
+                var p = this.pages[i]
+                if (p.page == undefined) { continue }
+                var ok = false
+                try { ok = p.page.Apply(new ExtensionSettings(this.bench.settings, p.extension)) } catch (Exception e) {
+                    this.bench.Failed(p.extension, p.title, e.message)
+                    ok = true
+                }
+                if (!ok) {
+                    this.problem.Text = I18n.Format("spark", "settings.pageSaysNo", "page", p.title)
+                    this.ShowPage(i)
+                    return false
+                }
+            }
+            return true
+        }
+
+        defined int PageOf(DeclaredSetting d) {
+            var title = d.info.Page != "" ? d.info.Page : d.extension
+            return UI.M.Max(0, this.PageNamed(title))
         }
 
         override undefined Closed(string result) {
             if (result != "ok") { return }
             var b = this.bench
+            foreach (d in this.declared) {
+                var why = new SettingsProblem()
+                var v = this.ValueOf(d, why)
+                if (why.text == "") { b.settings.Set(d.extension, d.info.Id, v) }
+            }
             string c = SettingsDialog.Cultures()[UI.M.Max(0, this.culture.SelectedIndex)]
             string t = SettingsDialog.Themes()[UI.M.Max(0, this.theme.SelectedIndex)]
             b.settings.Set("editor", "fontSize", Math.Round(this.fontSize.Value)!int)
@@ -279,6 +480,12 @@ namespace SparkApp {
             if (c != b.settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             b.ApplyEditorSettings()
         }
+    }
+
+    // Why a value of the settings dialog is none ("" it is one).
+    class SettingsProblem {
+        string text = ""
+        construct() { }
     }
 
     // The assistant of the first start (E9; again after every update - Spark.Services.FirstStart): the language, the theme, and git - found, or the plan

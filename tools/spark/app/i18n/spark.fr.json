@@ -219,7 +219,11 @@
     "dark": "Sombre",
     "light": "Clair",
     "fontSize": "Taille de police de l'éditeur",
-    "tabSize": "Largeur de tabulation"
+    "tabSize": "Largeur de tabulation",
+    "general": "Général",
+    "notLoaded": "L'extension {name} n'est pas chargée : sa page ne peut pas être affichée.",
+    "notNumber": "{name} : saisissez un nombre.",
+    "pageSaysNo": "La page {page} n'a pas accepté ses valeurs."
   },
   "dialog": {
     "ok": "OK",

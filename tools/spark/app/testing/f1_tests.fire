@@ -189,5 +189,101 @@ class F1Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return statusText.Text.Contains("cannot") }, 30000), w.statusText.Text)
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
     }
+
+    [Test "the settings dialog: the settings an extension declares (a page each, by their page) and its settings pages (ISettingsPage); a value that is no number and a page that says no keep it open"]
+    undefined ExtensionSettings() {
+        var w = SparkShots.Make("extsettings")
+        w.Begin(new string[0])
+        var d = new Spark.Description()
+        d.Name = "pixel"
+        foreach (x in [["pixel.grid", "bool", "Show the grid", "Editors/Pixel"], ["pixel.zoom", "int", "Zoom", "Editors/Pixel"], ["pixel.mode", "choice", "Mode", ""], ["pixel.name", "string", "Name", ""]]) {
+            var info = new Spark.SettingInfo()
+            info.Id = x[0]
+            info.Type = x[1]
+            info.Title = x[2]
+            info.Page = x[3]
+            if (info.Type == "choice") {
+                info.Choices.Add("fast")
+                info.Choices.Add("exact")
+                info.Default = "exact"
+            }
+            if (info.Type == "int") { info.Default = 2 }
+            d.Settings.Add(info)
+        }
+        var pageInfo = new Spark.SettingsPageInfo()
+        pageInfo.Id = "colors"
+        pageInfo.Title = "Pixel colours"
+        d.SettingsPages.Add(pageInfo)
+        var missing = new Spark.SettingsPageInfo()
+        missing.Id = "other"
+        missing.Title = "Not loaded"
+        d.SettingsPages.Add(missing)
+        w.extensions.Add(d)
+        var page = new ColoursPage()
+        w.RegisterSettingsPage("pixel", "colors", page)
+        w.Options(w)
+        SparkApp.SettingsDialog s = w.OpenDialog
+        // General, Editors/Pixel, pixel (the settings without a page), Pixel colours, Not loaded
+        Testing.Assert.AreEqual(5, s.PageCount)
+        Testing.Assert.AreEqual(1, s.PageNamed("Editors/Pixel"))
+        Testing.Assert.AreEqual(2, s.PageNamed("pixel"))
+        Testing.Assert.AreEqual(4, s.declared.Count)
+        Testing.Assert.AreEqual(1, page.views)
+        Testing.Assert.AreEqual("2", s.declared[1].field.Text)
+        Testing.Assert.AreEqual(1, s.declared[2].choice.SelectedIndex)
+        s.ShowPage(1)
+        Testing.Assert.IsTrue(s.pages[1].view.Visible)
+        Testing.Assert.IsFalse(s.pages[0].view.Visible)
+        SparkShots.Settle(w)
+        // a zoom that is no number: the dialog stays, on its page
+        s.ShowPage(0)
+        s.declared[0].check.IsChecked = true
+        s.declared[1].field.Text = "big"
+        s.declared[2].choice.SelectedIndex = 0
+        s.declared[3].field.Text = "sprite"
+        s.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == s)
+        Testing.Assert.IsTrue(s.pages[1].view.Visible)
+        Testing.Assert.IsTrue(Fixture.Has(s.problem.Text, "Zoom"), s.problem.Text)
+        // the page of the extension says no once
+        s.declared[1].field.Text = "4"
+        page.refuse = true
+        s.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == s)
+        Testing.Assert.IsTrue(s.pages[3].view.Visible)
+        page.refuse = false
+        s.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(true, w.settings.Get("pixel", "pixel.grid", false))
+        Testing.Assert.AreEqual(4, w.settings.Get("pixel", "pixel.zoom", 0))
+        Testing.Assert.AreEqual("fast", w.settings.Get("pixel", "pixel.mode", ""))
+        Testing.Assert.AreEqual("sprite", w.settings.Get("pixel", "pixel.name", ""))
+        Testing.Assert.AreEqual("#336699", w.settings.Get("pixel", "colour", ""))
+        // opened again: the values are there
+        w.Options(w)
+        SparkApp.SettingsDialog again = w.OpenDialog
+        Testing.Assert.IsTrue(again.declared[0].check.IsChecked)
+        Testing.Assert.AreEqual("4", again.declared[1].field.Text)
+        again.Press("cancel")
+    }
+}
+
+// A settings page of an extension (Spark.ISettingsPage) for the test: one field; Apply says no while `refuse`.
+class ColoursPage : Spark.ISettingsPage {
+    UI.TextBox field
+    bool refuse = false
+    int views = 0
+
+    UI.Element View(Spark.ISettings settings) {
+        this.views = this.views + 1
+        this.field = new UI.TextBox(settings.Text("colour", "#336699"), 0, 0, -1, 28)
+        return this.field
+    }
+
+    bool Apply(Spark.ISettings settings) {
+        if (this.refuse) { return false }
+        settings.Set("colour", this.field.Text)
+        return true
+    }
 }
 

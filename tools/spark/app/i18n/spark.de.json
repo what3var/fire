@@ -312,7 +312,11 @@
     "system": "System",
     "dark": "Dunkel",
     "light": "Hell",
-    "tabSize": "Tabulatorbreite"
+    "tabSize": "Tabulatorbreite",
+    "general": "Allgemein",
+    "notLoaded": "Die Erweiterung {name} ist nicht geladen: ihre Seite kann nicht gezeigt werden.",
+    "notNumber": "{name}: eine Zahl eingeben.",
+    "pageSaysNo": "Die Seite {page} hat ihre Werte nicht übernommen."
   },
   "explorer": {
     "solution": "Solution '{name}' ({count} Projekt(e))",
