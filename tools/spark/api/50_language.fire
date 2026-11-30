@@ -1,0 +1,81 @@
+#import "ui.code"
+
+namespace Spark {
+    // A language for the code editor of spark (UI.Code.CodeEditor): the colours come at once from its lexer (line by line, on the UI thread - never
+    // wait for a process there), everything else asynchronously - the language asks its server (fire: forge serve) and answers through the lambda,
+    // on the UI thread (host.Post). A request may be answered late or never (the editor drops answers for an old version of the text).
+    interface ILanguage {
+        // "fire", "c", "markdown" ...
+        string Id { get; }
+        // a new lexer for one editor (it keeps no state between lines but the number it gives back)
+        UI.Code.ILexer Lexer()
+        // the editor opened / changed / closed the document (the language keeps the server's copy in step; `text` is the whole text)
+        undefined Opened(IDocument doc, string text)
+        undefined Changed(IDocument doc, string text)
+        undefined Closed(IDocument doc)
+        // completion at `offset` (UTF-16 units, as serve counts): reply(List<UI.Code.CompletionItem> items, int start)
+        undefined Complete(IDocument doc, defined int offset, lambda reply)
+        // hover text at `offset`: reply(string text) ("" none)
+        undefined Hover(IDocument doc, defined int offset, lambda reply)
+        // signature of the call at `offset`: reply(string label, List<string> parameters, int active, string documentation) (label "" none)
+        undefined Signature(IDocument doc, defined int offset, lambda reply)
+        // where the name at `offset` is declared: reply(Spark.Location place) (undefined none); its references: reply(List<Spark.Location>)
+        undefined Definition(IDocument doc, defined int offset, lambda reply)
+        undefined References(IDocument doc, defined int offset, lambda reply)
+        // the folding regions: reply(int[] starts, int[] ends) (lines from 0); the regions #if leaves out, the same way
+        undefined Folding(IDocument doc, lambda reply)
+        undefined Inactive(IDocument doc, lambda reply)
+        // the outline: reply(List<Spark.Symbol>)
+        undefined Symbols(IDocument doc, lambda reply)
+        // the diagnostics of the document come through the host (IEditorHost.Publish) whenever the server says them
+    }
+
+    // A symbol of the outline (a class, a method, a field), with its children.
+    class Symbol {
+        string Name = ""
+        // "class", "interface", "enum", "method", "field", "property", "namespace"
+        string Kind = ""
+        defined int Line = 1
+        defined int EndLine = 1
+        List<Symbol> Children
+
+        construct(string name = "", string kind = "", defined int line = 1) {
+            this.Name = name
+            this.Kind = kind
+            this.Line = line
+            this.EndLine = line
+            this.Children = new List<Symbol>(Owns.Values)
+        }
+    }
+
+    // A language with colours only (a lexer of ui.code and nothing else): every request is answered with nothing.
+    class LexerLanguage : ILanguage {
+        string id
+        string lexerName
+
+        // `lexer`: "fire" (UI.Code.FireLexer) or anything else (UI.Code.PlainLexer)
+        construct(string id, string lexer) {
+            this.id = id
+            this.lexerName = lexer
+        }
+
+        string Id { get { return this.id } }
+
+        UI.Code.ILexer Lexer() {
+            if (this.lexerName == "fire") { return new UI.Code.FireLexer() }
+            return new UI.Code.PlainLexer()
+        }
+
+        undefined Opened(IDocument doc, string text) { }
+        undefined Changed(IDocument doc, string text) { }
+        undefined Closed(IDocument doc) { }
+        undefined Complete(IDocument doc, defined int offset, lambda reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
+        undefined Hover(IDocument doc, defined int offset, lambda reply) { reply("") }
+        undefined Signature(IDocument doc, defined int offset, lambda reply) { reply("", new List<string>(), 0, "") }
+        undefined Definition(IDocument doc, defined int offset, lambda reply) { reply(undefined) }
+        undefined References(IDocument doc, defined int offset, lambda reply) { reply(new List<Location>()) }
+        undefined Folding(IDocument doc, lambda reply) { reply(new int[0], new int[0]) }
+        undefined Inactive(IDocument doc, lambda reply) { reply(new int[0], new int[0]) }
+        undefined Symbols(IDocument doc, lambda reply) { reply(new List<Symbol>()) }
+    }
+}

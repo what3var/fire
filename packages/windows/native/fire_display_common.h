@@ -176,6 +176,13 @@ static void fire_display_queueTouch(FireDisplayQueue* q, int type, long long fin
     fire_display_queuePush(q, &e);
 }
 
+/* Window.Minimize/Maximize/Restore/BeginResize: the operations of fire_<display>_windowOp (fire_display_desktop.h) */
+#define FIRE_WINOP_STATE 0
+#define FIRE_WINOP_MINIMIZE 1
+#define FIRE_WINOP_MAXIMIZE 2
+#define FIRE_WINOP_RESTORE 3
+#define FIRE_WINOP_RESIZE 16   /* + the edge as _NET_WM_MOVERESIZE counts it: 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left */
+
 static void fire_display_queueResize(FireDisplayQueue* q, int width, int height) {
     FireDisplayEvent e;
     fire_display_eventInit(&e);

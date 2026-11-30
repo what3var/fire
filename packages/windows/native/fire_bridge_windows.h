@@ -65,6 +65,7 @@ typedef struct FireWinShared {
     int fullscreenWant, fullscreen;   /* what the program asked for last (it follows the display when that changes by itself), and the display's state */
     int moveReq, moveX, moveY;    /* Window.SetPosition for the thread (screen pixels) */
     int beginMoveReq;             /* Window.BeginMove: the user moves the window with the held button */
+    int winOpReq, winState;       /* Window.Minimize/Maximize/Restore/BeginResize (FIRE_WINOP_*; -1: nothing new), and the state the display said last (1 maximized, 2 minimized) */
     int workReq, work[4], workKnown;   /* Window.WorkArea: asked for, and the answer (x, y, w, h of the desktop without its panels) */
     int posWatch, pos[2], posKnown;    /* Window.Position: asked for once (then followed every cycle), and where the window is */
     uint32_t* iconReq; int iconW, iconH, iconSet;   /* Window.SetIcon: the picture asked for (RGBA, a copy; NULL with iconSet: none) */
@@ -106,6 +107,7 @@ static FireWinShared* fire_winb_sharedNew(const char* title, int width, int heig
     s->backdropReq = -1;
     s->styleReq = -1;
     s->fullscreenReq = -1;
+    s->winOpReq = -1;
     return s;
 }
 /* Shows a frame in the window (on the thread that owns it): through the presenter of the framebuffer (`fn`; it draws into the window itself and lays the frame over its picture),
@@ -517,6 +519,8 @@ static void fire_winb_applyRequests(FireWinShared* s) {
 #ifdef FIRE_DISPLAY_PLACEMENT
     if (s->moveReq) { fire_display_move(&s->display, s->moveX, s->moveY); s->moveReq = 0; }
     if (s->beginMoveReq) { fire_display_beginMove(&s->display); s->beginMoveReq = 0; }
+    if (s->winOpReq >= 0) { fire_display_windowOp(&s->display, s->winOpReq); s->winOpReq = -1; }
+    s->winState = fire_display_windowOp(&s->display, FIRE_WINOP_STATE);
     if (s->workReq) { s->workKnown = fire_display_workArea(&s->display, s->work); s->workReq = 0; }
     if (s->posWatch) s->posKnown = fire_display_position(&s->display, s->pos);
     if (s->shapeReset) {
@@ -528,7 +532,7 @@ static void fire_winb_applyRequests(FireWinShared* s) {
         free(s->iconReq); s->iconReq = NULL; s->iconSet = 0;
     }
 #else
-    s->styleReq = -1; s->moveReq = 0; s->beginMoveReq = 0; s->workReq = 0;
+    s->styleReq = -1; s->moveReq = 0; s->beginMoveReq = 0; s->workReq = 0; s->winOpReq = -1;
     free(s->iconReq); s->iconReq = NULL; s->iconSet = 0; s->shapeReset = 0;
 #endif
 }
@@ -1616,6 +1620,19 @@ static Value fire_win_WinBeginMove(Value id) {
     if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();
+}
+/* Window.Minimize/Maximize/Restore/BeginResize and IsMaximized/IsMinimized (a frameless window draws its own buttons): `op` is FIRE_WINOP_* (0: only ask);
+ * the answer is the state the display said last (1 maximized, 2 minimized; a managed window answers with its next cycle). */
+static Value fire_win_WinWindowOp(Value id, Value op) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w), v;
+    if (threaded) fire_winb_lock(&s->m);
+    if (op.i > 0) s->winOpReq = (int)op.i;
+    if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    v = s->winState;
+    if (threaded) fire_winb_unlock(&s->m);
+    return Int(v);
 }
 /* Window.WorkArea(): part `i` (0 x, 1 y, 2 width, 3 height) of the desktop without its panels and task bars, in screen pixels; -1 while it is not known (a managed
  * window answers with its next cycle). */

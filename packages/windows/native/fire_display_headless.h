@@ -58,6 +58,7 @@ typedef struct FireDhlWindow {
     int backdrop;
     int textX, textY, textW, textH;   /* where the program's text cursor is */
     int fullscreen, savedW, savedH;   /* Window.Fullscreen: on, and the size to go back to */
+    int winState;                 /* Window.Maximize/Minimize: 1 maximized, 2 minimized (only the state: there is no screen) */
 } FireDhlWindow;
 
 static void fire_dhl_threadDone(void) {}
@@ -122,6 +123,13 @@ static void fire_dhl_screen(int* width, int* height) {
 static int fire_dhl_setStyle(FireDhlWindow* w, int flags) { (void)w; return flags; }
 static void fire_dhl_move(FireDhlWindow* w, int x, int y) { (void)w; (void)x; (void)y; }
 static int fire_dhl_beginMove(FireDhlWindow* w) { (void)w; return 0; }
+/* Minimize, maximize, restore: only the state (a test reads it back); a resize from an edge does nothing. */
+static int fire_dhl_windowOp(FireDhlWindow* w, int op) {
+    if (op == FIRE_WINOP_MINIMIZE) w->winState = 2;
+    else if (op == FIRE_WINOP_MAXIMIZE) w->winState = 1;
+    else if (op == FIRE_WINOP_RESTORE) w->winState = 0;
+    return w->winState;
+}
 static void fire_dhl_setInputShape(FireDhlWindow* w, const int* rects, int count, int fbW, int fbH) { (void)w; (void)rects; (void)count; (void)fbW; (void)fbH; }
 static void fire_dhl_setIcon(FireDhlWindow* w, const uint32_t* rgba, int width, int height) { (void)w; (void)rgba; (void)width; (void)height; }
 static int fire_dhl_position(FireDhlWindow* w, int* r) { (void)w; (void)r; return 0; }

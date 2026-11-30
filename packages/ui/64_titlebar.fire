@@ -1,0 +1,208 @@
+namespace UI {
+    // The title bar of a window the program draws itself (client-side decorations): put it at the top of a frameless window
+    // (`window.Frameless = true`, in markup `<Window Frameless="true">` is not needed - the bar makes the window frameless when it is first drawn, see
+    // MakeFrameless). It is a DockPanel: its children lie at the left (`DockPanel.Dock="Left"`), at the right, and the last one fills the middle; at its
+    // right end it draws the buttons of the window - minimize, maximize/restore, close. Where nothing takes the mouse (the bar itself, a label, an image,
+    // a panel) a press moves the window (Window.BeginMove: the desktop moves it and snaps it to the edges as it does with its own title bars) and a
+    // double click maximizes it or brings it back. With `ResizeBorder` the root lets the edges of the frameless window resize it (Root.ResizeBorder).
+    class TitleBar : DockPanel {
+        // the buttons at the right end: minimize, maximize/restore, close (false: none - a dialog, a splash)
+        bool ShowButtons = true
+        bool ShowMinimize = true
+        bool ShowMaximize = true
+        // the width of each button (logical pixels)
+        defined int ButtonWidth = 46
+        // the window loses the frame of the desktop when the bar is first laid out; false: the program decides (Window.Frameless)
+        bool MakeFrameless = true
+        // pixels at the edges of the window that resize it (given to the root, Root.ResizeBorder; 0: none)
+        defined int ResizeBorder = 5
+        // the close button: undefined closes the window (Window.Close); a handler decides itself (asks whether to save)
+        lambda OnClose
+        // the button under the pointer (0 minimize, 1 maximize, 2 close; -1: none) and the one pressed
+        defined int hotButton = -1
+        defined int pressedButton = -1
+        bool applied = false
+        // the tests (a root without a window) read what the buttons asked for: "minimize", "maximize", "restore", "close", "move"
+        string lastAction = ""
+
+        construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
+            this.Filled = true
+        }
+
+        override string StyleKey() { return "TitleBar" }
+
+        defined int ButtonCount() {
+            if (!this.ShowButtons) { return 0 }
+            var n = 1
+            if (this.ShowMinimize) { n = n + 1 }
+            if (this.ShowMaximize) { n = n + 1 }
+            return n
+        }
+
+        defined int ButtonsWidth() { return this.ButtonCount() * this.ButtonWidth }
+
+        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+            var bw = this.ButtonsWidth()
+            var inner = aw
+            if (inner >= 0) { inner = UI.M.Max(0, inner - bw) }
+            base.MeasureCore(root, inner, ah)
+            this.cw = this.cw + bw
+            this.ch = UI.M.Max(this.ch, 32)
+        }
+
+        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            base.ArrangeCore(root, UI.M.Max(0, w - this.ButtonsWidth()), h)
+        }
+
+        override undefined Poll(Root root) {
+            base.Poll(root)
+            // the pointer left the bar: no button is lit any more
+            if (this.hotButton >= 0 && root.hoverElement != this) {
+                this.hotButton = -1
+                this.Invalidate()
+            }
+            if (!this.applied && root.window != undefined) {
+                this.applied = true
+                if (this.MakeFrameless && !root.window.Frameless) { root.window.Frameless = true }
+                if (this.ResizeBorder > 0 && root.ResizeBorder == 0) { root.ResizeBorder = this.ResizeBorder }
+            }
+        }
+
+        bool Maximized(Root root) {
+            if (root.window == undefined) { return this.lastAction == "maximize" }
+            return root.window.IsMaximized
+        }
+
+        // The kind of the button at the screen point (0 minimize, 1 maximize, 2 close; -1: not on a button).
+        defined int ButtonAt(defined int px, defined int py) {
+            var n = this.ButtonCount()
+            if (n == 0 || !this.Contains(px, py)) { return -1 }
+            var x0 = this.ax + this.actualWidth - n * this.ButtonWidth
+            if (px < x0) { return -1 }
+            var slot = (px - x0) / this.ButtonWidth
+            // the slots from the left: [minimize] [maximize] close
+            var kinds = new List()
+            if (this.ShowMinimize) { kinds.Add(0) }
+            if (this.ShowMaximize) { kinds.Add(1) }
+            kinds.Add(2)
+            if (slot < 0 || slot >= kinds.Count) { return -1 }
+            return kinds[slot]
+        }
+
+        // Children that do not take the mouse themselves are part of the drag area: a press on the file name moves the window as well.
+        bool Passive(Element e) {
+            return e is of UI.Label || e is of UI.Image || e is of UI.Border || e is of UI.Stack || e is of UI.Panel || e is of UI.Shape
+        }
+
+        override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            if (this.ButtonAt(px, py) >= 0) { return this }
+            var hit = base.HitTest(px, py)
+            if (hit == undefined) { return this }
+            if (hit != this && this.Passive(hit)) { return this }
+            return hit
+        }
+
+        override undefined Hover(Root root, defined int px, defined int py) {
+            var b = this.ButtonAt(px, py)
+            if (b != this.hotButton) {
+                this.hotButton = b
+                this.Invalidate()
+            }
+        }
+
+        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+            if (button != 1) { return }
+            var b = this.ButtonAt(px, py)
+            if (b >= 0) {
+                this.pressedButton = b
+                this.Invalidate()
+                return
+            }
+            if (root.clickCount >= 2) {
+                this.ToggleMaximize(root)
+                return
+            }
+            this.lastAction = "move"
+            if (root.window != undefined) { root.window.BeginMove() }
+        }
+
+        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+            var b = this.pressedButton
+            this.pressedButton = -1
+            this.Invalidate()
+            if (b < 0 || this.ButtonAt(px, py) != b) { return }
+            if (b == 0) { this.Minimize(root) }
+            else if (b == 1) { this.ToggleMaximize(root) }
+            else { this.Close(root) }
+        }
+
+        undefined Minimize(Root root) {
+            this.lastAction = "minimize"
+            if (root.window != undefined) { root.window.Minimize() }
+        }
+
+        undefined ToggleMaximize(Root root) {
+            if (this.Maximized(root)) {
+                this.lastAction = "restore"
+                if (root.window != undefined) { root.window.Restore() }
+            } else {
+                this.lastAction = "maximize"
+                if (root.window != undefined) { root.window.Maximize() }
+            }
+            this.Invalidate()
+        }
+
+        undefined Close(Root root) {
+            this.lastAction = "close"
+            var handler = this.OnClose
+            if (handler != undefined) {
+                handler()
+                return
+            }
+            if (root.window != undefined) { root.window.Close() }
+        }
+
+        override undefined Draw(Root root, defined int ax, defined int ay) {
+            base.Draw(root, ax, ay)
+            var n = this.ButtonCount()
+            if (n == 0 || !root.Needs(ax + this.actualWidth - n * this.ButtonWidth, ay, n * this.ButtonWidth, this.actualHeight)) { return }
+            var theme = root.theme
+            var r = root.renderer
+            var x = ax + this.actualWidth - n * this.ButtonWidth
+            var kinds = new List()
+            if (this.ShowMinimize) { kinds.Add(0) }
+            if (this.ShowMaximize) { kinds.Add(1) }
+            kinds.Add(2)
+            var text = theme.text
+            if (this.Foreground != undefined) { text = this.Foreground }
+            var pen = new Pen(UI.Theme.ColorOf(text, 0), 1)
+            for (var i = 0; i < kinds.Count; i = i + 1) {
+                defined int kind = kinds[i]
+                var bx = x + i * this.ButtonWidth
+                var hot = kind == this.hotButton || kind == this.pressedButton
+                if (hot) {
+                    if (kind == 2) { r.FillRect(bx, ay, this.ButtonWidth, this.actualHeight, new SolidBrush(0xFFC42B1C)) }
+                    else { r.FillRect(bx, ay, this.ButtonWidth, this.actualHeight, theme.faceHover) }
+                }
+                var cx = bx + this.ButtonWidth / 2
+                var cy = ay + this.actualHeight / 2
+                var glyph = pen
+                if (hot && kind == 2) { glyph = new Pen(0xFFFFFFFF, 1) }
+                if (kind == 0) { r.DrawLine(cx - 5, cy, cx + 5, cy, glyph) }
+                else if (kind == 1) {
+                    if (this.Maximized(root)) {
+                        r.DrawRect(cx - 5, cy - 3, 8, 8, glyph)
+                        r.DrawLine(cx - 3, cy - 5, cx + 5, cy - 5, glyph)
+                        r.DrawLine(cx + 5, cy - 5, cx + 5, cy + 3, glyph)
+                    } else {
+                        r.DrawRect(cx - 5, cy - 5, 10, 10, glyph)
+                    }
+                } else {
+                    r.DrawLine(cx - 5, cy - 5, cx + 5, cy + 5, glyph)
+                    r.DrawLine(cx - 5, cy + 5, cx + 5, cy - 5, glyph)
+                }
+            }
+        }
+    }
+}

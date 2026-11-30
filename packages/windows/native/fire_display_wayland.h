@@ -1446,6 +1446,23 @@ static int fire_dwl_beginMove(FireDwlWindow* w) {
     pthread_mutex_unlock(&w->lock);
     return 1;
 }
+/* Window.Minimize/Maximize/Restore: xdg_toplevel.set_minimized/set_maximized/unset_maximized; BeginResize: xdg_toplevel.resize with the serial of the press and
+ * the edge (xdg's bits). The compositor says maximized in its configure; minimized it never says (0). */
+static int fire_dwl_windowOp(FireDwlWindow* w, int op) {
+    static const uint32_t edges[8] = { 5 /* top left */, 1 /* top */, 9 /* top right */, 8 /* right */, 10 /* bottom right */, 2 /* bottom */, 6 /* bottom left */, 4 /* left */ };
+    if (w->d == NULL || w->toplevel == NULL) return 0;
+    if (op != FIRE_WINOP_STATE) {
+        pthread_mutex_lock(&w->lock);
+        if (op == FIRE_WINOP_MINIMIZE) FIRE_WL_REQ0(w->l, w->toplevel, 13);
+        else if (op == FIRE_WINOP_MAXIMIZE) FIRE_WL_REQ0(w->l, w->toplevel, 9);
+        else if (op == FIRE_WINOP_RESTORE) FIRE_WL_REQ0(w->l, w->toplevel, 10);
+        else if (op >= FIRE_WINOP_RESIZE && op < FIRE_WINOP_RESIZE + 8 && w->seat != NULL && w->pressSerial != 0)
+            FIRE_WL_REQ(w->l, w->toplevel, 6, w->seat, w->pressSerial, edges[op - FIRE_WINOP_RESIZE]);
+        w->l->flush(w->d);
+        pthread_mutex_unlock(&w->lock);
+    }
+    return w->maximized ? 1 : 0;
+}
 /* (the picture of a window comes from its .desktop file: xdg-toplevel-icon is not common yet; a task bar entry is the compositor's choice) */
 static void fire_dwl_setIcon(FireDwlWindow* w, const uint32_t* rgba, int width, int height) { (void)w; (void)rgba; (void)width; (void)height; }
 

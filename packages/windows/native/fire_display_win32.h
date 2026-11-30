@@ -785,6 +785,22 @@ static int fire_dw32_beginMove(FireDw32Window* w) {
     return 1;
 }
 
+/* Window.Minimize/Maximize/Restore: ShowWindow; BeginResize: as if the edge of the frame were pressed (posted like beginMove). */
+static int fire_dw32_windowOp(FireDw32Window* w, int op) {
+    static const WPARAM edges[8] = { 13 /* HTTOPLEFT */, 12 /* HTTOP */, 14 /* HTTOPRIGHT */, 11 /* HTRIGHT */, 17 /* HTBOTTOMRIGHT */, 15 /* HTBOTTOM */, 16 /* HTBOTTOMLEFT */, 10 /* HTLEFT */ };
+    if (w->hwnd == NULL) return 0;
+    if (op == FIRE_WINOP_MINIMIZE) ShowWindow(w->hwnd, SW_MINIMIZE);
+    else if (op == FIRE_WINOP_MAXIMIZE) ShowWindow(w->hwnd, SW_MAXIMIZE);
+    else if (op == FIRE_WINOP_RESTORE) ShowWindow(w->hwnd, SW_RESTORE);
+    else if (op >= FIRE_WINOP_RESIZE && op < FIRE_WINOP_RESIZE + 8 && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+        POINT p;
+        GetCursorPos(&p);
+        ReleaseCapture();
+        PostMessageW(w->hwnd, WM_NCLBUTTONDOWN, edges[op - FIRE_WINOP_RESIZE], MAKELPARAM(p.x, p.y));
+    }
+    return IsIconic(w->hwnd) ? 2 : IsZoomed(w->hwnd) ? 1 : 0;
+}
+
 /* The work area of the monitor of the window (without the task bar). */
 /* Window.SetIcon: the picture of the window (title bar, task bar, Alt+Tab) - an icon of 32-bit colour with alpha, Windows scales it; NULL: the program's own. */
 static void fire_dw32_setIcon(FireDw32Window* w, const uint32_t* rgba, int width, int height) {

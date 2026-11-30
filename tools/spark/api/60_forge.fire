@@ -1,0 +1,21 @@
+namespace Spark {
+    // forge for an extension (E2: forge is a process of its own - serve, the command line): spark keeps the processes, an extension asks through this
+    // and never starts forge itself. The answers come on the UI thread. Parameters and results are JSON text, as the protocols have them
+    // (docs/spec/FORGE_SERVE.md, docs/spec/PLAN_JSON.md, `--report json` of docs/tools/forge.md) - so spark.api needs no JSON library of its own.
+    interface IForge {
+        // is forge there (found, started)? Without it every request answers with an error.
+        bool Available { get; }
+        // a request of forge serve: `method` ("hover", "completion", "checkProject", "generate", ...), `params` a JSON object;
+        // reply(string resultJson, string error) - error "" when it worked. The number cancels it (Cancel).
+        defined int Serve(string method, string paramsJson, lambda reply)
+        // a command of forge ("build", "bytecode", "test", "plan", "generate", ...) with its arguments, run in a process: line(string text) for every line
+        // of its output (the report when `--report json` is among them), done(int exitCode) at the end
+        defined int Run(string[] arguments, lambda line, lambda done)
+        // the plan of a solution or project (forge plan --json): reply(string planJson, string error)
+        defined int Plan(string path, lambda reply)
+        // a generator on a text (forge generate, overlays the unsaved text): reply(string outputJson, string error)
+        defined int Generate(string path, string text, lambda reply)
+        // stops a request or a process (its reply/done still comes, with the error "cancelled" / a code that is not 0)
+        undefined Cancel(defined int id)
+    }
+}

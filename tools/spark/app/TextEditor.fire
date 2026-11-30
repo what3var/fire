@@ -1,0 +1,171 @@
+#import "spark.api"
+#import "ui.code"
+#import "i18n"
+
+namespace SparkApp {
+    // The built-in editor of text and code - the first editor written against spark.api: a UI.Code.CodeEditor with the language of the file
+    // (host.LanguageFor: fire with its lexer, and serve through the language when it is connected). It keeps its own undo (the code editor's).
+    class TextEditorFactory : Spark.IEditorFactory {
+        Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new TextEditor(doc, host) }
+    }
+
+    class TextEditor : Spark.EditorBase {
+        UI.Code.CodeEditor code
+        Spark.ILanguage language
+        defined int watch = 0
+        // the content is being put in by Reload (no change of the document)
+        bool loading = false
+        bool isScript = false
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
+            this.code.FontSize = 14
+            this.code.ReadOnly = doc.ReadOnly
+            this.language = host.LanguageFor(doc.Path)
+            if (this.language != undefined) {
+                this.code.Lexer = this.language.Lexer()
+                this.isScript = this.language.Id == "fire"
+                this.language.Opened(doc, doc.Text())
+            }
+            this.code.OnChange = func () on this => { this.Edited() }
+            this.code.OnCaret = func () on this => { this.Moved() }
+            this.code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
+            this.code.OnHover = func (int offset, int line, int column) on this => { this.HoverAt(offset) }
+            this.tools = this.MakeTools()
+        }
+
+        // The tools of a script: its configuration and engine in the pill, Start, restart, stop and the steps of the debugger; of any other text the
+        // word wrap and find.
+        Spark.Toolbar MakeTools() {
+            var bar = new Spark.Toolbar()
+            if (this.isScript) {
+                var mode = bar.AddSelector("run.mode", I18n.Text("spark", "tool.mode"), "Debug|Release|Performance", 0, func (int i) on this => { this.ModeChosen(i) })
+                mode.Icon = "Settings"
+                bar.AddSelector("run.engine", I18n.Text("spark", "tool.engine"), I18n.Text("spark", "selector.vm") + "|" + I18n.Text("spark", "selector.native"), 0, func (int i) on this => { this.EngineChosen(i) })
+                var start = bar.AddSparkCommand(Spark.Commands.Start(), I18n.Text("spark", "tool.start"), "Play", I18n.Text("spark", "tool.start.tip"))
+                start.ShowText = true
+                start.IconColor = 0x3FB950
+                start.Priority = 9
+                bar.AddSparkCommand(Spark.Commands.Restart(), I18n.Text("spark", "tool.restart"), "Restart", I18n.Text("spark", "tool.restart")).Priority = 5
+                bar.AddSparkCommand(Spark.Commands.Stop(), I18n.Text("spark", "tool.stop"), "Stop", I18n.Text("spark", "tool.stop")).IconColor = 0xC84B31
+                bar.AddSparkCommand(Spark.Commands.StepOver(), I18n.Text("spark", "tool.stepOver"), "StepOver", I18n.Text("spark", "tool.stepOver"))
+                bar.AddSparkCommand(Spark.Commands.StepInto(), I18n.Text("spark", "tool.stepInto"), "StepInto", I18n.Text("spark", "tool.stepInto"))
+            } else {
+                var wrap = bar.AddCommand("text.wrap", "Wrap", "Wrap", "Word wrap", func () on this => { this.ToggleWrap() })
+                wrap.Checkable = true
+                bar.AddSparkCommand(Spark.Commands.Find(), I18n.Text("spark", "tool.find"), "Find", I18n.Text("spark", "tool.find"))
+            }
+            return bar
+        }
+
+        undefined ModeChosen(defined int i) { this.host.Status(I18n.Text("spark", "tool.mode") + ": " + this.tools.Find("run.mode").SelectedText()) }
+        undefined EngineChosen(defined int i) { this.host.Status(I18n.Text("spark", "tool.engine") + ": " + this.tools.Find("run.engine").SelectedText()) }
+
+        undefined ToggleWrap() {
+            this.code.WordWrap = !this.code.WordWrap
+            this.tools.Changed()
+        }
+
+        UI.Element View() { return this.code }
+
+        undefined Edited() {
+            if (this.loading) { return }
+            this.document.MarkChanged()
+            if (this.language != undefined) { this.language.Changed(this.document, this.code.Text) }
+        }
+
+        undefined Moved() { this.host.Status("") }
+
+        undefined Complete(defined int offset) {
+            if (this.language == undefined) { return }
+            this.language.Complete(this.document, offset, func (List items, int start) on this => {
+                if (items != undefined && items.Count > 0) { this.code.ShowCompletion(items, start) }
+            })
+        }
+
+        undefined HoverAt(defined int offset) {
+            if (this.language == undefined) { return }
+            this.language.Hover(this.document, offset, func (string text) on this => {
+                if (text != undefined && text != "") { this.code.ShowHover(text, offset) }
+            })
+        }
+
+        bool Save(Spark.IDocument doc) {
+            doc.SetText(this.code.Text)
+            return true
+        }
+
+        undefined Reload(Spark.IDocument doc) {
+            this.loading = true
+            this.code.SetText(doc.Text())
+            this.loading = false
+        }
+
+        bool OwnUndo { get { return true } }
+        bool CanUndo { get { return this.code.CanUndo } }
+        bool CanRedo { get { return this.code.CanRedo } }
+        undefined Undo() { this.code.Undo() }
+        undefined Redo() { this.code.Redo() }
+
+        bool CanEdit(string command) {
+            if (command == "copy" || command == "selectAll" || command == "find" || command == "findNext" || command == "findPrevious" || command == "goToLine") { return true }
+            if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.code.ReadOnly }
+            if (command == "toggleComment") { return !this.code.ReadOnly && this.isScript }
+            return false
+        }
+
+        bool Edit(string command) {
+            var c = this.code
+            if (command == "cut") { c.Cut() }
+            else if (command == "copy") { c.Copy() }
+            else if (command == "paste") { c.Paste() }
+            else if (command == "delete") { c.DeleteAtCarets(false, false) }
+            else if (command == "selectAll") { c.SelectAll() }
+            else if (command == "find") { c.OpenFind(false) }
+            else if (command == "replace") { c.OpenFind(true) }
+            else if (command == "findNext") { c.FindNext() }
+            else if (command == "findPrevious") { c.FindPrevious() }
+            else if (command == "toggleComment") { this.ToggleComment() }
+            else { return false }
+            return true
+        }
+
+        // `//` in front of the lines of the selection, or away when all of them have it (one step of undo).
+        undefined ToggleComment() {
+            var c = this.code
+            var first = c.LineOf(c.SelectionStart)
+            var last = c.LineOf(c.SelectionStart + c.SelectionLength)
+            var all = true
+            for (var l = first; l <= last; l = l + 1) {
+                if (!c.GetLine(l).Trim().StartsWith("//")) { all = false }
+            }
+            c.BeginGroup()
+            for (var k = first; k <= last; k = k + 1) {
+                var line = c.GetLine(k)
+                var start = c.OffsetOf(k, 0)
+                if (all) {
+                    var at = line.IndexOf("//")
+                    c.Replace(start + at, 2, "")
+                } else {
+                    c.Replace(start, 0, "//")
+                }
+            }
+            c.EndGroup()
+        }
+
+        string SelectedText() { return this.code.SelectedText }
+
+        string Position() { return I18n.Format("spark", "status.position", "line", this.code.CaretLine + 1, "column", this.code.CaretColumn + 1) }
+
+        undefined GoTo(defined int line, defined int column) { this.code.GoTo(UI.M.Max(0, line - 1), UI.M.Max(0, column - 1)) }
+
+        undefined Activate() {
+            var root = this.code.host
+            if (root != undefined) { root.SetFocus(this.code) }
+        }
+
+        undefined Dispose() {
+            if (this.language != undefined) { this.language.Closed(this.document) }
+        }
+    }
+}

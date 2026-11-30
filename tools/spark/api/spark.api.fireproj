@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "spark.api",
+  "type": "library",
+  "import": "spark.api",
+  "files": ["10_documents.fire", "20_toolbar.fire", "30_editors.fire", "40_workbench.fire", "50_language.fire", "60_forge.fire", "70_manifest.fire"],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "spark.api, version 1: the interfaces between spark and its extensions - editors, documents and their undo, the host of an editor, commands, panels, settings pages, languages for the code editor, the services of forge - and the description of an extension in its project file (docs/spark/API.md)."
+  }
+}

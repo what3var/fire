@@ -1,0 +1,117 @@
+#import "ui"
+
+// spark.api, version 1 (docs/spark/API.md): what spark and its extensions say to each other. Everything an extension sees of spark is an interface
+// of this library; everything spark sees of an extension as well. Rules for all of it:
+//
+// * The user interface has one thread (the root of the main window). spark calls into an extension only there, and an extension touches elements only
+//   there. Long work goes into a `fire` thread (`handover` what it needs); its result comes back with `host.Post(func () on this => { ... })`.
+// * Every call into an extension runs inside try/catch: an exception closes the editor or panel that threw (the document stays, with its text - spark
+//   offers to open it as text), and after three failures an extension is switched off for the session.
+// * No state in static fields except caches: an editor, a panel and its model are objects that spark gets from the factory and owns.
+// * Within a main version ("api": "1" in the description) only things are added; what an extension uses stays. A new method of an interface comes with
+//   a default in the base class (Spark.EditorBase, Spark.PanelBase, ...) - derive from those rather than implementing the bare interfaces.
+
+namespace Spark {
+    // The main version of the interfaces of this library (the "api" of the description of an extension).
+    class Api {
+        static defined int Version() { return 1 }
+    }
+
+    // What a document holds: text (a script, Markdown, markup) or bytes (an image, a model, a recording).
+    enum DocumentKind { Text, Bytes }
+
+    // How bad a diagnostic is (the numbers of serve and of ui.code: 1 error, 2 warning, 3 information).
+    enum Severity { Error = 1, Warning = 2, Information = 3 }
+
+    // One step of the undo history of a document: what an edit did, and how to take it back. A step belongs to the stack it is pushed on.
+    interface IUndoStep {
+        // what the menu says ("Undo Typing", "Undo Move Part")
+        string Title { get; }
+        undefined Undo()
+        undefined Redo()
+    }
+
+    // The undo history of one document - it belongs to spark (Edit > Undo/Redo and the buttons go to it). Steps between BeginGroup and EndGroup are one.
+    // "Saved at step n" gives the dirty mark: undoing back to the saved step makes the document clean again.
+    interface IUndoStack {
+        undefined Push(IUndoStep step)
+        undefined BeginGroup(string title)
+        undefined EndGroup()
+        bool CanUndo { get; }
+        bool CanRedo { get; }
+        string UndoTitle { get; }
+        string RedoTitle { get; }
+        undefined Undo()
+        undefined Redo()
+        // the document was saved now (the saved step is the current one)
+        undefined MarkSaved()
+        // is the current step the saved one?
+        bool AtSaved { get; }
+        undefined Clear()
+        defined int Count { get; }
+    }
+
+    // A file that is open in spark. It belongs to spark, not to the editor: when an editor fails, the document and its content stay.
+    interface IDocument {
+        // the full path ("" for a new document that was never saved)
+        string Path { get; }
+        // what the tab says: the file name, or "Untitled 1"
+        string Title { get; }
+        DocumentKind Kind { get; }
+        // counts the changes of the content (SetText, SetBytes, MarkChanged)
+        defined int Version { get; }
+        // changed since it was opened or saved
+        bool IsDirty { get; }
+        bool ReadOnly { get; }
+        // the content: the text of a text document (the editor's model is put into it by IEditor.Save), the bytes of the file
+        string Text()
+        byte[] Bytes()
+        // an editor that keeps its own model says that it changed (the document becomes dirty; Save asks the editor for the content)
+        undefined MarkChanged()
+        undefined SetText(string text)
+        undefined SetBytes(byte[] bytes)
+        // the undo history of the document
+        IUndoStack Undo { get; }
+        // A handler for what happens to the document: `handler(what)` with "changed" (the content), "dirty" (the mark), "saved", "path" (renamed,
+        // saved as), "disk" (the file changed on the disk - the editor may Reload). The number ends it (Unwatch). Bind it: func (string what) on this => ...
+        defined int Watch(lambda handler)
+        undefined Unwatch(defined int id)
+    }
+
+    // A diagnostic of a file: a problem from a check, a build, a generator. Lines and columns count from 1 (as serve and the error list say them).
+    class Diagnostic {
+        string Path = ""
+        defined int Line = 1
+        defined int Column = 1
+        defined int EndLine = 1
+        defined int EndColumn = 1
+        Severity Kind = Severity.Error
+        string Message = ""
+        // the code of the message (E4010, TC008) and who said it ("serve", "build", the id of an extension)
+        string Code = ""
+        string Source = ""
+
+        construct(string path = "", defined int line = 1, defined int column = 1, string message = "", Severity kind = Severity.Error) {
+            this.Path = path
+            this.Line = line
+            this.Column = column
+            this.EndLine = line
+            this.EndColumn = column + 1
+            this.Message = message
+            this.Kind = kind
+        }
+    }
+
+    // A place in a file (a definition, a reference).
+    class Location {
+        string Path = ""
+        defined int Line = 1
+        defined int Column = 1
+
+        construct(string path = "", defined int line = 1, defined int column = 1) {
+            this.Path = path
+            this.Line = line
+            this.Column = column
+        }
+    }
+}

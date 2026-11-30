@@ -317,7 +317,7 @@ typedef struct FireDx11Atoms {
     FireXId wmProtocols, wmDelete, netWmName, netWmPid, utf8, clipboard, targets, incr, textPlainUtf8, textPlain, string, text, png, bmp, uriList, gnomeFiles, property,
         xdndAware, xdndEnter, xdndPosition, xdndStatus, xdndLeave, xdndDrop, xdndFinished, xdndSelection, xdndTypeList, xdndActionCopy, cm, kdeBlur, netSupported, atom, cardinal,
         motifHints, netWmState, netWmStateAbove, netWmMoveResize, netWorkArea, netCurrentDesktop,
-        netWmStateSkipTaskbar, netWmStateSkipPager, netWmIcon, netWmStateFullscreen;
+        netWmStateSkipTaskbar, netWmStateSkipPager, netWmIcon, netWmStateFullscreen, netWmStateMaxVert, netWmStateMaxHorz, netWmStateHidden, wmChangeState;
 } FireDx11Atoms;
 static void fire_dx11_atoms(FireXlib* x, void* d, FireDx11Atoms* a) {
     a->wmProtocols = x->InternAtom(d, "WM_PROTOCOLS", 0);
@@ -360,6 +360,10 @@ static void fire_dx11_atoms(FireXlib* x, void* d, FireDx11Atoms* a) {
     a->netWmStateSkipPager = x->InternAtom(d, "_NET_WM_STATE_SKIP_PAGER", 0);
     a->netWmIcon = x->InternAtom(d, "_NET_WM_ICON", 0);
     a->netWmStateFullscreen = x->InternAtom(d, "_NET_WM_STATE_FULLSCREEN", 0);
+    a->netWmStateMaxVert = x->InternAtom(d, "_NET_WM_STATE_MAXIMIZED_VERT", 0);
+    a->netWmStateMaxHorz = x->InternAtom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", 0);
+    a->netWmStateHidden = x->InternAtom(d, "_NET_WM_STATE_HIDDEN", 0);
+    a->wmChangeState = x->InternAtom(d, "WM_CHANGE_STATE", 0);
     a->atom = 4;       /* XA_ATOM */
     a->cardinal = 6;   /* XA_CARDINAL */
 }
@@ -812,6 +816,7 @@ typedef struct FireDx11Window {
     /* Window.Fullscreen: the state (with a window manager: as its _NET_WM_STATE says), done without one (fsNoWm: an override-redirect window over the screen),
      * where the window was and its size before (without a window manager), a size the program asked for meanwhile (0: none) */
     int fullscreen, fsNoWm, fsX, fsY, fsW, fsH, fsSizeW, fsSizeH;
+    int winState;                 /* from _NET_WM_STATE: 1 maximized (both ways), 2 hidden (minimized) - Window.IsMaximized */
     /* the input method */
     void* im;
     void* ic;
@@ -1324,6 +1329,47 @@ static int fire_dx11_stateFullscreen(FireDx11Window* w) {
     free(states);
     return yes;
 }
+/* _NET_WM_STATE as Window.IsMaximized/IsMinimized: 1 maximized both ways, 2 hidden, 0 neither. */
+static int fire_dx11_stateMax(FireDx11Window* w) {
+    FireXId type = 0;
+    size_t n = 0, i;
+    int vert = 0, horz = 0, hidden = 0;
+    unsigned char* states = fire_dx11_readProperty(w->x, w->d, w->win, w->a.netWmState, 0, &type, &n);
+    for (i = 0; states != NULL && i + sizeof(long) <= n; i += sizeof(long)) {
+        FireXId a = (FireXId)((long*)(void*)(states + i))[0];
+        if (a == w->a.netWmStateMaxVert) vert = 1;
+        if (a == w->a.netWmStateMaxHorz) horz = 1;
+        if (a == w->a.netWmStateHidden) hidden = 1;
+    }
+    free(states);
+    return hidden ? 2 : (vert && horz) ? 1 : 0;
+}
+/* A client message to the root for the window manager (EWMH). */
+static void fire_dx11_wmMessage(FireDx11Window* w, FireXId type, long l0, long l1, long l2, long l3, long l4) {
+    FireXEv e;
+    memset(&e, 0, sizeof e);
+    e.xclient.type = FIRE_X_CLIENT_MESSAGE;
+    e.xclient.display = w->d;
+    e.xclient.window = w->win;
+    e.xclient.message_type = type;
+    e.xclient.format = 32;
+    e.xclient.data.l[0] = l0; e.xclient.data.l[1] = l1; e.xclient.data.l[2] = l2; e.xclient.data.l[3] = l3; e.xclient.data.l[4] = l4;
+    w->x->SendEvent(w->d, w->root, 0, 0x80000 | 0x100000 /* SubstructureRedirect | SubstructureNotify */, &e);
+    w->x->Flush(w->d);
+}
+/* Window.Minimize (WM_CHANGE_STATE IconicState, what XIconifyWindow sends), Maximize/Restore (_NET_WM_STATE_MAXIMIZED_VERT/HORZ added or removed),
+ * BeginResize (_NET_WM_MOVERESIZE with the edge, from the press like beginMove). The state comes back with _NET_WM_STATE (fire_dx11_pump). */
+static int fire_dx11_windowOp(FireDx11Window* w, int op) {
+    if (w->d == NULL || w->win == 0) return 0;
+    if (op == FIRE_WINOP_MINIMIZE) fire_dx11_wmMessage(w, w->a.wmChangeState, 3 /* IconicState */, 0, 0, 0, 0);
+    else if (op == FIRE_WINOP_MAXIMIZE || op == FIRE_WINOP_RESTORE)
+        fire_dx11_wmMessage(w, w->a.netWmState, op == FIRE_WINOP_MAXIMIZE ? 1 : 0, (long)w->a.netWmStateMaxVert, (long)w->a.netWmStateMaxHorz, 1, 0);
+    else if (op >= FIRE_WINOP_RESIZE && op < FIRE_WINOP_RESIZE + 8 && w->pressButton != 0) {
+        if (w->x->UngrabPointer != NULL) w->x->UngrabPointer(w->d, 0 /* CurrentTime */);
+        fire_dx11_wmMessage(w, w->a.netWmMoveResize, w->pressRootX, w->pressRootY, op - FIRE_WINOP_RESIZE, w->pressButton, 1);
+    }
+    return w->winState;
+}
 /* Window.Fullscreen. With a window manager (EWMH): _NET_WM_STATE_FULLSCREEN as a request to it - it puts the window over the monitor the window is on, without a
  * frame, and back again; the state comes with its _NET_WM_STATE (fire_dx11_pump). Without one: an override-redirect window over the whole X screen (all its
  * monitors - the server has no window manager to say which), back to where it was afterwards. The sizes come as ConfigureNotify: resize events. */
@@ -1691,6 +1737,7 @@ static int fire_dx11_pump(FireDx11Window* w, FireDisplayEvents* out, int fbWidth
                 if (e.xproperty.window == w->win && e.xproperty.atom == w->a.netWmState && !w->fsNoWm) {
                     int was = w->fullscreen;
                     w->fullscreen = fire_dx11_stateFullscreen(w);
+                    w->winState = fire_dx11_stateMax(w);
                     if (was && !w->fullscreen && w->fsSizeW > 0) {
                         x->ResizeWindow(w->d, w->win, (unsigned)w->fsSizeW, (unsigned)w->fsSizeH);
                         w->fsSizeW = w->fsSizeH = 0;

@@ -1252,6 +1252,8 @@ namespace UI {
         Element child
         defined int Thickness = 1
         Thickness Padding
+        // rounded corners (pixels; 0: square) - a pill with CornerRadius at half the height
+        defined int CornerRadius = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Padding = new Thickness(0)
@@ -1301,7 +1303,14 @@ namespace UI {
 
         override undefined Draw(Root root, defined int ax, defined int ay) {
             base.Draw(root, ax, ay)
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
+            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight) && this.CornerRadius > 0) {
+                Pen frame = undefined
+                if (this.Thickness > 0) {
+                    frame = this.Pen
+                    if (frame == undefined) { frame = root.theme.border }
+                }
+                root.Box(ax, ay, this.actualWidth, this.actualHeight, this.Background, frame, this.CornerRadius)
+            } else if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
                 if (this.Background != undefined) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, this.Background) }
                 if (this.Thickness > 0) {
                     var pen = this.Pen

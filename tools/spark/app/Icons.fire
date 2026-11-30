@@ -1,0 +1,68 @@
+#import "ui"
+
+namespace SparkApp {
+    // The symbols of spark (16 x 16): open figures are drawn as lines, closed ones filled (UI.Button.DrawSymbol, ToolStripButton). The markup names them
+    // with {Expr SparkApp.Icons.Save()}, the toolbars of the editors (Spark.ToolItem.Icon) by name: Icons.Named("Save").
+    class Icons {
+        static UI.Geometry Menu() { return UI.Geometry.Parse("M 1 3 L 15 3 M 1 8 L 15 8 M 1 13 L 15 13") }
+        static UI.Geometry Save() { return UI.Geometry.Parse("M 1 1 L 12 1 L 15 4 L 15 15 L 1 15 L 1 1 M 4 1 L 4 5 L 11 5 L 11 1 M 4 15 L 4 10 L 12 10 L 12 15") }
+        static UI.Geometry SaveAll() { return UI.Geometry.Parse("M 4 1 L 13 1 L 15 3 L 15 12 M 1 4 L 10 4 L 12 6 L 12 15 L 1 15 L 1 4 M 3 15 L 3 11 L 10 11 L 10 15") }
+        static UI.Geometry Undo() { return UI.Geometry.Parse("M 5 2 L 1 6 L 5 10 M 1 6 L 10 6 L 13 8 L 14 11 L 13 14") }
+        static UI.Geometry Redo() { return UI.Geometry.Parse("M 10 2 L 14 6 L 10 10 M 14 6 L 5 6 L 2 8 L 1 11 L 2 14") }
+        static UI.Geometry Cut() { return UI.Geometry.Parse("M 4 1 L 11 10 M 12 1 L 5 10 M 2 10 L 6 10 L 6 14 L 2 14 L 2 10 M 10 10 L 14 10 L 14 14 L 10 14 L 10 10") }
+        static UI.Geometry Copy() { return UI.Geometry.Parse("M 5 1 L 14 1 L 14 11 L 5 11 L 5 1 M 2 5 L 2 15 L 11 15") }
+        static UI.Geometry Paste() { return UI.Geometry.Parse("M 3 3 L 13 3 L 13 15 L 3 15 L 3 3 M 6 1 L 10 1 L 10 5 L 6 5 Z") }
+        static UI.Geometry Find() { return UI.Geometry.Parse("M 6 1 L 9 2 L 11 4 L 11 8 L 9 10 L 6 11 L 3 10 L 1 8 L 1 4 L 3 2 L 6 1 M 9 10 L 15 15") }
+        static UI.Geometry Play() { return UI.Geometry.Parse("M 3 1 L 14 8 L 3 15 Z") }
+        static UI.Geometry Restart() { return UI.Geometry.Parse("M 13 9 L 12 12 L 9 14 L 6 14 L 3 12 L 2 9 L 3 6 L 6 4 L 9 4 L 12 5 M 9 1 L 15 3 L 11 7 Z") }
+        static UI.Geometry Stop() { return UI.Geometry.Parse("M 2 2 L 14 2 L 14 14 L 2 14 Z") }
+        static UI.Geometry StepOver() { return UI.Geometry.Parse("M 1 10 L 3 6 L 7 4 L 11 5 L 13 8 M 10 9 L 15 10 L 15 5 Z M 7 12 L 9 12 L 9 15 L 7 15 Z") }
+        static UI.Geometry StepInto() { return UI.Geometry.Parse("M 8 1 L 8 9 M 4 8 L 12 8 L 8 12 Z M 7 13 L 9 13 L 9 15 L 7 15 Z") }
+        static UI.Geometry StepOut() { return UI.Geometry.Parse("M 8 12 L 8 4 M 4 5 L 12 5 L 8 1 Z M 7 13 L 9 13 L 9 15 L 7 15 Z") }
+        static UI.Geometry Breakpoint() { return UI.Geometry.Parse("M 5 1 L 11 1 L 15 5 L 15 11 L 11 15 L 5 15 L 1 11 L 1 5 Z") }
+        static UI.Geometry Build() { return UI.Geometry.Parse("M 2 15 L 9 8 M 7 2 L 11 1 L 15 5 L 11 9 L 7 5 Z") }
+        static UI.Geometry Publish() { return UI.Geometry.Parse("M 8 12 L 8 2 M 4 6 L 8 2 L 12 6 M 2 11 L 2 15 L 14 15 L 14 11") }
+        static UI.Geometry Settings() { return UI.Geometry.Parse("M 1 4 L 15 4 M 1 12 L 15 12 M 4 2 L 7 2 L 7 6 L 4 6 Z M 9 10 L 12 10 L 12 14 L 9 14 Z") }
+        static UI.Geometry Wrap() { return UI.Geometry.Parse("M 1 3 L 15 3 M 1 8 L 13 8 L 15 10 L 13 12 L 9 12 M 11 10 L 9 12 L 11 14 M 1 13 L 6 13") }
+        static UI.Geometry Comment() { return UI.Geometry.Parse("M 6 2 L 2 14 M 11 2 L 7 14") }
+        static UI.Geometry Fold() { return UI.Geometry.Parse("M 2 2 L 14 2 L 14 14 L 2 14 L 2 2 M 5 8 L 11 8") }
+
+        // A symbol by its name (the names above, and those of UI.Icons), or path data; undefined for "".
+        static UI.Geometry Named(string name) {
+            if (name == "" || name == undefined) { return undefined }
+            if (name == "Menu") { return SparkApp.Icons.Menu() }
+            if (name == "Save") { return SparkApp.Icons.Save() }
+            if (name == "SaveAll") { return SparkApp.Icons.SaveAll() }
+            if (name == "Undo") { return SparkApp.Icons.Undo() }
+            if (name == "Redo") { return SparkApp.Icons.Redo() }
+            if (name == "Cut") { return SparkApp.Icons.Cut() }
+            if (name == "Copy") { return SparkApp.Icons.Copy() }
+            if (name == "Paste") { return SparkApp.Icons.Paste() }
+            if (name == "Find") { return SparkApp.Icons.Find() }
+            if (name == "Play") { return SparkApp.Icons.Play() }
+            if (name == "Restart") { return SparkApp.Icons.Restart() }
+            if (name == "Stop") { return SparkApp.Icons.Stop() }
+            if (name == "StepOver") { return SparkApp.Icons.StepOver() }
+            if (name == "StepInto") { return SparkApp.Icons.StepInto() }
+            if (name == "StepOut") { return SparkApp.Icons.StepOut() }
+            if (name == "Breakpoint") { return SparkApp.Icons.Breakpoint() }
+            if (name == "Build") { return SparkApp.Icons.Build() }
+            if (name == "Publish") { return SparkApp.Icons.Publish() }
+            if (name == "Settings") { return SparkApp.Icons.Settings() }
+            if (name == "Wrap") { return SparkApp.Icons.Wrap() }
+            if (name == "Comment") { return SparkApp.Icons.Comment() }
+            if (name == "Fold") { return SparkApp.Icons.Fold() }
+            if (name == "Up") { return UI.Icons.Up() }
+            if (name == "Down") { return UI.Icons.Down() }
+            if (name == "Back") { return UI.Icons.Back() }
+            if (name == "Forward") { return UI.Icons.Forward() }
+            if (name == "Home") { return UI.Icons.Home() }
+            if (name == "Folder") { return UI.Icons.Folder() }
+            if (name == "File") { return UI.Icons.File() }
+            if (name == "Close") { return UI.Icons.Close() }
+            if (name == "Check") { return UI.Icons.Check() }
+            if (name == "Add") { return UI.Icons.Add() }
+            return UI.Geometry.Parse(name)
+        }
+    }
+}
