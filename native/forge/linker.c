@@ -741,7 +741,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     FcCompiled* compiled = (fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4), fcCompile(c, fe->program, fe->resolved, &L->registry, false));
     FcLinked* linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     FcDict* notSerializable = fcDictNew(c, FC_KEY_STR);
-    int i, total = fe->processed->count;
+    int i, user, total = fe->processed->count;
     for (i = 0; i < fe->processed->count; i++) if (((FcProcessed*)fe->processed->items[i])->notSerializable) fcSetAdd(notSerializable, fcFmt(c, "%d", i));
     if (fcDictCount(notSerializable) > 0)
         FC_DICT_EACH(compiled->classes, e) {
@@ -772,16 +772,17 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     linked->nativeImports = &L->nativeImports;
     fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries);
     linked->graphicsNatives = NULL;
-    /* SourceFilesOf / SourceHashesOf: the user's file is the last source */
+    /* SourceFilesOf / SourceHashesOf: the user's file is the last source (`forge test`: before the driver, "<tests>") */
     linked->sourceFiles = fcListNew(c);
     linked->sourceHashes = fcListNew(c);
     for (i = 0; i < total; i++) { fcListAdd(c, linked->sourceFiles, NULL); fcListAdd(c, linked->sourceHashes, NULL); }
-    if (total >= 1) {
-        linked->sourceFiles->items[total - 1] = (void*)fcFullPath(c, ".", path);
-        linked->sourceHashes->items[total - 1] = (void*)fcSha256OfText(c, fc8FromU16(c, fe->userText, fe->userLength));
+    user = c->testDriver && total >= 2 ? total - 2 : total - 1;
+    if (user >= 0) {
+        linked->sourceFiles->items[user] = (void*)fcFullPath(c, ".", path);
+        linked->sourceHashes->items[user] = (void*)fcSha256OfText(c, fc8FromU16(c, fe->userText, fe->userLength));
     }
     fcLinkIncludedFiles(c, linked);
-    fcLinkTrace(c, linked, fe->program, NULL, NULL, -1, total - 1, 1);
+    fcLinkTrace(c, linked, fe->program, NULL, NULL, -1, user, 1);
     /* (LinkedProgram.SourceModules: "core", then the module of each source - a plugin's bytecode, build/plugin.c) */
     linked->sourceModules = fcListNew(c);
     for (i = 0; i < fe->processed->count; i++) fcListAdd(c, linked->sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)fe->processed->items[i])->module);

@@ -197,13 +197,45 @@ static void trLiveFlush(void) {
 
 /* a program with its arguments: what it writes to stdout and stderr, its exit code (Process.ExitCode: 128 + the signal when one ended it) */
 static const char* trPkgPath;   /* FIRE_PKG_PATH of the program that runs (NULL: as it is) */
+/* FIRE_FORGE / FIRE_VM of the program that runs, unless they are set: this forge and the VM `fire` next to it - a test that starts forge or the VM
+ * (spark.services, ui.host's HostView) finds them, also a native test program, which has neither next to it (trLocateTools) */
+static char trForge[4096], trVm[4096];
+static void trLocateTools(const char* argv0) {
+    char* slash;
+    trForge[0] = trVm[0] = 0;
+#ifdef _WIN32
+    if (!fwSelfPath(trForge, sizeof trForge)) trForge[0] = 0;
+    (void)argv0;
+#else
+    {
+        ssize_t n = readlink("/proc/self/exe", trForge, sizeof trForge - 1);
+        if (n > 0) trForge[n] = 0;
+        else if (!argv0 || !realpath(argv0, trForge)) trForge[0] = 0;
+    }
+#endif
+    if (!trForge[0] || !nbFileExists(trForge)) { trForge[0] = 0; return; }
+    snprintf(trVm, sizeof trVm, "%s", trForge);
+    slash = strrchr(trVm, '/');
+#ifdef _WIN32
+    { char* bs = strrchr(trVm, '\\'); if (bs && (!slash || bs > slash)) slash = bs; }
+#endif
+    if (!slash) { trVm[0] = 0; return; }
+#ifdef _WIN32
+    snprintf(slash + 1, sizeof trVm - (size_t)(slash + 1 - trVm), "fire.exe");
+#else
+    snprintf(slash + 1, sizeof trVm - (size_t)(slash + 1 - trVm), "fire");
+#endif
+    if (!nbFileExists(trVm)) trVm[0] = 0;
+}
 #ifdef _WIN32
 static int trExec(FcCtx* c, char** argv, FcBuf* out, FcBuf* err) {
-    char* env[2] = { NULL, NULL };
-    int code;
+    char* env[4] = { NULL, NULL, NULL, NULL };
+    int code, ne = 0;
     fflush(stdout);
     fflush(stderr);
-    if (trPkgPath && *trPkgPath) env[0] = (char*)fcFmt(c, "FIRE_PKG_PATH=%s", trPkgPath);
+    if (trPkgPath && *trPkgPath) env[ne++] = (char*)fcFmt(c, "FIRE_PKG_PATH=%s", trPkgPath);
+    if (trForge[0] && !(getenv("FIRE_FORGE") && *getenv("FIRE_FORGE"))) env[ne++] = (char*)fcFmt(c, "FIRE_FORGE=%s", trForge);
+    if (trVm[0] && !(getenv("FIRE_VM") && *getenv("FIRE_VM"))) env[ne++] = (char*)fcFmt(c, "FIRE_VM=%s", trVm);
     code = fwRun(argv[0], fwCommandLineOf(c, argv), NULL, (const char* const*)env, out, err);
     return code;
 }
@@ -220,6 +252,8 @@ static int trExec(FcCtx* c, char** argv, FcBuf* out, FcBuf* err) {
         dup2(o[1], 1); dup2(e[1], 2);
         close(o[0]); close(o[1]); close(e[0]); close(e[1]);
         if (trPkgPath && *trPkgPath) setenv("FIRE_PKG_PATH", trPkgPath, 1);
+        if (trForge[0] && !(getenv("FIRE_FORGE") && *getenv("FIRE_FORGE"))) setenv("FIRE_FORGE", trForge, 1);
+        if (trVm[0] && !(getenv("FIRE_VM") && *getenv("FIRE_VM"))) setenv("FIRE_VM", trVm, 1);
         execv(argv[0], argv);
         _exit(127);
     }
@@ -598,6 +632,7 @@ static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
     volatile bool compileFailed = false;
     volatile int i;
     fcCtxInit(c);
+    trLocateTools(NULL);
     if (!a.files) a.files = fcListNew(c);
     if (a.files->count > 0) a.file = (const char*)a.files->items[0];
     if (!a.file) {

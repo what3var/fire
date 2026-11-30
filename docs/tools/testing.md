@@ -56,6 +56,10 @@ tests ran will of course complain when only some of them run.
 
 `-m`, `-f`, `-D`, `--types`, `--config` and `--toolchain` work as with `run`/`build`. The tests run in the virtual machine unless `--engine native` is given.
 
+**Tests that start forge or the VM.** The test program (VM or native) gets `FIRE_FORGE` (the path of the forge that runs the tests) and `FIRE_VM` (the VM `fire`
+next to that forge, when there is one) in its environment, unless they are already set - so a test that starts forge or a program file (spark's services,
+`UI.Host.HostView`) finds them although a native test program has neither next to it.
+
 While the tests run, a console shows a spinner (`\ - / |`) with the test that is running and the count so far. At the end comes the list of the tests:
 `ok`, `FAILED` (an `Assertion`: a check did not hold) or `ERROR` (any other exception, or a `[CleanTest]` that threw), with the message and its stack trace (docs/spec/STACKTRACE.md: from the test on - the frames of `Assert` and of the driver are left out, so a `FAILED` starts at the line of the `Assert`), the description of the
 test and what the test printed. Problems that are not a single test (an attribute in the wrong place, a class whose object could not be made, a `[PrepareTesting]`

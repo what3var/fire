@@ -1,0 +1,9 @@
+#import "testing"
+
+class BTests {
+    [Test "a wrong expectation"]
+    undefined Wrong() {
+        int x = Calc.Twice(5)
+        Testing.Assert.AreEqual(11, x)
+    }
+}
