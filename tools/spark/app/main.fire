@@ -1,0 +1,5 @@
+// spark - the development environment of fire, in fire (docs/spark/README.md). `spark [file | project | solution]`:
+// a file opens in the small mode (E4: editor, output, run), a project or solution - or nothing - in the full mode with the welcome page.
+var window = new SparkApp.MainWindow()
+window.Begin(Environment.Args)
+window.Run()

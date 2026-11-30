@@ -34,7 +34,7 @@ namespace Spark {
     // The undo history of one document - it belongs to spark (Edit > Undo/Redo and the buttons go to it). Steps between BeginGroup and EndGroup are one.
     // "Saved at step n" gives the dirty mark: undoing back to the saved step makes the document clean again.
     interface IUndoStack {
-        undefined Push(IUndoStep step)
+        undefined Push(Spark.IUndoStep step)
         undefined BeginGroup(string title)
         undefined EndGroup()
         bool CanUndo { get; }
@@ -57,7 +57,7 @@ namespace Spark {
         string Path { get; }
         // what the tab says: the file name, or "Untitled 1"
         string Title { get; }
-        DocumentKind Kind { get; }
+        Spark.DocumentKind Kind { get; }
         // counts the changes of the content (SetText, SetBytes, MarkChanged)
         defined int Version { get; }
         // changed since it was opened or saved
@@ -69,12 +69,12 @@ namespace Spark {
         // an editor that keeps its own model says that it changed (the document becomes dirty; Save asks the editor for the content)
         undefined MarkChanged()
         undefined SetText(string text)
-        undefined SetBytes(byte[] bytes)
+        undefined SetBytes(byte bytes[])
         // the undo history of the document
-        IUndoStack Undo { get; }
+        Spark.IUndoStack Undo { get; }
         // A handler for what happens to the document: `handler(what)` with "changed" (the content), "dirty" (the mark), "saved", "path" (renamed,
         // saved as), "disk" (the file changed on the disk - the editor may Reload). The number ends it (Unwatch). Bind it: func (string what) on this => ...
-        defined int Watch(lambda handler)
+        defined int Watch(lambda<string> handler)
         undefined Unwatch(defined int id)
     }
 
@@ -85,13 +85,13 @@ namespace Spark {
         defined int Column = 1
         defined int EndLine = 1
         defined int EndColumn = 1
-        Severity Kind = Severity.Error
+        Spark.Severity Kind = Spark.Severity.Error
         string Message = ""
         // the code of the message (E4010, TC008) and who said it ("serve", "build", the id of an extension)
         string Code = ""
         string Source = ""
 
-        construct(string path = "", defined int line = 1, defined int column = 1, string message = "", Severity kind = Severity.Error) {
+        construct(string path = "", defined int line = 1, defined int column = 1, string message = "", Spark.Severity kind = Spark.Severity.Error) {
             this.Path = path
             this.Line = line
             this.Column = column

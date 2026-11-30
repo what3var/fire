@@ -45,10 +45,10 @@ namespace SparkApp {
             try {
                 if (IO.File.Exists(this.SettingsFile())) {
                     var n = JsonNode.Parse(IO.File.ReadAllText(this.SettingsFile()))
-                    if (n != undefined && n.IsObject) { replace this.root = n }
+                    if (n != undefined && n.IsObject) { replace this.root = take n }
                 }
             } catch (Exception e) {
-                print("spark: the settings could not be read (" + e.Message + ") - starting with the defaults")
+                print("spark: the settings could not be read (" + e.message + ") - starting with the defaults")
             }
             try {
                 if (IO.File.Exists(this.RecentFile())) {
@@ -60,7 +60,7 @@ namespace SparkApp {
                     }
                 }
             } catch (Exception e2) {
-                print("spark: the recent files could not be read (" + e2.Message + ")")
+                print("spark: the recent files could not be read (" + e2.message + ")")
             }
         }
 
@@ -70,7 +70,7 @@ namespace SparkApp {
                 IO.File.WriteAllText(this.SettingsFile(), this.root.ToJson())
                 IO.File.WriteAllText(this.RecentFile(), JsonNode.Strings(this.recent).ToJson())
             } catch (Exception e) {
-                print("spark: the settings could not be written (" + e.Message + ")")
+                print("spark: the settings could not be written (" + e.message + ")")
             }
         }
 
@@ -116,7 +116,7 @@ namespace SparkApp {
             }
         }
 
-        defined int Watch(string extension, string key, lambda handler) {
+        defined int Watch(string extension, string key, lambda<string> handler) {
             var id = this.nextWatch
             this.nextWatch = this.nextWatch + 1
             this.watchKeys.Add(extension + ":" + key)
@@ -179,7 +179,7 @@ namespace SparkApp {
             return fallback
         }
 
-        defined int Watch(string key, lambda handler) { return this.store.Watch(this.extension, key, handler) }
+        defined int Watch(string key, lambda<string> handler) { return this.store.Watch(this.extension, key, handler) }
         undefined Unwatch(defined int id) { this.store.Unwatch(id) }
     }
 }

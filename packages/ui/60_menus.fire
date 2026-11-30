@@ -358,9 +358,14 @@ namespace UI {
                 if (this.hot >= 0 && this.entries[this.hot].HasSubmenu()) {
                     this.OpenSub(root, this.hot)
                     if (this.sub != undefined) { this.sub.hot = this.sub.FirstRow() }
-                } else if (this.parentMenu == undefined && this.owner is of UI.MenuBar) {
-                    any bar = this.owner
-                    bar.OpenNext(root, 1)
+                } else {
+                    // a row without a submenu: the next menu of the bar (also from a submenu)
+                    var top = this
+                    while (top.parentMenu != undefined) { top = top.parentMenu }
+                    if (top.owner is of UI.MenuBar) {
+                        any bar = top.owner
+                        bar.OpenNext(root, 1)
+                    }
                 }
             } else if (key == UI.Keys.Left) {
                 if (this.parentMenu != undefined) { this.parentMenu.CloseSub(root) }

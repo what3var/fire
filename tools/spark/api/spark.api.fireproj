@@ -3,7 +3,6 @@
   "name": "spark.api",
   "type": "library",
   "import": "spark.api",
-  "files": ["10_documents.fire", "20_toolbar.fire", "30_editors.fire", "40_workbench.fire", "50_language.fire", "60_forge.fire", "70_manifest.fire"],
   "settings": {
     "version": "1.0.0",
     "author": "fire",

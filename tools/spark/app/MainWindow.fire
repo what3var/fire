@@ -1,0 +1,42 @@
+#import "spark.api"
+#import "ui.docking"
+#import "ui.code"
+#import "markdown"
+#import "dialogs"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The texts of spark (the i18n domain "spark": i18n/spark.<culture>.json, embedded).
+    class Texts {
+        static bool added = SparkApp.Texts.Register()
+
+        static bool Register() {
+            I18n.Add("spark", "en", new Resource("i18n/spark.en.json").Text())
+            I18n.Add("spark", "de", new Resource("i18n/spark.de.json").Text())
+            I18n.Add("spark", "fr", new Resource("i18n/spark.fr.json").Text())
+            I18n.Add("spark", "es", new Resource("i18n/spark.es.json").Text())
+            return true
+        }
+
+        static string Get(string key) {
+            if (!SparkApp.Texts.added) { SparkApp.Texts.added = SparkApp.Texts.Register() }
+            return I18n.Text("spark", key)
+        }
+    }
+
+    // One open document: the document (spark's), its editor (the extension's), the tab, the strip of the editor's tools in full mode.
+    class OpenDocument {
+        Document doc
+        Spark.IEditor editor
+        UI.Docking.Document tab
+        // the page of the tab: the editor's strip on top, its view below
+        UI.DockPanel page
+        UI.Docking.ToolStrip strip
+        // the toolbar version the strip shows (-1: not yet)
+        defined int shownVersion = -1
+        // the extension that made the editor ("spark" for the built-in ones)
+        string extension = "spark"
+        defined int watch = 0
+    }
+}

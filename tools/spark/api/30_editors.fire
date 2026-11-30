@@ -5,14 +5,14 @@ namespace Spark {
         // the element in the tab (made once; spark takes it into the document area)
         UI.Element View()
         // the tools of the editor (undefined: none) - data, placed by spark (Spark.Toolbar)
-        Toolbar Tools()
+        Spark.Toolbar Tools()
         // the tab became the active one / another one did
         undefined Activate()
         undefined Deactivate()
         // put the content of the editor into the document (SetText/SetBytes) - spark writes the file; false: it cannot (the message went to the host)
-        bool Save(IDocument doc)
+        bool Save(Spark.IDocument doc)
         // the document changed under the editor (on the disk, or by another editor of it): show its content again
-        undefined Reload(IDocument doc)
+        undefined Reload(Spark.IDocument doc)
         // an editor with an undo of its own (the code editor has one) answers these; one without lets spark use the document's IUndoStack
         bool OwnUndo { get; }
         bool CanUndo { get; }
@@ -35,7 +35,7 @@ namespace Spark {
 
     // Makes the editors of an extension: one per opened document. The description names the class and the file patterns (Spark.EditorInfo).
     interface IEditorFactory {
-        IEditor Create(IDocument doc, IEditorHost host)
+        Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host)
     }
 
     // What spark gives an editor (and a panel, a command): everything an extension may do with spark itself.
@@ -43,7 +43,7 @@ namespace Spark {
         // back onto the user interface thread: `work()` runs in spark's next cycle (from a fire thread, after handover of the result)
         undefined Post(lambda work)
         // the diagnostics of a file (replacing the ones the same source said before): the error list, the squiggles of an open editor
-        undefined Publish(string path, string source, List<Diagnostic> items)
+        undefined Publish(string path, string source, List<Spark.Diagnostic> items)
         // the status bar of spark (until the next message)
         undefined Status(string text)
         // a line in the Output panel
@@ -53,11 +53,11 @@ namespace Spark {
         // the Properties panel shows the object (undefined: empty); the PropertyGrid edits its public fields
         undefined ShowProperties(any target)
         // the settings of an extension (its id; "spark" for spark's own)
-        ISettings Settings(string extension)
+        Spark.ISettings Settings(string extension)
         // forge: serve requests, builds, the plan, a generator
-        IForge Forge { get; }
+        Spark.IForge Forge { get; }
         // the language of a file for the code editor (undefined: none)
-        ILanguage LanguageFor(string path)
+        Spark.ILanguage LanguageFor(string path)
         // the toolbar of the active editor changed in a way Version does not show (another Toolbar object): spark reads Tools() again
         undefined ToolsChanged()
     }
@@ -71,27 +71,27 @@ namespace Spark {
         defined int Int(string key, defined int fallback)
         string Text(string key, string fallback)
         // a handler for a change of the key ("" every key): handler(key)
-        defined int Watch(string key, lambda handler)
+        defined int Watch(string key, lambda<string> handler)
         undefined Unwatch(defined int id)
     }
 
     // The defaults of IEditor: an editor overrides what it has.
-    class EditorBase : IEditor {
-        IDocument document
-        IEditorHost host
-        Toolbar tools
+    class EditorBase : Spark.IEditor {
+        Spark.IDocument document
+        Spark.IEditorHost host
+        Spark.Toolbar tools
 
-        construct(IDocument doc = undefined, IEditorHost host = undefined) {
+        construct(Spark.IDocument doc = undefined, Spark.IEditorHost host = undefined) {
             this.document = doc
             this.host = host
         }
 
         UI.Element View() { return undefined }
-        Toolbar Tools() { return this.tools }
+        Spark.Toolbar Tools() { return this.tools }
         undefined Activate() { }
         undefined Deactivate() { }
-        bool Save(IDocument doc) { return true }
-        undefined Reload(IDocument doc) { }
+        bool Save(Spark.IDocument doc) { return true }
+        undefined Reload(Spark.IDocument doc) { }
         bool OwnUndo { get { return false } }
         bool CanUndo { get { return false } }
         bool CanRedo { get { return false } }

@@ -1,0 +1,55 @@
+#import "spark.api"
+#import "i18n"
+
+namespace SparkApp {
+    // IForge until tools/spark/services is wired in (its ServeClient, PlanClient, BuildClient, RunClient): not available - every request answers with
+    // the error "unavailable" at the next cycle, so callers see the same order as with the real one.
+    class ForgeStub : Spark.IForge {
+        Workbench bench
+        defined int next = 1
+
+        construct(Workbench bench) { this.bench = bench }
+
+        bool Available { get { return false } }
+
+        defined int Serve(string method, string paramsJson, lambda<string, string> reply) { return this.Fail(reply) }
+        defined int Plan(string path, lambda<string, string> reply) { return this.Fail(reply) }
+        defined int Generate(string path, string text, lambda<string, string> reply) { return this.Fail(reply) }
+
+        defined int Run(string arguments[], lambda<string> line, lambda<int> done) {
+            var id = this.next
+            this.next = this.next + 1
+            var d = take done
+            this.bench.Post(func () => { d(-1) })
+            return id
+        }
+
+        undefined Cancel(defined int id) { }
+
+        defined int Fail(lambda<string, string> reply) {
+            var id = this.next
+            this.next = this.next + 1
+            var r = take reply
+            this.bench.Post(func () => { r("", "unavailable") })
+            return id
+        }
+    }
+
+    // What spark gives its editors (Spark.IEditorHost): the workbench behind an interface.
+    class EditorHost : Spark.IEditorHost {
+        Workbench bench
+
+        construct(Workbench bench) { this.bench = bench }
+
+        undefined Post(lambda work) { this.bench.Post(work) }
+        undefined Publish(string path, string source, List<Spark.Diagnostic> items) { this.bench.Publish(path, source, items) }
+        undefined Status(string text) { this.bench.Status(text) }
+        undefined Output(string text) { this.bench.Output(text) }
+        bool Open(string path, defined int line = 0, defined int column = 0) { return this.bench.OpenPath(path, line, column) }
+        undefined ShowProperties(any target) { this.bench.ShowProperties(target) }
+        Spark.ISettings Settings(string extension) { return new ExtensionSettings(this.bench.settings, extension) }
+        Spark.IForge Forge { get { return this.bench.forge } }
+        Spark.ILanguage LanguageFor(string path) { return this.bench.LanguageFor(path) }
+        undefined ToolsChanged() { this.bench.ToolsChanged() }
+    }
+}

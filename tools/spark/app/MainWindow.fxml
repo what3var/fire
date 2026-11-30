@@ -289,18 +289,18 @@
       <!-- the panels -->
       <ToolWindow Name="panelSolution" Title="{I18n spark:panel.solution}" Side="Left" Group="left">
         <DockPanel>
-          <Label Name="solutionHint" DockPanel.Dock="Top" Text="{I18n spark:panel.solution.empty}" Margin="10" Color="#A094A8"/>
-          <TreeView Name="solutionTree"/>
+          <FlowPanel Name="solutionHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.solution.empty}" Color="#A094A8"/></FlowPanel>
+          <TreeView Name="solutionTree" Width="-1" Height="-1"/>
         </DockPanel>
       </ToolWindow>
       <ToolWindow Name="panelRuntime" Title="{I18n spark:panel.runtime}" Side="Right" Group="right">
         <StackPanel Orientation="Vertical" Spacing="6" Padding="10">
           <Label Name="runtimeState" Text="{I18n spark:panel.runtime.idle}" FontSize="17"/>
-          <Label Name="runtimeHint" Text="{I18n spark:panel.runtime.hint}" Color="#A094A8"/>
+          <FlowPanel Name="runtimeHint" Filled="false"><Run Text="{I18n spark:panel.runtime.hint}" Color="#A094A8"/></FlowPanel>
           <Label Text="{I18n spark:panel.runtime.cpu}" Color="#A094A8" Margin="0,8,0,0"/>
-          <DrawingCanvas Name="cpuGraph" Height="70" OnPaint="PaintCpu"/>
+          <DrawingCanvas Name="cpuGraph" Width="-1" Height="70" OnPaint="PaintCpu"/>
           <Label Text="{I18n spark:panel.runtime.memory}" Color="#A094A8"/>
-          <DrawingCanvas Name="memoryGraph" Height="70" OnPaint="PaintMemory"/>
+          <DrawingCanvas Name="memoryGraph" Width="-1" Height="70" OnPaint="PaintMemory"/>
         </StackPanel>
       </ToolWindow>
       <ToolWindow Name="panelDevices" Title="{I18n spark:panel.devices}" Side="Right" Group="right">
@@ -312,7 +312,7 @@
             <Button Name="propertiesCategories" Text="{I18n spark:panel.properties.categories}" OnClick="PropertiesCategorized"/>
             <Button Name="propertiesSorted" Text="{I18n spark:panel.properties.sort}" OnClick="PropertiesSorted"/>
           </StackPanel>
-          <Label Name="propertiesHint" DockPanel.Dock="Top" Text="{I18n spark:panel.properties.hint}" Margin="10" Color="#A094A8"/>
+          <FlowPanel Name="propertiesHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.properties.hint}" Color="#A094A8"/></FlowPanel>
           <PropertyGrid Name="properties"/>
         </DockPanel>
       </ToolWindow>

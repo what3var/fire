@@ -113,7 +113,7 @@ namespace SparkApp {
         bool dirty = false
         bool readOnly = false
         string text = ""
-        byte[] bytes
+        byte bytes[]
         UndoStack undo
         // the handlers of Watch: ids and lambdas
         List watchIds
@@ -173,15 +173,15 @@ namespace SparkApp {
             this.Tell("changed")
         }
 
-        undefined SetBytes(byte[] bytes) {
+        undefined SetBytes(byte bytes[]) {
             this.bytes = bytes
             this.version = this.version + 1
             this.Tell("changed")
         }
 
-        undefined SetDirty(bool on) {
-            if (this.dirty == on) { return }
-            this.dirty = on
+        undefined SetDirty(bool value) {
+            if (this.dirty == value) { return }
+            this.dirty = value
             this.Tell("dirty")
         }
 
@@ -204,7 +204,7 @@ namespace SparkApp {
             this.Tell("saved")
         }
 
-        defined int Watch(lambda handler) {
+        defined int Watch(lambda<string> handler) {
             var id = this.nextWatch
             this.nextWatch = this.nextWatch + 1
             this.watchIds.Add(id)

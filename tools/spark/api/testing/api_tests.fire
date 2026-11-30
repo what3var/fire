@@ -52,11 +52,11 @@ class ApiTests {
     undefined ToolbarAsData() {
         var log = new List<string>()
         var bar = new Spark.Toolbar()
-        bar.AddSelector("run.mode", "Configuration", "Debug|Release|Performance", 0, func (int i) => { log.Add("mode " + i) })
-        var start = bar.AddCommand("run.start", "Start", "Forward", "Start (F5)", func () => { log.Add("start") })
+        bar.AddSelector("run.mode", "Configuration", "Debug|Release|Performance", 0, func (int i) on log => { this.Add("mode " + i) })
+        var start = bar.AddCommand("run.start", "Start", "Forward", "Start (F5)", func () on log => { this.Add("start") })
         start.ShowText = true
         bar.AddSeparator()
-        var wrap = bar.AddCommand("view.wrap", "Wrap", "M 0 0 L 8 8", "Word wrap", func () => { log.Add("wrap") })
+        var wrap = bar.AddCommand("view.wrap", "Wrap", "M 0 0 L 8 8", "Word wrap", func () on log => { this.Add("wrap") })
         wrap.Checkable = true
         Testing.Assert.AreEqual(1, bar.Selectors().Count)
         Testing.Assert.AreEqual(3, bar.Commands().Count)
@@ -69,6 +69,8 @@ class ApiTests {
         bar.SetEnabled("run.start", false)
         Testing.Assert.IsFalse(bar.Find("run.start").Run())
         Testing.Assert.IsTrue(bar.Version > v)
-        Testing.Assert.AreEqual("start|wrap|mode 2", log.Join("|"))
+        var all = ""
+        foreach (x in log) { all = all + x + "|" }
+        Testing.Assert.AreEqual("start|wrap|mode 2|", all)
     }
 }
