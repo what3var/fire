@@ -1,0 +1,192 @@
+#import "json"
+
+// The templates of new projects and files (ROADMAP_IDE E11): forge lists them (`forge templates --json`) and makes from them (`forge new`), so that
+// spark and the command line have the same ones.
+namespace Spark.Services {
+    /// <summary>A template (`forge templates --json`): "project" or "code" (a file), its id ("Project/Terminal", "Code/Fire Class"), title, description,
+    /// the key of its icon, the default name, the extension of a file template, its files ($name$ is the name), and where it comes from.</summary>
+    class TemplateInfo {
+        string Scope = ""
+        string Id = ""
+        string Title = ""
+        string Description = ""
+        string Directory = ""
+        string IconKey = undefined
+        /// "Local", a package, the user's folder.
+        string Source = ""
+        string Package = undefined
+        string Version = undefined
+        string DefaultName = ""
+        string Extension = undefined
+        bool Empty = false
+        int Order = 0
+        /// The type of the project ("exe", "library"; undefined: a file template).
+        string Type = undefined
+        List<string> Files
+        List<string> Open
+        construct() {
+            this.Files = new List<string>()
+            this.Open = new List<string>()
+        }
+
+        bool IsProject { get { return this.Scope == "project" } }
+    }
+
+    /// <summary>The list of templates: those that ship with fire (Builtin is their folder), the user's, those of the packages.</summary>
+    class TemplateList : ServeAnswer {
+        string Builtin = undefined
+        List<TemplateInfo> Items
+        construct() { this.Items = new List<TemplateInfo>(Owns.Values) }
+
+        /// The template with that id (undefined: none).
+        TemplateInfo Find(string id) {
+            foreach (t in this.Items) { if (t.Id == id) { return t } }
+            return undefined
+        }
+
+        /// The templates of a scope ("project", "code"), in their order.
+        List<TemplateInfo> OfScope(string scope) {
+            var list = new List<TemplateInfo>()
+            foreach (t in this.Items) { if (t.Scope == scope) { list.Add(t) } }
+            return list
+        }
+
+        static TemplateList Parse(string json) {
+            any o = Json.Parse(json)
+            var l = new TemplateList()
+            l.Builtin = J.Str(o, "builtin")
+            foreach (x in J.Arr(o, "templates")) {
+                var t = new TemplateInfo()
+                t.Scope = J.Str(x, "scope", "")
+                t.Id = J.Str(x, "id", "")
+                t.Title = J.Str(x, "title", "")
+                t.Description = J.Str(x, "description", "")
+                t.Directory = J.Str(x, "directory", "")
+                t.IconKey = J.Str(x, "iconKey")
+                t.Source = J.Str(x, "source", "")
+                t.Package = J.Str(x, "package")
+                t.Version = J.Str(x, "version")
+                t.DefaultName = J.Str(x, "defaultName", "")
+                t.Extension = J.Str(x, "extension")
+                t.Empty = J.Bool(x, "empty")
+                t.Order = J.Int(x, "order")
+                t.Type = J.Str(x, "type")
+                t.Files = J.Strings(x, "files")
+                t.Open = J.Strings(x, "open")
+                l.Items.Add(t)
+            }
+            return l
+        }
+    }
+
+    /// <summary>What `forge new` made: the project or solution file (undefined for a file template), every file it made, and those to open.</summary>
+    class NewResult : ServeAnswer {
+        string Template = ""
+        string Scope = ""
+        string Project = undefined
+        string Solution = undefined
+        List<string> Made
+        List<string> OpenFiles
+        construct() {
+            this.Made = new List<string>()
+            this.OpenFiles = new List<string>()
+        }
+    }
+
+    /// <summary>The templates through forge (each call waits for forge, a fraction of a second; the frame may run it from a background job of its own):
+    ///
+    ///     var templates = new Spark.Services.Templates()
+    ///     var list = templates.List()
+    ///     var made = templates.New("Project/Terminal", "/work", "Hello", undefined, true)    // a solution with the project
+    /// </summary>
+    class Templates {
+        /// The program forge (undefined: Tools.Forge()).
+        string ForgePath = undefined
+        /// More folders of templates (`--root`), and whether the user's and the packages' count.
+        List<string> Roots
+        bool User = true
+        bool Packages = true
+        int Timeout = 60000
+
+        construct() { this.Roots = new List<string>() }
+
+        private string Forge() {
+            if (this.ForgePath != undefined) { return this.ForgePath }
+            return Tools.Forge()
+        }
+
+        /// The templates (Ok false with the error of forge).
+        TemplateList List() {
+            var args = new List<string>(["templates", "--json"])
+            foreach (r in this.Roots) {
+                args.Add("--root")
+                args.Add(r)
+            }
+            if (!this.User) { args.Add("--no-user") }
+            if (!this.Packages) { args.Add("--no-packages") }
+            var j = new Job(this.Forge(), args)
+            var why = Templates.Run(j, this.Timeout)
+            if (why != "") {
+                var failed = new TemplateList()
+                failed.Fail("forge", why)
+                return failed
+            }
+            try {
+                return TemplateList.Parse(j.Output)
+            } catch (Exception e) {
+                var bad = new TemplateList()
+                bad.Fail("parse", e.message)
+                return bad
+            }
+        }
+
+        /// Makes a project (or a file) from a template in `folder`: `name` its name, `project` the project a file template goes into, `solution` a
+        /// solution around a new project. Ok false with the error of forge (an unknown template, a folder that is not empty, ...).
+        NewResult New(string template, string folder, string name = undefined, string project = undefined, bool solution = false) {
+            var args = new List<string>(["new", template, folder])
+            if (name != undefined) {
+                args.Add("--name")
+                args.Add(name)
+            }
+            if (project != undefined) {
+                args.Add("--project")
+                args.Add(project)
+            }
+            if (solution) { args.Add("--solution") }
+            args.Add("--json")
+            var j = new Job(this.Forge(), args)
+            var why = Templates.Run(j, this.Timeout)
+            var r = new NewResult()
+            if (why != "") {
+                r.Fail("forge", why)
+                return r
+            }
+            try {
+                any o = Json.Parse(j.Output)
+                r.Template = J.Str(o, "template", "")
+                r.Scope = J.Str(o, "scope", "")
+                r.Project = J.Str(o, "project")
+                r.Solution = J.Str(o, "solution")
+                r.Made = J.Strings(o, "made")
+                r.OpenFiles = J.Strings(o, "open")
+            } catch (Exception e) { r.Fail("parse", e.message) }
+            return r
+        }
+
+        // runs the job to its end: "" when it worked, else why not
+        static string Run(Job j, int timeoutMs) {
+            if (j.Program == undefined || j.Program == "") { return "forge was not found (FIRE_FORGE, next to the program, PATH)." }
+            if (!j.Start()) { return "forge did not start: " + j.StartError }
+            if (!j.Wait(timeoutMs)) {
+                j.Kill()
+                return "forge did not end in time."
+            }
+            if (j.ExitCode != 0) {
+                var text = (j.Error + j.Output).Trim()
+                if (text == "") { text = "exit code " + j.ExitCode }
+                return text
+            }
+            return ""
+        }
+    }
+}

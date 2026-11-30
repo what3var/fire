@@ -1,0 +1,113 @@
+// PlanClient, SolutionPlan and Templates against the real forge: a solution made from a template, a library referenced by a program, a refresh when a
+// file comes, the plan as the context of forge serve.
+#import "testing"
+#import "filesystem"
+
+class PlanTests {
+    // a solution: App (a program) references Lib (a library); App/main.fire uses Lib.Greeter
+    static string MakeSolution() {
+        var dir = FakeServe.Folder()
+        var t = new Spark.Services.Templates()
+        var made = t.New("Project/Terminal", dir, "App", undefined, true)
+        Testing.Assert.IsTrue(made.Ok, made.ErrorMessage)
+        Testing.Assert.IsTrue(made.Solution.EndsWith("App.firesln"), made.Solution)
+        Testing.Assert.AreEqual(3, made.Made.Count)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "greeter.fire"), "namespace Lib {\n    class Greeter {\n        static string Hello() { return \"hello\" }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "#import \"Lib\"\nprint(Lib.Greeter.Hello())\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App.firesln"), "{ \"format\": 1, \"name\": \"App\", \"projects\": [\"Lib/Lib.fireproj\", \"App/App.fireproj\"], \"startup\": \"App\" }")
+        return dir
+    }
+
+    [Test "templates: the list of forge and a new project from one"]
+    undefined List() {
+        var t = new Spark.Services.Templates()
+        var list = t.List()
+        Testing.Assert.IsTrue(list.Ok, list.ErrorMessage)
+        var terminal = list.Find("Project/Terminal")
+        Testing.Assert.IsNotUndefined(terminal)
+        Testing.Assert.IsTrue(terminal.IsProject)
+        Testing.Assert.IsTrue(list.OfScope("code").Count >= 2)
+        var script = list.Find("Code/Script")
+        Testing.Assert.AreEqual(".fire", script.Extension)
+        var bad = t.New("Project/NoSuchThing", FakeServe.Folder(), "X")
+        Testing.Assert.IsFalse(bad.Ok)
+        Testing.Assert.IsTrue(bad.ErrorMessage.Contains("NoSuchThing"), bad.ErrorMessage)
+    }
+
+    [Test "the plan of a solution: projects, files, references, build order, libraries"]
+    undefined Plan() {
+        var dir = PlanTests.MakeSolution()
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(IO.Path.Combine(dir, "App.firesln"))
+        Testing.Assert.IsNotUndefined(plan, client.LastError)
+        Testing.Assert.AreEqual(1, plan.Format)
+        Testing.Assert.AreEqual("App", plan.Workspace)
+        Testing.Assert.AreEqual("App", plan.Startup)
+        Testing.Assert.AreEqual("Lib,App", ",".Join(plan.BuildOrder))
+        Testing.Assert.AreEqual(2, plan.Projects.Count)
+        var app = plan.Project("App")
+        Testing.Assert.IsTrue(app.IsProgram)
+        Testing.Assert.AreEqual(1, app.Files.Count)
+        Testing.Assert.IsTrue(app.Files[0].EndsWith("main.fire"))
+        Testing.Assert.AreEqual(1, app.References.Count)
+        Testing.Assert.AreEqual("Lib", app.References[0].Import)
+        Testing.Assert.IsTrue(app.References[0].Exists)
+        Testing.Assert.AreEqual(0, app.Errors.Count, ",".Join(app.Errors))
+        Testing.Assert.AreEqual("Lib", ",".Join(app.LibraryOrder))
+        Testing.Assert.IsTrue(app.LibrariesJson.Contains("greeter.fire"), app.LibrariesJson)
+        Testing.Assert.IsTrue(app.Program.Contains("bin"), app.Program)
+        var lib = plan.Project("Lib")
+        Testing.Assert.IsTrue(lib.IsLibrary)
+        Testing.Assert.AreEqual("Lib", lib.Namespace)
+        Testing.Assert.AreSequenceEqual(["fxml", "biscuit", "fdata", "model"], [plan.Generators[0].Builtin, plan.Generators[1].Builtin, plan.Generators[2].Builtin, plan.Generators[3].Builtin])
+        Testing.Assert.AreEqual("App", plan.ProjectOf(app.Files[0]).Name)
+        Testing.Assert.AreEqual(0, plan.AllProblems().Count)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the plan as the context of forge serve: the library is known in the document"]
+    undefined Context() {
+        var dir = PlanTests.MakeSolution()
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(IO.Path.Combine(dir, "App.firesln"))
+        var app = plan.Project("App")
+        var s = ServeTests.Started()
+        s.Project("app", app.ServeParams("app"))
+        var main = app.Files[0]
+        s.Open(main, "#import \"Lib\"\nprint(Lib.Greeter.Hello())\nprint(Lib.Greeter.Nope())\n", undefined, "app")
+        Spark.Services.DocumentDiagnostics d = s.Answer(s.Diagnose(main), 30000)
+        Testing.Assert.IsTrue(d.Ok, d.ErrorMessage)
+        Testing.Assert.AreEqual(1, d.Items.Count, d.Items.Count > 0 ? d.Items[0].ToString() : "none")
+        Testing.Assert.AreEqual(3, d.Items[0].Line)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "PlanClient: a file that comes loads the plan again"]
+    undefined Refresh() {
+        var dir = PlanTests.MakeSolution()
+        var client = new Spark.Services.PlanClient()
+        client.RefreshDelay = 100
+        var got = new Got()
+        client.OnPlan = func (Spark.Services.SolutionPlan p) on got => { log.Add("" + p.Project("App").Files.Count) }
+        client.OnError = func (string why) on got => { log.Add("error " + why) }
+        client.Open(IO.Path.Combine(dir, "App.firesln"))
+        Testing.Assert.IsTrue(client.WaitIdle(), "first load")
+        Testing.Assert.AreEqual("1", "|".Join(got.log))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "more.fire"), "var more = 1\n")
+        var end = Spark.Services.Clock.Ticks() + 15000
+        while (got.log.Count < 2 && Spark.Services.Clock.Ticks() < end) { if (!client.Pump()) { Sleep(5) } }
+        Testing.Assert.AreEqual("1|2", "|".Join(got.log))
+        Testing.Assert.AreEqual(2, client.Loads)
+        Testing.Assert.AreEqual(2, client.Current.Project("App").Files.Count)
+        // a change of a file's content does not plan again; a broken project file is a problem of the plan, not an error
+        Testing.Assert.IsFalse(Spark.Services.PlanClient.Matters(new IO.FileSystemEvent(IO.WatcherChange.Changed, "App/more.fire", "")))
+        Testing.Assert.IsFalse(Spark.Services.PlanClient.Matters(new IO.FileSystemEvent(IO.WatcherChange.Created, "App/bin/linux-rel/App", "")))
+        Testing.Assert.IsTrue(Spark.Services.PlanClient.Matters(new IO.FileSystemEvent(IO.WatcherChange.Changed, "App/App.fireproj", "")))
+        client.Close()
+        IO.Directory.Delete(dir, true)
+    }
+}

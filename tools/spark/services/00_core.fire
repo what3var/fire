@@ -190,6 +190,33 @@ namespace Spark.Services {
         /// The text written so far.
         string ToString() { return this.text.ToString() }
 
+        /// A value of Json.Parse written back: a JsonObject (its members in order), an array, a string, a number, a bool, undefined (null).
+        JsonWriter Value(any v) {
+            if (v == undefined) { return this.Null() }
+            if (v is of string) { return this.String(v) }
+            if (v is of bool) { return this.Bool(v) }
+            if (v is of int) { return this.Int(v) }
+            if (v is of float) { return this.Number(v) }
+            if (v is of JsonObject) {
+                this.BeginObject()
+                foreach (k in v.Keys()) { this.Name(k).Value(v.Get(k)) }
+                return this.EndObject()
+            }
+            if (v is of IEnumerable) {
+                this.BeginArray()
+                foreach (x in v) { this.Value(x) }
+                return this.EndArray()
+            }
+            return this.String("" + v)
+        }
+
+        /// The JSON text of a value of Json.Parse.
+        static string ToJson(any v) {
+            var w = new JsonWriter()
+            w.Value(v)
+            return w.ToString()
+        }
+
         /// A string as JSON with its quotes.
         static string Quote(string s) { return Json.Serialize(s) }
     }

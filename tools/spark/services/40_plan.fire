@@ -1,0 +1,509 @@
+#import "json"
+#import "filesystem"
+
+// The plan of a solution or a project (docs/spec/PLAN_JSON.md, ROADMAP_IDE I5/E11): forge computes it (`forge plan --json`), spark reads it into
+// SolutionPlan - the Solution Explorer, the build actions, the context of the analyses (PlanProject.ServeParams for ServeClient.Project). PlanClient
+// loads it in the background and again when a project file, a solution file or the files of a project folder change (IO.FileWatcher).
+namespace Spark.Services {
+    /// <summary>A reference of a project as written: to a project (Path resolved, Import of the target, Exists) or to a package (Package, Version).</summary>
+    class PlanReference {
+        bool IsPackage = false
+        string Project = undefined
+        string Path = undefined
+        string Name = undefined
+        string Import = undefined
+        bool Exists = false
+        string Package = undefined
+        string Version = undefined
+        construct() { }
+    }
+
+    /// <summary>A source of a plan, in the order of the translation: its path and the generator that makes source of it (fxml, biscuit, fdata, the class of
+    /// a generator of a package; undefined: a fire file).</summary>
+    class PlanSource {
+        string Path = ""
+        string Generator = undefined
+        construct(string path = "", string generator = undefined) {
+            this.Path = path
+            this.Generator = generator
+        }
+    }
+
+    /// <summary>A file that is copied next to the program (copyFiles).</summary>
+    class PlanCopy {
+        string Path = ""
+        string Target = ""
+        bool Always = false
+        construct() { }
+    }
+
+    /// <summary>A folder of a project: its state (included, undecided, excluded) and why.</summary>
+    class PlanFolder {
+        string Path = ""
+        string State = ""
+        string Reason = ""
+        construct() { }
+    }
+
+    /// <summary>A generator of the table of the plan (built in or of a package): its title, the patterns of its files, what it makes.</summary>
+    class PlanGenerator {
+        /// "fxml", "biscuit", "fdata", "model" for a built-in one; undefined for one of a package.
+        string Builtin = undefined
+        /// The class of a generator of a package.
+        string Class = undefined
+        string Title = ""
+        List<string> Files
+        string Output = ""
+        string Extension = undefined
+        string Package = undefined
+        construct() { this.Files = new List<string>() }
+    }
+
+    /// <summary>A project of the plan (PLAN_JSON.md "Ein Projekt") with its plan ("Der Plan").</summary>
+    class PlanProject {
+        string Name = ""
+        /// The .fireproj, its folder.
+        string Path = ""
+        string Directory = ""
+        /// "exe" or "library".
+        string Type = ""
+        string Import = ""
+        string Namespace = undefined
+        bool Standard = false
+        bool InSolution = false
+        string Entry = undefined
+        List<string> Problems
+        List<PlanReference> References
+        List<string> Files
+        List<string> TestFiles
+        List<string> ContentFiles
+        List<string> IgnoredFiles
+        List<PlanCopy> CopyFiles
+        /// The build actions as written: pattern -> build, ignore, copy, copyAlways.
+        Dictionary<string, string> BuildActions
+        List<PlanFolder> Folders
+        string OutputFolder = undefined
+        string Program = undefined
+        // ---- the plan ----
+        /// The errors of the plan (a project with errors does not build).
+        List<string> Errors
+        List<PlanSource> Sources
+        /// The packages it references ("name@version").
+        List<string> Packages
+        /// The import names of its libraries in the order of the translation.
+        List<string> LibraryOrder
+        /// The settings that hold (the project's over the solution's): their JSON.
+        string SettingsJson = "{}"
+        /// The libraries as the message `project` of forge serve wants them (their JSON, as forge wrote them).
+        string LibrariesJson = "[]"
+        /// The type checking of its settings ("lax", "strict"; undefined: the default).
+        string TypeChecking = undefined
+
+        construct() {
+            this.Problems = new List<string>()
+            this.References = new List<PlanReference>(Owns.Values)
+            this.Files = new List<string>()
+            this.TestFiles = new List<string>()
+            this.ContentFiles = new List<string>()
+            this.IgnoredFiles = new List<string>()
+            this.CopyFiles = new List<PlanCopy>(Owns.Values)
+            this.BuildActions = new Dictionary<string, string>()
+            this.Folders = new List<PlanFolder>(Owns.Values)
+            this.Errors = new List<string>()
+            this.Sources = new List<PlanSource>(Owns.Values)
+            this.Packages = new List<string>()
+            this.LibraryOrder = new List<string>()
+        }
+
+        bool IsLibrary { get { return this.Type == "library" } }
+        bool IsProgram { get { return this.Type == "exe" } }
+
+        /// Whether `path` is one of its sources or test files.
+        bool Contains(string path) { return this.Files.Contains(path) || this.TestFiles.Contains(path) }
+
+        /// The message `project` of forge serve for this project under `key` (ServeClient.Project): its files and test files (the texts are read by the
+        /// server; open documents count as overlays), its libraries, the type checking, its own import when it is a library, its project file.
+        string ServeParams(string key) {
+            var w = new JsonWriter()
+            w.BeginObject().Name("key").String(key).Name("files").BeginArray()
+            foreach (f in this.Files) { w.BeginObject().Name("path").String(f).EndObject() }
+            foreach (t in this.TestFiles) { w.BeginObject().Name("path").String(t).EndObject() }
+            w.EndArray()
+            w.Name("libraries").Raw(this.LibrariesJson)
+            if (this.TypeChecking != undefined) { w.Name("typeChecking").String(this.TypeChecking) }
+            if (this.IsLibrary) { w.Name("library").Bool(true).Name("projectImport").String(this.Import) }
+            w.Name("projectFile").String(this.Path)
+            w.EndObject()
+            return w.ToString()
+        }
+
+        static PlanProject Of(any o) {
+            var p = new PlanProject()
+            p.Name = J.Str(o, "name", "")
+            p.Path = J.Str(o, "path", "")
+            p.Directory = J.Str(o, "directory", "")
+            p.Type = J.Str(o, "type", "")
+            p.Import = J.Str(o, "import", "")
+            p.Namespace = J.Str(o, "namespace")
+            p.Standard = J.Bool(o, "standard")
+            p.InSolution = J.Bool(o, "inSolution")
+            p.Entry = J.Str(o, "entry")
+            p.Problems = J.Strings(o, "problems")
+            foreach (r in J.Arr(o, "references")) {
+                var ref = new PlanReference()
+                ref.Package = J.Str(r, "package")
+                ref.IsPackage = ref.Package != undefined
+                ref.Version = J.Str(r, "version")
+                ref.Project = J.Str(r, "project")
+                ref.Path = J.Str(r, "path")
+                ref.Name = J.Str(r, "name")
+                ref.Import = J.Str(r, "import")
+                ref.Exists = J.Bool(r, "exists")
+                p.References.Add(ref)
+            }
+            p.Files = J.Strings(o, "files")
+            p.TestFiles = J.Strings(o, "testFiles")
+            p.ContentFiles = J.Strings(o, "contentFiles")
+            p.IgnoredFiles = J.Strings(o, "ignoredFiles")
+            foreach (c in J.Arr(o, "copyFiles")) {
+                var cf = new PlanCopy()
+                cf.Path = J.Str(c, "path", "")
+                cf.Target = J.Str(c, "target", "")
+                cf.Always = J.Bool(c, "always")
+                p.CopyFiles.Add(cf)
+            }
+            any actions = J.Get(o, "buildActions")
+            if (J.IsObject(actions)) {
+                foreach (k in actions.Keys()) {
+                    any v = actions.Get(k)
+                    if (v is of string) { p.BuildActions[k] = v }
+                }
+            }
+            foreach (f in J.Arr(o, "folders")) {
+                var folder = new PlanFolder()
+                folder.Path = J.Str(f, "path", "")
+                folder.State = J.Str(f, "state", "")
+                folder.Reason = J.Str(f, "reason", "")
+                p.Folders.Add(folder)
+            }
+            p.OutputFolder = J.Str(o, "outputFolder")
+            p.Program = J.Str(o, "program")
+            any plan = J.Get(o, "plan")
+            p.Errors = J.Strings(plan, "errors")
+            foreach (s in J.Arr(plan, "sources")) { p.Sources.Add(new PlanSource(J.Str(s, "path", ""), J.Str(s, "generator"))) }
+            foreach (k in J.Arr(plan, "packages")) { p.Packages.Add(J.Str(k, "package", "") + "@" + J.Str(k, "version", "")) }
+            p.LibraryOrder = J.Strings(plan, "libraryOrder")
+            any settings = J.Get(plan, "settings")
+            if (J.IsObject(settings)) { p.SettingsJson = JsonWriter.ToJson(settings) }
+            p.TypeChecking = J.Str(settings, "typeChecking")
+            any libraries = J.Get(plan, "libraries")
+            if (J.IsArray(libraries)) { p.LibrariesJson = PlanProject.LibrariesForServe(libraries) }
+            return p
+        }
+
+        /// The libraries of a plan as the message `project` of forge serve takes them: the plan writes their `files` as paths, serve reads
+        /// [{"path"}] (a path alone is not read - the library would be unknown); the other members as they are.
+        static string LibrariesForServe(any libraries) {
+            var w = new JsonWriter()
+            w.BeginArray()
+            foreach (lib in libraries) {
+                if (!J.IsObject(lib)) { continue }
+                w.BeginObject()
+                foreach (k in lib.Keys()) {
+                    any v = lib.Get(k)
+                    if (k == "files" && J.IsArray(v)) {
+                        w.Name("files").BeginArray()
+                        foreach (f in v) {
+                            if (f is of string) { w.BeginObject().Name("path").String(f).EndObject() } else { w.Value(f) }
+                        }
+                        w.EndArray()
+                    } else {
+                        w.Name(k).Value(v)
+                    }
+                }
+                w.EndObject()
+            }
+            w.EndArray()
+            return w.ToString()
+        }
+    }
+
+    /// <summary>What `forge plan --json` says about a solution or a project.</summary>
+    class SolutionPlan {
+        int Format = 0
+        /// The name of the solution, of a single project, else "".
+        string Workspace = ""
+        /// The .firesln that was planned (undefined: a single project).
+        string SolutionPath = undefined
+        string SolutionName = undefined
+        /// The folders of the solution as written.
+        List<string> SolutionFolders
+        /// The startup project (undefined: none).
+        string Startup = undefined
+        /// The projects of the solution, the referenced ones before those that need them.
+        List<string> BuildOrder
+        List<PlanProject> Projects
+        List<PlanGenerator> Generators
+        /// The file that was planned.
+        string Source = ""
+
+        construct() {
+            this.SolutionFolders = new List<string>()
+            this.BuildOrder = new List<string>()
+            this.Projects = new List<PlanProject>(Owns.Values)
+            this.Generators = new List<PlanGenerator>(Owns.Values)
+        }
+
+        /// The project of that name (undefined: none).
+        PlanProject Project(string name) {
+            foreach (p in this.Projects) { if (p.Name == name) { return p } }
+            return undefined
+        }
+
+        /// The startup project (undefined: none).
+        PlanProject StartupProject { get { return this.Project(this.Startup) } }
+
+        /// The first project a file belongs to (as a source or a test), undefined: none.
+        PlanProject ProjectOf(string path) {
+            foreach (p in this.Projects) { if (p.Contains(path)) { return p } }
+            return undefined
+        }
+
+        /// Every problem of the projects and their plans, as "project: text".
+        List<string> AllProblems() {
+            var list = new List<string>()
+            foreach (p in this.Projects) {
+                foreach (x in p.Problems) { list.Add(p.Name + ": " + x) }
+                foreach (e in p.Errors) { list.Add(p.Name + ": " + e) }
+            }
+            return list
+        }
+
+        /// The plan from the JSON of `forge plan --json`. A JsonException for a text that is not JSON.
+        static SolutionPlan Parse(string json) {
+            any o = Json.Parse(json)
+            var s = new SolutionPlan()
+            s.Format = J.Int(o, "format")
+            s.Workspace = J.Str(o, "workspace", "")
+            any sln = J.Get(o, "solution")
+            if (J.IsObject(sln)) {
+                s.SolutionPath = J.Str(sln, "path")
+                s.SolutionName = J.Str(sln, "name")
+                s.SolutionFolders = J.Strings(sln, "folders")
+            }
+            s.Startup = J.Str(o, "startup")
+            s.BuildOrder = J.Strings(o, "buildOrder")
+            foreach (p in J.Arr(o, "projects")) { s.Projects.Add(PlanProject.Of(p)) }
+            foreach (g in J.Arr(o, "generators")) {
+                var gen = new PlanGenerator()
+                gen.Builtin = J.Str(g, "builtin")
+                gen.Class = J.Str(g, "class")
+                gen.Title = J.Str(g, "title", "")
+                gen.Files = J.Strings(g, "files")
+                gen.Output = J.Str(g, "output", "")
+                gen.Extension = J.Str(g, "extension")
+                gen.Package = J.Str(g, "package")
+                s.Generators.Add(gen)
+            }
+            return s
+        }
+    }
+
+    /// <summary>Loads the plan of a solution (or a project) with `forge plan --json` and keeps it current:
+    ///
+    ///     var plans = new Spark.Services.PlanClient()
+    ///     plans.OnPlan = func (Spark.Services.SolutionPlan p) on this => { explorer.Show(p) }
+    ///     plans.OnError = func (string why) on this => { status.Show(why) }
+    ///     plans.Open("/work/Raser/Raser.firesln")         // loads, then watches its folder
+    ///     ... Pump() (or a Dispatcher)
+    ///
+    /// A change of a .fireproj/.firesln, or a file that is created, deleted or renamed in the folder (not below bin/ or obj/), loads the plan again after
+    /// RefreshDelay ms (one load at a time; changes during a load bring one more). `Current` is the last plan (it belongs to the client).</summary>
+    class PlanClient : IPumped {
+        /// The program forge (undefined: Tools.Forge()).
+        string ForgePath = undefined
+        /// The calm time after a change of the folder before the plan is loaded again (ms).
+        int RefreshDelay = 300
+        /// Whether Open watches the folder (FileWatcher).
+        bool Watch = true
+        /// A new plan (the first and every refreshed one); it belongs to the client (Current) - keep what is needed.
+        lambda<SolutionPlan> OnPlan
+        /// The plan could not be made (forge failed, its output is no plan).
+        lambda<string> OnError
+        /// The clock of the refresh (tests: a FakeClock).
+        Clock Time
+
+        private string path = undefined
+        private SolutionPlan current = undefined
+        private Job job = undefined
+        private bool again = false
+        private int due = 0
+        private int loads = 0
+        private IO.FileWatcher watcher = undefined
+        private string lastError = ""
+
+        construct() { this.Time = new Clock() }
+
+        destruct() { this.Close() }
+
+        /// The solution or project that is open (undefined: none).
+        string Path { get { return this.path } }
+        /// The last plan (undefined before the first).
+        SolutionPlan Current { get { return this.current } }
+        /// How many plans were loaded.
+        int Loads { get { return this.loads } }
+        /// Whether a load runs or is due.
+        bool IsBusy { get { return this.job != undefined || this.due > 0 } }
+        /// Why the last load failed ("" when it worked).
+        string LastError { get { return this.lastError } }
+
+        /// Opens a solution or project: loads its plan and (Watch) watches its folder.
+        undefined Open(string file) {
+            this.Close()
+            this.path = IO.Path.GetFullPath(file)
+            this.Refresh()
+            if (this.Watch) {
+                try {
+                    this.watcher = new IO.FileWatcher(IO.Path.GetDirectoryName(this.path), "*", true)
+                    this.watcher.OnEvent = func (IO.FileSystemEvent e) on this => { Noticed(e) }
+                    this.watcher.Start()
+                } catch (Exception e) {
+                    this.watcher = undefined
+                }
+            }
+        }
+
+        /// Stops watching and forgets the plan.
+        undefined Close() {
+            if (this.watcher != undefined) {
+                this.watcher.Stop()
+                this.watcher = undefined
+            }
+            if (this.job != undefined) {
+                this.job.Kill()
+                this.job = undefined
+            }
+            this.path = undefined
+            this.due = 0
+            this.again = false
+        }
+
+        /// Loads the plan again (now, or after the running load).
+        undefined Refresh() {
+            if (this.path == undefined) { return }
+            if (this.job != undefined) {
+                this.again = true
+                return
+            }
+            var forge = this.ForgePath
+            if (forge == undefined) { forge = Tools.Forge() }
+            if (forge == undefined) {
+                this.Failed("forge was not found (FIRE_FORGE, next to the program, PATH).")
+                return
+            }
+            this.job = new Job(forge, ["plan", "--json", this.path])
+            if (!this.job.Start()) {
+                var why = this.job.StartError
+                this.job = undefined
+                this.Failed("forge plan did not start: " + why)
+            }
+        }
+
+        /// The plan of a file now (waits for forge): the plan, or undefined with LastError. Does not change Current.
+        SolutionPlan LoadNow(string file, int timeoutMs = 60000) {
+            var forge = this.ForgePath
+            if (forge == undefined) { forge = Tools.Forge() }
+            var j = new Job(forge, ["plan", "--json", IO.Path.GetFullPath(file)])
+            if (!j.Start()) {
+                this.lastError = j.StartError
+                return undefined
+            }
+            if (!j.Wait(timeoutMs)) {
+                j.Kill()
+                this.lastError = "forge plan did not end in time."
+                return undefined
+            }
+            return this.ParseOf(j)
+        }
+
+        // the plan of a finished job, or undefined with lastError
+        private SolutionPlan ParseOf(Job j) {
+            if (j.ExitCode != 0) {
+                this.lastError = ("forge plan: " + j.Error).Trim()
+                return undefined
+            }
+            try {
+                var plan = SolutionPlan.Parse(j.Output)
+                this.lastError = ""
+                return plan
+            } catch (Exception e) {
+                this.lastError = "forge plan wrote no plan: " + e.message
+                return undefined
+            }
+        }
+
+        private undefined Failed(string why) {
+            this.lastError = why
+            if (this.OnError != undefined) { this.OnError(why) }
+        }
+
+        // a change in the folder: a load after the calm time when it can change the plan
+        private undefined Noticed(IO.FileSystemEvent e) {
+            if (!PlanClient.Matters(e)) { return }
+            this.due = this.Time.Now() + this.RefreshDelay
+        }
+
+        /// Whether a change of the folder can change the plan: a project or solution file that changed, any file or folder that came, went or was
+        /// renamed - not below bin/, obj/, .git/ (what builds write) and not an editor's backup.
+        static bool Matters(IO.FileSystemEvent e) {
+            var name = e.Name.Replace("\\", "/")
+            if (name.StartsWith("bin/") || name.StartsWith("obj/") || name.StartsWith(".git/") || name.Contains("/bin/") || name.Contains("/obj/") || name.Contains("/.git/")) { return false }
+            if (name == "bin" || name == "obj" || name == ".git" || name.EndsWith("~") || name.EndsWith(".swp")) { return false }
+            if (name.EndsWith(".fireproj") || name.EndsWith(".firesln")) { return true }
+            return e.Change != IO.WatcherChange.Changed
+        }
+
+        /// Takes the end of a load, starts a due one, asks the watcher. true when something happened.
+        bool Pump() {
+            var busy = false
+            if (this.watcher != undefined && !this.watcher.Listening) {
+                if (this.watcher.Poll().Count > 0) { busy = true }
+            }
+            if (this.job != undefined) {
+                if (this.job.Pump()) { busy = true }
+                if (this.job.Finished) {
+                    var plan = this.ParseOf(this.job)
+                    this.job = undefined
+                    if (plan == undefined) {
+                        if (this.OnError != undefined) { this.OnError(this.lastError) }
+                    } else {
+                        this.current = take plan
+                        this.loads = this.loads + 1
+                        if (this.OnPlan != undefined) { this.OnPlan(this.current) }
+                    }
+                    if (this.again) {
+                        this.again = false
+                        this.Refresh()
+                    }
+                    busy = true
+                }
+            }
+            if (this.due > 0 && this.Time.Now() >= this.due) {
+                this.due = 0
+                this.Refresh()
+                busy = true
+            }
+            return busy
+        }
+
+        /// Pumps until no load runs or is due (at most `timeoutMs`). true when it is quiet.
+        bool WaitIdle(int timeoutMs = 60000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (this.IsBusy) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+            return true
+        }
+    }
+}

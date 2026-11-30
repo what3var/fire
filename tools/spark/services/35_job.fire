@@ -1,0 +1,196 @@
+#import "process"
+#import "io"
+
+// A program spark runs and watches (forge plan, forge build, forge test, fire run, git): its lines as they come, its input, its end, cancelling - all
+// through Pump on the caller's thread, never waiting.
+namespace Spark.Services {
+    /// <summary>A child process with its lines:
+    ///
+    ///     var job = new Spark.Services.Job(forge, ["build", project, "--report", "json"])
+    ///     job.OnOutput = func (string line) on this => { Line(line) }
+    ///     job.OnExit = func (int code) on this => { Done(code) }
+    ///     job.Start()
+    ///     ... job.Pump() (or a Dispatcher)
+    ///
+    /// `Cancel()` ends it: with a CancelLine (forge's "cancel") the program is asked first and killed only after CancelGrace ms.</summary>
+    class Job : IPumped {
+        /// The program and its arguments.
+        string Program = ""
+        List<string> Arguments
+        /// The folder it starts in (undefined: the current one).
+        string WorkingDirectory = undefined
+        /// Variables set for it on top of the environment of this program.
+        Dictionary<string, string> Variables
+        /// stderr into the lines of stdout (one stream, in order).
+        bool MergeError = false
+        /// Keep everything it wrote (Output, Error); off for a program that writes much (the lines still reach the handlers).
+        bool KeepOutput = true
+        /// The line written to its input to cancel it (undefined: Cancel kills at once), and how long it may take then (ms).
+        string CancelLine = undefined
+        int CancelGrace = 10000
+
+        /// A line of its stdout (without the line break).
+        lambda<string> OnOutput
+        /// A line of its stderr.
+        lambda<string> OnError
+        /// It ended: the exit code (after its last line).
+        lambda<int> OnExit
+
+        private Process child = undefined
+        private bool running = false
+        private bool finished = false
+        private bool exitedFlag = false
+        private int exitCode = undefined
+        private bool cancelled = false
+        private int killAt = 0
+        private StringBuilder output
+        private StringBuilder error
+        private string startError = ""
+
+        construct(string program = "", any arguments = undefined) {
+            this.Program = program
+            this.Arguments = new List<string>()
+            if (arguments != undefined) { foreach (a in arguments) { this.Arguments.Add("" + a) } }
+            this.Variables = new Dictionary<string, string>()
+            this.output = new StringBuilder()
+            this.error = new StringBuilder()
+        }
+
+        destruct() {
+            if (this.child != undefined) {
+                try { if (this.running) { this.child.Kill() } } catch (Exception e) { }
+                this.child.Close()
+            }
+        }
+
+        bool IsRunning { get { return this.running } }
+        /// It has ended and its last line and OnExit were delivered.
+        bool Finished { get { return this.finished } }
+        /// The exit code (undefined while it runs, or when it did not start).
+        int ExitCode { get { return this.exitCode } }
+        /// Whether Cancel ended it.
+        bool Cancelled { get { return this.cancelled } }
+        /// What it wrote to stdout / stderr (KeepOutput).
+        string Output { get { return this.output.ToString() } }
+        string Error { get { return this.error.ToString() } }
+        /// Why it did not start ("" when it did).
+        string StartError { get { return this.startError } }
+
+        /// Starts it. false when it cannot be started (StartError); then OnExit is not called.
+        bool Start() {
+            if (this.running) { return true }
+            var options = new ProcessOptions()
+            options.RedirectInput = true
+            options.RedirectOutput = true
+            options.RedirectError = !this.MergeError
+            options.MergeError = this.MergeError
+            options.WorkingDirectory = this.WorkingDirectory
+            if (this.Variables.Count > 0) {
+                var env = new Dictionary<string, string>()
+                foreach (pair in Environment.Variables) { env[pair.Key] = pair.Value }
+                foreach (pair in this.Variables) { env[pair.Key] = pair.Value }
+                options.Environment = take env
+            }
+            try {
+                this.child = Process.Start(this.Program, this.Arguments, options)
+            } catch (ProcessException e) {
+                this.startError = e.message
+                this.finished = true
+                return false
+            }
+            this.child.OnOutput = func (string line) on this => { Out(line) }
+            if (!this.MergeError) { this.child.OnError = func (string line) on this => { Err(line) } }
+            this.child.OnExit = func (int code) on this => { Ended(code) }
+            this.running = true
+            return true
+        }
+
+        private undefined Out(string line) {
+            if (this.KeepOutput) {
+                this.output.Append(line)
+                this.output.Append("\n")
+            }
+            if (this.OnOutput != undefined) { this.OnOutput(line) }
+        }
+
+        private undefined Err(string line) {
+            if (this.KeepOutput) {
+                this.error.Append(line)
+                this.error.Append("\n")
+            }
+            if (this.OnError != undefined) { this.OnError(line) }
+        }
+
+        private undefined Ended(int code) {
+            this.exitedFlag = true
+            this.exitCode = code
+        }
+
+        /// A line for its standard input. false when it has ended or its input is closed.
+        bool WriteLine(string line) {
+            if (!this.running || this.child == undefined) { return false }
+            try {
+                var bytes = IO.Utf8.GetBytes(line + "\n")
+                this.child.StandardInput.Write(bytes, 0, bytes.length)
+                return true
+            } catch (Exception e) { return false }
+        }
+
+        /// Closes its standard input (it reads the end).
+        undefined CloseInput() {
+            if (this.child != undefined && this.child.StandardInput != undefined) {
+                try { this.child.StandardInput.Close() } catch (Exception e) { }
+            }
+        }
+
+        /// Ends it: with a CancelLine it is asked (and killed after CancelGrace ms), else killed now. Its end comes through Pump as usual.
+        undefined Cancel() {
+            if (!this.running) { return }
+            this.cancelled = true
+            if (this.CancelLine != undefined && this.WriteLine(this.CancelLine)) {
+                this.killAt = Clock.Ticks() + this.CancelGrace
+                return
+            }
+            this.Kill()
+        }
+
+        /// Kills it at once.
+        undefined Kill() {
+            if (!this.running || this.child == undefined) { return }
+            try { this.child.Kill() } catch (ProcessException e) { }
+        }
+
+        /// Delivers its lines and its end. true when something happened.
+        bool Pump() {
+            if (this.child == undefined || this.finished) { return false }
+            var busy = false
+            try {
+                if (this.child.Pump()) { busy = true }
+            } catch (ProcessException e) {
+                this.exitedFlag = true
+            }
+            if (this.killAt > 0 && Clock.Ticks() >= this.killAt && !this.exitedFlag) {
+                this.killAt = 0
+                this.Kill()
+            }
+            if (this.exitedFlag) {
+                this.running = false
+                this.finished = true
+                this.child.Close()
+                if (this.OnExit != undefined) { this.OnExit(this.exitCode) }
+                busy = true
+            }
+            return busy
+        }
+
+        /// Pumps until it has ended (at most `timeoutMs`). true when it ended.
+        bool Wait(int timeoutMs = 60000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (!this.finished) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(1) }
+            }
+            return true
+        }
+    }
+}
