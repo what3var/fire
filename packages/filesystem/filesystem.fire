@@ -195,7 +195,7 @@ namespace IO {
                 created = modified
                 from = "modification"
             }
-            return new IO.FileTimes(DateTime.FromTicks(TimeSpan.UnixEpoch + modified, "utc"), DateTime.FromTicks(TimeSpan.UnixEpoch + created, "utc"), from)
+            return new IO.FileTimes(modified, created, from)
         }
 
         // A missing file is not an error.
@@ -291,9 +291,10 @@ namespace IO {
         DateTime Modified
         DateTime Created
         string CreatedFrom
-        construct(DateTime modified, DateTime created, string createdFrom) {
-            this.Modified = try take modified
-            this.Created = try take created
+        // (the times in ticks since 1970, 100 ns)
+        construct(defined int[64] modifiedUnix, defined int[64] createdUnix, string createdFrom) {
+            this.Modified = DateTime.FromTicks(TimeSpan.UnixEpoch + modifiedUnix, "utc")
+            this.Created = DateTime.FromTicks(TimeSpan.UnixEpoch + createdUnix, "utc")
             this.CreatedFrom = createdFrom
         }
     }
