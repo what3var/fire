@@ -4,6 +4,7 @@
 // names (FIRE_FORGE, FIRE_VM); the handlers run through Workbench.Cycle, which drains the one dispatcher of the window.
 #import "testing"
 #import "filesystem"
+#import "process"
 
 class Fixture {
     // A solution S with the program App: main.fire uses the class Greeter of greeter.fire.
@@ -42,6 +43,9 @@ class Fixture {
 }
 
 class ServicesTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
     [Test "a solution: the explorer from its plan, an error typed appears in the Error List and as a squiggle, a click on it goes there"]
     undefined SolutionAndErrorList() {
         var sln = Fixture.Solution("errors")
@@ -138,6 +142,17 @@ class ServicesTests {
         Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return referenceRows.Count > 0 }, 30000), "no references")
         Testing.Assert.IsTrue(Fixture.Has(w.panelReferences.title, "Text"), w.panelReferences.title)
         Testing.Assert.IsFalse(w.panelReferences.isHidden)
+        // serve is killed: the client starts it again with the documents; the status says so, the completion works again
+                if (Environment.Platform == "windows") { return }
+        Process.Run("kill", ["-9", "" + w.services.serve.ProcessId])
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return services.readyCount >= 2 }, 30000), "serve was not started again")
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "restarted"), w.statusText.Text)
+        g.code.SetCaret(g.code.Text.Length)
+        g.code.InsertText("var q = new Greeter(\"x\")\n")
+        root.SetFocus(g.code)
+        SparkShots.Settle(w)
+        Fixture.Type(root, "q.")
+                Testing.Assert.IsTrue(w.services.RunUntil(func () on g => { return code.CompletionOpen() }, 30000), "no completion after the restart")
     }
 
     [Test "F5 in the small mode runs the script in the VM: its output and exit code in the Output panel"]

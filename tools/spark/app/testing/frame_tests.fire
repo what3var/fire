@@ -6,6 +6,15 @@
 #import "filesystem"
 
 class SparkShots {
+    // The tests set FIRE_DISPLAY=headless and FIRE_SYSTEM_THEME=off themselves when they are not set (forge test has no environment per project):
+    // before the first window, so the display and the theme of the system are never asked.
+    static undefined Headless() {
+        foreach (pair in [["FIRE_DISPLAY", "headless"], ["FIRE_SYSTEM_THEME", "off"]]) {
+            var now = Environment.Get(pair[0])
+            if (now == undefined || now == "") { Environment.Set(pair[0], pair[1]) }
+        }
+    }
+
     static string Folder() {
         var cwd = IO.Directory.GetCurrentDirectory()
         var fromRepo = IO.Path.Combine(cwd, "tools/spark/app/testing")
@@ -90,6 +99,9 @@ class SparkShots {
 }
 
 class FrameTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
     [Test]
     undefined MainWindowFromTheMarkup() {
         var w = SparkShots.Make("main")

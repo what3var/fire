@@ -122,8 +122,14 @@ namespace SparkApp {
         }
 
         // a row of the Error List / of the References panel: its file at its line
-        override undefined ErrorChosen(any sender) { this.ErrorChosenAt(this.errors.SelectedIndex) }
-        override undefined ReferenceChosen(any sender) { this.ReferenceChosenAt(this.references.SelectedIndex) }
+        // (only a choice of the user - the grid has the focus -, not a selection that moved because the rows were made anew)
+        override undefined ErrorChosen(any sender) {
+            if (this.UIRoot.focusElement == this.errors) { this.ErrorChosenAt(this.errors.SelectedIndex) }
+        }
+
+        override undefined ReferenceChosen(any sender) {
+            if (this.UIRoot.focusElement == this.references) { this.ReferenceChosenAt(this.references.SelectedIndex) }
+        }
 
         override undefined ToggleBreakpoint(any sender) {
             var d = this.active
