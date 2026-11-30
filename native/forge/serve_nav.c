@@ -10,7 +10,9 @@ typedef struct SvResolved {
     const char* prelude;   /* a prelude: `standard` or an import */
     SvClass* cls;
     SvMember* member;
-    const char* text;      /* a header of its own (a lambda parameter) */
+    const char* text;      /* a header of its own (a lambda parameter, a local) */
+    int localTok;          /* a local (SV_LOCAL_* in localKind): the token of its declaration in the document; -1: none */
+    int localKind;
     const char* doc;       /* a documentation of its own */
     bool include;          /* an #include line: `file` is the path as written */
 } SvResolved;
@@ -20,6 +22,7 @@ static bool svNavIdent(uint16_t ch) { return fcIsLetterOrDigit(ch) || ch == '_';
 static SvResolved* svResolvedNew(FcCtx* t, const char* file, int line, const char* prelude) {
     SvResolved* r = (SvResolved*)fcAlloc(t, sizeof *r);
     r->file = file; r->line = line; r->prelude = prelude;
+    r->localTok = -1;
     return r;
 }
 static SvResolved* svClassTarget(FcCtx* t, SvClass* k) { SvResolved* r = svResolvedNew(t, k->source ? k->source->filePath : NULL, k->declLine, k->preludeName); r->cls = k; return r; }
@@ -90,6 +93,206 @@ static int svLineOfOffset(SvIndex* x, int offset) {
     return line;
 }
 
+/* ---- locals (F1 of ROADMAP_IDE, additive): local variables and the parameters of methods, constructors and lambdas ----
+ * A name without a receiver is a local when a declaration of it is in scope where it stands: a parameter of a lambda with an expression body (found as
+ * hover finds it), then from the innermost function outwards the last declaration of the function's own body before the name (`var x`, `T x`,
+ * `List<T> x`, `foreach (x in` / `foreach (var x in`, `catch (E x)`; the bodies and parameter lists of other functions are skipped), else a parameter
+ * of the function. Code outside every function (the globals of a script) has no locals. The declaration is a token of the document - two names are
+ * the same local when they resolve to the same token -, so a local lives only in its document. */
+
+enum { SV_LOCAL_VARIABLE = 1, SV_LOCAL_PARAMETER = 2, SV_LOCAL_LAMBDA = 3 };
+
+/* the token of the parameter `name` in the parameter list at `paren` (a `(`, or the one identifier of `x =>`); -1: none */
+static int svParamTokIn(SvIndex* x, int paren, const char* name) {
+    int j, depth = 0, angles = 0;
+    if (paren < 0 || paren >= x->ntok) return -1;
+    if (SVTY(x, paren) == TT_Identifier) return svLex(x, paren, name) ? paren : -1;
+    if (SVTY(x, paren) != TT_LParen) return -1;
+    for (j = paren; j < x->ntok; j++) {
+        FcTokenType t = SVTY(x, j);
+        if (t == TT_LParen || t == TT_LBracket) { depth++; continue; }
+        if (t == TT_RParen || t == TT_RBracket) { if (--depth == 0) return -1; continue; }
+        if (t == TT_Eof || t == TT_LBrace) return -1;
+        if (depth != 1) continue;
+        if (t == TT_Lt) { angles++; continue; }
+        if (t == TT_Gt && angles > 0) { angles--; continue; }
+        if (t == TT_Identifier && angles == 0 && svLex(x, j, name) && j + 1 < x->ntok) {
+            int k = j + 1;
+            while (k + 1 < x->ntok && SVTY(x, k) == TT_LBracket && SVTY(x, k + 1) == TT_RBracket) k += 2;
+            if (SVTY(x, k) == TT_Comma || SVTY(x, k) == TT_RParen || SVTY(x, k) == TT_Assign) return j;
+        }
+    }
+    return -1;
+}
+
+/* whether the identifier token k declares a local variable (not a parameter): `var k`, `foreach (k in`, `T k`, `A.B k`, `List<T> k`, `catch (E k)` */
+static bool svDeclaresLocal(SvIndex* x, int k) {
+    const FcToken* p;
+    if (k < 1 || SVTY(x, k) != TT_Identifier || SVT(x, k)->newlineBefore) return false;
+    if (k >= 2 && SVTY(x, k - 1) == TT_Var) return true;
+    if (k >= 2 && SVTY(x, k - 1) == TT_LParen && SVTY(x, k - 2) == TT_Foreach && k + 1 < x->ntok && SVTY(x, k + 1) == TT_In) return true;
+    p = SVT(x, k - 1);
+    if (p->type == TT_Identifier || svIsTypeKeyword(p->type)) {
+        int typeStart = k - 1;
+        FcTokenType before;
+        while (typeStart >= 2 && SVTY(x, typeStart - 1) == TT_Dot && SVTY(x, typeStart - 2) == TT_Identifier) typeStart -= 2;
+        if (typeStart > 0 && (SVTY(x, typeStart - 1) == TT_Dot || SVTY(x, typeStart - 1) == TT_New)) return false;
+        before = typeStart > 0 ? SVTY(x, typeStart - 1) : TT_Semicolon;
+        if (svIsTypeKeyword(p->type) || svIsPrimitiveName(p->lexeme)) return true;
+        if (before == TT_LParen || svIsStatementStart(x, typeStart)) return true;
+        if (svResolveClassKey(x, p->lexeme, svContextAt(x, svTokenOffset(x, k)), true) || svResolveEnumKey(x, p->lexeme, svContextAt(x, svTokenOffset(x, k)))) return true;
+        return false;
+    }
+    if (p->type == TT_Gt) {
+        int lt = svMatchBackward(x, k - 1, TT_Lt, TT_Gt);
+        if (lt > 0 && SVTY(x, lt - 1) == TT_Identifier && (svIsStatementStart(x, lt - 1) || (lt >= 2 && SVTY(x, lt - 2) == TT_LParen))) return true;
+    }
+    return false;
+}
+
+/* the function whose parameter list starts at token k (-1: none) - to skip the parameter lists of other functions */
+static SvFunc* svFunctionWithParams(SvIndex* x, int k) {
+    FcList* all = svAllFunctions(x);
+    int i;
+    for (i = 0; i < all->count; i++) if (((SvFunc*)all->items[i])->paramTok == k) return (SvFunc*)all->items[i];
+    return NULL;
+}
+
+/* the last declaration of the local `name` in the body of `f` before the token `use` (bodies and parameter lists of other functions skipped); -1: none */
+static int svLastLocalDecl(SvIndex* x, SvFunc* f, const char* name, int use, int offset) {
+    int k, found = -1;
+    for (k = f->bodyStartTok + 1; k < use && k < f->bodyEndTok; k++) {
+        int skipped = svSkipForeignBody(x, k, offset);
+        SvFunc* g;
+        FcTokenType t = SVTY(x, k);
+        if (skipped != k) { k = skipped - 1; continue; }
+        if ((g = svFunctionWithParams(x, k)) != NULL && g != f && g->bodyStartTok > k) { k = g->bodyStartTok - 1; continue; }
+        if (t == TT_LParen) {
+            int close = svMatchForward(x, k, TT_LParen, TT_RParen);
+            if (close > k && close + 1 < x->ntok && SVTY(x, close + 1) == TT_Arrow) { k = close; continue; }   /* (the parameters of an expression lambda) */
+        }
+        if (t == TT_Identifier && svLex(x, k, name) && svDeclaresLocal(x, k)) found = k;
+    }
+    return found;
+}
+
+/* the lambda with an expression body whose parameter `name` the token at `offset` means (svLambdaParameterAt): the token of that parameter; -1: none */
+static int svExpressionLambdaParam(SvIndex* x, const char* name, int offset) {
+    int j, level = 0;
+    bool sibling = false;
+    for (j = svLastTokenBefore(x, offset); j >= 0; j--) {
+        switch (SVTY(x, j)) {
+            case TT_RParen: case TT_RBracket: level++; continue;
+            case TT_LParen: case TT_LBracket: if (level > 0) level--; else sibling = false; continue;
+            case TT_Semicolon: case TT_LBrace: case TT_RBrace: if (level == 0) return -1; continue;
+            case TT_Comma: if (level == 0) sibling = true; continue;
+            case TT_Arrow:
+                if (level == 0 && !sibling) {
+                    int start, p;
+                    FcList* ps = svLambdaParamsBefore(x, j, &start);
+                    if (ps && !(start > 0 && SVTY(x, start - 1) == TT_On) && (p = svParamTokIn(x, start, name)) >= 0) return p;   /* (`on c =>`: c is no parameter) */
+                }
+                continue;
+            default: continue;
+        }
+    }
+    return -1;
+}
+
+/* the local that the identifier token `k` (named `name`) is or means: the token of its declaration (*kind: SV_LOCAL_*), -1: none */
+static int svLocalAt(SvIndex* x, int k, const char* name, int* kind) {
+    int offset = svTokenOffset(x, k), c, p;
+    FcList* chain;
+    *kind = 0;
+    if (k < 0 || SVTY(x, k) != TT_Identifier) return -1;
+    if (k > 0 && (SVTY(x, k - 1) == TT_Dot || SVTY(x, k - 1) == TT_New)) return -1;
+    /* the parameter of a lambda with an expression body: the declaration itself (`x =>`, `(int x, y) =>`) or a use in the body */
+    if (k + 1 < x->ntok && SVTY(x, k + 1) == TT_Arrow && (k == 0 || (SVTY(x, k - 1) != TT_RParen && SVTY(x, k - 1) != TT_On))) { *kind = SV_LOCAL_LAMBDA; return k; }
+    {
+        int j, depth = 0;
+        for (j = k + 1; j < x->ntok && j < k + 64; j++) {
+            FcTokenType t = SVTY(x, j);
+            if (t == TT_LParen || t == TT_LBracket) depth++;
+            else if (t == TT_RBracket) depth--;
+            else if (t == TT_RParen) {
+                if (depth-- == 0) {
+                    int open = svMatchBackward(x, j, TT_LParen, TT_RParen);
+                    if (open >= 0 && j + 1 < x->ntok && (SVTY(x, j + 1) == TT_Arrow || svFunctionWithParams(x, open)) && svParamTokIn(x, open, name) == k) {
+                        SvFunc* g = svFunctionWithParams(x, open);
+                        *kind = g && SVTY(x, g->bodyStartTok - 1) != TT_Arrow ? SV_LOCAL_PARAMETER : SV_LOCAL_LAMBDA;
+                        return k;
+                    }
+                    break;
+                }
+            } else if (t == TT_LBrace || t == TT_RBrace || t == TT_Semicolon || t == TT_Eof) break;
+        }
+    }
+    if ((p = svExpressionLambdaParam(x, name, offset)) >= 0) { *kind = SV_LOCAL_LAMBDA; return p; }
+    chain = svEnclosingFunctions(x, offset);
+    for (c = chain->count - 1; c >= 0; c--) {
+        SvFunc* f = (SvFunc*)chain->items[c];
+        if (k <= f->bodyStartTok) continue;   /* (a name in the parameter list - its default - is not in the body) */
+        if (svDeclaresLocal(x, k)) { *kind = SV_LOCAL_VARIABLE; return k; }   /* (the declaration itself) */
+        if ((p = svLastLocalDecl(x, f, name, k, offset)) >= 0) { *kind = SV_LOCAL_VARIABLE; return p; }
+        if ((p = svParamTokIn(x, f->paramTok, name)) >= 0) {
+            *kind = SVTY(x, f->bodyStartTok - 1) == TT_Arrow ? SV_LOCAL_LAMBDA : SV_LOCAL_PARAMETER;
+            return p;
+        }
+    }
+    return -1;
+}
+
+/* the written type of a declaration token (a local `T x`, a parameter `T x`); NULL: none (`var`, `x =>`) */
+static const char* svWrittenTypeBefore(SvIndex* x, int k) {
+    FcCtx* t = x->lang->tmp;
+    if (k < 1) return NULL;
+    if (SVTY(x, k - 1) == TT_Identifier || svIsTypeKeyword(SVTY(x, k - 1))) {
+        int s = k - 1, q;
+        FcBuf b = {0};
+        while (s >= 2 && SVTY(x, s - 1) == TT_Dot && SVTY(x, s - 2) == TT_Identifier) s -= 2;
+        fcBufStr(&b, "");
+        for (q = s; q < k; q++) fcBufStr(&b, SVT(x, q)->lexeme);
+        if (k + 1 < x->ntok && SVTY(x, k + 1) == TT_LBracket) fcBufStr(&b, "[]");
+        return fcBufDone(t, &b);
+    }
+    if (SVTY(x, k - 1) == TT_Gt) {
+        int lt = svMatchBackward(x, k - 1, TT_Lt, TT_Gt), q;
+        FcBuf b = {0};
+        if (lt < 1) return NULL;
+        fcBufStr(&b, "");
+        for (q = lt - 1; q < k; q++) { if (q > lt && SVTY(x, q - 1) == TT_Comma) fcBufChar(&b, ' '); fcBufStr(&b, SVT(x, q)->lexeme); }
+        return fcBufDone(t, &b);
+    }
+    return NULL;
+}
+
+static const char* svTypeText(FcCtx* t, SvType ty) {
+    switch (ty.kind) {
+        case TK_INSTANCE: case TK_STATIC: case TK_ENUM: case TK_PRIMITIVE: case TK_NAMESPACE: return ty.name;
+        case TK_ARRAY: return fcFmt(t, "%s[]", ty.name);
+        default: return NULL;
+    }
+}
+
+/* the resolution of a local: the line of its declaration, a header of its own */
+static SvResolved* svLocalTarget(SvIndex* x, int decl, int kind, int use) {
+    FcCtx* t = x->lang->tmp;
+    const char* name = SVT(x, decl)->lexeme;
+    const char* type = svWrittenTypeBefore(x, decl);
+    SvResolved* r = svResolvedNew(t, NULL, SVT(x, decl)->line, NULL);
+    bool found = false;
+    r->localTok = decl;
+    r->localKind = kind;
+    if (!type) {
+        SvType inferred = svFindLocal(x, name, svTokenOffset(x, use), 0, &found);
+        type = found ? svTypeText(t, inferred) : NULL;
+    }
+    r->text = fcFmt(t, "(%s) %s : %s", kind == SV_LOCAL_VARIABLE ? "local variable" : kind == SV_LOCAL_PARAMETER ? "parameter" : "lambda parameter", name,
+                    type ? type : kind == SV_LOCAL_VARIABLE ? "var" : "any");
+    r->doc = NULL;
+    return r;
+}
+
 /* TryResolveSymbol */
 static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
     FcCtx* t = x->lang->tmp;
@@ -134,6 +337,20 @@ static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
         receiverEnum = svTryFindEnum(x, receiver, offset);
         if (receiverEnum && svEnumHas(x, receiverEnum, identifier)) return svEnumTarget(x, receiverEnum);
         return NULL;
+    }
+    {
+        int kind, tok = svFindTokenIndex(x, idStart), decl = tok >= 0 ? svLocalAt(x, tok, identifier, &kind) : -1;
+        if (decl >= 0) {
+            SvResolved* r = svLocalTarget(x, decl, kind, tok);
+            if (kind == SV_LOCAL_LAMBDA && (lp = svLambdaParameterAt(x, identifier, idStart, 0)) != NULL) {
+                const char* type = lp->typeName ? lp->typeName : "any";
+                r->text = fcFmt(t, "(lambda parameter) %s : %s%s", lp->name, type, lp->isTree ? " - expression tree" : "");
+                r->doc = lp->isTree
+                    ? fcFmt(t, "The lambda goes to %s as an expression tree (%s): the method gets what the body reads, compares and calls - next to its compiled code. Only an expression body; no assignment, ++ or take.", lp->method, lp->target)
+                    : lp->method ? fcFmt(t, "The lambda goes to %s (%s).", lp->method, lp->target) : "A parameter of the lambda.";
+            } else if (kind == SV_LOCAL_LAMBDA) r->doc = "A parameter of the lambda.";
+            return r;
+        }
     }
     if ((lp = svLambdaParameterAt(x, identifier, idStart, 0)) != NULL) {
         SvResolved* r = svResolvedNew(t, NULL, line, NULL);
@@ -293,7 +510,7 @@ static void svTargetJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
 static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
     FcCtx* t = S->lang.tmp;
     const char* doc = svResolvedDoc(t, r);
-    const char* kind = r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
+    const char* kind = r->localKind == SV_LOCAL_VARIABLE ? "local" : r->localKind == SV_LOCAL_PARAMETER ? "parameter" : r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
         : r->cls ? (r->cls->isInterface ? "interface" : "class") : r->include ? "include" : "enum";
     fcBufStr(b, "{\"header\":");
     svJsonEsc(b, svHeader(t, r));
@@ -306,6 +523,7 @@ static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
 
 /* the same declaration */
 static bool svSameTarget(const SvResolved* a, const SvResolved* b) {
+    if (a->localTok >= 0 || b->localTok >= 0) return a->localTok == b->localTok;
     if (a->member || b->member) return a->member == b->member;
     if (a->cls || b->cls) return a->cls == b->cls;
     return a->line == b->line && fcSameText(a->file, b->file) && fcSameText(a->prelude, b->prelude) && !a->text && !b->text;
@@ -343,6 +561,7 @@ static const char* svDeclFileKey(const SvResolved* r, const char* docPath) { ret
 static bool svSameDecl(const SvResolved* a, const char* aDoc, const SvResolved* b, const char* bDoc) {
     const char* fa;
     const char* fb;
+    if (a->localTok >= 0 || b->localTok >= 0) return a->localTok == b->localTok && svSamePath(aDoc, bDoc);   /* (a local: only in its document) */
     if (a->text || b->text || a->include || b->include) return false;
     if ((a->member != NULL) != (b->member != NULL) || (a->cls != NULL) != (b->cls != NULL) || (a->prelude != NULL) != (b->prelude != NULL)) return false;
     fa = svDeclFileKey(a, aDoc);
@@ -420,9 +639,9 @@ static void svProjectReferences(SvServer* S, SvDoc* d, SvIndex* x, const SvResol
     SvProject* p = svFindProject(S, d->project);
     int i, n = 0;
     fcBufChar(b, '[');
-    if (target && name && !target->include && !target->text) {
+    if (target && name && !target->include && (!target->text || target->localTok >= 0)) {
         n = svEmitOccurrences(x, d->path, name, target, d->path, b, n);
-        if (p)
+        if (p && target->localTok < 0)
             for (i = 0; i < p->nfiles; i++) {
                 SvIndex* other;
                 if (svSamePath(p->files[i].path, d->path) || !svTextHasName(svOverlay(S, &p->files[i]), name)) continue;
@@ -450,7 +669,7 @@ static void svRename(SvServer* S, SvDoc* d, SvIndex* x, int offset, const char* 
     int idStart, n = 0;
     const char* name = svReadIdentifierAt(x, offset, &idStart);
     FcBuf places = {0};
-    if (!target || !name || target->include || target->text || target->prelude || target->line <= 0 || (target->cls && target->cls->isGenerated)) {
+    if (!target || !name || target->include || (target->text && target->localTok < 0) || target->prelude || target->line <= 0 || (target->cls && target->cls->isGenerated)) {
         fcBufStr(b, "null");
         return;
     }

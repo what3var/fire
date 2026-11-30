@@ -126,6 +126,7 @@ namespace UI.Code {
             this.folding = new UI.Code.Folding()
             this.markers = new UI.Code.Markers()
             this.diagnostics = new UI.Code.Diagnostics()
+            this.symbolMarks = new List<int>()
             this.history = new UI.Code.CodeHistory()
             this.anchors = new List<int>()
             this.carets = new List<int>()
@@ -632,6 +633,8 @@ namespace UI.Code {
 
         undefined Changed() {
             this.st.changed = true
+            // (the places of the symbol were for the text before)
+            if (this.symbolMarks.Count > 0) { this.symbolMarks.Clear() }
             var callback = this.OnChange
             if (callback != undefined) { callback() }
         }
@@ -1343,6 +1346,32 @@ namespace UI.Code {
             }
             this.Invalidate()
         }
+        // ---- the places of a symbol (the program finds them, e.g. every use of the name at the caret; an edit clears them) ----
+
+        // offset, length of each place
+        List<int> symbolMarks
+
+        // The places of the symbol: offsets and lengths (characters) in the text as it is now; they get a background (Palette.symbol).
+        undefined SetSymbolHighlights(int offsets[], int lengths[]) {
+            this.symbolMarks.Clear()
+            var n = UI.M.Min(offsets.length, lengths.length)
+            for (var i = 0; i < n; i = i + 1) {
+                if (lengths[i] <= 0 || offsets[i] < 0 || offsets[i] + lengths[i] > this.buffer.Length) { continue }
+                this.symbolMarks.Add(offsets[i])
+                this.symbolMarks.Add(lengths[i])
+            }
+            this.Invalidate()
+        }
+
+        undefined ClearSymbolHighlights() {
+            if (this.symbolMarks.Count == 0) { return }
+            this.symbolMarks.Clear()
+            this.Invalidate()
+        }
+
+        // The number of places of the symbol shown.
+        defined int SymbolHighlightCount { get { return this.symbolMarks.Count / 2 } }
+
         // The diagnostics anew (they were for the text as it is now).
         undefined ClearDiagnostics() {
             this.diagnostics.Clear()
@@ -2133,6 +2162,16 @@ namespace UI.Code {
                     if (x1 > x0) { r.FillRect(x0, y, x1 - x0, lh, brush) }
                     i = i + 1
                 }
+            }
+            // the places of the symbol
+            var marks = this.symbolMarks
+            for (var m = 0; m + 1 < marks.Count; m = m + 2) {
+                var ms = UI.M.Max(marks[m], ls + from)
+                var me = UI.M.Min(marks[m] + marks[m + 1], ls + to)
+                if (me <= ms) { continue }
+                var mx0 = left + this.XIn(root, text, ms - ls)
+                var mx1 = left + this.XIn(root, text, me - ls)
+                if (mx1 > mx0) { r.FillRect(mx0, y, mx1 - mx0, lh, pal.symbol) }
             }
             // selections
             var sel = pal.selection

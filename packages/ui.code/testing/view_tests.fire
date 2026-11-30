@@ -304,6 +304,49 @@ class CtrlClickTests {
     }
 }
 
+class SymbolHighlightTests {
+    // the pixels of a rectangle of the framebuffer
+    static List<int> Area(Framebuffer fb, defined int x, defined int y, defined int w, defined int h) {
+        var pixels = new Renderer(fb)
+        var r = new List<int>()
+        for (var j = y; j < y + h; j++) { for (var i = x; i < x + w; i++) { r.Add(pixels.GetPixel(i, j) & 0xFFFFFF) } }
+        return r
+    }
+    static defined int Differ(List<int> a, List<int> b) {
+        var n = 0
+        for (var i = 0; i < a.Count; i++) { if (a[i] != b[i]) { n = n + 1 } }
+        return n
+    }
+
+    // The places of a symbol get a background; places outside the text are left out; an edit clears them.
+    [Test]
+    undefined PlacesGetABackgroundUntilAnEdit() {
+        var fb = new Framebuffer(640, 360)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(View.Sample(), 0, 0, 640, 360)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        ui.Draw()
+        // `count` on line 3 (from 0): "    int count = 0"
+        var at = e.OffsetOf(3, 8)
+        var x = e.textLeft() + 8 * e.cellW
+        var y = e.RowY(3)
+        var before = SymbolHighlightTests.Area(fb, x, y, 5 * e.cellW, e.lineH)
+        e.SetSymbolHighlights([at, e.OffsetOf(7, 21), 100000], [5, 5, 5])
+        Testing.Assert.AreEqual(2, e.SymbolHighlightCount)
+        ui.Update()
+        var marked = SymbolHighlightTests.Area(fb, x, y, 5 * e.cellW, e.lineH)
+        Testing.Assert.IsTrue(SymbolHighlightTests.Differ(before, marked) > 5 * e.cellW, "the place has a background")
+        ui.SetFocus(e)
+        e.SetCaret(e.Length)
+        View.Type(ui, "x")
+        Testing.Assert.AreEqual(0, e.SymbolHighlightCount, "an edit clears the places")
+        e.SetSymbolHighlights([at], [5])
+        e.ClearSymbolHighlights()
+        Testing.Assert.AreEqual(0, e.SymbolHighlightCount)
+    }
+}
+
 class PopupTests {
     [Test]
     undefined CompletionAndHover() {

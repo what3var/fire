@@ -104,6 +104,8 @@ namespace UI.Code {
         Brush info
         Brush match
         Brush matchCurrent
+        // the places of the symbol at the caret (CodeEditor.SetSymbolHighlights)
+        Brush symbol
         Brush bracket
         Brush foldMarker
         Brush foldedBack
@@ -152,6 +154,7 @@ namespace UI.Code {
             this.warning = new SolidBrush(UI.Code.Palette.C(0xD49A00))
             this.info = new SolidBrush(UI.Code.Palette.C(0x1A85FF))
             this.bracket = new SolidBrush(UI.Code.Palette.C(dark ? 0x3F4A57 : 0xD8E6F5))
+            this.symbol = new SolidBrush(UI.Code.Palette.C(dark ? 0x3A3D41 : 0xE4E8EC))
             this.foldMarker = new SolidBrush(UI.Code.Palette.C(dark ? 0xA0A0A0 : 0x707070))
             this.compositionLine = new SolidBrush(UI.Code.Palette.C(dark ? 0xD4D4D4 : 0x202020))
             this.inactive = new SolidBrush(UI.Code.Palette.C(dark ? 0x6A6A6A : 0xA8A8A8))

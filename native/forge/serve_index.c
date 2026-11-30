@@ -53,7 +53,7 @@ typedef struct SvClass {
 
 typedef struct SvNsRange { const char* name; int start, end; } SvNsRange;
 typedef struct SvPending { const char* target; FcList* context; int bodyStart; } SvPending;
-typedef struct SvFunc { int bodyStartTok, bodyStartOff, bodyEndOff, bodyEndTok; FcList* params; /* SvParam* */ } SvFunc;
+typedef struct SvFunc { int bodyStartTok, bodyStartOff, bodyEndOff, bodyEndTok; FcList* params; /* SvParam* */ int paramTok; /* the ( of the parameters, or the one parameter of `x => {` */ } SvFunc;
 typedef struct SvType { SvTypeKind kind; const char* name; bool viaThis; } SvType;
 typedef struct SvInclude { const char* path; int line; } SvInclude;
 

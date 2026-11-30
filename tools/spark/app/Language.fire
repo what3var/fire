@@ -86,6 +86,28 @@ namespace SparkApp {
             f(places)
         }
 
+        // The places of the name in this document (the highlighting of the symbol at the caret): reply(int[] offsets, int[] lengths).
+        undefined Occurrences(Spark.Services.ReferenceList r) {
+            this.done = true
+            var offsets = new List<int>()
+            var lengths = new List<int>()
+            if (r.Ok) {
+                foreach (x in r.Items) {
+                    if (x.Path != "" && x.Path != this.path) { continue }
+                    offsets.Add(x.Offset)
+                    lengths.Add(x.Length)
+                }
+            }
+            int o[] = new int[offsets.Count]
+            int l[] = new int[offsets.Count]
+            for (var i = 0; i < offsets.Count; i = i + 1) {
+                o[i] = offsets[i]
+                l[i] = lengths[i]
+            }
+            var f = this.reply
+            f(o, l)
+        }
+
         // The plan of a rename: its places with spark's paths (the reply: found, the old name, the new one, the RenameEdits, a problem or "").
         undefined Renamed(Spark.Services.RenamePlan r) {
             this.done = true
@@ -354,6 +376,15 @@ namespace SparkApp {
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
             this.Serve.ProjectReferences(s.path, offset, func (Spark.Services.ReferenceList r) on c => { this.References(r) })
+        }
+
+        // The places of the name at `offset` in this document only (locals, members, classes - what refers to the same declaration): reply(int[]
+        // offsets, int[] lengths) - the code editor highlights them.
+        undefined Occurrences(Spark.IDocument doc, defined int offset, lambda<any, any> reply) {
+            var s = this.Current(doc)
+            if (s == undefined) { return }
+            var c = this.Call(reply, s.path, offset)
+            this.Serve.References(s.path, offset, func (Spark.Services.ReferenceList r) on c => { this.Occurrences(r) })
         }
 
         // What renaming the name at `offset` to `newName` changes in the project (serve's `rename`; nothing is changed yet):

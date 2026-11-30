@@ -153,7 +153,7 @@ static FcList* svAllFunctions(SvIndex* x) {
                 int lambdaEnd = svMatchBrace(x, i + 1);
                 fcSetAdd(&bodies, FC_IVAL(i + 2));
                 f = (SvFunc*)fcAlloc(x->c, sizeof *f);
-                f->bodyStartTok = i + 1; f->bodyStartOff = svTokenOffset(x, i + 1); f->bodyEndOff = svTokenOffset(x, lambdaEnd) + 1; f->params = lp; f->bodyEndTok = lambdaEnd;
+                f->bodyStartTok = i + 1; f->bodyStartOff = svTokenOffset(x, i + 1); f->bodyEndOff = svTokenOffset(x, lambdaEnd) + 1; f->params = lp; f->bodyEndTok = lambdaEnd; f->paramTok = start;
                 fcListAdd(x->c, result, f);
                 continue;
             }
@@ -169,7 +169,7 @@ static FcList* svAllFunctions(SvIndex* x) {
         if (open < 0 || !fcSetAdd(&bodies, FC_IVAL(open + 1))) continue;   /* (keys +1: 0 is no pointer) */
         end = svMatchBrace(x, open);
         f = (SvFunc*)fcAlloc(x->c, sizeof *f);
-        f->bodyStartTok = open; f->bodyStartOff = svTokenOffset(x, open); f->bodyEndOff = svTokenOffset(x, end) + 1; f->params = parms; f->bodyEndTok = end;
+        f->bodyStartTok = open; f->bodyStartOff = svTokenOffset(x, open); f->bodyEndOff = svTokenOffset(x, end) + 1; f->params = parms; f->bodyEndTok = end; f->paramTok = paren;
         fcListAdd(x->c, result, f);
     }
     /* List.Sort is not stable; the bodies are distinct, so the order is the same */

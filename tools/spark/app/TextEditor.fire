@@ -81,11 +81,52 @@ namespace SparkApp {
 
         undefined Edited() {
             if (this.loading) { return }
+            // (the editor dropped the places of the symbol: the next caret move asks anew)
+            this.highlightedWord = ""
+            this.highlightStart = -1
             this.document.MarkChanged()
             if (this.language != undefined) { this.language.Changed(this.document, this.code.Text) }
         }
 
-        undefined Moved() { this.host.Status("") }
+        undefined Moved() {
+            this.host.Status("")
+            this.HighlightSymbol()
+        }
+
+        // The places of the name at the caret get a background (serve's references in this document): asked again only when the caret is on another
+        // name; an answer for a caret that has moved on is dropped.
+        string highlightedWord = ""
+        defined int highlightStart = -1
+        undefined HighlightSymbol() {
+            if (!this.isScript || !(this.language is of FireLanguage)) { return }
+            var c = this.code
+            var text = c.Text
+            var a = c.Caret
+            while (a > 0 && SparkApp.TextEditor.IsWord(text[a - 1])) { a = a - 1 }
+            var name = this.WordAtCaret()
+            if (name == "" || SparkApp.TextEditor.IsDigit(name[0])) {
+                this.highlightedWord = ""
+                this.highlightStart = -1
+                c.ClearSymbolHighlights()
+                return
+            }
+            if (name == this.highlightedWord && a == this.highlightStart) { return }
+            this.highlightedWord = name
+            this.highlightStart = a
+            c.ClearSymbolHighlights()
+            FireLanguage fl = this.language
+            defined int start = a
+            fl.Occurrences(this.document, c.Caret, func (any offsets, any lengths) on this => { this.Highlighted(offsets, lengths, (taking start)) })
+        }
+
+        undefined Highlighted(int offsets[], int lengths[], defined int start) {
+            if (start != this.highlightStart) { return }
+            // (a name with one place only - its declaration - is not worth a mark)
+            if (offsets.length < 2) { return }
+            this.code.SetSymbolHighlights(offsets, lengths)
+        }
+
+        static bool IsDigit(char ch) { return ch >= '0' && ch <= '9' }
 
         undefined Complete(defined int offset) {
             if (this.language == undefined) { return }

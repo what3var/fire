@@ -31,5 +31,47 @@ class F1bTests {
         var got = new List<string>()
         w.services.serve.Hover(path, 16, func (Spark.Services.SymbolInfo h) on got => { Add(h.Header) })
         Testing.Assert.IsTrue(F1.Until(w, func () on got => { return Count > 0 }, 30000))
+        Testing.Assert.AreEqual("(parameter) x : int", got[0])
+    }
+
+    [Test "a parameter is renamed (F2) without the field of the same name; the places of the name at the caret are highlighted"]
+    undefined LocalRenameAndHighlight() {
+        var sln = Fixture.Solution("locals")
+        var w = Fixture.Opened("locals", sln)
+        var main = Fixture.Main(sln)
+        var greeter = IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire")
+        w.OpenPath(greeter)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return services.serve.IsReady }, 30000))
+        w.UIRoot.SetFocus(t.code)
+        SparkShots.Settle(w)
+        // the caret on the parameter `name` (this.name = name): its two places are highlighted
+        t.code.SetCaret(t.code.Text.IndexOf("= name") + 3)
+        Testing.Assert.IsTrue(F1.Until(w, func () on t => { return code.SymbolHighlightCount == 2 }, 30000), "highlights: " + t.code.SymbolHighlightCount)
+        // the field: its declaration and the two `this.name`
+        t.code.SetCaret(t.code.Text.IndexOf("this.name") + 6)
+        Testing.Assert.IsTrue(F1.Until(w, func () on t => { return code.SymbolHighlightCount == 3 }, 30000), "highlights: " + t.code.SymbolHighlightCount)
+        // F2 on the parameter
+        t.code.SetCaret(t.code.Text.IndexOf("= name") + 3)
+        w.RenameSymbol(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.InputDialog, "no dialog")
+        SparkApp.InputDialog ask = w.OpenDialog
+        Testing.Assert.AreEqual("name", ask.field.Text)
+        ask.field.Text = "who"
+        ask.Press("ok")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.ConfirmDialog }, 30000), "no question: " + w.statusText.Text)
+        Testing.Assert.AreEqual(2, w.renamer.edits.Count)
+        Testing.Assert.AreEqual(0, w.renamer.writable.Count)
+        SparkApp.ConfirmDialog sure = w.OpenDialog
+        sure.Press("yes")
+        Testing.Assert.IsTrue(Fixture.Has(t.code.Text, "construct(string who) { this.name = who }"), t.code.Text)
+        Testing.Assert.IsTrue(Fixture.Has(t.code.Text, "string name\n"), t.code.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(main), "new Greeter(\"fire\")"))
+        // F12 on the use goes to the line of the parameter
+        t.code.SetCaret(t.code.Text.IndexOf("= who") + 3)
+        var got = new List<int>()
+        w.fireLanguage.Definition(w.ActiveDocument.doc, t.code.Caret, func (Spark.Location place) on got => { Add(place == undefined ? -1 : place.Line) })
+        Testing.Assert.IsTrue(F1.Until(w, func () on got => { return Count > 0 }, 30000))
+        Testing.Assert.AreEqual(3, got[0])
     }
 }
