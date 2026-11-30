@@ -23,6 +23,7 @@
 
 #if defined(_WIN32)
 #define FIRE_PROC_WIN32 1
+#include <shellapi.h>
 #elif (defined(__unix__) || defined(__APPLE__)) && !defined(__EMSCRIPTEN__) && !defined(FIRE_PLATFORM_FREERTOS_H) && !defined(ESP_PLATFORM)
 #define FIRE_PROC_POSIX 1
 #include <errno.h>
@@ -438,6 +439,298 @@ static int64_t fire_proc_start(const char* file, char** args, uint32_t argc, con
 }
 #endif
 
+/* ---- elevated: as another user (root, an administrator) after the question of the system (docs/stdlib/process.md#elevated) ------------------------
+ * The command that runs `file args` elevated is built here word by word, never as a shell line of unescaped text:
+ *   pkexec     [pkexec, file, args...]                      with a working directory: [pkexec, /bin/sh, -c, FIRE_PROC_CD, sh, dir, file, args...]
+ *   sudo       [sudo, -A, --, file, args...]                (only with SUDO_ASKPASS: the password comes from that program, not from a terminal)
+ *   osascript  [osascript, -e, do shell script "..." with administrator privileges without altering line endings] - the only text in between: every
+ *              word quoted for sh ('...', a ' becomes '\''), that line as an AppleScript string ("...", \ and " escaped)
+ *   runas      ShellExecuteExW(verb "runas", file, the arguments quoted by the rules of the C runtime, SEE_MASK_NOCLOSEPROCESS) - no pipes possible
+ * `file` without a / is looked up in PATH first (pkexec, sudo and osascript give the program a PATH of their own). */
+enum { FIRE_PROC_ELEVATION_UNAVAILABLE = 9, FIRE_PROC_ELEVATION_DENIED = 10 };
+#define FIRE_PROC_ELEVATED_EXITCODE 16   /* (osascript: the output with the error, then "\nfire-exit:<code>" - RunElevated takes the exit code back) */
+#define FIRE_PROC_CD "cd \"$1\" || exit 1; shift; exec \"$@\""
+
+typedef struct FireText { char* data; size_t length, cap; int failed; } FireText;
+static void fire_proc_put(FireText* t, const char* s, size_t n) {
+    if (t->failed) return;
+    if (t->length + n + 1 > t->cap) {
+        size_t cap = t->cap ? t->cap : 128;
+        char* grown;
+        while (cap < t->length + n + 1) cap *= 2;
+        grown = (char*)realloc(t->data, cap);
+        if (grown == NULL) { t->failed = 1; return; }
+        t->data = grown;
+        t->cap = cap;
+    }
+    memcpy(t->data + t->length, s, n);
+    t->length += n;
+    t->data[t->length] = 0;
+}
+static void fire_proc_puts(FireText* t, const char* s) { fire_proc_put(t, s, strlen(s)); }
+
+/* one word for sh: in single quotes (nothing is special there); a single quote ends them, comes escaped and opens them again */
+static void fire_proc_shQuote(FireText* t, const char* s) {
+    fire_proc_put(t, "'", 1);
+    for (; *s; s++) {
+        if (*s == '\'') fire_proc_puts(t, "'\\''");
+        else fire_proc_put(t, s, 1);
+    }
+    fire_proc_put(t, "'", 1);
+}
+
+/* an AppleScript string literal: in double quotes, backslash and double quote escaped (the rest - $, `, ;, newlines - is text there) */
+static void fire_proc_appleQuote(FireText* t, const char* s) {
+    fire_proc_put(t, "\"", 1);
+    for (; *s; s++) {
+        if (*s == '\\' || *s == '"') fire_proc_put(t, "\\", 1);
+        fire_proc_put(t, s, 1);
+    }
+    fire_proc_put(t, "\"", 1);
+}
+
+/* one argument by the rules of the C runtime of Windows (CommandLineToArgvW, the parameters of ShellExecuteEx): quotes around it when it is empty or has a
+ * blank, tab or quote; backslashes count only before a quote (doubled there, and one more for a quote). The bytes of UTF-8 after the first are never a
+ * blank, a quote or a backslash, so the rules hold for the text. */
+static void fire_proc_crtQuote(FireText* t, const char* arg) {
+    size_t n = strlen(arg), i, k;
+    if (n > 0 && strpbrk(arg, " \t\n\v\"") == NULL) { fire_proc_put(t, arg, n); return; }
+    fire_proc_put(t, "\"", 1);
+    for (i = 0;; i++) {
+        size_t slashes = 0;
+        while (i < n && arg[i] == '\\') { i++; slashes++; }
+        if (i == n) { for (k = 0; k < slashes * 2; k++) fire_proc_put(t, "\\", 1); break; }
+        if (arg[i] == '"') { for (k = 0; k < slashes * 2 + 1; k++) fire_proc_put(t, "\\", 1); fire_proc_put(t, "\"", 1); }
+        else { for (k = 0; k < slashes; k++) fire_proc_put(t, "\\", 1); fire_proc_put(t, &arg[i], 1); }
+    }
+    fire_proc_put(t, "\"", 1);
+}
+
+static char* fire_proc_dup(const char* s) {
+    size_t n = strlen(s);
+    char* d = (char*)malloc(n + 1);
+    if (d != NULL) memcpy(d, s, n + 1);
+    return d;
+}
+
+/* a working directory that begins with '-' would be an option of cd: "./-..." (malloc) */
+static char* fire_proc_cdDir(const char* cwd) {
+    FireText d = {NULL, 0, 0, 0};
+    if (cwd[0] == '-') fire_proc_puts(&d, "./");
+    fire_proc_puts(&d, cwd);
+    if (d.failed) { free(d.data); return NULL; }
+    return d.data;
+}
+
+/* `which`: the path of `name` in the folders of `path` (NULL: PATH of this program) - a name with a / (on Windows also \ or :) as it is; a regular file
+ * that may be executed; on Windows with the extensions of PATHEXT when the name has none. NULL when there is none (malloc'd otherwise). An empty entry of
+ * PATH (the current folder) is skipped: what runs elevated is never taken from the current folder by accident. */
+#if defined(FIRE_PROC_POSIX)
+#include <sys/stat.h>
+static int fire_proc_isProgram(const char* p) {
+    struct stat s;
+    return stat(p, &s) == 0 && S_ISREG(s.st_mode) && access(p, X_OK) == 0;
+}
+#elif defined(FIRE_PROC_WIN32)
+static int fire_proc_isProgram(const char* p) {
+    wchar_t* w = fire_proc_wide(p);
+    DWORD a = w != NULL ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
+    free(w);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+#endif
+#if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
+/* `base` (a path without an extension) as a program: as it is, or (Windows, no extension) with one of PATHEXT */
+static char* fire_proc_programAt(FireText* t, int tryExtensions) {
+    if (t->failed) return NULL;
+    if (fire_proc_isProgram(t->data)) return t->data;
+#if defined(FIRE_PROC_WIN32)
+    if (tryExtensions) {
+        const char* e = getenv("PATHEXT");
+        size_t base = t->length;
+        if (e == NULL || e[0] == 0) e = ".COM;.EXE;.BAT;.CMD";
+        while (*e) {
+            size_t m = strcspn(e, ";");
+            t->length = base;
+            t->data[base] = 0;
+            if (m > 0) {
+                fire_proc_put(t, e, m);
+                if (t->failed) return NULL;
+                if (fire_proc_isProgram(t->data)) return t->data;
+            }
+            e += m;
+            if (*e == ';') e++;
+        }
+    }
+#else
+    (void)tryExtensions;
+#endif
+    return NULL;
+}
+
+static char* fire_proc_which(const char* name, const char* path) {
+#if defined(FIRE_PROC_WIN32)
+    const char* sep = ";";
+    const char* slash = "\\";
+    const char* dot = strrchr(name, '.');
+    int tryExtensions = dot == NULL || strpbrk(dot, "/\\") != NULL;
+    int hasDir = strpbrk(name, "/\\:") != NULL;
+#else
+    const char* sep = ":";
+    const char* slash = "/";
+    int tryExtensions = 0;
+    int hasDir = strchr(name, '/') != NULL;
+#endif
+    if (name[0] == 0) return NULL;
+    if (hasDir) {
+        FireText t = {NULL, 0, 0, 0};
+        char* found;
+        fire_proc_puts(&t, name);
+        found = fire_proc_programAt(&t, tryExtensions);
+        if (found == NULL) free(t.data);
+        return found;
+    }
+    if (path == NULL) path = getenv("PATH");
+    if (path == NULL) return NULL;
+    while (*path) {
+        size_t n = strcspn(path, sep);
+        if (n > 0) {
+            FireText t = {NULL, 0, 0, 0};
+            char* found;
+            char last = path[n - 1];
+            fire_proc_put(&t, path, n);
+            if (last != '/' && last != slash[0]) fire_proc_puts(&t, slash);
+            fire_proc_puts(&t, name);
+            found = fire_proc_programAt(&t, tryExtensions);
+            if (found != NULL) return found;
+            free(t.data);
+        }
+        path += n;
+        if (*path) path++;
+    }
+    return NULL;
+}
+#endif
+
+/* the words that run `file args` elevated (see above; "sh": only the line for sh, "runas": [file, the parameters]); NULL and the error when that cannot be.
+ * `file` is used as it is (fire_proc_StartElevated has looked it up). */
+static char** fire_proc_elevatedArgv(const char* method, const char* tool, const char* file, char** args, uint32_t argc, const char* cwd, int flags, uint32_t* count) {
+    char** out;
+    uint32_t n = 0, i;
+    int ok = 1;
+    *count = 0;
+    out = (char**)calloc((size_t)argc + 12, sizeof(char*));
+    if (out == NULL) { fire_proc_fail(FIRE_PROC_OTHER, "Out of memory."); return NULL; }
+#define FIRE_PROC_ADD(s) do { if (ok && (out[n] = fire_proc_dup(s)) != NULL) n++; else ok = 0; } while (0)
+#define FIRE_PROC_TAKE(s) do { char* taken_ = (s); if (ok && taken_ != NULL) out[n++] = taken_; else { free(taken_); ok = 0; } } while (0)
+    if (strcmp(method, "pkexec") == 0 || strcmp(method, "sudo") == 0) {
+        if (tool == NULL || tool[0] == 0) { free(out); fire_proc_fail2(FIRE_PROC_ELEVATION_UNAVAILABLE, "There is no ", method, " on this system."); return NULL; }
+        FIRE_PROC_ADD(tool);
+        if (method[0] == 's') { FIRE_PROC_ADD("-A"); FIRE_PROC_ADD("--"); }
+        if (cwd != NULL) {
+            FIRE_PROC_ADD("/bin/sh"); FIRE_PROC_ADD("-c"); FIRE_PROC_ADD(FIRE_PROC_CD); FIRE_PROC_ADD("sh");
+            FIRE_PROC_TAKE(fire_proc_cdDir(cwd));
+        }
+        FIRE_PROC_ADD(file);
+        for (i = 0; i < argc; i++) FIRE_PROC_ADD(args[i]);
+    } else if (strcmp(method, "osascript") == 0 || strcmp(method, "sh") == 0) {
+        FireText line = {NULL, 0, 0, 0}, script = {NULL, 0, 0, 0};
+        if (flags & FIRE_PROC_ELEVATED_EXITCODE) fire_proc_puts(&line, "{ ");
+        if (cwd != NULL) {
+            char* dir = fire_proc_cdDir(cwd);
+            if (dir == NULL) line.failed = 1;
+            else { fire_proc_puts(&line, "cd "); fire_proc_shQuote(&line, dir); fire_proc_puts(&line, " && "); free(dir); }
+        }
+        fire_proc_shQuote(&line, file);
+        for (i = 0; i < argc; i++) { fire_proc_puts(&line, " "); fire_proc_shQuote(&line, args[i]); }
+        if (flags & FIRE_PROC_ELEVATED_EXITCODE) fire_proc_puts(&line, "; } 2>&1; printf '\\nfire-exit:%d' \"$?\"");
+        if (line.failed) { free(line.data); free(out); fire_proc_fail(FIRE_PROC_OTHER, "Out of memory."); return NULL; }
+        if (method[0] == 's') { out[n++] = line.data; *count = n; return out; }
+        if (tool == NULL || tool[0] == 0) { free(line.data); free(out); fire_proc_fail(FIRE_PROC_ELEVATION_UNAVAILABLE, "There is no osascript on this system."); return NULL; }
+        fire_proc_puts(&script, "do shell script ");
+        fire_proc_appleQuote(&script, line.data);
+        fire_proc_puts(&script, " with administrator privileges without altering line endings");
+        free(line.data);
+        if (script.failed) { free(script.data); free(out); fire_proc_fail(FIRE_PROC_OTHER, "Out of memory."); return NULL; }
+        FIRE_PROC_ADD(tool); FIRE_PROC_ADD("-e");
+        FIRE_PROC_TAKE(script.data);
+    } else if (strcmp(method, "runas") == 0) {
+        FireText params = {NULL, 0, 0, 0};
+        fire_proc_puts(&params, "");
+        for (i = 0; i < argc; i++) { if (i > 0) fire_proc_puts(&params, " "); fire_proc_crtQuote(&params, args[i]); }
+        FIRE_PROC_ADD(file);
+        if (params.failed) { free(params.data); ok = 0; } else FIRE_PROC_TAKE(params.data);
+    } else {
+        free(out);
+        fire_proc_fail2(FIRE_PROC_ELEVATION_UNAVAILABLE, "Unknown way to start a process elevated: '", method, "'.");
+        return NULL;
+    }
+#undef FIRE_PROC_ADD
+#undef FIRE_PROC_TAKE
+    if (!ok) { fire_proc_freeStrings(out); fire_proc_fail(FIRE_PROC_OTHER, "Out of memory."); return NULL; }
+    *count = n;
+    return out;
+}
+
+/* whether this program runs as root / as an elevated administrator */
+static int fire_proc_isElevated(void) {
+#if defined(FIRE_PROC_POSIX)
+    return geteuid() == 0;
+#elif defined(FIRE_PROC_WIN32)
+    HANDLE token = NULL;
+    TOKEN_ELEVATION e;
+    DWORD size = 0;
+    int result = 0;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return 0;
+    if (GetTokenInformation(token, TokenElevation, &e, sizeof e, &size)) result = e.TokenIsElevated != 0;
+    CloseHandle(token);
+    return result;
+#else
+    return 0;
+#endif
+}
+
+#if defined(FIRE_PROC_WIN32)
+/* ShellExecuteExW with "runas": the question of UAC, a handle of the process (no pipes: the elevated process gets a console of its own) */
+static int64_t fire_proc_startRunas(const char* file, const char* params, const char* cwd) {
+    SHELLEXECUTEINFOW info;
+    wchar_t* wfile = fire_proc_wide(file);
+    wchar_t* wparams = fire_proc_wide(params);
+    wchar_t* wdir = cwd != NULL ? fire_proc_wide(cwd) : NULL;
+    BOOL started;
+    DWORD e;
+    char why[160];
+    FireProc* p;
+    if (wfile == NULL || wparams == NULL || (cwd != NULL && wdir == NULL)) { free(wfile); free(wparams); free(wdir); return fire_proc_fail(FIRE_PROC_OTHER, "Out of memory."); }
+    ZeroMemory(&info, sizeof info);
+    info.cbSize = sizeof info;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = L"runas";
+    info.lpFile = wfile;
+    info.lpParameters = wparams;
+    info.lpDirectory = wdir;
+    info.nShow = SW_SHOWNORMAL;
+    started = ShellExecuteExW(&info);
+    e = GetLastError();
+    free(wfile); free(wparams); free(wdir);
+    if (!started) {
+        SetLastError(e);
+        fire_proc_errorText(why, sizeof why);
+        if (e == ERROR_CANCELLED) return fire_proc_fail2(FIRE_PROC_ELEVATION_DENIED, "Starting '", file, "' as administrator was declined.");
+        g_ioError.code = e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? FIRE_PROC_FILE_NOT_FOUND : e == ERROR_DIRECTORY ? FIRE_PROC_DIRECTORY_NOT_FOUND
+                       : e == ERROR_ACCESS_DENIED ? FIRE_PROC_PERMISSION : FIRE_PROC_OTHER;
+        snprintf(g_ioError.message, sizeof g_ioError.message, "Could not start '%s' as administrator: %s", file, why);
+        return -1;
+    }
+    if (info.hProcess == NULL) return fire_proc_fail2(FIRE_PROC_OTHER, "'", file, "' was handed to another program (no process to wait for).");
+    p = (FireProc*)calloc(1, sizeof(FireProc));
+    if (p == NULL) { CloseHandle(info.hProcess); return fire_proc_fail(FIRE_PROC_OTHER, "Out of memory."); }
+    p->process = info.hProcess;
+    p->pid = GetProcessId(info.hProcess);
+    return fire_proc_add(p);
+}
+#endif
+
 /* ---- the natives --------------------------------------------------------------------------------------------------------------------------- */
 static Value fire_proc_LastError(void) { return Int(g_ioError.code); }
 static Value fire_proc_LastErrorMessage(OwnList* list) { return newStrFromUtf8((const uint8_t*)g_ioError.message, strlen(g_ioError.message), list); }
@@ -637,6 +930,128 @@ static Value fire_proc_Close(Value handle) {
     fire_proc_destroy(p);
     fire_proc_ok();
     return Bool(true);
+}
+
+/* ---- the natives of elevated processes --------------------------------------------------------------------------------------------------------- */
+static Value fire_proc_IsElevated(void) { return Bool(fire_proc_isElevated() != 0); }
+
+/* Which(name, path or undefined) -> the path of the program, undefined when there is none */
+static Value fire_proc_Which(Value name, Value path, OwnList* list) {
+#if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
+    char* n;
+    char* p = NULL;
+    char* found;
+    Value result;
+    if (name.kind != K_String) return Undef();
+    n = fire_proc_utf8(name);
+    if (path.kind == K_String) p = fire_proc_utf8(path);
+    found = n != NULL && (path.kind != K_String || p != NULL) ? fire_proc_which(n, path.kind == K_String ? p : NULL) : NULL;
+    free(n); free(p);
+    if (found == NULL) return Undef();
+    result = newStrFromUtf8((const uint8_t*)found, strlen(found), list);
+    free(found);
+    return result;
+#else
+    (void)name; (void)path; (void)list;
+    return Undef();
+#endif
+}
+
+/* the arguments of the two natives below as UTF-8; false (and the error) when one is not what it must be */
+typedef struct FireElevArgs { char* method; char* tool; char* file; char* cwd; char** args; uint32_t argc; } FireElevArgs;
+static void fire_proc_elevFree(FireElevArgs* a) { free(a->method); free(a->tool); free(a->file); free(a->cwd); fire_proc_freeStrings(a->args); }
+static int fire_proc_elevArgs(FireElevArgs* a, Value method, Value tool, Value file, Value args, Value cwd) {
+    int ok;
+    memset(a, 0, sizeof *a);
+    if (method.kind != K_String) { fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "The way to start elevated is missing."); return 0; }
+    if (file.kind != K_String || strOf(file)->length == 0) { fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "The program to start is missing."); return 0; }
+    if (cwd.kind != K_Undefined && cwd.kind != K_String) { fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "The working directory must be a string."); return 0; }
+    if (tool.kind != K_Undefined && tool.kind != K_String) { fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "The tool must be a string."); return 0; }
+    a->args = fire_proc_strings(args, &a->argc, &ok);
+    if (!ok) { fire_proc_elevFree(a); fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "The arguments must be strings."); return 0; }
+    a->method = fire_proc_utf8(method);
+    a->file = fire_proc_utf8(file);
+    if (tool.kind == K_String) a->tool = fire_proc_utf8(tool);
+    if (cwd.kind == K_String) a->cwd = fire_proc_utf8(cwd);
+    if (a->method == NULL || a->file == NULL || (tool.kind == K_String && a->tool == NULL) || (cwd.kind == K_String && a->cwd == NULL)) {
+        fire_proc_elevFree(a);
+        fire_proc_fail(FIRE_PROC_OTHER, "Out of memory.");
+        return 0;
+    }
+    return 1;
+}
+
+/* ElevatedCommand(method, tool, file, args, cwd, flags) -> the words that StartElevated runs (string[]), undefined on an error - for tests and to show the
+ * user what will run. `file` is taken as it is (not looked up). */
+static Value fire_proc_ElevatedCommand(Value method, Value tool, Value file, Value args, Value cwd, Value flags, OwnList* list) {
+    FireElevArgs a;
+    char** words;
+    uint32_t count = 0, i;
+    Arr* out;
+    if (!fire_proc_elevArgs(&a, method, tool, file, args, cwd)) return Undef();
+    words = fire_proc_elevatedArgv(a.method, a.tool, a.file, a.args, a.argc, a.cwd, flags.kind == K_Int ? (int)flags.i : 0, &count);
+    fire_proc_elevFree(&a);
+    if (words == NULL) return Undef();
+    out = allocArr(count, list);
+    for (i = 0; i < count; i++) {
+        arrItems(out)[i] = newStrFromUtf8((const uint8_t*)words[i], strlen(words[i]), list);
+        retain(arrItems(out)[i]);
+    }
+    fire_proc_freeStrings(words);
+    fire_proc_ok();
+    return ArrV(out);
+}
+
+/* StartElevated(method, tool, file, args, cwd, flags) -> a handle, -1 on an error (ElevationUnavailable, ElevationDenied for UAC; pkexec reports a
+ * declined question by its exit code, 126/127). `method`: "pkexec", "sudo", "osascript" (POSIX, `tool` its path) or "runas" (Windows). */
+static Value fire_proc_StartElevated(Value method, Value tool, Value file, Value args, Value cwd, Value flags) {
+#if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
+    FireElevArgs a;
+    char** words;
+    uint32_t count = 0;
+    int64_t h = -1;
+    int f = flags.kind == K_Int ? (int)flags.i : 0;
+    if (!fire_proc_elevArgs(&a, method, tool, file, args, cwd)) return Int(-1);
+#if defined(FIRE_PROC_POSIX)
+    fire_proc_reapOrphans();
+    if (strcmp(a.method, "pkexec") != 0 && strcmp(a.method, "sudo") != 0 && strcmp(a.method, "osascript") != 0) {
+        h = fire_proc_fail2(FIRE_PROC_ELEVATION_UNAVAILABLE, "'", a.method, "' cannot start a process elevated on this system.");
+    } else {
+        /* the program as a full path: the tools give it a PATH (and a folder) of their own */
+        char* found = fire_proc_which(a.file, NULL);
+        char* full = NULL;
+        struct stat s;
+        if (found == NULL) h = fire_proc_fail2(FIRE_PROC_FILE_NOT_FOUND, "Could not start '", a.file, "': No such file or directory");
+        else if (found[0] != '/' && (full = realpath(found, NULL)) == NULL) h = fire_proc_fail2(FIRE_PROC_FILE_NOT_FOUND, "Could not start '", a.file, "': No such file or directory");
+        else if (a.cwd != NULL && (stat(a.cwd, &s) != 0 || !S_ISDIR(s.st_mode))) h = fire_proc_fail2(FIRE_PROC_DIRECTORY_NOT_FOUND, "The working directory cannot be used: '", a.cwd, "' is not a folder.");
+        else {
+            words = fire_proc_elevatedArgv(a.method, a.tool, full != NULL ? full : found, a.args, a.argc, a.cwd, f, &count);
+            if (words != NULL) {
+                /* (the folder is changed by the elevated side, the environment is the one of the tool: neither is passed on here) */
+                h = fire_proc_start(words[0], words + 1, count - 1, NULL, NULL, 0, f & (FIRE_PROC_REDIRECT_INPUT | FIRE_PROC_REDIRECT_OUTPUT | FIRE_PROC_REDIRECT_ERROR | FIRE_PROC_MERGE_ERROR));
+                fire_proc_freeStrings(words);
+            }
+        }
+        free(found); free(full);
+    }
+#else
+    if (strcmp(a.method, "runas") != 0) {
+        h = fire_proc_fail2(FIRE_PROC_ELEVATION_UNAVAILABLE, "'", a.method, "' cannot start a process elevated on Windows (only runas).");
+    } else {
+        words = fire_proc_elevatedArgv("runas", NULL, a.file, a.args, a.argc, NULL, 0, &count);
+        if (words != NULL) {
+            h = fire_proc_startRunas(words[0], words[1], a.cwd);
+            fire_proc_freeStrings(words);
+        }
+    }
+#endif
+    fire_proc_elevFree(&a);
+    if (h >= 0) fire_proc_ok();
+    return Int(h);
+#else
+    (void)method; (void)tool; (void)file; (void)args; (void)cwd; (void)flags;
+    return Int(fire_proc_fail(FIRE_PROC_NOT_SUPPORTED, "This platform cannot start processes."));
+#endif
 }
 
 #endif

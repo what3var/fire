@@ -14,7 +14,10 @@ class ProcessException : Exception {
 }
 
 /// <summary>The codes of ProcessException.code (the same numbers as in the bridge).</summary>
-enum ProcessCodes { InvalidArgument = 1, InvalidHandle = 2, FileNotFound = 3, Permission = 4, NotSupported = 5, Other = 6, NotExited = 7, DirectoryNotFound = 8 }
+/// ElevationUnavailable: there is no way to start a process elevated here (no pkexec, no sudo with SUDO_ASKPASS, a platform without one); ElevationDenied:
+/// the user declined the question of the system (UAC, the dialog of pkexec or macOS).
+enum ProcessCodes { InvalidArgument = 1, InvalidHandle = 2, FileNotFound = 3, Permission = 4, NotSupported = 5, Other = 6, NotExited = 7, DirectoryNotFound = 8,
+                    ElevationUnavailable = 9, ElevationDenied = 10 }
 
 /// <summary>How a process starts: `Process.Start("git", ["status"], new ProcessOptions() { ... })`. Without redirection the process writes into the console of this
 /// program and reads from it.</summary>
@@ -155,11 +158,7 @@ class Process {
     static Process Start(string file, any args = undefined, ProcessOptions options = undefined) {
         string argv[] = Process.ArgumentsOf(args)
         if (options == undefined) { options = new ProcessOptions() }
-        var flags = 0
-        if (options.RedirectInput) { flags = flags | 1 }
-        if (options.RedirectOutput) { flags = flags | 2 }
-        if (options.RedirectError) { flags = flags | 4 }
-        if (options.MergeError) { flags = flags | 2 | 8 }
+        var flags = Process.FlagsOf(options)
         var vars = options.Environment
         if (vars == undefined) { vars = Environment.Variables }
         var env = new string[vars.Count * 2]
@@ -171,6 +170,21 @@ class Process {
         }
         var h = __ProcStart(file, argv, options.WorkingDirectory, env, flags)
         if (h < 0) { ProcessException.ThrowLast() }
+        return Process.Of(h, options)
+    }
+
+    // the redirections of the options as the flags of the natives
+    private static defined int FlagsOf(ProcessOptions options) {
+        var flags = 0
+        if (options.RedirectInput) { flags = flags | 1 }
+        if (options.RedirectOutput) { flags = flags | 2 }
+        if (options.RedirectError) { flags = flags | 4 }
+        if (options.MergeError) { flags = flags | 2 | 8 }
+        return flags
+    }
+
+    // a Process for a handle of the natives, with the streams the options redirected
+    private static Process Of(defined int h, ProcessOptions options) {
         var p = new Process()
         p.handle = h
         if (options.RedirectInput) { p.input = new ProcessStream(p, 0) }
@@ -188,12 +202,17 @@ class Process {
         options.RedirectError = !options.MergeError
         var p = Process.Start(file, args, options)
         p.StandardInput.Close()
+        return Process.Collect(p, file, options.MergeError, timeout)
+    }
+
+    // reads the output (and the error unless `merged`) of `p` to the end, waits for it and closes it
+    private static ProcessResult Collect(Process p, string file, bool merged, any timeout) {
         var out = new IO.MemoryStream()
         var err = new IO.MemoryStream()
         var chunk = new byte[4096]
         var deadline = Process.DeadlineOf(timeout)
         var outDone = false
-        var errDone = options.MergeError
+        var errDone = merged
         var tries = 0
         while (!outDone || !errDone) {
             var got = false
@@ -241,6 +260,143 @@ class Process {
         var result = new string[texts.Count]
         for (int i = 0; i < texts.Count; i++) { result[i] = texts[i] }
         return result
+    }
+
+    // ---- elevated: as root / an administrator, after the question of the system (docs/stdlib/process.md#elevated) ----
+
+    /// Whether this program runs elevated already: as root (POSIX: the effective user 0) or as an elevated administrator (Windows: the token is elevated).
+    static bool IsElevated { get { return __ProcIsElevated() } }
+
+    /// The path of a program as `which` (POSIX) and `where` (Windows) find it: `name` in the folders of `path` (undefined: PATH of this program; ":" between
+    /// them, on Windows ";" and the extensions of PATHEXT for a name without one). A name with a folder in it is checked as it is. An empty entry of PATH (the
+    /// current folder) is skipped. undefined when there is none.
+    static string Which(string name, string path = undefined) { return __ProcWhich(name, path) }
+
+    /// How RunElevated and StartElevated start a process on this system: "elevated" (this program is elevated already - an ordinary Start), "runas"
+    /// (Windows: the question of UAC), "pkexec" (Linux, BSD: polkit), "sudo" (`sudo -A`, only when SUDO_ASKPASS is set), "osascript" (macOS: the
+    /// authorization dialog) - undefined when there is no way (they throw a ProcessException with ElevationUnavailable then).
+    static string ElevationMethod {
+        get { return Process.ElevationMethodOf(Environment.Platform, Process.IsElevated, Environment.Get("PATH"), Environment.Get("SUDO_ASKPASS")) }
+    }
+
+    /// The choice of ElevationMethod for a given system: the platform, whether the program is elevated, its PATH and SUDO_ASKPASS.
+    static string ElevationMethodOf(string platform, bool elevated, string path, string askpass) {
+        if (!Process.IsSupported) { return undefined }
+        if (elevated) { return "elevated" }
+        if (platform == "windows") { return "runas" }
+        if (platform == "macos") { return "osascript" }
+        if (platform == "wasm" || platform == "esp32" || platform == "freertos" || platform == "dos") { return undefined }
+        if (Process.Which("pkexec", path) != undefined) { return "pkexec" }
+        if (askpass != undefined && askpass != "" && Process.Which("sudo", path) != undefined) { return "sudo" }
+        return undefined
+    }
+
+    /// Starts `file` elevated (see ElevationMethod) and gives its Process - while the system asks the user, the process does not run yet; a declined
+    /// question: UAC throws a ProcessException with ElevationDenied, pkexec ends the process with 126 (or 127 without an agent that can ask).
+    /// `options`: WorkingDirectory and the redirections; with "runas" nothing can be redirected (the process gets a console of its own: StandardOutput and
+    /// the others stay undefined); ProcessOptions.Environment is not passed on (the elevated process gets the environment of pkexec, sudo, macOS or
+    /// Windows). Without a way: a ProcessException with ElevationUnavailable.
+    static Process StartElevated(string file, any args = undefined, ProcessOptions options = undefined) {
+        return Process.StartElevatedWith(Process.ElevationMethod, file, args, options)
+    }
+
+    /// StartElevated with a given way ("pkexec", "sudo", "osascript", "runas", "elevated"; the tool is looked up in PATH).
+    static Process StartElevatedWith(string method, string file, any args = undefined, ProcessOptions options = undefined) {
+        return Process.StartElevatedFlags(method, file, args, options, 0)
+    }
+
+    private static Process StartElevatedFlags(string method, string file, any args, ProcessOptions options, defined int extra) {
+        if (method == undefined) {
+            throw new ProcessException("There is no way to start '" + file + "' elevated on this system (no pkexec; sudo only with SUDO_ASKPASS).", ProcessCodes.ElevationUnavailable)
+        }
+        if (method == "elevated") { return Process.Start(file, args, options) }
+        string argv[] = Process.ArgumentsOf(args)
+        if (options == undefined) { options = new ProcessOptions() }
+        var flags = Process.FlagsOf(options) | extra
+        var tool = Process.ElevationTool(method)
+        if (method == "runas") {
+            flags = 0
+            var plain = new ProcessOptions()
+            plain.WorkingDirectory = options.WorkingDirectory
+            options = plain
+        } else if (tool == undefined) {
+            throw new ProcessException("There is no " + method + " on this system to start '" + file + "' elevated.", ProcessCodes.ElevationUnavailable)
+        }
+        var h = __ProcStartElevated(method, tool, file, argv, options.WorkingDirectory, flags)
+        if (h < 0) { ProcessException.ThrowLast() }
+        return Process.Of(h, options)
+    }
+
+    // the program that asks for the elevation ("runas": none, ShellExecuteEx asks)
+    private static string ElevationTool(string method) {
+        if (method == "runas") { return undefined }
+        var tool = Process.Which(method)
+        if (tool == undefined && method == "osascript") { tool = Process.Which("/usr/bin/osascript") }
+        return tool
+    }
+
+    /// The words that StartElevatedWith(method, ...) runs, with `tool` the path of pkexec, sudo or osascript (`file` is taken as it is, not looked up):
+    /// pkexec [tool, file, args...]; sudo [tool, "-A", "--", file, args...]; with a working directory also [/bin/sh, -c, a fixed script, sh, folder]
+    /// before the file; osascript [tool, "-e", the AppleScript]; "sh" [the line for sh in that AppleScript]; "runas" [file, the parameters of
+    /// ShellExecuteEx]. To show the user what will run, and for the tests of the quoting.
+    static string[] ElevatedCommand(string method, string tool, string file, any args = undefined, string workingDirectory = undefined) {
+        any words = __ProcElevatedCommand(method, tool, file, Process.ArgumentsOf(args), workingDirectory, 0)
+        if (words == undefined) { ProcessException.ThrowLast() }
+        var result = new string[words.length]
+        for (int i = 0; i < words.length; i++) { result[i] = words[i] }
+        return result
+    }
+
+    /// Runs `file` elevated (see StartElevated) to its end: its exit code and what it wrote. pkexec and sudo: Output and Error as with Run (MergeError:
+    /// both in Output); osascript (macOS): the error comes within Output (the exit code is the one of the program); runas (Windows): the output cannot be
+    /// taken - Output and Error are undefined, the program writes into a console of its own. The standard input is the one of this program (pkexec and
+    /// sudo may ask for the password there). A declined question: a ProcessException with ElevationDenied (pkexec: exit code 126 or 127, which a program
+    /// of its own cannot give back then; osascript: error -128); no way: ElevationUnavailable. `timeout` as with Run.
+    static ProcessResult RunElevated(string file, any args = undefined, ProcessOptions options = undefined, any timeout = undefined) {
+        return Process.RunElevatedWith(Process.ElevationMethod, file, args, options, timeout)
+    }
+
+    /// RunElevated with a given way (see StartElevatedWith).
+    static ProcessResult RunElevatedWith(string method, string file, any args = undefined, ProcessOptions options = undefined, any timeout = undefined) {
+        if (method == "elevated") { return Process.Run(file, args, options, timeout) }
+        var o = new ProcessOptions()
+        if (options != undefined) {
+            o.WorkingDirectory = options.WorkingDirectory
+            o.MergeError = options.MergeError
+        }
+        if (method == "runas") {
+            var w = Process.StartElevatedFlags(method, file, args, o, 0)
+            if (!w.WaitForExit(timeout)) {
+                w.Kill()
+                w.Close()
+                throw new ProcessException("'" + file + "' did not end within the time and was ended.", ProcessCodes.Other)
+            }
+            var done = new ProcessResult(w.ExitCode, undefined, undefined)
+            w.Close()
+            return done
+        }
+        var apple = method == "osascript"
+        if (apple) { o.MergeError = true }
+        o.RedirectOutput = true
+        o.RedirectError = !o.MergeError
+        var p = Process.StartElevatedFlags(method, file, args, o, apple ? 16 : 0)
+        var r = Process.Collect(p, file, o.MergeError, timeout)
+        if (apple) {
+            var at = r.Output.LastIndexOf("\nfire-exit:")
+            if (at < 0) {
+                if (r.Output.Contains("(-128)") || (r.Error != undefined && r.Error.Contains("(-128)"))) {
+                    throw new ProcessException("Running '" + file + "' as administrator was declined.", ProcessCodes.ElevationDenied)
+                }
+                return r
+            }
+            return new ProcessResult(r.Output.Substring(at + 11).Trim().ToInt(), r.Output.Substring(0, at), "")
+        }
+        if (method == "pkexec" && (r.ExitCode == 126 || r.ExitCode == 127)) {
+            var why = r.Error
+            if (why == undefined || why.Trim() == "") { why = "the question was dismissed or could not be asked" }
+            throw new ProcessException("Running '" + file + "' as root was declined (pkexec: " + why.Trim() + ").", ProcessCodes.ElevationDenied)
+        }
+        return r
     }
 
     /// The process id of the operating system.
