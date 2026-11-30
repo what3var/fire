@@ -1,0 +1,257 @@
+// The tests of setup: `forge test packages/setup/setup.fireproj`. Nothing is installed: the plans are made for fake systems (an os-release text, a PATH
+// of a temporary folder with empty programs), and Install only runs fake package managers.
+#import "testing"
+#import "io"
+#import "filesystem"
+#import "process"
+
+class StampTests {
+    [Test "The stamp of the running program and of a file"]
+    undefined Current() {
+        var now = Setup.ProgramStamp.Current("2.1.0")
+        Testing.Assert.AreEqual("2.1.0", now.Version)
+        Testing.Assert.IsTrue(now.Modified > 0)
+        Testing.Assert.IsTrue(now.Created > 0)
+        Testing.Assert.IsTrue(now.ModifiedUtc.Year >= 2024)
+        var t = IO.File.GetTimes(Environment.ProgramPath)
+        Testing.Assert.AreEqual(t.Modified.Ticks, now.Modified)
+        Testing.Assert.AreEqual(t.CreatedFrom, now.CreatedFrom)
+        Testing.Assert.IsFalse(now.Changed(Setup.ProgramStamp.Current("2.1.0")))
+    }
+
+    [Test "ToString and Parse give the same stamp back"]
+    undefined Text() {
+        var s = new Setup.ProgramStamp("1.0 beta|2%\nx", 638000000000000001, 637999999999999999)
+        var text = s.ToString()
+        Testing.Assert.AreEqual("1|1.0 beta%7C2%25%0Ax|638000000000000001|637999999999999999", text)
+        Testing.Assert.IsFalse(text.Contains("\n"))
+        var back = Setup.ProgramStamp.Parse(text)
+        Testing.Assert.AreEqual("1.0 beta|2%\nx", back.Version)
+        Testing.Assert.AreEqual(638000000000000001, back.Modified)
+        Testing.Assert.AreEqual(637999999999999999, back.Created)
+        Testing.Assert.IsFalse(s.Changed(back))
+        var none = new Setup.ProgramStamp(undefined, 5, 6)
+        Testing.Assert.AreEqual("1||5|6", none.ToString())
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse("1||5|6").Version)
+        Testing.Assert.IsFalse(none.Changed(Setup.ProgramStamp.Parse(" 1||5|6\n")))
+    }
+
+    [Test "Parse refuses what is not a stamp"]
+    undefined NotAStamp() {
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse(undefined))
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse(""))
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse("2|x|1|2"))
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse("1|x|1"))
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse("1|x|1|2|3"))
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse("1|x|-1|2"))
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse("1|x|0x10|2"))
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse("1|x|5mm|2"))
+        Testing.Assert.IsUndefined(Setup.ProgramStamp.Parse("1|x|12345678901234567890|2"))
+    }
+
+    [Test "Changed: the version, the modification, the creation, the first start"]
+    undefined Changed() {
+        var s = new Setup.ProgramStamp("1.0", 100, 50)
+        Testing.Assert.IsTrue(s.Changed(undefined))
+        Testing.Assert.IsFalse(s.Changed(new Setup.ProgramStamp("1.0", 100, 50)))
+        Testing.Assert.IsTrue(s.Changed(new Setup.ProgramStamp("1.1", 100, 50)))
+        Testing.Assert.IsTrue(s.Changed(new Setup.ProgramStamp(undefined, 100, 50)))
+        Testing.Assert.IsTrue(s.Changed(new Setup.ProgramStamp("1.0", 101, 50)))
+        Testing.Assert.IsTrue(s.Changed(new Setup.ProgramStamp("1.0", 100, 49)))
+    }
+
+    [Test "A file written anew has another stamp"]
+    undefined Update() {
+        var f = IO.Path.Combine(IO.Path.GetTempPath(), "fire-setup-stamp-test.bin")
+        IO.File.WriteAllText(f, "version 1")
+        var first = Setup.ProgramStamp.Of(f, "1")
+        var kept = Setup.ProgramStamp.Parse(first.ToString())
+        Testing.Assert.IsFalse(Setup.ProgramStamp.Of(f, "1").Changed(kept))
+        Sleep(1100)
+        // an update: the old file is removed and the new one written (a new creation time where the system keeps one, a new modification time anyway)
+        IO.File.Delete(f)
+        IO.File.WriteAllText(f, "version 2")
+        var second = Setup.ProgramStamp.Of(f, "1")
+        Testing.Assert.IsTrue(second.Changed(kept))
+        Testing.Assert.IsTrue(second.Modified > first.Modified)
+        IO.File.Delete(f)
+    }
+}
+
+class ToolTests {
+    // a new folder with empty programs (sh scripts; a script's text after the name, "" for `exit 0`): [name, text, ...]
+    static string FakeBin(string programs[]) {
+        var dir = Process.Run("mktemp", ["-d"]).Output.Trim()
+        for (int i = 0; i + 1 < programs.length; i = i + 2) {
+            var path = dir + "/" + programs[i]
+            var text = programs[i + 1]
+            if (text == "") { text = "exit 0\n" }
+            IO.File.WriteAllText(path, "#!/bin/sh\n" + text)
+            Process.Run("chmod", ["+x", path])
+        }
+        return dir
+    }
+    static undefined Remove(string dir) { Process.Run("rm", ["-rf", dir]) }
+
+    [Test "os-release: quotes, escapes, comments, ID before ID_LIKE"]
+    undefined OsRelease() {
+        var text = "# a comment\nNAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\nPRETTY_NAME=\"Ubuntu \\\"Noble\\\" 24.04\"\nVERSION_ID='24.04'\n\nbroken line\n"
+        var fields = Setup.HostInfo.ParseOsRelease(text)
+        Testing.Assert.AreEqual("Ubuntu", fields["NAME"])
+        Testing.Assert.AreEqual("Ubuntu \"Noble\" 24.04", fields["PRETTY_NAME"])
+        Testing.Assert.AreEqual("24.04", fields["VERSION_ID"])
+        Testing.Assert.IsFalse(fields.ContainsKey("broken line"))
+        var host = new Setup.HostInfo("linux", "", "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n")
+        Testing.Assert.AreEqual("linuxmint,ubuntu,debian", ",".Join(host.SystemIds()))
+        Testing.Assert.AreEqual(0, new Setup.HostInfo("linux", "").SystemIds().Count)
+    }
+
+    [Test "%VARIABLES% of the typical places"]
+    undefined Expand() {
+        var host = new Setup.HostInfo("windows", "")
+        host.Variables["ProgramFiles"] = "C:\\Program Files"
+        host.Variables["LOCALAPPDATA"] = "C:\\Users\\me\\AppData\\Local"
+        Testing.Assert.AreEqual("C:\\Program Files\\Git\\cmd\\git.exe", host.Expand("%PROGRAMFILES%\\Git\\cmd\\git.exe"))
+        Testing.Assert.IsUndefined(host.Expand("%ProgramFiles(x86)%\\Git"))
+        Testing.Assert.AreEqual("50% off", host.Expand("50% off"))
+        var places = Setup.Tools.Places("git", host)
+        Testing.Assert.AreEqual("C:\\Program Files\\Git\\cmd\\git.exe,C:\\Users\\me\\AppData\\Local\\Programs\\Git\\cmd\\git.exe", ",".Join(places))
+        var mac = Setup.Tools.Places("git", new Setup.HostInfo("macos", ""))
+        Testing.Assert.AreEqual("/opt/homebrew/bin/git,/usr/local/bin/git,/usr/bin/git", ",".Join(mac))
+        Testing.Assert.AreEqual("/usr/bin/git,/usr/local/bin/git", ",".Join(Setup.Tools.Places("git", new Setup.HostInfo("linux", ""))))
+    }
+
+    [Test "The version in the output of a tool"]
+    undefined Version() {
+        Testing.Assert.AreEqual("2.43.0", Setup.Tools.VersionIn("git version 2.43.0"))
+        Testing.Assert.AreEqual("2.45.1", Setup.Tools.VersionIn("git version 2.45.1.windows.1"))
+        Testing.Assert.AreEqual("13.2.0", Setup.Tools.VersionIn("gcc (Ubuntu 13.2.0-23ubuntu4) 13.2.0"))
+        Testing.Assert.AreEqual("1.2", Setup.Tools.VersionIn("v1.2"))
+        Testing.Assert.IsUndefined(Setup.Tools.VersionIn("x86 tool 7"))
+        Testing.Assert.IsUndefined(Setup.Tools.VersionIn(""))
+    }
+
+    [Test "Find: PATH first, then a typical place, with the version"]
+    undefined Find() {
+        if (Environment.Platform == "windows") { return }
+        var bin = ToolTests.FakeBin(["git", "echo 'git version 2.43.0'\n"])
+        var found = Setup.Tools.Find("git", new Setup.HostInfo("linux", "/no/such:" + bin))
+        Testing.Assert.AreEqual(bin + "/git", found.Path)
+        Testing.Assert.IsTrue(found.InPath)
+        Testing.Assert.AreEqual("2.43.0", found.Version)
+        Testing.Assert.AreEqual("git version 2.43.0", found.VersionText)
+        // a tool of its own, outside PATH in a typical place, its version on the error output and asked with -v
+        var other = ToolTests.FakeBin(["fakecc", "[ \"$1\" = -v ] || exit 3\necho 'fakecc 9.1.2 (test)' >&2\n"])
+        Setup.Tools.Define(new Setup.ToolDefinition("cc-test", "fakecc").VersionBy(["-v"]).At("linux", other + "/fakecc").At("any", "/no/such/fakecc"))
+        var cc = Setup.Tools.Find("cc-test", new Setup.HostInfo("linux", "/no/such"))
+        Testing.Assert.AreEqual(other + "/fakecc", cc.Path)
+        Testing.Assert.IsFalse(cc.InPath)
+        Testing.Assert.AreEqual("9.1.2", cc.Version)
+        // not there; there but it does not answer its version
+        Testing.Assert.IsUndefined(Setup.Tools.Find("cc-test", new Setup.HostInfo("macos", "/no/such")))
+        var broken = ToolTests.FakeBin(["git", "exit 1\n"])
+        Testing.Assert.IsUndefined(Setup.Tools.Find("git", new Setup.HostInfo("freebsd", broken)))
+        ToolTests.Remove(bin)
+        ToolTests.Remove(other)
+        ToolTests.Remove(broken)
+    }
+
+    [Test "InstallPlan for Debian, Ubuntu, Fedora, Arch, openSUSE, Alpine by os-release and PATH"]
+    undefined Linux() {
+        if (Environment.Platform == "windows") { return }
+        var bin = ToolTests.FakeBin(["apt-get", "", "dnf", "", "pacman", "", "zypper", "", "apk", ""])
+        var plan = Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", bin, "ID=ubuntu\nID_LIKE=debian\n"))
+        Testing.Assert.AreEqual("apt", plan.Manager)
+        Testing.Assert.AreEqual(bin + "/apt-get", plan.File)
+        Testing.Assert.AreEqual("install -y git", " ".Join(plan.Arguments))
+        Testing.Assert.IsTrue(plan.NeedsElevation)
+        Testing.Assert.IsTrue(plan.CanRun)
+        Testing.Assert.AreEqual(bin + "/apt-get install -y git", plan.CommandLine)
+        Testing.Assert.AreEqual("dnf", Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", bin, "ID=fedora\n")).Manager)
+        Testing.Assert.AreEqual("dnf", Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", bin, "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n")).Manager)
+        var arch = Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", bin, "ID=arch\n"))
+        Testing.Assert.AreEqual("pacman", arch.Manager)
+        Testing.Assert.AreEqual("-S --needed --noconfirm git", " ".Join(arch.Arguments))
+        Testing.Assert.AreEqual("zypper", Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", bin, "ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n")).Manager)
+        Testing.Assert.AreEqual("apk", Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", bin, "ID=alpine\n")).Manager)
+        // without os-release: the first package manager in PATH
+        var only = ToolTests.FakeBin(["pacman", ""])
+        Testing.Assert.AreEqual("pacman", Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", only)).Manager)
+        // os-release says Debian, but apt-get is not in PATH: the plan of os-release, which cannot run
+        var none = Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", "/no/such", "ID=debian\n"))
+        Testing.Assert.AreEqual("apt", none.Manager)
+        Testing.Assert.AreEqual("apt-get", none.File)
+        Testing.Assert.IsFalse(none.CanRun)
+        Testing.Assert.IsTrue(none.Note.Contains("apt-get"))
+        // nothing at all
+        var nothing = Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", "/no/such"))
+        Testing.Assert.AreEqual("", nothing.Manager)
+        Testing.Assert.IsFalse(nothing.CanRun)
+        Testing.Assert.IsFalse(Setup.Tools.InstallPlan("no-such-tool", new Setup.HostInfo("linux", bin, "ID=debian\n")).CanRun)
+        ToolTests.Remove(bin)
+        ToolTests.Remove(only)
+    }
+
+    [Test "InstallPlan for Windows (winget, else the installer) and macOS (brew, else xcode-select)"]
+    undefined WindowsAndMac() {
+        if (Environment.Platform == "windows") { return }
+        var bin = ToolTests.FakeBin(["winget", "", "brew", "", "xcode-select", ""])
+        var win = Setup.Tools.InstallPlan("git", new Setup.HostInfo("windows", bin))
+        Testing.Assert.AreEqual("winget", win.Manager)
+        Testing.Assert.AreEqual("install --id Git.Git --exact --source winget --accept-package-agreements --accept-source-agreements --silent", " ".Join(win.Arguments))
+        Testing.Assert.IsFalse(win.NeedsElevation)
+        var download = Setup.Tools.InstallPlan("git", new Setup.HostInfo("windows", "/no/such"))
+        Testing.Assert.AreEqual("download", download.Manager)
+        Testing.Assert.AreEqual("https://git-scm.com/download/win", download.DownloadUrl)
+        Testing.Assert.IsFalse(download.CanRun)
+        var brew = Setup.Tools.InstallPlan("git", new Setup.HostInfo("macos", bin))
+        Testing.Assert.AreEqual("brew", brew.Manager)
+        Testing.Assert.AreEqual("install git", " ".Join(brew.Arguments))
+        Testing.Assert.IsFalse(brew.NeedsElevation)
+        var xcodeOnly = ToolTests.FakeBin(["xcode-select", ""])
+        var xcode = Setup.Tools.InstallPlan("git", new Setup.HostInfo("macos", xcodeOnly))
+        Testing.Assert.AreEqual("xcode", xcode.Manager)
+        Testing.Assert.AreEqual("--install", " ".Join(xcode.Arguments))
+        ToolTests.Remove(bin)
+        ToolTests.Remove(xcodeOnly)
+    }
+
+    [Test "The tables are data: a tool and a package manager of their own"]
+    undefined Define() {
+        if (Environment.Platform == "windows") { return }
+        var bin = ToolTests.FakeBin(["fakepm", "", "apt-get", ""])
+        Setup.Tools.DefineManager(new Setup.PackageManager("fakepm", "linux", "fakepm", false).Installs(["get", "{package}", "--yes"]).For(["fakeos"]))
+        Setup.Tools.Define(new Setup.ToolDefinition("cc", "gcc").Package("apt", "build-essential").Package("fakepm", "c-compiler"))
+        var plan = Setup.Tools.InstallPlan("cc", new Setup.HostInfo("linux", bin, "ID=fakeos\nID_LIKE=debian\n"))
+        Testing.Assert.AreEqual("fakepm", plan.Manager)
+        Testing.Assert.AreEqual("get c-compiler --yes", " ".Join(plan.Arguments))
+        Testing.Assert.IsFalse(plan.NeedsElevation)
+        Testing.Assert.AreEqual("apt", Setup.Tools.InstallPlan("cc", new Setup.HostInfo("linux", bin, "ID=debian\n")).Manager)
+        Testing.Assert.AreEqual("build-essential", Setup.Tools.InstallPlan("cc", new Setup.HostInfo("linux", bin, "ID=debian\n")).Package)
+        // Define replaces a tool of the same name
+        Setup.Tools.Define(new Setup.ToolDefinition("cc", "clang").Package("apt", "clang"))
+        Testing.Assert.AreEqual("clang", Setup.Tools.Definition("cc").Program)
+        Testing.Assert.AreEqual("clang", Setup.Tools.InstallPlan("cc", new Setup.HostInfo("linux", bin, "ID=debian\n")).Package)
+        ToolTests.Remove(bin)
+    }
+
+    [Test "Install runs the plan (a fake package manager), elevated when it needs root"]
+    undefined Install() {
+        if (Environment.Platform == "windows") { return }
+        var bin = ToolTests.FakeBin(["apt-get", "printf '%s|' \"$@\"; exit 7\n", "pkexec", "exec \"$@\"\n"])
+        var plan = Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", bin, "ID=debian\n"))
+        var old = Environment.Get("PATH")
+        Environment.Set("PATH", bin + ":" + old)
+        var r = Setup.Tools.Install(plan)
+        Environment.Set("PATH", old)
+        Testing.Assert.AreEqual(7, r.ExitCode)
+        Testing.Assert.AreEqual("install|-y|git|", r.Output)
+        try {
+            Setup.Tools.Install(Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", "/no/such")))
+            Testing.Assert.Fail("no exception")
+        } catch (Setup.SetupException e) {
+            Testing.Assert.IsTrue(e.message != "")
+        }
+        ToolTests.Remove(bin)
+    }
+}

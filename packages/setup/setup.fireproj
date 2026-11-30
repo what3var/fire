@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "fire-setup",
+  "type": "library",
+  "import": "setup",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'setup' of fire: what a first-start assistant needs - the stamp of the program file (version, modification and creation time: did an update replace it?, Setup.ProgramStamp), finding tools in PATH and their typical places with their version (Setup.Tools.Find), and a plan to install one per system from data tables of tools and package managers (winget, apt, dnf, pacman, zypper, apk, pkg, brew, xcode-select), run with Process.RunElevated where it needs root (Setup.Tools.InstallPlan, Install)."
+  }
+}
