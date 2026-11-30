@@ -326,7 +326,8 @@ forge build cli.fire --engine native --toolchain gcc --linkage static -o $OUT/st
 count ": built in " =0
 ```
 
-`tests/linkage`: the CLI program with source, static (the cache, the interfaces) and shared, the classes of program and libraries meeting, stripping with
+`tests/spark`: spark's frame headless in the VM, driven by `spark --play <script>` (tools/spark/app/Play.fire) - a solution, an error typed, the
+completion, F12, F5 with an input line. `tests/linkage`: the CLI program with source, static (the cache, the interfaces) and shared, the classes of program and libraries meeting, stripping with
 static, values across modules (arrays of classes, JSON into a class of the program, `FIRE_MODULES=1`), channel ends in libraries, modules without the GIL
 (threads in natives, 400 sleeping threads under 10 s, 300000 global writes under 5 s; gcc static/shared, TinyCC), a project whose library changes (code,
 interface) and its shared libraries (another interface: exit code 70), the fallback to source, TinyCC (static, shared falls back), `Library.Load`/`Get` with

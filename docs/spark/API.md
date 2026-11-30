@@ -112,10 +112,15 @@ types and settings pages are there at once; the code is loaded when it is needed
 (`MainWindow.fxml`: title bar of the small mode, menus, the four main strips, the DockManager with Solution Explorer, Runtime | Devices, Properties,
 Output | Build Log | Error List | Threads | Scope, the documents, the status bar), `Workbench.fire` (documents, the guard, the placing of toolbars,
 modes, theme, culture, recent files, welcome page), `Commands.fire` (the handlers of the markup), `Documents.fire` (`IDocument`, `IUndoStack`),
-`TextEditor.fire` (the built-in editor of text and code: the first editor written against spark.api), `Host.fire` (`IEditorHost`, the stub of
-`IForge`), `Settings.fire` (`settings.json` and `recent.json` in spark's folder: `FIRE_SPARK_HOME`, else `%APPDATA%\fire\spark` or
-`$XDG_CONFIG_HOME/fire/spark`, `~/.config/fire/spark`), `Icons.fire`, the texts in `i18n/spark.<culture>.json` (en and de complete, fr and es the
-menus and tools). Tests: `tools/spark/app/testing` (`FIRE_SYSTEM_THEME=off FIRE_DISPLAY=headless forge test tools/spark/app/spark.fireproj`).
+`TextEditor.fire` (the built-in editor of text and code: the first editor written against spark.api), `Host.fire` (`IEditorHost`),
+`Services.fire` (the clients of spark.services on one `Dispatcher`, drained by the cycle of the window), `Language.fire` (`FireLanguage`, the
+`ILanguage` of fire on `ServeClient` + `BackgroundCheck`), `Forge.fire` (`IForge` on the clients), `Explorer.fire` (the Solution Explorer from the
+plan), `Runner.fire` (run, build, test), `Dialogs.fire` (spark's own dialogs: settings, first start, names, questions, templates), `Play.fire`
+(`spark --play <script>`, the end-to-end cases of `tests/spark`), `Settings.fire` (`settings.json` in spark's folder through
+`Spark.Services.Settings`: `FIRE_SPARK_HOME`, else `%APPDATA%\fire\spark` or `$XDG_CONFIG_HOME/fire/spark`, `~/.config/fire/spark`; watched on
+the disk; the recent files and solutions, the dock layout), `Icons.fire`, the texts in `i18n/spark.<culture>.json` (en and de complete, fr and es
+the menus and tools). Tests: `tools/spark/app/testing` (`forge test tools/spark/app/spark.fireproj`; the tests set `FIRE_DISPLAY=headless` and
+`FIRE_SYSTEM_THEME=off` themselves when they are missing), and `forge conformance spark/solution` (tests/spark).
 
 Started with a file, spark is in the **small mode** (E4): its own title bar (app, menu ☰ with New, Open, Build, Settings, Full Mode, Exit; Save, Undo,
 Redo | the pill with the selectors and the file name | the document's tools and the window buttons; dragging the empty bar moves the window, a double
@@ -124,7 +129,6 @@ solution, it starts in the **full mode** with the welcome page; *View > Small Mo
 
 ## Not yet
 
-* spark.services (`tools/spark/services`: serve, check, plan, run, build, test, settings, recent files) is not wired in: `IForge` is a stub that
-  answers "unavailable", `ILanguage` for fire has colours only (`Spark.LexerLanguage`). The shape of `IForge` (JSON text in and out) is meant to sit on
-  `ServeClient.Send`, `PlanClient`, `BuildClient`/`Job`.
+* (spark.services is wired in since F1, track 7 of ROADMAP_IDE: `IForge` sits on `ServeClient.Send`, jobs of forge and `generate`; the language
+  fire is `SparkApp.FireLanguage`.) What F-M1 still lacks is listed there.
 * Loading extensions as plugins (F3): the descriptions are read, the factories are registered by spark itself (statically built in).

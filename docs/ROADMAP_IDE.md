@@ -652,11 +652,63 @@ Bibliotheken als Pfade, serve liest nur `[{"path"}]` (der Client wandelt um; bes
   (9: Hauptfenster aus dem Markup mit Bild, Datei im Code-Editor öffnen/tippen/Strg+S, kleiner Modus mit Bild, Kulturwechsel de/en/fr der Menüs und
   Vollständigkeit der Übersetzungen, Menüs mit der Tastatur, Wächter, Einstellungen, Undo-Stapel), VM; `FIRE_SPARK_SHOTS=<ordner>` schreibt die Bilder.
 
-**Offen / nächste Schritte F1:** `spark.services` anbinden (der Merge von clippy war in dieser Spur nicht erlaubt: `IForge` ist ein Stub, fire hat nur
-Farben) - serve, Hintergrundprüfung, Fehlerliste, Ausführen mit Ausgabe und Eingabezeile, Plan und Solution Explorer; Dialoge für Einstellungen; Neu laden
-von der Platte (`IO.FileWatcher`); das Layout speichern; Andocken/Snap des eigenen Fensters nur über `BeginMove` des Desktops. (Erledigt: `Window.Title`
+**Offen / nächste Schritte F1:** (`spark.services` angebunden, Dialoge, Layout: Spur 7 unten) Andocken/Snap des eigenen Fensters nur über
+`BeginMove` des Desktops. (Erledigt: `Window.Title`
 setzbar - der Rahmen heißt `<Datei> - spark`; ein maximiertes randloses Fenster deckt auf allen Systemen den ganzen Monitor samt Taskleiste/Panels/Menüleiste,
 so gewollt - docs/ui/windows.md.)
+
+#### Stand F1, Spur 7: `spark.services` im Rahmen (30.11.2026, Meilenstein F-M1)
+
+**Erledigt** (Bilder: [Solution mit Fehler](images/spark-fire-solution-dark-de.png)): **man kann fire in spark-fire schreiben** - in der VM
+geprüft, nativ übersetzt (`--quick`).
+
+* **Ein `Dispatcher`** je Fenster (`tools/spark/app/Services.fire`), geleert aus `Workbench.Cycle` (dem Tick der Wurzel): `ServeClient`,
+  `BackgroundCheck`, `PlanClient`, `RunClient`, `BuildClient`, `TestClient`, der Runner des nativen Programms und die Jobs von `IForge.Run`/`Plan`;
+  jeder Handler gebunden (`on this`), nichts wartet auf einen Prozess. serve startet erst, wenn eine Sprache es braucht (der kleine Modus startet
+  sonst nichts).
+* **`spark.lang.fire`** (`Language.fire`, `FireLanguage : Spark.ILanguage`): `serve.Open` beim Laden (mit dem Projekt des Plans als Kontext), jede
+  Änderung als eine `serve.Edit` + `check.Changed` (das Neueste gewinnt, eine veraltete Analyse wird auf dem Server abgebrochen), Diagnosen über
+  `host.Publish` in die Fehlerliste (Fehler vor Warnungen, Zahl im Titel, Klick springt) und als Kringel (vom Spaltenanfang bis Wortende; Spalte 0:
+  die Zeile), Vervollständigung, Hover (Kopf + Doc-Kommentar), Signaturhilfe, Definition (F12, auch in andere Dateien - sie öffnen sich; eine Prelude
+  schreibgeschützt aus `preludeSource`), Verweise (Shift+F12, Panel *Verweise*), Gliederung (Panel *Gliederung*, folgt dem aktiven Dokument, Doppelklick
+  springt), Faltung und `#if`-Bereiche nach jeder Analyse; Save As öffnet unter dem neuen Pfad, ein Dokument ohne Datei bekommt einen Pfad im
+  Temp-Ordner. Neustart von serve (`OnReady(n > 1)`): Statusmeldung "Sprachdienste neu gestartet", die Analysen kommen neu.
+* **`IForge`** (`Forge.fire`) auf den Clients: `Serve` (rohe Antwort als JSON), `Generate` (über serve), `Run`/`Plan` als Jobs, `Cancel`.
+* **Solution Explorer** (`Explorer.fire`): Ordner/Projekt/Solution öffnen (Datei > Projekt oder Solution öffnen, Startargument, zuletzt geöffnet),
+  Baum Solution > Projekte > Ordner > Dateien (der Zustand der Knoten bleibt beim Neuladen), neu geladen nach Ereignissen des Dateibeobachters, jedes
+  Projekt als `project` an serve (`ServeParams`), die Prüfung des ganzen Projekts (`checkProject`) für die nicht offenen Dateien in der Fehlerliste;
+  Leiste: neue Datei aus den Vorlagen (`forge templates`/`forge new`), neuer Ordner, Umbenennen (offenes Dokument folgt), Löschen mit Rückfrage,
+  neu lesen; Datei > Neu > Solution/Projekt über `forge new` (mit Solution). Zuletzt geöffnete Dateien **und** Solutions (`RecentList`). Der kleine
+  Modus wechselt beim Öffnen eines Projekts in den vollen.
+* **Ausführen** (`Runner.fire`): Start (F5) / Stopp (Shift+F5) / Neu starten (Strg+Umschalt+F5) aus Titelleiste, Leiste und Menü (im kleinen Modus
+  nehmen die Tasten den Weg über `onKeyPreview`), Konfiguration und Engine aus der Pille bzw. dem Menü (`-m DEBUG|RELEASE|PERFORMANCE`; Native: `forge
+  build --engine native`, dann das Programm), vorher werden geänderte Dateien gespeichert; Ausgabe- und Fehlerzeilen im Panel *Ausgabe*, darunter die
+  **Eingabezeile** (Enter/Senden an stdin), Exit-Code in Ausgabe, Status und Laufzeit-Panel, Stopp nur aktiv während eines Laufs; Build-Fehler in
+  Fehlerliste und Build-Log. **Bauen** (nativ, `BuildClient`) mit Fortschritt in der Statusleiste, Abbrechen; **Testen** (Test > Alle Tests, `TestClient`)
+  mit den Ergebnissen im Panel *Tests*.
+* **Eigene Dialoge** (`Dialogs.fire`, E10: ein Popup der Wurzel, modal für das Fenster, Escape/Enter): **Einstellungen** (Sprache, Design,
+  Schriftgröße und Tabulatorbreite des Editors), Eingabe, Rückfrage, Vorlagen; **Erststart-Assistent** (`FirstStart.ShouldRun`: Sprache, Design, git
+  gefunden oder der Plan von `Setup.Tools.InstallPlan("git")` mit "git installieren" über `Setup.Tools.Install`, erhöht; Fertig/Überspringen =
+  `Done()`; Hilfe > Einrichtung zeigt ihn wieder).
+* **Einstellungen** jetzt auf `Spark.Services.Settings` (`settings.json` in `FIRE_SPARK_HOME`/XDG/APPDATA wie bisher, Punkt-Schlüssel), vom
+  Dateibeobachter neu gelesen, wenn ein anderes Programm die Datei ändert (Design, Kultur, Editor folgen); das **Dock-Layout** (Größen der Ränder, je
+  Panel versteckt/Rand) als `spark.layout` (`SetJson`), beim Start wiederhergestellt, Ansicht > Layout zurücksetzen.
+* **Tests** (`forge test tools/spark/app/spark.fireproj`, VM; die Tests setzen `FIRE_DISPLAY=headless` und `FIRE_SYSTEM_THEME=off` selbst, wenn sie
+  fehlen - forge test kennt keine Umgebung je Projekt): 19 - zu den 9 des Rahmens `testing/services_tests.fire`: Solution öffnen (Baum, Projekt an
+  serve), Fehler tippen -> Fehlerliste + Kringel, Klick springt, Gliederung; Vervollständigung nach `.`, Signaturhilfe, F12 öffnet `greeter.fire`,
+  Shift+F12 Verweise, `kill -9` von serve -> Neustart-Meldung und wieder Vervollständigung; F5 im kleinen Modus (Ausgabe, Exit-Code 0), ein Fehler
+  beim Bauen in der Fehlerliste; Eingabezeile und Stopp; Testlauf und nativer Build mit Fehler; Dateien anlegen/umbenennen/löschen mit Rückfrage,
+  Vorlage; Einstellungsdialog (Kultur, Schrift, Tab, Escape) und Neu lesen von der Platte; Erststart (kommt, nicht nach `Done`, wieder nach einem
+  anderen Stempel); Layout. **Ende-zu-Ende**: `tests/spark/solution` (`forge conformance spark/solution`, Suite wie `tests/linkage`): `spark --play
+  play.txt` (`Play.fire`: Schritte `open`, `type`, `key`, `wait-error`, `wait-output`, `input`, ...) in der VM - Solution, Fehler, Vervollständigung,
+  F12, F5 mit Eingabe. Bilder: `FIRE_SPARK_SHOTS=<ordner>` schreibt auch `spark-fire-solution-dark-de.png` und `spark-fire-run-small-dark-de.png`.
+
+**Was F-M1 noch fehlt:** Neu laden eines offenen Dokuments, das sich auf der Platte ändert (`"disk"`-Ereignis; nur die Einstellungen werden neu
+gelesen); Strg+Klick für die Definition; Umbenennen eines Symbols; die Fehlerliste filtern (Fehler/Warnungen, aktuelles Dokument); Verweise nur aus dem
+Dokument (serve sucht nicht projektweit); Einstellungsseiten der Erweiterungen (`ISettingsPage`) und die deklarierten Einstellungen im Dialog;
+Kontextmenü im Solution Explorer, Ziehen von Dateien, Startprojekt setzen, Referenzen hinzufügen; Programmargumente; CPU/Speicher im Laufzeit-Panel;
+der Testexplorer als Baum (nur eine Liste); die Rückfrage vor dem Überschreiben geänderter Dateien beim Umbenennen; Fortschritt als Balken (nur Text);
+das Layout schwebender Panels; die Übersetzung fr/es der neuen Texte außerhalb der Menüs.
 
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 
