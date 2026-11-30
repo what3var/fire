@@ -1,0 +1,354 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // A row of the Tests panel.
+    class TestRow {
+        string Status = ""
+        string Name = ""
+        string Message = ""
+        construct(string status, string name, string message) {
+            this.Status = status
+            this.Name = name
+            this.Message = message
+        }
+    }
+
+    // Run, build and test (ROADMAP_IDE F1 "Ausführen in der VM"): Start (F5) builds the active script, or the startup project of the open solution, to
+    // bytecode and runs it in the VM (RunClient) - or with the engine Native builds it natively and runs the program; its lines go to the Output panel,
+    // the input line of the panel to its stdin, Stop (Shift+F5) ends it, restart stops and starts again; the end says the exit code. Build is a native
+    // build (BuildClient) with its progress in the status bar, its log in the Build Log and its errors in the Error List; Test is `forge test` (TestClient)
+    // with its results in the Tests panel.
+    class Runner : Spark.Services.IPumped {
+        Workbench bench
+        // 0 Debug, 1 Release, 2 Performance; 0 VM, 1 native
+        defined int mode = 0
+        defined int engine = 0
+        // a native program that runs (engine native), and the file the build writes
+        Spark.Services.Job program
+        string nativeFile = ""
+        // a build that runs for Start (native), a restart that waits for the end
+        bool startAfterBuild = false
+        bool restartPending = false
+        // what the panel of the runtime shows: idle, building, running, ended, failed
+        string state = "idle"
+        defined int exitCode = 0
+        defined int programs = 0
+        List<TestRow> testRows
+        defined int buildLines = 0
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.testRows = new List<TestRow>(Owns.Values)
+        }
+
+        destruct() {
+            if (this.program != undefined) { try { this.program.Kill() } catch (Exception e) { } }
+        }
+
+        string ModeName { get { return this.mode == 1 ? "RELEASE" : (this.mode == 2 ? "PERFORMANCE" : "DEBUG") } }
+
+        bool IsBusy { get { return this.bench.services.run.IsBusy || this.program != undefined || this.bench.services.build.IsRunning } }
+
+        // What Start and Build work on: the open solution or project, else the active document (saved first; one without a file is written to the
+        // temporary folder). undefined: nothing to run.
+        string Target() {
+            if (this.bench.explorer.IsOpen) { return this.bench.explorer.workspace }
+            var d = this.bench.active
+            if (d == undefined) { return undefined }
+            d.editor.Save(d.doc)
+            if (d.doc.Path != "") {
+                if (d.doc.IsDirty) { this.bench.SaveDocument(d, false) }
+                return d.doc.Path
+            }
+            var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled")
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            var path = IO.Path.Combine(dir, d.doc.Title)
+            IO.File.WriteAllText(path, d.doc.Text())
+            return path
+        }
+
+        // The documents with changes are saved before a run or a build.
+        undefined SaveAll() {
+            foreach (d in this.bench.open) {
+                if (d.doc.IsDirty && d.doc.Path != "") { this.bench.SaveDocument(d, false) }
+            }
+        }
+
+        undefined Start() {
+            if (this.IsBusy) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            this.SaveAll()
+            var target = this.Target()
+            if (target == undefined) {
+                this.bench.Status(I18n.Text("spark", "run.nothing"))
+                return
+            }
+            this.bench.ClearOutput()
+            this.bench.ClearDiagnostics("build")
+            this.bench.panelOutput.Activate()
+            this.bench.Output(I18n.Format("spark", "run.starting", "file", IO.Path.GetFileName(target), "mode", this.ModeName, "engine", this.engine == 1 ? "native" : "VM"))
+            this.programs = this.programs + 1
+            if (this.engine == 1) {
+                this.nativeFile = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-run"), IO.Path.GetFileNameWithoutExtension(target) + "-native-" + Spark.Services.Clock.Ticks())
+                this.startAfterBuild = true
+                this.BuildNative(target, this.nativeFile)
+                return
+            }
+            var run = this.bench.services.run
+            run.BuildArguments.Clear()
+            run.BuildArguments.Add("-m")
+            run.BuildArguments.Add(this.ModeName)
+            run.Start(target)
+        }
+
+        undefined Stop() {
+            this.restartPending = false
+            this.startAfterBuild = false
+            this.bench.services.run.Stop()
+            if (this.bench.services.build.IsRunning) { this.bench.services.build.Cancel() }
+            if (this.program != undefined) { this.program.Kill() }
+        }
+
+        undefined Restart() {
+            if (!this.IsBusy) {
+                this.Start()
+                return
+            }
+            this.Stop()
+            this.restartPending = true
+        }
+
+        // The input line of the Output panel: a line for the program's stdin.
+        undefined Input(string line) {
+            var sent = false
+            if (this.program != undefined) { sent = this.program.WriteLine(line) }
+            else { sent = this.bench.services.run.WriteLine(line) }
+            if (sent) { this.bench.Output("> " + line) }
+            else { this.bench.Status(I18n.Text("spark", "run.noInput")) }
+        }
+
+        // ---- build ----
+
+        undefined Build() {
+            if (this.IsBusy) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            this.SaveAll()
+            var target = this.Target()
+            if (target == undefined) {
+                this.bench.Status(I18n.Text("spark", "run.nothing"))
+                return
+            }
+            this.startAfterBuild = false
+            this.BuildNative(target, undefined)
+        }
+
+        undefined BuildNative(string target, string output) {
+            this.bench.ClearDiagnostics("build")
+            this.ClearLog()
+            var args = new List<string>([target, "--engine", "native", "-m", this.ModeName])
+            if (output != undefined) {
+                var dir = IO.Path.GetDirectoryName(output)
+                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                args.Add("-o")
+                args.Add(output)
+            }
+            this.Log(I18n.Format("spark", "build.starting", "file", IO.Path.GetFileName(target)))
+            this.bench.Status(I18n.Format("spark", "build.starting", "file", IO.Path.GetFileName(target)))
+            this.StateChanged("building")
+            if (!this.bench.services.build.Start("build", args)) { this.Log(I18n.Text("spark", "build.noForge")) }
+        }
+
+        undefined CancelBuild() {
+            if (this.bench.services.build.IsRunning) { this.bench.services.build.Cancel() }
+        }
+
+        undefined ClearLog() {
+            var log = this.bench.buildLog
+            log.ReadOnly = false
+            log.SetText("")
+            log.ReadOnly = true
+            this.buildLines = 0
+        }
+
+        undefined Log(string line) {
+            if (line == undefined) { return }
+            var log = this.bench.buildLog
+            log.ReadOnly = false
+            log.SetText(log.Text == "" ? line : log.Text + "\n" + line)
+            log.ReadOnly = true
+            this.buildLines = this.buildLines + 1
+        }
+
+        // An event of the report of forge (a build, the build of a run): progress in the status bar, the log in the Build Log.
+        undefined BuildEvent(Spark.Services.ForgeEvent e) {
+            if (e.Type == "progress") {
+                var what = e.Phase == undefined ? "" : e.Phase
+                if (e.Total > 0) { this.bench.Status(I18n.Format("spark", "build.progress", "phase", what, "done", e.Done, "total", e.Total)) }
+                else { this.bench.Status(I18n.Format("spark", "build.phase", "phase", what)) }
+            } else if (e.Type == "log" || e.Type == "text") {
+                this.Log(e.Text)
+            } else if (e.Type == "end" && e.Summary != undefined) {
+                this.Log(e.Summary)
+            }
+        }
+
+        // A diagnostic of a build: the Error List (and the squiggles of an open file).
+        undefined BuildDiagnostic(Spark.Services.Diagnostic d) {
+            var file = d.File
+            if (file == undefined || file == "") { file = this.bench.explorer.IsOpen ? this.bench.explorer.workspace : (this.bench.active != undefined ? this.bench.active.doc.Path : "") }
+            var x = SparkApp.FireLanguage.Convert(file, d, "build")
+            this.bench.AddDiagnostic(x)
+            this.Log(d.ToString())
+        }
+
+        undefined BuildEnded(Spark.Services.BuildResult r) {
+            var summary = r.Summary == undefined ? "" : r.Summary
+            if (r.Succeeded) {
+                this.bench.Status(I18n.Format("spark", "build.done", "summary", summary))
+            } else if (r.WasCancelled) {
+                this.bench.Status(I18n.Text("spark", "build.cancelled"))
+            } else {
+                var why = r.Error == undefined ? summary : r.Error
+                this.bench.Status(I18n.Format("spark", "build.failed", "reason", why))
+                this.Log(why)
+                if (r.Diagnostics.Count > 0) { this.bench.panelErrors.Activate() }
+            }
+            var go = this.startAfterBuild
+            this.startAfterBuild = false
+            if (!go) {
+                this.StateChanged(r.Succeeded ? "idle" : "failed")
+                return
+            }
+            if (!r.Succeeded) {
+                this.ProgramEnded(-1)
+                return
+            }
+            var exe = r.Output("program")
+            if (exe == undefined) { exe = this.nativeFile }
+            this.program = new Spark.Services.Job(exe, new List<string>())
+            this.program.KeepOutput = false
+            this.program.Variables["FIRE_STDOUT_LINES"] = "1"
+            this.program.OnOutput = func (string line) on this => { this.ProgramLine(line, false) }
+            this.program.OnError = func (string line) on this => { this.ProgramLine(line, true) }
+            this.program.OnExit = func (int code) on this => { this.NativeEnded(code) }
+            if (!this.program.Start()) {
+                this.bench.Output(I18n.Format("spark", "run.failed", "reason", this.program.StartError))
+                this.program = undefined
+                this.ProgramEnded(-1)
+                return
+            }
+            this.StateChanged("running")
+        }
+
+        undefined NativeEnded(int code) {
+            // (the job is dropped after its Pump, in this one's Pump)
+            this.programEnd = code
+        }
+
+        defined int programEnd = -999
+
+        bool Pump() {
+            if (this.program == undefined) { return false }
+            var busy = this.program.Pump()
+            if (this.program.Finished) {
+                defined int code = this.programEnd == -999 ? -1 : this.programEnd
+                this.programEnd = -999
+                this.program = undefined
+                this.ProgramEnded(code)
+                busy = true
+            }
+            return busy
+        }
+
+        // ---- the program ----
+
+        undefined ProgramLine(string line, bool error) {
+            this.bench.Output(line)
+            if (error && line.Contains("Unhandled exception of type ")) { this.bench.Status(line.Trim()) }
+        }
+
+        undefined ProgramEnded(int code) {
+            this.exitCode = code
+            var run = this.bench.services.run
+            if (code == -1 && this.engine == 0 && run.Failure != "" && run.Failure != "stopped") {
+                this.bench.Output(I18n.Format("spark", "run.failed", "reason", run.Failure))
+                if (run.Diagnostics.Count > 0) { this.bench.panelErrors.Activate() }
+                this.bench.Status(I18n.Format("spark", "run.failed", "reason", run.Failure))
+                this.StateChanged("failed")
+            } else if (run.Stopped || code == 137 || (code == -1 && run.Failure == "stopped")) {
+                this.bench.Output(I18n.Text("spark", "run.stopped"))
+                this.bench.Status(I18n.Text("spark", "run.stopped"))
+                this.StateChanged("ended")
+            } else {
+                this.bench.Output(I18n.Format("spark", "run.ended", "code", code))
+                this.bench.Status(I18n.Format("spark", "run.ended", "code", code))
+                this.StateChanged("ended")
+            }
+            if (this.restartPending) {
+                this.restartPending = false
+                this.bench.Post(func () on this => { this.Start() })
+            }
+        }
+
+        undefined StateChanged(string s) {
+            if (s == "idle" && this.state != "idle") { s = this.state == "building" ? "idle" : this.state }
+            this.state = s
+            var label = this.bench.runtimeState
+            if (s == "building") { label.Text = I18n.Text("spark", "panel.runtime.building") }
+            else if (s == "running") { label.Text = I18n.Text("spark", "panel.runtime.running") }
+            else if (s == "ended") { label.Text = I18n.Format("spark", "panel.runtime.ended", "code", this.exitCode) }
+            else if (s == "failed") { label.Text = I18n.Text("spark", "panel.runtime.failed") }
+            else { label.Text = I18n.Text("spark", "panel.runtime.idle") }
+            this.bench.RunStateChanged()
+        }
+
+        bool IsRunning { get { return this.state == "running" || this.state == "building" } }
+
+        // ---- tests ----
+
+        undefined RunTests() {
+            var tests = this.bench.services.tests
+            if (tests.IsRunning) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            this.SaveAll()
+            var target = this.Target()
+            if (target == undefined) {
+                this.bench.Status(I18n.Text("spark", "run.nothing"))
+                return
+            }
+            this.testRows.Clear()
+            this.bench.tests.Refresh()
+            this.bench.panelTests.Show()
+            this.bench.panelTests.Activate()
+            tests.Engine = this.engine == 1 ? "native" : undefined
+            this.bench.Status(I18n.Format("spark", "test.running", "file", IO.Path.GetFileName(target)))
+            tests.Start(target)
+        }
+
+        undefined StopTests() { this.bench.services.tests.Cancel() }
+
+        undefined TestStarted(Spark.Services.TestCase c) { }
+
+        undefined TestResult(Spark.Services.TestCase c) {
+            var name = c.Name != "" ? c.Name : c.Class + "." + c.Method
+            this.testRows.Add(new TestRow(c.Status, name, c.Message))
+            this.bench.tests.Refresh()
+        }
+
+        undefined TestsEnded(Spark.Services.TestRun r) {
+            foreach (p in r.Problems) { this.testRows.Add(new TestRow("problem", p, "")) }
+            foreach (e in r.Errors) { this.testRows.Add(new TestRow("error", e, "")) }
+            this.bench.tests.Refresh()
+            this.bench.Status(I18n.Format("spark", "test.ended", "passed", r.Passed, "failed", r.Failed + r.ErrorCount))
+        }
+    }
+}

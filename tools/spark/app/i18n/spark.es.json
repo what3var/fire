@@ -1,5 +1,8 @@
 {
-  "app": { "title": "spark", "untitled": "Sin título {n}" },
+  "app": {
+    "title": "spark",
+    "untitled": "Sin título {n}"
+  },
   "menu": {
     "file": "_Archivo",
     "file.new": "_Nuevo",
@@ -160,7 +163,10 @@
     "help.firstSteps": "_Primeros pasos",
     "help.language": "El _lenguaje fire",
     "help.samples": "_Ejemplos...",
-    "help.about": "_Acerca de spark..."
+    "help.about": "_Acerca de spark...",
+    "edit.findReferences": "Buscar _referencias",
+    "view.references": "_Referencias",
+    "view.outline": "_Esquema"
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -200,5 +206,28 @@
     "engine": "Motor: la máquina virtual o una compilación nativa",
     "more": "Más herramientas"
   },
-  "selector": { "vm": "VM", "native": "Nativo" }
+  "selector": {
+    "vm": "VM",
+    "native": "Nativo"
+  },
+  "settings": {
+    "title": "Configuración",
+    "culture": "Idioma",
+    "system": "Sistema",
+    "theme": "Tema",
+    "dark": "Oscuro",
+    "light": "Claro",
+    "fontSize": "Tamaño de letra del editor",
+    "tabSize": "Ancho de tabulación"
+  },
+  "dialog": {
+    "ok": "Aceptar",
+    "yes": "_Sí",
+    "no": "_No"
+  },
+  "panel": {
+    "outline": "Esquema",
+    "references": "Referencias",
+    "tests": "Pruebas"
+  }
 }

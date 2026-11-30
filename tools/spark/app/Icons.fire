@@ -25,6 +25,8 @@ namespace SparkApp {
         static UI.Geometry Settings() { return UI.Geometry.Parse("M 1 4 L 15 4 M 1 12 L 15 12 M 4 2 L 7 2 L 7 6 L 4 6 Z M 9 10 L 12 10 L 12 14 L 9 14 Z") }
         static UI.Geometry Wrap() { return UI.Geometry.Parse("M 1 3 L 15 3 M 1 8 L 13 8 L 15 10 L 13 12 L 9 12 M 11 10 L 9 12 L 11 14 M 1 13 L 6 13") }
         static UI.Geometry Comment() { return UI.Geometry.Parse("M 6 2 L 2 14 M 11 2 L 7 14") }
+        static UI.Geometry Rename() { return UI.Geometry.Parse("M 1 15 L 4 15 L 14 5 L 11 2 L 1 12 Z M 9 4 L 12 7") }
+        static UI.Geometry Delete() { return UI.Geometry.Parse("M 2 4 L 14 4 M 6 4 L 6 1 L 10 1 L 10 4 M 4 4 L 5 15 L 11 15 L 12 4") }
         static UI.Geometry Fold() { return UI.Geometry.Parse("M 2 2 L 14 2 L 14 14 L 2 14 L 2 2 M 5 8 L 11 8") }
 
         // A symbol by its name (the names above, and those of UI.Icons), or path data; undefined for "".

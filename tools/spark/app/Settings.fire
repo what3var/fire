@@ -1,32 +1,40 @@
 #import "spark.api"
+#import "spark.services"
 #import "json"
 #import "filesystem"
 
 namespace SparkApp {
-    // spark's settings: one JSON file in spark's folder (`settings.json`; the recent files in `recent.json`). The folder is FIRE_SPARK_HOME, else
-    // $XDG_CONFIG_HOME/fire/spark, else ~/.config/fire/spark (Windows: %APPDATA%\fire\spark). Values are kept per extension ("spark" for spark's own):
-    // { "spark": { "theme": "system", "culture": "", ... }, "pixel": { "pixel.grid": true } }. (The settings store of tools/spark/services takes
-    // this over when it is there; the file stays the same.)
+    // spark's settings: `settings.json` in spark's folder, kept by Spark.Services.Settings (dotted keys, the order and unknown members stay, a broken file is
+    // put aside). The folder is FIRE_SPARK_HOME, else $XDG_CONFIG_HOME/fire/spark, else ~/.config/fire/spark (Windows: %APPDATA%\fire\spark). Values are kept
+    // per extension ("spark" for spark's own): { "spark": { "theme": "system", "culture": "", ... }, "pixel": { "grid": true }, "recent": { "files": [..] } }.
+    // The file is watched (IO.FileWatcher): written by another program or by hand, it is read again and the handlers hear "" (everything may have changed).
     class Settings {
         string folder
-        JsonNode root
-        List<string> recent
+        Spark.Services.Settings store
+        Spark.Services.RecentList files
+        Spark.Services.RecentList solutions
         // the watchers: extension, key, id, handler
         List watchKeys
         List watchIds
         List watchers
         defined int nextWatch = 1
+        IO.FileWatcher watcher
+        // how often the file was read again because it changed on the disk
+        defined int reloads = 0
 
         construct(string folder = "") {
             this.folder = folder
             if (this.folder == "") { this.folder = SparkApp.Settings.DefaultFolder() }
-            this.root = JsonNode.MakeObject()
-            this.recent = new List<string>()
+            this.store = Spark.Services.Settings.Open(IO.Path.Combine(this.folder, "settings.json"))
+            this.store.OnChanged = func (string key) on this => { this.StoreChanged(key) }
+            this.files = new Spark.Services.RecentList(this.store, "recent.files", 12)
+            this.solutions = new Spark.Services.RecentList(this.store, "recent.solutions", 8)
             this.watchKeys = new List()
             this.watchIds = new List()
             this.watchers = new List(Owns.Values)
-            this.Load()
         }
+
+        destruct() { this.StopWatching() }
 
         static string DefaultFolder() {
             var own = Environment.Get("FIRE_SPARK_HOME")
@@ -39,77 +47,54 @@ namespace SparkApp {
         }
 
         string SettingsFile() { return IO.Path.Combine(this.folder, "settings.json") }
-        string RecentFile() { return IO.Path.Combine(this.folder, "recent.json") }
 
-        undefined Load() {
-            try {
-                if (IO.File.Exists(this.SettingsFile())) {
-                    var n = JsonNode.Parse(IO.File.ReadAllText(this.SettingsFile()))
-                    if (n != undefined && n.IsObject) { replace this.root = take n }
-                }
-            } catch (Exception e) {
-                print("spark: the settings could not be read (" + e.message + ") - starting with the defaults")
-            }
-            try {
-                if (IO.File.Exists(this.RecentFile())) {
-                    var r = JsonNode.Parse(IO.File.ReadAllText(this.RecentFile()))
-                    if (r != undefined && r.IsArray) {
-                        for (var i = 0; i < r.Count; i = i + 1) {
-                            if (r.At(i).IsString) { this.recent.Add(r.At(i).AsString()) }
-                        }
-                    }
-                }
-            } catch (Exception e2) {
-                print("spark: the recent files could not be read (" + e2.message + ")")
-            }
-        }
+        // The services' store itself (FirstStart, the layout as JSON).
+        Spark.Services.Settings Store { get { return this.store } }
 
         undefined Save() {
-            try {
-                if (!IO.Directory.Exists(this.folder)) { IO.Directory.CreateDirectory(this.folder) }
-                IO.File.WriteAllText(this.SettingsFile(), this.root.ToJson())
-                IO.File.WriteAllText(this.RecentFile(), JsonNode.Strings(this.recent).ToJson())
-            } catch (Exception e) {
-                print("spark: the settings could not be written (" + e.message + ")")
-            }
+            if (!this.store.Save()) { print("spark: the settings could not be written (" + this.store.SaveError + ")") }
         }
 
-        JsonNode Section(string extension, bool make) {
-            var s = this.root.Get(extension)
-            if (s == undefined && make) {
-                this.root.Put(extension, JsonNode.MakeObject())
-                s = this.root.Get(extension)
-            }
-            return s
-        }
+        static string Full(string extension, string key) { return extension + "." + key }
 
         any Get(string extension, string key, any fallback) {
-            var s = this.Section(extension, false)
-            if (s == undefined) { return fallback }
-            var v = s.Get(key)
-            if (v == undefined || v.IsNull) { return fallback }
-            if (v.IsBool) { return v.AsBool() }
-            if (v.IsNumber) {
-                if (v.IsWholeNumber()) { return v.AsInt() }
-                return v.AsFloat()
+            var full = SparkApp.Settings.Full(extension, key)
+            if (!this.store.Has(full)) { return fallback }
+            if (fallback is of bool) { return this.store.GetBool(full, fallback) }
+            if (fallback is of float) { return this.store.GetFloat(full, fallback) }
+            if (fallback is of int) {
+                var f = this.store.GetFloat(full, fallback)
+                defined int whole = this.store.GetInt(full, fallback)
+                if (f != whole) { return f }
+                return whole
             }
-            if (v.IsString) { return v.AsString() }
-            return v.ToJson()
+            var s = this.store.GetString(full)
+            if (s != undefined) { return s }
+            if (fallback is of string) { return fallback }
+            var json = this.store.GetJson(full)
+            if (json == "true") { return true }
+            if (json == "false") { return false }
+            return json
         }
 
-        undefined Set(string extension, string key, any value) {
-            var s = this.Section(extension, true)
-            JsonNode n = undefined
-            if (value == undefined) { n = JsonNode.MakeNull() }
-            else if (value is of bool) { n = JsonNode.MakeBool(value) }
-            else if (value is of int) { n = JsonNode.MakeInt(value) }
-            else if (value is of float) { n = JsonNode.MakeNumber("" + value) }
-            else { n = JsonNode.MakeText("" + value) }
-            s.Set(key, take n)
-            this.Save()
+        undefined Set(string extension, string key, any value) { this.store.Set(SparkApp.Settings.Full(extension, key), value) }
+
+        // A value of its own shape (the dock layout): JSON text in and out.
+        string Json(string key) { return this.store.GetJson(key) }
+        undefined SetJson(string key, string json) { this.store.SetJson(key, json) }
+
+        // A change of the store: the handlers of its extension (and key) hear it; "" (read again): every handler.
+        undefined StoreChanged(string full) {
+            var extension = full
+            var key = ""
+            var dot = full.IndexOf(".")
+            if (dot > 0) {
+                extension = full.Substring(0, dot)
+                key = full.Substring(dot + 1)
+            }
             for (var i = 0; i < this.watchers.Count; i = i + 1) {
                 string wanted = this.watchKeys[i]
-                if (wanted == extension + ":" || wanted == extension + ":" + key) {
+                if (full == "" || wanted == extension + ":" || wanted == extension + ":" + key) {
                     var f = this.watchers[i]
                     f(key)
                 }
@@ -133,18 +118,53 @@ namespace SparkApp {
             this.watchers.RemoveAt(i)
         }
 
-        // The recent files: the newest first, at most 12, each once.
-        undefined AddRecent(string path) {
-            var i = this.recent.IndexOf(path)
-            if (i >= 0) { this.recent.RemoveAt(i) }
-            this.recent.Insert(0, path)
-            while (this.recent.Count > 12) { this.recent.RemoveAt(this.recent.Count - 1) }
-            this.Save()
+        // ---- the file on the disk ----
+
+        // Watches settings.json: a change that is not spark's own (the text differs from what the store holds) reads it again.
+        undefined StartWatching() {
+            if (this.watcher != undefined) { return }
+            try {
+                if (!IO.Directory.Exists(this.folder)) { IO.Directory.CreateDirectory(this.folder) }
+                this.watcher = new IO.FileWatcher(this.folder, "settings.json", false)
+                this.watcher.OnEvent = func (IO.FileSystemEvent e) on this => { this.FileChanged() }
+                this.watcher.Start()
+            } catch (Exception e) {
+                this.watcher = undefined
+            }
         }
 
+        undefined StopWatching() {
+            if (this.watcher == undefined) { return }
+            try { this.watcher.Stop() } catch (Exception e) { }
+            this.watcher = undefined
+        }
+
+        // From the cycle of the window: a watcher without a thread of its own is asked here.
+        undefined Poll() {
+            if (this.watcher != undefined && !this.watcher.Listening) { this.watcher.Poll() }
+        }
+
+        undefined FileChanged() {
+            var path = this.SettingsFile()
+            if (!IO.File.Exists(path)) { return }
+            string text = ""
+            try { text = IO.File.ReadAllText(path) } catch (Exception e) { return }
+            if (text.Trim() == this.store.ToJson().Trim()) { return }
+            this.reloads = this.reloads + 1
+            this.store.Reload()
+        }
+
+        // ---- the recent files and solutions: the newest first, each once ----
+
+        List<string> recent { get { return this.files.Items() } }
+        List<string> recentSolutions { get { return this.solutions.Items() } }
+
+        undefined AddRecent(string path) { this.files.Add(path) }
+        undefined AddRecentSolution(string path) { this.solutions.Add(path) }
+
         undefined ClearRecent() {
-            this.recent.Clear()
-            this.Save()
+            this.files.Clear()
+            this.solutions.Clear()
         }
     }
 

@@ -1,5 +1,8 @@
 {
-  "app": { "title": "spark", "untitled": "Untitled {n}" },
+  "app": {
+    "title": "spark",
+    "untitled": "Untitled {n}"
+  },
   "menu": {
     "file": "_File",
     "file.new": "_New",
@@ -160,7 +163,10 @@
     "help.firstSteps": "_First Steps",
     "help.language": "The fire _Language",
     "help.samples": "_Samples...",
-    "help.about": "_About spark..."
+    "help.about": "_About spark...",
+    "edit.findReferences": "Find _References",
+    "view.references": "_References",
+    "view.outline": "O_utline"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -228,7 +234,22 @@
     "properties.categories": "Categories",
     "errors.line": "Line",
     "errors.file": "File",
-    "errors.message": "Message"
+    "errors.message": "Message",
+    "runtime.building": "Building ...",
+    "runtime.running": "The program runs.",
+    "runtime.ended": "The program ended (exit code {code}).",
+    "runtime.failed": "The program did not build or start.",
+    "errorsCount": "Error List ({n})",
+    "referencesOf": "References: {name} ({n})",
+    "outline": "Outline",
+    "references": "References",
+    "references.text": "Line",
+    "tests": "Tests",
+    "tests.status": "Result",
+    "tests.name": "Test",
+    "errors.code": "Code",
+    "output.send": "Send",
+    "output.input": "A line for the program's input (Enter sends it)"
   },
   "status": {
     "ready": "Ready.",
@@ -241,19 +262,98 @@
     "editorFailed": "The editor of {file} failed and was closed: {reason}. The text is kept - open it as text?",
     "extensionOff": "The extension {name} failed three times and is switched off for this session.",
     "single": "{file} (single file)",
-    "noForge": "forge is not connected yet: the code editor shows colours only."
+    "noForge": "forge is not connected yet: the code editor shows colours only.",
+    "serveFailed": "The language services did not start: {reason}",
+    "serveRestarted": "The language services were restarted ({n}).",
+    "serveEnded": "forge serve ended (exit code {code}): {reason}",
+    "planning": "Reading {file} ...",
+    "planned": "{name}: {projects} project(s).",
+    "planFailed": "The plan of the solution could not be read: {reason}",
+    "fileFailed": "That did not work: {reason}",
+    "deleted": "Deleted {file}.",
+    "noDefinition": "No definition found.",
+    "references": "{name}: {n} reference(s)."
   },
-  "documents": { "empty": "Open a file (Ctrl+O) or a project (Ctrl+Shift+O)", "welcome": "Welcome" },
+  "documents": {
+    "empty": "Open a file (Ctrl+O) or a project (Ctrl+Shift+O)",
+    "welcome": "Welcome"
+  },
   "dialog": {
     "save.title": "Save changes?",
     "save.text": "{file} has changes that are not saved.",
     "save.yes": "_Save",
     "save.no": "_Don't Save",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "ok": "OK",
+    "yes": "_Yes",
+    "no": "_No",
+    "newFile": "New File",
+    "newProject": "New Project",
+    "name": "Name",
+    "folder": "Folder",
+    "withSolution": "A solution around the project",
+    "create": "Create",
+    "noTemplate": "Choose a template.",
+    "workspaceFilter": "Solutions and projects|*.firesln;*.fireproj|All files|*.*"
   },
   "welcome": {
     "text": "# Welcome to spark\n\nspark is the development environment of **fire**, written in fire.\n\n## Start\n\n- **Open a file** - `Ctrl+O`, or *File > Open...*\n- **Open a project or a solution** - `Ctrl+Shift+O`\n- **A new script** - `Ctrl+N`\n\n## Recent files\n\n{recent}\n\n## Keys\n\n| Key | |\n|---|---|\n| `F10`, `Alt` + letter | the menus |\n| `Ctrl+Tab` | the documents in the order of use |\n| `F5` / `Shift+F5` | start / stop |\n| `Ctrl+Shift+B` | build the solution |\n| `F1` | first steps |\n\nspark-fire is a preview (phase F1): editor, output and run first.\n",
     "noRecent": "No files yet."
   },
-  "settings": { "theme": "Theme", "culture": "Language", "fontSize": "Font size of the editor" }
+  "settings": {
+    "theme": "Theme",
+    "culture": "Language",
+    "fontSize": "Font size of the editor",
+    "title": "Settings",
+    "system": "System",
+    "dark": "Dark",
+    "light": "Light",
+    "tabSize": "Tab width"
+  },
+  "explorer": {
+    "solution": "Solution '{name}' ({count} project(s))",
+    "nameEmpty": "Enter a name.",
+    "nameBad": "A name must not contain {char}.",
+    "newFile": "New file from a template",
+    "newFolder": "New folder",
+    "newFolderIn": "A new folder in {folder}:",
+    "rename": "Rename",
+    "renameOf": "The new name of {file}:",
+    "delete": "Delete",
+    "deleteOf": "Delete {file}? This cannot be undone.",
+    "refresh": "Read the solution again"
+  },
+  "first": {
+    "title": "Welcome to spark",
+    "intro": "A few things before you start - all of them can be changed later (Tools > Options).",
+    "gitFound": "git is there: {path} {version}",
+    "gitMissing": "git was not found. spark can install it: {plan}",
+    "install": "Install git",
+    "installed": "The installation ended with exit code {code}.",
+    "installFailed": "git could not be installed: {reason}",
+    "done": "Done",
+    "skip": "Skip"
+  },
+  "run": {
+    "busy": "A program, a build or a test run is still running.",
+    "nothing": "There is nothing to run: open a script, a project or a solution.",
+    "starting": "Running {file} ({mode}, {engine}) ...",
+    "noInput": "No program is running that could take the input.",
+    "failed": "The program did not start: {reason}",
+    "stopped": "The program was stopped.",
+    "ended": "The program ended with exit code {code}."
+  },
+  "build": {
+    "starting": "Building {file} ...",
+    "noForge": "forge was not found (FIRE_FORGE, next to spark, PATH).",
+    "progress": "Building: {phase} {done}/{total}",
+    "phase": "Building: {phase}",
+    "done": "Built. {summary}",
+    "cancelled": "The build was cancelled.",
+    "failed": "The build failed: {reason}"
+  },
+  "test": {
+    "running": "Testing {file} ...",
+    "ended": "Tests: {passed} passed, {failed} failed."
+  }
 }

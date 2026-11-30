@@ -31,6 +31,7 @@ namespace SparkApp {
             this.code.OnCaret = func () on this => { this.Moved() }
             this.code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
             this.code.OnHover = func (int offset, int line, int column) on this => { this.HoverAt(offset) }
+            this.code.OnSignatureHelp = func (int offset) on this => { this.SignatureAt(offset) }
             this.tools = this.MakeTools()
         }
 
@@ -91,6 +92,87 @@ namespace SparkApp {
             })
         }
 
+        undefined SignatureAt(defined int offset) {
+            if (this.language == undefined) { return }
+            this.language.Signature(this.document, offset, func (string label, List parameters, int active, string documentation) on this => {
+                string names[] = new string[parameters.Count]
+                for (var i = 0; i < parameters.Count; i = i + 1) { names[i] = parameters[i] }
+                this.code.ShowSignature(label, names, active, documentation)
+            })
+        }
+
+        // F12: where the name at the caret is declared - this file, another one (it opens), or a prelude (read only).
+        undefined GoToDefinition() {
+            if (this.language == undefined) { return }
+            this.language.Definition(this.document, this.code.Caret, func (Spark.Location place) on this => {
+                if (place == undefined) {
+                    this.host.Status(I18n.Text("spark", "status.noDefinition"))
+                    return
+                }
+                this.host.Open(place.Path, place.Line, place.Column)
+            })
+        }
+
+        // Shift+F12: every place of the name at the caret, in the References panel.
+        undefined FindReferences() {
+            if (this.language == undefined) { return }
+            var name = this.WordAtCaret()
+            this.language.References(this.document, this.code.Caret, func (List places) on this => { this.ShowReferences(places, name) })
+        }
+
+        undefined ShowReferences(List places, string name) {
+            if (this.host is of EditorHost) {
+                EditorHost h = this.host
+                h.bench.ShowReferences(places, name)
+            }
+        }
+
+        string WordAtCaret() {
+            var c = this.code
+            var text = c.Text
+            var a = c.Caret
+            var b = c.Caret
+            while (a > 0 && SparkApp.TextEditor.IsWord(text[a - 1])) { a = a - 1 }
+            while (b < text.Length && SparkApp.TextEditor.IsWord(text[b])) { b = b + 1 }
+            return text.Substring(a, b - a)
+        }
+
+        static bool IsWord(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' }
+
+        // The diagnostics of the document (all their sources): squiggles - from the column to the end of the word there, a whole line when the column
+        // is not known; then the regions of folding and of #if anew (they follow the same text).
+        undefined ShowDiagnostics(List items) {
+            var c = this.code
+            c.ClearDiagnostics()
+            foreach (x in items) {
+                Spark.Diagnostic d = x
+                var line = UI.M.Max(0, d.Line - 1)
+                if (line >= c.LineCount) { line = c.LineCount - 1 }
+                if (line < 0) { continue }
+                var text = c.GetLine(line)
+                var from = 0
+                var to = text.Length
+                if (d.Column > 0) {
+                    from = UI.M.Min(text.Length, d.Column - 1)
+                    to = from
+                    while (to < text.Length && SparkApp.TextEditor.IsWord(text[to])) { to = to + 1 }
+                    if (to == from) { to = UI.M.Min(text.Length, from + 1) }
+                }
+                if (to <= from) {
+                    from = 0
+                    to = UI.M.Max(1, text.Length)
+                }
+                c.AddDiagnostic(line, from, line, to, d.Kind!int, d.Message)
+            }
+            this.RefreshRegions()
+        }
+
+        undefined RefreshRegions() {
+            if (this.language == undefined || !this.isScript) { return }
+            this.language.Folding(this.document, func (any starts, any ends) on this => { this.code.SetFolding(starts, ends) })
+            this.language.Inactive(this.document, func (any starts, any ends) on this => { this.code.SetInactiveRegions(starts, ends) })
+        }
+
         undefined HoverAt(defined int offset) {
             if (this.language == undefined) { return }
             this.language.Hover(this.document, offset, func (string text) on this => {
@@ -119,6 +201,7 @@ namespace SparkApp {
             if (command == "copy" || command == "selectAll" || command == "find" || command == "findNext" || command == "findPrevious" || command == "goToLine") { return true }
             if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.code.ReadOnly }
             if (command == "toggleComment") { return !this.code.ReadOnly && this.isScript }
+            if (command == "goToDefinition" || command == "findReferences") { return this.isScript }
             return false
         }
 
@@ -134,6 +217,8 @@ namespace SparkApp {
             else if (command == "findNext") { c.FindNext() }
             else if (command == "findPrevious") { c.FindPrevious() }
             else if (command == "toggleComment") { this.ToggleComment() }
+            else if (command == "goToDefinition") { this.GoToDefinition() }
+            else if (command == "findReferences") { this.FindReferences() }
             else { return false }
             return true
         }

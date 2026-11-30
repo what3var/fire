@@ -204,6 +204,13 @@ namespace SparkApp {
             this.Tell("saved")
         }
 
+        // The file was renamed or moved (the explorer): the document follows it.
+        undefined MoveTo(string path) {
+            this.path = path
+            this.title = IO.Path.GetFileName(path)
+            this.Tell("path")
+        }
+
         defined int Watch(lambda<string> handler) {
             var id = this.nextWatch
             this.nextWatch = this.nextWatch + 1

@@ -27,6 +27,7 @@ class SparkShots {
     static SparkApp.MainWindow Make(string name, string culture = "en") {
         I18n.Culture = culture
         var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home(name)))
+        w.askFirstStart = false
         var root = w.UIRoot
         root.theme.font = ""
         root.theme.fontSize = 14
@@ -100,7 +101,7 @@ class FrameTests {
         Testing.Assert.IsTrue(w.menu.Visible)
         Testing.Assert.IsFalse(w.panelSolution.isHidden)
         Testing.Assert.AreEqual(UI.Dock.Bottom, w.panelOutput.side)
-        Testing.Assert.AreEqual(5, w.panelOutput.Pane().windows.Count)
+        Testing.Assert.AreEqual(7, w.panelOutput.Pane().windows.Count)
         Testing.Assert.AreEqual(2, w.panelRuntime.Pane().windows.Count)
         // the welcome page is the first document
         Testing.Assert.AreEqual(1, dock.Documents().Count)
@@ -312,7 +313,7 @@ class FrameTests {
         Testing.Assert.AreEqual("none", x.Text("pixel.missing", "none"))
         Testing.Assert.AreEqual(2, again.recent.Count)
         Testing.Assert.AreEqual("/a.fire", again.recent[0])
-        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(home, "settings.json")).IndexOf("pixel.zoom") >= 0)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(home, "settings.json")).IndexOf("\"zoom\": 4") >= 0)
     }
 
     [Test]
@@ -347,6 +348,7 @@ class FrameTests {
             foreach (mode in ["full", "small"]) {
                 I18n.Culture = "de"
                 var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-" + look + mode)))
+                w.askFirstStart = false
                 w.UIRoot.theme.font = "DejaVu Sans"
                 w.UIRoot.theme.fontSize = 13
                 w.SetTheme(look)

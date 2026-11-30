@@ -3,6 +3,6 @@
   "name": "spark",
   "type": "exe",
   "entry": "main.fire",
-  "references": [ { "project": "../api/spark.api.fireproj" } ],
+  "references": [ { "project": "../api/spark.api.fireproj" }, { "project": "../services/services.fireproj" } ],
   "settings": { "subsystem": "gui", "name": "spark", "description": "spark, the development environment of fire (F1 preview)" }
 }

@@ -1,4 +1,5 @@
 #import "spark.api"
+#import "spark.services"
 #import "ui.docking"
 #import "ui.code"
 #import "markdown"
@@ -25,8 +26,24 @@ namespace SparkApp {
         List posted
         bool small = false
         defined int untitled = 0
-        Spark.ILanguage fireLanguage
+        FireLanguage fireLanguage
         Spark.ILanguage plainLanguage
+        // spark.services (one dispatcher, drained by the cycle), the solution explorer, run/build/test
+        Services services
+        Explorer explorer
+        Runner runner
+        // every diagnostic that is shown (Error List, squiggles), by path and source ("serve", "project", "build"); the rows of the Error List and the
+        // References panel (the grids show these lists)
+        List<Spark.Diagnostic> diagnostics
+        List<ErrorRow> errorRows
+        List<ErrorRow> referenceRows
+        // the dialog that is open (a popup of the root: it belongs to the root)
+        SparkDialog dialog
+        // the first-start assistant: whether Begin asks (the tests switch it off) and its check
+        bool askFirstStart = true
+        Spark.Services.FirstStart firstStart
+        // the layout as it was saved last (it is saved when it changed, every few cycles)
+        string savedLayout = ""
         OpenDocument active
         // the toolbar shown in the title bar (small mode) and its version
         Spark.Toolbar titleShown
@@ -50,9 +67,16 @@ namespace SparkApp {
             this.disabled = new List<string>()
             this.posted = new List(Owns.Values)
             this.said = new List<string>()
-            this.forge = new ForgeStub(this)
+            this.diagnostics = new List<Spark.Diagnostic>(Owns.Values)
+            this.errorRows = new List<ErrorRow>(Owns.Values)
+            this.referenceRows = new List<ErrorRow>(Owns.Values)
+            this.services = new Services(this)
+            this.explorer = new Explorer(this)
+            this.runner = new Runner(this)
+            this.services.dispatcher.Add(this.runner)
+            this.forge = new Forge(this)
             this.host = new EditorHost(this)
-            this.fireLanguage = new Spark.LexerLanguage("fire", "fire")
+            this.fireLanguage = new FireLanguage(this)
             this.plainLanguage = new Spark.LexerLanguage("text", "plain")
             this.factories["text"] = new TextEditorFactory()
             string culture = this.settings.Get("spark", "culture", "")
@@ -64,8 +88,19 @@ namespace SparkApp {
             this.window.AutoClose = false
             this.window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.window) })
             this.Resized(root.width, root.height)
+            this.errors.ItemsSource = this.errorRows
+            this.references.ItemsSource = this.referenceRows
+            this.tests.ItemsSource = this.runner.testRows
+            this.settings.Watch("spark", "", func (string key) on this => { this.SettingsChanged(key) })
+            this.settings.Watch("editor", "", func (string key) on this => { this.ApplyEditorSettings() })
+            this.settings.StartWatching()
             this.FillRecent()
             this.CheckCulture()
+            this.RunStateChanged()
+        }
+
+        destruct() {
+            try { this.services.dispatcher.Remove(this.runner) } catch (Exception e) { }
         }
 
         // The start (E4): one file - the small mode with only that file; a project or a solution, or nothing - the full mode (the welcome page).
@@ -84,8 +119,57 @@ namespace SparkApp {
                 return
             }
             this.SetSmallMode(false)
+            this.RestoreLayout()
             this.OpenWelcome()
-            if (first != "") { this.Status(I18n.Format("spark", "status.notYet", "what", first)) }
+            if (first != "") { this.explorer.Open(first) }
+            this.CheckFirstStart()
+        }
+
+        // ---- the first start (E9: again after every update) ----
+
+        undefined CheckFirstStart() {
+            if (!this.askFirstStart) { return }
+            replace this.firstStart = new Spark.Services.FirstStart(this.settings.Store, "0.1.0")
+            if (this.firstStart.ShouldRun) { this.ShowFirstStart() }
+        }
+
+        undefined ShowFirstStart() {
+            if (this.firstStart == undefined) { replace this.firstStart = new Spark.Services.FirstStart(this.settings.Store, "0.1.0") }
+            this.ShowDialog(new FirstStartDialog(this, this.firstStart.Git))
+        }
+
+        // The assistant ended or was skipped: the stamp is kept (it comes again after the next update).
+        undefined FirstStartDone() {
+            if (this.firstStart != undefined) { this.firstStart.Done() }
+        }
+
+        // ---- dialogs ----
+
+        // Shows one of spark's dialogs in the middle of the window (one at a time: an open one is closed first, as if cancelled).
+        undefined ShowDialog(SparkDialog d) {
+            var root = this.UIRoot
+            if (this.OpenDialog != undefined) { this.dialog.Press("cancel") }
+            var x = UI.M.Max(0, (root.width - d.Width) / 2)
+            var y = UI.M.Max(0, (root.height - d.Height) / 3)
+            root.ShowPopup(d, x, y, true)
+            this.dialog = d
+            root.Invalidate()
+        }
+
+        undefined CloseDialog(SparkDialog d) {
+            var root = this.UIRoot
+            if (root.IsPopup(d)) { root.ClosePopup(d) }
+            if (this.dialog == d) { this.dialog = undefined }
+            root.Invalidate()
+        }
+
+        // The dialog that is open (undefined: none).
+        SparkDialog OpenDialog {
+            get {
+                if (this.dialog == undefined) { return undefined }
+                if (!(this.dialog is alive) || !this.UIRoot.IsPopup(this.dialog)) { return undefined }
+                return this.dialog
+            }
         }
 
         // ---- look ----
@@ -133,6 +217,9 @@ namespace SparkApp {
         // What runs once per cycle of the window (also from the tests): the posted work, the tools of the active editor, the state of the commands.
         undefined Cycle() {
             this.cycle = this.cycle + 1
+            this.services.Drain()
+            this.settings.Poll()
+            if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
             while (this.posted.Count > 0) {
                 lambda work = this.posted.TakeAt(0)
                 try { work() } catch (Exception e) { this.Output("spark: " + e.message) }
@@ -154,7 +241,14 @@ namespace SparkApp {
             this.titleBar.Visible = small
             this.menu.Visible = !small
             foreach (strip in this.dock.ToolStrips()) { strip.Visible = !small && this.menuViewToolbars.IsChecked }
-            if (small) { this.panelSolution.Hide() } else { this.panelSolution.Show() }
+            if (small) {
+                this.panelSolution.Hide()
+                this.panelOutline.Hide()
+            } else {
+                this.panelOutline.Show()
+                this.panelSolution.Show()
+                this.panelSolution.Activate()
+            }
             this.panelErrors.Show()
             this.panelOutput.Activate()
             this.panelRuntime.Activate()
@@ -175,6 +269,7 @@ namespace SparkApp {
 
         // Opens a file in its editor (or activates its tab); line > 0 goes there.
         bool OpenPath(string path, defined int line = 0, defined int column = 0) {
+            if (path.StartsWith("prelude:")) { return this.OpenPrelude(path.Substring(8), line) }
             var full = IO.Path.GetFullPath(path)
             foreach (d in this.open) {
                 if (d.doc.Path == full) {
@@ -199,6 +294,36 @@ namespace SparkApp {
             this.Status(I18n.Format("spark", "status.opened", "file", o.doc.Title))
             if (line > 0) { o.editor.GoTo(line, column) }
             return true
+        }
+
+        // The source of a prelude (Go to Definition of a name of the standard library): read only, from serve.
+        bool OpenPrelude(string name, defined int line) {
+            var title = "[" + name + "]"
+            foreach (d in this.open) {
+                if (d.doc.Title == title && d.doc.Path == "") {
+                    this.dock.Documents().Activate(d.tab)
+                    if (line > 0) { d.editor.GoTo(line, 1) }
+                    return true
+                }
+            }
+            this.preludeLine = line
+            this.services.EnsureServe()
+            this.services.serve.PreludeSource(name, func (Spark.Services.PreludeText t) on this => { this.PreludeCame(t) })
+            return true
+        }
+
+        defined int preludeLine = 0
+
+        undefined PreludeCame(Spark.Services.PreludeText t) {
+            if (!t.Ok) {
+                this.Status(t.ErrorMessage)
+                return
+            }
+            var doc = new Document("", "[" + t.Title + "]", Spark.DocumentKind.Text)
+            doc.text = t.Text
+            doc.readOnly = true
+            var o = this.Show(take doc)
+            if (o != undefined && this.preludeLine > 0) { o.editor.GoTo(this.preludeLine, 1) }
         }
 
         // A new document without a file ("Untitled 1"), a script or Markdown.
@@ -239,6 +364,11 @@ namespace SparkApp {
                 TextEditor t = o.editor
                 t.code.Font = TextEditor.CodeFont()
             }
+            if (o.editor is of TextEditor) {
+                TextEditor te = o.editor
+                te.code.FontSize = this.EditorFontSize()
+                te.code.TabSize = this.EditorTabSize()
+            }
             o.page = new UI.DockPanel(0, 0, -1, -1)
             o.page.Add(o.editor.View())
             var tab = new UI.Docking.Document(o.doc.Title)
@@ -250,6 +380,7 @@ namespace SparkApp {
             var added = this.open[this.open.Count - 1]
             this.dock.Documents().Open(tab)
             this.Activate(added)
+            this.ShowDiagnosticsOf(added)
             return added
         }
 
@@ -302,7 +433,8 @@ namespace SparkApp {
             var w = this.window
             string windowTitle = this.active != undefined ? name + " - spark" : "spark"
             if (w != undefined && w.Title != windowTitle) { w.Title = windowTitle }
-            if (this.active != undefined && this.active.doc.Path == "") { this.statusContext.Text = "" }
+            if (this.explorer != undefined && this.explorer.IsOpen) { this.statusContext.Text = IO.Path.GetFileName(this.explorer.workspace) }
+            else if (this.active != undefined && this.active.doc.Path == "") { this.statusContext.Text = "" }
             else if (this.active != undefined) { this.statusContext.Text = I18n.Format("spark", "status.single", "file", this.active.doc.Title) }
             else { this.statusContext.Text = "" }
         }
@@ -510,6 +642,17 @@ namespace SparkApp {
 
         undefined Choose(Spark.ToolItem t, defined int index) {
             t.Choose(index)
+            if (t.Id == "run.mode") {
+                this.runner.mode = index
+                this.menuModeDebug.IsChecked = index == 0
+                this.menuModeRelease.IsChecked = index == 1
+                this.menuModePerformance.IsChecked = index == 2
+            }
+            if (t.Id == "run.engine") {
+                this.runner.engine = index
+                this.menuEngineVm.IsChecked = index == 0
+                this.menuEngineNative.IsChecked = index == 1
+            }
             this.titleVersion = -1
             if (this.active != undefined) { this.active.shownVersion = -1 }
         }
@@ -546,6 +689,7 @@ namespace SparkApp {
             else if (id == "run.breakpoint") { this.ToggleBreakpoint(this) }
             else if (id == "build.build") { this.Build(this) }
             else if (id == "edit.find") { this.Find(this) }
+            else if (id == "test.run") { this.runner.RunTests() }
             else if (id == "file.save") { this.Save(this) }
             else { this.Status(I18n.Format("spark", "status.notYet", "what", id)) }
         }
@@ -597,16 +741,355 @@ namespace SparkApp {
         undefined Output(string text) {
             var o = this.output
             o.ReadOnly = false
-            o.SetText(o.Text == "" ? text : o.Text + "\n" + text)
+            o.AppendText(o.Text == "" ? text : "\n" + text)
             o.ReadOnly = true
         }
 
+        undefined ClearOutput() {
+            var o = this.output
+            o.ReadOnly = false
+            o.SetText("")
+            o.ReadOnly = true
+        }
+
+        // The diagnostics of `path` from `source` ("serve", "project", "build", an extension) are now `items` (an empty list clears them): the Error List
+        // and the squiggles of an open editor of the path follow.
         undefined Publish(string path, string source, List<Spark.Diagnostic> items) {
-            foreach (d in items) {
-                this.errors.Add(new ErrorRow(IO.Path.GetFileName(d.Path), d.Line, d.Message))
+            var i = this.diagnostics.Count - 1
+            while (i >= 0) {
+                var d = this.diagnostics[i]
+                if (d.Path == path && d.Source == source) { this.diagnostics.RemoveAt(i) }
+                i = i - 1
+            }
+            foreach (x in items) { this.diagnostics.Add(SparkApp.Workbench.CopyOf(x, source)) }
+            this.DiagnosticsChanged(path)
+        }
+
+        // One more diagnostic (a build reports them one by one).
+        undefined AddDiagnostic(Spark.Diagnostic d) {
+            this.diagnostics.Add(SparkApp.Workbench.CopyOf(d, d.Source))
+            this.DiagnosticsChanged(d.Path)
+        }
+
+        undefined ClearDiagnostics(string source) {
+            var paths = new List<string>()
+            var i = this.diagnostics.Count - 1
+            while (i >= 0) {
+                var d = this.diagnostics[i]
+                if (d.Source == source) {
+                    if (!paths.Contains(d.Path)) { paths.Add(d.Path) }
+                    this.diagnostics.RemoveAt(i)
+                }
+                i = i - 1
+            }
+            this.RebuildErrors()
+            foreach (p in paths) { this.ShowDiagnosticsAt(p) }
+        }
+
+        static Spark.Diagnostic CopyOf(Spark.Diagnostic x, string source) {
+            var d = new Spark.Diagnostic(x.Path, x.Line, x.Column, x.Message, x.Kind)
+            d.EndLine = x.EndLine
+            d.EndColumn = x.EndColumn
+            d.Code = x.Code
+            d.Source = source == "" ? x.Source : source
+            return d
+        }
+
+        undefined DiagnosticsChanged(string path) {
+            this.RebuildErrors()
+            this.ShowDiagnosticsAt(path)
+            // the outline follows the analyses of the active document
+            if (this.active != undefined && SparkApp.Workbench.PathAtServe(this.active) == path) { this.RefreshOutline() }
+        }
+
+        static string PathAtServe(OpenDocument d) { return d.doc.Path == "" ? SparkApp.FireLanguage.PathOf(d.doc) : d.doc.Path }
+
+        // The Error List: errors first, then warnings, by file and line.
+        undefined RebuildErrors() {
+            this.errorRows.Clear()
+            foreach (kind in [1, 2, 3]) {
+                foreach (d in this.diagnostics) {
+                    if (d.Kind!int != kind) { continue }
+                    var row = new ErrorRow(IO.Path.GetFileName(d.Path), d.Line, d.Message)
+                    row.Path = d.Path
+                    row.Column = d.Column
+                    row.Code = d.Code
+                    this.errorRows.Add(row)
+                }
             }
             this.errors.Refresh()
+            this.errors.Invalidate()
+            this.panelErrors.title = this.errorRows.Count == 0 ? I18n.Text("spark", "panel.errors") : I18n.Format("spark", "panel.errorsCount", "n", this.errorRows.Count)
         }
+
+        // The squiggles of the open editor(s) of a path.
+        undefined ShowDiagnosticsAt(string path) {
+            foreach (d in this.open) {
+                if (SparkApp.Workbench.PathAtServe(d) == path) { this.ShowDiagnosticsOf(d) }
+            }
+        }
+
+        undefined ShowDiagnosticsOf(OpenDocument d) {
+            if (!(d.editor is of TextEditor)) { return }
+            TextEditor t = d.editor
+            var p = SparkApp.Workbench.PathAtServe(d)
+            var mine = new List<Spark.Diagnostic>()
+            foreach (x in this.diagnostics) {
+                if (x.Path == p) { mine.Add(x) }
+            }
+            try { t.ShowDiagnostics(mine) } catch (Exception e) { this.Failed(d.extension, d.doc.Title, e.message) }
+        }
+
+        // A row of the Error List was chosen: its file opens at its line.
+        undefined ErrorChosenAt(defined int index) {
+            if (index < 0 || index >= this.errorRows.Count) { return }
+            var row = this.errorRows[index]
+            if (row.Path != "" && IO.File.Exists(row.Path)) { this.OpenPath(row.Path, row.Line, UI.M.Max(1, row.Column)) }
+        }
+
+        undefined ReferenceChosenAt(defined int index) {
+            if (index < 0 || index >= this.referenceRows.Count) { return }
+            var row = this.referenceRows[index]
+            this.OpenPath(row.Path, row.Line, UI.M.Max(1, row.Column))
+        }
+
+        // The places of a name (Find References): the References panel.
+        undefined ShowReferences(List places, string name) {
+            this.referenceRows.Clear()
+            foreach (x in places) {
+                Spark.Location l = x
+                var text = ""
+                try {
+                    var lines = this.TextOfPath(l.Path).Split("\n")
+                    if (l.Line >= 1 && l.Line <= lines.length) { text = lines[l.Line - 1].Trim() }
+                } catch (Exception e) { }
+                var row = new ErrorRow(IO.Path.GetFileName(l.Path), l.Line, text)
+                row.Path = l.Path
+                row.Column = l.Column
+                this.referenceRows.Add(row)
+            }
+            this.references.Refresh()
+            this.references.Invalidate()
+            this.panelReferences.title = I18n.Format("spark", "panel.referencesOf", "name", name, "n", places.Count)
+            this.panelReferences.Show()
+            this.panelReferences.Activate()
+            this.Status(I18n.Format("spark", "status.references", "name", name, "n", places.Count))
+        }
+
+        // The text of a file: of its open document when there is one.
+        string TextOfPath(string path) {
+            foreach (d in this.open) {
+                if (d.doc.Path == path) {
+                    if (d.editor is of TextEditor) {
+                        TextEditor t = d.editor
+                        return t.code.Text
+                    }
+                    return d.doc.Text()
+                }
+            }
+            return IO.File.ReadAllText(path)
+        }
+
+        bool IsOpenPath(string path) {
+            foreach (d in this.open) {
+                if (d.doc.Path == path) { return true }
+            }
+            return false
+        }
+
+        // A file was renamed by the explorer: an open document follows it.
+        undefined Renamed(string from, string to) {
+            foreach (d in this.open) {
+                if (d.doc.Path == from) { d.doc.MoveTo(to) }
+            }
+        }
+
+        // ---- the outline of the active document ----
+
+        undefined RefreshOutline() {
+            var d = this.active
+            if (d == undefined || !(d.editor is of TextEditor)) { return }
+            TextEditor t = d.editor
+            if (t.language == undefined || t.language.Id != "fire") { return }
+            t.language.Symbols(d.doc, func (List symbols) on this => { this.FillOutline(symbols) })
+        }
+
+        undefined FillOutline(List symbols) {
+            var tree = this.outline
+            tree.Clear()
+            foreach (s in symbols) { tree.AddNode(SparkApp.Workbench.NodeOf(s)) }
+            tree.Invalidate()
+        }
+
+        static UI.TreeNode NodeOf(Spark.Symbol s) {
+            var n = new UI.TreeNode(s.Name + "  (" + s.Kind + ")", s.Line)
+            n.Expanded = true
+            foreach (c in s.Children) { n.Add(SparkApp.Workbench.NodeOf(c)) }
+            return n
+        }
+
+        undefined OutlineChosen() {
+            var n = this.outline.selected
+            if (n == undefined || this.active == undefined) { return }
+            defined int line = n.value
+            this.active.editor.GoTo(line, 1)
+        }
+
+        // ---- the editor's settings ----
+
+        defined int EditorFontSize() {
+            var v = this.settings.Get("editor", "fontSize", 14)
+            if (v is of int) { return v }
+            return 14
+        }
+
+        defined int EditorTabSize() {
+            var v = this.settings.Get("editor", "tabSize", 4)
+            if (v is of int) { return v }
+            return 4
+        }
+
+        undefined ApplyEditorSettings() {
+            foreach (d in this.open) {
+                if (d.editor is of TextEditor) {
+                    TextEditor t = d.editor
+                    t.code.FontSize = this.EditorFontSize()
+                    t.code.TabSize = this.EditorTabSize()
+                    t.code.Invalidate()
+                }
+            }
+        }
+
+        // A setting of spark changed - by spark, or in the file on the disk ("": it was read again): the theme and the culture follow.
+        undefined SettingsChanged(string key) {
+            if (key == "" || key == "theme") {
+                string theme = this.settings.Get("spark", "theme", "system")
+                if (theme != this.themeChoice) {
+                    this.themeChoice = theme
+                    this.ApplyTheme()
+                }
+            }
+            if (key == "" || key == "culture") {
+                string culture = this.settings.Get("spark", "culture", "")
+                var want = culture == "" ? I18n.SystemCultureName() : culture
+                if (want != I18n.Culture) { this.UseCulture(culture) }
+            }
+            if (key == "") {
+                this.ApplyEditorSettings()
+                this.FillRecent()
+            }
+        }
+
+        // ---- run ----
+
+        // The tools that depend on a running program: Stop and restart are on while it runs.
+        undefined RunStateChanged() {
+            var running = this.runner.IsRunning
+            this.toolStop.Enabled = running
+            foreach (d in this.open) {
+                var tools = d.editor.Tools()
+                if (tools != undefined && tools.Find("run.stop") != undefined) {
+                    tools.SetEnabled("run.stop", running)
+                    tools.Changed()
+                }
+            }
+            this.ToolsChanged()
+        }
+
+        // ---- the layout of the panels (saved in the settings as "layout": the sizes of the edges, each panel hidden or at its edge) ----
+
+        List<UI.Docking.ToolWindow> Panels() {
+            var list = new List<UI.Docking.ToolWindow>()
+            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope]) { list.Add(w) }
+            return list
+        }
+
+        static List<string> PanelNames() {
+            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope"])
+        }
+
+        static string SideName(UI.Dock side) {
+            if (side == UI.Dock.Left) { return "left" }
+            if (side == UI.Dock.Right) { return "right" }
+            if (side == UI.Dock.Top) { return "top" }
+            if (side == UI.Dock.Bottom) { return "bottom" }
+            return "float"
+        }
+
+        string LayoutJson() {
+            var w = new Spark.Services.JsonWriter()
+            var dock = this.dock
+            w.BeginObject()
+            w.Name("left").Int(dock.leftSize).Name("right").Int(dock.rightSize).Name("bottom").Int(dock.bottomSize)
+            w.Name("panels").BeginObject()
+            var names = SparkApp.Workbench.PanelNames()
+            var panels = this.Panels()
+            for (var i = 0; i < panels.Count; i = i + 1) {
+                var p = panels[i]
+                w.Name(names[i]).BeginObject().Name("hidden").Bool(p.isHidden).Name("side").String(p.isHidden ? "" : SparkApp.Workbench.SideName(p.side)).EndObject()
+            }
+            w.EndObject()
+            w.EndObject()
+            return w.ToString()
+        }
+
+        // Saved in the full mode only (the small mode has its own fixed set of panels).
+        undefined SaveLayoutIfChanged() {
+            if (this.small) { return }
+            var now = this.LayoutJson()
+            if (now == this.savedLayout) { return }
+            this.savedLayout = now
+            this.settings.SetJson("spark.layout", now)
+        }
+
+        undefined RestoreLayout() {
+            var text = this.settings.Json("spark.layout")
+            if (text == undefined || text == "") { return }
+            try {
+                any o = Json.Parse(text)
+                var dock = this.dock
+                if (Spark.Services.J.Int(o, "left") > 0) { dock.SetSideSize(UI.Dock.Left, Spark.Services.J.Int(o, "left")) }
+                if (Spark.Services.J.Int(o, "right") > 0) { dock.SetSideSize(UI.Dock.Right, Spark.Services.J.Int(o, "right")) }
+                if (Spark.Services.J.Int(o, "bottom") > 0) { dock.SetSideSize(UI.Dock.Bottom, Spark.Services.J.Int(o, "bottom")) }
+                any panels = Spark.Services.J.Get(o, "panels")
+                var names = SparkApp.Workbench.PanelNames()
+                var list = this.Panels()
+                for (var i = 0; i < list.Count; i = i + 1) {
+                    any one = Spark.Services.J.Get(panels, names[i])
+                    if (one == undefined) { continue }
+                    var p = list[i]
+                    var side = Spark.Services.J.Str(one, "side", "")
+                    if (Spark.Services.J.Bool(one, "hidden")) {
+                        p.Hide()
+                        continue
+                    }
+                    if (p.isHidden) { p.Show() }
+                    var want = SparkApp.Workbench.SideName(p.side)
+                    if (side == "left" && want != side) { p.DockTo(UI.Dock.Left) }
+                    if (side == "right" && want != side) { p.DockTo(UI.Dock.Right) }
+                    if (side == "bottom" && want != side) { p.DockTo(UI.Dock.Bottom) }
+                    if (side == "top" && want != side) { p.DockTo(UI.Dock.Top) }
+                }
+                this.savedLayout = this.LayoutJson()
+            } catch (Exception e) {
+                this.Output("spark: the layout could not be restored (" + e.message + ")")
+            }
+        }
+
+        // View > Reset Layout: the panels as the markup has them (the saved layout is dropped).
+        undefined ResetPanels() {
+            this.settings.Store.Remove("spark.layout")
+            var dock = this.dock
+            dock.SetSideSize(UI.Dock.Left, 240)
+            dock.SetSideSize(UI.Dock.Right, 320)
+            dock.SetSideSize(UI.Dock.Bottom, 200)
+            foreach (p in this.Panels()) { if (p.isHidden) { p.Show() } }
+            this.panelOutput.Activate()
+            this.panelSolution.Activate()
+            this.panelRuntime.Activate()
+            this.savedLayout = this.LayoutJson()
+        }
+
 
         undefined ShowProperties(any target) {
             this.propertiesHint.Visible = target == undefined
@@ -618,16 +1101,23 @@ namespace SparkApp {
         undefined FillRecent() {
             var m = this.menuRecent
             m.items.Clear()
+            var solutions = this.settings.recentSolutions
+            for (var k = 0; k < solutions.Count; k = k + 1) {
+                string sln = solutions[k]
+                m.Add(new UI.MenuItem(sln.Replace("_", "__"), func () on this => { this.explorer.Open(taking sln) }))
+            }
+            if (solutions.Count > 0) { m.Add(UI.MenuItem.Separator()) }
             if (this.settings.recent.Count == 0) {
                 var none = new UI.MenuItem(I18n.Text("spark", "menu.file.recent.none"))
                 none.Enabled = false
                 m.Add(none)
                 return
             }
-            for (var i = 0; i < this.settings.recent.Count; i = i + 1) {
-                string path = this.settings.recent[i]
+            var files = this.settings.recent
+            for (var i = 0; i < files.Count; i = i + 1) {
+                string path = files[i]
                 var label = (i < 9 ? "_" + (i + 1) + " " : "") + path.Replace("_", "__")
-                m.Add(new UI.MenuItem(label, func () on this => { this.OpenPath(path) }))
+                m.Add(new UI.MenuItem(label, func () on this => { this.OpenPath(taking path) }))
             }
             m.Add(UI.MenuItem.Separator())
             m.Add(new UI.MenuItem(I18n.Text("spark", "menu.file.recent.clear"), func () on this => { this.ClearRecent() }))
@@ -640,7 +1130,10 @@ namespace SparkApp {
 
         string WelcomeText() {
             var recent = ""
-            for (var i = 0; i < this.settings.recent.Count && i < 8; i = i + 1) { recent = recent + "- `" + this.settings.recent[i] + "`\n" }
+            var solutions = this.settings.recentSolutions
+            for (var k = 0; k < solutions.Count && k < 4; k = k + 1) { recent = recent + "- `" + solutions[k] + "`\n" }
+            var files = this.settings.recent
+            for (var i = 0; i < files.Count && i < 8; i = i + 1) { recent = recent + "- `" + files[i] + "`\n" }
             if (recent == "") { recent = I18n.Text("spark", "welcome.noRecent") }
             return I18n.Text("spark", "welcome.text").Replace("{recent}", recent)
         }
@@ -663,7 +1156,13 @@ namespace SparkApp {
 
         undefined SetCulture(string name) {
             this.settings.Set("spark", "culture", name)
+            this.UseCulture(name)
+        }
+
+        // The texts in a culture ("": the system's) - the menus and panels of the markup follow by themselves, the rest is made anew here.
+        undefined UseCulture(string name) {
             if (name == "") { I18n.Culture = I18n.SystemCultureName() } else { I18n.Culture = name }
+            this.RebuildErrors()
             this.CheckCulture()
             this.FillRecent()
             if (this.welcome != undefined) { this.welcome.Header = I18n.Text("spark", "documents.welcome") }
@@ -690,6 +1189,10 @@ namespace SparkApp {
         string File
         defined int Line
         string Message
+        string Code = ""
+        // where it is (the full path; the column from 1, 0 not known)
+        string Path = ""
+        defined int Column = 0
 
         construct(string file, defined int line, string message) {
             this.File = file

@@ -19,13 +19,26 @@ namespace SparkApp {
             if (path != undefined) { this.OpenPath(path) }
         }
 
-        // a project or a solution: the full mode (E4); the solution explorer comes with spark.services (forge plan --json)
+        // a folder, a project or a solution: the full mode (E4), the solution explorer from its plan (forge plan --json)
         override undefined OpenWorkspace(any sender) {
-            this.SetSmallMode(false)
-            this.Status(I18n.Format("spark", "status.notYet", "what", UI.MenuItem.LabelOf(I18n.Text("spark", "menu.file.openWorkspace"))))
+            string path = this.answer is of string ? this.answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
+            if (path != undefined) { this.explorer.Open(path) }
         }
 
-        override undefined CloseWorkspace(any sender) { this.NotYet(sender) }
+        override undefined CloseWorkspace(any sender) { this.explorer.Close() }
+        override undefined NewSolution(any sender) { this.explorer.NewProject(true) }
+        override undefined NewProject(any sender) { this.explorer.NewProject(false) }
+        override undefined NewProjectFile(any sender) { this.explorer.NewFile() }
+        override undefined ReloadProject(any sender) { this.explorer.Refresh() }
+
+        // ---- the solution explorer ----
+        override undefined ExplorerNewFile(any sender) { this.explorer.NewFile() }
+        override undefined ExplorerNewFolder(any sender) { this.explorer.NewFolder() }
+        override undefined ExplorerRename(any sender) { this.explorer.Rename() }
+        override undefined ExplorerDelete(any sender) { this.explorer.Delete() }
+        override undefined ExplorerRefresh(any sender) { this.explorer.Refresh() }
+        override undefined SolutionActivated(any sender) { this.explorer.Activated() }
+        override undefined OutlineActivated(any sender) { this.OutlineChosen() }
         override undefined Save(any sender) { this.SaveDocument(this.active, false) }
         override undefined SaveAs(any sender) { this.SaveDocument(this.active, true) }
 
@@ -48,6 +61,8 @@ namespace SparkApp {
             foreach (d in this.open) {
                 if (!this.MayClose(d)) { return }
             }
+            this.SaveLayoutIfChanged()
+            this.runner.Stop()
             this.settings.Save()
             if (this.window != undefined) { this.window.Close() }
         }
@@ -82,18 +97,33 @@ namespace SparkApp {
         override undefined FindPrevious(any sender) { this.EditCommand("findPrevious") }
         override undefined GoToLine(any sender) { this.EditCommand("goToLine") }
         override undefined GoToDefinition(any sender) { this.EditCommand("goToDefinition") }
+        override undefined FindReferences(any sender) { this.EditCommand("findReferences") }
         override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
 
-        // ---- Run and Build: spark.services (RunClient, BuildClient) comes next; until then the status says so ----
-        override undefined Start(any sender) { this.NotYetNamed("menu.run.start") }
-        override undefined StartWithoutDebugging(any sender) { this.NotYetNamed("menu.run.startWithout") }
-        override undefined Restart(any sender) { this.NotYetNamed("menu.run.restart") }
-        override undefined Stop(any sender) { this.NotYetNamed("menu.run.stop") }
+        // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient); the debugger is F2 ----
+        override undefined Start(any sender) { this.runner.Start() }
+        override undefined StartWithoutDebugging(any sender) { this.runner.Start() }
+        override undefined Restart(any sender) { this.runner.Restart() }
+        override undefined Stop(any sender) { this.runner.Stop() }
         override undefined StepOver(any sender) { this.NotYetNamed("menu.run.stepOver") }
         override undefined StepInto(any sender) { this.NotYetNamed("menu.run.stepInto") }
         override undefined StepOut(any sender) { this.NotYetNamed("menu.run.stepOut") }
-        override undefined Build(any sender) { this.NotYetNamed("menu.run.build") }
-        override undefined BuildSolution(any sender) { this.NotYetNamed("menu.run.buildSolution") }
+        override undefined Build(any sender) { this.runner.Build() }
+        override undefined BuildSolution(any sender) { this.runner.Build() }
+        override undefined CancelBuild(any sender) { this.runner.CancelBuild() }
+        override undefined RunTests(any sender) { this.runner.RunTests() }
+        override undefined StopTests(any sender) { this.runner.StopTests() }
+
+        // the input line of the Output panel: a line for the program's stdin
+        override undefined SendInput(any sender) {
+            var line = this.input.Text
+            this.input.Text = ""
+            this.runner.Input(line)
+        }
+
+        // a row of the Error List / of the References panel: its file at its line
+        override undefined ErrorChosen(any sender) { this.ErrorChosenAt(this.errors.SelectedIndex) }
+        override undefined ReferenceChosen(any sender) { this.ReferenceChosenAt(this.references.SelectedIndex) }
 
         override undefined ToggleBreakpoint(any sender) {
             var d = this.active
@@ -106,6 +136,7 @@ namespace SparkApp {
             this.menuModeDebug.IsChecked = which == 0
             this.menuModeRelease.IsChecked = which == 1
             this.menuModePerformance.IsChecked = which == 2
+            this.runner.mode = which
             this.SelectTool("run.mode", which)
         }
 
@@ -116,12 +147,14 @@ namespace SparkApp {
         override undefined EngineVm(any sender) {
             this.menuEngineVm.IsChecked = true
             this.menuEngineNative.IsChecked = false
+            this.runner.engine = 0
             this.SelectTool("run.engine", 0)
         }
 
         override undefined EngineNative(any sender) {
             this.menuEngineVm.IsChecked = false
             this.menuEngineNative.IsChecked = true
+            this.runner.engine = 1
             this.SelectTool("run.engine", 1)
         }
 
@@ -149,6 +182,15 @@ namespace SparkApp {
         override undefined ViewProperties(any sender) { this.Toggle(this.panelProperties, this.menuViewProperties) }
         override undefined ViewRuntime(any sender) { this.Toggle(this.panelRuntime, this.menuViewRuntime) }
 
+        undefined ShowPanel(UI.Docking.ToolWindow w) {
+            if (w.isHidden) { w.Show() }
+            w.Activate()
+        }
+
+        override undefined ViewTests(any sender) { this.ShowPanel(this.panelTests) }
+        override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
+        override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }
+
         override undefined ViewToolbars(any sender) {
             foreach (strip in this.dock.ToolStrips()) { strip.Visible = this.menuViewToolbars.IsChecked && !this.small }
         }
@@ -158,7 +200,7 @@ namespace SparkApp {
         override undefined ThemeSystem(any sender) { this.SetTheme("system") }
         override undefined ThemeDark(any sender) { this.SetTheme("dark") }
         override undefined ThemeLight(any sender) { this.SetTheme("light") }
-        override undefined ResetLayout(any sender) { this.NotYet(sender) }
+        override undefined ResetLayout(any sender) { this.ResetPanels() }
 
         // ---- Tools, Help ----
         override undefined CultureSystem(any sender) { this.SetCulture("") }
@@ -166,7 +208,8 @@ namespace SparkApp {
         override undefined CultureDe(any sender) { this.SetCulture("de") }
         override undefined CultureFr(any sender) { this.SetCulture("fr") }
         override undefined CultureEs(any sender) { this.SetCulture("es") }
-        override undefined Options(any sender) { this.NotYet(sender) }
+        override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
+        override undefined FirstStartAssistant(any sender) { this.ShowFirstStart() }
         override undefined ShowWelcome(any sender) { this.OpenWelcome() }
 
         // ---- the title bar ----
