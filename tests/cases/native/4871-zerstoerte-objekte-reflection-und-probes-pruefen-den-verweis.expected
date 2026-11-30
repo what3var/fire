@@ -1,0 +1,15 @@
+Set: Access to a destroyed object.
+Get: Access to a destroyed object.
+Call: Access to a destroyed object.
+Has False True
+Type.Of: Access to a destroyed object.
+Probe: Access to a destroyed object.
+silenced
+store 1: Access to a destroyed object.
+width 1: Access to a destroyed object.
+store 2: Access to a destroyed object.
+width 2: Access to a destroyed object.
+store 3: Access to a destroyed object.
+width 3: Access to a destroyed object.
+again seen 2 again there
+fresh0 fresh1 fresh2 fresh3 fresh4 fresh5 fresh6 fresh7 

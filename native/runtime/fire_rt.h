@@ -1942,8 +1942,21 @@ FIRE_FN Owned* leafOf(Value v) {
     return (Owned*)v.p;
 }
 /* Do two Values of objects, arrays or buffers name the same one? (A `fire handover` gives a value the next generation; the address stays: `==` is true, as in the VM.) */
+/* The address alone is not the identity: a destroyed one's memory (and its slot) can be had by a new one, and a stale reference must not equal it (SPEC 2.3:
+ * `==` answers for a dead reference, it compares the object). The handle decides - the same slot and generation; another generation of the same slot only
+ * when both are of the value that lives in the slot now (born .. gen: the generations a handover gave it). A dead reference equals what it referred to. */
 FIRE_FN bool sameLeaf(Value a, Value b) {
+#ifdef FIRE_SLOTS
+    FireGen born, now;
+    if (a.p != b.p) return false;
+    if (FIRE_LIKELY(FIRE_VGEN(a) == FIRE_VGEN(b) && FIRE_VSLOT(a) == FIRE_VSLOT(b))) return true;
+    if (FIRE_VSLOT(a) != FIRE_VSLOT(b) || !slotInTable(FIRE_VSLOT(a))) return false;
+    born = slotBornGet(FIRE_VSLOT(a));
+    now = (FireGen)((slotGenGet(FIRE_VSLOT(a)) - born) & FIRE_GEN_MASK);
+    return ((FIRE_VGEN(a) - born) & FIRE_GEN_MASK) <= now && ((FIRE_VGEN(b) - born) & FIRE_GEN_MASK) <= now;
+#else
     return a.p == b.p;
+#endif
 }
 /* The same reference: the same object, array or buffer (sameLeaf), the same string or lambda (not the same text). */
 FIRE_FN bool sameRef(Value a, Value b) {
@@ -1952,8 +1965,19 @@ FIRE_FN bool sameRef(Value a, Value b) {
     return a.p == b.p;
 }
 /* What tells a live Value of an object, array or buffer apart (its address) - as a key. 0: none. */
+/* (With the handle: the address and the generation the value was made with - `born` of its slot while it lives there, else its own - so a new one at the
+ * address of a destroyed one gets another key (a hash table that still holds the dead one does not compare them), and a handover keeps the key: sameLeaf.) */
 FIRE_FN uintptr_t leafKey(Value v) {
+#ifdef FIRE_SLOTS
+    FireGen gen = FIRE_VGEN(v);
+    if (slotInTable(FIRE_VSLOT(v))) {
+        FireGen born = slotBornGet(FIRE_VSLOT(v));
+        if (((gen - born) & FIRE_GEN_MASK) <= ((slotGenGet(FIRE_VSLOT(v)) - born) & FIRE_GEN_MASK)) gen = born;
+    }
+    return (uintptr_t)v.p ^ ((uintptr_t)gen << 3) ^ ((uintptr_t)FIRE_VSLOT(v) << 19);
+#else
     return (uintptr_t)v.p;
+#endif
 }
 
 /* Is the array or buffer behind this value still alive? (On a fire thread, for an object or array of the shared domain: it takes the read side of the

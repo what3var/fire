@@ -1,0 +1,48 @@
+#import "reflection"
+// Reflect and the probes look at the handle before they touch the object: a destroyed one is a DestroyedException (Has: false), never its freed memory
+class Label {
+    string Text = ""
+    int width = 0
+    construct(string t) { this.Text = t }
+    string Hello(string to) { return this.Text + " " + to }
+}
+class Keep {
+    static List<any> targets = new List<any>()
+}
+class Make {
+    static undefined Some() {
+        for (int i = 0; i < 4; i++) {
+            var l = new Label("gone" + i)
+            Keep.targets.Add(l)
+        }
+    }
+}
+var seen = 0
+var live = new Label("live")
+int h = probe live.Text changed { seen++ }
+Make.Some()
+var fresh = new List<Label>(Owns.Values)
+for (int i = 0; i < 8; i++) { fresh.Add(new Label("fresh" + i)) }
+any dead = Keep.targets[0]
+try { Reflect.Set(dead, "Text", "x"); print("set ok") } catch (DestroyedException e) { print("Set: " + e.message) }
+try { print(Reflect.Get(dead, "Text")) } catch (DestroyedException e) { print("Get: " + e.message) }
+try { print(Reflect.Call(dead, "Hello", ["you"])) } catch (DestroyedException e) { print("Call: " + e.message) }
+print("Has " + Reflect.Has(dead, "Text") + " " + Reflect.Has(live, "Text"))
+try { print(Type.Of(dead).Name) } catch (DestroyedException e) { print("Type.Of: " + e.message) }
+try { Reflect.Probe(dead, "Text", "changed", (any o, any m, any a, any b) => print("never")) } catch (DestroyedException e) { print("Probe: " + e.message) }
+Reflect.Silence(dead, "Text")
+print("silenced")
+// a store through an untyped reference takes the probe helper: a destroyed object is reported before its flags are read
+for (int i = 1; i < 4; i++) {
+    any d = Keep.targets[i]
+    try { d.Text = "y" } catch (DestroyedException e) { print("store " + i + ": " + e.message) }
+    try { d.width = 3 } catch (DestroyedException e) { print("width " + i + ": " + e.message) }
+}
+any l = live
+l.Text = "changed"
+Reflect.Set(live, "Text", "again")
+print(live.Text + " seen " + seen + " " + Reflect.Call(live, "Hello", ["there"]))
+string texts = ""
+foreach (f in fresh) { texts = texts + f.Text + " " }
+print(texts)
+//# name: zerstoerte Objekte: Reflect.Set/Get/Call/Has, Type.Of, Probe und Silence und der Setter mit Probes pruefen den Verweis, bevor sie das Objekt anfassen

@@ -1,0 +1,99 @@
+#import "reflection"
+// the pattern of I18n.Bind before it owned its bindings: a static list refers to elements that are destroyed with their scope;
+// a new element takes the place (the address, the handle slot) of a destroyed one; the stale binding must neither equal it nor write into it
+class Label {
+    string Text = ""
+    int width = 0
+    construct(string t) { this.Text = t }
+}
+class Binding {
+    any target
+    string property
+    string key
+    construct(any target, string property, string key) {
+        this.target = target
+        this.property = property
+        this.key = key
+    }
+    bool Apply(string culture) {
+        try {
+            Reflect.Set(this.target, this.property, culture + ":" + this.key)
+            return true
+        } catch (DestroyedException e) { return false }
+    }
+}
+class Texts {
+    static List<Binding> bindings = new List<Binding>(Owns.Values)
+    static List<lambda> handlers = new List<lambda>(Owns.Values)
+    static int swept = 0
+
+    static undefined Bind(any target, string property, string key) {
+        Texts.Unbind(target, property)
+        var b = new Binding(target, property, key)
+        b.Apply("en")
+        Texts.bindings.Add(b)
+    }
+    static undefined Unbind(any target, string property) {
+        for (int i = Texts.bindings.Count - 1; i >= 0; i--) {
+            var b = Texts.bindings[i]
+            if (b.target == target && b.property == property) { Texts.bindings.RemoveAt(i) }
+        }
+    }
+    static undefined Switch(string culture) {
+        for (int i = Texts.bindings.Count - 1; i >= 0; i--) {
+            if (!Texts.bindings[i].Apply(culture)) {
+                Texts.bindings.RemoveAt(i)
+                Texts.swept++
+            }
+        }
+        for (int i = Texts.handlers.Count - 1; i >= 0; i--) {
+            try { Texts.handlers[i]() } catch (DestroyedException e) { Texts.handlers.RemoveAt(i); Texts.swept++ }
+        }
+    }
+    static undefined Sweep() {
+        for (int i = Texts.bindings.Count - 1; i >= 0; i--) {
+            bool alive = true
+            try { alive = Reflect.Has(Texts.bindings[i].target, Texts.bindings[i].property) } catch (DestroyedException e) { alive = false }
+            if (!alive) { Texts.bindings.RemoveAt(i); Texts.swept++ }
+        }
+    }
+}
+class Panel {
+    List<Label> labels = new List<Label>(Owns.Values)
+    Label Add(string key) {
+        var l = new Label(key)
+        l.TakeTo(this)
+        this.labels.Add(l)
+        Texts.Bind(l, "Text", key)
+        Texts.handlers.Add(func () on l => { this.width = this.Text.Length })
+        return l
+    }
+}
+var keep = new Label("keep")
+Texts.Bind(keep, "Text", "keep")
+var watched = 0
+int h = probe keep.Text changed { watched++ }
+for (int round = 0; round < 3; round++) {
+    var p = new Panel()
+    p.Add("ok")
+    p.Add("cancel")
+    Texts.Switch("de")
+    print("round " + round + ": " + p.labels[0].Text + " " + p.labels[1].Text + " " + p.labels[1].width)
+}
+// the panels are gone; new labels may sit where theirs were
+var fresh = new List<Label>(Owns.Values)
+for (int i = 0; i < 8; i++) { fresh.Add(new Label("fresh" + i)) }
+int same = 0
+foreach (b in Texts.bindings) { foreach (l in fresh) { if (b.target == l) { same++ } } }
+print("stale bindings equal to a new label: " + same)
+Texts.Bind(fresh[0], "Text", "first")
+print("bindings: " + Texts.bindings.Count)
+Texts.Sweep()
+print("after sweep: " + Texts.bindings.Count + " swept " + Texts.swept)
+Texts.Switch("fr")
+print("after switch: " + Texts.bindings.Count + " handlers " + Texts.handlers.Count + " swept " + Texts.swept)
+string texts = ""
+foreach (l in fresh) { texts = texts + l.Text + " " }
+print(texts)
+print(keep.Text + " watched " + watched)
+//# name: zerstoerte Objekte: das Muster von I18n.Bind - eine statische Liste von Bindungen an Elemente, die mit ihrem Panel sterben; Reflect.Set, Reflect.Has, == und die Lambdas mit on treffen nie das neue Element an derselben Stelle

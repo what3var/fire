@@ -1,0 +1,16 @@
+equal 0, unequal 64, found 0
+same True True True
+kind True False
+list read: Access to a destroyed object.
+list write: Access to a destroyed object.
+list call: Access to a destroyed object.
+static read: Access to a destroyed object.
+static write: Access to a destroyed object.
+dictionary value: Access to a destroyed object.
+interface call: Access to a destroyed object.
+lambda: Access to a destroyed object.
+is of: Access to a destroyed object.
+cast: Access to a destroyed object.
+untyped write: Access to a destroyed object.
+keys 0 of 4
+fresh new0 new15 0
