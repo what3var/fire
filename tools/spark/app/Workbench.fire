@@ -34,6 +34,8 @@ namespace SparkApp {
         Runner runner
         // the folders of the open documents, watched: a file changed by another program is read again (or, with changes, asked)
         DiskWatch disk
+        // Edit > Rename (a symbol in the whole project)
+        Renamer renamer
         // every diagnostic that is shown (Error List, squiggles), by path and source ("serve", "project", "build"); the rows of the Error List and the
         // References panel (the grids show these lists)
         List<Spark.Diagnostic> diagnostics
@@ -80,6 +82,7 @@ namespace SparkApp {
             this.explorer = new Explorer(this)
             this.runner = new Runner(this)
             this.disk = new DiskWatch(this)
+            this.renamer = new Renamer(this)
             this.services.dispatcher.Add(this.runner)
             this.forge = new Forge(this)
             this.host = new EditorHost(this)
@@ -252,6 +255,7 @@ namespace SparkApp {
             else if (key == UI.Keys.F5) { this.Start(this) }
             else if (key == UI.Keys.F12 && shift) { this.FindReferences(this) }
             else if (key == UI.Keys.F12) { this.GoToDefinition(this) }
+            else if (key == UI.Keys.F2 && !shift && !ctrl) { this.RenameSymbol(this) }
             else if (ctrl && shift && key == UI.Keys.B) { this.Build(this) }
             else if (ctrl && !shift && key == UI.Keys.S) { this.Save(this) }
             else if (ctrl && !shift && key == UI.Keys.O) { this.OpenFile(this) }
@@ -601,6 +605,10 @@ namespace SparkApp {
         // The answer of a ConfirmDialog: delete (the explorer), reload a changed file (no: the document keeps its changes, the text on the disk is
         // known now - spark asks again only when it changes once more).
         undefined Confirmed(string purpose, string path, bool yes) {
+            if (purpose == "renameSymbol") {
+                if (yes) { this.renamer.Apply() }
+                return
+            }
             if (purpose == "reload") {
                 var d = this.OpenOfPath(path)
                 if (d == undefined) { return }

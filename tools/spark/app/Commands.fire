@@ -98,6 +98,7 @@ namespace SparkApp {
         override undefined GoToLine(any sender) { this.EditCommand("goToLine") }
         override undefined GoToDefinition(any sender) { this.EditCommand("goToDefinition") }
         override undefined FindReferences(any sender) { this.EditCommand("findReferences") }
+        override undefined RenameSymbol(any sender) { this.EditCommand("renameSymbol") }
         override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
 
         // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient); the debugger is F2 ----

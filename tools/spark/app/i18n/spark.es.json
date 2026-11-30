@@ -166,7 +166,8 @@
     "help.about": "_Acerca de spark...",
     "edit.findReferences": "Buscar _referencias",
     "view.references": "_Referencias",
-    "view.outline": "_Esquema"
+    "view.outline": "_Esquema",
+    "edit.rename": "Cambiar el _nombre del símbolo..."
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -244,5 +245,17 @@
     "warnings.tip": "Mostrar las advertencias",
     "messages.tip": "Mostrar los mensajes",
     "current.tip": "Solo lo que está en el documento activo"
+  },
+  "rename": {
+    "title": "Cambiar el nombre",
+    "prompt": "El nuevo nombre de {name} (en todo el proyecto):",
+    "nothing": "No hay ningún nombre en el cursor.",
+    "badName": "Un nombre empieza con una letra o _ y tiene letras, dígitos y _.",
+    "cannot": "{name} no se puede renombrar aquí (un nombre de la biblioteca estándar, una variable local, nada declarado).",
+    "failed": "No se pudo cambiar el nombre: {reason}",
+    "confirm": "¿Cambiar {name} por {newName}: {n} lugar(es) en {files} archivo(s)?",
+    "disk": "Estos archivos no están abiertos y se sobrescriben en el disco: {files}",
+    "stale": "Estos archivos cambiaron desde que se leyeron y se quedan como están: {files}",
+    "done": "{name} ahora se llama {newName} ({files} archivo(s))."
   }
 }

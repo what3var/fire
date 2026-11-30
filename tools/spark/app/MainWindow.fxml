@@ -89,6 +89,7 @@
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.edit.goToDefinition}" Shortcut="F12" OnClick="GoToDefinition"/>
         <MenuItem Header="{I18n spark:menu.edit.findReferences}" Shortcut="Shift+F12" OnClick="FindReferences"/>
+        <MenuItem Header="{I18n spark:menu.edit.rename}" Shortcut="F2" OnClick="RenameSymbol"/>
         <MenuItem Header="{I18n spark:menu.edit.toggleComment}" Shortcut="Ctrl+Shift+C" OnClick="ToggleComment"/>
       </Menu>
       <Menu Name="menuProject" Header="{I18n spark:menu.project}">

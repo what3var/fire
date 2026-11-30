@@ -166,7 +166,8 @@
     "help.about": "À _propos de spark...",
     "edit.findReferences": "Rechercher les _références",
     "view.references": "_Références",
-    "view.outline": "_Plan"
+    "view.outline": "_Plan",
+    "edit.rename": "Re_nommer le symbole..."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -244,5 +245,17 @@
     "warnings.tip": "Afficher les avertissements",
     "messages.tip": "Afficher les messages",
     "current.tip": "Seulement ce qui est dans le document actif"
+  },
+  "rename": {
+    "title": "Renommer",
+    "prompt": "Le nouveau nom de {name} (partout dans le projet) :",
+    "nothing": "Il n'y a pas de nom au curseur.",
+    "badName": "Un nom commence par une lettre ou _ et contient des lettres, des chiffres et _.",
+    "cannot": "{name} ne peut pas être renommé ici (un nom de la bibliothèque standard, une variable locale, rien de déclaré).",
+    "failed": "Le renommage a échoué : {reason}",
+    "confirm": "Renommer {name} en {newName} : {n} endroit(s) dans {files} fichier(s) ?",
+    "disk": "Ces fichiers ne sont pas ouverts et sont écrasés sur le disque : {files}",
+    "stale": "Ces fichiers ont changé depuis leur lecture et restent tels quels : {files}",
+    "done": "{name} s'appelle maintenant {newName} ({files} fichier(s))."
   }
 }

@@ -1,0 +1,190 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // One place to change: the file (spark's path), the offset and length of the old name there.
+    class RenameEdit {
+        string Path = ""
+        defined int Offset = 0
+        defined int Length = 0
+        defined int Line = 0
+        construct(string path, defined int offset, defined int length, defined int line) {
+            this.Path = path
+            this.Offset = offset
+            this.Length = length
+            this.Line = line
+        }
+    }
+
+    // Rename a symbol (Edit > Rename, F2): the new name is asked; forge serve finds the declaration and every place of it in the project (`rename`,
+    // it changes nothing); spark shows what will change and asks - the open documents get the edits in their editor (one step of undo each), the other
+    // files are written on the disk. A file that is not open and changed since serve read it (its text at a place is not the old name any more) is
+    // not overwritten: it is named in the question and left as it is.
+    class Renamer {
+        Workbench bench
+        // what was asked: the document and the offset of the name, the old name
+        Spark.IDocument doc
+        defined int offset = 0
+        string oldName = ""
+        // the plan serve sent (copied): the new name, the places
+        string newName = ""
+        List<RenameEdit> edits
+        // the files that are not open: those that can be written, those that changed since
+        List<string> writable
+        List<string> stale
+        // how many renames were done (the tests)
+        defined int done = 0
+        string lastProblem = ""
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.edits = new List<RenameEdit>(Owns.Values)
+            this.writable = new List<string>()
+            this.stale = new List<string>()
+        }
+
+        // "" when `name` can be the name of a declaration, else why not.
+        static string CheckName(string name) {
+            if (name == "") { return I18n.Text("spark", "explorer.nameEmpty") }
+            var first = name[0]
+            if (first >= '0' && first <= '9') { return I18n.Text("spark", "rename.badName") }
+            for (var i = 0; i < name.Length; i = i + 1) {
+                // (a letter beyond ASCII is left to serve, which knows the names of the language)
+                if (!SparkApp.TextEditor.IsWord(name[i]) && name.Substring(i, 1).ToUtf8().length == 1) { return I18n.Text("spark", "rename.badName") }
+            }
+            return ""
+        }
+
+        // The editor asks to rename the name at `offset` of `doc` (its word `word`): the dialog for the new name.
+        undefined Ask(Spark.IDocument doc, defined int offset, string name) {
+            if (name == "") {
+                this.bench.Status(I18n.Text("spark", "rename.nothing"))
+                return
+            }
+            this.doc = doc
+            this.offset = offset
+            this.oldName = name
+            this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "rename.title"), I18n.Format("spark", "rename.prompt", "name", name), name, "renameSymbol", doc.Path))
+        }
+
+        // The new name came (the InputDialog): serve is asked.
+        undefined To(string newName) {
+            if (this.doc == undefined || newName == this.oldName) { return }
+            this.bench.fireLanguage.Rename(this.doc, this.offset, newName, func (bool found, string name, string next, List places, string problem) on this => { this.Planned(found, name, next, places, problem) })
+        }
+
+        // serve's plan: the question with what will change.
+        undefined Planned(bool found, string name, string next, List places, string problem) {
+            this.edits.Clear()
+            this.writable.Clear()
+            this.stale.Clear()
+            this.lastProblem = problem
+            if (problem != "") {
+                this.bench.Status(I18n.Format("spark", "rename.failed", "reason", problem))
+                return
+            }
+            if (!found || places.Count == 0) {
+                this.bench.Status(I18n.Format("spark", "rename.cannot", "name", this.oldName))
+                return
+            }
+            this.oldName = name
+            this.newName = next
+            var files = new List<string>()
+            foreach (x in places) {
+                RenameEdit e = x
+                this.edits.Add(new RenameEdit(e.Path, e.Offset, e.Length, e.Line))
+                if (!files.Contains(e.Path)) { files.Add(e.Path) }
+            }
+            foreach (f in files) {
+                if (this.bench.IsOpenPath(f)) { continue }
+                if (this.FitsOnDisk(f)) { this.writable.Add(f) } else { this.stale.Add(f) }
+            }
+            var args = new Dictionary<string, any>()
+            args["name"] = name
+            args["newName"] = next
+            args["n"] = this.edits.Count
+            args["files"] = files.Count
+            var text = I18n.Format("spark", "rename.confirm", args)
+            if (this.writable.Count > 0) { text = text + "\n" + I18n.Format("spark", "rename.disk", "files", SparkApp.Renamer.Names(this.writable)) }
+            if (this.stale.Count > 0) { text = text + "\n" + I18n.Format("spark", "rename.stale", "files", SparkApp.Renamer.Names(this.stale)) }
+            this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "rename.title"), text, "renameSymbol", ""))
+        }
+
+        static string Names(List<string> paths) {
+            var out = ""
+            foreach (p in paths) { out = out + (out == "" ? "" : ", ") + IO.Path.GetFileName(p) }
+            return out
+        }
+
+        // Whether the text of a file on the disk has the old name at each of its places (it did not change since serve read it).
+        bool FitsOnDisk(string path) {
+            string text = undefined
+            try { text = IO.File.ReadAllText(path) } catch (Exception e) { return false }
+            foreach (e in this.edits) {
+                if (e.Path != path) { continue }
+                if (e.Offset < 0 || e.Offset + e.Length > text.Length || text.Substring(e.Offset, e.Length) != this.oldName) { return false }
+            }
+            return true
+        }
+
+        // The edits of one file into a text: from the last to the first (the offsets before them stay right).
+        string Applied(string path, string text) {
+            var mine = new List<RenameEdit>()
+            foreach (e in this.edits) {
+                if (e.Path == path) { mine.Add(e) }
+            }
+            mine.Sort(func (RenameEdit a, RenameEdit b) => b.Offset - a.Offset)
+            var out = text
+            foreach (e in mine) { out = out.Substring(0, e.Offset) + this.newName + out.Substring(e.Offset + e.Length) }
+            return out
+        }
+
+        // Yes: the open documents in their editors, the other files on the disk (not those that changed since); the project is read again.
+        undefined Apply() {
+            var files = new List<string>()
+            foreach (e in this.edits) {
+                if (!files.Contains(e.Path)) { files.Add(e.Path) }
+            }
+            defined int changed = 0
+            foreach (f in files) {
+                if (this.bench.IsOpenPath(f)) {
+                    if (this.ApplyOpen(f)) { changed = changed + 1 }
+                } else if (this.writable.Contains(f)) {
+                    try {
+                        IO.File.WriteAllText(f, this.Applied(f, IO.File.ReadAllText(f)))
+                        changed = changed + 1
+                    } catch (Exception e) {
+                        this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+                    }
+                }
+            }
+            this.done = this.done + 1
+            this.bench.Status(I18n.Format("spark", "rename.done", "name", this.oldName, "newName", this.newName, "files", changed))
+            // serve has the texts of the files that are not open from the project: it gets them anew
+            if (this.writable.Count > 0 && this.bench.explorer.IsOpen) { this.bench.services.plans.Refresh() }
+        }
+
+        // The edits of an open document: in its code editor as one step of undo (the editor tells the language).
+        bool ApplyOpen(string path) {
+            foreach (d in this.bench.open) {
+                if (d.doc.Path != path || !(d.editor is of TextEditor)) { continue }
+                TextEditor t = d.editor
+                var mine = new List<RenameEdit>()
+                foreach (e in this.edits) {
+                    if (e.Path == path) { mine.Add(e) }
+                }
+                mine.Sort(func (RenameEdit a, RenameEdit b) => b.Offset - a.Offset)
+                var c = t.code
+                c.BeginGroup()
+                foreach (e in mine) {
+                    if (e.Offset + e.Length <= c.Text.Length && c.Text.Substring(e.Offset, e.Length) == this.oldName) { c.Replace(e.Offset, e.Length, this.newName) }
+                }
+                c.EndGroup()
+                return true
+            }
+            return false
+        }
+    }
+}

@@ -166,7 +166,8 @@
     "help.about": "Über _spark...",
     "edit.findReferences": "_Verweise suchen",
     "view.references": "_Verweise",
-    "view.outline": "_Gliederung"
+    "view.outline": "_Gliederung",
+    "edit.rename": "Symbol _umbenennen..."
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -368,5 +369,17 @@
     "warnings.tip": "Warnungen zeigen",
     "messages.tip": "Meldungen zeigen",
     "current.tip": "Nur, was im aktiven Dokument steht"
+  },
+  "rename": {
+    "title": "Umbenennen",
+    "prompt": "Der neue Name von {name} (überall im Projekt):",
+    "nothing": "Am Cursor steht kein Name.",
+    "badName": "Ein Name beginnt mit einem Buchstaben oder _ und hat Buchstaben, Ziffern und _.",
+    "cannot": "{name} lässt sich hier nicht umbenennen (ein Name der Standardbibliothek, eine lokale Variable, nichts deklariert).",
+    "failed": "Das Umbenennen hat nicht geklappt: {reason}",
+    "confirm": "{name} in {newName} umbenennen: {n} Stelle(n) in {files} Datei(en)?",
+    "disk": "Diese Dateien sind nicht offen und werden auf der Platte überschrieben: {files}",
+    "stale": "Diese Dateien haben sich geändert, seit sie gelesen wurden, und bleiben, wie sie sind: {files}",
+    "done": "{name} heißt jetzt {newName} ({files} Datei(en))."
   }
 }

@@ -129,6 +129,15 @@ namespace SparkApp {
             }
         }
 
+        // F2: the name at the caret gets a new one, in the whole project (the workbench asks and applies; Renamer).
+        undefined RenameSymbol() {
+            if (this.language == undefined || this.code.ReadOnly) { return }
+            if (this.host is of EditorHost) {
+                EditorHost h = this.host
+                h.bench.renamer.Ask(this.document, this.code.Caret, this.WordAtCaret())
+            }
+        }
+
         string WordAtCaret() {
             var c = this.code
             var text = c.Text
@@ -205,6 +214,7 @@ namespace SparkApp {
             if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.code.ReadOnly }
             if (command == "toggleComment") { return !this.code.ReadOnly && this.isScript }
             if (command == "goToDefinition" || command == "findReferences") { return this.isScript }
+            if (command == "renameSymbol") { return this.isScript && !this.code.ReadOnly }
             return false
         }
 
@@ -222,6 +232,7 @@ namespace SparkApp {
             else if (command == "toggleComment") { this.ToggleComment() }
             else if (command == "goToDefinition") { this.GoToDefinition() }
             else if (command == "findReferences") { this.FindReferences() }
+            else if (command == "renameSymbol") { this.RenameSymbol() }
             else { return false }
             return true
         }

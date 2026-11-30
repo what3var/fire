@@ -123,4 +123,71 @@ class F1Tests {
         w.SetErrorFilter("current", false)
         SparkShots.Settle(w)
     }
+
+    [Test "rename a symbol: the new name is asked, the open document changes in its editor (one undo), a file that is not open on the disk after a question; a file that changed since is left"]
+    undefined RenameSymbol() {
+        var sln = Fixture.Solution("rename")
+        var w = Fixture.Opened("rename", sln)
+        var main = Fixture.Main(sln)
+        var greeter = IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire")
+        w.OpenPath(greeter)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return services.serve.IsReady }, 30000))
+        w.UIRoot.SetFocus(t.code)
+        SparkShots.Settle(w)
+        // F2 on the class name: the dialog asks for the new name
+        t.code.SetCaret(t.code.Text.IndexOf("Greeter") + 2)
+        SparkShots.Key(w.UIRoot, 1073741883)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.InputDialog, "no dialog")
+        SparkApp.InputDialog ask = w.OpenDialog
+        Testing.Assert.AreEqual("Greeter", ask.field.Text)
+        // a bad name keeps it open
+        ask.field.Text = "9x"
+        ask.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == ask)
+        ask.field.Text = "Hello"
+        ask.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "still open: " + ask.problem.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.ConfirmDialog }, 30000), "no question: " + w.statusText.Text)
+        SparkApp.ConfirmDialog sure = w.OpenDialog
+        Testing.Assert.AreEqual("renameSymbol", sure.purpose)
+        Testing.Assert.AreEqual(1, w.renamer.writable.Count)
+        Testing.Assert.AreEqual(main, w.renamer.writable[0])
+        Testing.Assert.AreEqual(2, w.renamer.edits.Count)
+        sure.Press("yes")
+        Testing.Assert.IsTrue(Fixture.Has(t.code.Text, "class Hello {"), t.code.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(main), "new Hello(\"fire\")"), IO.File.ReadAllText(main))
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        // one step of undo in the editor
+        t.code.Undo()
+        Testing.Assert.IsTrue(Fixture.Has(t.code.Text, "class Greeter {"), t.code.Text)
+        t.code.Redo()
+        // the project is read again (serve gets the file from the disk): main.fire changes on the disk afterwards - its places do not fit any more
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.plans >= 2 }, 30000), "the plan was not read again")
+        F1.Idle(w, 300)
+        IO.File.WriteAllText(main, "// moved\n" + IO.File.ReadAllText(main))
+        t.code.SetCaret(t.code.Text.IndexOf("Text") + 1)
+        w.RenameSymbol(w)
+        SparkApp.InputDialog ask2 = w.OpenDialog
+        ask2.field.Text = "Say"
+        ask2.Press("ok")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.ConfirmDialog }, 30000), "no second question: " + w.statusText.Text)
+        Testing.Assert.AreEqual(1, w.renamer.stale.Count)
+        Testing.Assert.AreEqual(0, w.renamer.writable.Count)
+        SparkApp.ConfirmDialog sure2 = w.OpenDialog
+        sure2.Press("yes")
+        Testing.Assert.IsTrue(Fixture.Has(t.code.Text, "string Say()"), t.code.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(main), "g.Text()"), IO.File.ReadAllText(main))
+        // a name of the standard library cannot be renamed
+        var m = w.OpenPath(main)
+        var t2 = Fixture.Editor(w)
+        t2.code.SetCaret(t2.code.Text.IndexOf("print") + 2)
+        w.RenameSymbol(w)
+        SparkApp.InputDialog ask3 = w.OpenDialog
+        ask3.field.Text = "show"
+        ask3.Press("ok")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return statusText.Text.Contains("cannot") }, 30000), w.statusText.Text)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+    }
 }
+

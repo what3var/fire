@@ -166,7 +166,8 @@
     "help.about": "_About spark...",
     "edit.findReferences": "Find _References",
     "view.references": "_References",
-    "view.outline": "O_utline"
+    "view.outline": "O_utline",
+    "edit.rename": "Re_name Symbol..."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -368,5 +369,17 @@
     "warnings.tip": "Show the warnings",
     "messages.tip": "Show the messages",
     "current.tip": "Only what is in the active document"
+  },
+  "rename": {
+    "title": "Rename",
+    "prompt": "The new name of {name} (everywhere in the project):",
+    "nothing": "There is no name at the caret.",
+    "badName": "A name begins with a letter or _ and has letters, digits and _.",
+    "cannot": "{name} cannot be renamed here (a name of the standard library, a local variable, nothing declared).",
+    "failed": "The rename did not work: {reason}",
+    "confirm": "Rename {name} to {newName}: {n} place(s) in {files} file(s)?",
+    "disk": "These files are not open and are overwritten on the disk: {files}",
+    "stale": "These files changed since they were read and stay as they are: {files}",
+    "done": "{name} is now {newName} ({files} file(s))."
   }
 }
