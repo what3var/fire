@@ -75,6 +75,13 @@ namespace Spark.Services {
         string Error { get { return this.error.ToString() } }
         /// Why it did not start ("" when it did).
         string StartError { get { return this.startError } }
+        /// The process id of the operating system while it runs (undefined otherwise) - for ProcessStats.
+        int ProcessId {
+            get {
+                if (this.child == undefined || !this.running) { return undefined }
+                try { return this.child.Id } catch (Exception e) { return undefined }
+            }
+        }
 
         /// Starts it. false when it cannot be started (StartError); then OnExit is not called.
         bool Start() {

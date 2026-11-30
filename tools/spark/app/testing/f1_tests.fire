@@ -352,6 +352,49 @@ class F1Tests {
         Testing.Assert.AreEqual(moved, w.ActiveDocument.doc.Path)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Projects[0].Files.Contains((taking moved)) }, 30000), "the plan did not follow the move")
     }
+
+    [Test "Run > Program Arguments: the arguments of the script reach the program (quotes keep spaces), kept per target; the runtime panel shows CPU and memory as text and graphs"]
+    undefined ArgumentsAndStats() {
+        var w = SparkShots.Make("runargs")
+        var path = SparkShots.Sample("args.fire", "#import \"time\"\nvar a = Environment.Args\nprint(\"args \" + a.length)\nforeach (x in a) { print(\"arg \" + x) }\nvar n = 0\nvar end = DateTime.UtcNow.Ticks / 10000 + 1800\nwhile (DateTime.UtcNow.Ticks / 10000 < end) { n = n + 1 }\nprint(\"done\")\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        w.RunSettings(w)
+        SparkApp.RunSettingsDialog d = w.OpenDialog
+        Testing.Assert.AreEqual("", d.field.Text)
+        d.field.Text = "one \"two three\" 'x y'"
+        d.Press("ok")
+        Testing.Assert.AreEqual(3, w.runner.ArgumentsFor(path).Count)
+        Testing.Assert.AreEqual("two three", w.runner.ArgumentsFor(path)[1])
+        // another file has none
+        Testing.Assert.AreEqual(0, w.runner.ArgumentsFor(path + "x").Count)
+        w.runner.sampleEvery = 200
+        w.Start(w)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.programs > 0 && runner.state == "ended" }, 60000), "state " + w.runner.state + ": " + w.output.Text)
+        var out = w.output.Text
+        Testing.Assert.IsTrue(Fixture.Has(out, "args 3"), out)
+        Testing.Assert.IsTrue(Fixture.Has(out, "arg two three"), out)
+        Testing.Assert.IsTrue(Fixture.Has(out, "arg x y"), out)
+        if (Environment.Platform == "linux") {
+            Testing.Assert.IsTrue(w.runner.stats.CpuHistory.Count >= 2, "samples: " + w.runner.stats.CpuHistory.Count)
+            Testing.Assert.IsTrue(w.runner.stats.Memory > 0)
+            Testing.Assert.IsTrue(Fixture.Has(w.runtimeCpu.Text, "%"), w.runtimeCpu.Text)
+            Testing.Assert.IsTrue(Fixture.Has(w.runtimeMemory.Text, "B"), w.runtimeMemory.Text)
+            float most = 0.0
+            foreach (c in w.runner.stats.CpuHistory) { if (c > most) { most = c } }
+            Testing.Assert.IsTrue(most > 10.0, "the busy loop: " + most)
+        }
+        SparkShots.Settle(w)
+        // the dialog shows what is kept
+        w.RunSettings(w)
+        SparkApp.RunSettingsDialog again = w.OpenDialog
+        Testing.Assert.AreEqual("one \"two three\" 'x y'", again.field.Text)
+        again.Press("cancel")
+        Testing.Assert.AreEqual("", Spark.Services.ProcessStats.Bytes(512 * 1024) == "512 KB" ? "" : Spark.Services.ProcessStats.Bytes(512 * 1024))
+        Testing.Assert.AreEqual("1.5 MB", Spark.Services.ProcessStats.Bytes(1536 * 1024))
+    }
 }
 
 // A settings page of an extension (Spark.ISettingsPage) for the test: one field; Apply says no while `refuse`.

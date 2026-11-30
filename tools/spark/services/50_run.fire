@@ -364,6 +364,13 @@ namespace Spark.Services {
         }
 
         string State { get { return this.state } }
+        /// The process id of the program while it runs (the VM that runs it; undefined: none) - for ProcessStats.
+        int ProcessId {
+            get {
+                if (this.program == undefined) { return undefined }
+                return this.program.ProcessId
+            }
+        }
         /// Why it failed ("" otherwise).
         string Failure { get { return this.failure } }
         int ExitCode { get { return this.exitCode } }
@@ -762,6 +769,89 @@ namespace Spark.Services {
                 if (!this.Pump()) { Sleep(2) }
             }
             return true
+        }
+    }
+
+    /// <summary>How busy a process is and how much memory it holds, sampled now and then (the runtime panel of spark): CPU in percent of one core
+    /// since the sample before, the resident memory in bytes. Read from /proc on Linux; elsewhere `Available` is false (no numbers yet).</summary>
+    class ProcessStats {
+        /// The last values: CPU (percent of one core, 0 at the first sample), memory (bytes), and whether there are numbers at all.
+        float Cpu = 0.0
+        int Memory = 0
+        bool Available = false
+        /// The samples so far, oldest first (at most Keep of them).
+        List<float> CpuHistory
+        List<int> MemoryHistory
+        int Keep = 120
+        /// The clock ticks of /proc (USER_HZ: 100 on every Linux there is) and the size of a page.
+        int TicksPerSecond = 100
+
+        private int lastPid = undefined
+        private int lastTicks = 0
+        private int lastAt = 0
+
+        construct() {
+            this.CpuHistory = new List<float>()
+            this.MemoryHistory = new List<int>()
+        }
+
+        /// Forgets the history (a new program).
+        undefined Reset() {
+            this.CpuHistory.Clear()
+            this.MemoryHistory.Clear()
+            this.lastPid = undefined
+            this.Cpu = 0.0
+            this.Memory = 0
+        }
+
+        /// One sample of `pid` (undefined: nothing runs - nothing is added). true when it gave numbers.
+        bool Sample(int pid) {
+            if (pid == undefined) { return false }
+            var stat = "/proc/" + pid + "/stat"
+            var status = "/proc/" + pid + "/status"
+            if (!IO.File.Exists(stat)) {
+                this.Available = false
+                return false
+            }
+            int ticks = 0
+            int memory = 0
+            try {
+                // the fields after the name in brackets (which may hold spaces): utime and stime are the 14th and 15th field of the line
+                var line = IO.File.ReadAllText(stat)
+                var close = line.LastIndexOf(")")
+                var fields = line.Substring(close + 2).Split(" ")
+                ticks = fields[11].ToInt() + fields[12].ToInt()
+                foreach (row in IO.File.ReadAllText(status).Split("\n")) {
+                    if (row.StartsWith("VmRSS:")) { memory = row.Substring(6).Trim().Split(" ")[0].ToInt() * 1024 }
+                }
+            } catch (Exception e) {
+                this.Available = false
+                return false
+            }
+            var now = Clock.Ticks()
+            float cpu = 0.0
+            if (this.lastPid == pid && now > this.lastAt) {
+                cpu = 100.0 * (ticks - this.lastTicks) / this.TicksPerSecond / ((now - this.lastAt) / 1000.0)
+                if (cpu < 0.0) { cpu = 0.0 }
+            }
+            this.lastPid = pid
+            this.lastTicks = ticks
+            this.lastAt = now
+            this.Cpu = cpu
+            this.Memory = memory
+            this.Available = true
+            this.CpuHistory.Add(cpu)
+            this.MemoryHistory.Add(memory)
+            while (this.CpuHistory.Count > this.Keep) { this.CpuHistory.RemoveAt(0) }
+            while (this.MemoryHistory.Count > this.Keep) { this.MemoryHistory.RemoveAt(0) }
+            return true
+        }
+
+        /// A number of bytes as text: "512 KB", "12.5 MB", "1.2 GB".
+        static string Bytes(int n) {
+            if (n < 1024 * 1024) { return "" + (n / 1024) + " KB" }
+            if (n < 1024 * 1024 * 1024) { return "" + Math.Round(n / 1048576.0 * 10.0) / 10.0 + " MB" }
+            return "" + Math.Round(n / 1073741824.0 * 10.0) / 10.0 + " GB"
         }
     }
 }

@@ -2,6 +2,7 @@
 #import "spark.services"
 #import "filesystem"
 #import "i18n"
+#import "json"
 
 namespace SparkApp {
     // A row of the Tests panel.
@@ -29,6 +30,7 @@ namespace SparkApp {
         // a native program that runs (engine native), and the file the build writes
         Spark.Services.Job program
         string nativeFile = ""
+        string nativeTarget = ""
         // a build that runs for Start (native), a restart that waits for the end
         bool startAfterBuild = false
         bool restartPending = false
@@ -38,10 +40,15 @@ namespace SparkApp {
         defined int programs = 0
         List<TestRow> testRows
         defined int buildLines = 0
+        // CPU and memory of the running program (the runtime panel), sampled every `sampleEvery` ms
+        Spark.Services.ProcessStats stats
+        defined int sampleEvery = 500
+        defined int sampledAt = 0
 
         construct(Workbench bench) {
             this.bench = bench
             this.testRows = new List<TestRow>(Owns.Values)
+            this.stats = new Spark.Services.ProcessStats()
         }
 
         destruct() {
@@ -95,6 +102,7 @@ namespace SparkApp {
             this.programs = this.programs + 1
             if (this.engine == 1) {
                 this.nativeFile = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-run"), IO.Path.GetFileNameWithoutExtension(target) + "-native-" + Spark.Services.Clock.Ticks())
+                this.nativeTarget = target
                 this.startAfterBuild = true
                 this.BuildNative(target, this.nativeFile)
                 return
@@ -103,7 +111,78 @@ namespace SparkApp {
             run.BuildArguments.Clear()
             run.BuildArguments.Add("-m")
             run.BuildArguments.Add(this.ModeName)
-            run.Start(target)
+            this.stats.Reset()
+            run.Start(target, this.ArgumentsFor(target))
+        }
+
+        // ---- the program arguments (Run > Program Arguments): per target (a script, a project, a solution), in the settings ----
+
+        // The arguments as the user wrote them ("" none).
+        string ArgumentsText(string target) {
+            if (target == undefined) { return "" }
+            var all = this.ArgumentsTable()
+            if (all == undefined) { return "" }
+            var one = all.Get(target)
+            if (one == undefined) { return "" }
+            return one.AsString()
+        }
+
+        JsonNode ArgumentsTable() {
+            var text = this.bench.settings.Json("spark.runArguments")
+            if (text == undefined || text == "") { return undefined }
+            try { return JsonNode.Parse(text) } catch (Exception e) { return undefined }
+        }
+
+        undefined SetArguments(string target, string text) {
+            var all = this.ArgumentsTable()
+            if (all == undefined) { all = JsonNode.MakeObject() }
+            all.Set(target, JsonNode.MakeText(text.Trim()))
+            this.bench.settings.SetJson("spark.runArguments", all.ToJson())
+        }
+
+        // The arguments of a target as the program gets them: split at spaces, "..." or '...' keeps spaces in one.
+        List<string> ArgumentsFor(string target) { return SparkApp.Runner.Split(this.ArgumentsText(target)) }
+
+        static List<string> Split(string text) {
+            var list = new List<string>()
+            var now = ""
+            var has = false
+            string quote = ""
+            for (var i = 0; i < text.Length; i = i + 1) {
+                var c = text.Substring(i, 1)
+                if (quote != "") {
+                    if (c == quote) { quote = "" } else { now = now + c }
+                } else if (c == "\"" || c == "'") {
+                    quote = c
+                    has = true
+                } else if (c == " " || c == "\t") {
+                    if (has || now != "") { list.Add(now) }
+                    now = ""
+                    has = false
+                } else {
+                    now = now + c
+                }
+            }
+            if (has || now != "") { list.Add(now) }
+            return list
+        }
+
+        // What Start runs now, without saving anything (the dialog names it): the solution or project, else the active file.
+        string CurrentTarget() {
+            if (this.bench.explorer.IsOpen) { return this.bench.explorer.workspace }
+            var d = this.bench.active
+            if (d == undefined) { return undefined }
+            if (d.doc.Path != "") { return d.doc.Path }
+            return IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled"), d.doc.Title)
+        }
+
+        undefined AskArguments() {
+            var target = this.CurrentTarget()
+            if (target == undefined) {
+                this.bench.Status(I18n.Text("spark", "run.nothing"))
+                return
+            }
+            this.bench.ShowDialog(new RunSettingsDialog(this.bench, target, this.ArgumentsText(target)))
         }
 
         undefined Stop() {
@@ -232,7 +311,8 @@ namespace SparkApp {
             }
             var exe = r.Output("program")
             if (exe == undefined) { exe = this.nativeFile }
-            this.program = new Spark.Services.Job(exe, new List<string>())
+            this.stats.Reset()
+            this.program = new Spark.Services.Job(exe, this.ArgumentsFor(this.nativeTarget))
             this.program.KeepOutput = false
             this.program.Variables["FIRE_STDOUT_LINES"] = "1"
             this.program.OnOutput = func (string line) on this => { this.ProgramLine(line, false) }
@@ -254,7 +334,37 @@ namespace SparkApp {
 
         defined int programEnd = -999
 
+        // The process of the running program (the native program, else the VM of the run client; undefined: none).
+        int ProgramProcess {
+            get {
+                if (this.program != undefined) { return this.program.ProcessId }
+                return this.bench.services.run.ProcessId
+            }
+        }
+
+        // A sample of CPU and memory every sampleEvery ms while a program runs: the labels and the graphs of the runtime panel follow.
+        undefined SampleStats() {
+            var now = Spark.Services.Clock.Ticks()
+            if (now - this.sampledAt < this.sampleEvery) { return }
+            this.sampledAt = now
+            var pid = this.ProgramProcess
+            if (pid == undefined) { return }
+            if (!this.stats.Sample(pid)) {
+                this.bench.runtimeCpu.Text = I18n.Text("spark", "panel.runtime.noStats")
+                return
+            }
+            this.ShowStats()
+        }
+
+        undefined ShowStats() {
+            this.bench.runtimeCpu.Text = I18n.Format("spark", "panel.runtime.cpuNow", "value", Math.Round(this.stats.Cpu)!int)
+            this.bench.runtimeMemory.Text = I18n.Format("spark", "panel.runtime.memoryNow", "value", Spark.Services.ProcessStats.Bytes(this.stats.Memory))
+            this.bench.cpuGraph.Invalidate()
+            this.bench.memoryGraph.Invalidate()
+        }
+
         bool Pump() {
+            this.SampleStats()
             if (this.program == undefined) { return false }
             var busy = this.program.Pump()
             if (this.program.Finished) {

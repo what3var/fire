@@ -162,6 +162,26 @@ namespace SparkApp {
         }
     }
 
+    // The run settings of a target (Run > Program Arguments): the arguments the program gets (Environment.Args), kept per script, project or solution.
+    class RunSettingsDialog : SparkDialog {
+        UI.TextBox field
+        string target = ""
+
+        construct(Workbench bench, string target, string arguments) : base(bench, I18n.Text("spark", "runSettings.title"), 560, 210) {
+            this.target = target
+            this.AddLabel(I18n.Format("spark", "runSettings.arguments", "name", IO.Path.GetFileName(target)))
+            this.field = new UI.TextBox(arguments, 0, 0, -1, 28)
+            this.AddElement(this.field)
+            this.AddLabel(I18n.Text("spark", "runSettings.hint"), true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        override undefined Closed(string result) {
+            if (result == "ok") { this.bench.runner.SetArguments(this.target, this.field.Text) }
+        }
+    }
+
     // A reference of a project (the explorer's context menu): a library of the solution, or a package by its name.
     class ReferenceDialog : SparkDialog {
         UI.ListBox list

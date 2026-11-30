@@ -170,7 +170,7 @@
           <MenuItem Name="menuEngineVm" Header="{I18n spark:menu.run.engine.vm}" Checkable="true" IsChecked="true" OnClick="EngineVm"/>
           <MenuItem Name="menuEngineNative" Header="{I18n spark:menu.run.engine.native}" Checkable="true" OnClick="EngineNative"/>
         </MenuItem>
-        <MenuItem Header="{I18n spark:menu.run.arguments}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.run.arguments}" OnClick="RunSettings"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.run.breakpoint}" Shortcut="F9" OnClick="ToggleBreakpoint"/>
       </Menu>
@@ -311,9 +311,9 @@
         <StackPanel Orientation="Vertical" Spacing="6" Padding="10">
           <Label Name="runtimeState" Text="{I18n spark:panel.runtime.idle}" FontSize="17"/>
           <FlowPanel Name="runtimeHint" Filled="false"><Run Text="{I18n spark:panel.runtime.hint}" Color="#A094A8"/></FlowPanel>
-          <Label Text="{I18n spark:panel.runtime.cpu}" Color="#A094A8" Margin="0,8,0,0"/>
+          <Label Name="runtimeCpu" Text="{I18n spark:panel.runtime.cpu}" Color="#A094A8" Margin="0,8,0,0"/>
           <DrawingCanvas Name="cpuGraph" Width="-1" Height="70" OnPaint="PaintCpu"/>
-          <Label Text="{I18n spark:panel.runtime.memory}" Color="#A094A8"/>
+          <Label Name="runtimeMemory" Text="{I18n spark:panel.runtime.memory}" Color="#A094A8"/>
           <DrawingCanvas Name="memoryGraph" Width="-1" Height="70" OnPaint="PaintMemory"/>
         </StackPanel>
       </ToolWindow>

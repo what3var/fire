@@ -97,7 +97,7 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
 
 * `Job` - any child: `Program`, `Arguments`, `WorkingDirectory`, `Variables` (on top of the environment), `MergeError`, `KeepOutput`, `CancelLine`
   + `CancelGrace`; `OnOutput`, `OnError`, `OnExit`; `Start()`, `WriteLine`, `CloseInput`, `Cancel()` (the cancel line, kill after the grace; else
-  kill), `Kill()`, `Pump()`, `Wait()`, `IsRunning`, `Finished`, `ExitCode`, `Cancelled`, `Output`, `Error`, `StartError`. Git, ember and the MCP tools
+  kill), `Kill()`, `Pump()`, `Wait()`, `IsRunning`, `Finished`, `ExitCode`, `Cancelled`, `Output`, `Error`, `StartError`, `ProcessId` (while it runs). Git, ember and the MCP tools
   can run through it as well.
 * `BuildClient.Start(command, args)` - `forge build|publish|bytecode ... --report json`; `OnEvent(ForgeEvent)` (every line: `start`, `progress`,
   `background`, `log`, `diagnostic`, `output`, `project`, `end`, and `text` for a line that is none), `OnDiagnostic`, `OnEnd(BuildResult)`
@@ -107,7 +107,10 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
   names (output `vm`: the `fire` of the program's widths) with `run x.fbc -- args`, `FIRE_STDOUT_LINES=1`, `FIRE_PKG_PATH` with the folders of the
   `library` outputs. `OnBuild`, `OnDiagnostic`, `OnOutput`, `OnError`, `OnExit(code)` (-1: did not build or start - `Failure`), `OnState`
   (`building`, `running`, `ended`, `failed`); `WriteLine` (the input line), `CloseInput`, `Stop()` (cancels the build or kills the program;
-  `Stopped`), `Unhandled` (the line "Unhandled exception of type ..."), `Diagnostics`, `StartProgram(fbc, args, vm?)` (no build).
+  `Stopped`), `Unhandled` (the line "Unhandled exception of type ..."), `Diagnostics`, `StartProgram(fbc, args, vm?)` (no build), `ProcessId` (the VM
+  that runs the program).
+* `ProcessStats.Sample(pid)` - CPU (percent of one core since the sample before) and resident memory of a process, with `CpuHistory`/`MemoryHistory`
+  (`Keep` samples); from `/proc` on Linux, elsewhere `Available` stays false. `ProcessStats.Bytes(n)` as text. The runtime panel of spark.
 * `TestClient.Start(target)` - `forge test ... --report json` with `Engine`, `Filter`, `Arguments`; `OnStart(TestCase)`, `OnResult(TestCase)`
   (`Status` passed/failed/error, `Message`, `Output`), `OnLog`, `OnEnd(TestRun)` (`Cases`, `Find(class, method)`, `Passed`, `Failed`, `ErrorCount`,
   `Problems`, `Errors`, `Seconds`, `ExitCode`, `Succeeded`); `Cancel()` kills.

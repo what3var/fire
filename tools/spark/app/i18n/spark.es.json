@@ -235,7 +235,10 @@
   "panel": {
     "outline": "Esquema",
     "references": "Referencias",
-    "tests": "Pruebas"
+    "tests": "Pruebas",
+    "runtime.cpuNow": "CPU {value} %",
+    "runtime.memoryNow": "Memoria {value}",
+    "runtime.noStats": "CPU y memoria: no se conocen en este sistema"
   },
   "status": {
     "reloaded": "{file} se volvió a leer del disco."
@@ -277,5 +280,10 @@
     "of": "Lo que usa {project}: una biblioteca de la solución",
     "package": "o un paquete instalado (su nombre):",
     "none": "Elija una biblioteca o escriba un paquete."
+  },
+  "runSettings": {
+    "title": "Configuración de ejecución",
+    "arguments": "Los argumentos del programa {name} (Environment.Args):",
+    "hint": "Separados por espacios; \"...\" mantiene los espacios en un argumento. Se guarda para este script, proyecto o solución."
   }
 }

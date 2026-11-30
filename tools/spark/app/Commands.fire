@@ -234,10 +234,25 @@ namespace SparkApp {
         override undefined PropertiesSorted(any sender) { this.properties.Categorized = false }
 
         // the graphs of the runtime panel: empty until a program runs (the run client of spark.services)
-        override undefined PaintCpu(any sender, UI.DrawingCanvas canvas) { this.PaintGraph(canvas) }
-        override undefined PaintMemory(any sender, UI.DrawingCanvas canvas) { this.PaintGraph(canvas) }
+        override undefined PaintCpu(any sender, UI.DrawingCanvas canvas) {
+            var values = new List<float>()
+            foreach (v in this.runner.stats.CpuHistory) { values.Add(v) }
+            this.PaintGraph(canvas, values, 100.0, 0x3FB950)
+        }
 
-        undefined PaintGraph(UI.DrawingCanvas canvas) {
+        override undefined PaintMemory(any sender, UI.DrawingCanvas canvas) {
+            var values = new List<float>()
+            float most = 1.0
+            foreach (v in this.runner.stats.MemoryHistory) {
+                float x = v
+                values.Add(x)
+                if (x > most) { most = x }
+            }
+            this.PaintGraph(canvas, values, most * 1.25, 0x58A6FF)
+        }
+
+        // A graph of the runtime panel: the grid, then the samples from the right edge leftwards (newest right), 0 .. `top`.
+        undefined PaintGraph(UI.DrawingCanvas canvas, List<float> values, float top, defined int color) {
             var r = canvas.renderer
             if (r == undefined) { return }
             var w = canvas.framebuffer.Width()
@@ -246,7 +261,21 @@ namespace SparkApp {
             r.FillRect(0, 0, w, h, new SolidBrush(UI.Theme.FromRgb(dark ? 0x1E1A22 : 0xF4F1F6)))
             var grid = new Pen(UI.Theme.FromRgb(dark ? 0x2E2935 : 0xE2DCE6), 1)
             for (var y = h / 4; y < h; y = y + h / 4) { r.DrawLine(0, y, w - 1, y, grid) }
+            if (values.Count < 2 || top <= 0.0) { return }
+            var pen = new Pen(UI.Theme.FromRgb(color), 2)
+            defined int step = 3
+            var n = values.Count
+            for (var i = 1; i < n; i = i + 1) {
+                var x0 = w - 1 - (n - i) * step
+                var x1 = x0 + step
+                if (x1 < 0) { continue }
+                var y0 = h - 2 - Math.Round(values[i - 1] / top * (h - 4))!int
+                var y1 = h - 2 - Math.Round(values[i] / top * (h - 4))!int
+                r.DrawLine(x0, y0, x1, y1, pen)
+            }
         }
+
+        override undefined RunSettings(any sender) { this.runner.AskArguments() }
 
         override undefined NotYet(any sender) {
             var what = ""

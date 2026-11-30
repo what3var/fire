@@ -250,7 +250,10 @@
     "tests.name": "Test",
     "errors.code": "Code",
     "output.send": "Senden",
-    "output.input": "Eine Zeile für die Eingabe des Programms (Enter schickt sie)"
+    "output.input": "Eine Zeile für die Eingabe des Programms (Enter schickt sie)",
+    "runtime.cpuNow": "CPU {value} %",
+    "runtime.memoryNow": "Speicher {value}",
+    "runtime.noStats": "CPU und Speicher: auf diesem System nicht bekannt"
   },
   "status": {
     "ready": "Bereit.",
@@ -399,5 +402,10 @@
     "of": "Was {project} benutzt: eine Bibliothek der Solution",
     "package": "oder ein installiertes Paket (sein Name):",
     "none": "Eine Bibliothek wählen oder ein Paket eingeben."
+  },
+  "runSettings": {
+    "title": "Ausführen-Einstellungen",
+    "arguments": "Die Argumente des Programms {name} (Environment.Args):",
+    "hint": "Durch Leerzeichen getrennt; \"...\" hält Leerzeichen in einem Argument. Gilt für dieses Skript, Projekt oder diese Solution."
   }
 }

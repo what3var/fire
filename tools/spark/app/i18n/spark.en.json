@@ -250,7 +250,10 @@
     "tests.name": "Test",
     "errors.code": "Code",
     "output.send": "Send",
-    "output.input": "A line for the program's input (Enter sends it)"
+    "output.input": "A line for the program's input (Enter sends it)",
+    "runtime.cpuNow": "CPU {value} %",
+    "runtime.memoryNow": "Memory {value}",
+    "runtime.noStats": "CPU and memory: not known on this system"
   },
   "status": {
     "ready": "Ready.",
@@ -399,5 +402,10 @@
     "of": "What {project} uses: a library of the solution",
     "package": "or an installed package (its name):",
     "none": "Choose a library or enter a package."
+  },
+  "runSettings": {
+    "title": "Run settings",
+    "arguments": "The arguments of the program {name} (Environment.Args):",
+    "hint": "Separated by spaces; \"...\" keeps spaces in one argument. Kept for this script, project or solution."
   }
 }

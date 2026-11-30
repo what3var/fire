@@ -235,7 +235,10 @@
   "panel": {
     "outline": "Plan",
     "references": "Références",
-    "tests": "Tests"
+    "tests": "Tests",
+    "runtime.cpuNow": "CPU {value} %",
+    "runtime.memoryNow": "Mémoire {value}",
+    "runtime.noStats": "CPU et mémoire : inconnus sur ce système"
   },
   "status": {
     "reloaded": "{file} a été relu depuis le disque."
@@ -277,5 +280,10 @@
     "of": "Ce que {project} utilise : une bibliothèque de la solution",
     "package": "ou un paquet installé (son nom) :",
     "none": "Choisissez une bibliothèque ou saisissez un paquet."
+  },
+  "runSettings": {
+    "title": "Paramètres d'exécution",
+    "arguments": "Les arguments du programme {name} (Environment.Args) :",
+    "hint": "Séparés par des espaces ; \"...\" garde les espaces dans un argument. Gardé pour ce script, ce projet ou cette solution."
   }
 }
