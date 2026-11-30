@@ -1,0 +1,279 @@
+#import "json"
+#import "process"
+#import "filesystem"
+#import "time"
+#import "io"
+
+// spark.services (docs/spark/SERVICES.md): the clients of spark without a user interface - forge serve, the plan of a solution, templates,
+// run/build/test, the settings. Everything here runs on the thread that calls it: a client is pumped (Pump(), or a Dispatcher that pumps all of
+// them from the loop of the window) and calls its handlers from there - so a handler of the UI runs on the UI thread and never waits for a process.
+namespace Spark.Services {
+    /// <summary>Something a Dispatcher pumps: reads what its processes wrote (without waiting) and calls its handlers. true when something happened.</summary>
+    interface IPumped {
+        bool Pump()
+    }
+
+    /// <summary>The place where the clients deliver: the frame calls `Drain()` from the loop of its window (Root.onTick) - every client added with `Add`
+    /// is pumped, then what was posted with `Post` runs, all on the thread of the caller.
+    ///
+    ///     var dispatcher = new Spark.Services.Dispatcher()
+    ///     dispatcher.Add(serve)
+    ///     root.onTick = func () on dispatcher => { Drain() }
+    /// </summary>
+    class Dispatcher {
+        private List<IPumped> sources
+        private List<lambda> queue
+
+        construct() {
+            this.sources = new List<IPumped>()
+            this.queue = new List<lambda>(Owns.Values)
+        }
+
+        /// Adds a client that Drain pumps (only referred to: the client belongs to its owner and must be removed before it ends).
+        undefined Add(IPumped source) {
+            if (!this.sources.Contains(source)) { this.sources.Add(source) }
+        }
+
+        /// Removes a client.
+        undefined Remove(IPumped source) { this.sources.Remove(source) }
+
+        /// Runs `action` at the next Drain (on the thread that drains). The dispatcher keeps the lambda.
+        undefined Post(lambda action) { this.queue.Add(take action) }
+
+        /// The number of posted actions that wait.
+        int Pending { get { return this.queue.Count } }
+
+        /// Pumps every client once and runs the actions posted until now (one posted while they run waits for the next Drain). true when something happened.
+        bool Drain() {
+            var busy = false
+            var i = 0
+            while (i < this.sources.Count) {
+                if (this.sources[i].Pump()) { busy = true }
+                i = i + 1
+            }
+            var n = this.queue.Count
+            while (n > 0 && this.queue.Count > 0) {
+                var action = this.queue.TakeAt(0)
+                action()
+                busy = true
+                n = n - 1
+            }
+            return busy
+        }
+
+        /// Drains until `condition()` is true or `timeoutMs` passed (tests, a synchronous caller). true when the condition came.
+        bool RunUntil(bool lambda condition, int timeoutMs = 10000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (true) {
+                if (condition()) { return true }
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Drain()) { Sleep(1) }
+            }
+        }
+    }
+
+    /// <summary>The time of the clients in milliseconds: `Now()` is the real clock; a test gives a client a FakeClock to move the time of the debounce itself.</summary>
+    class Clock {
+        construct() { }
+        /// Milliseconds (since some start; only differences count).
+        int Now() { return DateTime.UtcNow.Ticks / 10000 }
+        /// The real clock in milliseconds.
+        static int Ticks() { return DateTime.UtcNow.Ticks / 10000 }
+    }
+
+    /// <summary>A clock that only moves when told (tests of the debounce).</summary>
+    class FakeClock : Clock {
+        int time = 1000
+        construct() { }
+        override int Now() { return this.time }
+        /// Moves the time on by `ms`.
+        undefined Advance(int ms) { this.time = this.time + ms }
+    }
+
+    /// <summary>A writer of compact JSON text (the messages to forge serve, the settings): names and values in order, commas by itself.
+    ///
+    ///     var w = new Spark.Services.JsonWriter()
+    ///     w.BeginObject().Name("path").String(p).Name("offset").Int(9).EndObject()
+    ///     send(w.ToString())
+    /// </summary>
+    class JsonWriter {
+        private StringBuilder text
+        private List<bool> first
+        private bool afterName = false
+
+        construct() {
+            this.text = new StringBuilder()
+            this.first = new List<bool>()
+        }
+
+        private undefined Before() {
+            if (this.afterName) {
+                this.afterName = false
+                return
+            }
+            var n = this.first.Count
+            if (n == 0) { return }
+            if (this.first[n - 1]) { this.first[n - 1] = false } else { this.text.Append(",") }
+        }
+
+        JsonWriter BeginObject() {
+            this.Before()
+            this.text.Append("{")
+            this.first.Add(true)
+            return this
+        }
+        JsonWriter EndObject() {
+            this.text.Append("}")
+            this.first.RemoveAt(this.first.Count - 1)
+            return this
+        }
+        JsonWriter BeginArray() {
+            this.Before()
+            this.text.Append("[")
+            this.first.Add(true)
+            return this
+        }
+        JsonWriter EndArray() {
+            this.text.Append("]")
+            this.first.RemoveAt(this.first.Count - 1)
+            return this
+        }
+        /// The name of the next member of an object.
+        JsonWriter Name(string name) {
+            this.Before()
+            this.text.Append(JsonWriter.Quote(name))
+            this.text.Append(":")
+            this.afterName = true
+            return this
+        }
+        /// A string (undefined: null).
+        JsonWriter String(string value) {
+            this.Before()
+            if (value == undefined) { this.text.Append("null") } else { this.text.Append(JsonWriter.Quote(value)) }
+            return this
+        }
+        /// A whole number (undefined: null).
+        JsonWriter Int(int value) {
+            this.Before()
+            if (value == undefined) { this.text.Append("null") } else { this.text.Append("" + value) }
+            return this
+        }
+        /// A number (undefined: null).
+        JsonWriter Number(float value) {
+            this.Before()
+            if (value == undefined) { this.text.Append("null") } else { this.text.Append(Json.Serialize(value)) }
+            return this
+        }
+        JsonWriter Bool(bool value) {
+            this.Before()
+            if (value == undefined) { this.text.Append("null") } else if (value) { this.text.Append("true") } else { this.text.Append("false") }
+            return this
+        }
+        JsonWriter Null() {
+            this.Before()
+            this.text.Append("null")
+            return this
+        }
+        /// A piece of JSON as it is (a value made elsewhere).
+        JsonWriter Raw(string json) {
+            this.Before()
+            this.text.Append(json)
+            return this
+        }
+        /// An array of strings (a List<string> or a string[]; undefined: null).
+        JsonWriter Strings(any list) {
+            if (list == undefined) { return this.Null() }
+            this.BeginArray()
+            foreach (s in list) { this.String(s) }
+            return this.EndArray()
+        }
+        /// The text written so far.
+        string ToString() { return this.text.ToString() }
+
+        /// A string as JSON with its quotes.
+        static string Quote(string s) { return Json.Serialize(s) }
+    }
+
+    /// <summary>Reading what Json.Parse gives (a JsonObject, arrays, numbers, strings, bools, undefined for null) without a check at every step: each
+    /// accessor gives the default for a member that is missing or of another kind.</summary>
+    class J {
+        static any Get(any o, string key) {
+            if (o == undefined || !(o is of JsonObject)) { return undefined }
+            return o.Get(key)
+        }
+        static string Str(any o, string key, string fallback = undefined) {
+            any v = J.Get(o, key)
+            if (v == undefined || !(v is of string)) { return fallback }
+            return v
+        }
+        static int Int(any o, string key, int fallback = 0) {
+            any v = J.Get(o, key)
+            if (v == undefined) { return fallback }
+            if (v is of int) { return v }
+            if (v is of float) { return v!int }
+            return fallback
+        }
+        static float Float(any o, string key, float fallback = 0.0) {
+            any v = J.Get(o, key)
+            if (v == undefined) { return fallback }
+            if (v is of int || v is of float) { return v + 0.0 }
+            return fallback
+        }
+        static bool Bool(any o, string key, bool fallback = false) {
+            any v = J.Get(o, key)
+            if (v == undefined || !(v is of bool)) { return fallback }
+            return v
+        }
+        /// The array of a member (an empty array when there is none).
+        static any Arr(any o, string key) {
+            any v = J.Get(o, key)
+            if (v == undefined || v is of string || v is of JsonObject || !(v is of IEnumerable)) { return [] }
+            return v
+        }
+        /// The strings of an array member.
+        static List<string> Strings(any o, string key) {
+            var list = new List<string>()
+            foreach (s in J.Arr(o, key)) { if (s is of string) { list.Add(s) } }
+            return list
+        }
+        /// Whether a value is a JsonObject.
+        static bool IsObject(any v) { return v != undefined && v is of JsonObject }
+        /// Whether a value is an array.
+        static bool IsArray(any v) { return v != undefined && !(v is of string) && !(v is of JsonObject) && v is of IEnumerable }
+    }
+
+    /// <summary>Where spark finds forge and the VM (as the C# spark: fire.Tooling.Forge.Locate): FIRE_FORGE, next to the running program, then PATH;
+    /// the VM `fire` next to forge (FIRE_VM before it).</summary>
+    class Tools {
+        static string Exe(string name) {
+            if (Environment.Platform == "windows") { return name + ".exe" }
+            return name
+        }
+
+        /// The program forge; undefined when there is none.
+        static string Forge() {
+            any env = Environment.Get("FIRE_FORGE")
+            if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
+            any program = Environment.ProgramPath
+            if (program != undefined && program != "") {
+                var next = IO.Path.Combine(IO.Path.GetDirectoryName(program), Tools.Exe("forge"))
+                if (IO.File.Exists(next)) { return next }
+            }
+            return Process.Which("forge")
+        }
+
+        /// The VM `fire` (to run a .fbc); undefined when there is none.
+        static string Vm(string forge = undefined) {
+            any env = Environment.Get("FIRE_VM")
+            if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
+            if (forge == undefined) { forge = Tools.Forge() }
+            if (forge != undefined) {
+                var next = IO.Path.Combine(IO.Path.GetDirectoryName(forge), Tools.Exe("fire"))
+                if (IO.File.Exists(next)) { return next }
+            }
+            any program = Environment.ProgramPath
+            if (program != undefined && program != "" && IO.Path.GetFileNameWithoutExtension(program) == "fire") { return program }
+            return Process.Which("fire")
+        }
+    }
+}

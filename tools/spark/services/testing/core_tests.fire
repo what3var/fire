@@ -1,0 +1,42 @@
+// The tests of spark.services: `forge test tools/spark/services/services.fireproj` (VM), with `--engine native` natively.
+#import "testing"
+#import "json"
+
+class Counter {
+    int n = 0
+    construct() { }
+}
+
+class CoreTests {
+    [Test "JsonWriter writes objects, arrays and escapes strings"]
+    undefined Writer() {
+        var w = new Spark.Services.JsonWriter()
+        w.BeginObject().Name("a").Int(1).Name("s").String("x\"y\n").Name("l").BeginArray().Bool(true).Null().String(undefined).EndArray()
+        w.Name("o").BeginObject().EndObject().Name("t").Strings(["p", "q"]).EndObject()
+        Testing.Assert.AreEqual("{\"a\":1,\"s\":\"x\\\"y\\n\",\"l\":[true,null,null],\"o\":{},\"t\":[\"p\",\"q\"]}", w.ToString())
+        any back = Json.Parse(w.ToString())
+        Testing.Assert.AreEqual("x\"y\n", Spark.Services.J.Str(back, "s"))
+        Testing.Assert.AreEqual(1, Spark.Services.J.Int(back, "a"))
+        Testing.Assert.AreEqual(2, Spark.Services.J.Strings(back, "t").Count)
+        Testing.Assert.AreEqual(0, Spark.Services.J.Int(back, "missing"))
+    }
+
+    [Test "The dispatcher runs posted actions on Drain"]
+    undefined Dispatch() {
+        var d = new Spark.Services.Dispatcher()
+        var c = new Counter()
+        d.Post(func () on c => { n = n + 1 })
+        d.Post(func () on c => { n = n + 10 })
+        Testing.Assert.AreEqual(0, c.n)
+        Testing.Assert.IsTrue(d.Drain())
+        Testing.Assert.AreEqual(11, c.n)
+        Testing.Assert.IsFalse(d.Drain())
+    }
+
+    [Test "The tools are found"]
+    undefined Found() {
+        var forge = Spark.Services.Tools.Forge()
+        Testing.Assert.IsNotUndefined(forge, "forge")
+        Testing.Assert.IsNotUndefined(Spark.Services.Tools.Vm(forge), "fire")
+    }
+}
