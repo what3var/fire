@@ -1,0 +1,13 @@
+namespace NApi {
+    class Style {
+        public int size = 3
+        construct() { }
+    }
+    // (fields whose type is written `Style`: the class of this namespace)
+    class Look {
+        public Style style
+        public Style more[]
+        construct() { this.style = new Style() }
+    }
+    interface IPainter { string Paint(NApi.Look look) }
+}

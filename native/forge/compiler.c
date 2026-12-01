@@ -863,7 +863,11 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
         for (i = 0; i < (int)(sizeof plain / sizeof plain[0]); i++) if (streq0(b, plain[i])) return fcFmt(c, "%s%s", b, arrays);
     }
     if (streq0(b, "any")) return arrays[0] ? fcFmt(c, "any%s", arrays) : "";
-    if (type->typeArgs == NULL && (enumType = EnumTypeNamed(cm, fcTrResolveBaseName(c, type, fcKnownOf(cm, fcKnownEnum)))) != NULL) return fcFmt(c, "%s%s", enumType->name, arrays);
+    /* (a class of a namespace around the code goes before an enum of the same name elsewhere - `Style` in namespace UI is UI.Style, also when
+     * an import has an enum Markdown.Style: as the resolver of the types decides; else the interface of a module depended on the imports of the program) */
+    if (type->typeArgs == NULL && (enumType = EnumTypeNamed(cm, fcTrResolveBaseName(c, type, fcKnownOf(cm, fcKnownEnum)))) != NULL
+        && !(cm->sh->knownClassNames != NULL && !strchr(b, '.') && fcTrInEnclosing(c, type, fcKnownOf(cm, fcKnownClass)) != NULL && fcTrInEnclosing(c, type, fcKnownOf(cm, fcKnownEnum)) == NULL))
+        return fcFmt(c, "%s%s", enumType->name, arrays);
     if (cm->sh->knownClassNames == NULL) return "";
     name = ResolveTypeRef(cm, type);
     isClass = fcDictHas(cm->sh->knownClassNames, name);

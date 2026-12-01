@@ -1,0 +1,1 @@
+{ "name": "NKit", "references": [ { "project": "../NApi/NApi.fireproj" } ], "settings": { "linkage": "plugin" } }

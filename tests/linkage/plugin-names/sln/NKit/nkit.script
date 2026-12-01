@@ -1,0 +1,7 @@
+#import "NApi"
+namespace Kit {
+    class Painter : NApi.IPainter {
+        construct() { }
+        public string Paint(NApi.Look look) { return "painted " + look.style.size }
+    }
+}

@@ -1,0 +1,8 @@
+#import "NApi"
+#import "NExtra"
+#import "reflection"
+any lib = undefined
+try { lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN")) } catch (LibraryException e) { print("load: " + e.message); terminate(3) }
+print("loaded " + lib.Classes()[0])
+NApi.IPainter p = Reflect.New("Kit.Painter", [])
+print(p.Paint(new NApi.Look()) + " " + ("" + NExtra.Style.Bold).ToLower())

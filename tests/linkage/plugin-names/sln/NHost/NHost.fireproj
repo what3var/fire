@@ -1,0 +1,1 @@
+{ "name": "NHost", "references": [ { "project": "../NApi/NApi.fireproj" }, { "project": "../NExtra/NExtra.fireproj" } ], "settings": { "linkage": "shared" } }

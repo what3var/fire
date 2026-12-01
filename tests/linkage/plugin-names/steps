@@ -1,0 +1,14 @@
+title: Plugins und Typnamen: ein Plugin, das ohne eine Bibliothek des Programms gebaut ist, die ein Enum gleichen Namens wie eine Klasse der Schnittstelle hat (Extra.Style neben NApi.Style), passt zum Programm - nativ und in der VM (vorher: "built against another interface of the module 'NApi'", die Typnamen der Felder der Schnittstelle hingen an den Importen des Programms)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/host $OUT/kit && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p NHost --engine native --toolchain gcc -o $OUT/host/host
+forge build All.firesln -p NKit --engine native --toolchain gcc --host $OUT/host/host -o $OUT/kit/kit
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.so
+run $OUT/host/host
+expect $CASE/names.expected
+forge bytecode All.firesln -p NHost -o $OUT/host.fbc
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.fireplugin
+vm $OUT/host.fbc
+expect $CASE/names.expected
