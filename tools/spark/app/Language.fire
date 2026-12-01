@@ -7,22 +7,22 @@ namespace SparkApp {
     // A document of the code editor as forge serve has it: the path there (a document without a file gets one in the temporary folder) and the text
     // serve has - the next change is sent as the one edit between the two (ServeClient.Edit).
     class ServedDocument {
-        Spark.IDocument doc
-        string path = ""
-        string text = ""
+        public Spark.IDocument doc
+        public string path = ""
+        public string text = ""
         construct() { }
     }
 
     // A request of the editor on its way to serve: the reply lambda of the editor, kept until the answer comes (then `done`; swept later).
     class LanguageCall {
-        any reply
-        string path = ""
-        defined int offset = 0
-        bool done = false
-        FireLanguage language
+        public any reply
+        public string path = ""
+        public defined int offset = 0
+        public bool done = false
+        public FireLanguage language
         construct() { }
 
-        undefined Completion(Spark.Services.CompletionList c) {
+        public undefined Completion(Spark.Services.CompletionList c) {
             this.done = true
             var items = new List<UI.Code.CompletionItem>(Owns.Values)
             if (c.Ok) {
@@ -36,7 +36,7 @@ namespace SparkApp {
             f(items, c.Ok ? c.ReplaceStart : -1)
         }
 
-        undefined Hover(Spark.Services.SymbolInfo h) {
+        public undefined Hover(Spark.Services.SymbolInfo h) {
             this.done = true
             var f = this.reply
             if (!h.Ok || !h.Found) {
@@ -49,7 +49,7 @@ namespace SparkApp {
             f(text)
         }
 
-        undefined Signature(Spark.Services.SignatureInfo s) {
+        public undefined Signature(Spark.Services.SignatureInfo s) {
             this.done = true
             var f = this.reply
             if (!s.Ok || !s.Found) {
@@ -61,7 +61,7 @@ namespace SparkApp {
             f(s.Symbol.Header, names, s.Active, SparkApp.FireLanguage.DocText(s.Symbol.Doc))
         }
 
-        undefined Definition(Spark.Services.DefinitionInfo d) {
+        public undefined Definition(Spark.Services.DefinitionInfo d) {
             this.done = true
             var f = this.reply
             if (!d.Ok || !d.Found) {
@@ -76,7 +76,7 @@ namespace SparkApp {
             f(new Spark.Location(this.language.FilePath(path), d.Line, 1))
         }
 
-        undefined References(Spark.Services.ReferenceList r) {
+        public undefined References(Spark.Services.ReferenceList r) {
             this.done = true
             var places = new List<Spark.Location>(Owns.Values)
             if (r.Ok) {
@@ -87,7 +87,7 @@ namespace SparkApp {
         }
 
         // The places of the name in this document (the highlighting of the symbol at the caret): reply(int[] offsets, int[] lengths).
-        undefined Occurrences(Spark.Services.ReferenceList r) {
+        public undefined Occurrences(Spark.Services.ReferenceList r) {
             this.done = true
             var offsets = new List<int>()
             var lengths = new List<int>()
@@ -110,7 +110,7 @@ namespace SparkApp {
 
         // The plan of a rename: its places with spark's paths (the reply: found, the old name, the new one, the RenameEdits, a problem or "",
         // why serve refuses it or "").
-        undefined Renamed(Spark.Services.RenamePlan r) {
+        public undefined Renamed(Spark.Services.RenamePlan r) {
             this.done = true
             var places = new List<RenameEdit>(Owns.Values)
             if (r.Ok && r.Found) {
@@ -120,7 +120,7 @@ namespace SparkApp {
             f(r.Ok && r.Found, r.Name, r.NewName, places, r.Ok ? "" : r.ErrorMessage, r.Ok ? r.Refused : "")
         }
 
-        undefined Ranges(Spark.Services.LineRanges r) {
+        public undefined Ranges(Spark.Services.LineRanges r) {
             this.done = true
             var n = r.Ok ? r.Items.Count : 0
             int starts[] = new int[n]
@@ -134,7 +134,7 @@ namespace SparkApp {
             f(starts, ends)
         }
 
-        undefined Symbols(Spark.Services.Outline o) {
+        public undefined Symbols(Spark.Services.Outline o) {
             this.done = true
             var list = new List<Spark.Symbol>(Owns.Values)
             if (o.Ok) {
@@ -165,20 +165,20 @@ namespace SparkApp {
             this.calls = new List<LanguageCall>(Owns.Values)
         }
 
-        string Id { get { return "fire" } }
+        public string Id { get { return "fire" } }
 
-        UI.Code.ILexer Lexer() { return new UI.Code.FireLexer() }
+        public UI.Code.ILexer Lexer() { return new UI.Code.FireLexer() }
 
         Spark.Services.ServeClient Serve { get { return this.bench.services.serve } }
 
         // The path of a document at serve: its file, or one in the temporary folder for a document without a file ("Untitled 1.fire").
-        static string PathOf(Spark.IDocument doc) {
+        public static string PathOf(Spark.IDocument doc) {
             if (doc.Path != "") { return doc.Path }
             return IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled"), doc.Title)
         }
 
         // The file of a path serve gave back (a document without a file: its own path again).
-        string FilePath(string path) {
+        public string FilePath(string path) {
             foreach (d in this.docs) {
                 if (d.path == path) { return d.doc.Path == "" ? path : d.doc.Path }
             }
@@ -206,7 +206,7 @@ namespace SparkApp {
             return list
         }
 
-        undefined Opened(Spark.IDocument doc, string text) {
+        public undefined Opened(Spark.IDocument doc, string text) {
             if (this.Find(doc) != undefined) { return }
             var services = this.bench.services
             services.EnsureServe()
@@ -235,7 +235,7 @@ namespace SparkApp {
             return s
         }
 
-        undefined Changed(Spark.IDocument doc, string text) {
+        public undefined Changed(Spark.IDocument doc, string text) {
             var s = this.Current(doc)
             if (s == undefined) {
                 this.Opened(doc, text)
@@ -260,7 +260,7 @@ namespace SparkApp {
             check.Changed(s.path)
         }
 
-        undefined Closed(Spark.IDocument doc) {
+        public undefined Closed(Spark.IDocument doc) {
             for (var i = 0; i < this.docs.Count; i = i + 1) {
                 if (this.docs[i].doc == doc) {
                     var path = this.docs[i].path
@@ -274,7 +274,7 @@ namespace SparkApp {
         }
 
         // The project of every open document anew (a new plan).
-        undefined Recontext() {
+        public undefined Recontext() {
             foreach (d in this.docs) {
                 var key = this.bench.explorer.ProjectKeyOf(d.path)
                 if (key != undefined) { this.Serve.SetContext(d.path, key) }
@@ -283,12 +283,12 @@ namespace SparkApp {
         }
 
         // serve was started again (OnReady n > 1): the client sent the documents again; their analyses are planned anew.
-        undefined Restarted() {
+        public undefined Restarted() {
             foreach (d in this.docs) { this.bench.services.check.Changed(d.path) }
         }
 
         // A result of the background check: the diagnostics of the document (those of its own text; the warnings of a library under their file).
-        undefined Delivered(Spark.Services.DocumentDiagnostics d) {
+        public undefined Delivered(Spark.Services.DocumentDiagnostics d) {
             if (!d.Ok) { return }
             var s = this.FindPath(d.Path)
             if (s == undefined) { return }
@@ -302,7 +302,7 @@ namespace SparkApp {
         }
 
         // A diagnostic of spark.services as one of spark.api (lines and columns from 1; column 0 of serve: not known - the start of the line).
-        static Spark.Diagnostic Convert(string path, Spark.Services.Diagnostic x, string source) {
+        public static Spark.Diagnostic Convert(string path, Spark.Services.Diagnostic x, string source) {
             var kind = Spark.Severity.Error
             if (x.Severity == "warning") { kind = Spark.Severity.Warning }
             if (x.Severity == "info" || x.Severity == "information" || x.Severity == "hint") { kind = Spark.Severity.Information }
@@ -313,7 +313,7 @@ namespace SparkApp {
         }
 
         // The text of a doc comment for the hover (the `///` and the tags away).
-        static string DocText(string raw) {
+        public static string DocText(string raw) {
             if (raw == undefined || raw == "") { return "" }
             var out = ""
             foreach (line in raw.Split("\n")) {
@@ -344,35 +344,35 @@ namespace SparkApp {
             return this.calls[this.calls.Count - 1]
         }
 
-        undefined Complete(Spark.IDocument doc, defined int offset, lambda<List, int> reply) {
+        public undefined Complete(Spark.IDocument doc, defined int offset, lambda<List, int> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
             this.Serve.Completion(s.path, offset, func (Spark.Services.CompletionList r) on c => { this.Completion(r) })
         }
 
-        undefined Hover(Spark.IDocument doc, defined int offset, lambda<string> reply) {
+        public undefined Hover(Spark.IDocument doc, defined int offset, lambda<string> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
             this.Serve.Hover(s.path, offset, func (Spark.Services.SymbolInfo r) on c => { this.Hover(r) })
         }
 
-        undefined Signature(Spark.IDocument doc, defined int offset, lambda<string, List, int, string> reply) {
+        public undefined Signature(Spark.IDocument doc, defined int offset, lambda<string, List, int, string> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
             this.Serve.Signature(s.path, offset, func (Spark.Services.SignatureInfo r) on c => { this.Signature(r) })
         }
 
-        undefined Definition(Spark.IDocument doc, defined int offset, lambda<Spark.Location> reply) {
+        public undefined Definition(Spark.IDocument doc, defined int offset, lambda<Spark.Location> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
             this.Serve.Definition(s.path, offset, func (Spark.Services.DefinitionInfo r) on c => { this.Definition(r) })
         }
 
-        undefined References(Spark.IDocument doc, defined int offset, lambda<List> reply) {
+        public undefined References(Spark.IDocument doc, defined int offset, lambda<List> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
@@ -381,7 +381,7 @@ namespace SparkApp {
 
         // The places of the name at `offset` in this document only (locals, members, classes - what refers to the same declaration): reply(int[]
         // offsets, int[] lengths) - the code editor highlights them.
-        undefined Occurrences(Spark.IDocument doc, defined int offset, lambda<any, any> reply) {
+        public undefined Occurrences(Spark.IDocument doc, defined int offset, lambda<any, any> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
@@ -390,28 +390,28 @@ namespace SparkApp {
 
         // What renaming the name at `offset` to `newName` changes in the project (serve's `rename`; nothing is changed yet):
         // reply(found, name, newName, List<RenameEdit>, problem, refused).
-        undefined Rename(Spark.IDocument doc, defined int offset, string newName, lambda<bool, string, string, List, string, string> reply) {
+        public undefined Rename(Spark.IDocument doc, defined int offset, string newName, lambda<bool, string, string, List, string, string> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
             this.Serve.Rename(s.path, offset, newName, func (Spark.Services.RenamePlan r) on c => { this.Renamed(r) })
         }
 
-        undefined Folding(Spark.IDocument doc, lambda<any, any> reply) {
+        public undefined Folding(Spark.IDocument doc, lambda<any, any> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path)
             this.Serve.Folding(s.path, func (Spark.Services.LineRanges r) on c => { this.Ranges(r) })
         }
 
-        undefined Inactive(Spark.IDocument doc, lambda<any, any> reply) {
+        public undefined Inactive(Spark.IDocument doc, lambda<any, any> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path)
             this.Serve.Inactive(s.path, func (Spark.Services.LineRanges r) on c => { this.Ranges(r) })
         }
 
-        undefined Symbols(Spark.IDocument doc, lambda<List> reply) {
+        public undefined Symbols(Spark.IDocument doc, lambda<List> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path)

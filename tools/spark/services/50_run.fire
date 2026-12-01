@@ -10,28 +10,28 @@ namespace Spark.Services {
     /// publish, library, vm; Path; Project), project (Project, Ok, Skipped, UpToDate, Error), end (Ok, ExitCode, Cancelled, Summary, Error). A line
     /// that is no object of the report has Type "text" (and Text: the line).</summary>
     class ForgeEvent {
-        string Type = ""
-        string Text = undefined
-        string Phase = undefined
-        int Done = 0
-        int Total = 0
-        Diagnostic Diagnostic = undefined
-        string Kind = undefined
-        string Path = undefined
+        public string Type = ""
+        public string Text = undefined
+        public string Phase = undefined
+        public int Done = 0
+        public int Total = 0
+        public Diagnostic Diagnostic = undefined
+        public string Kind = undefined
+        public string Path = undefined
         string Project = undefined
-        bool Ok = false
+        public bool Ok = false
         bool Skipped = false
         bool UpToDate = false
-        bool Cancelled = false
-        int ExitCode = 0
-        string Summary = undefined
-        string Error = undefined
+        public bool Cancelled = false
+        public int ExitCode = 0
+        public string Summary = undefined
+        public string Error = undefined
         string Command = undefined
         int Version = 0
         construct() { }
 
         /// Reads a line of the report; a line that is not one gives Type "text".
-        static ForgeEvent Parse(string line) {
+        public static ForgeEvent Parse(string line) {
             var e = new ForgeEvent()
             any o = undefined
             if (line.StartsWith("{")) {
@@ -69,7 +69,7 @@ namespace Spark.Services {
     /// "warning TC020: ... (line 17)") - for output that has no report (forge run, forge test, an old forge).</summary>
     class DiagnosticText {
         /// The diagnostic of a line, undefined when the line is none.
-        static Diagnostic Parse(string line) {
+        public static Diagnostic Parse(string line) {
             var severity = "error"
             var at = DiagnosticText.Word(line, "error ")
             if (at < 0) {
@@ -127,16 +127,16 @@ namespace Spark.Services {
     /// <summary>The end of a build (`forge build|publish|bytecode --report json`): whether it worked, the exit code (0 built, 1 errors, 2 a wrong command
     /// line or a missing file, 3 cancelled), the summary, the first error, every diagnostic and every output.</summary>
     class BuildResult : ServeAnswer {
-        bool Succeeded = false
-        int ExitCode = undefined
-        bool WasCancelled = false
-        string Summary = undefined
-        string Error = undefined
-        List<Diagnostic> Diagnostics
+        public bool Succeeded = false
+        public int ExitCode = undefined
+        public bool WasCancelled = false
+        public string Summary = undefined
+        public string Error = undefined
+        public List<Diagnostic> Diagnostics
         /// The outputs: "kind path" in the order forge wrote them (OutputsOf for one kind).
-        List<string> Outputs
+        public List<string> Outputs
         /// The lines of the log and the lines that were no part of the report.
-        List<string> Log
+        public List<string> Log
         construct() {
             this.Diagnostics = new List<Diagnostic>(Owns.Values)
             this.Outputs = new List<string>()
@@ -144,20 +144,20 @@ namespace Spark.Services {
         }
 
         /// The paths of the outputs of a kind ("program", "library", "vm", "folder", "package", "publish").
-        List<string> OutputsOf(string kind) {
+        public List<string> OutputsOf(string kind) {
             var list = new List<string>()
             foreach (o in this.Outputs) { if (o.StartsWith(kind + " ")) { list.Add(o.Substring(kind.Length + 1)) } }
             return list
         }
 
         /// The first output of a kind (undefined: none).
-        string Output(string kind) {
+        public string Output(string kind) {
             var list = this.OutputsOf(kind)
             if (list.Count == 0) { return undefined }
             return list[0]
         }
 
-        int Errors {
+        public int Errors {
             get {
                 var n = 0
                 foreach (d in this.Diagnostics) { if (d.IsError) { n = n + 1 } }
@@ -177,16 +177,16 @@ namespace Spark.Services {
     /// The command is "build", "publish" or "bytecode"; `--report json` is added.</summary>
     class BuildClient : IPumped {
         /// The program forge (undefined: Tools.Forge()).
-        string ForgePath = undefined
+        public string ForgePath = undefined
         string WorkingDirectory = undefined
         /// Variables for forge on top of this program's environment.
         Dictionary<string, string> Variables
         /// Every event of the report (also the lines that are none: Type "text").
-        lambda<ForgeEvent> OnEvent
+        public lambda<ForgeEvent> OnEvent
         /// A diagnostic (also in OnEvent).
-        lambda<Diagnostic> OnDiagnostic
+        public lambda<Diagnostic> OnDiagnostic
         /// The end (after the last event).
-        lambda<BuildResult> OnEnd
+        public lambda<BuildResult> OnEnd
 
         private Job job = undefined
         private BuildResult result = undefined
@@ -194,12 +194,12 @@ namespace Spark.Services {
 
         construct() { this.Variables = new Dictionary<string, string>() }
 
-        bool IsRunning { get { return this.job != undefined } }
+        public bool IsRunning { get { return this.job != undefined } }
         /// The result of the last build (undefined while the first runs); it belongs to the client.
-        BuildResult Result { get { return this.result } }
+        public BuildResult Result { get { return this.result } }
 
         /// Starts `forge <command> <arguments...> --report json`. false when forge cannot be started (then OnEnd comes with Ok false at the next Pump).
-        bool Start(string command, any arguments) {
+        public bool Start(string command, any arguments) {
             if (this.job != undefined) { return false }
             var forge = this.ForgePath
             if (forge == undefined) { forge = Tools.Forge() }
@@ -228,7 +228,7 @@ namespace Spark.Services {
         }
 
         /// Cancels the build ("cancel" on forge's input: it ends its tools and cleans up; exit code 3).
-        undefined Cancel() {
+        public undefined Cancel() {
             if (this.job != undefined) { this.job.Cancel() }
         }
 
@@ -253,7 +253,7 @@ namespace Spark.Services {
         }
 
         /// Delivers the events and the end. true when something happened.
-        bool Pump() {
+        public bool Pump() {
             if (this.job == undefined) {
                 if (this.result != undefined && !this.result.Ok && this.result.ErrorCode == "start") {
                     // (a build that did not start: its end once)
@@ -282,7 +282,7 @@ namespace Spark.Services {
         }
 
         /// Pumps until the build ended (at most `timeoutMs`). true when it ended.
-        bool Wait(int timeoutMs = 600000) {
+        public bool Wait(int timeoutMs = 600000) {
             var end = Clock.Ticks() + timeoutMs
             while (this.job != undefined) {
                 if (Clock.Ticks() >= end) { return false }
@@ -308,13 +308,13 @@ namespace Spark.Services {
     ///
     /// `State`: "idle", "building", "running", "ended" (the program ended: ExitCode), "failed" (it did not build or start: Failure).</summary>
     class RunClient : IPumped {
-        string ForgePath = undefined
+        public string ForgePath = undefined
         /// The VM when forge does not name one (undefined: Tools.Vm()).
         string VmPath = undefined
         /// A project of a solution (`-p`); undefined: its startup project.
         string Project = undefined
         /// More arguments of `forge bytecode` (-m DEBUG, -D NAME, --overlay src=file, ...).
-        List<string> BuildArguments
+        public List<string> BuildArguments
         /// The folder the program runs in (undefined: the one of the target).
         string WorkingDirectory = undefined
         /// Variables for the program.
@@ -323,16 +323,16 @@ namespace Spark.Services {
         string ProgramFile = undefined
 
         /// An event of the report of the build (progress, log).
-        lambda<ForgeEvent> OnBuild
+        public lambda<ForgeEvent> OnBuild
         /// A diagnostic of the build.
-        lambda<Diagnostic> OnDiagnostic
+        public lambda<Diagnostic> OnDiagnostic
         /// A line of the program's stdout / stderr.
-        lambda<string> OnOutput
-        lambda<string> OnError
+        public lambda<string> OnOutput
+        public lambda<string> OnError
         /// The program ended (its exit code), or did not build or start (-1; Failure says why).
-        lambda<int> OnExit
+        public lambda<int> OnExit
         /// The state changed.
-        lambda<string> OnState
+        public lambda<string> OnState
 
         private BuildClient build
         private Job program = undefined
@@ -363,22 +363,22 @@ namespace Spark.Services {
             }
         }
 
-        string State { get { return this.state } }
+        public string State { get { return this.state } }
         /// The process id of the program while it runs (the VM that runs it; undefined: none) - for ProcessStats.
-        int ProcessId {
+        public int ProcessId {
             get {
                 if (this.program == undefined) { return undefined }
                 return this.program.ProcessId
             }
         }
         /// Why it failed ("" otherwise).
-        string Failure { get { return this.failure } }
-        int ExitCode { get { return this.exitCode } }
+        public string Failure { get { return this.failure } }
+        public int ExitCode { get { return this.exitCode } }
         /// The line of an exception nobody caught ("Unhandled exception of type 'X': message"), undefined: none.
-        string Unhandled { get { return this.unhandled } }
+        public string Unhandled { get { return this.unhandled } }
         /// The diagnostics of the last build.
-        List<Diagnostic> Diagnostics { get { return this.diagnostics } }
-        bool IsBusy { get { return this.state == "building" || this.state == "running" } }
+        public List<Diagnostic> Diagnostics { get { return this.diagnostics } }
+        public bool IsBusy { get { return this.state == "building" || this.state == "running" } }
 
         private undefined SetState(string s) {
             this.state = s
@@ -386,7 +386,7 @@ namespace Spark.Services {
         }
 
         /// Builds `target` (a .fire, .fireproj or .firesln) and runs it with `arguments` (a List or an array of strings). false when it is busy.
-        bool Start(string target, any arguments = undefined) {
+        public bool Start(string target, any arguments = undefined) {
             if (this.IsBusy) { return false }
             this.target = IO.Path.GetFullPath(target)
             this.args.Clear()
@@ -520,18 +520,18 @@ namespace Spark.Services {
         }
 
         /// A line for the program's standard input (the input line of the output panel). false when no program runs.
-        bool WriteLine(string line) {
+        public bool WriteLine(string line) {
             if (this.program == undefined) { return false }
             return this.program.WriteLine(line)
         }
 
         /// Closes the program's input (it reads the end).
-        undefined CloseInput() {
+        public undefined CloseInput() {
             if (this.program != undefined) { this.program.CloseInput() }
         }
 
         /// Stops: cancels the build, or ends the program (its end comes through Pump: OnExit).
-        undefined Stop() {
+        public undefined Stop() {
             if (this.state == "building") {
                 this.stopped = true
                 this.build.Cancel()
@@ -543,9 +543,9 @@ namespace Spark.Services {
         }
 
         /// Whether Stop ended the last run.
-        bool Stopped { get { return this.stopped } }
+        public bool Stopped { get { return this.stopped } }
 
-        bool Pump() {
+        public bool Pump() {
             var busy = this.build.Pump()
             if (this.program != undefined) {
                 if (this.program.Pump()) { busy = true }
@@ -561,7 +561,7 @@ namespace Spark.Services {
         }
 
         /// Pumps until the run is over (at most `timeoutMs`). true when it is.
-        bool Wait(int timeoutMs = 120000) {
+        public bool Wait(int timeoutMs = 120000) {
             var end = Clock.Ticks() + timeoutMs
             while (this.IsBusy) {
                 if (Clock.Ticks() >= end) { return false }
@@ -573,34 +573,34 @@ namespace Spark.Services {
 
     /// <summary>One test of a run of `forge test` (its `start`, then its `result`): Status "running", "passed", "failed", "error".</summary>
     class TestCase {
-        string Run = ""
-        string Class = ""
-        string Method = ""
+        public string Run = ""
+        public string Class = ""
+        public string Method = ""
         /// The name forge shows ("Class.title").
-        string Name = ""
-        string Description = ""
-        string Status = "running"
-        string Message = ""
-        string Output = ""
+        public string Name = ""
+        public string Description = ""
+        public string Status = "running"
+        public string Message = ""
+        public string Output = ""
         /// Where the test is: its file (a full path; "" when forge does not say) and the line of its method (0: not known).
-        string File = ""
-        int Line = 0
+        public string File = ""
+        public int Line = 0
         construct() { }
         bool Passed { get { return this.Status == "passed" } }
     }
 
     /// <summary>The end of `forge test`: the cases, the problems (files that could not be read) and errors (a run that did not compile), the counts.</summary>
     class TestRun : ServeAnswer {
-        List<TestCase> Cases
-        List<string> Problems
-        List<string> Errors
-        int Passed = 0
-        int Failed = 0
-        int ErrorCount = 0
-        float Seconds = 0.0
-        int ExitCode = undefined
-        bool Succeeded = false
-        bool WasCancelled = false
+        public List<TestCase> Cases
+        public List<string> Problems
+        public List<string> Errors
+        public int Passed = 0
+        public int Failed = 0
+        public int ErrorCount = 0
+        public float Seconds = 0.0
+        public int ExitCode = undefined
+        public bool Succeeded = false
+        public bool WasCancelled = false
         construct() {
             this.Cases = new List<TestCase>(Owns.Values)
             this.Problems = new List<string>()
@@ -608,7 +608,7 @@ namespace Spark.Services {
         }
 
         /// The case of a class and method (undefined: none).
-        TestCase Find(string cls, string method) {
+        public TestCase Find(string cls, string method) {
             foreach (c in this.Cases) { if (c.Class == cls && c.Method == method) { return c } }
             return undefined
         }
@@ -617,19 +617,19 @@ namespace Spark.Services {
     /// <summary>`forge test <target> --report json` (the test explorer): OnStart and OnResult for each test as the run goes, OnEnd with all of them.
     /// `Engine` "native" runs them natively (forge builds them with the C compiler); `Filter` "Class" or "Class.Method".</summary>
     class TestClient : IPumped {
-        string ForgePath = undefined
-        string Engine = undefined
-        string Filter = undefined
+        public string ForgePath = undefined
+        public string Engine = undefined
+        public string Filter = undefined
         /// More arguments (-m, -p, --overlay ...).
         List<string> Arguments
         string WorkingDirectory = undefined
         Dictionary<string, string> Variables
 
-        lambda<TestCase> OnStart
-        lambda<TestCase> OnResult
+        public lambda<TestCase> OnStart
+        public lambda<TestCase> OnResult
         /// A line that is no event (what forge printed besides).
-        lambda<string> OnLog
-        lambda<TestRun> OnEnd
+        public lambda<string> OnLog
+        public lambda<TestRun> OnEnd
 
         private Job job = undefined
         private TestRun run = undefined
@@ -640,12 +640,12 @@ namespace Spark.Services {
             this.Variables = new Dictionary<string, string>()
         }
 
-        bool IsRunning { get { return this.job != undefined } }
+        public bool IsRunning { get { return this.job != undefined } }
         /// The last run (it belongs to the client).
-        TestRun Result { get { return this.run } }
+        public TestRun Result { get { return this.run } }
 
         /// Starts the tests of a file, project or solution. false when forge cannot be started (OnEnd with Ok false at the next Pump).
-        bool Start(string target) {
+        public bool Start(string target) {
             if (this.job != undefined) { return false }
             var forge = this.ForgePath
             if (forge == undefined) { forge = Tools.Forge() }
@@ -680,7 +680,7 @@ namespace Spark.Services {
         }
 
         /// Ends the run (forge and the tests are killed).
-        undefined Cancel() {
+        public undefined Cancel() {
             if (this.job == undefined) { return }
             this.run.WasCancelled = true
             this.job.Kill()
@@ -740,7 +740,7 @@ namespace Spark.Services {
             }
         }
 
-        bool Pump() {
+        public bool Pump() {
             if (this.job == undefined) {
                 if (this.startFailed) {
                     this.startFailed = false
@@ -767,7 +767,7 @@ namespace Spark.Services {
         }
 
         /// Pumps until the run ended (at most `timeoutMs`).
-        bool Wait(int timeoutMs = 600000) {
+        public bool Wait(int timeoutMs = 600000) {
             var end = Clock.Ticks() + timeoutMs
             while (this.job != undefined || this.startFailed) {
                 if (Clock.Ticks() >= end) { return false }
@@ -782,12 +782,12 @@ namespace Spark.Services {
     /// (GetProcessTimes/GetProcessMemoryInfo, proc_pidinfo); where neither tells, `Available` is false (no numbers).</summary>
     class ProcessStats {
         /// The last values: CPU (percent of one core, 0 at the first sample), memory (bytes), and whether there are numbers at all.
-        float Cpu = 0.0
-        int Memory = 0
-        bool Available = false
+        public float Cpu = 0.0
+        public int Memory = 0
+        public bool Available = false
         /// The samples so far, oldest first (at most Keep of them).
-        List<float> CpuHistory
-        List<int> MemoryHistory
+        public List<float> CpuHistory
+        public List<int> MemoryHistory
         int Keep = 120
         /// The clock ticks of /proc (USER_HZ: 100 on every Linux there is) and the size of a page.
         int TicksPerSecond = 100
@@ -802,7 +802,7 @@ namespace Spark.Services {
         }
 
         /// Forgets the history (a new program).
-        undefined Reset() {
+        public undefined Reset() {
             this.CpuHistory.Clear()
             this.MemoryHistory.Clear()
             this.lastPid = undefined
@@ -811,7 +811,7 @@ namespace Spark.Services {
         }
 
         /// One sample of `pid` (undefined: nothing runs - nothing is added). true when it gave numbers.
-        bool Sample(int pid) {
+        public bool Sample(int pid) {
             if (pid == undefined) { return false }
             if (Environment.Platform == "windows" || Environment.Platform == "macos") { return this.SampleNative(pid) }
             var stat = "/proc/" + pid + "/stat"
@@ -867,7 +867,7 @@ namespace Spark.Services {
         }
 
         /// One sample of the native way (tests: on any platform) - what Sample does on Windows and macOS.
-        bool SampleWithNatives(int pid) {
+        public bool SampleWithNatives(int pid) {
             if (pid == undefined) { return false }
             return this.SampleNative(pid)
         }
@@ -894,7 +894,7 @@ namespace Spark.Services {
         }
 
         /// A number of bytes as text: "512 KB", "12.5 MB", "1.2 GB".
-        static string Bytes(int n) {
+        public static string Bytes(int n) {
             if (n < 1024 * 1024) { return "" + (n / 1024) + " KB" }
             if (n < 1024 * 1024 * 1024) { return "" + Math.Round(n / 1048576.0 * 10.0) / 10.0 + " MB" }
             return "" + Math.Round(n / 1073741824.0 * 10.0) / 10.0 + " GB"

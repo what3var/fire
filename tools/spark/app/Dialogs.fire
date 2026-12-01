@@ -9,14 +9,14 @@ namespace SparkApp {
     // a click next to it does nothing, Escape cancels, Enter takes the first button. It is a popup of the root (transient: destroyed when it closes), so it
     // works the same in the small mode, the full mode and headless; the tests press its buttons with `Press(result)`.
     class SparkDialog : UI.Border {
-        Workbench bench
+        public Workbench bench
         UI.DockPanel body
         UI.StackPanel content
         UI.StackPanel buttons
         UI.Label caption
         // the result it closed with ("" open; "ok", "cancel", ...) and the result of Enter
         string result = ""
-        string defaultResult = "ok"
+        public string defaultResult = "ok"
         bool closed = false
 
         construct(Workbench bench, string title, defined int width, defined int height) : base(0, 0, width, height) {
@@ -44,23 +44,23 @@ namespace SparkApp {
         }
 
         // A button that closes the dialog with `result` (the first one is Enter).
-        UI.Button AddButton(string text, string result) {
+        public UI.Button AddButton(string text, string result) {
             var b = new DialogButton(text, this, result)
             this.buttons.Add(b)
             return b
         }
 
-        UI.Label AddLabel(string text, bool dim = false) {
+        public UI.Label AddLabel(string text, bool dim = false) {
             var l = new UI.Label(text)
             if (dim) { l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8)) }
             this.content.Add(l)
             return l
         }
 
-        undefined AddElement(UI.Element e) { this.content.Add(e) }
+        public undefined AddElement(UI.Element e) { this.content.Add(e) }
 
         // A button was pressed: Accept may keep the dialog open (false); then it closes and Closed hears the result.
-        undefined Press(string result) {
+        public undefined Press(string result) {
             if (this.closed) { return }
             if (result != "cancel" && !this.Accept(result)) { return }
             this.closed = true
@@ -69,12 +69,12 @@ namespace SparkApp {
             this.Closed(result)
         }
 
-        bool Accept(string result) { return true }
-        undefined Closed(string result) { }
+        public bool Accept(string result) { return true }
+        public undefined Closed(string result) { }
 
-        override bool PopupOutside(UI.Root root, defined int px, defined int py) { return true }
+        public override bool PopupOutside(UI.Root root, defined int px, defined int py) { return true }
 
-        override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
             if (key == UI.Keys.Escape) {
                 this.Press("cancel")
                 return true
@@ -86,7 +86,7 @@ namespace SparkApp {
             return false
         }
 
-        static UI.RadioButtons Choice(List<string> items, defined int selected) {
+        public static UI.RadioButtons Choice(List<string> items, defined int selected) {
             var r = new UI.RadioButtons(0, 0)
             r.Horizontal = true
             r.Spacing = 14
@@ -111,8 +111,8 @@ namespace SparkApp {
 
     // A question with a text field (a new name, a folder): Accept checks it, Closed runs the action of the workbench.
     class InputDialog : SparkDialog {
-        UI.TextBox field
-        UI.Label problem
+        public UI.TextBox field
+        public UI.Label problem
         // what it is for ("newFile", "newFolder", "rename") and the path it is about
         string purpose = ""
         string path = ""
@@ -130,13 +130,13 @@ namespace SparkApp {
 
         string Value { get { return this.field.Text.Trim() } }
 
-        override bool Accept(string result) {
+        public override bool Accept(string result) {
             var why = this.purpose == "renameSymbol" ? SparkApp.Renamer.CheckName(this.Value) : this.bench.explorer.CheckName(this.Value)
             this.problem.Text = why
             return why == ""
         }
 
-        override undefined Closed(string result) {
+        public override undefined Closed(string result) {
             if (result != "ok") { return }
             if (this.purpose == "renameSymbol") { this.bench.renamer.To(this.Value) }
             else { this.bench.explorer.InputDone(this.purpose, this.path, this.Value) }
@@ -145,8 +145,8 @@ namespace SparkApp {
 
     // A question with Yes / No (delete a file).
     class ConfirmDialog : SparkDialog {
-        string purpose = ""
-        string path = ""
+        public string purpose = ""
+        public string path = ""
 
         construct(Workbench bench, string title, string text, string purpose, string path) : base(bench, title, 460, 170) {
             this.purpose = purpose
@@ -157,14 +157,14 @@ namespace SparkApp {
             this.defaultResult = "cancel"
         }
 
-        override undefined Closed(string result) {
+        public override undefined Closed(string result) {
             this.bench.Confirmed(this.purpose, this.path, result == "yes")
         }
     }
 
     // The file of an open document was deleted by another program: keep the document (unsaved) or close it.
     class DeletedDialog : SparkDialog {
-        string path = ""
+        public string path = ""
 
         construct(Workbench bench, string title, string path) : base(bench, I18n.Text("spark", "dialog.deleted.title"), 460, 170) {
             this.path = path
@@ -174,12 +174,12 @@ namespace SparkApp {
             this.defaultResult = "keep"
         }
 
-        override undefined Closed(string result) { this.bench.DeletedAnswered(this.path, result != "close") }
+        public override undefined Closed(string result) { this.bench.DeletedAnswered(this.path, result != "close") }
     }
 
     // The run settings of a target (Run > Program Arguments): the arguments the program gets (Environment.Args), kept per script, project or solution.
     class RunSettingsDialog : SparkDialog {
-        UI.TextBox field
+        public UI.TextBox field
         string target = ""
 
         construct(Workbench bench, string target, string arguments) : base(bench, I18n.Text("spark", "runSettings.title"), 560, 210) {
@@ -192,7 +192,7 @@ namespace SparkApp {
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
         }
 
-        override undefined Closed(string result) {
+        public override undefined Closed(string result) {
             if (result == "ok") { this.bench.runner.SetArguments(this.target, this.field.Text) }
         }
     }
@@ -203,7 +203,7 @@ namespace SparkApp {
         UI.TextBox package
         UI.Label problem
         string project = ""
-        List<string> candidates
+        public List<string> candidates
 
         construct(Workbench bench, string project, List<string> candidates) : base(bench, I18n.Text("spark", "explorer.addReference"), 520, 380) {
             this.project = project
@@ -235,7 +235,7 @@ namespace SparkApp {
             }
         }
 
-        override bool Accept(string result) {
+        public override bool Accept(string result) {
             var target = this.Target
             var why = target == "" ? I18n.Text("spark", "reference.none") : this.bench.explorer.AddReference(this.project, target)
             this.problem.Text = why
@@ -246,12 +246,12 @@ namespace SparkApp {
     // A new file or project from a template of forge (`forge templates --json`, `forge new`): the templates of the scope, the name, (for a project) the
     // folder and whether a solution goes around it.
     class TemplateDialog : SparkDialog {
-        UI.ListBox list
-        UI.TextBox name
+        public UI.ListBox list
+        public UI.TextBox name
         UI.TextBox folder
         UI.CheckBox solution
-        UI.Label problem
-        List<string> ids
+        public UI.Label problem
+        public List<string> ids
         List<string> names
         // "code" (a file into `target`, a folder of the project `project`) or "project"
         string scope = "code"
@@ -292,7 +292,7 @@ namespace SparkApp {
             }
         }
 
-        undefined Chosen() {
+        public undefined Chosen() {
             var i = this.list.SelectedIndex
             if (i >= 0 && i < this.names.Count) { this.name.Text = this.names[i] }
         }
@@ -305,7 +305,7 @@ namespace SparkApp {
             }
         }
 
-        override bool Accept(string result) {
+        public override bool Accept(string result) {
             var why = this.bench.explorer.CheckName(this.name.Text.Trim())
             if (why == "" && this.TemplateId == "") { why = I18n.Text("spark", "dialog.noTemplate") }
             if (why == "") {
@@ -319,20 +319,20 @@ namespace SparkApp {
 
     // One control of a setting an extension declared ("settings" of its description): the extension, the setting, the control that shows it.
     class DeclaredSetting {
-        string extension = ""
-        Spark.SettingInfo info
-        UI.CheckBox check
-        UI.TextBox field
-        UI.RadioButtons choice
+        public string extension = ""
+        public Spark.SettingInfo info
+        public UI.CheckBox check
+        public UI.TextBox field
+        public UI.RadioButtons choice
         construct() { }
     }
 
     // A page of the settings dialog: its title in the list, its view, and (an extension's page) the ISettingsPage and the extension.
     class SettingsDialogPage {
-        string title = ""
-        UI.StackPanel view
-        Spark.ISettingsPage page
-        string extension = ""
+        public string title = ""
+        public UI.StackPanel view
+        public Spark.ISettingsPage page
+        public string extension = ""
         construct() { }
     }
 
@@ -342,18 +342,18 @@ namespace SparkApp {
     // Workbench.RegisterSettingsPage). OK checks every page first (a value that is no number, a page whose Apply says no: that page is shown, the
     // dialog stays open), then applies them.
     class SettingsDialog : SparkDialog {
-        UI.RadioButtons culture
+        public UI.RadioButtons culture
         UI.RadioButtons theme
-        UI.Slider fontSize
-        UI.Slider tabSize
+        public UI.Slider fontSize
+        public UI.Slider tabSize
         UI.ListBox pageList
         UI.StackPanel pageHost
-        UI.Label problem
-        List<SettingsDialogPage> pages
-        List<DeclaredSetting> declared
+        public UI.Label problem
+        public List<SettingsDialogPage> pages
+        public List<DeclaredSetting> declared
 
-        static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es"]) }
-        static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
+        public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es"]) }
+        public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
 
         construct(Workbench bench) : base(bench, I18n.Text("spark", "settings.title"), 760, 460) {
             var s = bench.settings
@@ -410,17 +410,17 @@ namespace SparkApp {
             return this.pages[this.pages.Count - 1].view
         }
 
-        defined int PageCount { get { return this.pages.Count } }
+        public defined int PageCount { get { return this.pages.Count } }
 
         // The index of the page with this title (-1: none).
-        defined int PageNamed(string title) {
+        public defined int PageNamed(string title) {
             for (var i = 0; i < this.pages.Count; i = i + 1) {
                 if (this.pages[i].title == title) { return i }
             }
             return -1
         }
 
-        undefined ShowPage(defined int index) {
+        public undefined ShowPage(defined int index) {
             for (var i = 0; i < this.pages.Count; i = i + 1) { this.pages[i].view.Visible = i == index }
             if (index >= 0 && index < this.pages.Count && this.pageList.SelectedIndex != index) { this.pageList.SelectedIndex = index }
             this.pageHost.Invalidate()
@@ -512,7 +512,7 @@ namespace SparkApp {
         }
 
         // OK: every declared value must be one, every page of an extension must take its values; else that page is shown with why.
-        override bool Accept(string result) {
+        public override bool Accept(string result) {
             this.problem.Text = ""
             foreach (d in this.declared) {
                 var why = new SettingsProblem()
@@ -545,7 +545,7 @@ namespace SparkApp {
             return UI.M.Max(0, this.PageNamed(title))
         }
 
-        override undefined Closed(string result) {
+        public override undefined Closed(string result) {
             if (result != "ok") { return }
             var b = this.bench
             foreach (d in this.declared) {
@@ -565,7 +565,7 @@ namespace SparkApp {
 
     // Why a value of the settings dialog is none ("" it is one).
     class SettingsProblem {
-        string text = ""
+        public string text = ""
         construct() { }
     }
 
@@ -574,9 +574,9 @@ namespace SparkApp {
     class FirstStartDialog : SparkDialog {
         UI.RadioButtons culture
         UI.RadioButtons theme
-        UI.Label gitState
+        public UI.Label gitState
         UI.Button install
-        Setup.InstallPlan plan
+        public Setup.InstallPlan plan
 
         construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 640, 430) {
             this.AddLabel(I18n.Text("spark", "first.intro"), true)
@@ -616,7 +616,7 @@ namespace SparkApp {
             }
         }
 
-        override undefined Closed(string result) {
+        public override undefined Closed(string result) {
             var b = this.bench
             if (result == "ok") {
                 string c = SettingsDialog.Cultures()[UI.M.Max(0, this.culture.SelectedIndex)]

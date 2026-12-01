@@ -2,40 +2,40 @@
 // PackageLock.cs of the C# ember.
 
 class InstalledPackage {
-    PackageManifest manifest
-    string directory
+    public PackageManifest manifest
+    public string directory
     construct(PackageManifest manifest, string directory) {
         this.manifest = try take manifest
         this.directory = directory
     }
-    string Name { get { return this.manifest.name } }
-    string Version { get { return this.manifest.version } }
+    public string Name { get { return this.manifest.name } }
+    public string Version { get { return this.manifest.version } }
 }
 
 /// <summary>The folder of the program (AppContext.BaseDirectory of the C# ember): the store, the sources and forge are found next to it.</summary>
 class Here {
-    static string Folder() {
+    public static string Folder() {
         string program = Environment.ProgramPath
         return IO.Path.GetDirectoryName(IO.Path.GetFullPath(program))
     }
     /// <summary>A file next to the program, as Path.Combine(AppContext.BaseDirectory, name) gives it.</summary>
-    static string File(string name) { return IO.Path.Combine(Here.Folder(), name) }
+    public static string File(string name) { return IO.Path.Combine(Here.Folder(), name) }
 }
 
 class PackageStore {
-    string root
+    public string root
 
     construct(string root) { this.root = IO.Path.GetFullPath(root) }
 
     /// <summary>The store next to the program, or FIRE_PACKAGES (as forge takes it: spark runs both with the store it uses).</summary>
-    static PackageStore Default() {
+    public static PackageStore Default() {
         string env = Environment.Get("FIRE_PACKAGES")
         if (env != undefined && env.Length > 0) { return new PackageStore(env) }
         return new PackageStore(Here.File("Packages"))
     }
 
     /// <summary>All installed packages (a folder whose package.json cannot be read is left out), by the name of their folder.</summary>
-    List<InstalledPackage> Installed() {
+    public List<InstalledPackage> Installed() {
         var list = new List<InstalledPackage>(Owns.Values)
         if (!IO.Directory.Exists(this.root)) { return list }
         var dirs = new List<string>()
@@ -51,7 +51,7 @@ class PackageStore {
         return list
     }
 
-    InstalledPackage Find(string name) {
+    public InstalledPackage Find(string name) {
         var all = this.Installed()
         for (int i = 0; i < all.Count; i++) {
             if (Ci.Eq(all[i].Name, name)) { return all.TakeAt(i) }
@@ -61,7 +61,7 @@ class PackageStore {
 
     /// <summary>The installed package a dependency or a reference names: a name, `name@1.2.0` (whatever version is installed), or `github:owner/repo...`
     /// (the package the lock file says came from that repository).</summary>
-    InstalledPackage FindBySpec(string spec) {
+    public InstalledPackage FindBySpec(string spec) {
         if (GitHubSpec.IsGitHub(spec)) {
             var gh = GitHubSpec.TryParse(spec)
             if (gh == undefined) { return undefined }
@@ -90,7 +90,7 @@ class PackageStore {
     }
 
     /// <summary>Installs a package file; an installed package of the same name is replaced. Another package that has one of the imports is an error.</summary>
-    InstalledPackage Install(string fpkPath) {
+    public InstalledPackage Install(string fpkPath) {
         var manifest = Fpk.ReadManifest(fpkPath)
         foreach (import in manifest.imports) {
             var other = this.OwnerOfImport(import.name)
@@ -110,7 +110,7 @@ class PackageStore {
     }
 
     /// <summary>Removes a package; false if it is not installed.</summary>
-    bool Remove(string name) {
+    public bool Remove(string name) {
         var package = this.Find(name)
         if (package == undefined) { return false }
         IO.Directory.Delete(package.directory, true)
@@ -118,7 +118,7 @@ class PackageStore {
     }
 
     /// <summary>The installed packages that list `name` as a dependency (their names).</summary>
-    List<string> DependentsOf(string name) {
+    public List<string> DependentsOf(string name) {
         var result = new List<string>()
         foreach (p in this.Installed()) {
             bool needs = false
@@ -137,21 +137,21 @@ class PackageStore {
 
 /// <summary>One package installed straight from a GitHub repository (an entry of ember-lock.json).</summary>
 class GitHubLockEntry {
-    string repository = ""
-    string reference = ""
-    string kind = ""
-    string tag = undefined
-    string commit = ""
-    string asset = undefined
-    string sha256 = ""
-    string verified = ""
-    string package = ""
-    string version = ""
+    public string repository = ""
+    public string reference = ""
+    public string kind = ""
+    public string tag = undefined
+    public string commit = ""
+    public string asset = undefined
+    public string sha256 = ""
+    public string verified = ""
+    public string package = ""
+    public string version = ""
     /// <summary>The time of the install as System.Text.Json writes a DateTime ("2026-11-18T10:00:00.1234567Z").</summary>
-    string installed = "0001-01-01T00:00:00"
+    public string installed = "0001-01-01T00:00:00"
 
     /// <summary>What was installed, for `ember list`: `github:owner/repo@v1.2.0 (commit 3f2c1a0)`.</summary>
-    string Origin() {
+    public string Origin() {
         string at = this.commit
         if (this.reference.Length > 0) { at = this.reference }
         if (this.tag != undefined) { at = this.tag }
@@ -160,7 +160,7 @@ class GitHubLockEntry {
         return text
     }
 
-    static GitHubLockEntry Read(JsonNode v, string path) {
+    public static GitHubLockEntry Read(JsonNode v, string path) {
         if (v.kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.GitHubLockEntry", path) }
         var e = new GitHubLockEntry()
         e.repository = Json2.Str(v, "repository", path, e.repository, true)
@@ -177,7 +177,7 @@ class GitHubLockEntry {
         return e
     }
 
-    JsonNode ToNode() {
+    public JsonNode ToNode() {
         var n = JsonNode.MakeObject()
         n.Put("repository", JsonNode.MakeText(this.repository))
         n.Put("ref", JsonNode.MakeText(this.reference))
@@ -193,7 +193,7 @@ class GitHubLockEntry {
         return n
     }
 
-    GitHubLockEntry Copy() {
+    public GitHubLockEntry Copy() {
         var e = new GitHubLockEntry()
         e.repository = this.repository
         e.reference = this.reference
@@ -210,7 +210,7 @@ class GitHubLockEntry {
     }
 
     /// <summary>Now in UTC, as System.Text.Json writes DateTime.UtcNow (the fraction without its trailing zeros).</summary>
-    static string Now() {
+    public static string Now() {
         var t = DateTime.UtcNow
         int[64] ticks = t.Ticks
         int fraction = (ticks % 10000000)!int
@@ -227,14 +227,14 @@ class GitHubLockEntry {
 
 /// <summary>`ember-lock.json` in the root of the store: `{ "format": 1, "github": [ ... ] }`.</summary>
 class PackageLock {
-    static string FileName = "ember-lock.json"
+    public static string FileName = "ember-lock.json"
     int format = 1
-    List<GitHubLockEntry> github = new List<GitHubLockEntry>(Owns.Values)
+    public List<GitHubLockEntry> github = new List<GitHubLockEntry>(Owns.Values)
     string path = ""
 
     static string PathFor(PackageStore store) { return IO.Path.Combine(store.root, PackageLock.FileName) }
 
-    static PackageLock Load(PackageStore store) {
+    public static PackageLock Load(PackageStore store) {
         string path = PackageLock.PathFor(store)
         var result = new PackageLock()
         result.path = path
@@ -264,25 +264,25 @@ class PackageLock {
         return Json2.Write(n, true)
     }
 
-    undefined Save() {
+    public undefined Save() {
         IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(this.path))
         string temp = this.path + ".tmp"
         IO.File.WriteAllText(temp, this.ToJson())
         IO.File.Move(temp, this.path, true)
     }
 
-    GitHubLockEntry ForRepository(string repository) {
+    public GitHubLockEntry ForRepository(string repository) {
         foreach (e in this.github) { if (Ci.Eq(e.repository, repository)) { return e } }
         return undefined
     }
 
-    GitHubLockEntry ForPackage(string package) {
+    public GitHubLockEntry ForPackage(string package) {
         foreach (e in this.github) { if (Ci.Eq(e.package, package)) { return e } }
         return undefined
     }
 
     /// <summary>Puts the entry in place of the one of the same repository (and of one that had the same package from another repository); sorted by repository.</summary>
-    undefined Set(GitHubLockEntry entry) {
+    public undefined Set(GitHubLockEntry entry) {
         for (int i = this.github.Count - 1; i >= 0; i--) {
             if (Ci.Eq(this.github[i].repository, entry.repository) || Ci.Eq(this.github[i].package, entry.package)) { this.github.RemoveAt(i) }
         }
@@ -290,7 +290,7 @@ class PackageLock {
         this.github.Sort((GitHubLockEntry a, GitHubLockEntry b) => Ci.Compare(a.repository, b.repository))
     }
 
-    bool RemovePackage(string package) {
+    public bool RemovePackage(string package) {
         bool removed = false
         for (int i = this.github.Count - 1; i >= 0; i--) {
             if (Ci.Eq(this.github[i].package, package)) {

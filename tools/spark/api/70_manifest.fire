@@ -16,47 +16,47 @@ namespace Spark {
     // Titles may be keys of the extension's i18n domain ("{I18n pixel:menu.resize}" style: "@menu.resize" is looked up in the domain named "i18n").
 
     class EditorInfo {
-        string Id = ""
-        string Class = ""
-        List<string> Files
+        public string Id = ""
+        public string Class = ""
+        public List<string> Files
         // "default": opens the files; "option": only in Open With...
-        string Priority = "default"
-        string Title = ""
+        public string Priority = "default"
+        public string Title = ""
 
         construct() { this.Files = new List<string>() }
 
         // Does the file (a path or a name) match one of the patterns ("*.png", "Makefile", "*.f*")?
-        bool Matches(string path) { return Spark.Description.MatchesAny(this.Files, path) }
+        public bool Matches(string path) { return Spark.Description.MatchesAny(this.Files, path) }
     }
 
     class CommandInfo {
-        string Id = ""
-        string Title = ""
-        string Class = ""
+        public string Id = ""
+        public string Title = ""
+        public string Class = ""
         // the menu of spark ("Edit", "Image", "Tools/Extensions") and the key ("Ctrl+Alt+R")
-        string Menu = ""
-        string Keys = ""
+        public string Menu = ""
+        public string Keys = ""
         // when it may run: "" always, "editor == pixel" while an editor of that id is active
-        string When = ""
-        string Icon = ""
+        public string When = ""
+        public string Icon = ""
     }
 
     class PanelInfo {
-        string Id = ""
-        string Class = ""
-        string Title = ""
+        public string Id = ""
+        public string Class = ""
+        public string Title = ""
         // left, right, top, bottom (the edge of the DockManager), and its group (panels of one group are tabs of one pane)
-        string Side = "right"
-        string Group = ""
-        string Icon = ""
+        public string Side = "right"
+        public string Group = ""
+        public string Icon = ""
     }
 
     class LanguageInfo {
-        string Id = ""
-        string Class = ""
-        List<string> Files
+        public string Id = ""
+        public string Class = ""
+        public List<string> Files
         // without a class: colours from a lexer of ui.code only ("fire", "plain")
-        string Lexer = ""
+        public string Lexer = ""
 
         construct() { this.Files = new List<string>() }
 
@@ -64,45 +64,45 @@ namespace Spark {
     }
 
     class NewFileInfo {
-        string Title = ""
-        string Template = ""
-        bool FolderMenu = false
+        public string Title = ""
+        public string Template = ""
+        public bool FolderMenu = false
     }
 
     class SettingInfo {
-        string Id = ""
+        public string Id = ""
         // bool, int, float, string, choice
-        string Type = "string"
-        any Default
-        string Title = ""
-        string Page = ""
-        List<string> Choices
+        public string Type = "string"
+        public any Default
+        public string Title = ""
+        public string Page = ""
+        public List<string> Choices
 
         construct() { this.Choices = new List<string>() }
     }
 
     class SettingsPageInfo {
-        string Id = ""
-        string Class = ""
-        string Title = ""
-        string Page = ""
+        public string Id = ""
+        public string Class = ""
+        public string Title = ""
+        public string Page = ""
     }
 
     // One extension as its description says it.
     class Description {
         // the name of the project or package, its import name, the main version of spark.api it is written for
-        string Name = ""
-        string Import = ""
-        string Api = ""
-        List<Spark.EditorInfo> Editors
-        List<Spark.CommandInfo> Commands
-        List<Spark.PanelInfo> Panels
+        public string Name = ""
+        public string Import = ""
+        public string Api = ""
+        public List<Spark.EditorInfo> Editors
+        public List<Spark.CommandInfo> Commands
+        public List<Spark.PanelInfo> Panels
         List<Spark.LanguageInfo> Languages
         List<Spark.NewFileInfo> NewFiles
-        List<Spark.SettingInfo> Settings
-        List<Spark.SettingsPageInfo> SettingsPages
+        public List<Spark.SettingInfo> Settings
+        public List<Spark.SettingsPageInfo> SettingsPages
         // what is wrong with it (empty: nothing) - an extension with problems is listed, not loaded
-        List<string> Problems
+        public List<string> Problems
 
         construct() {
             this.Editors = new List<Spark.EditorInfo>(Owns.Values)
@@ -116,7 +116,7 @@ namespace Spark {
         }
 
         // The description in the text of a project file or a package.json (its "spark" entry); undefined when there is none.
-        static Spark.Description FromProject(string json) {
+        public static Spark.Description FromProject(string json) {
             JsonNode root = undefined
             try { root = JsonNode.Parse(json) } catch (Exception e) {
                 var d = new Spark.Description()
@@ -226,7 +226,7 @@ namespace Spark {
         }
 
         // The editor for a file: the first of priority "default" whose patterns match (undefined: none - spark's text editor).
-        Spark.EditorInfo EditorFor(string path) {
+        public Spark.EditorInfo EditorFor(string path) {
             foreach (e in this.Editors) {
                 if (e.Priority == "default" && e.Matches(path)) { return e }
             }
@@ -264,7 +264,7 @@ namespace Spark {
         }
 
         // Patterns of file names: `*` any characters, `?` one; case does not matter (Windows, macOS); the name of the path is compared.
-        static bool MatchesAny(List<string> patterns, string path) {
+        public static bool MatchesAny(List<string> patterns, string path) {
             var name = path.Replace("\\", "/")
             var slash = name.LastIndexOf("/")
             if (slash >= 0) { name = name.Substring(slash + 1, name.Length - slash - 1) }

@@ -5,16 +5,16 @@
 namespace Spark.Services {
     // (the state of one document)
     class CheckEntry {
-        string Path = ""
+        public string Path = ""
         // when its analysis is due (ms of the clock; 0: nothing scheduled)
-        int Due = 0
+        public int Due = 0
         // the order of the change (the newest first when several are due)
-        int Order = 0
+        public int Order = 0
         // the request on its way (-1: none) and the version it was asked for
-        int InFlight = -1
-        int InFlightVersion = 0
+        public int InFlight = -1
+        public int InFlightVersion = 0
         // the version whose result was delivered last
-        int Delivered = 0
+        public int Delivered = 0
         construct() { }
     }
 
@@ -29,20 +29,20 @@ namespace Spark.Services {
     /// whole project is checked `ProjectDelay` ms after the last change (OnProject); a change while that check runs cancels it and plans it again.</summary>
     class BackgroundCheck : IPumped {
         /// The pause after the last change before the analysis (ms).
-        int Delay = 300
+        public int Delay = 300
         /// The pause before the check of the project (ms); 0: no project check.
-        int ProjectDelay = 1500
+        public int ProjectDelay = 1500
         /// The project (or solution) to check in the background (undefined: none); `ProjectName` a project of a solution.
-        string ProjectFile = undefined
+        public string ProjectFile = undefined
         string ProjectName = undefined
         /// The document the user types in: its analysis goes first.
-        string Active = undefined
+        public string Active = undefined
         /// The result of an analysis: Stale when the document changed while it ran (the errors of the text of a moment ago - better than none).
-        lambda<DocumentDiagnostics> OnResult
+        public lambda<DocumentDiagnostics> OnResult
         /// The result of a project check (only one that was not cancelled).
-        lambda<ProjectCheck> OnProject
+        public lambda<ProjectCheck> OnProject
         /// The clock of the debounce (tests: a FakeClock).
-        Clock Time
+        public Clock Time
 
         private ServeClient serve
         private Dictionary<string, CheckEntry> entries
@@ -60,11 +60,11 @@ namespace Spark.Services {
         }
 
         /// How many analyses were asked of the server, how many outdated requests were cancelled (the tests, a log).
-        int Analyses { get { return this.analyses } }
-        int Cancels { get { return this.cancels } }
+        public int Analyses { get { return this.analyses } }
+        public int Cancels { get { return this.cancels } }
 
         /// Whether something is scheduled or on its way.
-        bool IsBusy {
+        public bool IsBusy {
             get {
                 if (this.projectDue > 0 || this.projectInFlight >= 0) { return true }
                 foreach (pair in this.entries) { if (pair.Value.Due > 0 || pair.Value.InFlight >= 0) { return true } }
@@ -73,7 +73,7 @@ namespace Spark.Services {
         }
 
         /// The text of a document changed (the client sent it already): its analysis waits for the pause; an outdated one is cancelled.
-        undefined Changed(string path) {
+        public undefined Changed(string path) {
             if (!this.entries.ContainsKey(path)) {
                 var e = new CheckEntry()
                 e.Path = path
@@ -91,13 +91,13 @@ namespace Spark.Services {
         }
 
         /// Sends the new text to the server and plans the analysis (ServeClient.Change + Changed); opens the document when it is not open.
-        undefined Type(string path, string text) {
+        public undefined Type(string path, string text) {
             if (this.serve.IsOpen(path)) { this.serve.Change(path, text) } else { this.serve.Open(path, text) }
             this.Changed(path)
         }
 
         /// The document was closed: nothing of it is delivered any more.
-        undefined Forget(string path) {
+        public undefined Forget(string path) {
             if (!this.entries.ContainsKey(path)) { return }
             var e = this.entries[path]
             if (e.InFlight >= 0) { this.serve.Forget(e.InFlight) }
@@ -105,7 +105,7 @@ namespace Spark.Services {
         }
 
         /// Plans the check of the project (after ProjectDelay; a running one is cancelled and comes again).
-        undefined ProjectChanged() {
+        public undefined ProjectChanged() {
             if (this.ProjectFile == undefined || this.ProjectDelay <= 0) { return }
             this.projectDue = this.Time.Now() + this.ProjectDelay
             if (this.projectInFlight >= 0) {
@@ -116,7 +116,7 @@ namespace Spark.Services {
         }
 
         /// Starts what is due. true when something was sent.
-        bool Pump() {
+        public bool Pump() {
             if (!this.serve.IsRunning) { return false }
             var now = this.Time.Now()
             var sent = false

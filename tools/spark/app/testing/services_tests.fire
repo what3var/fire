@@ -8,21 +8,21 @@
 
 class Fixture {
     // A solution S with the program App: main.fire uses the class Greeter of greeter.fire.
-    static string Solution(string name) {
+    public static string Solution(string name) {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-sln-" + name)
         if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
         IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\"], \"startup\": \"App\" }\n")
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "var g = new Greeter(\"fire\")\nprint(g.Text())\n")
-        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "greeter.fire"), "class Greeter {\n    string name\n    construct(string name) { this.name = name }\n    string Text() { return \"Hello, \" + this.name }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "greeter.fire"), "class Greeter {\n    string name\n    construct(string name) { this.name = name }\n    public string Text() { return \"Hello, \" + this.name }\n}\n")
         return IO.Path.Combine(dir, "S.firesln")
     }
 
-    static string Main(string sln) { return IO.Path.Combine(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App"), "main.fire") }
+    public static string Main(string sln) { return IO.Path.Combine(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App"), "main.fire") }
 
     // The window with the solution open and its plan read.
-    static SparkApp.MainWindow Opened(string name, string sln) {
+    public static SparkApp.MainWindow Opened(string name, string sln) {
         var w = SparkShots.Make(name)
         w.Begin(new string[0])
         Testing.Assert.IsTrue(w.explorer.Open(sln))
@@ -30,16 +30,16 @@ class Fixture {
         return w
     }
 
-    static SparkApp.TextEditor Editor(SparkApp.MainWindow w) {
+    public static SparkApp.TextEditor Editor(SparkApp.MainWindow w) {
         SparkApp.TextEditor t = w.ActiveDocument.editor
         return t
     }
 
-    static undefined Type(UI.Root root, string text) {
+    public static undefined Type(UI.Root root, string text) {
         for (var i = 0; i < text.Length; i = i + 1) { root.Dispatch([3, text.Substring(i, 1)]) }
     }
 
-    static bool Has(string text, string part) { return text.IndexOf(part) >= 0 }
+    public static bool Has(string text, string part) { return text.IndexOf(part) >= 0 }
 }
 
 class ServicesTests {
@@ -123,7 +123,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(labels.Contains("Text"), ",".Join(labels))
         SparkShots.Key(root, 27)
         // signature help inside a call
-        t.code.SetText("class P {\n    int Add(int a, int b) { return a + b }\n}\nvar p = new P()\np.Add(1, ")
+        t.code.SetText("class P {\n    public int Add(int a, int b) { return a + b }\n}\nvar p = new P()\np.Add(1, ")
         t.Edited()
         t.code.SetCaret(t.code.Text.Length)
         t.SignatureAt(t.code.Text.Length)
@@ -398,7 +398,7 @@ class ServicesTests {
         w.panelSolution.Activate()
         SparkShots.Settle(w)
         IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-fire-solution-dark-de.png"), w.UIRoot.framebuffer.ToPng())
-        var code = "// Ein kleines Skript in spark\nclass Gruss {\n    string name\n    construct(string name) { this.name = name }\n    string Text() { return \"Hallo, \" + this.name + \"!\" }\n}\n\nvar g = new Gruss(\"fire\")\nfor (var i = 0; i < 3; i = i + 1) {\n    print(g.Text() + \" \" + i)\n}\n"
+        var code = "// Ein kleines Skript in spark\nclass Gruss {\n    string name\n    construct(string name) { this.name = name }\n    public string Text() { return \"Hallo, \" + this.name + \"!\" }\n}\n\nvar g = new Gruss(\"fire\")\nfor (var i = 0; i < 3; i = i + 1) {\n    print(g.Text() + \" \" + i)\n}\n"
         var path = SparkShots.Sample("MeinSkript.fire", code)
         var s = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-run")))
         s.askFirstStart = false

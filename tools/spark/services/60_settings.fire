@@ -21,7 +21,7 @@ namespace Spark.Services {
         /// Save after every change (default); off: Save() by the caller.
         bool AutoSave = true
         /// A setting changed: its key ("" after Reload: everything may have changed).
-        lambda<string> OnChanged
+        public lambda<string> OnChanged
 
         private JsonNode root
         private string loadError = ""
@@ -43,7 +43,7 @@ namespace Spark.Services {
         }
 
         /// The settings of a file (DefaultPath() when undefined), read now.
-        static Settings Open(string path = undefined) {
+        public static Settings Open(string path = undefined) {
             if (path == undefined) { path = Settings.DefaultPath() }
             var s = new Settings(path)
             s.Load()
@@ -51,7 +51,7 @@ namespace Spark.Services {
         }
 
         /// Why the file could not be read ("" when it was, or when there was none).
-        string LoadError { get { return this.loadError } }
+        public string LoadError { get { return this.loadError } }
         /// Whether there are changes that are not saved.
         bool IsDirty { get { return this.dirty } }
 
@@ -78,13 +78,13 @@ namespace Spark.Services {
         }
 
         /// Reads the file again (another program changed it): OnChanged("").
-        undefined Reload() {
+        public undefined Reload() {
             this.Load()
             if (this.OnChanged != undefined) { this.OnChanged("") }
         }
 
         /// Writes the file (indented; through a temporary file, so that a crash leaves the old one). false with LastError when it cannot be written.
-        bool Save() {
+        public bool Save() {
             if (this.Path == "") { return false }
             try {
                 var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(this.Path))
@@ -104,10 +104,10 @@ namespace Spark.Services {
 
         private string saveError = ""
         /// Why the last Save failed.
-        string SaveError { get { return this.saveError } }
+        public string SaveError { get { return this.saveError } }
 
         /// The settings as JSON text (indented).
-        string ToJson() { return this.root.ToJson(new JsonWriteOptions(true, JsonEscaping.Relaxed)) }
+        public string ToJson() { return this.root.ToJson(new JsonWriteOptions(true, JsonEscaping.Relaxed)) }
 
         // ---- reading ----
 
@@ -122,30 +122,30 @@ namespace Spark.Services {
         }
 
         /// Whether a setting is there.
-        bool Has(string key) { return this.Find(key) != undefined }
+        public bool Has(string key) { return this.Find(key) != undefined }
 
-        string GetString(string key, string fallback = undefined) {
+        public string GetString(string key, string fallback = undefined) {
             var n = this.Find(key)
             if (n == undefined || n.kind != JsonKind.String) { return fallback }
             return n.text
         }
-        int GetInt(string key, int fallback = 0) {
+        public int GetInt(string key, int fallback = 0) {
             var n = this.Find(key)
             if (n == undefined || n.kind != JsonKind.Number) { return fallback }
             try { return n.AsInt() } catch (Exception e) { return fallback }
         }
-        float GetFloat(string key, float fallback = 0.0) {
+        public float GetFloat(string key, float fallback = 0.0) {
             var n = this.Find(key)
             if (n == undefined || n.kind != JsonKind.Number) { return fallback }
             return n.AsFloat()
         }
-        bool GetBool(string key, bool fallback = false) {
+        public bool GetBool(string key, bool fallback = false) {
             var n = this.Find(key)
             if (n == undefined || n.kind != JsonKind.Bool) { return fallback }
             return n.flag
         }
         /// An array of strings (an empty list when there is none).
-        List<string> GetStrings(string key) {
+        public List<string> GetStrings(string key) {
             var list = new List<string>()
             var n = this.Find(key)
             if (n == undefined || n.kind != JsonKind.Array) { return list }
@@ -153,7 +153,7 @@ namespace Spark.Services {
             return list
         }
         /// The names of the members of an object setting ("recent", "editor").
-        List<string> Keys(string key = "") {
+        public List<string> Keys(string key = "") {
             var list = new List<string>()
             JsonNode n = this.root
             if (key != "") { n = this.Find(key) }
@@ -162,7 +162,7 @@ namespace Spark.Services {
             return list
         }
         /// The JSON of a setting (undefined: none) - for a value of its own shape (the layout of the docks).
-        string GetJson(string key) {
+        public string GetJson(string key) {
             var n = this.Find(key)
             if (n == undefined) { return undefined }
             return n.ToJson()
@@ -171,7 +171,7 @@ namespace Spark.Services {
         // ---- writing ----
 
         /// Sets a setting: a string, an int, a float, a bool, a List<string>/string[] (an array), undefined (removes it). OnChanged when the value is new.
-        undefined Set(string key, any value) {
+        public undefined Set(string key, any value) {
             if (value == undefined) {
                 this.Remove(key)
                 return
@@ -186,7 +186,7 @@ namespace Spark.Services {
         }
 
         /// Sets a setting to a piece of JSON (an object, an array of objects - the layout of the docks).
-        undefined SetJson(string key, string json) {
+        public undefined SetJson(string key, string json) {
             var node = JsonNode.Parse(json)
             this.Put(key, take node)
         }
@@ -210,7 +210,7 @@ namespace Spark.Services {
         }
 
         /// Removes a setting.
-        undefined Remove(string key) {
+        public undefined Remove(string key) {
             var parts = key.Split(".")
             JsonNode parent = this.root
             for (var i = 0; i < parts.length - 1; i++) {
@@ -269,10 +269,10 @@ namespace Spark.Services {
         }
 
         /// The paths, the newest first.
-        List<string> Items() { return this.settings.GetStrings(this.Key) }
+        public List<string> Items() { return this.settings.GetStrings(this.Key) }
 
         /// Puts a path to the front (once; the same path in another case counts as the same on Windows).
-        undefined Add(string path) {
+        public undefined Add(string path) {
             var list = this.Without(path)
             list.Insert(0, path)
             while (list.Count > this.Max) { list.RemoveAt(list.Count - 1) }
@@ -283,7 +283,7 @@ namespace Spark.Services {
         undefined Remove(string path) { this.settings.Set(this.Key, this.Without(path)) }
 
         /// Removes the paths whose files are gone; how many.
-        int Prune() {
+        public int Prune() {
             var list = new List<string>()
             var gone = 0
             foreach (p in this.Items()) {
@@ -293,7 +293,7 @@ namespace Spark.Services {
             return gone
         }
 
-        undefined Clear() { this.settings.Set(this.Key, new List<string>()) }
+        public undefined Clear() { this.settings.Set(this.Key, new List<string>()) }
 
         private List<string> Without(string path) {
             var list = new List<string>()
@@ -332,14 +332,14 @@ namespace Spark.Services {
         }
 
         /// Whether the assistant should run: the first start (no stamp), or the program file changed (an update).
-        bool ShouldRun { get { return this.changed } }
+        public bool ShouldRun { get { return this.changed } }
         /// Whether a stamp was kept before (false: the very first start).
-        bool HadStamp { get { return this.settings.Has(this.Key) } }
+        public bool HadStamp { get { return this.settings.Has(this.Key) } }
         /// The stamp of the program now.
         Setup.ProgramStamp Stamp { get { return this.now } }
 
         /// git as Setup.Tools.Find finds it (PATH, its typical places; undefined: not there) - looked up once.
-        Setup.FoundTool Git {
+        public Setup.FoundTool Git {
             get {
                 if (!this.gitLooked) {
                     this.gitLooked = true
@@ -350,7 +350,7 @@ namespace Spark.Services {
         }
 
         /// The assistant ended (or the user skipped it): the stamp goes into the settings; ShouldRun is false from now on.
-        undefined Done() {
+        public undefined Done() {
             this.settings.Set(this.Key, this.now.ToString())
             this.changed = false
         }

@@ -3,10 +3,10 @@
 namespace Spark.Services {
     /// <summary>A member of the object at the top of a JsonText: its name and where its name and value stand in the text.</summary>
     class JsonTextMember {
-        string Name = ""
-        int NameStart = 0
-        int ValueStart = 0
-        int ValueEnd = 0
+        public string Name = ""
+        public int NameStart = 0
+        public int ValueStart = 0
+        public int ValueEnd = 0
         construct() { }
     }
 
@@ -21,7 +21,7 @@ namespace Spark.Services {
     /// </summary>
     class JsonText {
         /// The text as it is now.
-        string Text = ""
+        public string Text = ""
 
         construct(string text) { this.Text = text }
 
@@ -221,7 +221,7 @@ namespace Spark.Services {
         // ---- the changes ----
 
         /// The value of the member `name` of the object at the top as JSON text (undefined: no such member, or no object).
-        string Member(string name) {
+        public string Member(string name) {
             var members = new List<JsonTextMember>(Owns.Values)
             var close = new List<int>()
             if (!this.Top(members, close)) { return undefined }
@@ -232,7 +232,7 @@ namespace Spark.Services {
 
         /// Sets the member `name` of the object at the top to `json` (a value as JSON text): an existing value is replaced where it is, a new member
         /// goes after the last one. false: the text is no object (nothing changed).
-        bool SetMember(string name, string json) {
+        public bool SetMember(string name, string json) {
             var members = new List<JsonTextMember>(Owns.Values)
             var close = new List<int>()
             if (!this.Top(members, close)) { return false }
@@ -256,7 +256,7 @@ namespace Spark.Services {
 
         /// Appends `json` (a value as JSON text) to the array member `name` (a new member `[json]` when there is none). false: the text is no object,
         /// or the member is no array.
-        bool AppendTo(string name, string json) {
+        public bool AppendTo(string name, string json) {
             var members = new List<JsonTextMember>(Owns.Values)
             var close = new List<int>()
             if (!this.Top(members, close)) { return false }
@@ -279,7 +279,7 @@ namespace Spark.Services {
 
         /// In the objects of the array member `name`, replaces the string member `key` that reads `oldValue` by `newValue` (a reference
         /// `{"project": "../Lib/Lib.fireproj"}` of a project). The number replaced.
-        int ReplaceInObjects(string name, string key, string oldValue, string newValue) {
+        public int ReplaceInObjects(string name, string key, string oldValue, string newValue) {
             var members = new List<JsonTextMember>(Owns.Values)
             var close = new List<int>()
             if (!this.Top(members, close)) { return 0 }
@@ -312,7 +312,7 @@ namespace Spark.Services {
         }
 
         /// Replaces every string `oldValue` of the array member `name` by `newValue` (the strings compared as they read, not as written). The number replaced.
-        int ReplaceInArray(string name, string oldValue, string newValue) {
+        public int ReplaceInArray(string name, string oldValue, string newValue) {
             var members = new List<JsonTextMember>(Owns.Values)
             var close = new List<int>()
             if (!this.Top(members, close)) { return 0 }

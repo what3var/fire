@@ -6,31 +6,31 @@ namespace Spark {
 
     // One tool: a command (an icon, a tooltip, enabled, checked, run) or a selector (a drop-down with the current value and its choices).
     class ToolItem {
-        Spark.ToolKind Kind = Spark.ToolKind.Command
+        public Spark.ToolKind Kind = Spark.ToolKind.Command
         // stable within its toolbar ("run.start", "sim.speed")
-        string Id = ""
+        public string Id = ""
         // the text: shown next to the icon when ShowText (Start), in the overflow menu and for selectors in the menu
-        string Text = ""
+        public string Text = ""
         // the hint when the pointer rests on it ("Start (F5)"); the key is part of the text
-        string ToolTip = ""
+        public string ToolTip = ""
         // a symbol of UI.Icons by name ("Forward", "Folder"), or path data ("M 0 0 L 8 4 L 0 8 Z")
-        string Icon = ""
+        public string Icon = ""
         // a colour for the icon (0xRRGGBB; -1: the text colour) - Start is green
-        defined int IconColor = -1
-        bool ShowText = false
-        bool Enabled = true
-        bool Checkable = false
-        bool IsChecked = false
+        public defined int IconColor = -1
+        public bool ShowText = false
+        public bool Enabled = true
+        public bool Checkable = false
+        public bool IsChecked = false
         // where it goes when there is little room: higher stays longer (0 goes first into the overflow menu)
-        defined int Priority = 0
+        public defined int Priority = 0
         // a command: what runs (bound: func () on this => ...) - or, instead, the id of a command of spark or of an extension ("run.start",
         // "edit.find"; Spark.CommandIds names spark's own) that spark runs
-        lambda OnRun
-        string Command = ""
+        public lambda OnRun
+        public string Command = ""
         // a selector: the choices (texts shown) and the one chosen; OnSelect(index) when the user chooses
-        List<string> Choices
-        defined int Selected = -1
-        lambda<int> OnSelect
+        public List<string> Choices
+        public defined int Selected = -1
+        public lambda<int> OnSelect
 
         construct(Spark.ToolKind kind = Spark.ToolKind.Command, string id = "", string text = "") {
             this.Kind = kind
@@ -40,13 +40,13 @@ namespace Spark {
         }
 
         // The text of the chosen value of a selector ("" none).
-        string SelectedText() {
+        public string SelectedText() {
             if (this.Selected < 0 || this.Selected >= this.Choices.Count) { return "" }
             return this.Choices[this.Selected]
         }
 
         // What a click does: a checkable command toggles first; true when something ran.
-        bool Run() {
+        public bool Run() {
             if (!this.Enabled || this.Kind != Spark.ToolKind.Command) { return false }
             if (this.Checkable) { this.IsChecked = !this.IsChecked }
             var f = this.OnRun
@@ -55,7 +55,7 @@ namespace Spark {
         }
 
         // A selector chooses a value (and tells its OnSelect); true when it changed.
-        bool Choose(defined int index) {
+        public bool Choose(defined int index) {
             if (!this.Enabled || this.Kind != Spark.ToolKind.Selector || index < 0 || index >= this.Choices.Count) { return false }
             var changed = index != this.Selected
             this.Selected = index
@@ -67,30 +67,30 @@ namespace Spark {
 
     // The ids of spark's own commands that a toolbar may name (ToolItem.Command).
     class CommandIds {
-        static string Start() { return "run.start" }
-        static string Restart() { return "run.restart" }
-        static string Stop() { return "run.stop" }
-        static string StepOver() { return "run.stepOver" }
-        static string StepInto() { return "run.stepInto" }
+        public static string Start() { return "run.start" }
+        public static string Restart() { return "run.restart" }
+        public static string Stop() { return "run.stop" }
+        public static string StepOver() { return "run.stepOver" }
+        public static string StepInto() { return "run.stepInto" }
         static string StepOut() { return "run.stepOut" }
         static string Breakpoint() { return "run.breakpoint" }
         static string Build() { return "build.build" }
-        static string Find() { return "edit.find" }
+        public static string Find() { return "edit.find" }
         static string Save() { return "file.save" }
     }
 
     // The tools of an editor or a panel. It belongs to them; spark reads it and watches `Version` (Changed() after Enabled, IsChecked, Selected,
     // the choices or the items changed - spark updates what it shows at its next cycle).
     class Toolbar {
-        List<Spark.ToolItem> Items
-        defined int Version = 0
+        public List<Spark.ToolItem> Items
+        public defined int Version = 0
 
         construct() {
             this.Items = new List<Spark.ToolItem>(Owns.Values)
         }
 
         // A command; the item belongs to the toolbar and is returned to set more of it.
-        Spark.ToolItem AddCommand(string id, string text, string icon, string toolTip, lambda onRun) {
+        public Spark.ToolItem AddCommand(string id, string text, string icon, string toolTip, lambda onRun) {
             var item = new Spark.ToolItem(Spark.ToolKind.Command, id, text)
             item.Icon = icon
             item.ToolTip = toolTip
@@ -101,7 +101,7 @@ namespace Spark {
         }
 
         // A command of spark (or of an extension) as a tool of this editor: Start, Stop, the steps of the debugger in the tools of a script.
-        Spark.ToolItem AddSparkCommand(string command, string text, string icon, string toolTip) {
+        public Spark.ToolItem AddSparkCommand(string command, string text, string icon, string toolTip) {
             var item = new Spark.ToolItem(Spark.ToolKind.Command, command, text)
             item.Command = command
             item.Icon = icon
@@ -112,7 +112,7 @@ namespace Spark {
         }
 
         // A selector with its choices ("Debug|Release|Performance" or a List) and the one chosen.
-        Spark.ToolItem AddSelector(string id, string toolTip, any choices, defined int selected, lambda<int> onSelect) {
+        public Spark.ToolItem AddSelector(string id, string toolTip, any choices, defined int selected, lambda<int> onSelect) {
             var item = new Spark.ToolItem(Spark.ToolKind.Selector, id, "")
             item.ToolTip = toolTip
             if (choices is of string) {
@@ -128,12 +128,12 @@ namespace Spark {
             return this.Items[this.Items.Count - 1]
         }
 
-        undefined AddSeparator() {
+        public undefined AddSeparator() {
             this.Items.Add(new Spark.ToolItem(Spark.ToolKind.Separator))
             this.Version = this.Version + 1
         }
 
-        Spark.ToolItem Find(string id) {
+        public Spark.ToolItem Find(string id) {
             foreach (item in this.Items) {
                 if (item.Id == id) { return item }
             }
@@ -141,9 +141,9 @@ namespace Spark {
         }
 
         // Something of the items changed: spark shows it anew.
-        undefined Changed() { this.Version = this.Version + 1 }
+        public undefined Changed() { this.Version = this.Version + 1 }
 
-        undefined SetEnabled(string id, bool value) {
+        public undefined SetEnabled(string id, bool value) {
             var item = this.Find(id)
             if (item != undefined && item.Enabled != value) {
                 item.Enabled = value
@@ -160,7 +160,7 @@ namespace Spark {
         }
 
         // The commands and the selectors of the toolbar (spark puts the selectors into the pill of the small mode, the commands right of it).
-        List<Spark.ToolItem> Commands() {
+        public List<Spark.ToolItem> Commands() {
             var out = new List<Spark.ToolItem>()
             foreach (item in this.Items) {
                 if (item.Kind != Spark.ToolKind.Selector) { out.Add(item) }
@@ -168,7 +168,7 @@ namespace Spark {
             return out
         }
 
-        List<Spark.ToolItem> Selectors() {
+        public List<Spark.ToolItem> Selectors() {
             var out = new List<Spark.ToolItem>()
             foreach (item in this.Items) {
                 if (item.Kind == Spark.ToolKind.Selector) { out.Add(item) }

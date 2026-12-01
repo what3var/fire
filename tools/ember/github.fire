@@ -4,10 +4,10 @@
 /// <summary>`github:owner/repo[@ref][#name]`.</summary>
 class GitHubSpec {
     static string Prefix = "github:"
-    string owner
-    string repo
-    string reference
-    string packageName
+    public string owner
+    public string repo
+    public string reference
+    public string packageName
 
     construct(string owner, string repo, string reference, string packageName) {
         this.owner = owner
@@ -16,15 +16,15 @@ class GitHubSpec {
         this.packageName = packageName
     }
 
-    string Repository() { return this.owner + "/" + this.repo }
-    string Text() {
+    public string Repository() { return this.owner + "/" + this.repo }
+    public string Text() {
         if (this.reference.Length > 0) { return GitHubSpec.Prefix + this.Repository() + "@" + this.reference }
         return GitHubSpec.Prefix + this.Repository()
     }
-    string WebUrl() { return "https://github.com/" + this.Repository() }
-    bool RefIsCommit() { return GitHubSpec.IsCommit(this.reference) }
+    public string WebUrl() { return "https://github.com/" + this.Repository() }
+    public bool RefIsCommit() { return GitHubSpec.IsCommit(this.reference) }
 
-    static bool IsHex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
+    public static bool IsHex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
 
     /// <summary>^[0-9a-fA-F]{7,40}$</summary>
     static bool IsCommit(string s) {
@@ -33,9 +33,9 @@ class GitHubSpec {
         return true
     }
 
-    static bool IsGitHub(string spec) { return spec != undefined && Ci.StartsWith(spec, GitHubSpec.Prefix) }
+    public static bool IsGitHub(string spec) { return spec != undefined && Ci.StartsWith(spec, GitHubSpec.Prefix) }
 
-    static GitHubSpec TryParse(string spec) {
+    public static GitHubSpec TryParse(string spec) {
         try {
             return GitHubSpec.Parse(spec)
         } catch (PackageException e) { return undefined }
@@ -55,7 +55,7 @@ class GitHubSpec {
         return Ci.Plain("a" + s, "._+-/", false)
     }
 
-    static GitHubSpec Parse(string spec) {
+    public static GitHubSpec Parse(string spec) {
         if (!GitHubSpec.IsGitHub(spec)) { throw new PackageException("'" + spec + "' is not a GitHub package (github:owner/repo[@ref][#name]).") }
         string rest = spec.Substring(GitHubSpec.Prefix.Length).Trim()
         string name = undefined
@@ -87,11 +87,11 @@ class GitHubSpec {
 /// <summary>Where the API of GitHub is and the token for it: FIRE_GITHUB_API, FIRE_GITHUB_TOKEN, GITHUB_TOKEN before ember.json.</summary>
 class GitHubSettings {
     static string DefaultApi = "https://api.github.com"
-    string apiBase = "https://api.github.com"
-    string token = undefined
-    string tokenSource = undefined
+    public string apiBase = "https://api.github.com"
+    public string token = undefined
+    public string tokenSource = undefined
 
-    static GitHubSettings Resolve(string configApi, string configToken) {
+    public static GitHubSettings Resolve(string configApi, string configToken) {
         string api = GitHubSettings.DefaultApi
         string envApi = Environment.Get("FIRE_GITHUB_API")
         if (envApi != undefined && envApi.Length > 0) { api = envApi }
@@ -117,8 +117,8 @@ class GitHubSettings {
 /// <summary>Resolves a spec with the REST API of GitHub and gets the package (the .fpk asset of a release, or built from the source of the commit).</summary>
 class GitHubSource {
     static int MaxTarballBytes = 104857600
-    static int MaxUnpackedBytes = 419430400
-    static int MaxEntries = 20000
+    public static int MaxUnpackedBytes = 419430400
+    public static int MaxEntries = 20000
 
     GitHubSettings settings
     Http.Url api
@@ -274,7 +274,7 @@ class GitHubSource {
     }
 
     /// <summary>Gets the package of `spec` into `directory`; returns [the path of the package file] and fills `entry` (the lock entry).</summary>
-    string Fetch(GitHubSpec spec, GitHubLockEntry pinnedIn, bool update, string directory, GitHubLockEntry entry) {
+    public string Fetch(GitHubSpec spec, GitHubLockEntry pinnedIn, bool update, string directory, GitHubLockEntry entry) {
         IO.Directory.CreateDirectory(directory)
         GitHubLockEntry pinned = pinnedIn
         if (pinned != undefined && !Ci.Eq(pinned.repository, spec.Repository())) { pinned = undefined }
@@ -621,7 +621,7 @@ class GitHubSource {
 /// <summary>Unpacks the source snapshot (a .tar.gz of GitHub: one folder at the top, which is left out) with Tar.Archive of the package compression:
 /// only files and folders, every path checked to stay inside `root`, the number of files and the unpacked size limited.</summary>
 class SourceTar {
-    static undefined Unpack(string tarGz, string root) {
+    public static undefined Unpack(string tarGz, string root) {
         IO.Directory.CreateDirectory(root)
         string full = IO.Path.GetFullPath(root) + "/"
         Tar.Archive archive = undefined

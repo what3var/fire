@@ -5,18 +5,18 @@ class DiskFiles : IFiles {
     string baseDir
     construct(string baseDir) { this.baseDir = baseDir }
 
-    string Absolute(string path) {
+    public string Absolute(string path) {
         if (IO.Path.IsPathRooted(path)) { return IO.Path.GetFullPath(path) }
         return IO.Path.GetFullPath(IO.Path.Combine(this.baseDir, path))
     }
 
-    bool Exists(string path) {
+    public bool Exists(string path) {
         try {
             return IO.File.Exists(this.Absolute(path))
         } catch (IO.IOException e) { return false }
     }
 
-    string Read(string path) {
+    public string Read(string path) {
         string full = this.Absolute(path)
         try {
             if (!IO.File.Exists(full)) { return undefined }
@@ -29,8 +29,8 @@ class DiskFiles : IFiles {
 class ZipFiles : IFiles {
     Zip.Archive zip
     construct(Zip.Archive zip) { this.zip = zip }
-    bool Exists(string path) { return this.zip.GetEntry(path.Replace("\\", "/")) != undefined }
-    string Read(string path) {
+    public bool Exists(string path) { return this.zip.GetEntry(path.Replace("\\", "/")) != undefined }
+    public string Read(string path) {
         var e = this.zip.GetEntry(path.Replace("\\", "/"))
         if (e == undefined) { return undefined }
         return e.ReadAllText()
@@ -38,12 +38,12 @@ class ZipFiles : IFiles {
 }
 
 class Fpk {
-    static string ManifestEntry = "package.json"
-    static string Extension = ".fpk"
+    public static string ManifestEntry = "package.json"
+    public static string Extension = ".fpk"
     static string TemplatesEntry = "templates"
 
     /// <summary>The package.json of a package file; the problems of a package that cannot be used are an exception.</summary>
-    static PackageManifest ReadManifest(string fpkPath) {
+    public static PackageManifest ReadManifest(string fpkPath) {
         Zip.Archive zip = undefined
         try {
             zip = Zip.Archive.Open(fpkPath)
@@ -71,7 +71,7 @@ class Fpk {
     }
 
     /// <summary>Unpacks a package into `directory` (which must not exist) and returns its manifest.</summary>
-    static PackageManifest Extract(string fpkPath, string directory) {
+    public static PackageManifest Extract(string fpkPath, string directory) {
         Zip.Archive zip = undefined
         try {
             zip = Zip.Archive.Open(fpkPath)
@@ -97,7 +97,7 @@ class Fpk {
 
     /// <summary>`ember forge`: builds `outputDirectory/name-version.fpk` from a forge file and keeps a copy of the description with absolute paths in
     /// `outputDirectory/json/name-version.json`. Returns [package, copy].</summary>
-    static string[] Forge(string forgeJsonPath, string outputDirectory) {
+    public static string[] Forge(string forgeJsonPath, string outputDirectory) {
         string forgeFile = IO.Path.GetFullPath(forgeJsonPath)
         if (!IO.File.Exists(forgeFile)) { throw new PackageException("'" + forgeJsonPath + "' does not exist.") }
         string baseDir = IO.Path.GetDirectoryName(forgeFile)
@@ -247,9 +247,9 @@ class Fpk {
 /// <summary>Where the files of a forge file go in the package: `import/file`, `import/2_file` for a second file of the same name.</summary>
 class Placer {
     DiskFiles disk
-    List<string> sources = new List<string>()
-    List<string> entries = new List<string>()
-    HashSet<string> used = new HashSet<string>()
+    public List<string> sources = new List<string>()
+    public List<string> entries = new List<string>()
+    public HashSet<string> used = new HashSet<string>()
     Dictionary<string, string> byFile = new Dictionary<string, string>()
 
     construct(DiskFiles disk) {
@@ -257,7 +257,7 @@ class Placer {
         this.used.Add("PACKAGE.JSON")
     }
 
-    string Place(string importName, string source) {
+    public string Place(string importName, string source) {
         string abs = this.disk.Absolute(source)
         string key = abs.ToUpper()
         if (this.byFile.ContainsKey(key)) { return this.byFile[key] }

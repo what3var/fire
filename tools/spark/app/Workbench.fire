@@ -12,62 +12,62 @@ namespace SparkApp {
     // built-in text and code editor is the first of them. Two modes (E4): the small mode for one file (a title bar of its own, editor, output, run) and
     // the full mode (menus, tool strips, all panels) - opening a project or a solution switches to it.
     class Workbench : MainWindowMarkupBase {
-        Settings settings
-        Spark.IForge forge
+        public Settings settings
+        public Spark.IForge forge
         EditorHost host
-        List<OpenDocument> open
+        public List<OpenDocument> open
         // the factories by editor id ("text": the built-in one), and the descriptions of the extensions (their editors by file pattern)
-        Dictionary<string, any> factories
+        public Dictionary<string, any> factories
         // the settings pages of the extensions (Spark.ISettingsPage) by "<extension>:<id>" of their description (settingsPages)
         Dictionary<string, any> settingsPages
-        List<Spark.Description> extensions
+        public List<Spark.Description> extensions
         // failures per extension (three switch it off for the session)
-        Dictionary<string, any> failures
-        List<string> disabled
+        public Dictionary<string, any> failures
+        public List<string> disabled
         // work for the next cycle (host.Post)
         List posted
-        bool small = false
+        public bool small = false
         defined int untitled = 0
-        FireLanguage fireLanguage
+        public FireLanguage fireLanguage
         Spark.ILanguage plainLanguage
         // spark.services (one dispatcher, drained by the cycle), the solution explorer, run/build/test
-        Services services
-        Explorer explorer
-        Runner runner
+        public Services services
+        public Explorer explorer
+        public Runner runner
         // the folders of the open documents, watched: a file changed by another program is read again (or, with changes, asked)
-        DiskWatch disk
+        public DiskWatch disk
         // Edit > Rename (a symbol in the whole project)
-        Renamer renamer
+        public Renamer renamer
         // every diagnostic that is shown (Error List, squiggles), by path and source ("serve", "project", "build"); the rows of the Error List and the
         // References panel (the grids show these lists)
         List<Spark.Diagnostic> diagnostics
-        List<ErrorRow> errorRows
-        List<ErrorRow> referenceRows
+        public List<ErrorRow> errorRows
+        public List<ErrorRow> referenceRows
         // the filters of the Error List (its strip, as data: errors, warnings, messages, only the active document) and the strip shown
-        Spark.Toolbar errorTools
-        UI.Docking.ToolStrip errorStrip
+        public Spark.Toolbar errorTools
+        public UI.Docking.ToolStrip errorStrip
         defined int errorToolsShown = -1
         // the strip of the Test Explorer (run all, run the selected, stop)
         Spark.Toolbar testTools
-        UI.Docking.ToolStrip testStrip
+        public UI.Docking.ToolStrip testStrip
         defined int testToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root)
         SparkDialog dialog
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
-        bool askFirstStart = true
+        public bool askFirstStart = true
         Spark.Services.FirstStart firstStart
         // the layout as it was saved last (it is saved when it changed, every few cycles)
         string savedLayout = ""
-        OpenDocument active
+        public OpenDocument active
         // the toolbar shown in the title bar (small mode) and its version
         Spark.Toolbar titleShown
         defined int titleVersion = -1
         // the welcome page (a document without an editor)
         UI.Docking.Document welcome
         // for the tests: the answer of a question that would open a dialog (Dialogs.DialogResult), and what the commands said
-        any answer
-        List<string> said
-        string themeChoice = "system"
+        public any answer
+        public List<string> said
+        public string themeChoice = "system"
         defined int cycle = 0
 
         construct(Settings settings = undefined) : base() {
@@ -128,7 +128,7 @@ namespace SparkApp {
         }
 
         // The start (E4): one file - the small mode with only that file; a project or a solution, or nothing - the full mode (the welcome page).
-        undefined Begin(string args[]) {
+        public undefined Begin(string args[]) {
             string first = ""
             for (var i = 0; i < args.length; i = i + 1) {
                 if (!args[i].StartsWith("-")) {
@@ -159,20 +159,20 @@ namespace SparkApp {
             if (this.firstStart.ShouldRun) { this.ShowFirstStart() }
         }
 
-        undefined ShowFirstStart() {
+        public undefined ShowFirstStart() {
             if (this.firstStart == undefined) { replace this.firstStart = new Spark.Services.FirstStart(this.settings.Store, "0.1.0") }
             this.ShowDialog(new FirstStartDialog(this, this.firstStart.Git))
         }
 
         // The assistant ended or was skipped: the stamp is kept (it comes again after the next update).
-        undefined FirstStartDone() {
+        public undefined FirstStartDone() {
             if (this.firstStart != undefined) { this.firstStart.Done() }
         }
 
         // ---- dialogs ----
 
         // Shows one of spark's dialogs in the middle of the window (one at a time: an open one is closed first, as if cancelled).
-        undefined ShowDialog(SparkDialog d) {
+        public undefined ShowDialog(SparkDialog d) {
             var root = this.UIRoot
             if (this.OpenDialog != undefined) { this.dialog.Press("cancel") }
             var x = UI.M.Max(0, (root.width - d.Width) / 2)
@@ -182,7 +182,7 @@ namespace SparkApp {
             root.Invalidate()
         }
 
-        undefined CloseDialog(SparkDialog d) {
+        public undefined CloseDialog(SparkDialog d) {
             var root = this.UIRoot
             if (root.IsPopup(d)) { root.ClosePopup(d) }
             if (this.dialog == d) { this.dialog = undefined }
@@ -190,7 +190,7 @@ namespace SparkApp {
         }
 
         // The dialog that is open (undefined: none).
-        SparkDialog OpenDialog {
+        public SparkDialog OpenDialog {
             get {
                 if (this.dialog == undefined) { return undefined }
                 if (!(this.dialog is alive) || !this.UIRoot.IsPopup(this.dialog)) { return undefined }
@@ -225,7 +225,7 @@ namespace SparkApp {
             root.Invalidate()
         }
 
-        undefined SetTheme(string choice) {
+        public undefined SetTheme(string choice) {
             this.themeChoice = choice
             this.settings.Set("spark", "theme", choice)
             this.ApplyTheme()
@@ -238,10 +238,10 @@ namespace SparkApp {
 
         // ---- the cycle ----
 
-        override undefined OnTick() { this.Cycle() }
+        public override undefined OnTick() { this.Cycle() }
 
         // What runs once per cycle of the window (also from the tests): the posted work, the tools of the active editor, the state of the commands.
-        undefined Cycle() {
+        public undefined Cycle() {
             this.cycle = this.cycle + 1
             this.services.Drain()
             this.settings.Poll()
@@ -256,7 +256,7 @@ namespace SparkApp {
             this.SyncCommands()
         }
 
-        undefined Post(lambda work) { this.posted.Add(take work) }
+        public undefined Post(lambda work) { this.posted.Add(take work) }
 
         // The keys of the menus in the small mode (there is no menu bar to take them): run, build, save, open, new, definition, references.
         bool SmallKeys(UI.Keys key, UI.KeyMods mod) {
@@ -279,11 +279,11 @@ namespace SparkApp {
 
         // ---- the modes ----
 
-        bool IsSmall { get { return this.small } }
+        public bool IsSmall { get { return this.small } }
 
         // The small mode (one document): the title bar of spark instead of the frame of the desktop, no menus and main strips, the panels the concept
         // names (output, runtime, devices, properties); the full mode: menus, strips, the solution explorer.
-        undefined SetSmallMode(bool small) {
+        public undefined SetSmallMode(bool small) {
             this.small = small
             this.titleBar.Visible = small
             this.menu.Visible = !small
@@ -315,7 +315,7 @@ namespace SparkApp {
         // ---- documents ----
 
         // Opens a file in its editor (or activates its tab); line > 0 goes there.
-        bool OpenPath(string path, defined int line = 0, defined int column = 0) {
+        public bool OpenPath(string path, defined int line = 0, defined int column = 0) {
             if (path.StartsWith("prelude:")) { return this.OpenPrelude(path.Substring(8), line) }
             var full = IO.Path.GetFullPath(path)
             foreach (d in this.open) {
@@ -374,16 +374,16 @@ namespace SparkApp {
         }
 
         // A new document without a file ("Untitled 1"), a script or Markdown.
-        OpenDocument NewDocument(string extension) {
+        public OpenDocument NewDocument(string extension) {
             this.untitled = this.untitled + 1
             var title = I18n.Format("spark", "app.untitled", "n", this.untitled) + extension
             return this.Show(new Document("", title, Spark.DocumentKind.Text))
         }
 
         // The settings page `id` of an extension (its description's settingsPages) - what the extension made when it was loaded.
-        undefined RegisterSettingsPage(string extension, string id, Spark.ISettingsPage page) { this.settingsPages[extension + ":" + id] = page }
+        public undefined RegisterSettingsPage(string extension, string id, Spark.ISettingsPage page) { this.settingsPages[extension + ":" + id] = page }
 
-        Spark.ISettingsPage SettingsPageOf(string extension, string id) {
+        public Spark.ISettingsPage SettingsPageOf(string extension, string id) {
             var key = extension + ":" + id
             if (!this.settingsPages.ContainsKey(key)) { return undefined }
             return this.settingsPages.Get(key)
@@ -449,7 +449,7 @@ namespace SparkApp {
             return undefined
         }
 
-        override undefined DocumentSelected(any sender) { this.TabSelected(this.dock.Documents().ActiveDocument) }
+        public override undefined DocumentSelected(any sender) { this.TabSelected(this.dock.Documents().ActiveDocument) }
 
         undefined TabSelected(UI.TabItem tab) {
             var d = this.OpenOf(tab)
@@ -472,7 +472,7 @@ namespace SparkApp {
             if (this.errorTools != undefined && this.ErrorFilter("errors.current")) { this.RebuildErrors() }
         }
 
-        OpenDocument ActiveDocument { get { return this.active } }
+        public OpenDocument ActiveDocument { get { return this.active } }
 
         // A document changed: its tab shows the dirty mark, the title follows its name.
         undefined DocumentEvent(string what) {
@@ -487,7 +487,7 @@ namespace SparkApp {
             this.UpdateTitle()
         }
 
-        undefined UpdateTitle() {
+        public undefined UpdateTitle() {
             var name = "spark"
             if (this.active != undefined) { name = this.active.doc.Title + (this.active.doc.IsDirty ? " *" : "") }
             this.titleFile.Text = name
@@ -502,7 +502,7 @@ namespace SparkApp {
         }
 
         // Saves a document (Save As when it has no file yet, or `asNew`); false when it was not saved.
-        bool SaveDocument(OpenDocument d, bool asNew) {
+        public bool SaveDocument(OpenDocument d, bool asNew) {
             if (d == undefined) { return false }
             var path = d.doc.Path
             if (path == "" || asNew) {
@@ -531,7 +531,7 @@ namespace SparkApp {
         }
 
         // Before a document with changes closes: save, don't save, or keep it open.
-        bool MayClose(OpenDocument d) {
+        public bool MayClose(OpenDocument d) {
             if (d == undefined || !d.doc.IsDirty) { return true }
             any r = this.answer
             if (r == undefined || r is of string) {
@@ -542,13 +542,13 @@ namespace SparkApp {
             return true
         }
 
-        override bool DocumentClosing(any sender, UI.TabItem tab) {
+        public override bool DocumentClosing(any sender, UI.TabItem tab) {
             var d = this.OpenOf(tab)
             if (tab == this.welcome) { return true }
             return this.MayClose(d)
         }
 
-        override undefined DocumentClosed(any sender, UI.TabItem tab) {
+        public override undefined DocumentClosed(any sender, UI.TabItem tab) {
             if (tab == this.welcome) {
                 this.welcome = undefined
                 return
@@ -586,7 +586,7 @@ namespace SparkApp {
 
         // Another program changed the file of an open document (DiskWatch): without changes it is read again, with changes spark asks first (one
         // question per file at a time). What spark wrote itself, or what the editor shows already, is no change.
-        undefined DiskChanged(OpenDocument d) {
+        public undefined DiskChanged(OpenDocument d) {
             var text = d.doc.ReadDisk()
             if (text == undefined) { return }
             if (d.doc.Kind == Spark.DocumentKind.Text) {
@@ -610,7 +610,7 @@ namespace SparkApp {
 
         // The file of an open document was deleted by another program (DiskWatch; it is not there in the next cycle either): spark asks - keep it
         // as a document with unsaved changes (Save writes the file again), or close it. One question per file at a time.
-        undefined DiskDeleted(string path) {
+        public undefined DiskDeleted(string path) {
             var d = this.OpenOfPath(path)
             if (d == undefined || IO.File.Exists(path)) { return }
             var open = this.OpenDialog
@@ -622,10 +622,10 @@ namespace SparkApp {
             this.ShowDialog(new DeletedDialog(this, d.doc.Title, path))
         }
         // how many deletions were asked about (the tests)
-        defined int deletedNoticed = 0
+        public defined int deletedNoticed = 0
 
         // spark deleted `path` itself (a file or a folder): its open documents close without a question.
-        undefined CloseDeleted(string path) {
+        public undefined CloseDeleted(string path) {
             var gone = new List<UI.TabItem>()
             foreach (d in this.open) {
                 var p = d.doc.Path
@@ -637,7 +637,7 @@ namespace SparkApp {
         }
 
         // The answer of the DeletedDialog: keep (the document has unsaved changes now: its text is not on the disk) or close (without a question).
-        undefined DeletedAnswered(string path, bool keep) {
+        public undefined DeletedAnswered(string path, bool keep) {
             var d = this.OpenOfPath(path)
             if (d == undefined) { return }
             if (keep) {
@@ -662,7 +662,7 @@ namespace SparkApp {
             this.Status(I18n.Format("spark", "status.reloaded", "file", d.doc.Title))
         }
 
-        OpenDocument OpenOfPath(string path) {
+        public OpenDocument OpenOfPath(string path) {
             foreach (d in this.open) {
                 if (d.doc.Path == path) { return d }
             }
@@ -671,7 +671,7 @@ namespace SparkApp {
 
         // The answer of a ConfirmDialog: delete (the explorer), reload a changed file (no: the document keeps its changes, the text on the disk is
         // known now - spark asks again only when it changes once more).
-        undefined Confirmed(string purpose, string path, bool yes) {
+        public undefined Confirmed(string purpose, string path, bool yes) {
             if (purpose == "renameSymbol") {
                 if (yes) { this.renamer.Apply() }
                 return
@@ -691,7 +691,7 @@ namespace SparkApp {
 
         // ---- the guard of the extensions: a call into an editor that throws closes it, three failures switch the extension off ----
 
-        undefined Guard(OpenDocument d, lambda call) {
+        public undefined Guard(OpenDocument d, lambda call) {
             try { call() } catch (Exception e) { this.GuardFailed(d, e.message) }
         }
 
@@ -707,15 +707,15 @@ namespace SparkApp {
 
         // An exception of a handler that the clients (spark.services) or the posted work caught: the output gets it with its trace, the status a hint.
         // spark goes on.
-        defined int handlerFaults = 0
-        undefined HandlerFailed(Spark.Services.HandlerFault f) {
+        public defined int handlerFaults = 0
+        public undefined HandlerFailed(Spark.Services.HandlerFault f) {
             this.handlerFaults = this.handlerFaults + 1
             this.Output(I18n.Format("spark", "status.handlerFailed", "source", f.Source, "error", f.Error))
             if (f.StackTrace != "") { this.Output(f.StackTrace) }
             this.Status(I18n.Format("spark", "status.handlerFailedShort", "source", f.Source))
         }
 
-        undefined Failed(string extension, string file, string reason) {
+        public undefined Failed(string extension, string file, string reason) {
             var n = 1
             if (this.failures.ContainsKey(extension)) { n = this.failures.Get(extension) + 1 }
             this.failures[extension] = n
@@ -842,7 +842,7 @@ namespace SparkApp {
             return bar
         }
 
-        undefined ToolClickedId(string owner, string id) {
+        public undefined ToolClickedId(string owner, string id) {
             var bar = this.ToolsOf(owner)
             if (bar == undefined) { return }
             var t = bar.Find(id)
@@ -857,7 +857,7 @@ namespace SparkApp {
             try { this.Choose(t, index) } catch (Exception e) { this.GuardFailed(this.active, e.message) }
         }
 
-        undefined Choose(Spark.ToolItem t, defined int index) {
+        public undefined Choose(Spark.ToolItem t, defined int index) {
             t.Choose(index)
             if (t.Id == "run.mode") {
                 this.runner.mode = index
@@ -875,7 +875,7 @@ namespace SparkApp {
         }
 
         // A tool was clicked: a command of spark by its id, or the editor's own.
-        undefined ToolClicked(Spark.ToolItem t) {
+        public undefined ToolClicked(Spark.ToolItem t) {
             if (t.Command != "") {
                 this.RunCommand(t.Command)
                 return
@@ -889,7 +889,7 @@ namespace SparkApp {
             this.titleVersion = -1
         }
 
-        undefined ToolsChanged() {
+        public undefined ToolsChanged() {
             this.titleVersion = -1
             foreach (d in this.open) { d.shownVersion = -1 }
         }
@@ -944,25 +944,25 @@ namespace SparkApp {
 
         // ---- what the editors get ----
 
-        Spark.ILanguage LanguageFor(string path) {
+        public Spark.ILanguage LanguageFor(string path) {
             var ext = IO.Path.GetExtension(path).ToLower()
             if (ext == ".fire" || ext == ".fi" || ext == ".fic" || ext == ".script") { return this.fireLanguage }
             return this.plainLanguage
         }
 
-        undefined Status(string text) {
+        public undefined Status(string text) {
             if (text == "") { return }
             this.statusText.Text = text
         }
 
-        undefined Output(string text) {
+        public undefined Output(string text) {
             var o = this.output
             o.ReadOnly = false
             o.AppendText(o.Text == "" ? text : "\n" + text)
             o.ReadOnly = true
         }
 
-        undefined ClearOutput() {
+        public undefined ClearOutput() {
             var o = this.output
             o.ReadOnly = false
             o.SetText("")
@@ -971,7 +971,7 @@ namespace SparkApp {
 
         // The diagnostics of `path` from `source` ("serve", "project", "build", an extension) are now `items` (an empty list clears them): the Error List
         // and the squiggles of an open editor of the path follow.
-        undefined Publish(string path, string source, List<Spark.Diagnostic> items) {
+        public undefined Publish(string path, string source, List<Spark.Diagnostic> items) {
             var i = this.diagnostics.Count - 1
             while (i >= 0) {
                 var d = this.diagnostics[i]
@@ -983,12 +983,12 @@ namespace SparkApp {
         }
 
         // One more diagnostic (a build reports them one by one).
-        undefined AddDiagnostic(Spark.Diagnostic d) {
+        public undefined AddDiagnostic(Spark.Diagnostic d) {
             this.diagnostics.Add(SparkApp.Workbench.CopyOf(d, d.Source))
             this.DiagnosticsChanged(d.Path)
         }
 
-        undefined ClearDiagnostics(string source) {
+        public undefined ClearDiagnostics(string source) {
             var paths = new List<string>()
             var i = this.diagnostics.Count - 1
             while (i >= 0) {
@@ -1060,7 +1060,7 @@ namespace SparkApp {
         }
 
         // Sets a filter (the tests, the play steps): "errors", "warnings", "messages", "current".
-        undefined SetErrorFilter(string which, bool value) {
+        public undefined SetErrorFilter(string which, bool value) {
             var t = this.errorTools.Find("errors." + which)
             if (t == undefined || t.IsChecked == value) { return }
             t.IsChecked = value
@@ -1149,20 +1149,20 @@ namespace SparkApp {
         }
 
         // A row of the Error List was chosen: its file opens at its line.
-        undefined ErrorChosenAt(defined int index) {
+        public undefined ErrorChosenAt(defined int index) {
             if (index < 0 || index >= this.errorRows.Count) { return }
             var row = this.errorRows[index]
             if (row.Path != "" && IO.File.Exists(row.Path)) { this.OpenPath(row.Path, row.Line, UI.M.Max(1, row.Column)) }
         }
 
-        undefined ReferenceChosenAt(defined int index) {
+        public undefined ReferenceChosenAt(defined int index) {
             if (index < 0 || index >= this.referenceRows.Count) { return }
             var row = this.referenceRows[index]
             this.OpenPath(row.Path, row.Line, UI.M.Max(1, row.Column))
         }
 
         // The places of a name (Find References): the References panel.
-        undefined ShowReferences(List places, string name) {
+        public undefined ShowReferences(List places, string name) {
             this.referenceRows.Clear()
             foreach (x in places) {
                 Spark.Location l = x
@@ -1198,7 +1198,7 @@ namespace SparkApp {
             return IO.File.ReadAllText(path)
         }
 
-        bool IsOpenPath(string path) {
+        public bool IsOpenPath(string path) {
             foreach (d in this.open) {
                 if (d.doc.Path == path) { return true }
             }
@@ -1206,7 +1206,7 @@ namespace SparkApp {
         }
 
         // A file was renamed by the explorer: an open document follows it.
-        undefined Renamed(string from, string to) {
+        public undefined Renamed(string from, string to) {
             foreach (d in this.open) {
                 if (d.doc.Path == from) { d.doc.MoveTo(to) }
             }
@@ -1236,7 +1236,7 @@ namespace SparkApp {
             return n
         }
 
-        undefined OutlineChosen() {
+        public undefined OutlineChosen() {
             var n = this.outline.selected
             if (n == undefined || this.active == undefined) { return }
             defined int line = n.value
@@ -1245,19 +1245,19 @@ namespace SparkApp {
 
         // ---- the editor's settings ----
 
-        defined int EditorFontSize() {
+        public defined int EditorFontSize() {
             var v = this.settings.Get("editor", "fontSize", 14)
             if (v is of int) { return v }
             return 14
         }
 
-        defined int EditorTabSize() {
+        public defined int EditorTabSize() {
             var v = this.settings.Get("editor", "tabSize", 4)
             if (v is of int) { return v }
             return 4
         }
 
-        undefined ApplyEditorSettings() {
+        public undefined ApplyEditorSettings() {
             foreach (d in this.open) {
                 if (d.editor is of TextEditor) {
                     TextEditor t = d.editor
@@ -1291,7 +1291,7 @@ namespace SparkApp {
         // ---- run ----
 
         // The tools that depend on a running program: Stop and restart are on while it runs.
-        undefined RunStateChanged() {
+        public undefined RunStateChanged() {
             var running = this.runner.IsRunning
             this.toolStop.Enabled = running
             foreach (d in this.open) {
@@ -1379,7 +1379,7 @@ namespace SparkApp {
         }
 
         // The frame a floating panel is in (undefined: it does not float; a panel in a window of its own: the frame that fills that window).
-        static UI.Docking.FloatWindow FrameOf(UI.Docking.ToolWindow p) {
+        public static UI.Docking.FloatWindow FrameOf(UI.Docking.ToolWindow p) {
             var pane = p.Pane()
             if (pane == undefined || !pane.floating) { return undefined }
             any f = pane.parent
@@ -1395,7 +1395,7 @@ namespace SparkApp {
         }
 
         // Saved in the full mode only (the small mode has its own fixed set of panels).
-        undefined SaveLayoutIfChanged() {
+        public undefined SaveLayoutIfChanged() {
             if (this.small) { return }
             var now = this.LayoutJson()
             if (now == this.savedLayout) { return }
@@ -1503,7 +1503,7 @@ namespace SparkApp {
         }
 
         // View > Reset Layout: the panels as the markup has them (the saved layout is dropped).
-        undefined ResetPanels() {
+        public undefined ResetPanels() {
             this.settings.Store.Remove("spark.layout")
             var dock = this.dock
             dock.SetSideSize(UI.Dock.Left, 240)
@@ -1517,14 +1517,14 @@ namespace SparkApp {
         }
 
 
-        undefined ShowProperties(any target) {
+        public undefined ShowProperties(any target) {
             this.propertiesHint.Visible = target == undefined
             if (target == undefined) { this.properties.Clear() } else { this.properties.SetObject(target) }
         }
 
         // ---- recent files, welcome ----
 
-        undefined FillRecent() {
+        public undefined FillRecent() {
             var m = this.menuRecent
             m.items.Clear()
             var solutions = this.settings.recentSolutions
@@ -1564,7 +1564,7 @@ namespace SparkApp {
             return I18n.Text("spark", "welcome.text").Replace("{recent}", recent)
         }
 
-        undefined OpenWelcome() {
+        public undefined OpenWelcome() {
             var docs = this.dock.Documents()
             if (this.welcome != undefined) {
                 docs.Activate(this.welcome)
@@ -1580,7 +1580,7 @@ namespace SparkApp {
 
         // ---- the culture ----
 
-        undefined SetCulture(string name) {
+        public undefined SetCulture(string name) {
             this.settings.Set("spark", "culture", name)
             this.UseCulture(name)
         }
@@ -1612,13 +1612,13 @@ namespace SparkApp {
 
     // A row of the error list.
     class ErrorRow {
-        string File
-        defined int Line
-        string Message
-        string Code = ""
+        public string File
+        public defined int Line
+        public string Message
+        public string Code = ""
         // where it is (the full path; the column from 1, 0 not known)
-        string Path = ""
-        defined int Column = 0
+        public string Path = ""
+        public defined int Column = 0
 
         construct(string file, defined int line, string message) {
             this.File = file

@@ -7,15 +7,15 @@ namespace Spark.Services {
     /// <summary>What every answer of the server has: the request (Id, Method), whether it worked, and the error of the server otherwise.</summary>
     class ServeAnswer {
         /// The id of the request.
-        int Id = 0
+        public int Id = 0
         /// The method of the request ("completion", ...).
-        string Method = ""
+        public string Method = ""
         /// false: the server answered with an error, the request was cancelled, or the server ended first.
-        bool Ok = true
+        public bool Ok = true
         /// The code of the error: parse, method, params, document, cancelled, internal (the server); ended, timeout (the client).
-        string ErrorCode = ""
+        public string ErrorCode = ""
         /// The message of the error.
-        string ErrorMessage = ""
+        public string ErrorMessage = ""
 
         construct() { }
 
@@ -23,7 +23,7 @@ namespace Spark.Services {
         bool Cancelled { get { return this.ErrorCode == "cancelled" } }
 
         /// Fills in the error of a reply (a JsonObject {"code","message"}) or of the client.
-        undefined Fail(string code, string message) {
+        public undefined Fail(string code, string message) {
             this.Ok = false
             this.ErrorCode = code
             this.ErrorMessage = message
@@ -33,21 +33,21 @@ namespace Spark.Services {
     /// <summary>The raw reply of a request (ServeClient.Send without a typed method): `Result` is what Json.Parse made of "result" (a JsonObject, an
     /// array, a number, a string, undefined for null). The reply owns the parsed message.</summary>
     class ServeReply : ServeAnswer {
-        any message
+        public any message
         construct() { }
         /// The result of the server (undefined for null or after an error).
-        any Result { get { return J.Get(this.message, "result") } }
+        public any Result { get { return J.Get(this.message, "result") } }
     }
 
     /// <summary>One diagnostic (an error or a warning): its line (from 1), column (0: unknown), severity ("error", "warning"), code, message, and the
     /// file it is in (undefined: the document itself; a library, an included file, the input of a generator otherwise).</summary>
     class Diagnostic {
-        int Line = 0
-        int Column = 0
-        string Severity = "error"
-        string Code = ""
-        string Message = ""
-        string File = undefined
+        public int Line = 0
+        public int Column = 0
+        public string Severity = "error"
+        public string Code = ""
+        public string Message = ""
+        public string File = undefined
         /// The project the diagnostic belongs to (a report of forge build; undefined from serve).
         string Project = undefined
 
@@ -60,17 +60,17 @@ namespace Spark.Services {
             this.Column = column
         }
 
-        bool IsError { get { return this.Severity == "error" } }
+        public bool IsError { get { return this.Severity == "error" } }
 
         /// A diagnostic of an item of the protocol (also the `diagnostic` of a report of forge).
-        static Diagnostic Of(any o) {
+        public static Diagnostic Of(any o) {
             var d = new Diagnostic(J.Int(o, "line"), J.Str(o, "message", ""), J.Str(o, "severity", "error"), J.Str(o, "code", ""), J.Str(o, "file"), J.Int(o, "column"))
             d.Project = J.Str(o, "project")
             return d
         }
 
         /// The diagnostics of an array of items.
-        static List<Diagnostic> ListOf(any items) {
+        public static List<Diagnostic> ListOf(any items) {
             var list = new List<Diagnostic>(Owns.Values)
             if (!J.IsArray(items)) { return list }
             foreach (o in items) { list.Add(Diagnostic.Of(o)) }
@@ -78,7 +78,7 @@ namespace Spark.Services {
         }
 
         /// "file:line:column: severity code: message" (the file left out when there is none).
-        string ToString() {
+        public string ToString() {
             var where = ""
             if (this.File != undefined) { where = this.File + ":" }
             return where + this.Line + ":" + this.Column + ": " + this.Severity + " " + this.Code + ": " + this.Message
@@ -88,16 +88,16 @@ namespace Spark.Services {
     /// <summary>The diagnostics of a document: pushed by the server (`diagnostics`, after the debounce of the server) or the answer of `diagnose`.
     /// `Version` is the version of the text they belong to; `Stale`: a newer version was asked for while they were computed.</summary>
     class DocumentDiagnostics : ServeAnswer {
-        string Path = ""
-        int Version = 0
-        bool Stale = false
+        public string Path = ""
+        public int Version = 0
+        public bool Stale = false
         /// How long the analysis took (0: remembered).
         int Ms = 0
-        List<Diagnostic> Items
+        public List<Diagnostic> Items
 
         construct() { this.Items = new List<Diagnostic>(Owns.Values) }
 
-        static DocumentDiagnostics Of(any p, string path = undefined) {
+        public static DocumentDiagnostics Of(any p, string path = undefined) {
             var d = new DocumentDiagnostics()
             d.Path = J.Str(p, "path", path)
             d.Version = J.Int(p, "version")
@@ -119,24 +119,24 @@ namespace Spark.Services {
     /// <summary>A suggestion of the completion: the text to insert, its kind (keyword, typeKeyword, class, enum, enumMember, namespace, field, method,
     /// property, variable, parameter; for markup: element, attribute, value, extension), the score, the detail and the raw `///` text (Doc).</summary>
     class CompletionItem {
-        string Text = ""
-        string Kind = ""
-        float Score = 0.0
-        string Detail = undefined
-        string Doc = undefined
+        public string Text = ""
+        public string Kind = ""
+        public float Score = 0.0
+        public string Detail = undefined
+        public string Doc = undefined
         /// Markup: how far the caret goes back after the insertion; the text to show (undefined: Text).
-        int CaretBack = 0
-        string Display = undefined
+        public int CaretBack = 0
+        public string Display = undefined
         construct() { }
     }
 
     /// <summary>The answer of `completion` and `markupCompletion`: where the word at the caret starts (the items replace from there) and the items, the best first.</summary>
     class CompletionList : ServeAnswer {
-        int ReplaceStart = 0
-        List<CompletionItem> Items
+        public int ReplaceStart = 0
+        public List<CompletionItem> Items
         construct() { this.Items = new List<CompletionItem>(Owns.Values) }
 
-        undefined Read(any r) {
+        public undefined Read(any r) {
             this.ReplaceStart = J.Int(r, "replaceStart")
             foreach (o in J.Arr(r, "items")) {
                 var item = new CompletionItem()
@@ -155,17 +155,17 @@ namespace Spark.Services {
     /// <summary>The symbol under a place (`hover`) - also the symbol of a signature. Found false: nothing there (the server said null). `Path` is the
     /// file of the declaration, `Prelude` the prelude it is in instead ("standard" or an import; its text through ServeClient.PreludeSource).</summary>
     class SymbolInfo : ServeAnswer {
-        bool Found = false
-        string Header = ""
+        public bool Found = false
+        public string Header = ""
         string Kind = ""
         /// The raw text of the `///` lines above the declaration (undefined: none).
-        string Doc = undefined
+        public string Doc = undefined
         string Path = undefined
         string Prelude = undefined
         int Line = 0
         construct() { }
 
-        undefined Read(any r) {
+        public undefined Read(any r) {
             if (!J.IsObject(r)) { return }
             this.Found = true
             this.Header = J.Str(r, "header", "")
@@ -180,17 +180,17 @@ namespace Spark.Services {
     /// <summary>The call around a place (`signature`): the offset of its "(", the index of the active parameter, the symbol of the overload and the names of
     /// its parameters. Found false: the place is in no call.</summary>
     class SignatureInfo : ServeAnswer {
-        bool Found = false
+        public bool Found = false
         int Paren = 0
-        int Active = 0
-        SymbolInfo Symbol
-        List<string> Parameters
+        public int Active = 0
+        public SymbolInfo Symbol
+        public List<string> Parameters
         construct() {
             this.Symbol = new SymbolInfo()
             this.Parameters = new List<string>()
         }
 
-        undefined Read(any r) {
+        public undefined Read(any r) {
             if (!J.IsObject(r)) { return }
             this.Found = true
             this.Paren = J.Int(r, "paren")
@@ -202,13 +202,13 @@ namespace Spark.Services {
 
     /// <summary>Where a declaration is (`definition`): a file and a line, or a prelude. Found false: none.</summary>
     class DefinitionInfo : ServeAnswer {
-        bool Found = false
-        string Path = undefined
-        string Prelude = undefined
-        int Line = 0
+        public bool Found = false
+        public string Path = undefined
+        public string Prelude = undefined
+        public int Line = 0
         construct() { }
 
-        undefined Read(any r) {
+        public undefined Read(any r) {
             if (!J.IsObject(r)) { return }
             this.Found = true
             this.Path = J.Str(r, "path")
@@ -219,20 +219,20 @@ namespace Spark.Services {
 
     /// <summary>One place of a name (`references`).</summary>
     class Reference {
-        string Path = ""
-        int Offset = 0
-        int Line = 0
-        int Column = 0
-        int Length = 0
+        public string Path = ""
+        public int Offset = 0
+        public int Line = 0
+        public int Column = 0
+        public int Length = 0
         construct() { }
     }
 
     /// <summary>The answer of `references`: every place of the name under the offset that means the same declaration.</summary>
     class ReferenceList : ServeAnswer {
-        List<Reference> Items
+        public List<Reference> Items
         construct() { this.Items = new List<Reference>(Owns.Values) }
 
-        undefined Read(any r) {
+        public undefined Read(any r) {
             if (!J.IsArray(r)) { return }
             foreach (o in r) {
                 var x = new Reference()
@@ -249,16 +249,16 @@ namespace Spark.Services {
     /// <summary>The answer of `rename`: the declaration and every place to change (Found false: nothing that can be renamed there; Refused not "":
     /// serve refuses it - a name declared outside the solution, or one that overrides or implements one of those - and says why).</summary>
     class RenamePlan : ServeAnswer {
-        bool Found = false
-        string Refused = ""
-        string Name = ""
-        string NewName = ""
+        public bool Found = false
+        public string Refused = ""
+        public string Name = ""
+        public string NewName = ""
         string Path = undefined
         int Line = 0
-        List<Reference> Edits
+        public List<Reference> Edits
         construct() { this.Edits = new List<Reference>(Owns.Values) }
 
-        undefined Read(any r) {
+        public undefined Read(any r) {
             if (!J.IsObject(r)) { return }
             this.Found = true
             this.Refused = J.Str(r, "refused", "")
@@ -280,7 +280,7 @@ namespace Spark.Services {
         }
 
         /// The paths the edits touch, each once, in their order.
-        List<string> Files() {
+        public List<string> Files() {
             var list = new List<string>()
             foreach (e in this.Edits) {
                 if (!list.Contains(e.Path)) { list.Add(e.Path) }
@@ -291,14 +291,14 @@ namespace Spark.Services {
 
     /// <summary>One entry of the outline (`symbols`): a namespace, a class with its members, an enum.</summary>
     class OutlineSymbol {
-        string Name = ""
-        string Kind = ""
-        int Line = 0
+        public string Name = ""
+        public string Kind = ""
+        public int Line = 0
         string Detail = undefined
-        List<OutlineSymbol> Children
+        public List<OutlineSymbol> Children
         construct() { this.Children = new List<OutlineSymbol>(Owns.Values) }
 
-        static OutlineSymbol Of(any o) {
+        public static OutlineSymbol Of(any o) {
             var s = new OutlineSymbol()
             s.Name = J.Str(o, "name", "")
             s.Kind = J.Str(o, "kind", "")
@@ -311,9 +311,9 @@ namespace Spark.Services {
 
     /// <summary>The answer of `symbols`: the outline of the document.</summary>
     class Outline : ServeAnswer {
-        List<OutlineSymbol> Items
+        public List<OutlineSymbol> Items
         construct() { this.Items = new List<OutlineSymbol>(Owns.Values) }
-        undefined Read(any r) {
+        public undefined Read(any r) {
             if (!J.IsArray(r)) { return }
             foreach (o in r) { this.Items.Add(OutlineSymbol.Of(o)) }
         }
@@ -321,9 +321,9 @@ namespace Spark.Services {
 
     /// <summary>A range of lines (from 1, both included): a fold (Kind "block", "comment", "region") or lines that #if leaves out (Kind "").</summary>
     class LineRange {
-        int Start = 0
-        int End = 0
-        string Kind = ""
+        public int Start = 0
+        public int End = 0
+        public string Kind = ""
         construct(int start = 0, int end = 0, string kind = "") {
             this.Start = start
             this.End = end
@@ -333,9 +333,9 @@ namespace Spark.Services {
 
     /// <summary>The answer of `folding` and `inactive`: ranges of lines.</summary>
     class LineRanges : ServeAnswer {
-        List<LineRange> Items
+        public List<LineRange> Items
         construct() { this.Items = new List<LineRange>(Owns.Values) }
-        undefined Read(any r) {
+        public undefined Read(any r) {
             if (!J.IsArray(r)) { return }
             foreach (o in r) { this.Items.Add(new LineRange(J.Int(o, "start"), J.Int(o, "end"), J.Str(o, "kind", ""))) }
         }
@@ -343,25 +343,25 @@ namespace Spark.Services {
 
     /// <summary>The diagnostics of one file of a project check.</summary>
     class FileDiagnostics {
-        string Path = ""
+        public string Path = ""
         /// The version of the document when the file was open at the request (undefined: the file on disk).
-        int Version = undefined
-        List<Diagnostic> Items
+        public int Version = undefined
+        public List<Diagnostic> Items
         construct() { this.Items = new List<Diagnostic>(Owns.Values) }
     }
 
     /// <summary>The answer of `checkProject`: the project's name, the errors of its plan, the diagnostics of each file, the time.</summary>
     class ProjectCheck : ServeAnswer {
-        string Project = undefined
-        List<string> Errors
-        List<FileDiagnostics> Files
+        public string Project = undefined
+        public List<string> Errors
+        public List<FileDiagnostics> Files
         int Ms = 0
         construct() {
             this.Errors = new List<string>()
             this.Files = new List<FileDiagnostics>(Owns.Values)
         }
 
-        undefined Read(any r) {
+        public undefined Read(any r) {
             this.Project = J.Str(r, "project")
             this.Errors = J.Strings(r, "errors")
             this.Ms = J.Int(r, "ms")
@@ -375,7 +375,7 @@ namespace Spark.Services {
         }
 
         /// Every diagnostic with its file (the file it was found in when the item names none); the errors of the plan as errors of `projectFile`.
-        List<Diagnostic> All(string projectFile = undefined) {
+        public List<Diagnostic> All(string projectFile = undefined) {
             var list = new List<Diagnostic>(Owns.Values)
             foreach (e in this.Errors) { list.Add(new Diagnostic(0, e, "error", "PLAN", projectFile)) }
             foreach (f in this.Files) {
@@ -389,7 +389,7 @@ namespace Spark.Services {
         }
 
         /// The number of errors (of the plan and the files).
-        int ErrorCount {
+        public int ErrorCount {
             get {
                 var n = this.Errors.Count
                 foreach (f in this.Files) { foreach (d in f.Items) { if (d.IsError) { n = n + 1 } } }
@@ -400,10 +400,10 @@ namespace Spark.Services {
 
     /// <summary>The text of a prelude (`preludeSource`): its title and text - what the editor opens for a definition in a prelude.</summary>
     class PreludeText : ServeAnswer {
-        string Title = ""
-        string Text = ""
+        public string Title = ""
+        public string Text = ""
         construct() { }
-        undefined Read(any r) {
+        public undefined Read(any r) {
             this.Title = J.Str(r, "title", "")
             this.Text = J.Str(r, "text", "")
         }
@@ -411,11 +411,11 @@ namespace Spark.Services {
 
     /// <summary>One test of a file (`tests`).</summary>
     class TestInfo {
-        string Class = ""
-        string Method = ""
-        string Title = ""
-        string Description = ""
-        int Line = 0
+        public string Class = ""
+        public string Method = ""
+        public string Title = ""
+        public string Description = ""
+        public int Line = 0
         construct() { }
     }
 
@@ -427,7 +427,7 @@ namespace Spark.Services {
             this.Tests = new List<TestInfo>(Owns.Values)
             this.Problems = new List<string>()
         }
-        undefined Read(any r) {
+        public undefined Read(any r) {
             foreach (o in J.Arr(r, "tests")) {
                 var t = new TestInfo()
                 t.Class = J.Str(o, "class", "")
@@ -454,7 +454,7 @@ namespace Spark.Services {
         string Log = ""
         List<Diagnostic> Items
         construct() { this.Items = new List<Diagnostic>(Owns.Values) }
-        undefined Read(any r) {
+        public undefined Read(any r) {
             this.Path = J.Str(r, "path", "")
             this.Generator = J.Str(r, "generator", "")
             this.Output = J.Str(r, "output", "")

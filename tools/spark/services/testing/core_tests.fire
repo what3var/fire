@@ -3,14 +3,14 @@
 #import "json"
 
 class Counter {
-    int n = 0
+    public int n = 0
     construct() { }
 }
 
 class ThrowingPump : Spark.Services.IPumped {
-    int calls = 0
+    public int calls = 0
     construct() { }
-    bool Pump() {
+    public bool Pump() {
         this.calls = this.calls + 1
         throw new Exception("pump boom")
     }

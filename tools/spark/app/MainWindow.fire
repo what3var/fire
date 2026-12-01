@@ -11,7 +11,7 @@ namespace SparkApp {
     class Texts {
         static bool added = SparkApp.Texts.Register()
 
-        static bool Register() {
+        public static bool Register() {
             I18n.Add("spark", "en", new Resource("i18n/spark.en.json").Text())
             I18n.Add("spark", "de", new Resource("i18n/spark.de.json").Text())
             I18n.Add("spark", "fr", new Resource("i18n/spark.fr.json").Text())
@@ -27,16 +27,16 @@ namespace SparkApp {
 
     // One open document: the document (spark's), its editor (the extension's), the tab, the strip of the editor's tools in full mode.
     class OpenDocument {
-        Document doc
-        Spark.IEditor editor
-        UI.Docking.Document tab
+        public Document doc
+        public Spark.IEditor editor
+        public UI.Docking.Document tab
         // the page of the tab: the editor's strip on top, its view below
-        UI.DockPanel page
-        UI.Docking.ToolStrip strip
+        public UI.DockPanel page
+        public UI.Docking.ToolStrip strip
         // the toolbar version the strip shows (-1: not yet)
-        defined int shownVersion = -1
+        public defined int shownVersion = -1
         // the extension that made the editor ("spark" for the built-in ones)
-        string extension = "spark"
-        defined int watch = 0
+        public string extension = "spark"
+        public defined int watch = 0
     }
 }

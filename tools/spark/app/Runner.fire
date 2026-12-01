@@ -7,14 +7,14 @@
 namespace SparkApp {
     // A result of the Tests panel: the class and method of the test (both "" for a problem or an error of the run), its status and message.
     class TestRow {
-        string Status = ""
-        string Name = ""
-        string Message = ""
-        string Class = ""
-        string Method = ""
+        public string Status = ""
+        public string Name = ""
+        public string Message = ""
+        public string Class = ""
+        public string Method = ""
         // where the test is (forge test --report json: its file and the line of its method; "" / 0: not known)
-        string File = ""
-        defined int Line = 0
+        public string File = ""
+        public defined int Line = 0
         construct(string status, string name, string message, string cls = "", string method = "") {
             this.Status = status
             this.Name = name
@@ -32,8 +32,8 @@ namespace SparkApp {
     class Runner : Spark.Services.IPumped {
         Workbench bench
         // 0 Debug, 1 Release, 2 Performance; 0 VM, 1 native
-        defined int mode = 0
-        defined int engine = 0
+        public defined int mode = 0
+        public defined int engine = 0
         // a native program that runs (engine native), and the file the build writes
         Spark.Services.Job program
         string nativeFile = ""
@@ -42,14 +42,14 @@ namespace SparkApp {
         bool startAfterBuild = false
         bool restartPending = false
         // what the panel of the runtime shows: idle, building, running, ended, failed
-        string state = "idle"
-        defined int exitCode = 0
-        defined int programs = 0
-        List<TestRow> testRows
+        public string state = "idle"
+        public defined int exitCode = 0
+        public defined int programs = 0
+        public List<TestRow> testRows
         defined int buildLines = 0
         // CPU and memory of the running program (the runtime panel), sampled every `sampleEvery` ms
-        Spark.Services.ProcessStats stats
-        defined int sampleEvery = 500
+        public Spark.Services.ProcessStats stats
+        public defined int sampleEvery = 500
         defined int sampledAt = 0
         // the node of the Test Explorer that was selected (its value): it stays selected when the tree is made anew
         string testChosen = ""
@@ -93,7 +93,7 @@ namespace SparkApp {
             }
         }
 
-        undefined Start() {
+        public undefined Start() {
             if (this.IsBusy) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
@@ -142,7 +142,7 @@ namespace SparkApp {
             try { return JsonNode.Parse(text) } catch (Exception e) { return undefined }
         }
 
-        undefined SetArguments(string target, string text) {
+        public undefined SetArguments(string target, string text) {
             var all = this.ArgumentsTable()
             if (all == undefined) { all = JsonNode.MakeObject() }
             all.Set(target, JsonNode.MakeText(text.Trim()))
@@ -150,7 +150,7 @@ namespace SparkApp {
         }
 
         // The arguments of a target as the program gets them: split at spaces, "..." or '...' keeps spaces in one.
-        List<string> ArgumentsFor(string target) { return SparkApp.Runner.Split(this.ArgumentsText(target)) }
+        public List<string> ArgumentsFor(string target) { return SparkApp.Runner.Split(this.ArgumentsText(target)) }
 
         static List<string> Split(string text) {
             var list = new List<string>()
@@ -185,7 +185,7 @@ namespace SparkApp {
             return IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled"), d.doc.Title)
         }
 
-        undefined AskArguments() {
+        public undefined AskArguments() {
             var target = this.CurrentTarget()
             if (target == undefined) {
                 this.bench.Status(I18n.Text("spark", "run.nothing"))
@@ -194,7 +194,7 @@ namespace SparkApp {
             this.bench.ShowDialog(new RunSettingsDialog(this.bench, target, this.ArgumentsText(target)))
         }
 
-        undefined Stop() {
+        public undefined Stop() {
             this.restartPending = false
             this.startAfterBuild = false
             this.bench.services.run.Stop()
@@ -202,7 +202,7 @@ namespace SparkApp {
             if (this.program != undefined) { this.program.Kill() }
         }
 
-        undefined Restart() {
+        public undefined Restart() {
             if (!this.IsBusy) {
                 this.Start()
                 return
@@ -212,7 +212,7 @@ namespace SparkApp {
         }
 
         // The input line of the Output panel: a line for the program's stdin.
-        undefined Input(string line) {
+        public undefined Input(string line) {
             var sent = false
             if (this.program != undefined) { sent = this.program.WriteLine(line) }
             else { sent = this.bench.services.run.WriteLine(line) }
@@ -222,7 +222,7 @@ namespace SparkApp {
 
         // ---- build ----
 
-        undefined Build() {
+        public undefined Build() {
             if (this.IsBusy) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
@@ -253,7 +253,7 @@ namespace SparkApp {
             if (!this.bench.services.build.Start("build", args)) { this.Log(I18n.Text("spark", "build.noForge")) }
         }
 
-        undefined CancelBuild() {
+        public undefined CancelBuild() {
             if (this.bench.services.build.IsRunning) { this.bench.services.build.Cancel() }
         }
 
@@ -265,7 +265,7 @@ namespace SparkApp {
             this.buildLines = 0
         }
 
-        undefined Log(string line) {
+        public undefined Log(string line) {
             if (line == undefined) { return }
             var log = this.bench.buildLog
             log.ReadOnly = false
@@ -275,7 +275,7 @@ namespace SparkApp {
         }
 
         // An event of the report of forge (a build, the build of a run): progress in the status bar, the log in the Build Log.
-        undefined BuildEvent(Spark.Services.ForgeEvent e) {
+        public undefined BuildEvent(Spark.Services.ForgeEvent e) {
             if (e.Type == "progress") {
                 var what = e.Phase == undefined ? "" : e.Phase
                 if (e.Total > 0) {
@@ -310,7 +310,7 @@ namespace SparkApp {
         }
 
         // A diagnostic of a build: the Error List (and the squiggles of an open file).
-        undefined BuildDiagnostic(Spark.Services.Diagnostic d) {
+        public undefined BuildDiagnostic(Spark.Services.Diagnostic d) {
             var file = d.File
             if (file == undefined || file == "") { file = this.bench.explorer.IsOpen ? this.bench.explorer.workspace : (this.bench.active != undefined ? this.bench.active.doc.Path : "") }
             var x = SparkApp.FireLanguage.Convert(file, d, "build")
@@ -318,7 +318,7 @@ namespace SparkApp {
             this.Log(d.ToString())
         }
 
-        undefined BuildEnded(Spark.Services.BuildResult r) {
+        public undefined BuildEnded(Spark.Services.BuildResult r) {
             this.Progress(0, 0)
             var summary = r.Summary == undefined ? "" : r.Summary
             if (r.Succeeded) {
@@ -395,7 +395,7 @@ namespace SparkApp {
             this.bench.memoryGraph.Invalidate()
         }
 
-        bool Pump() {
+        public bool Pump() {
             this.SampleStats()
             if (this.program == undefined) { return false }
             var busy = this.program.Pump()
@@ -411,12 +411,12 @@ namespace SparkApp {
 
         // ---- the program ----
 
-        undefined ProgramLine(string line, bool error) {
+        public undefined ProgramLine(string line, bool error) {
             this.bench.Output(line)
             if (error && line.Contains("Unhandled exception of type ")) { this.bench.Status(line.Trim()) }
         }
 
-        undefined ProgramEnded(int code) {
+        public undefined ProgramEnded(int code) {
             this.Progress(0, 0)
             this.exitCode = code
             var run = this.bench.services.run
@@ -440,7 +440,7 @@ namespace SparkApp {
             }
         }
 
-        undefined StateChanged(string s) {
+        public undefined StateChanged(string s) {
             if (s == "idle" && this.state != "idle") { s = this.state == "building" ? "idle" : this.state }
             this.state = s
             var label = this.bench.runtimeState
@@ -452,13 +452,13 @@ namespace SparkApp {
             this.bench.RunStateChanged()
         }
 
-        bool IsRunning { get { return this.state == "running" || this.state == "building" } }
+        public bool IsRunning { get { return this.state == "running" || this.state == "building" } }
 
         // ---- tests ----
 
         // ---- the Test Explorer: a tree of the classes and their tests, its strip (run all, run the selected, stop) ----
 
-        Spark.Toolbar MakeTestTools() {
+        public Spark.Toolbar MakeTestTools() {
             var bar = new Spark.Toolbar()
             var all = bar.AddCommand("tests.runAll", I18n.Text("spark", "tests.runAll"), "Play", I18n.Text("spark", "tests.runAll"), func () on this => { this.RunTests() })
             all.ShowText = true
@@ -485,7 +485,7 @@ namespace SparkApp {
         }
 
         // The selected class or test again (a double click on it, the strip).
-        undefined RunSelectedTest() {
+        public undefined RunSelectedTest() {
             var filter = this.SelectedFilter
             if (filter == undefined) {
                 this.bench.Status(I18n.Text("spark", "tests.nothingSelected"))
@@ -495,7 +495,7 @@ namespace SparkApp {
         }
 
         // Go to test (a double click, the strip): the file of the selected test opens at the line of its method; a class: at its first test.
-        bool GoToSelectedTest() {
+        public bool GoToSelectedTest() {
             var n = this.bench.testTree.selected
             TestRow row = undefined
             if (n != undefined) {
@@ -572,7 +572,7 @@ namespace SparkApp {
         }
 
         // The tests of the target (filter: a class or "Class.Method" - forge test --filter; undefined: all).
-        undefined RunTests(string filter = undefined) {
+        public undefined RunTests(string filter = undefined) {
             var tests = this.bench.services.tests
             if (tests.IsRunning) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
@@ -605,18 +605,18 @@ namespace SparkApp {
             tests.Start(target)
         }
 
-        undefined StopTests() { this.bench.services.tests.Cancel() }
+        public undefined StopTests() { this.bench.services.tests.Cancel() }
 
         // The tests of a run as they start and end: the bar counts the results against the tests that started (forge names them one by one).
         defined int testsStarted = 0
-        defined int testsDone = 0
+        public defined int testsDone = 0
 
-        undefined TestStarted(Spark.Services.TestCase c) {
+        public undefined TestStarted(Spark.Services.TestCase c) {
             this.testsStarted = this.testsStarted + 1
             this.Progress(this.testsDone, UI.M.Max(this.testsStarted, this.testsDone + 1))
         }
 
-        undefined TestResult(Spark.Services.TestCase c) {
+        public undefined TestResult(Spark.Services.TestCase c) {
             var name = c.Name != "" ? c.Name : c.Class + "." + c.Method
             var row = new TestRow(c.Status, name, c.Message, c.Class, c.Method)
             row.File = c.File
@@ -627,7 +627,7 @@ namespace SparkApp {
             this.FillTestTree()
         }
 
-        undefined TestsEnded(Spark.Services.TestRun r) {
+        public undefined TestsEnded(Spark.Services.TestRun r) {
             foreach (p in r.Problems) { this.testRows.Add(new TestRow("problem", p, "")) }
             foreach (e in r.Errors) { this.testRows.Add(new TestRow("error", e, "")) }
             this.Progress(0, 0)

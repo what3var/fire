@@ -6,12 +6,12 @@ namespace SparkApp {
     // The built-in editor of text and code - the first editor written against spark.api: a UI.Code.CodeEditor with the language of the file
     // (host.LanguageFor: fire with its lexer, and serve through the language when it is connected). It keeps its own undo (the code editor's).
     class TextEditorFactory : Spark.IEditorFactory {
-        Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new TextEditor(doc, host) }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new TextEditor(doc, host) }
     }
 
     class TextEditor : Spark.EditorBase {
-        UI.Code.CodeEditor code
-        Spark.ILanguage language
+        public UI.Code.CodeEditor code
+        public Spark.ILanguage language
         defined int watch = 0
         // the content is being put in by Reload (no change of the document)
         bool loading = false
@@ -38,7 +38,7 @@ namespace SparkApp {
         }
 
         // A monospaced font of the system for code ("" : the font of the interface - the console font is monospaced anyway).
-        static string CodeFont() {
+        public static string CodeFont() {
             foreach (name in ["Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", "Consolas", "Menlo", "Liberation Mono", "Noto Sans Mono"]) {
                 if (Fonts.Has(name)) { return name }
             }
@@ -77,9 +77,9 @@ namespace SparkApp {
             this.tools.Changed()
         }
 
-        override UI.Element View() { return this.code }
+        public override UI.Element View() { return this.code }
 
-        undefined Edited() {
+        public undefined Edited() {
             if (this.loading) { return }
             // (the editor dropped the places of the symbol: the next caret move asks anew)
             this.highlightedWord = ""
@@ -135,7 +135,7 @@ namespace SparkApp {
             })
         }
 
-        undefined SignatureAt(defined int offset) {
+        public undefined SignatureAt(defined int offset) {
             if (this.language == undefined) { return }
             this.language.Signature(this.document, offset, func (string label, List parameters, int active, string documentation) on this => {
                 string names[] = new string[parameters.Count]
@@ -189,11 +189,11 @@ namespace SparkApp {
             return text.Substring(a, b - a)
         }
 
-        static bool IsWord(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' }
+        public static bool IsWord(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' }
 
         // The diagnostics of the document (all their sources): squiggles - from the column to the end of the word there, a whole line when the column
         // is not known; then the regions of folding and of #if anew (they follow the same text).
-        undefined ShowDiagnostics(List items) {
+        public undefined ShowDiagnostics(List items) {
             var c = this.code
             c.ClearDiagnostics()
             foreach (x in items) {
@@ -232,25 +232,25 @@ namespace SparkApp {
             })
         }
 
-        override bool Save(Spark.IDocument doc) {
+        public override bool Save(Spark.IDocument doc) {
             doc.SetText(this.code.Text)
             return true
         }
 
-        override undefined Reload(Spark.IDocument doc) {
+        public override undefined Reload(Spark.IDocument doc) {
             this.loading = true
             this.code.SetText(doc.Text())
             this.loading = false
             if (this.language != undefined) { this.language.Changed(this.document, this.code.Text) }
         }
 
-        override bool OwnUndo { get { return true } }
-        override bool CanUndo { get { return this.code.CanUndo } }
-        override bool CanRedo { get { return this.code.CanRedo } }
-        override undefined Undo() { this.code.Undo() }
-        override undefined Redo() { this.code.Redo() }
+        public override bool OwnUndo { get { return true } }
+        public override bool CanUndo { get { return this.code.CanUndo } }
+        public override bool CanRedo { get { return this.code.CanRedo } }
+        public override undefined Undo() { this.code.Undo() }
+        public override undefined Redo() { this.code.Redo() }
 
-        override bool CanEdit(string command) {
+        public override bool CanEdit(string command) {
             if (command == "copy" || command == "selectAll" || command == "find" || command == "findNext" || command == "findPrevious" || command == "goToLine") { return true }
             if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.code.ReadOnly }
             if (command == "toggleComment") { return !this.code.ReadOnly && this.isScript }
@@ -259,7 +259,7 @@ namespace SparkApp {
             return false
         }
 
-        override bool Edit(string command) {
+        public override bool Edit(string command) {
             var c = this.code
             if (command == "cut") { c.Cut() }
             else if (command == "copy") { c.Copy() }
@@ -301,18 +301,18 @@ namespace SparkApp {
             c.EndGroup()
         }
 
-        override string SelectedText() { return this.code.SelectedText }
+        public override string SelectedText() { return this.code.SelectedText }
 
-        override string Position() { return I18n.Format("spark", "status.position", "line", this.code.CaretLine + 1, "column", this.code.CaretColumn + 1) }
+        public override string Position() { return I18n.Format("spark", "status.position", "line", this.code.CaretLine + 1, "column", this.code.CaretColumn + 1) }
 
-        override undefined GoTo(defined int line, defined int column) { this.code.GoTo(UI.M.Max(0, line - 1), UI.M.Max(0, column - 1)) }
+        public override undefined GoTo(defined int line, defined int column) { this.code.GoTo(UI.M.Max(0, line - 1), UI.M.Max(0, column - 1)) }
 
-        override undefined Activate() {
+        public override undefined Activate() {
             var root = this.code.host
             if (root != undefined) { root.SetFocus(this.code) }
         }
 
-        override undefined Dispose() {
+        public override undefined Dispose() {
             if (this.language != undefined) { this.language.Closed(this.document) }
         }
     }

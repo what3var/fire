@@ -10,20 +10,20 @@ namespace SparkApp {
     // and are taken out of the dispatcher before it ends.
     class Services {
         Workbench bench
-        Spark.Services.Dispatcher dispatcher
-        Spark.Services.ServeClient serve
-        Spark.Services.BackgroundCheck check
-        Spark.Services.PlanClient plans
-        Spark.Services.RunClient run
-        Spark.Services.BuildClient build
-        Spark.Services.TestClient tests
+        public Spark.Services.Dispatcher dispatcher
+        public Spark.Services.ServeClient serve
+        public Spark.Services.BackgroundCheck check
+        public Spark.Services.PlanClient plans
+        public Spark.Services.RunClient run
+        public Spark.Services.BuildClient build
+        public Spark.Services.TestClient tests
         // forge (FIRE_FORGE, next to the program, PATH); undefined: not found - the editor has colours only
-        string forgePath
+        public string forgePath
         bool serveStarted = false
         // how often serve was ready (1: the first start; more: it was started again after it ended)
-        defined int readyCount = 0
+        public defined int readyCount = 0
         // the jobs of IForge.Run and Plan (the dispatcher pumps them)
-        List jobs
+        public List jobs
 
         construct(Workbench bench) {
             this.bench = bench
@@ -74,17 +74,17 @@ namespace SparkApp {
 
         destruct() { this.Shutdown() }
 
-        bool HasForge { get { return this.forgePath != undefined } }
+        public bool HasForge { get { return this.forgePath != undefined } }
 
         // forge serve, started the first time a language needs it (the small mode starts nothing else).
-        undefined EnsureServe() {
+        public undefined EnsureServe() {
             if (this.serveStarted || this.forgePath == undefined) { return }
             this.serveStarted = true
             if (!this.serve.Start()) { this.bench.Output(I18n.Format("spark", "status.serveFailed", "reason", this.serve.LastError)) }
         }
 
         // One cycle of the window: every client is pumped, posted work runs.
-        bool Drain() {
+        public bool Drain() {
             var busy = this.dispatcher.Drain()
             var i = this.jobs.Count - 1
             while (i >= 0) {
@@ -103,7 +103,7 @@ namespace SparkApp {
         }
 
         // Drains until `condition()` holds (the tests, a synchronous caller).
-        bool RunUntil(bool lambda condition, defined int timeoutMs = 20000) {
+        public bool RunUntil(bool lambda condition, defined int timeoutMs = 20000) {
             var end = Spark.Services.Clock.Ticks() + timeoutMs
             while (true) {
                 if (condition()) { return true }
@@ -127,7 +127,7 @@ namespace SparkApp {
         }
 
         // Every client stops; the dispatcher forgets them.
-        undefined Shutdown() {
+        public undefined Shutdown() {
             try {
                 this.dispatcher.Remove(this.serve)
                 this.dispatcher.Remove(this.check)
@@ -148,19 +148,19 @@ namespace SparkApp {
     // A command of forge for an extension (IForge.Run, Plan): its lines and its end, pumped by Services.Drain.
     class ForgeJob {
         defined int id = 0
-        Spark.Services.Job job
-        any line
-        any done
+        public Spark.Services.Job job
+        public any line
+        public any done
         // Plan: the whole output to `reply` (planJson, error)
-        any reply
-        bool finished = false
+        public any reply
+        public bool finished = false
 
         construct(defined int id, string program, List<string> arguments) {
             this.id = id
             this.job = new Spark.Services.Job(program, arguments)
         }
 
-        bool Pump() {
+        public bool Pump() {
             if (this.finished) { return false }
             var busy = this.job.Pump()
             if (this.job.Finished) {
@@ -180,7 +180,7 @@ namespace SparkApp {
             return busy
         }
 
-        undefined Line(string text) {
+        public undefined Line(string text) {
             var f = this.line
             if (f != undefined) { f(text) }
         }

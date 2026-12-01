@@ -7,14 +7,14 @@
 namespace Spark.Services {
     /// <summary>A reference of a project as written: to a project (Path resolved, Import of the target, Exists) or to a package (Package, Version).</summary>
     class PlanReference {
-        bool IsPackage = false
-        string Project = undefined
-        string Path = undefined
-        string Name = undefined
-        string Import = undefined
-        bool Exists = false
-        string Package = undefined
-        string Version = undefined
+        public bool IsPackage = false
+        public string Project = undefined
+        public string Path = undefined
+        public string Name = undefined
+        public string Import = undefined
+        public bool Exists = false
+        public string Package = undefined
+        public string Version = undefined
         construct() { }
     }
 
@@ -31,71 +31,71 @@ namespace Spark.Services {
 
     /// <summary>A file that is copied next to the program (copyFiles).</summary>
     class PlanCopy {
-        string Path = ""
-        string Target = ""
-        bool Always = false
+        public string Path = ""
+        public string Target = ""
+        public bool Always = false
         construct() { }
     }
 
     /// <summary>A folder of a project: its state (included, undecided, excluded) and why.</summary>
     class PlanFolder {
-        string Path = ""
-        string State = ""
-        string Reason = ""
+        public string Path = ""
+        public string State = ""
+        public string Reason = ""
         construct() { }
     }
 
     /// <summary>A generator of the table of the plan (built in or of a package): its title, the patterns of its files, what it makes.</summary>
     class PlanGenerator {
         /// "fxml", "biscuit", "fdata", "model" for a built-in one; undefined for one of a package.
-        string Builtin = undefined
+        public string Builtin = undefined
         /// The class of a generator of a package.
-        string Class = undefined
-        string Title = ""
-        List<string> Files
-        string Output = ""
-        string Extension = undefined
-        string Package = undefined
+        public string Class = undefined
+        public string Title = ""
+        public List<string> Files
+        public string Output = ""
+        public string Extension = undefined
+        public string Package = undefined
         construct() { this.Files = new List<string>() }
     }
 
     /// <summary>A project of the plan (PLAN_JSON.md "Ein Projekt") with its plan ("Der Plan").</summary>
     class PlanProject {
-        string Name = ""
+        public string Name = ""
         /// The .fireproj, its folder.
-        string Path = ""
-        string Directory = ""
+        public string Path = ""
+        public string Directory = ""
         /// "exe" or "library".
-        string Type = ""
+        public string Type = ""
         string Import = ""
-        string Namespace = undefined
+        public string Namespace = undefined
         bool Standard = false
         bool InSolution = false
         string Entry = undefined
-        List<string> Problems
-        List<PlanReference> References
-        List<string> Files
-        List<string> TestFiles
-        List<string> ContentFiles
+        public List<string> Problems
+        public List<PlanReference> References
+        public List<string> Files
+        public List<string> TestFiles
+        public List<string> ContentFiles
         List<string> IgnoredFiles
         List<PlanCopy> CopyFiles
         /// The build actions as written: pattern -> build, ignore, copy, copyAlways.
         Dictionary<string, string> BuildActions
         List<PlanFolder> Folders
         string OutputFolder = undefined
-        string Program = undefined
+        public string Program = undefined
         // ---- the plan ----
         /// The errors of the plan (a project with errors does not build).
-        List<string> Errors
+        public List<string> Errors
         List<PlanSource> Sources
         /// The packages it references ("name@version").
         List<string> Packages
         /// The import names of its libraries in the order of the translation.
-        List<string> LibraryOrder
+        public List<string> LibraryOrder
         /// The settings that hold (the project's over the solution's): their JSON.
         string SettingsJson = "{}"
         /// The libraries as the message `project` of forge serve wants them (their JSON, as forge wrote them).
-        string LibrariesJson = "[]"
+        public string LibrariesJson = "[]"
         /// The type checking of its settings ("lax", "strict"; undefined: the default).
         string TypeChecking = undefined
 
@@ -115,15 +115,15 @@ namespace Spark.Services {
             this.LibraryOrder = new List<string>()
         }
 
-        bool IsLibrary { get { return this.Type == "library" } }
-        bool IsProgram { get { return this.Type == "exe" } }
+        public bool IsLibrary { get { return this.Type == "library" } }
+        public bool IsProgram { get { return this.Type == "exe" } }
 
         /// Whether `path` is one of its sources or test files.
-        bool Contains(string path) { return this.Files.Contains(path) || this.TestFiles.Contains(path) }
+        public bool Contains(string path) { return this.Files.Contains(path) || this.TestFiles.Contains(path) }
 
         /// The message `project` of forge serve for this project under `key` (ServeClient.Project): its files and test files (the texts are read by the
         /// server; open documents count as overlays), its libraries, the type checking, its own import when it is a library, its project file.
-        string ServeParams(string key) {
+        public string ServeParams(string key) {
             var w = new JsonWriter()
             w.BeginObject().Name("key").String(key).Name("files").BeginArray()
             foreach (f in this.Files) { w.BeginObject().Name("path").String(f).EndObject() }
@@ -137,7 +137,7 @@ namespace Spark.Services {
             return w.ToString()
         }
 
-        static PlanProject Of(any o) {
+        public static PlanProject Of(any o) {
             var p = new PlanProject()
             p.Name = J.Str(o, "name", "")
             p.Path = J.Str(o, "path", "")
@@ -230,20 +230,20 @@ namespace Spark.Services {
 
     /// <summary>What `forge plan --json` says about a solution or a project.</summary>
     class SolutionPlan {
-        int Format = 0
+        public int Format = 0
         /// The name of the solution, of a single project, else "".
-        string Workspace = ""
+        public string Workspace = ""
         /// The .firesln that was planned (undefined: a single project).
-        string SolutionPath = undefined
-        string SolutionName = undefined
+        public string SolutionPath = undefined
+        public string SolutionName = undefined
         /// The folders of the solution as written.
         List<string> SolutionFolders
         /// The startup project (undefined: none).
-        string Startup = undefined
+        public string Startup = undefined
         /// The projects of the solution, the referenced ones before those that need them.
-        List<string> BuildOrder
-        List<PlanProject> Projects
-        List<PlanGenerator> Generators
+        public List<string> BuildOrder
+        public List<PlanProject> Projects
+        public List<PlanGenerator> Generators
         /// The file that was planned.
         string Source = ""
 
@@ -255,22 +255,22 @@ namespace Spark.Services {
         }
 
         /// The project of that name (undefined: none).
-        PlanProject Project(string name) {
+        public PlanProject Project(string name) {
             foreach (p in this.Projects) { if (p.Name == name) { return p } }
             return undefined
         }
 
         /// The startup project (undefined: none).
-        PlanProject StartupProject { get { return this.Project(this.Startup) } }
+        public PlanProject StartupProject { get { return this.Project(this.Startup) } }
 
         /// The first project a file belongs to (as a source or a test), undefined: none.
-        PlanProject ProjectOf(string path) {
+        public PlanProject ProjectOf(string path) {
             foreach (p in this.Projects) { if (p.Contains(path)) { return p } }
             return undefined
         }
 
         /// Every problem of the projects and their plans, as "project: text".
-        List<string> AllProblems() {
+        public List<string> AllProblems() {
             var list = new List<string>()
             foreach (p in this.Projects) {
                 foreach (x in p.Problems) { list.Add(p.Name + ": " + x) }
@@ -280,7 +280,7 @@ namespace Spark.Services {
         }
 
         /// The plan from the JSON of `forge plan --json`. A JsonException for a text that is not JSON.
-        static SolutionPlan Parse(string json) {
+        public static SolutionPlan Parse(string json) {
             any o = Json.Parse(json)
             var s = new SolutionPlan()
             s.Format = J.Int(o, "format")
@@ -321,15 +321,15 @@ namespace Spark.Services {
     /// RefreshDelay ms (one load at a time; changes during a load bring one more). `Current` is the last plan (it belongs to the client).</summary>
     class PlanClient : IPumped {
         /// The program forge (undefined: Tools.Forge()).
-        string ForgePath = undefined
+        public string ForgePath = undefined
         /// The calm time after a change of the folder before the plan is loaded again (ms).
-        int RefreshDelay = 300
+        public int RefreshDelay = 300
         /// Whether Open watches the folder (FileWatcher).
         bool Watch = true
         /// A new plan (the first and every refreshed one); it belongs to the client (Current) - keep what is needed.
-        lambda<SolutionPlan> OnPlan
+        public lambda<SolutionPlan> OnPlan
         /// The plan could not be made (forge failed, its output is no plan).
-        lambda<string> OnError
+        public lambda<string> OnError
         /// The clock of the refresh (tests: a FakeClock).
         Clock Time
 
@@ -349,16 +349,16 @@ namespace Spark.Services {
         /// The solution or project that is open (undefined: none).
         string Path { get { return this.path } }
         /// The last plan (undefined before the first).
-        SolutionPlan Current { get { return this.current } }
+        public SolutionPlan Current { get { return this.current } }
         /// How many plans were loaded.
-        int Loads { get { return this.loads } }
+        public int Loads { get { return this.loads } }
         /// Whether a load runs or is due.
-        bool IsBusy { get { return this.job != undefined || this.due > 0 } }
+        public bool IsBusy { get { return this.job != undefined || this.due > 0 } }
         /// Why the last load failed ("" when it worked).
-        string LastError { get { return this.lastError } }
+        public string LastError { get { return this.lastError } }
 
         /// Opens a solution or project: loads its plan and (Watch) watches its folder.
-        undefined Open(string file) {
+        public undefined Open(string file) {
             this.Close()
             this.path = IO.Path.GetFullPath(file)
             this.Refresh()
@@ -374,7 +374,7 @@ namespace Spark.Services {
         }
 
         /// Stops watching and forgets the plan.
-        undefined Close() {
+        public undefined Close() {
             if (this.watcher != undefined) {
                 this.watcher.Stop()
                 this.watcher = undefined
@@ -389,7 +389,7 @@ namespace Spark.Services {
         }
 
         /// Loads the plan again (now, or after the running load).
-        undefined Refresh() {
+        public undefined Refresh() {
             if (this.path == undefined) { return }
             if (this.job != undefined) {
                 this.again = true
@@ -410,7 +410,7 @@ namespace Spark.Services {
         }
 
         /// The plan of a file now (waits for forge): the plan, or undefined with LastError. Does not change Current.
-        SolutionPlan LoadNow(string file, int timeoutMs = 60000) {
+        public SolutionPlan LoadNow(string file, int timeoutMs = 60000) {
             var forge = this.ForgePath
             if (forge == undefined) { forge = Tools.Forge() }
             var j = new Job(forge, ["plan", "--json", IO.Path.GetFullPath(file)])
@@ -455,7 +455,7 @@ namespace Spark.Services {
 
         /// Whether a change of the folder can change the plan: a project or solution file that changed, any file or folder that came, went or was
         /// renamed - not below bin/, obj/, .git/ (what builds write) and not an editor's backup.
-        static bool Matters(IO.FileSystemEvent e) {
+        public static bool Matters(IO.FileSystemEvent e) {
             var name = e.Name.Replace("\\", "/")
             if (name.StartsWith("bin/") || name.StartsWith("obj/") || name.StartsWith(".git/") || name.Contains("/bin/") || name.Contains("/obj/") || name.Contains("/.git/")) { return false }
             if (name == "bin" || name == "obj" || name == ".git" || name.EndsWith("~") || name.EndsWith(".swp")) { return false }
@@ -464,7 +464,7 @@ namespace Spark.Services {
         }
 
         /// Takes the end of a load, starts a due one, asks the watcher. true when something happened.
-        bool Pump() {
+        public bool Pump() {
             var busy = false
             if (this.watcher != undefined && !this.watcher.Listening) {
                 if (this.watcher.Poll().Count > 0) { busy = true }
@@ -497,7 +497,7 @@ namespace Spark.Services {
         }
 
         /// Pumps until no load runs or is due (at most `timeoutMs`). true when it is quiet.
-        bool WaitIdle(int timeoutMs = 60000) {
+        public bool WaitIdle(int timeoutMs = 60000) {
             var end = Clock.Ticks() + timeoutMs
             while (this.IsBusy) {
                 if (Clock.Ticks() >= end) { return false }

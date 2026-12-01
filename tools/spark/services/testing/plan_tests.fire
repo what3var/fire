@@ -5,7 +5,7 @@
 
 class PlanTests {
     // a solution: App (a program) references Lib (a library); App/main.fire uses Lib.Greeter
-    static string MakeSolution() {
+    public static string MakeSolution() {
         var dir = FakeServe.Folder()
         var t = new Spark.Services.Templates()
         var made = t.New("Project/Terminal", dir, "App", undefined, true)
@@ -14,7 +14,7 @@ class PlanTests {
         Testing.Assert.AreEqual(3, made.Made.Count)
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
         IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }")
-        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "greeter.fire"), "namespace Lib {\n    class Greeter {\n        static string Hello() { return \"hello\" }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "greeter.fire"), "namespace Lib {\n    class Greeter {\n        public static string Hello() { return \"hello\" }\n    }\n}\n")
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }")
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "#import \"Lib\"\nprint(Lib.Greeter.Hello())\n")
         IO.File.WriteAllText(IO.Path.Combine(dir, "App.firesln"), "{ \"format\": 1, \"name\": \"App\", \"projects\": [\"Lib/Lib.fireproj\", \"App/App.fireproj\"], \"startup\": \"App\" }")

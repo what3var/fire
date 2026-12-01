@@ -18,9 +18,9 @@
 #import "filesystem"
 
 class Rule {
-    string kind = ""
-    string method = ""
-    string rest = ""
+    public string kind = ""
+    public string method = ""
+    public string rest = ""
     construct() { }
 }
 
@@ -28,7 +28,7 @@ class Fake {
     List<Rule> rules
     List<string> waiting
     List<string> delayed
-    string log = ""
+    public string log = ""
 
     construct() {
         this.rules = new List<Rule>(Owns.Values)
@@ -36,7 +36,7 @@ class Fake {
         this.delayed = new List<string>()
     }
 
-    undefined Load(string file) {
+    public undefined Load(string file) {
         foreach (line in IO.File.ReadAllText(file).Split("\n")) {
             string l = line.Trim()
             if (l == "" || l.StartsWith("#")) { continue }
@@ -64,7 +64,7 @@ class Fake {
         IO.Stdio.Flush()
     }
 
-    undefined Handle(string line) {
+    public undefined Handle(string line) {
         IO.File.AppendAllText(this.log, line + "\n")
         // the answers that waited for the next message
         var later = new List<string>()

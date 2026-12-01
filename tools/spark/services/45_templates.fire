@@ -6,30 +6,30 @@ namespace Spark.Services {
     /// <summary>A template (`forge templates --json`): "project" or "code" (a file), its id ("Project/Terminal", "Code/Fire Class"), title, description,
     /// the key of its icon, the default name, the extension of a file template, its files ($name$ is the name), and where it comes from.</summary>
     class TemplateInfo {
-        string Scope = ""
-        string Id = ""
-        string Title = ""
-        string Description = ""
-        string Directory = ""
-        string IconKey = undefined
+        public string Scope = ""
+        public string Id = ""
+        public string Title = ""
+        public string Description = ""
+        public string Directory = ""
+        public string IconKey = undefined
         /// "Local", a package, the user's folder.
-        string Source = ""
-        string Package = undefined
-        string Version = undefined
-        string DefaultName = ""
-        string Extension = undefined
-        bool Empty = false
-        int Order = 0
+        public string Source = ""
+        public string Package = undefined
+        public string Version = undefined
+        public string DefaultName = ""
+        public string Extension = undefined
+        public bool Empty = false
+        public int Order = 0
         /// The type of the project ("exe", "library"; undefined: a file template).
-        string Type = undefined
-        List<string> Files
-        List<string> Open
+        public string Type = undefined
+        public List<string> Files
+        public List<string> Open
         construct() {
             this.Files = new List<string>()
             this.Open = new List<string>()
         }
 
-        bool IsProject { get { return this.Scope == "project" } }
+        public bool IsProject { get { return this.Scope == "project" } }
     }
 
     /// <summary>The list of templates: those that ship with fire (Builtin is their folder), the user's, those of the packages.</summary>
@@ -39,19 +39,19 @@ namespace Spark.Services {
         construct() { this.Items = new List<TemplateInfo>(Owns.Values) }
 
         /// The template with that id (undefined: none).
-        TemplateInfo Find(string id) {
+        public TemplateInfo Find(string id) {
             foreach (t in this.Items) { if (t.Id == id) { return t } }
             return undefined
         }
 
         /// The templates of a scope ("project", "code"), in their order.
-        List<TemplateInfo> OfScope(string scope) {
+        public List<TemplateInfo> OfScope(string scope) {
             var list = new List<TemplateInfo>()
             foreach (t in this.Items) { if (t.Scope == scope) { list.Add(t) } }
             return list
         }
 
-        static TemplateList Parse(string json) {
+        public static TemplateList Parse(string json) {
             any o = Json.Parse(json)
             var l = new TemplateList()
             l.Builtin = J.Str(o, "builtin")
@@ -81,12 +81,12 @@ namespace Spark.Services {
 
     /// <summary>What `forge new` made: the project or solution file (undefined for a file template), every file it made, and those to open.</summary>
     class NewResult : ServeAnswer {
-        string Template = ""
-        string Scope = ""
-        string Project = undefined
-        string Solution = undefined
-        List<string> Made
-        List<string> OpenFiles
+        public string Template = ""
+        public string Scope = ""
+        public string Project = undefined
+        public string Solution = undefined
+        public List<string> Made
+        public List<string> OpenFiles
         construct() {
             this.Made = new List<string>()
             this.OpenFiles = new List<string>()
@@ -101,7 +101,7 @@ namespace Spark.Services {
     /// </summary>
     class Templates {
         /// The program forge (undefined: Tools.Forge()).
-        string ForgePath = undefined
+        public string ForgePath = undefined
         /// More folders of templates (`--root`), and whether the user's and the packages' count.
         List<string> Roots
         bool User = true
@@ -116,7 +116,7 @@ namespace Spark.Services {
         }
 
         /// The templates (Ok false with the error of forge).
-        TemplateList List() {
+        public TemplateList List() {
             var args = new List<string>(["templates", "--json"])
             foreach (r in this.Roots) {
                 args.Add("--root")
@@ -142,7 +142,7 @@ namespace Spark.Services {
 
         /// Makes a project (or a file) from a template in `folder`: `name` its name, `project` the project a file template goes into, `solution` a
         /// solution around a new project. Ok false with the error of forge (an unknown template, a folder that is not empty, ...).
-        NewResult New(string template, string folder, string name = undefined, string project = undefined, bool solution = false) {
+        public NewResult New(string template, string folder, string name = undefined, string project = undefined, bool solution = false) {
             var args = new List<string>(["new", template, folder])
             if (name != undefined) {
                 args.Add("--name")

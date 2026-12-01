@@ -5,15 +5,15 @@
 
 class Got {
     any value = undefined
-    int count = 0
-    List<string> log
+    public int count = 0
+    public List<string> log
     construct() { this.log = new List<string>() }
 }
 
 class ServeTests {
-    static string Text() { return "class A {\n  /// adds\n  int Add(int x, int y) { return x }\n  int n\n}\nvar a = new A()\na.Add(1, \n#if NOPE\nprint(1)\n#endif\n" }
+    static string Text() { return "class A {\n  /// adds\n  public int Add(int x, int y) { return x }\n  public int n\n}\nvar a = new A()\na.Add(1, \n#if NOPE\nprint(1)\n#endif\n" }
 
-    static Spark.Services.ServeClient Started() {
+    public static Spark.Services.ServeClient Started() {
         var s = new Spark.Services.ServeClient()
         s.Debounce = 20
         Testing.Assert.IsTrue(s.StartAndWait(20000), "start: " + s.LastError)
@@ -118,8 +118,8 @@ class ServeTests {
     undefined Handlers() {
         var s = ServeTests.Started()
         var got = new Got()
-        s.Open("/p/c.fire", "class C { int k }\nvar c = new C()\nc.")
-        s.Completion("/p/c.fire", 36, func (Spark.Services.CompletionList c) on got => { log.Add("completion " + c.Items.Count) })
+        s.Open("/p/c.fire", "class C { public int k }\nvar c = new C()\nc.")
+        s.Completion("/p/c.fire", 43, func (Spark.Services.CompletionList c) on got => { log.Add("completion " + c.Items.Count) })
         s.Hover("/p/c.fire", 6, func (Spark.Services.SymbolInfo h) on got => { log.Add("hover " + h.Header) })
         s.Symbols("/p/c.fire", func (Spark.Services.Outline o) on got => { log.Add("symbols " + o.Items.Count) })
         Testing.Assert.AreEqual(3, s.PendingCount)
@@ -162,7 +162,7 @@ class ServeTests {
         var main = IO.Path.Combine(dir, "main.fire")
         var lib = IO.Path.Combine(dir, "greeter.fire")
         IO.File.WriteAllText(main, "var g = new Greeter()\nprint(g.Text())\n")
-        var text = "class Greeter {\n    string Text() { return \"hi\" }\n}\n"
+        var text = "class Greeter {\n    public string Text() { return \"hi\" }\n}\n"
         IO.File.WriteAllText(lib, text)
         var s = ServeTests.Started()
         Testing.Assert.IsTrue(s.Has("referencesProject"))
@@ -234,8 +234,8 @@ class ServeTests {
         var got = new Got()
         s.OnReady = func (int n) on got => { count = n }
         s.OnEnded = func (int code, string why) on got => { log.Add("ended " + code) }
-        s.Open("/p/r.fire", "class R { int q }\nvar r = new R()\nr.")
-        Spark.Services.CompletionList first = s.Answer(s.Completion("/p/r.fire", 36))
+        s.Open("/p/r.fire", "class R { public int q }\nvar r = new R()\nr.")
+        Spark.Services.CompletionList first = s.Answer(s.Completion("/p/r.fire", 43))
         Testing.Assert.AreEqual(1, first.Items.Count)
         Process.Run("kill", ["-9", "" + s.ProcessId])
         var end = Spark.Services.Clock.Ticks() + 20000
@@ -243,7 +243,7 @@ class ServeTests {
         Testing.Assert.AreEqual(2, got.count, s.LastError)
         Testing.Assert.AreEqual(2, s.Starts)
         Testing.Assert.AreEqual("ended 137", got.log[0])
-        Spark.Services.CompletionList again = s.Answer(s.Completion("/p/r.fire", 36))
+        Spark.Services.CompletionList again = s.Answer(s.Completion("/p/r.fire", 43))
         Testing.Assert.IsTrue(again.Ok, again.ErrorMessage)
         Testing.Assert.AreEqual("q", again.Items[0].Text)
         s.Shutdown()

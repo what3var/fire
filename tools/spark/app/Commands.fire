@@ -11,53 +11,53 @@ namespace SparkApp {
         construct(Settings settings = undefined) : base(try take settings) { }
 
         // ---- File ----
-        override undefined NewScript(any sender) { this.NewDocument(".fire") }
-        override undefined NewMarkdown(any sender) { this.NewDocument(".md") }
+        public override undefined NewScript(any sender) { this.NewDocument(".fire") }
+        public override undefined NewMarkdown(any sender) { this.NewDocument(".md") }
 
-        override undefined OpenFile(any sender) {
+        public override undefined OpenFile(any sender) {
             string path = this.answer is of string ? this.answer : Dialogs.OpenFileDialog.Show("fire|*.fire;*.fi;*.fxml|Markdown|*.md|*|*.*")
             if (path != undefined) { this.OpenPath(path) }
         }
 
         // a folder, a project or a solution: the full mode (E4), the solution explorer from its plan (forge plan --json)
-        override undefined OpenWorkspace(any sender) {
+        public override undefined OpenWorkspace(any sender) {
             string path = this.answer is of string ? this.answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
             if (path != undefined) { this.explorer.Open(path) }
         }
 
-        override undefined CloseWorkspace(any sender) { this.explorer.Close() }
-        override undefined NewSolution(any sender) { this.explorer.NewProject(true) }
-        override undefined NewProject(any sender) { this.explorer.NewProject(false) }
-        override undefined NewProjectFile(any sender) { this.explorer.NewFile() }
-        override undefined ReloadProject(any sender) { this.explorer.Refresh() }
+        public override undefined CloseWorkspace(any sender) { this.explorer.Close() }
+        public override undefined NewSolution(any sender) { this.explorer.NewProject(true) }
+        public override undefined NewProject(any sender) { this.explorer.NewProject(false) }
+        public override undefined NewProjectFile(any sender) { this.explorer.NewFile() }
+        public override undefined ReloadProject(any sender) { this.explorer.Refresh() }
 
         // ---- the solution explorer ----
-        override undefined ExplorerNewFile(any sender) { this.explorer.NewFile() }
-        override undefined ExplorerNewFolder(any sender) { this.explorer.NewFolder() }
-        override undefined ExplorerRename(any sender) { this.explorer.Rename() }
-        override undefined ExplorerDelete(any sender) { this.explorer.Delete() }
-        override undefined ExplorerRefresh(any sender) { this.explorer.Refresh() }
-        override undefined SolutionActivated(any sender) { this.explorer.Activated() }
-        override undefined OutlineActivated(any sender) { this.OutlineChosen() }
-        override undefined Save(any sender) { this.SaveDocument(this.active, false) }
-        override undefined SaveAs(any sender) { this.SaveDocument(this.active, true) }
+        public override undefined ExplorerNewFile(any sender) { this.explorer.NewFile() }
+        public override undefined ExplorerNewFolder(any sender) { this.explorer.NewFolder() }
+        public override undefined ExplorerRename(any sender) { this.explorer.Rename() }
+        public override undefined ExplorerDelete(any sender) { this.explorer.Delete() }
+        public override undefined ExplorerRefresh(any sender) { this.explorer.Refresh() }
+        public override undefined SolutionActivated(any sender) { this.explorer.Activated() }
+        public override undefined OutlineActivated(any sender) { this.OutlineChosen() }
+        public override undefined Save(any sender) { this.SaveDocument(this.active, false) }
+        public override undefined SaveAs(any sender) { this.SaveDocument(this.active, true) }
 
-        override undefined SaveAll(any sender) {
+        public override undefined SaveAll(any sender) {
             foreach (d in this.open) {
                 if (d.doc.IsDirty) { this.SaveDocument(d, false) }
             }
         }
 
-        override undefined CloseDocument(any sender) {
+        public override undefined CloseDocument(any sender) {
             var docs = this.dock.Documents()
             var tab = docs.ActiveDocument
             if (tab != undefined) { docs.Close(tab) }
         }
 
-        override undefined Exit(any sender) { this.CloseRequested(sender) }
+        public override undefined Exit(any sender) { this.CloseRequested(sender) }
 
         // The window closes when every document with changes was saved or let go.
-        override undefined CloseRequested(any sender) {
+        public override undefined CloseRequested(any sender) {
             foreach (d in this.open) {
                 if (!this.MayClose(d)) { return }
             }
@@ -68,13 +68,13 @@ namespace SparkApp {
         }
 
         // ---- Edit: the active editor (its own undo, or the document's) ----
-        override undefined Undo(any sender) {
+        public override undefined Undo(any sender) {
             var d = this.active
             if (d == undefined) { return }
             if (d.editor.OwnUndo) { this.Guard(d, func () on this => { this.active.editor.Undo() }) } else { d.doc.Undo.Undo() }
         }
 
-        override undefined Redo(any sender) {
+        public override undefined Redo(any sender) {
             var d = this.active
             if (d == undefined) { return }
             if (d.editor.OwnUndo) { this.Guard(d, func () on this => { this.active.editor.Redo() }) } else { d.doc.Undo.Redo() }
@@ -86,37 +86,37 @@ namespace SparkApp {
             this.Guard(d, func () on this => { this.active.editor.Edit(command) })
         }
 
-        override undefined Cut(any sender) { this.EditCommand("cut") }
-        override undefined Copy(any sender) { this.EditCommand("copy") }
-        override undefined Paste(any sender) { this.EditCommand("paste") }
-        override undefined Delete(any sender) { this.EditCommand("delete") }
-        override undefined SelectAll(any sender) { this.EditCommand("selectAll") }
-        override undefined Find(any sender) { this.EditCommand("find") }
-        override undefined FindReplace(any sender) { this.EditCommand("replace") }
-        override undefined FindNext(any sender) { this.EditCommand("findNext") }
-        override undefined FindPrevious(any sender) { this.EditCommand("findPrevious") }
-        override undefined GoToLine(any sender) { this.EditCommand("goToLine") }
-        override undefined GoToDefinition(any sender) { this.EditCommand("goToDefinition") }
-        override undefined FindReferences(any sender) { this.EditCommand("findReferences") }
-        override undefined RenameSymbol(any sender) { this.EditCommand("renameSymbol") }
-        override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
+        public override undefined Cut(any sender) { this.EditCommand("cut") }
+        public override undefined Copy(any sender) { this.EditCommand("copy") }
+        public override undefined Paste(any sender) { this.EditCommand("paste") }
+        public override undefined Delete(any sender) { this.EditCommand("delete") }
+        public override undefined SelectAll(any sender) { this.EditCommand("selectAll") }
+        public override undefined Find(any sender) { this.EditCommand("find") }
+        public override undefined FindReplace(any sender) { this.EditCommand("replace") }
+        public override undefined FindNext(any sender) { this.EditCommand("findNext") }
+        public override undefined FindPrevious(any sender) { this.EditCommand("findPrevious") }
+        public override undefined GoToLine(any sender) { this.EditCommand("goToLine") }
+        public override undefined GoToDefinition(any sender) { this.EditCommand("goToDefinition") }
+        public override undefined FindReferences(any sender) { this.EditCommand("findReferences") }
+        public override undefined RenameSymbol(any sender) { this.EditCommand("renameSymbol") }
+        public override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
 
         // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient); the debugger is F2 ----
-        override undefined Start(any sender) { this.runner.Start() }
-        override undefined StartWithoutDebugging(any sender) { this.runner.Start() }
-        override undefined Restart(any sender) { this.runner.Restart() }
-        override undefined Stop(any sender) { this.runner.Stop() }
-        override undefined StepOver(any sender) { this.NotYetNamed("menu.run.stepOver") }
-        override undefined StepInto(any sender) { this.NotYetNamed("menu.run.stepInto") }
-        override undefined StepOut(any sender) { this.NotYetNamed("menu.run.stepOut") }
-        override undefined Build(any sender) { this.runner.Build() }
-        override undefined BuildSolution(any sender) { this.runner.Build() }
-        override undefined CancelBuild(any sender) { this.runner.CancelBuild() }
-        override undefined RunTests(any sender) { this.runner.RunTests() }
-        override undefined StopTests(any sender) { this.runner.StopTests() }
+        public override undefined Start(any sender) { this.runner.Start() }
+        public override undefined StartWithoutDebugging(any sender) { this.runner.Start() }
+        public override undefined Restart(any sender) { this.runner.Restart() }
+        public override undefined Stop(any sender) { this.runner.Stop() }
+        public override undefined StepOver(any sender) { this.NotYetNamed("menu.run.stepOver") }
+        public override undefined StepInto(any sender) { this.NotYetNamed("menu.run.stepInto") }
+        public override undefined StepOut(any sender) { this.NotYetNamed("menu.run.stepOut") }
+        public override undefined Build(any sender) { this.runner.Build() }
+        public override undefined BuildSolution(any sender) { this.runner.Build() }
+        public override undefined CancelBuild(any sender) { this.runner.CancelBuild() }
+        public override undefined RunTests(any sender) { this.runner.RunTests() }
+        public override undefined StopTests(any sender) { this.runner.StopTests() }
 
         // the input line of the Output panel: a line for the program's stdin
-        override undefined SendInput(any sender) {
+        public override undefined SendInput(any sender) {
             var line = this.input.Text
             this.input.Text = ""
             this.runner.Input(line)
@@ -124,15 +124,15 @@ namespace SparkApp {
 
         // a row of the Error List / of the References panel: its file at its line
         // (only a choice of the user - the grid has the focus -, not a selection that moved because the rows were made anew)
-        override undefined ErrorChosen(any sender) {
+        public override undefined ErrorChosen(any sender) {
             if (this.UIRoot.focusElement == this.errors) { this.ErrorChosenAt(this.errors.SelectedIndex) }
         }
 
-        override undefined ReferenceChosen(any sender) {
+        public override undefined ReferenceChosen(any sender) {
             if (this.UIRoot.focusElement == this.references) { this.ReferenceChosenAt(this.references.SelectedIndex) }
         }
 
-        override undefined ToggleBreakpoint(any sender) {
+        public override undefined ToggleBreakpoint(any sender) {
             var d = this.active
             if (d == undefined || !(d.editor is of TextEditor)) { return }
             TextEditor t = d.editor
@@ -147,18 +147,18 @@ namespace SparkApp {
             this.SelectTool("run.mode", which)
         }
 
-        override undefined ModeDebug(any sender) { this.Mode(0) }
-        override undefined ModeRelease(any sender) { this.Mode(1) }
-        override undefined ModePerformance(any sender) { this.Mode(2) }
+        public override undefined ModeDebug(any sender) { this.Mode(0) }
+        public override undefined ModeRelease(any sender) { this.Mode(1) }
+        public override undefined ModePerformance(any sender) { this.Mode(2) }
 
-        override undefined EngineVm(any sender) {
+        public override undefined EngineVm(any sender) {
             this.menuEngineVm.IsChecked = true
             this.menuEngineNative.IsChecked = false
             this.runner.engine = 0
             this.SelectTool("run.engine", 0)
         }
 
-        override undefined EngineNative(any sender) {
+        public override undefined EngineNative(any sender) {
             this.menuEngineVm.IsChecked = false
             this.menuEngineNative.IsChecked = true
             this.runner.engine = 1
@@ -179,50 +179,50 @@ namespace SparkApp {
             if (row.IsChecked) { w.Show() } else { w.Hide() }
         }
 
-        override undefined ViewOutput(any sender) { this.Toggle(this.panelOutput, this.menuViewOutput) }
-        override undefined ViewBuildLog(any sender) { this.Toggle(this.panelBuildLog, this.menuViewBuildLog) }
-        override undefined ViewErrors(any sender) { this.Toggle(this.panelErrors, this.menuViewErrors) }
-        override undefined ViewThreads(any sender) { this.Toggle(this.panelThreads, this.menuViewThreads) }
-        override undefined ViewScope(any sender) { this.Toggle(this.panelScope, this.menuViewScope) }
-        override undefined ViewDevices(any sender) { this.Toggle(this.panelDevices, this.menuViewDevices) }
-        override undefined ViewSolution(any sender) { this.Toggle(this.panelSolution, this.menuViewSolution) }
-        override undefined ViewProperties(any sender) { this.Toggle(this.panelProperties, this.menuViewProperties) }
-        override undefined ViewRuntime(any sender) { this.Toggle(this.panelRuntime, this.menuViewRuntime) }
+        public override undefined ViewOutput(any sender) { this.Toggle(this.panelOutput, this.menuViewOutput) }
+        public override undefined ViewBuildLog(any sender) { this.Toggle(this.panelBuildLog, this.menuViewBuildLog) }
+        public override undefined ViewErrors(any sender) { this.Toggle(this.panelErrors, this.menuViewErrors) }
+        public override undefined ViewThreads(any sender) { this.Toggle(this.panelThreads, this.menuViewThreads) }
+        public override undefined ViewScope(any sender) { this.Toggle(this.panelScope, this.menuViewScope) }
+        public override undefined ViewDevices(any sender) { this.Toggle(this.panelDevices, this.menuViewDevices) }
+        public override undefined ViewSolution(any sender) { this.Toggle(this.panelSolution, this.menuViewSolution) }
+        public override undefined ViewProperties(any sender) { this.Toggle(this.panelProperties, this.menuViewProperties) }
+        public override undefined ViewRuntime(any sender) { this.Toggle(this.panelRuntime, this.menuViewRuntime) }
 
         undefined ShowPanel(UI.Docking.ToolWindow w) {
             if (w.isHidden) { w.Show() }
             w.Activate()
         }
 
-        override undefined ViewTests(any sender) { this.ShowPanel(this.panelTests) }
-        override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
-        override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }
+        public override undefined ViewTests(any sender) { this.ShowPanel(this.panelTests) }
+        public override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
+        public override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }
 
-        override undefined ViewToolbars(any sender) {
+        public override undefined ViewToolbars(any sender) {
             foreach (strip in this.dock.ToolStrips()) { strip.Visible = this.menuViewToolbars.IsChecked && !this.small }
         }
 
-        override undefined SmallMode(any sender) { this.SetSmallMode(true) }
-        override undefined FullMode(any sender) { this.SetSmallMode(false) }
-        override undefined ThemeSystem(any sender) { this.SetTheme("system") }
-        override undefined ThemeDark(any sender) { this.SetTheme("dark") }
-        override undefined ThemeLight(any sender) { this.SetTheme("light") }
-        override undefined ResetLayout(any sender) { this.ResetPanels() }
+        public override undefined SmallMode(any sender) { this.SetSmallMode(true) }
+        public override undefined FullMode(any sender) { this.SetSmallMode(false) }
+        public override undefined ThemeSystem(any sender) { this.SetTheme("system") }
+        public override undefined ThemeDark(any sender) { this.SetTheme("dark") }
+        public override undefined ThemeLight(any sender) { this.SetTheme("light") }
+        public override undefined ResetLayout(any sender) { this.ResetPanels() }
 
         // ---- Tools, Help ----
-        override undefined CultureSystem(any sender) { this.SetCulture("") }
-        override undefined CultureEn(any sender) { this.SetCulture("en") }
-        override undefined CultureDe(any sender) { this.SetCulture("de") }
-        override undefined CultureFr(any sender) { this.SetCulture("fr") }
-        override undefined CultureEs(any sender) { this.SetCulture("es") }
-        override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
-        override undefined FirstStartAssistant(any sender) { this.ShowFirstStart() }
-        override undefined ShowWelcome(any sender) { this.OpenWelcome() }
+        public override undefined CultureSystem(any sender) { this.SetCulture("") }
+        public override undefined CultureEn(any sender) { this.SetCulture("en") }
+        public override undefined CultureDe(any sender) { this.SetCulture("de") }
+        public override undefined CultureFr(any sender) { this.SetCulture("fr") }
+        public override undefined CultureEs(any sender) { this.SetCulture("es") }
+        public override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
+        public override undefined FirstStartAssistant(any sender) { this.ShowFirstStart() }
+        public override undefined ShowWelcome(any sender) { this.OpenWelcome() }
 
         // ---- the title bar ----
 
         // The menu of the small mode: the rows of the context menu of the button (in the markup), below the button.
-        override undefined OpenHamburger(any sender) {
+        public override undefined OpenHamburger(any sender) {
             var b = this.hamburger
             var popup = this.UIRoot.ShowMenu(b.contextMenu, b.ax, b.ay + b.actualHeight, b)
             popup.keyboard = this.UIRoot.modifiers != UI.KeyMods.None
@@ -230,17 +230,17 @@ namespace SparkApp {
         }
 
         // ---- panels ----
-        override undefined PropertiesCategorized(any sender) { this.properties.Categorized = true }
-        override undefined PropertiesSorted(any sender) { this.properties.Categorized = false }
+        public override undefined PropertiesCategorized(any sender) { this.properties.Categorized = true }
+        public override undefined PropertiesSorted(any sender) { this.properties.Categorized = false }
 
         // the graphs of the runtime panel: empty until a program runs (the run client of spark.services)
-        override undefined PaintCpu(any sender, UI.DrawingCanvas canvas) {
+        public override undefined PaintCpu(any sender, UI.DrawingCanvas canvas) {
             var values = new List<float>()
             foreach (v in this.runner.stats.CpuHistory) { values.Add(v) }
             this.PaintGraph(canvas, values, 100.0, 0x3FB950)
         }
 
-        override undefined PaintMemory(any sender, UI.DrawingCanvas canvas) {
+        public override undefined PaintMemory(any sender, UI.DrawingCanvas canvas) {
             var values = new List<float>()
             float most = 1.0
             foreach (v in this.runner.stats.MemoryHistory) {
@@ -275,12 +275,12 @@ namespace SparkApp {
             }
         }
 
-        override undefined RunSettings(any sender) { this.runner.AskArguments() }
+        public override undefined RunSettings(any sender) { this.runner.AskArguments() }
 
         // a double click in the Test Explorer: to the test (the strip runs it again)
-        override undefined TestActivated(any sender) { this.runner.GoToSelectedTest() }
+        public override undefined TestActivated(any sender) { this.runner.GoToSelectedTest() }
 
-        override undefined NotYet(any sender) {
+        public override undefined NotYet(any sender) {
             var what = ""
             if (sender is of UI.MenuItem) { what = UI.MenuItem.LabelOf(sender.Header) }
             this.Status(I18n.Format("spark", "status.notYet", "what", what))
