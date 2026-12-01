@@ -254,6 +254,47 @@ namespace Spark.Services {
             return true
         }
 
+        /// Removes the member `name` of the object at the top with its comma; a line that held only it goes too, a comment on another member's line
+        /// stays. false: the text is no object, or it has no such member (nothing changed).
+        public bool RemoveMember(string name) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            var close = new List<int>()
+            if (!this.Top(members, close)) { return false }
+            var k = -1
+            for (var i = 0; i < members.Count; i = i + 1) { if (members[i].Name == name) { k = i } }
+            if (k < 0) { return false }
+            var s = this.Text
+            var start = members[k].NameStart
+            var end = members[k].ValueEnd
+            var after = this.Skip(end)
+            if (after < s.Length && s[after] == ',') {
+                // (its own comma follows it: a member after it, or a trailing comma - and the spaces after it, when spaces are before it)
+                end = after + 1
+                if (start > 0 && s[start - 1] == ' ') {
+                    while (end < s.Length && s[end] == ' ') { end = end + 1 }
+                }
+            } else if (k > 0) {
+                // the last one: the comma of the member before it goes
+                var comma = this.Skip(members[k - 1].ValueEnd)
+                if (comma < start && s[comma] == ',') {
+                    s = s.Substring(0, comma) + s.Substring(comma + 1)
+                    start = start - 1
+                    end = end - 1
+                }
+            }
+            // the line of the member when nothing else is on it
+            var ls = start
+            while (ls > 0 && (s[ls - 1] == ' ' || s[ls - 1] == '\t')) { ls = ls - 1 }
+            var le = end
+            while (le < s.Length && (s[le] == ' ' || s[le] == '\t' || s[le] == '\r')) { le = le + 1 }
+            if ((ls == 0 || s[ls - 1] == '\n') && le < s.Length && s[le] == '\n') {
+                start = ls
+                end = le + 1
+            }
+            this.Text = s.Substring(0, start) + s.Substring(end)
+            return true
+        }
+
         /// Appends `json` (a value as JSON text) to the array member `name` (a new member `[json]` when there is none). false: the text is no object,
         /// or the member is no array.
         public bool AppendTo(string name, string json) {

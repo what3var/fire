@@ -399,6 +399,7 @@ typedef struct FireTFrame FireTFrame;
 typedef struct FireFnInfo FireFnInfo;
 #ifdef FIRE_DEBUG
 extern FIRE_RT_DATA volatile int g_dbgArmed;     /* a debugger is attached */
+extern FIRE_RT_DATA volatile int g_dbgThrown;    /* it stops at a caught `throw` too */
 #define FIRE_DEBUG_THREAD_VARS(X) \
     X(DbgFrame*, g_dbgTop, NULL) \
     X(int32_t, g_dbgNest, 0) \
@@ -6179,6 +6180,7 @@ FIRE_FN Value jobUnhandled(Value exception);
  * has to unwind (the generated code checks the flag after every call). `throwValue(x)` is resumable, `throwValue(x, false)` (a rethrow) is not. */
 #ifdef FIRE_DEBUG
 FIRE_RT_FN int fire_dbgUnhandled(Value exception);
+FIRE_RT_FN void fire_dbgThrown(Value exception);
 FIRE_RT_FN void fire_dbgRet(DbgFrame* caller);
 /* Would a catch block of this thread take the exception (VM.WouldBeCaught)? */
 FIRE_FN bool wouldBeCaught(Value exception) {
@@ -6209,7 +6211,10 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
 #endif
 #ifdef FIRE_DEBUG
     /* a debugger: an exception that nothing catches stops at the throw, before anything is unwound; `resume` ignores it (the throw gives undefined) */
-    if (FIRE_UNLIKELY(g_dbgArmed) && !wouldBeCaught(exception) && fire_dbgUnhandled(exception)) return Undef();
+    if (FIRE_UNLIKELY(g_dbgArmed)) {
+        if (!wouldBeCaught(exception)) { if (fire_dbgUnhandled(exception)) return Undef(); }
+        else if (g_dbgThrown) fire_dbgThrown(exception);   /* (a catch takes it: the debugger asked for those too) */
+    }
 #endif
     h = g_handlers;
     if (!h) {   /* nothing catches it: the program ends here (like the VM, without unwinding the stack) */

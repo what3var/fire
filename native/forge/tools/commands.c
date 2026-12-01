@@ -191,7 +191,7 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
                 if (!replaced) { fcListAdd(c, o->overlays, (void*)source); fcListAdd(c, o->overlays, (void*)file); }
             }
         } else if (fcAsciiIEq(arg, "--debug-info")) {
-            if (k != TC_BUILD) TC_FAIL("--debug-info is only available with build.");
+            if (k != TC_BUILD && k != TC_TEST) TC_FAIL("--debug-info is only available with build and test.");
             o->debugInfo = true;
         } else if (fcAsciiIEq(arg, "--check")) {
             if (k != TC_BUILD) TC_FAIL("--check is only available with build.");
@@ -711,7 +711,7 @@ static int tcTest(const TcOptions* o, const char* prelude, const char* storeRoot
     memset(&a, 0, sizeof a);
     a.files = o->files; a.projectName = o->projectName; a.engine = o->engine; a.filter = o->testFilter; a.toolchainName = o->toolchainName; a.configFile = o->configFile;
     a.mode = o->mode; a.keepAll = o->keepAll; a.defines = o->defines; a.floatWidth = o->floatWidth; a.intWidth = o->intWidth; a.types = o->types;
-    a.config = tcTestConfig; a.options = o;
+    a.config = tcTestConfig; a.options = o; a.debugInfo = o->debugInfo;
     a.report = o->report != NULL; a.overlays = o->overlays->count > 0; a.planHook = tcTestPlanHook;
     tcTestOverlays = a.overlays ? o : NULL;
     return trTestRun(&a, prelude, storeRoot);

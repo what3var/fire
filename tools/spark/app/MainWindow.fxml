@@ -111,13 +111,13 @@
         <MenuItem Header="{I18n spark:menu.project.addProject}" OnClick="NotYet"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.project.setStartup}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.project.pack}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.pack}" OnClick="Pack"/>
         <MenuItem Header="{I18n spark:menu.project.install}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.project.reload}" OnClick="ReloadProject"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.project.todo}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.project.overview}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.project.properties}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.properties}" OnClick="ProjectProperties"/>
       </Menu>
       <Menu Name="menuGit" Header="{I18n spark:menu.git}">
         <MenuItem Header="{I18n spark:menu.git.init}" OnClick="NotYet"/>
@@ -146,20 +146,21 @@
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.run.build}" OnClick="Build"/>
         <MenuItem Header="{I18n spark:menu.run.buildSolution}" Shortcut="Ctrl+Shift+B" OnClick="BuildSolution"/>
-        <MenuItem Header="{I18n spark:menu.run.buildVirtual}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.run.clean}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.run.cleanSolution}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.run.publish}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.run.publishSolution}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.run.buildVirtual}" OnClick="BuildVirtual"/>
+        <MenuItem Header="{I18n spark:menu.run.clean}" OnClick="Clean"/>
+        <MenuItem Header="{I18n spark:menu.run.cleanSolution}" OnClick="CleanSolution"/>
+        <MenuItem Header="{I18n spark:menu.run.publish}" OnClick="Publish"/>
+        <MenuItem Header="{I18n spark:menu.run.publishSolution}" OnClick="PublishSolution"/>
         <MenuItem Header="{I18n spark:menu.run.cancelBuild}" Shortcut="Ctrl+Pause" OnClick="CancelBuild"/>
-        <MenuItem Name="menuQuickBuild" Header="{I18n spark:menu.run.quickBuild}" Checkable="true" OnClick="NotYet"/>
+        <MenuItem Name="menuQuickBuild" Header="{I18n spark:menu.run.quickBuild}" Checkable="true" OnClick="QuickBuild"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.run.stepOver}" Shortcut="F10" OnClick="StepOver"/>
         <MenuItem Header="{I18n spark:menu.run.stepInto}" Shortcut="F11" OnClick="StepInto"/>
         <MenuItem Header="{I18n spark:menu.run.stepOut}" Shortcut="Shift+F11" OnClick="StepOut"/>
-        <MenuItem Header="{I18n spark:menu.run.continue}" Shortcut="F8" OnClick="Start"/>
-        <MenuItem Header="{I18n spark:menu.run.runToEnd}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.run.ignoreError}" Shortcut="Shift+F8" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.run.continue}" Shortcut="F8" OnClick="Continue"/>
+        <MenuItem Header="{I18n spark:menu.run.pause}" OnClick="PauseDebugging"/>
+        <MenuItem Header="{I18n spark:menu.run.runToEnd}" OnClick="RunToEnd"/>
+        <MenuItem Header="{I18n spark:menu.run.ignoreError}" Shortcut="Shift+F8" OnClick="IgnoreException"/>
         <MenuItem Header="{I18n spark:menu.run.stop}" Shortcut="Shift+F5" OnClick="Stop"/>
         <MenuSeparator/>
         <MenuItem Name="menuModeDebug" Header="{I18n spark:menu.run.debug}" Checkable="true" IsChecked="true" OnClick="ModeDebug"/>
@@ -171,6 +172,7 @@
           <MenuItem Name="menuEngineNative" Header="{I18n spark:menu.run.engine.native}" Checkable="true" OnClick="EngineNative"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.run.arguments}" OnClick="RunSettings"/>
+        <MenuItem Header="{I18n spark:menu.run.profile}" OnClick="Profile"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.run.breakpoint}" Shortcut="F9" OnClick="ToggleBreakpoint"/>
       </Menu>
@@ -178,6 +180,7 @@
         <MenuItem Header="{I18n spark:menu.test.explorer}" OnClick="ViewTests"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.test.runAll}" Shortcut="Ctrl+R" OnClick="RunTests"/>
+        <MenuItem Header="{I18n spark:menu.test.debug}" OnClick="DebugTest"/>
         <MenuItem Header="{I18n spark:menu.test.runFile}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.test.runFailed}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.test.stop}" OnClick="StopTests"/>
@@ -201,9 +204,9 @@
       <Menu Name="menuTools" Header="{I18n spark:menu.tools}">
         <MenuItem Header="{I18n spark:menu.tools.packages}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.tools.installPackage}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.tools.standardSources}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.tools.standardSources}" OnClick="InstallStandard"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.tools.toolchains}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.tools.toolchains}" OnClick="Toolchains"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.tools.language}">
           <MenuItem Name="menuCultureSystem" Header="{I18n spark:menu.view.theme.system}" Checkable="true" OnClick="CultureSystem"/>
@@ -224,7 +227,11 @@
         <MenuItem Name="menuViewErrors" Header="{I18n spark:menu.view.errors}" Checkable="true" IsChecked="true" OnClick="ViewErrors"/>
         <MenuItem Name="menuViewThreads" Header="{I18n spark:menu.view.threads}" Checkable="true" IsChecked="true" OnClick="ViewThreads"/>
         <MenuItem Name="menuViewScope" Header="{I18n spark:menu.view.scope}" Checkable="true" IsChecked="true" OnClick="ViewScope"/>
-        <MenuItem Header="{I18n spark:menu.view.stack}" Checkable="true" OnClick="NotYet"/>
+        <MenuItem Name="menuViewStack" Header="{I18n spark:menu.view.stack}" Checkable="true" IsChecked="true" OnClick="ViewStack"/>
+        <MenuItem Header="{I18n spark:menu.view.watch}" OnClick="ViewWatch"/>
+        <MenuItem Header="{I18n spark:menu.view.exceptions}" OnClick="ViewExceptions"/>
+        <MenuItem Header="{I18n spark:menu.view.breakpoints}" OnClick="ViewBreakpoints"/>
+        <MenuItem Header="{I18n spark:menu.view.profile}" OnClick="ViewProfile"/>
         <MenuItem Name="menuViewDevices" Header="{I18n spark:menu.view.devices}" Checkable="true" IsChecked="true" OnClick="ViewDevices"/>
         <MenuItem Name="menuViewSolution" Header="{I18n spark:menu.view.solution}" Checkable="true" IsChecked="true" OnClick="ViewSolution"/>
         <MenuItem Header="{I18n spark:menu.view.git}" Checkable="true" OnClick="NotYet"/>
@@ -288,7 +295,7 @@
       </ToolStrip>
       <ToolStrip Name="stripBuild" Text="{I18n spark:tool.build}" Side="Top" Row="0">
         <ToolStripButton Text="{I18n spark:tool.build}" Icon="{Expr SparkApp.Icons.Build()}" ToolTip="{I18n spark:tool.buildNative}" OnClick="Build"/>
-        <ToolStripButton Text="{I18n spark:menu.run.publish}" Icon="{Expr SparkApp.Icons.Publish()}" ShowText="false" ToolTip="{I18n spark:tool.publish}" OnClick="NotYet"/>
+        <ToolStripButton Text="{I18n spark:menu.run.publish}" Icon="{Expr SparkApp.Icons.Publish()}" ShowText="false" ToolTip="{I18n spark:tool.publish}" OnClick="Publish"/>
       </ToolStrip>
       <!-- the panels -->
       <ToolWindow Name="panelSolution" Title="{I18n spark:panel.solution}" Side="Left" Group="left">
@@ -340,8 +347,12 @@
           <TextArea Name="output" Width="-1" Height="-1" ReadOnly="true"/>
         </DockPanel>
       </ToolWindow>
+      <!-- the build window: the log of the last build with its strip (data, Runner.buildTools: build, cancel, clear) -->
       <ToolWindow Name="panelBuildLog" Title="{I18n spark:panel.buildLog}" Side="Bottom" Group="bottom">
-        <TextArea Name="buildLog" ReadOnly="true"/>
+        <DockPanel Name="buildPage">
+          <Label Name="buildState" DockPanel.Dock="Top" Text="" Margin="6,2,6,2" Color="#A094A8"/>
+          <TextArea Name="buildLog" Width="-1" Height="-1" ReadOnly="true"/>
+        </DockPanel>
       </ToolWindow>
       <ToolWindow Name="panelErrors" Title="{I18n spark:panel.errors}" Side="Bottom" Group="bottom">
         <!-- the strip of the filters is data (Workbench.errorTools): made in the code at the top of this page -->
@@ -367,11 +378,49 @@
           <TreeView Name="testTree" Width="-1" Height="-1" OnActivate="TestActivated"/>
         </DockPanel>
       </ToolWindow>
+      <!-- the debugger: the threads, the call stack, the scope of the current thread (a node opens: the fields come from the program), the watch
+           expressions (evaluated by the program at every stop), the exceptions; the strips of Watch and Exceptions are data (Debugger.watchTools, exceptionTools) -->
       <ToolWindow Name="panelThreads" Title="{I18n spark:panel.threads}" Side="Bottom" Group="bottom">
-        <ListBox Name="threads"/>
+        <ListBox Name="threads" OnActivate="ThreadActivated"/>
+      </ToolWindow>
+      <ToolWindow Name="panelStack" Title="{I18n spark:panel.stack}" Side="Bottom" Group="bottom">
+        <ListBox Name="callStack" OnActivate="FrameActivated"/>
       </ToolWindow>
       <ToolWindow Name="panelScope" Title="{I18n spark:panel.scope}" Side="Bottom" Group="bottom">
-        <TreeView Name="scope"/>
+        <TreeView Name="scope" Width="-1" Height="-1"/>
+      </ToolWindow>
+      <ToolWindow Name="panelWatch" Title="{I18n spark:panel.watch}" Side="Bottom" Group="bottom" Hidden="true">
+        <DockPanel Name="watchPage">
+          <DockPanel DockPanel.Dock="Top" Height="30" Margin="4,2,4,2">
+            <Button Name="watchAdd" DockPanel.Dock="Right" Text="{I18n spark:watch.add}" Width="80" Height="26" OnClick="AddWatch"/>
+            <TextBox Name="watchInput" Width="-1" Height="26" ToolTip="{I18n spark:watch.input}" OnEnter="AddWatch"/>
+          </DockPanel>
+          <TreeView Name="watchTree" Width="-1" Height="-1"/>
+        </DockPanel>
+      </ToolWindow>
+      <!-- the profile of the last run with Run > Profile (the lines of the program by their time, the protocol's `profile`); a double click: the line -->
+      <ToolWindow Name="panelProfile" Title="{I18n spark:panel.profile}" Side="Bottom" Group="bottom" Hidden="true">
+        <DockPanel>
+          <Label Name="profileState" DockPanel.Dock="Top" Text="{I18n spark:profile.none}" Margin="6,2,6,2" Color="#A094A8"/>
+          <DataGrid Name="profileGrid" OnSelect="ProfileChosen">
+            <DataGridColumn Header="{I18n spark:panel.errors.file}" Member="File" Width="160" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:panel.errors.line}" Member="Line" Width="60" Type="Integer" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:profile.hits}" Member="Hits" Width="90" Type="Integer" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:profile.micros}" Member="Micros" Width="110" Type="Integer" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:profile.share}" Member="Share" Width="80" ReadOnly="true"/>
+          </DataGrid>
+        </DockPanel>
+      </ToolWindow>
+      <!-- every breakpoint (file:line, condition, hit count, message, disabled); a double click: its line; the strip is data (Debugger.breakpointTools) -->
+      <ToolWindow Name="panelBreakpoints" Title="{I18n spark:panel.breakpoints}" Side="Bottom" Group="bottom" Hidden="true">
+        <DockPanel Name="breakpointsPage">
+          <ListBox Name="breakpointsList" OnActivate="BreakpointActivated"/>
+        </DockPanel>
+      </ToolWindow>
+      <ToolWindow Name="panelExceptions" Title="{I18n spark:panel.exceptions}" Side="Bottom" Group="bottom" Hidden="true">
+        <DockPanel Name="exceptionsPage">
+          <ListBox Name="exceptionsList"/>
+        </DockPanel>
       </ToolWindow>
       <Documents Name="documents" EmptyText="{I18n spark:documents.empty}" OnSelect="DocumentSelected" OnClosing="DocumentClosing" OnClosed="DocumentClosed"/>
       <StatusBar>

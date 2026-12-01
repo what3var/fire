@@ -91,7 +91,8 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     FcLinked* linked;
     FcDict* notSerializable;
     const uint16_t* userText;
-    int userLength;
+    int userLength, user;
+    bool driven = false;
     const FgTarget* t = o->target;
     L->c = c;
     L->store.root = storeRoot;
@@ -133,7 +134,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`, Phase D 4) */
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`, Phase D 4) */
     resolved = fcResolve(c, program, &L->natives, NULL);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
@@ -182,12 +183,14 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     linked->sourceFiles = fcListNew(c);
     linked->sourceHashes = fcListNew(c);
     for (i = 0; i < total; i++) { fcListAdd(c, linked->sourceFiles, NULL); fcListAdd(c, linked->sourceHashes, NULL); }
-    if (total >= 1) {
-        linked->sourceFiles->items[total - 1] = (void*)full;
-        linked->sourceHashes->items[total - 1] = (void*)fcSha256OfText(c, fc8FromU16(c, userText, userLength));
+    /* (the user's file is the last source - `forge test`: before the driver, "<tests>", as in the linker; the debugger finds its lines by it) */
+    user = driven && total >= 2 ? total - 2 : total - 1;
+    if (user >= 0) {
+        linked->sourceFiles->items[user] = (void*)full;
+        linked->sourceHashes->items[user] = (void*)fcSha256OfText(c, fc8FromU16(c, userText, userLength));
     }
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
-    fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, total - 1, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
+    fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, user, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
     linked->optimize = o->optimize >= 0 ? o->optimize : t->optimize;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;

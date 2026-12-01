@@ -621,9 +621,10 @@ namespace Spark.Services {
         public string Engine = undefined
         public string Filter = undefined
         /// More arguments (-m, -p, --overlay ...).
-        List<string> Arguments
+        public List<string> Arguments
         string WorkingDirectory = undefined
-        Dictionary<string, string> Variables
+        /// Variables for forge and the tests it runs (FIRE_DEBUG: the VM of the tests connects to the debugger).
+        public Dictionary<string, string> Variables
 
         public lambda<TestCase> OnStart
         public lambda<TestCase> OnResult

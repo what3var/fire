@@ -52,4 +52,20 @@ class JsonTextTests {
         Testing.Assert.AreEqual(0, one.ReplaceInArray("projects", "X", "Y"))
         Testing.Assert.IsFalse(new Spark.Services.JsonText("{ \"r\": 1 }").AppendTo("r", "2"))
     }
+
+    [Test "a member goes with its comma and its line; the comments of the others stay"]
+    undefined Remove() {
+        var t = new Spark.Services.JsonText("{\n  \"name\": \"App\", // the name\n  \"mode\": \"debug\",\n  \"engine\": \"vm\"\n}\n")
+        Testing.Assert.IsTrue(t.RemoveMember("mode"))
+        Testing.Assert.AreEqual("{\n  \"name\": \"App\", // the name\n  \"engine\": \"vm\"\n}\n", t.Text)
+        Testing.Assert.IsTrue(t.RemoveMember("engine"))
+        Testing.Assert.AreEqual("{\n  \"name\": \"App\" // the name\n}\n", t.Text)
+        Testing.Assert.IsFalse(t.RemoveMember("engine"))
+        var one = new Spark.Services.JsonText("{ \"a\": 1, \"b\": [2], \"c\": 3 }")
+        Testing.Assert.IsTrue(one.RemoveMember("b"))
+        Testing.Assert.AreEqual("{ \"a\": 1, \"c\": 3 }", one.Text)
+        Testing.Assert.IsTrue(one.RemoveMember("a"))
+        Testing.Assert.IsTrue(one.RemoveMember("c"))
+        Testing.Assert.AreEqual("{  }", one.Text)
+    }
 }

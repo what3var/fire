@@ -70,7 +70,8 @@ its tools as data and spark places them:
   (`Priority`: higher stays longer).
 
 `Spark.Toolbar`: `AddCommand(id, text, icon, toolTip, onRun)`, `AddSparkCommand(command, text, icon, toolTip)` (a command of spark - Start, Stop, the
-steps of the debugger; ids in `Spark.CommandIds`), `AddSelector(id, toolTip, choices, selected, onSelect)` (`"Debug|Release"` or a list), `AddSeparator`,
+steps of the debugger; ids in `Spark.CommandIds`: `Start`, `Restart`, `Stop`, `StepOver`, `StepInto`, `StepOut`, `Breakpoint`, `Continue`,
+`Build`, `Find`, `Save` - all public since F2), `AddSelector(id, toolTip, choices, selected, onSelect)` (`"Debug|Release"` or a list), `AddSeparator`,
 `Find(id)`, `SetEnabled`, `SetChecked`, `Commands()`, `Selectors()`, and `Version` - call `Changed()` after changing an item; spark shows it anew in its
 next cycle. A `ToolItem` has `Kind`, `Id`, `Text`, `ToolTip`, `Icon` (a name - `Save`, `Play`, `Folder`, ... - or path data), `IconColor` (Start is
 green), `ShowText`, `Enabled`, `Checkable`/`IsChecked`, `Priority`, `OnRun` or `Command`, and for a selector `Choices`, `Selected`, `OnSelect(index)`.
@@ -110,17 +111,25 @@ types and settings pages are there at once; the code is loaded when it is needed
 
 `tools/spark/app` (project `spark.fireproj`, solution `tools/spark/spark.firesln`) is spark's side: the main window in markup
 (`MainWindow.fxml`: title bar of the small mode, menus, the four main strips, the DockManager with Solution Explorer, Runtime | Devices, Properties,
-Output | Build Log | Error List | Threads | Scope, the documents, the status bar), `Workbench.fire` (documents, the guard, the placing of toolbars,
+Output | Build Log | Error List | References | Tests | Threads | Call Stack | Scope | Watch | Exceptions | Profile | Breakpoints, the documents, the status bar), `Workbench.fire` (documents, the guard, the placing of toolbars,
 modes, theme, culture, recent files, welcome page), `Commands.fire` (the handlers of the markup), `Documents.fire` (`IDocument`, `IUndoStack`),
 `TextEditor.fire` (the built-in editor of text and code: the first editor written against spark.api), `Host.fire` (`IEditorHost`),
 `Services.fire` (the clients of spark.services on one `Dispatcher`, drained by the cycle of the window), `Language.fire` (`FireLanguage`, the
 `ILanguage` of fire on `ServeClient` + `BackgroundCheck`), `Forge.fire` (`IForge` on the clients), `Explorer.fire` (the Solution Explorer from the
-plan), `Runner.fire` (run, build, test), `Dialogs.fire` (spark's own dialogs: settings, first start, names, questions, templates), `Play.fire`
+plan), `Runner.fire` (run, build, test: Build, Build virtual, Build Solution, Clean, Publish, Pack, the overlays of the unsaved texts, the build
+window - the Build Log, also floating as a window of its own), `Debugger.fire` (F2: the debugger in the frame - breakpoints of the gutter, also conditional ones, hit counts and tracepoints through the gutter's
+context menu and `BreakpointDialog`, the line of the debugger, the panels Threads, Call Stack, Scope, Watch - expressions the program evaluates
+at every stop, a changed value highlighted -, Exceptions, Profile, Breakpoints; the hover of a value while paused; the breakpoints and watches
+saved per workspace in the settings, `spark.debugState`, at most 20 workspaces; a test under the debugger, also native; the frame chosen in the Call
+Stack for Scope, Watch, the hover - its line marked with `CodeEditor.SetDebugFrameLine`; the breakpoints follow an edit at once; F10 in the full
+mode: Step Over with a debug session, the menus without one), `Setup.fire` (Project > Properties - also icon, references, publish, folders, notes, the solution and the tool definitions of
+`fire.native.json` -, Tools > Toolchains, forge install-standard /
+toolchain-setup / toolchaintest), `Dialogs.fire` (spark's own dialogs: settings, first start, names, questions, templates, pack, the settings of a breakpoint), `Play.fire`
 (`spark --play <script>`, the end-to-end cases of `tests/spark`), `Settings.fire` (`settings.json` in spark's folder through
 `Spark.Services.Settings`: `FIRE_SPARK_HOME`, else `%APPDATA%\fire\spark` or `$XDG_CONFIG_HOME/fire/spark`, `~/.config/fire/spark`; watched on
-the disk; the recent files and solutions, the dock layout), `Icons.fire`, the texts in `i18n/spark.<culture>.json` (en and de complete, fr and es
+the disk; the recent files and solutions, the dock layout, the debugger's breakpoints and watches by workspace), `Icons.fire`, the texts in `i18n/spark.<culture>.json` (en and de complete, fr and es
 the menus and tools). Tests: `tools/spark/app/testing` (`forge test tools/spark/app/spark.fireproj`; the tests set `FIRE_DISPLAY=headless` and
-`FIRE_SYSTEM_THEME=off` themselves when they are missing), and `forge conformance spark/solution` (tests/spark).
+`FIRE_SYSTEM_THEME=off` themselves when they are missing), and `forge conformance spark` (tests/spark: `solution`, `f1`, `debugger`).
 
 Started with a file, spark is in the **small mode** (E4): its own title bar (app, menu ☰ with New, Open, Build, Settings, Full Mode, Exit; Save, Undo,
 Redo | the pill with the selectors and the file name | the document's tools and the window buttons; dragging the empty bar moves the window, a double

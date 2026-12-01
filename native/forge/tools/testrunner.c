@@ -318,6 +318,7 @@ static double trNow(void) { struct timeval tv; gettimeofday(&tv, NULL); return (
 typedef struct TrArgs {
     const char* file; const char* projectName; const char* engine; const char* filter; const char* toolchainName; const char* configFile;
     int mode; bool keepAll;
+    bool debugInfo;         /* --debug-info: the native tests built for the debugger (with -m DEBUG and FIRE_DEBUG: Test Explorer > Debug of spark) */
     FcList* files;          /* the files of the command line (several: their texts, Phase D 4) */
     FcList* defines;        /* -D */
     int floatWidth, intWidth, types;   /* -f, -i (0: none), --types (-1: none) */
@@ -481,6 +482,7 @@ static TrRun* trRunNative(FcCtx* c, const char* title, const TrArgs* a, PjPlan* 
     memset(&d, 0, sizeof d); d.run = run; d.plan = plan; d.files = files; d.filter = filter;
     target = nbResolveTarget(c, config, NULL);
     toolchain = nbResolveToolchain(c, config, target, a->toolchainName, NB_PURPOSE_BUILD);
+    if (a->debugInfo) toolchain = pjDebugToolchain(c, toolchain);   /* (without optimisation, with debug information: the program runs under the debugger) */
     dir = trTempFolder(c, "fire-test-");
     exe = fcFmt(c, "%s/tests", dir);
     memset(&b, 0, sizeof b);

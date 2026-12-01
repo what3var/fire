@@ -1,0 +1,414 @@
+// Phase F2 of ROADMAP_IDE (build, debug, test): the debugger in the frame - breakpoints of the gutter (F9), F5 under the debugger, the line of the
+// debugger, F10/F11/Shift+F11, the panels Threads, Call Stack, Scope (a node opens: its fields), Watch and Exceptions, F10 before a run - and the build
+// commands: Build virtual with the unsaved text (an overlay, nothing saved), Clean, Pack. Headless, against the real forge and the VM.
+#import "testing"
+#import "filesystem"
+
+class F2 {
+    // the texts of the rows of a tree (open nodes with their children, indented by two spaces)
+    public static string Tree(List nodes, string indent = "") {
+        var t = ""
+        foreach (x in nodes) {
+            UI.TreeNode n = x
+            t = t + indent + n.Text + "\n"
+            if (n.Expanded) { t = t + F2.Tree(n.children, indent + "  ") }
+        }
+        return t
+    }
+
+    public static UI.TreeNode Node(List nodes, string start) {
+        foreach (x in nodes) {
+            UI.TreeNode n = x
+            if (n.Text.StartsWith(start)) { return n }
+        }
+        return undefined
+    }
+
+    // the program of the debugger tests: a class with a method, a loop that calls it, an object with fields
+    public static string Program() {
+        return "class Point {\n    public int x\n    public int y\n    construct(int x, int y) {\n        this.x = x\n        this.y = y\n    }\n}\nclass Calc {\n    public static int Add(int a, int b) {\n        var s = a + b\n        return s\n    }\n}\nvar p = new Point(3, 4)\nvar total = 0\nfor (var i = 0; i < 3; i = i + 1) {\n    total = Calc.Add(total, i)\n}\nprint(\"total \" + total + \" \" + p.x)\n"
+    }
+}
+
+class F2Tests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the debugger in the small mode: F9 sets a breakpoint, F5 stops there (the line of the debugger, threads, call stack, scope, watch), F10, Shift+F11, F5 to the end"]
+    undefined DebugSession() {
+        var w = SparkShots.Make("debug")
+        var path = SparkShots.Sample("calc.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.editor
+        // F9 on line 11 (var s = a + b)
+        t.code.GoTo(10, 0)
+        SparkShots.Key(w.UIRoot, 1073741890)
+        Testing.Assert.AreEqual("11", ",".Join(w.debugger.BreakpointsOf(path)))
+        Testing.Assert.IsTrue(t.code.markers.Has(10, UI.Code.MarkerKind.Breakpoint))
+        // a watch before the run: not paused
+        w.debugger.AddWatch("p.x")
+        w.debugger.AddWatch("total")
+        w.debugger.AddWatch("nope")
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.AreEqual(1, w.debugger.stops, w.output.Text)
+        Testing.Assert.AreEqual("paused", w.runner.state)
+        Testing.Assert.IsTrue(w.debugger.IsPaused)
+        Testing.Assert.AreEqual(10, t.code.DebugLine)
+        Testing.Assert.AreEqual(path, w.debugger.markFile)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "breakpoint") && Fixture.Has(w.statusText.Text, "calc.fire:11"), w.statusText.Text)
+        // the runtime panel says which program it is (the VM, its process)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(runtimeState.Text, "VM, process ") }, 5000), w.runtimeState.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.runtimeState.Text, "Paused"), w.runtimeState.Text)
+        // the panels come
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stackRows.Count >= 2 && scope.nodes.Count >= 3 && debugger.watches[0].done && debugger.watches[1].done && debugger.watches[2].done }, 20000), "panels: " + ",".Join(w.debugger.stackRows) + " / " + F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(w.debugger.stackRows[0].StartsWith("Calc.Add  calc.fire:11"), w.debugger.stackRows[0])
+        Testing.Assert.IsTrue(w.debugger.stackRows[1].StartsWith("<main>  calc.fire:18"), w.debugger.stackRows[1])
+        Testing.Assert.AreEqual(1, w.debugger.threadRows.Count)
+        Testing.Assert.IsTrue(Fixture.Has(w.debugger.threadRows[0], "Main") && Fixture.Has(w.debugger.threadRows[0], "paused"), w.debugger.threadRows[0])
+        var scopeText = F2.Tree(w.scope.nodes)
+        Testing.Assert.IsTrue(Fixture.Has(scopeText, "a = 0") && Fixture.Has(scopeText, "b = 0"), scopeText)
+        Testing.Assert.AreEqual("3", w.debugger.watches[0].Text)
+        Testing.Assert.AreEqual("0", w.debugger.watches[1].Text)
+        Testing.Assert.AreEqual("(unknown name 'nope')", w.debugger.watches[2].Text)
+        // the globals open: p is there, and p opens with its fields
+        var globals = F2.Node(w.scope.nodes, "Globals")
+        Testing.Assert.IsTrue(globals != undefined, scopeText)
+        globals.Expanded = true
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(F2.Node(scope.nodes, "Globals").children, "p = ") != undefined }, 20000), F2.Tree(w.scope.nodes))
+        F2.Node(F2.Node(w.scope.nodes, "Globals").children, "p = ").Expanded = true
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "    x = 3") }, 20000), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(Fixture.Has(F2.Tree(w.scope.nodes), "    y = 4"), F2.Tree(w.scope.nodes))
+        // F10: the next line (12)
+        SparkShots.Key(w.UIRoot, 1073741891)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 }, 20000), "F10")
+        Testing.Assert.AreEqual(11, t.code.DebugLine)
+        // Shift+F11: out, back in the loop (line 18)
+        SparkShots.Key(w.UIRoot, 1073741892, 0x1)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 3 }, 20000), "Shift+F11")
+        Testing.Assert.AreEqual(17, t.code.DebugLine)
+        // the globals stay open at the next stop (the scope remembers its open nodes)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "    x = 3") }, 20000), F2.Tree(w.scope.nodes))
+        // F9 again: the breakpoint goes; F5: to the end
+        t.code.GoTo(10, 0)
+        w.ToggleBreakpoint(w)
+        Testing.Assert.AreEqual(0, w.debugger.BreakpointsOf(path).Count)
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 30000), "the end: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "total 3 3"), w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "exit code 0"), w.output.Text)
+        Testing.Assert.AreEqual(-1, t.code.DebugLine)
+        Testing.Assert.AreEqual(0, w.debugger.stackRows.Count)
+        Testing.Assert.AreEqual(3, w.debugger.stops)
+    }
+
+    [Test "F10 before a run starts the program under the debugger at its first line; Ctrl+F5 runs it without the debugger (a breakpoint does not stop)"]
+    undefined FirstLine() {
+        var w = SparkShots.Make("debug-first")
+        var path = SparkShots.Sample("first.fire", "var a = 1\nvar b = a + 1\nprint(\"b \" + b)\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkShots.Key(w.UIRoot, 1073741891)   // F10
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.AreEqual(0, t.code.DebugLine)
+        SparkShots.Key(w.UIRoot, 1073741891)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 }, 20000), "F10 again")
+        Testing.Assert.AreEqual(1, t.code.DebugLine)
+        // a = 1 now: the context menu of the scope changes it (the globals open first)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(scope.nodes, "Globals") != undefined }, 20000), F2.Tree(w.scope.nodes))
+        F2.Node(w.scope.nodes, "Globals").Expanded = true
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(F2.Node(scope.nodes, "Globals").children, "a = 1") != undefined }, 20000), F2.Tree(w.scope.nodes))
+        var node = F2.Node(F2.Node(w.scope.nodes, "Globals").children, "a = 1")
+        var holder = new UI.MenuItem("")
+        w.scope.OnContextMenu(node, holder)
+        Testing.Assert.AreEqual(1, holder.items.Count)
+        UI.MenuItem change = holder.items[0]
+        change.Activate()
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.InputDialog, "no question")
+        SparkApp.InputDialog d = w.OpenDialog
+        Testing.Assert.AreEqual("1", d.field.Text)
+        d.field.Text = "41"
+        d.Press("ok")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(statusText.Text, "now 41") }, 20000), w.statusText.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "a = 41") }, 20000), F2.Tree(w.scope.nodes))
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5: on to the end
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 20000), "the end: " + w.runner.state)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "b 42"), w.output.Text)
+        // Ctrl+F5: no debugger
+        t.code.GoTo(1, 0)
+        w.ToggleBreakpoint(w)
+        w.output.SetText("")
+        SparkShots.Key(w.UIRoot, 1073741886, 0x40)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 60000), "Ctrl+F5: " + w.runner.state)
+        Testing.Assert.IsFalse(w.runner.debugging)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "b 2"), w.output.Text)
+        Testing.Assert.AreEqual(2, w.debugger.stops)
+    }
+
+    [Test "an unhandled exception stops the program in the debugger (the Exceptions panel has it); ignored, the throw gives undefined and the program ends; with Break on unhandled off it ends at once"]
+    undefined Exceptions() {
+        var w = SparkShots.Make("debug-exc")
+        var path = SparkShots.Sample("throws.fire", "print(\"before\")\nthrow new ArgumentException(\"bad value\")\nprint(\"after\")\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.editor
+        w.Start(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.AreEqual(1, w.debugger.exceptionRows.Count, w.runner.state + ": " + w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.debugger.exceptionRows[0], "ArgumentException") && Fixture.Has(w.debugger.exceptionRows[0], "bad value") && Fixture.Has(w.debugger.exceptionRows[0], "throws.fire:2"), w.debugger.exceptionRows[0])
+        Testing.Assert.IsFalse(w.panelExceptions.isHidden)
+        Testing.Assert.AreEqual(1, t.code.DebugLine)
+        // Shift+F8: ignore it - the program goes on after the throw
+        w.IgnoreException(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(statusText.Text, "ignored") }, 20000), w.statusText.Text)
+        w.Start(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 30000), "the end: " + w.runner.state)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "after"), w.output.Text)
+        Testing.Assert.AreEqual(0, w.runner.exitCode)
+        // Break on unhandled off (the strip of the panel): the program ends with the exception
+        w.ToolClickedId("exceptions", "exceptions.break")
+        Testing.Assert.IsFalse(w.debugger.breakOnUnhandled)
+        w.Start(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" && runner.programs >= 2 }, 60000), "again: " + w.runner.state)
+        Testing.Assert.AreEqual(0, w.debugger.stops)
+        Testing.Assert.AreEqual(1, w.runner.exitCode)
+        Testing.Assert.AreEqual(1, w.debugger.exceptionRows.Count)
+        // Break on throw (the strip): a caught exception stops at its throw, F5 takes it to its catch
+        w.ToolClickedId("exceptions", "exceptions.thrown")
+        Testing.Assert.IsTrue(w.debugger.run.Client.BreakOnThrown)
+        var caught = SparkShots.Sample("caught.fire", "try {\n    throw new ArgumentException(\"inside\")\n} catch (ArgumentException e) {\n    print(\"caught \" + e.message)\n}\n")
+        w.OpenPath(caught)
+        w.Start(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "thrown: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.debugger.exceptionRows[0], "ArgumentException' thrown: inside") && Fixture.Has(w.debugger.exceptionRows[0], "caught.fire:2"), w.debugger.exceptionRows[0])
+        w.Start(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 30000), "the end: " + w.runner.state)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "caught inside"), w.output.Text)
+        Testing.Assert.AreEqual(0, w.runner.exitCode)
+    }
+
+    [Test "Build virtual builds the text of the editor (an overlay: the file is not saved); the build window shows it; Clean removes bin/ and obj/; Pack writes the version and the package"]
+    undefined BuildCommands() {
+        var w = SparkShots.Make("build")
+        var path = SparkShots.Sample("virt.fire", "print(\"saved text\")\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.editor
+        t.code.SetText("print(\"unsaved text\")\n")
+        t.Edited()
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        w.BuildVirtual(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.build.IsRunning && runner.state != "building" }, 120000), "build")
+        var r = w.services.build.Result
+        Testing.Assert.IsTrue(r.Succeeded, r.Error + " " + w.buildLog.Text)
+        Testing.Assert.IsTrue(w.runner.lastArguments.Contains("--overlay"), ",".Join(w.runner.lastArguments))
+        Testing.Assert.IsTrue(w.runner.lastArguments.Contains("vm"))
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty, "not saved")
+        Testing.Assert.AreEqual("print(\"saved text\")\n", IO.File.ReadAllText(path))
+        Testing.Assert.IsTrue(Fixture.Has(w.buildLog.Text, "1 unsaved file"), w.buildLog.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.buildState.Text, "Built"), w.buildState.Text)
+        Testing.Assert.IsFalse(w.runner.buildTools.Find("build.cancel").Enabled)
+        // the program carries the VM and the unsaved text
+        var program = r.Output("program")
+        Testing.Assert.IsTrue(program != undefined && IO.File.Exists(program), "program: " + program)
+        Testing.Assert.AreEqual(IO.Path.Combine(IO.Path.GetDirectoryName(path), "bin", "vm-debug", "virt"), program)
+        var job = new Spark.Services.Job(program, [])
+        Testing.Assert.IsTrue(job.Start(), job.StartError)
+        Testing.Assert.IsTrue(job.Wait(60000))
+        Testing.Assert.IsTrue(Fixture.Has(job.Output, "unsaved text"), job.Output)
+        // Clean and Pack need a project: a solution with a library
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-f2-pack")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"Lib/Lib.fireproj\"] }\n")
+        var lib = IO.Path.Combine(dir, "Lib", "Lib.fireproj")
+        IO.File.WriteAllText(lib, "{\n  \"format\": 1,\n  \"name\": \"Lib\", // the library\n  \"type\": \"library\",\n  \"import\": \"lib\",\n  \"settings\": { \"version\": \"0.1.0\" }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "util.fire"), "namespace Lib {\n    class Util {\n        public static int Twice(int x) { return 2 * x }\n    }\n}\n")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "bin", "x"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "obj"))
+        w.explorer.Open(IO.Path.Combine(dir, "S.firesln"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan != undefined && explorer.Plan.Projects.Count == 1 }, 30000), "plan")
+        w.Clean(w)
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(dir, "Lib", "bin")))
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(dir, "Lib", "obj")))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "2 folder"), w.statusText.Text)
+        // Pack: the dialog asks the version
+        w.Pack(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.PackDialog, "no dialog")
+        SparkApp.PackDialog d = w.OpenDialog
+        Testing.Assert.AreEqual("0.1.0", d.version.Text)
+        d.version.Text = "x.1"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "a bad version keeps it open")
+        d.version.Text = "0.2.0"
+        var out = IO.Path.Combine(dir, "out")
+        d.folder.Text = out
+        d.Press("ok")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.build.IsRunning && runner.state != "building" }, 180000), "pack")
+        Testing.Assert.IsTrue(w.services.build.Result.Succeeded, w.buildLog.Text)
+        var package = w.services.build.Result.Output("package")
+        Testing.Assert.IsTrue(package != undefined && IO.File.Exists(package), "package: " + package + " " + w.buildLog.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(lib), "\"version\": \"0.2.0\""), IO.File.ReadAllText(lib))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(lib), "// the library"), "the comment stays")
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "Project > Properties: the settings of the project on pages, written back in place (comments stay, an empty value goes); Tools > Toolchains finds the compilers and tests one; Tools > install the standard packages"]
+    undefined ProjectAndToolchains() {
+        var w = SparkShots.Make("project-settings")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-f2-settings")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        var proj = IO.Path.Combine(dir, "App", "App.fireproj")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"App\", // the program\n  \"entry\": \"main.fire\",\n  \"settings\": {\n    \"version\": \"1.2.0\",\n    \"mode\": \"debug\" // while it is new\n  }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        w.explorer.Open(proj)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan != undefined && explorer.Plan.Projects.Count == 1 }, 30000), "plan")
+        w.ProjectProperties(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ProjectSettingsDialog, "no dialog")
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog
+        Testing.Assert.AreEqual("general,build,native,run,icon,references,publish,folders,notes,toolchains", ",".Join(d.Pages))
+        Testing.Assert.AreEqual("1.2.0", d.Setting("version").field.Text)
+        Testing.Assert.AreEqual(1, d.Setting("mode").choice.SelectedIndex)
+        d.Setting("mode").choice.SelectedIndex = 2
+        d.Setting("defines").field.Text = "A, B"
+        d.Setting("version").field.Text = ""
+        d.Setting("baud").field.Text = "fast"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "a baud that is no number keeps it open")
+        Testing.Assert.IsTrue(Fixture.Has(d.problem.Text, "Baud"), d.problem.Text)
+        d.Setting("baud").field.Text = "115200"
+        d.Press("ok")
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"mode\": \"release\", // while it is new"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"defines\": [\"A\",\"B\"]"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"baud\": 115200"), text)
+        Testing.Assert.IsFalse(Fixture.Has(text, "version"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "// the program"), text)
+        // the pages of the C# dialog: icon, references, publish, folders, notes; the tool definitions of fire.native.json
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog
+        Testing.Assert.AreEqual("A, B", e.Setting("defines").field.Text)
+        e.Setting("icon").field.Text = "app.png"
+        e.Setting("references").area.Text = "project ../Core/Core.fireproj\npackage fire-http 1.0"
+        e.Setting("publish.enabled").choice.SelectedIndex = 1
+        e.Setting("publish.targets").field.Text = "dist/App, /srv/App"
+        e.Setting("excludedDirectories").field.Text = "out"
+        e.Setting("notes").field.Text = "docs/notes"
+        e.Setting("native.toolchains").area.Text = "{ \"my-gcc\": { \"extends\": \"gcc\" "
+        e.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == e, "JSON that is no object keeps it open")
+        Testing.Assert.IsTrue(Fixture.Has(e.problem.Text, "JSON"), e.problem.Text)
+        e.Setting("native.toolchains").area.Text = "{ \"my-gcc\": { \"extends\": \"gcc\", \"optimization\": \"-Os\" } }"
+        e.Setting("references").area.Text = "project ../Core/Core.fireproj\nnonsense"
+        e.Press("ok")
+        Testing.Assert.IsTrue(Fixture.Has(e.problem.Text, "nonsense"), e.problem.Text)
+        e.Setting("references").area.Text = "project ../Core/Core.fireproj\npackage fire-http 1.0"
+        e.Press("ok")
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"icon\": \"app.png\""), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"references\": [{\"project\":\"../Core/Core.fireproj\"},{\"package\":\"fire-http\",\"version\":\"1.0\"}]"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"publish\": { \"enabled\": true, \"targets\": [\"dist/App\",\"/srv/App\"] }"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"excludedDirectories\": [\"out\"]"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"notes\": \"docs/notes\""), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "// the program") && Fixture.Has(text, "// while it is new"), text)
+        var native = IO.File.ReadAllText(IO.Path.Combine(dir, "App", "fire.native.json"))
+        Testing.Assert.IsTrue(Fixture.Has(native, "\"optimization\": \"-Os\""), native)
+        // read again: the same; a comment in fire.native.json stays
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "fire.native.json"), "{\n  // mine\n  \"toolchains\": { \"my-gcc\": { \"extends\": \"gcc\" } }\n}\n")
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog f = w.OpenDialog
+        Testing.Assert.AreEqual("project ../Core/Core.fireproj\npackage fire-http 1.0", f.Setting("references").area.Text)
+        Testing.Assert.AreEqual(1, f.Setting("publish.enabled").choice.SelectedIndex)
+        Testing.Assert.AreEqual("dist/App, /srv/App", f.Setting("publish.targets").field.Text)
+        f.Setting("native.toolchain").field.Text = "my-gcc"
+        f.Setting("publish.targets").field.Text = ""
+        f.Press("ok")
+        native = IO.File.ReadAllText(IO.Path.Combine(dir, "App", "fire.native.json"))
+        Testing.Assert.IsTrue(Fixture.Has(native, "// mine") && Fixture.Has(native, "\"toolchain\": \"my-gcc\""), native)
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"enabled\": true") && !Fixture.Has(text, "targets"), text)
+        // the toolchains: gcc of this machine is found and tested
+        w.Toolchains(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ToolchainDialog, "no toolchain dialog")
+        SparkApp.ToolchainDialog td = w.OpenDialog
+        Testing.Assert.IsTrue(Fixture.Has(td.found[0], "gcc: /"), td.found[0])
+        td.Press("cancel")
+        w.setup.TestToolchain("gcc")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !setup.IsBusy }, 120000), "toolchaintest")
+        Testing.Assert.AreEqual(0, w.setup.lastCode, ",".Join(w.setup.lines))
+        Testing.Assert.IsTrue(Fixture.Has(w.buildLog.Text, "toolchain ok"), w.buildLog.Text)
+        // the standard packages (installed already: forge says nothing more)
+        w.InstallStandard(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !setup.IsBusy }, 300000), "install-standard")
+        Testing.Assert.AreEqual(0, w.setup.lastCode, ",".Join(w.setup.lines))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "install-standard"), w.statusText.Text)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "Run with Profiler: the program runs under the debugger and counts its lines; the Profile panel shows the lines of its file by their time"]
+    undefined Profile() {
+        var w = SparkShots.Make("profile")
+        var path = SparkShots.Sample("prof.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        w.Profile(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.programs > 0 && (runner.state == "ended" || runner.state == "failed") }, 60000), "the run: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.AreEqual(0, w.runner.exitCode, w.output.Text)
+        Testing.Assert.IsTrue(w.debugger.profileRows.Count >= 5, "rows: " + w.debugger.profileRows.Count)
+        Testing.Assert.AreEqual("prof.fire", w.debugger.profileRows[0].File)
+        Testing.Assert.IsTrue(w.debugger.profileRows[0].Micros >= w.debugger.profileRows[1].Micros)
+        var loop = undefined
+        foreach (r in w.debugger.profileRows) { if (r.Line == 18) { loop = r } }
+        Testing.Assert.IsTrue(loop != undefined, "line 18")
+        Testing.Assert.AreEqual(3, loop.Hits)
+        Testing.Assert.IsFalse(w.panelProfile.isHidden)
+        Testing.Assert.IsTrue(Fixture.Has(w.profileState.Text, "lines ran"), w.profileState.Text)
+        Testing.Assert.IsFalse(w.debugger.profiling)
+    }
+
+    [Test "Debug in the Test Explorer: the selected test runs under the debugger (its VM connects through forge test), a breakpoint in it stops, F5 lets it end with its result"]
+    undefined DebugTest() { F2Tests.DebugATest(0) }
+
+    [Test "Debug in the Test Explorer with the engine Native: forge test --engine native -m DEBUG --debug-info, the native tests' agent connects, the breakpoint stops"]
+    undefined DebugTestNative() { F2Tests.DebugATest(1) }
+
+    static undefined DebugATest(defined int engine) {
+        var w = SparkShots.Make(engine == 1 ? "debug-test-native" : "debug-test")
+        w.Begin(new string[0])
+        w.runner.engine = engine
+        var path = SparkShots.Sample("dbg_tests.fire", "#import \"testing\"\nclass T {\n    [Test]\n    undefined Sum() {\n        var a = 20\n        var b = a + 22\n        Testing.Assert.AreEqual(42, b)\n    }\n}\n")
+        w.OpenPath(path)
+        SparkShots.Settle(w)
+        w.ToolClickedId("tests", "tests.runAll")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 1 && !services.tests.IsRunning }, 120000), "tests: " + w.runner.testRows.Count)
+        w.testTree.SelectNode(w.testTree.nodes[0].children[0])
+        SparkApp.TextEditor t = w.ActiveDocument.editor
+        t.code.GoTo(5, 0)
+        w.ToggleBreakpoint(w)
+        w.ToolClickedId("tests", "tests.debug")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || !services.tests.IsRunning }, 120000), "no stop: " + w.buildLog.Text)
+        Testing.Assert.AreEqual(1, w.debugger.stops, w.buildLog.Text + " / " + w.debugger.run.Client.State + " " + w.debugger.run.State + " " + ",".Join(w.debugger.run.Client.SourceFiles) + " bp " + w.debugger.run.Client.BreakpointsJson() + " h " + ",".Join(w.debugger.run.Client.SourceHashes))
+        Testing.Assert.AreEqual(5, t.code.DebugLine)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "a = 20") }, 20000), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(w.debugger.stackRows[0].StartsWith("T.Sum"), ",".Join(w.debugger.stackRows))
+        w.Continue(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.tests.IsRunning && !debugger.IsDebugging }, 60000), "the end")
+        Testing.Assert.AreEqual(1, w.runner.testRows.Count)
+        Testing.Assert.AreEqual("passed", w.runner.testRows[0].Status)
+        Testing.Assert.AreEqual(-1, t.code.DebugLine)
+    }
+}

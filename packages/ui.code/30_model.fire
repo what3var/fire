@@ -310,7 +310,9 @@ namespace UI.Code {
     // ---- markers in the gutter: breakpoints, bookmarks, ... (flags per line) ----
 
     // The kinds of the markers of a line (several at once: Breakpoint | Bookmark).
-    flag enum MarkerKind { None = 0, Breakpoint = 1, BreakpointDisabled = 2, Bookmark = 4 }
+    // The markers of a line: a breakpoint (enabled or disabled; with a condition or a hit count: Conditional, with a message instead of a stop: Log - a
+    // tracepoint), a bookmark. AnyBreakpoint: the kinds a breakpoint has.
+    flag enum MarkerKind { None = 0, Breakpoint = 1, BreakpointDisabled = 2, Bookmark = 4, BreakpointConditional = 8, BreakpointLog = 16, AnyBreakpoint = 27 }
 
     class Markers {
         List<int> lines
@@ -353,7 +355,7 @@ namespace UI.Code {
             return enabled
         }
         // The lines that have the kind, in order.
-        List<int> LinesWith(UI.Code.MarkerKind kind) {
+        public List<int> LinesWith(UI.Code.MarkerKind kind) {
             var found = new List<int>()
             for (var i = 0; i < this.lines.Count; i = i + 1) {
                 if ((this.kinds[i] & kind) != UI.Code.MarkerKind.None) { found.Add(this.lines[i]) }
@@ -362,7 +364,7 @@ namespace UI.Code {
             return found
         }
         // Takes the kinds off every line (undefined: all of them).
-        undefined Clear(UI.Code.MarkerKind kind = undefined) {
+        public undefined Clear(UI.Code.MarkerKind kind = undefined) {
             var i = 0
             while (i < this.lines.Count) {
                 var bits = UI.Code.MarkerKind.None

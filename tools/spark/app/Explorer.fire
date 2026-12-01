@@ -54,6 +54,7 @@ namespace SparkApp {
             this.Close()
             this.workspace = file
             this.problem = ""
+            this.bench.debugger.Restore(file)
             this.bench.SetSmallMode(false)
             var services = this.bench.services
             services.EnsureServe()

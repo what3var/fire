@@ -131,6 +131,7 @@ namespace SparkApp {
         string Value { get { return this.field.Text.Trim() } }
 
         public override bool Accept(string result) {
+            if (this.purpose == "setValue") { return true }
             var why = this.purpose == "renameSymbol" ? SparkApp.Renamer.CheckName(this.Value) : this.bench.explorer.CheckName(this.Value)
             this.problem.Text = why
             return why == ""
@@ -138,8 +139,112 @@ namespace SparkApp {
 
         public override undefined Closed(string result) {
             if (result != "ok") { return }
-            if (this.purpose == "renameSymbol") { this.bench.renamer.To(this.Value) }
+            if (this.purpose == "setValue") { this.bench.debugger.SetValue(this.path, this.field.Text) }
+            else if (this.purpose == "renameSymbol") { this.bench.renamer.To(this.Value) }
             else { this.bench.explorer.InputDone(this.purpose, this.path, this.Value) }
+        }
+    }
+
+    // The settings of a breakpoint (the gutter's menu, the Breakpoints panel): a condition (it stops when it is true), a hit count (at hit N, from hit
+    // N on, every N-th hit), a message to log instead of stopping (a tracepoint, {expr} in it), enabled or not. The program evaluates them.
+    class BreakpointDialog : SparkDialog {
+        public UI.TextBox condition
+        public UI.RadioButtons hitOp
+        public UI.TextBox hitCount
+        public UI.TextBox message
+        public UI.CheckBox enabled
+        public UI.Label problem
+        string path = ""
+        defined int line = 0
+
+        construct(Workbench bench, string path, defined int line, Spark.Services.DebugBreakpoint b) : base(bench, I18n.Format("spark", "breakpoint.title", "file", IO.Path.GetFileName(path), "line", line), 560, 430) {
+            this.path = path
+            this.line = line
+            this.AddLabel(I18n.Text("spark", "breakpoint.condition"))
+            this.condition = new UI.TextBox(b == undefined ? "" : b.Condition, 0, 0, -1, 28)
+            this.condition.ToolTip = I18n.Text("spark", "breakpoint.condition.tip")
+            this.AddElement(this.condition)
+            this.AddLabel(I18n.Text("spark", "breakpoint.hits"))
+            var ops = new List<string>([I18n.Text("spark", "breakpoint.hits.eq"), I18n.Text("spark", "breakpoint.hits.ge"), I18n.Text("spark", "breakpoint.hits.mod")])
+            var op = b == undefined ? 0 : (b.HitOp == "ge" ? 1 : (b.HitOp == "mod" ? 2 : 0))
+            this.hitOp = SparkDialog.Choice(ops, op)
+            this.AddElement(this.hitOp)
+            this.hitCount = new UI.TextBox(b == undefined || b.HitCount <= 0 ? "" : "" + b.HitCount, 0, 0, 120, 28)
+            this.hitCount.ToolTip = I18n.Text("spark", "breakpoint.hits.tip")
+            this.AddElement(this.hitCount)
+            this.AddLabel(I18n.Text("spark", "breakpoint.log"))
+            this.message = new UI.TextBox(b == undefined ? "" : b.Log, 0, 0, -1, 28)
+            this.message.ToolTip = I18n.Text("spark", "breakpoint.log.tip")
+            this.AddElement(this.message)
+            this.enabled = new UI.CheckBox(I18n.Text("spark", "breakpoint.enabled"), 0, 0, b == undefined || b.Enabled)
+            this.AddElement(this.enabled)
+            this.problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        // the hit count: empty (none) or a whole number from 1 on
+        public override bool Accept(string result) {
+            var n = this.hitCount.Text.Trim()
+            if (n != "" && (n.TryToInt() == undefined || n.ToInt() < 1)) {
+                this.problem.Text = I18n.Text("spark", "breakpoint.badHits")
+                return false
+            }
+            return true
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            var n = this.hitCount.Text.Trim()
+            defined int count = n == "" ? 0 : n.ToInt()
+            var op = this.hitOp.SelectedIndex == 1 ? "ge" : (this.hitOp.SelectedIndex == 2 ? "mod" : "eq")
+            this.bench.debugger.SetBreakpoint(this.path, this.line, this.condition.Text, count, op, this.message.Text, this.enabled.IsChecked)
+        }
+    }
+
+    // Pack Library: the version of the package (written into the project) and the folder the .fpk goes to.
+    class PackDialog : SparkDialog {
+        public UI.TextBox version
+        public UI.TextBox folder
+        public UI.Label problem
+        string project = ""
+        string path = ""
+
+        construct(Workbench bench, string project, string path, string version, string folder) : base(bench, I18n.Format("spark", "pack.title", "project", project), 520, 270) {
+            this.project = project
+            this.path = path
+            this.AddLabel(I18n.Text("spark", "pack.version"))
+            this.version = new UI.TextBox(version, 0, 0, -1, 28)
+            this.AddElement(this.version)
+            this.AddLabel(I18n.Text("spark", "pack.folder"))
+            this.folder = new UI.TextBox(folder, 0, 0, -1, 28)
+            this.AddElement(this.folder)
+            this.problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "pack.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        // a version is numbers with dots (1.2.0), the folder not empty
+        public override bool Accept(string result) {
+            var v = this.version.Text.Trim()
+            var ok = v != ""
+            foreach (part in v.Split(".")) {
+                if (part == "" || part.TryToInt() == undefined) { ok = false }
+            }
+            if (!ok) {
+                this.problem.Text = I18n.Text("spark", "pack.badVersion")
+                return false
+            }
+            if (this.folder.Text.Trim() == "") {
+                this.problem.Text = I18n.Text("spark", "pack.noFolder")
+                return false
+            }
+            return true
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            this.bench.runner.PackNow(this.project, this.path, this.version.Text.Trim(), this.folder.Text.Trim())
         }
     }
 

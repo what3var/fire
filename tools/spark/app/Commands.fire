@@ -101,19 +101,84 @@ namespace SparkApp {
         public override undefined RenameSymbol(any sender) { this.EditCommand("renameSymbol") }
         public override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
 
-        // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient); the debugger is F2 ----
+        // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient, DebugRun) ----
         public override undefined Start(any sender) { this.runner.Start() }
-        public override undefined StartWithoutDebugging(any sender) { this.runner.Start() }
+        public override undefined StartWithoutDebugging(any sender) { this.runner.Start(false) }
         public override undefined Restart(any sender) { this.runner.Restart() }
         public override undefined Stop(any sender) { this.runner.Stop() }
-        public override undefined StepOver(any sender) { this.NotYetNamed("menu.run.stepOver") }
-        public override undefined StepInto(any sender) { this.NotYetNamed("menu.run.stepInto") }
-        public override undefined StepOut(any sender) { this.NotYetNamed("menu.run.stepOut") }
+
+        // F10/F11: a step of the paused thread; before a run they start it under the debugger at the first line of the program
+        undefined DebugStep(string kind) {
+            if (this.debugger.HasSession) { this.debugger.Step(kind) }
+            else if (kind != "out") { this.runner.StartAtFirstLine() }
+        }
+
+        public override undefined StepOver(any sender) { this.DebugStep("line") }
+        public override undefined StepInto(any sender) { this.DebugStep("into") }
+        public override undefined StepOut(any sender) { this.DebugStep("out") }
+        public override undefined Continue(any sender) {
+            if (this.debugger.IsPaused) { this.debugger.Continue() } else { this.runner.Start() }
+        }
+        public override undefined PauseDebugging(any sender) { this.debugger.Pause() }
+        public override undefined RunToEnd(any sender) {
+            if (this.debugger.IsPaused) { this.debugger.run.Client.Continue(undefined, false) }
+        }
+        public override undefined IgnoreException(any sender) { this.debugger.IgnoreException() }
+
         public override undefined Build(any sender) { this.runner.Build() }
-        public override undefined BuildSolution(any sender) { this.runner.Build() }
+        public override undefined BuildVirtual(any sender) { this.runner.BuildVirtual() }
+        public override undefined BuildSolution(any sender) { this.runner.BuildSolution() }
+        public override undefined Clean(any sender) { this.runner.Clean(false) }
+        public override undefined CleanSolution(any sender) { this.runner.Clean(true) }
+        public override undefined Publish(any sender) { this.runner.Publish(false) }
+        public override undefined PublishSolution(any sender) { this.runner.Publish(true) }
+        public override undefined Pack(any sender) { this.runner.Pack() }
+        public override undefined QuickBuild(any sender) { this.runner.quick = this.menuQuickBuild.IsChecked }
         public override undefined CancelBuild(any sender) { this.runner.CancelBuild() }
+
+        // ---- the panels of the debugger ----
+        public override undefined ThreadActivated(any sender) { this.debugger.ThreadChosen(this.threads.SelectedIndex) }
+        public override undefined FrameActivated(any sender) { this.debugger.FrameChosen(this.callStack.SelectedIndex) }
+        public override undefined AddWatch(any sender) {
+            var text = this.watchInput.Text
+            this.watchInput.Text = ""
+            this.debugger.AddWatch(text)
+        }
+        public override undefined ViewStack(any sender) { this.Toggle(this.panelStack, this.menuViewStack) }
+        public override undefined ViewWatch(any sender) { this.ShowPanel(this.panelWatch) }
+        public override undefined ViewExceptions(any sender) { this.ShowPanel(this.panelExceptions) }
+        public override undefined ViewBreakpoints(any sender) {
+            this.debugger.RefreshBreakpoints()
+            this.ShowPanel(this.panelBreakpoints)
+        }
+        public override undefined BreakpointActivated(any sender) { this.debugger.BreakpointChosen(this.breakpointsList.SelectedIndex) }
+        public override undefined ViewProfile(any sender) { this.ShowPanel(this.panelProfile) }
+        public override undefined Profile(any sender) { this.runner.StartProfiled() }
+        public override undefined ProfileChosen(any sender) {
+            if (this.UIRoot.focusElement == this.profileGrid) { this.debugger.ProfileChosen(this.profileGrid.SelectedIndex) }
+        }
+
+        // ---- project settings, toolchains, the standard packages ----
+        public override undefined ProjectProperties(any sender) {
+            var plan = this.explorer.Plan
+            if (!this.explorer.IsOpen || plan == undefined) {
+                this.Status(I18n.Text("spark", "project.needsProject"))
+                return
+            }
+            var name = this.runner.ContextProject(plan)
+            foreach (p in plan.Projects) {
+                if (p.Name == name && p.Path != undefined) {
+                    this.ShowDialog(new ProjectSettingsDialog(this, p.Name, p.Path, plan.SolutionPath))
+                    return
+                }
+            }
+            this.Status(I18n.Text("spark", "project.needsProject"))
+        }
+        public override undefined Toolchains(any sender) { this.ShowDialog(new ToolchainDialog(this)) }
+        public override undefined InstallStandard(any sender) { this.setup.InstallStandard() }
         public override undefined RunTests(any sender) { this.runner.RunTests() }
         public override undefined StopTests(any sender) { this.runner.StopTests() }
+        public override undefined DebugTest(any sender) { this.runner.DebugSelectedTest() }
 
         // the input line of the Output panel: a line for the program's stdin
         public override undefined SendInput(any sender) {
@@ -132,12 +197,7 @@ namespace SparkApp {
             if (this.UIRoot.focusElement == this.references) { this.ReferenceChosenAt(this.references.SelectedIndex) }
         }
 
-        public override undefined ToggleBreakpoint(any sender) {
-            var d = this.active
-            if (d == undefined || !(d.editor is of TextEditor)) { return }
-            TextEditor t = d.editor
-            t.code.ToggleBreakpoint(t.code.CaretLine)
-        }
+        public override undefined ToggleBreakpoint(any sender) { this.debugger.Toggle() }
 
         undefined Mode(defined int which) {
             this.menuModeDebug.IsChecked = which == 0

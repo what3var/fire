@@ -113,7 +113,8 @@ class FrameTests {
         Testing.Assert.IsTrue(w.menu.Visible)
         Testing.Assert.IsFalse(w.panelSolution.isHidden)
         Testing.Assert.AreEqual(UI.Dock.Bottom, w.panelOutput.side)
-        Testing.Assert.AreEqual(7, w.panelOutput.Pane().windows.Count)
+        Testing.Assert.AreEqual(8, w.panelOutput.Pane().windows.Count)
+        Testing.Assert.IsTrue(w.panelWatch.isHidden && w.panelExceptions.isHidden)
         Testing.Assert.AreEqual(2, w.panelRuntime.Pane().windows.Count)
         // the welcome page is the first document
         Testing.Assert.AreEqual(1, dock.Documents().Count)

@@ -58,27 +58,28 @@ namespace SparkApp {
             this.bench = bench
             this.testRows = new List<TestRow>(Owns.Values)
             this.stats = new Spark.Services.ProcessStats()
+            this.overlayFiles = new List<string>()
+            this.lastArguments = new List<string>()
+            this.buildTools = this.MakeBuildTools()
         }
 
         destruct() {
             if (this.program != undefined) { try { this.program.Kill() } catch (Exception e) { } }
+            this.DropOverlays()
         }
 
         string ModeName { get { return this.mode == 1 ? "RELEASE" : (this.mode == 2 ? "PERFORMANCE" : "DEBUG") } }
 
-        bool IsBusy { get { return this.bench.services.run.IsBusy || this.program != undefined || this.bench.services.build.IsRunning } }
+        bool IsBusy { get { return this.bench.services.run.IsBusy || this.program != undefined || this.bench.services.build.IsRunning || this.bench.debugger.IsDebugging } }
 
-        // What Start and Build work on: the open solution or project, else the active document (saved first; one without a file is written to the
-        // temporary folder). undefined: nothing to run.
+        // What Start and Build work on: the open solution or project, else the active document (one without a file is written to the temporary
+        // folder). undefined: nothing to run. Its unsaved text goes to forge as an overlay (Overlays), it is not saved.
         string Target() {
             if (this.bench.explorer.IsOpen) { return this.bench.explorer.workspace }
             var d = this.bench.active
             if (d == undefined) { return undefined }
             d.editor.Save(d.doc)
-            if (d.doc.Path != "") {
-                if (d.doc.IsDirty) { this.bench.SaveDocument(d, false) }
-                return d.doc.Path
-            }
+            if (d.doc.Path != "") { return d.doc.Path }
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
             var path = IO.Path.Combine(dir, d.doc.Title)
@@ -86,19 +87,82 @@ namespace SparkApp {
             return path
         }
 
-        // The documents with changes are saved before a run or a build.
-        undefined SaveAll() {
+        // Before a run, a build or the tests: with the setting spark.saveBeforeBuild the documents with changes are saved; otherwise forge gets their
+        // text as it is in the editors (`--overlay <file>=<copy>`, docs/tools/forge.md "Unsaved text") and nothing is written - only a markup file is
+        // saved (forge takes no overlay of one). The arguments of the overlays.
+        public List<string> Overlays() {
+            var args = new List<string>()
+            var save = this.bench.settings.Get("spark", "saveBeforeBuild", false) == true
+            var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-overlay")
+            defined int n = 0
             foreach (d in this.bench.open) {
-                if (d.doc.IsDirty && d.doc.Path != "") { this.bench.SaveDocument(d, false) }
+                if (d.doc.Path == "") { continue }
+                d.editor.Save(d.doc)
+                if (!d.doc.IsDirty) { continue }
+                if (save || IO.Path.GetExtension(d.doc.Path).ToLower() == ".fxml") {
+                    this.bench.SaveDocument(d, false)
+                    continue
+                }
+                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                n = n + 1
+                var twin = IO.Path.Combine(dir, Spark.Services.Clock.Ticks() + "-" + n + "-" + IO.Path.GetFileName(d.doc.Path))
+                IO.File.WriteAllText(twin, d.doc.Text())
+                args.Add("--overlay")
+                args.Add(d.doc.Path + "=" + twin)
+                this.overlayFiles.Add(twin)
             }
+            this.overlaysUsed = args.Count / 2
+            return args
         }
 
-        public undefined Start() {
+        // the copies of the last overlays (deleted before the next ones), and how many there were
+        List<string> overlayFiles
+        public defined int overlaysUsed = 0
+
+        undefined DropOverlays() {
+            foreach (f in this.overlayFiles) {
+                try { if (IO.File.Exists(f)) { IO.File.Delete(f) } } catch (Exception e) { }
+            }
+            this.overlayFiles.Clear()
+        }
+
+        // F5: under the mode Debug the program runs under the debugger (Debugger; F5 while it is paused continues), else - and with `debug` false,
+        // Ctrl+F5 - it runs plainly.
+        // F10/F11 before a run: under the debugger, paused at the first line of the program (whatever the mode is).
+        public undefined StartAtFirstLine() {
+            this.atFirstLine = true
+            var mode = this.mode
+            this.mode = 0
+            this.Start(true)
+            this.mode = mode
+            this.atFirstLine = false
+        }
+
+        bool atFirstLine = false
+
+        // Run > Profile: the program runs under the debugger (whatever the mode) and counts its lines; the Profile panel shows them at its end.
+        public undefined StartProfiled() {
+            this.profiled = true
+            var mode = this.mode
+            this.mode = 0
+            this.Start(true)
+            this.mode = mode
+            this.profiled = false
+        }
+
+        bool profiled = false
+
+        public undefined Start(bool debug = true) {
+            if (debug && this.bench.debugger.IsPaused) {
+                this.bench.debugger.Continue()
+                return
+            }
             if (this.IsBusy) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
-            this.SaveAll()
+            this.DropOverlays()
+            var overlays = this.Overlays()
             var target = this.Target()
             if (target == undefined) {
                 this.bench.Status(I18n.Text("spark", "run.nothing"))
@@ -109,19 +173,54 @@ namespace SparkApp {
             this.bench.panelOutput.Activate()
             this.bench.Output(I18n.Format("spark", "run.starting", "file", IO.Path.GetFileName(target), "mode", this.ModeName, "engine", this.engine == 1 ? "native" : "VM"))
             this.programs = this.programs + 1
+            if (debug && this.mode == 0) {
+                this.debugging = true
+                this.stats.Reset()
+                this.bench.debugger.Start(target, this.engine, this.ArgumentsFor(target), overlays, this.atFirstLine, this.profiled)
+                return
+            }
+            this.debugging = false
             if (this.engine == 1) {
                 this.nativeFile = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-run"), IO.Path.GetFileNameWithoutExtension(target) + "-native-" + Spark.Services.Clock.Ticks())
                 this.nativeTarget = target
                 this.startAfterBuild = true
-                this.BuildNative(target, this.nativeFile)
+                this.BuildNative(target, this.nativeFile, overlays)
                 return
             }
             var run = this.bench.services.run
             run.BuildArguments.Clear()
             run.BuildArguments.Add("-m")
             run.BuildArguments.Add(this.ModeName)
+            foreach (o in overlays) { run.BuildArguments.Add(o) }
             this.stats.Reset()
             run.Start(target, this.ArgumentsFor(target))
+        }
+
+        // the last Start went to the debugger
+        public bool debugging = false
+
+        // The end of a run under the debugger (Debugger): like the end of a plain run - the exit code, a build that failed, Stop.
+        public undefined DebugEnded(int code, string failure, bool stopped, defined int diagnostics) {
+            this.Progress(0, 0)
+            this.exitCode = code
+            if (code == -1 && failure != "" && failure != "stopped") {
+                this.bench.Output(I18n.Format("spark", "run.failed", "reason", failure))
+                if (diagnostics > 0) { this.bench.panelErrors.Activate() }
+                this.bench.Status(I18n.Format("spark", "run.failed", "reason", failure))
+                this.StateChanged("failed")
+            } else if (stopped || (code == -1 && failure == "stopped")) {
+                this.bench.Output(I18n.Text("spark", "run.stopped"))
+                this.bench.Status(I18n.Text("spark", "run.stopped"))
+                this.StateChanged("ended")
+            } else {
+                this.bench.Output(I18n.Format("spark", "run.ended", "code", code))
+                this.bench.Status(I18n.Format("spark", "run.ended", "code", code))
+                this.StateChanged("ended")
+            }
+            if (this.restartPending) {
+                this.restartPending = false
+                this.bench.Post(func () on this => { this.Start() })
+            }
         }
 
         // ---- the program arguments (Run > Program Arguments): per target (a script, a project, a solution), in the settings ----
@@ -197,6 +296,7 @@ namespace SparkApp {
         public undefined Stop() {
             this.restartPending = false
             this.startAfterBuild = false
+            this.bench.debugger.Stop()
             this.bench.services.run.Stop()
             if (this.bench.services.build.IsRunning) { this.bench.services.build.Cancel() }
             if (this.program != undefined) { this.program.Kill() }
@@ -215,6 +315,7 @@ namespace SparkApp {
         public undefined Input(string line) {
             var sent = false
             if (this.program != undefined) { sent = this.program.WriteLine(line) }
+            else if (this.bench.debugger.IsDebugging) { sent = this.bench.debugger.WriteLine(line) }
             else { sent = this.bench.services.run.WriteLine(line) }
             if (sent) { this.bench.Output("> " + line) }
             else { this.bench.Status(I18n.Text("spark", "run.noInput")) }
@@ -222,24 +323,63 @@ namespace SparkApp {
 
         // ---- build ----
 
-        public undefined Build() {
+        // ---- the build commands (Run > Build ...: forge build|publish --report json, with the overlays of the unsaved texts) ----
+
+        // Build: the program natively (a library project: its package).
+        public undefined Build() { this.BuildCommand("build", false, "native") }
+        // Build virtual: a program that carries the VM (forge build --engine vm).
+        public undefined BuildVirtual() { this.BuildCommand("build", false, "vm") }
+        // Build Solution: every project in the order of its references (--all).
+        public undefined BuildSolution() { this.BuildCommand("build", true, "native") }
+        // Publish: forge publish of the target (of every project with a publish of the solution).
+        public undefined Publish(bool solution = false) { this.BuildCommand("publish", solution, "") }
+
+        // whether the quick native build is on (the hare: --quick, for tests)
+        public bool quick = false
+        // what the last build command was ("build", "publish", "pack", ...) and its arguments - the tests and the build window
+        public string lastCommand = ""
+        public List<string> lastArguments
+
+        undefined BuildCommand(string command, bool all, string engine) {
             if (this.IsBusy) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
-            this.SaveAll()
+            this.DropOverlays()
+            var overlays = this.Overlays()
             var target = this.Target()
             if (target == undefined) {
                 this.bench.Status(I18n.Text("spark", "run.nothing"))
                 return
             }
+            if (all && !target.ToLower().EndsWith(".firesln")) {
+                this.bench.Status(I18n.Text("spark", "build.needsSolution"))
+                return
+            }
             this.startAfterBuild = false
-            this.BuildNative(target, undefined)
+            var args = new List<string>([target])
+            if (command == "build" && engine != "") {
+                args.Add("--engine")
+                args.Add(engine)
+            }
+            args.Add("-m")
+            args.Add(this.ModeName)
+            if (all && command == "build") { args.Add("--all") }
+            // a single script: its program next to it, in bin/ (bin/vm-<mode>/ for the virtual one) - forge would write out.exe into the folder it runs in;
+            // a project or a solution builds into its own bin/<target>-<mode>/
+            var ext = IO.Path.GetExtension(target).ToLower()
+            if (command == "build" && ext != ".fireproj" && ext != ".firesln") {
+                var dir = IO.Path.Combine(IO.Path.GetDirectoryName(target), "bin")
+                if (engine == "vm") { dir = IO.Path.Combine(dir, "vm-" + this.ModeName.ToLower()) }
+                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                args.Add("-o")
+                args.Add(IO.Path.Combine(dir, IO.Path.GetFileNameWithoutExtension(target) + (Environment.Platform == "windows" ? ".exe" : "")))
+            }
+            var kind = command == "publish" ? "publish" : (all ? "solution" : engine)
+            this.StartForge(command, target, args, overlays, I18n.Text("spark", "build.kind." + kind))
         }
 
-        undefined BuildNative(string target, string output) {
-            this.bench.ClearDiagnostics("build")
-            this.ClearLog()
+        undefined BuildNative(string target, string output, List<string> overlays) {
             var args = new List<string>([target, "--engine", "native", "-m", this.ModeName])
             if (output != undefined) {
                 var dir = IO.Path.GetDirectoryName(output)
@@ -247,14 +387,186 @@ namespace SparkApp {
                 args.Add("-o")
                 args.Add(output)
             }
-            this.Log(I18n.Format("spark", "build.starting", "file", IO.Path.GetFileName(target)))
-            this.bench.Status(I18n.Format("spark", "build.starting", "file", IO.Path.GetFileName(target)))
+            this.StartForge("build", target, args, overlays, I18n.Text("spark", "build.kind.native"))
+        }
+
+        // forge <command> <args> --report json with the overlays: the Build Log shows it (the build window), the status bar its progress.
+        undefined StartForge(string command, string target, List<string> args, List<string> overlays, string kind) {
+            this.bench.ClearDiagnostics("build")
+            this.ClearLog()
+            if (this.quick && (command == "build" || command == "publish")) { args.Add("--quick") }
+            foreach (o in overlays) { args.Add(o) }
+            this.lastCommand = command
+            this.lastArguments.Clear()
+            foreach (a in args) { this.lastArguments.Add(a) }
+            var what = I18n.Format("spark", "build.starting", "file", IO.Path.GetFileName(target)) + " (" + kind + ")"
+            this.Log(what)
+            if (this.overlaysUsed > 0) { this.Log(I18n.Format("spark", "build.overlays", "n", this.overlaysUsed)) }
+            this.bench.Status(what)
+            this.bench.buildState.Text = what
             this.StateChanged("building")
-            if (!this.bench.services.build.Start("build", args)) { this.Log(I18n.Text("spark", "build.noForge")) }
+            this.buildTools.SetEnabled("build.cancel", true)
+            this.buildTools.Changed()
+            if (!this.bench.services.build.Start(command, args)) { this.Log(I18n.Text("spark", "build.noForge")) }
         }
 
         public undefined CancelBuild() {
-            if (this.bench.services.build.IsRunning) { this.bench.services.build.Cancel() }
+            if (this.bench.services.build.IsRunning) {
+                this.bench.services.build.Cancel()
+                this.Log(I18n.Text("spark", "build.cancelling"))
+            }
+            if (this.bench.debugger.run.State == "building") { this.bench.debugger.Stop() }
+        }
+
+        // Clean: the build folders (bin/, obj/) of the project of the open solution or project - of every project with `solution` -, never a source.
+        public undefined Clean(bool solution) {
+            if (this.IsBusy) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            var plan = this.bench.explorer.Plan
+            if (!this.bench.explorer.IsOpen || plan == undefined) {
+                this.bench.Status(I18n.Text("spark", "build.cleanNeedsProject"))
+                return
+            }
+            this.ClearLog()
+            this.Log(I18n.Text("spark", "build.cleanStarted"))
+            var only = this.ContextProject(plan)
+            defined int removed = 0
+            defined int kept = 0
+            foreach (p in plan.Projects) {
+                if (!solution && p.Name != only) { continue }
+                foreach (name in ["bin", "obj"]) {
+                    var folder = IO.Path.Combine(p.Directory, name)
+                    if (!IO.Directory.Exists(folder)) { continue }
+                    try {
+                        IO.Directory.Delete(folder, true)
+                        removed = removed + 1
+                        this.Log(I18n.Format("spark", "build.cleanRemoved", "folder", folder))
+                    } catch (Exception e) {
+                        kept = kept + 1
+                        this.Log(I18n.Format("spark", "build.cleanKept", "folder", folder, "reason", e.message))
+                    }
+                }
+            }
+            var text = I18n.Format("spark", "build.cleaned", "removed", removed, "kept", kept)
+            this.Log(text)
+            this.bench.Status(text)
+            this.bench.buildState.Text = text
+        }
+
+        // The project the commands of one project act on: the one of the active document, else the startup project.
+        public string ContextProject(Spark.Services.SolutionPlan plan) {
+            var d = this.bench.active
+            if (d != undefined && d.doc.Path != "") {
+                var full = IO.Path.GetFullPath(d.doc.Path)
+                foreach (p in plan.Projects) {
+                    if (full.StartsWith(IO.Path.GetFullPath(p.Directory) + "/") || full.StartsWith(IO.Path.GetFullPath(p.Directory) + "\\")) { return p.Name }
+                }
+            }
+            if (plan.Startup != undefined) { return plan.Startup }
+            if (plan.Projects.Count > 0) { return plan.Projects[0].Name }
+            return undefined
+        }
+
+        // Pack: a library project of the solution as a package (forge build <project> -o <folder>): the dialog asks the version and the folder; the
+        // version is written into the project (its "settings.version", comments stay).
+        public undefined Pack() {
+            var plan = this.bench.explorer.Plan
+            if (!this.bench.explorer.IsOpen || plan == undefined) {
+                this.bench.Status(I18n.Text("spark", "pack.needsProject"))
+                return
+            }
+            Spark.Services.PlanProject lib = undefined
+            var name = this.ContextProject(plan)
+            foreach (p in plan.Projects) {
+                if (p.Type == "library" && (lib == undefined || p.Name == name)) { lib = p }
+            }
+            if (lib == undefined) {
+                this.bench.Status(I18n.Text("spark", "pack.noLibrary"))
+                return
+            }
+            this.bench.ShowDialog(new PackDialog(this.bench, lib.Name, lib.Path, SparkApp.Runner.VersionOf(lib.Path), IO.Path.Combine(lib.Directory, "bin")))
+        }
+
+        // The version in a project file ("settings": {"version"}), "1.0.0" when it has none.
+        public static string VersionOf(string project) {
+            try {
+                // (a project file may have comments: JsonText reads them)
+                var settings = new Spark.Services.JsonText(IO.File.ReadAllText(project)).Member("settings")
+                if (settings != undefined) {
+                    var v = new Spark.Services.JsonText(settings).Member("version")
+                    if (v != undefined) {
+                        any s = Json.Parse(v)
+                        if (s is of string && s != "") { return s }
+                    }
+                }
+            } catch (Exception e) { }
+            return "1.0.0"
+        }
+
+        // The dialog said yes: the version goes into the project (its comments stay), forge packs it into the folder.
+        public undefined PackNow(string project, string path, string version, string folder) {
+            if (this.IsBusy) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            try {
+                var t = new Spark.Services.JsonText(IO.File.ReadAllText(path))
+                var settings = t.Member("settings")
+                if (settings == undefined) { t.SetMember("settings", "{ \"version\": " + Spark.Services.JsonWriter.Quote(version) + " }") }
+                else {
+                    var inner = new Spark.Services.JsonText(settings)
+                    inner.SetMember("version", Spark.Services.JsonWriter.Quote(version))
+                    t.SetMember("settings", inner.Text)
+                }
+                IO.File.WriteAllText(path, t.Text)
+            } catch (Exception e) {
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+                return
+            }
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            this.DropOverlays()
+            var overlays = this.Overlays()
+            var target = this.bench.explorer.workspace
+            var args = new List<string>([target])
+            if (target.ToLower().EndsWith(".firesln")) {
+                args.Add("-p")
+                args.Add(project)
+            }
+            args.Add("-o")
+            args.Add(folder)
+            this.startAfterBuild = false
+            this.StartForge("build", path, args, overlays, I18n.Format("spark", "build.kind.pack", "version", version))
+            this.lastCommand = "pack"
+        }
+
+        // ---- the strip of the build window (data): build, cancel, clear ----
+
+        public Spark.Toolbar buildTools
+
+        Spark.Toolbar MakeBuildTools() {
+            var bar = new Spark.Toolbar()
+            bar.AddSparkCommand(Spark.CommandIds.Build(), I18n.Text("spark", "tool.build"), "Build", I18n.Text("spark", "tool.buildNative"))
+            var cancel = bar.AddCommand("build.cancel", I18n.Text("spark", "menu.run.cancelBuild"), "Stop", I18n.Text("spark", "build.cancel.tip"), func () on this => { this.CancelBuild() })
+            cancel.IconColor = 0xC84B31
+            cancel.Enabled = false
+            bar.AddCommand("build.clear", I18n.Text("spark", "build.clear"), "Delete", I18n.Text("spark", "build.clear"), func () on this => { this.ClearLog() })
+            bar.AddCommand("build.window", I18n.Text("spark", "build.window"), "Up", I18n.Text("spark", "build.window.tip"), func () on this => { this.ToggleBuildWindow() })
+            return bar
+        }
+
+        // The Build Log as a window of its own: it floats (a frame over the main window, or a window of the desktop with spark.separateWindows -
+        // the layout keeps where it is), again it goes back to its edge.
+        public undefined ToggleBuildWindow() {
+            var p = this.bench.panelBuildLog
+            if (p.isFloating) {
+                p.DockTo(p.lastSide)
+            } else {
+                p.Show()
+                p.Float()
+            }
+            this.bench.SaveLayoutIfChanged()
         }
 
         undefined ClearLog() {
@@ -320,13 +632,19 @@ namespace SparkApp {
 
         public undefined BuildEnded(Spark.Services.BuildResult r) {
             this.Progress(0, 0)
+            this.buildTools.SetEnabled("build.cancel", false)
+            this.buildTools.Changed()
             var summary = r.Summary == undefined ? "" : r.Summary
             if (r.Succeeded) {
+                if (this.lastCommand == "pack" && r.Output("package") != undefined) { summary = r.Output("package") }
+                this.bench.buildState.Text = I18n.Format("spark", "build.done", "summary", summary)
                 this.bench.Status(I18n.Format("spark", "build.done", "summary", summary))
             } else if (r.WasCancelled) {
+                this.bench.buildState.Text = I18n.Text("spark", "build.cancelled")
                 this.bench.Status(I18n.Text("spark", "build.cancelled"))
             } else {
                 var why = r.Error == undefined ? summary : r.Error
+                this.bench.buildState.Text = I18n.Format("spark", "build.failed", "reason", why)
                 this.bench.Status(I18n.Format("spark", "build.failed", "reason", why))
                 this.Log(why)
                 if (r.Diagnostics.Count > 0) { this.bench.panelErrors.Activate() }
@@ -370,6 +688,7 @@ namespace SparkApp {
         int ProgramProcess {
             get {
                 if (this.program != undefined) { return this.program.ProcessId }
+                if (this.bench.debugger.IsDebugging) { return this.bench.debugger.ProcessId }
                 return this.bench.services.run.ProcessId
             }
         }
@@ -381,6 +700,13 @@ namespace SparkApp {
             this.sampledAt = now
             var pid = this.ProgramProcess
             if (pid == undefined) { return }
+            // which program runs: the engine (a native program of Start, or under the debugger) and its process
+            if (this.state == "running" || this.state == "paused") {
+                var native = this.program != undefined || (this.bench.debugger.IsDebugging && this.bench.debugger.run.Engine == "native")
+                var key = this.state == "paused" ? "panel.runtime.paused" : (this.debugging ? "panel.runtime.debugging" : "panel.runtime.running")
+                var text = I18n.Text("spark", key) + "  " + I18n.Format("spark", "panel.runtime.program", "engine", native ? "native" : "VM", "pid", pid)
+                if (this.bench.runtimeState.Text != text) { this.bench.runtimeState.Text = text }
+            }
             if (!this.stats.Sample(pid)) {
                 this.bench.runtimeCpu.Text = I18n.Text("spark", "panel.runtime.noStats")
                 return
@@ -445,14 +771,15 @@ namespace SparkApp {
             this.state = s
             var label = this.bench.runtimeState
             if (s == "building") { label.Text = I18n.Text("spark", "panel.runtime.building") }
-            else if (s == "running") { label.Text = I18n.Text("spark", "panel.runtime.running") }
+            else if (s == "running") { label.Text = I18n.Text("spark", this.debugging ? "panel.runtime.debugging" : "panel.runtime.running") }
+            else if (s == "paused") { label.Text = I18n.Text("spark", "panel.runtime.paused") }
             else if (s == "ended") { label.Text = I18n.Format("spark", "panel.runtime.ended", "code", this.exitCode) }
             else if (s == "failed") { label.Text = I18n.Text("spark", "panel.runtime.failed") }
             else { label.Text = I18n.Text("spark", "panel.runtime.idle") }
             this.bench.RunStateChanged()
         }
 
-        public bool IsRunning { get { return this.state == "running" || this.state == "building" } }
+        public bool IsRunning { get { return this.state == "running" || this.state == "building" || this.state == "paused" } }
 
         // ---- tests ----
 
@@ -464,6 +791,7 @@ namespace SparkApp {
             all.ShowText = true
             all.IconColor = 0x3FB950
             bar.AddCommand("tests.runSelected", I18n.Text("spark", "tests.runSelected"), "StepInto", I18n.Text("spark", "tests.runSelected"), func () on this => { this.RunSelectedTest() })
+            bar.AddCommand("tests.debug", I18n.Text("spark", "tests.debug"), "Breakpoint", I18n.Text("spark", "tests.debug.tip"), func () on this => { this.DebugSelectedTest() }).IconColor = 0xE51400
             bar.AddCommand("tests.stop", I18n.Text("spark", "tool.stop"), "Stop", I18n.Text("spark", "tests.stop"), func () on this => { this.StopTests() }).IconColor = 0xC84B31
             bar.AddCommand("tests.goTo", I18n.Text("spark", "tests.goTo"), "Forward", I18n.Text("spark", "tests.goTo"), func () on this => { this.GoToSelectedTest() })
             bar.AddSeparator()
@@ -572,18 +900,32 @@ namespace SparkApp {
         }
 
         // The tests of the target (filter: a class or "Class.Method" - forge test --filter; undefined: all).
-        public undefined RunTests(string filter = undefined) {
+        // The selected class or test under the debugger (the strip, Test > Debug): its VM connects to spark (FIRE_DEBUG through forge test), the
+        // breakpoints stop in the tests; native tests are no debug builds - the tests run in the VM then.
+        public undefined DebugSelectedTest() {
+            var filter = this.SelectedFilter
+            if (filter == undefined) {
+                this.bench.Status(I18n.Text("spark", "tests.nothingSelected"))
+                return
+            }
+            this.RunTests(filter, true)
+        }
+
+        public undefined RunTests(string filter = undefined, bool debug = false) {
             var tests = this.bench.services.tests
-            if (tests.IsRunning) {
+            if (tests.IsRunning || this.bench.debugger.IsDebugging) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
-            this.SaveAll()
+            this.DropOverlays()
+            var overlays = this.Overlays()
             var target = this.Target()
             if (target == undefined) {
                 this.bench.Status(I18n.Text("spark", "run.nothing"))
                 return
             }
+            tests.Arguments.Clear()
+            foreach (o in overlays) { tests.Arguments.Add(o) }
             if (filter == undefined) { this.testRows.Clear() }
             else {
                 // the rows of what runs again go; the others stay
@@ -599,6 +941,16 @@ namespace SparkApp {
             this.bench.panelTests.Activate()
             tests.Engine = this.engine == 1 ? "native" : undefined
             tests.Filter = filter
+            if (tests.Variables.ContainsKey("FIRE_DEBUG")) { tests.Variables.Remove("FIRE_DEBUG") }
+            this.debuggingTests = debug
+            if (debug) {
+                // (a debug build: the program file names its sources and their hashes - the breakpoints find their lines)
+                tests.Arguments.Add("-m")
+                tests.Arguments.Add("DEBUG")
+                // (native: a debug build of the tests - its agent connects like the VM's; forge test --debug-info)
+                if (this.engine == 1) { tests.Arguments.Add("--debug-info") }
+                tests.Variables["FIRE_DEBUG"] = this.bench.debugger.AttachTests()
+            }
             this.testsStarted = 0
             this.testsDone = 0
             this.bench.Status(I18n.Format("spark", "test.running", "file", IO.Path.GetFileName(target)))
@@ -627,7 +979,14 @@ namespace SparkApp {
             this.FillTestTree()
         }
 
+        // the last test run went under the debugger
+        public bool debuggingTests = false
+
         public undefined TestsEnded(Spark.Services.TestRun r) {
+            if (this.debuggingTests) {
+                this.debuggingTests = false
+                this.bench.debugger.run.EndAttached()
+            }
             foreach (p in r.Problems) { this.testRows.Add(new TestRow("problem", p, "")) }
             foreach (e in r.Errors) { this.testRows.Add(new TestRow("error", e, "")) }
             this.Progress(0, 0)
