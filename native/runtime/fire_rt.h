@@ -5123,7 +5123,23 @@ FIRE_FN void strToUtf8(Value v, char* out, uint32_t cap) {
 extern FIRE_RT_DATA int g_argc;
 extern FIRE_RT_DATA char** g_argv;
 /* The entry point of a process hands over its arguments (before fire_init). */
-FIRE_FN void fire_setArgs(int argc, char** argv) { g_argc = argc; g_argv = argv; }
+FIRE_FN void fire_setArgs(int argc, char** argv) {
+    g_argc = argc; g_argv = argv;
+#if defined(FIRE_PLATFORM_POSIX_H) || defined(FIRE_PLATFORM_WIN32_H)
+    /* FIRE_STDOUT_LINES=1 (as the VM, native/vm/fire.c): stdout is written line by line also into a pipe - spark's Output panel shows a running program's
+     * lines as they come, not at its end. The C runtime of Windows has no line buffering (_IOLBF is full buffering there): stdout is not buffered at all. */
+    {
+        char lines[4];
+        if (fire_plat_getenv("FIRE_STDOUT_LINES", lines, sizeof lines) > 0 && lines[0] == '1') {
+#if defined(_WIN32)
+            setvbuf(stdout, NULL, _IONBF, 0);
+#else
+            setvbuf(stdout, NULL, _IOLBF, 0);
+#endif
+        }
+    }
+#endif
+}
 
 typedef struct FireEnvPair { char* name; char* value; } FireEnvPair;
 typedef struct FireEnvList { FireEnvPair* items; uint32_t count, cap; char** args; uint32_t argCount, argCap; } FireEnvList;
