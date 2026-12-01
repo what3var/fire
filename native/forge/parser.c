@@ -252,9 +252,12 @@ static FcParser* fcParserNew(FcCtx* c, FcTokens tokens) {
 
 /* ---- namespaces of the program ---- */
 static void FindNamespaces(FcCtx* c, FcTokens* tokens, FbMap* into) {
-    int* openDepth = (int*)fcAlloc(c, sizeof(int) * (size_t)(tokens->count + 1));
-    const char** openName = (const char**)fcAlloc(c, sizeof(char*) * (size_t)(tokens->count + 1));
-    int open = 0, depth = 0, i;
+    int* openDepth;
+    const char** openName;
+    int open = 0, depth = 0, i, namespaces = 0;
+    for (i = 0; i < tokens->count; i++) if (tokens->items[i].type == TT_Namespace) namespaces++;   /* (at most one open namespace per keyword) */
+    openDepth = (int*)fcAlloc(c, sizeof(int) * (size_t)(namespaces + 1));
+    openName = (const char**)fcAlloc(c, sizeof(char*) * (size_t)(namespaces + 1));
     for (i = 0; i < tokens->count; i++) {
         FcToken* t = &tokens->items[i];
         FcList* parts;
@@ -844,7 +847,7 @@ static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
     FC_TRY(c) {
         FcList* decls;
         int k;
-        m->tokenLists[i] = fcTokenize(c, m->sources[i]->source, m->sources[i]->length);
+        m->tokenLists[i] = fcTokenizeHeap(c, m->sources[i]->source, m->sources[i]->length);   /* (freed when the source is parsed) */
         decls = FindUnitDecls(c, m->tokenLists[i], i);
         for (k = 0; k < decls->count; k++) {
             FcUnitDeclAt* at = (FcUnitDeclAt*)fcAlloc(c, sizeof *at);
@@ -900,7 +903,8 @@ FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     c->sourceImportNamespaces = NULL;
     for (i = 0; i < count; i++) fcMultiLex(c, &m, i);
     DefineUnits(c, m.unitDecls);
-    for (i = 0; i < count; i++) fcMultiParse(c, &m, i);
+    /* (the tokens of a source are dropped once it is parsed: the AST keeps their texts, not them) */
+    for (i = 0; i < count; i++) { fcMultiParse(c, &m, i); free(m.tokenLists[i].items); m.tokenLists[i].items = NULL; m.tokenLists[i].count = m.tokenLists[i].cap = 0; }
     converters = UnitConverterClasses(c, m.unitDecls);
     for (i = 0; i < converters->count; i++) fcListAdd(c, m.combined, converters->items[i]);
     for (i = 0; i < m.combined->count; i++) {
