@@ -15,7 +15,7 @@ namespace Tls {
 
     class Errors {
         // Throws the exception that fits the last error of a native function.
-        static undefined Throw() {
+        public static undefined Throw() {
             var code = __TlsLastError()!Net.NetCodes
             var message = __TlsLastErrorMessage()
             if (code == Net.NetCodes.Certificate) { throw new CertificateException(message) }
@@ -27,7 +27,7 @@ namespace Tls {
             throw new Net.NetException(message, code)
         }
 
-        static defined int Handle(defined int handle) {
+        public static defined int Handle(defined int handle) {
             if (handle < 0) { Throw() }
             return handle
         }
@@ -36,13 +36,13 @@ namespace Tls {
     // How a client checks the server (and, with certPem and keyPem, shows a certificate of its own).
     class Options {
         // false: accept any certificate (for tests: nothing is protected then).
-        bool verify
+        public bool verify
         // A file with the certificates of the authorities to trust (PEM) and/or the same as text; without both: the system's certificates.
-        string caFile
-        string caPem
+        public string caFile
+        public string caPem
         // A client certificate and its private key (PEM text).
-        string certPem
-        string keyPem
+        public string certPem
+        public string keyPem
 
         construct() {
             this.verify = true
@@ -55,19 +55,19 @@ namespace Tls {
 
     // true if this build has TLS (OpenSSL or mbedTLS), false on a platform without.
     class Support {
-        static bool Available() { return __TlsSupported() == 1 }
+        public static bool Available() { return __TlsSupported() == 1 }
     }
 
     // An encrypted connection over a Net.TcpClient. Read returns 0 when the other side has ended the connection.
     class Stream : IO.Stream, Net.IConnection {
-        defined int handle
+        public defined int handle
         bool closed
         Net.TcpClient tcp
         defined int readLimit
         defined int writeLimit
 
         // A TLS connection to host:port in one call (the TCP connection is made and the handshake done).
-        static Tls.Stream Connect(string host, defined int port, Tls.Options options = undefined, any timeout = 10000) {
+        public static Tls.Stream Connect(string host, defined int port, Tls.Options options = undefined, any timeout = 10000) {
             var tcp = new Net.TcpClient(host, port, timeout)
             tcp.NoDelay = true
             return new Tls.Stream(tcp, host, options, timeout)
@@ -93,7 +93,7 @@ namespace Tls {
         }
 
         // Does the handshake: asks the natives again and again (sleeping a moment in between) until it is complete, fails or the time runs out (undefined: no limit).
-        undefined Handshake(any timeout) {
+        public undefined Handshake(any timeout) {
             var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
             var tries = 0
             while (true) {
@@ -108,20 +108,20 @@ namespace Tls {
 
         destruct() { try { this.Close() } catch (Net.NetException e) { } }
 
-        override bool CanRead { get { return !this.closed } }
-        override bool CanWrite { get { return !this.closed } }
+        public override bool CanRead { get { return !this.closed } }
+        public override bool CanWrite { get { return !this.closed } }
         bool IsClosed { get { return this.closed } }
 
         undefined Check() {
             if (this.closed) { throw new Net.ClosedException("The connection is closed.", Net.NetCodes.InvalidHandle) }
         }
 
-        any ReadTimeout {
+        public any ReadTimeout {
             get { return this.readLimit }
             set { this.readLimit = Net.Clock.Millis(value) }
         }
 
-        any WriteTimeout {
+        public any WriteTimeout {
             get { return this.writeLimit }
             set { this.writeLimit = Net.Clock.Millis(value) }
         }
@@ -129,13 +129,13 @@ namespace Tls {
         // The TCP connection underneath (do not read or write it: that would break the encryption).
         Net.TcpClient Connection { get { return this.tcp } }
 
-        string RemoteHost { get { return this.tcp.RemoteHost } }
-        int RemotePort { get { return this.tcp.RemotePort } }
-        string LocalHost { get { return this.tcp.LocalHost } }
-        int LocalPort { get { return this.tcp.LocalPort } }
+        public string RemoteHost { get { return this.tcp.RemoteHost } }
+        public int RemotePort { get { return this.tcp.RemotePort } }
+        public string LocalHost { get { return this.tcp.LocalHost } }
+        public int LocalPort { get { return this.tcp.LocalPort } }
 
         // "TLSv1.3 TLS_AES_256_GCM_SHA384": the protocol and the cipher that were agreed on.
-        string Info {
+        public string Info {
             get {
                 this.Check()
                 var text = __TlsInfo(this.handle)
@@ -153,14 +153,14 @@ namespace Tls {
 
         // 1 when something can be read (decrypted already, or on the socket - a record may still be incomplete: Read then waits for the rest), 4 when the
         // channel of the node `channel` has something or is closed, 0 when the time ran out (Net.IConnection).
-        defined int WaitReadableOr(any timeout, defined int channel) {
+        public defined int WaitReadableOr(any timeout, defined int channel) {
             this.Check()
             if (__TlsPending(this.handle) > 0) { return 1 }
             return this.tcp.WaitReadableOr(timeout, channel)
         }
 
         // Up to `count` bytes (at least one unless the other side has ended the connection: then 0). Waits up to ReadTimeout, then Net.TimeoutException.
-        override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int offset, defined int count) {
             this.Check()
             var deadline = Net.Clock.Deadline(this.readLimit)
             var tries = 0
@@ -175,7 +175,7 @@ namespace Tls {
         }
 
         // All `count` bytes.
-        override defined int Write(byte buffer[], defined int offset, defined int count) {
+        public override defined int Write(byte buffer[], defined int offset, defined int count) {
             this.Check()
             var done = 0
             while (done < count) {
@@ -196,15 +196,15 @@ namespace Tls {
         }
 
         // The text as UTF-8.
-        undefined WriteString(string text) {
+        public undefined WriteString(string text) {
             var bytes = IO.Utf8.GetBytes(text)
             this.Write(bytes, 0, bytes.length)
         }
 
-        override undefined Flush() { }
+        public override undefined Flush() { }
 
         // Ends the TLS session (close_notify) and closes the TCP connection.
-        override undefined Close() {
+        public override undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __TlsClose(this.handle) }
@@ -226,23 +226,23 @@ namespace Tls {
         destruct() { this.Close() }
 
         // The handshake as the server over a connection that a Net.TcpListener accepted; returns the encrypted stream (it owns the connection). Close the streams before the server.
-        Tls.Stream Accept(Net.TcpClient tcp, any timeout = 10000) {
+        public Tls.Stream Accept(Net.TcpClient tcp, any timeout = 10000) {
             if (this.closed) { throw new Net.ClosedException("The TLS server is closed.", Net.NetCodes.InvalidHandle) }
             return Tls.Server.AcceptOn(this.context, tcp, timeout)
         }
 
         // The handle of the server's context: a task that serves a connection makes its handshake with it (AcceptOn) - the Server stays where it is.
-        defined int Context { get { return this.context } }
+        public defined int Context { get { return this.context } }
 
         // The handshake as the server with the context of a Tls.Server (its Context) - in the task of the connection, not in the one that accepts.
-        static Tls.Stream AcceptOn(defined int context, Net.TcpClient tcp, any timeout = 10000) {
+        public static Tls.Stream AcceptOn(defined int context, Net.TcpClient tcp, any timeout = 10000) {
             var stream = new Tls.Stream(tcp)
             stream.handle = Tls.Errors.Handle(__TlsAccept(context, tcp.NativeHandle))
             stream.Handshake(timeout)
             return stream
         }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.context >= 0) { __TlsFreeContext(this.context) }
@@ -271,7 +271,7 @@ namespace Tls {
         undefined Check() { if (this.closed) { throw new Net.ClosedException("The TLS engine is closed.", Net.NetCodes.InvalidHandle) } }
 
         // The next step of the handshake: true when it is complete (else: Drain, send, wait for the answer, Feed, Step again).
-        bool Step() {
+        public bool Step() {
             this.Check()
             var state = __TlsHandshake(this.handle)
             if (state < 0) { Tls.Errors.Throw() }
@@ -279,13 +279,13 @@ namespace Tls {
         }
 
         // The bytes that came from the other side.
-        undefined Feed(byte buffer[], defined int offset, defined int count) {
+        public undefined Feed(byte buffer[], defined int offset, defined int count) {
             this.Check()
             if (!__TlsFeed(this.handle, buffer, offset, count)) { Tls.Errors.Throw() }
         }
 
         // The bytes to send to the other side (empty: none).
-        byte[] Drain() {
+        public byte[] Drain() {
             this.Check()
             byte out[] = __TlsDrain(this.handle)
             if (out == undefined) { Tls.Errors.Throw() }
@@ -293,7 +293,7 @@ namespace Tls {
         }
 
         // Decrypted bytes: their number, -1 when more must be fed first, 0 when the other side ended the session.
-        defined int Read(byte buffer[], defined int offset, defined int count) {
+        public defined int Read(byte buffer[], defined int offset, defined int count) {
             this.Check()
             var n = __TlsMemRead(this.handle, buffer, offset, count)
             if (n == -2) { return -1 }
@@ -302,7 +302,7 @@ namespace Tls {
         }
 
         // Encrypts all `count` bytes (Drain gives the records).
-        undefined Write(byte buffer[], defined int offset, defined int count) {
+        public undefined Write(byte buffer[], defined int offset, defined int count) {
             this.Check()
             var done = 0
             while (done < count) {
@@ -313,7 +313,7 @@ namespace Tls {
         }
 
         // "TLSv1.2 ECDHE-RSA-AES256-GCM-SHA384": the protocol and the cipher.
-        string Info {
+        public string Info {
             get {
                 this.Check()
                 var text = __TlsInfo(this.handle)
@@ -322,7 +322,7 @@ namespace Tls {
             }
         }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __TlsClose(this.handle) }

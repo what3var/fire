@@ -1,32 +1,32 @@
 namespace Markdown {
     // A run of * _ ~ that may open or close emphasis (the delimiter stack of CommonMark).
     class Delim {
-        defined int cc = 0
-        defined int numdelims = 0
-        defined int origdelims = 0
-        Markdown.Node node
-        Markdown.Delim previous
-        Markdown.Delim next
-        bool canOpen = false
-        bool canClose = false
+        public defined int cc = 0
+        public defined int numdelims = 0
+        public defined int origdelims = 0
+        public Markdown.Node node
+        public Markdown.Delim previous
+        public Markdown.Delim next
+        public bool canOpen = false
+        public bool canClose = false
     }
 
     // A [ or ![ that may become a link or an image.
     class Bracket {
-        Markdown.Node node
-        Markdown.Bracket previous
-        Markdown.Delim previousDelimiter
-        defined int index = 0
-        bool image = false
-        bool active = true
-        bool bracketAfter = false
+        public Markdown.Node node
+        public Markdown.Bracket previous
+        public Markdown.Delim previousDelimiter
+        public defined int index = 0
+        public bool image = false
+        public bool active = true
+        public bool bracketAfter = false
     }
 
     // The text inside a block: emphasis, code spans, links and images (inline, reference, autolinks), entities, escapes, breaks - CommonMark's
     // algorithm with the delimiter stack, ported from commonmark.js, plus ~~strikethrough~~ and the extended autolinks (www.x.org, https://x.org) of GitHub.
     class Inlines {
-        bool strikethrough = true
-        bool autolinks = true
+        public bool strikethrough = true
+        public bool autolinks = true
         Dictionary<string, string> refUrl
         Dictionary<string, string> refTitle
         Dictionary<string, int> entities
@@ -93,7 +93,7 @@ namespace Markdown {
         // ---- the text of a block ----
 
         // Parses `raw` into inline children of `block`.
-        undefined Parse(Markdown.Node block, string raw) {
+        public undefined Parse(Markdown.Node block, string raw) {
             this.subject = raw.Trim()
             this.len = this.subject.Length
             this.pos = 0
@@ -583,7 +583,7 @@ namespace Markdown {
         }
 
         // A reference definition at the start of `s` ([label]: url "title"): how many characters it takes (0: none). The first one of a label counts.
-        defined int ParseReference(string s) {
+        public defined int ParseReference(string s) {
             this.subject = s
             this.len = s.Length
             this.pos = 0
@@ -787,7 +787,7 @@ namespace Markdown {
         }
 
         // Backslash escapes and entities of a destination, a title or an info string.
-        string Unescape(string s) {
+        public string Unescape(string s) {
             if (s.IndexOf('\\') < 0 && s.IndexOf('&') < 0) { return s }
             var keepS = this.subject
             var keepP = this.pos

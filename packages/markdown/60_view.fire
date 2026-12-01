@@ -2,57 +2,57 @@ namespace Markdown {
     // What the view changes while it is used (kept apart from its fields, which the root observes: a change of a field repaints the element, these
     // repaint what they say).
     class ViewState {
-        string parsed = ""
-        bool hasDoc = false
-        Markdown.Node doc
-        List<Markdown.BlockBox> boxes
-        defined int layoutWidth = -1
-        string layoutKey = ""
-        defined int textLength = 0
+        public string parsed = ""
+        public bool hasDoc = false
+        public Markdown.Node doc
+        public List<Markdown.BlockBox> boxes
+        public defined int layoutWidth = -1
+        public string layoutKey = ""
+        public defined int textLength = 0
         // the selection: from anchor to caret (offsets in the text of the document)
-        defined int anchor = 0
-        defined int caret = 0
-        bool selecting = false
-        bool moved = false
-        string downUrl = ""
-        defined int downX = 0
-        defined int downY = 0
+        public defined int anchor = 0
+        public defined int caret = 0
+        public bool selecting = false
+        public bool moved = false
+        public string downUrl = ""
+        public defined int downX = 0
+        public defined int downY = 0
         // the look
-        string themeKey = ""
-        Brush textBrush
-        Brush headingBrush
-        Brush quoteBrush
-        Brush quoteBar
-        Brush ruleBrush
-        Brush linkBrush
-        Brush codeBack
-        Brush codeText
-        Brush tableHead
-        Brush tableStripe
-        Brush checkBrush
-        Brush selBrush
-        Brush back
-        Pen gridPen
-        Pen markerPen
-        Pen linkPen
-        Pen borderPen
-        UI.Code.Palette palette
-        UI.Code.FireLexer fireLexer
+        public string themeKey = ""
+        public Brush textBrush
+        public Brush headingBrush
+        public Brush quoteBrush
+        public Brush quoteBar
+        public Brush ruleBrush
+        public Brush linkBrush
+        public Brush codeBack
+        public Brush codeText
+        public Brush tableHead
+        public Brush tableStripe
+        public Brush checkBrush
+        public Brush selBrush
+        public Brush back
+        public Pen gridPen
+        public Pen markerPen
+        public Pen linkPen
+        public Pen borderPen
+        public UI.Code.Palette palette
+        public UI.Code.FireLexer fireLexer
         // the fonts: names for Fonts.Get ("" the console font)
-        string fontKey = ""
-        string bodyFont = ""
-        string boldFont = ""
-        string italicFont = ""
-        string boldItalicFont = ""
-        string codeFont = ""
+        public string fontKey = ""
+        public string bodyFont = ""
+        public string boldFont = ""
+        public string italicFont = ""
+        public string boldItalicFont = ""
+        public string codeFont = ""
         // the pictures the loader gave (the view owns them) and the addresses that had none
-        Dictionary<string, Framebuffer> images
-        HashSet<string> missing
-        defined int viewW = 0
-        defined int viewH = 0
-        bool showV = false
+        public Dictionary<string, Framebuffer> images
+        public HashSet<string> missing
+        public defined int viewW = 0
+        public defined int viewH = 0
+        public bool showV = false
         // a scroll that waits for the layout (ScrollToAnchor before the first arrange): the block, -1 none
-        defined int revealBox = -1
+        public defined int revealBox = -1
 
         construct() {
             this.boxes = new List<Markdown.BlockBox>(Owns.Values)
@@ -71,19 +71,19 @@ namespace Markdown {
     //     view.OnLink = (url) => print(url)
     class MarkdownView : UI.Element {
         // The Markdown text (setting it shows the new document from the top).
-        string Text = ""
+        public string Text = ""
         // The folder that relative image paths start from ("" none: only ImageLoader gives images).
-        string BasePath = ""
+        public string BasePath = ""
         // Space around the document.
-        defined int Padding = 12
+        public defined int Padding = 12
         // Colours for fire code blocks (```fire).
-        bool HighlightCode = true
+        public bool HighlightCode = true
         // A link was clicked: OnLink(url).
-        lambda<string> OnLink
+        public lambda<string> OnLink
         // Images: ImageLoader(url) gives a Framebuffer (the view keeps it) or undefined.
-        Framebuffer lambda<string> ImageLoader
-        UI.Scroller vbar
-        Markdown.ViewState st
+        public Framebuffer lambda<string> ImageLoader
+        public UI.Scroller vbar
+        public Markdown.ViewState st
 
         construct(string text = "", defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Text = text
@@ -93,13 +93,13 @@ namespace Markdown {
             this.cursor = UI.Cursor.IBeam
         }
 
-        override bool Focusable() { return true }
-        override string StyleKey() { return "MarkdownView" }
+        public override bool Focusable() { return true }
+        public override string StyleKey() { return "MarkdownView" }
 
         // ---- the document ----
 
         // The tree of the text (parsed when the text changed).
-        Markdown.Node Document {
+        public Markdown.Node Document {
             get {
                 this.EnsureParsed()
                 return this.st.doc
@@ -138,7 +138,7 @@ namespace Markdown {
         }
 
         // The whole text of the document as it is shown (what Ctrl+A, Ctrl+C copy).
-        string PlainText {
+        public string PlainText {
             get {
                 this.EnsureParsed()
                 var sb = new StringBuilder()
@@ -220,7 +220,7 @@ namespace Markdown {
         }
 
         // The font of a style.
-        string FontOf(Markdown.Style style) {
+        public string FontOf(Markdown.Style style) {
             var st = this.st
             if (style.HasFlag(Markdown.Style.Code)) { return st.codeFont }
             bool bold = style.HasFlag(Markdown.Style.Bold)
@@ -231,21 +231,21 @@ namespace Markdown {
             return st.bodyFont
         }
 
-        bool HasBold(Markdown.Style style) {
+        public bool HasBold(Markdown.Style style) {
             if (style.HasFlag(Markdown.Style.Code)) { return false }
             return this.st.boldFont != ""
         }
 
         // The size of the letters of a style (`size` > 0: that size, a heading).
-        defined int SizeOf(UI.Root root, Markdown.Style style, defined int size) {
+        public defined int SizeOf(UI.Root root, Markdown.Style style, defined int size) {
             if (size > 0) { return size }
             if (style.HasFlag(Markdown.Style.Code)) { return this.CodeSize(root) }
             return this.FontPixels(root)
         }
 
-        defined int CodeSize(UI.Root root) { return UI.M.Max(8, this.FontPixels(root) * 9 / 10) }
+        public defined int CodeSize(UI.Root root) { return UI.M.Max(8, this.FontPixels(root) * 9 / 10) }
 
-        defined int HeadingSize(UI.Root root, defined int level) {
+        public defined int HeadingSize(UI.Root root, defined int level) {
             var px = this.FontPixels(root)
             if (level == 1) { return px * 2 }
             if (level == 2) { return px * 3 / 2 }
@@ -254,12 +254,12 @@ namespace Markdown {
             return px * 7 / 8
         }
 
-        defined int LineHeight(UI.Root root, Markdown.Style style, defined int size = 0) {
+        public defined int LineHeight(UI.Root root, Markdown.Style style, defined int size = 0) {
             var font = this.FontOf(style)
             return root.renderer.TextHeight(root.FontFor(font), this.SizeOf(root, style, size)) + 2
         }
 
-        defined int TextWidth(UI.Root root, string text, string font, defined int size) {
+        public defined int TextWidth(UI.Root root, string text, string font, defined int size) {
             if (text == "") { return 0 }
             var px = size
             if (px <= 0) { px = this.FontPixels(root) }
@@ -267,17 +267,17 @@ namespace Markdown {
         }
 
         // The lexer for the language of a fenced block (only fire has one).
-        UI.Code.ILexer LexerFor(string language) {
+        public UI.Code.ILexer LexerFor(string language) {
             if (!this.HighlightCode) { return undefined }
             var l = language.ToLower()
             if (l == "fire" || l == "fi") { return this.st.fireLexer }
             return undefined
         }
 
-        Brush KindBrush(defined int kind) { return this.st.palette.Kind(kind) }
+        public Brush KindBrush(defined int kind) { return this.st.palette.Kind(kind) }
 
         // The picture of an image: from ImageLoader, else from the file at BasePath; kept (and asked once).
-        Framebuffer ImageFor(string url) {
+        public Framebuffer ImageFor(string url) {
             var st = this.st
             if (st.images.ContainsKey(url)) { return st.images[url] }
             if (st.missing.Contains(url)) { return undefined }
@@ -297,17 +297,17 @@ namespace Markdown {
 
         // ---- layout ----
 
-        override undefined Poll(UI.Root root) {
+        public override undefined Poll(UI.Root root) {
             base.Poll(root)
             if (!this.st.hasDoc || this.st.parsed != this.Text) { this.EnsureParsed() }
         }
 
-        override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
             this.cw = 320
             this.ch = 10 * this.TextHeight(root) + 2 * this.Padding
         }
 
-        override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
             this.EnsureParsed()
             this.EnsureLook(root)
             this.EnsureFonts(root)
@@ -448,7 +448,7 @@ namespace Markdown {
         // ---- moving around ----
 
         // Scrolls to the heading with this anchor ("tables", "#tables"); false when there is none.
-        bool ScrollToAnchor(string anchor) {
+        public bool ScrollToAnchor(string anchor) {
             this.EnsureParsed()
             var a = anchor
             if (a.StartsWith("#")) { a = a.Substring(1) }
@@ -493,7 +493,7 @@ namespace Markdown {
         }
 
         // The first pixel row of the document that is shown.
-        defined int ScrollOffset {
+        public defined int ScrollOffset {
             get { return this.vbar.offset }
             set { this.vbar.Set(value) }
         }
@@ -513,7 +513,7 @@ namespace Markdown {
         undefined SelectAll() { this.Select(0, this.st.textLength) }
 
         // The text between the two ends of the selection.
-        string SelectedText {
+        public string SelectedText {
             get {
                 var a = this.SelectionStart
                 var b = this.SelectionEnd
@@ -638,7 +638,7 @@ namespace Markdown {
 
         // ---- the mouse and the keys ----
 
-        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             var st = this.st
             if (this.OverVBar(px, py)) {
@@ -664,7 +664,7 @@ namespace Markdown {
             this.Invalidate()
         }
 
-        override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
             var st = this.st
             if (this.vbar.dragging) {
                 this.vbar.Drag(py - (this.ay + 1), st.viewH)
@@ -683,7 +683,7 @@ namespace Markdown {
             }
         }
 
-        override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
             var st = this.st
             this.vbar.Release()
             if (!st.selecting) { return }
@@ -696,7 +696,7 @@ namespace Markdown {
         }
 
         // A link: OnLink(url), else an anchor in this document.
-        undefined FollowLink(string url) {
+        public undefined FollowLink(string url) {
             var handler = this.OnLink
             if (handler != undefined) {
                 handler(url)
@@ -705,37 +705,37 @@ namespace Markdown {
             if (url.StartsWith("#")) { this.ScrollToAnchor(url) }
         }
 
-        override undefined Hover(UI.Root root, defined int px, defined int py) { this.vbar.SetHover(this.OverVBar(px, py)) }
+        public override undefined Hover(UI.Root root, defined int px, defined int py) { this.vbar.SetHover(this.OverVBar(px, py)) }
 
-        override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
             if (this.OverVBar(px, py)) { return UI.Cursor.Arrow }
             var p = this.PieceAt(root, px, py)
             if (p != undefined && p.url != "") { return UI.Cursor.Hand }
             return this.cursor
         }
 
-        override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
             if (dy == 0 || !this.st.showV) { return false }
             this.vbar.By(-dy * 3 * this.LineHeight(root, Markdown.Style.None))
             this.EnsureVisibleLaid(root)
             return true
         }
 
-        override bool CanPan() { return this.st.showV }
-        override bool Dragging() { return this.vbar.dragging }
-        override bool PanBy(UI.Root root, defined int dx, defined int dy) {
+        public override bool CanPan() { return this.st.showV }
+        public override bool Dragging() { return this.vbar.dragging }
+        public override bool PanBy(UI.Root root, defined int dx, defined int dy) {
             if (!this.st.showV) { return false }
             this.vbar.By(-dy)
             this.EnsureVisibleLaid(root)
             return true
         }
-        override bool KeepsMouseDrag() { return true }
+        public override bool KeepsMouseDrag() { return true }
 
-        override bool WantsKey(UI.Keys key) {
+        public override bool WantsKey(UI.Keys key) {
             return key == UI.Keys.Up || key == UI.Keys.Down || key == UI.Keys.Home || key == UI.Keys.End || key == UI.Keys.PageUp || key == UI.Keys.PageDown
         }
 
-        override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
             var ctrl = UI.Keyboard.Shortcut(mod)
             var lh = this.LineHeight(root, Markdown.Style.None)
             var page = UI.M.Max(lh, this.st.viewH - lh)
@@ -760,7 +760,7 @@ namespace Markdown {
 
         // ---- drawing ----
 
-        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             this.EnsureLook(root)
             var st = this.st

@@ -7,7 +7,7 @@ namespace Markdown {
 
         construct() { this.sb = new StringBuilder() }
 
-        static string Render(Markdown.Node node) {
+        public static string Render(Markdown.Node node) {
             var h = new Markdown.Html()
             h.Block(node, false)
             return h.sb.ToString()

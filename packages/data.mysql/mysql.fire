@@ -21,10 +21,10 @@ namespace Data {
     [Driver "mysql"]
     class MysqlDriver : Data.IDriver {
         construct() { }
-        Data.IDriverConnection Open(string target, Data.Credentials credentials) { return new Data.MysqlConnection(target, credentials) }
+        public Data.IDriverConnection Open(string target, Data.Credentials credentials) { return new Data.MysqlConnection(target, credentials) }
 
         // An ERR packet as the exception of its kind.
-        static undefined Fail(int code, string state, string message) {
+        public static undefined Fail(int code, string state, string message) {
             if (code == 1062 || code == 1451 || code == 1452 || code == 1048 || code == 1364 || code == 1216 || code == 1217 || code == 3819 || code == 4025) { throw new Data.ConstraintException(message, code) }
             if (code == 1205 || code == 1213) { throw new Data.BusyException(message, code) }
             if (code == 1045 || code == 1044 || code == 1049 || code == 1251 || code == 2003) { throw new Data.ConnectionException(message, code) }
@@ -34,9 +34,9 @@ namespace Data {
 
     class MysqlDialect : Data.Dialect {
         construct() : base("mysql") { }
-        override string Quote(string name) { return "`" + name.Replace("`", "``") + "`" }
-        override string Begin() { return "START TRANSACTION" }
-        override string ColumnType(Data.ColumnMap c) {
+        public override string Quote(string name) { return "`" + name.Replace("`", "``") + "`" }
+        public override string Begin() { return "START TRANSACTION" }
+        public override string ColumnType(Data.ColumnMap c) {
             if (c.kind == "int") { return "BIGINT" }
             if (c.kind == "bool") { return "TINYINT" }
             if (c.kind == "float") { return "DOUBLE" }
@@ -48,16 +48,16 @@ namespace Data {
             if (c.key || c.unique || c.index) { return "VARCHAR(255)" }   // (a TEXT column cannot be a key or have an index without a length)
             return "LONGTEXT"
         }
-        override string Generated() { return " AUTO_INCREMENT" }
-        override string ColumnsQuery() { return "SELECT column_name FROM information_schema.columns WHERE table_schema = database() AND table_name = ?" }
-        override string TablesQuery() { return "SELECT table_name FROM information_schema.tables WHERE table_schema = database() AND table_type = 'BASE TABLE' ORDER BY table_name" }
-        override string ColumnInfoQuery() { return "SELECT column_name, column_type, is_nullable = 'YES', column_key = 'PRI' FROM information_schema.columns WHERE table_schema = database() AND table_name = ? ORDER BY ordinal_position" }
-        override string IndexesQuery() { return "SELECT index_name, column_name, non_unique = 0 FROM information_schema.statistics WHERE table_schema = database() AND table_name = ? AND index_name <> 'PRIMARY' ORDER BY index_name, seq_in_index" }
-        override string DropIndex(string name, string table) { return "DROP INDEX " + this.Quote(name) + " ON " + this.Quote(table) }
-        override string IndexQuery() { return "SELECT count(*) FROM information_schema.statistics WHERE table_schema = database() AND table_name = ? AND index_name = ?" }
-        override string TableOptions() { return " DEFAULT CHARSET=utf8mb4" }
-        override string InsertDefault(string table) { return "INSERT INTO " + table + " () VALUES ()" }
-        override string Limit(int count, int offset) {
+        public override string Generated() { return " AUTO_INCREMENT" }
+        public override string ColumnsQuery() { return "SELECT column_name FROM information_schema.columns WHERE table_schema = database() AND table_name = ?" }
+        public override string TablesQuery() { return "SELECT table_name FROM information_schema.tables WHERE table_schema = database() AND table_type = 'BASE TABLE' ORDER BY table_name" }
+        public override string ColumnInfoQuery() { return "SELECT column_name, column_type, is_nullable = 'YES', column_key = 'PRI' FROM information_schema.columns WHERE table_schema = database() AND table_name = ? ORDER BY ordinal_position" }
+        public override string IndexesQuery() { return "SELECT index_name, column_name, non_unique = 0 FROM information_schema.statistics WHERE table_schema = database() AND table_name = ? AND index_name <> 'PRIMARY' ORDER BY index_name, seq_in_index" }
+        public override string DropIndex(string name, string table) { return "DROP INDEX " + this.Quote(name) + " ON " + this.Quote(table) }
+        public override string IndexQuery() { return "SELECT count(*) FROM information_schema.statistics WHERE table_schema = database() AND table_name = ? AND index_name = ?" }
+        public override string TableOptions() { return " DEFAULT CHARSET=utf8mb4" }
+        public override string InsertDefault(string table) { return "INSERT INTO " + table + " () VALUES ()" }
+        public override string Limit(int count, int offset) {
             if (count < 0 && offset <= 0) { return "" }
             var n = "" + count
             if (count < 0) { n = "18446744073709551615" }
@@ -66,11 +66,11 @@ namespace Data {
             return t
         }
         // (texts compared byte by byte: the default collations of MySQL ignore the case of the letters, fire's StartsWith does not)
-        override string StartsWith(string a, string b) { return "instr(binary " + a + ", binary " + b + ") = 1" }
-        override string EndsWith(string a, string b, string b2) { return "binary right(" + a + ", char_length(" + b + ")) = binary " + b2 }
-        override string Contains(string a, string b) { return "instr(binary " + a + ", binary " + b + ") > 0" }
-        override string Length(string a) { return "char_length(" + a + ")" }
-        override string Concat(string a, string b) { return "concat(" + a + ", " + b + ")" }
+        public override string StartsWith(string a, string b) { return "instr(binary " + a + ", binary " + b + ") = 1" }
+        public override string EndsWith(string a, string b, string b2) { return "binary right(" + a + ", char_length(" + b + ")) = binary " + b2 }
+        public override string Contains(string a, string b) { return "instr(binary " + a + ", binary " + b + ") > 0" }
+        public override string Length(string a) { return "char_length(" + a + ")" }
+        public override string Concat(string a, string b) { return "concat(" + a + ", " + b + ")" }
     }
 
     // ---- bytes ----
@@ -79,12 +79,12 @@ namespace Data {
     class MysqlOut {
         IO.MemoryStream m
         construct() { this.m = new IO.MemoryStream() }
-        undefined Byte(defined int v) {
+        public undefined Byte(defined int v) {
             byte b[] = new byte[1]
             b[0] = v & 255
             this.m.Write(b, 0, 1)
         }
-        undefined Int(defined int v, defined int size) {
+        public undefined Int(defined int v, defined int size) {
             byte b[] = new byte[size]
             for (var i = 0; i < size; i++) { b[i] = (v >> (8 * i)) & 255 }
             this.m.Write(b, 0, size)
@@ -95,37 +95,37 @@ namespace Data {
             else if (v < 16777216) { this.Byte(0xFD); this.Int(v, 3) }
             else { this.Byte(0xFE); this.Int(v, 8) }
         }
-        undefined Bytes(byte data[]) { if (data.length > 0) { this.m.Write(data, 0, data.length) } }
-        undefined Zeros(defined int n) { for (var i = 0; i < n; i++) { this.Byte(0) } }
-        undefined Nul(string text) {
+        public undefined Bytes(byte data[]) { if (data.length > 0) { this.m.Write(data, 0, data.length) } }
+        public undefined Zeros(defined int n) { for (var i = 0; i < n; i++) { this.Byte(0) } }
+        public undefined Nul(string text) {
             this.Bytes(IO.Utf8.GetBytes(text))
             this.Byte(0)
         }
-        undefined LenBytes(byte data[]) {
+        public undefined LenBytes(byte data[]) {
             this.LenEnc(data.length)
             this.Bytes(data)
         }
-        undefined LenText(string text) { this.LenBytes(IO.Utf8.GetBytes(text)) }
-        byte[] ToBuffer() { return this.m.ToBuffer() }
+        public undefined LenText(string text) { this.LenBytes(IO.Utf8.GetBytes(text)) }
+        public byte[] ToBuffer() { return this.m.ToBuffer() }
     }
 
     /// <summary>A packet being read.</summary>
     class MysqlIn {
         byte data[]
-        defined int at
+        public defined int at
         construct(byte data[]) {
             this.data = take data
             this.at = 0
         }
-        defined int Left { get { return this.data.length - this.at } }
-        defined int Peek() { int b = this.data[this.at]; return b }
-        defined int Byte() {
+        public defined int Left { get { return this.data.length - this.at } }
+        public defined int Peek() { int b = this.data[this.at]; return b }
+        public defined int Byte() {
             if (this.at >= this.data.length) { throw new Data.DataException("data.mysql: a packet ended too soon.") }
             int b = this.data[this.at]
             this.at = this.at + 1
             return b
         }
-        defined int Int(defined int size) {
+        public defined int Int(defined int size) {
             int v = 0
             for (var i = 0; i < size; i++) {
                 int b = this.Byte()
@@ -134,7 +134,7 @@ namespace Data {
             return v
         }
         // (a length-encoded number; -1 for the NULL of a text row)
-        defined int LenEnc() {
+        public defined int LenEnc() {
             int first = this.Byte()
             if (first < 251) { return first }
             if (first == 0xFB) { return -1 }
@@ -142,44 +142,44 @@ namespace Data {
             if (first == 0xFD) { return this.Int(3) }
             return this.Int(8)
         }
-        byte[] Bytes(defined int n) {
+        public byte[] Bytes(defined int n) {
             if (n > this.Left) { throw new Data.DataException("data.mysql: a packet ended too soon.") }
             byte b[] = new byte[n]
             for (var i = 0; i < n; i++) { b[i] = this.data[this.at + i] }
             this.at = this.at + n
             return b
         }
-        string Text(defined int n) {
+        public string Text(defined int n) {
             string t = IO.Utf8.GetString(this.data, this.at, n)
             this.at = this.at + n
             return t
         }
-        string Nul() {
+        public string Nul() {
             int end = this.at
             while (end < this.data.length && this.data[end] != 0) { end++ }
             string t = IO.Utf8.GetString(this.data, this.at, end - this.at)
             this.at = end + 1
             return t
         }
-        string LenText() {
+        public string LenText() {
             int n = this.LenEnc()
             if (n < 0) { return undefined }
             return this.Text(n)
         }
-        byte[] LenBytes() {
+        public byte[] LenBytes() {
             int n = this.LenEnc()
             if (n < 0) { return undefined }
             return this.Bytes(n)
         }
-        byte[] Rest() { return this.Bytes(this.Left) }
+        public byte[] Rest() { return this.Bytes(this.Left) }
     }
 
     /// <summary>A column of a result: its name, type, flags and character set.</summary>
     class MysqlColumn {
-        string name
-        int type
-        int flags
-        int charset
+        public string name
+        public int type
+        public int flags
+        public int charset
         construct(string name, int type, int flags, int charset) {
             this.name = name
             this.type = type
@@ -194,17 +194,17 @@ namespace Data {
         Net.TcpClient tcp
         Tls.Stream tls
         int seq
-        int changes
+        public int changes
         int lastId
         int status
-        bool closed
+        public bool closed
         Data.MysqlDialect dialect
         int timeout
         string keyFile
         bool fetchKey
         bool secure
         // the result whose rows are being read from the socket (0: none), the numbers of the results, the rest of results interrupted by a command
-        int streamToken
+        public int streamToken
         int tokens
         List parked
 
@@ -303,7 +303,7 @@ namespace Data {
                 done = done + n
             }
         }
-        Data.MysqlIn Read() {
+        public Data.MysqlIn Read() {
             var whole = new IO.MemoryStream()
             while (true) {
                 byte head[] = new byte[4]
@@ -340,7 +340,7 @@ namespace Data {
             io.Flush()
         }
         // (a command: a new sequence)
-        undefined Command(byte payload[]) {
+        public undefined Command(byte payload[]) {
             this.Check()
             if (this.streamToken != 0) { this.Park() }
             this.seq = 0
@@ -349,9 +349,9 @@ namespace Data {
         undefined Check() { if (this.closed) { throw new Data.StateException("data.mysql: the connection is closed.") } }
 
         // (an ERR packet: the exception; an OK packet: its numbers)
-        static bool IsErr(Data.MysqlIn p) { return p.Left > 0 && p.Peek() == 0xFF }
-        static bool IsEof(Data.MysqlIn p) { return p.Left > 0 && p.Left < 9 && p.Peek() == 0xFE }
-        undefined Err(Data.MysqlIn p) {
+        public static bool IsErr(Data.MysqlIn p) { return p.Left > 0 && p.Peek() == 0xFF }
+        public static bool IsEof(Data.MysqlIn p) { return p.Left > 0 && p.Left < 9 && p.Peek() == 0xFE }
+        public undefined Err(Data.MysqlIn p) {
             p.Byte()
             int code = p.Int(2)
             string state = ""
@@ -362,7 +362,7 @@ namespace Data {
             string message = p.Text(p.Left)
             Data.MysqlDriver.Fail(code, state, message)
         }
-        undefined Ok(Data.MysqlIn p) {
+        public undefined Ok(Data.MysqlIn p) {
             p.Byte()
             this.changes = p.LenEnc()
             this.lastId = p.LenEnc()
@@ -569,7 +569,7 @@ namespace Data {
         // ---- commands ----
 
         // SQL without parameters and rows (several statements: every result is read).
-        undefined Exec(string sql) {
+        public undefined Exec(string sql) {
             var c = new Data.MysqlOut()
             c.Byte(0x03)
             c.Bytes(IO.Utf8.GetBytes(sql))
@@ -607,7 +607,7 @@ namespace Data {
             eof.at = at
         }
         // (the results after the first one - a CALL of a procedure, several statements: SERVER_MORE_RESULTS_EXISTS)
-        undefined DrainMore() {
+        public undefined DrainMore() {
             while ((this.status & 0x0008) != 0) {
                 var p = this.Read()
                 if (Data.MysqlConnection.IsErr(p)) {
@@ -618,12 +618,12 @@ namespace Data {
             }
         }
         // (the end of the rows of the streaming result)
-        undefined EndResult(Data.MysqlIn eof) {
+        public undefined EndResult(Data.MysqlIn eof) {
             this.streamToken = 0
             this.EofStatus(eof)
             this.DrainMore()
         }
-        int NewToken() {
+        public int NewToken() {
             this.tokens = this.tokens + 1
             return this.tokens
         }
@@ -645,7 +645,7 @@ namespace Data {
             this.DrainMore()
         }
         // (the next parked packet of a result; undefined: none parked)
-        Data.MysqlIn Unpark(int token) {
+        public Data.MysqlIn Unpark(int token) {
             for (var i = 0; i < this.parked.Count; i++) {
                 Data.MysqlParked e = this.parked[i]
                 if (e.token == token) {
@@ -662,7 +662,7 @@ namespace Data {
             return undefined
         }
         // (the rest of a result is not wanted: from the socket or the parked ones)
-        undefined Discard(int token) {
+        public undefined Discard(int token) {
             if (token == 0) { return }
             if (this.streamToken == token) {
                 while (true) {
@@ -686,7 +686,7 @@ namespace Data {
             }
         }
 
-        Data.IStatement Prepare(string sql) {
+        public Data.IStatement Prepare(string sql) {
             var c = new Data.MysqlOut()
             c.Byte(0x16)
             c.Bytes(IO.Utf8.GetBytes(sql))
@@ -709,7 +709,7 @@ namespace Data {
             return new Data.MysqlStatement(this, id, params, take cols)
         }
 
-        static Data.MysqlColumn ColumnOf(Data.MysqlIn p) {
+        public static Data.MysqlColumn ColumnOf(Data.MysqlIn p) {
             p.LenText()                                       // (catalog)
             p.LenText()                                       // (schema)
             p.LenText()                                       // (table)
@@ -724,11 +724,11 @@ namespace Data {
             return new Data.MysqlColumn(name, type, flags, charset)
         }
 
-        int Changes() { return this.changes }
-        int LastId() { return this.lastId }
-        Data.Dialect Dialect() { return this.dialect }
+        public int Changes() { return this.changes }
+        public int LastId() { return this.lastId }
+        public Data.Dialect Dialect() { return this.dialect }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             try {
                 var c = new Data.MysqlOut()
@@ -745,8 +745,8 @@ namespace Data {
 
     /// <summary>The rest of the packets of a result that a command interrupted.</summary>
     class MysqlParked {
-        int token
-        List rows
+        public int token
+        public List rows
         construct(int token, List rows) {
             this.token = token
             this.rows = take rows
@@ -777,7 +777,7 @@ namespace Data {
         }
         destruct() { this.Close() }
 
-        undefined Bind(any args) {
+        public undefined Bind(any args) {
             int have = 0
             if (args != undefined) { have = args.length }
             if (have != this.params) { throw new ArgumentException("The statement has " + this.params + " parameter(s), " + have + " value(s) were given.") }
@@ -970,7 +970,7 @@ namespace Data {
             return v
         }
 
-        bool Next() {
+        public bool Next() {
             if (!this.ran) {
                 this.ran = true
                 this.Run()
@@ -996,11 +996,11 @@ namespace Data {
             this.current = this.RowOf(r)
             return true
         }
-        any Values() {
+        public any Values() {
             any row = this.current
             return copy row
         }
-        any Names() {
+        public any Names() {
             any names = new any[this.columns.Count]
             for (var i = 0; i < this.columns.Count; i++) {
                 Data.MysqlColumn c = this.columns[i]
@@ -1008,7 +1008,7 @@ namespace Data {
             }
             return names
         }
-        undefined Reset() {
+        public undefined Reset() {
             this.Finish()
             this.ran = false
             this.done = true
@@ -1022,7 +1022,7 @@ namespace Data {
             }
             this.token = 0
         }
-        undefined Close() {
+        public undefined Close() {
             if (!this.open) { return }
             this.Finish()
             this.open = false
@@ -1281,7 +1281,7 @@ namespace Data {
         }
 
         // (20 bytes for the seed: SHA-256 of the server's nonce, the clock and a counter - the seed needs to be unpredictable, not secret)
-        static byte[] Seed(byte salt[]) {
+        public static byte[] Seed(byte salt[]) {
             Data.MysqlRsa.counter = Data.MysqlRsa.counter + 1
             var m = new IO.MemoryStream()
             m.Write(salt, 0, salt.length)
@@ -1294,7 +1294,7 @@ namespace Data {
         }
 
         // The password for caching_sha2_password and sha256_password: (password + NUL) XOR the nonce, encrypted.
-        static byte[] Password(string pem, string password, byte salt[], byte seed[]) {
+        public static byte[] Password(string pem, string password, byte salt[], byte seed[]) {
             var c = new Data.MysqlOut()
             c.Nul(password)
             byte x[] = c.ToBuffer()

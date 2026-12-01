@@ -8,10 +8,10 @@ class JsonException : Exception {
 /// <summary>How Json.Serialize writes.</summary>
 class JsonOptions {
     /// <summary>Line breaks and two spaces per level (default: everything on one line).</summary>
-    bool indented
+    public bool indented
     /// <summary>`"$type"` where the slot does not tell the class (the root, an `any` field, an object of a derived class). Off: plain JSON for other
     /// programs - reading it back then needs the classes from the declared types (Json.Deserialize&lt;T&gt;).</summary>
-    bool typeNames
+    public bool typeNames
 
     construct() {
         this.indented = false
@@ -23,7 +23,7 @@ class JsonOptions {
         this.typeNames = true
     }
 
-    defined int Flags() {
+    public defined int Flags() {
         int flags = 0
         if (this.indented) { flags = flags + 1 }
         if (!this.typeNames) { flags = flags + 2 }
@@ -44,7 +44,7 @@ class JsonObject {
     }
 
     /// <summary>The number of members.</summary>
-    int Count { get { return this.count } }
+    public int Count { get { return this.count } }
 
     defined int IndexOf(string key) {
         for (int i = 0; i < this.count; i++) {
@@ -53,10 +53,10 @@ class JsonObject {
         return -1
     }
 
-    bool Has(string key) { return this.IndexOf(key) >= 0 }
+    public bool Has(string key) { return this.IndexOf(key) >= 0 }
 
     /// <summary>The value of a member (`undefined` when there is none): a number, a string, a bool, an array, a JsonObject.</summary>
-    any Get(string key) {
+    public any Get(string key) {
         int i = this.IndexOf(key)
         if (i < 0) { return undefined }
         return this.values[i]
@@ -64,7 +64,7 @@ class JsonObject {
 
     /// <summary>Sets a member (a new one goes to the end). The JsonObject takes what belongs to the call (an object, an array made for it, `take x`) -
     /// like List.Add: it lives as long as the JsonObject, also when it was made in an inner block.</summary>
-    undefined Set(string key, any value) {
+    public undefined Set(string key, any value) {
         if (!(value is of float || value is of int || value is of bool)) { try value??.TakeTo(this) }
         int i = this.IndexOf(key)
         if (i >= 0) {
@@ -93,7 +93,7 @@ class JsonObject {
         this.count = this.count + 1
     }
 
-    bool Remove(string key) {
+    public bool Remove(string key) {
         int i = this.IndexOf(key)
         if (i < 0) { return false }
         for (int j = i; j < this.count - 1; j++) {
@@ -107,7 +107,7 @@ class JsonObject {
     }
 
     /// <summary>The names of the members, in order.</summary>
-    any Keys() {
+    public any Keys() {
         var result = new string[this.count]
         for (int i = 0; i < this.count; i++) { result[i] = this.keys[i] }
         return result
@@ -117,13 +117,13 @@ class JsonObject {
 /// <summary>`Json.Serialize(value)` and `Json.Deserialize<T>(text)`; `Json.Parse(text)` for JSON without classes.</summary>
 class Json {
     /// <summary>The value as JSON text: an object with its fields (references and cycles as `$id`/`$ref`), an array, a List, a number, a string ...</summary>
-    static string Serialize(any value) { return __JsonCall(1, value, 0) }
+    public static string Serialize(any value) { return __JsonCall(1, value, 0) }
 
-    static string Serialize(any value, JsonOptions options) { return __JsonCall(1, value, options.Flags()) }
+    public static string Serialize(any value, JsonOptions options) { return __JsonCall(1, value, options.Flags()) }
 
     /// <summary>Reads JSON text into a value of type T (`Json.Deserialize<Person>(text)`): the classes come from `$type` or from the declared types.
     /// Constructors do not run; a class with a method `OnDeserialized()` gets it called once everything is read.</summary>
-    static T Deserialize<T>(string text) {
+    public static T Deserialize<T>(string text) {
         any read = __JsonCall(2, text)
         any hooks = read[1]
         for (int i = 0; i < hooks.length; i++) { hooks[i].OnDeserialized() }
@@ -131,7 +131,7 @@ class Json {
     }
 
     /// <summary>Like Deserialize<T>, with the class given by its name ("Person", "List<Point>").</summary>
-    static any Deserialize(string text, string typeName) {
+    public static any Deserialize(string text, string typeName) {
         any read = __JsonCall(2, text, typeName)
         any hooks = read[1]
         for (int i = 0; i < hooks.length; i++) { hooks[i].OnDeserialized() }
@@ -139,13 +139,13 @@ class Json {
     }
 
     /// <summary>JSON without classes: an object is a JsonObject, an array an array, the rest numbers, strings, bools and `undefined` (null).</summary>
-    static any Parse(string text) { return __JsonCall(3, text) }
+    public static any Parse(string text) { return __JsonCall(3, text) }
 
     /// <summary>Json.Parse with JsonReadOptions: `new JsonReadOptions(true)` also reads comments and trailing commas.</summary>
-    static any Parse(string text, JsonReadOptions options) { return __JsonCall(3, JsonTextReader.Clean(text, options)) }
+    public static any Parse(string text, JsonReadOptions options) { return __JsonCall(3, JsonTextReader.Clean(text, options)) }
 
     /// <summary>Json.Deserialize&lt;T&gt; with JsonReadOptions (comments, trailing commas).</summary>
-    static T Deserialize<T>(string text, JsonReadOptions options) {
+    public static T Deserialize<T>(string text, JsonReadOptions options) {
         any read = __JsonCall(2, JsonTextReader.Clean(text, options))
         any hooks = read[1]
         for (int i = 0; i < hooks.length; i++) { hooks[i].OnDeserialized() }
@@ -162,11 +162,11 @@ enum JsonKind { Null, Bool, Number, String, Array, Object, Raw }
 /// it; `comments` and `trailingCommas` are its `ReadCommentHandling.Skip` and `AllowTrailingCommas`.</summary>
 class JsonReadOptions {
     /// <summary>`// ...` and `/* ... */` between the tokens are skipped (default: an error).</summary>
-    bool comments
+    public bool comments
     /// <summary>A comma after the last element of an array or the last member of an object is allowed (default: an error).</summary>
-    bool trailingCommas
+    public bool trailingCommas
     /// <summary>How deep arrays and objects may nest in JsonNode.Parse (default 64, as in System.Text.Json).</summary>
-    defined int maxDepth
+    public defined int maxDepth
 
     construct() {
         this.comments = false
@@ -194,12 +194,12 @@ enum JsonEscaping {
 /// <summary>How JsonNodes are written (JsonNode.ToJson). The default is compact: everything on one line, no spaces (`{"a":1,"b":[true]}`).</summary>
 class JsonWriteOptions {
     /// <summary>One member or element per line, indented by `indent` per level, `"name": value` - System.Text.Json's `WriteIndented`.</summary>
-    bool indented
+    public bool indented
     /// <summary>The indentation of one level (default two spaces).</summary>
-    string indent
+    public string indent
     /// <summary>The line break of the indented form (default "\n").</summary>
-    string newLine
-    JsonEscaping escaping
+    public string newLine
+    public JsonEscaping escaping
 
     construct() {
         this.indented = false
@@ -226,15 +226,15 @@ class JsonWriteOptions {
 /// <summary>A JSON value as a tree: null, a bool, a number (kept as its text, so that nothing is rounded), a string, an array or an object (its members in
 /// the order of the text; a name may come twice). Unlike JsonObject it keeps everything of the text and is written back in a fixed format.</summary>
 class JsonNode {
-    JsonKind kind
+    public JsonKind kind
     /// <summary>The value of a bool.</summary>
-    bool flag
+    public bool flag
     /// <summary>The text of a number, the value of a string, the JSON of a raw value.</summary>
-    string text
+    public string text
     /// <summary>The elements of an array, the values of the members of an object.</summary>
-    List<JsonNode> items
+    public List<JsonNode> items
     /// <summary>The names of the members of an object (items[i] is the value of keys[i]).</summary>
-    List<string> keys
+    public List<string> keys
 
     construct(JsonKind kind) {
         this.kind = kind
@@ -244,64 +244,64 @@ class JsonNode {
         this.keys = new List<string>()
     }
 
-    static JsonNode MakeNull() { return new JsonNode(JsonKind.Null) }
-    static JsonNode MakeBool(bool b) {
+    public static JsonNode MakeNull() { return new JsonNode(JsonKind.Null) }
+    public static JsonNode MakeBool(bool b) {
         var n = new JsonNode(JsonKind.Bool)
         n.flag = b
         return n
     }
     /// <summary>A whole number (undefined: null).</summary>
-    static JsonNode MakeInt(int v) {
+    public static JsonNode MakeInt(int v) {
         if (v == undefined) { return new JsonNode(JsonKind.Null) }
         var n = new JsonNode(JsonKind.Number)
         n.text = "" + v
         return n
     }
     /// <summary>A number given as its JSON text (written as it is).</summary>
-    static JsonNode MakeNumber(string text) {
+    public static JsonNode MakeNumber(string text) {
         var n = new JsonNode(JsonKind.Number)
         n.text = text
         return n
     }
     /// <summary>A string (undefined: null).</summary>
-    static JsonNode MakeText(string s) {
+    public static JsonNode MakeText(string s) {
         if (s == undefined) { return new JsonNode(JsonKind.Null) }
         var n = new JsonNode(JsonKind.String)
         n.text = s
         return n
     }
     /// <summary>A piece of JSON written as it is (System.Text.Json's WriteRawValue): in an indented array it follows the comma on the same line.</summary>
-    static JsonNode MakeRaw(string json) {
+    public static JsonNode MakeRaw(string json) {
         var n = new JsonNode(JsonKind.Raw)
         n.text = json
         return n
     }
-    static JsonNode MakeArray() { return new JsonNode(JsonKind.Array) }
-    static JsonNode MakeObject() { return new JsonNode(JsonKind.Object) }
+    public static JsonNode MakeArray() { return new JsonNode(JsonKind.Array) }
+    public static JsonNode MakeObject() { return new JsonNode(JsonKind.Object) }
     /// <summary>An array of the strings of a list or an array.</summary>
-    static JsonNode Strings(any list) {
+    public static JsonNode Strings(any list) {
         var n = new JsonNode(JsonKind.Array)
         foreach (s in list) { n.items.Add(JsonNode.MakeText(s)) }
         return n
     }
 
-    bool IsNull { get { return this.kind == JsonKind.Null } }
-    bool IsObject { get { return this.kind == JsonKind.Object } }
-    bool IsArray { get { return this.kind == JsonKind.Array } }
-    bool IsString { get { return this.kind == JsonKind.String } }
-    bool IsNumber { get { return this.kind == JsonKind.Number } }
-    bool IsBool { get { return this.kind == JsonKind.Bool } }
+    public bool IsNull { get { return this.kind == JsonKind.Null } }
+    public bool IsObject { get { return this.kind == JsonKind.Object } }
+    public bool IsArray { get { return this.kind == JsonKind.Array } }
+    public bool IsString { get { return this.kind == JsonKind.String } }
+    public bool IsNumber { get { return this.kind == JsonKind.Number } }
+    public bool IsBool { get { return this.kind == JsonKind.Bool } }
     /// <summary>The number of elements of an array or members of an object.</summary>
-    defined int Count { get { return this.items.Count } }
+    public defined int Count { get { return this.items.Count } }
 
     /// <summary>Adds a member to an object (the node is taken; a name that is there already comes twice, as in a text).</summary>
-    undefined Put(string key, JsonNode value) {
+    public undefined Put(string key, JsonNode value) {
         this.keys.Add(key)
         this.items.Add(take value)
     }
 
     /// <summary>Sets a member of an object: replaces the last one of that name, or adds it (the node is taken).</summary>
-    undefined Set(string key, JsonNode value) {
+    public undefined Set(string key, JsonNode value) {
         for (int i = this.keys.Count - 1; i >= 0; i--) {
             if (this.keys[i] == key) {
                 this.items[i] = take value
@@ -313,16 +313,16 @@ class JsonNode {
     }
 
     /// <summary>Adds an element to an array (the node is taken).</summary>
-    undefined Push(JsonNode value) { this.items.Add(take value) }
+    public undefined Push(JsonNode value) { this.items.Add(take value) }
 
     /// <summary>The element of an array (or the value of the i-th member of an object).</summary>
-    JsonNode At(defined int i) { return this.items[i] }
+    public JsonNode At(defined int i) { return this.items[i] }
 
     /// <summary>The name of the i-th member of an object.</summary>
-    string KeyAt(defined int i) { return this.keys[i] }
+    public string KeyAt(defined int i) { return this.keys[i] }
 
     /// <summary>The member of that name (the last of several, as System.Text.Json reads it), or undefined.</summary>
-    JsonNode Get(string key) {
+    public JsonNode Get(string key) {
         for (int i = this.keys.Count - 1; i >= 0; i--) {
             if (this.keys[i] == key) { return this.items[i] }
         }
@@ -330,7 +330,7 @@ class JsonNode {
     }
 
     /// <summary>The member of that name, without regard to case when there is no exact match (PropertyNameCaseInsensitive).</summary>
-    JsonNode GetIgnoreCase(string key) {
+    public JsonNode GetIgnoreCase(string key) {
         var exact = this.Get(key)
         if (exact != undefined) { return exact }
         string lower = key.ToLower()
@@ -343,20 +343,20 @@ class JsonNode {
     bool Has(string key) { return this.Get(key) != undefined }
 
     /// <summary>Is it a number without a fraction and an exponent?</summary>
-    bool IsWholeNumber() {
+    public bool IsWholeNumber() {
         if (this.kind != JsonKind.Number) { return false }
         return this.text.IndexOf(".") < 0 && this.text.IndexOf("e") < 0 && this.text.IndexOf("E") < 0
     }
 
     /// <summary>The string (undefined for null; a JsonException for another kind).</summary>
-    string AsString() {
+    public string AsString() {
         if (this.kind == JsonKind.Null) { return undefined }
         if (this.kind != JsonKind.String) { throw new JsonException("The JSON value is not a string but " + this.Describe() + ".") }
         return this.text
     }
 
     /// <summary>The whole number (undefined for null; a JsonException for another kind, a fraction or a number that does not fit).</summary>
-    int AsInt() {
+    public int AsInt() {
         if (this.kind == JsonKind.Null) { return undefined }
         any parsed = undefined
         if (this.IsWholeNumber()) { parsed = this.text.TryToInt() }
@@ -365,7 +365,7 @@ class JsonNode {
     }
 
     /// <summary>The number (undefined for null; a JsonException for another kind).</summary>
-    float AsFloat() {
+    public float AsFloat() {
         if (this.kind == JsonKind.Null) { return undefined }
         any parsed = undefined
         if (this.kind == JsonKind.Number) { parsed = this.text.TryToFloat() }
@@ -374,7 +374,7 @@ class JsonNode {
     }
 
     /// <summary>The bool (undefined for null; a JsonException for another kind).</summary>
-    bool AsBool() {
+    public bool AsBool() {
         if (this.kind == JsonKind.Null) { return undefined }
         if (this.kind != JsonKind.Bool) { throw new JsonException("The JSON value is not a bool but " + this.Describe() + ".") }
         return this.flag
@@ -388,16 +388,16 @@ class JsonNode {
 
     /// <summary>Reads JSON text strictly (RFC 8259, as System.Text.Json does by default). A JsonException says what is wrong and where, in the words of
     /// System.Text.Json (`... LineNumber: 0 | BytePositionInLine: 5.`, both counted from 0).</summary>
-    static JsonNode Parse(string text) { return JsonTextReader.Read(text, new JsonReadOptions()) }
+    public static JsonNode Parse(string text) { return JsonTextReader.Read(text, new JsonReadOptions()) }
 
     /// <summary>Reads JSON text with these options (comments, trailing commas, the depth).</summary>
-    static JsonNode Parse(string text, JsonReadOptions options) { return JsonTextReader.Read(text, options) }
+    public static JsonNode Parse(string text, JsonReadOptions options) { return JsonTextReader.Read(text, options) }
 
     /// <summary>The node as compact JSON (one line, no spaces), strings escaped by the default encoder.</summary>
-    string ToJson() { return JsonTextWriter.Write(this, new JsonWriteOptions()) }
+    public string ToJson() { return JsonTextWriter.Write(this, new JsonWriteOptions()) }
 
     /// <summary>The node as JSON in the format of the options.</summary>
-    string ToJson(JsonWriteOptions options) { return JsonTextWriter.Write(this, options) }
+    public string ToJson(JsonWriteOptions options) { return JsonTextWriter.Write(this, options) }
 }
 
 /// <summary>The reader behind JsonNode.Parse (and the lenient forms of Json.Parse and Json.Deserialize: JsonTextReader.Clean).</summary>
@@ -416,7 +416,7 @@ class JsonTextReader {
         if (this.n > 0 && this.s[0].ToInt() == 0xFEFF) { this.pos = 1 }
     }
 
-    static JsonNode Read(string text, JsonReadOptions options) {
+    public static JsonNode Read(string text, JsonReadOptions options) {
         var r = new JsonTextReader(text, options)
         r.Space()
         if (r.pos >= r.n) { throw new JsonException(r.Where("The input does not contain any JSON tokens.")) }
@@ -428,7 +428,7 @@ class JsonTextReader {
 
     /// <summary>The text with the comments and trailing commas that the options allow replaced by spaces (line breaks stay): strict JSON with the same lines
     /// and columns, for the readers of the runtime.</summary>
-    static string Clean(string text, JsonReadOptions options) {
+    public static string Clean(string text, JsonReadOptions options) {
         if (!options.comments && !options.trailingCommas) { return text }
         var sb = new StringBuilder()
         // a comma waits until the next token shows whether it is a trailing one; what follows it meanwhile (spaces, comments) waits with it
@@ -688,7 +688,7 @@ class JsonTextWriter {
     }
 
     /// <summary>A string as JSON (with the quotes), escaped as System.Text.Json does with that encoder.</summary>
-    static string Quote(string s, JsonEscaping escaping) {
+    public static string Quote(string s, JsonEscaping escaping) {
         bool relaxed = escaping == JsonEscaping.Relaxed
         var sb = new StringBuilder()
         sb.Append('"')
@@ -725,7 +725,7 @@ class JsonTextWriter {
         return sb.ToString()
     }
 
-    static string Write(JsonNode node, JsonWriteOptions options) {
+    public static string Write(JsonNode node, JsonWriteOptions options) {
         var sb = new StringBuilder()
         JsonTextWriter.WriteTo(sb, node, 0, options)
         return sb.ToString()

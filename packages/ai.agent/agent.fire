@@ -14,15 +14,15 @@
 namespace AI {
     // A tool the agent may call: its name, what it does, its parameters (all text) and what runs.
     class AgentTool {
-        string Name
-        string Description
-        List parameters = new List()
-        List descriptions = new List()
-        string schema = ""
-        string lambda<JsonObject> handler
+        public string Name
+        public string Description
+        public List parameters = new List()
+        public List descriptions = new List()
+        public string schema = ""
+        public string lambda<JsonObject> handler
 
         // The tool as the models expect it (OpenAI style JSON: name, description, parameters as a JSON schema).
-        string Json() {
+        public string Json() {
             var opts = new JsonOptions()
             opts.typeNames = false
             // (the objects are owned by this method until the text is made: JsonObject.Set does not take them, and a block would end them before)
@@ -58,9 +58,9 @@ namespace AI {
 
     // A call of a tool the model asked for, and what the tool answered.
     class AgentCall {
-        string Name
-        JsonObject Arguments
-        string Result = ""
+        public string Name
+        public JsonObject Arguments
+        public string Result = ""
     }
 
     // An agent: a model, its instructions and tools, and the conversation so far. The conversation is kept as the model has read it (the cache of the
@@ -69,11 +69,11 @@ namespace AI {
         AI.Model model
         AI.Session session
         bool ownsModel = false
-        string Instructions = ""
+        public string Instructions = ""
         // How the answers are written (Exact: the most likely words, always the same; the default writes a little freer).
-        AI.Settings Settings
+        public AI.Settings Settings
         // The rounds of tool calls of one question at most.
-        int MaxSteps = 6
+        public int MaxSteps = 6
         // Let the model think first (Qwen 3.5, LFM 3): better for hard questions, slower; the thinking is not shown.
         bool Thinking = false
         // The tokens it may think (per round): then its thinking is closed and it has to answer (a small model may think on and on otherwise).
@@ -106,7 +106,7 @@ namespace AI {
         // What the model wrote last, as it wrote it (with the calls of tools and the thinking) - for finding out why it did what it did.
         string LastOutput = ""
         // Called with each call of a tool before it runs (a user interface shows "reading notes.txt ..."); undefined: none.
-        any OnToolCall = undefined
+        public any OnToolCall = undefined
 
         // An agent on the model file `path` (GGUF: Qwen3.5-0.8B, LFM3-1.7B, Qwen2.5 ...).
         construct(string path, string instructions = "", int context = 4096) {
@@ -132,7 +132,7 @@ namespace AI {
 
         destruct() { this.Close() }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.session != undefined) { this.session.Close() }
             if (this.ownsModel && this.model != undefined) { this.model.Close() }
         }
@@ -154,7 +154,7 @@ namespace AI {
         }
 
         // A tool with the parameters as a JSON schema (numbers, choices, optional ones; the tools of an MCP server come this way).
-        undefined ToolWithSchema(string name, string description, string schemaJson, string lambda<JsonObject> handler) {
+        public undefined ToolWithSchema(string name, string description, string schemaJson, string lambda<JsonObject> handler) {
             var t = new AI.AgentTool()
             t.Name = name
             t.Description = description
@@ -270,7 +270,7 @@ namespace AI {
         }
 
         // Starts the answer to `text` (a question of the user); Update gives it while it comes.
-        undefined Start(string text) {
+        public undefined Start(string text) {
             if (this.running) { this.Cancel() }
             this.questionTurn = this.turns.Count
             this.turns.Add("<|im_start|>user\n" + text + "<|im_end|>\n")
@@ -291,7 +291,7 @@ namespace AI {
 
         // Reads the instructions and tools now, in the background (they are most of every prompt: on a slow or busy machine minutes), so the first
         // question does not wait for them. A question that comes earlier goes on from where it got.
-        undefined Prepare() {
+        public undefined Prepare() {
             if (this.running || this.session.Busy) { return }
             string begin = this.Begin()
             if (begin == "") { return }
@@ -327,18 +327,18 @@ namespace AI {
         // ---- what it is doing (a user interface shows it while the answer does not come) ----
 
         // The session that computes (its numbers: PromptDone, Generated, TokensPerSecond ...).
-        AI.Session Session { get { return this.session } }
+        public AI.Session Session { get { return this.session } }
         // Whether it reads the prompt (its instructions, the conversation, what the tools said) - before it writes.
-        bool Reading { get { return this.running && this.session.State == AI.State.Prompt } }
+        public bool Reading { get { return this.running && this.session.State == AI.State.Prompt } }
         // The tokens of the prompt read so far, and of all of it (without those it still had from before).
-        int ReadDone { get { return this.session.PromptDone - this.session.PromptReused } }
-        int ReadTotal { get { return this.session.PromptTokens - this.session.PromptReused } }
+        public int ReadDone { get { return this.session.PromptDone - this.session.PromptReused } }
+        public int ReadTotal { get { return this.session.PromptTokens - this.session.PromptReused } }
         // The tokens written for the question so far (also the thinking and the calls of tools; all rounds).
-        int Written { get { return this.generatedBefore + this.session.Generated } }
+        public int Written { get { return this.generatedBefore + this.session.Generated } }
         // Whether it is thinking now (the thinking is not shown).
-        bool InThought { get { return this.running && AI.Agent.ThinkingOpen(this.raw, this.OpensThinking()) } }
+        public bool InThought { get { return this.running && AI.Agent.ThinkingOpen(this.raw, this.OpensThinking()) } }
         // How the last answer ended: Model (complete), MaxTokens (cut at Settings.MaxTokens), Context (the context was full), Cancelled.
-        AI.End LastEnd = AI.End.Model
+        public AI.End LastEnd = AI.End.Model
         // The thinking of the last answer was closed at ThinkingBudget.
         bool ThinkingCut { get { return this.thinkingCut } }
 
@@ -355,10 +355,10 @@ namespace AI {
         }
 
         // Whether the agent is still at work (writing, or calling tools).
-        bool Running { get { return this.running } }
+        public bool Running { get { return this.running } }
 
         // The text of the answer that came since the last call ("" when nothing came). Runs the tools when the model asked for them and goes on.
-        string Update() {
+        public string Update() {
             if (!this.running) { return "" }
             if (this.afterPrepare) {
                 if (this.session.Busy) { return "" }
@@ -603,7 +603,7 @@ namespace AI {
         List Calls { get { return this.calls } }
 
         // Stops the answer (what came so far stays in the conversation).
-        undefined Cancel() {
+        public undefined Cancel() {
             if (!this.running) { return }
             // (the answer still waits for Prepare: that goes on - the instructions are read for the next question)
             if (this.afterPrepare) { this.afterPrepare = false }
@@ -623,12 +623,12 @@ namespace AI {
         // ---- the conversation ----
 
         // The messages so far ("user" / "assistant" and the text) - not shown by default, only for those who want to see them.
-        int HistoryCount { get { return this.roles.Count } }
-        string HistoryRole(int i) { return this.roles[i] }
-        string HistoryText(int i) { return this.texts[i] }
+        public int HistoryCount { get { return this.roles.Count } }
+        public string HistoryRole(int i) { return this.roles[i] }
+        public string HistoryText(int i) { return this.texts[i] }
 
         // Takes a message into the conversation without an answer of the model - a conversation that was saved goes on ("user" or "assistant").
-        undefined Remember(string role, string text) {
+        public undefined Remember(string role, string text) {
             if (this.running) { this.Cancel() }
             if (role == "assistant") { this.turns.Add(this.AssistantStart() + text + "<|im_end|>\n") }
             else { this.turns.Add("<|im_start|>user\n" + text + "<|im_end|>\n") }
@@ -637,7 +637,7 @@ namespace AI {
         }
 
         // A new topic: the conversation is forgotten (the instructions and tools stay).
-        undefined Forget() {
+        public undefined Forget() {
             if (this.running) { this.Cancel() }
             this.questionTurn = 0
             this.turns.Clear()

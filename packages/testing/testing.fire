@@ -19,37 +19,37 @@ namespace Testing {
         }
 
         // Fails the test at once.
-        static undefined Fail(string message = "failed") { throw new Assertion(message) }
+        public static undefined Fail(string message = "failed") { throw new Assertion(message) }
 
-        static undefined IsTrue(bool condition, string message = "") {
+        public static undefined IsTrue(bool condition, string message = "") {
             if (!condition) { throw new Assertion(Testing.Assert.With("expected true", message)) }
         }
 
-        static undefined IsFalse(bool condition, string message = "") {
+        public static undefined IsFalse(bool condition, string message = "") {
             if (condition) { throw new Assertion(Testing.Assert.With("expected false", message)) }
         }
 
-        static undefined AreEqual(any expected, any actual, string message = "") {
+        public static undefined AreEqual(any expected, any actual, string message = "") {
             if (!(expected == actual)) {
                 throw new Assertion(Testing.Assert.With("expected " + Testing.Assert.Show(expected) + ", got " + Testing.Assert.Show(actual), message))
             }
         }
 
-        static undefined AreNotEqual(any notExpected, any actual, string message = "") {
+        public static undefined AreNotEqual(any notExpected, any actual, string message = "") {
             if (notExpected == actual) {
                 throw new Assertion(Testing.Assert.With("did not expect " + Testing.Assert.Show(actual), message))
             }
         }
 
         // Two numbers that may differ by at most `tolerance` (same unit dimension).
-        static undefined AreNear(any expected, any actual, any tolerance, string message = "") {
+        public static undefined AreNear(any expected, any actual, any tolerance, string message = "") {
             if (Math.Abs(expected - actual) > tolerance) {
                 throw new Assertion(Testing.Assert.With("expected " + Testing.Assert.Show(expected) + " +- " + Testing.Assert.Show(tolerance) + ", got " + Testing.Assert.Show(actual), message))
             }
         }
 
         // Arrays (or lists) with the same items in the same order.
-        static undefined AreSequenceEqual(any expected, any actual, string message = "") {
+        public static undefined AreSequenceEqual(any expected, any actual, string message = "") {
             int count = Testing.Assert.CountOf(expected)
             if (count != Testing.Assert.CountOf(actual)) {
                 throw new Assertion(Testing.Assert.With("expected " + count + " items, got " + Testing.Assert.CountOf(actual), message))
@@ -61,16 +61,16 @@ namespace Testing {
             }
         }
 
-        static undefined IsUndefined(any value, string message = "") {
+        public static undefined IsUndefined(any value, string message = "") {
             if (value != undefined) { throw new Assertion(Testing.Assert.With("expected undefined, got " + Testing.Assert.Show(value), message)) }
         }
 
-        static undefined IsNotUndefined(any value, string message = "") {
+        public static undefined IsNotUndefined(any value, string message = "") {
             if (value == undefined) { throw new Assertion(Testing.Assert.With("expected a value, got undefined", message)) }
         }
 
         // A string that contains `part`, or an array/list that contains the item `part`.
-        static undefined Contains(any part, any whole, string message = "") {
+        public static undefined Contains(any part, any whole, string message = "") {
             if (whole is of string) {
                 if (whole.IndexOf(part) < 0) { throw new Assertion(Testing.Assert.With(Testing.Assert.Show(whole) + " does not contain " + Testing.Assert.Show(part), message)) }
                 return
@@ -82,7 +82,7 @@ namespace Testing {
         }
 
         // Calls `action` and expects an exception; returns it (check its class with `is of`).
-        static any Throws(lambda action, string message = "") {
+        public static any Throws(lambda action, string message = "") {
             try {
                 action()
             } catch (e) {
@@ -93,7 +93,7 @@ namespace Testing {
         }
 
         // Calls `action` and expects that it does not throw.
-        static undefined DoesNotThrow(lambda action, string message = "") {
+        public static undefined DoesNotThrow(lambda action, string message = "") {
             try {
                 action()
             } catch (e) {

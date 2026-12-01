@@ -17,47 +17,47 @@ namespace Markdown {
 
     // A node of the tree. The children belong to the node; Parent is a reference.
     class Node {
-        Markdown.NodeKind Kind
+        public Markdown.NodeKind Kind
         // Text: the text; Code, CodeBlock, Html, HtmlBlock: the literal content (a code block ends with a line break)
-        string Text = ""
+        public string Text = ""
         // CodeBlock: the first word of the info string of a fence (the language: "fire", "c", "json"), and the whole info string
-        string Language = ""
-        string Info = ""
+        public string Language = ""
+        public string Info = ""
         // CodeBlock: true when it was fenced (``` or ~~~), false when indented
-        bool Fenced = false
+        public bool Fenced = false
         // Link, Image: the destination and the title
-        string Url = ""
-        string Title = ""
+        public string Url = ""
+        public string Title = ""
         // Heading: 1 to 6; setext headings are 1 (===) and 2 (---)
-        defined int Level = 0
+        public defined int Level = 0
         // List: ordered (1. 2. or 1) 2)) or not (- * +), the first number, tight (no blank lines between the items: no paragraphs around their text)
-        bool Ordered = false
-        defined int Start = 1
-        bool Tight = true
+        public bool Ordered = false
+        public defined int Start = 1
+        public bool Tight = true
         // ListItem of a task list (GFM): -1 none, 0 "[ ]", 1 "[x]"
-        defined int Task = -1
+        public defined int Task = -1
         // TableCell: the alignment of its column; TableRow: true for the row of the head
-        Markdown.Align Alignment = Markdown.Align.None
-        bool Header = false
+        public Markdown.Align Alignment = Markdown.Align.None
+        public bool Header = false
         // The lines in the source (from 0) where the block begins and ends (blocks only; inlines have the line of their block)
-        defined int Line = 0
-        defined int EndLine = 0
-        List<Markdown.Node> Children
-        Markdown.Node Parent
+        public defined int Line = 0
+        public defined int EndLine = 0
+        public List<Markdown.Node> Children
+        public Markdown.Node Parent
 
         // ---- (the state of the parser while the block is open) ----
-        bool open = true
-        List<string> lines
-        string raw = ""
-        defined int fenceLength = 0
-        defined int fenceChar = 0
-        defined int fenceOffset = 0
-        defined int markerOffset = 0
-        defined int padding = 0
-        defined int bulletChar = 0
-        defined int delimiter = 0
+        public bool open = true
+        public List<string> lines
+        public string raw = ""
+        public defined int fenceLength = 0
+        public defined int fenceChar = 0
+        public defined int fenceOffset = 0
+        public defined int markerOffset = 0
+        public defined int padding = 0
+        public defined int bulletChar = 0
+        public defined int delimiter = 0
         bool lastLineBlank = false
-        List<Markdown.Align> aligns
+        public List<Markdown.Align> aligns
 
         construct(Markdown.NodeKind kind) {
             this.Kind = kind
@@ -65,7 +65,7 @@ namespace Markdown {
         }
 
         // Appends a new child of `kind` and gives it back (the node owns it).
-        Markdown.Node Add(Markdown.NodeKind kind) {
+        public Markdown.Node Add(Markdown.NodeKind kind) {
             var n = new Markdown.Node(kind)
             n.Parent = this
             n.Line = this.Line
@@ -75,7 +75,7 @@ namespace Markdown {
         }
 
         // Appends a text node.
-        Markdown.Node AddText(string text) {
+        public Markdown.Node AddText(string text) {
             var t = this.Add(Markdown.NodeKind.Text)
             t.Text = text
             return t
@@ -98,7 +98,7 @@ namespace Markdown {
         }
 
         // Puts a new node of `kind` right after this one in its parent and gives it back.
-        Markdown.Node InsertAfter(Markdown.NodeKind kind) {
+        public Markdown.Node InsertAfter(Markdown.NodeKind kind) {
             var p = this.Parent
             var n = new Markdown.Node(kind)
             n.Parent = p
@@ -109,16 +109,16 @@ namespace Markdown {
         }
 
         // Takes this node out of its parent (it is destroyed).
-        undefined Unlink() {
+        public undefined Unlink() {
             var p = this.Parent
             if (p == undefined) { return }
             var i = p.Children.IndexOf(this)
             if (i >= 0) { p.Children.RemoveAt(i) }
         }
 
-        defined int Count { get { return this.Children.Count } }
-        Markdown.Node First { get { if (this.Children.Count == 0) { return undefined } return this.Children[0] } }
-        Markdown.Node Last { get { if (this.Children.Count == 0) { return undefined } return this.Children[this.Children.Count - 1] } }
+        public defined int Count { get { return this.Children.Count } }
+        public Markdown.Node First { get { if (this.Children.Count == 0) { return undefined } return this.Children[0] } }
+        public Markdown.Node Last { get { if (this.Children.Count == 0) { return undefined } return this.Children[this.Children.Count - 1] } }
 
         // The sibling after / before this one (undefined at the end).
         Markdown.Node Next() {
@@ -132,7 +132,7 @@ namespace Markdown {
         bool IsBlock() { return this.Kind!int < 20 }
 
         // The text of the node and everything inside it, without marks (the alt text of an image, the name of a heading).
-        string PlainText() {
+        public string PlainText() {
             var sb = new StringBuilder()
             this.CollectText(sb)
             return sb.ToString()
@@ -147,9 +147,9 @@ namespace Markdown {
         }
 
         // The anchor of a heading as GitHub makes it ("## Tables and lists" -> "tables-and-lists"): lower case, spaces to "-", punctuation dropped.
-        string Anchor() { return Markdown.Node.Slug(this.PlainText()) }
+        public string Anchor() { return Markdown.Node.Slug(this.PlainText()) }
 
-        static string Slug(string text) {
+        public static string Slug(string text) {
             var sb = new StringBuilder()
             var t = text.Trim().ToLower()
             for (var i = 0; i < t.Length; i = i + 1) {
@@ -161,7 +161,7 @@ namespace Markdown {
         }
 
         // The headings of the document in order (for a table of contents).
-        List<Markdown.Node> Headings() {
+        public List<Markdown.Node> Headings() {
             var list = new List<Markdown.Node>()
             this.CollectHeadings(list)
             return list
@@ -177,7 +177,7 @@ namespace Markdown {
         }
 
         // The tree as text, one node per line (for tests and debugging): "Heading 2", "  Text \"title\"", ...
-        string Dump() {
+        public string Dump() {
             var sb = new StringBuilder()
             this.DumpTo(sb, 0)
             return sb.ToString()

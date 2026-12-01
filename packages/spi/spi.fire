@@ -1,8 +1,8 @@
 #import "devices"
 namespace Spi {
     class SpiException : Exception {
-        string message
-        defined int code
+        public string message
+        public defined int code
 
         construct(string message, defined int code = 7) {
             this.message = message
@@ -37,7 +37,7 @@ namespace Spi {
 
     class Errors {
         // Throws the exception that fits the last error of a native function.
-        static undefined Throw() {
+        public static undefined Throw() {
             var code = __SpiLastError()
             var message = __SpiLastErrorMessage()
             if (code == 3) { throw new NotFoundException(message) }
@@ -48,7 +48,7 @@ namespace Spi {
             throw new SpiException(message, code)
         }
 
-        static defined int Handle(defined int handle) {
+        public static defined int Handle(defined int handle) {
             if (handle < 0) { Throw() }
             return handle
         }
@@ -57,10 +57,10 @@ namespace Spi {
     // The devices of this machine.
     class Board {
         // true if this machine has SPI hardware (the device "sim" is always there).
-        static bool Available() { return __SpiSupported() == 1 }
+        public static bool Available() { return __SpiSupported() == 1 }
 
         // The names of the devices: "sim" first, then the real ones ("spidev0.0", ... on Linux, "spi-2" and "spi-3" on an ESP32).
-        static List Devices() {
+        public static List Devices() {
             var all = __SpiDevices()
             if (all == undefined) { Spi.Errors.Throw() }
             var list = new List()
@@ -96,8 +96,8 @@ namespace Spi {
 
         destruct() { try { this.Close() } catch (SpiException e) { } }
 
-        string Name { get { return this.name } }
-        bool IsClosed { get { return this.closed } }
+        public string Name { get { return this.name } }
+        public bool IsClosed { get { return this.closed } }
 
         undefined Check() {
             if (this.closed) { throw new SpiException("The device is closed.", 2) }
@@ -105,7 +105,7 @@ namespace Spi {
         }
 
         // Changes the setup of the open device.
-        undefined Configure(defined int mode, defined int speed, bool lsbFirst = false) {
+        public undefined Configure(defined int mode, defined int speed, bool lsbFirst = false) {
             this.Check()
             var lsb = 0
             if (lsbFirst) { lsb = 1 }
@@ -115,23 +115,23 @@ namespace Spi {
             this.lsbFirst = lsbFirst
         }
 
-        defined int Mode {
+        public defined int Mode {
             get { return this.mode }
             set { this.Configure(value, this.speed, this.lsbFirst) }
         }
 
-        defined int Speed {
+        public defined int Speed {
             get { return this.speed }
             set { this.Configure(this.mode, value, this.lsbFirst) }
         }
 
-        bool LsbFirst {
+        public bool LsbFirst {
             get { return this.lsbFirst }
             set { this.Configure(this.mode, this.speed, value) }
         }
 
         // Sends the bytes and receives as many at the same time; returns the received bytes (a byte[]).
-        byte[] Transfer(byte data[]) {
+        public byte[] Transfer(byte data[]) {
             this.Check()
             var back = new byte[data.length]
             if (__SpiTransfer(this.handle, data, 0, back, 0, data.length) < 0) { Spi.Errors.Throw() }
@@ -139,20 +139,20 @@ namespace Spi {
         }
 
         // The general form: `count` bytes from `out` (from `outOffset`) are sent, the bytes that come in go to `into` (from `inOffset`).
-        undefined TransferInto(byte out[], defined int outOffset, byte into[], defined int inOffset, defined int count) {
+        public undefined TransferInto(byte out[], defined int outOffset, byte into[], defined int inOffset, defined int count) {
             this.Check()
             if (__SpiTransfer(this.handle, out, outOffset, into, inOffset, count) < 0) { Spi.Errors.Throw() }
         }
 
         // Sends `count` bytes of the buffer (all from `offset` on without a count); what comes in is dropped.
-        undefined Write(byte data[], defined int offset = 0, defined int count = -1) {
+        public undefined Write(byte data[], defined int offset = 0, defined int count = -1) {
             this.Check()
             if (count < 0) { count = data.length - offset }
             if (__SpiWrite(this.handle, data, offset, count) < 0) { Spi.Errors.Throw() }
         }
 
         // Receives `count` bytes (zeros are sent meanwhile); returns them.
-        byte[] Read(defined int count) {
+        public byte[] Read(defined int count) {
             this.Check()
             var data = new byte[count]
             if (__SpiRead(this.handle, data, 0, count) < 0) { Spi.Errors.Throw() }
@@ -160,7 +160,7 @@ namespace Spi {
         }
 
         // Sends the bytes, then receives `inCount` bytes in the same transfer (the chip select stays low); returns the received ones.
-        byte[] WriteRead(byte data[], defined int inCount) {
+        public byte[] WriteRead(byte data[], defined int inCount) {
             this.Check()
             var total = data.length + inCount
             var out = new byte[total]
@@ -172,7 +172,7 @@ namespace Spi {
             return answer
         }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __SpiClose(this.handle) }
@@ -182,23 +182,23 @@ namespace Spi {
     // The simulated device "sim" from the outside (for tests, and to try a program without the hardware).
     class Sim {
         // The device answers with these bytes (one per byte sent, starting with the first - the answer to a command byte comes in the bytes after it, so queue a leading 0 -, then zeros) instead of looping back what was sent.
-        static undefined Reply(byte data[]) {
+        public static undefined Reply(byte data[]) {
             if (!__SpiSimReply(data, 0, data.length)) { Spi.Errors.Throw() }
         }
 
         // Like Reply, but the answers still queued are dropped first: the device answers with these bytes from now on (a shift register whose inputs change).
-        static undefined SetReply(byte data[]) {
+        public static undefined SetReply(byte data[]) {
             if (!__SpiSimSetReply(data, 0, data.length)) { Spi.Errors.Throw() }
         }
 
         // MISO is tied to MOSI again (what is sent comes back); queued answers are dropped.
-        static undefined Loopback() { __SpiSimLoopback() }
+        public static undefined Loopback() { __SpiSimLoopback() }
 
         // How many bytes the program sent to the device (the first 65536 are kept).
-        static defined int SentCount() { return __SpiSimSentCount() }
+        public static defined int SentCount() { return __SpiSimSentCount() }
 
         // The bytes the program sent to the device since the start or the last Clear.
-        static byte[] Sent() {
+        public static byte[] Sent() {
             var n = __SpiSimSentCount()
             var data = new byte[n]
             for (var i = 0; i < n; i++) { data[i] = __SpiSimSentByte(i) }
@@ -206,16 +206,16 @@ namespace Spi {
         }
 
         // The mode, speed and bit order that were set last, and the number of transfers: what a chip would have seen.
-        static defined int Mode() { return __SpiSimInfo(0) }
-        static defined int Speed() { return __SpiSimInfo(1) }
-        static bool LsbFirst() { return __SpiSimInfo(2) == 1 }
-        static defined int Transfers() { return __SpiSimInfo(3) }
+        public static defined int Mode() { return __SpiSimInfo(0) }
+        public static defined int Speed() { return __SpiSimInfo(1) }
+        public static bool LsbFirst() { return __SpiSimInfo(2) == 1 }
+        public static defined int Transfers() { return __SpiSimInfo(3) }
         // The last byte the program sent (-1: none yet), and how many it sent since the start (Clear does not change these).
-        static defined int LastSent() { return __SpiSimInfo(4) }
-        static defined int TotalSent() { return __SpiSimInfo(5) }
+        public static defined int LastSent() { return __SpiSimInfo(4) }
+        public static defined int TotalSent() { return __SpiSimInfo(5) }
 
         // Forgets what was sent and the queued answers.
-        static undefined Clear() { __SpiSimClear() }
+        public static undefined Clear() { __SpiSimClear() }
     }
 }
 
@@ -234,7 +234,7 @@ class SpiDevice : Device {
     }
 
     /// <summary>The device of the SPI library (opened on first use).</summary>
-    Spi.Device Port {
+    public Spi.Device Port {
         get {
             if (this.device == undefined || this.device.IsClosed) {
                 var opened = new Spi.Device(this.name, this.mode, this.speed, this.lsbFirst)
@@ -269,9 +269,9 @@ class SpiDevice : Device {
         }
     }
 
-    override bool Connected() { return this.device != undefined && !this.device.IsClosed }
+    public override bool Connected() { return this.device != undefined && !this.device.IsClosed }
 
-    override bool Connect() {
+    public override bool Connect() {
         try {
             var d = this.Port
             return true
@@ -280,26 +280,26 @@ class SpiDevice : Device {
         }
     }
 
-    override undefined Disconnect() {
+    public override undefined Disconnect() {
         if (this.device != undefined) { this.device.Close() }
     }
 
-    override any Read() { return this.Read(this.ReadSize) }
+    public override any Read() { return this.Read(this.ReadSize) }
 
-    byte[] Read(defined int count) {
+    public byte[] Read(defined int count) {
         var data = this.Port.Read(count)
         DeviceManager.Host.Trace(this, false, data)
         return data
     }
 
-    override bool Write(any data) {
+    public override bool Write(any data) {
         this.Port.Write(data)
         DeviceManager.Host.Trace(this, true, data)
         return true
     }
 
     /// <summary>Sends the bytes and receives as many at the same time.</summary>
-    byte[] Transfer(byte data[]) {
+    public byte[] Transfer(byte data[]) {
         DeviceManager.Host.Trace(this, true, data)
         var result = this.Port.Transfer(data)
         DeviceManager.Host.Trace(this, false, result)
@@ -307,7 +307,7 @@ class SpiDevice : Device {
     }
 
     /// <summary>Sends the bytes, then receives `inCount` bytes in the same transfer.</summary>
-    byte[] WriteRead(byte data[], defined int inCount) {
+    public byte[] WriteRead(byte data[], defined int inCount) {
         DeviceManager.Host.Trace(this, true, data)
         var result = this.Port.WriteRead(data, inCount)
         DeviceManager.Host.Trace(this, false, result)
@@ -319,7 +319,7 @@ class SpiDevice : Device {
 class SpiDriver : Driver {
     construct() : base("spi") { }
 
-    override undefined Refresh(bool fastScan = true) {
+    public override undefined Refresh(bool fastScan = true) {
         foreach (name in Spi.Board.Devices()) {
             if (this.Find(name) == undefined) { this.Add(new SpiDevice(this, name)) }
         }

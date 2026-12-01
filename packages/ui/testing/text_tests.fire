@@ -10,7 +10,7 @@ class FontFile {
     string path
     construct(string path) { this.path = path }
     string Name() { return IO.Path.GetFileName(this.path) }
-    byte[] Bytes() { return IO.File.ReadAllBytes(this.path) }
+    public byte[] Bytes() { return IO.File.ReadAllBytes(this.path) }
 }
 
 class TtfShots {
@@ -23,7 +23,7 @@ class TtfShots {
         return IO.Path.Combine(IO.Path.Combine(cwd, "..", "graphics"), "testing", "fonts")
     }
 
-    static UI.Root Root(defined int w, defined int h) {
+    public static UI.Root Root(defined int w, defined int h) {
         if (!TtfShots.added) {
             Fonts.Add(new FontFile(IO.Path.Combine(TtfShots.FontFolder(), "FireTest.ttf")), "FireTest")
             Fonts.Add(new FontFile(IO.Path.Combine(TtfShots.FontFolder(), "FireTestCJK.ttf")), "FireTestCJK")
@@ -40,14 +40,14 @@ class TtfShots {
         return root
     }
 
-    static undefined Key(UI.Root ui, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
+    public static undefined Key(UI.Root ui, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
         ui.Dispatch([24, key, 0, mod, false])
         ui.Dispatch([25, key, 0, 0])
         ui.Update()
     }
 
     // a UTF-16 unit as a string
-    static string Unit(defined int u) {
+    public static string Unit(defined int u) {
         var b = new byte[2]
         b[0] = u % 256
         b[1] = u / 256

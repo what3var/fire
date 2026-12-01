@@ -25,13 +25,13 @@ namespace Setup {
     /// (the assistant then comes once more, which is harmless). fire keeps no version in a program: the program passes its own.</summary>
     class ProgramStamp {
         /// The version the program gave (undefined: none).
-        string Version
+        public string Version
         /// The last change of the content of the file, in ticks (100 ns since 0001-01-01, UTC).
-        defined int[64] Modified = 0
+        public defined int[64] Modified = 0
         /// The creation of the file, in ticks (see CreatedFrom).
-        defined int[64] Created = 0
+        public defined int[64] Created = 0
         /// Where Created comes from: "creation", "change" (ctime) or "modification" (IO.FileTimes.CreatedFrom); "" for a parsed stamp.
-        string CreatedFrom = ""
+        public string CreatedFrom = ""
 
         construct(string version, defined int[64] modified, defined int[64] created, string createdFrom = "") {
             this.Version = version
@@ -41,21 +41,21 @@ namespace Setup {
         }
 
         /// The stamp of the running program (Environment.ProgramPath: the executable; in the VM from its source, the main source file).
-        static ProgramStamp Current(string version = undefined) { return Setup.ProgramStamp.Of(Environment.ProgramPath, version) }
+        public static ProgramStamp Current(string version = undefined) { return Setup.ProgramStamp.Of(Environment.ProgramPath, version) }
 
         /// The stamp of a file.
-        static ProgramStamp Of(string path, string version = undefined) {
+        public static ProgramStamp Of(string path, string version = undefined) {
             var t = IO.File.GetTimes(path)
             return new Setup.ProgramStamp(version, t.Modified.Ticks, t.Created.Ticks, t.CreatedFrom)
         }
 
         /// The modification time as a DateTime (UTC).
-        DateTime ModifiedUtc { get { return DateTime.FromTicks(this.Modified, "utc") } }
+        public DateTime ModifiedUtc { get { return DateTime.FromTicks(this.Modified, "utc") } }
         /// The creation time as a DateTime (UTC).
-        DateTime CreatedUtc { get { return DateTime.FromTicks(this.Created, "utc") } }
+        public DateTime CreatedUtc { get { return DateTime.FromTicks(this.Created, "utc") } }
 
         /// Whether this stamp differs from `previous`: the version, the modification or the creation time (undefined - the first start - counts as changed).
-        bool Changed(ProgramStamp previous) {
+        public bool Changed(ProgramStamp previous) {
             if (previous == undefined) { return true }
             return Setup.ProgramStamp.VersionText(this.Version) != Setup.ProgramStamp.VersionText(previous.Version) || this.Modified != previous.Modified
                 || this.Created != previous.Created
@@ -63,13 +63,13 @@ namespace Setup {
 
         /// The stable text form for the settings: `1|<version>|<modified ticks>|<created ticks>` (the version with %, |, CR and LF as %25, %7C, %0D,
         /// %0A; no version: nothing between the bars) - one line, the same on every platform.
-        string ToString() {
+        public string ToString() {
             return "1|" + Setup.ProgramStamp.Escape(Setup.ProgramStamp.VersionText(this.Version)) + "|" + this.Modified + "|" + this.Created
         }
 
         /// A stamp from its text form (ToString); undefined for a text that is not one (an empty setting, another format) - the assistant then counts the
         /// start as the first one.
-        static ProgramStamp Parse(string text) {
+        public static ProgramStamp Parse(string text) {
             if (text == undefined) { return undefined }
             var parts = text.Trim().Split("|")
             if (parts.length != 4 || parts[0] != "1") { return undefined }
@@ -102,13 +102,13 @@ namespace Setup {
     /// typical places of a tool). `Current()` is this machine; a test makes one with a fake os-release and PATH.</summary>
     class HostInfo {
         /// Environment.Platform: "linux", "windows", "macos", ...
-        string Platform
+        public string Platform
         /// The folders programs are looked up in (PATH).
-        string Path
+        public string Path
         /// The fields of /etc/os-release (ID, ID_LIKE, NAME, VERSION_ID, ...); empty where there is none.
-        Dictionary<string, string> OsRelease = new Dictionary<string, string>()
+        public Dictionary<string, string> OsRelease = new Dictionary<string, string>()
         /// The environment variables (ProgramFiles, LOCALAPPDATA, HOME, ...).
-        Dictionary<string, string> Variables = new Dictionary<string, string>()
+        public Dictionary<string, string> Variables = new Dictionary<string, string>()
 
         construct(string platform, string path, string osRelease = undefined) {
             this.Platform = platform
@@ -117,7 +117,7 @@ namespace Setup {
         }
 
         /// This machine: Environment.Platform, PATH, /etc/os-release (else /usr/lib/os-release), all environment variables.
-        static HostInfo Current() {
+        public static HostInfo Current() {
             string text = undefined
             if (Environment.Platform != "windows") {
                 foreach (candidate in ["/etc/os-release", "/usr/lib/os-release"]) {
@@ -132,7 +132,7 @@ namespace Setup {
         }
 
         /// The ids of the system, the most specific first: ID, then the words of ID_LIKE ("ubuntu", "debian"), in lower case.
-        List<string> SystemIds() {
+        public List<string> SystemIds() {
             var ids = new List<string>()
             if (this.OsRelease.ContainsKey("ID")) { ids.Add(this.OsRelease["ID"].ToLower()) }
             if (this.OsRelease.ContainsKey("ID_LIKE")) {
@@ -144,7 +144,7 @@ namespace Setup {
         }
 
         /// The fields of an os-release text (KEY=value, KEY="value with \"escapes\"", KEY='value'; # comments).
-        static Dictionary<string, string> ParseOsRelease(string text) {
+        public static Dictionary<string, string> ParseOsRelease(string text) {
             var fields = new Dictionary<string, string>()
             Setup.HostInfo.ParseOsReleaseInto(text, fields)
             return fields
@@ -173,7 +173,7 @@ namespace Setup {
         }
 
         /// A text with %NAME% replaced by the environment variable (any case of the name, as Windows does); undefined when one is not set.
-        string Expand(string text) {
+        public string Expand(string text) {
             var result = new StringBuilder()
             var i = 0
             while (i < text.length) {
@@ -197,7 +197,7 @@ namespace Setup {
         }
 
         /// An environment variable by its name in any case; undefined when it is not set.
-        string Variable(string name) {
+        public string Variable(string name) {
             if (this.Variables.ContainsKey(name)) { return this.Variables[name] }
             foreach (pair in this.Variables) {
                 if (pair.Key.EqualsIgnoreCase(name)) { return pair.Value }
@@ -212,19 +212,19 @@ namespace Setup {
     /// </summary>
     class ToolDefinition {
         /// The name the assistant uses ("git").
-        string Name
+        public string Name
         /// The program that is looked up in PATH ("git"; on Windows the extensions of PATHEXT are tried).
-        string Program
+        public string Program
         /// The arguments that make it print its version (["--version"]); the first line of the output is VersionText.
-        List<string> VersionArguments = new List<string>()
+        public List<string> VersionArguments = new List<string>()
         /// Typical places outside PATH, each for a platform ("windows", "linux", "macos", ... or "any"); %VARIABLES% are expanded (HostInfo.Expand).
-        List<string> LocationPlatforms = new List<string>()
-        List<string> Locations = new List<string>()
+        public List<string> LocationPlatforms = new List<string>()
+        public List<string> Locations = new List<string>()
         /// The name of the package for each package manager (Tools.Managers: "winget", "apt", "dnf", ...); "" for a manager whose command needs none
         /// (xcode-select installs the command line tools with git).
-        Dictionary<string, string> Packages = new Dictionary<string, string>()
+        public Dictionary<string, string> Packages = new Dictionary<string, string>()
         /// Windows without winget: the page of the official installer - data for the assistant to show; nothing is downloaded.
-        string DownloadUrl = undefined
+        public string DownloadUrl = undefined
 
         construct(string name, string program) {
             this.Name = name
@@ -233,24 +233,24 @@ namespace Setup {
         }
 
         /// The arguments that print the version (instead of --version).
-        ToolDefinition VersionBy(string args[]) {
+        public ToolDefinition VersionBy(string args[]) {
             this.VersionArguments.Clear()
             foreach (a in args) { this.VersionArguments.Add(a) }
             return this
         }
         /// A typical place of the program on a platform.
-        ToolDefinition At(string platform, string path) {
+        public ToolDefinition At(string platform, string path) {
             this.LocationPlatforms.Add(platform)
             this.Locations.Add(path)
             return this
         }
         /// The package of the tool for a package manager.
-        ToolDefinition Package(string manager, string package) {
+        public ToolDefinition Package(string manager, string package) {
             this.Packages[manager] = package
             return this
         }
         /// The page of the installer for Windows.
-        ToolDefinition Download(string url) {
+        public ToolDefinition Download(string url) {
             this.DownloadUrl = url
             return this
         }
@@ -259,12 +259,12 @@ namespace Setup {
     /// <summary>A package manager - one entry of the table of Setup.Tools (Tools.DefineManager adds more): the platform, the program, the arguments
     /// that install a package ("{package}" is replaced), whether it needs root/administrator, and the ids of os-release it belongs to.</summary>
     class PackageManager {
-        string Name
-        string Platform
-        string Program
-        List<string> Arguments = new List<string>()
-        bool NeedsElevation
-        List<string> Systems = new List<string>()
+        public string Name
+        public string Platform
+        public string Program
+        public List<string> Arguments = new List<string>()
+        public bool NeedsElevation
+        public List<string> Systems = new List<string>()
 
         construct(string name, string platform, string program, bool needsElevation) {
             this.Name = name
@@ -274,13 +274,13 @@ namespace Setup {
         }
 
         /// The arguments that install a package ("{package}" stands for it).
-        PackageManager Installs(string args[]) {
+        public PackageManager Installs(string args[]) {
             this.Arguments.Clear()
             foreach (a in args) { this.Arguments.Add(a) }
             return this
         }
         /// The ids of os-release (ID, ID_LIKE) of the systems it is the package manager of.
-        PackageManager For(string ids[]) {
+        public PackageManager For(string ids[]) {
             foreach (id in ids) { this.Systems.Add(id) }
             return this
         }
@@ -290,13 +290,13 @@ namespace Setup {
     class FoundTool {
         string Name
         /// The full path of the program.
-        string Path
+        public string Path
         /// The version number from its output ("2.43.0"); undefined when it printed none.
-        string Version
+        public string Version
         /// The first line it printed for its version ("git version 2.43.0.windows.1").
-        string VersionText
+        public string VersionText
         /// Whether it was found in PATH (false: in one of its typical places).
-        bool InPath
+        public bool InPath
 
         construct(string name, string path, bool inPath) {
             this.Name = name
@@ -310,28 +310,28 @@ namespace Setup {
     class InstallPlan {
         string Tool
         /// The package manager ("apt", "dnf", "pacman", "winget", "brew", "xcode", ...; "download"; "" none).
-        string Manager = ""
+        public string Manager = ""
         /// The package.
-        string Package = ""
+        public string Package = ""
         /// The program to run (its full path where it was found in PATH).
-        string File
-        List<string> Arguments = new List<string>()
+        public string File
+        public List<string> Arguments = new List<string>()
         /// Whether it must run as root/administrator (Install runs it with Process.RunElevated then).
-        bool NeedsElevation = false
+        public bool NeedsElevation = false
         /// Whether the program of the package manager was found in PATH (a plan from os-release alone has false).
-        bool Found = false
+        public bool Found = false
         /// The page of the installer (Windows without winget).
-        string DownloadUrl
+        public string DownloadUrl
         /// Why the plan cannot run, for the user ("" when it can).
-        string Note = ""
+        public string Note = ""
 
         construct(string tool) { this.Tool = tool }
 
         /// Whether Install can run it.
-        bool CanRun { get { return this.File != undefined && this.Found } }
+        public bool CanRun { get { return this.File != undefined && this.Found } }
 
         /// The command as one line to show ("apt-get install -y git"; arguments with blanks or quotes in quotes) - only to show, it is never run as a line.
-        string CommandLine {
+        public string CommandLine {
             get {
                 if (this.File == undefined) { return "" }
                 var words = new List<string>()
@@ -354,7 +354,7 @@ namespace Setup {
         static List managers = undefined
 
         /// The tools fire knows (git; and what Define added).
-        static List Catalog() {
+        public static List Catalog() {
             if (Setup.Tools.all != undefined) { return Setup.Tools.all }
             Setup.Tools.all = new List()
             List all = Setup.Tools.all
@@ -370,7 +370,7 @@ namespace Setup {
         }
 
         /// The package managers fire knows, in the order they are tried (and what DefineManager added, before them).
-        static List Managers() {
+        public static List Managers() {
             if (Setup.Tools.managers != undefined) { return Setup.Tools.managers }
             Setup.Tools.managers = new List()
             List m = Setup.Tools.managers
@@ -392,7 +392,7 @@ namespace Setup {
         }
 
         /// Adds a tool to the table (or replaces the one with its name).
-        static undefined Define(ToolDefinition tool) {
+        public static undefined Define(ToolDefinition tool) {
             var all = Setup.Tools.Catalog()
             for (int i = 0; i < all.Count; i++) {
                 Setup.ToolDefinition known = all[i]
@@ -405,7 +405,7 @@ namespace Setup {
         }
 
         /// Adds a package manager to the table (or replaces the one with its name); a new one is tried before those fire knows.
-        static undefined DefineManager(PackageManager manager) {
+        public static undefined DefineManager(PackageManager manager) {
             var m = Setup.Tools.Managers()
             for (int i = 0; i < m.Count; i++) {
                 Setup.PackageManager known = m[i]
@@ -418,7 +418,7 @@ namespace Setup {
         }
 
         /// The tool of the table by its name; undefined when there is none.
-        static ToolDefinition Definition(string name) {
+        public static ToolDefinition Definition(string name) {
             foreach (x in Setup.Tools.Catalog()) {
                 Setup.ToolDefinition t = x
                 if (t.Name == name) { return t }
@@ -428,7 +428,7 @@ namespace Setup {
 
         /// The places Find looks at outside PATH on the host, in order (its typical places of that platform, %VARIABLES% expanded; those with a variable
         /// that is not set are left out).
-        static List<string> Places(string name, HostInfo host = undefined) {
+        public static List<string> Places(string name, HostInfo host = undefined) {
             if (host == undefined) { host = Setup.HostInfo.Current() }
             var places = new List<string>()
             var tool = Setup.Tools.Definition(name)
@@ -445,7 +445,7 @@ namespace Setup {
         /// Looks for a tool like `which`/`where`: the program in PATH of the host, then its typical places (Places); then asks it for its version. undefined
         /// when it is not there - or when it does not answer its version (macOS: /usr/bin/git without the command line tools only offers to install them).
         /// A name that is not in the table is looked for as a program of that name.
-        static FoundTool Find(string name, HostInfo host = undefined) {
+        public static FoundTool Find(string name, HostInfo host = undefined) {
             if (host == undefined) { host = Setup.HostInfo.Current() }
             var tool = Setup.Tools.Definition(name)
             var program = name
@@ -478,7 +478,7 @@ namespace Setup {
 
         /// The first version number in a text: digits with at least one dot, not inside another number ("git version 2.43.0.windows.1" -> "2.43.0",
         /// "v1.2" -> "1.2"; undefined when there is none).
-        static string VersionIn(string text) {
+        public static string VersionIn(string text) {
             if (text == undefined) { return undefined }
             var i = 0
             while (i < text.length) {
@@ -501,7 +501,7 @@ namespace Setup {
         /// How the tool would be installed on the host: the package managers of its platform in the order of os-release (ID, then ID_LIKE), then the
         /// others of the platform - the first one with a package of the tool whose program is in PATH; else the one os-release names (Found false);
         /// Windows without winget: Manager "download" with DownloadUrl. Nothing is run.
-        static InstallPlan InstallPlan(string name, HostInfo host = undefined) {
+        public static InstallPlan InstallPlan(string name, HostInfo host = undefined) {
             if (host == undefined) { host = Setup.HostInfo.Current() }
             var plan = new Setup.InstallPlan(name)
             var tool = Setup.Tools.Definition(name)
@@ -563,7 +563,7 @@ namespace Setup {
         /// Runs a plan (the user agreed to it): with Process.RunElevated when it needs root/administrator (the system asks), else with Process.Run. Its exit
         /// code and output; a SetupException for a plan that cannot run (CanRun false), a ProcessException from the process (ElevationDenied,
         /// ElevationUnavailable, ...). `timeout` as with Process.Run.
-        static ProcessResult Install(InstallPlan plan, any timeout = undefined) {
+        public static ProcessResult Install(InstallPlan plan, any timeout = undefined) {
             if (plan == undefined || !plan.CanRun) {
                 var why = "The plan cannot run."
                 if (plan != undefined && plan.Note != "") { why = plan.Note }

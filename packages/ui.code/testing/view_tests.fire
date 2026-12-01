@@ -7,7 +7,7 @@
 
 class View {
     // A root of 640 x 360 with the look fixed (light, the console font, no glass), and an editor that fills it, with the lexer of fire.
-    static UI.Root Root(Framebuffer fb) {
+    public static UI.Root Root(Framebuffer fb) {
         var ui = new UI.Root(fb, systemScale: false)
         ui.Dark = false
         ui.theme.font = ""
@@ -16,7 +16,7 @@ class View {
         return ui
     }
 
-    static string Sample() {
+    public static string Sample() {
         return "#import \"ui\"\n" +
             "// a counter\n" +
             "class Counter {\n" +
@@ -34,20 +34,20 @@ class View {
             "prnt(c.Twice())\n"
     }
 
-    static undefined Key(UI.Root ui, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
+    public static undefined Key(UI.Root ui, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
         ui.Dispatch([24, key, 0, mod, false])
         ui.Dispatch([25, key, 0, 0])
     }
-    static undefined Type(UI.Root ui, string text) {
+    public static undefined Type(UI.Root ui, string text) {
         for (var i = 0; i < text.Length; i++) { ui.Dispatch([3, text.Substring(i, 1)]) }
     }
-    static undefined Click(UI.Root ui, defined int x, defined int y) {
+    public static undefined Click(UI.Root ui, defined int x, defined int y) {
         ui.Dispatch([8, 1, x, y])
         ui.Dispatch([11, 1, x, y])
     }
 
     // The folder of the reference pictures.
-    static string Folder() {
+    public static string Folder() {
         var candidates = ["packages/ui.code/testing/images", "testing/images", "ui.code/testing/images", "../testing/images"]
         foreach (c in candidates) { if (IO.Directory.Exists(c)) { return c } }
         IO.Directory.CreateDirectory("testing/images")
@@ -55,7 +55,7 @@ class View {
     }
 
     // The picture of the root against testing/images/<name>.
-    static undefined Picture(UI.Root ui, string name) {
+    public static undefined Picture(UI.Root ui, string name) {
         ui.Update()
         var path = View.Folder() + "/" + name
         any update = Environment.Get("FIRE_UPDATE_IMAGES")

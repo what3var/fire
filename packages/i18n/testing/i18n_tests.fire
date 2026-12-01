@@ -6,7 +6,7 @@ class Texts {
     static bool added = false
 
     // (a domain of the tests, as a package brings its own)
-    static undefined Add() {
+    public static undefined Add() {
         if (Texts.added) { return }
         Texts.added = true
         I18n.Add("t", "en", "{\"hello\": \"Hello\", \"bye\": \"Goodbye\", \"only.en\": \"English only\", \"file.missing\": \"The file '{file}' does not exist.\", \"files.one\": \"{count} file\", \"files.other\": \"{count} files\", \"braces\": \"{{literal}} {n}\", \"nested\": {\"inner\": \"In\"}}")
@@ -270,16 +270,16 @@ class CultureTests {
 }
 
 class Label {
-    string Text = ""
+    public string Text = ""
 }
 
 class Day {
-    defined int Year = 2026
-    defined int Month = 3
-    defined int Day = 5
-    defined int Hour = 14
-    defined int Minute = 7
-    defined int Second = 9
+    public defined int Year = 2026
+    public defined int Month = 3
+    public defined int Day = 5
+    public defined int Hour = 14
+    public defined int Minute = 7
+    public defined int Second = 9
 }
 
 class FormatTests {

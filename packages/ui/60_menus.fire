@@ -1,16 +1,16 @@
 namespace UI {
     // A row of a menu: caption, action (lambda without parameters), submenu (Add), separator, check mark, shortcut as text.
     class MenuItem {
-        string Header = ""
-        lambda OnClick
-        List items
-        bool separator = false
+        public string Header = ""
+        public lambda OnClick
+        public List items
+        public bool separator = false
         // With checkable a click toggles the check mark (isChecked) before onClick runs.
-        bool Checkable = false
-        bool IsChecked = false
-        bool Enabled = true
+        public bool Checkable = false
+        public bool IsChecked = false
+        public bool Enabled = true
         // Only a text on the right of the row (for example "Ctrl+S"), the key assignment itself is the program's business
-        string Shortcut = ""
+        public string Shortcut = ""
 
         construct(string header = "", any onClick = undefined) {
             this.Header = header
@@ -19,26 +19,26 @@ namespace UI {
         }
 
         // A separator.
-        static UI.MenuItem Separator() {
+        public static UI.MenuItem Separator() {
             var m = new MenuItem()
             m.separator = true
             return m
         }
 
         // Appends a submenu row; it belongs to this row.
-        any Add(any item) {
+        public any Add(any item) {
             item.TakeTo(this)
             this.items.Add(item)
             return item
         }
 
-        bool HasSubmenu() { return this.items.Count > 0 }
+        public bool HasSubmenu() { return this.items.Count > 0 }
 
         // The header as it is shown: a "_" marks the access key (the letter after it, underlined while the keyboard drives the menu; "_File" is Alt+F in a
         // menu bar, F in an open menu), "__" is an underscore itself.
-        string Label() { return UI.MenuItem.LabelOf(this.Header) }
+        public string Label() { return UI.MenuItem.LabelOf(this.Header) }
 
-        static string LabelOf(string header) {
+        public static string LabelOf(string header) {
             if (header.IndexOf("_") < 0) { return header }
             var out = ""
             var i = 0
@@ -82,14 +82,14 @@ namespace UI {
         }
 
         // Does the key (a letter or digit) choose this row?
-        bool HasAccessKey(UI.Keys key) {
+        public bool HasAccessKey(UI.Keys key) {
             var k = this.AccessKey()
             if (k == "") { return false }
             return UI.Shortcut.KeyOf(k) == key
         }
 
         // Draws the label at (x, y) with the access key underlined when `mark`.
-        undefined DrawLabel(Element e, Root root, defined int x, defined int y, Brush brush, bool mark) {
+        public undefined DrawLabel(Element e, Root root, defined int x, defined int y, Brush brush, bool mark) {
             var label = this.Label()
             e.DrawString(root, x, y, label, brush)
             if (!mark) { return }
@@ -102,7 +102,7 @@ namespace UI {
         }
 
         // Executes the action (toggle the check mark, call the lambda).
-        undefined Activate() {
+        public undefined Activate() {
             if (this.Checkable) { this.IsChecked = !this.IsChecked }
             var callback = this.OnClick
             if (callback != undefined) { callback() }
@@ -112,7 +112,7 @@ namespace UI {
     // The short keys of menu rows as text ("Ctrl+S", "Ctrl+Shift+N", "Alt+F4", "F5", "Del"): Ctrl stands for Cmd on a Mac as well (UI.Keyboard.Shortcut).
     class Shortcut {
         // Does the text name the key with these modifiers?
-        static bool Matches(string text, UI.Keys key, UI.KeyMods mod) {
+        public static bool Matches(string text, UI.Keys key, UI.KeyMods mod) {
             if (text == "") { return false }
             var parts = text.Split("+")
             bool ctrl = false
@@ -141,7 +141,7 @@ namespace UI {
 
         // The key of a name: a letter or digit (or another character: the key that types it), F1 to F12, Del, Ins, Home, End, PgUp, PgDn, Enter, Esc, Tab,
         // Space, Left, Right, Up, Down (UI.Keys.None: none).
-        static UI.Keys KeyOf(string name) {
+        public static UI.Keys KeyOf(string name) {
             var n = name.ToLower()
             if (n.Length == 1) { return n.CharAt(0).ToInt()!UI.Keys }
             if (n.StartsWith("f") && n.Length <= 3) {
@@ -167,7 +167,7 @@ namespace UI {
         }
 
         // The first enabled row (in `items` and their submenus) whose Shortcut is the key.
-        static UI.MenuItem Find(List items, UI.Keys key, UI.KeyMods mod) {
+        public static UI.MenuItem Find(List items, UI.Keys key, UI.KeyMods mod) {
             for (var i = 0; i < items.Count; i = i + 1) {
                 any row = items[i]
                 if (row.separator || !row.Enabled) { continue }
@@ -182,22 +182,22 @@ namespace UI {
 
     // The expanded list of a menu (floating, see Root.ShowMenu); a submenu is a further MenuPopup next to it.
     class MenuPopup : Element {
-        List entries
-        defined int hot = -1
-        MenuPopup sub
+        public List entries
+        public defined int hot = -1
+        public MenuPopup sub
         defined int subIndex = -1
         MenuPopup parentMenu
         // opened from the keyboard (F10, Alt+letter, the arrows): the access keys are underlined
-        bool keyboard = false
+        public bool keyboard = false
 
         construct(List entries) : base(0, 0, -1, -1) {
             this.entries = try take entries
             this.grabsKeys = true
         }
 
-        override string StyleKey() { return "MenuPopup" }
+        public override string StyleKey() { return "MenuPopup" }
 
-        override defined int PopupRadius(Root root) { return root.theme.popupRadius }
+        public override defined int PopupRadius(Root root) { return root.theme.popupRadius }
 
         defined int RowHeight(Root root) { return this.TextHeight(root) + 8 }
 
@@ -206,7 +206,7 @@ namespace UI {
             return this.RowHeight(root)
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             var h = 4
             for (var i = 0; i < this.entries.Count; i = i + 1) {
@@ -239,7 +239,7 @@ namespace UI {
             return y
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             var r = root.renderer
@@ -322,7 +322,7 @@ namespace UI {
             item.Activate()
         }
 
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             var index = this.RowAt(root, py)
             if (index < 0 || this.entries[index].separator) { return }
             this.hot = index
@@ -330,19 +330,19 @@ namespace UI {
         }
 
         // A click outside of all menus closes everything; the menus of a submenu are closed by the root one after the other anyway.
-        override bool PopupOutside(Root root, defined int px, defined int py) {
+        public override bool PopupOutside(Root root, defined int px, defined int py) {
             var consumed = this.owner != undefined && this.owner.Contains(px, py)
             root.ClosePopup(this)
             return consumed
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             var index = this.RowAt(root, py)
             if (index >= 0) { this.Choose(root, index) }
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             // the keys go to the topmost menu
             if (key == UI.Keys.Escape) {
                 if (this.parentMenu != undefined) {
@@ -396,7 +396,7 @@ namespace UI {
             }
         }
 
-        defined int FirstRow() {
+        public defined int FirstRow() {
             for (var i = 0; i < this.entries.Count; i = i + 1) {
                 if (!this.entries[i].separator && this.entries[i].Enabled) { return i }
             }
@@ -423,11 +423,11 @@ namespace UI {
 
     // The menu bar: the titles of the top level side by side; a click opens the menu, with a menu open the pointer moving over another title switches the menu.
     class MenuBar : Element {
-        List menus
-        defined int openIndex = -1
+        public List menus
+        public defined int openIndex = -1
         // the title under the pointer (-1: none)
         defined int hotIndex = -1
-        MenuPopup open
+        public MenuPopup open
         // the open menu came from the keyboard (its access keys are underlined, the first row is chosen)
         bool keyboard = false
 
@@ -460,17 +460,17 @@ namespace UI {
         }
 
         // Left/Right in an open menu of the bar: the menu before or after it.
-        undefined OpenNext(Root root, defined int direction) {
+        public undefined OpenNext(Root root, defined int direction) {
             if (this.menus.Count == 0) { return }
             var from = this.openIndex
             if (from < 0) { from = 0 }
             this.OpenByKey(root, this.Usable(from + direction, direction))
         }
 
-        override string StyleKey() { return "MenuBar" }
+        public override string StyleKey() { return "MenuBar" }
 
         // Appends a menu of the top level (a MenuItem with submenu rows); it belongs to the bar.
-        any Add(any item) {
+        public any Add(any item) {
             item.TakeTo(this)
             this.menus.Add(item)
             return item
@@ -478,7 +478,7 @@ namespace UI {
 
         defined int HeaderWidth(Root root, any item) { return this.TextWidth(root, item.Label()) + 16 }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             for (var i = 0; i < this.menus.Count; i = i + 1) { w = w + this.HeaderWidth(root, this.menus[i]) }
             this.cw = w
@@ -487,7 +487,7 @@ namespace UI {
 
         // The bar takes the short keys of its rows (MenuItem.Shortcut, "Ctrl+S"): it registers itself with the root when it is polled (Root.MenuShortcut).
         // The row whose Shortcut is the key (in the menus and their submenus, enabled ones only): it runs; true if there was one.
-        bool RunShortcut(Root root, UI.Keys key, UI.KeyMods mod) {
+        public bool RunShortcut(Root root, UI.Keys key, UI.KeyMods mod) {
             // the keyboard: F10 opens the first menu, Alt and the access key of a title ("_File": Alt+F) opens its menu
             if (key == UI.Keys.F10 && !UI.Keyboard.Shift(mod) && !UI.Keyboard.Shortcut(mod) && !UI.Keyboard.Alt(mod)) {
                 if (this.open != undefined) { root.CloseAllPopups() }
@@ -533,7 +533,7 @@ namespace UI {
         }
 
         // A menu that has closed is no longer open.
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             root.RegisterShortcuts(this)
             if (this.open != undefined && !root.IsPopup(this.open)) {
@@ -544,7 +544,7 @@ namespace UI {
             }
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             var back = this.Background
@@ -568,7 +568,7 @@ namespace UI {
             }
         }
 
-        undefined Open(Root root, defined int index) {
+        public undefined Open(Root root, defined int index) {
             if (this.open != undefined) {
                 root.CloseAllPopups()
                 this.open = undefined
@@ -583,7 +583,7 @@ namespace UI {
             this.open = root.ShowMenu(item.items, this.HeaderLeft(root, index), this.ay + this.actualHeight, this)
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             var index = this.IndexAt(root, px)
             this.keyboard = false
@@ -591,7 +591,7 @@ namespace UI {
         }
 
         // With a menu open, the pointer over another title opens its menu.
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             this.hotIndex = this.IndexAt(root, px)
             if (this.open == undefined) { return }
             var index = this.hotIndex
@@ -608,18 +608,18 @@ namespace UI {
             this.Text = text
         }
 
-        override string StyleKey() { return "ToolTip" }
+        public override string StyleKey() { return "ToolTip" }
 
-        override defined int PopupRadius(Root root) { return root.theme.radius }
+        public override defined int PopupRadius(Root root) { return root.theme.radius }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = this.TextWidth(root, this.Text) + 16
             this.ch = this.TextHeight(root) + 8
         }
 
-        override UI.Element HitTest(defined int px, defined int py) { return undefined }
+        public override UI.Element HitTest(defined int px, defined int py) { return undefined }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             root.Box(ax, ay, this.actualWidth, this.actualHeight, theme.menuBack, theme.border)

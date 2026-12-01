@@ -1,8 +1,8 @@
 #import "devices"
 namespace I2c {
     class I2cException : Exception {
-        string message
-        defined int code
+        public string message
+        public defined int code
 
         construct(string message, defined int code = 7) {
             this.message = message
@@ -42,7 +42,7 @@ namespace I2c {
 
     class Errors {
         // Throws the exception that fits the last error of a native function.
-        static undefined Throw() {
+        public static undefined Throw() {
             var code = __I2cLastError()
             var message = __I2cLastErrorMessage()
             if (code == 3) { throw new NotFoundException(message) }
@@ -54,7 +54,7 @@ namespace I2c {
             throw new I2cException(message, code)
         }
 
-        static defined int Handle(defined int handle) {
+        public static defined int Handle(defined int handle) {
             if (handle < 0) { Throw() }
             return handle
         }
@@ -63,10 +63,10 @@ namespace I2c {
     // The buses of this machine.
     class Board {
         // true if this machine has I2C hardware (the bus "sim" is always there).
-        static bool Available() { return __I2cSupported() == 1 }
+        public static bool Available() { return __I2cSupported() == 1 }
 
         // The names of the buses: "sim" first, then the real ones ("i2c-1", ... on Linux, "i2c-0" on an ESP32).
-        static List Buses() {
+        public static List Buses() {
             var all = __I2cBuses()
             if (all == undefined) { I2c.Errors.Throw() }
             var list = new List()
@@ -95,10 +95,10 @@ namespace I2c {
 
         destruct() { try { this.Close() } catch (I2cException e) { } }
 
-        string Name { get { return this.name } }
-        bool IsClosed { get { return this.closed } }
+        public string Name { get { return this.name } }
+        public bool IsClosed { get { return this.closed } }
 
-        defined int Speed {
+        public defined int Speed {
             get { return this.speed }
             set {
                 this.Check()
@@ -113,13 +113,13 @@ namespace I2c {
         }
 
         // Writes `count` bytes of the buffer (all of it from `offset` on without a count) to the device.
-        undefined Write(defined int address, byte buffer[], defined int offset = 0, defined int count = -1) {
+        public undefined Write(defined int address, byte buffer[], defined int offset = 0, defined int count = -1) {
             this.Check()
             if (count < 0) { count = buffer.length - offset }
             if (__I2cWrite(this.handle, address, buffer, offset, count) < 0) { I2c.Errors.Throw() }
         }
 
-        undefined WriteByte(defined int address, defined int value) {
+        public undefined WriteByte(defined int address, defined int value) {
             var b = new byte[1]
             b[0] = value & 255
             this.Write(address, b)
@@ -132,14 +132,14 @@ namespace I2c {
         }
 
         // Reads `count` bytes from the device.
-        byte[] Read(defined int address, defined int count) {
+        public byte[] Read(defined int address, defined int count) {
             var data = new byte[count]
             this.ReadInto(address, data, 0, count)
             return data
         }
 
         // Writes `outCount` bytes (without: all), then reads `inCount` bytes with a repeated start in between (no other master can step in); returns the bytes read.
-        byte[] WriteRead(defined int address, byte buffer[], defined int inCount, defined int outCount = -1) {
+        public byte[] WriteRead(defined int address, byte buffer[], defined int inCount, defined int outCount = -1) {
             this.Check()
             if (outCount < 0) { outCount = buffer.length }
             var data = new byte[inCount]
@@ -148,7 +148,7 @@ namespace I2c {
         }
 
         // One byte of a register: writes the register number, reads the value.
-        defined int ReadRegister(defined int address, defined int register) {
+        public defined int ReadRegister(defined int address, defined int register) {
             var r = new byte[1]
             r[0] = register & 255
             var data = this.WriteRead(address, r, 1)
@@ -156,13 +156,13 @@ namespace I2c {
         }
 
         // `count` bytes from the register on (the device counts the register up).
-        byte[] ReadRegisters(defined int address, defined int register, defined int count) {
+        public byte[] ReadRegisters(defined int address, defined int register, defined int count) {
             var r = new byte[1]
             r[0] = register & 255
             return this.WriteRead(address, r, count)
         }
 
-        undefined WriteRegister(defined int address, defined int register, defined int value) {
+        public undefined WriteRegister(defined int address, defined int register, defined int value) {
             var b = new byte[2]
             b[0] = register & 255
             b[1] = value & 255
@@ -170,7 +170,7 @@ namespace I2c {
         }
 
         // Writes the bytes into the registers from `register` on.
-        undefined WriteRegisters(defined int address, defined int register, byte data[]) {
+        public undefined WriteRegisters(defined int address, defined int register, byte data[]) {
             var b = new byte[data.length + 1]
             b[0] = register & 255
             for (var i = 0; i < data.length; i++) { b[i + 1] = data[i] }
@@ -178,7 +178,7 @@ namespace I2c {
         }
 
         // true if a device answers at the address.
-        bool Probe(defined int address) {
+        public bool Probe(defined int address) {
             this.Check()
             var r = __I2cProbe(this.handle, address)
             if (r < 0) { I2c.Errors.Throw() }
@@ -186,7 +186,7 @@ namespace I2c {
         }
 
         // The addresses (a list of numbers) that answer: 0x08 .. 0x77 are the addresses of devices, the rest is reserved.
-        List Scan() {
+        public List Scan() {
             var found = new List()
             for (var a = 8; a < 120; a++) {
                 if (this.Probe(a)) { found.Add(a) }
@@ -194,7 +194,7 @@ namespace I2c {
             return found
         }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __I2cClose(this.handle) }
@@ -204,21 +204,21 @@ namespace I2c {
     // The simulated bus "sim" from the outside: the devices on it (for tests, and to try a program without the hardware).
     class Sim {
         // Puts a device with 256 registers (all 0) at the address; an existing one is replaced.
-        static undefined Add(defined int address) {
+        public static undefined Add(defined int address) {
             if (!__I2cSimAdd(address)) { I2c.Errors.Throw() }
         }
 
-        static undefined Remove(defined int address) {
+        public static undefined Remove(defined int address) {
             if (!__I2cSimRemove(address)) { I2c.Errors.Throw() }
         }
 
         // Sets a register of a device (what a sensor measures).
-        static undefined SetRegister(defined int address, defined int register, defined int value) {
+        public static undefined SetRegister(defined int address, defined int register, defined int value) {
             if (!__I2cSimSetRegister(address, register, value)) { I2c.Errors.Throw() }
         }
 
         // A register of a device (what a program wrote there).
-        static defined int GetRegister(defined int address, defined int register) {
+        public static defined int GetRegister(defined int address, defined int register) {
             var v = __I2cSimGetRegister(address, register)
             if (v < 0) { I2c.Errors.Throw() }
             return v
@@ -242,7 +242,7 @@ namespace I2c {
         }
 
         /// <summary>The bus of the I2C library (opened on first use).</summary>
-        I2c.Bus Bus {
+        public I2c.Bus Bus {
             get {
                 if (this.bus == undefined || this.bus.IsClosed) {
                     var opened = new I2c.Bus(this.name, this.speed)
@@ -253,9 +253,9 @@ namespace I2c {
             }
         }
 
-        override bool Connected() { return this.bus != undefined && !this.bus.IsClosed }
+        public override bool Connected() { return this.bus != undefined && !this.bus.IsClosed }
 
-        override bool Connect() {
+        public override bool Connect() {
             try {
                 var b = this.Bus
                 return true
@@ -264,12 +264,12 @@ namespace I2c {
             }
         }
 
-        override undefined Disconnect() {
+        public override undefined Disconnect() {
             if (this.bus != undefined) { this.bus.Close() }
         }
 
         /// <summary>The device at this address on the bus (the same object for the same address).</summary>
-        I2c.Target At(defined int address) {
+        public I2c.Target At(defined int address) {
             var name = this.name + "/0x" + I2c.Target.Hex(address)
             var owner = this.owner
             if (owner != undefined) {
@@ -299,36 +299,36 @@ namespace I2c {
         defined int Address { get { return this.address } }
         I2c.BusDevice OnBus { get { return this.busDevice } }
 
-        override bool Connected() { return this.busDevice.Connected() }
-        override bool Connect() { return this.busDevice.Connect() }
+        public override bool Connected() { return this.busDevice.Connected() }
+        public override bool Connect() { return this.busDevice.Connect() }
 
-        override any Read() { return this.Read(this.ReadSize) }
+        public override any Read() { return this.Read(this.ReadSize) }
 
-        byte[] Read(defined int count) {
+        public byte[] Read(defined int count) {
             var data = this.busDevice.Bus.Read(this.address, count)
             DeviceManager.Host.Trace(this, false, data)
             return data
         }
 
-        override bool Write(any data) {
+        public override bool Write(any data) {
             this.busDevice.Bus.Write(this.address, data)
             DeviceManager.Host.Trace(this, true, data)
             return true
         }
 
         /// <summary>Writes the bytes, then reads `inCount` bytes with a repeated start in between.</summary>
-        byte[] WriteRead(byte data[], defined int inCount) {
+        public byte[] WriteRead(byte data[], defined int inCount) {
             DeviceManager.Host.Trace(this, true, data)
             var result = this.busDevice.Bus.WriteRead(this.address, data, inCount)
             DeviceManager.Host.Trace(this, false, result)
             return result
         }
 
-        defined int ReadRegister(defined int register) { return this.busDevice.Bus.ReadRegister(this.address, register) }
+        public defined int ReadRegister(defined int register) { return this.busDevice.Bus.ReadRegister(this.address, register) }
         undefined WriteRegister(defined int register, defined int value) { this.busDevice.Bus.WriteRegister(this.address, register, value) }
 
         // two hex digits (the address in an identifier)
-        static string Hex(defined int value) {
+        public static string Hex(defined int value) {
             var digits = "0123456789abcdef"
             return digits.Substring((value >> 4) & 15, 1) + digits.Substring(value & 15, 1)
         }
@@ -344,14 +344,14 @@ class I2cDriver : Driver {
         this.speed = speed
     }
 
-    override undefined Refresh(bool fastScan = true) {
+    public override undefined Refresh(bool fastScan = true) {
         foreach (name in I2c.Board.Buses()) {
             if (this.Find(name) == undefined) { this.Add(new I2c.BusDevice(this, name, this.speed)) }
         }
     }
 
     /// <summary>A bus by its name, or a device `bus/0x48` (also `bus/72`).</summary>
-    override Device Find(string name) {
+    public override Device Find(string name) {
         any slash = name.IndexOf("/")
         if (slash < 0) {
             foreach (d in this.devices) {

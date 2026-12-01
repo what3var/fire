@@ -6,20 +6,20 @@ namespace Assistant {
     // What the assistant remembers between its starts: the character, the model, the tips the user does not want (assistant.json beside spark's
     // settings: %AppData%\fire, ~/.config/fire, ~/Library/Application Support/fire).
     class Settings {
-        string Character = "sparky"
+        public string Character = "sparky"
         // The id of the model (ai.models), "" for the one that fits.
-        string Model = ""
+        public string Model = ""
         // Tips the user switched off (their keys, separated by commas).
         string Muted = ""
         // The session the assistant was in (its id; "" none yet): it goes on with it.
-        string Session = ""
+        public string Session = ""
         string file = ""
         // Whether the file was there (false at the very first start: the assistant introduces itself).
-        bool Existed = false
+        public bool Existed = false
 
         static string File() { return IO.Path.Combine(AI.Models.DataFolder(), "fire", "assistant.json") }
 
-        static Assistant.Settings Load(string file = "") {
+        public static Assistant.Settings Load(string file = "") {
             var s = new Assistant.Settings()
             if (file == "") { file = Assistant.Settings.File() }
             s.file = file
@@ -41,7 +41,7 @@ namespace Assistant {
             return s
         }
 
-        undefined Save() {
+        public undefined Save() {
             var j = new JsonObject()
             j.Set("character", this.Character)
             j.Set("model", this.Model)

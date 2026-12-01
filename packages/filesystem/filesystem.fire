@@ -34,29 +34,29 @@ namespace IO {
     // Paths as text (nothing is read from the disk except in GetFullPath, which looks at the current directory). Both "/" and, on Windows, "\" separate.
     class Path {
         // The character that separates directories on this system ("/" or "\").
-        static string DirectorySeparatorChar { get { return __IOPathSeparator() } }
+        public static string DirectorySeparatorChar { get { return __IOPathSeparator() } }
         // The other separator that is accepted too ("/" on Windows, "/" elsewhere).
         static string AltDirectorySeparatorChar { get { return "/" } }
 
         // Joins path parts; an absolute part discards everything before it (like Path.Combine in .NET).
-        static string Combine(string a, string b) { return IO.Path.Checked(__IOPathCombine(a, b)) }
-        static string Combine(string a, string b, string c) { return IO.Path.Combine(IO.Path.Combine(a, b), c) }
-        static string Combine(string a, string b, string c, string d) { return IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(a, b), c), d) }
+        public static string Combine(string a, string b) { return IO.Path.Checked(__IOPathCombine(a, b)) }
+        public static string Combine(string a, string b, string c) { return IO.Path.Combine(IO.Path.Combine(a, b), c) }
+        public static string Combine(string a, string b, string c, string d) { return IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(a, b), c), d) }
 
         // "dir/name.txt" -> "name.txt"
-        static string GetFileName(string path) { return IO.Path.Checked(__IOPathFileName(path)) }
+        public static string GetFileName(string path) { return IO.Path.Checked(__IOPathFileName(path)) }
 
         // "dir/name.txt" -> "name"
-        static string GetFileNameWithoutExtension(string path) { return IO.Path.Checked(__IOPathStem(path)) }
+        public static string GetFileNameWithoutExtension(string path) { return IO.Path.Checked(__IOPathStem(path)) }
 
         // "dir/name.txt" -> ".txt" ("" without an extension)
-        static string GetExtension(string path) { return IO.Path.Checked(__IOPathExtension(path)) }
+        public static string GetExtension(string path) { return IO.Path.Checked(__IOPathExtension(path)) }
 
         // true if the name has an extension ("a.txt", not "a" or "a.")
-        static bool HasExtension(string path) { return IO.Path.GetExtension(path) != "" }
+        public static bool HasExtension(string path) { return IO.Path.GetExtension(path) != "" }
 
         // "dir/name.txt", ".md" -> "dir/name.md"; "md" works too; "" or undefined removes the extension.
-        static string ChangeExtension(string path, any extension) {
+        public static string ChangeExtension(string path, any extension) {
             var old = IO.Path.GetExtension(path)
             any stem = path.Substring(0, path.length - old.length)
             if (stem.EndsWith(".")) { stem = stem.Substring(0, stem.length - 1) }
@@ -66,16 +66,16 @@ namespace IO {
         }
 
         // "dir/sub/name.txt" -> "dir/sub" ("" for a bare name or a root)
-        static string GetDirectoryName(string path) { return IO.Path.Checked(__IOPathParent(path)) }
+        public static string GetDirectoryName(string path) { return IO.Path.Checked(__IOPathParent(path)) }
 
         // The absolute, normalised path (without "." and "..", relative to the current directory).
-        static string GetFullPath(string path) { return IO.Path.Checked(__IOPathFull(path)) }
+        public static string GetFullPath(string path) { return IO.Path.Checked(__IOPathFull(path)) }
 
         // The directory for temporary files (with a separator at the end).
-        static string GetTempPath() { return IO.Path.Checked(__IOPathTemp()) }
+        public static string GetTempPath() { return IO.Path.Checked(__IOPathTemp()) }
 
         // Makes a new, empty file in the temporary directory and returns its path.
-        static string GetTempFileName() {
+        public static string GetTempFileName() {
             var folder = IO.Path.GetTempPath()
             var stamp = DateTime.UtcNow.ticks % 100000000
             for (var i = 0; i < 1000; i++) {
@@ -89,16 +89,16 @@ namespace IO {
             throw new IOException("No temporary file could be made in '" + folder + "'.")
         }
 
-        static bool IsPathRooted(string path) { return __IOPathIsRooted(path) }
+        public static bool IsPathRooted(string path) { return __IOPathIsRooted(path) }
 
         // true if the path does not depend on the current directory ("/a", "C:\a" - not "a" or "\a" on Windows).
-        static bool IsPathFullyQualified(string path) {
+        public static bool IsPathFullyQualified(string path) {
             if (IO.Path.DirectorySeparatorChar == "/") { return path.StartsWith("/") }
             return path.length >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')
         }
 
         // The root of a path: "/" or "C:\" (or "" for a relative path).
-        static string GetPathRoot(string path) {
+        public static string GetPathRoot(string path) {
             if (IO.Path.DirectorySeparatorChar == "/") {
                 if (path.StartsWith("/")) { return "/" }
                 return ""
@@ -113,7 +113,7 @@ namespace IO {
 
         // The path of `path` seen from the directory `relativeTo`: GetRelativePath("/a/b", "/a/c/d.txt") is "../c/d.txt" (with the separator of the
         // system). Paths on different roots (drives) stay absolute.
-        static string GetRelativePath(string relativeTo, string path) {
+        public static string GetRelativePath(string relativeTo, string path) {
             var sep = IO.Path.DirectorySeparatorChar
             var start = IO.Path.Parts(IO.Path.GetFullPath(relativeTo))
             var goal = IO.Path.Parts(IO.Path.GetFullPath(path))
@@ -154,22 +154,22 @@ namespace IO {
 
     // Files as a whole. Text is UTF-8; lines are written with "\n" and read with \n, \r\n or \r.
     class File {
-        static bool Exists(string path) {
+        public static bool Exists(string path) {
             var r = __IOFileExists(path)
             if (r < 0) { IO.IOErrors.Throw() }
             return r == 1
         }
 
         // The size in bytes.
-        static defined int Size(string path) {
+        public static defined int Size(string path) {
             var n = __IOFileSize(path)
             if (n < 0) { IO.IOErrors.Throw() }
             return n
         }
 
         // The time of the last change (local time).
-        static DateTime GetLastWriteTime(string path) { return IO.File.GetLastWriteTimeUtc(path).ToLocal() }
-        static DateTime GetLastWriteTimeUtc(string path) {
+        public static DateTime GetLastWriteTime(string path) { return IO.File.GetLastWriteTimeUtc(path).ToLocal() }
+        public static DateTime GetLastWriteTimeUtc(string path) {
             var t = __IOFileTime(path)
             if (t == undefined) { IO.IOErrors.Throw() }
             return DateTime.FromUnixSeconds(t)
@@ -178,11 +178,11 @@ namespace IO {
         // The time the file was created (UTC; local time): Windows its CreationTime, macOS and FreeBSD its birth time, Linux the birth time of statx where
         // the file system keeps it (ext4, btrfs, xfs, tmpfs since 5.x) - else the last change of its status (ctime: also its rights, owner and links), else
         // the last change of its content. IO.File.GetTimes(path).CreatedFrom says which.
-        static DateTime GetCreationTimeUtc(string path) { return IO.File.GetTimes(path).Created }
+        public static DateTime GetCreationTimeUtc(string path) { return IO.File.GetTimes(path).Created }
         static DateTime GetCreationTime(string path) { return IO.File.GetCreationTimeUtc(path).ToLocal() }
 
         // The times of the file as precise as the system keeps them (100 ns; whole seconds where it keeps no more), see IO.FileTimes.
-        static IO.FileTimes GetTimes(string path) {
+        public static IO.FileTimes GetTimes(string path) {
             var modified = __IOFileTimes(path, 1)
             if (modified == undefined) { IO.IOErrors.Throw() }
             var created = __IOFileTimes(path, 2)
@@ -199,31 +199,31 @@ namespace IO {
         }
 
         // A missing file is not an error.
-        static undefined Delete(string path) {
+        public static undefined Delete(string path) {
             if (!__IOFileDelete(path)) { IO.IOErrors.Throw() }
         }
 
-        static undefined Copy(string source, string target, bool overwrite = false) {
+        public static undefined Copy(string source, string target, bool overwrite = false) {
             if (!__IOFileCopy(source, target, overwrite)) { IO.IOErrors.Throw() }
         }
 
-        static undefined Move(string source, string target, bool overwrite = false) {
+        public static undefined Move(string source, string target, bool overwrite = false) {
             if (!__IOFileMove(source, target, overwrite)) { IO.IOErrors.Throw() }
         }
 
         // A stream on the file (see IO.FileStream).
-        static IO.FileStream Open(string path, IO.FileMode mode, IO.FileAccess access = (-1)!IO.FileAccess) { return new IO.FileStream(path, mode, access) }
-        static IO.FileStream OpenRead(string path) { return new IO.FileStream(path, IO.FileMode.Open, IO.FileAccess.Read) }
+        public static IO.FileStream Open(string path, IO.FileMode mode, IO.FileAccess access = (-1)!IO.FileAccess) { return new IO.FileStream(path, mode, access) }
+        public static IO.FileStream OpenRead(string path) { return new IO.FileStream(path, IO.FileMode.Open, IO.FileAccess.Read) }
         static IO.FileStream OpenWrite(string path) { return new IO.FileStream(path, IO.FileMode.OpenOrCreate, IO.FileAccess.Write) }
         // Creates the file or empties it.
-        static IO.FileStream Create(string path) { return new IO.FileStream(path, IO.FileMode.Create) }
+        public static IO.FileStream Create(string path) { return new IO.FileStream(path, IO.FileMode.Create) }
 
         // A TextReader/TextWriter on the file (see there); CreateText overwrites, AppendText appends.
-        static IO.TextReader OpenText(string path) { return new IO.TextReader(new IO.FileStream(path)) }
-        static IO.TextWriter CreateText(string path) { return new IO.TextWriter(new IO.FileStream(path, IO.FileMode.Create)) }
+        public static IO.TextReader OpenText(string path) { return new IO.TextReader(new IO.FileStream(path)) }
+        public static IO.TextWriter CreateText(string path) { return new IO.TextWriter(new IO.FileStream(path, IO.FileMode.Create)) }
         static IO.TextWriter AppendText(string path) { return new IO.TextWriter(new IO.FileStream(path, IO.FileMode.Append)) }
 
-        static byte[] ReadAllBytes(string path) {
+        public static byte[] ReadAllBytes(string path) {
             var stream = new IO.FileStream(path)
             var data = stream.ReadAll()
             stream.Close()
@@ -231,41 +231,41 @@ namespace IO {
         }
 
         // Creates the file or overwrites it.
-        static undefined WriteAllBytes(string path, byte buffer[]) {
+        public static undefined WriteAllBytes(string path, byte buffer[]) {
             var stream = new IO.FileStream(path, IO.FileMode.Create)
             stream.Write(buffer)
             stream.Close()
         }
 
-        static undefined AppendAllBytes(string path, byte buffer[]) {
+        public static undefined AppendAllBytes(string path, byte buffer[]) {
             var stream = new IO.FileStream(path, IO.FileMode.Append)
             stream.Write(buffer)
             stream.Close()
         }
 
-        static string ReadAllText(string path) {
+        public static string ReadAllText(string path) {
             return IO.Utf8.GetString(IO.File.ReadAllBytes(path))
         }
 
-        static undefined WriteAllText(string path, string text) {
+        public static undefined WriteAllText(string path, string text) {
             IO.File.WriteAllBytes(path, IO.Utf8.GetBytes(text))
         }
 
-        static undefined AppendAllText(string path, string text) {
+        public static undefined AppendAllText(string path, string text) {
             IO.File.AppendAllBytes(path, IO.Utf8.GetBytes(text))
         }
 
         // All lines as a List of strings (`foreach (line in ...)`, `.Count`, `[i]`).
-        static List ReadAllLines(string path) {
+        public static List ReadAllLines(string path) {
             return new List(__IOSplitLines(IO.File.ReadAllText(path)))
         }
 
         // Each line of a List (or an array), each ended with "\n".
-        static undefined WriteAllLines(string path, any lines) {
+        public static undefined WriteAllLines(string path, any lines) {
             IO.File.WriteLines(new IO.FileStream(path, IO.FileMode.Create), lines)
         }
 
-        static undefined AppendAllLines(string path, any lines) {
+        public static undefined AppendAllLines(string path, any lines) {
             IO.File.WriteLines(new IO.FileStream(path, IO.FileMode.Append), lines)
         }
 
@@ -288,9 +288,9 @@ namespace IO {
     // keeps it: Windows, macOS, FreeBSD, Linux with statx on most file systems), "change" (the last change of its status, ctime: Linux without a
     // birth time, other POSIX systems) or "modification" (only the time of the last change is known).
     class FileTimes {
-        DateTime Modified
-        DateTime Created
-        string CreatedFrom
+        public DateTime Modified
+        public DateTime Created
+        public string CreatedFrom
         // (the times in ticks since 1970, 100 ns)
         construct(defined int[64] modifiedUnix, defined int[64] createdUnix, string createdFrom) {
             this.Modified = DateTime.FromTicks(TimeSpan.UnixEpoch + modifiedUnix, "utc")
@@ -300,39 +300,39 @@ namespace IO {
     }
 
     class Directory {
-        static bool Exists(string path) {
+        public static bool Exists(string path) {
             var r = __IODirExists(path)
             if (r < 0) { IO.IOErrors.Throw() }
             return r == 1
         }
 
         // Also creates the missing directories in between; an existing one is not an error.
-        static undefined CreateDirectory(string path) {
+        public static undefined CreateDirectory(string path) {
             if (!__IODirCreate(path)) { IO.IOErrors.Throw() }
         }
 
         // A directory that is not empty only with recursive = true.
-        static undefined Delete(string path, bool recursive = false) {
+        public static undefined Delete(string path, bool recursive = false) {
             if (!__IODirDelete(path, recursive)) { IO.IOErrors.Throw() }
         }
 
         // Moves (renames) a directory with everything in it; the target must not exist.
-        static undefined Move(string source, string target) {
+        public static undefined Move(string source, string target) {
             if (!__IODirMove(source, target)) { IO.IOErrors.Throw() }
         }
 
         // The files; `pattern` e.g. "*.txt" (`*` any text, `?` one character), `searchOption` IO.SearchOption.AllDirectories (or true) for the subdirectories too.
-        static List GetFiles(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
+        public static List GetFiles(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
             return IO.Directory.Entries(path, pattern, searchOption, 0)
         }
 
         // The subdirectories.
-        static List GetDirectories(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
+        public static List GetDirectories(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
             return IO.Directory.Entries(path, pattern, searchOption, 1)
         }
 
         // The subdirectories first, then the files.
-        static List GetFileSystemEntries(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
+        public static List GetFileSystemEntries(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
             var all = IO.Directory.GetDirectories(path, pattern, searchOption)
             foreach (file in IO.Directory.GetFiles(path, pattern, searchOption)) { all.Add(file) }
             return all
@@ -346,7 +346,7 @@ namespace IO {
         }
 
         // The directory that contains `path` (its full path), or undefined for a root.
-        static string GetParent(string path) {
+        public static string GetParent(string path) {
             var full = IO.Path.GetFullPath(path)
             var parent = IO.Path.GetDirectoryName(full)
             if (parent == "" || parent == full) { return undefined }
@@ -357,10 +357,10 @@ namespace IO {
         static string GetDirectoryRoot(string path) { return IO.Path.GetPathRoot(IO.Path.GetFullPath(path)) }
 
         // The drives ("C:\", "D:\") on Windows, "/" elsewhere.
-        static List GetLogicalDrives() { return new List(__IORoots()) }
+        public static List GetLogicalDrives() { return new List(__IORoots()) }
 
         // The time of the last change (local time).
-        static DateTime GetLastWriteTime(string path) { return IO.Directory.GetLastWriteTimeUtc(path).ToLocal() }
+        public static DateTime GetLastWriteTime(string path) { return IO.Directory.GetLastWriteTimeUtc(path).ToLocal() }
         static DateTime GetLastWriteTimeUtc(string path) {
             var t = __IOEntryTime(path)
             if (t == undefined) { IO.IOErrors.Throw() }
@@ -368,12 +368,12 @@ namespace IO {
         }
 
         // The current working directory.
-        static string GetCurrentDirectory() { return __IOCurrentDir() }
-        static undefined SetCurrentDirectory(string path) {
+        public static string GetCurrentDirectory() { return __IOCurrentDir() }
+        public static undefined SetCurrentDirectory(string path) {
             if (!__IOSetCurrentDir(path)) { IO.IOErrors.Throw() }
         }
 
         // The user's home folder (USERPROFILE on Windows, HOME elsewhere; "" when unknown).
-        static string GetHomeDirectory() { return __IOHomeDir() }
+        public static string GetHomeDirectory() { return __IOHomeDir() }
     }
 }

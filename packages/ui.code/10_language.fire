@@ -11,10 +11,10 @@ namespace UI.Code {
     // The pieces of one line as a lexer found them: from `start`, `length` characters of `kind` (in order, without gaps between them they need not be:
     // what no span covers is Plain). Kept and refilled for every line - no object per piece.
     class Spans {
-        int start[]
-        int length[]
-        int kind[]
-        defined int Count = 0
+        public int start[]
+        public int length[]
+        public int kind[]
+        public defined int Count = 0
 
         construct() {
             this.start = new int[64]
@@ -22,9 +22,9 @@ namespace UI.Code {
             this.kind = new int[64]
         }
 
-        undefined Clear() { this.Count = 0 }
+        public undefined Clear() { this.Count = 0 }
 
-        undefined Add(defined int start, defined int length, defined int kind) {
+        public undefined Add(defined int start, defined int length, defined int kind) {
             if (length <= 0) { return }
             var n = this.Count
             // the same kind right behind the last one: it grows
@@ -62,7 +62,7 @@ namespace UI.Code {
         }
 
         // The kind at a column (Plain where no span is).
-        defined int KindAt(defined int column) {
+        public defined int KindAt(defined int column) {
             for (var i = 0; i < this.Count; i = i + 1) {
                 if (column >= this.start[i] && column < this.start[i] + this.length[i]) { return this.kind[i] }
             }
@@ -82,44 +82,44 @@ namespace UI.Code {
 
     // A lexer that knows nothing: every line is plain text.
     class PlainLexer : UI.Code.ILexer {
-        defined int StartState() { return 0 }
-        defined int Lex(string line, defined int state, UI.Code.Spans spans) { return 0 }
+        public defined int StartState() { return 0 }
+        public defined int Lex(string line, defined int state, UI.Code.Spans spans) { return 0 }
     }
 
     // The colours of the editor: one brush per TokenKind and the brushes of the gutter, the markers, the diagnostics and the highlights. `Palette.For(theme)`
     // gives a light or a dark one, whichever fits the background of the theme's text fields; every brush can be changed.
     class Palette {
         List<Brush> kinds
-        Brush gutterBack
-        Brush gutterText
-        Brush currentLineNumber
-        Brush currentLineBack
+        public Brush gutterBack
+        public Brush gutterText
+        public Brush currentLineNumber
+        public Brush currentLineBack
         // the background of selected text (the text keeps its colours)
-        Brush selection
-        Brush debugLineBack
-        Brush debugArrow
-        Brush breakpoint
+        public Brush selection
+        public Brush debugLineBack
+        public Brush debugArrow
+        public Brush breakpoint
         Brush error
         Brush warning
-        Brush info
-        Brush match
-        Brush matchCurrent
+        public Brush info
+        public Brush match
+        public Brush matchCurrent
         // the places of the symbol at the caret (CodeEditor.SetSymbolHighlights)
-        Brush symbol
-        Brush bracket
-        Brush foldMarker
-        Brush foldedBack
+        public Brush symbol
+        public Brush bracket
+        public Brush foldMarker
+        public Brush foldedBack
         Brush compositionLine
         // the text of the lines that #if/#else leave out (CodeEditor.SetInactiveRegions)
-        Brush inactive
+        public Brush inactive
         // the parameter being typed in the signature box
-        Brush activeParameter
-        Pen errorPen
+        public Brush activeParameter
+        public Pen errorPen
         Pen warningPen
         Pen infoPen
-        Pen foldPen
-        Pen compositionPen
-        Pen bracketPen
+        public Pen foldPen
+        public Pen compositionPen
+        public Pen bracketPen
         bool dark = false
 
         construct(bool dark = false) {
@@ -175,7 +175,7 @@ namespace UI.Code {
         static int[] DarkColors() { return [0xD4D4D4, 0x569CD6, 0x4EC9B0, 0xB5CEA8, 0xCE9178, 0x6A9955, 0x9B9B9B, 0xC8C8C8, 0x9CDCFE, 0x4FC1FF, 0xF44747] }
 
         // The palette for a theme: dark when the text fields of the theme are dark.
-        static UI.Code.Palette For(UI.Theme theme) {
+        public static UI.Code.Palette For(UI.Theme theme) {
             var dark = false
             any back = theme.inputBack
             if (back is of SolidBrush) {
@@ -187,18 +187,18 @@ namespace UI.Code {
             return new UI.Code.Palette(dark)
         }
 
-        Brush Kind(defined int kind) {
+        public Brush Kind(defined int kind) {
             if (kind < 0 || kind >= this.kinds.Count) { return this.kinds[0] }
             return this.kinds[kind]
         }
 
         // The brush and the pen of a diagnostic's severity (1 error, 2 warning, else information).
-        Brush SeverityBrush(defined int severity) {
+        public Brush SeverityBrush(defined int severity) {
             if (severity == 1) { return this.error }
             if (severity == 2) { return this.warning }
             return this.info
         }
-        Pen SeverityPen(defined int severity) {
+        public Pen SeverityPen(defined int severity) {
             if (severity == 1) { return this.errorPen }
             if (severity == 2) { return this.warningPen }
             return this.infoPen

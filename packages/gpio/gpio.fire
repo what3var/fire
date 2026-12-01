@@ -6,8 +6,8 @@ namespace Gpio {
     enum Edge { None, Rising, Falling, Both }
 
     class GpioException : Exception {
-        string message
-        defined int code
+        public string message
+        public defined int code
 
         construct(string message, defined int code = 7) {
             this.message = message
@@ -37,7 +37,7 @@ namespace Gpio {
 
     class Errors {
         // Throws the exception that fits the last error of a native function.
-        static undefined Throw() {
+        public static undefined Throw() {
             var code = __GpioLastError()
             var message = __GpioLastErrorMessage()
             if (code == 3) { throw new NotFoundException(message) }
@@ -47,14 +47,14 @@ namespace Gpio {
             throw new GpioException(message, code)
         }
 
-        static defined int Handle(defined int handle) {
+        public static defined int Handle(defined int handle) {
             if (handle < 0) { Throw() }
             return handle
         }
     }
 
     class Clock {
-        static defined int Millis(any limit) {
+        public static defined int Millis(any limit) {
             if (limit == undefined) { return -1 }
             var span = TimeSpan.Of(limit)
             var ms = span.Ticks / 10000
@@ -62,7 +62,7 @@ namespace Gpio {
             return ms
         }
 
-        static defined int Now() { return DateTime.UtcNow.Ticks }
+        public static defined int Now() { return DateTime.UtcNow.Ticks }
     }
 
     // The chips of this machine.
@@ -71,7 +71,7 @@ namespace Gpio {
         static bool Available() { return __GpioSupported() == 1 }
 
         // The names of the chips: "sim" first, then the real ones ("gpiochip0", ... on Linux, "gpio" on an ESP32).
-        static List Chips() {
+        public static List Chips() {
             var all = __GpioChips()
             if (all == undefined) { Gpio.Errors.Throw() }
             var list = new List()
@@ -80,7 +80,7 @@ namespace Gpio {
         }
 
         // The first real chip, or "sim" when there is none.
-        static string DefaultChip() {
+        public static string DefaultChip() {
             var all = __GpioChips()
             if (all == undefined) { Gpio.Errors.Throw() }
             if (all.length > 1) { return all[1] }
@@ -95,7 +95,7 @@ namespace Gpio {
         string chip
         defined int line
         defined int direction
-        lambda<any, any> onEdge
+        public lambda<any, any> onEdge
 
         // The line `line` of the default chip (Board.DefaultChip()).
         construct(defined int line) {
@@ -118,11 +118,11 @@ namespace Gpio {
 
         destruct() { try { this.Close() } catch (GpioException e) { } }
 
-        string Chip { get { return this.chip } }
-        defined int Line { get { return this.line } }
-        bool IsClosed { get { return this.closed } }
-        bool IsInput { get { return this.direction == 0 } }
-        bool IsOutput { get { return this.direction == 1 } }
+        public string Chip { get { return this.chip } }
+        public defined int Line { get { return this.line } }
+        public bool IsClosed { get { return this.closed } }
+        public bool IsInput { get { return this.direction == 0 } }
+        public bool IsOutput { get { return this.direction == 1 } }
 
         undefined Check() {
             if (this.closed) { throw new GpioException("The pin is closed.", 2) }
@@ -130,7 +130,7 @@ namespace Gpio {
         }
 
         // Sets the line up as an input: `pull` is Gpio.Pull.None/Up/Down, `edge` which changes are reported (Gpio.Edge.None/Rising/Falling/Both). Returns the pin.
-        Gpio.Pin Input(Gpio.Pull pull = Gpio.Pull.None, Gpio.Edge edge = Gpio.Edge.None) {
+        public Gpio.Pin Input(Gpio.Pull pull = Gpio.Pull.None, Gpio.Edge edge = Gpio.Edge.None) {
             this.Check()
             if (!__GpioConfigure(this.handle, 0, pull, edge, 0)) { Gpio.Errors.Throw() }
             this.direction = 0
@@ -138,7 +138,7 @@ namespace Gpio {
         }
 
         // Sets the line up as an output that starts at `initial` (true: high). Returns the pin.
-        Gpio.Pin Output(bool initial = false) {
+        public Gpio.Pin Output(bool initial = false) {
             this.Check()
             var v = 0
             if (initial) { v = 1 }
@@ -148,7 +148,7 @@ namespace Gpio {
         }
 
         // The level: true is high.
-        bool Read() {
+        public bool Read() {
             this.Check()
             var v = __GpioRead(this.handle)
             if (v < 0) { Gpio.Errors.Throw() }
@@ -156,12 +156,12 @@ namespace Gpio {
         }
 
         // The level as 0 or 1.
-        defined int ReadInt() {
+        public defined int ReadInt() {
             if (this.Read()) { return 1 }
             return 0
         }
 
-        undefined Write(bool value) {
+        public undefined Write(bool value) {
             this.Check()
             var v = 0
             if (value) { v = 1 }
@@ -169,14 +169,14 @@ namespace Gpio {
         }
 
         // Flips an output; returns the new level.
-        bool Toggle() {
+        public bool Toggle() {
             var now = !this.Read()
             this.Write(now)
             return now
         }
 
         // The next edge that is waiting, without waiting: Gpio.Edge.Rising/Falling, or Gpio.Edge.None if there is none. EdgeTime says when it happened.
-        defined int TakeEdge() {
+        public defined int TakeEdge() {
             this.Check()
             var e = __GpioPollEdge(this.handle)
             if (e < 0) { Gpio.Errors.Throw() }
@@ -184,7 +184,7 @@ namespace Gpio {
         }
 
         // When the last edge that TakeEdge handed out happened: microseconds on a clock that only goes forward.
-        int EdgeTime {
+        public int EdgeTime {
             get {
                 this.Check()
                 return __GpioEdgeTime(this.handle)
@@ -192,7 +192,7 @@ namespace Gpio {
         }
 
         // Waits for the next edge up to the time limit (a TimeSpan, a time value like 500ms or milliseconds; undefined: for ever): the edge, or Gpio.Edge.None when the time ran out.
-        defined int WaitEdge(any timeout = undefined) {
+        public defined int WaitEdge(any timeout = undefined) {
             var limit = Gpio.Clock.Millis(timeout)
             var deadline = -1
             if (limit >= 0) { deadline = Gpio.Clock.Now() + limit * 10000 }
@@ -214,7 +214,7 @@ namespace Gpio {
         }
 
         // Hands every waiting edge to `onEdge` (a function of the edge and its time in microseconds); returns how many there were. Call it from the loop of the program.
-        defined int Poll() {
+        public defined int Poll() {
             var n = 0
             while (true) {
                 var e = this.TakeEdge()
@@ -226,7 +226,7 @@ namespace Gpio {
         }
 
         // Gives the line back.
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __GpioClose(this.handle) }
@@ -236,45 +236,45 @@ namespace Gpio {
     // The simulated chip "sim" from the outside: wires between lines and levels that something outside drives (for tests, and to try a program without the board).
     class Sim {
         // Number of lines of the chip.
-        static defined int Lines() { return 32 }
+        public static defined int Lines() { return 32 }
 
         // Connects two lines: what one drives, the other sees.
-        static undefined Wire(defined int a, defined int b) {
+        public static undefined Wire(defined int a, defined int b) {
             if (!__GpioSimWire(a, b)) { Gpio.Errors.Throw() }
         }
 
-        static undefined Unwire(defined int a, defined int b) {
+        public static undefined Unwire(defined int a, defined int b) {
             if (!__GpioSimUnwire(a, b)) { Gpio.Errors.Throw() }
         }
 
         // Drives a line from outside (a button, a sensor): true high, false low. A pin that is an output fights with it (low wins).
-        static undefined Drive(defined int line, bool level) {
+        public static undefined Drive(defined int line, bool level) {
             var v = 0
             if (level) { v = 1 }
             if (!__GpioSimDrive(line, v)) { Gpio.Errors.Throw() }
         }
 
         // Lets go of a line that was driven from outside.
-        static undefined Release(defined int line) {
+        public static undefined Release(defined int line) {
             if (!__GpioSimDrive(line, -1)) { Gpio.Errors.Throw() }
         }
 
         // The level on a line, whoever drives it.
-        static bool Level(defined int line) {
+        public static bool Level(defined int line) {
             var v = __GpioSimLevel(line)
             if (v < 0) { Gpio.Errors.Throw() }
             return v == 1
         }
 
         // What the program drives on the line: 1 or 0 while the line is an output of the program, -1 while it is not.
-        static defined int Output(defined int line) {
+        public static defined int Output(defined int line) {
             var v = __GpioSimOutput(line)
             if (v < -1) { Gpio.Errors.Throw() }
             return v
         }
 
         // Removes all wires and drives (the open pins stay open).
-        static undefined Reset() { __GpioSimReset() }
+        public static undefined Reset() { __GpioSimReset() }
     }
 }
 
@@ -295,13 +295,13 @@ namespace Gpio {
         }
 
         /// <summary>The chip of the platform ("gpiochip0", "gpio", "sim").</summary>
-        string Chip { get { return this.chip } }
+        public string Chip { get { return this.chip } }
 
         /// <summary>How many lines the port has.</summary>
-        defined int Lines { get { return this.width } }
+        public defined int Lines { get { return this.width } }
 
         /// <summary>The line `line` as a pin of this port (claimed on first use; the port gives it back on Disconnect).</summary>
-        Gpio.Pin PinAt(defined int line) {
+        public Gpio.Pin PinAt(defined int line) {
             if (line < 0 || line >= this.width) { throw new GpioException("The port '" + this.name + "' has no line " + line + ".", 3) }
             any pin = this.pins[line]
             if (pin == undefined) {
@@ -314,7 +314,7 @@ namespace Gpio {
         }
 
         /// <summary>The levels of all lines (bit n = line n). Throws NotSupportedException if the port cannot be read as a whole.</summary>
-        override any Read() {
+        public override any Read() {
             var value = 0
             try {
                 for (int line = 0; line < this.width; line++) {
@@ -330,7 +330,7 @@ namespace Gpio {
         }
 
         /// <summary>Sets all lines (bit n = line n) as outputs. Throws NotSupportedException if the port cannot be written as a whole.</summary>
-        override bool Write(any data) {
+        public override bool Write(any data) {
             int value = data
             try {
                 for (int line = 0; line < this.width; line++) {
@@ -346,7 +346,7 @@ namespace Gpio {
         }
 
         /// <summary>Gives all lines back.</summary>
-        override undefined Disconnect() {
+        public override undefined Disconnect() {
             for (int i = 0; i < this.width; i++) {
                 any pin = this.pins[i]
                 if (pin != undefined) { pin.Close() }
@@ -366,7 +366,7 @@ class GpioDriver : Driver {
         this.width = width
     }
 
-    override undefined Refresh(bool fastScan = true) {
+    public override undefined Refresh(bool fastScan = true) {
         var chips = Gpio.Board.Chips()
         var letter = 0
         foreach (chip in chips) {

@@ -4,10 +4,10 @@
 #include "MarkupMenus.fxml"
 
 class MenusWindow : MarkupMenusBase {
-    List said
+    public List said
     construct() : base() { this.said = new List() }
-    override undefined SaveAs(any sender) { this.said.Add("save as") }
-    override undefined Deep(any sender) { this.said.Add("deep") }
+    public override undefined SaveAs(any sender) { this.said.Add("save as") }
+    public override undefined Deep(any sender) { this.said.Add("deep") }
 }
 
 class MarkupTests {

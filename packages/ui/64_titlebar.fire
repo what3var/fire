@@ -13,23 +13,23 @@ namespace UI {
         // the width of each button (logical pixels)
         defined int ButtonWidth = 46
         // the window loses the frame of the desktop when the bar is first laid out; false: the program decides (Window.Frameless)
-        bool MakeFrameless = true
+        public bool MakeFrameless = true
         // pixels at the edges of the window that resize it (given to the root, Root.ResizeBorder; 0: none)
         defined int ResizeBorder = 5
         // the close button: undefined closes the window (Window.Close); a handler decides itself (asks whether to save)
-        lambda OnClose
+        public lambda OnClose
         // the button under the pointer (0 minimize, 1 maximize, 2 close; -1: none) and the one pressed
         defined int hotButton = -1
         defined int pressedButton = -1
         bool applied = false
         // the tests (a root without a window) read what the buttons asked for: "minimize", "maximize", "restore", "close", "move"
-        string lastAction = ""
+        public string lastAction = ""
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Filled = true
         }
 
-        override string StyleKey() { return "TitleBar" }
+        public override string StyleKey() { return "TitleBar" }
 
         defined int ButtonCount() {
             if (!this.ShowButtons) { return 0 }
@@ -41,7 +41,7 @@ namespace UI {
 
         defined int ButtonsWidth() { return this.ButtonCount() * this.ButtonWidth }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var bw = this.ButtonsWidth()
             var inner = aw
             if (inner >= 0) { inner = UI.M.Max(0, inner - bw) }
@@ -50,11 +50,11 @@ namespace UI {
             this.ch = UI.M.Max(this.ch, 32)
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             base.ArrangeCore(root, UI.M.Max(0, w - this.ButtonsWidth()), h)
         }
 
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             // the pointer left the bar: no button is lit any more
             if (this.hotButton >= 0 && root.hoverElement != this) {
@@ -94,7 +94,7 @@ namespace UI {
             return e is of UI.Label || e is of UI.Image || e is of UI.Border || e is of UI.Stack || e is of UI.Panel || e is of UI.Shape
         }
 
-        override UI.Element HitTest(defined int px, defined int py) {
+        public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
             if (this.ButtonAt(px, py) >= 0) { return this }
             var hit = base.HitTest(px, py)
@@ -103,7 +103,7 @@ namespace UI {
             return hit
         }
 
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             var b = this.ButtonAt(px, py)
             if (b != this.hotButton) {
                 this.hotButton = b
@@ -111,7 +111,7 @@ namespace UI {
             }
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             var b = this.ButtonAt(px, py)
             if (b >= 0) {
@@ -127,7 +127,7 @@ namespace UI {
             if (root.window != undefined) { root.window.BeginMove() }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             var b = this.pressedButton
             this.pressedButton = -1
             this.Invalidate()
@@ -142,7 +142,7 @@ namespace UI {
             if (root.window != undefined) { root.window.Minimize() }
         }
 
-        undefined ToggleMaximize(Root root) {
+        public undefined ToggleMaximize(Root root) {
             if (this.Maximized(root)) {
                 this.lastAction = "restore"
                 if (root.window != undefined) { root.window.Restore() }
@@ -163,7 +163,7 @@ namespace UI {
             if (root.window != undefined) { root.window.Close() }
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             base.Draw(root, ax, ay)
             var n = this.ButtonCount()
             if (n == 0 || !root.Needs(ax + this.actualWidth - n * this.ButtonWidth, ay, n * this.ButtonWidth, this.actualHeight)) { return }

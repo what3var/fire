@@ -6,23 +6,23 @@
 namespace Assistant {
     // A message of a conversation as it is kept: "user" or "assistant", and the text.
     class Message {
-        string Role = ""
-        string Text = ""
+        public string Role = ""
+        public string Text = ""
     }
 
     // A conversation with the assistant and the folder it works in (sessions/<id>.json beside the settings). The assistant goes on with the last one;
     // the user switches between them or starts a new one.
     class Session {
-        string Id = ""
-        string Title = ""
-        string Folder = ""
-        List<Assistant.Message> Messages = new List<Assistant.Message>()
+        public string Id = ""
+        public string Title = ""
+        public string Folder = ""
+        public List<Assistant.Message> Messages = new List<Assistant.Message>()
 
         static string Store() { return IO.Path.Combine(AI.Models.DataFolder(), "fire", "assistant", "sessions") }
 
         string File() { return IO.Path.Combine(Assistant.Session.Store(), this.Id + ".json") }
 
-        undefined Save() {
+        public undefined Save() {
             try {
                 string dir = Assistant.Session.Store()
                 if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
@@ -32,7 +32,7 @@ namespace Assistant {
         }
 
         // The session `id`; undefined when there is none (or it cannot be read).
-        static any Load(string id) {
+        public static any Load(string id) {
             if (id == "") { return undefined }
             string file = IO.Path.Combine(Assistant.Session.Store(), id + ".json")
             if (!IO.File.Exists(file)) { return undefined }
@@ -44,7 +44,7 @@ namespace Assistant {
         }
 
         // A new session in `folder` (its id: the next free number).
-        static Assistant.Session New(string folder) {
+        public static Assistant.Session New(string folder) {
             var s = new Assistant.Session()
             defined int n = 1
             while (IO.File.Exists(IO.Path.Combine(Assistant.Session.Store(), "" + n + ".json"))) { n++ }
@@ -55,7 +55,7 @@ namespace Assistant {
         }
 
         // The ids of the sessions, the one used last first.
-        static List All() {
+        public static List All() {
             var ids = new List()
             var times = new List()
             string dir = Assistant.Session.Store()
@@ -73,7 +73,7 @@ namespace Assistant {
         }
 
         // Takes the conversation of an agent (its history) and names the session after its first question.
-        undefined Keep(AI.Agent agent) {
+        public undefined Keep(AI.Agent agent) {
             this.Messages.Clear()
             for (int i = 0; i < agent.HistoryCount; i++) {
                 var m = new Assistant.Message()
@@ -93,7 +93,7 @@ namespace Assistant {
     // What git says about a folder without running git: the root of its repository and the branch (from .git/HEAD).
     class GitInfo {
         // The folder of the repository `folder` is in (it or one above it with .git); "" when it is in none.
-        static string RootOf(string folder) {
+        public static string RootOf(string folder) {
             string dir = folder
             while (dir != undefined && dir != "") {
                 string dotGit = IO.Path.Combine(dir, ".git")
@@ -106,7 +106,7 @@ namespace Assistant {
         }
 
         // The branch checked out in the repository at `root` ("dev/engine"; a detached head: its first 7 digits); "" when it cannot be read.
-        static string BranchOf(string root) {
+        public static string BranchOf(string root) {
             if (root == "") { return "" }
             string dotGit = IO.Path.Combine(root, ".git")
             try {

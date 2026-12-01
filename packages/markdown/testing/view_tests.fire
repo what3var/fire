@@ -6,7 +6,7 @@
 
 class MdView {
     // A root with the look fixed (light, the console font, no glass) and a view that fills it.
-    static UI.Root Root(Framebuffer fb, bool dark = false) {
+    public static UI.Root Root(Framebuffer fb, bool dark = false) {
         var ui = new UI.Root(fb, systemScale: false)
         ui.Dark = dark
         ui.theme.font = ""
@@ -15,7 +15,7 @@ class MdView {
         return ui
     }
 
-    static string Sample() {
+    public static string Sample() {
         return "# Markdown in fire\n\n" +
             "A paragraph with *emphasis*, **strong** text, `code`, ~~gone~~ and a [link](https://example.org). It is long enough to wrap " +
             "at the edge of the view.\n\n" +
@@ -28,7 +28,7 @@ class MdView {
             "---\n\nThe end.\n"
     }
 
-    static undefined Click(UI.Root ui, defined int x, defined int y) {
+    public static undefined Click(UI.Root ui, defined int x, defined int y) {
         ui.Dispatch([8, 1, x, y])
         ui.Dispatch([11, 1, x, y])
     }
@@ -40,7 +40,7 @@ class MdView {
         return "testing/images"
     }
 
-    static undefined Picture(UI.Root ui, string name) {
+    public static undefined Picture(UI.Root ui, string name) {
         ui.Update()
         var path = MdView.Folder() + "/" + name
         any update = Environment.Get("FIRE_UPDATE_IMAGES")
@@ -64,7 +64,7 @@ class MdView {
     }
 
     // A long document: `n` sections with a heading, a paragraph and a list.
-    static string Long(defined int n) {
+    public static string Long(defined int n) {
         var sb = new StringBuilder()
         for (var i = 0; i < n; i = i + 1) {
             sb.Append("## Section " + i + "\n\nSome text of section " + i + " that is a little longer than one line of the view, so that it wraps once at least.\n\n")

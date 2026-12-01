@@ -38,8 +38,8 @@ class ForgeTests {
 
     [Test "Two translations are independent of each other"]
     undefined Independent() {
-        var a = Forge.Compiler.CompileSource("class A { static int F() { return 1 } }\nprint(A.F())\n", "a.fire")
-        var b = Forge.Compiler.CompileSource("class A { static string G() { return \"x\" } }\nprint(A.G())\n", "b.fire")
+        var a = Forge.Compiler.CompileSource("class A { public static int F() { return 1 } }\nprint(A.F())\n", "a.fire")
+        var b = Forge.Compiler.CompileSource("class A { public static string G() { return \"x\" } }\nprint(A.G())\n", "b.fire")
         Testing.Assert.IsTrue(a.Succeeded, a.Report())
         Testing.Assert.IsTrue(b.Succeeded, b.Report())
         var c = Forge.Compiler.CompileSource("print(A.F())\n", "c.fire")

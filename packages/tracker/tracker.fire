@@ -3,7 +3,7 @@
 
 namespace Tracker {
     class TrackerException : Exception {
-        defined int code
+        public defined int code
 
         construct(string message, defined int code = 7) : base(message) {
             this.code = code
@@ -21,7 +21,7 @@ namespace Tracker {
     }
 
     class Errors {
-        static undefined Throw() {
+        public static undefined Throw() {
             var code = __TrackerLastError()
             var message = __TrackerLastErrorMessage()
             if (code == 8) { throw new BadFormatException(message) }
@@ -29,7 +29,7 @@ namespace Tracker {
             throw new TrackerException(message, code)
         }
 
-        static defined int Handle(defined int handle) {
+        public static defined int Handle(defined int handle) {
             if (handle < 0) { Throw() }
             return handle
         }
@@ -37,7 +37,7 @@ namespace Tracker {
 
     // Names of notes: Tracker.Note.Name(428) is "C-2" (the period of a note as the pattern stores it).
     class Note {
-        static string Name(defined int period) {
+        public static string Name(defined int period) {
             if (period <= 0) { return "---" }
             var periods = [856, 808, 762, 720, 678, 640, 604, 570, 538, 508, 480, 453, 428, 404, 381, 360, 339, 320, 302, 285, 269, 254, 240, 226, 214, 202, 190, 180, 170, 160, 151, 143, 135, 127, 120, 113]
             var names = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"]
@@ -66,7 +66,7 @@ namespace Tracker {
         }
 
         // Reads a module from the bytes of a file.
-        static Tracker.Song Load(byte bytes[], defined int rate = 44100) { return new Song(bytes, rate) }
+        public static Tracker.Song Load(byte bytes[], defined int rate = 44100) { return new Song(bytes, rate) }
 
         destruct() { try { this.Close() } catch (TrackerException e) { } }
 
@@ -86,32 +86,32 @@ namespace Tracker {
             if (!__TrackerSet(this.handle, what, value)) { Tracker.Errors.Throw() }
         }
 
-        string Title {
+        public string Title {
             get {
                 this.Check()
                 return __TrackerText(this.handle, 0, 0)
             }
         }
-        defined int Channels { get { return this.Get(0) } }
+        public defined int Channels { get { return this.Get(0) } }
         // The length of the song in patterns (the order list).
-        defined int Orders { get { return this.Get(1) } }
-        defined int Patterns { get { return this.Get(2) } }
+        public defined int Orders { get { return this.Get(1) } }
+        public defined int Patterns { get { return this.Get(2) } }
         // Where the song is: the position in the order list and the row (0..63) of its pattern.
-        defined int Order { get { return this.Get(3) } }
-        defined int Row { get { return this.Get(4) } }
+        public defined int Order { get { return this.Get(3) } }
+        public defined int Row { get { return this.Get(4) } }
         // Ticks per row, and beats per minute (the speed of a tick).
-        defined int Speed { get { return this.Get(5) } }
-        defined int Tempo { get { return this.Get(6) } }
+        public defined int Speed { get { return this.Get(5) } }
+        public defined int Tempo { get { return this.Get(6) } }
         // true when the song has played to its end (a song with Loop never finishes).
-        bool Finished { get { return this.Get(7) == 1 } }
+        public bool Finished { get { return this.Get(7) == 1 } }
         // How long the song plays, from the start to the end, in milliseconds (a dry run of the replayer).
-        defined int Milliseconds { get { return this.Get(8) } }
-        defined int Rate {
+        public defined int Milliseconds { get { return this.Get(8) } }
+        public defined int Rate {
             get { return this.Get(9) }
             set { this.SetValue(5, value) }
         }
         // true: go back to the start at the end of the song (default false).
-        bool Loop {
+        public bool Loop {
             get { return this.Get(10) == 1 }
             set {
                 var v = 0
@@ -120,12 +120,12 @@ namespace Tracker {
             }
         }
         // How much the left and the right ear hear of each other's channels: 0 is mono, 100 the hard panning of the Amiga (channels 0 and 3 left, 1 and 2 right); default 50.
-        defined int Separation {
+        public defined int Separation {
             get { return this.Get(11) }
             set { this.SetValue(1, value) }
         }
         // true (default): linear interpolation between the bytes of a sample; false: the rough sound of the Amiga.
-        bool Interpolate {
+        public bool Interpolate {
             get { return this.Get(12) == 1 }
             set {
                 var v = 0
@@ -134,30 +134,30 @@ namespace Tracker {
             }
         }
         // The volume of the whole mix in percent (0 .. 400, default 100).
-        defined int Gain {
+        public defined int Gain {
             get { return this.Get(13) }
             set { this.SetValue(3, value) }
         }
 
         // Silences a channel (or lets it play again).
-        undefined Mute(defined int channel, bool muted = true) {
+        public undefined Mute(defined int channel, bool muted = true) {
             var mask = this.Get(14)
             var bit = 1 << channel
             if (muted) { mask = mask | bit } else { mask = mask & (4294967295 # bit) }
             this.SetValue(4, mask)
         }
 
-        bool IsMuted(defined int channel) { return (this.Get(14) & (1 << channel)) != 0 }
+        public bool IsMuted(defined int channel) { return (this.Get(14) & (1 << channel)) != 0 }
 
         // The name of an instrument (0 .. 30), its length in bytes, its volume (0 .. 64), whether it loops.
-        string SampleName(defined int index) {
+        public string SampleName(defined int index) {
             this.Check()
             return __TrackerText(this.handle, 1, index)
         }
-        defined int SampleLength(defined int index) { return this.SampleInfo(index, 0) }
-        defined int SampleVolume(defined int index) { return this.SampleInfo(index, 2) }
-        defined int SampleFinetune(defined int index) { return this.SampleInfo(index, 1) }
-        bool SampleLoops(defined int index) { return this.SampleInfo(index, 4) > 0 }
+        public defined int SampleLength(defined int index) { return this.SampleInfo(index, 0) }
+        public defined int SampleVolume(defined int index) { return this.SampleInfo(index, 2) }
+        public defined int SampleFinetune(defined int index) { return this.SampleInfo(index, 1) }
+        public bool SampleLoops(defined int index) { return this.SampleInfo(index, 4) > 0 }
 
         defined int SampleInfo(defined int index, defined int what) {
             this.Check()
@@ -173,7 +173,7 @@ namespace Tracker {
         defined int CellParam(defined int order, defined int row, defined int channel) { return this.Cell(order, row, channel, 3) }
 
         // The pattern cell as text, like a tracker shows it: "C-2 01 C20".
-        string CellText(defined int order, defined int row, defined int channel) {
+        public string CellText(defined int order, defined int row, defined int channel) {
             var sample = this.CellSample(order, row, channel)
             var effect = this.CellEffect(order, row, channel)
             var param = this.CellParam(order, row, channel)
@@ -193,19 +193,19 @@ namespace Tracker {
         }
 
         // The state of a channel right now, for a display: its volume (0 .. 64), its period, its instrument, and whether a sample is sounding.
-        defined int ChannelVolume(defined int channel) { return this.Cell(0, 0, channel, 4) }
+        public defined int ChannelVolume(defined int channel) { return this.Cell(0, 0, channel, 4) }
         defined int ChannelPeriod(defined int channel) { return this.Cell(0, 0, channel, 5) }
-        defined int ChannelSample(defined int channel) { return this.Cell(0, 0, channel, 6) }
-        bool ChannelPlaying(defined int channel) { return this.Cell(0, 0, channel, 7) == 1 }
+        public defined int ChannelSample(defined int channel) { return this.Cell(0, 0, channel, 6) }
+        public bool ChannelPlaying(defined int channel) { return this.Cell(0, 0, channel, 7) == 1 }
 
         // Goes back to the start.
-        undefined Restart() {
+        public undefined Restart() {
             this.Check()
             __TrackerRestart(this.handle)
         }
 
         // Goes to a position without sound (speed, tempo and volumes are those of the song there). Returns false if the song never gets there.
-        bool Seek(defined int order, defined int row = 0) {
+        public bool Seek(defined int order, defined int row = 0) {
             this.Check()
             var r = __TrackerSeek(this.handle, order, row)
             return r
@@ -213,7 +213,7 @@ namespace Tracker {
 
         // Mixes `frames` frames into the buffer from `offset` on (16 bit samples, little endian: 2 bytes per frame and channel; `channels` 2 is stereo, 1 mono). Returns how many frames it mixed:
         // fewer than asked only at the end of the song, 0 when it is over.
-        defined int Render(byte buffer[], defined int offset, defined int frames, defined int channels = 2) {
+        public defined int Render(byte buffer[], defined int offset, defined int frames, defined int channels = 2) {
             this.Check()
             var n = __TrackerRender(this.handle, buffer, offset, frames, channels)
             if (n < 0) { Tracker.Errors.Throw() }
@@ -221,7 +221,7 @@ namespace Tracker {
         }
 
         // The whole song as a sound in memory (from the start, without looping; at most `maxMilliseconds`).
-        Audio.Sound ToSound(defined int maxMilliseconds = 600000, defined int channels = 2) {
+        public Audio.Sound ToSound(defined int maxMilliseconds = 600000, defined int channels = 2) {
             var wasLoop = this.Loop
             this.Loop = false
             this.Restart()
@@ -240,7 +240,7 @@ namespace Tracker {
             return new Audio.Sound(rate, channels, data, 0, done * 2 * channels)
         }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __TrackerClose(this.handle) }
@@ -273,7 +273,7 @@ namespace Tracker {
         }
 
         // An output on `device` that fits the song (its rate, stereo), and the player on it.
-        static Tracker.Player Open(Tracker.Song song, string device = "default") {
+        public static Tracker.Player Open(Tracker.Song song, string device = "default") {
             var output = new Audio.Output(device, song.Rate, 2)
             return new Player(song, output)
         }
@@ -281,10 +281,10 @@ namespace Tracker {
         Audio.Output Output { get { return this.output } }
         // The song that is played.
         Tracker.Song Track { get { return this.song } }
-        bool Ended { get { return this.ended } }
+        public bool Ended { get { return this.ended } }
 
         // Mixes and hands over as much as the output takes at the moment, without waiting. Returns true while there is more to play (or to be heard).
-        bool Pump() {
+        public bool Pump() {
             if (this.stopped) { return false }
             while (true) {
                 if (this.sent >= this.filled) {
@@ -305,12 +305,12 @@ namespace Tracker {
         }
 
         // Plays to the end (a song with Loop = true never ends: stop it from another place with Stop()).
-        undefined Play() {
+        public undefined Play() {
             while (this.Pump()) { Sleep(5) }
         }
 
         // Stops at once: what was mixed and not yet played is thrown away.
-        undefined Stop() {
+        public undefined Stop() {
             this.stopped = true
             this.output.Stop()
         }

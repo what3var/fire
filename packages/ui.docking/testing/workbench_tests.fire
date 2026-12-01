@@ -4,7 +4,7 @@
 #include "WorkbenchSample.fxml"
 
 class Workbench : WorkbenchSampleBase {
-    List said
+    public List said
     construct() : base() {
         this.said = new List()
         // the same pictures everywhere (DockShots.Root): the console font, spark's colours, no transparency
@@ -15,12 +15,12 @@ class Workbench : WorkbenchSampleBase {
         root.Glass = false
         UI.SparkTheme.Apply(root, true, false)
     }
-    override undefined NewFile(any sender) { this.said.Add("new") }
-    override undefined Save(any sender) { this.said.Add("save") }
-    override undefined Start(any sender) { this.said.Add("run") }
-    override undefined Build(any sender) { this.said.Add("build") }
-    override undefined OutputClosed(any sender) { this.said.Add("output closed") }
-    override bool Closing(any sender, UI.TabItem tab) {
+    public override undefined NewFile(any sender) { this.said.Add("new") }
+    public override undefined Save(any sender) { this.said.Add("save") }
+    public override undefined Start(any sender) { this.said.Add("run") }
+    public override undefined Build(any sender) { this.said.Add("build") }
+    public override undefined OutputClosed(any sender) { this.said.Add("output closed") }
+    public override bool Closing(any sender, UI.TabItem tab) {
         this.said.Add("closing " + tab.Header)
         return !tab.IsDirty
     }

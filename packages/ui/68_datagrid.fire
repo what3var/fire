@@ -7,14 +7,14 @@ namespace UI {
     // its right end; not below MinWidth), ReadOnly, Sortable, and `Format` (lambda<any> -> string: the text of a value; undefined: the value as text). A
     // column whose values are truth values shows a check mark; a click (or Space) on it toggles it.
     class DataGridColumn {
-        string Header = ""
-        string Member = ""
-        defined int Width = 100
-        defined int MinWidth = 24
-        bool ReadOnly = false
-        bool Sortable = true
-        UI.ColumnKind Kind = UI.ColumnKind.Auto
-        string lambda<any> Format
+        public string Header = ""
+        public string Member = ""
+        public defined int Width = 100
+        public defined int MinWidth = 24
+        public bool ReadOnly = false
+        public bool Sortable = true
+        public UI.ColumnKind Kind = UI.ColumnKind.Auto
+        public string lambda<any> Format
 
         construct(string header = "", string member = "", defined int width = 100) {
             this.Header = header
@@ -32,27 +32,27 @@ namespace UI {
     // UI.DataGridColumn>) hears of every change. The keys: Up/Down/Page Up/Page Down/Home/End go through the rows, Left/Right through the cells of a row.
     class DataGrid : Element {
         List items
-        List columns
+        public List columns
         // display row -> index in items (sorted); the column it is sorted by (-1: as the list has them)
         int order[]
         defined int sortColumn = -1
-        bool SortDescending = false
+        public bool SortDescending = false
         bool sorted = false
         defined int seenCount = -1
         // the selected row (as shown) and the current column
-        defined int SelectedIndex = -1
-        defined int CurrentColumn = 0
-        Scroller vbar
+        public defined int SelectedIndex = -1
+        public defined int CurrentColumn = 0
+        public Scroller vbar
         Scroller hbar
-        defined int RowHeight = -1
-        lambda<UI.DataGridColumn, bool> OnSort
-        bool lambda<any, UI.DataGridColumn, any> OnCommit
-        lambda<any, UI.DataGridColumn> OnCellEdited
-        lambda OnSelect
+        public defined int RowHeight = -1
+        public lambda<UI.DataGridColumn, bool> OnSort
+        public bool lambda<any, UI.DataGridColumn, any> OnCommit
+        public lambda<any, UI.DataGridColumn> OnCellEdited
+        public lambda OnSelect
         // the layout: the visible part of the rows
         defined int viewW = 0
         defined int viewH = 0
-        bool showV = false
+        public bool showV = false
         bool showH = false
         // the mouse: a column being resized (and its width when the press came), a press on a header
         defined int resizing = -1
@@ -61,11 +61,11 @@ namespace UI {
         defined int pressHeader = -1
         defined int hotHeader = -1
         // the cell being edited
-        UI.TextBox editor
+        public UI.TextBox editor
         defined int editRow = -1
         defined int editColumn = -1
         // how many rows were drawn the last time (the test of the virtual rows looks at it)
-        defined int drawnRows = 0
+        public defined int drawnRows = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.items = new List()
@@ -77,16 +77,16 @@ namespace UI {
             this.hbar.owner = this
         }
 
-        override string StyleKey() { return "DataGrid" }
+        public override string StyleKey() { return "DataGrid" }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
         // ---- rows and columns ----
 
-        defined int Count { get { return this.items.Count } }
+        public defined int Count { get { return this.items.Count } }
 
         // Appends a row; an object belongs to the table from now on.
-        any Add(any item) {
+        public any Add(any item) {
             UI.M.Own(this, item)
             this.items.Add(item)
             this.Invalidate()
@@ -94,7 +94,7 @@ namespace UI {
         }
 
         // The rows: a list of the program (it stays its owner's; changes in it show by themselves).
-        List ItemsSource {
+        public List ItemsSource {
             get { return this.items }
             set {
                 this.CancelEdit()
@@ -106,7 +106,7 @@ namespace UI {
             }
         }
 
-        UI.DataGridColumn AddColumn(string header, string member = "", defined int width = 100) {
+        public UI.DataGridColumn AddColumn(string header, string member = "", defined int width = 100) {
             var column = new UI.DataGridColumn(header, member, width)
             column.TakeTo(this)
             this.columns.Add(column)
@@ -115,7 +115,7 @@ namespace UI {
         }
 
         // Adds a column made elsewhere (the markup's <DataGridColumn>); it belongs to the table.
-        UI.DataGridColumn InsertColumn(UI.DataGridColumn column) {
+        public UI.DataGridColumn InsertColumn(UI.DataGridColumn column) {
             column.TakeTo(this)
             this.columns.Add(column)
             this.Invalidate()
@@ -138,19 +138,19 @@ namespace UI {
             return UI.DataGrid.ParseLike(like, text)
         }
 
-        UI.DataGridColumn Column(defined int index) {
+        public UI.DataGridColumn Column(defined int index) {
             if (index < 0 || index >= this.columns.Count) { return undefined }
             return this.columns[index]
         }
 
         // The row shown at `display` (undefined: none).
-        any RowAt(defined int display) {
+        public any RowAt(defined int display) {
             this.EnsureOrder()
             if (display < 0 || display >= this.order.length) { return undefined }
             return this.items[this.order[display]]
         }
 
-        any SelectedItem { get { return this.RowAt(this.SelectedIndex) } }
+        public any SelectedItem { get { return this.RowAt(this.SelectedIndex) } }
 
         // The value of a cell and its text.
         any CellValue(any row, UI.DataGridColumn column) { return UI.M.PathGet(row, column.Member) }
@@ -163,7 +163,7 @@ namespace UI {
         }
 
         // After a change in the rows themselves: sorted anew.
-        undefined Refresh() {
+        public undefined Refresh() {
             this.seenCount = -1
             this.Invalidate()
         }
@@ -192,7 +192,7 @@ namespace UI {
         }
 
         // Sorts by the column (a click on its header): the first time up, then the other way. With OnSort the program sorts its list.
-        undefined Sort(defined int columnIndex, any descending = undefined) {
+        public undefined Sort(defined int columnIndex, any descending = undefined) {
             var column = this.Column(columnIndex)
             if (column == undefined || !column.Sortable) { return }
             this.CommitEdit()
@@ -314,7 +314,7 @@ namespace UI {
 
         // ---- layout ----
 
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             if (this.items.Count != this.seenCount) {
                 this.EnsureOrder()
@@ -328,12 +328,12 @@ namespace UI {
             }
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = UI.M.Min(this.TotalWidth() + this.vbar.size, 400)
             this.ch = this.HeaderPixels(root) + this.RowPixels(root) * UI.M.Min(this.items.Count, 8)
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             this.EnsureOrder()
             var header = this.HeaderPixels(root)
             var rows = this.items.Count * this.RowPixels(root)
@@ -364,7 +364,7 @@ namespace UI {
 
         // ---- drawing ----
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             this.ax = ax
             this.ay = ay
             var theme = root.theme
@@ -461,7 +461,7 @@ namespace UI {
         // ---- editing ----
 
         // Opens the text field over the cell (display row, column); false if it cannot be edited.
-        bool BeginEdit(defined int row, defined int columnIndex) {
+        public bool BeginEdit(defined int row, defined int columnIndex) {
             this.CommitEdit()
             var column = this.Column(columnIndex)
             any item = this.RowAt(row)
@@ -484,10 +484,10 @@ namespace UI {
             return true
         }
 
-        bool IsEditing { get { return this.editor != undefined } }
+        public bool IsEditing { get { return this.editor != undefined } }
 
         // The text of the field as the value of the cell (a value of the kind the cell had); OnCommit may refuse it (the field closes all the same).
-        undefined CommitEdit() {
+        public undefined CommitEdit() {
             var e = this.editor
             if (e == undefined) { return }
             any item = this.RowAt(this.editRow)
@@ -517,7 +517,7 @@ namespace UI {
         }
 
         // Closes the field without taking its text.
-        undefined CancelEdit() { this.CloseEditor() }
+        public undefined CancelEdit() { this.CloseEditor() }
 
         undefined CloseEditor() {
             var e = this.editor
@@ -573,7 +573,7 @@ namespace UI {
 
         // ---- selection ----
 
-        undefined Select(defined int row) {
+        public undefined Select(defined int row) {
             var n = this.items.Count
             if (row < -1 || row >= n) { return }
             if (row == this.SelectedIndex) { return }
@@ -595,7 +595,7 @@ namespace UI {
 
         // ---- input ----
 
-        override UI.Element HitTest(defined int px, defined int py) {
+        public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
             var e = this.editor
             if (e != undefined) {
@@ -605,19 +605,19 @@ namespace UI {
             return this
         }
 
-        override undefined Collect(List list) {
+        public override undefined Collect(List list) {
             if (!this.Visible || !this.Enabled) { return }
             list.Add(this)
             if (this.editor != undefined) { this.editor.Collect(list) }
         }
 
-        override UI.Cursor CursorAt(Root root, defined int px, defined int py) {
+        public override UI.Cursor CursorAt(Root root, defined int px, defined int py) {
             if (this.resizing >= 0) { return UI.Cursor.SizeWE }
             if (py < this.ay + this.HeaderPixels(root) && this.EdgeAtX(px - this.ax) >= 0) { return UI.Cursor.SizeWE }
             return this.cursor
         }
 
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             var hot = -1
             if (py < this.ay + this.HeaderPixels(root)) { hot = this.ColumnAtX(px - this.ax) }
             if (hot != this.hotHeader) {
@@ -626,7 +626,7 @@ namespace UI {
             }
         }
 
-        override bool MouseWheel(Root root, defined int dx, defined int dy) {
+        public override bool MouseWheel(Root root, defined int dx, defined int dy) {
             var step = this.RowPixels(root) * 3
             if (dy != 0 && this.showV) {
                 this.vbar.By(-dy * step)
@@ -641,7 +641,7 @@ namespace UI {
             return false
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             var x = px - this.ax
             var y = py - this.ay
             var header = this.HeaderPixels(root)
@@ -682,7 +682,7 @@ namespace UI {
             if (root.clickCount >= 2 && again) { this.BeginEdit(row, col) }
         }
 
-        override undefined MouseMove(Root root, defined int px, defined int py) {
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
             if (this.vbar.dragging) {
                 this.vbar.Drag(py - this.ay - this.HeaderPixels(root), this.viewH)
                 return
@@ -699,7 +699,7 @@ namespace UI {
             }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             this.vbar.Release()
             this.hbar.Release()
             if (this.resizing >= 0) {
@@ -711,10 +711,10 @@ namespace UI {
             if (pressed >= 0 && py < this.ay + this.HeaderPixels(root) && this.ColumnAtX(px - this.ax) == pressed) { this.Sort(pressed) }
         }
 
-        override bool KeepsMouseDrag() { return this.resizing >= 0 || this.vbar.dragging || this.hbar.dragging }
-        override bool Dragging() { return this.vbar.dragging || this.hbar.dragging }
+        public override bool KeepsMouseDrag() { return this.resizing >= 0 || this.vbar.dragging || this.hbar.dragging }
+        public override bool Dragging() { return this.vbar.dragging || this.hbar.dragging }
 
-        override bool WantsKey(UI.Keys key) {
+        public override bool WantsKey(UI.Keys key) {
             if (key == UI.Keys.Up) { return this.SelectedIndex > 0 }
             if (key == UI.Keys.Down) { return this.SelectedIndex < this.items.Count - 1 }
             if (key == UI.Keys.Left) { return this.CurrentColumn > 0 }
@@ -722,7 +722,7 @@ namespace UI {
             return key == UI.Keys.Home || key == UI.Keys.End || key == UI.Keys.PageUp || key == UI.Keys.PageDown
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var n = this.items.Count
             if (n == 0) { return }
             var page = UI.M.Max(1, this.viewH / this.RowPixels(root) - 1)
@@ -755,7 +755,7 @@ namespace UI {
         }
 
         // Escape in the text field drops the edit, Tab takes it and goes to the next cell.
-        override bool PreviewKey(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override bool PreviewKey(Root root, UI.Keys key, UI.KeyMods mod) {
             if (this.editor == undefined || !this.editor.Focused) { return false }
             if (key == UI.Keys.Escape) {
                 this.CancelEdit()

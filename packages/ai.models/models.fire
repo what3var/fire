@@ -16,20 +16,20 @@ namespace AI {
     // A model of the catalog.
     class ModelInfo {
         // A short name ("qwen3.5-0.8b"), the name to show, what it is good for.
-        string Id
-        string Name
+        public string Id
+        public string Name
         string Description
         // Where it comes from: the repository on Hugging Face and the file, its size and SHA-256.
         string Repo
-        string File
-        defined int Size
-        string Sha256
+        public string File
+        public defined int Size
+        public string Sha256
         // The license (a text to show before the download) and a link to it.
-        string License
-        string LicenseUrl
+        public string License
+        public string LicenseUrl
         // The memory it needs (MB, the machine as a whole) and the memory with which it is pleasant.
-        defined int MinMemoryMB
-        defined int GoodMemoryMB
+        public defined int MinMemoryMB
+        public defined int GoodMemoryMB
 
         construct(string id, string name, string description, string repo, string file, defined int size, string sha256, string license, string licenseUrl,
                   defined int minMemoryMB, defined int goodMemoryMB) {
@@ -47,14 +47,14 @@ namespace AI {
         }
 
         // The address of the file.
-        string Url() { return AI.Models.MirrorUrl() + this.Repo + "/resolve/main/" + this.File }
+        public string Url() { return AI.Models.MirrorUrl() + this.Repo + "/resolve/main/" + this.File }
         // Where it is (or will be) on this machine.
-        string Path() { return IO.Path.Combine(AI.Models.Folder(), this.File) }
+        public string Path() { return IO.Path.Combine(AI.Models.Folder(), this.File) }
         // Whether it is there (in full: the download leaves a ".part" file until it is done).
-        bool Installed() { return IO.File.Exists(this.Path()) && IO.File.Size(this.Path()) == this.Size }
+        public bool Installed() { return IO.File.Exists(this.Path()) && IO.File.Size(this.Path()) == this.Size }
         // The size to show ("507 MB").
         // "507 MB", "1.0 GB"
-        string SizeText() {
+        public string SizeText() {
             if (this.Size < 1000000000) { return (this.Size / 1000000) + " MB" }
             int tenths = this.Size / 100000000
             return (tenths / 10) + "." + (tenths % 10) + " GB"
@@ -69,7 +69,7 @@ namespace AI {
         // FIRE_MODELS_MIRROR (e.g. a server of the company).
         static string Mirror = ""
 
-        static string MirrorUrl() {
+        public static string MirrorUrl() {
             string m = AI.Models.Mirror
             if (m == "") {
                 any env = Environment.Get("FIRE_MODELS_MIRROR")
@@ -102,7 +102,7 @@ namespace AI {
         }
 
         // A model of the catalog by its id (or its file name); undefined when there is none.
-        static any Find(string id) {
+        public static any Find(string id) {
             foreach (x in AI.Models.Catalog()) {
                 AI.ModelInfo m = x
                 if (m.Id == id || m.File == id) { return m }
@@ -112,7 +112,7 @@ namespace AI {
 
         // The folder of the models: FIRE_MODELS when it is set, else "fire/models" in the folder of the user's application data (%AppData% on Windows,
         // ~/.config on Linux, ~/Library/Application Support on macOS). It is made when it is not there.
-        static string Folder() {
+        public static string Folder() {
             any env = Environment.Get("FIRE_MODELS")
             string folder = ""
             if (env != undefined && env != "") { folder = env }
@@ -122,7 +122,7 @@ namespace AI {
         }
 
         // The folder of the user's application data (as .NET's ApplicationData: spark's settings are there as well).
-        static string DataFolder() {
+        public static string DataFolder() {
             any v = undefined
             if (Environment.Platform == "windows") {
                 v = Environment.Get("APPDATA")
@@ -138,14 +138,14 @@ namespace AI {
         }
 
         // The model for this machine, without asking: Qwen3.5 0.8B, the smallest on a weak one (less than 3 GB memory, or no SIMD with less than 4 threads).
-        static AI.ModelInfo Recommended() {
+        public static AI.ModelInfo Recommended() {
             int memory = AI.Machine.MemoryMB()
             if ((memory > 0 && memory < 3072) || (!AI.Machine.Simd() && AI.Machine.Cores() < 4)) { return AI.Models.Find("qwen2.5-0.5b") }
             return AI.Models.Find("qwen3.5-0.8b")
         }
 
         // The stronger model to offer when the machine is good enough for it (8 GB memory, 4 threads, SIMD); undefined when it is not.
-        static any Stronger() {
+        public static any Stronger() {
             AI.ModelInfo m = AI.Models.Find("lfm3-1.7b")
             int memory = AI.Machine.MemoryMB()
             if ((memory < 0 || memory >= m.GoodMemoryMB) && AI.Machine.Cores() >= 4 && AI.Machine.Simd()) { return m }
@@ -169,7 +169,7 @@ namespace AI {
         }
 
         // The path of the model to use: `preferred` (an id) when it is there, else the first one that is there; "" when there is none.
-        static string Pick(string preferred = "") {
+        public static string Pick(string preferred = "") {
             if (preferred != "") {
                 any p = AI.Models.Find(preferred)
                 if (p != undefined) {
@@ -200,10 +200,10 @@ namespace AI {
     // Downloads a model in steps (a user interface calls Step() in its timer; Run() waits): the file comes into "<name>.part" (a stopped download goes on
     // where it stopped), then its SHA-256 is checked; a wrong file is removed.
     class ModelInstaller {
-        AI.ModelInfo Model
-        AI.InstallState State = AI.InstallState.Waiting
+        public AI.ModelInfo Model
+        public AI.InstallState State = AI.InstallState.Waiting
         // Why it failed ("" while it did not).
-        string Error = ""
+        public string Error = ""
         Http.Download download = undefined
         IO.FileStream check = undefined
         Hash.Sha256 hasher = undefined
@@ -219,7 +219,7 @@ namespace AI {
         destruct() { this.Close() }
 
         // The bytes so far (of the download, then of the check) and all of them.
-        int Received() {
+        public int Received() {
             if (this.State == AI.InstallState.Done) { return this.Model.Size }
             if (this.State == AI.InstallState.Checking) { return this.checkedBytes }
             if (this.download == undefined) { return 0 }
@@ -227,15 +227,15 @@ namespace AI {
         }
         int Total() { return this.Model.Size }
         // 0 to 100 (the download and the check each as a whole).
-        int Percent() {
+        public int Percent() {
             if (this.Model.Size <= 0) { return 0 }
             return this.Received() * 100 / this.Model.Size
         }
         bool Done() { return this.State == AI.InstallState.Done || this.State == AI.InstallState.Failed }
-        bool Ok() { return this.State == AI.InstallState.Done }
+        public bool Ok() { return this.State == AI.InstallState.Done }
 
         // Does a piece of the work (about a megabyte); true while there is more to do.
-        bool Step() {
+        public bool Step() {
             if (this.State == AI.InstallState.Done || this.State == AI.InstallState.Failed) { return false }
             if (this.State == AI.InstallState.Waiting) {
                 if (this.Model.Installed() && this.checkedBytes == 0) {
@@ -311,7 +311,7 @@ namespace AI {
         }
 
         // Stops it (what came stays: a new installer goes on from there).
-        undefined Close() {
+        public undefined Close() {
             if (this.download != undefined) { this.download.Close() }
             if (this.check != undefined) {
                 this.check.Close()

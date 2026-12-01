@@ -19,7 +19,7 @@ class TextFonts {
     }
 
     // FireTest (the font of the text) and FireTestCJK (only a fallback): the chain is "no such font" and the added fonts, no system fonts
-    static Font Latin() {
+    public static Font Latin() {
         if (TextFonts.latin == undefined) {
             TextFonts.latin = Fonts.FromBytes(IO.File.ReadAllBytes(IO.Path.Combine(TextFonts.Folder("fonts"), "FireTest.ttf")))
             TextFonts.cjk = Fonts.FromBytes(IO.File.ReadAllBytes(IO.Path.Combine(TextFonts.Folder("fonts"), "FireTestCJK.ttf")))
@@ -29,7 +29,7 @@ class TextFonts {
     }
 
     // A character by its code point (a pair of surrogates above U+FFFF).
-    static string Cp(defined int c) {
+    public static string Cp(defined int c) {
         if (c < 0x10000) { return TextFonts.Unit(c) }
         var v = c - 0x10000
         return TextFonts.Unit(0xD800 + v / 1024) + TextFonts.Unit(0xDC00 + v % 1024)
@@ -42,7 +42,7 @@ class TextFonts {
     }
 
     // Compares the framebuffer with testing/references/<name>.png; a missing picture (or FIRE_UPDATE_REFERENCES=1) is written.
-    static undefined Check(Framebuffer fb, string name) {
+    public static undefined Check(Framebuffer fb, string name) {
         var folder = TextFonts.Folder("references")
         var path = IO.Path.Combine(folder, name + ".png")
         if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
@@ -69,7 +69,7 @@ class TextFonts {
     }
 
     // the glyph ids of a shaped text ("12@0:0,0 7@1:..." -> "12 7")
-    static string Glyphs(string shape) {
+    public static string Glyphs(string shape) {
         var out = ""
         var parts = shape.Split(";")
         for (var i = 0; i < parts.Length; i = i + 1) {

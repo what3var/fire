@@ -20,13 +20,13 @@ namespace Assistant {
 
     // A spark that is open (its file in spark-mcp/: the pid, the project and its folder) and the connection to its MCP server.
     class SparkLink {
-        string Id = ""
-        string Project = ""
-        string Folder = ""
-        Mcp.HttpTransport Transport = undefined
-        Mcp.Client Client = undefined
+        public string Id = ""
+        public string Project = ""
+        public string Folder = ""
+        public Mcp.HttpTransport Transport = undefined
+        public Mcp.Client Client = undefined
 
-        undefined Close() {
+        public undefined Close() {
             if (this.Client != undefined) {
                 try { this.Client.Close() } catch (Exception e) { }
             }
@@ -34,23 +34,23 @@ namespace Assistant {
     }
 
     class Brain {
-        Assistant.Character Character
-        Assistant.Phase Phase = Assistant.Phase.Idle
+        public Assistant.Character Character
+        public Assistant.Phase Phase = Assistant.Phase.Idle
         // What the bubble shows, and its choices (texts); Changed says that one of them changed since the last Tick.
-        string Text = ""
-        List Choices = new List()
+        public string Text = ""
+        public List Choices = new List()
         // While the model thinks: what it did so far (the tools it called, a line each) - the thought bubble shows it.
         List Activity = new List()
         defined int thinkingTicks = 0
         List actions = new List()
-        bool Visible = true
+        public bool Visible = true
         // The question line is shown (after a poke: a click on the character, or Ctrl+^ in spark).
-        bool Asking = false
+        public bool Asking = false
         // The program should end (spark, which started it, is gone).
-        bool Quit = false
+        public bool Quit = false
         // End with spark (it started the assistant).
-        bool ExitWithSpark = false
-        Assistant.Settings Settings
+        public bool ExitWithSpark = false
+        public Assistant.Settings Settings
         AI.ModelInstaller installer = undefined
         AI.Agent agent = undefined
         Mcp.Client spark = undefined
@@ -59,7 +59,7 @@ namespace Assistant {
         defined int sparkRetry = 0
         // every open spark (one assistant serves all of them); `spark` is the client of the current one, `SparkId` its id
         List links = new List()
-        string SparkId = ""
+        public string SparkId = ""
         bool sparkToolsAdded = false
         // when the open sparks are looked at again (Clock)
         defined int nextScan = 0
@@ -70,9 +70,9 @@ namespace Assistant {
         // Tips already given (by their key: one is not given twice).
         List given = new List()
         // The conversation and the folder it works in (saved after each answer), and what git says about the folder.
-        Assistant.Session Current
-        string Repo = ""
-        string Branch = ""
+        public Assistant.Session Current
+        public string Repo = ""
+        public string Branch = ""
         // A change that waits for the user's "Allow" (undefined: none); the question line takes a commit message next (the menu's Commit).
         Assistant.PendingAction Pending = undefined
         bool WantsCommitMessage = false
@@ -92,7 +92,7 @@ namespace Assistant {
         // ---- the session and its folder ----
 
         // The folder the assistant works in (the session's).
-        string Folder { get { return this.Current.Folder } }
+        public string Folder { get { return this.Current.Folder } }
 
         // What git says about the folder (its repository and branch) - again after a change of the folder, and now and then (a checkout elsewhere).
         undefined LookAtFolder() {
@@ -101,7 +101,7 @@ namespace Assistant {
         }
 
         // The conversation goes into the session's file (after each answer).
-        undefined KeepSession() {
+        public undefined KeepSession() {
             if (this.agent != undefined) { this.Current.Keep(this.agent) }
             this.Current.Save()
             this.Settings.Session = this.Current.Id
@@ -119,7 +119,7 @@ namespace Assistant {
         }
 
         // Goes on with the session `id` (the current one is kept first).
-        undefined SwitchSession(string id) {
+        public undefined SwitchSession(string id) {
             if (id == this.Current.Id) { return }
             any other = Assistant.Session.Load(id)
             if (other == undefined) { return }
@@ -134,7 +134,7 @@ namespace Assistant {
         }
 
         // A new session in the folder of the current one (or in `folder`).
-        undefined NewSession(string folder = "") {
+        public undefined NewSession(string folder = "") {
             this.KeepSession()
             this.Current = Assistant.Session.New(folder == "" ? this.Current.Folder : folder)
             this.Current.Save()
@@ -147,7 +147,7 @@ namespace Assistant {
         }
 
         // The session works in `folder` from now on (the user agreed).
-        undefined SetFolder(string folder) {
+        public undefined SetFolder(string folder) {
             this.Current.Folder = folder
             this.Current.Save()
             this.LookAtFolder()
@@ -159,7 +159,7 @@ namespace Assistant {
 
         destruct() { this.Close() }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.installer != undefined) { this.installer.Close() }
             if (this.agent != undefined) {
                 this.agent.Close()
@@ -175,7 +175,7 @@ namespace Assistant {
 
         // ---- the bubble ----
 
-        undefined Say(string text) {
+        public undefined Say(string text) {
             this.Asking = false
             this.Text = text
             this.Choices.Clear()
@@ -189,7 +189,7 @@ namespace Assistant {
         }
 
         // The mood of the character for what it does.
-        Assistant.Mood Mood() {
+        public Assistant.Mood Mood() {
             if (this.Phase == Assistant.Phase.Thinking || this.Phase == Assistant.Phase.Loading || this.Phase == Assistant.Phase.Downloading) { return Assistant.Mood.Think }
             if (this.Phase == Assistant.Phase.Answering) { return Assistant.Mood.Talk }
             if (!this.Visible) { return Assistant.Mood.Sleep }
@@ -202,7 +202,7 @@ namespace Assistant {
         // ---- the start ----
 
         // Says hello; without a model it offers the one that fits this machine (nothing is downloaded before the user says so).
-        undefined Start() {
+        public undefined Start() {
             bool first = !this.Settings.Existed
             if (first) { this.Settings.Save() }
             string path = AI.Models.Pick(this.Settings.Model)
@@ -216,7 +216,7 @@ namespace Assistant {
         }
 
         // The user poked the character (a click, Ctrl+^): the question line opens - or, without a model, the offer of one. A second poke hides the bubble.
-        undefined Poke() {
+        public undefined Poke() {
             if (this.Visible && this.Asking) {
                 this.Visible = false
                 this.Asking = false
@@ -255,7 +255,7 @@ namespace Assistant {
         // ---- choices ----
 
         // A choice of the bubble was clicked.
-        undefined Choose(defined int index) {
+        public undefined Choose(defined int index) {
             if (index < 0 || index >= this.actions.Count) { return }
             string action = this.actions[index]
             this.Do(action)
@@ -505,7 +505,7 @@ namespace Assistant {
         }
 
         // A git operation of the menu: reading ones at once, the others after "Allow" (commit: the question line takes the message first).
-        undefined GitMenu(string what) {
+        public undefined GitMenu(string what) {
             if (!Assistant.Actions.HasGit()) {
                 this.OfferGit()
                 this.ShowPending("")
@@ -611,7 +611,7 @@ namespace Assistant {
         // ---- asking ----
 
         // A question of the user: the model answers in the bubble (the conversation is kept, but not shown).
-        undefined Ask(string question) {
+        public undefined Ask(string question) {
             if (question.Trim() == "") { return }
             if (this.WantsCommitMessage) {
                 this.CommitWith(question.Trim())
@@ -699,12 +699,12 @@ namespace Assistant {
         }
 
         // Forgets the conversation ("new topic").
-        undefined Forget() {
+        public undefined Forget() {
             if (this.agent != undefined) { this.agent.Forget() }
         }
 
         // The conversation so far (role: text per line) - shown only when the user asks for it.
-        string History() {
+        public string History() {
             if (this.agent == undefined) { return "" }
             string text = ""
             for (int i = 0; i < this.agent.HistoryCount; i++) {
@@ -716,7 +716,7 @@ namespace Assistant {
         // ---- spark ----
 
         // Connects to spark's MCP server (its connection file, docs/tools/spark-mcp.md); false when spark does not offer it.
-        bool ConnectSpark(string file = "") {
+        public bool ConnectSpark(string file = "") {
             if (file == "") { file = IO.Path.Combine(AI.Models.DataFolder(), "fire", "spark-mcp.json") }
             this.sparkFile = file
             if (!IO.File.Exists(file)) { return false }
@@ -738,12 +738,12 @@ namespace Assistant {
             }
         }
 
-        bool Connected { get { return this.spark != undefined } }
+        public bool Connected { get { return this.spark != undefined } }
 
         static string SparkFolder() { return IO.Path.Combine(AI.Models.DataFolder(), "fire", "spark-mcp") }
 
         // Looks for sparks that opened or closed (their files in spark-mcp/): a new one is connected, one whose file is gone is let go.
-        undefined ScanSparks() {
+        public undefined ScanSparks() {
             string dir = Assistant.Brain.SparkFolder()
             var seen = new List()
             if (IO.Directory.Exists(dir)) {
@@ -806,7 +806,7 @@ namespace Assistant {
         }
 
         // The spark `id` becomes the current one: its tools answer the model; with `folder` the session works in its folder.
-        undefined UseSpark(string id, bool folder) {
+        public undefined UseSpark(string id, bool folder) {
             any found = this.LinkOf(id)
             if (found == undefined) { return }
             Assistant.SparkLink l = found
@@ -839,7 +839,7 @@ namespace Assistant {
         }
 
         // The open sparks for the menu: id, project (and the current one).
-        List SparkIds() {
+        public List SparkIds() {
             var ids = new List()
             foreach (x in this.links) {
                 Assistant.SparkLink l = x
@@ -848,7 +848,7 @@ namespace Assistant {
             return ids
         }
 
-        string SparkTitle(string id) {
+        public string SparkTitle(string id) {
             any found = this.LinkOf(id)
             if (found == undefined) { return id }
             Assistant.SparkLink l = found
@@ -926,17 +926,17 @@ namespace Assistant {
 
         // Does a piece of the work (download, the model's answer, spark's events); true when the bubble changed.
         // Milliseconds of the clock (the view's animations and the looks at the sparks go by it, not by the cycles: an idle assistant cycles less often).
-        static defined int Clock() { return DateTime.UtcNow.Ticks / 10000 }
+        public static defined int Clock() { return DateTime.UtcNow.Ticks / 10000 }
 
         // Whether it works now (the model thinks or writes, a model is loaded or downloaded): the view cycles at full speed then.
-        bool Busy {
+        public bool Busy {
             get {
                 Assistant.Phase p = this.Phase
                 return p == Assistant.Phase.Thinking || p == Assistant.Phase.Answering || p == Assistant.Phase.Loading || p == Assistant.Phase.Downloading
             }
         }
 
-        bool Tick() {
+        public bool Tick() {
             string before = this.Text
             int choices = this.Choices.Count
             if (this.Phase == Assistant.Phase.Downloading && this.installer != undefined) {

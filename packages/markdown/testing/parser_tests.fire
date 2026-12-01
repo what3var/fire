@@ -9,13 +9,13 @@ class Spec {
 
     construct() { this.failures = new List<string>() }
 
-    undefined Check(string markdown, string html) {
+    public undefined Check(string markdown, string html) {
         this.count = this.count + 1
         var got = Markdown.Html.Render(Markdown.Parser.Parse(markdown))
         if (got != html) { this.failures.Add("\n--- " + markdown.Replace("\n", "\\n") + "\n    want: " + html.Replace("\n", "\\n") + "\n    got:  " + got.Replace("\n", "\\n")) }
     }
 
-    undefined Done() {
+    public undefined Done() {
         if (this.failures.Count == 0) { return }
         Testing.Assert.Fail(this.failures.Count + " of " + this.count + " examples differ:" + "".Join(this.failures))
     }
@@ -397,7 +397,7 @@ class TreeTests {
 }
 
 class DocsFolder {
-    static string Find() {
+    public static string Find() {
         var candidates = ["docs", "../../docs", "../docs"]
         foreach (c in candidates) { if (IO.File.Exists(IO.Path.Combine(c, "ROADMAP_IDE.md"))) { return c } }
         return ""

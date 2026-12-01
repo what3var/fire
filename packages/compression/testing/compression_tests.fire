@@ -228,7 +228,7 @@ class CompressionTests {
 
 // Hex text as bytes (for the known test data).
 class Hex {
-    static byte[] Bytes(string text) {
+    public static byte[] Bytes(string text) {
         var b = new byte[text.Length / 2]
         var digits = "0123456789abcdef"
         for (var i = 0; i < b.length; i++) { b[i] = digits.IndexOf(text[2 * i]) * 16 + digits.IndexOf(text[2 * i + 1]) }

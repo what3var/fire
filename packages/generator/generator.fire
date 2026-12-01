@@ -27,10 +27,10 @@ namespace Forge {
 
     /// <summary>A message about the input: "error", "warning" or "info", at a line (1-based; 0: the file as a whole) and a column (1-based; 0: unknown).</summary>
     class GeneratorDiagnostic {
-        string severity
-        int line
-        int column
-        string message
+        public string severity
+        public int line
+        public int column
+        public string message
 
         construct(string severity, int line, int column, string message) {
             this.severity = severity
@@ -42,8 +42,8 @@ namespace Forge {
 
     /// <summary>Thrown by a generator: the input has a mistake at a line (and column) - forge reports it as an error of the input file.</summary>
     class GeneratorException : Exception {
-        int line
-        int column
+        public int line
+        public int column
         construct(string message, int line = 0, int column = 0) {
             this.message = message
             this.line = line
@@ -54,28 +54,28 @@ namespace Forge {
     /// <summary>What a generator knows besides its input: the file, the project, the options of its declaration; and where its messages go.</summary>
     class GeneratorContext {
         /// <summary>The path of the input as forge names it (absolute).</summary>
-        string Path = ""
+        public string Path = ""
         /// <summary>The file name of the input (`lights.fsm`) and without the extension (`lights`).</summary>
-        string FileName = ""
-        string Name = ""
+        public string FileName = ""
+        public string Name = ""
         /// <summary>The name of the project the file belongs to ("" when there is none).</summary>
-        string Project = ""
+        public string Project = ""
         /// <summary>"source" or "resource".</summary>
-        string Output = "source"
+        public string Output = "source"
         /// <summary>The `options` of the declaration in the project file, as texts.</summary>
-        Dictionary<string, string> Options = new Dictionary<string, string>()
-        List<GeneratorDiagnostic> Diagnostics = new List<GeneratorDiagnostic>(Owns.Values)
+        public Dictionary<string, string> Options = new Dictionary<string, string>()
+        public List<GeneratorDiagnostic> Diagnostics = new List<GeneratorDiagnostic>(Owns.Values)
 
         /// <summary>An option of the declaration, or `otherwise`.</summary>
-        string Option(string name, string otherwise) {
+        public string Option(string name, string otherwise) {
             if (this.Options.ContainsKey(name)) { return this.Options[name] }
             return otherwise
         }
 
-        undefined Error(int line, string message) { this.Report("error", line, 0, message) }
-        undefined Error(int line, int column, string message) { this.Report("error", line, column, message) }
-        undefined Warning(int line, string message) { this.Report("warning", line, 0, message) }
-        undefined Warning(int line, int column, string message) { this.Report("warning", line, column, message) }
+        public undefined Error(int line, string message) { this.Report("error", line, 0, message) }
+        public undefined Error(int line, int column, string message) { this.Report("error", line, column, message) }
+        public undefined Warning(int line, string message) { this.Report("warning", line, 0, message) }
+        public undefined Warning(int line, int column, string message) { this.Report("warning", line, column, message) }
         undefined Info(int line, string message) { this.Report("info", line, 0, message) }
 
         undefined Report(string severity, int line, int column, string message) {
@@ -83,7 +83,7 @@ namespace Forge {
         }
 
         /// <summary>Did the generator report an error?</summary>
-        bool HasErrors {
+        public bool HasErrors {
             get {
                 foreach (d in this.Diagnostics) { if (d.severity == "error") { return true } }
                 return false
@@ -91,7 +91,7 @@ namespace Forge {
         }
 
         /// <summary>Does the file name match one of the patterns (`*`, `?`, without regard to case)?</summary>
-        static bool Matches(string patterns[], string fileName) {
+        public static bool Matches(string patterns[], string fileName) {
             foreach (p in patterns) { if (GeneratorContext.Glob(p.ToLower(), 0, fileName.ToLower(), 0)) { return true } }
             return false
         }
@@ -115,9 +115,9 @@ namespace Forge {
     /// <summary>How forge runs a generator (the program it compiles: `Forge.GeneratorHost.Run(new X(), ...)`): the request and the input come as two
     /// resources of the program, the result goes to the output between lines with the request's mark. Not for generators themselves.</summary>
     class GeneratorHost {
-        static string Escape(string s) { return s.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n") }
+        public static string Escape(string s) { return s.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n") }
 
-        static string Unescape(string s) {
+        public static string Unescape(string s) {
             if (!s.Contains("\\")) { return s }
             var b = new StringBuilder()
             for (int i = 0; i < s.Length; i++) {
@@ -131,7 +131,7 @@ namespace Forge {
             return b.ToString()
         }
 
-        static string Hex(byte data[]) {
+        public static string Hex(byte data[]) {
             string digits = "0123456789abcdef"
             var b = new StringBuilder()
             for (int i = 0; i < data.length; i++) {
@@ -142,7 +142,7 @@ namespace Forge {
             return b.ToString()
         }
 
-        static undefined Run(IGenerator generator, Resource request, Resource input) {
+        public static undefined Run(IGenerator generator, Resource request, Resource input) {
             var ctx = new GeneratorContext()
             string mark = "?"
             foreach (line in request.Text().Split("\n")) {

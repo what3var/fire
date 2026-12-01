@@ -1,20 +1,20 @@
 namespace UI.Host {
     // What the view changes while the program runs (apart from its fields, which the root observes).
     class HostState {
-        UI.Host.DisplayFile display
-        Process proc
-        Framebuffer picture
-        bool running = false
-        bool started = false
-        bool hasPicture = false
-        defined int exitCode = 0
-        bool exited = false
-        string lastError = ""
-        defined int sentW = 0
-        defined int sentH = 0
-        defined int buttons = 0
-        UI.Cursor cursor = UI.Cursor.Arrow
-        List<string> messages
+        public UI.Host.DisplayFile display
+        public Process proc
+        public Framebuffer picture
+        public bool running = false
+        public bool started = false
+        public bool hasPicture = false
+        public defined int exitCode = 0
+        public bool exited = false
+        public string lastError = ""
+        public defined int sentW = 0
+        public defined int sentH = 0
+        public defined int buttons = 0
+        public UI.Cursor cursor = UI.Cursor.Arrow
+        public List<string> messages
         Brush back
         Brush text
 
@@ -32,17 +32,17 @@ namespace UI.Host {
     //     view.Program = "examples/clock.fire"
     //     view.OnExited = (code) => print("ended: " + code)
     class HostView : UI.Element {
-        string Program = ""
+        public string Program = ""
         // Arguments of the program (separated by spaces).
-        string Arguments = ""
+        public string Arguments = ""
         // The folder the program starts in ("" this program's current one).
         string WorkingDirectory = ""
         // The program to start instead of forge/fire ("" those next to this program, else in PATH); it gets the arguments as they are.
         string Executable = ""
-        bool AutoStart = true
+        public bool AutoStart = true
         // The picture is shown at the scale of the root (false: one pixel of the program is one pixel of the screen).
-        lambda<string> OnMessage
-        lambda<int> OnExited
+        public lambda<string> OnMessage
+        public lambda<int> OnExited
         UI.Host.HostState st
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
@@ -51,24 +51,24 @@ namespace UI.Host {
 
         destruct() { this.Stop() }
 
-        override bool Focusable() { return true }
-        override string StyleKey() { return "HostView" }
+        public override bool Focusable() { return true }
+        public override string StyleKey() { return "HostView" }
 
         // ---- the program ----
 
-        bool IsRunning { get { return this.st.running } }
+        public bool IsRunning { get { return this.st.running } }
         // The exit code of the program after it ended.
-        defined int ExitCode { get { return this.st.exitCode } }
+        public defined int ExitCode { get { return this.st.exitCode } }
         bool HasExited { get { return this.st.exited } }
         // The display file of the program (undefined while it does not run).
-        UI.Host.DisplayFile Display { get { return this.st.display } }
+        public UI.Host.DisplayFile Display { get { return this.st.display } }
         // The picture the program showed last.
-        Framebuffer Picture { get { return this.st.picture } }
+        public Framebuffer Picture { get { return this.st.picture } }
         bool HasPicture { get { return this.st.hasPicture } }
         // Why the program could not be started by AutoStart ("" it could).
-        string LastError { get { return this.st.lastError } }
+        public string LastError { get { return this.st.lastError } }
         // What the program printed (also without OnMessage).
-        List<string> Messages { get { return this.st.messages } }
+        public List<string> Messages { get { return this.st.messages } }
 
         static string Exe(string name) {
             if (Environment.Platform == "windows") { return name + ".exe" }
@@ -133,7 +133,7 @@ namespace UI.Host {
         }
 
         // Stops the program: its window is closed, and a program that does not end within `wait` ms is ended.
-        undefined Stop(defined int wait = 2000) {
+        public undefined Stop(defined int wait = 2000) {
             var st = this.st
             if (!st.running) { return }
             st.display.CloseWindow()
@@ -187,7 +187,7 @@ namespace UI.Host {
         }
 
         // Waits up to `timeout` ms for a picture with a number above `after` (the program draws after an event): true when one came.
-        bool WaitForFrame(defined int timeout = 5000, defined int after = -1) {
+        public bool WaitForFrame(defined int timeout = 5000, defined int after = -1) {
             var end = DateTime.UtcNow.Ticks / 10000 + timeout
             var since = after
             if (since < 0) { since = this.st.display.Frames }
@@ -202,7 +202,7 @@ namespace UI.Host {
 
         // ---- layout and drawing ----
 
-        override undefined Poll(UI.Root root) {
+        public override undefined Poll(UI.Root root) {
             base.Poll(root)
             if (!this.st.started && this.AutoStart && this.Program != "") {
                 try { this.Start() } catch (Exception e) {
@@ -213,7 +213,7 @@ namespace UI.Host {
             this.Pump()
         }
 
-        override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
             this.cw = 320
             this.ch = 240
             if (this.st.hasPicture) {
@@ -222,7 +222,7 @@ namespace UI.Host {
             }
         }
 
-        override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
             var st = this.st
             // the program's window takes the size of the view
             if (st.running && (w != st.sentW || h != st.sentH) && w > 0 && h > 0) {
@@ -232,7 +232,7 @@ namespace UI.Host {
             }
         }
 
-        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var st = this.st
             var r = root.renderer
@@ -253,51 +253,51 @@ namespace UI.Host {
 
         // ---- the mouse and the keys go to the program ----
 
-        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             var st = this.st
             if (!st.running) { return }
             st.buttons = st.buttons | (1 << (button - 1))
             st.display.MouseDown(button, px - this.ax, py - this.ay)
         }
 
-        override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
             var st = this.st
             if (!st.running) { return }
             st.buttons = st.buttons & ~(1 << (button - 1))
             st.display.MouseUp(button, px - this.ax, py - this.ay)
         }
 
-        override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
             if (this.st.running) { this.st.display.MouseMove(px - this.ax, py - this.ay, this.st.buttons) }
         }
 
-        override undefined Hover(UI.Root root, defined int px, defined int py) {
+        public override undefined Hover(UI.Root root, defined int px, defined int py) {
             if (this.st.running && this.st.buttons == 0) { this.st.display.MouseMove(px - this.ax, py - this.ay, 0) }
         }
 
-        override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
             if (!this.st.running) { return false }
             this.st.display.Wheel(dx, dy, root.mouseX - this.ax, root.mouseY - this.ay)
             return true
         }
 
-        override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
             if (this.st.running) { return this.st.cursor }
             return this.cursor
         }
 
-        override bool KeepsMouseDrag() { return true }
-        override bool TakesTab() { return this.st.running }
-        override bool TakesShiftTab() { return this.st.running }
-        override bool WantsKey(UI.Keys key) { return this.st.running }
+        public override bool KeepsMouseDrag() { return true }
+        public override bool TakesTab() { return this.st.running }
+        public override bool TakesShiftTab() { return this.st.running }
+        public override bool WantsKey(UI.Keys key) { return this.st.running }
 
-        override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
             if (!this.st.running) { return }
             this.st.display.Key(key, mod, true)
             this.st.display.Key(key, mod, false)
         }
 
-        override undefined TextInput(UI.Root root, string text) {
+        public override undefined TextInput(UI.Root root, string text) {
             if (this.st.running) { this.st.display.Text(text) }
         }
     }

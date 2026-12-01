@@ -1,21 +1,21 @@
 namespace UI {
     class Label : Element {
-        string Text
+        public string Text
         // Text colour: undefined = `foreground`, then the brush `text` of the theme
-        Brush Color
+        public Brush Color
 
         construct(string text, defined int x = 0, defined int y = 0) : base(x, y, -1, -1) {
             this.Text = text
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = this.TextWidth(root, this.Text)
             this.ch = this.TextHeight(root)
         }
 
-        override string StyleKey() { return "Label" }
+        public override string StyleKey() { return "Label" }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
             var c = this.Color
@@ -29,26 +29,26 @@ namespace UI {
     // A button: its text and/or a symbol in front of it - `icon` (a UI.Geometry, a vector shape such as UI.Icons.Up(), drawn in the colour of the text) or
     // `image` (a Framebuffer, such as Framebuffer.FromResource(new Resource("icons/home.png"))), each `iconSize` pixels big.
     class Button : Element {
-        string Text
-        lambda OnClick
+        public string Text
+        public lambda OnClick
         bool clicked = false
-        UI.Geometry Icon
+        public UI.Geometry Icon
         Framebuffer Image
-        defined int IconSize = 16
+        public defined int IconSize = 16
         // true: a text wider than the button breaks at spaces into several lines (the button grows in height when its height is not fixed);
         // false: one line. Whatever does not fit is cut off at the edge of the button.
-        bool WordWrap = false
+        public bool WordWrap = false
 
         construct(string text, defined int x = 0, defined int y = 0, defined int width = 90, defined int height = 26) : base(x, y, width, height) {
             this.Text = text
         }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
-        override string StyleKey() { return "Button" }
+        public override string StyleKey() { return "Button" }
 
         // Without a fixed size (width/height = -1) as big as the symbol and the text plus margin
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = this.ContentWidth(root) + 24
             defined int lines = 1
             if (this.WordWrap && aw > 0) {
@@ -149,13 +149,13 @@ namespace UI {
             return was
         }
 
-        undefined Click() {
+        public undefined Click() {
             this.clicked = true
             var callback = this.OnClick
             if (callback != undefined) { callback() }
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
             var theme = root.theme
@@ -198,25 +198,25 @@ namespace UI {
             root.PopClip()
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button == 1) { this.Pressed = true }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             var was = this.Pressed
             this.Pressed = false
             if (was && button == 1 && this.Contains(px, py)) { this.Click() }
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             if (key == UI.Keys.Enter || key == UI.Keys.Space) { this.Click() }
         }
     }
 
     class CheckBox : Element {
-        string Text
-        bool IsChecked = false
-        lambda OnChange
+        public string Text
+        public bool IsChecked = false
+        public lambda OnChange
         bool changed = false
 
         construct(string text, defined int x = 0, defined int y = 0, bool isChecked = false) : base(x, y, -1, -1) {
@@ -224,18 +224,18 @@ namespace UI {
             this.IsChecked = isChecked
         }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
-        override string StyleKey() { return "CheckBox" }
+        public override string StyleKey() { return "CheckBox" }
 
         // Has the state changed since the last query? (resets the flag)
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.changed
             this.changed = false
             return was
         }
 
-        undefined Toggle() {
+        public undefined Toggle() {
             this.IsChecked = !this.IsChecked
             this.changed = true
             var callback = this.OnChange
@@ -243,12 +243,12 @@ namespace UI {
         }
 
         // the box, 6 pixels of spacing, the text
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = 14 + 6 + this.TextWidth(root, this.Text)
             this.ch = UI.M.Max(this.TextHeight(root), 14)
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             var box = 14
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
@@ -275,17 +275,17 @@ namespace UI {
             this.DrawString(root, ax + box + 6, ay + (this.actualHeight - this.TextHeight(root)) / 2, this.Text, color)
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button == 1) { this.Pressed = true }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             var was = this.Pressed
             this.Pressed = false
             if (was && button == 1 && this.Contains(px, py)) { this.Toggle() }
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             if (key == UI.Keys.Space || key == UI.Keys.Enter) { this.Toggle() }
         }
     }
@@ -293,15 +293,15 @@ namespace UI {
     // One step of the undo history of a text field: at `start` the text `removed` was replaced by `inserted`; where the caret and the other end of the
     // selection were before and after. `kind`: 1 typing, 2 deleting single characters (Backspace/Delete), 0 anything else (never merged with a step around it).
     class TextEdit {
-        defined int start
-        string removed
-        string inserted
-        defined int caretBefore
-        defined int anchorBefore
-        defined int caretAfter = 0
-        defined int anchorAfter = -1
-        defined int kind
-        defined int time
+        public defined int start
+        public string removed
+        public string inserted
+        public defined int caretBefore
+        public defined int anchorBefore
+        public defined int caretAfter = 0
+        public defined int anchorAfter = -1
+        public defined int kind
+        public defined int time
 
         construct(defined int start, string removed, string inserted, defined int caretBefore, defined int anchorBefore, defined int kind, defined int time) {
             this.start = start
@@ -330,10 +330,10 @@ namespace UI {
             this.text = text
         }
 
-        bool CanUndo { get { return this.done > 0 } }
-        bool CanRedo { get { return this.done < this.steps.Count } }
+        public bool CanUndo { get { return this.done > 0 } }
+        public bool CanRedo { get { return this.done < this.steps.Count } }
 
-        undefined Clear() {
+        public undefined Clear() {
             for (var i = 0; i < this.steps.Count; i = i + 1) { delete this.steps[i] }
             this.steps.Clear()
             this.done = 0
@@ -341,7 +341,7 @@ namespace UI {
         }
 
         // The field's text now: anything else than after the last step clears the history (the program set Text).
-        undefined Check(string current) {
+        public undefined Check(string current) {
             if (current == this.text) { return }
             this.Clear()
             // (the old value stays referenced by a local until the field has the new one)
@@ -355,7 +355,7 @@ namespace UI {
         }
 
         // Records an edit (the field has just made it; `after` is its text now) and keeps at most `limit` steps (0: none at all).
-        undefined Record(defined int start, string removed, string inserted, defined int caretBefore, defined int anchorBefore, defined int caretAfter, defined int anchorAfter, defined int kind, defined int now, defined int limit, string after) {
+        public undefined Record(defined int start, string removed, string inserted, defined int caretBefore, defined int anchorBefore, defined int caretAfter, defined int anchorAfter, defined int kind, defined int now, defined int limit, string after) {
             // what was undone is gone for good
             while (this.steps.Count > this.done) {
                 var last = this.steps.Count - 1
@@ -414,7 +414,7 @@ namespace UI {
         }
 
         // The caret and selection after the last step (a drop selects what it inserted).
-        undefined SetAfter(defined int caret, defined int anchor) {
+        public undefined SetAfter(defined int caret, defined int anchor) {
             if (this.done == 0) { return }
             any step = this.steps[this.done - 1]
             step.caretAfter = caret
@@ -422,19 +422,19 @@ namespace UI {
         }
 
         // The step that Undo takes back (undefined: none) - the history counts it as undone; the field puts `removed` back and sets `text` afterwards.
-        UI.TextEdit TakeUndo() {
+        public UI.TextEdit TakeUndo() {
             if (this.done == 0) { return undefined }
             this.done = this.done - 1
             this.sealed = true
             return this.steps[this.done]
         }
-        UI.TextEdit TakeRedo() {
+        public UI.TextEdit TakeRedo() {
             if (this.done >= this.steps.Count) { return undefined }
             this.done = this.done + 1
             this.sealed = true
             return this.steps[this.done - 1]
         }
-        undefined Applied(string after) {
+        public undefined Applied(string after) {
             var previous = this.text
             this.text = after
         }
@@ -443,18 +443,18 @@ namespace UI {
     // Single-line text field with caret (arrow keys, Home/End, Backspace/Del, mouse click). Enter triggers `onEnter`
     // or `TakeEntered()`, every change of the text `onChange`/`TakeChanged()`.
     class TextBox : Element {
-        string Text
+        public string Text
         // A hint shown in grey while the box is empty ("Search...", "Ask me..."); it is not part of the text.
-        string Hint = ""
+        public string Hint = ""
         defined int caret = 0
         // the other end of the selection (-1 or equal to caret: nothing is selected); the selection is the text between it and the caret
         defined int anchor = -1
         defined int scroll = 0
         defined int MaxLength = 0
         // the user can select and copy, but not change the text (the program still can)
-        bool ReadOnly = false
-        lambda OnChange
-        lambda OnEnter
+        public bool ReadOnly = false
+        public lambda OnChange
+        public lambda OnEnter
         bool changed = false
         bool entered = false
         // what dragging with the held button selects (1 characters, 2 words after a double click, 3 everything after a triple click) and the word of the double click
@@ -473,7 +473,7 @@ namespace UI {
         bool dragOwn = false
         defined int dragFrom = 0
         bool dragMovedHere = false
-        defined int dropPos = -1
+        public defined int dropPos = -1
 
         construct(string text, defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 24) : base(x, y, width, height) {
             this.cursor = UI.Cursor.IBeam
@@ -484,23 +484,23 @@ namespace UI {
             this.AllowDrop = true
         }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
-        override string StyleKey() { return "TextBox" }
+        public override string StyleKey() { return "TextBox" }
 
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.changed
             this.changed = false
             return was
         }
 
-        bool TakeEntered() {
+        public bool TakeEntered() {
             var was = this.entered
             this.entered = false
             return was
         }
 
-        undefined SetText(string value) {
+        public undefined SetText(string value) {
             // (a local holds the old text until the field has the new one: a native program compares the two after the assignment, see ReplaceSelection)
             var previous = this.Text
             this.Text = value
@@ -518,7 +518,7 @@ namespace UI {
                 return !this.ReadOnly && this.history.CanUndo
             }
         }
-        bool CanRedo {
+        public bool CanRedo {
             get {
                 this.history.Check(this.Text)
                 return !this.ReadOnly && this.history.CanRedo
@@ -567,7 +567,7 @@ namespace UI {
             this.Changed()
         }
 
-        undefined Changed() {
+        public undefined Changed() {
             this.changed = true
             var callback = this.OnChange
             if (callback != undefined) { callback() }
@@ -586,7 +586,7 @@ namespace UI {
             return this.anchor >= 0 && this.anchor != this.caret
         }
         // Where the selection starts and how long it is (0: nothing is selected; the start is then the caret).
-        defined int SelectionStart {
+        public defined int SelectionStart {
             get {
                 if (!this.HasSelection()) { return this.caret }
                 return UI.M.Min(this.anchor, this.caret)
@@ -598,17 +598,17 @@ namespace UI {
                 return UI.M.Abs(this.caret - this.anchor)
             }
         }
-        string SelectedText { get { return this.Text.Substring(this.SelectionStart, this.SelectionLength) } }
+        public string SelectedText { get { return this.Text.Substring(this.SelectionStart, this.SelectionLength) } }
 
         // Selects `length` characters from `start` (the caret goes to the end).
-        undefined Select(defined int start, defined int length) {
+        public undefined Select(defined int start, defined int length) {
             var total = this.Text.Length
             start = UI.M.Clamp(start, 0, total)
             length = UI.M.Clamp(length, 0, total - start)
             this.anchor = start
             this.caret = start + length
         }
-        undefined SelectAll() { this.Select(0, this.Text.Length) }
+        public undefined SelectAll() { this.Select(0, this.Text.Length) }
 
         // Replaces the selection (or inserts at the caret) with `value`; MaxLength cuts what does not fit. The caret goes behind it.
         undefined ReplaceSelection(string value) {
@@ -643,7 +643,7 @@ namespace UI {
         static string OneLine(string text) { return text.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ") }
 
         // The right click: Undo, Redo, Cut, Copy, Paste, Select all (UI.Texts.EditMenu).
-        override List BuiltInMenu(Root root) { return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection(), this.CanUndo, this.CanRedo)) }
+        public override List BuiltInMenu(Root root) { return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection(), this.CanUndo, this.CanRedo)) }
 
         // The width of the text between two character positions (`start` and `count` characters) in the font of the field.
         defined int Span(Root root, defined int start, defined int count) {
@@ -663,7 +663,7 @@ namespace UI {
             return count
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             this.Clamp()
             var theme = root.theme
@@ -762,7 +762,7 @@ namespace UI {
 
         // A click puts the caret there; dragging with the button held selects (see MouseMove). A double click selects the word under the pointer
         // (letters, digits and _; on spaces or punctuation the run of them), a triple click everything (Root.clickCount).
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             var clicks = root.clickCount
             if (clicks >= 3) {
@@ -801,7 +801,7 @@ namespace UI {
             // (beyond the end of the text CharIndexAt says the last character)
             return px < this.ax + 4 + this.Span(root, this.scroll, UI.M.Max(0, e - this.scroll))
         }
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             if (this.pressInSelection) {
                 this.pressInSelection = false
                 this.caret = this.pressColumn
@@ -810,7 +810,7 @@ namespace UI {
                 this.Invalidate()
             }
         }
-        override undefined MouseMove(Root root, defined int px, defined int py) {
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
             if (this.pressInSelection || this.anchor < 0 || this.selectMode == 3 || this.selectMode == 0) { return }
             var column = this.ColumnAt(root, px)
             if (this.selectMode == 2) {
@@ -831,10 +831,10 @@ namespace UI {
                 this.Invalidate()
             }
         }
-        override bool KeepsMouseDrag() { return true }
+        public override bool KeepsMouseDrag() { return true }
 
         // Left/Right move the caret, Home/End jump (with Shift they select); Up/Down belong to the focus (to the element above/below)
-        override bool WantsKey(UI.Keys key) {
+        public override bool WantsKey(UI.Keys key) {
             return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Home || key == UI.Keys.End
         }
 
@@ -849,7 +849,7 @@ namespace UI {
             this.caret = UI.M.Clamp(position, 0, this.Text.Length)
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             this.Clamp()
             var length = this.Text.Length
             var shift = UI.Keyboard.Shift(mod)
@@ -898,7 +898,7 @@ namespace UI {
         }
 
         // Typed text replaces the selection; what does not fit as a whole (MaxLength) is not taken (pasting cuts instead).
-        override undefined TextInput(Root root, string value) {
+        public override undefined TextInput(Root root, string value) {
             if (this.ReadOnly) { return }
             if (this.MaxLength > 0 && this.Text.Length - this.SelectionLength + value.Length > this.MaxLength) { return }
             this.pendingKind = 1
@@ -907,7 +907,7 @@ namespace UI {
 
         // ---- dragging the selection: a press on it and a move drag its text (to another field: a copy; within the field: moved, with Ctrl copied; out of the
         // window into another program, which may move it: then it is deleted here). OnDragStart of the program decides first. ----
-        override UI.DragData DragStart(Root root, defined int px, defined int py) {
+        public override UI.DragData DragStart(Root root, defined int px, defined int py) {
             if (this.OnDragStart != undefined) { return base.DragStart(root, px, py) }
             if (!this.pressInSelection || !this.HasSelection()) { return undefined }
             this.pressInSelection = false
@@ -917,7 +917,7 @@ namespace UI {
             this.dragFrom = this.SelectionStart
             return new UI.DragData(this.SelectedText)
         }
-        override undefined DragDone(Root root, UI.DragData data, UI.DropEffect effect) {
+        public override undefined DragDone(Root root, UI.DragData data, UI.DropEffect effect) {
             var own = this.dragOwn
             var moved = this.dragMovedHere
             this.dragOwn = false
@@ -936,11 +936,11 @@ namespace UI {
             base.DragDone(root, data, effect)
         }
         // A snapshot of a text field makes no picture of the text: the label shows it.
-        override bool DragSnapshot() { return false }
+        public override bool DragSnapshot() { return false }
 
         // ---- a drop target for text and files (the paths, separated by spaces); OnDragOver/OnDrop of the program decide first. While something is dragged
         // over the field, a second caret shows where it would go. ----
-        override UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
+        public override UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
             if (this.OnDragOver != undefined) { return base.DragOver(root, data, px, py) }
             var effect = this.DropEffectAt(root, data, px)
             var at = -1
@@ -968,14 +968,14 @@ namespace UI {
             if (data.HasText || data.HasFiles || data.Pending) { return UI.DropEffect.Copy }
             return UI.DropEffect.None
         }
-        override undefined DragLeave(Root root) {
+        public override undefined DragLeave(Root root) {
             if (this.dropPos >= 0) {
                 this.dropPos = -1
                 this.Invalidate()
             }
             base.DragLeave(root)
         }
-        override UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
+        public override UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
             this.dropPos = -1
             this.Invalidate()
             if (this.OnDrop != undefined) { return base.Drop(root, data, px, py) }

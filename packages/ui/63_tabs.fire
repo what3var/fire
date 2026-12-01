@@ -2,11 +2,11 @@ namespace UI {
     // A page of a TabControl: the text on its tab (`Header`), the element it shows (`Content`, it belongs to the page), a close button (`CanClose`), the
     // mark of unsaved changes (`IsDirty`: a dot on the tab), a tooltip of the tab and a value of the program (`Tag`).
     class TabItem {
-        string Header = ""
-        UI.Element Content
-        bool CanClose = false
-        bool IsDirty = false
-        string ToolTip = ""
+        public string Header = ""
+        public UI.Element Content
+        public bool CanClose = false
+        public bool IsDirty = false
+        public string ToolTip = ""
         any Tag
 
         construct(string header = "", UI.Element content = undefined) {
@@ -18,7 +18,7 @@ namespace UI {
         }
 
         // The element the page shows; it belongs to the page (the one before is destroyed) - the markup's child of <TabItem>.
-        undefined SetContent(UI.Element content) {
+        public undefined SetContent(UI.Element content) {
             var old = this.Content
             this.Content = undefined
             if (old != undefined) {
@@ -38,22 +38,22 @@ namespace UI {
     // The hooks: OnSelect (the page changed), OnClosing (lambda<UI.TabItem> -> bool: false keeps the page), OnClosed (lambda<UI.TabItem>, before the page is
     // destroyed), OnReorder (lambda<int, int>: from, to).
     class TabControl : Element {
-        List tabs
-        defined int SelectedIndex = -1
+        public List tabs
+        public defined int SelectedIndex = -1
         bool AllowReorder = true
-        bool Shortcuts = true
-        bool ShowBorder = true
+        public bool Shortcuts = true
+        public bool ShowBorder = true
         // the pages fill the control (Add takes their fixed size away); false: they keep it
         bool FillContent = true
         // the widest a tab gets (its text is cut)
         defined int MaxTabWidth = 220
-        lambda OnSelect
-        bool lambda<UI.TabItem> OnClosing
-        lambda<UI.TabItem> OnClosed
+        public lambda OnSelect
+        public bool lambda<UI.TabItem> OnClosing
+        public lambda<UI.TabItem> OnClosed
         lambda<int, int> OnReorder
         // the first tab shown (the ones before it are in the overflow menu) and whether the overflow button is there
-        defined int firstTab = 0
-        bool overflow = false
+        public defined int firstTab = 0
+        public bool overflow = false
         // the mouse: the tab under the pointer, over its close button, pressed (and where), a close button pressed, a drag that reorders
         defined int hotTab = -1
         bool hotClose = false
@@ -62,15 +62,15 @@ namespace UI {
         defined int pressX = 0
         defined int pressClose = -1
         bool reordering = false
-        defined int seenSelected = -1
-        List overflowRows
-        UI.MenuPopup overflowMenu
+        public defined int seenSelected = -1
+        public List overflowRows
+        public UI.MenuPopup overflowMenu
         // Ctrl+Tab goes through the pages in the order they were last used (`MostRecentOrder`, the default; false: in the order of the tabs). `mru` holds
         // the pages, the last used first (references - the pages belong to `tabs`); while Ctrl is held, every Tab goes one further (`mruWalk`), letting Ctrl
         // go makes the page the last used one.
-        bool MostRecentOrder = true
+        public bool MostRecentOrder = true
         List mru
-        bool walking = false
+        public bool walking = false
         defined int mruWalk = 0
         // a tab dragged out of the band (DragOutside said it is taken elsewhere)
         bool draggedOut = false
@@ -81,28 +81,28 @@ namespace UI {
             this.mru = new List()
         }
 
-        override string StyleKey() { return "TabControl" }
+        public override string StyleKey() { return "TabControl" }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
-        defined int Count { get { return this.tabs.Count } }
+        public defined int Count { get { return this.tabs.Count } }
 
-        UI.TabItem SelectedTab {
+        public UI.TabItem SelectedTab {
             get {
                 if (this.SelectedIndex < 0 || this.SelectedIndex >= this.tabs.Count) { return undefined }
                 return this.tabs[this.SelectedIndex]
             }
         }
 
-        UI.TabItem TabAt(defined int index) {
+        public UI.TabItem TabAt(defined int index) {
             if (index < 0 || index >= this.tabs.Count) { return undefined }
             return this.tabs[index]
         }
 
-        defined int IndexOf(UI.TabItem tab) { return this.tabs.IndexOf(tab) }
+        public defined int IndexOf(UI.TabItem tab) { return this.tabs.IndexOf(tab) }
 
         // Adds a page (at `at`, -1: at the end); it belongs to the control. The first page is selected.
-        UI.TabItem Add(UI.TabItem tab, defined int at = -1) {
+        public UI.TabItem Add(UI.TabItem tab, defined int at = -1) {
             tab.TakeTo(this)
             if (tab.Content != undefined) {
                 tab.Content.parent = this
@@ -132,14 +132,14 @@ namespace UI {
         }
 
         // A page with this header and content.
-        UI.TabItem AddTab(string header, UI.Element content = undefined, bool canClose = false) {
+        public UI.TabItem AddTab(string header, UI.Element content = undefined, bool canClose = false) {
             var tab = new UI.TabItem(header, content)
             tab.CanClose = canClose
             return this.Add(tab)
         }
 
         // Shows the page `index` (-1: none); OnSelect when it is another one. The focus inside the page that goes away moves to the tab row.
-        undefined Select(defined int index) {
+        public undefined Select(defined int index) {
             if (index < -1 || index >= this.tabs.Count) { return }
             if (index == this.SelectedIndex && index == this.seenSelected) { return }
             var old = this.TabAt(this.seenSelected)
@@ -153,27 +153,27 @@ namespace UI {
         }
 
         // The hooks as methods (a container of tab controls overrides them): they call OnSelect, OnReorder, OnClosing, OnClosed.
-        undefined Selected() {
+        public undefined Selected() {
             var callback = this.OnSelect
             if (callback != undefined) { callback() }
         }
-        undefined Reordered(defined int from, defined int to) {
+        public undefined Reordered(defined int from, defined int to) {
             var callback = this.OnReorder
             if (callback != undefined) { callback(from, to) }
         }
-        bool Closing(UI.TabItem tab) {
+        public bool Closing(UI.TabItem tab) {
             var closing = this.OnClosing
             if (closing == undefined) { return true }
             any allowed = closing(tab)
             return allowed != false
         }
-        undefined Closed(UI.TabItem tab) {
+        public undefined Closed(UI.TabItem tab) {
             var closed = this.OnClosed
             if (closed != undefined) { closed(tab) }
         }
 
         // The page was used: first in `mru`.
-        undefined Used(UI.TabItem tab) {
+        public undefined Used(UI.TabItem tab) {
             if (tab == undefined) { return }
             var at = this.mru.IndexOf(tab)
             if (at == 0) { return }
@@ -182,7 +182,7 @@ namespace UI {
         }
 
         // The pages, the last used first.
-        List RecentTabs() {
+        public List RecentTabs() {
             var list = new List()
             for (var i = 0; i < this.mru.Count; i = i + 1) { list.Add(this.mru[i]) }
             return list
@@ -208,7 +208,7 @@ namespace UI {
         }
 
         // The next / previous page (around the end).
-        undefined SelectNext(bool backwards = false) {
+        public undefined SelectNext(bool backwards = false) {
             var n = this.tabs.Count
             if (n == 0) { return }
             var i = this.SelectedIndex
@@ -233,7 +233,7 @@ namespace UI {
         }
 
         // Closes the page as its close button does: OnClosing may keep it; then OnClosed, and the page is taken out and destroyed. true if it went.
-        bool Close(defined int index) {
+        public bool Close(defined int index) {
             var tab = this.TabAt(index)
             if (tab == undefined) { return false }
             if (!this.Closing(tab)) { return false }
@@ -245,7 +245,7 @@ namespace UI {
         }
 
         // Takes the page out without asking (`destroy`: it is destroyed, else it no longer belongs to the control - the caller takes it with `take`).
-        UI.TabItem Remove(defined int index, bool destroy = true) {
+        public UI.TabItem Remove(defined int index, bool destroy = true) {
             var tab = this.TabAt(index)
             if (tab == undefined) { return undefined }
             var root = this.host
@@ -287,12 +287,12 @@ namespace UI {
         defined int HeaderHeight(Root root) { return this.TextHeight(root) + 10 }
 
         // The room of the close button (or the dot) on a tab.
-        defined int MarkWidth(UI.TabItem tab) {
+        public defined int MarkWidth(UI.TabItem tab) {
             if (tab.CanClose || tab.IsDirty) { return 16 }
             return 0
         }
 
-        defined int TabWidth(Root root, defined int index) {
+        public defined int TabWidth(Root root, defined int index) {
             UI.TabItem tab = this.tabs[index]
             var w = this.TextWidth(root, tab.Header) + 20 + this.MarkWidth(tab)
             return UI.M.Clamp(w, 32, UI.M.Max(32, this.MaxTabWidth))
@@ -327,7 +327,7 @@ namespace UI {
         }
 
         // The last tab shown (-1: none).
-        defined int LastTab(Root root) {
+        public defined int LastTab(Root root) {
             var room = this.actualWidth
             if (this.overflow) { room = room - this.OverflowWidth() }
             var x = 0
@@ -341,7 +341,7 @@ namespace UI {
         }
 
         // The left edge of a tab on the screen (-1: not shown).
-        defined int TabLeft(Root root, defined int index) {
+        public defined int TabLeft(Root root, defined int index) {
             if (index < this.firstTab || index > this.LastTab(root)) { return -1 }
             var x = this.ax
             for (var i = this.firstTab; i < index; i = i + 1) { x = x + this.TabWidth(root, i) }
@@ -349,7 +349,7 @@ namespace UI {
         }
 
         // The tab under the screen position (-1: none).
-        defined int TabUnder(Root root, defined int px, defined int py) {
+        public defined int TabUnder(Root root, defined int px, defined int py) {
             if (py < this.ay || py >= this.ay + this.HeaderHeight(root)) { return -1 }
             var last = this.LastTab(root)
             var x = this.ax
@@ -378,7 +378,7 @@ namespace UI {
 
         // ---- layout ----
 
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             if (this.SelectedIndex != this.seenSelected) {
                 // set from outside (a binding, the program): like Select
@@ -394,7 +394,7 @@ namespace UI {
             if (this.walking && !UI.Keyboard.Shortcut(root.modifiers)) { this.EndWalk() }
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var header = this.HeaderHeight(root)
             var w = 0
             var h = 0
@@ -411,7 +411,7 @@ namespace UI {
             this.ch = h + header + 1
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             this.FitTabs(root, w)
             var header = this.HeaderHeight(root)
             var tab = this.SelectedTab
@@ -429,7 +429,7 @@ namespace UI {
             root.renderer.DrawLine(cx - 3, cy + 3, cx + 3, cy - 3, pen)
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             this.ax = ax
             this.ay = ay
             var theme = root.theme
@@ -507,7 +507,7 @@ namespace UI {
 
         // ---- input ----
 
-        override UI.Element HitTest(defined int px, defined int py) {
+        public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
             var tab = this.SelectedTab
             if (tab != undefined && tab.Content != undefined && py >= this.ay + this.HeaderHeight(this.host)) {
@@ -517,14 +517,14 @@ namespace UI {
             return this
         }
 
-        override undefined Collect(List list) {
+        public override undefined Collect(List list) {
             if (!this.Visible || !this.Enabled) { return }
             if (this.tabs.Count > 0) { list.Add(this) }
             var tab = this.SelectedTab
             if (tab != undefined && tab.Content != undefined) { tab.Content.Collect(list) }
         }
 
-        override UI.Element FindName(string name) {
+        public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
             for (var i = 0; i < this.tabs.Count; i = i + 1) {
                 any c = this.tabs[i].Content
@@ -536,7 +536,7 @@ namespace UI {
             return undefined
         }
 
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             var hot = this.TabUnder(root, px, py)
             var close = hot >= 0 && this.OverClose(root, hot, px, py)
             var over = this.OverOverflow(root, px, py)
@@ -559,7 +559,7 @@ namespace UI {
             }
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (this.OverOverflow(root, px, py) && button == 1) {
                 this.OpenOverflow(root)
                 return
@@ -586,11 +586,11 @@ namespace UI {
 
         // A tab dragged out of the band (above or below it by more than its height): a container of several tab controls takes it elsewhere (the groups of
         // the documents). DragOutside says whether it would (and shows where); DropOutside takes it. Here: nothing.
-        bool DragOutside(Root root, defined int index, defined int px, defined int py) { return false }
-        bool DropOutside(Root root, defined int index, defined int px, defined int py) { return false }
-        undefined DragInside(Root root) { }
+        public bool DragOutside(Root root, defined int index, defined int px, defined int py) { return false }
+        public bool DropOutside(Root root, defined int index, defined int px, defined int py) { return false }
+        public undefined DragInside(Root root) { }
 
-        override undefined MouseMove(Root root, defined int px, defined int py) {
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
             if (this.pressTab < 0 || !this.AllowReorder) { return }
             if (!this.reordering && UI.M.Abs(px - this.pressX) < 5 && UI.M.Abs(py - this.ay - 8) < 24) { return }
             this.reordering = true
@@ -615,7 +615,7 @@ namespace UI {
             }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             var close = this.pressClose
             var pressed = this.pressTab
             var out = this.draggedOut
@@ -634,8 +634,8 @@ namespace UI {
             }
         }
 
-        override bool KeepsMouseDrag() { return this.pressTab >= 0 || this.pressClose >= 0 }
-        override bool Dragging() { return this.reordering }
+        public override bool KeepsMouseDrag() { return this.pressTab >= 0 || this.pressClose >= 0 }
+        public override bool Dragging() { return this.reordering }
 
         // the tabs that do not fit (and all others) in a menu: a row selects its page
         undefined OpenOverflow(Root root) {
@@ -663,9 +663,9 @@ namespace UI {
             this.overflowMenu = root.ShowMenu(this.overflowRows, UI.M.Max(0, x), this.ay + this.HeaderHeight(root), this)
         }
 
-        override bool WantsKey(UI.Keys key) { return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Home || key == UI.Keys.End }
+        public override bool WantsKey(UI.Keys key) { return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Home || key == UI.Keys.End }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var n = this.tabs.Count
             if (n == 0) { return }
             if (key == UI.Keys.Right) { this.Select(UI.M.Min(n - 1, this.SelectedIndex + 1)) }
@@ -698,7 +698,7 @@ namespace UI {
             return false
         }
 
-        override bool PreviewKey(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override bool PreviewKey(Root root, UI.Keys key, UI.KeyMods mod) {
             if (!this.Shortcuts) { return false }
             return this.HandleKey(key, mod)
         }

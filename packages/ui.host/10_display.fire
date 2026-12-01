@@ -22,7 +22,7 @@ namespace UI.Host {
         defined int Width = 0
         defined int Height = 0
         // How many pictures were taken.
-        defined int Frames = 0
+        public defined int Frames = 0
 
         construct(defined int handle) {
             this.handle = handle
@@ -36,17 +36,17 @@ namespace UI.Host {
 
         // A new file in `folder` ("": /dev/shm where there is one, else the temporary folder) with a ring of `slots` events and room for a picture of
         // `capacity` bytes (default 3840 x 2160). IO.IOException when it cannot be made.
-        static UI.Host.DisplayFile Create(string folder = "", defined int slots = 1024, defined int[64] capacity = 33177600) {
+        public static UI.Host.DisplayFile Create(string folder = "", defined int slots = 1024, defined int[64] capacity = 33177600) {
             var h = __HostShmCreate(folder, slots, capacity)
             if (h < 0) { throw new IO.IOException(__HostShmError()) }
             return new UI.Host.DisplayFile(h)
         }
 
         // The path of the file: FIRE_DISPLAY_SHM of the program.
-        string Path { get { return __HostShmPath(this.handle) } }
+        public string Path { get { return __HostShmPath(this.handle) } }
 
         // The newest picture of the program into `fb` (its size follows the picture): true when there was one not taken yet.
-        bool TakeFrame(Framebuffer fb) {
+        public bool TakeFrame(Framebuffer fb) {
             if (this.handle < 0) { return false }
             var got = __HostShmTake(this.handle, this.frame)
             if (got < 0) {
@@ -70,10 +70,10 @@ namespace UI.Host {
 
         // The mouse pointer the program wants (UI.Cursor), the process of the program once it mapped the file (0 before), the pictures it could not hand
         // over (bigger than the room), the events it has taken, the number of its last picture.
-        UI.Cursor Cursor { get { return (__HostShmInfo(this.handle, 3))!UI.Cursor } }
-        defined int ProgramPid { get { return __HostShmInfo(this.handle, 4) } }
+        public UI.Cursor Cursor { get { return (__HostShmInfo(this.handle, 3))!UI.Cursor } }
+        public defined int ProgramPid { get { return __HostShmInfo(this.handle, 4) } }
         defined int DroppedFrames { get { return __HostShmInfo(this.handle, 5) } }
-        defined int EventsTaken { get { return __HostShmInfo(this.handle, 6) } }
+        public defined int EventsTaken { get { return __HostShmInfo(this.handle, 6) } }
         defined int FrameNumber { get { return __HostShmInfo(this.handle, 7) } }
 
         // An event for the program's windows; false when the ring is full (the program does not take its events).
@@ -86,18 +86,18 @@ namespace UI.Host {
         }
 
         // Mouse buttons (1 left, 2 middle, 3 right) and moves at (x, y) in pixels of the picture.
-        bool MouseDown(defined int button, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseDown, button: button, x: x, y: y) }
-        bool MouseUp(defined int button, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseUp, button: button, x: x, y: y) }
-        bool MouseMove(defined int x, defined int y, defined int buttons = 0) { return this.Post(UI.Host.DisplayEventType.MouseMove, buttons: buttons, x: x, y: y) }
+        public bool MouseDown(defined int button, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseDown, button: button, x: x, y: y) }
+        public bool MouseUp(defined int button, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseUp, button: button, x: x, y: y) }
+        public bool MouseMove(defined int x, defined int y, defined int buttons = 0) { return this.Post(UI.Host.DisplayEventType.MouseMove, buttons: buttons, x: x, y: y) }
         // The wheel (dy > 0: up) at (x, y).
-        bool Wheel(defined int dx, defined int dy, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseScroll, x: x, y: y, dx: dx * 1.0, dy: dy * 1.0) }
+        public bool Wheel(defined int dx, defined int dy, defined int x, defined int y) { return this.Post(UI.Host.DisplayEventType.MouseScroll, x: x, y: y, dx: dx * 1.0, dy: dy * 1.0) }
         // A key and its modifiers.
-        bool Key(UI.Keys key, UI.KeyMods modifiers, bool down) {
+        public bool Key(UI.Keys key, UI.KeyMods modifiers, bool down) {
             if (down) { return this.Post(UI.Host.DisplayEventType.KeyDown, keyCode: key!int, modifiers: modifiers!int) }
             return this.Post(UI.Host.DisplayEventType.KeyUp, keyCode: key!int, modifiers: modifiers!int)
         }
         // Typed text (in pieces of up to 31 bytes of UTF-8 each - an event holds no more).
-        bool Text(string text) {
+        public bool Text(string text) {
             var ok = true
             var i = 0
             while (i < text.Length) {
@@ -108,12 +108,12 @@ namespace UI.Host {
             return ok
         }
         // The area that shows the picture has a new size (the program's framebuffer follows with AutoResize).
-        bool Resize(defined int width, defined int height) { return this.Post(UI.Host.DisplayEventType.Resize, width: width, height: height) }
+        public bool Resize(defined int width, defined int height) { return this.Post(UI.Host.DisplayEventType.Resize, width: width, height: height) }
         // The window closes: the program's loop ends.
-        bool CloseWindow() { return this.Post(UI.Host.DisplayEventType.Close) }
+        public bool CloseWindow() { return this.Post(UI.Host.DisplayEventType.Close) }
 
         // Unmaps the file and removes it.
-        undefined Close() {
+        public undefined Close() {
             if (this.handle < 0) { return }
             __HostShmClose(this.handle)
             this.handle = -1

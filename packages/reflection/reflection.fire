@@ -5,9 +5,9 @@ class ReflectionException : Exception {
 // An attribute before a method (`[Test "Title", 3]`, SPEC 5.12): its name, the values of its arguments (undefined for one that is no
 // constant - `new List()`, a call -, see ArgTexts) and the arguments as written
 class Attribute {
-    string Name
-    class Args
-    class ArgTexts
+    public string Name
+    public class Args
+    public class ArgTexts
 
     construct(any d) {
         this.Name = d[0]
@@ -15,11 +15,11 @@ class Attribute {
         this.ArgTexts = flat d[2]
     }
 
-    defined int ArgCount() { return this.ArgTexts.length }
+    public defined int ArgCount() { return this.ArgTexts.length }
 
     // The flags that the attributes of a flag enum in `attributes` set (`[Test a]`, `[Test b]`: together a | b); `ofEnum` is a value of the enum (`Test.a`) - the
     // result is a value of that enum - or its name ("Test" - the result is a number)
-    static any FlagsIn(List attributes, any ofEnum) {
+    public static any FlagsIn(List attributes, any ofEnum) {
         bool byName = ofEnum is of string
         string name = byName ? ofEnum : __refl_enum_name(ofEnum)
         int value = 0
@@ -34,19 +34,19 @@ class Attribute {
 
 // A declared field, property, method or constructor of a class
 class Member {
-    string Name
-    string Kind
-    string TypeName
-    string Access
-    bool IsStatic
-    bool IsReadonly
-    bool CanRead
-    bool CanWrite
-    string Unit
-    string DeclaredIn
+    public string Name
+    public string Kind
+    public string TypeName
+    public string Access
+    public bool IsStatic
+    public bool IsReadonly
+    public bool CanRead
+    public bool CanWrite
+    public string Unit
+    public string DeclaredIn
     class ParamNames
-    class ParamTypes
-    class Attributes
+    public class ParamTypes
+    public class Attributes
 
     construct(any d) {
         this.Name = d[0]
@@ -67,25 +67,25 @@ class Member {
     }
 
     // The first attribute of this name, or undefined
-    Attribute FindAttribute(string name) {
+    public Attribute FindAttribute(string name) {
         foreach (a in this.Attributes) { if (a.Name == name) { return a } }
         return undefined
     }
-    bool HasAttribute(string name) { return this.FindAttribute(name) != undefined }
+    public bool HasAttribute(string name) { return this.FindAttribute(name) != undefined }
 
     // A flag enum as an attribute (`flag enum Test { a = 1, b = 2 }`, `[Test a]` before the member): whether a flag is set, and all flags of the enum
-    bool HasFlag(any flag) { return this.Flags(flag).HasFlag(flag) }
-    any Flags(any ofEnum) { return Attribute.FlagsIn(this.Attributes, ofEnum) }
+    public bool HasFlag(any flag) { return this.Flags(flag).HasFlag(flag) }
+    public any Flags(any ofEnum) { return Attribute.FlagsIn(this.Attributes, ofEnum) }
 
-    defined int ParamCount() { return this.ParamNames.length }
-    bool IsField() { return this.Kind == "field" }
+    public defined int ParamCount() { return this.ParamNames.length }
+    public bool IsField() { return this.Kind == "field" }
     bool IsProperty() { return this.Kind == "property" }
-    bool IsMethod() { return this.Kind == "method" }
+    public bool IsMethod() { return this.Kind == "method" }
 
     // Use with an instance (access rules as in normal code)
-    any Get(class obj) { return Reflect.Get(obj, this.Name) }
-    undefined Set(class obj, any value) { Reflect.Set(obj, this.Name, value) }
-    any Call(class obj, any args) { return Reflect.Call(obj, this.Name, args) }
+    public any Get(class obj) { return Reflect.Get(obj, this.Name) }
+    public undefined Set(class obj, any value) { Reflect.Set(obj, this.Name, value) }
+    public any Call(class obj, any args) { return Reflect.Call(obj, this.Name, args) }
 
     // Like `probe obj.name changed|changing handler` (returns the handle for Reflect.SilenceHandle)
     any Probe(class obj, string kind, any handler) { return Reflect.Probe(obj, this.Name, kind, handler) }
@@ -93,13 +93,13 @@ class Member {
 
 // A class: name, base, interfaces and all (also inherited) members
 class Type {
-    string Name
-    class Base
+    public string Name
+    public class Base
     bool IsActor
-    class Interfaces            // every interface the class reaches (also over base classes and interfaces that extend others), by full name
-    class DeclaredInterfaces    // only the ones the class names itself (`class X : Base, IFoo`)
-    class All
-    class Attributes
+    public class Interfaces            // every interface the class reaches (also over base classes and interfaces that extend others), by full name
+    public class DeclaredInterfaces    // only the ones the class names itself (`class X : Base, IFoo`)
+    public class All
+    public class Attributes
 
     construct(string name) {
         any info = __refl_class_info(name)
@@ -119,64 +119,64 @@ class Type {
     }
 
     // The class of an object (or the one with this name if a string is passed)
-    static Type Of(any x) {
+    public static Type Of(any x) {
         any name = __refl_class_name(x)
         if (name == undefined) { throw new ReflectionException("Not an object and not a known class") }
         return new Type(name)
     }
 
     // The class of a type argument: `Type.Of<T>()` in generic code (`Type.Of<Person>()` anywhere) - undefined for a type that is no class (int, string)
-    static Type Of<T>() {
+    public static Type Of<T>() {
         any name = __type_arg(0)
         if (name == undefined) { throw new ReflectionException("Type.Of<T>(): the type argument is not known here") }
         return Type.Named(name)
     }
 
     // The class with this name or undefined
-    static Type Named(string name) {
+    public static Type Named(string name) {
         if (__refl_class_info(name) == undefined) { return undefined }
         return new Type(name)
     }
 
     // The names of all classes of the program
-    static any Names() { return __refl_classes() }
+    public static any Names() { return __refl_classes() }
 
     List Filter(string kind) {
         var result = new List()
         foreach (m in this.All) { if (m.Kind == kind) { result.Add(m) } }
         return result
     }
-    List Fields() { return this.Filter("field") }
-    List Properties() { return this.Filter("property") }
-    List Methods() { return this.Filter("method") }
-    List Constructors() { return this.Filter("constructor") }
+    public List Fields() { return this.Filter("field") }
+    public List Properties() { return this.Filter("property") }
+    public List Methods() { return this.Filter("method") }
+    public List Constructors() { return this.Filter("constructor") }
 
     // The first member of this name (field, property or method) or undefined
-    Member Find(string name) {
+    public Member Find(string name) {
         foreach (m in this.All) { if (m.Kind != "constructor" && m.Name == name) { return m } }
         return undefined
     }
-    bool Has(string name) { return this.Find(name) != undefined }
+    public bool Has(string name) { return this.Find(name) != undefined }
 
-    bool IsSubclassOf(Type other) { return __refl_is_sub(this.Name, other.Name) }
+    public bool IsSubclassOf(Type other) { return __refl_is_sub(this.Name, other.Name) }
 
     // The attributes before the class (`[Name ...]`): the first of this name, whether there is one, and the flags of a flag enum (see Member.HasFlag)
-    Attribute FindAttribute(string name) {
+    public Attribute FindAttribute(string name) {
         foreach (a in this.Attributes) { if (a.Name == name) { return a } }
         return undefined
     }
-    bool HasAttribute(string name) { return this.FindAttribute(name) != undefined }
-    bool HasFlag(any flag) { return this.Flags(flag).HasFlag(flag) }
-    any Flags(any ofEnum) { return Attribute.FlagsIn(this.Attributes, ofEnum) }
-    any New(any args) { return Reflect.New(this.Name, args) }
+    public bool HasAttribute(string name) { return this.FindAttribute(name) != undefined }
+    public bool HasFlag(any flag) { return this.Flags(flag).HasFlag(flag) }
+    public any Flags(any ofEnum) { return Attribute.FlagsIn(this.Attributes, ofEnum) }
+    public any New(any args) { return Reflect.New(this.Name, args) }
 }
 
 // A selector: the reflection of the member that a lambda `c => c.radius` selects (parameter type `lambda member<T>`; `Kind` is the
 // kind of the parameter type: "field", "property", "member" (field or property), "method" or "selector" (everything))
 class Selector {
-    class Path
-    string Name
-    string Kind
+    public class Path
+    public string Name
+    public string Kind
 
     construct(any path, string kind) {
         this.Path = flat path   // (a copy that belongs to the selector)
@@ -185,7 +185,7 @@ class Selector {
     }
 
     // The kind of the selected member on `obj`: "field", "property", "method" or undefined
-    string ActualKind(class obj) { return __refl_member_kind(this.Parent(obj), this.Name) }
+    public string ActualKind(class obj) { return __refl_member_kind(this.Parent(obj), this.Name) }
 
     // Checks that the selected member matches the kind of the selector (as soon as there is an object); returns the object it belongs to
     class CheckKind(class parent) {
@@ -202,28 +202,28 @@ class Selector {
     }
 
     // Read/write field or property (a method: Call)
-    any Get(class obj) {
+    public any Get(class obj) {
         var parent = this.CheckKind(this.Parent(obj))
         if (__refl_member_kind(parent, this.Name) == "method") { throw new ReflectionException("'" + this.Name + "' is a method - Call(obj, args) calls it") }
         return Reflect.Get(parent, this.Name)
     }
-    undefined Set(class obj, any value) {
+    public undefined Set(class obj, any value) {
         var parent = this.CheckKind(this.Parent(obj))
         if (__refl_member_kind(parent, this.Name) == "method") { throw new ReflectionException("'" + this.Name + "' is a method and cannot be assigned") }
         Reflect.Set(parent, this.Name, value)
     }
 
     // Call a method (only for `lambda selector<T>`, which permits methods)
-    any Call(class obj, any args) {
+    public any Call(class obj, any args) {
         var parent = this.CheckKind(this.Parent(obj))
         if (__refl_member_kind(parent, this.Name) != "method") { throw new ReflectionException("'" + this.Name + "' is not a method") }
         return Reflect.Call(parent, this.Name, args)
     }
 
-    Member Describe(class obj) { return Type.Of(this.CheckKind(this.Parent(obj))).Find(this.Name) }
+    public Member Describe(class obj) { return Type.Of(this.CheckKind(this.Parent(obj))).Find(this.Name) }
 
     // Probe on the selected field/property (kind: "changed" or "changing"); Silence removes it again
-    any Probe(class obj, string kind, any handler) {
+    public any Probe(class obj, string kind, any handler) {
         var parent = this.CheckKind(this.Parent(obj))
         if (__refl_member_kind(parent, this.Name) == "method") { throw new ReflectionException("A probe cannot be registered on a method ('" + this.Name + "')") }
         return Reflect.Probe(parent, this.Name, kind, handler)
@@ -232,33 +232,33 @@ class Selector {
 }
 
 class Reflect {
-    static any Get(class obj, string name) { return __refl_get(obj, name) }
-    static undefined Set(class obj, string name, any value) {
+    public static any Get(class obj, string name) { return __refl_get(obj, name) }
+    public static undefined Set(class obj, string name, any value) {
         __refl_set(obj, name, value)
         // (like `obj.name = value`: what belongs to this call - a fresh value, `copy x`, `take x` - belongs to obj now; a value of someone else stays theirs)
         try value??.TakeTo(obj)
     }
-    static any Call(class obj, string name, any args) { return __refl_call(obj, name, args) }
-    static any New(string className, any args) { return __refl_new(className, args) }
-    static bool Has(class obj, string name) { return __refl_has(obj, name) }
+    public static any Call(class obj, string name, any args) { return __refl_call(obj, name, args) }
+    public static any New(string className, any args) { return __refl_new(className, args) }
+    public static bool Has(class obj, string name) { return __refl_has(obj, name) }
 
     // Probes (see `probe`/`silence`): kind is "changed" or "changing"; depending on the parameter count the handler gets
     // (new), (old, new), (object, old, new) or (object, name, old, new). Returns the handle.
-    static any Probe(class obj, string name, string kind, any handler) { return __refl_probe(obj, name, kind, handler) }
-    static any ProbeAll(class obj, string kind, any handler) { return __refl_probe(obj, undefined, kind, handler) }
-    static undefined Silence(class obj, string name) { __refl_silence(obj, name) }
-    static undefined SilenceAll(class obj) { __refl_silence(obj, undefined) }
-    static undefined SilenceHandle(any handle) { __refl_silence_handle(handle) }
+    public static any Probe(class obj, string name, string kind, any handler) { return __refl_probe(obj, name, kind, handler) }
+    public static any ProbeAll(class obj, string kind, any handler) { return __refl_probe(obj, undefined, kind, handler) }
+    public static undefined Silence(class obj, string name) { __refl_silence(obj, name) }
+    public static undefined SilenceAll(class obj) { __refl_silence(obj, undefined) }
+    public static undefined SilenceHandle(any handle) { __refl_silence_handle(handle) }
 
     // Converts the lambda of a selector parameter (`lambda field|property|member|selector<T>`) into a Selector (called by the compiler at the
     // start of the function); `kind` is the kind of the parameter type
-    static Selector SelectorOf(any l, string kind) {
+    public static Selector SelectorOf(any l, string kind) {
         if (l is of Selector) { return l }
         return new Selector(__refl_selector_path(l), kind)
     }
 
     // May a member of this kind (actual: "field", "property", "method" or undefined) be chosen by a selector of this kind?
-    static bool KindAllowed(any actual, string kind) {
+    public static bool KindAllowed(any actual, string kind) {
         if (actual == undefined) { return false }
         if (kind == "selector") { return true }
         if (kind == "member") { return actual == "field" || actual == "property" }
@@ -272,7 +272,7 @@ class Reflect {
     }
 
     // Message for a member that does not match the selector
-    static string KindMessage(string name, any actual, string kind) {
+    public static string KindMessage(string name, any actual, string kind) {
         if (actual == undefined) { return "'" + name + "' is not a member" }
         var expected = "a field"
         if (kind == "property") { expected = "a property" }

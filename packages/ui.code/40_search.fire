@@ -3,10 +3,10 @@
 namespace UI.Code {
     // What to look for: the text (or a pattern of the `regex` package), with or without regard to case, whole words only.
     class SearchQuery {
-        string Text = ""
-        bool MatchCase = false
-        bool WholeWord = false
-        bool UseRegex = false
+        public string Text = ""
+        public bool MatchCase = false
+        public bool WholeWord = false
+        public bool UseRegex = false
         construct(string text = "", bool matchCase = false, bool wholeWord = false, bool useRegex = false) {
             this.Text = text
             this.MatchCase = matchCase
@@ -22,21 +22,21 @@ namespace UI.Code {
         List<int> lengths
         // the groups of each match of a pattern (for the replacement): the regex and the text it ran over
         Regex regex
-        string Error = ""
+        public string Error = ""
 
         construct() {
             this.starts = new List<int>()
             this.lengths = new List<int>()
         }
 
-        defined int Count { get { return this.starts.Count } }
-        defined int Start(defined int i) { return this.starts[i] }
-        defined int Length(defined int i) { return this.lengths[i] }
+        public defined int Count { get { return this.starts.Count } }
+        public defined int Start(defined int i) { return this.starts[i] }
+        public defined int Length(defined int i) { return this.lengths[i] }
 
-        static bool IsWordChar(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 0xC0 }
+        public static bool IsWordChar(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 0xC0 }
 
         // Finds every place (at most `limit`).
-        undefined Run(UI.TextBuffer buffer, UI.Code.SearchQuery query, defined int limit = 100000) {
+        public undefined Run(UI.TextBuffer buffer, UI.Code.SearchQuery query, defined int limit = 100000) {
             this.starts.Clear()
             this.lengths.Clear()
             this.Error = ""
@@ -106,14 +106,14 @@ namespace UI.Code {
         }
 
         // The first place at or after `offset` (wrapping around to the start; -1: none), and the last place before it (wrapping around to the end).
-        defined int Next(defined int offset) {
+        public defined int Next(defined int offset) {
             if (this.starts.Count == 0) { return -1 }
             for (var i = 0; i < this.starts.Count; i = i + 1) {
                 if (this.starts[i] >= offset) { return i }
             }
             return 0
         }
-        defined int Previous(defined int offset) {
+        public defined int Previous(defined int offset) {
             if (this.starts.Count == 0) { return -1 }
             for (var i = this.starts.Count - 1; i >= 0; i = i - 1) {
                 if (this.starts[i] < offset) { return i }
@@ -121,7 +121,7 @@ namespace UI.Code {
             return this.starts.Count - 1
         }
         // The place that starts at `offset` exactly (-1: none).
-        defined int IndexAt(defined int offset) {
+        public defined int IndexAt(defined int offset) {
             for (var i = 0; i < this.starts.Count; i = i + 1) {
                 if (this.starts[i] == offset) { return i }
             }
@@ -129,7 +129,7 @@ namespace UI.Code {
         }
 
         // What place i is replaced by: the replacement as it is, or for a pattern with its groups put in.
-        string Replacement(UI.TextBuffer buffer, defined int i, UI.Code.SearchQuery query, string replacement) {
+        public string Replacement(UI.TextBuffer buffer, defined int i, UI.Code.SearchQuery query, string replacement) {
             if (!query.UseRegex || this.regex == undefined || replacement.IndexOf("$") < 0) { return replacement }
             var text = buffer.Text()
             var m = this.regex.Match(text, this.starts[i])

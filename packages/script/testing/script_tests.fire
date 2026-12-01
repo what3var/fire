@@ -16,8 +16,8 @@ class ScriptTests {
 
     [Test "Two scripts run side by side"]
     undefined SideBySide() {
-        var counter = "class Counter { static int n = 0 }\nfor (var i = 0; i < 3; i++) { Counter.n = Counter.n + 1 }\nprint(\"A \" + Counter.n + \" \" + Environment.Args[0])\n"
-        var other = "class Counter { static string n = \"b\" }\nprint(\"B \" + Counter.n + \" \" + Environment.Args.Length)\n"
+        var counter = "class Counter { public static int n = 0 }\nfor (var i = 0; i < 3; i++) { Counter.n = Counter.n + 1 }\nprint(\"A \" + Counter.n + \" \" + Environment.Args[0])\n"
+        var other = "class Counter { public static string n = \"b\" }\nprint(\"B \" + Counter.n + \" \" + Environment.Args.Length)\n"
         var a = Scripting.Script.FromSource(counter, "a.fire")
         var b = Scripting.Script.FromSource(other, "b.fire")
         Testing.Assert.AreEqual("A 3 first\n", a.Run(["first"]).Output)
@@ -45,7 +45,7 @@ class ScriptTests {
 
     [Test "An exception in the script is caught by the host"]
     undefined ExceptionCaught() {
-        var s = Scripting.Script.FromSource("class W { static undefined Go() { throw new ArgumentException(\"bad input\") } }\nprint(\"before\")\nW.Go()\nprint(\"after\")\n", "throws.fire")
+        var s = Scripting.Script.FromSource("class W { public static undefined Go() { throw new ArgumentException(\"bad input\") } }\nprint(\"before\")\nW.Go()\nprint(\"after\")\n", "throws.fire")
         var caught = false
         try {
             s.Run()

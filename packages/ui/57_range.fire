@@ -6,15 +6,15 @@ namespace UI {
     class Slider : Element {
         defined float Minimum = 0.0
         defined float Maximum = 100.0
-        defined float Value = 0.0
+        public defined float Value = 0.0
         // what a key moves; the values snap to it (0: no snapping, a key moves a hundredth of the range)
-        defined float Step = 1.0
+        public defined float Step = 1.0
         // what Page Up/Down move (0: a tenth of the range)
         defined float LargeStep = 0.0
         // the number on the right of the track, with this many digits after the point (-1: as many as Step has, at most 3)
-        bool ShowValue = false
+        public bool ShowValue = false
         defined int Decimals = -1
-        lambda OnChange
+        public lambda OnChange
         bool changed = false
         // the radius of the thumb
         defined int thumb = 7
@@ -25,9 +25,9 @@ namespace UI {
             this.Value = value
         }
 
-        override string StyleKey() { return "Slider" }
+        public override string StyleKey() { return "Slider" }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
         // Has the value changed by the user (or SetValue) since the last query? (resets the flag)
         bool TakeChanged() {
@@ -49,7 +49,7 @@ namespace UI {
         }
 
         // Sets the value (snapped and kept inside the range); when it is another one, OnChange is called.
-        undefined SetValue(defined float v) {
+        public undefined SetValue(defined float v) {
             defined float now = this.Snap(v)
             if (now == this.Value) { return }
             this.Value = now
@@ -71,7 +71,7 @@ namespace UI {
         }
 
         // the number as ShowValue writes it
-        string ValueText(defined float value) {
+        public string ValueText(defined float value) {
             defined int digits = this.Decimals
             if (digits < 0) {
                 digits = 0
@@ -99,7 +99,7 @@ namespace UI {
             return UI.M.Max(low, high) + 8
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = 120 + this.ValueRoom(root)
             this.ch = UI.M.Max(this.thumb * 2 + 4, this.TextHeight(root))
         }
@@ -129,7 +129,7 @@ namespace UI {
             this.SetValue(this.Minimum + t * (this.Maximum - this.Minimum))
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
             var theme = root.theme
@@ -167,30 +167,30 @@ namespace UI {
             }
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             this.Pressed = true
             this.ValueAt(root, px)
         }
 
-        override undefined MouseMove(Root root, defined int px, defined int py) {
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
             if (this.Pressed) { this.ValueAt(root, px) }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             if (button == 1) { this.Pressed = false }
         }
 
         // (the held button moves the thumb: no drag starts from here, a finger does not scroll the list around it)
-        override bool KeepsMouseDrag() { return true }
-        override bool Dragging() { return this.Pressed }
+        public override bool KeepsMouseDrag() { return true }
+        public override bool Dragging() { return this.Pressed }
 
         // Left/Right, Page Up/Down, Home/End; Up and Down move the focus.
-        override bool WantsKey(UI.Keys key) {
+        public override bool WantsKey(UI.Keys key) {
             return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.PageUp || key == UI.Keys.PageDown || key == UI.Keys.Home || key == UI.Keys.End
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             if (key == UI.Keys.Right) { this.SetValue(this.Value + this.KeyStep(false)) }
             else if (key == UI.Keys.Left) { this.SetValue(this.Value - this.KeyStep(false)) }
             else if (key == UI.Keys.PageUp) { this.SetValue(this.Value + this.KeyStep(true)) }
@@ -208,8 +208,8 @@ namespace UI {
         List items
         string DisplayMember = ""
         defined int SelectedIndex = -1
-        bool Wrap = true
-        lambda OnChange
+        public bool Wrap = true
+        public lambda OnChange
         bool changed = false
         // the arrow under the pointer: -1 the left one, 1 the right one, 0 none
         defined int hotArrow = 0
@@ -220,14 +220,14 @@ namespace UI {
             this.items = new List()
         }
 
-        override string StyleKey() { return "Stepper" }
+        public override string StyleKey() { return "Stepper" }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
         int Count { get { return this.items.Count } }
 
         // Appends a choice; an object belongs to the stepper from now on. The first one is chosen.
-        any Add(any item) {
+        public any Add(any item) {
             UI.M.Own(this, item)
             this.items.Add(item)
             if (this.SelectedIndex < 0) { this.SelectedIndex = 0 }
@@ -264,7 +264,7 @@ namespace UI {
         }
 
         // The text of the choice ("" without one).
-        string Text {
+        public string Text {
             get {
                 any item = this.SelectedItem
                 if (item == undefined) { return "" }
@@ -290,7 +290,7 @@ namespace UI {
         }
 
         // Can it go one further in this direction (-1, 1)?
-        bool CanStep(defined int direction) {
+        public bool CanStep(defined int direction) {
             var n = this.items.Count
             if (n < 2) { return false }
             if (this.Wrap) { return true }
@@ -309,7 +309,7 @@ namespace UI {
             this.Select(index)
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             for (var i = 0; i < this.items.Count; i = i + 1) { w = UI.M.Max(w, this.TextWidth(root, this.ItemText(this.items[i]))) }
             this.cw = w + 2 * this.arrowRoom + 8
@@ -330,7 +330,7 @@ namespace UI {
             else { r.FillTriangle(cx - s / 2, cy - s, cx - s / 2, cy + s, cx + s, cy, brush) }
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
             var theme = root.theme
@@ -369,16 +369,16 @@ namespace UI {
             root.PopClip()
         }
 
-        override undefined Hover(Root root, defined int px, defined int py) { this.hotArrow = this.ArrowAt(px, py) }
+        public override undefined Hover(Root root, defined int px, defined int py) { this.hotArrow = this.ArrowAt(px, py) }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button == 1) {
                 this.Pressed = true
                 this.hotArrow = this.ArrowAt(px, py)
             }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             var was = this.Pressed
             this.Pressed = false
             if (!was || button != 1 || !this.Contains(px, py)) { return }
@@ -388,9 +388,9 @@ namespace UI {
         }
 
         // Left and Right go through the choices (also at the ends: the focus does not jump out of a row of a menu); Up and Down move the focus.
-        override bool WantsKey(UI.Keys key) { return key == UI.Keys.Left || key == UI.Keys.Right }
+        public override bool WantsKey(UI.Keys key) { return key == UI.Keys.Left || key == UI.Keys.Right }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             if (key == UI.Keys.Left) { this.StepBy(-1) }
             else if (key == UI.Keys.Right || key == UI.Keys.Enter || key == UI.Keys.Space) { this.StepBy(1) }
         }

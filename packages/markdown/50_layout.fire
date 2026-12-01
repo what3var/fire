@@ -10,52 +10,52 @@ namespace Markdown {
 
     // A piece of a laid out block: a word (with the spaces after it) in one style, an image or a marker. x, y relative to the block.
     class Piece {
-        defined int x = 0
-        defined int y = 0
-        defined int w = 0
-        defined int h = 0
-        string text = ""
+        public defined int x = 0
+        public defined int y = 0
+        public defined int w = 0
+        public defined int h = 0
+        public string text = ""
         // where its text starts in the text of the block (-1: it is not part of the text)
-        defined int start = -1
-        Markdown.Style style = Markdown.Style.None
-        Brush brush
-        Brush back
-        string font = ""
-        defined int size = 0
-        string url = ""
-        Framebuffer image
+        public defined int start = -1
+        public Markdown.Style style = Markdown.Style.None
+        public Brush brush
+        public Brush back
+        public string font = ""
+        public defined int size = 0
+        public string url = ""
+        public Framebuffer image
     }
 
     // A box, a line or a frame behind the pieces of a block (backgrounds of code and of the head of a table, the bar of a quote, rules, check boxes).
     class Deco {
-        Markdown.DecoKind kind = Markdown.DecoKind.Fill
-        defined int x = 0
-        defined int y = 0
-        defined int w = 0
-        defined int h = 0
-        defined int radius = 0
-        bool checked = false
-        Brush brush
-        Pen pen
+        public Markdown.DecoKind kind = Markdown.DecoKind.Fill
+        public defined int x = 0
+        public defined int y = 0
+        public defined int w = 0
+        public defined int h = 0
+        public defined int radius = 0
+        public bool checked = false
+        public Brush brush
+        public Pen pen
     }
 
     // A block of the document (a child of the Document) as the view lays it out: its place, its height, its text (what selecting and copying use)
     // and, once laid out, its pieces in rows. Blocks that were not shown yet have an estimated height.
     class BlockBox {
-        Markdown.Node node
-        defined int y = 0
-        defined int h = 0
-        bool laid = false
-        string text = ""
-        defined int textStart = 0
-        List<Markdown.Piece> pieces
-        List<Markdown.Deco> decos
+        public Markdown.Node node
+        public defined int y = 0
+        public defined int h = 0
+        public bool laid = false
+        public string text = ""
+        public defined int textStart = 0
+        public List<Markdown.Piece> pieces
+        public List<Markdown.Deco> decos
         // the rows: top, height, the first piece, the area across (a cell of a table has rows of its own)
-        List<int> rowY
-        List<int> rowH
-        List<int> rowFirst
-        List<int> rowX0
-        List<int> rowX1
+        public List<int> rowY
+        public List<int> rowH
+        public List<int> rowFirst
+        public List<int> rowX0
+        public List<int> rowX1
 
         construct(Markdown.Node node) {
             this.node = node
@@ -68,7 +68,7 @@ namespace Markdown {
             this.rowX1 = new List<int>()
         }
 
-        undefined Clear() {
+        public undefined Clear() {
             this.pieces.Clear()
             this.decos.Clear()
             this.rowY.Clear()
@@ -79,8 +79,8 @@ namespace Markdown {
             this.laid = false
         }
 
-        defined int RowCount() { return this.rowY.Count }
-        defined int RowEnd(defined int r) {
+        public defined int RowCount() { return this.rowY.Count }
+        public defined int RowEnd(defined int r) {
             if (r + 1 < this.rowFirst.Count) { return this.rowFirst[r + 1] }
             return this.pieces.Count
         }
@@ -89,7 +89,7 @@ namespace Markdown {
     // The text of a block as the layout gives it (copying a selection over blocks that were not laid out yet uses it): the text of the inlines,
     // a soft break as a space, "\n" after every paragraph, heading, line of code and row of a table, "\t" between cells.
     class BlockText {
-        static string Of(Markdown.Node node) {
+        public static string Of(Markdown.Node node) {
             var sb = new StringBuilder()
             Markdown.BlockText.Block(node, sb)
             return sb.ToString()
@@ -118,7 +118,7 @@ namespace Markdown {
         }
 
         // The text of a code block with a line break at the end of every line.
-        static string CodeText(Markdown.Node n) {
+        public static string CodeText(Markdown.Node n) {
             var t = n.Text
             if (t != "" && !t.EndsWith("\n")) { return t + "\n" }
             return t
@@ -137,7 +137,7 @@ namespace Markdown {
         }
 
         // A paragraph of HTML tags and comments only (<!-- ... -->, <div>): nothing is shown of it.
-        static bool Invisible(Markdown.Node n) {
+        public static bool Invisible(Markdown.Node n) {
             foreach (c in n.Children) {
                 var k = c.Kind
                 if (k == Markdown.NodeKind.Html) { if (Markdown.BlockText.IsBreakTag(c.Text)) { return false } }
@@ -148,7 +148,7 @@ namespace Markdown {
             return true
         }
 
-        static bool IsBreakTag(string html) {
+        public static bool IsBreakTag(string html) {
             var t = html.ToLower().Replace(" ", "")
             return t == "<br>" || t == "<br/>"
         }
@@ -183,7 +183,7 @@ namespace Markdown {
         }
 
         // Lays out the block at the width of the view; its height comes back in box.h.
-        undefined Lay(Markdown.BlockBox box, defined int x0, defined int x1) {
+        public undefined Lay(Markdown.BlockBox box, defined int x0, defined int x1) {
             this.box = box
             box.Clear()
             this.text.Clear()

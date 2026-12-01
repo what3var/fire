@@ -3,30 +3,30 @@
 // every call is a DosException. For the hardware itself (ports, memory, IRQs): #import "machine".
 
 class DosException : Exception {
-    string message
+    public string message
     construct(string message) { this.message = message }
 }
 
 // The registers of an interrupt call: set what the function wants, read what it gives back. DS/ES 0: the program's own data segment.
 class DosRegisters {
-    defined int ax = 0
-    defined int bx = 0
-    defined int cx = 0
-    defined int dx = 0
-    defined int si = 0
-    defined int di = 0
-    defined int ds = 0
-    defined int es = 0
-    defined int flags = 0
+    public defined int ax = 0
+    public defined int bx = 0
+    public defined int cx = 0
+    public defined int dx = 0
+    public defined int si = 0
+    public defined int di = 0
+    public defined int ds = 0
+    public defined int es = 0
+    public defined int flags = 0
 
     construct() { }
     construct(defined int ax) { this.ax = ax }
 
     // The carry flag after the call (most DOS functions: an error, AX its code).
-    bool Carry { get { return (this.flags & 1) != 0 } }
+    public bool Carry { get { return (this.flags & 1) != 0 } }
     // The halves of AX..DX.
-    defined int Ah { get { return (this.ax >> 8) & 255 } }
-    defined int Al { get { return this.ax & 255 } }
+    public defined int Ah { get { return (this.ax >> 8) & 255 } }
+    public defined int Al { get { return this.ax & 255 } }
     defined int Bh { get { return (this.bx >> 8) & 255 } }
     defined int Bl { get { return this.bx & 255 } }
     defined int Ch { get { return (this.cx >> 8) & 255 } }
@@ -42,7 +42,7 @@ class Dos {
     }
 
     // INT `number` (0..255) with the registers; they hold what the function gave back afterwards (also returned).
-    static DosRegisters Interrupt(defined int number, DosRegisters r) {
+    public static DosRegisters Interrupt(defined int number, DosRegisters r) {
         Dos.Check()
         if (number < 0 || number > 255) { throw new ArgumentException("An interrupt is 0 to 255, not " + number + ".") }
         var out = __DosInt(number, r.ax, r.bx, r.cx, r.dx, r.si, r.di, r.ds, r.es)
@@ -61,7 +61,7 @@ class Dos {
     static DosRegisters Call(DosRegisters r) { return Dos.Interrupt(33, r) }
 
     // The version of DOS as [major, minor] (5.0: [5, 0]).
-    static int[] Version() {
+    public static int[] Version() {
         var r = Dos.Call(new DosRegisters(12288))
         int v[] = new int[2]
         v[0] = r.Al

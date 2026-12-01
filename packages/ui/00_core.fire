@@ -5,8 +5,8 @@
 namespace UI {
     // Colours are raw 32-bit values: r + g*256 + b*65536 + a*16777216 (a = 255: opaque).
     class Color {
-        static defined int Rgb(defined int r, defined int g, defined int b) { return r + g * 256 + b * 65536 + 0xFF000000 }
-        static defined int Transparent() { return 256 }
+        public static defined int Rgb(defined int r, defined int g, defined int b) { return r + g * 256 + b * 65536 + 0xFF000000 }
+        public static defined int Transparent() { return 256 }
     }
 
     // Layout: how an element sits in the slot its container gives it (docs/ui/README.md). Enums are plain ints.
@@ -19,10 +19,10 @@ namespace UI {
 
     // The space around an element (margin) or inside it (padding): `new UI.Thickness(4)`, `new UI.Thickness(8, 4)` (horizontal, vertical) or all four sides.
     class Thickness {
-        defined int left
-        defined int top
-        defined int right
-        defined int bottom
+        public defined int left
+        public defined int top
+        public defined int right
+        public defined int bottom
 
         construct(defined int left = 0, defined int top = -1, defined int right = -1, defined int bottom = -1) {
             if (top < 0) {
@@ -50,10 +50,10 @@ namespace UI {
 
     // A rectangle (for clipping).
     class Rect {
-        defined int x
-        defined int y
-        defined int w
-        defined int h
+        public defined int x
+        public defined int y
+        public defined int w
+        public defined int h
 
         construct(defined int x = 0, defined int y = 0, defined int w = 0, defined int h = 0) {
             this.x = x
@@ -63,7 +63,7 @@ namespace UI {
         }
 
         // Intersects this rectangle with `other` (empty: width and height 0).
-        undefined IntersectWith(Rect other) {
+        public undefined IntersectWith(Rect other) {
             var left = UI.M.Max(this.x, other.x)
             var top = UI.M.Max(this.y, other.y)
             var right = UI.M.Min(this.x + this.w, other.x + other.w)
@@ -74,31 +74,31 @@ namespace UI {
             this.h = UI.M.Max(0, bottom - top)
         }
 
-        bool Contains(defined int px, defined int py) { return px >= this.x && px < this.x + this.w && py >= this.y && py < this.y + this.h }
+        public bool Contains(defined int px, defined int py) { return px >= this.x && px < this.x + this.w && py >= this.y && py < this.y + this.h }
     }
 
     // Small helpers: the language has no Math class
     class M {
-        static defined int Max(defined int a, defined int b) { if (a > b) { return a } return b }
-        static defined int Min(defined int a, defined int b) { if (a < b) { return a } return b }
-        static defined int Abs(defined int a) { if (a < 0) { return -a } return a }
+        public static defined int Max(defined int a, defined int b) { if (a > b) { return a } return b }
+        public static defined int Min(defined int a, defined int b) { if (a < b) { return a } return b }
+        public static defined int Abs(defined int a) { if (a < 0) { return -a } return a }
 
         // v within [low, high]; high < 0: no upper limit
-        static defined int Clamp(defined int v, defined int low, defined int high) {
+        public static defined int Clamp(defined int v, defined int low, defined int high) {
             if (high >= 0 && v > high) { v = high }
             if (v < low) { v = low }
             return v
         }
 
         // `value` (a Brush, Pen, Style, ...) belongs to `owner` from now on; simple values (number, text, ...) and undefined belong to nobody.
-        static undefined Own(any owner, any value) {
+        public static undefined Own(any owner, any value) {
             if (value == undefined) { return }
             if (value is of int || value is of float || value is of bool || value is of string || value is of char) { return }
             value.TakeTo(owner)
         }
 
         // Sine of an angle in degrees, times 1000 (integer, Taylor series in the first quadrant).
-        static defined int Sin(defined int degrees) {
+        public static defined int Sin(defined int degrees) {
             var d = degrees % 360
             if (d < 0) { d = d + 360 }
             var sign = 1
@@ -116,23 +116,23 @@ namespace UI {
             return sign * s
         }
 
-        static defined int Cos(defined int degrees) { return UI.M.Sin(degrees + 90) }
+        public static defined int Cos(defined int degrees) { return UI.M.Sin(degrees + 90) }
 
         // Is the value a simple value (number, text, character, truth value) or nothing - i.e. not an object with fields?
-        static bool IsPlain(any value) {
+        public static bool IsPlain(any value) {
             if (value == undefined) { return true }
             return value is of int || value is of float || value is of bool || value is of string || value is of char
         }
 
         // The property `name` of the object `item`; for a simple value or without a name the value itself, undefined if it does not exist.
-        static any Member(any item, string name) {
+        public static any Member(any item, string name) {
             if (name == "" || UI.M.IsPlain(item)) { return item }
             if (Reflect.Has(item, name)) { return Reflect.Get(item, name) }
             return undefined
         }
 
         // The value behind a path "a.b.c" (each part a property); an empty path is the object itself, undefined if something is missing on the way.
-        static any PathGet(any item, string path) {
+        public static any PathGet(any item, string path) {
             if (path == "") { return item }
             any current = item
             var start = 0
@@ -147,7 +147,7 @@ namespace UI {
         }
 
         // Does the path exist (all parts up to the last are objects, the last part a property)?
-        static bool PathHas(any item, string path) {
+        public static bool PathHas(any item, string path) {
             if (path == "") { return item != undefined }
             any current = item
             var start = 0
@@ -164,7 +164,7 @@ namespace UI {
         }
 
         // Sets the value behind the path (the path must exist per PathHas and must not be empty).
-        static undefined PathSet(any item, string path, any value) {
+        public static undefined PathSet(any item, string path, any value) {
             any current = item
             var start = 0
             for (var i = 0; i <= path.Length; i = i + 1) {
@@ -178,13 +178,13 @@ namespace UI {
         }
 
         // The value as text ("" for undefined).
-        static string Text(any value) {
+        public static string Text(any value) {
             if (value == undefined) { return "" }
             return "" + value
         }
 
         // Compares two texts by character codes: negative, 0, positive.
-        static defined int CompareText(string a, string b) {
+        public static defined int CompareText(string a, string b) {
             var n = UI.M.Min(a.Length, b.Length)
             for (var i = 0; i < n; i = i + 1) {
                 any d = a.CharAt(i).ToInt() - b.CharAt(i).ToInt()
@@ -194,7 +194,7 @@ namespace UI {
         }
 
         // Compares two values of the same kind (numbers, texts, truth values): negative, 0, positive. undefined is smaller than everything.
-        static defined int Compare(any a, any b) {
+        public static defined int Compare(any a, any b) {
             if (a == undefined && b == undefined) { return 0 }
             if (a == undefined) { return -1 }
             if (b == undefined) { return 1 }
@@ -210,7 +210,7 @@ namespace UI {
         }
 
         // "42" -> 42 (digits only; anything else ends the number)
-        static defined int ToInt(string text) {
+        public static defined int ToInt(string text) {
             var value = 0
             for (var i = 0; i < text.Length; i = i + 1) {
                 int d = text.CharAt(i).ToInt() - 48
@@ -246,11 +246,11 @@ namespace UI {
     // What the modifier keys of a KeyDown (`mod`) mean: a shift key, the key of the shortcuts - Ctrl, or Cmd on a Mac (both count everywhere) - and an
     // Alt key.
     class Keyboard {
-        static bool Shift(UI.KeyMods mod) { return (mod & (UI.KeyMods.LeftShift | UI.KeyMods.RightShift)) != UI.KeyMods.None }
-        static bool Shortcut(UI.KeyMods mod) {
+        public static bool Shift(UI.KeyMods mod) { return (mod & (UI.KeyMods.LeftShift | UI.KeyMods.RightShift)) != UI.KeyMods.None }
+        public static bool Shortcut(UI.KeyMods mod) {
             return (mod & (UI.KeyMods.LeftCtrl | UI.KeyMods.RightCtrl | UI.KeyMods.LeftGui | UI.KeyMods.RightGui)) != UI.KeyMods.None
         }
-        static bool Alt(UI.KeyMods mod) { return (mod & (UI.KeyMods.LeftAlt | UI.KeyMods.RightAlt)) != UI.KeyMods.None }
+        public static bool Alt(UI.KeyMods mod) { return (mod & (UI.KeyMods.LeftAlt | UI.KeyMods.RightAlt)) != UI.KeyMods.None }
     }
 
     // Words in a text, for a double click and Ctrl+Left/Right: letters, digits and _ make a word; a run of spaces and tabs and a run of other characters
@@ -266,7 +266,7 @@ namespace UI {
         }
 
         // Where the run of characters of the same kind as the one at `index` starts, and where it ends (exclusive).
-        static defined int RunStart(string text, defined int index) {
+        public static defined int RunStart(string text, defined int index) {
             if (index <= 0 || index >= text.Length) { return UI.M.Clamp(index, 0, text.Length) }
             var kind = UI.Words.Kind(text.CharAt(index))
             if (kind == 0) { return index }
@@ -274,7 +274,7 @@ namespace UI {
             while (i > 0 && UI.Words.Kind(text.CharAt(i - 1)) == kind) { i = i - 1 }
             return i
         }
-        static defined int RunEnd(string text, defined int index) {
+        public static defined int RunEnd(string text, defined int index) {
             if (index < 0) { return 0 }
             if (index >= text.Length) { return text.Length }
             var kind = UI.Words.Kind(text.CharAt(index))
@@ -285,13 +285,13 @@ namespace UI {
         }
 
         // Ctrl+Left: the start of the word before `pos` (spaces in between are skipped). Ctrl+Right: the start of the next word.
-        static defined int Previous(string text, defined int pos) {
+        public static defined int Previous(string text, defined int pos) {
             var i = UI.M.Clamp(pos, 0, text.Length)
             while (i > 0 && UI.Words.Kind(text.CharAt(i - 1)) == 2) { i = i - 1 }
             if (i == 0) { return 0 }
             return UI.Words.RunStart(text, i - 1)
         }
-        static defined int Next(string text, defined int pos) {
+        public static defined int Next(string text, defined int pos) {
             var i = UI.M.Clamp(pos, 0, text.Length)
             if (i >= text.Length) { return i }
             if (UI.Words.Kind(text.CharAt(i)) != 2) { i = UI.Words.RunEnd(text, i) }
@@ -308,25 +308,25 @@ namespace UI {
     // ask for). `Source` is the element the drag started from; undefined for a drop from another program. `Pending`: something of another program is still being
     // dragged over the window (OnDragOver while it hovers) - what it is comes only with the drop, Text and Files are empty until then.
     class DragData {
-        string Text = ""
-        List<string> Files
-        any Value
-        string Kind = ""
-        UI.Element Source
-        bool Pending = false
+        public string Text = ""
+        public List<string> Files
+        public any Value
+        public string Kind = ""
+        public UI.Element Source
+        public bool Pending = false
         // While it is dragged in the interface, the root shows a picture at the pointer: `Image` if the source gives one, else a semi-transparent snapshot of the
         // source element (Element.DragSnapshot), else - and for text fields - a small label (the text, the files or the kind); false: none of them
-        bool ShowImage = true
+        public bool ShowImage = true
         // A picture of what is dragged (a Framebuffer, in pixels of the framebuffer, drawn blended - give it alpha below 255 for a see-through one), with its top
         // left corner at (ImageX, ImageY) from the pointer
-        Framebuffer Image
-        defined int ImageX = 12
-        defined int ImageY = 16
+        public Framebuffer Image
+        public defined int ImageX = 12
+        public defined int ImageY = 16
         // Without Image: a snapshot of the source element (where it allows one); false: the label
-        bool Snapshot = true
+        public bool Snapshot = true
         // May the drag leave the window? With Text or Files, a drag whose pointer leaves the window goes on in the desktop: other programs (a file manager,
         // an editor) can take it, and the source hears in OnDragDone what they did (Window.StartDrag). false keeps it inside the program.
-        bool AllowExternal = true
+        public bool AllowExternal = true
 
         construct(string text = "", any value = undefined, string kind = "") {
             this.Text = text
@@ -335,8 +335,8 @@ namespace UI {
             this.Kind = kind
         }
 
-        bool HasText { get { return this.Text != "" } }
-        bool HasFiles { get { return this.Files.Count > 0 } }
+        public bool HasText { get { return this.Text != "" } }
+        public bool HasFiles { get { return this.Files.Count > 0 } }
         // Does it come from another program?
         bool External { get { return this.Source == undefined } }
     }
@@ -344,24 +344,24 @@ namespace UI {
     // Converters of the data bindings of the markup (docs/ui/markup.md): Convert goes from the source to the property of the element, ConvertBack the other
     // way (TwoWay). Derive from Converter for your own and override what you need.
     class Converter {
-        any Convert(any value) { return value }
-        any ConvertBack(any value) { return value }
+        public any Convert(any value) { return value }
+        public any ConvertBack(any value) { return value }
     }
 
     // A converter gets undefined when the path of its binding is broken (nothing selected, no data context): Not passes it on, so the property gets its default.
     class NotConverter : Converter {
-        override bool Convert(any value) {
+        public override bool Convert(any value) {
             if (value == undefined) { return undefined }
             return !value
         }
-        override bool ConvertBack(any value) {
+        public override bool ConvertBack(any value) {
             if (value == undefined) { return undefined }
             return !value
         }
     }
 
     class IsEmptyConverter : Converter {
-        override bool Convert(any value) {
+        public override bool Convert(any value) {
             if (value == undefined) { return true }
             var text = "" + value
             return text == ""
@@ -369,7 +369,7 @@ namespace UI {
     }
 
     class NotEmptyConverter : Converter {
-        override bool Convert(any value) {
+        public override bool Convert(any value) {
             if (value == undefined) { return false }
             var text = "" + value
             return text != ""
@@ -377,7 +377,7 @@ namespace UI {
     }
 
     class TextConverter : Converter {
-        override any Convert(any value) {
+        public override any Convert(any value) {
             if (value == undefined) { return "" }
             return "" + value
         }

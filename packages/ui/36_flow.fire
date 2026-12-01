@@ -2,27 +2,27 @@ namespace UI {
     // A piece of text in a FlowPanel: its own font (`Font`, `FontSize` - else that of the panel) and colour. Outside a FlowPanel it is a Label.
     class Run : Label {
         construct(string text = "") : base(text, 0, 0) { }
-        override string StyleKey() { return "Run" }
+        public override string StyleKey() { return "Run" }
     }
 
     // The end of a line in a FlowPanel.
     class LineBreak : Element {
         construct() : base(0, 0, -1, -1) { }
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = 0
             this.ch = 0
         }
-        override string StyleKey() { return "LineBreak" }
+        public override string StyleKey() { return "LineBreak" }
     }
 
     // One piece of the flow: a part of a Run (with the space after it) or an element, where it stands.
     class FlowPiece {
-        UI.Element element
-        string text
-        defined int x
-        defined int y
-        defined int w
-        defined int h
+        public UI.Element element
+        public string text
+        public defined int x
+        public defined int y
+        public defined int w
+        public defined int h
 
         construct(UI.Element element, string text, defined int x, defined int w, defined int h) {
             this.element = element
@@ -42,24 +42,24 @@ namespace UI {
     class FlowPanel : Panel {
         // Pixels between two lines.
         defined int LineSpacing = 0
-        List pieces
+        public List pieces
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Filled = false
             this.pieces = new List()
         }
 
-        override string StyleKey() { return "FlowPanel" }
+        public override string StyleKey() { return "FlowPanel" }
 
         // Adds a Run with the text (returns it).
-        UI.Run AddText(string text) {
+        public UI.Run AddText(string text) {
             var r = new UI.Run(text)
             var kept = r
             this.Add(take r)
             return kept
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             for (var i = 0; i < this.children.Count; i = i + 1) {
                 Element child = this.children[i]
                 child.Measure(root, -1, -1)
@@ -69,7 +69,7 @@ namespace UI {
             this.Flow(root, limit)
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             this.Flow(root, w)
             for (var i = 0; i < this.children.Count; i = i + 1) {
                 Element child = this.children[i]
@@ -164,7 +164,7 @@ namespace UI {
             return top + height + this.LineSpacing
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.Filled || this.Background != undefined) {
                 var brush = this.Background
@@ -193,7 +193,7 @@ namespace UI {
         }
 
         // The text of the panel (the Runs one after the other; a LineBreak is a new line).
-        string Text {
+        public string Text {
             get {
                 var t = ""
                 for (var i = 0; i < this.children.Count; i = i + 1) {

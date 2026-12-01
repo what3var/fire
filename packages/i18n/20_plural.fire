@@ -3,13 +3,13 @@
 /// <summary>The plural categories of CLDR: `PluralRules.Category("fr", 0)` is "one", `Category("en", 0)` "other", `Category("zh", 1)` "other".</summary>
 class I18nPluralRules {
     /// <summary>The category of a whole number in a language ("de", or a culture name "de-AT": only the language counts).</summary>
-    static string Category(string language, defined int n) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), n, 0, 0) }
+    public static string Category(string language, defined int n) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), n, 0, 0) }
 
     /// <summary>The category of a number with a fraction: `v` is the number of the digits written after the point (1.50 written with two: v = 2), `f`
     /// those digits as a whole number (50). A float without its written form counts with the digits it has (1.5: v 1, f 5; 1.0: v 0).</summary>
-    static string Category(string language, defined int i, defined int v, defined int f) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), i, v, f) }
+    public static string Category(string language, defined int i, defined int v, defined int f) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), i, v, f) }
 
-    static string CategoryOf(string language, any n) {
+    public static string CategoryOf(string language, any n) {
         if (n is of int) { return I18nPluralRules.Category(language, n!int) }
         float x = n!float
         float a = Math.Abs(x)
@@ -27,7 +27,7 @@ class I18nPluralRules {
     }
 
     /// <summary>The categories a language uses, "other" last ("en": one, other; "fr": one, many, other; "zh": other).</summary>
-    static string[] Categories(string language) {
+    public static string[] Categories(string language) {
         switch (I18nPluralRules.LanguageOf(language)) {
             case "zh", "ja", "ko", "th", "vi", "id", "ms":
                 return ["other"]

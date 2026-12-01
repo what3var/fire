@@ -2,13 +2,13 @@
 /// <summary>Numbers for a culture: `NumberFormat.Format(1234.5, de)` is "1.234,5", in fr "1 234,5" (U+202F), in en "1,234.5".</summary>
 class I18nNumberFormat {
     /// <summary>A number as the culture writes it: an int with groups, a float with at most three decimals (CLDR's "#,##0.###"), trailing zeros left out.</summary>
-    static string Format(any value, I18nCulture culture) {
+    public static string Format(any value, I18nCulture culture) {
         if (value is of int) { return I18nNumberFormat.Integer(value!int, culture) }
         return I18nNumberFormat.Fixed(value!float, 0, 3, culture)
     }
 
     /// <summary>A number with exactly `decimals` decimals (rounded half away from zero).</summary>
-    static string Format(any value, defined int decimals, I18nCulture culture) {
+    public static string Format(any value, defined int decimals, I18nCulture culture) {
         return I18nNumberFormat.Fixed(value!float, decimals, decimals, culture)
     }
 
@@ -18,7 +18,7 @@ class I18nNumberFormat {
     }
 
     /// <summary>At least `least` and at most `most` decimals.</summary>
-    static string Fixed(float value, defined int least, defined int most, I18nCulture culture) {
+    public static string Fixed(float value, defined int least, defined int most, I18nCulture culture) {
         bool negative = value < 0
         float a = Math.Abs(value)
         defined int scale = 1
@@ -49,7 +49,7 @@ class I18nNumberFormat {
     }
 
     /// <summary>The digits of a whole number with the culture's groups of three.</summary>
-    static string Grouped(string digits, I18nCulture culture) {
+    public static string Grouped(string digits, I18nCulture culture) {
         defined int n = digits.Length
         if (n < 4 || n < 3 + culture.MinGroup) { return digits }
         var sb = new StringBuilder()
@@ -64,13 +64,13 @@ class I18nNumberFormat {
     }
 
     /// <summary>A share as a percentage: 0.25 is "25%" (en), "25 %" (de, U+00A0), "25 %" (fr, U+202F).</summary>
-    static string Percent(float share, defined int decimals, I18nCulture culture) {
+    public static string Percent(float share, defined int decimals, I18nCulture culture) {
         var n = I18nNumberFormat.Fixed(share * 100, decimals, decimals, culture)
         return culture.PercentPattern.Replace("{n}", n)
     }
 
     /// <summary>A size in bytes with binary units (1 KB = 1024 bytes): "512 B", "1.5 KB", "12 MB"; fr "1,5 ko". Below 10 with one decimal.</summary>
-    static string Size(defined int bytes, I18nCulture culture) {
+    public static string Size(defined int bytes, I18nCulture culture) {
         string space = I18nCulture.Char(160)
         if (bytes < 1024 && bytes > -1024) { return I18nNumberFormat.Integer(bytes, culture) + space + culture.SizeUnits[0] }
         float v = bytes
@@ -88,7 +88,7 @@ class I18nNumberFormat {
 /// the name), d, dd, E/EEE (abbreviated day), EEEE (the day), H/HH (0-23), h/hh (1-12), m, mm, s, ss, a (AM/PM), text in '...' ('' is a ').</summary>
 class I18nDateFormat {
     /// <summary>The day of the week, 0 Sunday to 6 Saturday (Gregorian calendar).</summary>
-    static defined int DayOfWeek(defined int year, defined int month, defined int day) {
+    public static defined int DayOfWeek(defined int year, defined int month, defined int day) {
         var t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
         defined int y = month < 3 ? year - 1 : year
         defined int r = (y + y / 4 - y / 100 + y / 400 + t[month - 1] + day) % 7
@@ -97,7 +97,7 @@ class I18nDateFormat {
     }
 
     /// <summary>A date and time given by its parts in a pattern.</summary>
-    static string Format(string pattern, defined int year, defined int month, defined int day, defined int hour, defined int minute, defined int second, I18nCulture culture) {
+    public static string Format(string pattern, defined int year, defined int month, defined int day, defined int hour, defined int minute, defined int second, I18nCulture culture) {
         var sb = new StringBuilder()
         defined int i = 0
         defined int n = pattern.Length
@@ -166,7 +166,7 @@ class I18nDateFormat {
     }
 
     /// <summary>A date of an object with Year, Month, Day and (for times) Hour, Minute, Second - a DateTime of "time".</summary>
-    static string Format(string pattern, any date, I18nCulture culture) {
+    public static string Format(string pattern, any date, I18nCulture culture) {
         defined int hour = 0
         defined int minute = 0
         defined int second = 0
@@ -179,7 +179,7 @@ class I18nDateFormat {
     }
 
     /// <summary>The pattern of a style: "short", "medium", "long", "full" (dates), "shortTime", "longTime"; any other text is a pattern itself.</summary>
-    static string Pattern(string style, I18nCulture culture) {
+    public static string Pattern(string style, I18nCulture culture) {
         switch (style) {
             case "short":
                 return culture.ShortDate

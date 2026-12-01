@@ -12,7 +12,7 @@
 namespace Http {
     // The HTML of an element tree (CSS layout) and the snapshot of the properties that the browser shows.
     class PageHtml {
-        static string Escape(string t) {
+        public static string Escape(string t) {
             if (t == undefined) { return "" }
             return t.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;")
         }
@@ -35,7 +35,7 @@ namespace Http {
         }
 
         // (what the browser shows of an element: compared after every event)
-        static string Props(UI.Element e) {
+        public static string Props(UI.Element e) {
             var t = ""
             if (e is of UI.Label) {
                 UI.Label l = e
@@ -81,7 +81,7 @@ namespace Http {
         }
 
         // The patch of an element (all that the browser shows of it).
-        static string Patch(UI.Element e, defined int id) {
+        public static string Patch(UI.Element e, defined int id) {
             var t = ""
             if (e is of UI.Label) { UI.Label l = e; t = l.Text }
             else if (e is of UI.Button) { UI.Button b = e; t = b.Text }
@@ -211,7 +211,7 @@ namespace Http {
             return t
         }
 
-        static string MenuRows(List items, string path) {
+        public static string MenuRows(List items, string path) {
             var t = ""
             for (var i = 0; i < items.Count; i++) {
                 UI.MenuItem item = items[i]
@@ -236,7 +236,7 @@ namespace Http {
         }
 
         // The rows of the lists with a template are built (all of them: the browser scrolls itself; the UI library builds only the visible ones).
-        static undefined BuildRows(UI.Element e, UI.Root root) {
+        public static undefined BuildRows(UI.Element e, UI.Root root) {
             if (e is of UI.ItemsControl) {
                 UI.ItemsControl ic = e
                 if (ic.ItemTemplate == undefined) { return }
@@ -305,7 +305,7 @@ namespace Http {
         }
 
         // The elements of the tree in the order of the HTML (their index is their id).
-        static undefined Collect(UI.Element e, List into) {
+        public static undefined Collect(UI.Element e, List into) {
             into.Add(e)
             if (e is of UI.Panel) {
                 UI.Panel p = e
@@ -317,7 +317,7 @@ namespace Http {
             }
         }
 
-        static defined int IdOf(List elements, UI.Element e) {
+        public static defined int IdOf(List elements, UI.Element e) {
             for (var i = 0; i < elements.Count; i++) { if (elements[i] == e) { return i } }
             return -1
         }
@@ -371,7 +371,7 @@ namespace Http {
         }
 
         // The HTML of an element and what is inside it.
-        static string Render(UI.Element e, List elements) {
+        public static string Render(UI.Element e, List elements) {
             if (e is of UI.DrawingCanvas) {
                 UI.DrawingCanvas dc = e
                 var size = " width=\"" + dc.actualWidth + "\" height=\"" + dc.actualHeight + "\""
@@ -553,7 +553,7 @@ namespace Http {
 
         // Calls the function `name` of the page's window (`window[name](...args)`; a Promise is waited for) with the arguments (a JSON value each); `callback`
         // gets the result (JSON: numbers, texts, bool, arrays, JsonObjects; undefined when the function threw).
-        any Call(string name, any args = undefined, any callback = undefined, any limit = 10s) {
+        public any Call(string name, any args = undefined, any callback = undefined, any limit = 10s) {
             if (args == undefined) { args = new any[0] }
             var number = this.state.callbacks.Count
             var call = "{\"id\": " + number + ", \"fn\": " + Json.Serialize(name) + ", \"args\": " + Json.Serialize(args) + "}"
@@ -579,14 +579,14 @@ namespace Http {
         undefined Vector(UI.DrawingCanvas canvas) { this.state.vectors.Add(canvas) }
 
         // Gives the element the focus - in the UI root of the page (its keys go to it) and in the browser.
-        undefined Focus(UI.Element element) { this.state.root.SetFocus(element) }
+        public undefined Focus(UI.Element element) { this.state.root.SetFocus(element) }
 
         // The keys of the whole page, before the element with the focus gets them: `handler(key, mod)` (UI.Keys, UI.Keyboard.Shift(mod)/Shortcut(mod))
         // returns true when it took the key.
-        undefined OnKey(lambda<UI.Keys, UI.KeyMods> handler) { this.state.root.onKeyPreview = take handler }
+        public undefined OnKey(lambda<UI.Keys, UI.KeyMods> handler) { this.state.root.onKeyPreview = take handler }
 
         // Runs JS code in the page (no result).
-        undefined Run(string code) {
+        public undefined Run(string code) {
             this.state.outbox.Add("{\"id\": -1, \"code\": " + Json.Serialize(code) + "}")
         }
     }
@@ -594,28 +594,28 @@ namespace Http {
     // What a page is in its circuit: the UI root, the page, its elements and what the browser has of them (the circuit owns one: a method of an actor
     // that calls another method of the same actor would only post a message, so the work is done here).
     class PageState {
-        string id
-        string session
+        public string id
+        public string session
         Framebuffer framebuffer
         Window window
-        UI.Root root
+        public UI.Root root
         any page
         List elements
         List props
         // what goes to the browser with the next answer (JS calls) and the callbacks of the calls by their number
-        List outbox
-        List callbacks
+        public List outbox
+        public List callbacks
         Http.Browser browser
-        Http.PageDirectory directory
+        public Http.PageDirectory directory
         // the channel to the page's WebSocket (from the socket when the browser connects): the events come in, the answers and pushes go out
-        ChannelEnd<string, string> link
+        public ChannelEnd<string, string> link
         // the element with the focus as the browser has it (its number; -1 none)
         defined int seenFocus = -1
         // the context menu to show with the next answer (JSON: the element, the place, the rows) and the element whose menu is open
         string contextMenu = undefined
         defined int menuOwner = -1
         // the canvases that go as their drawing calls (browser.Vector)
-        List vectors = new List()
+        public List vectors = new List()
 
         construct(string typeName, string id, string session) {
             this.id = id
@@ -664,7 +664,7 @@ namespace Http {
         }
 
         // The HTML of the page (its view; the sizes of the panels with places from the layout of the UI library).
-        string Html() {
+        public string Html() {
             this.Layout()
             UI.Element view = this.page.view
             this.elements = new List()
@@ -676,7 +676,7 @@ namespace Http {
 
         // An event of the browser ({"e": id, "k": "click" | "check" | "input", "v": value}); the answer: {"patches": [...]} or {"html": ...} when the tree
         // changed.
-        string OnEvent(string json) {
+        public string OnEvent(string json) {
             any ev = Json.Parse(json)
             if (!(ev is of JsonObject)) { return "{\"patches\": []}" }
             JsonObject o = ev
@@ -861,7 +861,7 @@ namespace Http {
         }
 
         // What changed without an event of the browser (another task, a continuous canvas, JS calls): the answer, or "" when nothing did.
-        string Poll() {
+        public string Poll() {
             var answer = this.Changes()
             if (answer == "{\"patches\": []}") { return "" }
             return answer
@@ -874,8 +874,8 @@ namespace Http {
     actor PageCircuit {
         Http.PageState state
         bool stopped
-        bool connected
-        defined int created
+        public bool connected
+        public defined int created
 
         construct(string typeName, string id, string session, Http.PageDirectory directory) {
             this.state = new Http.PageState(typeName, id, session)
@@ -885,16 +885,16 @@ namespace Http {
             this.created = DateTime.UtcNow.Ticks
         }
 
-        string Html() { return this.state.Html() }
+        public string Html() { return this.state.Html() }
         string OnEvent(string json) { return this.state.OnEvent(json) }
         string Poll() { return this.state.Poll() }
-        string SessionId() { return this.state.session }
+        public string SessionId() { return this.state.session }
         // The browser connected: its socket's end of the channel (the socket made it - it closes when the socket ends).
-        undefined Attach(ChannelEnd<string, string> end) {
+        public undefined Attach(ChannelEnd<string, string> end) {
             this.state.link = take end
             this.connected = true
         }
-        undefined Stop() { this.stopped = true }
+        public undefined Stop() { this.stopped = true }
         // An event of the browser (or "" after a tenth of a second without one: what changed meanwhile); the answer goes back on the channel.
         undefined Handle(string ev) {
             string answer = ""
@@ -909,7 +909,7 @@ namespace Http {
         // The thread of the circuit (its home): the messages until the browser connects, then the events of the channel - each answer goes back on it -
         // and every tenth of a second without one what changed meanwhile (timers, a continuous canvas, the messages of other tasks). It ends with Stop
         // (the directory, when the socket ended or the browser never came).
-        static undefined Serve(Http.PageCircuit c) {
+        public static undefined Serve(Http.PageCircuit c) {
             while (!c.stopped && c.state.link == undefined) { process c }
             while (!c.stopped) {
                 any ev = ""
@@ -923,7 +923,7 @@ namespace Http {
         }
 
         // (the end after an error, on the circuit's thread: its direction of the link closes - the socket stops waiting)
-        static undefined End(Http.PageCircuit c) {
+        public static undefined End(Http.PageCircuit c) {
             c.stopped = true
             if (c.state.link != undefined) { c.state.link.Close() }
         }
@@ -931,10 +931,10 @@ namespace Http {
 
     // (what the thread of a new circuit gets)
     class PageStart {
-        string typeName
-        string path
-        string id
-        string session
+        public string typeName
+        public string path
+        public string id
+        public string session
         construct(string typeName, string path, string id, string session) {
             this.typeName = typeName
             this.path = path
@@ -945,13 +945,13 @@ namespace Http {
 
     // What the handler of Http.Pages.OnError gets: an exception that the code of a page did not catch.
     class PageError {
-        string page       // the class of the page
-        string path       // its path ([Page "/path"])
-        string circuit    // the id of the circuit (the page view) that ended
-        string session    // the id of its session
-        string phase      // "start": while the page was made (its constructor), "html": while its first HTML was made, "event": later - a handler of the page
-        string type       // the class of the exception
-        string message    // its message
+        public string page       // the class of the page
+        public string path       // its path ([Page "/path"])
+        public string circuit    // the id of the circuit (the page view) that ended
+        public string session    // the id of its session
+        public string phase      // "start": while the page was made (its constructor), "html": while its first HTML was made, "event": later - a handler of the page
+        public string type       // the class of the exception
+        public string message    // its message
         construct(string page, string path, string circuit, string session, string phase, string type, string message) {
             this.page = page
             this.path = path
@@ -967,14 +967,14 @@ namespace Http {
     // errors of the pages - the handler never runs on the thread of a page, a connection or the directory.
     actor PageErrors {
         lambda<any> handler
-        bool stopped
+        public bool stopped
 
         construct(lambda<any> handler) {
             this.handler = take handler
             this.stopped = false
         }
 
-        undefined Report(string page, string path, string circuit, string session, string phase, string type, string message) {
+        public undefined Report(string page, string path, string circuit, string session, string phase, string type, string message) {
             var report = this.handler
             try {
                 report(new Http.PageError(page, path, circuit, session, phase, type, message))
@@ -984,10 +984,10 @@ namespace Http {
             }
         }
 
-        undefined Stop() { this.stopped = true }
+        public undefined Stop() { this.stopped = true }
 
         // The line of an error for the log (without the session id: it is the key to the session).
-        static string Line(string page, string path, string circuit, string phase, string type, string message) {
+        public static string Line(string page, string path, string circuit, string phase, string type, string message) {
             var what = "a handler of the page threw"
             if (phase == "start") { what = "the page could not be made," }
             else if (phase == "html") { what = "the HTML of the page could not be made," }
@@ -1005,7 +1005,7 @@ namespace Http {
         Dictionary<string, string> early
         // the home of the OnError handler (undefined: the errors of the pages go to standard error, a line each)
         Http.PageErrors errors
-        bool stopped
+        public bool stopped
 
         construct() {
             this.circuits = new Dictionary<string, Http.PageCircuit>()
@@ -1015,7 +1015,7 @@ namespace Http {
         }
 
         // browser.Call waits for the answer of `key` on `done`.
-        undefined Expect(string key, Completion done) {
+        public undefined Expect(string key, Completion done) {
             if (this.early.ContainsKey(key)) {
                 string json = this.early[key]
                 this.early.Remove(key)
@@ -1027,7 +1027,7 @@ namespace Http {
         }
 
         // The answer of the browser to a call (the JSON of its event): sets the Completion of who waits for it.
-        undefined Answer(string key, string json) {
+        public undefined Answer(string key, string json) {
             if (!this.waiting.ContainsKey(key)) {
                 this.early[key] = json
                 return
@@ -1047,17 +1047,17 @@ namespace Http {
             return undefined
         }
 
-        undefined Add(string id, Http.PageCircuit c) {
+        public undefined Add(string id, Http.PageCircuit c) {
             Http.PageDirectory.Sweep(this.circuits)   // (not this.Sweep(): a call of an actor's own method would only post a message)
             this.circuits[id] = c
         }
 
-        Http.PageCircuit Find(string id) {
+        public Http.PageCircuit Find(string id) {
             if (!this.circuits.ContainsKey(id)) { return undefined }
             return this.circuits[id]
         }
 
-        undefined Remove(string id) {
+        public undefined Remove(string id) {
             if (!this.circuits.ContainsKey(id)) { return }
             // (stopped first, then forgotten)
             Http.PageCircuit c = this.circuits[id]
@@ -1065,10 +1065,10 @@ namespace Http {
             this.circuits.Remove(id)
         }
 
-        defined int Count() { return this.circuits.Count }
+        public defined int Count() { return this.circuits.Count }
 
         // (Http.Pages.OnError: the home of the handler; the one before it ends)
-        undefined Reporter(Http.PageErrors errors) {
+        public undefined Reporter(Http.PageErrors errors) {
             if (this.errors != undefined) {
                 var old = this.errors
                 old.Stop()
@@ -1079,7 +1079,7 @@ namespace Http {
         // The code of a page threw and nothing caught it: the error goes to the OnError handler (without one: a line on standard error). After an
         // "event" the circuit is forgotten - its thread ends by itself (no Stop: nobody would run that message), its socket closes with 4500 when
         // it finds the circuit gone.
-        undefined Failed(string id, string page, string path, string session, string phase, string type, string message) {
+        public undefined Failed(string id, string page, string path, string session, string phase, string type, string message) {
             if (phase == "event" && this.circuits.ContainsKey(id)) { this.circuits.Remove(id) }
             if (this.errors == undefined) {
                 IO.Stdio.ErrorLine(Http.PageErrors.Line(page, path, id, phase, type, message))
@@ -1104,7 +1104,7 @@ namespace Http {
             }
         }
 
-        undefined Stop() {
+        public undefined Stop() {
             foreach (var pair in this.circuits) {
                 Http.PageCircuit c = pair.Value
                 c.Stop()
@@ -1127,7 +1127,7 @@ namespace Http {
             this.cookie = cookie
         }
 
-        undefined Serve(Http.WebSocket ws) {
+        public undefined Serve(Http.WebSocket ws) {
             string id = ws.Query("c", "")
             var d = this.directory
             Http.PageCircuit c = await d.Find(id)
@@ -1242,7 +1242,7 @@ namespace Http {
             }
         }
 
-        Http.Response Handle(Http.Context ctx, Http.Next next) {
+        public Http.Response Handle(Http.Context ctx, Http.Next next) {
             var request = ctx.Request
             if (request.path == "/_fire/ws") { return this.socket.Handle(ctx, next) }
             if (request.method != "GET" || !this.paths.ContainsKey(request.path)) { return next.Invoke(ctx) }
@@ -1350,7 +1350,7 @@ namespace Http {
         // and the session, the phase, the class and the message of the exception). The handler is handed over to a thread of its own and runs there,
         // one error after the other (bound with `on` to an object it runs where the object lives). Without a handler every error is a line on standard
         // error. Either way only the circuit of that page ends (its WebSocket closes with 4500). Set it before the server runs.
-        undefined OnError(lambda<any> handler) {
+        public undefined OnError(lambda<any> handler) {
             var ready = new Completion()
             var back = ready.Share()
             Http.Pages.StartErrors(take handler, take back)
@@ -1368,13 +1368,13 @@ namespace Http {
         }
 
         // The number of open pages.
-        defined int Open() {
+        public defined int Open() {
             var d = this.directory
             int n = await d.Count()
             return n
         }
 
-        undefined Close() {
+        public undefined Close() {
             var d = this.directory
             d.Stop()
         }

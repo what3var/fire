@@ -11,7 +11,7 @@ enum BodyShape { Mesh = 0, Box = 1, Sphere = 2, Capsule = 3 }
 
 // The body of an object: made with Body.Static, Body.Dynamic, ... - the object keeps it (this is only a view of it: losing it changes nothing).
 class Body {
-    defined int h
+    public defined int h
     Object owner
 
     construct(Object obj, defined int kind, BodyShape shape) {
@@ -23,17 +23,17 @@ class Body {
     construct(Object obj) { this.h = obj.h; this.owner = obj }
 
     // The ground, a wall, a house: it never moves, and its shape is its own triangles (a terrain: its heights).
-    static Body Static(Object obj, BodyShape shape = BodyShape.Mesh) { return new Body(obj, 0, shape) }
+    public static Body Static(Object obj, BodyShape shape = BodyShape.Mesh) { return new Body(obj, 0, shape) }
     // Falls, bounces, is pushed (a box fitted to the object, or another shape).
-    static Body Dynamic(Object obj, defined float mass : any kg = 1kg, BodyShape shape = BodyShape.Box) {
+    public static Body Dynamic(Object obj, defined float mass : any kg = 1kg, BodyShape shape = BodyShape.Box) {
         var b = new Body(obj, 1, shape)
         b.Mass = mass
         return b
     }
     // A ball: a dynamic sphere.
-    static Body Ball(Object obj, defined float mass : any kg = 1kg) { return Body.Dynamic(obj, mass, BodyShape.Sphere) }
+    public static Body Ball(Object obj, defined float mass : any kg = 1kg) { return Body.Dynamic(obj, mass, BodyShape.Sphere) }
     // Moved by the program (or by its Velocity): lifts, doors, platforms - what stands on it goes along.
-    static Body Kinematic(Object obj, BodyShape shape = BodyShape.Box) { return new Body(obj, 2, shape) }
+    public static Body Kinematic(Object obj, BodyShape shape = BodyShape.Box) { return new Body(obj, 2, shape) }
 
     Object Object { get { return this.owner } }
     BodyKind Kind {
@@ -52,7 +52,7 @@ class Body {
     }
 
     // ---- what it is made of ----
-    defined float Mass : kg { get { return __S3DBodyGet(this.h, 0) * 1kg } set { __S3DBodySet(this.h, 0, value / 1kg) } }
+    public defined float Mass : kg { get { return __S3DBodyGet(this.h, 0) * 1kg } set { __S3DBodySet(this.h, 0, value / 1kg) } }
     // 0: it stops, 1: it bounces back as fast as it came.
     defined float Bounce { get { return __S3DBodyGet(this.h, 1) } set { __S3DBodySet(this.h, 1, value) } }
     // 0: ice, 1: rubber (two bodies: the mean of both).
@@ -62,7 +62,7 @@ class Body {
     // How much gravity pulls on it (1: as on everything, 0: it floats).
     defined float GravityScale { get { return __S3DBodyGet(this.h, 4) } set { __S3DBodySet(this.h, 4, value) } }
     // A trigger is touched but pushes nothing: Touches tells who is in it (a goal, a door sensor, a coin).
-    bool Trigger {
+    public bool Trigger {
         get { return __S3DBodyGet(this.h, 19) != 0.0 }
         set {
             var v = 0.0
@@ -71,7 +71,7 @@ class Body {
         }
     }
 
-    Body Bouncy() { this.Bounce = 0.8; this.Friction = 0.3; return this }
+    public Body Bouncy() { this.Bounce = 0.8; this.Friction = 0.3; return this }
     Body Ice() { this.Friction = 0.02; this.Bounce = 0.05; return this }
     Body Sticky() { this.Friction = 1.0; this.Bounce = 0.0; return this }
 
@@ -79,9 +79,9 @@ class Body {
     defined float VelocityX : m/s { get { return __S3DBodyGet(this.h, 5) * 1m / 1s } set { __S3DBodySet(this.h, 5, S3D.Speed(value)) } }
     defined float VelocityY : m/s { get { return __S3DBodyGet(this.h, 6) * 1m / 1s } set { __S3DBodySet(this.h, 6, S3D.Speed(value)) } }
     defined float VelocityZ : m/s { get { return __S3DBodyGet(this.h, 7) * 1m / 1s } set { __S3DBodySet(this.h, 7, S3D.Speed(value)) } }
-    undefined SetVelocity(defined float x : any m/s, defined float y : any m/s, defined float z : any m/s) { this.VelocityX = x; this.VelocityY = y; this.VelocityZ = z }
+    public undefined SetVelocity(defined float x : any m/s, defined float y : any m/s, defined float z : any m/s) { this.VelocityX = x; this.VelocityY = y; this.VelocityZ = z }
     // ---- turning (dynamic boxes and spheres turn: boxes tumble, balls roll; Rotates = false keeps one upright) ----
-    bool Rotates {
+    public bool Rotates {
         get { return __S3DBodyGet(this.h, 24) != 0.0 }
         set {
             var v = 0.0
@@ -109,9 +109,9 @@ class Body {
 
     // ---- what happened in the last step ----
     // Standing on something (a contact from below).
-    defined bool OnGround { get { return __S3DBodyGet(this.h, 20) != 0.0 } }
+    public defined bool OnGround { get { return __S3DBodyGet(this.h, 20) != 0.0 } }
     // Whether it touched the object (a trigger: whether the object is in it).
-    bool Touches(Object other) { return __S3DBodyTouches(this.h, other.h) }
+    public bool Touches(Object other) { return __S3DBodyTouches(this.h, other.h) }
     // How many objects it touched; the objects themselves are in the scene: TouchingIn(scene).
     defined int TouchCount { get { return __S3DBodyGet(this.h, 23)!int } }
     List TouchingIn(Scene scene) {
@@ -148,9 +148,9 @@ class Character : Body {
     }
 
     // The velocity it walks with (x and z; 0, 0: it stands). Call it whenever the input changes.
-    undefined Walk(defined float x : any m/s, defined float z : any m/s) { __S3DBodySet(this.h, 16, S3D.Speed(x)); __S3DBodySet(this.h, 17, S3D.Speed(z)) }
+    public undefined Walk(defined float x : any m/s, defined float z : any m/s) { __S3DBodySet(this.h, 16, S3D.Speed(x)); __S3DBodySet(this.h, 17, S3D.Speed(z)) }
     // Jumps when it stands on the ground (true) - else nothing happens (false).
-    bool Jump(defined float speed : any m/s = 5m / 1s) {
+    public bool Jump(defined float speed : any m/s = 5m / 1s) {
         if (!this.OnGround) { return false }
         __S3DBodySet(this.h, 18, S3D.Speed(speed))
         return true
@@ -175,19 +175,19 @@ class Joint {
         this.scene = scene.h
     }
 
-    static Joint Rope(Scene scene, Object a, Object b, defined float length : any m = 0m) { return new Joint(scene, 0, a, b, 0.0, 0.0, 0.0, S3D.Length(length), 0.0, 0.0) }
+    public static Joint Rope(Scene scene, Object a, Object b, defined float length : any m = 0m) { return new Joint(scene, 0, a, b, 0.0, 0.0, 0.0, S3D.Length(length), 0.0, 0.0) }
     // (to a point of the world: a lamp on its cord, a swing)
-    static Joint Rope(Scene scene, Object a, defined float x : any m, defined float y : any m, defined float z : any m, defined float length : any m = 0m) {
+    public static Joint Rope(Scene scene, Object a, defined float x : any m, defined float y : any m, defined float z : any m, defined float length : any m = 0m) {
         return new Joint(scene, 0, a, undefined, S3D.Length(x), S3D.Length(y), S3D.Length(z), S3D.Length(length), 0.0, 0.0)
     }
     static Joint Rod(Scene scene, Object a, Object b, defined float length : any m = 0m) { return new Joint(scene, 1, a, b, 0.0, 0.0, 0.0, S3D.Length(length), 0.0, 0.0) }
     static Joint Rod(Scene scene, Object a, defined float x : any m, defined float y : any m, defined float z : any m, defined float length : any m = 0m) {
         return new Joint(scene, 1, a, undefined, S3D.Length(x), S3D.Length(y), S3D.Length(z), S3D.Length(length), 0.0, 0.0)
     }
-    static Joint Spring(Scene scene, Object a, Object b, defined float stiffness = 50.0, defined float damping = 2.0, defined float length : any m = 0m) {
+    public static Joint Spring(Scene scene, Object a, Object b, defined float stiffness = 50.0, defined float damping = 2.0, defined float length : any m = 0m) {
         return new Joint(scene, 2, a, b, 0.0, 0.0, 0.0, S3D.Length(length), stiffness, damping)
     }
-    static Joint Spring(Scene scene, Object a, defined float x : any m, defined float y : any m, defined float z : any m, defined float stiffness = 50.0, defined float damping = 2.0, defined float length : any m = 0m) {
+    public static Joint Spring(Scene scene, Object a, defined float x : any m, defined float y : any m, defined float z : any m, defined float stiffness = 50.0, defined float damping = 2.0, defined float length : any m = 0m) {
         return new Joint(scene, 2, a, undefined, S3D.Length(x), S3D.Length(y), S3D.Length(z), S3D.Length(length), stiffness, damping)
     }
 
@@ -201,14 +201,14 @@ class Joint {
 
 // Where a ray met a body: the object, how far, the point and the direction of the surface there.
 class RayHit {
-    Object Object
-    defined float Distance : m
-    defined float X : m
-    defined float Y : m
-    defined float Z : m
-    defined float NormalX
-    defined float NormalY
-    defined float NormalZ
+    public Object Object
+    public defined float Distance : m
+    public defined float X : m
+    public defined float Y : m
+    public defined float Z : m
+    public defined float NormalX
+    public defined float NormalY
+    public defined float NormalZ
 }
 
 class extends Scene {

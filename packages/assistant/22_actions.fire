@@ -6,14 +6,14 @@ namespace Assistant {
     // it waits for the user's "Allow" in the bubble.
     class PendingAction {
         // "write", "command", "git", "folder", "installgit"
-        string Kind = ""
-        string Path = ""
-        string Content = ""
-        List<string> Args = new List<string>()
+        public string Kind = ""
+        public string Path = ""
+        public string Content = ""
+        public List<string> Args = new List<string>()
         // what the bubble says ("Write notes.txt (12 lines)?")
-        string Question = ""
+        public string Question = ""
         // the model asked for it (it hears the result); else the user did (the menu)
-        bool FromModel = false
+        public bool FromModel = false
     }
 
     // What the assistant can do in its folder without spark: read and list files, write them, run commands and git - each change only after the user
@@ -24,7 +24,7 @@ namespace Assistant {
         construct(string folder) { this.Folder = folder }
 
         // The full path of `path` in the folder; "" when it leaves the folder.
-        string Resolve(string path) {
+        public string Resolve(string path) {
             string p = path.Trim()
             if (p == "" || p == ".") { return this.Folder }
             string full = IO.Path.GetFullPath(IO.Path.IsPathRooted(p) ? p : IO.Path.Combine(this.Folder, p))
@@ -34,7 +34,7 @@ namespace Assistant {
         }
 
         // A path as the user reads it: relative to the folder when it is in it.
-        string Show(string path) {
+        public string Show(string path) {
             string full = this.Resolve(path)
             if (full == "") { return path }
             string root = IO.Path.GetFullPath(this.Folder)
@@ -42,7 +42,7 @@ namespace Assistant {
             return path
         }
 
-        string List(string path) {
+        public string List(string path) {
             string dir = this.Resolve(path)
             if (dir == "") { return "Error: " + path + " is outside the folder " + this.Folder + "." }
             if (!IO.Directory.Exists(dir)) { return "Error: there is no folder " + path + "." }
@@ -63,7 +63,7 @@ namespace Assistant {
             return text == "" ? "(empty)" : text
         }
 
-        string Read(string path) {
+        public string Read(string path) {
             string file = this.Resolve(path)
             if (file == "") { return "Error: " + path + " is outside the folder " + this.Folder + "." }
             if (!IO.File.Exists(file)) { return "Error: there is no file " + path + "." }
@@ -72,7 +72,7 @@ namespace Assistant {
             return text
         }
 
-        string Write(string path, string content) {
+        public string Write(string path, string content) {
             string file = this.Resolve(path)
             if (file == "") { return "Error: " + path + " is outside the folder." }
             string dir = IO.Path.GetDirectoryName(file)
@@ -82,7 +82,7 @@ namespace Assistant {
         }
 
         // A command line in the folder (the shell of the system: cmd on Windows, sh elsewhere); its output (cut when long).
-        string Command(string line) {
+        public string Command(string line) {
             try {
                 var options = new ProcessOptions()
                 options.WorkingDirectory = this.Folder
@@ -95,7 +95,7 @@ namespace Assistant {
         }
 
         // git with `args` in the folder; its output.
-        string Git(List<string> args) {
+        public string Git(List<string> args) {
             try {
                 var options = new ProcessOptions()
                 options.WorkingDirectory = this.Folder
@@ -115,7 +115,7 @@ namespace Assistant {
         }
 
         // Whether git can be started (git --version).
-        static bool HasGit() {
+        public static bool HasGit() {
             try {
                 ProcessResult r = Process.Run("git", ["--version"], new ProcessOptions(), 10000)
                 return r.ExitCode == 0
@@ -124,12 +124,12 @@ namespace Assistant {
         }
 
         // How git is installed on this system: a command the assistant can run after asking (Windows: winget), or "" with the advice in HowToInstallGit.
-        static string GitInstallCommand() {
+        public static string GitInstallCommand() {
             if (Environment.Platform == "windows") { return "winget install --id Git.Git -e --source winget" }
             return ""
         }
 
-        static string HowToInstallGit() {
+        public static string HowToInstallGit() {
             string os = Environment.Platform
             if (os == "windows") { return "git is not installed. I can install it with winget (Git for Windows)." }
             if (os == "macos") { return "git is not installed. Install it with the command line tools of Xcode: xcode-select --install" }
@@ -137,13 +137,13 @@ namespace Assistant {
         }
 
         // The git subcommands that only read: they run without asking.
-        static bool ReadsOnly(string sub) {
+        public static bool ReadsOnly(string sub) {
             return sub == "status" || sub == "log" || sub == "diff" || sub == "show" || sub == "branch" || sub == "remote" || sub == "blame" ||
                 sub == "ls-files" || sub == "rev-parse" || sub == "describe" || sub == "shortlog" || sub == "tag" || sub == "stash list"
         }
 
         // The words of a command line ("commit -m \"a b\"" -> commit, -m, a b).
-        static List<string> Words(string line) {
+        public static List<string> Words(string line) {
             var words = new List<string>()
             string current = ""
             bool quoted = false
