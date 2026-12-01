@@ -386,5 +386,18 @@ class F2DebugTests {
         Testing.Assert.AreEqual(2, again.debugger.watches.Count)
         again.debugger.Restore(other)
         Testing.Assert.AreEqual("x", again.debugger.watches[0].Expression)
+        // at most 20 workspaces are kept: the oldest go (the first one, calc.fire, was saved before `other`)
+        for (var i = 0; i < 20; i = i + 1) {
+            again.debugger.Restore(SparkShots.Sample("ws" + i + ".fire", "var x = 1\n"))
+            again.debugger.AddWatch("w" + i)
+        }
+        any state = Json.Parse(again.settings.Json("spark.debugState"))
+        Testing.Assert.AreEqual(20, state.Keys().Length)
+        Testing.Assert.IsTrue(Spark.Services.J.Get(state, IO.Path.GetFullPath(path)) == undefined, "the oldest went")
+        Testing.Assert.IsTrue(Spark.Services.J.Get(state, IO.Path.GetFullPath(other)) == undefined, "the second oldest went")
+        again.debugger.Restore(path)
+        Testing.Assert.AreEqual(0, again.debugger.watches.Count)
+        again.debugger.Restore(SparkShots.Sample("ws19.fire", "var x = 1\n"))
+        Testing.Assert.AreEqual("w19", again.debugger.watches[0].Expression)
     }
 }

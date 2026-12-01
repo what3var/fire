@@ -794,15 +794,22 @@ namespace SparkApp {
             return state
         }
 
-        // The breakpoints and watches of the workspace into the settings (the other workspaces' stay).
+        // how many workspaces "spark.debugState" keeps: the one saved last goes to the end, the oldest beyond this are dropped
+        public static int MaxWorkspaces = 20
+
+        // The breakpoints and watches of the workspace into the settings (the other workspaces' stay, at most MaxWorkspaces in all).
         public undefined SaveState() {
             if (this.workspace == "") { return }
             any state = this.LoadState()
             var w = new Spark.Services.JsonWriter()
             w.BeginObject()
             if (Spark.Services.J.IsObject(state)) {
-                foreach (key in state.Keys()) {
-                    if (key != this.workspace) { w.Name(key).Raw(Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(state, key))) }
+                var others = new List<string>()
+                foreach (key in state.Keys()) { if (key != this.workspace) { others.Add(key) } }
+                var drop = others.Count + 1 - SparkApp.Debugger.MaxWorkspaces
+                for (var i = 0; i < others.Count; i = i + 1) {
+                    if (i < drop) { continue }
+                    w.Name(others[i]).Raw(Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(state, others[i])))
                 }
             }
             w.Name(this.workspace).BeginObject()
