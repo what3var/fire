@@ -91,6 +91,8 @@ namespace Spark.Services {
         public string File = undefined
         public string ExceptionClass = undefined
         public string ExceptionMessage = undefined
+        /// Stopped at a breakpoint whose condition could not be evaluated: why (undefined: not).
+        public string ConditionError = undefined
         construct() { }
 
         public bool IsPaused { get { return this.State == "paused" } }
@@ -114,6 +116,56 @@ namespace Spark.Services {
 
         string ExceptionType { get { return this.ExceptionClass == undefined ? "Exception" : this.ExceptionClass } }
         string ExceptionText { get { return this.ExceptionMessage == undefined ? "(no 'message' field)" : this.ExceptionMessage } }
+    }
+
+    /// <summary>A breakpoint of a file as the client sends it: its line (from 1) and what the program asks before it stops there - `Condition` (an
+    /// expression: it stops when it is true; "" none), `HitCount` with `HitOp` ("eq": at hit N, "ge": from hit N on, "mod": every N-th hit; 0: none) and
+    /// `Log` (a message with `{expr}` placeholders: logged, the program does not stop - a tracepoint; "" none). A disabled one (`Enabled` false) is not
+    /// sent. The program evaluates the condition itself (no round trip per hit).</summary>
+    class DebugBreakpoint {
+        public int Line = 0
+        public string Condition = ""
+        public int HitCount = 0
+        public string HitOp = "eq"
+        public string Log = ""
+        public bool Enabled = true
+        construct(int line = 0) { this.Line = line }
+
+        /// Whether it asks anything before it stops (a condition, a hit count, a message).
+        public bool IsConditional { get { return this.Condition != "" || this.HitCount > 0 } }
+        public bool IsLog { get { return this.Log != "" } }
+
+        public DebugBreakpoint Copy() {
+            var b = new DebugBreakpoint(this.Line)
+            b.Condition = this.Condition
+            b.HitCount = this.HitCount
+            b.HitOp = this.HitOp
+            b.Log = this.Log
+            b.Enabled = this.Enabled
+            return b
+        }
+
+        /// The options of the protocol (`{"condition": ..}`; "" none).
+        public string OptionsJson() {
+            if (!this.IsConditional && !this.IsLog) { return "" }
+            var w = new JsonWriter()
+            w.BeginObject()
+            if (this.Condition != "") { w.Name("condition").String(this.Condition) }
+            if (this.HitCount > 0) { w.Name("hitCount").Int(this.HitCount).Name("hitOp").String(this.HitOp) }
+            if (this.Log != "") { w.Name("log").String(this.Log) }
+            w.EndObject()
+            return w.ToString()
+        }
+    }
+
+    /// <summary>A message of a tracepoint (event `log`): the thread, where (source, line, file) and the text with its `{expr}` filled in.</summary>
+    class DebugLogLine {
+        public int Thread = 0
+        public int Source = 0
+        public int Line = 0
+        public string File = undefined
+        public string Text = ""
+        construct() { }
     }
 
     /// <summary>A line of the profile the program sends at its end (after `StartProfile`): source, line, how often a thread entered it, microseconds.</summary>
@@ -274,6 +326,8 @@ namespace Spark.Services {
         public lambda<DebugThread> OnThreadExited
         /// A plugin brought sources (SourceFiles grew; the breakpoints in them are sent already).
         public lambda OnSourcesAdded
+        /// A tracepoint (a breakpoint with a message) was passed: its text (the program does not stop).
+        public lambda<DebugLogLine> OnLog
         /// The program ended (its code; undefined when the connection broke without `exited`).
         public lambda<int> OnExited
         /// What a handler threw (undefined: the text goes to the output).
@@ -312,7 +366,7 @@ namespace Spark.Services {
         private lambda<string> framedWrite
         private bool framed = false
         // the breakpoints by file (full paths) and what was sent last ("" none yet)
-        private Dictionary<string, List<int>> breakpoints
+        private Dictionary<string, List<DebugBreakpoint>> breakpoints
         private string sentBreakpoints = undefined
 
         construct() {
@@ -321,7 +375,7 @@ namespace Spark.Services {
             this.Threads = new List<DebugThread>(Owns.Values)
             this.Profile = new List<DebugProfileLine>(Owns.Values)
             this.pending = new List<DebugPending>(Owns.Values)
-            this.breakpoints = new Dictionary<string, List<int>>(Owns.Values)
+            this.breakpoints = new Dictionary<string, List<DebugBreakpoint>>(Owns.Values)
             this.chunk = new byte[16384]
         }
 
@@ -616,7 +670,18 @@ namespace Spark.Services {
                 any x = J.Get(m, "exception")
                 t.ExceptionClass = J.Str(x, "class")
                 t.ExceptionMessage = J.Str(x, "message")
+                t.ConditionError = J.Str(m, "conditionError")
                 this.Raise(this.OnStopped, t, "debug: stopped")
+            } else if (name == "log") {
+                var l = new DebugLogLine()
+                l.Thread = J.Int(m, "thread")
+                l.Source = J.Int(m, "source")
+                l.Line = J.Int(m, "line")
+                l.File = this.FileOf(l.Source)
+                l.Text = J.Str(m, "text", "")
+                if (this.OnLog != undefined) {
+                    try { this.OnLog(l) } catch (Exception e) { HandlerFault.Report(this.OnFault, "debug: log", e) }
+                }
             } else if (name == "thread") {
                 var t = this.ThreadOf(J.Int(m, "thread"), true)
                 t.Name = J.Str(m, "name", "Fire #" + t.Id)
@@ -728,13 +793,25 @@ namespace Spark.Services {
 
         // ---- breakpoints ----
 
-        /// The breakpoints of a file (its lines; an empty list: none). They are sent when the program is connected (and when it brings new sources).
+        /// The breakpoints of a file: its lines (ints) or DebugBreakpoint (a condition, a hit count, a message; a disabled one is not sent), an empty
+        /// list: none. They are sent when the program is connected (and when it brings new sources).
         public undefined SetBreakpoints(string file, any lines) {
             var key = DebugClient.Normal(file)
-            var list = new List<int>()
+            var list = new List<DebugBreakpoint>(Owns.Values)
+            var seen = new List<int>()
             foreach (l in lines) {
-                int n = l
-                if (n > 0 && !list.Contains(n)) { list.Add(n) }
+                DebugBreakpoint b = undefined
+                if (l is of DebugBreakpoint) {
+                    DebugBreakpoint given = l
+                    b = given.Copy()
+                } else {
+                    int n = l
+                    b = new DebugBreakpoint(n)
+                }
+                if (b.Line > 0 && b.Enabled && !seen.Contains(b.Line)) {
+                    seen.Add(b.Line)
+                    list.Add(take b)
+                }
             }
             if (list.Count == 0) {
                 if (this.breakpoints.ContainsKey(key)) { this.breakpoints.Remove(key) }
@@ -756,7 +833,8 @@ namespace Spark.Services {
             this.SendBreakpoints(false)
         }
 
-        /// The breakpoints as `[[source, line], ...]` for the sources the program has (a file it does not have is left out).
+        /// The breakpoints as `[[source, line], ...]` for the sources the program has (a file it does not have is left out); one with a condition, a
+        /// hit count or a message as `[source, line, {"condition", "hitCount", "hitOp", "log"}]`.
         public string BreakpointsJson() {
             var w = new JsonWriter()
             w.BeginArray()
@@ -765,7 +843,12 @@ namespace Spark.Services {
                 if (f == undefined) { continue }
                 var key = DebugClient.Normal(f)
                 if (!this.breakpoints.ContainsKey(key)) { continue }
-                foreach (line in this.breakpoints[key]) { w.BeginArray().Int(i).Int(line).EndArray() }
+                foreach (b in this.breakpoints[key]) {
+                    w.BeginArray().Int(i).Int(b.Line)
+                    var options = b.OptionsJson()
+                    if (options != "") { w.Raw(options) }
+                    w.EndArray()
+                }
             }
             w.EndArray()
             return w.ToString()
@@ -869,6 +952,14 @@ namespace Spark.Services {
 
         /// `this` of a paused thread (DebugReply.Value(); undefined: none bound).
         public bool This(int thread, lambda<DebugReply> done) { return this.Request("this", "\"thread\":" + thread, take done) }
+
+        /// The value of an expression in frame `frame` (0: the innermost) of a paused thread (DebugReply.Value(), named by the expression; it
+        /// expands like a variable). The program evaluates it without changing anything: calls, assignments, `new` are refused (Ok false, the reason).
+        public bool Evaluate(int thread, string expression, lambda<DebugReply> done, int frame = 0) {
+            var fields = "\"thread\":" + thread + ",\"expression\":" + JsonWriter.Quote(expression)
+            if (frame != 0) { fields = fields + ",\"frame\":" + frame }
+            return this.Request("evaluate", fields, take done)
+        }
 
         /// The fields or elements of a value (DebugReply.Values("children")).
         public bool Expand(string reference, lambda<DebugReply> done) { return this.Request("expand", "\"ref\":" + JsonWriter.Quote(reference), take done) }

@@ -372,4 +372,191 @@ class DebugTests {
 
     [Test "break on a caught throw in a native debug build"]
     undefined ThrownNative() { DebugTests.Thrown("native") }
+
+    [Test "a fake agent: conditional, hit-count and log breakpoints go out with their options (a disabled one not); evaluate; the log event; a condition that failed"]
+    undefined FakeConditions() {
+        var client = new Spark.Services.DebugClient()
+        var got = new Got()
+        client.OnLog = func (Spark.Services.DebugLogLine l) on got => { log.Add("log " + l.Line + " " + l.Text + " " + IO.Path.GetFileName(l.File)) }
+        client.OnStopped = func (Spark.Services.DebugThread t) on got => { log.Add("stopped " + t.Line + " " + t.ConditionError) }
+        var spec = client.Listen()
+        var main = IO.Path.GetFullPath("/tmp/spark-fake/cond.fire")
+        var a = new Spark.Services.DebugBreakpoint(3)
+        a.Condition = "n > \"x\""
+        var b = new Spark.Services.DebugBreakpoint(5)
+        b.HitCount = 4
+        b.HitOp = "mod"
+        var c = new Spark.Services.DebugBreakpoint(7)
+        c.Log = "n={n}"
+        var off = new Spark.Services.DebugBreakpoint(9)
+        off.Enabled = false
+        Testing.Assert.IsTrue(a.IsConditional && b.IsConditional && !c.IsConditional && c.IsLog)
+        client.SetBreakpoints(main, [a, b, c, off, 11])
+        var agent = new FakeAgent(DebugTests.PortOf(spec))
+        agent.Send("{\"event\":\"hello\",\"protocol\":1,\"token\":\"" + DebugTests.TokenOf(spec) + "\",\"mainThread\":1,\"sources\":[{\"index\":0,\"file\":null},{\"index\":1,\"file\":" + Spark.Services.JsonWriter.Quote(main) + "}]}")
+        any bp = agent.Expect(client, "breakpoints")
+        Testing.Assert.AreEqual("[[1,3,{\"condition\":\"n > \\\"x\\\"\"}],[1,5,{\"hitCount\":4,\"hitOp\":\"mod\"}],[1,7,{\"log\":\"n={n}\"}],[1,11]]", Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(bp, "breakpoints")))
+        agent.Send("{\"event\":\"log\",\"thread\":1,\"source\":1,\"line\":7,\"text\":\"n=4\"}")
+        agent.Send("{\"event\":\"stopped\",\"thread\":1,\"reason\":\"breakpoint\",\"source\":1,\"line\":3,\"depth\":0,\"conditionError\":\"unknown name 'n'\"}")
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 2 }, 5000), "|".Join(got.log))
+        Testing.Assert.AreEqual("log 7 n=4 cond.fire|stopped 3 unknown name 'n'", "|".Join(got.log))
+        // evaluate: the expression and the frame go out, the value comes back named by it
+        client.Evaluate(1, "p.x + 1", func (Spark.Services.DebugReply r) on got => {
+            var v = r.Value()
+            log.Add("value " + v.Name + "=" + v.Display + " " + v.Kind)
+        }, 2)
+        any e = agent.Expect(client, "evaluate", "\"value\":{\"name\":\"p.x + 1\",\"kind\":\"int\",\"display\":\"4\"}")
+        Testing.Assert.AreEqual("p.x + 1", Spark.Services.J.Str(e, "expression"))
+        Testing.Assert.AreEqual(2, Spark.Services.J.Int(e, "frame"))
+        Testing.Assert.AreEqual(1, Spark.Services.J.Int(e, "thread"))
+        client.Evaluate(1, "f()", func (Spark.Services.DebugReply r) on got => { log.Add("error " + r.ErrorMessage) })
+        any e2 = agent.Next(client)
+        Testing.Assert.IsTrue(Spark.Services.J.Get(e2, "frame") == undefined, "frame 0 is not sent")
+        agent.Send("{\"re\":" + Spark.Services.J.Int(e2, "id") + ",\"ok\":false,\"error\":\"calls are not evaluated\"}")
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 4 }, 5000), "|".Join(got.log))
+        Testing.Assert.AreEqual("value p.x + 1=4 int|error calls are not evaluated", got.log[2] + "|" + got.log[3])
+        // a change of only the condition goes out again
+        a.Condition = "n > 1"
+        client.SetBreakpoints(main, [a])
+        any bp2 = agent.Expect(client, "breakpoints")
+        Testing.Assert.AreEqual("[[1,3,{\"condition\":\"n > 1\"}]]", Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(bp2, "breakpoints")))
+        agent.Close()
+    }
+
+    // the program of evaluate and the conditional breakpoints: classes with a chain, a static field, a list, a dictionary, a loop that calls a method
+    static string EvalProgram(string dir) {
+        return DebugTests.Write(dir, "ev.fire", "class Animal {\n    public string name\n    construct(string name) { this.name = name }\n}\nclass Dog : Animal {\n    public int legs = 4\n    construct(string name) : base(name) { }\n}\nclass Counter {\n    public static int total = 7\n    public int n\n    construct() { this.n = 0 }\n    public undefined Step(int by) {\n        var before = this.n\n        this.n = this.n + by\n        Counter.total = Counter.total + 1\n    }\n}\nvar xs = [10, 20, 30]\nvar names = new List<string>()\nnames.Add(\"a\")\nnames.Add(\"bb\")\nvar ages = new Dictionary<string, int>()\nages[\"ann\"] = 31\nvar d = new Dog(\"rex\")\nvar c = new Counter()\nvar f = 2.5\nfor (var i = 0; i < 8; i = i + 1) {\n    c.Step(i)\n}\nprint(\"done \" + c.n + \" \" + Counter.total)\n")
+    }
+
+    // the value of an expression as "kind:display" (+ expandable), or "error:why"
+    static string Eval(Spark.Services.DebugRun run, defined int thread, string expression, int frame = 0) {
+        var r = new List<string>()
+        run.Client.Evaluate(thread, expression, func (Spark.Services.DebugReply x) on r => {
+            if (x.Ok) {
+                var v = x.Value()
+                Add(v.Kind + ":" + v.Display + (v.Expandable ? "+" : ""))
+            } else {
+                Add("error:" + x.ErrorMessage)
+            }
+        }, frame)
+        run.Until(func () on r => { return Count > 0 }, 10000)
+        return r.Count > 0 ? r[0] : "timeout"
+    }
+
+    // evaluate against the real agent: every construct, the errors, nothing changes; a conditional breakpoint, a tracepoint, a hit count, a
+    // condition that fails
+    static undefined Evaluate(string engine, string transport) {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.EvalProgram(dir)
+        var run = new Spark.Services.DebugRun()
+        run.Engine = engine
+        run.Transport = transport
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add("out " + line) }
+        run.OnStopped = func (Spark.Services.DebugThread t) on got => { count = count + 1 }
+        run.Client.OnLog = func (Spark.Services.DebugLogLine l) on got => { log.Add("log " + l.Line + " " + l.Text) }
+        var client = run.Client
+        var cond = new Spark.Services.DebugBreakpoint(15)
+        cond.Condition = "by == 3"
+        var trace = new Spark.Services.DebugBreakpoint(16)
+        trace.Log = "n={this.n} by={by} {nope}"
+        client.SetBreakpoints(file, [cond, trace])
+        Testing.Assert.IsTrue(run.Start(file))
+        Testing.Assert.IsTrue(run.Until(func () on run => { return !IsBusy || (Client.Main != undefined && Client.Main.IsPaused) }, 240000), "no stop: " + run.State + " " + run.Failure + " " + "|".Join(got.log))
+        var t = client.Main
+        Testing.Assert.AreEqual("breakpoint", t.Reason, run.Failure)
+        Testing.Assert.AreEqual(15, t.Line)
+        defined int id = trust t.Id
+        Testing.Assert.AreEqual("int:3", DebugTests.Eval(run, id, "by"))
+        // the tracepoint logged the three passes before (the program did not stop there)
+        Testing.Assert.IsTrue(got.log.Contains("log 16 n=0 by=0 <error: unknown name 'nope'>"), "|".Join(got.log))
+        Testing.Assert.IsTrue(got.log.Contains("log 16 n=3 by=2 <error: unknown name 'nope'>"), "|".Join(got.log))
+        Testing.Assert.AreEqual(1, got.count)
+        // the constructs
+        Testing.Assert.AreEqual("int:9", DebugTests.Eval(run, id, "before + by * 2"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "this.n == before"))
+        Testing.Assert.AreEqual("int:3", DebugTests.Eval(run, id, "n"))
+        Testing.Assert.AreEqual("int:23", DebugTests.Eval(run, id, "xs[1] + xs.Length"))
+        Testing.Assert.AreEqual("string:bb", DebugTests.Eval(run, id, "names[1]"))
+        Testing.Assert.AreEqual("int:2", DebugTests.Eval(run, id, "names.Count"))
+        Testing.Assert.AreEqual("int:31", DebugTests.Eval(run, id, "ages[\"ann\"]"))
+        Testing.Assert.AreEqual("int:1", DebugTests.Eval(run, id, "ages.Count"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "d is of Animal && !(d is of Counter)"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "d is alive"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "d.legs > 3 || nope"))
+        Testing.Assert.AreEqual("bool:False", DebugTests.Eval(run, id, "d.legs < 3 && nope"))
+        Testing.Assert.AreEqual("object:Dog+", DebugTests.Eval(run, id, "d"))
+        Testing.Assert.AreEqual("string:rex", DebugTests.Eval(run, id, "d.name"))
+        Testing.Assert.AreEqual("int:3", DebugTests.Eval(run, id, "d.name.Length"))
+        Testing.Assert.AreEqual("int:10", DebugTests.Eval(run, id, "Counter.total"))
+        Testing.Assert.AreEqual("float:5", DebugTests.Eval(run, id, "f * 2"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "f >= 2.5 && f != 3"))
+        Testing.Assert.AreEqual("int:-2", DebugTests.Eval(run, id, "-by + (2 - 1) * 3 % 2"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "\"rex\" == d.name"))
+        Testing.Assert.AreEqual("undefined:undefined", DebugTests.Eval(run, id, "undefined"))
+        Testing.Assert.AreEqual("int:3", DebugTests.Eval(run, id, "i", 1))
+        Testing.Assert.AreEqual("object:Counter+", DebugTests.Eval(run, id, "this"))
+        // the errors (an error result: the program goes on)
+        Testing.Assert.AreEqual("error:unknown name 'nope'", DebugTests.Eval(run, id, "nope"))
+        Testing.Assert.AreEqual("error:calls are not evaluated", DebugTests.Eval(run, id, "c.Step(1)"))
+        Testing.Assert.IsTrue(DebugTests.Eval(run, id, "by = 5").StartsWith("error:assignments are not evaluated"))
+        Testing.Assert.IsTrue(DebugTests.Eval(run, id, "by++").StartsWith("error:++ and -- are not evaluated"))
+        Testing.Assert.IsTrue(DebugTests.Eval(run, id, "new Counter()").StartsWith("error:new is not evaluated"))
+        Testing.Assert.AreEqual("error:lambdas are not evaluated", DebugTests.Eval(run, id, "func () => 1"))
+        Testing.Assert.AreEqual("error:index 7 out of range (length 3)", DebugTests.Eval(run, id, "xs[7]"))
+        Testing.Assert.AreEqual("error:the key is not in the dictionary", DebugTests.Eval(run, id, "ages[\"zed\"]"))
+        Testing.Assert.AreEqual("error:division by zero", DebugTests.Eval(run, id, "by / 0"))
+        Testing.Assert.AreEqual("error:string concatenation is not evaluated", DebugTests.Eval(run, id, "d.name + \"!\""))
+        Testing.Assert.IsTrue(DebugTests.Eval(run, id, "d.Bark").StartsWith("error:Dog has no field 'Bark'"))
+        Testing.Assert.AreEqual("error:a condition must be a bool, not int", DebugTests.Eval(run, id, "by && true"))
+        Testing.Assert.AreEqual("error:unexpected ')'", DebugTests.Eval(run, id, "by)"))
+        // the value of an expression expands like a variable
+        var refs = new List<string>()
+        client.Evaluate(id, "d", func (Spark.Services.DebugReply r) on refs => { Add(r.Value().Ref) })
+        Testing.Assert.IsTrue(run.Until(func () on refs => { return Count > 0 }, 10000), "the ref")
+        var fields = new List<string>()
+        client.Expand(refs[0], func (Spark.Services.DebugReply x) on fields => {
+            foreach (ch in x.Values("children")) { Add(ch.Name + "=" + ch.Display) }
+            Add("done")
+        })
+        Testing.Assert.IsTrue(run.Until(func () on fields => { return Contains("done") }, 10000), "expand")
+        Testing.Assert.IsTrue(fields.Contains("name=rex") && fields.Contains("legs=4"), "|".Join(fields))
+        // nothing changed
+        Testing.Assert.AreEqual("int:3", DebugTests.Eval(run, id, "by"))
+        Testing.Assert.AreEqual("int:10", DebugTests.Eval(run, id, "Counter.total"))
+        Testing.Assert.AreEqual("int:3", DebugTests.Eval(run, id, "c.n"))
+        // a hit count: every second hit (counted anew: another breakpoint), by 4 is the first
+        var every = new Spark.Services.DebugBreakpoint(15)
+        every.HitCount = 2
+        every.HitOp = "mod"
+        client.SetBreakpoints(file, [every, trace])
+        client.Continue()
+        Testing.Assert.IsTrue(run.Until(func () on got => { return count >= 2 }, 20000), "hit count")
+        Testing.Assert.AreEqual(15, t.Line)
+        Testing.Assert.AreEqual("int:5", DebugTests.Eval(run, id, "by"))
+        Testing.Assert.IsTrue(got.log.Contains("log 16 n=6 by=3 <error: unknown name 'nope'>"), "|".Join(got.log))
+        // a condition that fails stops and says why
+        var broken = new Spark.Services.DebugBreakpoint(15)
+        broken.Condition = "nope > 1"
+        client.SetBreakpoints(file, [broken])
+        client.Continue()
+        Testing.Assert.IsTrue(run.Until(func () on got => { return count >= 3 }, 20000), "the broken condition")
+        Testing.Assert.AreEqual("unknown name 'nope'", t.ConditionError)
+        Testing.Assert.AreEqual("int:6", DebugTests.Eval(run, id, "by"))
+        client.ClearBreakpoints()
+        client.Continue()
+        Testing.Assert.IsTrue(run.Wait(60000), "the end: " + run.State)
+        Testing.Assert.AreEqual(0, run.ExitCode)
+        Testing.Assert.IsTrue(got.log.Contains("out done 28 15"), "|".Join(got.log))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "evaluate and conditional breakpoints in the VM (tcp): every construct, the errors, no side effects; condition, tracepoint, hit count, a failing condition"]
+    undefined EvaluateVmTcp() { DebugTests.Evaluate("vm", "tcp") }
+
+    [Test "evaluate and conditional breakpoints in the VM, framed over stdio"]
+    undefined EvaluateVmStdio() { DebugTests.Evaluate("vm", "stdio") }
+
+    [Test "evaluate and conditional breakpoints in a native debug build: the same results"]
+    undefined EvaluateNative() { DebugTests.Evaluate("native", "tcp") }
 }
