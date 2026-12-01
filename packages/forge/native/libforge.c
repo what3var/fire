@@ -58569,7 +58569,7 @@ static const char* fmDataFieldLine(FcCtx* c, const FmField* fd, const char* colu
     if (fd->json) fcBufStr(&sb, "[Json] ");
     if (isEntity && fd->check) fcBufFmt(&sb, "[Check %s] ", fmDataLit(c, fd->check));
     if (isEntity && fd->dbType) fcBufFmt(&sb, "[DbType %s] ", fmDataLit(c, fd->dbType));
-    /* (the fields are public: the mapping and the serializers read the public members of an object, SPEC 5.1 "Access") */
+    /* (the fields are public: the program reads and writes them - SPEC 5.1.1 "Access") */
     if (strcmp(fd->type, "bytes") == 0) fcBufFmt(&sb, "public byte %s[]", fd->name);
     else fcBufFmt(&sb, "public %s %s", fd->type, fd->name);
     return fcBufDone(c, &sb);
