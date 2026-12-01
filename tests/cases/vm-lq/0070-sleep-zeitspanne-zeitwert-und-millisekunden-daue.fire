@@ -1,5 +1,5 @@
 #import "time"
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 var t0 = DateTime.UtcNow
 Sleep(TimeSpan.FromMilliseconds(120))
 Sleep(60ms)

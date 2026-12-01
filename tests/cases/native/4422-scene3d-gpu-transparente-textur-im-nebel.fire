@@ -8,7 +8,7 @@
 // (FIRE_S3D_GPU=cpu takes a Vulkan device that is a CPU, lavapipe; without a GPU the software renderer draws, and the comparisons hold all the same.)
 class H {
     // the bytes that are more than 24 apart: few (below 1 %)
-    static bool Close(byte a[], byte b[]) {
+    public static bool Close(byte a[], byte b[]) {
         var off = 0
         for (var i = 0; i < a.length; i++) {
             var d = a[i] - b[i]
@@ -17,7 +17,7 @@ class H {
         return off * 100 < a.length
     }
     // the pixels that are not (nearly) the fog colour
-    static int NotFog(byte a[]) {
+    public static int NotFog(byte a[]) {
         var n = 0
         for (var i = 0; i < a.length; i += 4) {
             var d = a[i] - 150
@@ -26,9 +26,9 @@ class H {
         }
         return n
     }
-    static bool Drew(Camera cam) { return cam.LastRenderer == RenderMode.Hardware || S3D.HardwareName() == "" }
+    public static bool Drew(Camera cam) { return cam.LastRenderer == RenderMode.Hardware || S3D.HardwareName() == "" }
     // 16 x 16: orange, the right quarter (columns 12..15) half transparent blue - glass in an atlas
-    static Texture Atlas() {
+    public static Texture Atlas() {
         var b = new byte[16 * 16 * 4]
         for (var y = 0; y < 16; y++) {
             for (var x = 0; x < 16; x++) {

@@ -1,14 +1,14 @@
-class Item { string n
+class Item { public string n
   construct(string n) { this.n = n }
   destruct() { print("~" + this.n) } }
-class Holder { Item kept
+class Holder { public Item kept
   construct(it) { this.kept = take it; print("holder " + this.kept.n) } 
   destruct() { print("~holder") } }
 class Cell { int v }
 class T {
-  static Make(tag) { var t = new Item(tag); var u = take t; return u }
-  static Num(x) { return x + 1 }
-  static Fill(arr, a, b) {
+  public static Make(tag) { var t = new Item(tag); var u = take t; return u }
+  public static Num(x) { return x + 1 }
+  public static Fill(arr, a, b) {
     arr[0] = take a
     arr[1] = take b
     print("filled")

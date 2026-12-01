@@ -2,7 +2,7 @@ class NotFound : Exception {
     construct(string key) : base("not found: " + key) { }
 }
 class Store {
-    static undefined Find(string key) { throw new NotFound(key) }
+    public static undefined Find(string key) { throw new NotFound(key) }
 }
 try {
     Store.Find("b")

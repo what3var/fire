@@ -1,20 +1,20 @@
 #import "reflection"
 [Keep]
 class Plugin {
-    int level = 7
+    public int level = 7
     construct() { }
     construct(int l) { this.level = l }
-    string Hello(string who) { return "hello " + who + " " + this.level }
-    int Area { get { return this.level * this.level } }
+    public string Hello(string who) { return "hello " + who + " " + this.level }
+    public int Area { get { return this.level * this.level } }
     static int Twice(int x) { return 2 * x }
 }
 class Base {
-    int id = 1
+    public int id = 1
     construct() { }
 }
 [Keep]
 class Derived : Base {
-    string tag = "d"
+    public string tag = "d"
     construct() { }
 }
 class Tool {
@@ -23,7 +23,7 @@ class Tool {
 }
 class Used {
     int n = 3
-    int Plain() { return this.n }
+    public int Plain() { return this.n }
 }
 any p = Reflect.New("Plugin", [5])
 print(Reflect.Call(p, "Hello", ["x"]))

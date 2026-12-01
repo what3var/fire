@@ -23,7 +23,7 @@ unit MilesPerGallon: mpg
 }
 unit LitersPerHundredKm: lhkm { coerce to km/l => 100 / value
                                coerce from km/l => 100 / value }
-class Bad { static float Boom(float x) { if (x > 5) { throw new ArgumentException("too big") }
+class Bad { public static float Boom(float x) { if (x > 5) { throw new ArgumentException("too big") }
                                          return x } }
 unit Test: dBx { coerce to mW => Bad.Boom(value)
                  coerce from mW => value }

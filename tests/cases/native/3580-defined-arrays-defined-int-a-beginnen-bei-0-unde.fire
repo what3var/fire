@@ -1,11 +1,11 @@
 class D {
-    defined float vals[]
-    int counts[]
+    public defined float vals[]
+    public int counts[]
     construct(defined int n) { vals = new float[n]; counts = new int[n] }
-    undefined Fill() { for (defined int i = 0; i < vals.length; i++) { vals[i] = i * 1.5; counts[i] = i * i } }
-    static defined int Twice(defined int x) { return x * 2 }
-    static defined float Sum(defined float a[]) { defined float s = 0.0; for (defined int i = 0; i < a.length; i++) { s = s + a[i] } return s }
-    static undefined Copy(float a[], float b[]) { for (defined int i = 0; i < a.length; i++) { b[i] = a[i] } }
+    public undefined Fill() { for (defined int i = 0; i < vals.length; i++) { vals[i] = i * 1.5; counts[i] = i * i } }
+    public static defined int Twice(defined int x) { return x * 2 }
+    public static defined float Sum(defined float a[]) { defined float s = 0.0; for (defined int i = 0; i < a.length; i++) { s = s + a[i] } return s }
+    public static undefined Copy(float a[], float b[]) { for (defined int i = 0; i < a.length; i++) { b[i] = a[i] } }
 }
 defined int a[] = new int[3]
 print(a[0] + " " + a[1] + " " + a[2])

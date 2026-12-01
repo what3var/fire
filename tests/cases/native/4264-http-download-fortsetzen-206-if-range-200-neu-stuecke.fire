@@ -5,11 +5,11 @@
 // ignores the range sends all again (200: from the beginning), a changed file (If-Range does not match) as well; pieces of a fixed size; Cancel from the
 // progress lambda and Retry; Resume = false.
 class Probe {
-    static defined int reports = 0
+    public static defined int reports = 0
 
-    static defined int Value(defined int i) { return (i * 7 + 3) % 251 }
+    public static defined int Value(defined int i) { return (i * 7 + 3) % 251 }
 
-    static string Check(string file) {
+    public static string Check(string file) {
         var b = IO.File.ReadAllBytes(file)
         for (var i = 0; i < b.length; i++) {
             if (b[i] != Probe.Value(i)) { return "wrong at " + i }

@@ -1,13 +1,13 @@
 class Item {
-    string name
+    public string name
     construct(string n) { name = n }
     destruct() { print("destroyed " + name) }
 }
 class Holder {
-    static Item shared
-    static Item other
-    static Item third
-    static undefined Keep() {
+    public static Item shared
+    public static Item other
+    public static Item third
+    public static undefined Keep() {
         var g = new Item("g")
         Holder.shared = take g
         var h = new Item("h")

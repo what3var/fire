@@ -71,7 +71,7 @@ properties.onClose = func () => { message.Text = "Properties closed - shown agai
 
 // (a lambda sees copies of the variables outside: the count lives in an object)
 class Clock {
-    int ticks = 0
+    public int ticks = 0
 }
 var clock = new Clock()
 ui.onTick = func () => {

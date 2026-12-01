@@ -1,10 +1,10 @@
 class Box<T> {
-    T item
+    public T item
     construct(T item) { this.item = item }
-    Box<R> Map<R>(R lambda<T> fn) { return new Box<R>(fn(this.item)) }
-    static Box<U> Of<U>(U value) { return new Box<U>(value) }
+    public Box<R> Map<R>(R lambda<T> fn) { return new Box<R>(fn(this.item)) }
+    public static Box<U> Of<U>(U value) { return new Box<U>(value) }
 }
-class Util { static T Id<T>(T x) { return x } static T FirstOf<T>(IEnumerable<T> items) { foreach (x in items) { return x } return undefined } }
+class Util { public static T Id<T>(T x) { return x } public static T FirstOf<T>(IEnumerable<T> items) { foreach (x in items) { return x } return undefined } }
 var b = Box.Of(3)
 var c = b.Map(x => x * 2.5)
 try { bool w1 = c.item } catch (ArgumentException e) { }

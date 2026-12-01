@@ -2,10 +2,10 @@
 // reading method of an object of the globals returns the string (list[i], the enumerator of the list).
 #import "io"
 #import "compression"
-class G { static string name = "start" }
+class G { public static string name = "start" }
 class U {
-    static int Pair(string a, any b) { return a.length + b.length }
-    static int Slow() {
+    public static int Pair(string a, any b) { return a.length + b.length }
+    public static int Slow() {
         int s = 0
         for (int i = 0; i < 2000; i++) { s = s + i % 3 }
         return s

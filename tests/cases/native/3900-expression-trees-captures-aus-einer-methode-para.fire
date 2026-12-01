@@ -1,8 +1,8 @@
-class Order { int total; construct(int t) { this.total = t } }
-class Person { List<Order> orders = new List<Order>() }
-class Probe<T> { LambdaExpression Keep(lambda expression<T> e) { return e } }
+class Order { public int total; construct(int t) { this.total = t } }
+class Person { public List<Order> orders = new List<Order>() }
+class Probe<T> { public LambdaExpression Keep(lambda expression<T> e) { return e } }
 class Run {
-    static undefined Go(int min) {
+    public static undefined Go(int min) {
         var pr = new Probe<Person>()
         var t = pr.Keep(p => p.orders.Contains(undefined) || p.orders.Count > min && p.orders.Count < (min + 5))
         print(t.ToString())

@@ -3,14 +3,14 @@
 var step = 0
 var released = 0
 [NoCopy]
-class Res { int id
+class Res { public int id
     construct(int i) { this.id = i }
-    int Twice() { return this.id * 2 }
+    public int Twice() { return this.id * 2 }
     destruct() { print("release " + this.id)
         sync global { released = released + 1 } } }
-class Item { int v
+class Item { public int v
     construct(int v) { this.v = v } }
-class Conn { Res res; Item items[]; Item other
+class Conn { public Res res; public Item items[]; public Item other
     construct(int i) { this.res = new Res(i) } }
 var c = new Conn(1)
 var keepRes = c.res

@@ -1,7 +1,7 @@
 interface IList<T> : IEnumerable<T> { int Count { get; } }
 class Nums : IList<int> {
-    int Count { get { return 2 } }
-    IEnumerator<int> GetEnumerator() { var l = new List<int>(); l.Add(3); l.Add(4); return l.GetEnumerator() }
+    public int Count { get { return 2 } }
+    public IEnumerator<int> GetEnumerator() { var l = new List<int>(); l.Add(3); l.Add(4); return l.GetEnumerator() }
 }
 IList<int> n = new Nums()
 int sum = 0

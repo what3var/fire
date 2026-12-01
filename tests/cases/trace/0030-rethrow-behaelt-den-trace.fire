@@ -6,7 +6,7 @@ class A {
             throw e
         }
     }
-    static undefined Outer() {
+    public static undefined Outer() {
         try { A.Middle() } finally { print("finally in Outer") }
     }
 }

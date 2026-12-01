@@ -1,27 +1,27 @@
 interface INamed { string Name() }
 class Dog : INamed {
-    string name = "rex"
-    string Name() { return this.name }
+    public string name = "rex"
+    public string Name() { return this.name }
 }
 class Hold {
-    Dog d
-    INamed n
-    static Dog keep
-    Dog Pet { get { return this.d } set { this.d = value } }
-    static Dog Pass(Dog x) { return x }
+    public Dog d
+    public INamed n
+    public static Dog keep
+    public Dog Pet { get { return this.d } set { this.d = value } }
+    public static Dog Pass(Dog x) { return x }
     static Dog Back(Dog x) { Dog y = undefined; return x }
-    static INamed AsNamed(Dog x) { return x }
-    static Dog FromAny(any x) { return x }
-    static Dog Kept() { return Hold.keep }
+    public static INamed AsNamed(Dog x) { return x }
+    public static Dog FromAny(any x) { return x }
+    public static Dog Kept() { return Hold.keep }
 }
 class Box<T> {
-    T value
-    T Get() { return this.value }
-    undefined Set(T v) { this.value = v }
-    undefined Local(any x) { T t = x }
+    public T value
+    public T Get() { return this.value }
+    public undefined Set(T v) { this.value = v }
+    public undefined Local(any x) { T t = x }
 }
 class Make {
-    static undefined Fill(List<Dog> l) { var d = new Dog(); l.Add(d); Hold.keep = d }
+    public static undefined Fill(List<Dog> l) { var d = new Dog(); l.Add(d); Hold.keep = d }
 }
 var dl = new List<Dog>()
 Make.Fill(dl)

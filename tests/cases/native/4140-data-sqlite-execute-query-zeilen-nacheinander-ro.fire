@@ -2,31 +2,31 @@
 #import "filesystem"
 #import "data.sqlite"
 class Client {
-    [Key] int id
-    string name
-    [HasMany "clientId"] List<Purchase> orders
+    [Key] public int id
+    public string name
+    [HasMany "clientId"] public List<Purchase> orders
     construct(string name) { this.name = name }
 }
 class Purchase {
-    [Key] int id
-    int clientId
-    float total
-    string note
-    [BelongsTo "clientId"] Client client
+    [Key] public int id
+    public int clientId
+    public float total
+    public string note
+    [BelongsTo "clientId"] public Client client
     construct(float total, string note) {
         this.total = total
         this.note = note
     }
 }
 class Label {
-    [Key] int id
-    string label
+    [Key] public int id
+    public string label
     construct(string label) { this.label = label }
 }
 class Post {
-    [Key] int id
-    string title
-    [ManyToMany "post_label", "postId", "labelId"] List<Label> labels2
+    [Key] public int id
+    public string title
+    [ManyToMany "post_label", "postId", "labelId"] public List<Label> labels2
     construct(string title) {
         this.title = title
         this.labels2 = new List<Label>()
@@ -34,29 +34,29 @@ class Post {
 }
 [Table "ledgers"]
 class Ledger {
-    [Key] int id
-    string owner
-    int balance
-    [Version] int version
+    [Key] public int id
+    public string owner
+    public int balance
+    [Version] public int version
     construct(string owner, int balance) {
         this.owner = owner
         this.balance = balance
     }
 }
 class Memo {
-    int id
-    string text
+    public int id
+    public string text
     construct(string st) { this.text = st }
 }
 enum Rank { Low, Mid, High }
 [Table "residents"]
 class Resident {
-    [Key] int id
-    [Column "full_name"] string name
-    int age
-    Rank level
-    DateTime born
-    string city
+    [Key] public int id
+    [Column "full_name"] public string name
+    public int age
+    public Rank level
+    public DateTime born
+    public string city
     construct(string name, int age, Rank level, int year, string city) {
         this.name = name
         this.age = age
@@ -66,26 +66,26 @@ class Resident {
     }
 }
 class Lookup {
-    static int Adults(Data.Connection qdb, int lowest) { return qdb.From<Resident>().Where(p => p.age >= taking lowest).Count() }
+    public static int Adults(Data.Connection qdb, int lowest) { return qdb.From<Resident>().Where(p => p.age >= taking lowest).Count() }
 }
 enum Level { Low, Mid, High }
 record Address {
-    string city
+    public string city
     string zip
     construct(string city, string zip) { this.city = city; this.zip = zip }
 }
 [Table "people"]
 class Customer {
-    [Key] int id
-    [Column "full_name"] [Required] [Length 100] string name
-    int age
-    [Unique] string email
-    bool active
-    float height
-    DateTime born
-    Level level
-    [Json] Address address
-    [Ignore] string shown
+    [Key] public int id
+    [Column "full_name"] [Required] [Length 100] public string name
+    public int age
+    [Unique] public string email
+    public bool active
+    public float height
+    public DateTime born
+    public Level level
+    [Json] public Address address
+    [Ignore] public string shown
     List tags
     construct(string name, int age, string email) {
         this.name = name
@@ -97,33 +97,33 @@ class Customer {
 }
 record Tag {
     construct(string code, string label) { this.code = code; this.label = label }
-    [Key] string code
-    string label
+    [Key] public string code
+    public string label
 }
 class Revision {
-    int number
-    string note
+    public int number
+    public string note
 }
 record Person {
-    int id
-    string name
-    int age
-    bool active
+    public int id
+    public string name
+    public int age
+    public bool active
 }
 class Item {
     int id
-    string title
-    float price
-    byte blob[]
+    public string title
+    public float price
+    public byte blob[]
 }
 class Work {
-    static int Count(string url) {
+    public static int Count(string url) {
         var db = new Data.Connection(url)
         int n = db.Scalar("select count(*) from person")
         db.Close()
         return n
     }
-    static undefined Fill(string url, int start, int count) {
+    public static undefined Fill(string url, int start, int count) {
         var db = new Data.Connection(url)
         db.Transaction(t => {
             for (var i = 0; i < 50; i++) { t.Execute("insert into person(name) values (?)", ["p" + i]) }

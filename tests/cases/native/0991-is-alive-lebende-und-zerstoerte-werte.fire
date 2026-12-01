@@ -1,9 +1,9 @@
 // `x is alive` (SPEC 6): false for undefined and a destroyed object, array or buffer, true for everything else - never throws
 class Dog {
-    string name
+    public string name
     construct(string n) { this.name = n }
 }
-class Box { any item }
+class Box { public any item }
 var d = new Dog("rex")
 print(d is alive)
 var alias = d

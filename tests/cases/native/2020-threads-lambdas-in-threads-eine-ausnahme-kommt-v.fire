@@ -1,7 +1,7 @@
-class Counter { int n = 0 }
-class Holder { lambda f; int k = 1 }
+class Counter { public int n = 0 }
+class Holder { public lambda f; public int k = 1 }
 class Demo {
-    static undefined Run() {
+    public static undefined Run() {
         var c = new Counter()
         var boom = func () on c => { n = 99; throw new ArgumentException("from home") }
         var r1 = await taking boom {

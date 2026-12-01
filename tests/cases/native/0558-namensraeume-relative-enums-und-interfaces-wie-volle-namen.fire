@@ -3,24 +3,24 @@ namespace Colors {
     enum Hue { Red, Green }
     flag enum Mark { a = 1, b = 2 }
     interface IPaint { string Paint() }
-    class Brush : IPaint { string Paint() { return "brush" } }
+    class Brush : IPaint { public string Paint() { return "brush" } }
     class PaintException : Exception { construct(string m) : base(m) { } }
 }
 namespace Geo {
     enum Side { Left, Right }
     flag enum Test { x = 1, y = 2 }
     interface IB { int B() }
-    class C : IB { int B() { return 1 } }
+    class C : IB { public int B() { return 1 } }
     class GeoException : Exception { construct(string m) : base(m) { } }
-    class Pick<T> where T is of IB { T item }
-    class Paint<T> where T is of IPaint { T item }
+    class Pick<T> where T is of IB { public T item }
+    class Paint<T> where T is of IPaint { public T item }
         namespace Deep {
         class Inner {
-            static string Show(any v) { Side s = v; return "deep " + s }
-            static bool IsB(any v) { return v is of IB }
+            public static string Show(any v) { Side s = v; return "deep " + s }
+            public static bool IsB(any v) { return v is of IB }
         }
     }
-    class Box<T> { T item }
+    class Box<T> { public T item }
     class Decls {
         Side field = Side.Left
         Geo.Side fullField = Geo.Side.Left
@@ -33,7 +33,7 @@ namespace Geo {
         static string Param(Side s) { return "" + s }
         static string ParamFull(Geo.Side s) { return "" + s }
         static string ParamUsing(Hue h) { return "" + h }
-        static undefined Run(any one) {
+        public static undefined Run(any one) {
             // a local, a field, a return value, a parameter: the short name, the full name, a name of a #using
             try { Side s = one; print("local " + s) } catch (ArgumentException e) { print("local " + e.message) }
             try { Geo.Side s = one; print("localFull " + s) } catch (ArgumentException e) { print("localFull " + e.message) }
@@ -70,7 +70,7 @@ namespace Geo {
         static string Over(string s) { return "string" }
         static string Over2(IB b) { return "ib" }
         static string Over2(IPaint p) { return "paint" }
-        static undefined Run(any one, any brush) {
+        public static undefined Run(any one, any brush) {
             any c = new C()
             any left = Side.Left
             any red = Colors.Hue.Red

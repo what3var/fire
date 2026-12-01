@@ -6,36 +6,36 @@ interface ILeft : IBase { int L() }
 interface IRight : IBase { int R() }
 interface IBoth : ILeft, IRight { }
 class Mem : IStream {
-    int last
-    int Read() { return this.last }
-    undefined Write(int v) { this.last = v }
-    int Size { get { return 1 } }
+    public int last
+    public int Read() { return this.last }
+    public undefined Write(int v) { this.last = v }
+    public int Size { get { return 1 } }
 }
-class Other { private int Read() { return 99 } int Peek() { return this.Read() } }
+class Other { private int Read() { return 99 } public int Peek() { return this.Read() } }
 class Both : IBoth {
-    string Id() { return "both" }
-    int L() { return 1 }
-    int R() { return 2 }
+    public string Id() { return "both" }
+    public int L() { return 1 }
+    public int R() { return 2 }
 }
 class Oops : Exception, IRight {
     construct(string m) : base(m) { }
-    string Id() { return "oops" }
-    int R() { return 7 }
+    public string Id() { return "oops" }
+    public int R() { return 7 }
 }
 class Holder<T> where T is of IReader {
-    T item
+    public T item
     construct(T item) { this.item = item }
-    int Get() { return this.item.Read() + 10 }
+    public int Get() { return this.item.Read() + 10 }
 }
 class Use {
-    static int First<T>(T x) where T is of IReader { return x.Read() + 20 }
-    static int Pull(IReader r) { return r.Read() }
-    static undefined Push(IWriter w, int v) { w.Write(v) }
-    static int Twice(IStream s) { s.Write(s.Read() + 1); return s.Read() + s.Size }
-    static string Kind(IBase b) { return "base " + b.Id() }
-    static string Kind(string s) { return "string" }
-    static string Side(ILeft l) { return "left" }
-    static string Side(int n) { return "int" }
+    public static int First<T>(T x) where T is of IReader { return x.Read() + 20 }
+    public static int Pull(IReader r) { return r.Read() }
+    public static undefined Push(IWriter w, int v) { w.Write(v) }
+    public static int Twice(IStream s) { s.Write(s.Read() + 1); return s.Read() + s.Size }
+    public static string Kind(IBase b) { return "base " + b.Id() }
+    public static string Kind(string s) { return "string" }
+    public static string Side(ILeft l) { return "left" }
+    public static string Side(int n) { return "int" }
 }
 IStream s = new Mem()
 Use.Push(s, 4)

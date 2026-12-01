@@ -1,5 +1,5 @@
 class M {
-    int len : mm = 0mm
+    public int len : mm = 0mm
     construct() { this.len = 1mm }
 }
 var m = new M()

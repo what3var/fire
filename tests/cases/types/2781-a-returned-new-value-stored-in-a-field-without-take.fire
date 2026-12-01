@@ -1,29 +1,29 @@
 class Maker {
-    List<int> kept = new List<int>()
-    static List<int> Make() {
+    public List<int> kept = new List<int>()
+    public static List<int> Make() {
         var l = new List<int>()
         l.Add(7)
         return l
     }
-    List<int> Fresh() { return new List<int>() }
-    List<int> Kept() { return this.kept }
-    List<int> Maybe() { return new List<int>() }
-    List<int> Given() {
+    public List<int> Fresh() { return new List<int>() }
+    public List<int> Kept() { return this.kept }
+    public List<int> Maybe() { return new List<int>() }
+    public List<int> Given() {
         var g = new List<int>()
         g.TakeTo(this)
         return g
     }
 }
 class Sub : Maker {
-    override List<int> Maybe() { return this.kept }
+    public override List<int> Maybe() { return this.kept }
 }
 class Holder {
-    List<int> a
-    List<int> b
-    List<int> c
-    List<int> d
-    List<int> e
-    List<int> f
+    public List<int> a
+    public List<int> b
+    public List<int> c
+    public List<int> d
+    public List<int> e
+    public List<int> f
     construct(Maker m) {
         var x = Maker.Make()
         this.a = x

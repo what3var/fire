@@ -35,16 +35,16 @@ float sum = 0
 for (int j = 1; j <= 4; j++) { sum = sum + 1.0 / j }
 print(sum)
 print(Shape.Total(3) + " " + new Sq(2).Area() + " " + new Ci(1).Area() + " " + new Sq(3).Name())
-class Shape { static float Total(int n) { float s = 0
+class Shape { public static float Total(int n) { float s = 0
                                           for (int i = 0; i < n; i++) { s += i * 0.5 }
                                           return s }
-              float Area() { return 0.0 }
-              string Name() { return "shape" } }
+              public float Area() { return 0.0 }
+              public string Name() { return "shape" } }
 class Sq : Shape { float a = 0.0
                          construct(float x) { this.a = x }
-                         override float Area() { return this.a * this.a }
-                         override int Name() { return 4 } }
+                         public override float Area() { return this.a * this.a }
+                         public override int Name() { return 4 } }
 class Ci : Shape { float r = 0.0
                          construct(float x) { this.r = x }
-                         override float Area() { return 3.0 * this.r * this.r } }
+                         public override float Area() { return 3.0 * this.r * this.r } }
 //# name: Typ-Analyse nativ: Ganzzahl-Ueberlauf, / und % durch -1 und 0, NaN-Vergleiche, gemischte int/float, Variablen mit wechselndem Typ

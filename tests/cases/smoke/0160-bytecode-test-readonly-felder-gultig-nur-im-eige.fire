@@ -1,5 +1,5 @@
 class Circle {
-    readonly float radius
+    public readonly float radius
 
     construct(float radius) {
         this.radius = radius

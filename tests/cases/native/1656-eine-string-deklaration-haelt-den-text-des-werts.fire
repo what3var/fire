@@ -4,8 +4,8 @@ record R {
     construct(int a) { this.a = a }
 }
 class P {
-    int x = 3
-    string ToString() { return "P(" + this.x + ")" }
+    public int x = 3
+    public string ToString() { return "P(" + this.x + ")" }
 }
 class Q { int y = 1 }
 class Bad { string ToString() { throw new ArgumentException("no text") } }
@@ -14,13 +14,13 @@ class Nested {
     string ToString() { string t = 42; this.inner = t; return "N" + t + this.inner.Length }
 }
 class H {
-    string f
-    static string s
-    defined string d = "x"
-    string Prop { get; set; }
-    string Take(string p) { return p + "/" + (p == undefined ? -1 : p.Length) }
-    string Ret(any v) { return v }
-    string TakeAssign(string p, any v) { p = v; return p }
+    public string f
+    public static string s
+    public defined string d = "x"
+    public string Prop { get; set; }
+    public string Take(string p) { return p + "/" + (p == undefined ? -1 : p.Length) }
+    public string Ret(any v) { return v }
+    public string TakeAssign(string p, any v) { p = v; return p }
 }
 any vals[] = [5, 2.5, true, 'c', Color.Blue, 5m, 2.5km, new R(1), [1, 2], new P(), new Q(), undefined]
 var h = new H()

@@ -1,15 +1,15 @@
 interface IShape { float Area() }
-class Animal { string name; construct(string n) { this.name = n } }
+class Animal { public string name; construct(string n) { this.name = n } }
 class Dog : Animal { construct(string n) : base(n) { } }
 class Cat : Animal { construct(string n) : base(n) { } }
-class Sq : IShape { float s; construct(float s) { this.s = s } float Area() { return this.s * this.s } }
-record Pt { int x; int y; construct(int x, int y) { this.x = x; this.y = y } }
+class Sq : IShape { float s; construct(float s) { this.s = s } public float Area() { return this.s * this.s } }
+record Pt { public int x; public int y; construct(int x, int y) { this.x = x; this.y = y } }
 enum Color { Red, Green, Blue }
 class Zoo {
-    Dog dogs[]
-    defined string tags[]
+    public Dog dogs[]
+    public defined string tags[]
     construct() { this.dogs = new Dog[2]; this.tags = new string[2] }
-    static int Count(Dog ds[]) { int n = 0; foreach (d in ds) { if (d != undefined) { n++ } } return n }
+    public static int Count(Dog ds[]) { int n = 0; foreach (d in ds) { if (d != undefined) { n++ } } return n }
 }
 any cat = new Cat("Tom")
 any dog = new Dog("x")
@@ -42,8 +42,8 @@ print(ps[0].x + ps[0].y)
 try { defined Dog dd[] = new Dog[2] } catch (ArgumentException e) { print("E8 " + e.message) }
 defined Dog full[] = [new Dog("f1"), new Dog("f2")]
 print(full[1].name)
-class Tagged { defined string names[3]
-    defined Color colors[2] }
+class Tagged { public defined string names[3]
+    public defined Color colors[2] }
 var tg = new Tagged()
 print("[" + tg.names[2] + "]" + tg.names.length + " " + tg.colors[1])
 var z = new Zoo()

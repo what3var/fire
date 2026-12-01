@@ -18,7 +18,7 @@ print(o.ToJson())
 any free = Json.Parse(text, new JsonReadOptions(true))
 print(free.Get("name") + " " + free.Get("tags").length)
 try { Json.Parse(text) } catch (JsonException e) { print("runtime strict fails") }
-class Pkg { string name; string tags[]; float n }
+class Pkg { public string name; public string tags[]; public float n }
 Pkg p = Json.Deserialize<Pkg>(text, new JsonReadOptions(true))
 print(p.name + " " + p.tags[1] + " " + p.n)
 try { JsonNode.Parse("{\"a\": 1 /* x */}") } catch (JsonException e) { print("strict: " + e.message) }

@@ -1,5 +1,5 @@
 #import "graphics"
-class H { static int Of(b) { var bytes = b.ReadBytes(); var h = 17; for (var i = 0; i < bytes.length; i++) { h = (h * 31 + bytes[i]) % 1000000007 } return h } }
+class H { public static int Of(b) { var bytes = b.ReadBytes(); var h = 17; for (var i = 0; i < bytes.length; i++) { h = (h * 31 + bytes[i]) % 1000000007 } return h } }
 var f = Fonts.Add(new Resource("resources/tester.ttf"), "tester")
 print(f.Name() + " " + f.IsBitmap())
 print(Fonts.Get("TESTER").Name() + " " + Fonts.Get("fire test").Name() + " " + Fonts.Get("FireSans").Name())

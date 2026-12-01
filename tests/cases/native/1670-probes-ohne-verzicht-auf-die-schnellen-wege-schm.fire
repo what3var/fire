@@ -1,15 +1,15 @@
 #intwidth 32
 #floatwidth 32
 class Cfg {
-    defined int volume = 10
-    defined float gain = 0.5
-    int plain = 1
-    bool lit = false
+    public defined int volume = 10
+    public defined float gain = 0.5
+    public int plain = 1
+    public bool lit = false
     int vol2 = 0
-    int Level { get { return this.vol2 } set { this.vol2 = value * 2 } }
+    public int Level { get { return this.vol2 } set { this.vol2 = value * 2 } }
     construct() { }
-    undefined Bump() { this.volume = this.volume + 1 }
-    undefined Set(defined int v) { this.volume = v; print("after " + this.volume) }
+    public undefined Bump() { this.volume = this.volume + 1 }
+    public undefined Set(defined int v) { this.volume = v; print("after " + this.volume) }
 }
 var a = new Cfg()
 var b = new Cfg()
@@ -42,11 +42,11 @@ try { c.Set(5); c.Set(60); print("nicht hier") } catch (ArgumentException e) { p
 try { c.volume = 99 } catch (ArgumentException e) { print("E2 " + e.message) }
 print(c.volume)
 class Calc {
-    defined int v = 1
-    int other = 0
-    int Twice { get { return this.v * 2 } }
+    public defined int v = 1
+    public int other = 0
+    public int Twice { get { return this.v * 2 } }
     construct() { }
-    undefined Step() { this.other = this.other + 1; this.v = this.v + this.other; this.other = this.other + this.v }
+    public undefined Step() { this.other = this.other + 1; this.v = this.v + this.other; this.other = this.other + this.v }
 }
 var k = new Calc()
 probe k.Twice changed (o, n) => print("Twice " + o + " -> " + n)

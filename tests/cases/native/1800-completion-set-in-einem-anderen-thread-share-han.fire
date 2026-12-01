@@ -1,13 +1,13 @@
 #import "time"
-class Box { int v
-    string name
+class Box { public int v
+    public string name
     construct(int v, string name) { this.v = v; this.name = name } }
 class W {
-    static int Later(Completion c) { Sleep(20ms); c.Set(new Box(7, "seven")); return 1 }
-    static int Never() { var x = new Completion(); x.Wait(); return 1 }
+    public static int Later(Completion c) { Sleep(20ms); c.Set(new Box(7, "seven")); return 1 }
+    public static int Never() { var x = new Completion(); x.Wait(); return 1 }
 }
 actor Reader {
-    undefined Answer(Completion c, int v) { c.Set(v * 2) }
+    public undefined Answer(Completion c, int v) { c.Set(v * 2) }
 }
 var c = new Completion()
 var s = c.Share()

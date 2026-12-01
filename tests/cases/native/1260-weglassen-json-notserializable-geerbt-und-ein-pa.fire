@@ -1,10 +1,10 @@
 #import "json"
 #import "ui"
-class Shape { string name = "s" }
-class Square : Shape { int side = 2 }
-class Circle : Shape { float r = 1.5 }
+class Shape { public string name = "s" }
+class Square : Shape { public int side = 2 }
+class Circle : Shape { public float r = 1.5 }
 class Drawing {
-    List<Shape> shapes = new List<Shape>()
+    public List<Shape> shapes = new List<Shape>()
     construct() { }
 }
 [NotSerializable]

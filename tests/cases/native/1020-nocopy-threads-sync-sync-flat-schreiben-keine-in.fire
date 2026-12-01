@@ -1,9 +1,9 @@
 #nosync
-class Thing { int id
+class Thing { public int id
     construct(int i) { this.id = i } }
 [NoCopy]
 class Res : Thing { construct(int i) : base(i) { } }
-class Plain { int v; Plain next; Thing thing; Thing list[] }
+class Plain { public int v; public Plain next; public Thing thing; public Thing list[] }
 var done = 0
 var p = new Plain()
 p.v = 5

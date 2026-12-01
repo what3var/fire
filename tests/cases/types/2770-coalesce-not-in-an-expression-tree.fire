@@ -1,6 +1,6 @@
-class P { string name
+class P { public string name
  construct(string n) { this.name = n } }
-class Probe { string Show(lambda expression<P> e) { return e.ToString() } }
+class Probe { public string Show(lambda expression<P> e) { return e.ToString() } }
 var pr = new Probe()
 print(pr.Show(p => p.name ?? "none"))
 //# modes: Release

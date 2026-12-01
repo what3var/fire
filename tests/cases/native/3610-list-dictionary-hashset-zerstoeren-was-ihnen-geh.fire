@@ -1,5 +1,5 @@
 class Node {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
 }

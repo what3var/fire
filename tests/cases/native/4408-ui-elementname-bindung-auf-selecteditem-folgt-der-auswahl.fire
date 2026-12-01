@@ -5,9 +5,9 @@
 class PickBase {
     Framebuffer framebuffer
     Window window
-    UI.Root UIRoot
-    UI.ListBox list
-    UI.Label shown
+    public UI.Root UIRoot
+    public UI.ListBox list
+    public UI.Label shown
     UI.CollectionView fxView_ByName
     // the data context of the bindings: set it with SetDataContext(object)
     class dataContext
@@ -70,7 +70,7 @@ class PickBase {
 
     // ---- data binding: the properties follow the data context (probes, SPEC 8.14) ----
     // sets the object the bindings read from (and write to) and connects them; null disconnects
-    undefined SetDataContext(any context) {
+    public undefined SetDataContext(any context) {
         this.fxUnbindAll()
         this.dataContext = context
         // a context handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to this object from now on; a variable of the
@@ -164,11 +164,11 @@ class PickBase {
 // The code-behind: a label bound to the selected element of the list (ElementName) follows the selection - Select before the first drawing
 // (the view is built at the first use), Select again, SelectedIndex from outside, a click, rows that change under the selection, no selection (Select(-1)): the label is empty.
 class Person {
-    string name
+    public string name
     construct(string name) { this.name = name }
 }
 class Model {
-    List people = new List()
+    public List people = new List()
     construct() {
         this.people.Add(new Person("Carol"))
         this.people.Add(new Person("Alice"))

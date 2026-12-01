@@ -1,21 +1,21 @@
 class Item {
-    string name
+    public string name
     construct(string name) { this.name = name }
 }
 class Box {
-    Item item
-    Item other
-    any data
-    Item items[]
+    public Item item
+    public Item other
+    public any data
+    public Item items[]
     construct() { this.items = new Item[2] }
     construct(Item i) {
         this.items = new Item[2]
         if (this.item = try take i) { print("Box hat " + i.name + " uebernommen") }
         else { print("Box verweist nur auf " + i.name) }
     }
-    bool Keep(Item i) { return this.other = try take i }
-    bool KeepAt(Item i, int k) { return this.items[k] = try take i }
-    undefined Plain(Item i) { this.other = try take i }
+    public bool Keep(Item i) { return this.other = try take i }
+    public bool KeepAt(Item i, int k) { return this.items[k] = try take i }
+    public undefined Plain(Item i) { this.other = try take i }
 }
 var mine = new Item("eigen")
 var a = new Box(new Item("frisch"))

@@ -1,7 +1,7 @@
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 class T {
     static Get() { return 10 + (throw new Exception("fehlt")) }
-    static Run() {
+    public static Run() {
         try { print(1 + T.Get()) } catch (e) { e.resume(5) }
         var s = 0
         try { foreach (x in [1, 2, 3]) { s = s + x + (throw new Exception("n")) } } catch (e) { e.resume(100) }

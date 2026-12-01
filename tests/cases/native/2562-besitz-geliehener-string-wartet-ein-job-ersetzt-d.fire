@@ -1,7 +1,7 @@
 #import "time"
-class G { static string name = "start" }
+class G { public static string name = "start" }
 class U {
-  static int Wait() {
+  public static int Wait() {
       Sleep(20ms)
       return 1
   }

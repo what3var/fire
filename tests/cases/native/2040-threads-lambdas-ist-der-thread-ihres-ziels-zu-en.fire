@@ -1,7 +1,7 @@
 #import "time"
-class Counter { int n = 0 }
+class Counter { public int n = 0 }
 class Demo {
-    static undefined Run() {
+    public static undefined Run() {
         fire {
             var o = new Counter()
             var f = func () on o => { n = n + 1; return n }

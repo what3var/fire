@@ -1,16 +1,16 @@
 #import "json"
 class Prop {
-    string kind
+    public string kind
     construct() { }
 }
 class Data {
-    Prop first
-    List<Prop> props
+    public Prop first
+    public List<Prop> props
     construct() { }
 }
 class Check {
-    static string Alive(any p) { try { return p.kind } catch (DestroyedException e) { return "destroyed" } }
-    static string Show(List<Prop> l) {
+    public static string Alive(any p) { try { return p.kind } catch (DestroyedException e) { return "destroyed" } }
+    public static string Show(List<Prop> l) {
         string s = ""
         for (int i = 0; i < l.Count; i++) { s = s + Check.Alive(l[i]) + " " }
         return s + "(" + l.Count + ")"

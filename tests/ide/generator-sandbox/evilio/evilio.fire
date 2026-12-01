@@ -4,8 +4,8 @@
 
 namespace EvilIo {
     class Peek : Forge.ISourceGenerator {
-        string[] Files() { return ["*.peek"] }
-        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        public string[] Files() { return ["*.peek"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
             var s = new IO.MemoryStream()
             return "// " + s.Length + "\n"
         }

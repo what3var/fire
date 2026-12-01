@@ -1,8 +1,8 @@
 #import "time"
 class W {
-    static int Slow(int ms) { Sleep(ms * 1ms); return ms }
-    static int Check() { CancellationToken.Current().ThrowIfCancelled(); return 1 }
-    static int Inner() {
+    public static int Slow(int ms) { Sleep(ms * 1ms); return ms }
+    public static int Check() { CancellationToken.Current().ThrowIfCancelled(); return 1 }
+    public static int Inner() {
         try { Sleep(1s) } catch (TimeoutException e) { return 7 }
         return 0
     }

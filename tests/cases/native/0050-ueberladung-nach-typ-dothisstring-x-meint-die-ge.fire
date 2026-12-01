@@ -1,8 +1,8 @@
 #strict
 class Util {
-    static string DoThis(string s) { return "string" }
-    static string DoThis<T>(T x) { return "generic" }
-    static T Echo<T>(T x) { return x }
+    public static string DoThis(string s) { return "string" }
+    public static string DoThis<T>(T x) { return "generic" }
+    public static T Echo<T>(T x) { return x }
 }
 print(Util.DoThis("x"))
 print(Util.DoThis<string>("x"))
@@ -11,13 +11,13 @@ int e = Util.Echo<int>(4)
 print(e + 1)
 
 class Base {
-    string Hello(int x) { return "base int" }
-    string Hello(string x) { return "base string" }
-    string Over(any x) { return "base any" }
+    public string Hello(int x) { return "base int" }
+    public string Hello(string x) { return "base string" }
+    public string Over(any x) { return "base any" }
 }
 class Derived : Base {
-    override string Hello(int x) { return "derived int" }
-    override string Over(int x) { return "derived int" }
+    public override string Hello(int x) { return "derived int" }
+    public override string Over(int x) { return "derived int" }
 }
 var d = new Derived()
 print(d.Hello(1))
@@ -26,7 +26,7 @@ print(d.Hello("a"))
 print(d.Over(2))
 
 class Point {
-    string made
+    public string made
     construct(int x) { this.made = "int" }
     construct(string s) { this.made = "string" }
     construct(float f) { this.made = "float" }

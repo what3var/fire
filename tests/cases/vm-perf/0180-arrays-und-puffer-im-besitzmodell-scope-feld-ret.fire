@@ -1,13 +1,13 @@
 class Holder {
-    int data[]
+    public int data[]
     construct() { this.data = [1, 2, 3] }
-    Fill() { var tmp = new int[2]; tmp[0] = 7; this.data = tmp; tmp.TakeTo(this) }
-    Bad() { var tmp = new int[2]; this.data = tmp }
+    public Fill() { var tmp = new int[2]; tmp[0] = 7; this.data = tmp; tmp.TakeTo(this) }
+    public Bad() { var tmp = new int[2]; this.data = tmp }
 }
 class Res { string n; construct(string n) { this.n = n } destruct() { print("free " + this.n) } }
 class Make {
-    static int[] Create() { var a = [4, 5, 6]; return a }
-    static int[] Pair() { var a = new int[2]; { var b = new int[1]; b.TakeUpwards(); a[0] = b[0] } return a }
+    public static int[] Create() { var a = [4, 5, 6]; return a }
+    public static int[] Pair() { var a = new int[2]; { var b = new int[1]; b.TakeUpwards(); a[0] = b[0] } return a }
 }
 var h = new Holder()
 print(h.data[1])
@@ -48,12 +48,12 @@ print("last")
     var g = tmp
 }
 print("done")
-class Cell { int vals[]; construct() { this.vals = new int[3]; this.vals[0] = 5 } }
+class Cell { public int vals[]; construct() { this.vals = new int[3]; this.vals[0] = 5 } }
 var c = new Cell()
 print(c.vals[0])
 var grid = [[1, 2], [3, 4]]
 print(grid[1][0])
-class Fn { static int[][] Make() { return [[7, 8], [9]] } }
+class Fn { public static int[][] Make() { return [[7, 8], [9]] } }
 print(Fn.Make()[0][1])
 var words = "a,b,c".Split(",")
 print(words.length)

@@ -1,9 +1,9 @@
 #nosync
-class Item { int v
+class Item { public int v
     construct(int v) { this.v = v } }
-class P { Item items[]; Item other; Item own
+class P { public Item items[]; public Item other; public Item own
     construct() { this.own = new Item(7) } }
-class L { any f }
+class L { public any f }
 var done = 0
 var p = new P()
 p.items = [new Item(1), new Item(2)]

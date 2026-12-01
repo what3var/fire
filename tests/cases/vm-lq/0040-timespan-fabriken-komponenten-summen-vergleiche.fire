@@ -1,5 +1,5 @@
 #import "time"
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 var a = TimeSpan.FromSeconds(90)
 var b = new TimeSpan(1, 2, 3, 4, 500)
 print(a.ToString() + " " + a.TotalMinutes + " " + a.Minutes + " " + a.Seconds)

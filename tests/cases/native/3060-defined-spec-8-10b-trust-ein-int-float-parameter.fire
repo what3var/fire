@@ -1,11 +1,11 @@
 class K {
-    defined int n
+    public defined int n
     int plain = 4
-    static defined int T(defined int x) { return x * 2 }
-    static defined float F(defined float x) { return x + 1 }
-    static defined int G(int y) { return K.T(trust y) }
-    static defined float H(float y) { return K.F(trust y) }
-    defined int P() { return K.T(trust this.plain) }
+    public static defined int T(defined int x) { return x * 2 }
+    public static defined float F(defined float x) { return x + 1 }
+    public static defined int G(int y) { return K.T(trust y) }
+    public static defined float H(float y) { return K.F(trust y) }
+    public defined int P() { return K.T(trust this.plain) }
 }
 print(K.G(5) + " " + K.H(1.5) + " " + new K().P())
 any a = "s"

@@ -1,14 +1,14 @@
-class Item { int n; construct(int n) { this.n = n } }
-class Box { Item last }
+class Item { public int n; construct(int n) { this.n = n } }
+class Box { public Item last }
 class Shelf {
-    List items = new List()
-    Item slots[] = new Item[2]
+    public List items = new List()
+    public Item slots[] = new Item[2]
     Box box = new Box()
-    Keep(Item item) { this.items.Add(item) }
-    Slot(Item item) { this.slots[0] = item }
-    SlotRight(Item item) { this.slots[1] = take item }
-    Remember() { Item local = new Item(7); this.box.last = local }
-    Inner() {
+    public Keep(Item item) { this.items.Add(item) }
+    public Slot(Item item) { this.slots[0] = item }
+    public SlotRight(Item item) { this.slots[1] = take item }
+    public Remember() { Item local = new Item(7); this.box.last = local }
+    public Inner() {
         Item tmp[] = new Item[1]
         Item a = new Item(1)
         tmp[0] = a

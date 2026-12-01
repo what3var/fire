@@ -1,14 +1,14 @@
-class Animal { string name; construct(string n) { this.name = n } string Say() { return this.name + "?" } }
-class Dog : Animal { construct(string n) : base(n) { } override string Say() { return this.name + " wuff" } }
+class Animal { public string name; construct(string n) { this.name = n } public string Say() { return this.name + "?" } }
+class Dog : Animal { construct(string n) : base(n) { } public override string Say() { return this.name + " wuff" } }
 class Cat { }
 class Bag<T> {
-    T items[]
+    public T items[]
     int n
     construct() { this.items = new T[4]; this.n = 0 }
-    undefined Put(T item) { this.items[this.n] = item; this.n = this.n + 1 }
-    undefined Raw(any x) { any a[] = this.items; a[this.n] = x; this.n = this.n + 1 }
-    undefined Take(any arr) { this.items = arr }
-    T At(int i) { return this.items[i] }
+    public undefined Put(T item) { this.items[this.n] = item; this.n = this.n + 1 }
+    public undefined Raw(any x) { any a[] = this.items; a[this.n] = x; this.n = this.n + 1 }
+    public undefined Take(any arr) { this.items = arr }
+    public T At(int i) { return this.items[i] }
 }
 any cat = new Cat()
 var dogs = new Bag<Dog>()
@@ -48,16 +48,16 @@ print(fs[1](3, 4))
 lambda<int> one[2]
 try { fs = one } catch (ArgumentException e) { print("E10 " + e.message) }
 class Ops {
-    lambda<int> steps[]
+    public lambda<int> steps[]
     construct() { this.steps = [func (int x) => x + 1] }
-    int Run(int v) {
+    public int Run(int v) {
         foreach (var s in this.steps) { v = s(v) }
         return v
     }
 }
 var ops = new Ops(); print(ops.Run(4))
 try { ops.steps = [func () => 1] } catch (ArgumentException e) { print("E11 " + e.message) }
-class U { static int Apply(lambda<int> gs[], int v) { return gs[0](v) } }
+class U { public static int Apply(lambda<int> gs[], int v) { return gs[0](v) } }
 print(U.Apply([func (int x) => x * 2], 21))
 try { U.Apply([func (int x, int y) => x], 1) } catch (ArgumentException e) { print("E12 " + e.message) }
 try { any two[2]; defined lambda<int> ds[] = two } catch (ArgumentException e) { print("E13 " + e.message) }

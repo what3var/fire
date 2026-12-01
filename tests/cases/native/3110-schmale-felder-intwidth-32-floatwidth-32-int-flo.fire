@@ -1,16 +1,16 @@
 #intwidth 32
 #floatwidth 32
-class P { int x
-    float y
-    bool ok
-    int len : mm
-    string name
-    int[64] big
+class P { public int x
+    public float y
+    public bool ok
+    public int len : mm
+    public string name
+    public int[64] big
     construct(int x) { this.x = x; this.y = x * 0.5; this.ok = x > 1; this.len = 5cm; this.name = "p" + x; this.big = 864000000000 }
-    int Sum() { return this.x + this.len / 1mm }
+    public int Sum() { return this.x + this.len / 1mm }
 }
-class Q : P { int z
-    float w
+class Q : P { public int z
+    public float w
     construct(int x) : base(x) { this.z = x * 3; this.w = 0.25 }
 }
 var p = new P(2)

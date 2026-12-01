@@ -1,5 +1,5 @@
 #import "circuits"
-class H { static float R(float v) { return Math.Round(v * 1000) / 1000 } }
+class H { public static float R(float v) { return Math.Round(v * 1000) / 1000 } }
 var c = new Circuits.Circuit("amp")
 var s = c.Schematic
 s.Add("Rail", 0, 0, -4, 0, "voltage=0.5")

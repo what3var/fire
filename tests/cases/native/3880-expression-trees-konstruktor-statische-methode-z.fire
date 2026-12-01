@@ -1,12 +1,12 @@
-class P { int age; int id; construct(int a) { this.age = a; this.id = a } }
-class O { int personId; construct(int p) { this.personId = p } }
+class P { public int age; public int id; construct(int a) { this.age = a; this.id = a } }
+class O { public int personId; construct(int p) { this.personId = p } }
 class Q {
-    string text
+    public string text
     construct(lambda expression<P> e) { this.text = e.ToString() }
-    static string S(lambda expression<P> e) { return e.ToString() }
-    static string J(lambda expression<P, O> e) { return e.ToString() + " " + e.Invoke(new P(3), new O(3)) }
+    public static string S(lambda expression<P> e) { return e.ToString() }
+    public static string J(lambda expression<P, O> e) { return e.ToString() + " " + e.Invoke(new P(3), new O(3)) }
 }
-class Base { string B(lambda expression<P> e) { return "base " + e.ToString() } }
+class Base { public string B(lambda expression<P> e) { return "base " + e.ToString() } }
 class Derived : Base { }
 int lim = 5
 print(new Q(p => p.age > lim).text)

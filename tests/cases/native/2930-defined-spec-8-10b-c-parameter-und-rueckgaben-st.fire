@@ -1,17 +1,17 @@
 interface IScale { defined float Scale(defined float x) }
 class Vec : IScale {
     defined float k = 2.5
-    defined int hits
-    defined float Scale(defined float x) { this.hits++; return x * this.k }
-    defined bool Big(defined int n) { return n > 10 }
-    defined word Mask(defined word w, defined int n) { return w & (n!word) }
-    static defined int Fib(defined int n) { if (n < 2) { return n } return Vec.Fib(n - 1) + Vec.Fib(n - 2) }
-    static defined int Mix(defined int a, defined int b, defined int c) { return a * 31 + b * 7 + c }
-    static defined float Half(defined float x) { return x / 2 }
-    static string Show(defined int n) { return "n=" + n }
+    public defined int hits
+    public defined float Scale(defined float x) { this.hits++; return x * this.k }
+    public defined bool Big(defined int n) { return n > 10 }
+    public defined word Mask(defined word w, defined int n) { return w & (n!word) }
+    public static defined int Fib(defined int n) { if (n < 2) { return n } return Vec.Fib(n - 1) + Vec.Fib(n - 2) }
+    public static defined int Mix(defined int a, defined int b, defined int c) { return a * 31 + b * 7 + c }
+    public static defined float Half(defined float x) { return x / 2 }
+    public static string Show(defined int n) { return "n=" + n }
 }
-class Base { defined int Get(defined int a) { return a + 1 } }
-class Derived : Base { defined int Get(defined int a) { return a + 100 } }
+class Base { public defined int Get(defined int a) { return a + 1 } }
+class Derived : Base { public defined int Get(defined int a) { return a + 100 } }
 enum Color { Red, Green, Blue }
 var v = new Vec()
 print(v.Scale(4.0) + " " + v.Scale(3) + " " + v.Big(11) + " " + v.Big(3) + " " + v.Mask(255!word, 15))

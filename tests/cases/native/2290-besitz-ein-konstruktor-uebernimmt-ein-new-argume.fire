@@ -1,13 +1,13 @@
     class Part {
-        string n
+        public string n
         construct(string n) { this.n = n }
         destruct() { print("~" + this.n) }
     }
-    class ViaTake { Part p
+    class ViaTake { public Part p
         construct(Part p) { this.p = take p } }
-    class ViaTakeTo { Part p
+    class ViaTakeTo { public Part p
         construct(Part p) { p.TakeTo(this); this.p = p } }
-    class ViaTry { Part p
+    class ViaTry { public Part p
         construct(Part p) { this.p = p; try p.TakeTo(this) } }
     class Lost { Part p
         construct(Part p) { this.p = p } }

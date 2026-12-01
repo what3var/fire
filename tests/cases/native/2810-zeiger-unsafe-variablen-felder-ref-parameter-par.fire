@@ -1,8 +1,8 @@
-class Box { int v = 1
-  string s = "a" }
+class Box { public int v = 1
+  public string s = "a" }
 class F {
-  static Inc(int* p) { unsafe { *p = *p + 1 } }
-  static Swap(int* a, int* b) { unsafe { var t = *a; *a = *b; *b = t } }
+  public static Inc(int* p) { unsafe { *p = *p + 1 } }
+  public static Swap(int* a, int* b) { unsafe { var t = *a; *a = *b; *b = t } }
 }
 var x = 5
 unsafe {

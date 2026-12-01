@@ -1,14 +1,14 @@
 #import "json"
 enum Color { Red, Green, Blue }
-class Dog { string name; construct() { this.name = "" } }
+class Dog { public string name; construct() { this.name = "" } }
 class Cat { }
 class Kennel {
-    Dog pets[]
-    string names[]
-    Color cs[]
-    defined Dog must[]
-    defined string tags[]
-    Dog grid[][]
+    public Dog pets[]
+    public string names[]
+    public Color cs[]
+    public defined Dog must[]
+    public defined string tags[]
+    public Dog grid[][]
 }
 any cat = new Cat()
 var k = Json.Deserialize<Kennel>("{\"pets\":[{\"name\":\"a\"},null],\"names\":[\"x\",null],\"cs\":[\"Green\"],\"must\":[{\"name\":\"m\"}],\"tags\":[\"t\",null],\"grid\":[[{\"name\":\"g\"}]]}")

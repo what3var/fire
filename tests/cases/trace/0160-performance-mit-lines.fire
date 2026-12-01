@@ -1,6 +1,6 @@
 #stacktrace lines
 class S {
-    static undefined F() { throw new Exception("perf") }
+    public static undefined F() { throw new Exception("perf") }
 }
 try { S.F() } catch (e) { print(e.StackTrace) }
 //# modes: Performance

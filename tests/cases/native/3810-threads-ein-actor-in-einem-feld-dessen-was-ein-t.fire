@@ -1,15 +1,15 @@
 #import "time"
 actor Store {
-    List items
-    bool stopped
+    public List items
+    public bool stopped
     construct() { this.items = new List(); this.stopped = false }
-    int Add(string s) { this.items.Add(s); return this.items.Count }
-    int Count() { return this.items.Count }
-    undefined Stop() { this.stopped = true }
+    public int Add(string s) { this.items.Add(s); return this.items.Count }
+    public int Count() { return this.items.Count }
+    public undefined Stop() { this.stopped = true }
 }
 class Service {
-    Store store
-    string name
+    public Store store
+    public string name
     construct(Store s, string name) { this.store = s; this.name = name }
 }
 var ready = new Completion()

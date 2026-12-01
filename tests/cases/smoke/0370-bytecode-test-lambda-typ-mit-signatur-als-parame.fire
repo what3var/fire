@@ -1,5 +1,5 @@
 class Runner {
-    Execute(lambda<int> callback, int x) {
+    public Execute(lambda<int> callback, int x) {
         return callback(x)
     }
 }

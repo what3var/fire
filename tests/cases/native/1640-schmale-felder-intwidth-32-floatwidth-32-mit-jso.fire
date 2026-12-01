@@ -3,12 +3,12 @@
 #import "json"
 #import "reflection"
 class P {
-    int a
-    int b
-    float x
-    bool lit
-    float y
-    int len : mm
+    public int a
+    public int b
+    public float x
+    public bool lit
+    public float y
+    public int len : mm
     construct() { }
 }
 var p = new P()

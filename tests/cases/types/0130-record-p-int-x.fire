@@ -1,4 +1,4 @@
-record P { int x }
+record P { public int x }
 class C : P { }
 print(1)
 //# modes: Release

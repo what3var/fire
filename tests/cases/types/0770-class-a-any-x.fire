@@ -1,4 +1,4 @@
-class A { any x
+class A { public any x
 }
 print(1)
 //# modes: Release

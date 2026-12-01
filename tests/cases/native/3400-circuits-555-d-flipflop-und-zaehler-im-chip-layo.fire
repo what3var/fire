@@ -1,5 +1,5 @@
 #import "circuits"
-class H { static float R(float v) { return Math.Round(v * 1000) / 1000 } }
+class H { public static float R(float v) { return Math.Round(v * 1000) / 1000 } }
 // the pins of the chips in Falstad's layout
 var sc = new Circuits.Circuit()
 var sm = sc.Schematic

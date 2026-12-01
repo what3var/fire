@@ -3,22 +3,22 @@ class Cat { }
 class Bag<T> {
     T item
     construct() { }
-    undefined Take(Bag<T> other) { this.item = other.item }
+    public undefined Take(Bag<T> other) { this.item = other.item }
 }
 class IntBag : Bag<int> { construct() : base() { } }
 class Pair<K, V> { construct() { } }
 class Holder {
-    Bag<int> ints
-    List<string> names
+    public Bag<int> ints
+    public List<string> names
     construct() { }
-    Bag<int> Bad() { any s = new Bag<string>(); return s }
+    public Bag<int> Bad() { any s = new Bag<string>(); return s }
 }
 class U {
-    static string Ints(Bag<int> b) { return "ok" }
-    static string Lists(List<int> l) { return "ok " + l.Count }
-    static string Pairs(Pair<string, int> p) { return "ok" }
-    static string Half(Pair<string, any> p) { return "ok" }
-    static string Dicts(Dictionary<string, int> d) { return "ok " + d.Count }
+    public static string Ints(Bag<int> b) { return "ok" }
+    public static string Lists(List<int> l) { return "ok " + l.Count }
+    public static string Pairs(Pair<string, int> p) { return "ok" }
+    public static string Half(Pair<string, any> p) { return "ok" }
+    public static string Dicts(Dictionary<string, int> d) { return "ok " + d.Count }
 }
 any bi = new Bag<int>()
 any bs = new Bag<string>()

@@ -1,9 +1,9 @@
     #import "time"
-    class Leaf { int v; construct(int v) { this.v = v } }
-    class Node { Leaf a; Node inner; Leaf other; construct(int v) { this.a = new Leaf(v) } }
+    class Leaf { public int v; construct(int v) { this.v = v } }
+    class Node { public Leaf a; public Node inner; public Leaf other; construct(int v) { this.a = new Leaf(v) } }
     class Cache {
-        static Node cached
-        static Node Get() {
+        public static Node cached
+        public static Node Get() {
             if (Cache.cached != undefined) { return Cache.cached }
             var n = new Node(3)
             n.TakeGlobal()

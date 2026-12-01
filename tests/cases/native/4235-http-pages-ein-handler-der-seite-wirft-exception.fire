@@ -3,7 +3,7 @@
 class Boom : Exception { construct(string m) : base(m) { } }
 [Page "/bad"]
 class BadPage {
-    UI.Panel view
+    public UI.Panel view
     UI.Label title
     int n = 0
     construct() {
@@ -24,7 +24,7 @@ class BadPage {
         this.view.Add(s)
     }
 }
-class Seen { List lines = new List() }
+class Seen { public List lines = new List() }
 var seen = new Seen()
 var server = new Http.AppServer("127.0.0.1", 0)
 var pages = new Http.Pages("Bad")

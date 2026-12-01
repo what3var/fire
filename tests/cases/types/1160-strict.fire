@@ -1,8 +1,8 @@
 #strict
 class U {
-    static int F(int x) { return x + 1 }
-    static string F(string s) { return s + "!" }
-    static string F<T>(T x) { return "g" }
+    public static int F(int x) { return x + 1 }
+    public static string F(string s) { return s + "!" }
+    public static string F<T>(T x) { return "g" }
 }
 int a = U.F(1)
 string b = U.F("s")

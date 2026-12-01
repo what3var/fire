@@ -1,13 +1,13 @@
 #import "reflection"
-class C { int v; int P { get { return 7 } } Twice(int n) { return n * 2 } construct() { this.v = 1 } }
+class C { public int v; public int P { get { return 7 } } public Twice(int n) { return n * 2 } construct() { this.v = 1 } }
 class W {
-    static F(lambda field<C> s, C c) { return s.Name + "=" + s.Get(c) }
-    static P(lambda property<C> s, C c) { return s.Name + "=" + s.Get(c) }
-    static M(lambda member<C> s, C c) { return s.Name + "=" + s.Get(c) }
-    static S(lambda selector<C> s, C c) { return s.Name + ":" + s.ActualKind(c) }
-    static Call(lambda selector<> s, C c) { return s.Call(c, [21]) }
-    static Meth(lambda method<C> s, C c) { return s.Name + "->" + s.Call(c, [4]) }
-    static GetOnly(lambda selector<C> s, C c) { return s.Get(c) }
+    public static F(lambda field<C> s, C c) { return s.Name + "=" + s.Get(c) }
+    public static P(lambda property<C> s, C c) { return s.Name + "=" + s.Get(c) }
+    public static M(lambda member<C> s, C c) { return s.Name + "=" + s.Get(c) }
+    public static S(lambda selector<C> s, C c) { return s.Name + ":" + s.ActualKind(c) }
+    public static Call(lambda selector<> s, C c) { return s.Call(c, [21]) }
+    public static Meth(lambda method<C> s, C c) { return s.Name + "->" + s.Call(c, [4]) }
+    public static GetOnly(lambda selector<C> s, C c) { return s.Get(c) }
 }
 var c = new C()
 print(W.F(x => x.v, c) + " " + W.P(x => x.P, c) + " " + W.M(x => x.v, c) + " " + W.M(x => x.P, c))

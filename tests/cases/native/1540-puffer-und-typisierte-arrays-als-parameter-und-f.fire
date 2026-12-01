@@ -1,23 +1,23 @@
 class Counter {
-    byte data[64]
+    public byte data[64]
     construct() { for (int i = 0; i < 64; i++) { if (i % 3 == 0) { this.data[i] = i } } }
-    int CountField() {
+    public int CountField() {
         int n = 0
         for (int i = 0; i < 64; i++) { if (this.data[i] != 0) { n++ } }
         return n
     }
-    static int CountBytes(byte b[]) {
+    public static int CountBytes(byte b[]) {
         int n = 0
         for (int i = 0; i < 64; i++) { if (b[i] != 0) { n = n + b[i] } }
         return n
     }
-    static int SumInts(int a[]) {
+    public static int SumInts(int a[]) {
         int n = 0
         for (int i = 0; i < a.Length; i++) { n = n + a[i] }
         return n
     }
-    static undefined Fill(byte b[], int v) { for (int i = 0; i < 4; i++) { b[i] = v + i } }
-    static string Kind(byte b[]) { return b == undefined ? "undefined" : "buffer " + b.Length }
+    public static undefined Fill(byte b[], int v) { for (int i = 0; i < 4; i++) { b[i] = v + i } }
+    public static string Kind(byte b[]) { return b == undefined ? "undefined" : "buffer " + b.Length }
 }
 var c = new Counter()
 print(c.CountField())

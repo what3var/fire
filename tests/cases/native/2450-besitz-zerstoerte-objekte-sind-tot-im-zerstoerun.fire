@@ -1,6 +1,6 @@
 class D {
-    string n
-    D next
+    public string n
+    public D next
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
 }
@@ -15,18 +15,18 @@ class T {
         return a.n
     }
     // the destructor of w uses d, which was destroyed before it in the same scope: allowed until the scope is gone
-    static Batch() {
+    public static Batch() {
         var d = new D("d")
         var w = new W(d)
     }
     // a returned list takes its elements along
-    static Items() {
+    public static Items() {
         var list = new List()
         for (var i = 0; i < 3; i = i + 1) { var x = new D("i" + i); x.TakeTo(list); list.Add(x) }
         return list
     }
     // by reference only: everything local travels with the returned object
-    static Ring() {
+    public static Ring() {
         var a = new D("ra")
         var b = new D("rb")
         a.next = b
@@ -34,12 +34,12 @@ class T {
         return a
     }
     // not returned: gone
-    static Lost() {
+    public static Lost() {
         var keep = new D("lost")
         return 1
     }
     // taken out of an owner that dies with the scope
-    static Inner() {
+    public static Inner() {
         var outer = new D("outer")
         outer.next = new D("inner")
         outer.next.TakeTo(outer)

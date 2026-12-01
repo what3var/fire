@@ -1,8 +1,8 @@
-class P { int n; construct(int n) { this.n = n } }
+class P { public int n; construct(int n) { this.n = n } }
 class Reg {
-    Dictionary<string, P> d = new Dictionary<string, P>()
-    undefined Put(string k, P p) { this.d[k] = take p }
-    undefined Add(string k, P p) { this.d.Add(k, take p) }
+    public Dictionary<string, P> d = new Dictionary<string, P>()
+    public undefined Put(string k, P p) { this.d[k] = take p }
+    public undefined Add(string k, P p) { this.d.Add(k, take p) }
 }
 var r = new Reg()
 r.Put("a", new P(1))
@@ -13,10 +13,10 @@ var p3 = new P(3)
 r.d["c"] = take p3
 print(r.d["c"].n)
 class Cb {
-    static undefined Run(int x, lambda<any> callback = undefined) {
+    public static undefined Run(int x, lambda<any> callback = undefined) {
         if (callback == undefined) { print("no callback " + x) } else { callback(x) }
     }
-    undefined Go(lambda<any> cb = undefined) { print("go " + (cb == undefined)) }
+    public undefined Go(lambda<any> cb = undefined) { print("go " + (cb == undefined)) }
 }
 Cb.Run(1)
 Cb.Run(2, (v) => print("cb " + v))

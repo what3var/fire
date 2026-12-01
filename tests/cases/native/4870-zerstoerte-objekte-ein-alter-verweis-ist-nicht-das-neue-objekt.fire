@@ -1,25 +1,25 @@
 interface INamed { string Name() }
 class Item : INamed {
-    string name
-    int n = 0
-    Item next
+    public string name
+    public int n = 0
+    public Item next
     construct(string name) { this.name = name }
-    string Name() { return this.name }
+    public string Name() { return this.name }
 }
 class Holder {
-    INamed named
-    any thing
-    static Item keep
-    static List<Item> items = new List<Item>()
-    static List<any> anys = new List<any>()
-    static HashSet<Item> set = new HashSet<Item>()
-    static Dictionary<Item, string> keys = new Dictionary<Item, string>()
-    static Dictionary<string, Item> byName = new Dictionary<string, Item>()
-    static List<lambda> subs = new List<lambda>()
+    public INamed named
+    public any thing
+    public static Item keep
+    public static List<Item> items = new List<Item>()
+    public static List<any> anys = new List<any>()
+    public static HashSet<Item> set = new HashSet<Item>()
+    public static Dictionary<Item, string> keys = new Dictionary<Item, string>()
+    public static Dictionary<string, Item> byName = new Dictionary<string, Item>()
+    public static List<lambda> subs = new List<lambda>()
 }
 class Fill {
     // the objects die with the call: only references stay in the static lists, the dictionaries and a field
-    static undefined Gone(Holder h) {
+    public static undefined Gone(Holder h) {
         for (int i = 0; i < 4; i++) {
             var a = new Item("old" + i)
             Holder.keep = a

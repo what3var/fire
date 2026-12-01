@@ -1,27 +1,27 @@
-class Filter { int minAge; construct(int m) { this.minAge = m } }
-class Tag { string name; construct(string n) { this.name = n } }
+class Filter { public int minAge; construct(int m) { this.minAge = m } }
+class Tag { public string name; construct(string n) { this.name = n } }
 class Person {
-    int age
-    string name
-    Tag tag
-    int scores[]
+    public int age
+    public string name
+    public Tag tag
+    public int scores[]
     construct(int a, string n) { this.age = a; this.name = n; this.tag = new Tag("t" + a); this.scores = [a, a * 2] }
-    bool IsAdult { get { return this.age >= 18 } }
-    int Twice(int x) { return x * 2 }
+    public bool IsAdult { get { return this.age >= 18 } }
+    public int Twice(int x) { return x * 2 }
 }
 class Animal { }
 class Dog : Animal { }
-class Util { static int Limit() { return 30 } }
+class Util { public static int Limit() { return 30 } }
 class Probe<T> {
-    string Show(lambda expression<T> e) { return e.ToString() }
-    any Run(lambda expression<T> e, T x) { return e.Invoke(x) }
-    LambdaExpression Keep(lambda expression<T> e) { return e }
+    public string Show(lambda expression<T> e) { return e.ToString() }
+    public any Run(lambda expression<T> e, T x) { return e.Invoke(x) }
+    public LambdaExpression Keep(lambda expression<T> e) { return e }
 }
 class Counter : ExpressionVisitor {
-    int members = 0
-    int captured = 0
-    override any VisitMember(MemberExpression e) { this.members = this.members + 1; e.Target.Accept(this); return undefined }
-    override any VisitCaptured(CapturedExpression e) { this.captured = this.captured + 1; return undefined }
+    public int members = 0
+    public int captured = 0
+    public override any VisitMember(MemberExpression e) { this.members = this.members + 1; e.Target.Accept(this); return undefined }
+    public override any VisitCaptured(CapturedExpression e) { this.captured = this.captured + 1; return undefined }
 }
 var pr = new Probe<Person>()
 var filter = new Filter(18)

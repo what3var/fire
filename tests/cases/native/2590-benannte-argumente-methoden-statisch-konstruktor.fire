@@ -1,18 +1,18 @@
-class Log { static string Seen = ""
-  static int Note(int v) { Log.Seen = Log.Seen + v; return v } }
+class Log { public static string Seen = ""
+  public static int Note(int v) { Log.Seen = Log.Seen + v; return v } }
 class Shape {
-    string name
+    public string name
     construct(string name, int width = 10, int height = 20, bool filled = false) {
         this.name = name + " " + width + "x" + height + (filled ? " filled" : "")
     }
-    string Describe(string prefix = "<", string suffix = ">", int times = 1) { return prefix + this.name + suffix + times }
-    static int Area(int w, int h = 2, int scale = 1) { return w * h * scale }
-    int Scaled(int factor = 1, int offset = this.width()) { return factor * 100 + offset }
+    public string Describe(string prefix = "<", string suffix = ">", int times = 1) { return prefix + this.name + suffix + times }
+    public static int Area(int w, int h = 2, int scale = 1) { return w * h * scale }
+    public int Scaled(int factor = 1, int offset = this.width()) { return factor * 100 + offset }
     int width() { return 7 }
 }
 class Square : Shape {
     construct(int side) : base("square", side, side) { }
-    override string Describe(string prefix = "[", string suffix = "]", int times = 2) { return "sq " + base.Describe(suffix: suffix, prefix: prefix) }
+    public override string Describe(string prefix = "[", string suffix = "]", int times = 2) { return "sq " + base.Describe(suffix: suffix, prefix: prefix) }
 }
 print(new Shape("a").name)
 print(new Shape("b", height: 5).name)
@@ -32,7 +32,7 @@ any dyn = new Square(5)
 print(dyn.Describe(times: 9, prefix: "#"))
 print(Shape.Area(scale: Log.Note(3), w: Log.Note(1), h: Log.Note(2)))
 print(Log.Seen)
-class Holder { Shape kept
+class Holder { public Shape kept
   construct() { this.kept = new Shape("held", height: 1) } }
 print(new Holder().kept.name)
 try { dyn.Describe(nope: 1) } catch (ArgumentException e) { print("err " + e.message) }

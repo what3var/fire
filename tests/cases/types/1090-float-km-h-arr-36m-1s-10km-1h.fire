@@ -7,10 +7,10 @@ b[0] = 2cm
 int c[] : cm = [1m, 20mm]
 print(arr[0] + " " + arr[1] + " " + b[0] + " " + b[1] + " " + c[0] + " " + c[1])
 class K {
-    float:m lens[]
+    public float:m lens[]
     construct() { lens = [1km, 2cm] }
-    static float:m Sum(float v[] : m) { float s = 0m; foreach (x in v) { s += x } return s }
-    static float:cm[] Two() { return [1m, 2m] }
+    public static float:m Sum(float v[] : m) { float s = 0m; foreach (x in v) { s += x } return s }
+    public static float:cm[] Two() { return [1m, 2m] }
 }
 var k = new K()
 k.lens[1] = 3mm

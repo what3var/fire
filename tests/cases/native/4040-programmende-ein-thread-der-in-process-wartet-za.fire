@@ -1,8 +1,8 @@
 #import "time"
 #endwait 20s
 actor Home {
-    int n = 0
-    undefined Add(int v) { this.n = this.n + v }
+    public int n = 0
+    public undefined Add(int v) { this.n = this.n + v }
 }
 var ch = new Channel<int>()
 fire with ch {

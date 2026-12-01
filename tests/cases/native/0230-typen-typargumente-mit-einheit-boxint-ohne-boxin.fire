@@ -1,24 +1,24 @@
 class Box<T> {
-    T value
-    undefined Put(T v) { value = v }
-    undefined PutAll(any items[]) {
+    public T value
+    public undefined Put(T v) { value = v }
+    public undefined PutAll(any items[]) {
         undefined lambda<any> put = (any x) => { T kept = x; print(kept) }
         foreach (x in items) { try { put(x) } catch (ArgumentException e) { print(e.message) } }
     }
 }
 class Acc<T> {
-    T sum
+    public T sum
     T best
     construct(T start) { sum = start; best = start }
-    undefined Add(T v) { sum = sum + v; if (v > best) best = v }
-    T Scaled(T k) { return sum * k - best }
+    public undefined Add(T v) { sum = sum + v; if (v > best) best = v }
+    public T Scaled(T k) { return sum * k - best }
 }
 class U {
-    static any Via<V>(V v) {
+    public static any Via<V>(V v) {
         any lambda<V> wrap = (V x) => { var b = new Box<V>(); b.Put(x); return b }
         return wrap(v)
     }
-    static V Max<V>(V a, V b) { if (a > b) return a; return b }
+    public static V Max<V>(V a, V b) { if (a > b) return a; return b }
 }
 any s = "x"
 var b = new Box<int : cm>()

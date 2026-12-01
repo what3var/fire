@@ -1,9 +1,9 @@
 interface IAnimal { string Name() }
 class Dog : IAnimal {
-    string Name() { return "Rex" }
-    string Bark() { return "Woof" }
+    public string Name() { return "Rex" }
+    public string Bark() { return "Woof" }
 }
-class Cat : IAnimal { string Name() { return "Tom" } }
+class Cat : IAnimal { public string Name() { return "Tom" } }
 IAnimal a = new Dog()
 print(a!Dog.Bark())
 IAnimal c = new Cat()

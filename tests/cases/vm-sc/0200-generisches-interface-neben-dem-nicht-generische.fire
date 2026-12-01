@@ -1,7 +1,7 @@
 interface IBox { Open() }
 interface IBox<T> { Open(T key) }
-class Plain : IBox { Open() { return "auf" } }
-class Locked<T> : IBox<T> { Open(T key) { return "mit " + key } }
+class Plain : IBox { public Open() { return "auf" } }
+class Locked<T> : IBox<T> { public Open(T key) { return "mit " + key } }
 class Tagged : Locked<int> { }
 print(new Plain().Open())
 print(new Locked<int>().Open(7))

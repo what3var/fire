@@ -1,5 +1,5 @@
 // (twelve arrays of a class: each has its own entry in the table of the runtime that says what fits - those after the eighth check their elements as the first)
-class Ant { int v = 1 }
+class Ant { public int v = 1 }
 class Bee { int v = 2 }
 class Cat { int v = 3 }
 class Dog { int v = 4 }
@@ -9,8 +9,8 @@ class Gnu { int v = 7 }
 class Hen { int v = 8 }
 class Ibis { int v = 9 }
 class Jay { int v = 10 }
-class Koi { int v = 11 }
-class Lynx { int v = 12 }
+class Koi { public int v = 11 }
+class Lynx { public int v = 12 }
 Ant allAnt[] = new Ant[2]
 allAnt[0] = new Ant()
 Bee allBee[] = new Bee[2]

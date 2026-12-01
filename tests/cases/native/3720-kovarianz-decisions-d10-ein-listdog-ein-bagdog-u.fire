@@ -1,29 +1,29 @@
 interface INamed { string Name() }
-class Animal : INamed { string n; construct(string n) { this.n = n } string Name() { return this.n } }
+class Animal : INamed { string n; construct(string n) { this.n = n } public string Name() { return this.n } }
 class Dog : Animal { construct(string n) : base(n) { } }
 class Cat : Animal { construct(string n) : base(n) { } }
 class Rock { }
 class Bag<T> {
     T item
     construct() { }
-    undefined Put(T v) { this.item = v }
-    T Get() { return this.item }
-    undefined CopyFrom(Bag<T> other) { this.item = other.item }
+    public undefined Put(T v) { this.item = v }
+    public T Get() { return this.item }
+    public undefined CopyFrom(Bag<T> other) { this.item = other.item }
 }
 class Zoo {
-    List<Animal> all
-    Animal pen[]
+    public List<Animal> all
+    public Animal pen[]
     construct() { }
 }
 class U {
-    static string First(List<Animal> l) { return l[0].Name() + l.Count }
-    static string Names(List<INamed> l) { return l[0].Name() }
-    static string Arr(Animal a[]) { return a[0].Name() + a.length }
-    static string INs(INamed a[]) { return a[0].Name() }
-    static string InBag(Bag<Animal> b) { return b.Get().Name() }
-    static undefined AddCat(List<Animal> l, Animal c) { l.Add(c) }
-    static undefined SetCat(Animal a[], Animal c) { a[0] = c }
-    static string Dogs(List<Dog> l) { return "dogs " + l.Count }
+    public static string First(List<Animal> l) { return l[0].Name() + l.Count }
+    public static string Names(List<INamed> l) { return l[0].Name() }
+    public static string Arr(Animal a[]) { return a[0].Name() + a.length }
+    public static string INs(INamed a[]) { return a[0].Name() }
+    public static string InBag(Bag<Animal> b) { return b.Get().Name() }
+    public static undefined AddCat(List<Animal> l, Animal c) { l.Add(c) }
+    public static undefined SetCat(Animal a[], Animal c) { a[0] = c }
+    public static string Dogs(List<Dog> l) { return "dogs " + l.Count }
 }
 var rex = new Dog("Rex")
 var tom = new Cat("Tom")

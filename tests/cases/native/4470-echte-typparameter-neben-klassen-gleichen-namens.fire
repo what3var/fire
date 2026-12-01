@@ -1,12 +1,12 @@
 class A { string tag = "a" }
 class B { string tag = "b" }
-class T { string tag = "t" }
+class T { public string tag = "t" }
 class Box<A> {
-    A items[]
+    public A items[]
     construct() { this.items = new A[2] }
-    undefined Put(int i, A x) { this.items[i] = x }
-    A Get(int i) { return this.items[i] }
-    int Fill<B>(B x) {
+    public undefined Put(int i, A x) { this.items[i] = x }
+    public A Get(int i) { return this.items[i] }
+    public int Fill<B>(B x) {
         B local[] = new B[1]
         local[0] = x
         var f = (B y) => { B inner[] = [y]; return inner.length }
@@ -14,11 +14,11 @@ class Box<A> {
     }
 }
 class Nest<T> {
-    Box<T> inner
+    public Box<T> inner
     construct() { this.inner = new Box<T>() }
-    T First() { T one[] = [this.inner.Get(0)]; return one[0] }
+    public T First() { T one[] = [this.inner.Get(0)]; return one[0] }
 }
-class Lists { static int Twice<T>(T x) { T both[] = [x, x]; return both.length } }
+class Lists { public static int Twice<T>(T x) { T both[] = [x, x]; return both.length } }
 var bs = new Box<string>()
 bs.Put(0, "eins")
 print(bs.Get(0) + " " + bs.items.length)

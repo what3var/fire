@@ -1,4 +1,4 @@
-class B { int v }
+class B { public int v }
 record Q { B b; int a[] }
 record R { int i; string s; Q q; lambda f; any x }
 print(1)

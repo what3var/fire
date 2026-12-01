@@ -1,4 +1,4 @@
-class W { static undefined Go() { var a = [3]
+class W { public static undefined Go() { var a = [3]
  fire { print((taking a)[0]) } } }
 W.Go()
 //# types: strict

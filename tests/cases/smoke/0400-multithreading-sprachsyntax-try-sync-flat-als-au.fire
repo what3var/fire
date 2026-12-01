@@ -1,5 +1,5 @@
 class Inventory {
-    int gold
+    public int gold
     construct() { this.gold = 0 }
 }
 

@@ -7,7 +7,7 @@ class Res {
     destruct() { print("free " + n) }
 }
 class T {
-    static F(int n) {
+    public static F(int n) {
         var r = new Res("f" + n)
         if (n == 0) { throw new Boom() }
         T.F(n - 1)

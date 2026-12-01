@@ -28,11 +28,11 @@ try { WRef.Set(a[0], 5) } catch (ArgumentException e) { print("A: " + e.message)
 try { print(a[5]) } catch (IndexOutOfBoundsException e) { print("I: " + e.message) }
 word u[] = [undefined, 7]
 print(u[0] + " " + u[1])
-class WRef { static undefined Set(ref int x, int v) { x = v } }
+class WRef { public static undefined Set(ref int x, int v) { x = v } }
 class Holder {
-    word data[3]
-    word more[]
-    static word table[2]
+    public word data[3]
+    public word more[]
+    public static word table[2]
 }
 var h = new Holder()
 h.more = [4, 5]

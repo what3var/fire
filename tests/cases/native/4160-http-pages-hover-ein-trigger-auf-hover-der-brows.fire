@@ -2,7 +2,7 @@
 #import "ui"
 [Page "/menu"]
 class MenuPage {
-    UI.Panel view
+    public UI.Panel view
     UI.Label status
     UI.Button go
     construct() {

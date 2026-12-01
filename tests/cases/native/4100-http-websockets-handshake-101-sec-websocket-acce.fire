@@ -2,7 +2,7 @@
 #import "time"
 class Echo : Http.IWebSocketHandler {
     string prefix = "echo: "
-    undefined Serve(Http.WebSocket ws) {
+    public undefined Serve(Http.WebSocket ws) {
         while (true) {
             var m = ws.Receive()
             if (m == undefined) { break }

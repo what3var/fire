@@ -2,20 +2,20 @@
 // the pattern of I18n.Bind before it owned its bindings: a static list refers to elements that are destroyed with their scope;
 // a new element takes the place (the address, the handle slot) of a destroyed one; the stale binding must neither equal it nor write into it
 class Label {
-    string Text = ""
-    int width = 0
+    public string Text = ""
+    public int width = 0
     construct(string t) { this.Text = t }
 }
 class Binding {
-    any target
-    string property
+    public any target
+    public string property
     string key
     construct(any target, string property, string key) {
         this.target = target
         this.property = property
         this.key = key
     }
-    bool Apply(string culture) {
+    public bool Apply(string culture) {
         try {
             Reflect.Set(this.target, this.property, culture + ":" + this.key)
             return true
@@ -23,11 +23,11 @@ class Binding {
     }
 }
 class Texts {
-    static List<Binding> bindings = new List<Binding>(Owns.Values)
-    static List<lambda> handlers = new List<lambda>(Owns.Values)
-    static int swept = 0
+    public static List<Binding> bindings = new List<Binding>(Owns.Values)
+    public static List<lambda> handlers = new List<lambda>(Owns.Values)
+    public static int swept = 0
 
-    static undefined Bind(any target, string property, string key) {
+    public static undefined Bind(any target, string property, string key) {
         Texts.Unbind(target, property)
         var b = new Binding(target, property, key)
         b.Apply("en")
@@ -39,7 +39,7 @@ class Texts {
             if (b.target == target && b.property == property) { Texts.bindings.RemoveAt(i) }
         }
     }
-    static undefined Switch(string culture) {
+    public static undefined Switch(string culture) {
         for (int i = Texts.bindings.Count - 1; i >= 0; i--) {
             if (!Texts.bindings[i].Apply(culture)) {
                 Texts.bindings.RemoveAt(i)
@@ -50,7 +50,7 @@ class Texts {
             try { Texts.handlers[i]() } catch (DestroyedException e) { Texts.handlers.RemoveAt(i); Texts.swept++ }
         }
     }
-    static undefined Sweep() {
+    public static undefined Sweep() {
         for (int i = Texts.bindings.Count - 1; i >= 0; i--) {
             bool alive = true
             try { alive = Reflect.Has(Texts.bindings[i].target, Texts.bindings[i].property) } catch (DestroyedException e) { alive = false }
@@ -59,8 +59,8 @@ class Texts {
     }
 }
 class Panel {
-    List<Label> labels = new List<Label>(Owns.Values)
-    Label Add(string key) {
+    public List<Label> labels = new List<Label>(Owns.Values)
+    public Label Add(string key) {
         var l = new Label(key)
         l.TakeTo(this)
         this.labels.Add(l)

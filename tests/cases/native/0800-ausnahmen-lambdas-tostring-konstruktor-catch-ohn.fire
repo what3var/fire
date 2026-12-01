@@ -1,5 +1,5 @@
 class Boom : Exception {
-    string message
+    public string message
     construct(string m) { this.message = m }
 }
 class Bad {

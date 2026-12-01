@@ -1,9 +1,9 @@
 #import "http.pages"
 [Page "/ask"]
 class AskPage {
-    UI.Panel view
+    public UI.Panel view
     UI.Label result
-    Http.Browser browser
+    public Http.Browser browser
     construct() {
         this.view = new UI.Panel(0, 0, 300, 200)
         var stack = new UI.StackPanel(0, 0, -1, -1)

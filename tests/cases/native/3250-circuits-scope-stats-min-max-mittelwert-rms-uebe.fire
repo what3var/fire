@@ -1,5 +1,5 @@
 #import "circuits"
-class H { static float R(float v) { return Math.Round(v * 1000) / 1000 } }
+class H { public static float R(float v) { return Math.Round(v * 1000) / 1000 } }
 var ac = new Circuits.Circuit()
 var sin = ac.Add(new Circuits.SineSource(4V, 250Hz))
 var dc = ac.Add(new Circuits.VoltageSource(1V))

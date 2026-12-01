@@ -1,13 +1,13 @@
 #import "time"
 class W {
-    static int Slow(int ms) { Sleep(ms * 1ms); return ms }
-    static undefined Watch() {
+    public static int Slow(int ms) { Sleep(ms * 1ms); return ms }
+    public static undefined Watch() {
         var inner = new CancellationSource()
         try { int r = await W.Slow(5000) until inner.Token; print("watch no") } catch (CancelledException e) { print("watch: inner followed outer") }
     }
 }
 actor Clock {
-    int Tick() { return 1 }
+    public int Tick() { return 1 }
 }
 var outer = new CancellationSource()
 int done = 0

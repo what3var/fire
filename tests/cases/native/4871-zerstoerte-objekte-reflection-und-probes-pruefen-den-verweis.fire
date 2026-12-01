@@ -1,16 +1,16 @@
 #import "reflection"
 // Reflect and the probes look at the handle before they touch the object: a destroyed one is a DestroyedException (Has: false), never its freed memory
 class Label {
-    string Text = ""
-    int width = 0
+    public string Text = ""
+    public int width = 0
     construct(string t) { this.Text = t }
-    string Hello(string to) { return this.Text + " " + to }
+    public string Hello(string to) { return this.Text + " " + to }
 }
 class Keep {
-    static List<any> targets = new List<any>()
+    public static List<any> targets = new List<any>()
 }
 class Make {
-    static undefined Some() {
+    public static undefined Some() {
         for (int i = 0; i < 4; i++) {
             var l = new Label("gone" + i)
             Keep.targets.Add(l)

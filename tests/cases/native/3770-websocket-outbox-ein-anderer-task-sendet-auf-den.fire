@@ -2,7 +2,7 @@
 #import "time"
 class Ticker : Http.IWebSocketHandler {
     construct() { }
-    undefined Serve(Http.WebSocket ws) {
+    public undefined Serve(Http.WebSocket ws) {
         var out = ws.Outbox
         fire with out {
             for (var i = 1; i <= 3; i++) {
@@ -19,7 +19,7 @@ class Ticker : Http.IWebSocketHandler {
 }
 class Linked : Http.IWebSocketHandler {
     construct() { }
-    undefined Serve(Http.WebSocket ws) {
+    public undefined Serve(Http.WebSocket ws) {
         var link = Channel.Pair<string, string>()
         var other = link.Other()
         fire with other {

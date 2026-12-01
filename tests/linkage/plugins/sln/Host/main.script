@@ -6,7 +6,7 @@ class Mine : Api.Device {
 }
 class Quick : Api.Device {
     construct() : base("quick") { }
-    override int Speed() { return 3 }
+    public override int Speed() { return 3 }
 }
 any lib = undefined
 try { lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN")) } catch (LibraryException e) { print("load: " + e.message); terminate(3) }

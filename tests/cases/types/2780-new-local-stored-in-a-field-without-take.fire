@@ -1,8 +1,8 @@
 class Holder {
-    List<int> items
-    List<int> kept
-    int arr[]
-    int size = 0
+    public List<int> items
+    public List<int> kept
+    public int arr[]
+    public int size = 0
     construct() {
         var list = new List<int>()
         list.Add(1)
@@ -12,23 +12,23 @@ class Holder {
         var mine = new List<int>()
         mine.Add(2)
     }
-    undefined Fill(Holder h) {
+    public undefined Fill(Holder h) {
         int a[] = [1, 2]
         h.arr = a
         var b = new int[3]
         b.TakeTo(h)
         h.arr = b
     }
-    List<int> Make() {
+    public List<int> Make() {
         var l = new List<int>()
         this.items = l
         return l
     }
-    List<int> Items {
+    public List<int> Items {
         get { return this.items }
         set { this.items = take value }
     }
-    undefined Reset() {
+    public undefined Reset() {
         var fresh = new List<int>()
         this.Items = fresh
         var pair = new Holder()

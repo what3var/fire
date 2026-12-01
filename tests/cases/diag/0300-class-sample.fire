@@ -1,13 +1,13 @@
 class Sample {
-    int v = 7
-    static Sample Make() { return new Sample() }
+    public int v = 7
+    public static Sample Make() { return new Sample() }
 }
 class Holder {
-    Sample s
+    public Sample s
     construct(Sample s) { this.s = s }
 }
 class Keeper {
-    Sample s
+    public Sample s
     construct(Sample s) { this.s = try take s }
 }
 var h = new Holder(Sample.Make())

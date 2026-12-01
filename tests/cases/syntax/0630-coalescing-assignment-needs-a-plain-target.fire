@@ -1,4 +1,4 @@
-class C { int Make() { return 1 } }
+class C { public int Make() { return 1 } }
 var c = new C()
 any slots[] = new any[3]
 slots[0] ??= 2

@@ -1,12 +1,12 @@
-class Item { int n; construct(int n) { this.n = n } }
+class Item { public int n; construct(int n) { this.n = n } }
 class Ctx {
     Dictionary items = new Dictionary()
     Item slots[] = new Item[2]
-    undefined SetItem(string k, any v) { this.items[k] = v }
-    undefined SetSlot(Item v) { this.slots[0] = v }
+    public undefined SetItem(string k, any v) { this.items[k] = v }
+    public undefined SetSlot(Item v) { this.slots[0] = v }
 }
 class H {
-    static undefined Handle(Ctx ctx) {
+    public static undefined Handle(Ctx ctx) {
         var it = new Item(1)
         ctx.SetItem("a", it)
         var it2 = new Item(2)

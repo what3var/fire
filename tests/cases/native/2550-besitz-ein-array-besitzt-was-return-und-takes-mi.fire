@@ -1,13 +1,13 @@
-class Item { string n
-  any arr
+class Item { public string n
+  public any arr
   construct(string n) { this.n = n }
   destruct() { print("~" + this.n) } }
 class F {
-  static Make() {
+  public static Make() {
     var a = [new Item("a1"), new Item("a2")]
     return a
   }
-  static Inner() {
+  public static Inner() {
     var holder = new Item("holder")
     var a = [new Item("b1")]
     holder.arr = a
@@ -17,7 +17,7 @@ class F {
 }
 var arr = F.Make()
 arr.TakeGlobal()
-class G { static Run() { var x = F.Make(); print(x.length); return 0 } }
+class G { public static Run() { var x = F.Make(); print(x.length); return 0 } }
 G.Run()
 print("after G")
 var inner = F.Inner()

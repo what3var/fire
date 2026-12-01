@@ -1,11 +1,11 @@
 #import "http.pages"
 [Page "/keys"]
 class KeysPage {
-    UI.Panel view
+    public UI.Panel view
     UI.TextBox name
     UI.ListBox list
     UI.Label said
-    Http.Browser browser
+    public Http.Browser browser
     construct() {
         this.view = new UI.Panel(0, 0, 400, 400)
         var stack = new UI.StackPanel(0, 0, -1, -1)

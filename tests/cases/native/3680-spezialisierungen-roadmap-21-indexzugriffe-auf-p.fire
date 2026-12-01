@@ -1,10 +1,10 @@
 class B {
-    static int Sum(List<int> l, int n) { int s = 0; for (int i = 0; i < n; i++) { s = s + l[i] } return s }
-    static undefined Fill(List<int> l, int n) { for (int i = 0; i < n; i++) { l[i] = i * 2 } }
-    static float FSum(List<float> l) { float s = 0.0; for (int i = 0; i < l.Count; i++) { s = s + l[i] } return s }
-    static string First(List<string> l) { return l[0] }
-    static int Get(Dictionary<int, int> d, int k) { return d[k] }
-    static undefined Put(Dictionary<int, int> d, int k, int v) { d[k] = v }
+    public static int Sum(List<int> l, int n) { int s = 0; for (int i = 0; i < n; i++) { s = s + l[i] } return s }
+    public static undefined Fill(List<int> l, int n) { for (int i = 0; i < n; i++) { l[i] = i * 2 } }
+    public static float FSum(List<float> l) { float s = 0.0; for (int i = 0; i < l.Count; i++) { s = s + l[i] } return s }
+    public static string First(List<string> l) { return l[0] }
+    public static int Get(Dictionary<int, int> d, int k) { return d[k] }
+    public static undefined Put(Dictionary<int, int> d, int k, int v) { d[k] = v }
 }
 List<int> l = new List<int>()
 for (int i = 0; i < 10; i++) { l.Add(i) }

@@ -1,15 +1,15 @@
 // a container that holds elements that died after they went in: `is alive` sweeps them out; Sort with a dead element throws and keeps the order;
 // a dead IEquatable key is matched by its reference, not by Equals
 class Dog {
-    string name
+    public string name
     construct(string n) { this.name = n }
     bool operator<(Dog other) { return this.name < other.name }
 }
 class Key : IEquatable {
     int k
     construct(int k) { this.k = k }
-    bool Equals(any other) { return other is of Key && other.k == this.k }
-    int GetHashCode() { return this.k }
+    public bool Equals(any other) { return other is of Key && other.k == this.k }
+    public int GetHashCode() { return this.k }
 }
 var dogs = new List<Dog>()
 var c = new Dog("c")

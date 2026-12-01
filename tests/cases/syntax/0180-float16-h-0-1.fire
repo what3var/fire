@@ -10,11 +10,11 @@ float[8] q = 0.1
 print(q)
 q = -1000.0
 print(q + " " + 17.0!float[8] + " " + 19.0!float[8] + " " + 0.001!float[8] + " " + 300.7!float[8])
-class Reg { float[16] v = 0; undefined Set(float x) { v = x } }
+class Reg { public float[16] v = 0; public undefined Set(float x) { v = x } }
 var r = new Reg()
 r.Set(1.0001)
 print(r.v)
-class Calc { static float Narrow(float[8] x) { return x } }
+class Calc { public static float Narrow(float[8] x) { return x } }
 print(Calc.Narrow(3.3))
 float[16] mm : mm = 1.0001m
 print(mm)

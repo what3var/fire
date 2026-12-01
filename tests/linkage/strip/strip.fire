@@ -1,13 +1,13 @@
 #import "reflection"
 class Dog {
-    string Bark() { return "wuff" }
-    string Wag() { return "wag" }
+    public string Bark() { return "wuff" }
+    public string Wag() { return "wag" }
 }
 class Ghost {
-    int b
+    public int b
     construct() { this.b = 2 }
 }
-class N { static string Of(string a, string b) { return a + b } }
+class N { public static string Of(string a, string b) { return a + b } }
 var d = new Dog()
 print(Reflect.Call(d, "Bark", []))
 try { print(Reflect.Call(d, N.Of("Wa", "g"), [])) } catch (ReflectionException e) { print("call: " + e.message) }

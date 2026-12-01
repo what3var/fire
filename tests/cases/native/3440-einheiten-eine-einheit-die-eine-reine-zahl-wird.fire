@@ -2,8 +2,8 @@ unit Decibel: dB {
     coerce to unitless => 10 ^ (value / 20)
     coerce from unitless => 20 * Math.Log10(value)
 }
-class H { static float R(float v) { return Math.Round(v * 1000) / 1000 } }
-class Box { float k
+class H { public static float R(float v) { return Math.Round(v * 1000) / 1000 } }
+class Box { public float k
     construct(any v) { this.k = v } }
 var g = 6dB
 print(g)

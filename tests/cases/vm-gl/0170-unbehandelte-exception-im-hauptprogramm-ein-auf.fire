@@ -1,5 +1,5 @@
-class Exception { string message; construct(string message = "") { this.message = message } }
-class G { int v; construct() { this.v = 1 } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
+class G { public int v; construct() { this.v = 1 } }
 var g = new G()
 fire { g.v = 2 }
 for (var i = 0; i < 100000; i = i + 1) { }

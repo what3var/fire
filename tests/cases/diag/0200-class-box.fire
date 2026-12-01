@@ -1,6 +1,6 @@
 class Box {
- int size
- Grow() { return 1 }
+ public int size
+ public Grow() { return 1 }
 }
 var x = Box.Grow()
 //# modes: Release

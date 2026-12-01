@@ -1,10 +1,10 @@
 interface IArea { defined float : m Side(defined float : m x) }
 class G : IArea {
-    static defined float : m Twice(defined float : m x) { return x * 2 }
-    static defined int : mm Pad(defined int : mm x, defined int n) { return x + n * 1mm }
-    static defined float Ratio(defined float : m a, defined float : m b) { return a / b }
-    static defined float : s Time(defined float : m d, defined float : m/s v) { return d / v }
-    defined float : m Side(defined float : m x) { return x + 1m }
+    public static defined float : m Twice(defined float : m x) { return x * 2 }
+    public static defined int : mm Pad(defined int : mm x, defined int n) { return x + n * 1mm }
+    public static defined float Ratio(defined float : m a, defined float : m b) { return a / b }
+    public static defined float : s Time(defined float : m d, defined float : m/s v) { return d / v }
+    public defined float : m Side(defined float : m x) { return x + 1m }
 }
 print(G.Twice(3m) + " " + G.Twice(250cm) + " " + G.Twice(2.5m))
 print(G.Pad(5mm, 3) + " " + G.Pad(2cm, 1))

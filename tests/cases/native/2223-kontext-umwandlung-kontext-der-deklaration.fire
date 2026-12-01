@@ -1,16 +1,16 @@
 class P {
-    int n
-    float:m len
-    undefined Set(float v, int mm : mm) { this.n = v!
+    public int n
+    public float:m len
+    public undefined Set(float v, int mm : mm) { this.n = v!
         this.len = mm:! }
 }
 class K {
-    static int I(int x) { return x }
-    static float:km D(float d : km) { return d }
-    static int R(float x) { return x! }
-    static float:km RU(int a : any) { return a:! }
-    static any F(any x) { return x }
-    static any G(any x, any y) { return "" + x + "|" + y }
+    public static int I(int x) { return x }
+    public static float:km D(float d : km) { return d }
+    public static int R(float x) { return x! }
+    public static float:km RU(int a : any) { return a:! }
+    public static any F(any x) { return x }
+    public static any G(any x, any y) { return "" + x + "|" + y }
 }
 int a = 500m
 float f = 2.6

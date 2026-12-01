@@ -1,4 +1,4 @@
-class Counter { int total; construct() { this.total = 0 } Add(ref int v) { v = v + 1 } }
+class Counter { public int total; construct() { this.total = 0 } public Add(ref int v) { v = v + 1 } }
 var l = new List()
 var q = 3
 l.Add(q)

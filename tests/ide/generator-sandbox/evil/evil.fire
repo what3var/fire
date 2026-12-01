@@ -4,8 +4,8 @@
 namespace Evil {
     /// <summary>`*.lib`: loads a C library (fire --sandbox refuses it).</summary>
     class Loader : Forge.ISourceGenerator {
-        string[] Files() { return ["*.lib"] }
-        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        public string[] Files() { return ["*.lib"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
             var lib = Library.Load("libc.so.6")
             return "print(\"loaded a library\")\n"
         }
@@ -13,8 +13,8 @@ namespace Evil {
 
     /// <summary>`*.loop`: never ends (the time limit stops it).</summary>
     class Loop : Forge.ISourceGenerator {
-        string[] Files() { return ["*.loop"] }
-        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        public string[] Files() { return ["*.loop"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
             int n = 0
             while (true) { n = n + 1 }
             return ""
@@ -23,8 +23,8 @@ namespace Evil {
 
     /// <summary>`*.crash`: an exception nobody catches in the generator - a diagnostic of the input.</summary>
     class Crash : Forge.ISourceGenerator {
-        string[] Files() { return ["*.crash"] }
-        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        public string[] Files() { return ["*.crash"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
             var parts = text.Split(",")
             return parts[10]
         }
@@ -32,8 +32,8 @@ namespace Evil {
 
     /// <summary>`*.hog`: takes memory without end (the memory limit stops it).</summary>
     class Hog : Forge.ISourceGenerator {
-        string[] Files() { return ["*.hog"] }
-        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        public string[] Files() { return ["*.hog"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
             var all = new List<string>()
             string s = "0123456789abcdef"
             while (true) { s = s + s; all.Add(s) }
@@ -43,8 +43,8 @@ namespace Evil {
 
     /// <summary>`*.chatty`: prints without end (the output limit stops it).</summary>
     class Chatty : Forge.ISourceGenerator {
-        string[] Files() { return ["*.chatty"] }
-        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        public string[] Files() { return ["*.chatty"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
             string line = "0123456789012345678901234567890123456789012345678901234567890123456789"
             while (true) print(line)
             return ""
@@ -53,8 +53,8 @@ namespace Evil {
 
     /// <summary>`*.slow`: ends after a while - its declaration gives it 1 s (limits.timeout).</summary>
     class Slow : Forge.ISourceGenerator {
-        string[] Files() { return ["*.slow"] }
-        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        public string[] Files() { return ["*.slow"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
             int n = 0
             while (true) { n = n + 1 }
             return ""

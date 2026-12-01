@@ -1,12 +1,12 @@
 #import "reflection"
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 class C {
-    int v
-    string name
-    int Loud { get { return this.v * 2 } set { this.v = value / 2 } }
+    public int v
+    public string name
+    public int Loud { get { return this.v * 2 } set { this.v = value / 2 } }
     construct() { this.v = 1; this.name = "a" }
 }
-class W { static Watch(lambda member<C> s, C c) { return s.Probe(c, "changing", (o, n) => n < 10) } }
+class W { public static Watch(lambda member<C> s, C c) { return s.Probe(c, "changing", (o, n) => n < 10) } }
 var c = new C()
 var h = Reflect.Probe(c, "v", "changed", (o, n) => print("r " + o + " " + n))
 c.v = 4

@@ -1,20 +1,20 @@
     class Person {
-        string name
+        public string name
         construct(string name) { this.name = name }
     }
     class Keeper {
-        class items
+        public class items
         int count
         construct() { this.items = new class[4]; this.count = 0 }
-        Add(class value) {
+        public Add(class value) {
             try value.TakeTo(this)
             this.items[this.count] = value
             this.count = this.count + 1
         }
     }
     class Holder {
-        Keeper k
-        List people
+        public Keeper k
+        public List people
         construct() {
             this.k = new Keeper()
             this.people = new List()

@@ -3,31 +3,31 @@ interface IShape {
     string Name()
 }
 class Square : IShape {
-    int side
+    public int side
     construct(int s) { this.side = s }
-    int Area(int scale) { return this.side * this.side * scale }
-    string Name() { return "square" }
+    public int Area(int scale) { return this.side * this.side * scale }
+    public string Name() { return "square" }
 }
 class BigSquare : Square {
     construct(int s) : base(s) { }
-    override string Name() { return "big " + base.Name() }
+    public override string Name() { return "big " + base.Name() }
 }
 class Disc : IShape {
-    int Area(int scale) { return 3 * scale }
-    string Name() { return "disc" }
+    public int Area(int scale) { return 3 * scale }
+    public string Name() { return "disc" }
 }
 class Vault {
     private int Area(int scale) { return 1000 }
     private string Name() { return "vault" }
-    int Open() { return this.Area(1) }
+    public int Open() { return this.Area(1) }
 }
 class Report {
-    static int Sum(IShape s, int n) {
+    public static int Sum(IShape s, int n) {
         int acc = 0
         for (int i = 0; i < n; i++) { acc = acc + s.Area(i) }
         return acc
     }
-    static string Describe(IShape s) { return s.Name() + " " + s.Area(1) }
+    public static string Describe(IShape s) { return s.Name() + " " + s.Area(1) }
 }
 print(Report.Sum(new Square(2), 10))
 print(Report.Sum(new Disc(), 4))

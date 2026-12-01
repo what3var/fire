@@ -1,35 +1,35 @@
 #import "json"
 
 class Box<T> {
-    T value
+    public T value
     construct() { }
 }
 
 class Shape {
-    string name
+    public string name
     construct() { }
 }
 
 class Circle : Shape {
-    float : cm radius
+    public float : cm radius
     construct() { }
 }
 
 class Node {
-    string label
-    Node next
-    int shared[]
-    int other[]
-    byte data[]
-    char mark
-    float ratio
+    public string label
+    public Node next
+    public int shared[]
+    public int other[]
+    public byte data[]
+    public char mark
+    public float ratio
     construct() { }
-    undefined OnDeserialized() { print("hook " + this.label) }
+    public undefined OnDeserialized() { print("hook " + this.label) }
 }
 
 class Pair {
-    any left
-    any right
+    public any left
+    public any right
     construct() { }
 }
 

@@ -5,14 +5,14 @@
 // its other features: under 1 % of the bytes more than 24 apart). Without a GPU (or a GPU that cannot) the software renderer draws, and the comparisons hold all the same.
 // (FIRE_S3D_GPU=cpu takes a Vulkan device that is a CPU, lavapipe: so a machine without a GPU tests the hardware renderer.)
 class H {
-    static int Sum(Framebuffer f) {
+    public static int Sum(Framebuffer f) {
         var b = f.ReadBytes()
         var s = 0
         for (var i = 0; i < b.length; i++) { s = (s * 31 + b[i]) % 1000003 }
         return s
     }
     // the bytes that are more than 24 apart: few (below 1 %)
-    static bool Close(byte a[], byte b[]) {
+    public static bool Close(byte a[], byte b[]) {
         var off = 0
         for (var i = 0; i < a.length; i++) {
             var d = a[i] - b[i]
@@ -20,12 +20,12 @@ class H {
         }
         return off * 100 < a.length
     }
-    static bool Same(byte a[], byte b[]) {
+    public static bool Same(byte a[], byte b[]) {
         for (var i = 0; i < a.length; i++) { if (a[i] != b[i]) { return false } }
         return true
     }
     // the hardware renderer drew (or there is no GPU)
-    static bool Drew(Camera cam) { return cam.LastRenderer == RenderMode.Hardware || S3D.HardwareName() == "" }
+    public static bool Drew(Camera cam) { return cam.LastRenderer == RenderMode.Hardware || S3D.HardwareName() == "" }
 }
 
 // ---- fog: boxes at several distances, a transparent ball, the background beyond the end ----

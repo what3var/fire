@@ -1,4 +1,4 @@
-class W { string n; int c; construct(string n) { this.n = n; this.c = 0 } Hello(string s) { return "hello " + s + " " + this.n } Run(class f) { f(1, 2, 3) } }
+class W { public string n; public int c; construct(string n) { this.n = n; this.c = 0 } public Hello(string s) { return "hello " + s + " " + this.n } public Run(class f) { f(1, 2, 3) } }
 var win = new W("w")
 win.Run(func (x, y, b) on win => { c = c + x; c++; print($"x: {x} y: {y} b: {b} n: {n} c: {c}"); print(Hello("a")) })
 print(win.c)

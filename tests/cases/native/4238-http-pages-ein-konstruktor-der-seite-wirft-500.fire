@@ -11,7 +11,7 @@ class BrokenPage {
 }
 [Page "/fine"]
 class FinePage {
-    UI.Panel view
+    public UI.Panel view
     UI.Label title
     construct() {
         this.view = new UI.Panel(0, 0, 400, 300)
@@ -25,7 +25,7 @@ class FinePage {
         this.view.Add(s)
     }
 }
-class Seen { List lines = new List() }
+class Seen { public List lines = new List() }
 var seen = new Seen()
 var server = new Http.AppServer("127.0.0.1", 0)
 var pages = new Http.Pages("Broken")

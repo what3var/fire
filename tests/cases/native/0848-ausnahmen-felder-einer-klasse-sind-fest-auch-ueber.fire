@@ -1,10 +1,10 @@
 class B {
-    int x = 1
+    public int x = 1
     int Ro { get { return 4 } }
-    int Wo { set { x = value } }
+    public int Wo { set { x = value } }
 }
-class D : B { string name = "d" }
-record P { int a }
+class D : B { public string name = "d" }
+record P { public int a }
 var tries = [
     () => { any b = new B(); print(b.y) },
     () => { any b = new B(); b.y = 3; print(b.y) },

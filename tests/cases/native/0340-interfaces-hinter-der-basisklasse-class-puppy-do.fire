@@ -1,7 +1,7 @@
 interface IPet { }
 interface ILoud { string Bark() }
 class Dog { }
-class Puppy : Dog, IPet, ILoud { string Bark() { return "Wuff" } }
+class Puppy : Dog, IPet, ILoud { public string Bark() { return "Wuff" } }
 Dog d = new Puppy()
 print(d is of IPet)
 print(d!ILoud.Bark())

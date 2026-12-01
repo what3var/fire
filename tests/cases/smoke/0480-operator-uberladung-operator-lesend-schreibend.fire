@@ -1,6 +1,6 @@
 class Pair {
-    class first
-    class second
+    public class first
+    public class second
 
     construct(class first, class second) {
         this.first = first

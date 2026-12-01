@@ -1,6 +1,6 @@
 #import "json"
 enum Color { Red, Green, Blue }
-class Box { Color color; construct() { } }
+class Box { public Color color; construct() { } }
 var b = Json.Deserialize<Box>("{\"color\":\"Green\"}")
 print(b.color + " " + (b.color is of Color) + " " + (b.color == Color.Green))
 var c = Json.Deserialize<Box>("{\"color\":2}")
@@ -8,7 +8,7 @@ print(c.color + " " + (c.color is of Color) + " " + (c.color == Color.Blue))
 Color d = 2!Color
 print(d + " " + (d is of Color))
 flag enum Perm { Read = 1, Write = 2, Exec = 4 }
-class Acl { Perm perm; Color colors[]; construct() { } }
+class Acl { public Perm perm; public Color colors[]; construct() { } }
 var a = Json.Deserialize<Acl>("{\"perm\":\"Read, Exec\",\"colors\":[0,\"Blue\"]}")
 print(a.perm + " " + (a.perm is of Perm) + " " + a.colors[0] + " " + a.colors[1] + " " + (a.colors[1] is of Color))
 var back = Json.Deserialize<Box>(Json.Serialize(new Box()))

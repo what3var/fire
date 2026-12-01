@@ -1,7 +1,7 @@
-class P { defined int n; defined float : m len; int plain = 0; string s = "x" }
+class P { public defined int n; public defined float : m len; public int plain = 0; string s = "x" }
 class K {
-    static Add(ref int x, defined int by) { x = x + by }
-    static Scale(ref float y) { y = y * 2 }
+    public static Add(ref int x, defined int by) { x = x + by }
+    public static Scale(ref float y) { y = y * 2 }
 }
 var p = new P()
 K.Add(p.n, 5)

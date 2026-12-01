@@ -1,7 +1,7 @@
 #import "http"
 class F {
-    static Http.Response Make() { return new Http.Response(202, new byte[0]) }
-    static Http.Response Text() { return new Http.Response(200, "hallo") }
+    public static Http.Response Make() { return new Http.Response(202, new byte[0]) }
+    public static Http.Response Text() { return new Http.Response(200, "hallo") }
 }
 var r = new Http.Response(202, new byte[3])
 print(r.status + " " + r.body.length)

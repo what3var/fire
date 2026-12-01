@@ -1,6 +1,6 @@
 class Person {
-    string Name { get; set; }
-    int Age { get; }
+    public string Name { get; set; }
+    public int Age { get; }
 
     construct(string name, int age) {
         this.Name = name

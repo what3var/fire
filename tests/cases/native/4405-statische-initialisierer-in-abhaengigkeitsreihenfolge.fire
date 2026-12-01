@@ -1,31 +1,31 @@
 class Log {
-    static List<string> lines = new List<string>()
-    static int Note(string what, int v) { Log.lines.Add(what); return v }
+    public static List<string> lines = new List<string>()
+    public static int Note(string what, int v) { Log.lines.Add(what); return v }
 }
 class Config {
-    static int tile = Log.Note("tile", Sizes.unit * 2)
-    static Grid grid = new Grid()
-    static int area = Log.Note("area", Config.Compute())
-    static int twice = Config.Twice
+    public static int tile = Log.Note("tile", Sizes.unit * 2)
+    public static Grid grid = new Grid()
+    public static int area = Log.Note("area", Config.Compute())
+    public static int twice = Config.Twice
     static int Twice { get { return Config.tile * 2 } }
     static int Compute() { return Grid.width * Grid.width }
     static int first = Log.Note("first", 1)
 }
 class Sizes {
-    static int unit = Log.Note("unit", 8)
+    public static int unit = Log.Note("unit", 8)
 }
 class Grid {
-    static int width = Log.Note("width", Config.tile * 4)
-    static int size = new Grid().Size()
-    int cells = Grid.width * 2
+    public static int width = Log.Note("width", Config.tile * 4)
+    public static int size = new Grid().Size()
+    public int cells = Grid.width * 2
     construct() { Log.Note("new Grid", 0) }
     int Size() { return this.cells + Sizes.unit }
 }
 class Base {
-    static int seed = Derived.start + 1
+    public static int seed = Derived.start + 1
 }
 class Derived : Base {
-    static int start = 41
+    public static int start = 41
 }
 print(Config.tile + " " + Grid.width + " " + Config.grid.cells + " " + Config.area + " " + Config.twice + " " + Grid.size + " " + Base.seed)
 foreach (l in Log.lines) { print(l) }

@@ -1,6 +1,6 @@
 #import "graphics"
 class Show {
-    static string Px(Framebuffer fb, defined int i) {
+    public static string Px(Framebuffer fb, defined int i) {
         return "" + fb.ReadByte(i * 4) + "," + fb.ReadByte(i * 4 + 1) + "," + fb.ReadByte(i * 4 + 2) + "," + fb.ReadByte(i * 4 + 3)
     }
 }

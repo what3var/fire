@@ -1,20 +1,20 @@
 #import "http.rpc"
 #import "time"
 actor Clock {
-    int Ticks() { return 42 }
+    public int Ticks() { return 42 }
 }
-class Item { string name
-    int count }
+class Item { public string name
+    public int count }
 [Remote]
 class Calc {
     Clock clock
     int calls = 0
     construct(Clock clock) { this.clock = clock }
-    [Remote] int Add(int a, int b) { this.calls = this.calls + 1; return a + b }
-    [Remote] string Describe(Item item) { return item.name + " x" + item.count }
-    [Remote] int Time() { var c = this.clock; int t = await c.Ticks(); return t }
-    [Remote] int Calls { get { return this.calls } }
-    [Remote] undefined Fail() { throw new ArgumentException("broken") }
+    [Remote] public int Add(int a, int b) { this.calls = this.calls + 1; return a + b }
+    [Remote] public string Describe(Item item) { return item.name + " x" + item.count }
+    [Remote] public int Time() { var c = this.clock; int t = await c.Ticks(); return t }
+    [Remote] public int Calls { get { return this.calls } }
+    [Remote] public undefined Fail() { throw new ArgumentException("broken") }
     int Hidden() { return 1 }
 }
 [Remote]
@@ -22,26 +22,26 @@ class Calc {
 class Cart {
     List items
     construct() { this.items = new List() }
-    [Remote] int Put(string name) { this.items.Add(name); return this.items.Count }
-    [Remote] List Items() { return this.items }
+    [Remote] public int Put(string name) { this.items.Add(name); return this.items.Count }
+    [Remote] public List Items() { return this.items }
 }
 [Remote]
 [Lifetime "single"]
 [Timeout 600]
 class Visits {
     int n = 0
-    [Remote] int Next() { this.n = this.n + 1; return this.n }
+    [Remote] public int Next() { this.n = this.n + 1; return this.n }
 }
 class NotRemote { int X() { return 1 } }
 namespace Shop {
     [Remote]
     [Nickname "cart2"]
-    class Basket { [Remote] string Who() { return "shop" } }
+    class Basket { [Remote] public string Who() { return "shop" } }
 }
 namespace Admin {
     [Remote]
     [Nickname "basket"]
-    class Basket { [Remote] string Who() { return "admin" } }
+    class Basket { [Remote] public string Who() { return "admin" } }
 }
 var clock = new Clock()
 var services = new List()

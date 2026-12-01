@@ -1,8 +1,8 @@
 #import "linq"
-class P { string name; int price; construct(string n, int p) { this.name = n; this.price = p } }
-class Item { string name; int price; int Double { get { return this.price * 2 } } construct(string n, int p) { this.name = n; this.price = p } }
+class P { public string name; public int price; construct(string n, int p) { this.name = n; this.price = p } }
+class Item { public string name; public int price; public int Double { get { return this.price * 2 } } construct(string n, int p) { this.name = n; this.price = p } }
 class T {
-    static Run() {
+    public static Run() {
         var items = [new Item("a", 3), new Item("b", 1)]
         print(items.SelectMember(p => p.name).Join(",") + " " + items.SelectMember(p => p.Double).Join(",") + " " + items.SelectField(p => p.price).Join(",") + " " + items.SelectProperty(p => p.Double).Join(","))
         var l = new List(items)

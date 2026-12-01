@@ -1,12 +1,12 @@
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 class C {
-    int v
-    string name
-    int Loud { get { return this.v * 2 } set { this.v = value / 2 } }
+    public int v
+    public string name
+    public int Loud { get { return this.v * 2 } set { this.v = value / 2 } }
     construct() { this.v = 1; this.name = "a" }
 }
-class Holder { C c; construct() { this.c = new C() } }
-class T { static Bump(C c) { c.v = c.v + 1 } }
+class Holder { public C c; construct() { this.c = new C() } }
+class T { public static Bump(C c) { c.v = c.v + 1 } }
 var a = new C()
 var b = new C()
 T.Bump(a); T.Bump(b); T.Bump(a)

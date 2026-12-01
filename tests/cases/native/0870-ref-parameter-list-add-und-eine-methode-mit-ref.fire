@@ -1,7 +1,7 @@
 class Counter {
-    int total
+    public int total
     construct() { this.total = 0 }
-    Add(ref int v) { v = v + 1 }
+    public Add(ref int v) { v = v + 1 }
 }
 var l = new List()
 var q = 3

@@ -1,5 +1,5 @@
 class T {
-    static Run() {
+    public static Run() {
         var local = 3
         var f = x => x > local
         local = 10

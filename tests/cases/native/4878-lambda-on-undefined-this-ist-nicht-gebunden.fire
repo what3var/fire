@@ -1,6 +1,6 @@
 class C {
-    int n = 5
-    lambda Make() { return func () on this => n }
+    public int n = 5
+    public lambda Make() { return func () on this => n }
 }
 var c1 = new C()
 var f = c1.Make()

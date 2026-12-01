@@ -1,6 +1,6 @@
 class Shape {
-    static defined float Meters(defined int shape, defined int corner) { any v = shape > 100000 ? "x" : ((shape >> (corner * 2)) & 3) * 0.05; return v }
-    defined float Scaled(defined int shape) { any v = shape > 100000 ? "x" : shape * 0.25; return v }
+    public static defined float Meters(defined int shape, defined int corner) { any v = shape > 100000 ? "x" : ((shape >> (corner * 2)) & 3) * 0.05; return v }
+    public defined float Scaled(defined int shape) { any v = shape > 100000 ? "x" : shape * 0.25; return v }
 }
 int shapes[] = [255, 254, 253]
 float sum = 0.0

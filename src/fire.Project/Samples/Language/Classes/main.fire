@@ -1,22 +1,22 @@
 // Classes, inheritance and exceptions.
 class Animal {
-    string name
+    public string name
 
     construct(string name) { this.name = name }
 
-    string Sound() { return "..." }
+    public string Sound() { return "..." }
 
     string ToString() { return this.name + " says " + this.Sound() }
 }
 
 class Dog : Animal {
     construct(string name) : base(name) { }
-    override string Sound() { return "Woof" }
+    public override string Sound() { return "Woof" }
 }
 
 class Cat : Animal {
     construct(string name) : base(name) { }
-    override string Sound() { return "Meow" }
+    public override string Sound() { return "Meow" }
 }
 
 var animals = new List()
@@ -31,7 +31,7 @@ class BadInput : Exception {
 }
 
 class Maths {
-    static int Divide(int a, int b) {
+    public static int Divide(int a, int b) {
         if (b == 0) { throw new BadInput("division by zero") }
         return a / b
     }

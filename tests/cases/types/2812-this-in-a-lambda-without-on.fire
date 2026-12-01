@@ -2,20 +2,20 @@
 // in a method, a field initializer, a lambda nested in one with 'on', and the 'on this' of a lambda inside a lambda without 'on'
 class Base {
     int b = 1
-    int Get() { return this.b }
+    public int Get() { return this.b }
 }
 class C : Base {
-    int n = 0
+    public int n = 0
     lambda init = () => this.n
     construct() { }
-    int Twice() { return this.n * 2 }
-    lambda A() { return () => this.n }
+    public int Twice() { return this.n * 2 }
+    public lambda A() { return () => this.n }
     lambda B() { return x => n + x }
     lambda D() { return () => Twice() }
     lambda E() { return () => base.Get() }
-    lambda F() { return func () on this => (() => n)() }
+    public lambda F() { return func () on this => (() => n)() }
     lambda G() { return () => func () on this => this.n }
-    int H { get { return 1 } }
+    public int H { get { return 1 } }
     lambda I() { return () => H }
 }
 print(new C().A())

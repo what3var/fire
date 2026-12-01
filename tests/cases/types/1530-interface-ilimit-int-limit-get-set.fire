@@ -1,10 +1,10 @@
 interface ILimit { int Limit { get; set; }
  string Name { get; }
  float Delay : ms { get; } }
-class Base { string Name { get { return "base" } } }
+class Base { public string Name { get { return "base" } } }
 class Lim : Base, ILimit {
-    int Limit { get; set; }
-    float Delay : ms { get { return 2s } }
+    public int Limit { get; set; }
+    public float Delay : ms { get { return 2s } }
 }
 ILimit l = new Lim()
 l.Limit = 4

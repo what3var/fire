@@ -1,5 +1,5 @@
     #import "time"
-    class Job { int n; construct(int n) { this.n = n } }
+    class Job { public int n; construct(int n) { this.n = n } }
     var left = Channel.Pair<string, int>()
     var right = left.Other()
     fire with right {

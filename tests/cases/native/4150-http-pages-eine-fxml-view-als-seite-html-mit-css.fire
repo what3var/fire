@@ -4,13 +4,13 @@
 #import "ui"
 
 class HelloBase {
-    UI.Panel view
-    UI.Label title
-    UI.TextBox nameBox
-    UI.CheckBox loud
+    public UI.Panel view
+    public UI.Label title
+    public UI.TextBox nameBox
+    public UI.CheckBox loud
     UI.Button ok
     UI.Button more
-    UI.Run count
+    public UI.Run count
 
     construct() {
         this.view = new UI.Panel(0, 0, 400, 300)
@@ -56,9 +56,9 @@ class HelloBase {
     }
 
     // the handler of an event in the markup - override it in the derived class
-    undefined Greet(any sender) { }
+    public undefined Greet(any sender) { }
     // the handler of an event in the markup - override it in the derived class
-    undefined More(any sender) { }
+    public undefined More(any sender) { }
 
     // adds the view to a container (UI.Root.content, a Panel or a Stack)
     undefined Attach(any container) { container.Add(this.view) }
@@ -66,12 +66,12 @@ class HelloBase {
 [Page "/hello"]
 class HelloPage : HelloBase {
     int n = 0
-    override undefined Greet(any sender) {
+    public override undefined Greet(any sender) {
         var t = "Hello " + this.nameBox.Text
         if (this.loud.IsChecked) { t = t.ToUpper() + "!" }
         this.title.Text = t
     }
-    override undefined More(any sender) {
+    public override undefined More(any sender) {
         this.n = this.n + 1
         this.count.Text = "" + this.n
     }

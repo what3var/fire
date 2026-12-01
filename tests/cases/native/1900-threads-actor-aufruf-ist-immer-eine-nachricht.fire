@@ -3,7 +3,7 @@ actor Greeter {
     construct(string name) {
         this.name = name
     }
-    greet() {
+    public greet() {
         print("greet() ist jetzt gelaufen")
     }
 }

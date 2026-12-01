@@ -1,9 +1,9 @@
 class Item {
-    int v
+    public int v
     construct(int v) { this.v = v }
 }
 class Work {
-    static undefined Run() {
+    public static undefined Run() {
         var list = [new Item(1), new Item(2)]
         var node = new Item(7)
         int k = 5

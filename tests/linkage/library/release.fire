@@ -3,7 +3,7 @@ var make = lib.Get("obj_new", "void*(int)", release: "obj_free")
 var get = lib.Get("obj_get", "int(void*)")
 var sum = lib.Get("obj_sum", "int(void*, int, void*)")
 var live = lib.Get("live_count", "int[32]()")
-class Holder { NativeHandle h }
+class Holder { public NativeHandle h }
 {
     var a = make(5)
     var b = make(30)

@@ -1,16 +1,16 @@
 #using Shapes
 namespace Shapes {
     class Circle {
-        float r = 1.5
+        public float r = 1.5
     }
 }
 namespace Geo {
     class Point {
-        int x = 1
+        public int x = 1
         construct(int x) { this.x = x }
     }
     class Rock {
-        int weight = 3
+        public int weight = 3
     }
     enum Side { Left, Right }
     class Holder {
@@ -25,7 +25,7 @@ namespace Geo {
         static string Apply(string lambda<Point> f, any x) { return f(x) }
         static string lambda<Point> Make() { return p => "m" + p.x }
         static string lambda<Point> MakeTyped() { return (Point p) => "m" + p.x }
-        undefined Run(any rock, any point, any one) {
+        public undefined Run(any rock, any point, any one) {
             try { print(name(point)) } catch (ArgumentException e) { print("name " + e.message) }
             try { print(name(rock)) } catch (ArgumentException e) { print("name " + e.message) }
             try { print(nameTyped(rock)) } catch (ArgumentException e) { print("nameTyped " + e.message) }

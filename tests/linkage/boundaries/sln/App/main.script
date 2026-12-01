@@ -1,8 +1,8 @@
 #import "Reader"
 #import "reflection"
 record Pt {
-    int x
-    int y
+    public int x
+    public int y
 }
 Pt p = Reader.R.Read("{\"x\": 3, \"y\": 4}", "Pt")
 print(p.x + p.y)

@@ -16,7 +16,7 @@ class Probe {
     }
     static int Slow() { int x = 0; for (int i = 0; i < 200000; i++) { x = (x + i) % 7 }; return x }
     static int Ms(int t0) { return (DateTime.Now.Ticks - t0) / 10000 }
-    static defined int Main() {
+    public static defined int Main() {
         var stop = new Channel<int>(64)
         var rounds = new Channel<int>(64)
         int tasks = 12

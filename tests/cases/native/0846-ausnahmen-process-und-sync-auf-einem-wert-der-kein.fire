@@ -1,4 +1,4 @@
-class B { int x }
+class B { public int x }
 var tries = [
     () => { any a = 5; process a },
     () => { any a = 5; print(try process a) },

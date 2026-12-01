@@ -1,6 +1,6 @@
 // included by 0190-include-zeilen.fire: its lines are its own in a trace
 class Shapes {
-    static int Area(int w, int h) {
+    public static int Area(int w, int h) {
         if (w < 0) throw new ArgumentException("negative width")
         return w * h
     }

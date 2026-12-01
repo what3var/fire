@@ -1,8 +1,8 @@
 class B {
-    float w = 25cm
-    float:m Len() { return this.w }
-    static float : mm Half(float:m x) { return x / 2 }
-    float:any m Raw() { return this.w }
+    public float w = 25cm
+    public float:m Len() { return this.w }
+    public static float : mm Half(float:m x) { return x / 2 }
+    public float:any m Raw() { return this.w }
     float:m Bad() { return 3s }
 }
 var b = new B()

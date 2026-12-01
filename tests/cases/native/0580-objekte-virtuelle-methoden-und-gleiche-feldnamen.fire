@@ -1,26 +1,26 @@
 class Shape {
-    int w
-    int h
+    public int w
+    public int h
     construct(int w, int h) { this.w = w; this.h = h }
-    int Area() { return 0 }
-    Describe() { print(this.Area()) }
+    public int Area() { return 0 }
+    public Describe() { print(this.Area()) }
 }
 class Rect : Shape {
     construct(int w, int h) : base(w, h) { }
-    override int Area() { return this.w * this.h }
+    public override int Area() { return this.w * this.h }
 }
 class Square : Rect {
     construct(int s) : base(s, s) { }
 }
 class Triangle : Shape {
     construct(int w, int h) : base(w, h) { }
-    override int Area() { return this.w * this.h / 2 }
+    public override int Area() { return this.w * this.h / 2 }
 }
 class Other {
     int pad
-    int w
+    public int w
     construct() { this.pad = 1; this.w = 99 }
-    int Area() { return this.w }
+    public int Area() { return this.w }
 }
 var shapes = new Shape(3, 4)
 shapes.Describe()

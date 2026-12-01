@@ -1,8 +1,8 @@
 #import "circuits"
 #import "audio"
 class H {
-    static float R(float v) { return Math.Round(v * 1000) / 1000 }
-    static float Peak(float values[]) {
+    public static float R(float v) { return Math.Round(v * 1000) / 1000 }
+    public static float Peak(float values[]) {
         var p = 0.0
         for (int i = 0; i < values.length; i++) { if (Math.Abs(values[i]) > p) { p = Math.Abs(values[i]) } }
         return p

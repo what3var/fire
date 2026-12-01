@@ -1,10 +1,10 @@
 class T {
-    static Fib(int n) { if (n < 2) { return n } var a = T.Fib(n - 1); var b = T.Fib(n - 2); return a + b }
-    static Even(int n) { if (n == 0) { return true } return T.Odd(n - 1) }
-    static Odd(int n) { if (n == 0) { return false } return T.Even(n - 1) }
-    static MakeAdder(int n) { var k = n * 2; return x => x + k }
-    static Sum(int n) { var local = [n]; if (n == 0) { return 0 } return local[0] + T.Sum(n - 1) }
-    static Locals() { var a = undefined; var b = undefined; var c = 3; return "" + a + "," + b + "," + c }
+    public static Fib(int n) { if (n < 2) { return n } var a = T.Fib(n - 1); var b = T.Fib(n - 2); return a + b }
+    public static Even(int n) { if (n == 0) { return true } return T.Odd(n - 1) }
+    public static Odd(int n) { if (n == 0) { return false } return T.Even(n - 1) }
+    public static MakeAdder(int n) { var k = n * 2; return x => x + k }
+    public static Sum(int n) { var local = [n]; if (n == 0) { return 0 } return local[0] + T.Sum(n - 1) }
+    public static Locals() { var a = undefined; var b = undefined; var c = 3; return "" + a + "," + b + "," + c }
 }
 print(T.Fib(15))
 print(T.Even(10) + " " + T.Odd(10))

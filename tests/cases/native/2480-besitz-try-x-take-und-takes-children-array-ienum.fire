@@ -1,15 +1,15 @@
-class Item { string n
+class Item { public string n
   construct(string n) { this.n = n }
   destruct() { print("~" + this.n) } }
-class Holder { any kept
+class Holder { public any kept
   construct() { }
   // x is the result of a call passed straight on: it belongs to this method's scope, so the Holder may take it
-  Adopt(x) { return try x.TakeTo(this) }
-  AdoptNew(x) { return try x.TakeTo(this) }
+  public Adopt(x) { return try x.TakeTo(this) }
+  public AdoptNew(x) { return try x.TakeTo(this) }
   // the thing is owned by this object: only the owner moves it
   Release() { return try this.kept.TakeLocal() }
 }
-class F { static Make(string n) { return new Item(n) } }
+class F { public static Make(string n) { return new Item(n) } }
 var h = new Holder()
 print(h.Adopt(F.Make("fresh")))
 var mine = new Item("mine")
@@ -24,7 +24,7 @@ var b = new Item("lb")
 items.Add(a)
 items.Add(b)
 var arr = [new Item("a1"), new Item("a2")]
-class T { static Run(items, arr) {
+class T { public static Run(items, arr) {
     items.TakeLocal(Takes.Children)
     arr.TakeLocal(Takes.Children)
     return 0

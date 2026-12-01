@@ -1,8 +1,8 @@
 #import "linq"
-class Order { int total; construct(int t) { this.total = t } }
-class P { int age; string name; List<Order> orders = new List<Order>(); construct(int a, string n) { this.age = a; this.name = n } }
-class Probe<T> { LambdaExpression Keep(lambda expression<T> e) { return e } }
-class Probe2<A, B> { LambdaExpression Keep(lambda expression<A, B> e) { return e } }
+class Order { public int total; construct(int t) { this.total = t } }
+class P { public int age; public string name; public List<Order> orders = new List<Order>(); construct(int a, string n) { this.age = a; this.name = n } }
+class Probe<T> { public LambdaExpression Keep(lambda expression<T> e) { return e } }
+class Probe2<A, B> { public LambdaExpression Keep(lambda expression<A, B> e) { return e } }
 var pr = new Probe<P>()
 var min = 18
 var a = pr.Keep(p => p.age > min && p.name != undefined)

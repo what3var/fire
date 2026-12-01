@@ -1,11 +1,11 @@
 class Animal {
-    string name
+    public string name
 
     construct(string name) {
         this.name = name
     }
 
-    Speak() {
+    public Speak() {
         print(this.name)
         return 0
     }
@@ -15,7 +15,7 @@ class Dog : Animal {
     construct(string name) : base(name) {
     }
 
-    override Speak() {
+    public override Speak() {
         base.Speak()
         print(42)
         return 1

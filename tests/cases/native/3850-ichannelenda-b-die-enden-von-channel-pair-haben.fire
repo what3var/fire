@@ -1,6 +1,6 @@
 #import "net.channel"
 class Use {
-    static int Sum(IChannelEnd<string, int> ch) {
+    public static int Sum(IChannelEnd<string, int> ch) {
         ch.Send("a")
         ch.Send("bcd")
         ch.Close()
@@ -8,12 +8,12 @@ class Use {
         foreach (x in ch) { s = s + x }
         return s
     }
-    static int Total(IChannel<int> ch) {
+    public static int Total(IChannel<int> ch) {
         int s = 0
         foreach (x in ch) { s = s + x }
         return s
     }
-    static int Both(IChannelEnd<int, int> ch) {
+    public static int Both(IChannelEnd<int, int> ch) {
         ch.Send(7)
         return ch.Receive()
     }

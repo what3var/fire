@@ -1,8 +1,8 @@
 class Inc {
-    static string Bump(ref int x) { x = x + 1; return "ref int" }
-    static string Bump(string s) { return "string " + s }
-    string Twice(ref float f) { f = f * 2.0; return "ref float" }
-    string Twice(int i) { return "int" }
+    public static string Bump(ref int x) { x = x + 1; return "ref int" }
+    public static string Bump(string s) { return "string " + s }
+    public string Twice(ref float f) { f = f * 2.0; return "ref float" }
+    public string Twice(int i) { return "int" }
     construct() { }
     construct(ref int n) { n = n + 10 }
     construct(string s) { }
@@ -19,10 +19,10 @@ var made = new Inc(k)
 print(k)
 
 class Mixed {
-    static string Go(int x) { return "static int" }
-    static string Go(string s) { return "static string" }
-    string Run(int x) { return "instance int" }
-    string Run(string s) { return "instance string" }
+    public static string Go(int x) { return "static int" }
+    public static string Go(string s) { return "static string" }
+    public string Run(int x) { return "instance int" }
+    public string Run(string s) { return "instance string" }
 }
 print(Mixed.Go(1))
 print(Mixed.Go("s"))
@@ -30,9 +30,9 @@ print(new Mixed().Run(1))
 print(new Mixed().Run("s"))
 
 class extends string {
-    string Tag(int n) { return this + "#" + n }
-    string Tag(string s) { return this + "/" + s }
-    string Tag<T>(T x) { return this + "?" }
+    public string Tag(int n) { return this + "#" + n }
+    public string Tag(string s) { return this + "/" + s }
+    public string Tag<T>(T x) { return this + "?" }
 }
 print("a".Tag(1))
 print("b".Tag("c"))
@@ -40,10 +40,10 @@ print("d".Tag(2.5))
 
 class Thing { }
 class Prio {
-    static string P(class c) { return "class" }
-    static string P<T>(T x) { return "generic" }
-    static string Q(class c) { return "class" }
-    static string Q(any x) { return "any" }
+    public static string P(class c) { return "class" }
+    public static string P<T>(T x) { return "generic" }
+    public static string Q(class c) { return "class" }
+    public static string Q(any x) { return "any" }
 }
 print(Prio.P(new Thing()))
 print(Prio.Q(new Thing()))

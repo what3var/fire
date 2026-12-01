@@ -1,16 +1,16 @@
-class P { int age; construct(int a) { this.age = a } }
-class Inner<T> { string Show(lambda expression<T> e) { return e.ToString() + " " + e.Invoke(new P(5)) } }
+class P { public int age; construct(int a) { this.age = a } }
+class Inner<T> { public string Show(lambda expression<T> e) { return e.ToString() + " " + e.Invoke(new P(5)) } }
 class Outer<T> {
-    string Show(lambda expression<T> e) { return new Inner<T>().Show(e) }
-    string Keep(lambda expression<T> e) { LambdaExpression t = e; return new Inner<T>().Show(t) }
+    public string Show(lambda expression<T> e) { return new Inner<T>().Show(e) }
+    public string Keep(lambda expression<T> e) { LambdaExpression t = e; return new Inner<T>().Show(t) }
 }
 print(new Outer<P>().Show(p => p.age > 3))
 print(new Outer<P>().Keep(p => p.age > 9))
 var l = new List<string>()
 l.Add("a")
 print(l.Contains("a") + " " + l.Contains("b"))
-class Q { string name; construct(string n) { this.name = n } }
-class Probe<T> { LambdaExpression Keep(lambda expression<T> e) { return e } }
+class Q { public string name; construct(string n) { this.name = n } }
+class Probe<T> { public LambdaExpression Keep(lambda expression<T> e) { return e } }
 var wanted = new List<string>()
 wanted.Add("Ada"); wanted.Add("Linus")
 var t = new Probe<Q>().Keep(p => wanted.IndexOf(p.name) >= 0)

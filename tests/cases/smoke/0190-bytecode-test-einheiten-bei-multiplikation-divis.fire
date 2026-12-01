@@ -1,16 +1,16 @@
 class Circle {
-    float radius : any
+    public float radius : any
 
     construct(float radius : any) {
         this.radius = radius
     }
 
-    float Diameter : any {
+    public float Diameter : any {
         get { return this.radius * 2 }
         set { this.radius = value / 2 }
     }
 
-    float Area : any {
+    public float Area : any {
         get { return this.radius * this.radius * 3 }
     }
 }

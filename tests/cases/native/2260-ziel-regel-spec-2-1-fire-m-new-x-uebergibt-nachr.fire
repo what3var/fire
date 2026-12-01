@@ -1,16 +1,16 @@
 #import "time"
 class Job {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("destroy " + this.n) }
 }
 actor Log {
-    int count = 0
-    undefined Put(Job j) { print("log " + j.n); this.count++ }
+    public int count = 0
+    public undefined Put(Job j) { print("log " + j.n); this.count++ }
 }
 class Runner {
     undefined Work(Job j) { print("work " + j.n) }
-    undefined Start() {
+    public undefined Start() {
         fire Work(new Job("handed"))
         Sleep(200ms)
         var mine = new Job("mine")

@@ -1,7 +1,7 @@
 #import "http.pages"
 [Page "/tree"]
 class TreePage {
-    UI.Panel view
+    public UI.Panel view
     UI.TreeView tree
     UI.Label said
     UI.MenuItem bold

@@ -4,7 +4,7 @@ class Part {
     destruct() { print("~Part " + this.name) }
 }
 class Base {
-    int n
+    public int n
     construct(int n) {
         this.n = n
         if (n == 2) { throw new ArgumentException("base " + n) }

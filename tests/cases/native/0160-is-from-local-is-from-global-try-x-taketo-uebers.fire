@@ -1,8 +1,8 @@
-class Box { int v = 1 }
-class Holder { Box b }
+class Box { public int v = 1 }
+class Holder { public Box b }
 class Demo {
     static bool Local(any x) { return x is from local }
-    static undefined Run() {
+    public static undefined Run() {
         var b = new Box()
         var h = new Holder()
         int n = 5

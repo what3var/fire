@@ -2,16 +2,16 @@
 #import "json"
 [InferDefined]
 class C {
-    int count = 0
-    float scale = 1.5
+    public int count = 0
+    public float scale = 1.5
     construct() { }
-    undefined Bump(int by) { this.count = this.count + by }
-    int Twice(int x) { return x * 2 }
+    public undefined Bump(int by) { this.count = this.count + by }
+    public int Twice(int x) { return x * 2 }
 }
 class Plain {
-    int n = 3
+    public int n = 3
     construct() { }
-    undefined Add(int by) { this.n = this.n + by }
+    public undefined Add(int by) { this.n = this.n + by }
 }
 var c = new C()
 c.Bump(2)

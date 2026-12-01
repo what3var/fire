@@ -1,18 +1,18 @@
 class Oops : Exception {
-    string message
+    public string message
     construct(string m) { this.message = m }
 }
 class Node {
-    string name
-    Node child
+    public string name
+    public Node child
     construct(string n) { this.name = n; print("new " + n) }
     destruct() { print("del " + name) }
 }
 class Svc {
-    int tries
-    string log
+    public int tries
+    public string log
     construct() { this.tries = 0; this.log = "" }
-    string Run(int n) {
+    public string Run(int n) {
         var tmp = "run" + n
         try {
             this.tries = this.tries + 1
@@ -27,7 +27,7 @@ class Svc {
             this.log = this.log + "f" + n + ","
         }
     }
-    int Parse(string text) {
+    public int Parse(string text) {
         // resume with a default value
         var v = throw new Oops("parse " + text)
         return v
@@ -47,7 +47,7 @@ print("total " + total)
 
 // deep resume from a nested call
 class Handler2 {
-    static Fix(Oops o) { o.resume(5) }
+    public static Fix(Oops o) { o.resume(5) }
 }
 try {
     var q = throw new Oops("q")

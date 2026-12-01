@@ -1,6 +1,6 @@
 word a = 5m
 word b : s = 1
-class W { word f : kg
+class W { public word f : kg
  undefined Set(word v : mm) { } }
 word c = 1
 c = 2s

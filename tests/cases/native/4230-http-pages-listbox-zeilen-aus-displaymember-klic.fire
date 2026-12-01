@@ -1,9 +1,9 @@
 #import "http.pages"
-class Person { string name
+class Person { public string name
     construct(string n) { this.name = n } }
 [Page "/list"]
 class ListPage {
-    UI.Panel view
+    public UI.Panel view
     UI.ListBox people
     UI.Label chosen
     UI.Image picture

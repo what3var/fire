@@ -38,5 +38,5 @@ src.CancelAfter(40ms)
 try { int r = await Reader.Read(c) until src.Token; print("no " + r) } catch (CancelledException e) { print("cancelled read") }
 s.WriteString("x")
 print("still works " + c.Read(buf, 0, 4))
-class Reader { static int Read(Net.TcpClient c) { var b = new byte[4]; return c.Read(b, 0, 4) } }
+class Reader { public static int Read(Net.TcpClient c) { var b = new byte[4]; return c.Read(b, 0, 4) } }
 //# name: Net: der Poller weckt wartende Threads (40 Verbindungen in fire-Threads, Daten kommen spaeter), Zeitlimit, Abbruch eines Read per until

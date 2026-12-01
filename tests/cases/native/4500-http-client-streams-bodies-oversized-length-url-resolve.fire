@@ -2,7 +2,7 @@
 #import "time"
 #import "filesystem"
 class Site : Http.IRouter {
-    Http.Response Handle(Http.Context ctx, Http.Next next) {
+    public Http.Response Handle(Http.Context ctx, Http.Next next) {
         string p = ctx.Request.path
         if (p == "/big") {
             var data = new byte[300000]

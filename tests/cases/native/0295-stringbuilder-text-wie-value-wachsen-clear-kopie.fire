@@ -1,4 +1,4 @@
-class P { int x = 3; string ToString() { return "P(" + this.x + ")" } }
+class P { public int x = 3; public string ToString() { return "P(" + this.x + ")" } }
 class Q { }
 enum Color { Red, Green }
 var sb = new StringBuilder()

@@ -1,14 +1,14 @@
-class D { string n
+class D { public string n
   construct(string n) { this.n = n }
   destruct() { print("~" + this.n) } }
-class Boom : Exception { string message
+class Boom : Exception { public string message
   construct(string m) { this.message = m } }
 class F {
   static Thrower() {
     var t = new D("thrower-local")
     throw new Boom("x")
   }
-  static Run() {
+  public static Run() {
     var outer = new D("outer-local")
     try {
       var inTry = new D("in-try")

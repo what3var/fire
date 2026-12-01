@@ -1,4 +1,4 @@
-class C { int v }
+class C { public int v }
 record R { int x }
 var d = new C() with { .v = 1 }
 print(1)

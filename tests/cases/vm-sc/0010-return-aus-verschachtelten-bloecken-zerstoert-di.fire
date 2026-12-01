@@ -1,9 +1,9 @@
 class D {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
 }class T {
-    static F() {
+    public static F() {
         var a = new D("a")
         if (true) {
             var b = new D("b")

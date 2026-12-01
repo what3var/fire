@@ -1,10 +1,10 @@
 class D {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
 }class T {
-    static Make(int i) { var d = new D("m" + i); return d }
-    static Run() {
+    public static Make(int i) { var d = new D("m" + i); return d }
+    public static Run() {
         var n = 0
         for (var i = 0; i < 3; i = i + 1) {
             var d = T.Make(i)

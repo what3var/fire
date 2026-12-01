@@ -1,19 +1,19 @@
 #import "json"
 class Point {
-    float x : cm
-    float y : cm
+    public float x : cm
+    public float y : cm
     construct(float x : cm, float y : cm) { this.x = x; this.y = y }
 }
 class Person {
-    string name
-    int age
-    Person friend
-    List<Point> path
+    public string name
+    public int age
+    public Person friend
+    public List<Point> path
     [NonSerialized]
-    int secret
+    public int secret
     [JsonName "nick"]
-    string nickname
-    any extra
+    public string nickname
+    public any extra
     construct() { }
 }
 var a = new Person()

@@ -2,7 +2,7 @@
 #import "ui"
 // The code-behind: the data the window is bound to, a converter, and the handler of the button.
 class UpperConverter : UI.Converter {
-    override string Convert(any value) {
+    public override string Convert(any value) {
         if (value == undefined) { return "" }        // nothing selected yet
         string text = value
         return text.ToUpper()
@@ -10,15 +10,15 @@ class UpperConverter : UI.Converter {
 }
 
 class Person {
-    string name
-    bool member = false
+    public string name
+    public bool member = false
     construct(string name) { this.name = name }
 }
 
 // The data context: what the {Binding ...} paths in Main.fxml look up.
 // A fresh `new` handed to a call belongs to the called function, and List.Add keeps it (it takes it over).
 class Model {
-    List people
+    public List people
     construct() {
         this.people = new List()
         this.people.Add(new Person("Carol"))
@@ -27,16 +27,16 @@ class Model {
         this.UpdateSummary()
     }
     // a property with a setter: writing it fires the binding (a probe watches the property, SPEC 8.14)
-    string summary {
+    public string summary {
         get { return this.text }
         set { this.text = value }
     }
     string text = ""
-    undefined UpdateSummary() { this.summary = this.people.Count + " people" }
+    public undefined UpdateSummary() { this.summary = this.people.Count + " people" }
 }
 
 class PeopleWindow : MainBase {            // the inheritance is declared here, in the code-behind
-    override undefined AddPerson(any sender) {
+    public override undefined AddPerson(any sender) {
         Model model = this.dataContext
         model.people.Add(new Person("new person " + model.people.Count))
         model.UpdateSummary()           // the label {Binding summary} follows

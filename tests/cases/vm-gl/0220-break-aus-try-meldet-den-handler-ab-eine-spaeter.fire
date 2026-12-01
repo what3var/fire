@@ -1,4 +1,4 @@
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 try {
     while (true) { try { break } catch (e) { print("innen") } }
     throw new Exception("aussen")

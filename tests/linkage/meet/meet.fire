@@ -2,22 +2,22 @@
 #import "linq"
 #import "reflection"
 class Pt {
-    int x
-    int y
+    public int x
+    public int y
     construct(int x, int y) { this.x = x; this.y = y }
-    int CompareTo(Pt o) { return this.x - o.x }
-    string ToString() { return "(" + x + "," + y + ")" }
+    public int CompareTo(Pt o) { return this.x - o.x }
+    public string ToString() { return "(" + x + "," + y + ")" }
     Pt operator+(Pt o) { return new Pt(x + o.x, y + o.y) }
-    int Sum { get { return x + y } }
+    public int Sum { get { return x + y } }
 }
 class MyError : ArgumentException {
     int code
     construct(string m, int c) : base(m) { code = c }
 }
 class Bag<T> : List<T> {
-    string label = "bag"
+    public string label = "bag"
     construct() : base() { }
-    int Twice() { return Count * 2 }
+    public int Twice() { return Count * 2 }
 }
 var pts = new List<Pt>()
 pts.Add(new Pt(3, 1)); pts.Add(new Pt(1, 5)); pts.Add(new Pt(2, 2))
@@ -54,5 +54,5 @@ var h = Reflect.Probe(np, "x", "changed", (any ob, any n, any ov, any nv) => pri
 np.x = 9
 Reflect.Set(np, "x", 10)
 class Untyped {
-    static any Text() { return "x" }
+    public static any Text() { return "x" }
 }

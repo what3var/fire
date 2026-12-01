@@ -1,16 +1,16 @@
 class Node {
-    string name
-    Node next
-    int calls = 0
+    public string name
+    public Node next
+    public int calls = 0
     construct(string name) { this.name = name }
-    Node Next() {
+    public Node Next() {
         this.calls++
         return this.next
     }
 }
 class Counter {
-    static int evaluated = 0
-    static string Side() {
+    public static int evaluated = 0
+    public static string Side() {
         Counter.evaluated++
         return "side"
     }

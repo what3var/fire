@@ -2,22 +2,22 @@
     #import "reflection"
     #import "time"
     record Point {
-        int x
-        int y
+        public int x
+        public int y
         construct(int x, int y) { this.x = x; this.y = y }
-        int Sum() { return this.x + this.y }
+        public int Sum() { return this.x + this.y }
     }
     record Line {
-        Point a
-        Point b
-        string name = "line"
+        public Point a
+        public Point b
+        public string name = "line"
         construct(Point a, Point b) { this.a = take a; this.b = take b }
     }
-    record Base { int id = 1 }
-    record Derived : Base { int extra = 2 }
-    class Box { int v }
+    record Base { public int id = 1 }
+    record Derived : Base { public int extra = 2 }
+    class Box { public int v }
     record Bad {
-        any held
+        public any held
         construct(any h) { this.held = take h }
     }
     var p = new Point(1, 2)

@@ -1,6 +1,6 @@
 class U {
-    int F(int x) { return 1 }
-    int F(float y) { return 2 }
+    public int F(int x) { return 1 }
+    public int F(float y) { return 2 }
     construct(int a) { }
     construct(string a) { }
 }

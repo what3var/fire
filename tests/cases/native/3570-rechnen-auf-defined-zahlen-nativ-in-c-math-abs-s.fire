@@ -1,25 +1,25 @@
 #strict
 class E {
-    static readonly int Lim = 3
+    public static readonly int Lim = 3
     static readonly defined float Half = 0.5
-    static defined float F(defined float a, defined float b) { return Math.Max(a, b) + Math.Min(a, b) * 2.0 }
-    static string Fs(defined float x) {
+    public static defined float F(defined float a, defined float b) { return Math.Max(a, b) + Math.Min(a, b) * 2.0 }
+    public static string Fs(defined float x) {
         return Math.Abs(x) + " " + Math.Sign(x) + " " + Math.Round(x) + " " + Math.Floor(x) + " " + Math.Ceiling(x) + " " + Math.Clamp(x, -1.0, 1.0) + " " + (x!int)
     }
-    static string Is(defined int x, defined int y) {
+    public static string Is(defined int x, defined int y) {
         string r = Math.Abs(x) + " " + Math.Sign(x) + " " + Math.Max(x, y) + " " + Math.Min(x, y) + " " + Math.Clamp(x, -E.Lim, E.Lim) + " " + Math.Round(x) + " " + (x!float)
         return r + " " + (x / y) + " " + (x % y) + " " + (x ^ 2) + " " + (y ^ 3) + " " + (~x) + " " + ((x << 3) # (y >> 1) | (x & 255))
     }
-    static string Div(defined int x, defined int y) { try { return "" + (x / y) } catch (DivideByZeroException e) { return "div0" } }
-    static string Pw(defined int x, defined int y) { try { return "" + (x ^ y) } catch (DivideByZeroException e) { return "pow0" } }
-    static string Tr(defined float x) {
+    public static string Div(defined int x, defined int y) { try { return "" + (x / y) } catch (DivideByZeroException e) { return "div0" } }
+    public static string Pw(defined int x, defined int y) { try { return "" + (x ^ y) } catch (DivideByZeroException e) { return "pow0" } }
+    public static string Tr(defined float x) {
         return Math.Sqrt(x) + " " + Math.Sin(x) + " " + Math.Cos(x) + " " + Math.Tan(x) + " " + Math.Atan(x) + " " + Math.Atan2(x, 2.0) + " " + Math.Exp(x) + " " + Math.Log(x) + " " + Math.Log10(x) + " " + (x ^ E.Half) + " " + (x ^ 2) + " " + Math.PI * x
     }
-    static string Ti(defined int x) {
+    public static string Ti(defined int x) {
         float p = 2 ^ x
         return Math.Sqrt(x) + " " + Math.Sin(x) + " " + Math.Atan2(x, 3) + " " + p
     }
-    static defined int Twice(defined int x) { return x * 2 }
+    public static defined int Twice(defined int x) { return x * 2 }
 }
 defined float nan = 0.0 / 0.0
 defined float inf = 1.0 / 0.0

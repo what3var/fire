@@ -19,9 +19,9 @@ try { byte bad[] = [1, "z"] } catch (ArgumentException e) { print("A: " + e.mess
 byte n[] = [undefined, 7]
 print(n[0] + " " + n[1])
 class Holder {
-    byte data[3]
-    byte more[]
-    static byte table[2]
+    public byte data[3]
+    public byte more[]
+    public static byte table[2]
 }
 var h = new Holder()
 h.more = [4, 5]

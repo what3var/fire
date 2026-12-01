@@ -1,11 +1,11 @@
 class F {
-  static string K(int x) { return "int " + x }
-  static string K(word x) { return "word " + x }
-  static string K(float x) { return "float " + x }
-  static string N(word x) { return "word " + x }
-  static string N(float x) { return "float " + x }
-  string P(word a, int b) { return "wi" }
-  string P(int a, word b) { return "iw" }
+  public static string K(int x) { return "int " + x }
+  public static string K(word x) { return "word " + x }
+  public static string K(float x) { return "float " + x }
+  public static string N(word x) { return "word " + x }
+  public static string N(float x) { return "float " + x }
+  public string P(word a, int b) { return "wi" }
+  public string P(int a, word b) { return "iw" }
 }
 word w = 5
 any f = 2.5

@@ -1,10 +1,10 @@
 #import "time"
 actor Clock {
     int n = 0
-    int Tick() { this.n = this.n + 1; return this.n }
+    public int Tick() { this.n = this.n + 1; return this.n }
 }
 class Holder {
-    Clock clock
+    public Clock clock
     construct(Clock c) { this.clock = c }
 }
 var clock = new Clock()

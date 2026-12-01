@@ -3,11 +3,11 @@
 #import "spi"
 class Thermometer : Device {
     construct(Driver driver) : base(driver, "thermo0") { }
-    override any Read() { return 21 }
+    public override any Read() { return 21 }
 }
 class ThermometerDriver : Driver {
     construct() : base("thermo") { }
-    override undefined Refresh(bool fastScan = true) {
+    public override undefined Refresh(bool fastScan = true) {
         if (this.Find("thermo0") == undefined) { this.Add(new Thermometer(this)) }
     }
 }

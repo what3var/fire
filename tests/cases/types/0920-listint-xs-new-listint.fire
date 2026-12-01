@@ -8,9 +8,9 @@ try { names = xs } catch (ArgumentException e) { }
 List raw = new List()
 raw.Add("a")
 xs = raw
-class Box<T> { T item
+class Box<T> { public T item
     construct(T item) { this.item = item }
-    T Get() { return this.item }
+    public T Get() { return this.item }
 }
 var bi = new Box<int>(4)
 try { bool bb = bi.Get() } catch (ArgumentException e) { }
@@ -19,9 +19,9 @@ List<List<int>> nested = new List<List<int>>()
 nested.Add(xs)
 try { bool deep = nested[0][0] } catch (ArgumentException e) { }
 class Bag : IEnumerable<float> {
-    List<float> items
+    public List<float> items
     construct() { this.items = new List<float>() }
-    IEnumerator<float> GetEnumerator() { return this.items.GetEnumerator() }
+    public IEnumerator<float> GetEnumerator() { return this.items.GetEnumerator() }
 }
 foreach (f in new Bag()) { try { bool fb = f } catch (ArgumentException e) { } }
 IEnumerable<int> e = xs

@@ -1,5 +1,5 @@
 class A {
-    static int F(int from) { return from }
+    public static int F(int from) { return from }
 }
 print(A.F(4))
 //# modes: Release
