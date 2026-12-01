@@ -2,7 +2,7 @@
 // anywhere, `Loader(a, b)` in its class, a static property giving a lambda - and `obj.cb(x)`, `this.cb(x)`, `cb(x)`, a property - in the VM and natively.
 class I18n {
     public static string lambda<string, string> Loader
-    static int lambda<int> Twice { get { return x => x * 2 } }
+    public static int lambda<int> Twice { get { return x => x * 2 } }
     public static any Any
     public static string Load(string a, string b) { return I18n.Loader(a, b) }
     public static string Bare(string a) { return Loader(a, a) }

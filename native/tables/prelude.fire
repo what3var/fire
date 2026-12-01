@@ -190,7 +190,7 @@ class ChannelEnd<A, B> : IChannelEnd<A, B> {
     public int Count { get { return this.incoming.Count } }
     public int __Node() { return this.incoming.__Node() }
     public ChannelEnd<B, A> Other() { return new ChannelEnd<B, A>(this.incoming.__End(), this.outgoing.__End()) }
-    ChannelEnd<A, B> __End() { return new ChannelEnd<A, B>(this.outgoing.__End(), this.incoming.__End()) }
+    public ChannelEnd<A, B> __End() { return new ChannelEnd<A, B>(this.outgoing.__End(), this.incoming.__End()) }
     public IEnumerator<B> GetEnumerator() { return this.incoming.GetEnumerator() }
 }
 
