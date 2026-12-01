@@ -117,10 +117,13 @@ modes, theme, culture, recent files, welcome page), `Commands.fire` (the handler
 `Services.fire` (the clients of spark.services on one `Dispatcher`, drained by the cycle of the window), `Language.fire` (`FireLanguage`, the
 `ILanguage` of fire on `ServeClient` + `BackgroundCheck`), `Forge.fire` (`IForge` on the clients), `Explorer.fire` (the Solution Explorer from the
 plan), `Runner.fire` (run, build, test: Build, Build virtual, Build Solution, Clean, Publish, Pack, the overlays of the unsaved texts, the build
-window), `Debugger.fire` (F2: the debugger in the frame - breakpoints of the gutter, also conditional ones, hit counts and tracepoints through the gutter's
+window - the Build Log, also floating as a window of its own), `Debugger.fire` (F2: the debugger in the frame - breakpoints of the gutter, also conditional ones, hit counts and tracepoints through the gutter's
 context menu and `BreakpointDialog`, the line of the debugger, the panels Threads, Call Stack, Scope, Watch - expressions the program evaluates
 at every stop, a changed value highlighted -, Exceptions, Profile, Breakpoints; the hover of a value while paused; the breakpoints and watches
-saved per workspace in the settings, `spark.debugState`; a test under the debugger), `Setup.fire` (Project > Properties, Tools > Toolchains, forge install-standard /
+saved per workspace in the settings, `spark.debugState`, at most 20 workspaces; a test under the debugger, also native; the frame chosen in the Call
+Stack for Scope, Watch, the hover - its line marked with `CodeEditor.SetDebugFrameLine`; the breakpoints follow an edit at once; F10 in the full
+mode: Step Over with a debug session, the menus without one), `Setup.fire` (Project > Properties - also icon, references, publish, folders, notes, the solution and the tool definitions of
+`fire.native.json` -, Tools > Toolchains, forge install-standard /
 toolchain-setup / toolchaintest), `Dialogs.fire` (spark's own dialogs: settings, first start, names, questions, templates, pack, the settings of a breakpoint), `Play.fire`
 (`spark --play <script>`, the end-to-end cases of `tests/spark`), `Settings.fire` (`settings.json` in spark's folder through
 `Spark.Services.Settings`: `FIRE_SPARK_HOME`, else `%APPDATA%\fire\spark` or `$XDG_CONFIG_HOME/fire/spark`, `~/.config/fire/spark`; watched on

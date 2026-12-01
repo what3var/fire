@@ -157,15 +157,15 @@ Programm ohne Threads nur, solange der Hauptthread steht (sonst `ok: false`).
 | `pause` | `thread` (fehlt: alle laufenden) | `ok`; ein laufender Thread hält an seiner nächsten Zeile an (`stopped`, Grund `pause`) |
 | `threads` | - | `threads`: `[{"id", "name", "state": "paused"/"running", "reason", "source", "line", "depth"}]` (`reason`/`source`/`line` nur angehalten) |
 | `trace` | `thread` | `frames`: `[{"function", "source", "line"}]`, innerster zuerst, `depth` + 1 Einträge (wie `VM.CurrentTrace`; ein Aufrufer steht auf der Zeile des Aufrufs) |
-| `scopes` | `thread` | `scopes`: `[{"depth", "functionTop", "variables": [V...]}]` wie `VM.DebugScopeChain()` (innerster Block zuerst, bis zur Ebene der Funktion; auf der obersten Ebene leer) |
+| `scopes` | `thread`, `frame` (Standard 0: der innerste; 1 sein Aufrufer, ... wie in `trace` - additiv seit 1.12.2026) | `scopes`: `[{"depth", "functionTop", "variables": [V...]}]` wie `VM.DebugScopeChain()` (innerster Block zuerst, bis zur Ebene der Funktion; auf der obersten Ebene leer); die Variablen eines äußeren Rahmens haben die Pfade `F:THREAD:FRAME:SCOPE:INDEX` (aufklappen und setzen wie die des innersten) |
 | `globals` | `thread` (optional) | `variables`: `[V...]` wie `VM.DebugGlobals()` (die bisher angelegten globalen Variablen); mit dem `thread` eines fire-Threads zuerst dessen eigene Variablen der obersten Ebene (in der VM: der globale Scope des Threads) |
-| `this` | `thread` | `value`: V oder null (wie `VM.DebugThisValue`: kein `this` gebunden) |
+| `this` | `thread`, `frame` (wie bei `scopes`, additiv) | `value`: V oder null (wie `VM.DebugThisValue`: kein `this` gebunden); in einem äußeren Rahmen mit dem Pfad `h:THREAD:FRAME` |
 | `expand` | `ref` | `children`: `[V...]` - Felder eines Objekts (in der Reihenfolge der Klasse, Basis zuerst) oder Elemente eines Arrays (`[0]`, `[1]`, ...) |
 | `set` | `thread`, `ref`, `value` (Literal als Text) | `value`: V (der neue Wert) - siehe "Werte setzen" |
 | `evaluate` | `thread`, `expression` (Text), `frame` (Standard 0: der innerste; 1 sein Aufrufer, ... wie in `trace`) | `value`: V, `name` ist der Ausdruck - siehe "Ausdrücke". Additiv seit 1.12.2026; ein älteres Programm antwortet `ok: false` (unbekannter Befehl). Ein Fehler des Ausdrucks ist `ok: false` mit seinem Grund, das Programm steht weiter |
 | `resume` | `thread` | nur angehalten mit Grund `unhandled`: die Ausnahme wird ignoriert, der `throw` ergibt `undefined` (wie `TryResumeUnhandled`); der Thread bleibt angehalten, direkt hinter dem `throw` - danach `continue`/`step` |
 | `terminate` | `code` (Standard 1) | das Programm endet sofort (`exited`) |
-| `exceptions` | `thrown` (bool, Standard false) | `ok`; mit `thrown` hält jeder Thread auch an einem `throw` an, den ein `catch` nimmt (Grund `thrown`) - additiv seit 1.12.2026, ein älteres Programm antwortet `ok: false` (unbekannter Befehl). Derselbe Wurf hält einmal; ein Laufzeitfehler (Index, Division, ...), den ein `catch` nimmt, hält nicht |
+| `exceptions` | `thrown` (bool, Standard false) | `ok`; mit `thrown` hält jeder Thread auch an einem `throw` an, den ein `catch` nimmt (Grund `thrown`) - additiv seit 1.12.2026, ein älteres Programm antwortet `ok: false` (unbekannter Befehl). Derselbe Wurf hält einmal. Auch die Ausnahmen, die die Runtime selbst wirft (Index außerhalb, Division durch 0, ein Zugriff auf `undefined`, ein zerstörtes Objekt, ...), halten so, wenn ein `catch` sie nimmt (VM und nativ); eine, die nichts nimmt, hält nur einmal, als `unhandled` |
 | `profile` | `on` (bool, Standard true) | `ok`; ab jetzt zählt das Programm seine Zeilen (neu von vorn), `on: false` hört auf - die Zählung kommt mit dem Ende (`profile`) |
 | `detach` | - | alle Threads laufen weiter, die Haken sind aus, die Verbindung wird geschlossen |
 
@@ -211,34 +211,43 @@ Ausdrucks. Die Teilmenge:
 or      := and { '||' and }                       (kurzgeschlossen: die rechte Seite wird nur gelesen, wenn sie nötig ist)
 and     := eq { '&&' eq }
 eq      := rel { ('==' | '!=') rel }
-rel     := add { ('<' | '<=' | '>' | '>=') add  |  'is' 'alive'  |  'is' 'of' Name { '.' Name } }
+rel     := add { ('<' | '<=' | '>' | '>=') add  |  'is' 'alive'  |  'is' 'of' Name { '.' Name }  |  'is' 'in' Unit  |  'is' ('from' | 'under') add }
 add     := mul { ('+' | '-') mul }
 mul     := unary { ('*' | '/' | '%') unary }
 unary   := ('-' | '!') unary | post
 post    := primary { '.' Name | '[' or ']' }
-primary := Int | Float | String | 'true' | 'false' | 'undefined' | 'this' | Name | Class '.' Name | '(' or ')'
+primary := Number [Unit] | String | 'true' | 'false' | 'undefined' | 'this' | Name | Class '.' Name | '(' or ')'
+Number  := Int | Float
 ```
 
 * **Literale**: ganze Zahlen (dezimal, `0x..`), Fließkommazahlen (`2.5`, `1e3`), Strings in Anführungszeichen (`\"`, `\\`, `\n`, `\t`), `true`, `false`,
-  `undefined`. Eine Zahl mit Einheit (`5cm`) wird nicht ausgewertet.
+  `undefined`. Eine Zahl mit Einheit (`5cm`, additiv seit 1.12.2026): eine Einheit, die das Programm kennt, nach ihrem Zeichen (oder Namen); eine, die es
+  nicht kennt, ist ein Fehler ("unknown unit 'zz'"), eine mit Umrechnungsfunktion oder Offset (dB, °C) wird nicht ausgewertet.
 * **Namen**, in dieser Reihenfolge: die Variablen der Ebenen des Rahmens (innerste zuerst, Parameter auf der Ebene der Funktion), die Felder von `this`, die
   eigenen Variablen der obersten Ebene eines fire-Threads, die globalen Variablen; dann `Klasse.feld` - ein **statisches Feld** (unter dem Namen der Klasse, die es
-  deklariert). `this` ist das `this` des Rahmens.
+  deklariert, oder einer, die von ihr erbt: `Abgeleitet.feld` - additiv seit 1.12.2026). `this` ist das `this` des Rahmens.
 * `a.b`: ein Feld eines Objekts (nach dem Namen in der Tabelle der Klasse); `Length`/`length`/`Count` eines Arrays, eines Strings, eines Buffers; `Count` einer
   `List`, eines `Dictionary`, eines `HashSet` (ihr Feld `count`). Eine Property mit Code und eine Methode werden nicht ausgewertet.
 * `a[i]`: ein Element eines Arrays, ein `char` eines Strings, ein Byte eines Buffers, ein Element einer `List` (bis `Count`), der Wert eines `Dictionary` zum
   Schlüssel (gleiche Art, `==` wie unten; ein `IEquatable`-Schlüssel nach seiner Referenz). Ein Indexer mit Code wird nicht ausgewertet.
 * `-`, `+`, `*`, `/`, `%` auf Zahlen (die Operationen der Runtime: dieselben Ergebnisse wie im Programm). Einheiten: `+`, `-`, Vergleiche und `==` mit gleicher
   oder verträglicher linearer Einheit (`1m + 50cm`), `*` und `/` nur mit einer Seite ohne Einheit; Einheiten mit Umrechnungsfunktion (dB, Offsets) nicht.
-  Eine ganzzahlige Division durch 0 ist ein Fehler. Strings werden nicht verkettet (`+` auf einem String ist ein Fehler).
+  Eine ganzzahlige Division durch 0 ist ein Fehler. **Strings verketten** (additiv seit 1.12.2026): `+` mit einem String auf einer Seite ergibt einen
+  String; die andere Seite ist ihr Text, wie das Programm ihn schreibt (eine Zahl mit ihrer Einheit, `True`/`False`, ein `char`, `undefined`, der Name
+  eines Enum-Werts); ein Objekt, ein Array, ein Lambda nicht (ihr `ToString()` ist Code: "the text of an object is not evaluated"). Das Ergebnis ist ein
+  String des Ausdrucks, nicht des Programms (kein `ref`).
 * `<`, `<=`, `>`, `>=` auf Zahlen, `char`s und Strings (ordinal); `==`, `!=` wie die Sprache (`1 == 1.0`; Strings nach ihrem Text; Objekte, Arrays, Buffer nach
   ihrer Referenz; verschiedene Arten sind ungleich).
 * `!`, `&&`, `||` nehmen nur `bool` (sonst ein Fehler: "a condition must be a bool, not int").
 * `x is alive` wie die Sprache (`false` für `undefined` und ein zerstörtes Objekt, Array, Buffer); `x is of T`: `T` ist eine Klasse (die Kette der Klasse:
-  `DbgClass.isa`, vom Generator bzw. der VM; eine generische auch ohne ihre Typargumente, ein Name auch ohne seinen Namensraum) oder `int`, `float`, `bool`,
-  `string`, `char`, `class`. `is of` auf einem zerstörten Objekt ist ein Fehler (in der Sprache die `DestroyedException`).
+  `DbgClass.isa`, vom Generator bzw. der VM; eine generische auch ohne ihre Typargumente, ein Name auch ohne seinen Namensraum), eine **Schnittstelle**
+  (additiv: `isa` nennt nach den Klassen der Kette deren Schnittstellen) oder `int`, `float`, `bool`, `string`, `char`, `class`. `is of` auf einem zerstörten
+  Objekt ist ein Fehler (in der Sprache die `DestroyedException`).
+* `x is in Einheit` (additiv): die Einheit von `x` ist verträglich (eine Zahl ohne Einheit, ein Wert, der keine Zahl ist: die Einheit 0), wie `IsInUnit`
+  der VM; die Einheit nach ihrem Zeichen, eine, die das Programm nicht kennt, ist ein Fehler. `x is from y`, `x is under y` (additiv): die Besitzkette, wie
+  sie ist (`isFrom` der Runtime; `y` muss ein Objekt sein, sonst ein Fehler).
 * **Abgelehnt** (ein Fehler mit diesem Text): ein Aufruf - "calls are not evaluated" -, eine Zuweisung (`=`, `+=`, ...), `++`/`--`, `new`, ein Lambda (`func`,
-  `=>`); `is in`, `is from`. Weitere Fehler: ein unbekannter Name ("unknown name 'x'"), ein Feld, das es nicht gibt, die falsche Art, ein Index außerhalb
+  `=>`); eine Property mit Code, ein Indexer mit Code, eine Einheit mit Umrechnungsfunktion. Weitere Fehler: ein unbekannter Name ("unknown name 'x'"), ein Feld, das es nicht gibt, die falsche Art, ein Index außerhalb
   ("index 7 out of range (length 3)"), ein Schlüssel, der fehlt, ein zerstörtes Objekt, ein Syntaxfehler ("unexpected ')'"). Höchstens 6 Ebenen von Klammern,
   Indizes und einstelligen Operatoren; höchstens 512 UTF-16-Einheiten Strings je Ausdruck.
 * Das Ergebnis ist ein V wie die der anderen Befehle (`kind`, `display`, `class`, `expandable`), mit `ref`, wenn der Wert einen Pfad hat (eine Variable, ein Feld,

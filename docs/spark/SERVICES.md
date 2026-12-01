@@ -126,7 +126,7 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
 * `ForgeEvent.Parse(line)`, `DiagnosticText.Parse(line)` (the text forge prints without a report: `error E4022: ... (line 3)`,
   `lib: a.fire(96): error E3046: ...`).
 
-## DebugClient, DebugFraming, DebugRun (`55_debug.fire`, F2)
+## DebugClient, DebugFraming, DebugRun (`55_debug.fire`, F2), DebugUart, DebugEsp32 (`56_uart.fire`)
 
 The debugger without a user interface: a pumped port of the C# `NativeDebugListener`/`NativeDebugTarget`/`NativeDebugTransport` for the
 [debug protocol](../spec/NATIVE_DEBUG_PROTOCOL.md) that the VM in C (`fire run x.fbc` with `FIRE_DEBUG`, its hello says `"engine": "vm"`) and a
@@ -135,18 +135,21 @@ native debug build (`forge build --engine native -m DEBUG --debug-info`) both sp
 
 * `DebugClient` - `Listen()` (tcp on 127.0.0.1, a free port: the value of `FIRE_DEBUG`, `tcp:127.0.0.1:PORT;token=T`; a connection whose hello has
   another token is dropped) or `UseFramed(write)` (stdio: the caller hands every line of the program's stdout to `Feed(line)` - false: the console -,
-  the client writes its frames with `write`; the value `stdio;token=T`; the first command goes out at once, the program waits only 3 s for it).
+  the client writes its frames with `write`; the value `stdio;token=T`; the first command goes out at once, the program waits only 3 s for it;
+  `UseFramed(write, true)`: a board - its hello has no token).
   `State` (`idle`, `listening`, `connected`, `ended`), `ConnectTimedOut`; what hello said: `Engine`, `Transport`, `Pid`, `Target`, `Mode`,
   `SourceFiles`/`SourceHashes` (by source index; undefined: the prelude, a library), `FirstUserSource`, `MainThread`; `Threads` (`DebugThread`: `Id`,
   `Name`, `IsMain`, `State` running/paused/ended, `Reason` entry/breakpoint/step/pause/unhandled/thrown, `Source`, `Line`, `File`, `Depth`,
   `ExceptionClass`/`ExceptionMessage`, `Unhandled`, `Thrown`, `ConditionError` - a breakpoint whose condition failed), `Thread(id)`, `Main`, `Paused`; `FileOf(source)`, `SourceOf(file)`,
   `SourcesNotMatching(texts)` (by the SHA-256 of hello: the files spark has changed since the build). Breakpoints by file: `SetBreakpoints(file,
   lines)` (ints or `DebugBreakpoint`: `Line`, `Condition`, `HitCount` with `HitOp` `eq`/`ge`/`mod`, `Log` - a tracepoint -, `Enabled` - a disabled
-  one is not sent; `IsConditional`, `IsLog`, `Copy()`, `OptionsJson()`), `ClearBreakpoints()`, `BreakpointsJson()` (`[source, line]`, with options
+  one is not sent; `IsConditional`, `IsLog`, `Copy()`, `OptionsJson()`), `ClearBreakpoints()` (both with `send` false: nothing goes out yet -
+  `FlushBreakpoints()` sends all files in one command, the program keeps the hit counts of those that stayed), `BreakpointsJson()` (`[source, line]`, with options
   `[source, line, {"condition", "hitCount", "hitOp", "log"}]`) - sent when the program connects, when they change, and at once when a plugin brings
   sources (`sources`: the program waits for them). Commands: `Continue(thread?, breakpoints?)`, `Step(thread, "line"|"into"|"out", done?)` (out at
   the top level: refused without a request), `Pause(thread?)`, `ThreadsNow`, `Trace` (`DebugReply.Frames()`: `DebugFrame` function, source,
-  line), `Scopes` (`Scopes()`: `DebugScope` depth, functionTop, `Variables`), `Globals` (`Values("variables")`), `This` (`Value()`), `Expand(ref)`
+  line), `Scopes(thread, done, frame?)` (`Scopes()`: `DebugScope` depth, functionTop, `Variables`; `frame` 1, 2, ...: a caller's, as in `Trace`),
+  `Globals` (`Values("variables")`), `This(thread, done, frame?)` (`Value()`), `Expand(ref)`
   (`Values("children")`), `Evaluate(thread, expression, done, frame?)` (the protocol's `evaluate`: `Value()` named by the expression, expandable
   like a variable; refused - calls, assignments, `new` - and failed ones: `Ok` false with the reason; the program changes nothing), `Set(thread, ref, literal)` (`DebugValue.Literal(kind, text)`: a string gets its quotes), `Resume(thread)`, `Terminate`,
   `StartProfile` (`Profile`: `DebugProfileLine` source, line, hits, micros, file - with the end), `Detach`, `SetBreakOnThrown(bool)`/`BreakOnThrown`
@@ -164,7 +167,19 @@ native debug build (`forge build --engine native -m DEBUG --debug-info`) both sp
   `OnState` (`building`, `starting`, `debugging`, `ended`, `failed`), `OnExit(code)` (-1: `Failure`); `Start(target, args)`, `WriteLine` (stdio: a
   line that starts with `\x1E` loses it), `CloseInput`, `Stop()` (cancels the build, or `terminate` and a kill after a second), `ProcessId`,
   `Output` (the file the build wrote), `Wait`, `Until`. `Attach()`: only the connection, for a program someone else starts (the VM of `forge test
-  -m DEBUG` inherits `FIRE_DEBUG`), `EndAttached()`.
+  -m DEBUG` inherits `FIRE_DEBUG`; with the engine native `forge test --engine native -m DEBUG --debug-info`), `EndAttached()`.
+* `ISerialLink` - a serial line to a board (`Open`, `Close`, `Write(text)`, `Read()` - what came, Latin1 -, `Reset()` - the chip restarts; false: the
+  line cannot); `SerialLink(port)` is `Devices.SerialPort` (`serial:/dev/ttyUSB0`, `COM3`; 115200 8N1; Reset false: the package has no control of
+  RTS/DTR yet).
+* `DebugUart` - the framed protocol over an `ISerialLink`: `Begin(link)` (opens it, `UseFramed` as a board, `Reset`), `Take(text)` (the bytes that
+  came, in pieces of any size: whole lines to the client or, not a frame, to `OnOutput` - also the log of ESP-IDF before a frame on the same line),
+  `Pump`, `WriteLine` (the program's stdin), `Close`, `Until`; `State` `connecting`, `connected`, `ended`, `failed` (`Failure`: no hello within
+  `Client.ConnectTimeout`), `Client`.
+* `DebugEsp32` - an ESP32 program under the debugger: `IdfProject` (an ESP-IDF project; forge's output is its `main/`), `Port`, `IdfPy`,
+  `BuildArguments`, `Link` (default `SerialLink(Port)`); `Start(target)`: `forge build <target> -t esp32 -m DEBUG --debug-info -o <IdfProject>/main`,
+  then `Flash()` - a build action of its own: `idf.py -p <Port> flash` in the project, its log to `OnBuildLine` - then `DebugUart` on the port;
+  `State` `building`, `flashing`, `connecting`, `debugging`, `ended`, `failed`; `BuildCommand(target)`, `FlashCommand()`, `Stop()`. Not tested on a
+  board (none here): the tests run the transport against a fake serial pair.
 
 ## Settings, RecentList, FirstStart (`60_settings.fire`)
 
