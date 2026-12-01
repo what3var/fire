@@ -218,39 +218,47 @@ class F1Tests {
         missing.Id = "other"
         missing.Title = "Not loaded"
         d.SettingsPages.Add(missing)
+        // (the pages of the extensions built into spark come first: Editors/Markdown, Editors/Profile, Editors/Pixel - the test's settings of the
+        // page Editors/Pixel go onto the page of spark.pixel)
+        w.Options(w)
+        SparkApp.SettingsDialog before = w.OpenDialog
+        var builtIn = before.PageCount
+        var b = before.declared.Count
+        before.Press("cancel")
         w.extensions.Add(d)
         var page = new ColoursPage()
         w.RegisterSettingsPage("pixel", "colors", page)
         w.Options(w)
         SparkApp.SettingsDialog s = w.OpenDialog
-        // General, Editors/Pixel, pixel (the settings without a page), Pixel colours, Not loaded
-        Testing.Assert.AreEqual(5, s.PageCount)
-        Testing.Assert.AreEqual(1, s.PageNamed("Editors/Pixel"))
-        Testing.Assert.AreEqual(2, s.PageNamed("pixel"))
-        Testing.Assert.AreEqual(4, s.declared.Count)
+        // and the test's own: pixel (the settings without a page), Pixel colours, Not loaded
+        Testing.Assert.AreEqual(builtIn + 3, s.PageCount)
+        var pixelPage = s.PageNamed("Editors/Pixel")
+        Testing.Assert.IsTrue(pixelPage > 0)
+        Testing.Assert.AreEqual(builtIn, s.PageNamed("pixel"))
+        Testing.Assert.AreEqual(b + 4, s.declared.Count)
         Testing.Assert.AreEqual(1, page.views)
-        Testing.Assert.AreEqual("2", s.declared[1].field.Text)
-        Testing.Assert.AreEqual(1, s.declared[2].choice.SelectedIndex)
-        s.ShowPage(1)
-        Testing.Assert.IsTrue(s.pages[1].view.Visible)
+        Testing.Assert.AreEqual("2", s.declared[b + 1].field.Text)
+        Testing.Assert.AreEqual(1, s.declared[b + 2].choice.SelectedIndex)
+        s.ShowPage(pixelPage)
+        Testing.Assert.IsTrue(s.pages[pixelPage].view.Visible)
         Testing.Assert.IsFalse(s.pages[0].view.Visible)
         SparkShots.Settle(w)
         // a zoom that is no number: the dialog stays, on its page
         s.ShowPage(0)
-        s.declared[0].check.IsChecked = true
-        s.declared[1].field.Text = "big"
-        s.declared[2].choice.SelectedIndex = 0
-        s.declared[3].field.Text = "sprite"
+        s.declared[b].check.IsChecked = true
+        s.declared[b + 1].field.Text = "big"
+        s.declared[b + 2].choice.SelectedIndex = 0
+        s.declared[b + 3].field.Text = "sprite"
         s.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog == s)
-        Testing.Assert.IsTrue(s.pages[1].view.Visible)
+        Testing.Assert.IsTrue(s.pages[pixelPage].view.Visible)
         Testing.Assert.IsTrue(Fixture.Has(s.problem.Text, "Zoom"), s.problem.Text)
         // the page of the extension says no once
-        s.declared[1].field.Text = "4"
+        s.declared[b + 1].field.Text = "4"
         page.refuse = true
         s.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog == s)
-        Testing.Assert.IsTrue(s.pages[3].view.Visible)
+        Testing.Assert.IsTrue(s.pages[builtIn + 1].view.Visible)
         page.refuse = false
         s.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
@@ -262,8 +270,8 @@ class F1Tests {
         // opened again: the values are there
         w.Options(w)
         SparkApp.SettingsDialog again = w.OpenDialog
-        Testing.Assert.IsTrue(again.declared[0].check.IsChecked)
-        Testing.Assert.AreEqual("4", again.declared[1].field.Text)
+        Testing.Assert.IsTrue(again.declared[b].check.IsChecked)
+        Testing.Assert.AreEqual("4", again.declared[b + 1].field.Text)
         again.Press("cancel")
     }
 
