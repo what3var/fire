@@ -177,7 +177,8 @@
     "view.breakpoints": "Points d'_arrêt",
     "file.openWith": "Ouvrir _avec...",
     "tools.extensions": "_Extensions",
-    "view.extensions": "E_xtensions"
+    "view.extensions": "E_xtensions",
+    "run.saveProfile": "Enregistrer le pro_fil"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -657,7 +658,9 @@
     "done": "{lines} lignes exécutées, {ms} ms en tout (le temps d'un fil en pause ne compte pas).",
     "hits": "Passages",
     "micros": "Temps (µs)",
-    "share": "Part"
+    "share": "Part",
+    "empty": "Il n'y a pas encore de profil (Exécuter > Exécuter avec le profileur).",
+    "saved": "Le profil est enregistré : {file}"
   },
   "openWith": {
     "title": "Ouvrir {file} avec",

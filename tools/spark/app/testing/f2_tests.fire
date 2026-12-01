@@ -378,6 +378,13 @@ class F2Tests {
         Testing.Assert.IsFalse(w.panelProfile.isHidden)
         Testing.Assert.IsTrue(Fixture.Has(w.profileState.Text, "lines ran"), w.profileState.Text)
         Testing.Assert.IsFalse(w.debugger.profiling)
+        // F3: Run > Save Profile - a .fireprofile next to the program, opened in the profile view of spark.profile
+        var saved = w.debugger.SaveProfile()
+        Testing.Assert.IsTrue(saved.EndsWith("prof.fireprofile"), saved)
+        Testing.Assert.AreEqual("spark.profile", w.ActiveDocument.extension)
+        SparkProfile.ProfileView view = w.ActiveDocument.editor
+        Testing.Assert.IsTrue(view.valid, view.report)
+        Testing.Assert.IsTrue(view.report.IndexOf("prof.fire:18") >= 0, view.report)
     }
 
     [Test "Debug in the Test Explorer: the selected test runs under the debugger (its VM connects through forge test), a breakpoint in it stops, F5 lets it end with its result"]

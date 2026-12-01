@@ -1257,6 +1257,53 @@ namespace SparkApp {
             this.profiling = false
         }
 
+        // The profile as a .fireprofile (the JSON of spark.profile: What, Seconds, Instructions, Measure "µs", Files with their Lines - Text, Hits,
+        // Instructions: the microseconds, Executable): the lines of the panel, the texts from their files.
+        public string ProfileJson() {
+            var w = new Spark.Services.JsonWriter()
+            defined int total = 0
+            foreach (r in this.profileRows) { total = total + r.Micros }
+            var paths = new List<string>()
+            foreach (r in this.profileRows) {
+                if (paths.IndexOf(r.Path) < 0) { paths.Add(r.Path) }
+            }
+            w.BeginObject().Name("What").String(paths.Count > 0 ? IO.Path.GetFileName(paths[0]) : "").Name("Seconds").Raw("" + (total / 1000) / 1000.0)
+            w.Name("Instructions").Int(total).Name("Measure").String("µs").Name("Files").BeginArray()
+            for (var f = 0; f < paths.Count; f = f + 1) {
+                var text = new List<string>()
+                try { foreach (l in IO.File.ReadAllText(paths[f]).Replace("\r\n", "\n").Split("\n")) { text.Add(l) } } catch (Exception e) { }
+                var lines = new List<ProfileRow>()
+                foreach (r in this.profileRows) {
+                    if (r.Path != paths[f]) { continue }
+                    var at = 0
+                    while (at < lines.Count && lines[at].Line < r.Line) { at = at + 1 }
+                    lines.Insert(at, r)
+                }
+                w.BeginObject().Name("SourceIndex").Int(f).Name("Path").String(paths[f]).Name("Lines").BeginArray()
+                foreach (r in lines) {
+                    w.BeginObject().Name("Line").Int(r.Line).Name("Text").String(r.Line - 1 < text.Count ? text[r.Line - 1] : "")
+                    w.Name("Hits").Int(r.Hits).Name("Instructions").Int(r.Micros).Name("Executable").Bool(true).EndObject()
+                }
+                w.EndArray().EndObject()
+            }
+            w.EndArray().EndObject()
+            return w.ToString()
+        }
+
+        // Run > Save Profile: the profile next to the program's first file (<name>.fireprofile) - the tests answer with a path -, opened in spark.profile.
+        public string SaveProfile() {
+            if (this.profileRows.Count == 0) {
+                this.bench.Status(I18n.Text("spark", "profile.empty"))
+                return ""
+            }
+            var path = IO.Path.Combine(IO.Path.GetDirectoryName(this.profileRows[0].Path), IO.Path.GetFileNameWithoutExtension(this.profileRows[0].Path) + ".fireprofile")
+            if (this.bench.answer is of string) { path = this.bench.answer }
+            IO.File.WriteAllText(path, this.ProfileJson())
+            this.bench.Status(I18n.Format("spark", "profile.saved", "file", path))
+            this.bench.OpenPath(path)
+            return path
+        }
+
         // a row of the profile: its file at its line
         public undefined ProfileChosen(defined int index) {
             if (index < 0 || index >= this.profileRows.Count) { return }

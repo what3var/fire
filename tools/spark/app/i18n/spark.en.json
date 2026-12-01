@@ -177,7 +177,8 @@
     "view.breakpoints": "_Breakpoints",
     "file.openWith": "Open _With...",
     "tools.extensions": "_Extensions",
-    "view.extensions": "E_xtensions"
+    "view.extensions": "E_xtensions",
+    "run.saveProfile": "Save Pro_file"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -657,7 +658,9 @@
     "done": "{lines} lines ran, {ms} ms in all (the time of a paused thread does not count).",
     "hits": "Hits",
     "micros": "Time (µs)",
-    "share": "Share"
+    "share": "Share",
+    "empty": "There is no profile yet (Run > Run with Profiler).",
+    "saved": "The profile is saved: {file}"
   },
   "openWith": {
     "title": "Open {file} with",

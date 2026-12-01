@@ -177,7 +177,8 @@
     "view.breakpoints": "Puntos de _interrupción",
     "file.openWith": "Abrir _con...",
     "tools.extensions": "_Extensiones",
-    "view.extensions": "E_xtensiones"
+    "view.extensions": "E_xtensiones",
+    "run.saveProfile": "Guardar el per_fil"
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -657,7 +658,9 @@
     "done": "{lines} líneas ejecutadas, {ms} ms en total (el tiempo de un hilo en pausa no cuenta).",
     "hits": "Pasadas",
     "micros": "Tiempo (µs)",
-    "share": "Parte"
+    "share": "Parte",
+    "empty": "Todavía no hay perfil (Ejecutar > Ejecutar con el perfilador).",
+    "saved": "El perfil está guardado: {file}"
   },
   "openWith": {
     "title": "Abrir {file} con",

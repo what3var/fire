@@ -160,6 +160,7 @@ namespace SparkApp {
         public override undefined ExtensionChosen(any sender) { this.ExtensionSelected() }
         public override undefined OpenWithMenu(any sender) { this.AskOpenWith("") }
         public override undefined Profile(any sender) { this.runner.StartProfiled() }
+        public override undefined SaveProfile(any sender) { this.debugger.SaveProfile() }
         public override undefined ProfileChosen(any sender) {
             if (this.UIRoot.focusElement == this.profileGrid) { this.debugger.ProfileChosen(this.profileGrid.SelectedIndex) }
         }

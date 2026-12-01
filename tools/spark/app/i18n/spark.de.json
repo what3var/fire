@@ -177,7 +177,8 @@
     "view.breakpoints": "_Haltepunkte",
     "file.openWith": "Öffnen _mit...",
     "tools.extensions": "_Erweiterungen",
-    "view.extensions": "Er_weiterungen"
+    "view.extensions": "Er_weiterungen",
+    "run.saveProfile": "Pro_fil speichern"
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -657,7 +658,9 @@
     "done": "{lines} Zeilen liefen, zusammen {ms} ms (die Zeit eines angehaltenen Fadens zählt nicht).",
     "hits": "Treffer",
     "micros": "Zeit (µs)",
-    "share": "Anteil"
+    "share": "Anteil",
+    "empty": "Es gibt noch kein Profil (Ausführen > Mit Profiler ausführen).",
+    "saved": "Das Profil ist gespeichert: {file}"
   },
   "openWith": {
     "title": "{file} öffnen mit",
