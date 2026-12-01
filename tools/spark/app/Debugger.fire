@@ -53,6 +53,8 @@ namespace SparkApp {
         public List<Watch> watches
         // the profile of the last run with Run > Profile (its lines with code, by their time)
         public List<ProfileRow> profileRows
+        // the kind of each value the scope shows, by its ref (a string is set with quotes)
+        Dictionary<string, string> kinds
         public bool profiling = false
         // the line of the debugger: the file and the line (from 1) it is on ("" none)
         public string markFile = ""
@@ -83,6 +85,7 @@ namespace SparkApp {
             this.exceptionRows = new List<string>()
             this.watches = new List<Watch>(Owns.Values)
             this.profileRows = new List<ProfileRow>(Owns.Values)
+            this.kinds = new Dictionary<string, string>()
             this.openScope = new List<string>()
             this.loading = new List<string>()
             this.loadingNodes = new List()
@@ -99,6 +102,7 @@ namespace SparkApp {
             this.run.Client.OnThreadExited = func (Spark.Services.DebugThread t) on this => { this.RefreshThreads() }
             this.run.Client.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
             this.run.Client.OnConnected = func () on this => { this.Connected() }
+            bench.scope.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.ScopeMenu(node, holder) }
             this.exceptionTools = this.MakeExceptionTools()
             this.watchTools = this.MakeWatchTools()
         }
@@ -516,6 +520,7 @@ namespace SparkApp {
         // A node of a value: "name = value"; an object or an array gets a child that stands for its fields until the node opens (Poll).
         UI.TreeNode NodeOf(Spark.Services.DebugValue v, string parent) {
             var key = parent == "" ? v.Name : parent + "/" + v.Name
+            if (v.Ref != undefined) { this.kinds[v.Ref] = v.Kind }
             var text = v.Name + " = " + v.Text()
             if (v.Kind == "object" && v.Class != "" && v.Class != v.Display) { text = text + "  (" + v.Class + ")" }
             var node = new UI.TreeNode(text, v.Ref == undefined ? "value:" + key : "ref:" + key + "|" + v.Ref)
@@ -595,6 +600,48 @@ namespace SparkApp {
             this.bench.scope.Invalidate()
             this.bench.watchTree.Invalidate()
             this.refreshed = this.refreshed + 1
+        }
+
+        // ---- changing a value (the context menu of the scope: Change value...; the protocol's `set`, run by the paused thread itself) ----
+
+        undefined ScopeMenu(UI.TreeNode node, UI.MenuItem holder) {
+            if (node == undefined || !this.IsPaused) { return }
+            string v = node.value
+            if (!v.StartsWith("ref:")) { return }
+            var reference = v.Substring(v.IndexOf("|") + 1)
+            var kind = this.kinds.ContainsKey(reference) ? this.kinds[reference] : ""
+            if (kind == "object" || kind == "array" || kind == "lambda" || kind == "buffer" || kind == "pointer") { return }
+            var name = node.Text
+            holder.Add(new UI.MenuItem(I18n.Text("spark", "debug.setValue"), func () on this => { this.AskValue((taking reference), (taking name)) }))
+        }
+
+        // The question for a new value (an InputDialog with the value as it is shown).
+        public undefined AskValue(string reference, string text) {
+            var at = text.IndexOf(" = ")
+            var now = at < 0 ? "" : text.Substring(at + 3)
+            this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "debug.setValue"), I18n.Format("spark", "debug.setValuePrompt", "name", at < 0 ? text : text.Substring(0, at)), now, "setValue", reference))
+        }
+
+        // The new value of a variable, a field or an element (a number, true/false, undefined, a text): the program sets it, the panels come anew.
+        public undefined SetValue(string reference, string text) {
+            var t = this.Thread
+            if (t == undefined) {
+                this.bench.Status(I18n.Text("spark", "debug.notPaused"))
+                return
+            }
+            var kind = this.kinds.ContainsKey(reference) ? this.kinds[reference] : ""
+            var literal = Spark.Services.DebugValue.Literal(kind, text)
+            this.run.Client.Set(t.Id, reference, literal, func (Spark.Services.DebugReply r) on this => { this.ValueSet(r) })
+        }
+
+        undefined ValueSet(Spark.Services.DebugReply r) {
+            if (!r.Ok) {
+                this.bench.Status(I18n.Format("spark", "debug.setFailed", "reason", r.ErrorMessage))
+                return
+            }
+            var v = r.Value()
+            this.bench.Status(I18n.Format("spark", "debug.valueSet", "value", v == undefined ? "" : v.Text()))
+            this.Refresh()
         }
 
         // ---- Watch: paths of names from a variable of the current thread, evaluated at every stop ----

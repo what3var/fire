@@ -485,7 +485,11 @@
     "state.ended": "beendet",
     "noSource": "(keine Quelle)",
     "globals": "Globale",
-    "reason.thrown": "Ausnahme geworfen"
+    "reason.thrown": "Ausnahme geworfen",
+    "setValue": "Wert ändern...",
+    "setValuePrompt": "Der neue Wert von {name} (eine Zahl, true/false, undefined, ein Text):",
+    "setFailed": "Der Wert wurde nicht geändert: {reason}",
+    "valueSet": "Der Wert ist jetzt {value}."
   },
   "watch": {
     "nothingSelected": "Erst einen Überwachungsausdruck wählen.",

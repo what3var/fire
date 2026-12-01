@@ -485,7 +485,11 @@
     "state.ended": "ended",
     "noSource": "(no source)",
     "globals": "Globals",
-    "reason.thrown": "exception thrown"
+    "reason.thrown": "exception thrown",
+    "setValue": "Change value...",
+    "setValuePrompt": "The new value of {name} (a number, true/false, undefined, a text):",
+    "setFailed": "The value was not changed: {reason}",
+    "valueSet": "The value is now {value}."
   },
   "watch": {
     "nothingSelected": "Choose a watch expression first.",

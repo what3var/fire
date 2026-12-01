@@ -485,7 +485,11 @@
     "state.ended": "terminé",
     "noSource": "(pas de source)",
     "globals": "Globales",
-    "reason.thrown": "exception levée"
+    "reason.thrown": "exception levée",
+    "setValue": "Modifier la valeur...",
+    "setValuePrompt": "La nouvelle valeur de {name} (un nombre, true/false, undefined, un texte) :",
+    "setFailed": "La valeur n'a pas été modifiée : {reason}",
+    "valueSet": "La valeur est maintenant {value}."
   },
   "watch": {
     "nothingSelected": "Choisissez d'abord une expression espionnée.",

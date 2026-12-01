@@ -485,7 +485,11 @@
     "state.ended": "terminado",
     "noSource": "(sin fuente)",
     "globals": "Globales",
-    "reason.thrown": "excepción lanzada"
+    "reason.thrown": "excepción lanzada",
+    "setValue": "Cambiar el valor...",
+    "setValuePrompt": "El nuevo valor de {name} (un número, true/false, undefined, un texto):",
+    "setFailed": "El valor no se cambió: {reason}",
+    "valueSet": "El valor es ahora {value}."
   },
   "watch": {
     "nothingSelected": "Elija primero una expresión de inspección.",

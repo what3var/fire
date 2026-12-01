@@ -120,9 +120,26 @@ class F2Tests {
         SparkShots.Key(w.UIRoot, 1073741891)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 }, 20000), "F10 again")
         Testing.Assert.AreEqual(1, t.code.DebugLine)
-        w.Stop(w)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 20000), "stop: " + w.runner.state)
-        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "stopped"), w.output.Text)
+        // a = 1 now: the context menu of the scope changes it (the globals open first)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(scope.nodes, "Globals") != undefined }, 20000), F2.Tree(w.scope.nodes))
+        F2.Node(w.scope.nodes, "Globals").Expanded = true
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(F2.Node(scope.nodes, "Globals").children, "a = 1") != undefined }, 20000), F2.Tree(w.scope.nodes))
+        var node = F2.Node(F2.Node(w.scope.nodes, "Globals").children, "a = 1")
+        var holder = new UI.MenuItem("")
+        w.scope.OnContextMenu(node, holder)
+        Testing.Assert.AreEqual(1, holder.items.Count)
+        UI.MenuItem change = holder.items[0]
+        change.Activate()
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.InputDialog, "no question")
+        SparkApp.InputDialog d = w.OpenDialog
+        Testing.Assert.AreEqual("1", d.field.Text)
+        d.field.Text = "41"
+        d.Press("ok")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(statusText.Text, "now 41") }, 20000), w.statusText.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "a = 41") }, 20000), F2.Tree(w.scope.nodes))
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5: on to the end
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 20000), "the end: " + w.runner.state)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "b 42"), w.output.Text)
         // Ctrl+F5: no debugger
         t.code.GoTo(1, 0)
         w.ToggleBreakpoint(w)
