@@ -6,29 +6,50 @@
 #import "process"
 
 namespace SparkApp {
-    // One setting of a project file ("settings" of a .fireproj, docs/tools/projects.md "Settings"): its key, the page it is on, how it is edited
-    // ("text", "list" - comma-separated strings -, "int", or a choice of `choices`, the first of which is "" - not set: forge's default).
+    // One setting of a project's files: its key (the name the dialog and the texts know it by), the page it is on, how it is edited ("text",
+    // "list" - comma-separated strings -, "int", a choice of `choices` - the first is "": not set, forge's default; "true"/"false" are bools -,
+    // "lines" - the references, one per line: `project <path>` or `package <name> [<version>]` -, or "json" - a value as JSON text, e.g. the tool
+    // definitions of fire.native.json), the file it is in ("project", "solution", "native": the fire.native.json of the project) and its path of
+    // members there (["settings", "mode"], ["publish", "targets"], ["icon"]).
     class ProjectSetting {
         public string Key = ""
         public string Page = ""
         public string Kind = "text"
+        public string File = "project"
+        public List<string> Path
         public List<string> Choices
         public UI.TextBox field
+        public UI.TextArea area
         public UI.RadioButtons choice
-        construct(string key, string page, string kind, string choices = "") {
+        construct(string key, string page, string kind, string choices = "", string member = undefined, string file = "project") {
             this.Key = key
             this.Page = page
             this.Kind = kind
+            this.File = file
+            this.Path = new List<string>()
+            foreach (p in (member == undefined ? "settings." + key : member).Split(".")) { this.Path.Add(p) }
             this.Choices = new List<string>()
             if (choices != "") { foreach (c in choices.Split("|")) { this.Choices.Add(c) } }
+        }
+        // the text the field shows
+        public string Text {
+            get {
+                if (this.area != undefined) { return this.area.Text }
+                if (this.field != undefined) { return this.field.Text }
+                return ""
+            }
         }
     }
 
     // Project > Properties: the settings of the project of the active document (or the startup project) on pages - General, Build, Native &
-    // Toolchain, Run -, read from its file and written back in place (comments, order and spaces stay - Spark.Services.JsonText); a value that is
-    // empty or "default" is taken out of the file (forge's default, the solution's or the source's applies).
+    // Toolchain, Run, Icon, References, Publish, Folders, Notes, the Solution (when the project is in one: its settings for all projects) and the
+    // Toolchains (the targets and tool definitions of fire.native.json) - as the C# spark's dialog had them. Each file is read and written back in
+    // place (comments, order and spaces stay - Spark.Services.JsonText); a value that is empty or "default" is taken out of the file (forge's default,
+    // the solution's or the source's applies). A fire.native.json that is not there is made only when a value for it is given.
     class ProjectSettingsDialog : SparkDialog {
         public string path = ""
+        public string solutionPath = undefined
+        public string nativePath = ""
         public List<ProjectSetting> settings
         UI.ListBox pageList
         UI.StackPanel pageHost
@@ -36,7 +57,7 @@ namespace SparkApp {
         List pageViews
         public UI.Label problem
 
-        public static List<ProjectSetting> Table() {
+        public static List<ProjectSetting> Table(bool solution) {
             var t = new List<ProjectSetting>(Owns.Values)
             t.Add(new ProjectSetting("version", "general", "text"))
             t.Add(new ProjectSetting("author", "general", "text"))
@@ -57,15 +78,54 @@ namespace SparkApp {
             t.Add(new ProjectSetting("subsystem", "run", "choice", "|console|gui"))
             t.Add(new ProjectSetting("globalJobs", "run", "choice", "|safepoints|sleep|sync"))
             t.Add(new ProjectSetting("arguments", "run", "list"))
+            // the icon and what the program file says about itself
+            t.Add(new ProjectSetting("icon", "icon", "text"))
+            t.Add(new ProjectSetting("fileVersion", "icon", "text"))
+            t.Add(new ProjectSetting("comments", "icon", "text"))
+            // the libraries of the solution and the packages
+            t.Add(new ProjectSetting("references", "references", "lines", "", "references"))
+            // publish
+            t.Add(new ProjectSetting("publish.enabled", "publish", "choice", "|true|false", "publish.enabled"))
+            t.Add(new ProjectSetting("publish.targets", "publish", "list", "", "publish.targets"))
+            t.Add(new ProjectSetting("publish.engine", "publish", "choice", "|vm|native", "publish.engine"))
+            t.Add(new ProjectSetting("publish.mode", "publish", "choice", "|debug|release|performance", "publish.mode"))
+            t.Add(new ProjectSetting("publish.target", "publish", "text", "", "publish.target"))
+            t.Add(new ProjectSetting("publish.toolchain", "publish", "text", "", "publish.toolchain"))
+            t.Add(new ProjectSetting("publish.clean", "publish", "choice", "|true|false", "publish.clean"))
+            // the folders
+            t.Add(new ProjectSetting("includedDirectories", "folders", "list", "", "includedDirectories"))
+            t.Add(new ProjectSetting("excludedDirectories", "folders", "list", "", "excludedDirectories"))
+            t.Add(new ProjectSetting("exclude", "folders", "list", "", "exclude"))
+            t.Add(new ProjectSetting("syncGitignore", "folders", "choice", "|true|false", "syncGitignore"))
+            // the notes
+            t.Add(new ProjectSetting("notes", "notes", "text", "", "notes"))
+            // the solution: its settings for all projects, its start project, its notes
+            if (solution) {
+                t.Add(new ProjectSetting("solution.startup", "solution", "text", "", "startup", "solution"))
+                t.Add(new ProjectSetting("solution.author", "solution", "text", "", "settings.author", "solution"))
+                t.Add(new ProjectSetting("solution.version", "solution", "text", "", "settings.version", "solution"))
+                t.Add(new ProjectSetting("solution.license", "solution", "text", "", "settings.license", "solution"))
+                t.Add(new ProjectSetting("solution.mode", "solution", "choice", "|debug|release|performance", "settings.mode", "solution"))
+                t.Add(new ProjectSetting("solution.engine", "solution", "choice", "|vm|native", "settings.engine", "solution"))
+                t.Add(new ProjectSetting("solution.subsystem", "solution", "choice", "|console|gui", "settings.subsystem", "solution"))
+                t.Add(new ProjectSetting("solution.notes", "solution", "text", "", "notes", "solution"))
+            }
+            // fire.native.json: the default target and toolchain, the own targets and tool definitions
+            t.Add(new ProjectSetting("native.target", "toolchains", "text", "", "target", "native"))
+            t.Add(new ProjectSetting("native.toolchain", "toolchains", "text", "", "toolchain", "native"))
+            t.Add(new ProjectSetting("native.toolchains", "toolchains", "json", "", "toolchains", "native"))
+            t.Add(new ProjectSetting("native.targets", "toolchains", "json", "", "targets", "native"))
             return t
         }
 
-        construct(Workbench bench, string project, string path) : base(bench, I18n.Format("spark", "project.title", "project", project), 720, 470) {
+        construct(Workbench bench, string project, string path, string solution = undefined) : base(bench, I18n.Format("spark", "project.title", "project", project), 760, 520) {
             this.path = path
-            this.settings = ProjectSettingsDialog.Table()
+            this.solutionPath = solution != undefined && solution != "" && IO.File.Exists(solution) ? solution : undefined
+            this.nativePath = ProjectSettingsDialog.NativeConfigFor(path)
+            this.settings = ProjectSettingsDialog.Table(this.solutionPath != undefined)
             this.pageNames = new List<string>()
             this.pageViews = new List()
-            var row = new UI.DockPanel(0, 0, -1, 340)
+            var row = new UI.DockPanel(0, 0, -1, 390)
             this.pageList = new UI.ListBox(0, 0, 170, -1)
             this.pageList.Dock = UI.Dock.Left
             this.pageList.Margin = new UI.Thickness(0, 0, 12, 0)
@@ -85,15 +145,36 @@ namespace SparkApp {
                     foreach (c in s.Choices) { shown.Add(c == "" ? I18n.Text("spark", "project.default") : c) }
                     s.choice = SparkDialog.Choice(shown, UI.M.Max(0, s.Choices.IndexOf(now)))
                     view.Add(s.choice)
+                } else if (s.Kind == "lines" || s.Kind == "json") {
+                    s.area = new UI.TextArea(now, 0, 0, -1, s.Kind == "json" ? 110 : 160)
+                    view.Add(s.area)
                 } else {
                     s.field = new UI.TextBox(now, 0, 0, -1, 26)
                     view.Add(s.field)
                 }
             }
+            // where the native configuration is (it may not be there yet)
+            UI.StackPanel tools = this.PageOf("toolchains")
+            tools.Add(new UI.Label(I18n.Format("spark", "project.nativeFile", "file", this.nativePath)))
             this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
             this.pageList.SelectedIndex = 0
             this.ShowPage(0)
+        }
+
+        // The fire.native.json that applies to a project: the nearest one from its folder up (as forge looks for it), else the one its folder would get.
+        public static string NativeConfigFor(string project) {
+            var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(project))
+            var here = IO.Path.Combine(dir, "fire.native.json")
+            var d = dir
+            while (d != undefined && d != "") {
+                var f = IO.Path.Combine(d, "fire.native.json")
+                if (IO.File.Exists(f)) { return f }
+                var up = IO.Path.GetDirectoryName(d)
+                if (up == d) { break }
+                d = up
+            }
+            return here
         }
 
         UI.StackPanel PageOf(string page) {
@@ -117,6 +198,7 @@ namespace SparkApp {
         }
 
         public defined int PageCount { get { return this.pageNames.Count } }
+        public List<string> Pages { get { return this.pageNames } }
 
         // The setting of a key (the tests).
         public ProjectSetting Setting(string key) {
@@ -124,27 +206,86 @@ namespace SparkApp {
             return undefined
         }
 
-        // the values of "settings" in the file as text (a list: comma-separated)
+        string FileOf(ProjectSetting s) {
+            if (s.File == "solution") { return this.solutionPath }
+            if (s.File == "native") { return this.nativePath }
+            return this.path
+        }
+
+        // The value at a path of members (JSON text; undefined: not there).
+        static string MemberAt(string text, List<string> path) {
+            var now = text
+            foreach (name in path) {
+                if (now == undefined) { return undefined }
+                now = new Spark.Services.JsonText(now).Member(name)
+            }
+            return now
+        }
+
+        // The text with the value at a path of members set (json undefined: taken out); an object on the way that is not there is made, one that
+        // only held this value stays (empty).
+        static string WithMemberAt(string text, List<string> path, defined int at, string json) {
+            var t = new Spark.Services.JsonText(text)
+            var name = path[at]
+            if (at == path.Count - 1) {
+                if (json == undefined) { t.RemoveMember(name) } else { t.SetMember(name, json) }
+                return t.Text
+            }
+            var had = t.Member(name)
+            if (had == undefined && json == undefined) { return t.Text }
+            var inner = ProjectSettingsDialog.WithMemberAt(had == undefined ? "{}" : had, path, at + 1, json)
+            t.SetMember(name, inner)
+            return t.Text
+        }
+
+        // the values in the files as text (a list: comma-separated; the references: a line each; JSON: as it is written)
         Dictionary<string, string> Read() {
             var d = new Dictionary<string, string>()
-            try {
-                var inner = new Spark.Services.JsonText(IO.File.ReadAllText(this.path)).Member("settings")
-                if (inner == undefined) { return d }
-                var t = new Spark.Services.JsonText(inner)
-                foreach (s in this.settings) {
-                    var v = t.Member(s.Key)
+            var texts = new Dictionary<string, string>()
+            foreach (s in this.settings) {
+                var file = this.FileOf(s)
+                if (file == undefined) { continue }
+                if (!texts.ContainsKey(file)) {
+                    try { texts[file] = IO.File.Exists(file) ? IO.File.ReadAllText(file) : "" } catch (Exception e) { texts[file] = "" }
+                }
+                var text = texts[file]
+                if (text == "") { continue }
+                try {
+                    var v = ProjectSettingsDialog.MemberAt(text, s.Path)
                     if (v == undefined) { continue }
+                    if (s.Kind == "json") {
+                        d[s.Key] = v
+                        continue
+                    }
                     any x = Json.Parse(v)
                     if (x == undefined) { continue }
-                    if (x is of string) { d[s.Key] = x }
+                    if (s.Kind == "lines") { d[s.Key] = ProjectSettingsDialog.ReferenceLines(x) }
+                    else if (x is of string) { d[s.Key] = x }
+                    else if (x is of bool) { d[s.Key] = x ? "true" : "false" }
                     else if (Spark.Services.J.IsArray(x)) {
                         var parts = new List<string>()
                         foreach (e in x) { parts.Add("" + e) }
                         d[s.Key] = ", ".Join(parts)
                     } else { d[s.Key] = "" + x }
-                }
-            } catch (Exception e) { }
+                } catch (Exception e) { }
+            }
             return d
+        }
+
+        // the references of a project file as lines: `project <path>`, `package <name> [<version>]`
+        static string ReferenceLines(any x) {
+            var lines = new List<string>()
+            if (!Spark.Services.J.IsArray(x)) { return "" }
+            foreach (r in x) {
+                var project = Spark.Services.J.Str(r, "project")
+                var package = Spark.Services.J.Str(r, "package")
+                if (project != undefined) { lines.Add("project " + project) }
+                else if (package != undefined) {
+                    var version = Spark.Services.J.Str(r, "version")
+                    lines.Add("package " + package + (version == undefined ? "" : " " + version))
+                }
+            }
+            return "\n".Join(lines)
         }
 
         // the JSON a setting gets (undefined: it is taken out); `why` the problem of a value that is none
@@ -153,17 +294,50 @@ namespace SparkApp {
                 var i = s.choice.SelectedIndex
                 if (i <= 0 || i >= s.Choices.Count) { return undefined }
                 var c = s.Choices[i]
-                if (c.TryToInt() != undefined) { return c }
+                if (c.TryToInt() != undefined || c == "true" || c == "false") { return c }
                 return Spark.Services.JsonWriter.Quote(c)
             }
-            var text = s.field.Text.Trim()
+            var text = s.Text.Trim()
             if (text == "") { return undefined }
+            var name = I18n.Text("spark", "project.key." + s.Key)
             if (s.Kind == "int") {
                 if (text.TryToInt() == undefined) {
-                    why.text = I18n.Format("spark", "project.notNumber", "name", I18n.Text("spark", "project.key." + s.Key))
+                    why.text = I18n.Format("spark", "project.notNumber", "name", name)
                     return undefined
                 }
                 return "" + text.ToInt()
+            }
+            if (s.Kind == "json") {
+                any parsed = undefined
+                try { parsed = Json.Parse(text) } catch (Exception e) { parsed = undefined }
+                if (!Spark.Services.J.IsObject(parsed)) {
+                    why.text = I18n.Format("spark", "project.notJson", "name", name)
+                    return undefined
+                }
+                return text
+            }
+            if (s.Kind == "lines") {
+                var w = new Spark.Services.JsonWriter()
+                w.BeginArray()
+                foreach (line in text.Split("\n")) {
+                    var parts = new List<string>()
+                    foreach (p in line.Trim().Split(" ")) { if (p.Trim() != "") { parts.Add(p.Trim()) } }
+                    if (parts.Count == 0) { continue }
+                    if (parts.Count >= 2 && parts[0] == "project") {
+                        var rest = new List<string>()
+                        for (var k = 1; k < parts.Count; k = k + 1) { rest.Add(parts[k]) }
+                        w.BeginObject().Name("project").String(" ".Join(rest)).EndObject()
+                    } else if (parts.Count >= 2 && parts[0] == "package" && parts.Count <= 3) {
+                        w.BeginObject().Name("package").String(parts[1])
+                        if (parts.Count == 3) { w.Name("version").String(parts[2]) }
+                        w.EndObject()
+                    } else {
+                        why.text = I18n.Format("spark", "project.badReference", "line", line.Trim())
+                        return undefined
+                    }
+                }
+                w.EndArray()
+                return w.ToString()
             }
             if (s.Kind == "list") {
                 var w = new Spark.Services.JsonWriter()
@@ -179,12 +353,15 @@ namespace SparkApp {
         }
 
         public override bool Accept(string result) {
+            if (result != "ok") { return true }
             var why = new ProblemText()
             foreach (s in this.settings) {
                 this.JsonOf(s, why)
                 if (why.text != "") {
                     this.problem.Text = why.text
-                    this.ShowPage(this.pageNames.IndexOf(s.Page))
+                    var page = this.pageNames.IndexOf(s.Page)
+                    this.pageList.SelectedIndex = page
+                    this.ShowPage(page)
                     return false
                 }
             }
@@ -201,19 +378,30 @@ namespace SparkApp {
             }
         }
 
-        // Writes the settings into the project file; "" when it worked, else why not.
+        // Writes the settings into their files (only a file whose text changed); "" when it worked, else why not.
         public string Save() {
             try {
-                var file = new Spark.Services.JsonText(IO.File.ReadAllText(this.path))
-                var had = file.Member("settings")
-                var inner = new Spark.Services.JsonText(had == undefined ? "{}" : had)
-                var why = new ProblemText()
+                var files = new List<string>()
                 foreach (s in this.settings) {
-                    var json = this.JsonOf(s, why)
-                    if (json == undefined) { inner.RemoveMember(s.Key) } else { inner.SetMember(s.Key, json) }
+                    var f = this.FileOf(s)
+                    if (f != undefined && !files.Contains(f)) { files.Add(f) }
                 }
-                if (had != undefined || inner.Text.Trim() != "{}") { file.SetMember("settings", inner.Text) }
-                IO.File.WriteAllText(this.path, file.Text)
+                foreach (file in files) {
+                    var exists = IO.File.Exists(file)
+                    var before = exists ? IO.File.ReadAllText(file) : "{\n}\n"
+                    var text = before
+                    var why = new ProblemText()
+                    var given = false
+                    foreach (s in this.settings) {
+                        if (this.FileOf(s) != file) { continue }
+                        var json = this.JsonOf(s, why)
+                        if (json != undefined) { given = true }
+                        text = ProjectSettingsDialog.WithMemberAt(text, s.Path, 0, json)
+                    }
+                    if (!exists && !given) { continue }
+                    if (exists && text == before) { continue }
+                    IO.File.WriteAllText(file, text)
+                }
             } catch (Exception e) { return e.message }
             return ""
         }

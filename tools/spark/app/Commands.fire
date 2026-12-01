@@ -168,7 +168,7 @@ namespace SparkApp {
             var name = this.runner.ContextProject(plan)
             foreach (p in plan.Projects) {
                 if (p.Name == name && p.Path != undefined) {
-                    this.ShowDialog(new ProjectSettingsDialog(this, p.Name, p.Path))
+                    this.ShowDialog(new ProjectSettingsDialog(this, p.Name, p.Path, plan.SolutionPath))
                     return
                 }
             }

@@ -278,7 +278,7 @@ class F2Tests {
         w.ProjectProperties(w)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ProjectSettingsDialog, "no dialog")
         SparkApp.ProjectSettingsDialog d = w.OpenDialog
-        Testing.Assert.AreEqual(4, d.PageCount)
+        Testing.Assert.AreEqual("general,build,native,run,icon,references,publish,folders,notes,toolchains", ",".Join(d.Pages))
         Testing.Assert.AreEqual("1.2.0", d.Setting("version").field.Text)
         Testing.Assert.AreEqual(1, d.Setting("mode").choice.SelectedIndex)
         d.Setting("mode").choice.SelectedIndex = 2
@@ -296,6 +296,49 @@ class F2Tests {
         Testing.Assert.IsTrue(Fixture.Has(text, "\"baud\": 115200"), text)
         Testing.Assert.IsFalse(Fixture.Has(text, "version"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "// the program"), text)
+        // the pages of the C# dialog: icon, references, publish, folders, notes; the tool definitions of fire.native.json
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog
+        Testing.Assert.AreEqual("A, B", e.Setting("defines").field.Text)
+        e.Setting("icon").field.Text = "app.png"
+        e.Setting("references").area.Text = "project ../Core/Core.fireproj\npackage fire-http 1.0"
+        e.Setting("publish.enabled").choice.SelectedIndex = 1
+        e.Setting("publish.targets").field.Text = "dist/App, /srv/App"
+        e.Setting("excludedDirectories").field.Text = "out"
+        e.Setting("notes").field.Text = "docs/notes"
+        e.Setting("native.toolchains").area.Text = "{ \"my-gcc\": { \"extends\": \"gcc\" "
+        e.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == e, "JSON that is no object keeps it open")
+        Testing.Assert.IsTrue(Fixture.Has(e.problem.Text, "JSON"), e.problem.Text)
+        e.Setting("native.toolchains").area.Text = "{ \"my-gcc\": { \"extends\": \"gcc\", \"optimization\": \"-Os\" } }"
+        e.Setting("references").area.Text = "project ../Core/Core.fireproj\nnonsense"
+        e.Press("ok")
+        Testing.Assert.IsTrue(Fixture.Has(e.problem.Text, "nonsense"), e.problem.Text)
+        e.Setting("references").area.Text = "project ../Core/Core.fireproj\npackage fire-http 1.0"
+        e.Press("ok")
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"icon\": \"app.png\""), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"references\": [{\"project\":\"../Core/Core.fireproj\"},{\"package\":\"fire-http\",\"version\":\"1.0\"}]"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"publish\": { \"enabled\": true, \"targets\": [\"dist/App\",\"/srv/App\"] }"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"excludedDirectories\": [\"out\"]"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"notes\": \"docs/notes\""), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "// the program") && Fixture.Has(text, "// while it is new"), text)
+        var native = IO.File.ReadAllText(IO.Path.Combine(dir, "App", "fire.native.json"))
+        Testing.Assert.IsTrue(Fixture.Has(native, "\"optimization\": \"-Os\""), native)
+        // read again: the same; a comment in fire.native.json stays
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "fire.native.json"), "{\n  // mine\n  \"toolchains\": { \"my-gcc\": { \"extends\": \"gcc\" } }\n}\n")
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog f = w.OpenDialog
+        Testing.Assert.AreEqual("project ../Core/Core.fireproj\npackage fire-http 1.0", f.Setting("references").area.Text)
+        Testing.Assert.AreEqual(1, f.Setting("publish.enabled").choice.SelectedIndex)
+        Testing.Assert.AreEqual("dist/App, /srv/App", f.Setting("publish.targets").field.Text)
+        f.Setting("native.toolchain").field.Text = "my-gcc"
+        f.Setting("publish.targets").field.Text = ""
+        f.Press("ok")
+        native = IO.File.ReadAllText(IO.Path.Combine(dir, "App", "fire.native.json"))
+        Testing.Assert.IsTrue(Fixture.Has(native, "// mine") && Fixture.Has(native, "\"toolchain\": \"my-gcc\""), native)
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"enabled\": true") && !Fixture.Has(text, "targets"), text)
         // the toolchains: gcc of this machine is found and tested
         w.Toolchains(w)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ToolchainDialog, "no toolchain dialog")
