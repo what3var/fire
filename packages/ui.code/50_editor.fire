@@ -59,6 +59,8 @@ namespace UI.Code {
         public lambda<int> OnCompletion
         public lambda<int, int, int> OnHover
         public lambda<int, UI.Code.MarkerKind, bool> OnMarker
+        // OnGutterMenu(line, holder): a right click in the gutter - the program adds the rows of the menu for the line to `holder` (none: no menu)
+        public lambda<int, UI.MenuItem> OnGutterMenu
         lambda<int, bool> OnFold
         // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
         // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
@@ -1330,8 +1332,11 @@ namespace UI.Code {
 
         // ---- markers and diagnostics ----
 
+        // A breakpoint on the line goes (whatever kind it is: disabled, conditional, a tracepoint), else a plain one comes; OnMarker hears it.
         public bool ToggleBreakpoint(defined int line) {
-            var enabled = this.markers.Toggle(line, UI.Code.MarkerKind.Breakpoint)
+            var enabled = !this.markers.Has(line, UI.Code.MarkerKind.AnyBreakpoint)
+            if (enabled) { this.markers.Set(line, UI.Code.MarkerKind.Breakpoint, true) }
+            else { this.markers.Set(line, UI.Code.MarkerKind.AnyBreakpoint, false) }
             this.Invalidate()
             var callback = this.OnMarker
             if (callback != undefined) { callback(line, UI.Code.MarkerKind.Breakpoint, enabled) }
@@ -2328,8 +2333,29 @@ namespace UI.Code {
                 var mx = gx + this.markerW / 2
                 var bits = this.markers.At(line)
                 var radius = UI.M.Max(3, lh / 2 - 3)
-                if (bits.HasFlag(UI.Code.MarkerKind.Breakpoint)) { r.FillCircle(mx, cy, radius, pal.breakpoint) }
-                else if (bits.HasFlag(UI.Code.MarkerKind.BreakpointDisabled)) { r.DrawCircle(mx, cy, radius, pal.errorPen) }
+                var lit = bits.HasFlag(UI.Code.MarkerKind.Breakpoint)
+                if (lit || bits.HasFlag(UI.Code.MarkerKind.BreakpointDisabled)) {
+                    if (bits.HasFlag(UI.Code.MarkerKind.BreakpointLog)) {
+                        // a tracepoint: a diamond
+                        if (lit) {
+                            r.FillTriangle(mx - radius, cy, mx + radius, cy, mx, cy - radius, pal.breakpoint)
+                            r.FillTriangle(mx - radius, cy, mx + radius, cy, mx, cy + radius, pal.breakpoint)
+                        } else {
+                            r.DrawLine(mx - radius, cy, mx, cy - radius, pal.errorPen)
+                            r.DrawLine(mx, cy - radius, mx + radius, cy, pal.errorPen)
+                            r.DrawLine(mx + radius, cy, mx, cy + radius, pal.errorPen)
+                            r.DrawLine(mx, cy + radius, mx - radius, cy, pal.errorPen)
+                        }
+                    } else if (lit) { r.FillCircle(mx, cy, radius, pal.breakpoint) }
+                    else { r.DrawCircle(mx, cy, radius, pal.errorPen) }
+                    if (bits.HasFlag(UI.Code.MarkerKind.BreakpointConditional)) {
+                        // a condition or a hit count: "=" inside
+                        var bw = UI.M.Max(2, radius - 1)
+                        var mark = lit ? pal.gutterBack : pal.breakpoint
+                        r.FillRect(mx - bw, cy - 2, 2 * bw, 1, mark)
+                        r.FillRect(mx - bw, cy + 1, 2 * bw, 1, mark)
+                    }
+                }
                 if (bits.HasFlag(UI.Code.MarkerKind.Bookmark)) { r.FillRect(mx - radius, cy - radius, 2 * radius, 2 * radius, pal.info) }
                 if (line == this.DebugLine) {
                     // the arrow of the debugger
@@ -2733,7 +2759,17 @@ namespace UI.Code {
         }
 
         // The right click: Undo, Redo, Cut, Copy, Paste, Select all in the culture (UI.Texts.EditMenu).
-        public override List BuiltInMenu(UI.Root root) { return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection(), this.CanUndo, this.CanRedo)) }
+        // In the gutter: the rows OnGutterMenu adds for the line (the breakpoints of a debugger; none: no menu).
+        public override List BuiltInMenu(UI.Root root) {
+            var gutter = this.OnGutterMenu
+            if (gutter != undefined && this.InGutter(root.mouseX, root.mouseY)) {
+                var holder = new UI.MenuItem("")
+                gutter(this.LineAtPoint(root.mouseY), holder)
+                if (holder.items.Count == 0) { return undefined }
+                return this.KeepMenu(holder)
+            }
+            return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection(), this.CanUndo, this.CanRedo))
+        }
     }
 
     // The state of an editor that changes all the time: the probes of the root watch the fields of an element, and every field that changes would repaint

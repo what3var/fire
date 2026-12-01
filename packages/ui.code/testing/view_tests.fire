@@ -252,6 +252,46 @@ class MouseTests {
         Testing.Assert.AreEqual(" c\ns \nin", e.SelectedText)
     }
 
+    // The kinds of a breakpoint (conditional, a tracepoint, disabled) are drawn, a click takes any of them away; a right click in the gutter asks
+    // OnGutterMenu for the rows of its line (none: no menu), in the text it is the edit menu.
+    [Test]
+    undefined GutterMenuAndBreakpointKinds() {
+        var fb = new Framebuffer(640, 360)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(View.Sample(), 0, 0, 640, 360)
+        ui.Add(e)
+        e.markers.Set(2, UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, true)
+        e.markers.Set(4, UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointLog, true)
+        e.markers.Set(5, UI.Code.MarkerKind.BreakpointDisabled | UI.Code.MarkerKind.BreakpointLog | UI.Code.MarkerKind.BreakpointConditional, true)
+        e.markers.Set(6, UI.Code.MarkerKind.BreakpointDisabled, true)
+        ui.Draw()
+        var lh = e.lineH
+        Testing.Assert.IsTrue(e.markers.Has(5, UI.Code.MarkerKind.AnyBreakpoint) && !e.markers.Has(5, UI.Code.MarkerKind.Breakpoint))
+        var y5 = e.RowY(5) + lh / 2
+        View.Click(ui, e.ax + 4, y5)
+        Testing.Assert.IsFalse(e.markers.Has(5, UI.Code.MarkerKind.AnyBreakpoint))
+        ui.cycles = ui.cycles + 100
+        View.Click(ui, e.ax + 4, y5)
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint, e.markers.At(5))
+        // the menu of the gutter
+        var lines = new List<int>()
+        e.OnGutterMenu = func (int line, UI.MenuItem holder) on lines => {
+            Add(line)
+            if (line == 2) { holder.Add(new UI.MenuItem("Edit breakpoint")) }
+        }
+        ui.mouseX = e.ax + 4
+        ui.mouseY = e.RowY(2) + lh / 2
+        List rows = e.BuiltInMenu(ui)
+        Testing.Assert.IsTrue(rows != undefined && rows.Count == 1, "the row of line 2")
+        ui.mouseY = e.RowY(3) + lh / 2
+        Testing.Assert.IsTrue(e.BuiltInMenu(ui) == undefined, "no rows: no menu")
+        Testing.Assert.AreEqual("2,3", ",".Join(lines))
+        ui.mouseX = e.textLeft() + 20
+        List edit = e.BuiltInMenu(ui)
+        Testing.Assert.IsTrue(edit != undefined && edit.Count > 1, "the edit menu in the text")
+        Testing.Assert.AreEqual(2, lines.Count)
+    }
+
     [Test]
     undefined PictureOfTheEditor() {
         var fb = new Framebuffer(640, 360)

@@ -310,7 +310,9 @@ namespace UI.Code {
     // ---- markers in the gutter: breakpoints, bookmarks, ... (flags per line) ----
 
     // The kinds of the markers of a line (several at once: Breakpoint | Bookmark).
-    flag enum MarkerKind { None = 0, Breakpoint = 1, BreakpointDisabled = 2, Bookmark = 4 }
+    // The markers of a line: a breakpoint (enabled or disabled; with a condition or a hit count: Conditional, with a message instead of a stop: Log - a
+    // tracepoint), a bookmark. AnyBreakpoint: the kinds a breakpoint has.
+    flag enum MarkerKind { None = 0, Breakpoint = 1, BreakpointDisabled = 2, Bookmark = 4, BreakpointConditional = 8, BreakpointLog = 16, AnyBreakpoint = 27 }
 
     class Markers {
         List<int> lines
