@@ -44215,8 +44215,9 @@ static FcList* ExtServed(FgGen* g) {
     FcList* classes;
     int next, i;
     if (g->extServed) return g->extServed;
+    fgPermIn(g);   /* (kept for the whole generation: the first call can come from a round on the scratch arena) */
     g->extServed = fcListNew(g->c);
-    if (!Modular) return g->extServed;
+    if (!Modular) { fgPermOut(g); return g->extServed; }
     next = g->self ? g->self->classes->count : 0;
     classes = fgClassesByName(g);
     for (i = 0; i < classes->count; i++) {
@@ -44231,6 +44232,7 @@ static FcList* ExtServed(FgGen* g) {
         info->rc = rc; info->id = id; info->idText = LibraryRole ? ClassIdExpr(g, RegisterClass(g, rc->name)) : NULL;
         fcListAdd(g->c, g->extServed, info);
     }
+    fgPermOut(g);
     return g->extServed;
 }
 
