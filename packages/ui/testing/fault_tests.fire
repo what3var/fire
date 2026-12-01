@@ -1,0 +1,59 @@
+// Root.OnFault: what an element's handler, Poll or Draw throws goes to it, and the root goes on (`forge test packages/ui/ui.fireproj`).
+#import "testing"
+
+// A canvas whose painting throws while `fail` is set.
+class FaultyCanvas : UI.DrawingCanvas {
+    public bool fail = false
+    construct() : base(0, 0, 100, 40) { }
+    public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+        if (this.fail) { throw new Exception("paint failed") }
+        base.Draw(root, ax, ay)
+    }
+}
+
+class FaultTests {
+    [Test "Root.OnFault takes what a handler or Draw throws: the next event and the next frame still come; without it the exception goes on"]
+    undefined HandlersThatThrow() {
+        var root = Shots.Root(200, 100)
+        var panel = new UI.StackPanel(0, 0, 200, 100, false, 2, 0)
+        var b = new UI.Button("boom", 0, 0, 100, 30)
+        var clicks = new List<string>()
+        b.OnClick = func () on clicks => {
+            this.Add("click")
+            throw new Exception("click failed")
+        }
+        panel.Add(b)
+        var canvas = new FaultyCanvas()
+        panel.Add(canvas)
+        root.Add(panel)
+        root.Draw()
+        var faults = new List<string>()
+        root.OnFault = func (Exception e) on faults => { this.Add(e.message) }
+        root.Dispatch([9, 20, 10])
+        root.Dispatch([8, 1, 20, 10])
+        root.Dispatch([11, 1, 20, 10])
+        Testing.Assert.AreEqual(1, clicks.Count)
+        Testing.Assert.AreEqual(1, faults.Count)
+        Testing.Assert.AreEqual("click failed", faults[0])
+        // the next event is handed out
+        root.Dispatch([8, 1, 20, 10])
+        root.Dispatch([11, 1, 20, 10])
+        Testing.Assert.AreEqual(2, clicks.Count)
+        // a paint that throws: the next frame paints again
+        canvas.fail = true
+        root.Draw()
+        Testing.Assert.AreEqual(3, faults.Count)
+        Testing.Assert.AreEqual("paint failed", faults[2])
+        canvas.fail = false
+        root.Draw()
+        Testing.Assert.AreEqual(3, faults.Count)
+        // without OnFault it goes on to the caller
+        root.OnFault = undefined
+        var thrown = false
+        try {
+            root.Dispatch([8, 1, 20, 10])
+            root.Dispatch([11, 1, 20, 10])
+        } catch (Exception e) { thrown = true }
+        Testing.Assert.IsTrue(thrown)
+    }
+}

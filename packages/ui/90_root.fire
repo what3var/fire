@@ -55,6 +55,10 @@ namespace UI {
         public lambda<int, int> onResize
         // Sees every key first (key, modifier): when it returns true, the key is used up and no element gets it (a dialog takes Escape this way)
         public lambda<UI.Keys, UI.KeyMods> onKeyPreview
+        // Takes what an element's handler, Poll or Draw throws while the root hands out an event or brings the interface up to date (a lambda with
+        // the exception): the program goes on with the next event and the next cycle - an application with plugins (spark) closes what threw.
+        // Without it an exception goes on to the caller, as before. Clips and the painting mark of the frame that threw are put back.
+        public lambda<Exception> OnFault
         // The key event being handed out now (KeyDown, KeyUp): its scancode (the position of the key on the keyboard, the same whatever the layout; 0 when
         // the event has none) and whether it repeats a held key. An element reads them in its KeyDown (`root.KeyScancode`), and so does onKeyPreview.
         public defined int KeyScancode = 0
@@ -466,7 +470,12 @@ namespace UI {
         public undefined Draw() {
             this.fullRedraw = true
             this.dirty = true
-            this.Update()
+            var f = this.OnFault
+            if (f == undefined) {
+                this.Update()
+                return
+            }
+            try { this.Update() } catch (Exception x) { this.Faulted(x) }
         }
 
         // Polls the elements (bindings, triggers, styles, lists); everything that changes in the process reports itself via Touched.
@@ -953,6 +962,13 @@ namespace UI {
 
         // Update - and when nothing was painted, the window hands over nothing of the next frame (an idle interface costs no copies to the window system).
         undefined UpdateAndSay() {
+            var f = this.OnFault
+            if (f != undefined) {
+                try {
+                    if (!this.Update() && this.PartialPresent && this.window != undefined) { this.window.PresentArea(0, 0, 0, 0) }
+                } catch (Exception x) { this.Faulted(x) }
+                return
+            }
             if (!this.Update() && this.PartialPresent && this.window != undefined) { this.window.PresentArea(0, 0, 0, 0) }
         }
 
@@ -1022,11 +1038,11 @@ namespace UI {
                 }
                 if (moved) {
                     moved = false
-                    this.MouseMove(this.ToLogical(mx), this.ToLogical(my))
+                    this.Guarded([9, mx, my])
                 }
-                this.DispatchCore(e)
+                this.Guarded(e)
             }
-            if (moved) { this.MouseMove(this.ToLogical(mx), this.ToLogical(my)) }
+            if (moved) { this.Guarded([9, mx, my]) }
         }
 
         // Distributes an event (an array as Window.NextEvent gives it: mouse, wheel, keys, text, touch, joystick, drops, Close) to the element below it or
@@ -1034,7 +1050,24 @@ namespace UI {
         // loop of its program (`var e = win.NextEvent()` ... `ui.Dispatch(e)`) - each counts in Events.
         public undefined Dispatch(any e) {
             this.Events = this.Events + 1
-            this.DispatchCore(e)
+            this.Guarded(e)
+        }
+
+        // An event through OnFault (when there is one).
+        undefined Guarded(any e) {
+            var f = this.OnFault
+            if (f == undefined) {
+                this.DispatchCore(e)
+                return
+            }
+            try { this.DispatchCore(e) } catch (Exception x) { this.Faulted(x) }
+        }
+
+        undefined Faulted(Exception x) {
+            this.painting = false
+            while (this.clipDepth > 0) { this.PopClip() }
+            var f = this.OnFault
+            if (f != undefined) { f(x) }
         }
 
         undefined DispatchCore(any e) {
