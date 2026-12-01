@@ -400,11 +400,20 @@ static FIRE_COLD void vmDbgStep(Vm* vm) {
             /* `throw` of an exception that nothing will catch: the thread stops before anything is unwound (also past a finally, VM.PauseOnUnhandled);
              * `resume` ignores it - the throw gives undefined */
             Value x = vm->stack[vm->sp - 1];
-            if (x.kind == K_Class && leafAlive(x) && !vmDbgWouldBeCaught(x) && vmDbgStopUnhandled(vm, d, t, x)) {
-                vm->stack[vm->sp - 1] = Undef();
-                fr->ip++;
-                op = fr->ip < c->code + c->ncode ? *fr->ip : 0xFFFFFFFFu;
-                off++;
+            if (x.kind == K_Class && leafAlive(x) && !vmDbgWouldBeCaught(x)) {
+                if (vmDbgStopUnhandled(vm, d, t, x)) {
+                    vm->stack[vm->sp - 1] = Undef();
+                    fr->ip++;
+                    op = fr->ip < c->code + c->ncode ? *fr->ip : 0xFFFFFFFFu;
+                    off++;
+                }
+            } else if (x.kind == K_Class && leafAlive(x) && g_dbgThrown && x.p != t->thrownSeen) {
+                /* a catch takes it, and the debugger asked for those too (`exceptions` with `thrown`): stop at the throw; going on, it goes to its catch
+                 * (the hook sees the same throw again after the stop: it stops once) */
+                t->exc = x; t->hasExc = 1; t->resumeExc = 0; t->caught = 1;
+                t->thrownSeen = x.p;
+                vmDbgPark(vm, d, t, "thrown");
+                t->hasExc = 0; t->caught = 0;
             }
         }
     }

@@ -161,6 +161,18 @@ class F2Tests {
         Testing.Assert.AreEqual(0, w.debugger.stops)
         Testing.Assert.AreEqual(1, w.runner.exitCode)
         Testing.Assert.AreEqual(1, w.debugger.exceptionRows.Count)
+        // Break on throw (the strip): a caught exception stops at its throw, F5 takes it to its catch
+        w.ToolClickedId("exceptions", "exceptions.thrown")
+        Testing.Assert.IsTrue(w.debugger.run.Client.BreakOnThrown)
+        var caught = SparkShots.Sample("caught.fire", "try {\n    throw new ArgumentException(\"inside\")\n} catch (ArgumentException e) {\n    print(\"caught \" + e.message)\n}\n")
+        w.OpenPath(caught)
+        w.Start(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "thrown: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.debugger.exceptionRows[0], "ArgumentException' thrown: inside") && Fixture.Has(w.debugger.exceptionRows[0], "caught.fire:2"), w.debugger.exceptionRows[0])
+        w.Start(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 30000), "the end: " + w.runner.state)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "caught inside"), w.output.Text)
+        Testing.Assert.AreEqual(0, w.runner.exitCode)
     }
 
     [Test "Build virtual builds the text of the editor (an overlay: the file is not saved); the build window shows it; Clean removes bin/ and obj/; Pack writes the version and the package"]

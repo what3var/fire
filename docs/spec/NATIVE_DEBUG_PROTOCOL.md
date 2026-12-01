@@ -95,7 +95,8 @@ einem Board 0, `token` dort leer.
 ```
 
 `reason`: `entry` (Start), `breakpoint`, `step` (Ende eines `step`), `pause` (auf `pause` hin), `unhandled` (eine Ausnahme, die nichts fängt; angehalten an der
-Stelle des `throw`, bevor etwas abgerollt wird). `depth` wie `VM.DebugCallDepth` (0 = oberste Ebene des Programms oder des Threads). `message` ist der Text des
+Stelle des `throw`, bevor etwas abgerollt wird), `thrown` (nur nach `exceptions` mit `thrown`: ein `throw`, den ein `catch` des Threads nimmt - auch er mit
+`exception`; weiter geht es mit `continue`/`step`, die Ausnahme geht dann zu ihrem `catch`, `resume` gilt nicht). `depth` wie `VM.DebugCallDepth` (0 = oberste Ebene des Programms oder des Threads). `message` ist der Text des
 Felds `message` (kein `ToString()`), fehlt, wenn die Klasse keins hat.
 
 **`thread`** - ein fire-Thread ist entstanden: `{"event": "thread", "thread": 2, "name": "Fire #1"}`. Er läuft sofort im Modus `continue` mit den aktuellen
@@ -153,6 +154,7 @@ Programm ohne Threads nur, solange der Hauptthread steht (sonst `ok: false`).
 | `set` | `thread`, `ref`, `value` (Literal als Text) | `value`: V (der neue Wert) - siehe "Werte setzen" |
 | `resume` | `thread` | nur angehalten mit Grund `unhandled`: die Ausnahme wird ignoriert, der `throw` ergibt `undefined` (wie `TryResumeUnhandled`); der Thread bleibt angehalten, direkt hinter dem `throw` - danach `continue`/`step` |
 | `terminate` | `code` (Standard 1) | das Programm endet sofort (`exited`) |
+| `exceptions` | `thrown` (bool, Standard false) | `ok`; mit `thrown` hält jeder Thread auch an einem `throw` an, den ein `catch` nimmt (Grund `thrown`) - additiv seit 1.12.2026, ein älteres Programm antwortet `ok: false` (unbekannter Befehl). Derselbe Wurf hält einmal; ein Laufzeitfehler (Index, Division, ...), den ein `catch` nimmt, hält nicht |
 | `profile` | `on` (bool, Standard true) | `ok`; ab jetzt zählt das Programm seine Zeilen (neu von vorn), `on: false` hört auf - die Zählung kommt mit dem Ende (`profile`) |
 | `detach` | - | alle Threads laufen weiter, die Haken sind aus, die Verbindung wird geschlossen |
 

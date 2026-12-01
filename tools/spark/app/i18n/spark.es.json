@@ -477,7 +477,8 @@
     "state.paused": "en pausa",
     "state.ended": "terminado",
     "noSource": "(sin fuente)",
-    "globals": "Globales"
+    "globals": "Globales",
+    "reason.thrown": "excepción lanzada"
   },
   "watch": {
     "nothingSelected": "Elija primero una expresión de inspección.",
@@ -494,7 +495,9 @@
     "break.tip": "Detenerse en el throw de una excepción que nadie captura (desactivado: termina el programa como sin depurador)",
     "ignore": "Ignorar y continuar",
     "ignore.tip": "Ignorar la excepción en la que está el hilo: el throw da undefined (Mayús+F8)",
-    "clear": "Vaciar la lista"
+    "clear": "Vaciar la lista",
+    "thrown": "Detener en throw",
+    "thrown.tip": "Detenerse en cada throw, también en uno que captura un catch (F5 lo lleva a su catch)"
   },
   "pack": {
     "needsProject": "Empaquetar necesita una solución o un proyecto abierto con una biblioteca.",

@@ -51,6 +51,7 @@ struct DbgFrame {
 };
 
 extern FIRE_RT_DATA volatile int g_dbgArmed;     /* a debugger is attached: the hooks look at the position */
+extern FIRE_RT_DATA volatile int g_dbgThrown;    /* the debugger stops at every `throw`, also one a catch takes (command `exceptions`, `thrown`) */
 extern FIRE_RT_DATA int32_t g_dbgGlobalCount;    /* the global variables declared so far (VM.DebugGlobals) */
 /* The program's standard input comes from the agent (a framed transport owns the input, docs/spec/NATIVE_DEBUG_PROTOCOL.md "Transport"): IO reads it with
  * fire_dbgStdinRead (waits for input or its end, without the GIL; 0 at the end) and gives a byte back with fire_dbgStdinUnget. */
@@ -105,6 +106,7 @@ FIRE_FN void fire_dbgLeave(DbgFrame* f) {
 
 #if defined(FIRE_RT_IMPLEMENTATION) && !defined(__cplusplus)
 volatile int g_dbgArmed = 0;
+volatile int g_dbgThrown = 0;
 int32_t g_dbgGlobalCount = 0;
 volatile int g_dbgStdin = 0;
 
@@ -122,6 +124,7 @@ void fire_dbgVmSources(const char* plugin, int32_t first, uint32_t n, const char
 #endif
 void fire_dbgExited(int code) { (void)code; }
 int fire_dbgUnhandled(Value exception) { (void)exception; return 0; }
+void fire_dbgThrown(Value exception) { (void)exception; }
 void fire_dbgThreadBegin(void) {}
 void fire_dbgThreadEnd(void) {}
 int64_t fire_dbgStdinRead(uint8_t* out, int64_t count) { (void)out; (void)count; return 0; }
@@ -435,6 +438,8 @@ struct DbgThread {
     Value exc; int hasExc;      /* stopped at an unhandled exception */
     int resumeExc;              /* `resume`: ignore it */
     const void* declined;       /* the exception the user let go on (its rethrows do not stop again) */
+    int caught;                 /* stopped at a `throw` that a catch takes (reason `thrown`): `resume` does not apply */
+    const void* thrownSeen;     /* the exception it stopped for as `thrown` (the same throw does not stop twice) */
     DbgTask* task;              /* `set`: work the stopped thread does itself */
     int32_t profSrc, profLine;  /* the profiler: the line the thread is in and since when (its time goes to that line) */
     int64_t profT;
@@ -760,6 +765,9 @@ static int g_dbgOnThread = 0;   /* a stopped thread answers a command that reads
 
 /* The thread stops and waits until the debugger lets it go on. `gil`: it holds the GIL (released while it waits, so that the other threads run). */
 static void dbgPark(DbgThread* t, const char* reason, int gil) {
+    /* what the program wrote before it stops reaches the debugger's console first (stdout into a pipe is not line-buffered in a native program) */
+    fflush(stdout);
+    fflush(stderr);
     dbgLock(&g_dbgM);
     if (!g_dbgArmed) { dbgUnlock(&g_dbgM); return; }
     t->state = DBG_PAUSED;
@@ -860,6 +868,17 @@ int fire_dbgUnhandled(Value exception) {
     t->hasExc = 0; t->resumeExc = 0;
     if (!resumed) t->declined = exception.p;
     return resumed;
+}
+
+/* A `throw` that a catch of this thread takes, while the debugger asks for those too (`exceptions` with `thrown`): stop at the throw (reason `thrown`,
+ * the exception in `stopped`); going on, the exception goes to its catch - `resume` does not apply. */
+void fire_dbgThrown(Value exception) {
+    DbgThread* t = g_dbgSelf;
+    if (!t || !g_dbgArmed || !g_dbgThrown || g_dbgNest || exception.p == t->thrownSeen) return;
+    t->exc = exception; t->hasExc = 1; t->resumeExc = 0; t->caught = 1;
+    t->thrownSeen = exception.p;
+    dbgPark(t, "thrown", 1);
+    t->hasExc = 0; t->caught = 0;
 }
 
 /* ---- values ---- */
@@ -1440,7 +1459,7 @@ static void dbgCommand(const char* json) {
     }
     else if (strcmp(cmd, "resume") == 0) {
         DbgThread* t = dbgThreadById(threadId);
-        if (!t || t->state != DBG_PAUSED || !t->hasExc) { dbgReplyError(id, "the thread is not stopped at an unhandled exception"); goto done; }
+        if (!t || t->state != DBG_PAUSED || !t->hasExc || t->caught) { dbgReplyError(id, "the thread is not stopped at an unhandled exception"); goto done; }
         t->resumeExc = 1;
         t->hasExc = 0;
         t->reason = "step";
@@ -1467,6 +1486,11 @@ static void dbgCommand(const char* json) {
         int on = dbgBool(json, "on", 1);
         if (on) { free(g_dbgProf); g_dbgProf = NULL; g_dbgProfCap = 0; g_dbgProfCount = 0; }
         g_dbgProfile = on;
+        dbgReplyHead(&b, id, 1); dbgPut(&b, "}"); dbgSendLine(&b);
+    }
+    else if (strcmp(cmd, "exceptions") == 0) {
+        /* (additive) thrown: stop at every throw, also one a catch takes; false (the default): only at one nothing catches */
+        g_dbgThrown = dbgBool(json, "thrown", 0);
         dbgReplyHead(&b, id, 1); dbgPut(&b, "}"); dbgSendLine(&b);
     }
     else if (strcmp(cmd, "detach") == 0) {

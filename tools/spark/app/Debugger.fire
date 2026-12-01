@@ -213,6 +213,13 @@ namespace SparkApp {
                 }
                 this.toFirstLine = false
             }
+            if (t.Reason == "thrown") {
+                // (a caught one: Break on throw - the row, the panel; F5 takes it to its catch)
+                var at = t.File == undefined ? "" : IO.Path.GetFileName(t.File) + ":" + t.Line
+                this.exceptionRows.Add(t.Thrown + (at == "" ? "" : " - " + at))
+                this.bench.exceptionsList.Refresh()
+                this.bench.panelExceptions.Show()
+            }
             if (t.Reason == "unhandled") {
                 var where = t.File == undefined ? "" : IO.Path.GetFileName(t.File) + ":" + t.Line
                 this.exceptionRows.Add(t.Unhandled + (where == "" ? "" : " - " + where))
@@ -725,6 +732,9 @@ namespace SparkApp {
             b.Checkable = true
             b.IsChecked = true
             b.ShowText = true
+            var thrown = bar.AddCommand("exceptions.thrown", I18n.Text("spark", "exceptions.thrown"), "Error", I18n.Text("spark", "exceptions.thrown.tip"), func () on this => { this.ThrownToggled() })
+            thrown.Checkable = true
+            thrown.ShowText = true
             bar.AddCommand("exceptions.ignore", I18n.Text("spark", "exceptions.ignore"), "Forward", I18n.Text("spark", "exceptions.ignore.tip"), func () on this => { this.IgnoreException() })
             bar.AddCommand("exceptions.clear", I18n.Text("spark", "exceptions.clear"), "Close", I18n.Text("spark", "exceptions.clear"), func () on this => { this.ClearExceptions() })
             return bar
@@ -733,6 +743,12 @@ namespace SparkApp {
         undefined BreakToggled() {
             var t = this.exceptionTools.Find("exceptions.break")
             this.breakOnUnhandled = t.IsChecked
+            this.exceptionTools.Changed()
+        }
+
+        undefined ThrownToggled() {
+            var t = this.exceptionTools.Find("exceptions.thrown")
+            this.run.Client.SetBreakOnThrown(t.IsChecked)
             this.exceptionTools.Changed()
         }
 

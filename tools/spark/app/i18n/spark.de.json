@@ -477,7 +477,8 @@
     "state.paused": "angehalten",
     "state.ended": "beendet",
     "noSource": "(keine Quelle)",
-    "globals": "Globale"
+    "globals": "Globale",
+    "reason.thrown": "Ausnahme geworfen"
   },
   "watch": {
     "nothingSelected": "Erst einen Überwachungsausdruck wählen.",
@@ -494,7 +495,9 @@
     "break.tip": "An einem throw anhalten, den niemand fängt (aus: er beendet das Programm wie ohne Debugger)",
     "ignore": "Übergehen und weiter",
     "ignore.tip": "Die Ausnahme, an der der Faden steht, übergehen: der throw ergibt undefined (Umschalt+F8)",
-    "clear": "Liste leeren"
+    "clear": "Liste leeren",
+    "thrown": "Bei throw anhalten",
+    "thrown.tip": "An jedem throw anhalten, auch einem, den ein catch nimmt (F5 bringt ihn zu seinem catch)"
   },
   "pack": {
     "needsProject": "Packen braucht eine geöffnete Solution oder ein Projekt mit einer Bibliothek.",

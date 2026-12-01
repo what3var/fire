@@ -331,4 +331,45 @@ class DebugTests {
         Testing.Assert.IsTrue(diags.Contains("E4022"), "|".Join(diags))
         IO.Directory.Delete(dir, true)
     }
+
+    // Break on thrown (the command `exceptions`): a caught throw stops (reason thrown, the exception), resume does not apply, continue takes it to its
+    // catch; an uncaught one stops as unhandled, resume makes the throw undefined
+    static undefined Thrown(string engine) {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.Write(dir, "throws.fire", "try {\n    throw new ArgumentException(\"caught one\")\n} catch (ArgumentException e) {\n    print(\"caught \" + e.message)\n}\nthrow new Exception(\"not caught\")\nprint(\"after\")\n")
+        var run = new Spark.Services.DebugRun()
+        run.Engine = engine
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add(line) }
+        run.OnStopped = func (Spark.Services.DebugThread t) on got => { count = count + 1 }
+        run.Client.BreakOnThrown = true
+        Testing.Assert.IsTrue(run.Start(file))
+        Testing.Assert.IsTrue(run.Until(func () on run => { return !IsBusy || (Client.Main != undefined && Client.Main.IsPaused) }, 240000), "no stop: " + run.State + " " + run.Failure)
+        var t = run.Client.Main
+        Testing.Assert.AreEqual("thrown", t.Reason)
+        Testing.Assert.AreEqual(2, t.Line)
+        Testing.Assert.AreEqual("ArgumentException", t.ExceptionClass)
+        Testing.Assert.AreEqual("Exception of type 'ArgumentException' thrown: caught one", t.Thrown)
+        var r = new List<string>()
+        run.Client.Resume(t.Id, func (Spark.Services.DebugReply x) on r => { Add("" + x.Ok) })
+        Testing.Assert.IsTrue(run.Until(func () on r => { return Count > 0 }, 10000))
+        Testing.Assert.AreEqual("False", r[0])
+        run.Client.Continue()
+        Testing.Assert.IsTrue(run.Until(func () on got => { return count >= 2 }, 20000), "the unhandled one")
+        Testing.Assert.AreEqual("unhandled", t.Reason)
+        Testing.Assert.AreEqual(6, t.Line)
+        Testing.Assert.IsTrue(got.log.Contains("caught caught one"), "|".Join(got.log))
+        run.Client.Resume(t.Id)
+        run.Client.Continue()
+        Testing.Assert.IsTrue(run.Wait(30000), "the end")
+        Testing.Assert.AreEqual(0, run.ExitCode)
+        Testing.Assert.IsTrue(got.log.Contains("after"), "|".Join(got.log))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "break on a caught throw in the VM (the command exceptions): stopped with the exception, no resume, continue to its catch; then the unhandled one"]
+    undefined ThrownVm() { DebugTests.Thrown("vm") }
+
+    [Test "break on a caught throw in a native debug build"]
+    undefined ThrownNative() { DebugTests.Thrown("native") }
 }

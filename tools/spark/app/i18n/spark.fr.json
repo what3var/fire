@@ -477,7 +477,8 @@
     "state.paused": "en pause",
     "state.ended": "terminé",
     "noSource": "(pas de source)",
-    "globals": "Globales"
+    "globals": "Globales",
+    "reason.thrown": "exception levée"
   },
   "watch": {
     "nothingSelected": "Choisissez d'abord une expression espionnée.",
@@ -494,7 +495,9 @@
     "break.tip": "S'arrêter au throw d'une exception que personne n'intercepte (désactivé : elle termine le programme comme sans débogueur)",
     "ignore": "Ignorer et continuer",
     "ignore.tip": "Ignorer l'exception où le fil est arrêté : le throw donne undefined (Maj+F8)",
-    "clear": "Vider la liste"
+    "clear": "Vider la liste",
+    "thrown": "Arrêt sur throw",
+    "thrown.tip": "S'arrêter à chaque throw, même celui qu'un catch intercepte (F5 le mène à son catch)"
   },
   "pack": {
     "needsProject": "Empaqueter nécessite une solution ou un projet ouvert avec une bibliothèque.",

@@ -77,7 +77,7 @@ namespace Spark.Services {
     }
 
     /// <summary>A thread of the program as the client knows it: its id and name, `State` "running", "paused" or "ended", and while paused why
-    /// (`Reason`: entry, breakpoint, step, pause, unhandled), where (source index, line, `File`) and how deep (`Depth`: 0 the top level); stopped at an
+    /// (`Reason`: entry, breakpoint, step, pause, unhandled, thrown - a caught one, with BreakOnThrown), where (source index, line, `File`) and how deep (`Depth`: 0 the top level); stopped at an
     /// unhandled exception also its class and message.</summary>
     class DebugThread {
         public int Id = 0
@@ -100,11 +100,20 @@ namespace Spark.Services {
         public string Unhandled {
             get {
                 if (this.State != "paused" || this.Reason != "unhandled") { return undefined }
-                var cls = this.ExceptionClass == undefined ? "Exception" : this.ExceptionClass
-                var msg = this.ExceptionMessage == undefined ? "(no 'message' field)" : this.ExceptionMessage
-                return "Unhandled exception of type '" + cls + "': " + msg
+                return "Unhandled exception of type '" + this.ExceptionType + "': " + this.ExceptionText
             }
         }
+
+        /// Stopped at a `throw` that a catch takes (Reason "thrown", DebugClient.BreakOnThrown): "Exception of type 'X' thrown: message"; undefined: not.
+        public string Thrown {
+            get {
+                if (this.State != "paused" || this.Reason != "thrown") { return undefined }
+                return "Exception of type '" + this.ExceptionType + "' thrown: " + this.ExceptionText
+            }
+        }
+
+        string ExceptionType { get { return this.ExceptionClass == undefined ? "Exception" : this.ExceptionClass } }
+        string ExceptionText { get { return this.ExceptionMessage == undefined ? "(no 'message' field)" : this.ExceptionMessage } }
     }
 
     /// <summary>A line of the profile the program sends at its end (after `StartProfile`): source, line, how often a thread entered it, microseconds.</summary>
@@ -285,6 +294,10 @@ namespace Spark.Services {
         /// The profile of the end (after StartProfile; empty otherwise).
         public List<DebugProfileLine> Profile
         public int ExitCode = undefined
+
+        /// Stop at every `throw`, also one a catch takes (Reason "thrown"; the command `exceptions` - an addition to protocol 1 that an older program
+        /// answers with ok false). Sent when the program connects and when it changes (SetBreakOnThrown).
+        public bool BreakOnThrown = false
 
         private string state = "idle"
         private Net.TcpListener listener = undefined
@@ -549,6 +562,7 @@ namespace Spark.Services {
                 this.Request("threads", "", undefined)
             }
             this.SendBreakpoints(true)
+            if (this.BreakOnThrown) { this.Request("exceptions", "\"thrown\":true", undefined) }
             if (this.OnConnected != undefined) {
                 try { this.OnConnected() } catch (Exception e) { HandlerFault.Report(this.OnFault, "debug: connected", e) }
             }
@@ -728,6 +742,12 @@ namespace Spark.Services {
                 this.breakpoints[key] = take list
             }
             this.SendBreakpoints(false)
+        }
+
+        /// Whether the program stops at a caught `throw` too (sent at once when it is connected).
+        public undefined SetBreakOnThrown(bool enabled) {
+            this.BreakOnThrown = enabled
+            if (this.state == "connected") { this.Request("exceptions", "\"thrown\":" + (enabled ? "true" : "false"), undefined) }
         }
 
         /// Forgets every breakpoint.
