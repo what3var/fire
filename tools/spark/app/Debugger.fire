@@ -93,6 +93,11 @@ namespace SparkApp {
         // the line of the debugger: the file and the line (from 1) it is on ("" none)
         public string markFile = ""
         public defined int markLine = 0
+        // the frame of the current thread the panels show (Call Stack: 0 the innermost, 1 its caller, ...): Scope, Watch, the hover and evaluate
+        // ask in it; an outer one has its own line in its editor (frameFile, frameLine; "" none)
+        public defined int frame = 0
+        public string frameFile = ""
+        public defined int frameLine = 0
         // break when an exception nobody catches is thrown (else it takes its way, as without the debugger)
         public bool breakOnUnhandled = true
         // the nodes of the scope that were open (by their path of names): they open again after the next stop
@@ -337,6 +342,7 @@ namespace SparkApp {
             var file = t.File == undefined ? "?" : IO.Path.GetFileName(t.File)
             this.bench.Status(I18n.Format("spark", "debug.stopped", "reason", reason, "file", file, "line", t.Line))
             if (t.Id == this.current) {
+                this.frame = 0
                 this.Mark(t)
                 this.Refresh()
             } else {
@@ -373,6 +379,27 @@ namespace SparkApp {
             }
             this.markFile = ""
             this.markLine = 0
+            this.ClearFrameMark()
+        }
+
+        // The line of an outer frame (the call stack chose a caller): marked apart from the line of the debugger.
+        undefined MarkFrame(string file, defined int line) {
+            this.ClearFrameMark()
+            if (file == "" || !IO.File.Exists(file)) { return }
+            this.frameFile = IO.Path.GetFullPath(file)
+            this.frameLine = line
+            this.bench.OpenPath(file, line, 1)
+            var e = this.EditorOf(file)
+            if (e != undefined) { e.code.SetDebugFrameLine(line - 1) }
+        }
+
+        undefined ClearFrameMark() {
+            if (this.frameFile != "") {
+                var e = this.EditorOf(this.frameFile)
+                if (e != undefined) { e.code.SetDebugFrameLine(-1) }
+            }
+            this.frameFile = ""
+            this.frameLine = 0
         }
 
         TextEditor EditorOf(string path) {
@@ -396,6 +423,7 @@ namespace SparkApp {
             var full = IO.Path.GetFullPath(d.doc.Path)
             this.ShowMarkers(t, full)
             if (this.markFile == full) { t.code.SetDebugLine(this.markLine - 1) }
+            if (this.frameFile == full) { t.code.SetDebugFrameLine(this.frameLine - 1) }
             t.code.OnMarker = func (int line, UI.Code.MarkerKind kind, bool set) on this => { this.MarkersChanged() }
             t.code.OnGutterMenu = func (int line, UI.MenuItem holder) on this => { this.GutterMenu((taking full), line, holder) }
         }
@@ -806,7 +834,16 @@ namespace SparkApp {
             var c = this.run.Client
             defined int id = t.Id
             c.Trace(id, func (Spark.Services.DebugReply r) on this => { this.Traced(r) })
-            c.Scopes(id, func (Spark.Services.DebugReply r) on this => { this.Scoped(r, (taking id)) })
+            this.RefreshScope()
+        }
+
+        // The scope (and the watches after it) of the chosen frame of the current thread.
+        undefined RefreshScope() {
+            var t = this.Thread
+            if (t == undefined) { return }
+            defined int id = t.Id
+            defined int frame = this.frame
+            this.run.Client.Scopes(id, func (Spark.Services.DebugReply r) on this => { this.Scoped(r, (taking id), (taking frame)) }, frame)
         }
 
         undefined RefreshThreads() {
@@ -830,6 +867,7 @@ namespace SparkApp {
         public undefined ThreadChosen(defined int index) {
             if (index < 0 || index >= this.threadIds.Count) { return }
             this.current = this.threadIds[index]
+            this.frame = 0
             var t = this.run.Client.Thread(this.current)
             if (t != undefined && t.IsPaused) { this.Mark(t) }
             this.Refresh()
@@ -843,7 +881,8 @@ namespace SparkApp {
                 foreach (f in r.Frames()) {
                     var file = this.run.Client.FileOf(f.Source)
                     var where = file == undefined ? I18n.Text("spark", "debug.noSource") : IO.Path.GetFileName(file) + ":" + f.Line
-                    this.stackRows.Add(f.Function + "  " + where)
+                    var chosen = this.stackRows.Count == this.frame && this.frame > 0
+                    this.stackRows.Add((chosen ? "> " : "") + f.Function + "  " + where)
                     this.stackFiles.Add(file == undefined ? "" : file)
                     this.stackLines.Add(f.Line)
                 }
@@ -852,14 +891,29 @@ namespace SparkApp {
             this.refreshed = this.refreshed + 1
         }
 
-        // A row of the call stack: its file at its line.
+        // A row of the call stack: that frame is the one Scope, Watch, the hover and evaluate ask in; its file opens at its line (an outer frame's
+        // line has its own mark, the line of the debugger stays).
         public undefined FrameChosen(defined int index) {
-            if (index < 0 || index >= this.stackFiles.Count || this.stackFiles[index] == "") { return }
-            this.bench.OpenPath(this.stackFiles[index], this.stackLines[index], 1)
+            if (index < 0 || index >= this.stackFiles.Count) { return }
+            this.frame = index
+            for (var i = 0; i < this.stackRows.Count; i = i + 1) {
+                var row = this.stackRows[i]
+                if (row.StartsWith("> ")) { row = row.Substring(2) }
+                this.stackRows[i] = i == index && index > 0 ? "> " + row : row
+            }
+            this.bench.callStack.Refresh()
+            if (index == 0) {
+                this.ClearFrameMark()
+                if (this.stackFiles[0] != "") { this.bench.OpenPath(this.stackFiles[0], this.stackLines[0], 1) }
+            } else {
+                this.MarkFrame(this.stackFiles[index], this.stackLines[index])
+            }
+            this.RefreshScope()
         }
 
         // The scope: the variables of the levels of the function (innermost first), `this`, then the globals (a node to open).
-        undefined Scoped(Spark.Services.DebugReply r, defined int id) {
+        undefined Scoped(Spark.Services.DebugReply r, defined int id, defined int frame) {
+            if (frame != this.frame) { return }
             var tree = this.bench.scope
             tree.Clear()
             this.loading.Clear()
@@ -870,7 +924,7 @@ namespace SparkApp {
                 }
             }
             var c = this.run.Client
-            c.This(id, func (Spark.Services.DebugReply t) on this => { this.ThisCame(t) })
+            c.This(id, func (Spark.Services.DebugReply t) on this => { this.ThisCame(t) }, frame)
             var globals = new UI.TreeNode(I18n.Text("spark", "debug.globals"), "globals:" + id)
             globals.Add(new UI.TreeNode("...", "pending:"))
             globals.Expanded = this.openScope.Contains("globals")
@@ -1071,7 +1125,7 @@ namespace SparkApp {
             tree.Invalidate()
         }
 
-        // Every watch is evaluated anew in the current thread (its innermost frame).
+        // Every watch is evaluated anew in the current thread, in the frame the call stack chose (the innermost one at a stop).
         undefined EvaluateWatches() {
             var t = this.Thread
             if (t == undefined || this.watches.Count == 0) { return }
@@ -1083,7 +1137,7 @@ namespace SparkApp {
                 w.done = false
                 w.Text = "..."
                 var expression = w.Expression
-                this.run.Client.Evaluate(id, expression, func (Spark.Services.DebugReply r) on this => { this.WatchCame((taking index), (taking expression), (taking stop), r) })
+                this.run.Client.Evaluate(id, expression, func (Spark.Services.DebugReply r) on this => { this.WatchCame((taking index), (taking expression), (taking stop), r) }, this.frame)
             }
             this.FillWatchTree()
         }
@@ -1118,7 +1172,7 @@ namespace SparkApp {
             this.hoverOffset = offset
             this.hoverAsked = this.hoverAsked + 1
             defined int asked = this.hoverAsked
-            this.run.Client.Evaluate(t.Id, expression, func (Spark.Services.DebugReply r) on this => { this.HoverCame((taking asked), r) })
+            this.run.Client.Evaluate(t.Id, expression, func (Spark.Services.DebugReply r) on this => { this.HoverCame((taking asked), r) }, this.frame)
             return true
         }
 

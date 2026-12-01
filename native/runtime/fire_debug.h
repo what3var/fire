@@ -1973,9 +1973,11 @@ static void dbgWriteFrames(DbgBuf* b, DbgThread* t) {
     dbgPut(b, "]");
 }
 
-static void dbgWriteScopes(DbgBuf* b, DbgThread* t) {
+/* (frame: 0 the innermost, 1 its caller, ... as in `trace`; an outer frame's refs are F:THREAD:FRAME:SCOPE:INDEX) */
+static void dbgWriteScopes(DbgBuf* b, DbgThread* t, int frame) {
     DbgFrame* f = t->atEntry ? NULL : *t->topp;
-    int depth;
+    int depth, frame0 = frame;
+    while (f && frame > 0) { f = f->prev; frame--; }
     dbgPut(b, ",\"scopes\":[");
     for (depth = 0; ; depth++) {
         const DbgLevel* level = dbgLevel(f, depth);
@@ -1987,7 +1989,8 @@ static void dbgWriteScopes(DbgBuf* b, DbgThread* t) {
         dbgPut(b, ",\"variables\":[");
         for (i = 0; i < level->count; i++) {
             char ref[64];
-            snprintf(ref, sizeof ref, "l:%d:%d:%u", t->id, depth, (unsigned)i);
+            if (frame0 > 0) snprintf(ref, sizeof ref, "F:%d:%d:%d:%u", t->id, frame0, depth, (unsigned)i);
+            else snprintf(ref, sizeof ref, "l:%d:%d:%u", t->id, depth, (unsigned)i);
             if (i) dbgPut(b, ",");
             dbgPutValue(b, level->vars[i].name, f->vars && level->vars[i].index != 0xFFFF ? *f->vars[level->vars[i].index] : Undef(), ref);
         }
@@ -2070,7 +2073,7 @@ static void dbgCommand(const char* json) {
         DbgThread* p;
         char ref[200];
         int owner = threadId;
-        if (strcmp(cmd, "expand") == 0 && dbgStr(json, "ref", ref, sizeof ref) && (ref[0] == 'T' || ref[0] == 'l' || ref[0] == 't') && ref[1] == ':') owner = (int)strtol(ref + 2, NULL, 10);
+        if (strcmp(cmd, "expand") == 0 && dbgStr(json, "ref", ref, sizeof ref) && (ref[0] == 'T' || ref[0] == 'l' || ref[0] == 't' || ref[0] == 'F' || ref[0] == 'h') && ref[1] == ':') owner = (int)strtol(ref + 2, NULL, 10);
         else if (strcmp(cmd, "expand") == 0) owner = 0;   /* (a global: whoever stands) */
         dbgLock(&g_dbgM);
         if (owner) t = dbgThreadById(owner);
@@ -2208,7 +2211,10 @@ static void dbgCommand(const char* json) {
         dbgSendLine(&b);
     }
     else if (strcmp(cmd, "trace") == 0 || strcmp(cmd, "scopes") == 0 || strcmp(cmd, "this") == 0) {
+        /* (additive: `frame` of `scopes` and `this` - an outer frame, as in `trace`) */
         DbgThread* t = dbgThreadById(threadId);
+        int frame = (int)dbgInt(json, "frame", 0);
+        if (frame < 0) frame = 0;
         if (!t || t->state != DBG_PAUSED) { dbgReplyError(id, "the thread is not paused"); goto done; }
         dbgReplyHead(&b, id, 1);
         if (cmd[0] == 't' && cmd[1] == 'r') {
@@ -2217,13 +2223,16 @@ static void dbgCommand(const char* json) {
             dbgPut(&b, ",\"depth\":"); dbgPutI(&b, depth);
             dbgWriteFrames(&b, t);
         }
-        else if (cmd[0] == 's') dbgWriteScopes(&b, t);
+        else if (cmd[0] == 's') dbgWriteScopes(&b, t, frame);
         else {
             DbgFrame* f = t->atEntry ? NULL : *t->topp;
+            int k = frame;
+            while (f && k > 0) { f = f->prev; k--; }
             dbgPut(&b, ",\"value\":");
             if (f && f->thisSlot && f->thisSlot->kind != K_Undefined) {
                 char ref[32];
-                snprintf(ref, sizeof ref, "t:%d", t->id);
+                if (frame > 0) snprintf(ref, sizeof ref, "h:%d:%d", t->id, frame);
+                else snprintf(ref, sizeof ref, "t:%d", t->id);
                 dbgPutValue(&b, "this", *f->thisSlot, ref);
             }
             else dbgPut(&b, "null");

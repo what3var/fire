@@ -198,6 +198,53 @@ class F2DebugTests {
         Testing.Assert.AreEqual(2, w.debugger.stops)
     }
 
+    [Test "a frame chosen in the call stack: Scope, Watch and the hover ask in it, its line has its own mark apart from the line of the debugger; a stop goes back to the innermost frame"]
+    undefined Frames() {
+        var w = SparkShots.Make("debug-frames")
+        var path = SparkShots.Sample("calc.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.editor
+        w.debugger.SetBreakpoint(path, 11, "", 0, "eq", "", true)
+        w.debugger.AddWatch("i")
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stackRows.Count >= 2 && Fixture.Has(F2.Tree(scope.nodes), "a = 0") && debugger.watches[0].done }, 20000), F2.Tree(w.scope.nodes))
+        // in Calc.Add: `i` is not a name there
+        Testing.Assert.IsTrue(w.debugger.watches[0].Failed, w.debugger.watches[0].Text)
+        Testing.Assert.AreEqual(-1, t.code.DebugFrameLine)
+        // the caller (the loop at the top level)
+        w.callStack.SelectedIndex = 1
+        w.FrameActivated(w)
+        Testing.Assert.AreEqual(1, w.debugger.frame)
+        Testing.Assert.IsTrue(w.debugger.stackRows[1].StartsWith("> "), w.debugger.stackRows[1])
+        Testing.Assert.AreEqual(17, t.code.DebugFrameLine)
+        Testing.Assert.AreEqual(10, t.code.DebugLine)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "i = 0") && debugger.watches[0].done && !debugger.watches[0].Failed }, 20000), F2.Tree(w.scope.nodes) + " / " + w.debugger.watches[0].Text)
+        Testing.Assert.IsFalse(Fixture.Has(F2.Tree(w.scope.nodes), "a = 0"), F2.Tree(w.scope.nodes))
+        Testing.Assert.AreEqual("0", w.debugger.watches[0].Text)
+        var at = t.code.Text.IndexOf("total = Calc")
+        Testing.Assert.IsTrue(w.debugger.Hover(t, "i", at))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.hoverText != "" }, 20000), "no hover")
+        Testing.Assert.AreEqual("i = 0", w.debugger.hoverText)
+        // back to the innermost one
+        w.callStack.SelectedIndex = 0
+        w.FrameActivated(w)
+        Testing.Assert.AreEqual(-1, t.code.DebugFrameLine)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "a = 0") }, 20000), F2.Tree(w.scope.nodes))
+        // the caller again; the next stop is in the innermost frame
+        w.callStack.SelectedIndex = 1
+        w.FrameActivated(w)
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 && Fixture.Has(F2.Tree(scope.nodes), "a = 0") }, 30000), F2.Tree(w.scope.nodes))
+        Testing.Assert.AreEqual(0, w.debugger.frame)
+        Testing.Assert.AreEqual(-1, t.code.DebugFrameLine)
+        w.debugger.Stop()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !debugger.active }, 30000), "the end")
+    }
+
     [Test "the breakpoints and watches of a workspace are saved and come back at the next start; another workspace has its own"]
     undefined Persistence() {
         var w = SparkShots.Make("debug-state")

@@ -51,6 +51,8 @@ namespace UI.Code {
         defined int HoverDelay = 500
         // the line where the debugger stands (-1: none): marked in the gutter and on its background
         public defined int DebugLine = -1
+        // the line of an outer frame the call stack chose (-1: none): its own background and arrow, the line of the debugger keeps its own
+        public defined int DebugFrameLine = -1
 
         // callbacks: OnChange() after every edit; OnCaret() when a caret moved; OnCompletion(offset) - the program answers with ShowCompletion;
         // OnHover(offset, line, column) - ShowHover; OnMarker(line, kind, on) after a click in the gutter toggled a marker; OnFold(line, collapsed)
@@ -213,6 +215,7 @@ namespace UI.Code {
             this.markers.Shift(first, removed, added)
             this.diagnostics.Shift(first, removed, added)
             if (this.DebugLine >= 0) { this.DebugLine = UI.Code.Lines.Shift(this.DebugLine, first, removed, added) }
+            if (this.DebugFrameLine >= 0) { this.DebugFrameLine = UI.Code.Lines.Shift(this.DebugFrameLine, first, removed, added) }
             this.WrapLinesChanged(first, removed, added)
             if (removed != added) {
                 for (var i = this.inactiveStarts.Count - 1; i >= 0; i = i - 1) {
@@ -1351,6 +1354,16 @@ namespace UI.Code {
             }
             this.Invalidate()
         }
+        // The line of an outer frame (the call stack chose a caller): marked apart from the line of the debugger, scrolled into view (-1: none).
+        public undefined SetDebugFrameLine(defined int line) {
+            this.DebugFrameLine = line
+            if (line >= 0) {
+                this.Unfold(line)
+                this.st.reveal = true
+                this.st.revealLine = line
+            }
+            this.Invalidate()
+        }
         // ---- the places of a symbol (the program finds them, e.g. every use of the name at the caret; an edit clears them) ----
 
         // offset, length of each place
@@ -2152,6 +2165,7 @@ namespace UI.Code {
             }
             if (from > 0) { left = left - this.XIn(root, text, from) }
             if (line == this.DebugLine) { r.FillRect(clipLeft, y, clipW, lh, pal.debugLineBack) }
+            else if (line == this.DebugFrameLine) { r.FillRect(clipLeft, y, clipW, lh, pal.debugFrameBack) }
             else if (current && this.HighlightCurrentLine && this.Focused && !this.HasSelection()) { r.FillRect(clipLeft, y, clipW, lh, pal.currentLineBack) }
             // places found
             var q = this.search
@@ -2360,6 +2374,9 @@ namespace UI.Code {
                 if (line == this.DebugLine) {
                     // the arrow of the debugger
                     r.FillTriangle(gx + 2, cy - radius, gx + 2, cy + radius, gx + 2 + 2 * radius, cy, pal.debugArrow)
+                } else if (line == this.DebugFrameLine) {
+                    // the arrow of a caller's line (the frame the call stack chose)
+                    r.FillTriangle(gx + 2, cy - radius, gx + 2, cy + radius, gx + 2 + 2 * radius, cy, pal.debugFrameArrow)
                 }
                 var worst = this.diagnostics.Worst(line)
                 if (worst > 0) { r.FillRect(gx, y + 1, 3, lh - 2, pal.SeverityBrush(worst)) }

@@ -796,3 +796,25 @@ class SignatureTests {
         Testing.Assert.IsFalse(e.IsInactive(1))
     }
 }
+
+class DebugFrameLineTests {
+    // The line of an outer frame the call stack chose has its own background (not the debugger's), and both move with the text.
+    [Test]
+    undefined TheLineOfAFrame() {
+        var fb = new Framebuffer(320, 140)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor("var a = 1\nvar b = 2\nvar c = 3\nvar d = 4\n", 0, 0, 320, 140)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        e.SetDebugLine(3)
+        e.SetDebugFrameLine(1)
+        View.Picture(ui, "frameline.png")
+        Testing.Assert.AreEqual(3, e.DebugLine)
+        Testing.Assert.AreEqual(1, e.DebugFrameLine)
+        e.Replace(0, 0, "// x\n")
+        Testing.Assert.AreEqual(4, e.DebugLine)
+        Testing.Assert.AreEqual(2, e.DebugFrameLine)
+        e.SetDebugFrameLine(-1)
+        Testing.Assert.AreEqual(-1, e.DebugFrameLine)
+    }
+}

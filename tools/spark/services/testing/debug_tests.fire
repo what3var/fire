@@ -496,6 +496,32 @@ class DebugTests {
         Testing.Assert.AreEqual("undefined:undefined", DebugTests.Eval(run, id, "undefined"))
         Testing.Assert.AreEqual("int:3", DebugTests.Eval(run, id, "i", 1))
         Testing.Assert.AreEqual("object:Counter+", DebugTests.Eval(run, id, "this"))
+        // the scopes and `this` of an outer frame (the caller: the loop at the top level) - their refs read that frame
+        var outer = new List<string>()
+        client.Scopes(id, func (Spark.Services.DebugReply r) on outer => {
+            foreach (s in r.Scopes()) { foreach (v in s.Variables) { Add(v.Name + "=" + v.Display + " " + v.Ref) } }
+            Add("done")
+        }, 1)
+        Testing.Assert.IsTrue(run.Until(func () on outer => { return Contains("done") }, 10000), "scopes of frame 1")
+        string iRef = undefined
+        foreach (x in outer) { if (x.StartsWith("i=3 F:" + id + ":1:")) { iRef = x.Substring(4) } }
+        Testing.Assert.IsTrue(iRef != undefined, "|".Join(outer))
+        var inner = new List<string>()
+        client.Scopes(id, func (Spark.Services.DebugReply r) on inner => {
+            foreach (s in r.Scopes()) { foreach (v in s.Variables) { Add(v.Name + "=" + v.Display) } }
+            Add("done")
+        })
+        Testing.Assert.IsTrue(run.Until(func () on inner => { return Contains("done") }, 10000), "scopes of frame 0")
+        Testing.Assert.IsTrue(inner.Contains("by=3") && !inner.Contains("i=3"), "|".Join(inner))
+        var selves = new List<string>()
+        client.This(id, func (Spark.Services.DebugReply r) on selves => { Add(r.Value() == undefined ? "none" : r.Value().Display + " " + r.Value().Ref) }, 1)
+        client.This(id, func (Spark.Services.DebugReply r) on selves => { Add(r.Value() == undefined ? "none" : r.Value().Display + " " + r.Value().Ref) })
+        Testing.Assert.IsTrue(run.Until(func () on selves => { return Count >= 2 }, 10000), "this")
+        Testing.Assert.AreEqual("none|Counter t:" + id, "|".Join(selves))
+        var set = new List<string>()
+        client.Set(id, iRef, "3", func (Spark.Services.DebugReply r) on set => { Add("" + r.Ok + " " + (r.Ok ? r.Value().Display : r.ErrorMessage)) })
+        Testing.Assert.IsTrue(run.Until(func () on set => { return Count > 0 }, 10000), "set in frame 1")
+        Testing.Assert.AreEqual("True 3", set[0])
         // the errors (an error result: the program goes on)
         Testing.Assert.AreEqual("error:unknown name 'nope'", DebugTests.Eval(run, id, "nope"))
         Testing.Assert.AreEqual("error:calls are not evaluated", DebugTests.Eval(run, id, "c.Step(1)"))

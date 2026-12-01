@@ -944,20 +944,27 @@ namespace Spark.Services {
         /// The call stack of a paused thread (DebugReply.Frames()).
         public bool Trace(int thread, lambda<DebugReply> done) { return this.Request("trace", "\"thread\":" + thread, take done) }
 
-        /// The scope chain of a paused thread (DebugReply.Scopes()).
-        public bool Scopes(int thread, lambda<DebugReply> done) { return this.Request("scopes", "\"thread\":" + thread, take done) }
+        /// The scope chain of a paused thread (DebugReply.Scopes()) in frame `frame` (0: the innermost, 1 its caller, ... as in Trace; an outer
+        /// frame's values have refs of their own, they expand and set like the innermost one's).
+        public bool Scopes(int thread, lambda<DebugReply> done, int frame = 0) {
+            return this.Request("scopes", "\"thread\":" + thread + DebugClient.FrameField(frame), take done)
+        }
 
         /// The globals (DebugReply.Values("variables")); a thread first gives its own variables of the top level.
         public bool Globals(int thread, lambda<DebugReply> done) { return this.Request("globals", DebugClient.ThreadField(thread), take done) }
 
-        /// `this` of a paused thread (DebugReply.Value(); undefined: none bound).
-        public bool This(int thread, lambda<DebugReply> done) { return this.Request("this", "\"thread\":" + thread, take done) }
+        /// `this` of a paused thread in frame `frame` (DebugReply.Value(); undefined: none bound).
+        public bool This(int thread, lambda<DebugReply> done, int frame = 0) {
+            return this.Request("this", "\"thread\":" + thread + DebugClient.FrameField(frame), take done)
+        }
+
+        static string FrameField(int frame) { return frame == undefined || frame <= 0 ? "" : ",\"frame\":" + frame }
 
         /// The value of an expression in frame `frame` (0: the innermost) of a paused thread (DebugReply.Value(), named by the expression; it
         /// expands like a variable). The program evaluates it without changing anything: calls, assignments, `new` are refused (Ok false, the reason).
         public bool Evaluate(int thread, string expression, lambda<DebugReply> done, int frame = 0) {
             var fields = "\"thread\":" + thread + ",\"expression\":" + JsonWriter.Quote(expression)
-            if (frame != 0) { fields = fields + ",\"frame\":" + frame }
+            fields = fields + DebugClient.FrameField(frame)
             return this.Request("evaluate", fields, take done)
         }
 

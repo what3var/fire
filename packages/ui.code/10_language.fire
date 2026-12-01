@@ -98,6 +98,9 @@ namespace UI.Code {
         public Brush selection
         public Brush debugLineBack
         public Brush debugArrow
+        // the line of a frame the call stack chose (not the innermost one): its background and its arrow
+        public Brush debugFrameBack
+        public Brush debugFrameArrow
         public Brush breakpoint
         Brush error
         Brush warning
@@ -134,6 +137,7 @@ namespace UI.Code {
                 this.currentLineNumber = new SolidBrush(UI.Code.Palette.C(0xC6C6C6))
                 this.currentLineBack = new SolidBrush(UI.Code.Palette.C(0x282828))
                 this.debugLineBack = new SolidBrush(UI.Code.Palette.C(0x4B4B18))
+                this.debugFrameBack = new SolidBrush(UI.Code.Palette.C(0x1F3B2A))
                 this.match = new SolidBrush(UI.Code.Palette.C(0x613214))
                 this.matchCurrent = new SolidBrush(UI.Code.Palette.C(0x515C6A))
                 this.foldedBack = new SolidBrush(UI.Code.Palette.C(0x3A3D41))
@@ -143,12 +147,14 @@ namespace UI.Code {
                 this.currentLineNumber = new SolidBrush(UI.Code.Palette.C(0x202020))
                 this.currentLineBack = new SolidBrush(UI.Code.Palette.C(0xF2F6FC))
                 this.debugLineBack = new SolidBrush(UI.Code.Palette.C(0xFFF3A8))
+                this.debugFrameBack = new SolidBrush(UI.Code.Palette.C(0xD4EDDA))
                 this.match = new SolidBrush(UI.Code.Palette.C(0xF8D9A8))
                 this.matchCurrent = new SolidBrush(UI.Code.Palette.C(0xF2A93B))
                 this.foldedBack = new SolidBrush(UI.Code.Palette.C(0xE4E4E4))
             }
             this.selection = new SolidBrush(UI.Code.Palette.C(dark ? 0x264F78 : 0xADD6FF))
             this.debugArrow = new SolidBrush(UI.Code.Palette.C(0xE8B000))
+            this.debugFrameArrow = new SolidBrush(UI.Code.Palette.C(0x3C9A5F))
             this.breakpoint = new SolidBrush(UI.Code.Palette.C(0xE51400))
             this.error = new SolidBrush(UI.Code.Palette.C(0xE51400))
             this.warning = new SolidBrush(UI.Code.Palette.C(0xD49A00))
