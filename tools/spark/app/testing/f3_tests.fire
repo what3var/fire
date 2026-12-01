@@ -1,0 +1,384 @@
+// F3 (ROADMAP_IDE "Phase F3"): extensions as plugins - read without code, built into the cache (native, the bytecode for the VM), loaded with
+// Library.Load when a file type or command is first needed, rebuilt after a change of their sources or of spark.api (the version and the interface
+// hashes), a plugin that throws while loading and in a handler, disable/enable/unload, Open With..., the Extensions panel, the settings page of a
+// plugin. Headless in the VM (the plugins are real: gcc builds them, the VM loads their .fireplugin), each test with plugins of its own names - a
+// plugin's classes stay in the process once it was linked.
+#import "testing"
+#import "filesystem"
+#import "process"
+
+class F3 {
+    // The project of spark.api of this checkout (the plugins of the tests reference it, as the extensions of tools/spark/ext do).
+    public static string ApiProject() { return IO.Path.GetFullPath(IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "tools/spark/api/spark.api.fireproj")) }
+
+    // A plugin extension in a folder of its own: namespace `ns`, the name `name`, an editor `<ns>.view` (default) and `<ns>.other` (option) for
+    // *.<ext>, a settings page, a command; `register` is code at the start of Register (a throw there is a failure while loading).
+    public static string Plugin(string name, string ns, string ext, string register = "", string api = "1", string apiProject = "") {
+        var root = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f3-plugins")
+        var dir = IO.Path.Combine(root, name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "i18n"))
+        var apiPath = apiProject == "" ? F3.ApiProject() : apiProject
+        var proj = "{ \"format\": 1, \"name\": \"" + name + "\", \"references\": [ { \"project\": \"" + apiPath.Replace("\\", "/") + "\" } ],\n"
+            + "  \"settings\": { \"linkage\": \"plugin\", \"version\": \"1.2.3\", \"description\": \"a test plugin\" },\n"
+            + "  \"spark\": { \"api\": \"" + api + "\", \"entry\": \"" + ns + ".Extension\", \"title\": \"" + ns + "\",\n"
+            + "    \"editors\": [ { \"id\": \"" + ns + ".view\", \"class\": \"" + ns + ".Factory\", \"files\": [\"*." + ext + "\"], \"title\": \"@view\" },\n"
+            + "                 { \"id\": \"" + ns + ".other\", \"class\": \"" + ns + ".OtherFactory\", \"files\": [\"*." + ext + "\"], \"priority\": \"option\", \"title\": \"Other view\" } ],\n"
+            + "    \"commands\": [ { \"id\": \"" + ns + ".hello\", \"title\": \"Hello " + ns + "\", \"menu\": \"Tools\" } ],\n"
+            + "    \"settings\": [ { \"id\": \"" + ns + ".size\", \"type\": \"int\", \"default\": 7, \"title\": \"Size\", \"page\": \"" + ns + "\" } ],\n"
+            + "    \"settingsPages\": [ { \"id\": \"page\", \"class\": \"" + ns + ".Page\", \"title\": \"" + ns + " page\" } ] } }\n"
+        IO.File.WriteAllText(IO.Path.Combine(dir, name + ".fireproj"), proj)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "i18n", name + ".en.json"), "{ \"view\": \"" + ns + " view\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "i18n", name + ".de.json"), "{ \"view\": \"" + ns + "-Ansicht\" }\n")
+        var src = "#import \"spark.api\"\n#import \"ui\"\n"
+            + "namespace " + ns + " {\n"
+            + "    class Extension : Spark.IExtension {\n"
+            + "        public static defined int registered = 0\n"
+            + "        construct() { }\n"
+            + "        public undefined Register(Spark.IRegistry registry) {\n"
+            + "            " + register + "\n"
+            + "            " + ns + ".Extension.registered = " + ns + ".Extension.registered + 1\n"
+            + "            registry.Editor(\"" + ns + ".view\", new " + ns + ".Factory())\n"
+            + "            registry.Command(\"" + ns + ".hello\", new Spark.LambdaCommand(func () => { " + ns + ".Extension.registered = " + ns + ".Extension.registered + 100 }))\n"
+            + "            registry.SettingsPage(\"page\", new " + ns + ".Page())\n"
+            + "        }\n"
+            + "    }\n"
+            + "    class Factory : Spark.IEditorFactory {\n"
+            + "        construct() { }\n"
+            + "        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new " + ns + ".TheEditor(doc, host, \"view\") }\n"
+            + "    }\n"
+            + "    class OtherFactory : Spark.IEditorFactory {\n"
+            + "        construct() { }\n"
+            + "        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new " + ns + ".TheEditor(doc, host, \"other\") }\n"
+            + "    }\n"
+            + "    class TheEditor : Spark.EditorBase {\n"
+            + "        public UI.Button view\n"
+            + "        public string kind = \"\"\n"
+            + "        public bool failActivate = false\n"
+            + "        construct(Spark.IDocument doc, Spark.IEditorHost host, string kind) : base(doc, host) {\n"
+            + "            this.kind = kind\n"
+            + "            this.view = new UI.Button(\"" + ns + " \" + kind + \" \" + doc.Bytes().length, 0, 0, 200, 30)\n"
+            + "            this.view.OnClick = func () on this => { this.Boom() }\n"
+            + "            this.tools = new Spark.Toolbar()\n"
+            + "            this.tools.AddCommand(\"t.boom\", \"Boom\", \"\", \"\", func () on this => { this.Boom() })\n"
+            + "        }\n"
+            + "        public override UI.Element View() { return this.view }\n"
+            + "        public override string Position() { return \"" + ns + " \" + this.kind }\n"
+            + "        undefined Boom() { throw new Exception(\"boom in " + ns + "\") }\n"
+            + "    }\n"
+            + "    class Page : Spark.ISettingsPage {\n"
+            + "        public UI.TextBox field\n"
+            + "        construct() { }\n"
+            + "        public UI.Element View(Spark.ISettings settings) {\n"
+            + "            this.field = new UI.TextBox(settings.Text(\"name\", \"none\"), 0, 0, 200, 28)\n"
+            + "            return this.field\n"
+            + "        }\n"
+            + "        public bool Apply(Spark.ISettings settings) {\n"
+            + "            settings.Set(\"name\", this.field.Text)\n"
+            + "            return true\n"
+            + "        }\n"
+            + "    }\n"
+            + "}\n"
+        IO.File.WriteAllText(IO.Path.Combine(dir, name + ".fire"), src)
+        return dir
+    }
+
+    // A file for a plugin's editor.
+    public static string File(string name, string text) { return SparkShots.Sample(name, text) }
+
+    // The window with the plugin's folder (and nothing of tools/spark/ext).
+    public static SparkApp.MainWindow With(string name, string folder) {
+        var w = SparkShots.Make(name)
+        w.Begin(new string[0])
+        w.AddExtensions(new List<string>([folder]))
+        return w
+    }
+
+    // Until no build runs (they come through the dispatcher of the window).
+    public static bool Built(SparkApp.MainWindow w) { return w.services.RunUntil(func () on w => { return loader.building.Count == 0 }, 300000) }
+
+    public static string Editor(SparkApp.MainWindow w) { return w.ActiveDocument.editor.Position() }
+}
+
+class F3Tests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "a plugin: its description without code (title from its texts, the version), built into the cache when its file type is first opened (the document waits in the PendingEditor), loaded with Library.Load, its entry registers; the next window loads the same build without building"]
+    undefined LoadsOnDemand() {
+        var folder = F3.Plugin("f3-load", "F3Load", "f3a")
+        var w = F3.With("f3load", folder)
+        var x = w.loader.Named("f3-load")
+        Testing.Assert.IsTrue(x != undefined)
+        Testing.Assert.AreEqual("plugin", x.kind)
+        Testing.Assert.AreEqual("described", x.state)
+        Testing.Assert.AreEqual("1.2.3", x.Version)
+        Testing.Assert.AreEqual("F3Load", x.Title)
+        Testing.Assert.AreEqual(0, w.loader.builds)
+        // the menu row of its command is there without code
+        Testing.Assert.IsTrue(I18n.Text("f3-load", "view") == "F3Load view")
+        var file = F3.File("one.f3a", "12345")
+        Testing.Assert.IsTrue(w.OpenPath(file))
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.PendingEditor)
+        Testing.Assert.AreEqual("building", x.state)
+        Testing.Assert.IsTrue(F3.Built(w), "the build")
+        Testing.Assert.AreEqual("loaded", x.state, x.message + "\n" + w.output.Text)
+        Testing.Assert.AreEqual(1, w.loader.builds)
+        Testing.Assert.AreEqual("F3Load view", F3.Editor(w), w.output.Text + " | " + w.ActiveDocument.doc.Title + " " + w.open.Count + " " + w.ActiveDocument.extension)
+        Testing.Assert.AreEqual("f3-load", w.ActiveDocument.extension)
+        Testing.Assert.IsTrue(IO.File.Exists(w.loader.PluginFile(x)))
+        Testing.Assert.IsTrue(x.library != undefined && x.library.IsPlugin)
+        // a second file of the type: no build, at once
+        Testing.Assert.IsTrue(w.OpenPath(F3.File("two.f3a", "ab")))
+        Testing.Assert.AreEqual("F3Load view", F3.Editor(w))
+        Testing.Assert.AreEqual(1, w.loader.builds)
+        // the command of the description runs the plugin's ICommand
+        Testing.Assert.IsTrue(w.RunExtensionCommand("F3Load.hello"))
+        // another window with the same cache (spark started again): the build is current, nothing is built
+        var home = w.settings.Folder
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        again.askFirstStart = false
+        again.Begin(new string[0])
+        again.AddExtensions(new List<string>([folder]))
+        Testing.Assert.IsTrue(again.OpenPath(file))
+        Testing.Assert.AreEqual("F3Load view", F3.Editor(again))
+        Testing.Assert.AreEqual(0, again.loader.builds)
+    }
+
+    [Test "the key of a build: a change of the plugin's sources builds it again; a plugin built against another spark.api (another interface hash: Library.Load refuses it) is built again and loaded; a stamp of another spark.api version is built again"]
+    undefined RebuildsAfterChanges() {
+        var folder = F3.Plugin("f3-key", "F3Key", "f3b")
+        var w = F3.With("f3key", folder)
+        var x = w.loader.Named("f3-key")
+        var key = w.loader.KeyOf(x)
+        Testing.Assert.AreEqual(key, w.loader.KeyOf(x))
+        IO.File.AppendAllText(IO.Path.Combine(folder, "f3-key.fire"), "// changed\n")
+        Testing.Assert.IsTrue(key != w.loader.KeyOf(x))
+        // built against a spark.api with one more field in a class: the cache says it is current, Library.Load says no - spark builds again
+        var apiCopy = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f3-api-copy")
+        if (IO.Directory.Exists(apiCopy)) { IO.Directory.Delete(apiCopy, true) }
+        IO.Directory.CreateDirectory(apiCopy)
+        var apiDir = IO.Path.GetDirectoryName(F3.ApiProject())
+        foreach (f in IO.Directory.GetFiles(apiDir, "*.f*")) { IO.File.Copy(f, IO.Path.Combine(apiCopy, IO.Path.GetFileName(f)), true) }
+        var docs = IO.Path.Combine(apiCopy, "10_documents.fire")
+        IO.File.WriteAllText(docs, IO.File.ReadAllText(docs).Replace("        public string Source = \"\"\n", "        public string Source = \"\"\n        public string Extra = \"\"\n"))
+        var other = F3.Plugin("f3-key-old", "F3Key", "f3b", "", "1", IO.Path.Combine(apiCopy, "spark.api.fireproj"))
+        var dir = w.loader.FolderOf(x)
+        IO.Directory.CreateDirectory(dir)
+        var r = Process.Run(w.services.forgePath, ["build", IO.Path.Combine(other, "f3-key-old.fireproj"), "--engine", "native", "--linkage", "plugin", "-o", IO.Path.Combine(dir, "f3-key")], undefined, 300000)
+        Testing.Assert.AreEqual(0, r.ExitCode, r.Output + r.Error)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "stamp.json"), "{ \"key\": \"" + w.loader.KeyOf(x) + "\", \"api\": \"" + Spark.Api.Text() + "\", \"ok\": true }")
+        Testing.Assert.IsTrue(w.OpenPath(F3.File("one.f3b", "x")))
+        // Library.Load refused it: built anew (the document waits), then loaded
+        Testing.Assert.IsTrue(w.output.Text.IndexOf("another interface") >= 0, w.output.Text)
+        Testing.Assert.IsTrue(F3.Built(w))
+        Testing.Assert.AreEqual("loaded", x.state, x.message + "\n" + x.log)
+        Testing.Assert.AreEqual(1, w.loader.builds)
+        Testing.Assert.AreEqual("F3Key view", F3.Editor(w))
+        // a stamp of another version of spark.api: built again before it is loaded (the next window)
+        var stampFile = IO.Path.Combine(dir, "stamp.json")
+        IO.File.WriteAllText(stampFile, IO.File.ReadAllText(stampFile).Replace("\"" + Spark.Api.Text() + "\"", "\"0.9\""))
+        var y = new SparkApp.MainWindow(new SparkApp.Settings(w.settings.Folder))
+        y.askFirstStart = false
+        y.Begin(new string[0])
+        y.AddExtensions(new List<string>([folder]))
+        var yx = y.loader.Named("f3-key")
+        Testing.Assert.IsFalse(y.loader.Ensure(yx))
+        Testing.Assert.AreEqual("building", yx.state)
+        Testing.Assert.IsTrue(F3.Built(y))
+        Testing.Assert.AreEqual(1, y.loader.builds)
+        Testing.Assert.IsTrue(y.loader.ReadStamp(yx).api == Spark.Api.Text())
+    }
+
+    [Test "spark.api of a description: a newer main version is refused with the reason (listed, never loaded: its files open as text)"]
+    undefined RefusesAnotherVersion() {
+        var folder = F3.Plugin("f3-new", "F3New", "f3c", "", "2")
+        var w = F3.With("f3new", folder)
+        var x = w.loader.Named("f3-new")
+        Testing.Assert.AreEqual("refused", x.state)
+        Testing.Assert.IsTrue(x.message.IndexOf("newer than this spark") >= 0, x.message)
+        Testing.Assert.IsTrue(w.OpenPath(F3.File("one.f3c", "x")))
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual(0, w.loader.builds)
+    }
+
+    [Test "a plugin that throws while loading (in Register) is switched off with the message, its file opens as text; one that throws in a handler loses the editor (the document stays, as text), after three failures it is off"]
+    undefined Throws() {
+        var bad = F3.Plugin("f3-bad", "F3Bad", "f3q", "throw new Exception(\"no register\")")
+        var w = F3.With("f3bad", bad)
+        Testing.Assert.IsTrue(w.OpenPath(F3.File("one.f3q", "x")))
+        Testing.Assert.IsTrue(F3.Built(w))
+        SparkShots.Settle(w)
+        var x = w.loader.Named("f3-bad")
+        Testing.Assert.AreEqual("failed", x.state)
+        Testing.Assert.IsTrue(x.message.IndexOf("no register") >= 0, x.message)
+        Testing.Assert.IsTrue(w.output.Text.IndexOf("no register") >= 0)
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        SparkApp.TextEditor te = w.ActiveDocument.editor
+        Testing.Assert.AreEqual("x", w.ActiveDocument.doc.Text(), "v" + w.ActiveDocument.doc.Version + " dirty " + w.ActiveDocument.doc.IsDirty + " kind " + w.ActiveDocument.doc.Kind + " code [" + te.code.Text + "] " + w.ActiveDocument.doc.Path)
+        // in a handler: a tool of its toolbar, a click into its view (Root.OnFault)
+        var good = F3.Plugin("f3-hand", "F3Hand", "f3e")
+        w.AddExtensions(new List<string>([good]))
+        var path = F3.File("one.f3e", "abc")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.IsTrue(F3.Built(w))
+        Testing.Assert.AreEqual("F3Hand view", F3.Editor(w))
+        w.ToolClickedId("editor", "t.boom")
+        SparkShots.Settle(w)
+        var y = w.loader.Named("f3-hand")
+        Testing.Assert.AreEqual(1, y.failures)
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual("abc", w.ActiveDocument.doc.Text())
+        Testing.Assert.IsTrue(w.statusText.Text.IndexOf("boom in F3Hand") >= 0 || w.output.Text.IndexOf("boom in F3Hand") >= 0)
+        // again with the plugin's editor (Open With), a click into its view this time: the root goes on, the editor goes
+        Testing.Assert.IsTrue(w.OpenWith(path, "f3-hand:F3Hand.view", false))
+        Testing.Assert.AreEqual("F3Hand view", F3.Editor(w))
+        SparkShots.Settle(w)
+        var root = w.UIRoot
+        F3Tests.ClickOn(w, w.ActiveDocument.editor.View())
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, y.failures)
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        Testing.Assert.IsTrue(w.OpenWith(path, "f3-hand:F3Hand.view", false))
+        w.ToolClickedId("editor", "t.boom")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("off", y.state)
+        Testing.Assert.IsTrue(w.disabled.IndexOf("f3-hand") >= 0)
+        // off: its files open as text
+        Testing.Assert.IsTrue(w.OpenPath(F3.File("two.f3e", "z")))
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+    }
+
+    // A click in the middle of an element (the events of the root).
+    public static undefined ClickOn(SparkApp.MainWindow w, UI.Element e) {
+        var root = w.UIRoot
+        var x = e.ax + e.actualWidth / 2
+        var y = e.ay + e.actualHeight / 2
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+    }
+
+    [Test "disable: the plugin's editors close (their documents get the text editor), it is unloaded (its static fields go), the settings keep it off; enable: loaded again from the same build when its file opens"]
+    undefined DisableAndEnable() {
+        var folder = F3.Plugin("f3-off", "F3Off", "f3f")
+        var w = F3.With("f3off", folder)
+        var path = F3.File("one.f3f", "abc")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.IsTrue(F3.Built(w))
+        var x = w.loader.Named("f3-off")
+        Testing.Assert.AreEqual("F3Off view", F3.Editor(w))
+        w.loader.Disable("f3-off")
+        Testing.Assert.AreEqual("disabled", x.state)
+        Testing.Assert.IsTrue(x.library == undefined)
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual("abc", w.ActiveDocument.doc.Text())
+        Testing.Assert.IsTrue(w.settings.Get("spark", "extensions.disabled", "").IndexOf("f3-off") >= 0)
+        // a new window: still disabled
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(w.settings.Folder))
+        again.askFirstStart = false
+        again.Begin(new string[0])
+        again.AddExtensions(new List<string>([folder]))
+        Testing.Assert.AreEqual("disabled", again.loader.Named("f3-off").state)
+        // enable: back, and loaded again (Library.Load of the same build, no build)
+        w.loader.Enable("f3-off")
+        Testing.Assert.AreEqual("described", x.state)
+        Testing.Assert.IsTrue(w.OpenWith(path, "f3-off:F3Off.view", false))
+        Testing.Assert.AreEqual("loaded", x.state)
+        Testing.Assert.AreEqual("F3Off view", F3.Editor(w))
+        Testing.Assert.AreEqual(1, w.loader.builds)
+    }
+
+    [Test "Open With...: the text editor and the plugin's editors of both priorities for the type; a choice for one opening, a remembered one for every file of the type"]
+    undefined OpenWith() {
+        var folder = F3.Plugin("f3-with", "F3With", "f3g")
+        var w = F3.With("f3with", folder)
+        var path = F3.File("one.f3g", "abc")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.IsTrue(F3.Built(w))
+        Testing.Assert.AreEqual("F3With view", F3.Editor(w))
+        w.AskOpenWith("")
+        SparkApp.OpenWithDialog d = w.OpenDialog
+        Testing.Assert.AreEqual(3, d.choices.Count)
+        Testing.Assert.AreEqual("spark:text", d.choices[0].choice)
+        Testing.Assert.AreEqual(1, d.list.SelectedIndex)
+        Testing.Assert.AreEqual(2, d.IndexOf("f3-with:F3With.other"))
+        d.list.SelectedIndex = 2
+        d.Press("ok")
+        Testing.Assert.AreEqual("F3With other", F3.Editor(w))
+        // not remembered: another file of the type opens with the default
+        Testing.Assert.IsTrue(w.OpenPath(F3.File("two.f3g", "x")))
+        Testing.Assert.AreEqual("F3With view", F3.Editor(w))
+        // remembered: every file of the type, also after a new start; the text editor as a choice
+        w.AskOpenWith("")
+        SparkApp.OpenWithDialog d2 = w.OpenDialog
+        d2.list.SelectedIndex = 2
+        d2.remember.IsChecked = true
+        d2.Press("ok")
+        Testing.Assert.AreEqual("F3With other", F3.Editor(w))
+        Testing.Assert.IsTrue(w.OpenPath(F3.File("three.f3g", "x")))
+        Testing.Assert.AreEqual("F3With other", F3.Editor(w))
+        Testing.Assert.AreEqual(".f3g=f3-with:F3With.other", w.settings.Get("spark", "openWith", ""))
+        Testing.Assert.IsTrue(w.OpenWith(path, "spark:text", true))
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual("abc", w.ActiveDocument.doc.Text())
+        Testing.Assert.IsTrue(w.OpenPath(F3.File("four.f3g", "x")))
+        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+    }
+
+    [Test "the Extensions panel: a row per extension (title, version, kind, state, message); its strip (data) disables, enables, rebuilds - a plugin that is linked already says that the new build comes with the next start -, opens the folder; the settings page of a plugin in the settings dialog"]
+    undefined Panel() {
+        var folder = F3.Plugin("f3-panel", "F3Panel", "f3h")
+        var w = F3.With("f3panel", folder)
+        w.ViewExtensions(w)
+        SparkShots.Settle(w)
+        var at = -1
+        for (var i = 0; i < w.extensionRows.Count; i = i + 1) {
+            if (w.extensionRows[i].Name == "f3-panel") { at = i }
+        }
+        Testing.Assert.IsTrue(at >= 0)
+        w.extensionsGrid.SelectedIndex = at
+        w.ExtensionSelected()
+        Testing.Assert.IsTrue(w.extensionInfo.Text.IndexOf("1.2.3") >= 0, w.extensionInfo.Text)
+        Testing.Assert.IsTrue(w.extensionInfo.Text.IndexOf("a test plugin") >= 0)
+        Testing.Assert.IsFalse(w.extensionTools.Find("ext.enable").Enabled)
+        Testing.Assert.IsTrue(w.extensionTools.Find("ext.rebuild").Enabled)
+        // rebuild before it was ever loaded: built and loaded
+        w.ExtensionAction("rebuild")
+        Testing.Assert.IsTrue(F3.Built(w))
+        var x = w.loader.Named("f3-panel")
+        Testing.Assert.AreEqual("loaded", x.state, x.message + x.log)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("loaded", w.extensionRows[at].State)
+        // again: the classes are in the process - the new build is active after the next start
+        w.extensionsGrid.SelectedIndex = at
+        w.ExtensionAction("rebuild")
+        Testing.Assert.IsTrue(F3.Built(w))
+        Testing.Assert.AreEqual(2, w.loader.builds)
+        Testing.Assert.IsTrue(x.message.IndexOf("next start") >= 0, x.message)
+        w.answer = "no"
+        w.extensionsGrid.SelectedIndex = at
+        w.ExtensionAction("folder")
+        Testing.Assert.IsTrue(w.said.IndexOf("folder " + folder) >= 0)
+        w.extensionsGrid.SelectedIndex = at
+        w.ExtensionAction("disable")
+        Testing.Assert.AreEqual("disabled", x.state)
+        w.extensionsGrid.SelectedIndex = at
+        w.ExtensionSelected()
+        Testing.Assert.IsTrue(w.extensionTools.Find("ext.enable").Enabled)
+        w.ExtensionAction("enable")
+        Testing.Assert.AreEqual("described", x.state)
+        w.answer = undefined
+        // the settings dialog: the declared setting and the page of the plugin (loaded for it)
+        w.Options(w)
+        SparkApp.SettingsDialog s = w.OpenDialog
+        Testing.Assert.IsTrue(s.PageNamed("F3Panel") >= 0)
+        var page = s.PageNamed("F3Panel page")
+        Testing.Assert.IsTrue(page >= 0)
+        Testing.Assert.IsTrue(s.pages[page].page != undefined)
+        Testing.Assert.AreEqual("loaded", x.state)
+        s.Press("ok")
+        Testing.Assert.AreEqual("none", w.settings.Get("f3-panel", "name", ""))
+        Testing.Assert.AreEqual(7, w.settings.Get("f3-panel", "F3Panel.size", 0))
+    }
+}

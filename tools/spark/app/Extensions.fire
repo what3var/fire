@@ -1,0 +1,619 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "hash"
+#import "reflection"
+#import "json"
+#import "i18n"
+
+namespace SparkApp {
+    // An extension built into spark (linked statically, ROADMAP_IDE "Die eingebauten Editoren sind Erweiterungen"): its description (the text of its
+    // project file, embedded in it) and how to make its entry - the same Spark.IExtension and the same Register as a plugin's.
+    class BuiltIn {
+        public string manifest = ""
+        public lambda make
+
+        construct(string manifest, lambda make) {
+            this.manifest = manifest
+            this.make = take make
+        }
+    }
+
+    // One extension spark knows: what its description says, where it is, how far it is loaded.
+    class Extension {
+        public Spark.Description description
+        // "static" (built into spark) or "plugin" (built from its folder into the cache, Library.Load)
+        public string kind = "plugin"
+        // described (known, not loaded) | building | loaded | failed | refused (its description does not fit) | disabled (by the user) | off (switched
+        // off for the session after failures) | unloaded
+        public string state = "described"
+        // why it is not loaded (the message of a failure, the problems of the description), what a rebuild says
+        public string message = ""
+        // the log of its last build
+        public string log = ""
+        public BuiltIn builtIn
+        public Library library
+        public Spark.IExtension entry
+        // the plugin was linked into this process once (another build of it can only be loaded by the next start of spark)
+        public bool linked = false
+        // the build is newer than what is loaded
+        public bool rebuilt = false
+        public defined int failures = 0
+        // the ids it registered (Spark.IRegistry): editors, commands, panels, settings pages, languages
+        public List<string> editors
+        public List<string> commands
+        public List<string> pages
+        public List<string> languages
+        public List<string> panels
+
+        construct(Spark.Description description) {
+            this.description = take description
+            this.editors = new List<string>()
+            this.commands = new List<string>()
+            this.pages = new List<string>()
+            this.languages = new List<string>()
+            this.panels = new List<string>()
+        }
+
+        public string Name { get { return this.description.Name } }
+        public bool IsLoaded { get { return this.state == "loaded" } }
+        // the row of the Extensions panel
+        public string Title { get { return this.description.Title } }
+        public string Version { get { return this.description.Version } }
+        public string Kind { get { return this.kind } }
+        public string State { get { return this.state } }
+        public string Message { get { return this.message } }
+        public string Folder { get { return this.description.Folder } }
+    }
+
+    // What an extension registers with (Spark.IRegistry): the objects go to the workbench, the ids to the extension.
+    class Registry : Spark.IRegistry {
+        Workbench bench
+        Extension x
+
+        construct(Workbench bench, Extension x) {
+            this.bench = bench
+            this.x = x
+        }
+
+        public string Extension { get { return this.x.Name } }
+        public Spark.IEditorHost Host { get { return this.bench.host } }
+        public string Folder { get { return this.x.description.Folder } }
+
+        public undefined Editor(string id, Spark.IEditorFactory factory) {
+            this.bench.factories[id] = take factory
+            if (this.x.editors.IndexOf(id) < 0) { this.x.editors.Add(id) }
+        }
+
+        public undefined Command(string id, Spark.ICommand command) {
+            this.bench.commands[id] = take command
+            if (this.x.commands.IndexOf(id) < 0) { this.x.commands.Add(id) }
+        }
+
+        public undefined Panel(string id, Spark.IPanel panel) {
+            this.bench.panels[id] = take panel
+            if (this.x.panels.IndexOf(id) < 0) { this.x.panels.Add(id) }
+        }
+
+        public undefined SettingsPage(string id, Spark.ISettingsPage page) {
+            this.bench.RegisterSettingsPage(this.x.Name, id, take page)
+            if (this.x.pages.IndexOf(id) < 0) { this.x.pages.Add(id) }
+        }
+
+        public undefined Language(string id, Spark.ILanguage language) {
+            this.bench.languages[id] = take language
+            if (this.x.languages.IndexOf(id) < 0) { this.x.languages.Add(id) }
+        }
+
+        public undefined Texts(string culture, string json) { I18n.Add(this.x.Name, culture, json) }
+    }
+
+    // The extensions of spark (ROADMAP_IDE "Das Erweiterungsmodell", docs/spark/API.md "Loading extensions"): their descriptions are read at the start
+    // without loading code (menus, file types, settings pages are there at once); an extension is loaded when one of its file types or commands is
+    // first needed. A built-in one registers then; a plugin is built from its folder into the cache (native, `--host` the running spark; again when
+    // its sources, spark.api or spark itself changed) and loaded with Library.Load - the VM loads the bytecode of the same build (`.fireplugin`),
+    // a native spark its shared library. Nothing of it may take spark down: a failure is a message, the extension is switched off.
+    class Extensions {
+        Workbench bench
+        public List<Extension> all
+        // where the plugins are built to (spark's folder/extensions-cache/<name>)
+        public string cacheRoot = ""
+        // the folders searched for extensions (FIRE_SPARK_EXTENSIONS, spark's folder/extensions, ext/ next to spark)
+        public List<string> folders
+        // the builds that run (the names), and how many builds there were (the tests)
+        public List<string> building
+        public defined int builds = 0
+        // the program of spark (its stamp is part of the key of a build) and the description for plugins next to it (`--host`)
+        public string program = ""
+        public string hostFile = ""
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.all = new List<Extension>(Owns.Values)
+            this.folders = new List<string>()
+            this.building = new List<string>()
+            this.cacheRoot = IO.Path.Combine(bench.settings.Folder, "extensions-cache")
+            any p = Environment.ProgramPath
+            if (p != undefined && p != "") {
+                this.program = p
+                var host = IO.Path.Combine(IO.Path.GetDirectoryName(p), IO.Path.GetFileNameWithoutExtension(p) + ".firehost")
+                if (IO.File.Exists(host)) { this.hostFile = host }
+            }
+        }
+
+        // The folders to search: FIRE_SPARK_EXTENSIONS (paths separated by the system's separator, or ';'), the user's spark folder/extensions, and the
+        // ext/ folder of spark's installation (next to the program, or tools/spark/ext of a checkout above it).
+        public List<string> DefaultFolders() {
+            var out = new List<string>()
+            any env = Environment.Get("FIRE_SPARK_EXTENSIONS")
+            if (env != undefined && env != "") {
+                var sep = Environment.Platform == "windows" ? ";" : ":"
+                foreach (part in env.Replace(";", sep).Split(sep)) {
+                    var t = part.Trim()
+                    if (t != "") { out.Add(IO.Path.GetFullPath(t)) }
+                }
+            }
+            out.Add(IO.Path.Combine(this.bench.settings.Folder, "extensions"))
+            if (this.program != "") {
+                var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(this.program))
+                for (var up = 0; up < 5 && dir != undefined && dir != ""; up = up + 1) {
+                    var ext = IO.Path.Combine(dir, "ext")
+                    if (IO.Directory.Exists(ext) && out.IndexOf(ext) < 0) { out.Add(ext) }
+                    var tree = IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(dir, "tools"), "spark"), "ext")
+                    if (IO.Directory.Exists(tree) && out.IndexOf(tree) < 0) { out.Add(tree) }
+                    var parent = IO.Path.GetDirectoryName(dir)
+                    if (parent == dir) { break }
+                    dir = parent
+                }
+            }
+            return out
+        }
+
+        // Reads the descriptions: the built-in extensions first, then every folder (an extension's own folder, or a folder of them). An extension of
+        // the same name comes once (built-in first). The disabled ones stay listed.
+        public undefined Discover(List<BuiltIn> builtIns, List<string> folders) {
+            foreach (f in folders) { this.folders.Add(f) }
+            foreach (b in builtIns) {
+                var d = Spark.Description.FromProject(b.manifest)
+                if (d == undefined) { continue }
+                if (this.Named(d.Name) != undefined) { continue }
+                var x = new Extension(take d)
+                x.kind = "static"
+                x.builtIn = b
+                this.Add(take x)
+            }
+            foreach (f in folders) { this.Scan(f, 0) }
+        }
+
+        undefined Scan(string folder, defined int depth) {
+            if (!IO.Directory.Exists(folder)) { return }
+            var found = false
+            foreach (file in IO.Directory.GetFiles(folder, "*.fireproj")) {
+                var d = Spark.Description.FromFile(file)
+                if (d == undefined) { continue }
+                found = true
+                if (this.Named(d.Name) != undefined) { continue }
+                this.Add(new Extension(take d))
+            }
+            if (found || depth > 0) { return }
+            foreach (sub in IO.Directory.GetDirectories(folder)) { this.Scan(sub, depth + 1) }
+        }
+
+        // Adds an extension (the tests add their own) - its texts from its folder (i18n/*.<culture>.json), its state from the settings.
+        public Extension Add(Extension x) {
+            this.all.Add(take x)
+            var added = this.all[this.all.Count - 1]
+            if (added.description.Problems.Count > 0) {
+                added.state = "refused"
+                added.message = " ".Join(added.description.Problems)
+            } else if (this.UserDisabled(added.Name)) {
+                added.state = "disabled"
+            }
+            this.ReadTexts(added)
+            return added
+        }
+
+        undefined ReadTexts(Extension x) {
+            var folder = x.description.Folder
+            if (folder == "") { return }
+            var dir = IO.Path.Combine(folder, "i18n")
+            if (!IO.Directory.Exists(dir)) { return }
+            foreach (file in IO.Directory.GetFiles(dir, "*.json")) {
+                var parts = IO.Path.GetFileNameWithoutExtension(file).Split(".")
+                if (parts.length < 2) { continue }
+                try { I18n.Add(x.Name, parts[parts.length - 1], IO.File.ReadAllText(file)) } catch (Exception e) {
+                    x.message = "i18n: " + IO.Path.GetFileName(file) + ": " + e.message
+                }
+            }
+        }
+
+        public Extension Named(string name) {
+            foreach (x in this.all) {
+                if (x.Name == name) { return x }
+            }
+            return undefined
+        }
+
+        // ---- switched off by the user (the settings, "spark.extensions.disabled") or for the session ----
+
+        public bool UserDisabled(string name) { return ("|" + this.bench.settings.Get("spark", "extensions.disabled", "") + "|").IndexOf("|" + name + "|") >= 0 }
+
+        // May its editors, commands and pages be used (not off, not refused, not disabled)?
+        public bool Usable(Extension x) { return x.state != "disabled" && x.state != "off" && x.state != "refused" && x.state != "failed" && this.bench.disabled.IndexOf(x.Name) < 0 }
+
+        undefined SetUserDisabled(string name, bool off) {
+            var list = new List<string>()
+            foreach (n in this.bench.settings.Get("spark", "extensions.disabled", "").Split("|")) {
+                if (n != "" && n != name) { list.Add(n) }
+            }
+            if (off) { list.Add(name) }
+            this.bench.settings.Set("spark", "extensions.disabled", "|".Join(list))
+        }
+
+        // Disable (Extensions panel): its editors close (their documents open in the text editor), its objects go, a plugin is unloaded; the
+        // settings keep it off. Enable: back to "described" (loaded again when it is needed; a plugin linked before is loaded again from its build).
+        public undefined Disable(string name) {
+            var x = this.Named(name)
+            if (x == undefined) { return }
+            this.SetUserDisabled(name, true)
+            this.Unload(x, "disabled")
+            this.bench.Output(I18n.Format("spark", "ext.disabled", "name", x.Title))
+        }
+
+        public undefined Enable(string name) {
+            var x = this.Named(name)
+            if (x == undefined) { return }
+            this.SetUserDisabled(name, false)
+            var i = this.bench.disabled.IndexOf(name)
+            if (i >= 0) { this.bench.disabled.RemoveAt(i) }
+            this.bench.failures[name] = 0
+            x.failures = 0
+            if (x.state == "refused") { return }
+            x.state = "described"
+            x.message = ""
+            this.bench.Output(I18n.Format("spark", "ext.enabled", "name", x.Title))
+            this.bench.ExtensionsChanged()
+        }
+
+        // Takes an extension out: its open editors go back to the text editor, what it registered goes, a plugin's scope is unloaded (Library.Unload:
+        // its static fields; the code stays in the process).
+        public undefined Unload(Extension x, string state) {
+            x.state = state
+            this.bench.CloseEditorsOf(x.Name)
+            this.Forget(x)
+            if (x.library != undefined) {
+                try { x.library.Unload() } catch (Exception e) { x.message = e.message }
+                x.library = undefined
+            }
+            x.state = state
+            this.bench.ExtensionsChanged()
+        }
+
+        // What an extension registered goes (its objects are destroyed).
+        undefined Forget(Extension x) {
+            foreach (id in x.editors) { this.bench.factories.Remove(id) }
+            foreach (id in x.commands) { this.bench.commands.Remove(id) }
+            foreach (id in x.languages) { this.bench.languages.Remove(id) }
+            foreach (id in x.panels) { this.bench.RemovePanel(id) }
+            foreach (id in x.pages) { this.bench.RemoveSettingsPage(x.Name, id) }
+            x.editors.Clear()
+            x.commands.Clear()
+            x.languages.Clear()
+            x.panels.Clear()
+            x.pages.Clear()
+            x.entry = undefined
+        }
+
+        // An extension failed (a call into it threw): at once while loading; in a handler the editor closes and after three failures the extension
+        // is switched off for the session. The message goes to the status bar, the Output panel and the Extensions panel.
+        public undefined Failed(Extension x, string message, bool loading) {
+            x.failures = x.failures + 1
+            x.message = message
+            if (loading) {
+                this.Forget(x)
+                x.state = "failed"
+                this.bench.Status(I18n.Format("spark", "ext.loadFailed", "name", x.Title, "reason", message))
+                this.bench.Output(I18n.Format("spark", "ext.loadFailed", "name", x.Title, "reason", message))
+                this.bench.PendingFailed(x.Name)
+            }
+            this.bench.ExtensionsChanged()
+        }
+
+        // ---- loading ----
+
+        // Makes sure the extension is loaded: true when it is (now). A plugin whose build is current is loaded at once; one that has to be built
+        // starts its build and answers false - the workbench hears ExtensionReady (or PendingFailed) when it is done.
+        public bool Ensure(Extension x) {
+            if (x.state == "loaded") { return true }
+            if (!this.Usable(x) || x.state == "building") { return false }
+            if (x.kind == "static") { return this.LoadStatic(x) }
+            var stamp = this.ReadStamp(x)
+            var key = this.KeyOf(x)
+            if (stamp != undefined && stamp.key == key && stamp.api == Spark.Api.Text()) {
+                if (!stamp.ok) {
+                    // (a build that failed is not repeated for the same key - Rebuild does)
+                    x.state = "failed"
+                    x.message = I18n.Format("spark", "ext.buildFailed", "name", x.Title, "reason", stamp.error)
+                    x.log = this.ReadLog(x)
+                    return false
+                }
+                return this.LoadPlugin(x, true)
+            }
+            this.Build(x, key)
+            return false
+        }
+
+        // The same, waiting for a build (the tests, the play steps, a command run by its key): pumps the cycle of the window until it is done.
+        public bool EnsureNow(Extension x, defined int ms = 300000) {
+            if (this.Ensure(x)) { return true }
+            if (x.state != "building") { return false }
+            this.bench.services.RunUntil(func () on x => { return state != "building" }, ms)
+            return x.state == "loaded"
+        }
+
+        bool LoadStatic(Extension x) {
+            try {
+                var make = x.builtIn.make
+                x.entry = make()
+                this.Register(x)
+            } catch (Exception e) {
+                this.Failed(x, e.message, true)
+                return false
+            }
+            x.state = "loaded"
+            x.message = ""
+            this.bench.ExtensionReady(x.Name)
+            return true
+        }
+
+        // Library.Load of the built plugin, its entry, Register. Built against another interface of spark.api (the hashes of Library.Load): built anew once.
+        bool LoadPlugin(Extension x, bool mayRebuild) {
+            var file = this.PluginFile(x)
+            if (x.library == undefined) {
+                if (x.linked && x.rebuilt) {
+                    // (the classes of the first build are in the process: the new one comes with the next start; the old one is loaded again)
+                    x.message = I18n.Text("spark", "ext.nextStart")
+                }
+                try { x.library = Library.Load(file) } catch (Exception e) {
+                    var text = e.message
+                    if (mayRebuild && !x.linked && text.IndexOf("another interface") >= 0) {
+                        this.bench.Output(I18n.Format("spark", "ext.otherInterface", "name", x.Title, "reason", text))
+                        this.DeleteStamp(x)
+                        this.Build(x, this.KeyOf(x))
+                        return false
+                    }
+                    this.Failed(x, text, true)
+                    return false
+                }
+                x.linked = true
+            }
+            try {
+                if (x.description.Entry != "") {
+                    any made = Reflect.New(x.description.Entry, [])
+                    if (!(made is of Spark.IExtension)) { throw new Exception("'" + x.description.Entry + "' is no Spark.IExtension.") }
+                    x.entry = take made
+                }
+                this.Register(x)
+            } catch (Exception e) {
+                if (e.StackTrace != undefined && e.StackTrace != "") { this.bench.Output(e.StackTrace) }
+                this.Failed(x, e.message, true)
+                return false
+            }
+            x.state = "loaded"
+            this.bench.ExtensionReady(x.Name)
+            return true
+        }
+
+        undefined Register(Extension x) {
+            var registry = new Registry(this.bench, x)
+            if (x.entry != undefined) { x.entry.Register(registry) }
+            this.bench.ExtensionLoaded(x)
+        }
+
+        // An editor of the description that Register did not register: made from its class by name.
+        public Spark.IEditorFactory FactoryOf(Extension x, Spark.EditorInfo e) {
+            if (this.bench.factories.ContainsKey(e.Id)) { return this.bench.factories.Get(e.Id) }
+            if (e.Class == "") { return undefined }
+            try {
+                any made = Reflect.New(e.Class, [])
+                if (!(made is of Spark.IEditorFactory)) { throw new Exception("'" + e.Class + "' is no Spark.IEditorFactory.") }
+                this.bench.factories[e.Id] = take made
+                x.editors.Add(e.Id)
+            } catch (Exception ex) {
+                this.Failed(x, ex.message, true)
+                return undefined
+            }
+            return this.bench.factories.Get(e.Id)
+        }
+
+        // ---- the cache ----
+
+        public string FolderOf(Extension x) { return IO.Path.Combine(this.cacheRoot, SparkApp.Extensions.FileName(x.Name)) }
+
+        static string FileName(string name) {
+            var out = ""
+            for (var i = 0; i < name.Length; i = i + 1) {
+                var c = name.Substring(i, 1)
+                if ((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "-") { out = out + c } else { out = out + "_" }
+            }
+            return out
+        }
+
+        // The bytecode of the build: the VM loads it, a native spark the library next to it (Library.Load takes either).
+        public string PluginFile(Extension x) { return IO.Path.Combine(this.FolderOf(x), SparkApp.Extensions.FileName(x.Name) + ".fireplugin") }
+
+        // The key of a build: spark.api's version, the files of the extension's folder, the sources of spark.api it references, and spark itself.
+        public string KeyOf(Extension x) {
+            var parts = new List<string>()
+            parts.Add("spark.api " + Spark.Api.Text())
+            this.HashFolder(x.description.Folder, "", parts)
+            var api = this.ApiFolderOf(x)
+            if (api != "") { this.HashFolder(api, "api/", parts) }
+            if (this.program != "" && IO.File.Exists(this.program)) {
+                parts.Add("program " + this.program + " " + IO.File.Size(this.program) + " " + IO.File.GetLastWriteTimeUtc(this.program).Ticks)
+            }
+            if (this.hostFile != "") { parts.Add("host " + Hash.Sha1.HexOf(IO.File.ReadAllBytes(this.hostFile))) }
+            return Hash.Sha1.HexOf("\n".Join(parts))
+        }
+
+        undefined HashFolder(string folder, string prefix, List<string> into) {
+            if (folder == "" || !IO.Directory.Exists(folder)) { return }
+            var files = new List<string>()
+            foreach (f in IO.Directory.GetFiles(folder, "*", IO.SearchOption.AllDirectories)) {
+                var rel = f.Substring(folder.Length).Replace("\\", "/")
+                if (rel.StartsWith("/bin/") || rel.StartsWith("/obj/") || rel.IndexOf("/.") >= 0 || rel.StartsWith("/testing/")) { continue }
+                files.Add(rel)
+            }
+            files.Sort()
+            foreach (rel in files) {
+                var full = folder + rel
+                try { into.Add(prefix + rel + " " + Hash.Sha1.HexOf(IO.File.ReadAllBytes(full))) } catch (Exception e) { into.Add(prefix + rel + " ?") }
+            }
+        }
+
+        // The folder of spark.api as the extension's project references it ("" when it references the package).
+        string ApiFolderOf(Extension x) {
+            if (x.description.ProjectFile == "") { return "" }
+            try {
+                var root = JsonNode.Parse(IO.File.ReadAllText(x.description.ProjectFile))
+                var refs = root.GetIgnoreCase("references")
+                if (refs == undefined || !refs.IsArray) { return "" }
+                for (var i = 0; i < refs.Count; i = i + 1) {
+                    var p = refs.At(i).GetIgnoreCase("project")
+                    if (p != undefined && p.IsString && p.AsString().ToLower().EndsWith("spark.api.fireproj")) {
+                        return IO.Path.GetDirectoryName(IO.Path.GetFullPath(IO.Path.Combine(x.description.Folder, p.AsString())))
+                    }
+                }
+            } catch (Exception e) { }
+            return ""
+        }
+
+        public ExtensionStamp ReadStamp(Extension x) {
+            var file = IO.Path.Combine(this.FolderOf(x), "stamp.json")
+            if (!IO.File.Exists(file)) { return undefined }
+            try {
+                var n = JsonNode.Parse(IO.File.ReadAllText(file))
+                var s = new ExtensionStamp()
+                s.key = n.GetIgnoreCase("key").AsString()
+                s.api = n.GetIgnoreCase("api").AsString()
+                s.ok = n.GetIgnoreCase("ok").AsBool()
+                var err = n.GetIgnoreCase("error")
+                if (err != undefined && err.IsString) { s.error = err.AsString() }
+                if (s.ok && !IO.File.Exists(this.PluginFile(x))) { return undefined }
+                return s
+            } catch (Exception e) { return undefined }
+        }
+
+        undefined WriteStamp(Extension x, string key, bool ok, string error) {
+            var w = new Spark.Services.JsonWriter()
+            w.BeginObject().Name("key").String(key).Name("api").String(Spark.Api.Text()).Name("ok").Bool(ok).Name("error").String(error)
+            w.Name("built").String(DateTime.UtcNow.ToString()).EndObject()
+            IO.File.WriteAllText(IO.Path.Combine(this.FolderOf(x), "stamp.json"), w.ToString())
+        }
+
+        public undefined DeleteStamp(Extension x) {
+            var file = IO.Path.Combine(this.FolderOf(x), "stamp.json")
+            if (IO.File.Exists(file)) { IO.File.Delete(file) }
+        }
+
+        string ReadLog(Extension x) {
+            var file = IO.Path.Combine(this.FolderOf(x), "build.log")
+            if (!IO.File.Exists(file)) { return "" }
+            try { return IO.File.ReadAllText(file) } catch (Exception e) { return "" }
+        }
+
+        // ---- building ----
+
+        // `forge build <project> --engine native --linkage plugin [--host <spark>] -o <cache>/<name>/<name>`: a shared library for a native spark and
+        // the bytecode for the VM, both of one build. The log goes to the Build Log and to build.log in the cache.
+        public undefined Build(Extension x, string key) {
+            if (x.state == "building") { return }
+            var dir = this.FolderOf(x)
+            try { IO.Directory.CreateDirectory(dir) } catch (Exception e) { }
+            var args = new List<string>(["build", x.description.ProjectFile, "--engine", "native", "--linkage", "plugin"])
+            if (this.hostFile != "") {
+                args.Add("--host")
+                args.Add(this.hostFile)
+            }
+            args.Add("-o")
+            args.Add(IO.Path.Combine(dir, SparkApp.Extensions.FileName(x.Name)))
+            string argv[] = new string[args.Count]
+            for (var i = 0; i < args.Count; i = i + 1) { argv[i] = args[i] }
+            x.state = "building"
+            x.log = ""
+            x.message = I18n.Format("spark", "ext.building", "name", x.Title)
+            this.building.Add(x.Name)
+            this.builds = this.builds + 1
+            this.bench.Status(x.message)
+            this.bench.Output(x.message)
+            this.bench.ExtensionsChanged()
+            string name = x.Name
+            string k = key
+            this.bench.forge.Run(argv, func (string line) on this => { this.BuildLine((taking name), line) }, func (int code) on this => { this.Built((taking name), (taking k), code) })
+        }
+
+        undefined BuildLine(string name, string line) {
+            var x = this.Named(name)
+            if (x != undefined) { x.log = x.log + line + "\n" }
+        }
+
+        undefined Built(string name, string key, defined int code) {
+            var i = this.building.IndexOf(name)
+            if (i >= 0) { this.building.RemoveAt(i) }
+            var x = this.Named(name)
+            if (x == undefined) { return }
+            try { IO.File.WriteAllText(IO.Path.Combine(this.FolderOf(x), "build.log"), x.log) } catch (Exception e) { }
+            if (code != 0 || !IO.File.Exists(this.PluginFile(x))) {
+                var why = SparkApp.Extensions.LastLines(x.log, 4)
+                if (why == "") { why = "forge ended with " + code }
+                try { this.WriteStamp(x, key, false, why) } catch (Exception e) { }
+                x.state = "described"
+                this.Failed(x, I18n.Format("spark", "ext.buildFailed", "name", x.Title, "reason", why), true)
+                return
+            }
+            try { this.WriteStamp(x, key, true, "") } catch (Exception e) { }
+            this.bench.Output(I18n.Format("spark", "ext.built", "name", x.Title))
+            if (x.linked) {
+                // a rebuild of a plugin that is in the process: its new classes come with the next start
+                x.rebuilt = true
+                x.state = x.library != undefined ? "loaded" : "described"
+                x.message = I18n.Text("spark", "ext.nextStart")
+                this.bench.ExtensionsChanged()
+                if (x.library == undefined && this.Usable(x)) { this.LoadPlugin(x, false) }
+                return
+            }
+            x.state = "described"
+            x.message = ""
+            this.LoadPlugin(x, false)
+            this.bench.ExtensionsChanged()
+        }
+
+        static string LastLines(string text, defined int n) {
+            var lines = new List<string>()
+            foreach (l in text.Split("\n")) {
+                if (l.Trim() != "") { lines.Add(l.Trim()) }
+            }
+            var out = new List<string>()
+            for (var i = Math.Max(0, lines.Count - n); i < lines.Count; i = i + 1) { out.Add(lines[i]) }
+            return " ".Join(out)
+        }
+
+        // Rebuild (Extensions panel): builds again even when the key is the same (a build that failed, the user changed something the key does not see).
+        public undefined Rebuild(string name) {
+            var x = this.Named(name)
+            if (x == undefined || x.kind == "static" || x.state == "building") { return }
+            this.DeleteStamp(x)
+            if (x.state == "failed") { x.state = "described" }
+            this.Build(x, this.KeyOf(x))
+        }
+    }
+
+    // What the cache says of a build: its key, the version of spark.api it was built for, whether it worked and why not.
+    class ExtensionStamp {
+        public string key = ""
+        public string api = ""
+        public bool ok = false
+        public string error = ""
+        construct() { }
+    }
+}

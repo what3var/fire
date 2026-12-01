@@ -52,6 +52,7 @@
           <MenuItem Header="{I18n spark:menu.file.new.datamodel}" OnClick="NotYet"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.file.open}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
+        <MenuItem Header="{I18n spark:menu.file.openWith}" OnClick="OpenWithMenu"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.file.openWorkspace}" Shortcut="Ctrl+Shift+O" OnClick="OpenWorkspace"/>
         <MenuItem Name="menuRecent" Header="{I18n spark:menu.file.recent}">
@@ -207,6 +208,7 @@
         <MenuItem Header="{I18n spark:menu.tools.standardSources}" OnClick="InstallStandard"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.tools.toolchains}" OnClick="Toolchains"/>
+        <MenuItem Header="{I18n spark:menu.tools.extensions}" OnClick="ViewExtensions"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.tools.language}">
           <MenuItem Name="menuCultureSystem" Header="{I18n spark:menu.view.theme.system}" Checkable="true" OnClick="CultureSystem"/>
@@ -232,6 +234,7 @@
         <MenuItem Header="{I18n spark:menu.view.exceptions}" OnClick="ViewExceptions"/>
         <MenuItem Header="{I18n spark:menu.view.breakpoints}" OnClick="ViewBreakpoints"/>
         <MenuItem Header="{I18n spark:menu.view.profile}" OnClick="ViewProfile"/>
+        <MenuItem Header="{I18n spark:menu.view.extensions}" OnClick="ViewExtensions"/>
         <MenuItem Name="menuViewDevices" Header="{I18n spark:menu.view.devices}" Checkable="true" IsChecked="true" OnClick="ViewDevices"/>
         <MenuItem Name="menuViewSolution" Header="{I18n spark:menu.view.solution}" Checkable="true" IsChecked="true" OnClick="ViewSolution"/>
         <MenuItem Header="{I18n spark:menu.view.git}" Checkable="true" OnClick="NotYet"/>
@@ -420,6 +423,20 @@
       <ToolWindow Name="panelExceptions" Title="{I18n spark:panel.exceptions}" Side="Bottom" Group="bottom" Hidden="true">
         <DockPanel Name="exceptionsPage">
           <ListBox Name="exceptionsList"/>
+        </DockPanel>
+      </ToolWindow>
+      <!-- the extensions (Extensions.fire): every one spark found, its version, kind, state and message; the strip is data (Workbench.extensionTools:
+           enable, disable, rebuild, open its folder, the log of its build) -->
+      <ToolWindow Name="panelExtensions" Title="{I18n spark:panel.extensions}" Side="Bottom" Group="bottom" Hidden="true">
+        <DockPanel Name="extensionsPage">
+          <Label Name="extensionInfo" DockPanel.Dock="Bottom" Text="" Margin="6,2,6,2" Color="#A094A8"/>
+          <DataGrid Name="extensionsGrid" OnSelect="ExtensionChosen">
+            <DataGridColumn Header="{I18n spark:ext.column.name}" Member="Title" Width="170" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:ext.column.version}" Member="Version" Width="80" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:ext.column.kind}" Member="Kind" Width="70" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:ext.column.state}" Member="State" Width="90" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:ext.column.message}" Member="Message" Width="420" ReadOnly="true"/>
+          </DataGrid>
         </DockPanel>
       </ToolWindow>
       <Documents Name="documents" EmptyText="{I18n spark:documents.empty}" OnSelect="DocumentSelected" OnClosing="DocumentClosing" OnClosed="DocumentClosed"/>

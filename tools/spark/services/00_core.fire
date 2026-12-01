@@ -22,7 +22,7 @@ namespace Spark.Services {
         /// The exception as text: `Class: message`.
         public string Error
         /// The message of the exception.
-        string Message
+        public string Message
         /// Its stack trace (a line `   at Function (file:line)` per frame; "" when the program shows no traces).
         public string StackTrace
 

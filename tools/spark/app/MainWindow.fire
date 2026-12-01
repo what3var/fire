@@ -37,6 +37,9 @@ namespace SparkApp {
         public defined int shownVersion = -1
         // the extension that made the editor ("spark" for the built-in ones)
         public string extension = "spark"
+        // the id of its editor ("text": the built-in one) and the extension whose build it waits for ("" none: PendingEditor shows that)
+        public string editorId = "text"
+        public string pending = ""
         public defined int watch = 0
     }
 }

@@ -174,7 +174,10 @@
     "run.profile": "Ejecutar con el _perfilador",
     "view.profile": "_Perfil",
     "test.debug": "_Depurar la prueba elegida",
-    "view.breakpoints": "Puntos de _interrupción"
+    "view.breakpoints": "Puntos de _interrupción",
+    "file.openWith": "Abrir _con...",
+    "tools.extensions": "_Extensiones",
+    "view.extensions": "E_xtensiones"
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -309,7 +312,8 @@
     "runtime.paused": "En pausa en el depurador.",
     "profile": "Perfil",
     "runtime.program": "{engine}, proceso {pid}",
-    "breakpoints": "Puntos de interrupción"
+    "breakpoints": "Puntos de interrupción",
+    "extensions": "Extensiones"
   },
   "status": {
     "deletedKept": "{file} ya no está en el disco: Guardar vuelve a escribir el archivo.",
@@ -384,7 +388,8 @@
     "renameOf": "El nuevo nombre de {file}:",
     "delete": "Eliminar",
     "deleteOf": "¿Eliminar {file}? No se puede deshacer.",
-    "refresh": "Volver a leer la solución"
+    "refresh": "Volver a leer la solución",
+    "openWith": "Abrir con..."
   },
   "reference": {
     "of": "Lo que usa {project}: una biblioteca de la solución",
@@ -653,5 +658,46 @@
     "hits": "Pasadas",
     "micros": "Tiempo (µs)",
     "share": "Parte"
+  },
+  "openWith": {
+    "title": "Abrir {file} con",
+    "text": "Editor de texto",
+    "remember": "Usarlo siempre para los archivos {type}",
+    "noFile": "Abrir con: no hay ningún archivo (guarde primero el documento)."
+  },
+  "ext": {
+    "disabled": "La extensión {name} está desactivada.",
+    "enabled": "La extensión {name} está activada.",
+    "loadFailed": "No se pudo cargar la extensión {name} y está desactivada: {reason}",
+    "buildFailed": "La compilación de {name} falló: {reason}",
+    "nextStart": "Recompilada: la nueva compilación estará activa en el próximo inicio de spark.",
+    "otherInterface": "{name} se compiló contra otra spark.api y se compila de nuevo: {reason}",
+    "building": "Compilando la extensión {name} ...",
+    "built": "La extensión {name} está compilada.",
+    "pending": "{file}: su editor se está compilando (una extensión). Se abre aquí cuando termine la compilación.",
+    "notUsable": "La extensión {name} está desactivada (panel Extensiones).",
+    "enable": "Activar",
+    "enable.tip": "Volver a activar la extensión",
+    "disable": "Desactivar",
+    "disable.tip": "Desactivar la extensión: sus editores se cierran, un plugin se descarga",
+    "rebuild": "Recompilar",
+    "rebuild.tip": "Volver a compilar el plugin desde sus fuentes",
+    "folder": "Abrir carpeta",
+    "folder.tip": "La carpeta de la extensión",
+    "log": "Registro de compilación",
+    "log.tip": "El registro de la última compilación del plugin",
+    "state.described": "no cargada",
+    "state.building": "compilando",
+    "state.loaded": "cargada",
+    "state.failed": "fallida",
+    "state.refused": "incompatible",
+    "state.disabled": "desactivada",
+    "state.off": "desactivada (errores)",
+    "state.unloaded": "descargada",
+    "column.name": "Extensión",
+    "column.version": "Versión",
+    "column.kind": "Tipo",
+    "column.state": "Estado",
+    "column.message": "Mensaje"
   }
 }

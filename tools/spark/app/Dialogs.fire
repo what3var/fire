@@ -533,8 +533,8 @@ namespace SparkApp {
 
         // The settings the extensions declare, a page for each of their pages ("Editors/Pixel"; none: the extension's name).
         undefined AddDeclared() {
-            foreach (x in this.bench.extensions) {
-                if (this.bench.disabled.IndexOf(x.Name) >= 0) { continue }
+            foreach (x in this.bench.Descriptions()) {
+                if (!this.bench.DescriptionUsable(x)) { continue }
                 var store = new ExtensionSettings(this.bench.settings, x.Name)
                 foreach (info in x.Settings) {
                     var title = info.Page != "" ? info.Page : x.Name
@@ -564,20 +564,26 @@ namespace SparkApp {
         }
 
         // A title of a description: "@key" is a text of the extension's i18n domain.
-        static string TitleOf(string title, string extension) {
+        public static string TitleOf(string title, string extension) {
             if (title.StartsWith("@")) { return I18n.Text(extension, title.Substring(1)) }
             return title
         }
 
         // The settings pages of the extensions (ISettingsPage): their views; one that is not registered (its extension is not loaded) says so.
         undefined AddExtensionPages() {
-            foreach (x in this.bench.extensions) {
-                if (this.bench.disabled.IndexOf(x.Name) >= 0) { continue }
+            foreach (x in this.bench.Descriptions()) {
+                if (!this.bench.DescriptionUsable(x)) { continue }
                 foreach (info in x.SettingsPages) {
                     var title = SettingsDialog.TitleOf(info.Title != "" ? info.Title : (info.Page != "" ? info.Page : info.Id), x.Name)
                     var view = this.NewPage(title, x.Name)
                     var p = this.pages[this.pages.Count - 1]
                     Spark.ISettingsPage page = this.bench.SettingsPageOf(x.Name, info.Id)
+                    if (page == undefined) {
+                        // (the page of an extension that is not loaded yet: loaded now - a plugin whose build is current; one that has to be built first
+                        // says so and comes the next time)
+                        var ext = this.bench.loader.Named(x.Name)
+                        if (ext != undefined && this.bench.loader.Ensure(ext)) { page = this.bench.SettingsPageOf(x.Name, info.Id) }
+                    }
                     if (page == undefined) {
                         view.Add(SettingsDialog.Caption(I18n.Format("spark", "settings.notLoaded", "name", x.Name)))
                         continue

@@ -48,6 +48,9 @@ namespace SparkApp {
 
         public string SettingsFile() { return IO.Path.Combine(this.folder, "settings.json") }
 
+        // spark's folder (settings.json, the cache of the extensions' builds, extensions/ of the user)
+        public string Folder { get { return this.folder } }
+
         // The services' store itself (FirstStart, the layout as JSON).
         public Spark.Services.Settings Store { get { return this.store } }
 

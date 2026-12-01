@@ -6,6 +6,8 @@
 #import "dialogs"
 #import "filesystem"
 #import "i18n"
+#import "process"
+#import "reflection"
 
 namespace SparkApp {
     // The main window of spark: the markup (MainWindow.fxml) and what it does. Documents open through the factories of the editors (spark.api); the
@@ -14,13 +16,28 @@ namespace SparkApp {
     class Workbench : MainWindowMarkupBase {
         public Settings settings
         public Spark.IForge forge
-        EditorHost host
+        public EditorHost host
         public List<OpenDocument> open
         // the factories by editor id ("text": the built-in one), and the descriptions of the extensions (their editors by file pattern)
         public Dictionary<string, any> factories
         // the settings pages of the extensions (Spark.ISettingsPage) by "<extension>:<id>" of their description (settingsPages)
         Dictionary<string, any> settingsPages
         public List<Spark.Description> extensions
+        // the extensions spark found (their descriptions, built-in and plugins, how far they are loaded: Extensions.fire) and what they registered:
+        // commands, panels, languages by id
+        public Extensions loader
+        public Dictionary<string, any> commands
+        public Dictionary<string, any> panels
+        public Dictionary<string, any> languages
+        // the tool windows of the extensions' panels, by id
+        Dictionary<string, any> panelWindows
+        // the Extensions panel (its rows, its strip as data) and the editor of a document whose extension is still being built
+        public List<Extension> extensionRows
+        public Spark.Toolbar extensionTools
+        public UI.Docking.ToolStrip extensionStrip
+        defined int extensionToolsShown = -1
+        bool extensionsDirty = false
+        Spark.IEditorFactory pendingFactory
         // failures per extension (three switch it off for the session)
         public Dictionary<string, any> failures
         public List<string> disabled
@@ -93,6 +110,12 @@ namespace SparkApp {
             this.extensions = new List<Spark.Description>(Owns.Values)
             this.failures = new Dictionary<string, any>()
             this.disabled = new List<string>()
+            this.commands = new Dictionary<string, any>()
+            this.panels = new Dictionary<string, any>()
+            this.languages = new Dictionary<string, any>()
+            this.panelWindows = new Dictionary<string, any>()
+            this.extensionRows = new List<Extension>()
+            this.pendingFactory = new PendingFactory()
             this.posted = new List(Owns.Values)
             this.said = new List<string>()
             this.diagnostics = new List<Spark.Diagnostic>(Owns.Values)
@@ -114,6 +137,7 @@ namespace SparkApp {
             this.fireLanguage = new FireLanguage(this)
             this.plainLanguage = new Spark.LexerLanguage("text", "plain")
             this.factories["text"] = new TextEditorFactory()
+            this.loader = new Extensions(this)
             string culture = this.settings.Get("spark", "culture", "")
             if (culture != "") { I18n.Culture = culture }
             this.themeChoice = this.settings.Get("spark", "theme", "system")
@@ -134,6 +158,12 @@ namespace SparkApp {
             this.exceptionsList.ItemsSource = this.debugger.exceptionRows
             this.breakpointsList.ItemsSource = this.debugger.breakpointRows
             this.profileGrid.ItemsSource = this.debugger.profileRows
+            this.extensionsGrid.ItemsSource = this.extensionRows
+            this.extensionTools = this.MakeExtensionTools()
+            // what a handler, Poll or Draw of an element throws (an editor of an extension): the root goes on, spark closes what threw
+            root.OnFault = func (Exception e) on this => { this.UiFault(e) }
+            this.loader.Discover(SparkApp.BuiltIns.All(), this.loader.DefaultFolders())
+            this.ExtensionsDiscovered()
             // the bar of the status bar shows while something with steps runs (Runner.Progress)
             this.statusProgress.Visible = false
             this.statusProgress.ToolTip = I18n.Text("spark", "status.progress.tip")
@@ -282,6 +312,7 @@ namespace SparkApp {
             this.SyncTools()
             this.SyncPanelTools()
             this.SyncCommands()
+            if (this.extensionsDirty) { this.FillExtensionRows() }
         }
 
         public undefined Post(lambda work) { this.posted.Add(take work) }
@@ -421,7 +452,7 @@ namespace SparkApp {
         }
 
         // The settings page `id` of an extension (its description's settingsPages) - what the extension made when it was loaded.
-        public undefined RegisterSettingsPage(string extension, string id, Spark.ISettingsPage page) { this.settingsPages[extension + ":" + id] = page }
+        public undefined RegisterSettingsPage(string extension, string id, Spark.ISettingsPage page) { this.settingsPages[extension + ":" + id] = take page }
 
         public Spark.ISettingsPage SettingsPageOf(string extension, string id) {
             var key = extension + ":" + id
@@ -429,18 +460,77 @@ namespace SparkApp {
             return this.settingsPages.Get(key)
         }
 
-        // The editor for a document: the editor of an extension whose pattern matches (priority default), else the built-in text editor.
+        // All descriptions of extensions: the ones spark found (Extensions) and the ones added to `extensions` (the tests).
+        public List<Spark.Description> Descriptions() {
+            var out = new List<Spark.Description>()
+            foreach (x in this.loader.all) { out.Add(x.description) }
+            foreach (d in this.extensions) { out.Add(d) }
+            return out
+        }
+
+        // May the editors and pages of this description be used (not off for the session; a found extension: not disabled, refused or failed)?
+        public bool DescriptionUsable(Spark.Description d) {
+            if (this.disabled.IndexOf(d.Name) >= 0) { return false }
+            var x = this.loader.Named(d.Name)
+            return x == undefined || this.loader.Usable(x) || x.state == "building"
+        }
+
+        // The editor for a document: the one chosen with Open With... for its type, else the first editor of priority default of an extension whose
+        // pattern matches, else the built-in text editor. An extension that is not loaded yet is loaded now; a plugin that has to be built first gives
+        // the PendingEditor until its build is done (ExtensionReady puts the real one in).
         Spark.IEditorFactory FactoryFor(string path, any into) {
-            foreach (x in this.extensions) {
-                if (this.disabled.IndexOf(x.Name) >= 0) { continue }
-                var e = x.EditorFor(path)
-                if (e != undefined && this.factories.ContainsKey(e.Id)) {
-                    into.extension = x.Name
-                    return this.factories.Get(e.Id)
+            into.pending = ""
+            var chosen = this.OpenWithChoice(path)
+            if (chosen == "spark:text") {
+                into.extension = "spark"
+                into.editorId = "text"
+                return this.factories.Get("text")
+            }
+            if (chosen != "") {
+                var colon = chosen.IndexOf(":")
+                var name = chosen.Substring(0, colon)
+                var id = chosen.Substring(colon + 1, chosen.Length - colon - 1)
+                foreach (d in this.Descriptions()) {
+                    if (d.Name != name || !this.DescriptionUsable(d)) { continue }
+                    var e = d.EditorNamed(id)
+                    if (e == undefined || !e.Matches(path)) { continue }
+                    var f = this.FactoryOfEditor(d, e, into)
+                    if (f != undefined) { return f }
                 }
             }
+            foreach (d in this.Descriptions()) {
+                if (!this.DescriptionUsable(d)) { continue }
+                var e = d.EditorFor(path)
+                if (e == undefined) { continue }
+                var f = this.FactoryOfEditor(d, e, into)
+                if (f != undefined) { return f }
+            }
             into.extension = "spark"
+            into.editorId = "text"
             return this.factories.Get("text")
+        }
+
+        // The factory of one editor of an extension (loaded now if need be); undefined: it cannot be had (the next editor is tried).
+        public Spark.IEditorFactory FactoryOfEditor(Spark.Description d, Spark.EditorInfo e, any into) {
+            var x = this.loader.Named(d.Name)
+            if (x == undefined) {
+                if (!this.factories.ContainsKey(e.Id)) { return undefined }
+                into.extension = d.Name
+                into.editorId = e.Id
+                return this.factories.Get(e.Id)
+            }
+            if (!this.loader.Ensure(x)) {
+                if (x.state != "building") { return undefined }
+                into.extension = d.Name
+                into.editorId = e.Id
+                into.pending = d.Name
+                return this.pendingFactory
+            }
+            var f = this.loader.FactoryOf(x, e)
+            if (f == undefined) { return undefined }
+            into.extension = d.Name
+            into.editorId = e.Id
+            return f
         }
 
         OpenDocument Show(Document doc) {
@@ -454,6 +544,8 @@ namespace SparkApp {
                 if (o.extension == "spark") { return undefined }
                 o.editor = this.factories.Get("text").Create(o.doc, this.host)
                 o.extension = "spark"
+                o.editorId = "text"
+                o.pending = ""
             }
             // code in a monospaced font of the system (with the console font of the tests it stays that)
             if (o.editor is of TextEditor && this.UIRoot.theme.font != "") {
@@ -742,8 +834,24 @@ namespace SparkApp {
                 this.Output("spark: " + message)
                 return
             }
-            this.Failed(d.extension, d.doc.Title, message)
-            if (d.extension != "spark") { this.Post(func () on this => { this.CloseFailed() }) }
+            var name = d.extension
+            this.Failed(name, d.doc.Title, message)
+            if (name == "spark") { return }
+            // the editor that threw goes: its document gets the text editor (the content stays); after three failures the extension is off
+            string path = d.doc.Path == "" ? d.doc.Title : d.doc.Path
+            this.Post(func () on this => { this.ReopenAsText((taking path)) })
+            this.Post(func () on this => { this.CloseFailed() })
+        }
+
+        undefined ReopenAsText(string path) {
+            foreach (d in this.open) {
+                if ((d.doc.Path == path || (d.doc.Path == "" && d.doc.Title == path)) && d.extension != "spark") {
+                    this.forcedChoice = "spark:text"
+                    try { this.Reopen(d) } catch (Exception e) { this.Output(e.message) }
+                    this.forcedChoice = ""
+                    return
+                }
+            }
         }
 
         // An exception of a handler that the clients (spark.services) or the posted work caught: the output gets it with its trace, the status a hint.
@@ -765,14 +873,23 @@ namespace SparkApp {
             if (n >= 3 && extension != "spark" && this.disabled.IndexOf(extension) < 0) {
                 this.disabled.Add(extension)
                 this.Output(I18n.Format("spark", "status.extensionOff", "name", extension))
+                var x = this.loader.Named(extension)
+                if (x != undefined) {
+                    x.state = "off"
+                    x.message = reason
+                }
+            }
+            var known = this.loader.Named(extension)
+            if (known != undefined) {
+                known.failures = n
+                known.message = reason
+                this.ExtensionsChanged()
             }
         }
 
         // The editors of the extensions that failed: their tabs close (the documents stay in the list of recent files); the text opens in the text editor.
         undefined CloseFailed() {
-            foreach (d in this.open) {
-                if (this.disabled.IndexOf(d.extension) >= 0 && d.tab != undefined) { this.dock.Documents().Close(d.tab) }
-            }
+            foreach (name in this.disabled) { this.CloseEditorsOf(name) }
         }
 
         // ---- the tools of the active editor (spark.api: a toolbar is data) ----
@@ -881,6 +998,7 @@ namespace SparkApp {
             if (owner == "watch") { return this.debugger.watchTools }
             if (owner == "breakpoints") { return this.debugger.breakpointTools }
             if (owner == "build") { return this.runner.buildTools }
+            if (owner == "extensions") { return this.extensionTools }
             if (this.active == undefined) { return undefined }
             Spark.Toolbar bar = undefined
             try { bar = this.active.editor.Tools() } catch (Exception e) { this.GuardFailed(this.active, e.message) }
@@ -991,6 +1109,15 @@ namespace SparkApp {
         // ---- what the editors get ----
 
         public Spark.ILanguage LanguageFor(string path) {
+            // a language of an extension (its description's "languages"; the extension is loaded for it)
+            foreach (x in this.loader.all) {
+                if (!this.loader.Usable(x)) { continue }
+                foreach (info in x.description.Languages) {
+                    if (!info.Matches(path)) { continue }
+                    if (info.Class == "" && info.Lexer != "") { return new Spark.LexerLanguage(info.Id, info.Lexer) }
+                    if (this.loader.Ensure(x) && this.languages.ContainsKey(info.Id)) { return this.languages.Get(info.Id) }
+                }
+            }
             var ext = IO.Path.GetExtension(path).ToLower()
             if (ext == ".fire" || ext == ".fi" || ext == ".fic" || ext == ".script") { return this.fireLanguage }
             return this.plainLanguage
@@ -1149,6 +1276,11 @@ namespace SparkApp {
             if (bt.Version != this.buildToolsShown) {
                 this.buildStrip = this.PanelStrip(this.buildPage, this.buildStrip, bt, "build")
                 this.buildToolsShown = bt.Version
+            }
+            var xt = this.extensionTools
+            if (xt != undefined && xt.Version != this.extensionToolsShown) {
+                this.extensionStrip = this.PanelStrip(this.extensionsPage, this.extensionStrip, xt, "extensions")
+                this.extensionToolsShown = xt.Version
             }
         }
 
@@ -1653,6 +1785,360 @@ namespace SparkApp {
             tab.SetContent(view)
             this.welcome = tab
             docs.Open(tab)
+        }
+
+        // ---- the extensions (Extensions.fire): Open With..., the editors of a plugin that is being built, the Extensions panel, faults ----
+
+        // the choice Open With... makes for one opening (not remembered): "spark:text" or "<extension>:<editor>"
+        string forcedChoice = ""
+
+        // The key of a file type for Open With (".png"; a name without extension: the name itself).
+        public static string TypeOf(string path) {
+            var ext = IO.Path.GetExtension(path).ToLower()
+            if (ext != "") { return ext }
+            return IO.Path.GetFileName(path).ToLower()
+        }
+
+        // The editor chosen for the type of the file (Open With..., remembered in the settings: spark.openWith "<type>=<choice>|..."); "" none.
+        public string OpenWithChoice(string path) {
+            if (this.forcedChoice != "") { return this.forcedChoice }
+            var type = Workbench.TypeOf(path)
+            foreach (pair in this.settings.Get("spark", "openWith", "").Split("|")) {
+                var eq = pair.IndexOf("=")
+                if (eq > 0 && pair.Substring(0, eq) == type) { return pair.Substring(eq + 1, pair.Length - eq - 1) }
+            }
+            return ""
+        }
+
+        public undefined RememberOpenWith(string path, string choice) {
+            var type = Workbench.TypeOf(path)
+            var kept = new List<string>()
+            foreach (pair in this.settings.Get("spark", "openWith", "").Split("|")) {
+                if (pair != "" && !pair.StartsWith(type + "=")) { kept.Add(pair) }
+            }
+            if (choice != "") { kept.Add(type + "=" + choice) }
+            this.settings.Set("spark", "openWith", "|".Join(kept))
+        }
+
+        // The editors that can open the file (Open With...): the text editor, then every editor of a usable extension whose patterns match (default
+        // and option).
+        public List<OpenWithChoice> EditorsFor(string path) {
+            var out = new List<OpenWithChoice>(Owns.Values)
+            out.Add(new OpenWithChoice("spark:text", I18n.Text("spark", "openWith.text"), "spark"))
+            foreach (d in this.Descriptions()) {
+                if (!this.DescriptionUsable(d)) { continue }
+                foreach (e in d.EditorsFor(path)) {
+                    var title = e.Title != "" ? SettingsDialog.TitleOf(e.Title, d.Name) : e.Id
+                    out.Add(new OpenWithChoice(d.Name + ":" + e.Id, title, d.Title))
+                }
+            }
+            return out
+        }
+
+        // Opens the file with the editor `choice` (an open document changes its editor); `remember`: for every file of its type from now on.
+        public bool OpenWith(string path, string choice, bool remember) {
+            if (remember) { this.RememberOpenWith(path, choice) }
+            var full = IO.Path.GetFullPath(path)
+            var open = this.OpenOfPath(full)
+            this.forcedChoice = choice
+            var ok = true
+            try {
+                if (open != undefined) {
+                    this.Reopen(open)
+                    this.dock.Documents().Activate(open.tab)
+                } else { ok = this.OpenPath(full) }
+            } catch (Exception e) {
+                this.Status(e.message)
+                ok = false
+            }
+            this.forcedChoice = ""
+            return ok
+        }
+
+        // File > Open With... (and the explorer's context menu): the dialog with the editors for the active document's file (or `path`).
+        public undefined AskOpenWith(string path) {
+            if (path == "" && this.active != undefined) { path = this.active.doc.Path }
+            if (path == "") {
+                this.Status(I18n.Text("spark", "openWith.noFile"))
+                return
+            }
+            this.ShowDialog(new OpenWithDialog(this, path))
+        }
+
+        // The document gets its editor anew (Open With, the build of its extension is done, its extension went): the old editor is disposed,
+        // the document stays as it is.
+        public undefined Reopen(OpenDocument d) {
+            var old = d.editor
+            if (old != undefined) {
+                // (the editor puts its content into the document first - an editor with its own model)
+                try { if (d.doc.IsDirty) { old.Save(d.doc) } } catch (Exception e) { }
+                try { old.Deactivate() } catch (Exception e) { }
+                try { old.Dispose() } catch (Exception e) { }
+            }
+            Spark.IEditorFactory factory = this.FactoryFor(d.doc.Path == "" ? d.doc.Title : d.doc.Path, d)
+            Spark.IEditor made = undefined
+            try { made = factory.Create(d.doc, this.host) } catch (Exception e) {
+                this.Failed(d.extension, d.doc.Title, e.message)
+                made = this.factories.Get("text").Create(d.doc, this.host)
+                d.extension = "spark"
+                d.editorId = "text"
+                d.pending = ""
+            }
+            if (made is of TextEditor) {
+                TextEditor te = made
+                if (this.UIRoot.theme.font != "") { te.code.Font = TextEditor.CodeFont() }
+                te.code.FontSize = this.EditorFontSize()
+                te.code.TabSize = this.EditorTabSize()
+            }
+            d.strip = undefined
+            d.shownVersion = -1
+            // (the root forgets the old page first: the pointer, the focus may be on an element of it - SetContent destroys it)
+            if (d.page != undefined) { this.UIRoot.Forget(d.page) }
+            d.page = new UI.DockPanel(0, 0, -1, -1)
+            d.page.Add(made.View())
+            d.tab.SetContent(d.page)
+            replace d.editor = take made
+            if (this.active == d) {
+                this.active = undefined
+                this.Activate(d)
+            }
+            this.ShowDiagnosticsOf(d)
+            this.debugger.Attach(d)
+            this.titleVersion = -1
+            this.RunStateChanged()
+        }
+
+        // The editors of an extension close: their documents get the text editor (or the next editor for their type).
+        public undefined CloseEditorsOf(string name) {
+            var docs = new List<OpenDocument>()
+            foreach (d in this.open) {
+                if (d.extension == name || d.pending == name) { docs.Add(d) }
+            }
+            foreach (d in docs) { this.Reopen(d) }
+        }
+
+        // An extension is loaded now (Extensions): the documents that waited for it get its editors.
+        public undefined ExtensionReady(string name) {
+            var docs = new List<OpenDocument>()
+            foreach (d in this.open) {
+                if (d.pending == name) { docs.Add(d) }
+            }
+            foreach (d in docs) { this.Reopen(d) }
+            this.ExtensionsChanged()
+        }
+
+        // Its build or its loading failed: the documents that waited for it get the text editor.
+        public undefined PendingFailed(string name) {
+            var docs = new List<OpenDocument>()
+            foreach (d in this.open) {
+                if (d.pending == name) { docs.Add(d) }
+            }
+            foreach (d in docs) { this.Reopen(d) }
+        }
+
+        // What an extension registered after Register: its panels become tool windows.
+        public undefined ExtensionLoaded(Extension x) {
+            foreach (info in x.description.Panels) {
+                if (!this.panels.ContainsKey(info.Id) && info.Class != "") {
+                    try {
+                        any made = Reflect.New(info.Class, [])
+                        if (made is of Spark.IPanel) {
+                            this.panels[info.Id] = take made
+                            x.panels.Add(info.Id)
+                        }
+                    } catch (Exception e) { this.Output(I18n.Format("spark", "ext.loadFailed", "name", x.Title, "reason", e.message)) }
+                }
+                if (!this.panels.ContainsKey(info.Id) || this.panelWindows.ContainsKey(info.Id)) { continue }
+                Spark.IPanel panel = this.panels.Get(info.Id)
+                var w = new UI.Docking.ToolWindow(SettingsDialog.TitleOf(info.Title, x.Name))
+                w.SetContent(panel.View())
+                w.Group = info.Group
+                if (info.Side == "left") { w.DockSide = UI.Dock.Left }
+                else if (info.Side == "top") { w.DockSide = UI.Dock.Top }
+                else if (info.Side == "bottom") { w.DockSide = UI.Dock.Bottom }
+                else { w.DockSide = UI.Dock.Right }
+                this.dock.Place(w)
+                this.panelWindows[info.Id] = w
+            }
+        }
+
+        public undefined RemovePanel(string id) {
+            if (this.panelWindows.ContainsKey(id)) {
+                UI.Docking.ToolWindow w = this.panelWindows.Get(id)
+                this.dock.HideTool(w)
+                this.panelWindows.Remove(id)
+            }
+            if (this.panels.ContainsKey(id)) {
+                Spark.IPanel p = this.panels.Get(id)
+                try { p.Dispose() } catch (Exception e) { }
+                this.panels.Remove(id)
+            }
+        }
+
+        public undefined RemoveSettingsPage(string extension, string id) { this.settingsPages.Remove(extension + ":" + id) }
+
+        // The descriptions are read: the commands of the extensions go into their menus (they load the extension when they run).
+        List<string> withMenus = new List<string>()
+
+        undefined ExtensionsDiscovered() {
+            foreach (x in this.loader.all) {
+                if (this.withMenus.IndexOf(x.Name) >= 0) { continue }
+                this.withMenus.Add(x.Name)
+                foreach (c in x.description.Commands) {
+                    string id = c.Id
+                    var row = new UI.MenuItem(SettingsDialog.TitleOf(c.Title, x.Name), func () on this => { this.RunExtensionCommand((taking id)) })
+                    row.Shortcut = c.Keys
+                    var m = c.Menu.ToLower()
+                    if (m.StartsWith("edit")) { this.menuEdit.Add(row) }
+                    else if (m.StartsWith("view")) { this.menuView.Add(row) }
+                    else if (m.StartsWith("file")) { this.menuFile.Add(row) }
+                    else if (m.StartsWith("help")) { this.menuHelp.Add(row) }
+                    else { this.menuTools.Add(row) }
+                }
+            }
+            this.FillExtensionRows()
+        }
+
+        // More folders of extensions (an extension's folder or a folder of them): their descriptions are read, their commands get their menus.
+        public undefined AddExtensions(List<string> folders) {
+            this.loader.Discover(new List<BuiltIn>(), folders)
+            this.ExtensionsDiscovered()
+        }
+
+        // A command of an extension (its menu row, its key, a toolbar that names it): the extension is loaded first (waiting for a build).
+        public bool RunExtensionCommand(string id) {
+            foreach (x in this.loader.all) {
+                foreach (c in x.description.Commands) {
+                    if (c.Id != id) { continue }
+                    if (!this.loader.Usable(x)) {
+                        this.Status(I18n.Format("spark", "ext.notUsable", "name", x.Title))
+                        return false
+                    }
+                    if (!this.loader.EnsureNow(x)) { return false }
+                    if (!this.commands.ContainsKey(id) && c.Class != "") {
+                        try {
+                            any made = Reflect.New(c.Class, [])
+                            if (made is of Spark.ICommand) {
+                                this.commands[id] = take made
+                                x.commands.Add(id)
+                            }
+                        } catch (Exception e) {
+                            this.loader.Failed(x, e.message, true)
+                            return false
+                        }
+                    }
+                    if (!this.commands.ContainsKey(id)) { return false }
+                    Spark.ICommand cmd = this.commands.Get(id)
+                    var editor = this.active != undefined ? this.active.editorId : ""
+                    try {
+                        if (!cmd.CanRun(this.host, editor)) { return false }
+                        cmd.Run(this.host)
+                    } catch (Exception e) {
+                        this.Failed(x.Name, c.Title, e.message)
+                        return false
+                    }
+                    return true
+                }
+            }
+            return false
+        }
+
+        // What an element threw (Root.OnFault): the extension whose code it was (its folder is in the trace; else the one of the active editor)
+        // loses that editor - it opens as text - and counts a failure; spark's own goes to Output.
+        public undefined UiFault(Exception e) {
+            var f = new Spark.Services.HandlerFault("ui", e)
+            var trace = (f.StackTrace + " " + f.Message).Replace("\\", "/")
+            string name = ""
+            foreach (x in this.loader.all) {
+                var folder = x.description.Folder.Replace("\\", "/")
+                if (x.kind == "plugin" && folder != "" && trace.IndexOf(folder) >= 0) { name = x.Name }
+            }
+            if (name == "" && this.active != undefined && this.active.extension != "spark") { name = this.active.extension }
+            if (name == "") {
+                this.HandlerFailed(f)
+                return
+            }
+            OpenDocument doc = undefined
+            foreach (d in this.open) {
+                if (d.extension == name && (doc == undefined || d == this.active)) { doc = d }
+            }
+            if (f.StackTrace != "") { this.Output(f.StackTrace) }
+            if (doc != undefined) { this.GuardFailed(doc, e.message) } else { this.Failed(name, name, e.message) }
+        }
+
+        // ---- the Extensions panel: every extension, its state, version and message; enable, disable, rebuild, open its folder ----
+
+        public undefined ExtensionsChanged() { this.extensionsDirty = true }
+
+        public undefined FillExtensionRows() {
+            this.extensionsDirty = false
+            var keep = this.extensionsGrid.SelectedIndex
+            this.extensionRows.Clear()
+            foreach (x in this.loader.all) { this.extensionRows.Add(x) }
+            this.extensionsGrid.ItemsSource = this.extensionRows
+            if (keep >= 0 && keep < this.extensionRows.Count) { this.extensionsGrid.SelectedIndex = keep }
+            this.extensionsGrid.Invalidate()
+            this.ExtensionSelected()
+        }
+
+        Spark.Toolbar MakeExtensionTools() {
+            var bar = new Spark.Toolbar()
+            bar.AddCommand("ext.enable", I18n.Text("spark", "ext.enable"), "Play", I18n.Text("spark", "ext.enable.tip"), func () on this => { this.ExtensionAction("enable") })
+            bar.AddCommand("ext.disable", I18n.Text("spark", "ext.disable"), "Stop", I18n.Text("spark", "ext.disable.tip"), func () on this => { this.ExtensionAction("disable") })
+            bar.AddCommand("ext.rebuild", I18n.Text("spark", "ext.rebuild"), "Build", I18n.Text("spark", "ext.rebuild.tip"), func () on this => { this.ExtensionAction("rebuild") })
+            bar.AddCommand("ext.folder", I18n.Text("spark", "ext.folder"), "Folder", I18n.Text("spark", "ext.folder.tip"), func () on this => { this.ExtensionAction("folder") })
+            bar.AddSeparator()
+            bar.AddCommand("ext.log", I18n.Text("spark", "ext.log"), "File", I18n.Text("spark", "ext.log.tip"), func () on this => { this.ExtensionAction("log") })
+            foreach (t in bar.Items) { t.ShowText = t.Kind == Spark.ToolKind.Command }
+            return bar
+        }
+
+        public Extension SelectedExtension() {
+            var i = this.extensionsGrid.SelectedIndex
+            if (i < 0 || i >= this.extensionRows.Count) { return undefined }
+            return this.extensionRows[i]
+        }
+
+        // The row changed: what the strip may do with it, and its message below the list.
+        public undefined ExtensionSelected() {
+            var x = this.SelectedExtension()
+            var bar = this.extensionTools
+            if (bar == undefined) { return }
+            bar.SetEnabled("ext.enable", x != undefined && (x.state == "disabled" || x.state == "off" || x.state == "failed"))
+            bar.SetEnabled("ext.disable", x != undefined && x.state != "disabled" && x.state != "refused")
+            bar.SetEnabled("ext.rebuild", x != undefined && x.kind == "plugin" && x.state != "building" && x.state != "refused")
+            bar.SetEnabled("ext.folder", x != undefined && x.Folder != "")
+            bar.SetEnabled("ext.log", x != undefined && x.log != "")
+            var text = ""
+            if (x != undefined) {
+                text = x.Title + "  " + x.Version + "  (" + x.kind + ", " + I18n.Text("spark", "ext.state." + x.state) + ")"
+                if (x.message != "") { text = text + " - " + x.message }
+                if (x.description.About != "") { text = text + "\n" + x.description.About }
+            }
+            if (this.extensionInfo.Text != text) { this.extensionInfo.Text = text }
+        }
+
+        // The tools of the panel on the selected extension ("enable", "disable", "rebuild", "folder", "log"); the tests call it too.
+        public undefined ExtensionAction(string what) {
+            var x = this.SelectedExtension()
+            if (x == undefined) { return }
+            if (what == "enable") { this.loader.Enable(x.Name) }
+            else if (what == "disable") { this.loader.Disable(x.Name) }
+            else if (what == "rebuild") { this.loader.Rebuild(x.Name) }
+            else if (what == "log") {
+                this.buildLog.Text = x.log
+                this.ShowPanel(this.panelBuildLog)
+            } else if (what == "folder") {
+                this.said.Add("folder " + x.Folder)
+                if (this.answer == undefined) {
+                    try {
+                        if (Environment.Platform == "windows") { Process.Start("explorer", [x.Folder]) }
+                        else if (Environment.Platform == "macos") { Process.Start("open", [x.Folder]) }
+                        else { Process.Start("xdg-open", [x.Folder]) }
+                    } catch (Exception e) { this.Status(e.message) }
+                }
+            }
+            this.FillExtensionRows()
         }
 
         // ---- the culture ----

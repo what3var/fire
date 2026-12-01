@@ -338,6 +338,8 @@ namespace SparkApp {
             string v = node == undefined ? "" : node.value
             if (v.StartsWith("file:")) {
                 holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.open"), func () on this => { this.Activated() }))
+                string file = SparkApp.Explorer.PathOf(v)
+                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.openWith"), func () on this => { this.bench.AskOpenWith((taking file)) }))
                 holder.Add(UI.MenuItem.Separator())
             }
             if (v.StartsWith("file:") || v.StartsWith("dir:") || v.StartsWith("project:")) {

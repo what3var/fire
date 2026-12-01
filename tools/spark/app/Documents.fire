@@ -145,9 +145,21 @@ namespace SparkApp {
             return d
         }
 
+        // Bytes, not text: by the name (pictures, programs, packages, libraries), or a zero byte in the first 8 KB (as the C# spark).
         static bool IsBinary(string path) {
             var ext = IO.Path.GetExtension(path).ToLower()
-            return ext == ".png" || ext == ".bmp" || ext == ".gif" || ext == ".jpg" || ext == ".fbc" || ext == ".f3d" || ext == ".fpk" || ext == ".zip"
+            foreach (b in [".png", ".bmp", ".gif", ".jpg", ".jpeg", ".ico", ".fbc", ".f3d", ".fpk", ".zip", ".bin", ".dat", ".so", ".dll", ".dylib", ".exe", ".o",
+                    ".obj", ".a", ".lib", ".fireplugin", ".wav", ".ogg", ".mp3", ".ttf", ".otf", ".pdf"]) {
+                if (ext == b) { return true }
+            }
+            try {
+                var all = IO.File.ReadAllBytes(path)
+                var n = Math.Min(all.length, 8192)
+                for (var i = 0; i < n; i = i + 1) {
+                    if (all[i] == 0) { return true }
+                }
+            } catch (Exception e) { }
+            return false
         }
 
         public string Path { get { return this.path } }
@@ -160,7 +172,7 @@ namespace SparkApp {
 
         public string Text() { return this.text }
         public byte[] Bytes() {
-            if (this.kind == Spark.DocumentKind.Text) { return this.text.ToUtf8() }
+            if (this.kind == Spark.DocumentKind.Text) { return IO.Utf8.GetBytes(this.text) }
             return this.bytes
         }
 
@@ -176,7 +188,14 @@ namespace SparkApp {
             this.Tell("changed")
         }
 
+        // (a text document takes them as UTF-8 - an editor of bytes, the hex editor, on a text file)
         public undefined SetBytes(byte bytes[]) {
+            if (this.kind == Spark.DocumentKind.Text) {
+                this.text = IO.Utf8.GetString(bytes, 0, bytes.length).Replace("\r\n", "\n")
+                this.version = this.version + 1
+                this.Tell("changed")
+                return
+            }
             this.bytes = bytes
             this.version = this.version + 1
             this.Tell("changed")

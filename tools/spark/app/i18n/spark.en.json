@@ -174,7 +174,10 @@
     "run.profile": "Run with _Profiler",
     "view.profile": "_Profile",
     "test.debug": "_Debug the Selected Test",
-    "view.breakpoints": "_Breakpoints"
+    "view.breakpoints": "_Breakpoints",
+    "file.openWith": "Open _With...",
+    "tools.extensions": "_Extensions",
+    "view.extensions": "E_xtensions"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -271,7 +274,8 @@
     "runtime.paused": "Paused in the debugger.",
     "profile": "Profile",
     "runtime.program": "{engine}, process {pid}",
-    "breakpoints": "Breakpoints"
+    "breakpoints": "Breakpoints",
+    "extensions": "Extensions"
   },
   "status": {
     "ready": "Ready.",
@@ -369,7 +373,8 @@
     "startupSet": "{name} is the startup project now.",
     "referenceAdded": "{project} references {name} now.",
     "exists": "{file} is there already.",
-    "moved": "Moved {file} to {folder}."
+    "moved": "Moved {file} to {folder}.",
+    "openWith": "Open With..."
   },
   "first": {
     "title": "Welcome to spark",
@@ -653,5 +658,46 @@
     "hits": "Hits",
     "micros": "Time (µs)",
     "share": "Share"
+  },
+  "openWith": {
+    "title": "Open {file} with",
+    "text": "Text Editor",
+    "remember": "Always use it for {type} files",
+    "noFile": "Open With: there is no file (save the document first)."
+  },
+  "ext": {
+    "disabled": "The extension {name} is disabled.",
+    "enabled": "The extension {name} is enabled.",
+    "loadFailed": "The extension {name} could not be loaded and is switched off: {reason}",
+    "buildFailed": "The build of {name} failed: {reason}",
+    "nextStart": "Rebuilt - the new build is active after the next start of spark.",
+    "otherInterface": "{name} was built against another spark.api and is built again: {reason}",
+    "building": "Building the extension {name} ...",
+    "built": "The extension {name} is built.",
+    "pending": "{file}: its editor is being built (an extension). It opens here when the build is done.",
+    "notUsable": "The extension {name} is switched off (Extensions panel).",
+    "enable": "Enable",
+    "enable.tip": "Switch the extension on again",
+    "disable": "Disable",
+    "disable.tip": "Switch the extension off: its editors close, a plugin is unloaded",
+    "rebuild": "Rebuild",
+    "rebuild.tip": "Build the plugin again from its sources",
+    "folder": "Open Folder",
+    "folder.tip": "The folder of the extension",
+    "log": "Build Log",
+    "log.tip": "The log of the last build of the plugin",
+    "state.described": "not loaded",
+    "state.building": "building",
+    "state.loaded": "loaded",
+    "state.failed": "failed",
+    "state.refused": "does not fit",
+    "state.disabled": "disabled",
+    "state.off": "off (failures)",
+    "state.unloaded": "unloaded",
+    "column.name": "Extension",
+    "column.version": "Version",
+    "column.kind": "Kind",
+    "column.state": "State",
+    "column.message": "Message"
   }
 }

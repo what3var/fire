@@ -1,0 +1,14 @@
+#import "spark.api"
+
+namespace SparkApp {
+    // The extensions linked into spark (statically: one program, no Library.Load - ROADMAP_IDE "Die eingebauten Editoren sind Erweiterungen"). Each
+    // is a library project under tools/spark/ext with the same description and the same Spark.IExtension as a plugin; spark reads the description
+    // from the project file the library embeds and calls the same Register. Hex and Image are plugins (tools/spark/ext/hex, ext/image): they are not
+    // here, spark finds their folders and builds them.
+    class BuiltIns {
+        public static List<BuiltIn> All() {
+            var out = new List<BuiltIn>(Owns.Values)
+            return out
+        }
+    }
+}

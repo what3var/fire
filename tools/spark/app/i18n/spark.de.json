@@ -174,7 +174,10 @@
     "run.profile": "Mit _Profiler ausführen",
     "view.profile": "_Profil",
     "test.debug": "Gewählten Test _debuggen",
-    "view.breakpoints": "_Haltepunkte"
+    "view.breakpoints": "_Haltepunkte",
+    "file.openWith": "Öffnen _mit...",
+    "tools.extensions": "_Erweiterungen",
+    "view.extensions": "Er_weiterungen"
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -271,7 +274,8 @@
     "runtime.paused": "Im Debugger angehalten.",
     "profile": "Profil",
     "runtime.program": "{engine}, Prozess {pid}",
-    "breakpoints": "Haltepunkte"
+    "breakpoints": "Haltepunkte",
+    "extensions": "Erweiterungen"
   },
   "status": {
     "ready": "Bereit.",
@@ -369,7 +373,8 @@
     "startupSet": "{name} ist jetzt das Startprojekt.",
     "referenceAdded": "{project} verweist jetzt auf {name}.",
     "exists": "{file} gibt es dort schon.",
-    "moved": "{file} nach {folder} verschoben."
+    "moved": "{file} nach {folder} verschoben.",
+    "openWith": "Öffnen mit..."
   },
   "first": {
     "title": "Willkommen bei spark",
@@ -653,5 +658,46 @@
     "hits": "Treffer",
     "micros": "Zeit (µs)",
     "share": "Anteil"
+  },
+  "openWith": {
+    "title": "{file} öffnen mit",
+    "text": "Texteditor",
+    "remember": "Immer für {type}-Dateien verwenden",
+    "noFile": "Öffnen mit: es gibt keine Datei (das Dokument zuerst speichern)."
+  },
+  "ext": {
+    "disabled": "Die Erweiterung {name} ist abgeschaltet.",
+    "enabled": "Die Erweiterung {name} ist eingeschaltet.",
+    "loadFailed": "Die Erweiterung {name} ließ sich nicht laden und ist abgeschaltet: {reason}",
+    "buildFailed": "Der Bau von {name} ist gescheitert: {reason}",
+    "nextStart": "Neu gebaut - der neue Bau ist nach dem nächsten Start von spark aktiv.",
+    "otherInterface": "{name} wurde gegen eine andere spark.api gebaut und wird neu gebaut: {reason}",
+    "building": "Die Erweiterung {name} wird gebaut ...",
+    "built": "Die Erweiterung {name} ist gebaut.",
+    "pending": "{file}: sein Editor wird gebaut (eine Erweiterung). Er öffnet sich hier, sobald der Bau fertig ist.",
+    "notUsable": "Die Erweiterung {name} ist abgeschaltet (Panel Erweiterungen).",
+    "enable": "Einschalten",
+    "enable.tip": "Die Erweiterung wieder einschalten",
+    "disable": "Abschalten",
+    "disable.tip": "Die Erweiterung abschalten: ihre Editoren schließen, ein Plugin wird entladen",
+    "rebuild": "Neu bauen",
+    "rebuild.tip": "Das Plugin aus seinen Quellen neu bauen",
+    "folder": "Ordner öffnen",
+    "folder.tip": "Der Ordner der Erweiterung",
+    "log": "Build-Log",
+    "log.tip": "Das Log des letzten Baus des Plugins",
+    "state.described": "nicht geladen",
+    "state.building": "wird gebaut",
+    "state.loaded": "geladen",
+    "state.failed": "gescheitert",
+    "state.refused": "passt nicht",
+    "state.disabled": "abgeschaltet",
+    "state.off": "aus (Fehler)",
+    "state.unloaded": "entladen",
+    "column.name": "Erweiterung",
+    "column.version": "Version",
+    "column.kind": "Art",
+    "column.state": "Zustand",
+    "column.message": "Meldung"
   }
 }

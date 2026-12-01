@@ -153,6 +153,12 @@ namespace SparkApp {
         }
         public override undefined BreakpointActivated(any sender) { this.debugger.BreakpointChosen(this.breakpointsList.SelectedIndex) }
         public override undefined ViewProfile(any sender) { this.ShowPanel(this.panelProfile) }
+        public override undefined ViewExtensions(any sender) {
+            this.FillExtensionRows()
+            this.ShowPanel(this.panelExtensions)
+        }
+        public override undefined ExtensionChosen(any sender) { this.ExtensionSelected() }
+        public override undefined OpenWithMenu(any sender) { this.AskOpenWith("") }
         public override undefined Profile(any sender) { this.runner.StartProfiled() }
         public override undefined ProfileChosen(any sender) {
             if (this.UIRoot.focusElement == this.profileGrid) { this.debugger.ProfileChosen(this.profileGrid.SelectedIndex) }
