@@ -1,5 +1,5 @@
 class Runner {
-    Classify(int x) {
+    public Classify(int x) {
         switch (x) {
             case <= 1:
                 print("klein")

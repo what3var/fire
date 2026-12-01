@@ -2,16 +2,16 @@
 
 /// <summary>What ember says while it works (Console.WriteLine of the C# ember).</summary>
 class Log {
-    static undefined Line(string text) { IO.Stdio.WriteLine(text) }
-    static undefined Error(string text) { IO.Stdio.ErrorLine(text) }
+    public static undefined Line(string text) { IO.Stdio.WriteLine(text) }
+    public static undefined Error(string text) { IO.Stdio.ErrorLine(text) }
 }
 
 /// <summary>One package that `ember update` looked at.</summary>
 class UpdateResult {
-    string name
-    string oldVersion
-    string newVersion
-    string origin
+    public string name
+    public string oldVersion
+    public string newVersion
+    public string origin
     construct(string name, string oldVersion, string newVersion, string origin) {
         this.name = name
         this.oldVersion = oldVersion
@@ -21,7 +21,7 @@ class UpdateResult {
 }
 
 class PackageManagerService {
-    PackageStore store
+    public PackageStore store
     List<IPackageSource> sources
     GitHubSource github = undefined
 
@@ -38,7 +38,7 @@ class PackageManagerService {
     PackageLock Lock() { return PackageLock.Load(this.store) }
 
     /// <summary>The packages of all sources that match `query` (part of the name or of the description; empty: all); a source that cannot be read adds a warning.</summary>
-    List<PackageListing> Find(string queryIn, List<string> warnings) {
+    public List<PackageListing> Find(string queryIn, List<string> warnings) {
         var all = new List<PackageListing>(Owns.Values)
         foreach (source in this.sources) {
             try {
@@ -99,7 +99,7 @@ class PackageManagerService {
     }
 
     /// <summary>Installs `name`, `name@1.2.0`, a package file or `github:owner/repo[@ref][#name]` with what it depends on.</summary>
-    undefined Install(string spec, bool force = false) {
+    public undefined Install(string spec, bool force = false) {
         var inProgress = new HashSet<string>()
         this.InstallCore(spec, force, inProgress, false)
     }
@@ -213,7 +213,7 @@ class PackageManagerService {
 
     /// <summary>`ember update`: see the C# ember - releases move to the newest release, branches to their newest commit, tags and commits stay unless named;
     /// the packages of the sources move to their newest version.</summary>
-    List<UpdateResult> Update(string spec) {
+    public List<UpdateResult> Update(string spec) {
         var results = new List<UpdateResult>(Owns.Values)
         var lockFile = this.Lock()
         GitHubSpec named = undefined
@@ -280,7 +280,7 @@ class PackageManagerService {
     }
 
     /// <summary>Removes an installed package (and its entry in the lock file); one that another installed package needs is an error.</summary>
-    undefined Remove(string name) {
+    public undefined Remove(string name) {
         var package = this.store.FindBySpec(name)
         if (package == undefined) { throw new PackageException("The package '" + name + "' is not installed.") }
         var dependents = this.store.DependentsOf(package.Name)

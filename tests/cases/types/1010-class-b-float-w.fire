@@ -1,5 +1,5 @@
-class B { float w
-    float Len : m { get { return this.w * 1m } set { this.w = value / 1m } }
+class B { public float w
+    public float Len : m { get { return this.w * 1m } set { this.w = value / 1m } }
 }
 var b = new B()
 b.Len = 250cm

@@ -1,8 +1,8 @@
 class Dog {
-    string name
+    public string name
     construct(string n) { this.name = n }
 }
-class Cat { int lives = 7 }
+class Cat { public int lives = 7 }
 Dog dogs[] = [new Dog("rex")]
 Cat cats[] = [new Cat()]
 var parts = "a,b,c".Split(",")

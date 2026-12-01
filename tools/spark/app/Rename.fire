@@ -6,10 +6,10 @@
 namespace SparkApp {
     // One place to change: the file (spark's path), the offset and length of the old name there.
     class RenameEdit {
-        string Path = ""
-        defined int Offset = 0
-        defined int Length = 0
-        defined int Line = 0
+        public string Path = ""
+        public defined int Offset = 0
+        public defined int Length = 0
+        public defined int Line = 0
         construct(string path, defined int offset, defined int length, defined int line) {
             this.Path = path
             this.Offset = offset
@@ -30,13 +30,14 @@ namespace SparkApp {
         string oldName = ""
         // the plan serve sent (copied): the new name, the places
         string newName = ""
-        List<RenameEdit> edits
+        public List<RenameEdit> edits
         // the files that are not open: those that can be written, those that changed since
-        List<string> writable
-        List<string> stale
+        public List<string> writable
+        public List<string> stale
         // how many renames were done (the tests)
         defined int done = 0
         string lastProblem = ""
+        public string lastRefusal = ""
 
         construct(Workbench bench) {
             this.bench = bench
@@ -46,7 +47,7 @@ namespace SparkApp {
         }
 
         // "" when `name` can be the name of a declaration, else why not.
-        static string CheckName(string name) {
+        public static string CheckName(string name) {
             if (name == "") { return I18n.Text("spark", "explorer.nameEmpty") }
             var first = name[0]
             if (first >= '0' && first <= '9') { return I18n.Text("spark", "rename.badName") }
@@ -58,7 +59,7 @@ namespace SparkApp {
         }
 
         // The editor asks to rename the name at `offset` of `doc` (its word `word`): the dialog for the new name.
-        undefined Ask(Spark.IDocument doc, defined int offset, string name) {
+        public undefined Ask(Spark.IDocument doc, defined int offset, string name) {
             if (name == "") {
                 this.bench.Status(I18n.Text("spark", "rename.nothing"))
                 return
@@ -70,19 +71,28 @@ namespace SparkApp {
         }
 
         // The new name came (the InputDialog): serve is asked.
-        undefined To(string newName) {
+        public undefined To(string newName) {
             if (this.doc == undefined || newName == this.oldName) { return }
-            this.bench.fireLanguage.Rename(this.doc, this.offset, newName, func (bool found, string name, string next, List places, string problem) on this => { this.Planned(found, name, next, places, problem) })
+            this.bench.fireLanguage.Rename(this.doc, this.offset, newName, func (bool found, string name, string next, List places, string problem, string refused) on this => { this.Planned(found, name, next, places, problem, refused) })
         }
 
-        // serve's plan: the question with what will change.
-        undefined Planned(bool found, string name, string next, List places, string problem) {
+        // serve's plan: the question with what will change. Refused (a name declared outside the solution, an override or implementation of
+        // one): the reason serve gives, in the status bar.
+        undefined Planned(bool found, string name, string next, List places, string problem, string refused) {
             this.edits.Clear()
             this.writable.Clear()
             this.stale.Clear()
             this.lastProblem = problem
+            this.lastRefusal = refused
             if (problem != "") {
                 this.bench.Status(I18n.Format("spark", "rename.failed", "reason", problem))
+                return
+            }
+            if (refused != "") {
+                var why = new Dictionary<string, any>()
+                why["name"] = name == "" ? this.oldName : name
+                why["reason"] = refused
+                this.bench.Status(I18n.Format("spark", "rename.refused", why))
                 return
             }
             if (!found || places.Count == 0) {
@@ -142,7 +152,7 @@ namespace SparkApp {
         }
 
         // Yes: the open documents in their editors, the other files on the disk (not those that changed since); the project is read again.
-        undefined Apply() {
+        public undefined Apply() {
             var files = new List<string>()
             foreach (e in this.edits) {
                 if (!files.Contains(e.Path)) { files.Add(e.Path) }

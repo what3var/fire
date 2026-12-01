@@ -18,38 +18,38 @@ unit Decibel: dB {
 namespace Circuits {
     /// <summary>Values with a unit (or plain SI numbers) as plain numbers for the solver.</summary>
     class Units {
-        static defined float Volts(defined float v : any) {
+        public static defined float Volts(defined float v : any) {
             if (v is in V) { return v / 1V }
             if (v is in unitless) { return v }
             throw new ArgumentException("Expected a voltage (V), not " + v + ".")
         }
-        static defined float Amps(defined float v : any) {
+        public static defined float Amps(defined float v : any) {
             if (v is in A) { return v / 1A }
             if (v is in unitless) { return v }
             throw new ArgumentException("Expected a current (A), not " + v + ".")
         }
-        static defined float Ohms(defined float v : any) {
+        public static defined float Ohms(defined float v : any) {
             if (v is in Ohm) { return v / 1Ohm }
             if (v is in unitless) { return v }
             throw new ArgumentException("Expected a resistance (Ohm), not " + v + ".")
         }
-        static defined float Farads(defined float v : any) {
+        public static defined float Farads(defined float v : any) {
             if (v is in F) { return v / 1F }
             if (v is in unitless) { return v }
             throw new ArgumentException("Expected a capacitance (F), not " + v + ".")
         }
-        static defined float Henries(defined float v : any) {
+        public static defined float Henries(defined float v : any) {
             if (v is in H) { return v / 1H }
             if (v is in unitless) { return v }
             throw new ArgumentException("Expected an inductance (H), not " + v + ".")
         }
-        static defined float Hertz(defined float v : any) {
+        public static defined float Hertz(defined float v : any) {
             if (v is in Hz) { return v / 1Hz }
             if (v is in unitless) { return v }
             throw new ArgumentException("Expected a frequency (Hz), not " + v + ".")
         }
         /// <summary>The number of a value in the SI unit of its dimension (4.7kOhm is 4700, 10us is 0.00001); a plain number stays as it is.</summary>
-        static defined float Raw(defined float v : any) {
+        public static defined float Raw(defined float v : any) {
             if (v is in V) { return v / 1V }
             if (v is in A) { return v / 1A }
             if (v is in Ohm) { return v / 1Ohm }
@@ -59,7 +59,7 @@ namespace Circuits {
             if (v is in s) { return v / 1s }
             return v!float
         }
-        static defined float Seconds(defined float v : any) {
+        public static defined float Seconds(defined float v : any) {
             if (v is in s) { return v / 1s }
             if (v is in unitless) { return v }
             throw new ArgumentException("Expected a time (s), not " + v + ".")
@@ -68,12 +68,12 @@ namespace Circuits {
 
     /// <summary>A connection point of a part or of a circuit. Connected ports form one node; after a step every port knows the voltage of its node.</summary>
     class Port {
-        string name
+        public string name
         Part part
-        Port link
+        public Port link
         // the node of the plan (-1: ground, -2: none yet) and the voltage the node had when the circuit last changed (in volts)
-        defined int node = -2
-        defined float v = 0.0
+        public defined int node = -2
+        public defined float v = 0.0
 
         construct(string name, Part part) {
             this.name = name
@@ -85,14 +85,14 @@ namespace Circuits {
         Part Part() { return this.part }
 
         // the port that stands for the whole node
-        Port Root() {
+        public Port Root() {
             var p = this
             while (p.link != undefined) { p = p.link }
             return p
         }
 
         /// <summary>Connects this port with another (a wire): both are one node from now on. Returns this port.</summary>
-        Port Connect(Port other) {
+        public Port Connect(Port other) {
             // (the circuits keep the voltages of their nodes first: the nodes change now)
             var owner = this.Circuit()
             if (owner != undefined) { owner.Invalidate() }
@@ -114,7 +114,7 @@ namespace Circuits {
             return this
         }
 
-        Circuit Circuit() {
+        public Circuit Circuit() {
             var p = this.part
             if (p == undefined) { return undefined }
             if (p is of Circuit) { return p!Circuit }
@@ -122,12 +122,12 @@ namespace Circuits {
         }
 
         /// <summary>Is it on the same node as the other port?</summary>
-        bool IsConnected(Port other) { return this.Root() == other.Root() }
+        public bool IsConnected(Port other) { return this.Root() == other.Root() }
 
         /// <summary>The voltage of its node against ground after the last step.</summary>
-        float:V Voltage { get { return this.Raw() * 1V } }
+        public float:V Voltage { get { return this.Raw() * 1V } }
 
-        defined float Raw() {
+        public defined float Raw() {
             var root = this.Root()
             var c = this.Circuit()
             if (c != undefined && root.node >= -1) {
@@ -144,17 +144,17 @@ namespace Circuits {
     /// with the thread of the kernel they run each time the program services the circuit, and what StampStep adds holds until the next service (EveryStep
     /// makes the circuit step in fire instead).</summary>
     class Part {
-        string name
-        List ports
-        Circuit owner
+        public string name
+        public List ports
+        public Circuit owner
         // false once the methods of Part ran: the part has nothing to do in a step (the circuit stops calling them)
-        bool stepsInFire = true
-        bool commitsInFire = true
-        bool everyStep = false
+        public bool stepsInFire = true
+        public bool commitsInFire = true
+        public bool everyStep = false
 
         /// <summary>The part must take part in every step (StampStep, Commit), also in real time: the circuit then does not run in the thread of the kernel
         /// but steps in fire - exact, but much slower. False (the default): in real time it is serviced with the program, the thread keeps its last values.</summary>
-        bool EveryStep {
+        public bool EveryStep {
             get { return this.everyStep }
             set {
                 this.everyStep = value
@@ -170,7 +170,7 @@ namespace Circuits {
 
         string Name { get { return this.name } }
 
-        Port AddPort(string name) {
+        public Port AddPort(string name) {
             var p = new Port(name, this)
             p.TakeTo(this)
             this.ports.Add(p)
@@ -178,7 +178,7 @@ namespace Circuits {
         }
 
         /// <summary>The port with this name (or number).</summary>
-        Port PortAt(any key) {
+        public Port PortAt(any key) {
             if (key is of int) { return this.ports[key] }
             foreach (p in this.ports) {
                 if (p.name == key) { return p }
@@ -186,47 +186,47 @@ namespace Circuits {
             throw new ArgumentException("The part '" + this.name + "' has no port '" + key + "'.")
         }
 
-        List Ports() { return this.ports }
+        public List Ports() { return this.ports }
 
         // ---- the solver interface (plain SI numbers) ----
         /// <summary>How many extra unknowns (branch currents) the part needs: 1 for a voltage source.</summary>
-        defined int Branches() { return 0 }
+        public defined int Branches() { return 0 }
         /// <summary>Puts the part into the plan. The parts of the package give their tables to the kernel and return true; the default calls Stamp and returns
         /// false: the part steps in fire (StampStep, Commit).</summary>
-        bool Compile(Circuits.Solver solver) {
+        public bool Compile(Circuits.Solver solver) {
             this.Stamp(solver)
             this.stepsInFire = true
             this.commitsInFire = true
             return false
         }
-        undefined Stamp(Circuits.Solver solver) { }
-        undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
-        undefined Commit(Circuits.Solver solver) { this.commitsInFire = false }
+        public undefined Stamp(Circuits.Solver solver) { }
+        public undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
+        public undefined Commit(Circuits.Solver solver) { this.commitsInFire = false }
         /// <summary>Keeps its state from the plan before the circuit is compiled again (a capacitor its voltage and current).</summary>
-        undefined Save(Circuits.Solver solver) { }
+        public undefined Save(Circuits.Solver solver) { }
         /// <summary>A probe of a scope for its current in the kernel; false: the scope asks CurrentRaw every step.</summary>
-        bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return false }
+        public bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return false }
         /// <summary>Back to the state at time 0.</summary>
-        undefined Reset() { }
+        public undefined Reset() { }
         /// <summary>The current through the part (from its first port to its second), in amperes.</summary>
-        defined float CurrentRaw() { return 0.0 }
+        public defined float CurrentRaw() { return 0.0 }
 
-        float:A Current { get { return this.CurrentRaw() * 1A } }
+        public float:A Current { get { return this.CurrentRaw() * 1A } }
 
         /// <summary>Something changed that the plan depends on (a switch, a value): the circuit is compiled again before the next step.</summary>
-        undefined Invalidate() {
+        public undefined Invalidate() {
             if (this.owner != undefined) { this.owner.Invalidate() }
         }
 
         /// <summary>Like Invalidate, but in the middle of a step (in StampStep or Commit) the circuit is compiled again only after the step.</summary>
-        undefined InvalidateSoon() {
+        public undefined InvalidateSoon() {
             if (this.owner == undefined) { return }
             var top = this.owner.Top()
             if (top.stepping) { top.rebuild = true } else { top.Invalidate() }
         }
 
         // the plan of the circuit (undefined while it is not compiled)
-        Circuits.Solver Plan() {
+        public Circuits.Solver Plan() {
             if (this.owner == undefined) { return undefined }
             var top = this.owner.Top()
             if (top.dirty) { return undefined }
@@ -236,24 +236,24 @@ namespace Circuits {
 
     /// <summary>A part with two ports, A and B (the positive side is A).</summary>
     class TwoTerminal : Part {
-        defined int branch = -1
+        public defined int branch = -1
         // its index in the tables of the kernel
-        defined int index = -1
+        public defined int index = -1
 
         construct(string name) : base(name) {
             this.AddPort("a")
             this.AddPort("b")
         }
 
-        Port A { get { return this.ports[0] } }
-        Port B { get { return this.ports[1] } }
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
 
         /// <summary>The voltage from A to B.</summary>
-        float:V Voltage { get { return this.VoltageRaw() * 1V } }
-        defined float VoltageRaw() { return this.A.Raw() - this.B.Raw() }
+        public float:V Voltage { get { return this.VoltageRaw() * 1V } }
+        public defined float VoltageRaw() { return this.A.Raw() - this.B.Raw() }
 
         /// <summary>The power the part takes (positive) or gives (negative), in watts.</summary>
-        defined float PowerRaw() { return this.VoltageRaw() * this.CurrentRaw() }
+        public defined float PowerRaw() { return this.VoltageRaw() * this.CurrentRaw() }
     }
 
     class Resistor : TwoTerminal {
@@ -261,7 +261,7 @@ namespace Circuits {
 
         construct(defined float resistance : any) : base("R") { this.r = Circuits.Units.Ohms(resistance) }
 
-        defined float:any Resistance {
+        public defined float:any Resistance {
             get { return this.r * 1Ohm }
             set {
                 this.r = Circuits.Units.Ohms(value)
@@ -269,12 +269,12 @@ namespace Circuits {
             }
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             solver.Conductance(this.A, this.B, 1.0 / this.r)
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.r) }
-        override defined float CurrentRaw() { return this.VoltageRaw() / this.r }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.r) }
+        public override defined float CurrentRaw() { return this.VoltageRaw() / this.r }
     }
 
     /// <summary>A capacitor (trapezoidal rule). `initial`: its voltage at time 0.</summary>
@@ -290,7 +290,7 @@ namespace Circuits {
             this.vPrev = this.initial
         }
 
-        defined float:any Capacitance {
+        public defined float:any Capacitance {
             get { return this.c * 1F }
             set {
                 this.c = Circuits.Units.Farads(value)
@@ -298,21 +298,21 @@ namespace Circuits {
             }
         }
 
-        override undefined Reset() {
+        public override undefined Reset() {
             this.vPrev = this.initial
             this.iPrev = 0.0
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddReactive(0, this.A, this.B, this.c, this.vPrev, this.iPrev)
             return true
         }
-        override undefined Save(Circuits.Solver solver) {
+        public override undefined Save(Circuits.Solver solver) {
             this.vPrev = solver.State(0, this.index, 0)
             this.iPrev = solver.State(0, this.index, 1)
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 1, this.index, 0, 0.0) }
-        override defined float CurrentRaw() {
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 1, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return this.iPrev }
             return plan.State(0, this.index, 1)
@@ -340,21 +340,21 @@ namespace Circuits {
             }
         }
 
-        override undefined Reset() {
+        public override undefined Reset() {
             this.iPrev = this.initial
             this.vPrev = 0.0
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddReactive(1, this.A, this.B, this.l, this.vPrev, this.iPrev)
             return true
         }
-        override undefined Save(Circuits.Solver solver) {
+        public override undefined Save(Circuits.Solver solver) {
             this.vPrev = solver.State(1, this.index, 0)
             this.iPrev = solver.State(1, this.index, 1)
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 2, this.index, 0, 0.0) }
-        override defined float CurrentRaw() {
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 2, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return this.iPrev }
             return plan.State(1, this.index, 1)
@@ -364,14 +364,14 @@ namespace Circuits {
     /// <summary>A voltage source: A is the positive pole; its current is the current it drives out of A. VoltageSource is DC; SineSource and SquareSource
     /// change with time; FunctionSource takes any function of the time.</summary>
     class VoltageSource : TwoTerminal {
-        defined float volts
+        public defined float volts
         defined float current = 0.0
         // the curve for the kernel: 0 DC, 1 sine, 2 square, and its numbers
-        defined int wave = 0
-        defined float p0 = 0.0
-        defined float p1 = 0.0
-        defined float p2 = 0.0
-        defined float p3 = 0.0
+        public defined int wave = 0
+        public defined float p0 = 0.0
+        public defined float p1 = 0.0
+        public defined float p2 = 0.0
+        public defined float p3 = 0.0
 
         construct(defined float voltage : any = 0) : base("V") {
             this.volts = Circuits.Units.Volts(voltage)
@@ -379,7 +379,7 @@ namespace Circuits {
         }
 
         /// <summary>The (DC) voltage.</summary>
-        defined float:any Level {
+        public defined float:any Level {
             get { return this.volts * 1V }
             set {
                 this.volts = Circuits.Units.Volts(value)
@@ -389,27 +389,27 @@ namespace Circuits {
         }
 
         // new numbers for the curve: the plan takes them without being compiled again
-        undefined Update() {
+        public undefined Update() {
             var plan = this.Plan()
             if (plan != undefined && this.index >= 0) { plan.SetSource(this.index, this.p0, this.p1, this.p2, this.p3) }
         }
 
         /// <summary>The voltage at time t (seconds).</summary>
-        defined float Value(float t) { return this.volts }
+        public defined float Value(float t) { return this.volts }
 
-        override defined int Branches() { return 1 }
-        override bool Compile(Circuits.Solver solver) {
+        public override defined int Branches() { return 1 }
+        public override bool Compile(Circuits.Solver solver) {
             solver.VoltageBranch(this.branch, this.A, this.B)
             this.index = solver.AddSource(this.A, this.B, this.branch, this.wave, this.p0, this.p1, this.p2, this.p3)
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 3, this.branch, 0, 0.0) }
-        override defined float CurrentRaw() {
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 3, this.branch, 0, 0.0) }
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return this.current }
             return -plan.BranchCurrent(this.branch)
         }
-        override undefined Save(Circuits.Solver solver) { this.current = -solver.BranchCurrent(this.branch) }
+        public override undefined Save(Circuits.Solver solver) { this.current = -solver.BranchCurrent(this.branch) }
     }
 
     /// <summary>A sine voltage: offset + amplitude * sin(2 pi f t + phase).</summary>
@@ -452,7 +452,7 @@ namespace Circuits {
             }
         }
 
-        override defined float Value(float t) { return this.offset + this.amplitude * Math.Sin(2.0 * Math.PI * this.frequency * t + this.phase) }
+        public override defined float Value(float t) { return this.offset + this.amplitude * Math.Sin(2.0 * Math.PI * this.frequency * t + this.phase) }
     }
 
     /// <summary>A square voltage between `low` and `high`: high for `duty` of every period.</summary>
@@ -487,7 +487,7 @@ namespace Circuits {
             }
         }
 
-        override defined float Value(float t) {
+        public override defined float Value(float t) {
             var cycles = t * this.frequency
             any part = cycles - Math.Floor(cycles)
             if (part < this.duty) { return this.high }
@@ -498,11 +498,11 @@ namespace Circuits {
     /// <summary>The input of sound into a circuit: a voltage source that Circuit.ProcessAudio drives with the samples (a full-scale sample is `amplitude`) - or,
     /// with a `Device` ("default", "sim", a name of Audio.Board.Inputs()), what that sound device records (the kernel fills it itself, docs/circuits/README.md).</summary>
     class AudioInput : VoltageSource {
-        defined float amplitude
-        string device = ""
-        defined float rate = 44100
-        Circuits.SignalStream stream
-        string deviceError = ""
+        public defined float amplitude
+        public string device = ""
+        public defined float rate = 44100
+        public Circuits.SignalStream stream
+        public string deviceError = ""
 
         construct(defined float amplitude : any = 1, string device = "", defined float rate : any = 44100) : base(0) {
             this.amplitude = Circuits.Units.Volts(amplitude)
@@ -517,7 +517,7 @@ namespace Circuits {
         }
 
         /// <summary>The sound device it records from ("": none - the program drives it).</summary>
-        string Device {
+        public string Device {
             get { return this.device }
             set {
                 if (value == this.device) { return }
@@ -526,19 +526,19 @@ namespace Circuits {
             }
         }
         /// <summary>Why the device could not be opened ("" when it works or there is none).</summary>
-        string DeviceError { get { return this.deviceError } }
+        public string DeviceError { get { return this.deviceError } }
         /// <summary>The stream between the device and the source (undefined without a device).</summary>
-        Circuits.SignalStream Stream { get { return this.stream } }
+        public Circuits.SignalStream Stream { get { return this.stream } }
     }
 
     /// <summary>A loudspeaker: the voltage between its pins plays on a sound device ("default", "sim", a name of Audio.Board.Devices()); a sample of `fullScale`
     /// volts is full scale. To the circuit it is a resistance of 1 MOhm (a high impedance input). The kernel hands the sound over itself (docs/circuits/README.md).</summary>
     class AudioOutput : Resistor {
-        string device
-        defined float fullScale
-        defined float rate
-        Circuits.SignalStream stream
-        string deviceError = ""
+        public string device
+        public defined float fullScale
+        public defined float rate
+        public Circuits.SignalStream stream
+        public string deviceError = ""
 
         construct(string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100) : base(1000000) {
             this.device = device
@@ -548,7 +548,7 @@ namespace Circuits {
         }
 
         /// <summary>The sound device it plays on ("": none).</summary>
-        string Device {
+        public string Device {
             get { return this.device }
             set {
                 if (value == this.device) { return }
@@ -564,14 +564,14 @@ namespace Circuits {
             }
         }
         /// <summary>Why the device could not be opened ("" when it works or there is none).</summary>
-        string DeviceError { get { return this.deviceError } }
+        public string DeviceError { get { return this.deviceError } }
         /// <summary>The stream between the circuit and the device (undefined without a device).</summary>
-        Circuits.SignalStream Stream { get { return this.stream } }
+        public Circuits.SignalStream Stream { get { return this.stream } }
     }
 
     // the sound devices of AudioInput and AudioOutput: opened when the circuit is compiled (once; a failure is kept in DeviceError, the circuit runs without sound)
     class Devices {
-        static undefined Close(Circuits.Part p) {
+        public static undefined Close(Circuits.Part p) {
             if (p is of Circuits.AudioInput) {
                 Circuits.AudioInput a = p!Circuits.AudioInput
                 if (a.stream != undefined) { delete a.stream }
@@ -588,7 +588,7 @@ namespace Circuits {
         }
 
         // adds the taps and feeds of the parts with a device to the plan
-        static undefined Attach(Circuits.Solver s, List leaves) {
+        public static undefined Attach(Circuits.Solver s, List leaves) {
             foreach (p in leaves) {
                 if (p is of Circuits.AudioInput) {
                     Circuits.AudioInput a = p!Circuits.AudioInput
@@ -627,17 +627,17 @@ namespace Circuits {
             this.everyStep = true
         }
 
-        override defined float Value(float t) {
+        public override defined float Value(float t) {
             any f = this.function
             return Circuits.Units.Volts(f(t))
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             solver.VoltageBranch(this.branch, this.A, this.B)
             this.stepsInFire = true
             return false
         }
-        override undefined StampStep(Circuits.Solver solver) { solver.BranchValue(this.branch, this.Value(solver.time + solver.dt)) }
+        public override undefined StampStep(Circuits.Solver solver) { solver.BranchValue(this.branch, this.Value(solver.time + solver.dt)) }
     }
 
     /// <summary>A current source: drives `current` from A through the source to B (out of B into the circuit).</summary>
@@ -657,12 +657,12 @@ namespace Circuits {
 
         defined float Value(float t) { return this.amps }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddSource(this.A, this.B, -1, 0, this.amps, 0.0, 0.0, 0.0)
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 5, this.index, 0, 0.0) }
-        override defined float CurrentRaw() { return this.amps }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 5, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() { return this.amps }
     }
 
     /// <summary>A switch: closed it is a wire (a tiny resistance), open it is not there.</summary>
@@ -671,7 +671,7 @@ namespace Circuits {
 
         construct(bool closed = false) : base("S") { this.closed = closed }
 
-        bool Closed {
+        public bool Closed {
             get { return this.closed }
             set {
                 if (this.closed == value) { return }
@@ -680,18 +680,18 @@ namespace Circuits {
             }
         }
 
-        undefined Toggle() { this.Closed = !this.closed }
+        public undefined Toggle() { this.Closed = !this.closed }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             if (this.closed) { solver.Conductance(this.A, this.B, 1000000.0) }
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) {
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) {
             var g = 0.0
             if (this.closed) { g = 1000000.0 }
             return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), g)
         }
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             if (this.closed) { return this.VoltageRaw() * 1000000.0 }
             return 0.0
         }
@@ -700,8 +700,8 @@ namespace Circuits {
     /// <summary>Ties its port to ground (0 V). Circuit.Ground is such a port already.</summary>
     class Ground : Part {
         construct() : base("GND") { this.AddPort("g") }
-        Port G { get { return this.ports[0] } }
-        override bool Compile(Circuits.Solver solver) { return true }
+        public Port G { get { return this.ports[0] } }
+        public override bool Compile(Circuits.Solver solver) { return true }
     }
 
     /// <summary>The numbers of a kind of part, like a .model line of SPICE: `kind` is "D" (diode), "NPN", "PNP", "NMOS", "PMOS" or "OPAMP".
@@ -709,16 +709,16 @@ namespace Circuits {
     /// MOSFET: VTO (threshold, V; positive also for PMOS), KP (beta, A/V^2), LAMBDA (1/V). Op amp: GAIN, VMIN and VMAX (the output range), ROUT (Ohm).
     /// "FORMULA" and "FORMULA3": formulas for the currents (Model.Formula, Model.Formula3).</summary>
     class Model {
-        string name
-        string kind
-        defined float p0 = 0.0
-        defined float p1 = 0.0
-        defined float p2 = 0.0
-        defined float p3 = 0.0
+        public string name
+        public string kind
+        public defined float p0 = 0.0
+        public defined float p1 = 0.0
+        public defined float p2 = 0.0
+        public defined float p3 = 0.0
         // a model of kind "FORMULA" or "FORMULA3": the formulas of the currents and their parameters ("name=value ...")
-        string current1 = ""
-        string current2 = ""
-        string parameters = ""
+        public string current1 = ""
+        public string current2 = ""
+        public string parameters = ""
         // more numbers by name: the capacitances (CJO VJ M TT of a diode, CJE CJC VJ M TF TR of a bipolar transistor, CGS CGD of a MOSFET)
         List extraNames
         List extraValues
@@ -735,7 +735,7 @@ namespace Circuits {
         }
 
         /// <summary>Sets a number by name (`Model.Get("1N4148").With("mine", 0, 3e-9).Set("CJO", 2e-12)`); returns the model.</summary>
-        Circuits.Model Set(string name, defined float value : any) {
+        public Circuits.Model Set(string name, defined float value : any) {
             var raw = Circuits.Units.Raw(value)
             any key = name.ToUpper()
             var i = this.extraNames.IndexOf(key)
@@ -747,7 +747,7 @@ namespace Circuits {
         }
 
         /// <summary>A number by name (or `fallback` when the model does not have it).</summary>
-        defined float Param(string name, defined float fallback = 0.0) {
+        public defined float Param(string name, defined float fallback = 0.0) {
             var i = this.extraNames.IndexOf(name.ToUpper())
             if (i < 0) { return fallback }
             any v = this.extraValues[i]
@@ -755,12 +755,12 @@ namespace Circuits {
             return trust v
         }
 
-        string Name { get { return this.name } }
+        public string Name { get { return this.name } }
         string Kind { get { return this.kind } }
 
         /// <summary>A model of a part with two terminals given by a formula: the current from A through the part to B as a function of V (V(A) - V(B)).
         /// `parameters` are its names and values ("Is=1e-12 n=1.5"); a part can change them.</summary>
-        static Circuits.Model Formula(string name, string current, string parameters = "") {
+        public static Circuits.Model Formula(string name, string current, string parameters = "") {
             Circuits.Model.Check(current, parameters, false)
             var m = new Circuits.Model(name, "FORMULA", 0.0, 0.0)
             m.current1 = current
@@ -770,7 +770,7 @@ namespace Circuits {
 
         /// <summary>A model of a part with three terminals given by formulas: the currents into its first and second terminal as functions of V1 and V2 (the
         /// voltages of the first and the second terminal against the third).</summary>
-        static Circuits.Model Formula3(string name, string current1, string current2, string parameters = "") {
+        public static Circuits.Model Formula3(string name, string current1, string current2, string parameters = "") {
             Circuits.Model.Check(current1, parameters, true)
             if (current2 != "") { Circuits.Model.Check(current2, parameters, true) }
             var m = new Circuits.Model(name, "FORMULA3", 0.0, 0.0)
@@ -782,22 +782,22 @@ namespace Circuits {
 
         /// <summary>A model of a vacuum tube: `kind` "VDIODE" (k ex cpk), "TRIODE" (mu ex kg1 kp kvb rgi ccg cgp ccp) or "PENTODE" (mu ex kg1 kg2 kp kvb
         /// rgi cin cgp cout) - the parameters of Norman Koren's models (a diode: Ip = k * Vpk^ex), as "name=value ..." text.</summary>
-        static Circuits.Model Tube(string name, string kind, string parameters) {
+        public static Circuits.Model Tube(string name, string kind, string parameters) {
             var m = new Circuits.Model(name, kind, 0.0, 0.0)
             m.parameters = parameters
             return m
         }
 
-        static undefined Check(string formula, string parameters, bool threeTerminals) {
+        public static undefined Check(string formula, string parameters, bool threeTerminals) {
             string error = __CirCheckFormula(formula, parameters, threeTerminals)
             if (error != "") { throw new ArgumentException(error) }
         }
 
         /// <summary>The value of the formula of the model at a voltage (V, or V1 and V2): to look at the curve of a model.</summary>
-        defined float Evaluate(defined float v1, defined float v2 = 0.0) { return __CirEvalFormula(this.current1, this.parameters, v1, v2) }
+        public defined float Evaluate(defined float v1, defined float v2 = 0.0) { return __CirEvalFormula(this.current1, this.parameters, v1, v2) }
 
         /// <summary>A copy with another name and changed numbers (`Model.Get("1N4148").With("mine", 0, 3e-9)` - the index of the number and its value).</summary>
-        Circuits.Model With(string name, defined int index, defined float value) {
+        public Circuits.Model With(string name, defined int index, defined float value) {
             var m = new Circuits.Model(name, this.kind, this.p0, this.p1, this.p2, this.p3)
             for (int i = 0; i < this.extraNames.Count; i++) { m.Set(this.extraNames[i], this.extraValues[i]) }
             m.current1 = this.current1
@@ -880,7 +880,7 @@ namespace Circuits {
             Circuits.Models.Put(new Circuits.Model("LM741", "OPAMP", 200000.0, -13.0, 13.0, 75.0))
         }
 
-        static undefined Put(Circuits.Model model) {
+        public static undefined Put(Circuits.Model model) {
             // a model of the same name is replaced
             for (int i = 0; i < Circuits.Models.all.Count; i++) {
                 if (Circuits.Models.all[i].name.ToUpper() == model.name.ToUpper()) {
@@ -892,7 +892,7 @@ namespace Circuits {
         }
 
         /// <summary>Adds a model of the program (or replaces the one of the same name). Returns it.</summary>
-        static Circuits.Model Add(Circuits.Model model) {
+        public static Circuits.Model Add(Circuits.Model model) {
             Circuits.Models.Fill()
             model.TakeGlobal()
             Circuits.Models.Put(model)
@@ -900,7 +900,7 @@ namespace Circuits {
         }
 
         /// <summary>The model of this name (not case sensitive).</summary>
-        static Circuits.Model Get(string name) {
+        public static Circuits.Model Get(string name) {
             Circuits.Models.Fill()
             foreach (m in Circuits.Models.all) {
                 if (m.name.ToUpper() == name.ToUpper()) { return m }
@@ -908,7 +908,7 @@ namespace Circuits {
             throw new ArgumentException("There is no model '" + name + "'.")
         }
 
-        static bool Has(string name) {
+        public static bool Has(string name) {
             Circuits.Models.Fill()
             foreach (m in Circuits.Models.all) {
                 if (m.name.ToUpper() == name.ToUpper()) { return true }
@@ -917,7 +917,7 @@ namespace Circuits {
         }
 
         /// <summary>The names of the models of a kind ("D", "NPN", ...; "" for all).</summary>
-        static List Names(string kind = "") {
+        public static List Names(string kind = "") {
             Circuits.Models.Fill()
             var names = new List()
             foreach (m in Circuits.Models.all) {
@@ -927,7 +927,7 @@ namespace Circuits {
         }
 
         // a model given by name or as a Model, checked against the kinds the part takes
-        static Circuits.Model Of(any model, string kinds) {
+        public static Circuits.Model Of(any model, string kinds) {
             Circuits.Model m = undefined
             if (model is of string) { m = Circuits.Models.Get(model) } else { m = model!Circuits.Model }
             if (!("," + kinds + ",").Contains("," + m.kind + ",")) { throw new ArgumentException("The model '" + m.name + "' is a " + m.kind + ", not a " + kinds + ".") }
@@ -946,14 +946,14 @@ namespace Circuits {
 
         Circuits.Model Model { get { return this.model } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddNonlinear(0, this.A, this.B, this.B, this.model.p0, this.model.p1, this.model.p2, this.model.p3)
             var m = this.model
             solver.SetCaps(this.index, m.Param("CJO"), 0.0, m.Param("VJ", 0.7), m.Param("M", 0.5), m.Param("TT"))
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
-        override defined float CurrentRaw() {
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return plan.NlState(this.index, 0)
@@ -972,7 +972,7 @@ namespace Circuits {
         construct(any color = "red", defined float ratedCurrent : any = 0.02) : base(color) { this.rated = Circuits.Units.Amps(ratedCurrent) }
 
         /// <summary>0 (off) to 1 (at the rated current or more).</summary>
-        defined float Brightness {
+        public defined float Brightness {
             get {
                 var b = this.CurrentRaw() / this.rated
                 if (b < 0.0) { return 0.0 }
@@ -981,7 +981,7 @@ namespace Circuits {
             }
         }
 
-        bool IsOn { get { return this.CurrentRaw() > this.rated * 0.05 } }
+        public bool IsOn { get { return this.CurrentRaw() > this.rated * 0.05 } }
     }
 
     /// <summary>A bipolar transistor (Ebers-Moll): ports C, B, E. `model`: "npn", "pnp", "2N3904", "2N3906", "BC547", ... or a Model.</summary>
@@ -997,13 +997,13 @@ namespace Circuits {
             this.AddPort("e")
         }
 
-        Port C { get { return this.ports[0] } }
-        Port B { get { return this.ports[1] } }
-        Port E { get { return this.ports[2] } }
+        public Port C { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public Port E { get { return this.ports[2] } }
         Circuits.Model Model { get { return this.model } }
         bool IsPnp { get { return this.model.kind == "PNP" } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var kind = 1
             if (this.IsPnp) { kind = 2 }
             this.index = solver.AddNonlinear(kind, this.C, this.B, this.E, this.model.p0, this.model.p1, this.model.p2, 0.0)
@@ -1011,7 +1011,7 @@ namespace Circuits {
             solver.SetCaps(this.index, m.Param("CJE"), m.Param("CJC"), m.Param("VJ", 0.75), m.Param("M", 0.33), m.Param("TF"), m.Param("TR"))
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
 
         defined float Terminal(defined int t) {
             var plan = this.Plan()
@@ -1019,10 +1019,10 @@ namespace Circuits {
             return plan.NlState(this.index, t)
         }
         /// <summary>The currents flowing into the collector, the base and the emitter.</summary>
-        float:A CollectorCurrent { get { return this.Terminal(0) * 1A } }
-        float:A BaseCurrent { get { return this.Terminal(1) * 1A } }
-        float:A EmitterCurrent { get { return this.Terminal(2) * 1A } }
-        override defined float CurrentRaw() { return this.Terminal(0) }
+        public float:A CollectorCurrent { get { return this.Terminal(0) * 1A } }
+        public float:A BaseCurrent { get { return this.Terminal(1) * 1A } }
+        public float:A EmitterCurrent { get { return this.Terminal(2) * 1A } }
+        public override defined float CurrentRaw() { return this.Terminal(0) }
     }
 
     /// <summary>A MOSFET (level 1): ports D, G, S. `model`: "nmos", "pmos", "2N7000", "BS250", "IRF540", ... or a Model.</summary>
@@ -1038,13 +1038,13 @@ namespace Circuits {
             this.AddPort("s")
         }
 
-        Port D { get { return this.ports[0] } }
-        Port G { get { return this.ports[1] } }
-        Port S { get { return this.ports[2] } }
+        public Port D { get { return this.ports[0] } }
+        public Port G { get { return this.ports[1] } }
+        public Port S { get { return this.ports[2] } }
         Circuits.Model Model { get { return this.model } }
         bool IsPChannel { get { return this.model.kind == "PMOS" } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var kind = 3
             if (this.IsPChannel) { kind = 4 }
             this.index = solver.AddNonlinear(kind, this.D, this.G, this.S, this.model.p0, this.model.p1, this.model.p2, 0.0)
@@ -1052,11 +1052,11 @@ namespace Circuits {
             solver.SetCaps(this.index, m.Param("CGS"), m.Param("CGD"), 0.7, 0.0, 0.0)
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
 
         /// <summary>The current flowing into the drain.</summary>
-        float:A DrainCurrent { get { return this.CurrentRaw() * 1A } }
-        override defined float CurrentRaw() {
+        public float:A DrainCurrent { get { return this.CurrentRaw() * 1A } }
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return plan.NlState(this.index, 0)
@@ -1077,20 +1077,20 @@ namespace Circuits {
             this.AddPort("out")
         }
 
-        Port Plus { get { return this.ports[0] } }
-        Port Minus { get { return this.ports[1] } }
-        Port Out { get { return this.ports[2] } }
+        public Port Plus { get { return this.ports[0] } }
+        public Port Minus { get { return this.ports[1] } }
+        public Port Out { get { return this.ports[2] } }
         Circuits.Model Model { get { return this.model } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddNonlinear(5, this.Plus, this.Minus, this.Out, this.model.p0, this.model.p1, this.model.p2, this.model.p3)
             if (this.index < 0) { throw new ArgumentException(solver.Error()) }
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 2, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 2, 0.0) }
 
         /// <summary>The current flowing into the output (negative: the op amp drives current out).</summary>
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return plan.NlState(this.index, 2)
@@ -1120,18 +1120,18 @@ namespace Circuits {
         string Text { get { return this.current } }
 
         /// <summary>Changes parameters ("n=2"): the circuit compiles again.</summary>
-        undefined Set(string parameters) {
+        public undefined Set(string parameters) {
             this.parameters = this.parameters + " " + parameters
             Circuits.Model.Check(this.current, this.parameters, false)
             this.Invalidate()
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddFormula(this.A, this.B, undefined, this.current, "", this.parameters)
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
-        override defined float CurrentRaw() {
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return plan.NlState(this.index, 0)
@@ -1164,20 +1164,20 @@ namespace Circuits {
             this.AddPort("ref")
         }
 
-        Port X { get { return this.ports[0] } }
-        Port Y { get { return this.ports[1] } }
-        Port Ref { get { return this.ports[2] } }
+        public Port X { get { return this.ports[0] } }
+        public Port Y { get { return this.ports[1] } }
+        public Port Ref { get { return this.ports[2] } }
 
         undefined Set(string parameters) {
             this.parameters = this.parameters + " " + parameters
             this.Invalidate()
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddFormula(this.X, this.Y, this.Ref, this.current1, this.current2, this.parameters)
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
 
         defined float Terminal(defined int t) {
             var plan = this.Plan()
@@ -1185,9 +1185,9 @@ namespace Circuits {
             return plan.NlState(this.index, t)
         }
         /// <summary>The currents into X and Y.</summary>
-        float:A CurrentX { get { return this.Terminal(0) * 1A } }
+        public float:A CurrentX { get { return this.Terminal(0) * 1A } }
         float:A CurrentY { get { return this.Terminal(1) * 1A } }
-        override defined float CurrentRaw() { return this.Terminal(0) }
+        public override defined float CurrentRaw() { return this.Terminal(0) }
     }
 
     /// <summary>A logic gate (or a D flip-flop): reads its inputs after every step (high above half the supply) and drives its output through a small resistance
@@ -1216,10 +1216,10 @@ namespace Circuits {
         }
 
         /// <summary>The input i (0, 1, ...).</summary>
-        Port In(defined int i) { return this.ports[i] }
-        Port Out { get { return this.ports[this.inputCount] } }
+        public Port In(defined int i) { return this.ports[i] }
+        public Port Out { get { return this.ports[this.inputCount] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var nodes = new int[this.inputCount]
             for (int i = 0; i < this.inputCount; i++) { nodes[i] = solver.Node(this.ports[i]) }
             this.index = solver.AddGate(this.kind, nodes, solver.Node(this.Out), -1, this.supply, this.supply / 2, this.rout)
@@ -1227,7 +1227,7 @@ namespace Circuits {
         }
 
         /// <summary>Is the output high?</summary>
-        bool State {
+        public bool State {
             get {
                 var plan = this.Plan()
                 if (plan == undefined) { return false }
@@ -1251,12 +1251,12 @@ namespace Circuits {
             this.AddPort("nq")
         }
 
-        Port D { get { return this.ports[0] } }
-        Port Clock { get { return this.ports[1] } }
-        Port Q { get { return this.ports[2] } }
-        Port NotQ { get { return this.ports[3] } }
+        public Port D { get { return this.ports[0] } }
+        public Port Clock { get { return this.ports[1] } }
+        public Port Q { get { return this.ports[2] } }
+        public Port NotQ { get { return this.ports[3] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var nodes = new int[2]
             nodes[0] = solver.Node(this.D)
             nodes[1] = solver.Node(this.Clock)
@@ -1264,7 +1264,7 @@ namespace Circuits {
             return true
         }
 
-        bool State {
+        public bool State {
             get {
                 var plan = this.Plan()
                 if (plan == undefined) { return false }
@@ -1287,11 +1287,11 @@ namespace Circuits {
             this.AddPort("out")
         }
 
-        Port Plus { get { return this.ports[0] } }
-        Port Minus { get { return this.ports[1] } }
-        Port Out { get { return this.ports[2] } }
+        public Port Plus { get { return this.ports[0] } }
+        public Port Minus { get { return this.ports[1] } }
+        public Port Out { get { return this.ports[2] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var nodes = new int[2]
             nodes[0] = solver.Node(this.Plus)
             nodes[1] = solver.Node(this.Minus)
@@ -1327,13 +1327,13 @@ namespace Circuits {
             this.AddPort("reset")
         }
 
-        Port S { get { return this.ports[0] } }
-        Port R { get { return this.ports[1] } }
-        Port Q { get { return this.ports[2] } }
-        Port NotQ { get { return this.ports[3] } }
-        Port Reset { get { return this.ports[4] } }
+        public Port S { get { return this.ports[0] } }
+        public Port R { get { return this.ports[1] } }
+        public Port Q { get { return this.ports[2] } }
+        public Port NotQ { get { return this.ports[3] } }
+        public Port Reset { get { return this.ports[4] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var count = 2
             if (this.withReset) { count = 3 }
             var nodes = new int[count]
@@ -1367,9 +1367,9 @@ namespace Circuits {
             this.AddPort("wiper")
         }
 
-        Port A { get { return this.ports[0] } }
-        Port B { get { return this.ports[1] } }
-        Port Wiper { get { return this.ports[2] } }
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public Port Wiper { get { return this.ports[2] } }
 
         static defined float Clamp(defined float p) {
             if (p < 0.0) { return 0.0 }
@@ -1386,7 +1386,7 @@ namespace Circuits {
         }
 
         /// <summary>Where the wiper is: 0 at A, 1 at B.</summary>
-        defined float Position {
+        public defined float Position {
             get { return this.position }
             set {
                 var p = Circuits.Potentiometer.Clamp(value)
@@ -1400,16 +1400,16 @@ namespace Circuits {
         defined float Upper() { return Math.Max(this.r * this.position, 0.001) }
         defined float Lower() { return Math.Max(this.r * (1.0 - this.position), 0.001) }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             solver.Conductance(this.A, this.Wiper, 1.0 / this.Upper())
             solver.Conductance(this.Wiper, this.B, 1.0 / this.Lower())
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.Wiper), 1.0 / this.Upper()) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.Wiper), 1.0 / this.Upper()) }
         /// <summary>The current from A into the wiper.</summary>
-        override defined float CurrentRaw() { return (this.A.Raw() - this.Wiper.Raw()) / this.Upper() }
+        public override defined float CurrentRaw() { return (this.A.Raw() - this.Wiper.Raw()) / this.Upper() }
         /// <summary>The current from the wiper to B.</summary>
-        float:A LowerCurrent { get { return (this.Wiper.Raw() - this.B.Raw()) / this.Lower() * 1A } }
+        public float:A LowerCurrent { get { return (this.Wiper.Raw() - this.B.Raw()) / this.Lower() * 1A } }
     }
 
     /// <summary>A transformer: two coupled windings, the primary from P1 to P2 (inductance `inductance`) and the secondary from S1 to S2 (`inductance` *
@@ -1435,10 +1435,10 @@ namespace Circuits {
             this.AddPort("s2")
         }
 
-        Port P1 { get { return this.ports[0] } }
-        Port P2 { get { return this.ports[1] } }
-        Port S1 { get { return this.ports[2] } }
-        Port S2 { get { return this.ports[3] } }
+        public Port P1 { get { return this.ports[0] } }
+        public Port P2 { get { return this.ports[1] } }
+        public Port S1 { get { return this.ports[2] } }
+        public Port S2 { get { return this.ports[3] } }
 
         defined float:any Inductance {
             get { return this.l1 * 1H }
@@ -1448,7 +1448,7 @@ namespace Circuits {
             }
         }
         /// <summary>Secondary to primary turns (voltage) ratio.</summary>
-        defined float Ratio {
+        public defined float Ratio {
             get { return this.ratio }
             set {
                 this.ratio = value
@@ -1463,24 +1463,24 @@ namespace Circuits {
             }
         }
 
-        override undefined Reset() {
+        public override undefined Reset() {
             this.i1 = 0.0
             this.i2 = 0.0
             this.v1 = 0.0
             this.v2 = 0.0
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddCoupled(this.P1, this.P2, this.S1, this.S2, this.l1, this.l1 * this.ratio * this.ratio, this.k, this.i1, this.i2, this.v1, this.v2)
             return true
         }
-        override undefined Save(Circuits.Solver solver) {
+        public override undefined Save(Circuits.Solver solver) {
             this.v1 = solver.State(2, this.index, 0)
             this.i1 = solver.State(2, this.index, 1)
             this.v2 = solver.State(2, this.index, 2)
             this.i2 = solver.State(2, this.index, 3)
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 7, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 7, this.index, 0, 0.0) }
 
         defined float Winding(defined int what, defined float saved) {
             var plan = this.Plan()
@@ -1488,9 +1488,9 @@ namespace Circuits {
             return plan.State(2, this.index, what)
         }
         /// <summary>The current of the primary (from P1 through the winding to P2).</summary>
-        override defined float CurrentRaw() { return this.Winding(1, this.i1) }
+        public override defined float CurrentRaw() { return this.Winding(1, this.i1) }
         /// <summary>The current of the secondary (from S1 through the winding to S2).</summary>
-        float:A SecondaryCurrent { get { return this.Winding(3, this.i2) * 1A } }
+        public float:A SecondaryCurrent { get { return this.Winding(3, this.i2) * 1A } }
     }
 
     /// <summary>A JK flip-flop: on the rising edge of Clock (the falling one with `fallingEdge`) J and K high toggle it, J sets it, K clears it. With
@@ -1515,14 +1515,14 @@ namespace Circuits {
             this.AddPort("reset")
         }
 
-        Port J { get { return this.ports[0] } }
-        Port Clock { get { return this.ports[1] } }
-        Port K { get { return this.ports[2] } }
+        public Port J { get { return this.ports[0] } }
+        public Port Clock { get { return this.ports[1] } }
+        public Port K { get { return this.ports[2] } }
         Port Q { get { return this.ports[3] } }
         Port NotQ { get { return this.ports[4] } }
         Port Reset { get { return this.ports[5] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var count = 3
             if (this.withReset) { count = 4 }
             var nodes = new int[count]
@@ -1535,7 +1535,7 @@ namespace Circuits {
             return true
         }
 
-        bool State {
+        public bool State {
             get {
                 var plan = this.Plan()
                 if (plan == undefined) { return false }
@@ -1565,10 +1565,10 @@ namespace Circuits {
             this.AddPort("out")
         }
 
-        Port In { get { return this.ports[0] } }
+        public Port In { get { return this.ports[0] } }
         Port Out { get { return this.ports[1] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var nodes = new int[1]
             nodes[0] = solver.Node(this.In)
             var kind = 12
@@ -1578,7 +1578,7 @@ namespace Circuits {
             return true
         }
 
-        bool State {
+        public bool State {
             get {
                 var plan = this.Plan()
                 if (plan == undefined) { return false }
@@ -1595,7 +1595,7 @@ namespace Circuits {
         defined float onCurrent
         defined float offCurrent
         defined float ron
-        bool pulled = false
+        public bool pulled = false
 
         construct(Circuits.Inductor coil, defined float onCurrent, defined float offCurrent, defined float onResistance) : base("K") {
             this.coil = coil
@@ -1607,15 +1607,15 @@ namespace Circuits {
             this.AddPort("no")
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             any to = this.ports[1]
             if (this.pulled) { to = this.ports[2] }
             solver.Conductance(this.ports[0], to, 1.0 / this.ron)
             this.commitsInFire = true
             return false
         }
-        override undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
-        override undefined Commit(Circuits.Solver solver) {
+        public override undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
+        public override undefined Commit(Circuits.Solver solver) {
             any i = Math.Abs(this.coil.CurrentRaw())
             if (!this.pulled && i >= this.onCurrent) {
                 this.pulled = true
@@ -1625,8 +1625,8 @@ namespace Circuits {
                 this.InvalidateSoon()
             }
         }
-        override undefined Reset() { this.pulled = false }
-        override float CurrentRaw() {
+        public override undefined Reset() { this.pulled = false }
+        public override float CurrentRaw() {
             any to = this.ports[1]
             if (this.pulled) { to = this.ports[2] }
             return (this.ports[0].Raw() - to.Raw()) / this.ron
@@ -1695,19 +1695,19 @@ namespace Circuits {
             this.Position = position
         }
 
-        Port Common { get { return this.ports[0] } }
+        public Port Common { get { return this.ports[0] } }
         /// <summary>The throw i (0, 1, ...).</summary>
-        Port Throw(defined int i) { return this.ports[i + 1] }
+        public Port Throw(defined int i) { return this.ports[i + 1] }
 
         /// <summary>How many positions it has (the throws, and the middle one of a center-off switch).</summary>
-        defined int Positions {
+        public defined int Positions {
             get {
                 if (this.centerOff) { return 3 }
                 return this.throws
             }
         }
 
-        defined int Position {
+        public defined int Position {
             get { return this.position }
             set {
                 var p = value
@@ -1720,13 +1720,13 @@ namespace Circuits {
         }
 
         /// <summary>To the next position (after the last one back to the first).</summary>
-        undefined Toggle() { this.Position = (this.position + 1) % this.Positions }
+        public undefined Toggle() { this.Position = (this.position + 1) % this.Positions }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             if (this.position < this.throws) { solver.Conductance(this.ports[0], this.ports[this.position + 1], 1000000.0) }
             return true
         }
-        override float CurrentRaw() {
+        public override float CurrentRaw() {
             if (this.position >= this.throws) { return 0.0 }
             return (this.ports[0].Raw() - this.ports[this.position + 1].Raw()) * 1000000.0
         }
@@ -1736,14 +1736,14 @@ namespace Circuits {
     /// Lamp, Fuse, Memristor and SparkGap).</summary>
     class StateResistor : TwoTerminal {
         defined int kind
-        defined float p0
-        defined float p1
+        public defined float p0
+        public defined float p1
         defined float p2
         defined float p3
         // the state kept while the circuit is compiled again
         defined float s0 = 0.0
         defined float s1 = 0.0
-        bool saved = false
+        public bool saved = false
 
         construct(string name, defined int kind, defined float p0, defined float p1, defined float p2, defined float p3) : base(name) {
             this.kind = kind
@@ -1753,7 +1753,7 @@ namespace Circuits {
             this.p3 = p3
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddNonlinear(this.kind, this.A, this.B, this.B, this.p0, this.p1, this.p2, this.p3)
             if (this.saved) {
                 solver.NlSet(this.index, 4, this.s0)
@@ -1761,16 +1761,16 @@ namespace Circuits {
             }
             return true
         }
-        override undefined Save(Circuits.Solver solver) {
+        public override undefined Save(Circuits.Solver solver) {
             this.s0 = solver.NlState(this.index, 4)
             this.s1 = solver.NlState(this.index, 5)
             this.saved = true
         }
-        override undefined Reset() { this.saved = false }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override undefined Reset() { this.saved = false }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
 
         // the state (0 or 1) now; undefined before the first step
-        any StateOf(defined int what) {
+        public any StateOf(defined int what) {
             var plan = this.Plan()
             if (plan != undefined && this.index >= 0) { return plan.NlState(this.index, 4 + what) }
             if (!this.saved) { return undefined }
@@ -1778,7 +1778,7 @@ namespace Circuits {
             return this.s1
         }
 
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return plan.NlState(this.index, 0)
@@ -1794,7 +1794,7 @@ namespace Circuits {
         }
 
         /// <summary>The temperature of the filament in kelvin (300 cold).</summary>
-        defined float Temperature {
+        public defined float Temperature {
             get {
                 any t = this.StateOf(0)
                 if (t == undefined) { return 300.0 }
@@ -1803,7 +1803,7 @@ namespace Circuits {
         }
 
         /// <summary>0 (dark, below 800 K) to 1 (white hot, 2400 K and more).</summary>
-        defined float Brightness {
+        public defined float Brightness {
             get {
                 var b = (this.Temperature - 800.0) / 1600.0
                 if (b < 0.0) { return 0.0 }
@@ -1820,7 +1820,7 @@ namespace Circuits {
             if (i2t <= 0.0) { throw new ArgumentException("A fuse needs an i2t above zero.") }
         }
 
-        bool Blown {
+        public bool Blown {
             get {
                 any b = this.StateOf(1)
                 return b != undefined && b != 0.0
@@ -1828,7 +1828,7 @@ namespace Circuits {
         }
 
         /// <summary>How far it is to blowing: 0 cold, 1 blown.</summary>
-        defined float Heat {
+        public defined float Heat {
             get {
                 any h = this.StateOf(0)
                 if (h == undefined) { return 0.0 }
@@ -1838,7 +1838,7 @@ namespace Circuits {
         }
 
         /// <summary>A new fuse.</summary>
-        undefined Repair() {
+        public undefined Repair() {
             this.saved = false
             this.Invalidate()
         }
@@ -1851,7 +1851,7 @@ namespace Circuits {
                   Circuits.Units.Ohms(onResistance), Circuits.Units.Ohms(offResistance), width, mobility) { }
 
         /// <summary>The resistance now.</summary>
-        defined float:any Resistance {
+        public defined float:any Resistance {
             get {
                 any r = this.StateOf(1)
                 if (r == undefined) { return this.p1 * 1Ohm }
@@ -1866,7 +1866,7 @@ namespace Circuits {
         construct(float breakdown : any = 1000, float holdCurrent : any = 0.001, float onResistance : any = 1000, float offResistance : any = 1000000000) : base("SG", 10,
                   Circuits.Units.Ohms(onResistance), Circuits.Units.Ohms(offResistance), Circuits.Units.Volts(breakdown), Circuits.Units.Amps(holdCurrent)) { }
 
-        bool IsOn {
+        public bool IsOn {
             get {
                 any s = this.StateOf(0)
                 return s != undefined && s != 0.0
@@ -1893,26 +1893,26 @@ namespace Circuits {
             this.AddPort("control")
         }
 
-        Port A { get { return this.ports[0] } }
-        Port B { get { return this.ports[1] } }
-        Port Control { get { return this.ports[2] } }
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public Port Control { get { return this.ports[2] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var inv = 0.0
             if (this.inverting) { inv = 1.0 }
             this.index = solver.AddNonlinear(11, this.A, this.B, this.Control, this.ron, this.roff, this.threshold, inv)
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
 
-        bool IsOn {
+        public bool IsOn {
             get {
                 var plan = this.Plan()
                 if (plan == undefined) { return false }
                 return plan.NlState(this.index, 4) != 0.0
             }
         }
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return plan.NlState(this.index, 0)
@@ -1945,7 +1945,7 @@ namespace Circuits {
         Port NormallyClosed { get { return this.ports[2] } }
         Port Control { get { return this.ports[3] } }
         /// <summary>Is Common on NormallyOpen?</summary>
-        bool IsOn { get { return this.closer.IsOn } }
+        public bool IsOn { get { return this.closer.IsOn } }
     }
 
     /// <summary>The switch of a thyristor (`kind` 12) or a triac (13) in the kernel: between A and B, decided before every step from the gate current
@@ -1970,26 +1970,26 @@ namespace Circuits {
             this.AddPort("aux")
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddNonlinear(this.kind, this.ports[0], this.ports[1], this.ports[2], this.trigger, this.holding, this.gateResistance, 0.0)
             if (this.kind == 12) { solver.NlSet(this.index, 6, solver.Node(this.ports[3])) }
             if (this.saved) { solver.NlSet(this.index, 4, this.s0) }
             return true
         }
-        override undefined Save(Circuits.Solver solver) {
+        public override undefined Save(Circuits.Solver solver) {
             this.s0 = solver.NlState(this.index, 4)
             this.saved = true
         }
-        override undefined Reset() { this.saved = false }
+        public override undefined Reset() { this.saved = false }
 
-        bool IsOn {
+        public bool IsOn {
             get {
                 var plan = this.Plan()
                 if (plan != undefined && this.index >= 0) { return plan.NlState(this.index, 4) != 0.0 }
                 return this.saved && this.s0 != 0.0
             }
         }
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return plan.NlState(this.index, 0)
@@ -2018,11 +2018,11 @@ namespace Circuits {
             this.sw = s
         }
 
-        Port Anode { get { return this.ports[0] } }
-        Port Gate { get { return this.ports[1] } }
-        Port Cathode { get { return this.ports[2] } }
-        bool IsOn { get { return this.sw.IsOn } }
-        override defined float CurrentRaw() { return this.sw.CurrentRaw() }
+        public Port Anode { get { return this.ports[0] } }
+        public Port Gate { get { return this.ports[1] } }
+        public Port Cathode { get { return this.ports[2] } }
+        public bool IsOn { get { return this.sw.IsOn } }
+        public override defined float CurrentRaw() { return this.sw.CurrentRaw() }
     }
 
     /// <summary>A triac, as Falstad's: fires in both directions when the gate current (gate to MT1) exceeds `triggerCurrent`, goes out when the current
@@ -2050,11 +2050,11 @@ namespace Circuits {
             this.sw = s
         }
 
-        Port MT1 { get { return this.ports[0] } }
-        Port MT2 { get { return this.ports[1] } }
-        Port Gate { get { return this.ports[2] } }
-        bool IsOn { get { return this.sw.IsOn } }
-        override defined float CurrentRaw() { return this.sw.CurrentRaw() }
+        public Port MT1 { get { return this.ports[0] } }
+        public Port MT2 { get { return this.ports[1] } }
+        public Port Gate { get { return this.ports[2] } }
+        public bool IsOn { get { return this.sw.IsOn } }
+        public override defined float CurrentRaw() { return this.sw.CurrentRaw() }
     }
 
     /// <summary>A diac: conducts in both directions once the voltage across it exceeds `breakdown`, until the current falls below `holdCurrent` (a spark gap
@@ -2076,10 +2076,10 @@ namespace Circuits {
             this.gap = g
         }
 
-        Port A { get { return this.ports[0] } }
-        Port B { get { return this.ports[1] } }
-        bool IsOn { get { return this.gap.IsOn } }
-        override defined float CurrentRaw() { return this.gap.CurrentRaw() }
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public bool IsOn { get { return this.gap.IsOn } }
+        public override defined float CurrentRaw() { return this.gap.CurrentRaw() }
     }
 
     /// <summary>A junction FET (Falstad's): a depletion MOSFET (`threshold` -4 V, `beta` 1.25 mA/V^2) with the gate junction to the source; ports D, G, S.</summary>
@@ -2111,11 +2111,11 @@ namespace Circuits {
             this.fet = m
         }
 
-        Port D { get { return this.ports[0] } }
-        Port G { get { return this.ports[1] } }
-        Port S { get { return this.ports[2] } }
-        float:A DrainCurrent { get { return this.fet.DrainCurrent } }
-        override defined float CurrentRaw() { return this.fet.CurrentRaw() }
+        public Port D { get { return this.ports[0] } }
+        public Port G { get { return this.ports[1] } }
+        public Port S { get { return this.ports[2] } }
+        public float:A DrainCurrent { get { return this.fet.DrainCurrent } }
+        public override defined float CurrentRaw() { return this.fet.CurrentRaw() }
     }
 
     /// <summary>A Darlington pair: two transistors of `model`, the emitter of the first on the base of the second; ports C, B, E.</summary>
@@ -2138,10 +2138,10 @@ namespace Circuits {
             this.q2 = z
         }
 
-        Port C { get { return this.ports[0] } }
-        Port B { get { return this.ports[1] } }
-        Port E { get { return this.ports[2] } }
-        override defined float CurrentRaw() { return this.q1.CurrentRaw() + this.q2.CurrentRaw() }
+        public Port C { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public Port E { get { return this.ports[2] } }
+        public override defined float CurrentRaw() { return this.q1.CurrentRaw() + this.q2.CurrentRaw() }
     }
 
     /// <summary>A varactor: a diode whose junction capacitance is `capacitance` at 0 V and falls with the reverse voltage.</summary>
@@ -2209,11 +2209,11 @@ namespace Circuits {
             }
         }
 
-        Port InPlus { get { return this.ports[0] } }
-        Port InMinus { get { return this.ports[1] } }
+        public Port InPlus { get { return this.ports[0] } }
+        public Port InMinus { get { return this.ports[1] } }
         Port Bias { get { return this.ports[2] } }
-        Port Iabc { get { return this.ports[3] } }
-        Port Out { get { return this.ports[4] } }
+        public Port Iabc { get { return this.ports[3] } }
+        public Port Out { get { return this.ports[4] } }
     }
 
     /// <summary>An optocoupler as Falstad's: an LED from Anode to Cathode, its current drives the base of an NPN transistor (Collector, Emitter); the
@@ -2239,10 +2239,10 @@ namespace Circuits {
             q.E.Connect(emitter)
         }
 
-        Port Anode { get { return this.ports[0] } }
-        Port Cathode { get { return this.ports[1] } }
-        Port Collector { get { return this.ports[2] } }
-        Port Emitter { get { return this.ports[3] } }
+        public Port Anode { get { return this.ports[0] } }
+        public Port Cathode { get { return this.ports[1] } }
+        public Port Collector { get { return this.ports[2] } }
+        public Port Emitter { get { return this.ports[3] } }
     }
 
     /// <summary>A unijunction transistor as Falstad's (a 2N2646): the emitter diode feeds the lower base region, whose conductance grows with the emitter
@@ -2271,16 +2271,16 @@ namespace Circuits {
             rb1.B.Connect(b1)
         }
 
-        Port E { get { return this.ports[0] } }
-        Port B1 { get { return this.ports[1] } }
-        Port B2 { get { return this.ports[2] } }
+        public Port E { get { return this.ports[0] } }
+        public Port B1 { get { return this.ports[1] } }
+        public Port B2 { get { return this.ports[2] } }
     }
 
     /// <summary>A vacuum tube: the model of the library (or a Model of its kind) and parameters of its own that change some of it ("mu=95 kg1=1100").</summary>
     class Tube : Part {
-        Circuits.Model model
+        public Circuits.Model model
         string parameters
-        defined int index = -1
+        public defined int index = -1
 
         construct(string prefix, string kind, any model, string parameters, defined int pins) : base(prefix) {
             this.model = Circuits.Models.Of(model, kind)
@@ -2310,18 +2310,18 @@ namespace Circuits {
         }
 
         /// <summary>The parameters the tube is simulated with: those of the model, then its own.</summary>
-        string Parameters { get { return (this.model.parameters + " " + this.parameters).Trim() } }
+        public string Parameters { get { return (this.model.parameters + " " + this.parameters).Trim() } }
 
         /// <summary>Changes parameters of this tube ("kg1=1100"): the circuit compiles again.</summary>
-        undefined Set(string parameters) {
+        public undefined Set(string parameters) {
             Circuits.Tube.Check(parameters)
             this.parameters = (this.parameters + " " + parameters).Trim()
             this.Invalidate()
         }
 
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
 
-        defined float Terminal(defined int t) {
+        public defined float Terminal(defined int t) {
             var plan = this.Plan()
             if (plan == undefined || this.index < 0) { return 0.0 }
             if (t == 3) { return plan.NlState(this.index, 7) }
@@ -2329,8 +2329,8 @@ namespace Circuits {
         }
 
         /// <summary>The current into the plate.</summary>
-        float:A PlateCurrent { get { return this.Terminal(0) * 1A } }
-        override defined float CurrentRaw() { return this.Terminal(0) }
+        public float:A PlateCurrent { get { return this.Terminal(0) * 1A } }
+        public override defined float CurrentRaw() { return this.Terminal(0) }
     }
 
     /// <summary>A vacuum diode (a rectifier like the 5Y3 or EZ81, a signal diode like the 6AL5): Ip = k * Vpk^1.5 (Child and Langmuir). Ports Plate, Cathode.
@@ -2338,10 +2338,10 @@ namespace Circuits {
     class VacuumDiode : Tube {
         construct(any model = "EZ81", string parameters = "") : base("VD", "VDIODE", model, parameters, 2) { }
 
-        Port Plate { get { return this.ports[0] } }
-        Port Cathode { get { return this.ports[1] } }
+        public Port Plate { get { return this.ports[0] } }
+        public Port Cathode { get { return this.ports[1] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddTube(14, this.ports, this.Parameters)
             return true
         }
@@ -2352,11 +2352,11 @@ namespace Circuits {
     class Triode : Tube {
         construct(any model = "12AX7", string parameters = "") : base("V", "TRIODE", model, parameters, 3) { }
 
-        Port Plate { get { return this.ports[0] } }
-        Port Grid { get { return this.ports[1] } }
-        Port Cathode { get { return this.ports[2] } }
+        public Port Plate { get { return this.ports[0] } }
+        public Port Grid { get { return this.ports[1] } }
+        public Port Cathode { get { return this.ports[2] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             if (this.model.name.ToUpper() == "FALSTAD") {
                 this.index = solver.AddFormula(this.Plate, this.Grid, this.Cathode, "if(V2 + V1/mu, pow(max(V2 + V1/mu, 0), 1.5)/kg1, 0.00000001*V1)",
                                                "if(V2 - 0.01, V2/6000, 0.00000001*V2)", this.Parameters)
@@ -2365,7 +2365,7 @@ namespace Circuits {
         }
 
         /// <summary>The current into the grid.</summary>
-        float:A GridCurrent { get { return this.Terminal(1) * 1A } }
+        public float:A GridCurrent { get { return this.Terminal(1) * 1A } }
     }
 
     /// <summary>A pentode (or beam tetrode) after Norman Koren's model (EL34, 6L6GC, KT88, EL84, 6V6, or a Model of kind PENTODE); the suppressor grid is
@@ -2373,20 +2373,20 @@ namespace Circuits {
     class Pentode : Tube {
         construct(any model = "EL34", string parameters = "") : base("V", "PENTODE", model, parameters, 4) { }
 
-        Port Plate { get { return this.ports[0] } }
-        Port Screen { get { return this.ports[1] } }
-        Port Grid { get { return this.ports[2] } }
-        Port Cathode { get { return this.ports[3] } }
+        public Port Plate { get { return this.ports[0] } }
+        public Port Screen { get { return this.ports[1] } }
+        public Port Grid { get { return this.ports[2] } }
+        public Port Cathode { get { return this.ports[3] } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddTube(16, this.ports, this.Parameters)
             return true
         }
 
         /// <summary>The current into the screen grid.</summary>
-        float:A ScreenCurrent { get { return this.Terminal(1) * 1A } }
+        public float:A ScreenCurrent { get { return this.Terminal(1) * 1A } }
         /// <summary>The current into the control grid.</summary>
-        float:A GridCurrent { get { return this.Terminal(2) * 1A } }
+        public float:A GridCurrent { get { return this.Terminal(2) * 1A } }
     }
 
     /// <summary>A voltage-controlled voltage source: V(A) - V(B) = `gain` * (V(InPlus) - V(InMinus)).</summary>
@@ -2399,16 +2399,16 @@ namespace Circuits {
             this.AddPort("inminus")
         }
 
-        Port InPlus { get { return this.ports[2] } }
-        Port InMinus { get { return this.ports[3] } }
-        override defined int Branches() { return 1 }
-        override bool Compile(Circuits.Solver solver) {
+        public Port InPlus { get { return this.ports[2] } }
+        public Port InMinus { get { return this.ports[3] } }
+        public override defined int Branches() { return 1 }
+        public override bool Compile(Circuits.Solver solver) {
             solver.VoltageBranch(this.branch, this.A, this.B)
             solver.Entry(this.branch, solver.Node(this.InPlus), -this.gain)
             solver.Entry(this.branch, solver.Node(this.InMinus), this.gain)
             return true
         }
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return -plan.BranchCurrent(this.branch)
@@ -2426,9 +2426,9 @@ namespace Circuits {
             this.AddPort("inminus")
         }
 
-        Port InPlus { get { return this.ports[2] } }
-        Port InMinus { get { return this.ports[3] } }
-        override bool Compile(Circuits.Solver solver) {
+        public Port InPlus { get { return this.ports[2] } }
+        public Port InMinus { get { return this.ports[3] } }
+        public override bool Compile(Circuits.Solver solver) {
             var a = solver.Node(this.A)
             var b = solver.Node(this.B)
             var p = solver.Node(this.InPlus)
@@ -2439,7 +2439,7 @@ namespace Circuits {
             solver.Entry(b, n, this.gain)
             return true
         }
-        override defined float CurrentRaw() { return this.gain * (this.InPlus.Raw() - this.InMinus.Raw()) }
+        public override defined float CurrentRaw() { return this.gain * (this.InPlus.Raw() - this.InMinus.Raw()) }
     }
 
     /// <summary>A current-controlled current source: the current that flows from InPlus to InMinus (through a short) times `gain` is driven from A
@@ -2453,17 +2453,17 @@ namespace Circuits {
             this.AddPort("inminus")
         }
 
-        Port InPlus { get { return this.ports[2] } }
-        Port InMinus { get { return this.ports[3] } }
-        override defined int Branches() { return 1 }
-        override bool Compile(Circuits.Solver solver) {
+        public Port InPlus { get { return this.ports[2] } }
+        public Port InMinus { get { return this.ports[3] } }
+        public override defined int Branches() { return 1 }
+        public override bool Compile(Circuits.Solver solver) {
             // the sense: a voltage source of 0 V from InPlus to InMinus; its branch current is the current into InPlus
             solver.VoltageBranch(this.branch, this.InPlus, this.InMinus)
             solver.Entry(solver.Node(this.A), this.branch, this.gain)
             solver.Entry(solver.Node(this.B), this.branch, -this.gain)
             return true
         }
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return this.gain * plan.BranchCurrent(this.branch)
@@ -2480,17 +2480,17 @@ namespace Circuits {
             this.AddPort("inminus")
         }
 
-        Port InPlus { get { return this.ports[2] } }
-        Port InMinus { get { return this.ports[3] } }
-        override defined int Branches() { return 2 }
-        override bool Compile(Circuits.Solver solver) {
+        public Port InPlus { get { return this.ports[2] } }
+        public Port InMinus { get { return this.ports[3] } }
+        public override defined int Branches() { return 2 }
+        public override bool Compile(Circuits.Solver solver) {
             var sense = this.branch + 1
             solver.VoltageBranch(sense, this.InPlus, this.InMinus)
             solver.VoltageBranch(this.branch, this.A, this.B)
             solver.Entry(this.branch, sense, -this.gain)
             return true
         }
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return -plan.BranchCurrent(this.branch)
@@ -2508,11 +2508,11 @@ namespace Circuits {
         }
 
         /// <summary>X is A, Y is B.</summary>
-        Port X { get { return this.ports[0] } }
-        Port Y { get { return this.ports[1] } }
-        Port Z { get { return this.ports[2] } }
-        override defined int Branches() { return 1 }
-        override bool Compile(Circuits.Solver solver) {
+        public Port X { get { return this.ports[0] } }
+        public Port Y { get { return this.ports[1] } }
+        public Port Z { get { return this.ports[2] } }
+        public override defined int Branches() { return 1 }
+        public override bool Compile(Circuits.Solver solver) {
             // V(X) - V(Y) = 0 as a branch from X to ground; its current flows out of X into the circuit
             var k = this.branch
             var x = solver.Node(this.X)
@@ -2523,7 +2523,7 @@ namespace Circuits {
             solver.Entry(solver.Node(this.Z), k, this.gain)
             return true
         }
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return plan.BranchCurrent(this.branch)
@@ -2545,7 +2545,7 @@ namespace Circuits {
         }
 
         /// <summary>The light on it (lux).</summary>
-        defined float Lux {
+        public defined float Lux {
             get { return this.lux }
             set {
                 if (value == this.lux) { return }
@@ -2560,14 +2560,14 @@ namespace Circuits {
             if (r > this.dark) { return this.dark }
             return r
         }
-        defined float:any Resistance { get { return this.ResistanceRaw() * 1Ohm } }
+        public defined float:any Resistance { get { return this.ResistanceRaw() * 1Ohm } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             solver.Conductance(this.A, this.B, 1.0 / this.ResistanceRaw())
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.ResistanceRaw()) }
-        override defined float CurrentRaw() { return this.VoltageRaw() / this.ResistanceRaw() }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.ResistanceRaw()) }
+        public override defined float CurrentRaw() { return this.VoltageRaw() / this.ResistanceRaw() }
     }
 
     /// <summary>An NTC thermistor: `resistance25` at 25 °C, R = R25 exp(B (1/T - 1/298.15 K)) at `Temperature` (°C).</summary>
@@ -2583,7 +2583,7 @@ namespace Circuits {
         }
 
         /// <summary>Its temperature in °C.</summary>
-        defined float Temperature {
+        public defined float Temperature {
             get { return this.temperature }
             set {
                 if (value == this.temperature) { return }
@@ -2593,14 +2593,14 @@ namespace Circuits {
         }
 
         defined float ResistanceRaw() { return this.r25 * Math.Exp(this.beta * (1.0 / (this.temperature + 273.15) - 1.0 / 298.15)) }
-        defined float:any Resistance { get { return this.ResistanceRaw() * 1Ohm } }
+        public defined float:any Resistance { get { return this.ResistanceRaw() * 1Ohm } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             solver.Conductance(this.A, this.B, 1.0 / this.ResistanceRaw())
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.ResistanceRaw()) }
-        override defined float CurrentRaw() { return this.VoltageRaw() / this.ResistanceRaw() }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.ResistanceRaw()) }
+        public override defined float CurrentRaw() { return this.VoltageRaw() / this.ResistanceRaw() }
     }
 
     /// <summary>A lossless transmission line of `impedance` that delays a wave by `delay`: one end between A1 (the conductor) and B1 (its return), the
@@ -2619,26 +2619,26 @@ namespace Circuits {
             this.AddPort("b2")
         }
 
-        Port A1 { get { return this.ports[0] } }
-        Port B1 { get { return this.ports[1] } }
-        Port A2 { get { return this.ports[2] } }
-        Port B2 { get { return this.ports[3] } }
+        public Port A1 { get { return this.ports[0] } }
+        public Port B1 { get { return this.ports[1] } }
+        public Port A2 { get { return this.ports[2] } }
+        public Port B2 { get { return this.ports[3] } }
 
         defined float:any Impedance { get { return this.z * 1Ohm } }
         defined float:any Delay { get { return this.delay * 1s } }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddLine(this.A1, this.B1, this.A2, this.B2, this.z, this.delay)
             return true
         }
         /// <summary>The current into the line at A1.</summary>
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
             return plan.State(3, this.index, 0)
         }
         /// <summary>The current into the line at A2.</summary>
-        float:A Current2 {
+        public float:A Current2 {
             get {
                 var plan = this.Plan()
                 if (plan == undefined) { return 0A }
@@ -2656,14 +2656,14 @@ namespace Circuits {
             this.High = high
         }
 
-        bool High {
+        public bool High {
             get { return this.volts > this.supply / 2 }
             set {
                 if (value) { this.Level = this.supply } else { this.Level = 0 }
             }
         }
 
-        undefined Toggle() { this.High = !this.High }
+        public undefined Toggle() { this.High = !this.High }
     }
 
     /// <summary>A circuit: parts and nested circuits, its own ports (to use it as a part of a larger one) and a ground. Run/Step simulate it in time steps.
@@ -2671,11 +2671,11 @@ namespace Circuits {
     class Circuit : Part {
         List parts
         List instruments
-        Port ground
-        defined float dt = 0.00001
+        public Port ground
+        public defined float dt = 0.00001
         defined float time = 0.0
-        Circuits.Solver solver
-        bool dirty = true
+        public Circuits.Solver solver
+        public bool dirty = true
         // the parts that step in fire, and whether a step needs fire at all (parts, instruments or channels of scopes in fire); of them the parts with a
         // StampStep or Commit of their own and the instruments that record in fire (after the first step only those are called)
         List external
@@ -2685,15 +2685,15 @@ namespace Circuits {
         bool pruneParts = false
         bool fireSteps = false
         // in a step in fire, and whether the circuit is compiled again after it (Part.InvalidateSoon)
-        bool stepping = false
-        bool rebuild = false
+        public bool stepping = false
+        public bool rebuild = false
         defined int clipped = 0
         // real time (RealTime): the clock that sets the pace and the time step, the time step the circuit was given, the coarsest one allowed (0: 64 times it)
         Circuits.RealTimeClock clock = undefined
         defined float baseDt = 0.00001
         defined float maxDt = 0.0
         // simulated seconds per second of the clock in real time (Speed)
-        defined float speed = 1.0
+        public defined float speed = 1.0
         // real time in a thread of the kernel (Threaded): whether it runs and at which speed it was started
         bool threaded = true
         bool runnerOn = false
@@ -2701,8 +2701,8 @@ namespace Circuits {
         // the streams of the circuit (Output, Input)
         List streams
         // the parameters of the circuit (names and values in SI units) and the bindings that set the parts from them
-        List paramNames
-        List paramValues
+        public List paramNames
+        public List paramValues
         List bindings
         // the drawing the circuit is made from (undefined: a circuit built in code)
         Circuits.Schematic schematic
@@ -2726,7 +2726,7 @@ namespace Circuits {
         }
 
         /// <summary>The drawing of the circuit (made on first use): elements on a grid that make the parts and their connections (docs/circuits/README.md).</summary>
-        Circuits.Schematic Schematic {
+        public Circuits.Schematic Schematic {
             get {
                 if (this.schematic == undefined) {
                     var s = new Circuits.Schematic(this)
@@ -2738,16 +2738,16 @@ namespace Circuits {
         }
 
         /// <summary>Is the circuit made from a drawing?</summary>
-        bool HasSchematic { get { return this.schematic != undefined } }
+        public bool HasSchematic { get { return this.schematic != undefined } }
 
         /// <summary>Makes the circuit from the text of a `.biscuit` file.</summary>
-        undefined LoadSchematic(string text) { this.Schematic.Load(text) }
+        public undefined LoadSchematic(string text) { this.Schematic.Load(text) }
 
         /// <summary>Called after the drawing made or connected the parts again (the class generated from a `.biscuit` file sets its fields here).</summary>
-        undefined OnBuilt() { }
+        public undefined OnBuilt() { }
 
         /// <summary>Takes a part out of the circuit (its ports keep their connections to other ports: connect them again).</summary>
-        undefined RemovePart(Part part) {
+        public undefined RemovePart(Part part) {
             var i = this.parts.IndexOf(part)
             if (i < 0) { return }
             this.Invalidate()
@@ -2757,7 +2757,7 @@ namespace Circuits {
         }
 
         /// <summary>Stops recording with an instrument.</summary>
-        undefined Detach(any instrument) {
+        public undefined Detach(any instrument) {
             var i = this.instruments.IndexOf(instrument)
             if (i < 0) { return }
             this.instruments.RemoveAt(i)
@@ -2765,10 +2765,10 @@ namespace Circuits {
         }
 
         /// <summary>The ground (0 V) of the circuit; nested circuits share the ground of the outermost one.</summary>
-        Port Ground { get { return this.ground } }
+        public Port Ground { get { return this.ground } }
 
         /// <summary>Adds a part (or a nested circuit); it belongs to the circuit from now on. Returns it.</summary>
-        any Add(Part part) {
+        public any Add(Part part) {
             this.Invalidate()
             part.TakeTo(this)
             part.owner = this
@@ -2776,14 +2776,14 @@ namespace Circuits {
             return part
         }
 
-        List Parts() { return this.parts }
+        public List Parts() { return this.parts }
 
-        override bool Compile(Circuits.Solver solver) { return true }
+        public override bool Compile(Circuits.Solver solver) { return true }
 
         // ---- parameters ----
         /// <summary>Sets a parameter of the circuit (a value with a unit or a plain number): the bindings of this circuit and of the circuits in it run again.
         /// A circuit in it sees the parameters of the circuits around it unless it has its own of the same name.</summary>
-        undefined Parameter(string name, defined float value : any) {
+        public undefined Parameter(string name, defined float value : any) {
             var raw = Circuits.Units.Raw(value)
             var i = this.paramNames.IndexOf(name)
             if (i < 0) {
@@ -2794,7 +2794,7 @@ namespace Circuits {
         }
 
         /// <summary>The value of a parameter (plain SI number), from this circuit or the nearest circuit around it that has it.</summary>
-        float Get(string name) {
+        public float Get(string name) {
             Circuits.Circuit c = this
             while (c != undefined) {
                 var i = c.paramNames.IndexOf(name)
@@ -2804,7 +2804,7 @@ namespace Circuits {
             throw new ArgumentException("The circuit '" + this.name + "' has no parameter '" + name + "'.")
         }
 
-        bool HasParameter(string name) {
+        public bool HasParameter(string name) {
             Circuits.Circuit c = this
             while (c != undefined) {
                 if (c.paramNames.IndexOf(name) >= 0) { return true }
@@ -2814,7 +2814,7 @@ namespace Circuits {
         }
 
         /// <summary>An expression of the parameters ("2*R + 1k", with the functions of Formula): its value.</summary>
-        defined float Value(string expression) {
+        public defined float Value(string expression) {
             var text = ""
             var seen = new List()
             Circuits.Circuit c = this
@@ -2834,7 +2834,7 @@ namespace Circuits {
 
         /// <summary>Binds parts to the parameters: `action(circuit)` runs now and whenever a parameter of this circuit or of a circuit around it changes
         /// (`c.Bind(c => r.Resistance = c.Get("R") * 2)`).</summary>
-        undefined Bind(any action) {
+        public undefined Bind(any action) {
             this.bindings.Add(take action)   // (the circuit owns its bindings)
             any f = action
             f(this)
@@ -2855,7 +2855,7 @@ namespace Circuits {
         }
 
         /// <summary>The time step of the simulation (default 10 us).</summary>
-        defined float:any TimeStep {
+        public defined float:any TimeStep {
             get {
                 // in real time the time step the circuit was given (CurrentTimeStep: the one it simulates with now)
                 if (this.clock != undefined) { return this.baseDt * 1s }
@@ -2873,7 +2873,7 @@ namespace Circuits {
         /// <summary>Real time: the simulation keeps pace with the clock - never faster -, AdvanceRealTime (or the circuit view) simulates up to now. It
         /// simulates with the time step of the circuit as long as the computer keeps up; when it falls behind, the step becomes coarser (twice as long,
         /// up to MaxTimeStep), and finer again when there is time to spare. RealTimeShare tells how much of real time it manages.</summary>
-        bool RealTime {
+        public bool RealTime {
             get { return this.Top().clock != undefined }
             set {
                 var top = this.Top()
@@ -2894,7 +2894,7 @@ namespace Circuits {
 
         /// <summary>The pace of real time: simulated seconds per second of the clock - 1 (the default) is real time, 0.01 a hundred times slower (slow motion,
         /// to watch a circuit of 1 kHz), 10 ten times faster (as far as the computer keeps up). Between 0.0001 and 1000.</summary>
-        defined float Speed {
+        public defined float Speed {
             get { return this.Top().speed }
             set {
                 if (!(value >= 0.0001 && value <= 1000.0)) { throw new ArgumentException("The speed is between 0.0001 and 1000 (1: real time).") }
@@ -2903,7 +2903,7 @@ namespace Circuits {
         }
 
         /// <summary>The coarsest time step of real time (0, the default: 64 times TimeStep).</summary>
-        defined float:any MaxTimeStep {
+        public defined float:any MaxTimeStep {
             get { return this.Top().maxDt * 1s }
             set {
                 var top = this.Top()
@@ -2913,7 +2913,7 @@ namespace Circuits {
         }
 
         // the time step the circuit was given, in seconds (in real time the one it uses now may be coarser)
-        defined float StepRaw() {
+        public defined float StepRaw() {
             if (this.clock != undefined) { return this.baseDt }
             return this.dt
         }
@@ -2924,10 +2924,10 @@ namespace Circuits {
         }
 
         /// <summary>The time step the simulation uses now (in real time it may be coarser than TimeStep).</summary>
-        defined float:s CurrentTimeStep { get { return this.Top().dt * 1s } }
+        public defined float:s CurrentTimeStep { get { return this.Top().dt * 1s } }
 
         /// <summary>How much of real time the simulation manages: 1 = all of it (never more), 0.5 = half as fast as the clock; 0 when not in real time.</summary>
-        float RealTimeShare {
+        public float RealTimeShare {
             get {
                 var top = this.Top()
                 if (top.runnerOn) { return top.solver.RunnerShare() }
@@ -2939,7 +2939,7 @@ namespace Circuits {
 
         /// <summary>One cycle of real time: simulates up to now, in at most `budget` of computing time (the rest of the time is the program's - to draw,
         /// for example). The first call only starts the clock. Turns RealTime on.</summary>
-        undefined AdvanceRealTime(defined float budget : any = 0.02) {
+        public undefined AdvanceRealTime(defined float budget : any = 0.02) {
             var top = this.Top()
             if (top.clock == undefined) { top.RealTime = true }
             if (top.threaded && top.EnsureRunner()) {
@@ -2953,7 +2953,7 @@ namespace Circuits {
 
         /// <summary>The clock of real time starts anew: the time since the last AdvanceRealTime (a pause) is not made up. With the thread of the kernel, the
         /// simulation stops until the next AdvanceRealTime.</summary>
-        undefined RestartRealTime() {
+        public undefined RestartRealTime() {
             var top = this.Top()
             top.StopRunner()
             var c = top.clock
@@ -2965,7 +2965,7 @@ namespace Circuits {
         /// to the circuit, which the thread keeps adding until the next service (the simulation runs on with the last values until new ones come). False:
         /// AdvanceRealTime simulates up to now itself, as much as its budget allows. Circuits with parts that must step with every step (EveryStep) always do
         /// that.</summary>
-        bool Threaded {
+        public bool Threaded {
             get { return this.Top().threaded }
             set {
                 var top = this.Top()
@@ -2977,7 +2977,7 @@ namespace Circuits {
         /// <summary>A stream with the voltage of `plus` against `minus` (ground when left out) at `rate` samples per second (docs/circuits/README.md, "Streams"): the
         /// circuit writes a sample at every point of the grid of the stream, whether the program steps it or the thread of the kernel runs it; the program reads
         /// them (Read, ReadPcm). `capacity`: samples it holds (0: one second); older ones are given up when nobody reads.</summary>
-        Circuits.SignalStream Output(Port plus, Port minus = undefined, defined float rate : any = 44100, defined int capacity = 0) {
+        public Circuits.SignalStream Output(Port plus, Port minus = undefined, defined float rate : any = 44100, defined int capacity = 0) {
             var top = this.Top()
             var b = new Circuits.StreamBinding(new Circuits.SignalStream(rate, capacity))
             b.plus = plus
@@ -2990,7 +2990,7 @@ namespace Circuits {
 
         /// <summary>A stream that drives the voltage of `source` (an AudioInput or any voltage source of the package) at `rate` samples per second: the program
         /// writes volts (Write) or sound (WritePcm), the source follows them, interpolated between the samples; when a sample is missing the last one holds.</summary>
-        Circuits.SignalStream Input(Circuits.VoltageSource source, defined float rate : any = 44100, defined int capacity = 0) {
+        public Circuits.SignalStream Input(Circuits.VoltageSource source, defined float rate : any = 44100, defined int capacity = 0) {
             var top = this.Top()
             var b = new Circuits.StreamBinding(new Circuits.SignalStream(rate, capacity))
             b.source = source
@@ -3002,7 +3002,7 @@ namespace Circuits {
 
         /// <summary>Plays the voltage of `plus` against `minus` (ground when left out) on a sound device - the fast way: an Output stream that the kernel hands
         /// to the device itself (SignalStream.PlayTo). `fullScale`: the volts of full scale. The stream is returned (to stop it: CloseStream).</summary>
-        Circuits.SignalStream PlayTo(Port plus, Port minus = undefined, string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100) {
+        public Circuits.SignalStream PlayTo(Port plus, Port minus = undefined, string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100) {
             var st = this.Output(plus, minus, rate, 0)
             st.PlayTo(device, fullScale)
             return st
@@ -3010,14 +3010,14 @@ namespace Circuits {
 
         /// <summary>Drives `source` (an AudioInput or any voltage source) with what a sound device records - the fast way: an Input stream that the kernel
         /// fills itself (SignalStream.RecordFrom). A full-scale sample is `fullScale` volts.</summary>
-        Circuits.SignalStream RecordFrom(Circuits.VoltageSource source, string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100) {
+        public Circuits.SignalStream RecordFrom(Circuits.VoltageSource source, string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100) {
             var st = this.Input(source, rate, 0)
             st.RecordFrom(device, fullScale)
             return st
         }
 
         /// <summary>The circuit stops writing into (or reading from) a stream of Output or Input.</summary>
-        undefined CloseStream(Circuits.SignalStream stream) {
+        public undefined CloseStream(Circuits.SignalStream stream) {
             var top = this.Top()
             for (int i = 0; i < top.streams.Count; i++) {
                 Circuits.StreamBinding b = top.streams[i]!Circuits.StreamBinding
@@ -3030,7 +3030,7 @@ namespace Circuits {
         }
 
         /// <summary>Does the thread of the kernel simulate the circuit right now?</summary>
-        bool RunsInThread { get { return this.Top().runnerOn } }
+        public bool RunsInThread { get { return this.Top().runnerOn } }
 
         // the thread of the kernel runs the plan (made again after a change) at the speed of the circuit; false where there is no thread or a part steps
         // with every step
@@ -3108,7 +3108,7 @@ namespace Circuits {
 
         /// <summary>Runs in real time for `duration` (of the clock) and returns: what the circuit simulates in the meantime is as long as it manages (all of it
         /// at a RealTimeShare of 1). Turns RealTime on.</summary>
-        undefined RunRealTime(defined float duration : any) {
+        public undefined RunRealTime(defined float duration : any) {
             var top = this.Top()
             top.RealTime = true
             var end = Circuits.RealTimeClock.Now() + Circuits.Units.Seconds(duration)
@@ -3123,13 +3123,13 @@ namespace Circuits {
         }
 
         /// <summary>The time of the simulation.</summary>
-        defined float:s Time { get { return this.time * 1s } }
-        defined float TimeRaw() { return this.time }
+        public defined float:s Time { get { return this.time * 1s } }
+        public defined float TimeRaw() { return this.time }
 
         /// <summary>Is the circuit compiled (since its last change)?</summary>
-        bool IsCompiled { get { return !this.Top().dirty } }
+        public bool IsCompiled { get { return !this.Top().dirty } }
 
-        override undefined Invalidate() {
+        public override undefined Invalidate() {
             var top = this.Top()
             if (top.dirty) { return }
             top.Release()
@@ -3154,13 +3154,13 @@ namespace Circuits {
         }
 
         /// <summary>Records every step: a Scope (in the kernel), or any object with Record(circuit) (in fire, every step).</summary>
-        undefined Attach(any instrument) {
+        public undefined Attach(any instrument) {
             this.instruments.Add(instrument)
             this.Invalidate()
         }
 
         // the outermost circuit runs the simulation
-        Circuits.Circuit Top() {
+        public Circuits.Circuit Top() {
             var c = this
             while (c.owner != undefined) { c = c.owner }
             return c
@@ -3169,7 +3169,7 @@ namespace Circuits {
         /// <summary>Lets the circuit run alongside the program in real time (`speed` times as fast): whenever the program uses a simulated device (the GPIO chip,
         /// the I2C bus or the SPI device "sim"), the circuit is first simulated up to now. A circuit that cannot keep up skips what it is behind by more than
         /// `maxLag`. Only one circuit runs alongside at a time.</summary>
-        undefined RunAlongside(defined float speed = 1.0, defined float maxLag : any = 0.1) {
+        public undefined RunAlongside(defined float speed = 1.0, defined float maxLag : any = 0.1) {
             if (speed <= 0.0) { throw new ArgumentException("The speed must be more than 0.") }
             var a = new Circuits.Alongside(this.Top(), speed, Circuits.Units.Seconds(maxLag))
             a.TakeGlobal()
@@ -3177,7 +3177,7 @@ namespace Circuits {
         }
 
         /// <summary>Is this circuit the one that runs alongside the program?</summary>
-        bool IsAlongside {
+        public bool IsAlongside {
             get {
                 var s = Simulation.Current()
                 if (s == undefined || !(s is of Circuits.Alongside)) { return false }
@@ -3187,12 +3187,12 @@ namespace Circuits {
         }
 
         /// <summary>Stops running alongside the program.</summary>
-        undefined StopAlongside() {
+        public undefined StopAlongside() {
             if (this.IsAlongside) { Simulation.Stop() }
         }
 
         /// <summary>Back to time 0 (the parts take their initial state).</summary>
-        override undefined Reset() {
+        public override undefined Reset() {
             var top = this.Top()
             top.Invalidate()
             top.time = 0.0
@@ -3325,7 +3325,7 @@ namespace Circuits {
         }
 
         /// <summary>One time step.</summary>
-        undefined Step() {
+        public undefined Step() {
             var top = this.Top()
             if (top != this) {
                 top.Step()
@@ -3359,7 +3359,7 @@ namespace Circuits {
         }
 
         /// <summary>Simulates for `duration` (a time like 10ms, or seconds). Without parts or instruments in fire, the kernel runs all steps in one go.</summary>
-        undefined Run(defined float duration : any) {
+        public undefined Run(defined float duration : any) {
             var top = this.Top()
             if (top != this) {
                 top.Run(duration)
@@ -3386,7 +3386,7 @@ namespace Circuits {
         /// mixed) drive `input`, the voltage at `output` (against ground or `reference`) is the sound that comes out - mono, 16 bit, as many frames, a
         /// full-scale sample at `outputScale` (default: the amplitude of the input). The time step becomes 1 / (rate * oversample). The circuit keeps its
         /// state: a long sound can go through in pieces. Without parts in fire the kernel does it in one call.</summary>
-        byte[] ProcessSamples(Circuits.AudioInput input, Circuits.Port output, byte data[], defined int offset, defined int frames, defined int channels, defined int rate,
+        public byte[] ProcessSamples(Circuits.AudioInput input, Circuits.Port output, byte data[], defined int offset, defined int frames, defined int channels, defined int rate,
                               Circuits.Port reference = undefined, defined float outputScale : any = 0, defined int oversample = 4) {
             if (rate < 1000 || oversample < 1) { throw new ArgumentException("A rate of 1000 Hz or more and an oversample of 1 or more.") }
             var top = this.Top()
@@ -3448,18 +3448,18 @@ namespace Circuits {
 
         /// <summary>Sends a sound (an Audio.Sound of `#import "audio"`, or anything with Data, Offset, Frames, Channels and Rate) through the circuit; the
         /// samples that come out (mono, 16 bit) - `new Audio.Sound(sound.Rate, 1, result)` plays them or saves them (ToWav).</summary>
-        byte[] ProcessAudio(any sound, Circuits.AudioInput input, Circuits.Port output, Circuits.Port reference = undefined, defined float outputScale : any = 0,
+        public byte[] ProcessAudio(any sound, Circuits.AudioInput input, Circuits.Port output, Circuits.Port reference = undefined, defined float outputScale : any = 0,
                             defined int oversample = 4) {
             return this.ProcessSamples(input, output, sound.Data, sound.Offset, sound.Frames, sound.Channels, sound.Rate, reference, outputScale, oversample)
         }
 
         /// <summary>How many samples of the last ProcessSamples/ProcessAudio were clipped (louder than full scale).</summary>
-        defined int Clipped { get { return this.clipped } }
+        public defined int Clipped { get { return this.clipped } }
 
         /// <summary>Numbers of the compiled plan (for tests and tools): 0 unknowns, 1 entries of the factorized matrix, 2 update operations of a factorization,
         /// 3 capacitors and inductors, 4 sources, 5 parts that step in fire, 6 parts that are not linear (and logic parts), 7 iterations of Newton's method
         /// so far, 8 steps in which it did not converge (also in the smallest steps), 9 steps done again in steps of half the time step.</summary>
-        defined int PlanInfo(defined int what) {
+        public defined int PlanInfo(defined int what) {
             var top = this.Top()
             if (top.dirty || top.solver == undefined) { top.Build() }
             if (what == 5) { return top.external.Count }
@@ -3483,7 +3483,7 @@ namespace Circuits {
         // how long (clock time) the simulation has been behind, or had time to spare
         defined float slowFor = 0.0
         defined float fastFor = 0.0
-        defined float share = 1.0
+        public defined float share = 1.0
 
         construct(Circuits.Circuit circuit, defined float minDt, defined float maxDt) {
             this.circuit = circuit
@@ -3492,14 +3492,14 @@ namespace Circuits {
         }
 
         /// <summary>The clock in seconds.</summary>
-        static defined float Now() { return DateTime.UtcNow.Ticks / 10000000.0 }
+        public static defined float Now() { return DateTime.UtcNow.Ticks / 10000000.0 }
 
-        undefined Restart() {
+        public undefined Restart() {
             this.lastTicks = 0
             this.owed = 0.0
         }
 
-        undefined Rescale(defined float minDt, defined float maxDt) {
+        public undefined Rescale(defined float minDt, defined float maxDt) {
             this.minDt = minDt
             this.maxDt = Math.Max(maxDt, minDt)
             var c = this.circuit
@@ -3517,7 +3517,7 @@ namespace Circuits {
             this.rebuilt = true
         }
 
-        undefined Advance(defined float budget) {
+        public undefined Advance(defined float budget) {
             var now = DateTime.UtcNow.Ticks
             if (this.lastTicks == 0) {
                 this.lastTicks = now
@@ -3573,11 +3573,11 @@ namespace Circuits {
     /// <summary>The plan of a circuit in the kernel of the package (modified nodal analysis: A x = b with the node voltages and the branch currents as x).
     /// Parts written in fire use it in Stamp, StampStep and Commit.</summary>
     class Solver {
-        defined int handle
+        public defined int handle
         defined int n
         defined int size
-        defined float dt
-        defined float time = 0.0
+        public defined float dt
+        public defined float time = 0.0
 
         construct(defined int nodes, defined int branches, defined float dt) {
             this.n = nodes
@@ -3589,107 +3589,107 @@ namespace Circuits {
         destruct() { __CirFree(this.handle) }
 
         /// <summary>The node of a port in the plan (-1: ground).</summary>
-        defined int Node(Port p) { return p.Root().node }
+        public defined int Node(Port p) { return p.Root().node }
 
         /// <summary>A conductance g between two ports (Stamp).</summary>
-        undefined Conductance(Port p, Port q, defined float g) { __CirConductance(this.handle, p.Root().node, q.Root().node, g) }
+        public undefined Conductance(Port p, Port q, defined float g) { __CirConductance(this.handle, p.Root().node, q.Root().node, g) }
 
         /// <summary>A voltage source between plus and minus with the branch k (Stamp).</summary>
-        undefined VoltageBranch(defined int k, Port plus, Port minus) { __CirVoltageBranch(this.handle, k, plus.Root().node, minus.Root().node) }
+        public undefined VoltageBranch(defined int k, Port plus, Port minus) { __CirVoltageBranch(this.handle, k, plus.Root().node, minus.Root().node) }
 
         /// <summary>A current flowing into the node of the port (StampStep).</summary>
-        undefined CurrentInto(Port p, defined float amps) {
+        public undefined CurrentInto(Port p, defined float amps) {
             var i = p.Root().node
             if (i >= 0) { __CirRhsAdd(this.handle, i, amps) }
         }
 
         /// <summary>The voltage of the branch k (StampStep of a voltage source).</summary>
-        undefined BranchValue(defined int k, defined float volts) { __CirRhsSet(this.handle, k, volts) }
-        defined float BranchCurrent(defined int k) { return __CirUnknown(this.handle, k) }
+        public undefined BranchValue(defined int k, defined float volts) { __CirRhsSet(this.handle, k, volts) }
+        public defined float BranchCurrent(defined int k) { return __CirUnknown(this.handle, k) }
 
-        defined float NodeVoltage(defined int node) {
+        public defined float NodeVoltage(defined int node) {
             if (node < 0) { return 0.0 }
             return __CirNode(this.handle, node)
         }
 
         // the tables of the kernel
-        defined int AddReactive(defined int kind, Port a, Port b, defined float value, defined float vPrev, defined float iPrev) { return __CirAddReactive(this.handle, kind, a.Root().node, b.Root().node, value, vPrev, iPrev) }
-        defined int AddSource(Port a, Port b, defined int branch, defined int wave, defined float p0, defined float p1, defined float p2, defined float p3) {
+        public defined int AddReactive(defined int kind, Port a, Port b, defined float value, defined float vPrev, defined float iPrev) { return __CirAddReactive(this.handle, kind, a.Root().node, b.Root().node, value, vPrev, iPrev) }
+        public defined int AddSource(Port a, Port b, defined int branch, defined int wave, defined float p0, defined float p1, defined float p2, defined float p3) {
             return __CirAddSource(this.handle, a.Root().node, b.Root().node, branch, wave, p0, p1, p2, p3)
         }
-        undefined SetSource(defined int index, defined float p0, defined float p1, defined float p2, defined float p3) { __CirSetSource(this.handle, index, p0, p1, p2, p3) }
-        defined float State(defined int kind, defined int index, defined int what) { return __CirState(this.handle, kind, index, what) }
-        bool AddProbe(defined int recorder, defined int channel, defined int kind, defined int a, defined int b, defined float g) { return __CirAddProbe(this.handle, recorder, channel, kind, a, b, g) }
+        public undefined SetSource(defined int index, defined float p0, defined float p1, defined float p2, defined float p3) { __CirSetSource(this.handle, index, p0, p1, p2, p3) }
+        public defined float State(defined int kind, defined int index, defined int what) { return __CirState(this.handle, kind, index, what) }
+        public bool AddProbe(defined int recorder, defined int channel, defined int kind, defined int a, defined int b, defined float g) { return __CirAddProbe(this.handle, recorder, channel, kind, a, b, g) }
         /// <summary>The voltage between the nodes a and b goes into a stream at the points of its grid.</summary>
-        bool AddTap(defined int stream, defined int a, defined int b) { return __CirAddTap(this.handle, stream, a, b) }
+        public bool AddTap(defined int stream, defined int a, defined int b) { return __CirAddTap(this.handle, stream, a, b) }
         /// <summary>A stream drives the source with the index `source`.</summary>
-        bool AddFeed(defined int stream, defined int source) { return __CirAddFeed(this.handle, stream, source) }
-        undefined SetNode(defined int node, defined float volts) { __CirSetNode(this.handle, node, volts) }
+        public bool AddFeed(defined int stream, defined int source) { return __CirAddFeed(this.handle, stream, source) }
+        public undefined SetNode(defined int node, defined float volts) { __CirSetNode(this.handle, node, volts) }
 
-        defined int AddNonlinear(defined int kind, Port n0, Port n1, Port n2, defined float p0, defined float p1, defined float p2, defined float p3) {
+        public defined int AddNonlinear(defined int kind, Port n0, Port n1, Port n2, defined float p0, defined float p1, defined float p2, defined float p3) {
             return __CirAddNonlinear(this.handle, kind, n0.Root().node, n1.Root().node, n2.Root().node, p0, p1, p2, p3)
         }
-        defined float NlState(defined int index, defined int what) { return __CirNlState(this.handle, index, what) }
-        undefined NlSet(defined int index, defined int what, defined float value) { __CirNlSet(this.handle, index, what, value) }
+        public defined float NlState(defined int index, defined int what) { return __CirNlState(this.handle, index, what) }
+        public undefined NlSet(defined int index, defined int what, defined float value) { __CirNlSet(this.handle, index, what, value) }
         /// <summary>Adds a number to an entry of the matrix (row and column: nodes or branches; -1, ground, is left out) - for controlled sources (Stamp).</summary>
-        undefined Entry(defined int row, defined int col, defined float value) {
+        public undefined Entry(defined int row, defined int col, defined float value) {
             if (row >= 0 && col >= 0) { __CirEntry(this.handle, row, col, value) }
         }
-        defined int AddLine(Port a1, Port b1, Port a2, Port b2, defined float z, defined float delay) {
+        public defined int AddLine(Port a1, Port b1, Port a2, Port b2, defined float z, defined float delay) {
             var index = __CirAddLine(this.handle, a1.Root().node, b1.Root().node, a2.Root().node, b2.Root().node, z, delay)
             if (index < 0) { throw new ArgumentException(this.Error()) }
             return index
         }
-        undefined SetCaps(defined int index, defined float cjA, defined float cjB, defined float vj, defined float m, defined float tt, defined float tr = 0.0) { __CirSetCaps(this.handle, index, cjA, cjB, vj, m, tt, tr) }
-        defined int AddTube(defined int kind, List ports, string parameters) {
+        public undefined SetCaps(defined int index, defined float cjA, defined float cjB, defined float vj, defined float m, defined float tt, defined float tr = 0.0) { __CirSetCaps(this.handle, index, cjA, cjB, vj, m, tt, tr) }
+        public defined int AddTube(defined int kind, List ports, string parameters) {
             var n = [-2, -2, -2, -2]
             for (int i = 0; i < ports.Count; i++) { n[i] = ports[i].Root().node }
             var index = __CirAddTube(this.handle, kind, n[0], n[1], n[2], n[3], parameters)
             if (index < 0) { throw new ArgumentException(this.Error()) }
             return index
         }
-        defined int AddFormula(Port a, Port b, Port c, string current1, string current2, string parameters) {
+        public defined int AddFormula(Port a, Port b, Port c, string current1, string current2, string parameters) {
             var n2 = -2
             if (c != undefined) { n2 = c.Root().node }
             var index = __CirAddFormula(this.handle, a.Root().node, b.Root().node, n2, current1, current2, parameters)
             if (index < 0) { throw new ArgumentException(this.Error()) }
             return index
         }
-        defined int AddGate(defined int kind, int inputs[], defined int out, defined int outNot, defined float high, defined float threshold, defined float rout) {
+        public defined int AddGate(defined int kind, int inputs[], defined int out, defined int outNot, defined float high, defined float threshold, defined float rout) {
             return __CirAddGate(this.handle, kind, inputs, out, outNot, high, threshold, rout)
         }
-        bool GateState(defined int index) { return __CirGateState(this.handle, index) }
-        defined int AddChip(defined int kind, int nodes[], int modes[], defined float high, defined float threshold, defined float rout, defined int bits, defined int flags, defined float p0, defined float p1) {
+        public bool GateState(defined int index) { return __CirGateState(this.handle, index) }
+        public defined int AddChip(defined int kind, int nodes[], int modes[], defined float high, defined float threshold, defined float rout, defined int bits, defined int flags, defined float p0, defined float p1) {
             return __CirAddChip(this.handle, kind, nodes, modes, high, threshold, rout, bits, flags, p0, p1)
         }
-        defined float ChipGet(defined int index, defined int what, defined int k) { return __CirChipGet(this.handle, index, what, k) }
-        undefined ChipSet(defined int index, defined int what, defined int k, defined float value) { __CirChipSet(this.handle, index, what, k, value) }
-        undefined GateExtra(defined int index, defined float low, bool falling) { __CirGateExtra(this.handle, index, low, falling) }
-        defined int AddCoupled(Port a1, Port b1, Port a2, Port b2, defined float l1, defined float l2, defined float k, defined float i1, defined float i2, defined float v1, defined float v2) {
+        public defined float ChipGet(defined int index, defined int what, defined int k) { return __CirChipGet(this.handle, index, what, k) }
+        public undefined ChipSet(defined int index, defined int what, defined int k, defined float value) { __CirChipSet(this.handle, index, what, k, value) }
+        public undefined GateExtra(defined int index, defined float low, bool falling) { __CirGateExtra(this.handle, index, low, falling) }
+        public defined int AddCoupled(Port a1, Port b1, Port a2, Port b2, defined float l1, defined float l2, defined float k, defined float i1, defined float i2, defined float v1, defined float v2) {
             var index = __CirAddCoupled(this.handle, a1.Root().node, b1.Root().node, a2.Root().node, b2.Root().node, l1, l2, k, i1, i2, v1, v2)
             if (index < 0) { throw new ArgumentException(this.Error()) }
             return index
         }
-        bool Compile(float time) { return __CirCompile(this.handle, time) }
-        string Error() { return __CirLastError() }
-        undefined Begin() { __CirBegin(this.handle) }
-        undefined Finish() { this.time = __CirFinish(this.handle) }
-        undefined Run(int steps) { __CirRun(this.handle, steps) }
+        public bool Compile(float time) { return __CirCompile(this.handle, time) }
+        public string Error() { return __CirLastError() }
+        public undefined Begin() { __CirBegin(this.handle) }
+        public undefined Finish() { this.time = __CirFinish(this.handle) }
+        public undefined Run(int steps) { __CirRun(this.handle, steps) }
         /// <summary>Starts the thread of the kernel that simulates the plan in real time at `speed` (or gives it the speed and starts its clock anew).
         /// False where there are no threads.</summary>
-        bool StartRunner(defined float speed) { return __CirStartRunner(this.handle, speed) }
-        undefined StopRunner() { __CirStopRunner(this.handle) }
+        public bool StartRunner(defined float speed) { return __CirStartRunner(this.handle, speed) }
+        public undefined StopRunner() { __CirStopRunner(this.handle) }
         bool RunnerRuns() { return __CirRunnerInfo(this.handle, 0) == 1 }
         /// <summary>The share of the wanted simulated time the thread manages (1: all of it).</summary>
-        defined float RunnerShare() { return __CirRunnerInfo(this.handle, 1) }
+        public defined float RunnerShare() { return __CirRunnerInfo(this.handle, 1) }
         defined int RunnerSteps() { return __CirRunnerInfo(this.handle, 2) }
         /// <summary>The share of the clock the thread computes (0..1).</summary>
-        defined float RunnerLoad() { return __CirRunnerInfo(this.handle, 3) }
+        public defined float RunnerLoad() { return __CirRunnerInfo(this.handle, 3) }
         /// <summary>From HoldBegin to HoldEnd: what the parts in fire add (CurrentInto, BranchValue) is what the thread adds in every step from then on.</summary>
-        undefined HoldBegin() { __CirHoldBegin(this.handle) }
-        undefined HoldEnd() { __CirHoldEnd(this.handle) }
-        defined float Time() { return __CirTime(this.handle) }
-        defined int Info(defined int what) { return __CirInfo(this.handle, what) }
+        public undefined HoldBegin() { __CirHoldBegin(this.handle) }
+        public undefined HoldEnd() { __CirHoldEnd(this.handle) }
+        public defined float Time() { return __CirTime(this.handle) }
+        public defined int Info(defined int what) { return __CirInfo(this.handle, what) }
     }
 
     /// <summary>The timer 555 as a circuit: the divider of three 5 kOhm resistors (Control is its 2/3 tap), two comparators, an SR latch with Reset (active
@@ -3756,14 +3756,14 @@ namespace Circuits {
             return Circuits.Models.Get("555-discharge")
         }
 
-        Port Trigger { get { return this.ports[0] } }
-        Port Threshold { get { return this.ports[1] } }
-        Port Discharge { get { return this.ports[2] } }
-        Port Output { get { return this.ports[3] } }
+        public Port Trigger { get { return this.ports[0] } }
+        public Port Threshold { get { return this.ports[1] } }
+        public Port Discharge { get { return this.ports[2] } }
+        public Port Output { get { return this.ports[3] } }
         Port Control { get { return this.ports[4] } }
-        Port Reset { get { return this.ports[5] } }
+        public Port Reset { get { return this.ports[5] } }
         /// <summary>The supply pin (only with `vccPin`).</summary>
-        Port Vcc { get { return this.ports[6] } }
+        public Port Vcc { get { return this.ports[6] } }
     }
 
     /// <summary>A binary counter of `bits` D flip-flops (ripple): it counts the rising edges of Clock; Q(i) are the bits, Count the number.</summary>
@@ -3788,12 +3788,12 @@ namespace Circuits {
             }
         }
 
-        Port Clock { get { return this.ports[0] } }
+        public Port Clock { get { return this.ports[0] } }
         /// <summary>The bit i (0: the lowest).</summary>
-        Port Q(defined int i) { return this.ports[i + 1] }
+        public Port Q(defined int i) { return this.ports[i + 1] }
 
         /// <summary>The number the counter holds now.</summary>
-        int Count {
+        public int Count {
             get {
                 var n = 0
                 for (int i = this.bits - 1; i >= 0; i--) {
@@ -3811,15 +3811,15 @@ namespace Circuits {
     /// half the supply; the chip reads them after a step and drives the next one. The state goes on when the circuit is compiled again.</summary>
     class Chip : Part {
         defined int kind
-        defined int bits
+        public defined int bits
         defined int flags
         defined float supply
         defined float rout
-        defined float p0 = 0.0
+        public defined float p0 = 0.0
         defined float p1 = 0.0
         string layout
         List modes
-        List initialHigh
+        public List initialHigh
         defined int index = -1
         // the state before the circuit was compiled again
         List savedVal
@@ -3867,7 +3867,7 @@ namespace Circuits {
         }
 
         /// <summary>The port of the pin of this name ("Q", "/Q", "D0", ">" for the clock).</summary>
-        Port Pin(string name) {
+        public Port Pin(string name) {
             foreach (p in this.ports) {
                 if (p.name == name) { return p }
             }
@@ -3875,9 +3875,9 @@ namespace Circuits {
         }
 
         /// <summary>The pin i in the order of Falstad's chip.</summary>
-        Port At(defined int i) { return this.ports[i] }
+        public Port At(defined int i) { return this.ports[i] }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             var n = this.ports.Count
             var nodes = new int[n]
             var modes = new int[n]
@@ -3897,7 +3897,7 @@ namespace Circuits {
             return true
         }
 
-        override undefined Save(Circuits.Solver solver) {
+        public override undefined Save(Circuits.Solver solver) {
             if (this.index < 0) { return }
             this.savedVal.Clear()
             this.savedSt.Clear()
@@ -3909,13 +3909,13 @@ namespace Circuits {
             this.hasSaved = true
         }
 
-        override undefined Reset() {
+        public override undefined Reset() {
             this.hasSaved = false
             this.Invalidate()
         }
 
         /// <summary>Is pin i high (an output: what the chip drives; an input: what it read)?</summary>
-        bool High(defined int i) {
+        public bool High(defined int i) {
             var plan = this.Plan()
             if (plan == undefined || this.index < 0) {
                 if (this.hasSaved && i < this.savedVal.Count) { return this.savedVal[i] != 0.0 }
@@ -3925,7 +3925,7 @@ namespace Circuits {
         }
 
         /// <summary>The number the pins from `first` on make (count bits, the first the lowest).</summary>
-        defined int Number(defined int first, defined int count) {
+        public defined int Number(defined int first, defined int count) {
             var n = 0
             for (int i = count - 1; i >= 0; i--) {
                 n = n * 2
@@ -3937,7 +3937,7 @@ namespace Circuits {
         // ---- the layouts ----
 
         // "W:pos:name:port:mode" (mode 0 input, 1 output, 2 output of a current)
-        static string P(string side, defined int pos, string name, defined int port, defined int mode) { return side + ":" + pos + ":" + name + ":" + port + ":" + mode }
+        public static string P(string side, defined int pos, string name, defined int port, defined int mode) { return side + ":" + pos + ":" + name + ":" + port + ":" + mode }
 
         // bits as Falstad's makeBitPins makes them, the highest bit at `pos` (the lowest at the bottom or right)
         static string Bits(string side, defined int pos, defined int count, string name, defined int firstPort, defined int mode, bool reversed = false) {
@@ -3953,7 +3953,7 @@ namespace Circuits {
 
         /// <summary>The layout of a chip as Falstad draws it: "sizeX,sizeY|side:pos:name:port:mode;..." with the pins in the order of its ports (see
         /// Symbols.FalstadLayout). bits 0: the default.</summary>
-        static string Layout(string type, defined int bits, defined int flags) {
+        public static string Layout(string type, defined int bits, defined int flags) {
             if (type == "TFlipFlop") {
                 var set = (flags & 2) != 0
                 var reset = (flags & 1) != 0 || set
@@ -4105,17 +4105,17 @@ namespace Circuits {
                                                                                          Circuits.TFlipFlop.Flags(withReset, withSet), supply) {
             this.initialHigh.Add(2)
         }
-        static defined int Flags(bool reset, bool set) {
+        public static defined int Flags(bool reset, bool set) {
             var f = 0
             if (reset) { f = f + 1 }
             if (set) { f = f + 2 }
             return f
         }
-        Port T { get { return this.ports[0] } }
+        public Port T { get { return this.ports[0] } }
         Port Q { get { return this.ports[1] } }
-        Port NotQ { get { return this.ports[2] } }
-        Port Clock { get { return this.ports[3] } }
-        bool State { get { return this.High(1) } }
+        public Port NotQ { get { return this.ports[2] } }
+        public Port Clock { get { return this.ports[3] } }
+        public bool State { get { return this.High(1) } }
     }
 
     /// <summary>A latch of `bits` bits (Falstad's latch): D0.. are taken to Q0.. on the rising edge of Load (`levelTriggered`: while Load is high);
@@ -4126,7 +4126,7 @@ namespace Circuits {
                    Circuits.Latch.Flags(levelTriggered, withReset, withSet, resetActiveLow), supply) {
             if (bits < 1) { throw new ArgumentException("A latch needs a bit.") }
         }
-        static defined int Flags(bool level, bool reset, bool set, bool low) {
+        public static defined int Flags(bool level, bool reset, bool set, bool low) {
             var f = 0
             if (level) { f = f + 1 }
             if (reset) { f = f + 2 }
@@ -4134,11 +4134,11 @@ namespace Circuits {
             if (low) { f = f + 8 }
             return f
         }
-        Port D(defined int i) { return this.ports[i] }
+        public Port D(defined int i) { return this.ports[i] }
         Port Q(defined int i) { return this.ports[this.bits + i] }
-        Port Load { get { return this.ports[2 * this.bits] } }
+        public Port Load { get { return this.ports[2 * this.bits] } }
         /// <summary>The number it holds.</summary>
-        int Value { get { return this.Number(this.bits, this.bits) } }
+        public int Value { get { return this.Number(this.bits, this.bits) } }
     }
 
     /// <summary>A ring counter (Falstad's, like a 4017): one of Q0..Q(bits-1) is high, the next on every rising clock edge; reset (active low unless
@@ -4150,17 +4150,17 @@ namespace Circuits {
             if (bits < 2) { throw new ArgumentException("A ring counter needs 2 bits or more.") }
             this.initialHigh.Add(2)
         }
-        static defined int Flags(bool inhibit, bool high, defined int bits) {
+        public static defined int Flags(bool inhibit, bool high, defined int bits) {
             var f = 0
             if (inhibit && bits >= 3) { f = f + 1 }
             if (high) { f = f + 2 }
             return f
         }
-        Port Clock { get { return this.ports[0] } }
-        Port Reset { get { return this.ports[1] } }
+        public Port Clock { get { return this.ports[0] } }
+        public Port Reset { get { return this.ports[1] } }
         Port Q(defined int i) { return this.ports[i + 2] }
         /// <summary>The output that is high.</summary>
-        defined int Position {
+        public defined int Position {
             get {
                 for (int i = 0; i < this.bits; i++) {
                     if (this.High(i + 2)) { return i }
@@ -4177,15 +4177,15 @@ namespace Circuits {
                    Circuits.Multiplexer.Flags(invertedOutput, strobe), supply) {
             if (selectBits < 1 || selectBits > 6) { throw new ArgumentException("A multiplexer has 1 to 6 select bits.") }
         }
-        static defined int Flags(bool inverted, bool strobe) {
+        public static defined int Flags(bool inverted, bool strobe) {
             var f = 0
             if (inverted) { f = f + 1 }
             if (strobe) { f = f + 2 }
             return f
         }
-        Port In(defined int i) { return this.ports[i] }
-        Port Select(int i) { return this.ports[(1 << this.bits) + i] }
-        Port Out { get { return this.ports[(1 << this.bits) + this.bits] } }
+        public Port In(defined int i) { return this.ports[i] }
+        public Port Select(int i) { return this.ports[(1 << this.bits) + i] }
+        public Port Out { get { return this.ports[(1 << this.bits) + this.bits] } }
     }
 
     /// <summary>A demultiplexer with `selectBits` select inputs: the input goes to Q(S), the other outputs are low (high with `invertedOutputs`).</summary>
@@ -4194,22 +4194,22 @@ namespace Circuits {
             : base("Demultiplexer", Circuits.Chip.Layout("Demultiplexer", selectBits, 0), selectBits, Circuits.Demultiplexer.Flags(invertedOutputs), supply) {
             if (selectBits < 1 || selectBits > 6) { throw new ArgumentException("A demultiplexer has 1 to 6 select bits.") }
         }
-        static defined int Flags(bool inverted) {
+        public static defined int Flags(bool inverted) {
             if (inverted) { return 1 }
             return 0
         }
-        Port Out(defined int i) { return this.ports[i] }
-        Port Select(int i) { return this.ports[(1 << this.bits) + i] }
-        Port In { get { return this.ports[(1 << this.bits) + this.bits] } }
+        public Port Out(defined int i) { return this.ports[i] }
+        public Port Select(int i) { return this.ports[(1 << this.bits) + i] }
+        public Port In { get { return this.ports[(1 << this.bits) + this.bits] } }
     }
 
     /// <summary>A half adder: S = A xor B, C = A and B.</summary>
     class HalfAdder : Chip {
         construct(float supply : any = 5) : base("HalfAdder", Circuits.Chip.Layout("HalfAdder", 0, 0), 0, 0, supply) { }
-        Port Sum { get { return this.ports[0] } }
-        Port Carry { get { return this.ports[1] } }
-        Port A { get { return this.ports[2] } }
-        Port B { get { return this.ports[3] } }
+        public Port Sum { get { return this.ports[0] } }
+        public Port Carry { get { return this.ports[1] } }
+        public Port A { get { return this.ports[2] } }
+        public Port B { get { return this.ports[3] } }
     }
 
     /// <summary>A full adder of `bits` bits: S = A + B + Cin, C the carry out.</summary>
@@ -4217,13 +4217,13 @@ namespace Circuits {
         construct(int bits = 1, float supply : any = 5) : base("FullAdder", Circuits.Chip.Layout("FullAdder", bits, 0), bits, 0, supply) {
             if (bits < 1) { throw new ArgumentException("An adder needs a bit.") }
         }
-        Port A(defined int i) { return this.ports[i] }
-        Port B(defined int i) { return this.ports[this.bits + i] }
+        public Port A(defined int i) { return this.ports[i] }
+        public Port B(defined int i) { return this.ports[this.bits + i] }
         Port S(defined int i) { return this.ports[2 * this.bits + i] }
-        Port CarryIn { get { return this.ports[3 * this.bits] } }
+        public Port CarryIn { get { return this.ports[3 * this.bits] } }
         Port CarryOut { get { return this.ports[3 * this.bits + 1] } }
         /// <summary>The sum with the carry (as a number).</summary>
-        defined int Sum {
+        public defined int Sum {
             get {
                 var n = this.Number(2 * this.bits, this.bits)
                 if (this.High(3 * this.bits + 1)) { n = n + (1 << this.bits) }
@@ -4237,10 +4237,10 @@ namespace Circuits {
         construct(int bits = 8, float supply : any = 5) : base("SipoShift", Circuits.Chip.Layout("SipoShift", bits, 0), bits, 0, supply) {
             if (bits < 1) { throw new ArgumentException("A shift register needs a bit.") }
         }
-        Port D { get { return this.ports[0] } }
-        Port Clock { get { return this.ports[1] } }
+        public Port D { get { return this.ports[0] } }
+        public Port Clock { get { return this.ports[1] } }
         Port Q(defined int i) { return this.ports[i + 2] }
-        int Value { get { return this.Number(2, this.bits) } }
+        public int Value { get { return this.Number(2, this.bits) } }
     }
 
     /// <summary>A shift register, parallel in, serial out: a rising LD takes D0..; every rising clock edge brings the next bit to Q (Falstad's old
@@ -4250,13 +4250,13 @@ namespace Circuits {
                                                                                       Circuits.PisoShift.Flags(serialIn), supply) {
             if (bits < 1) { throw new ArgumentException("A shift register needs a bit.") }
         }
-        static defined int Flags(bool serial) {
+        public static defined int Flags(bool serial) {
             if (serial) { return 1 }
             return 0
         }
-        Port Load { get { return this.ports[0] } }
-        Port Clock { get { return this.ports[1] } }
-        Port Q { get { return this.ports[2] } }
+        public Port Load { get { return this.ports[0] } }
+        public Port Clock { get { return this.ports[1] } }
+        public Port Q { get { return this.ports[2] } }
     }
 
     /// <summary>An analog-to-digital converter of `bits` bits: D = (2^bits - 1) * In / V+ (rounded down).</summary>
@@ -4264,10 +4264,10 @@ namespace Circuits {
         construct(int bits = 8, float supply : any = 5) : base("Adc", Circuits.Chip.Layout("Adc", bits, 0), bits, 0, supply) {
             if (bits < 1 || bits > 30) { throw new ArgumentException("An ADC has 1 to 30 bits.") }
         }
-        Port D(defined int i) { return this.ports[i] }
-        Port In { get { return this.ports[this.bits] } }
-        Port Reference { get { return this.ports[this.bits + 1] } }
-        int Value { get { return this.Number(0, this.bits) } }
+        public Port D(defined int i) { return this.ports[i] }
+        public Port In { get { return this.ports[this.bits] } }
+        public Port Reference { get { return this.ports[this.bits + 1] } }
+        public int Value { get { return this.Number(0, this.bits) } }
     }
 
     /// <summary>A digital-to-analog converter of `bits` bits: O = V+ * D / (2^bits - 1).</summary>
@@ -4275,9 +4275,9 @@ namespace Circuits {
         construct(int bits = 8, float supply : any = 5) : base("Dac", Circuits.Chip.Layout("Dac", bits, 0), bits, 0, supply) {
             if (bits < 1 || bits > 30) { throw new ArgumentException("A DAC has 1 to 30 bits.") }
         }
-        Port D(defined int i) { return this.ports[i] }
-        Port Out { get { return this.ports[this.bits] } }
-        Port Reference { get { return this.ports[this.bits + 1] } }
+        public Port D(defined int i) { return this.ports[i] }
+        public Port Out { get { return this.ports[this.bits] } }
+        public Port Reference { get { return this.ports[this.bits + 1] } }
     }
 
     /// <summary>A 7-segment decoder: the outputs a..g light the digit (0-9, A-F) of I3..I0; with `blankInput` a low /BI blanks it, with `blankOnF` 15 is
@@ -4286,16 +4286,16 @@ namespace Circuits {
         construct(float supply : any = 5, bool blankInput = false, bool blankOnF = false)
             : base("SevenSegmentDecoder", Circuits.Chip.Layout("SevenSegmentDecoder", 0, Circuits.SevenSegmentDecoder.Flags(blankInput, blankOnF)), 4,
                    Circuits.SevenSegmentDecoder.Flags(blankInput, blankOnF), supply) { }
-        static defined int Flags(bool blank, bool f) {
+        public static defined int Flags(bool blank, bool f) {
             var r = 0
             if (blank) { r = r + 1 }
             if (f) { r = r + 2 }
             return r
         }
         /// <summary>The segment i (0 a .. 6 g).</summary>
-        Port Segment(defined int i) { return this.ports[i] }
+        public Port Segment(defined int i) { return this.ports[i] }
         /// <summary>The input bit i (0: the lowest, 1).</summary>
-        Port In(defined int i) { return this.ports[10 - i] }
+        public Port In(defined int i) { return this.ports[10 - i] }
     }
 
     /// <summary>A monostable: a rising edge at its input (falling with `invertTrigger`) makes Q high for `time`; `retriggerable` starts the time again on
@@ -4306,14 +4306,14 @@ namespace Circuits {
             this.p0 = Circuits.Units.Seconds(time)
             this.initialHigh.Add(2)
         }
-        static defined int Flags(bool invert, bool re) {
+        public static defined int Flags(bool invert, bool re) {
             var f = 0
             if (invert) { f = f + 1 }
             if (re) { f = f + 2 }
             return f
         }
-        Port Trigger { get { return this.ports[0] } }
-        Port Q { get { return this.ports[1] } }
+        public Port Trigger { get { return this.ports[0] } }
+        public Port Q { get { return this.ports[1] } }
         Port NotQ { get { return this.ports[2] } }
     }
 
@@ -4335,9 +4335,9 @@ namespace Circuits {
             chip.ports[3].Connect(sw.Control)
             this.core = chip
         }
-        Port I1 { get { return this.ports[0] } }
-        Port I2 { get { return this.ports[1] } }
-        Port Out { get { return this.ports[2] } }
+        public Port I1 { get { return this.ports[0] } }
+        public Port I2 { get { return this.ports[1] } }
+        public Port Out { get { return this.ports[2] } }
     }
 
     /// <summary>A voltage-controlled oscillator (Falstad's, like a 4046): R1 is held at Vi and R2 at the supply; the currents of the resistors from
@@ -4363,12 +4363,12 @@ namespace Circuits {
             leak.B.Connect(c2)
             this.core = chip
         }
-        Port In { get { return this.ports[0] } }
-        Port Out { get { return this.ports[1] } }
-        Port C1 { get { return this.ports[2] } }
-        Port C2 { get { return this.ports[3] } }
-        Port R1 { get { return this.ports[4] } }
-        Port R2 { get { return this.ports[5] } }
+        public Port In { get { return this.ports[0] } }
+        public Port Out { get { return this.ports[1] } }
+        public Port C1 { get { return this.ports[2] } }
+        public Port C2 { get { return this.ports[3] } }
+        public Port R1 { get { return this.ports[4] } }
+        public Port R2 { get { return this.ports[5] } }
     }
 
     /// <summary>A tri-state buffer: while Control is high, Out follows In (high: `supply`) through `onResistance`; while it is low, Out is open
@@ -4391,16 +4391,16 @@ namespace Circuits {
                 r.B.Connect(this.Ground)
             }
         }
-        Port In { get { return this.ports[0] } }
-        Port Out { get { return this.ports[1] } }
-        Port Control { get { return this.ports[2] } }
+        public Port In { get { return this.ports[0] } }
+        public Port Out { get { return this.ports[1] } }
+        public Port Control { get { return this.ports[2] } }
     }
 
     /// <summary>A 7-segment display (Falstad's): it lights segment a..g (and the point with `point`) while its pin is high (above half of `supply`); it
     /// draws no current. Digit tells the digit it shows (-1: none).</summary>
     class SevenSegment : Chip {
         construct(bool point = false, float supply : any = 5) : base("SevenSegment", Circuits.SevenSegment.DisplayLayout(point), 0, 0, supply) { }
-        static string DisplayLayout(bool point) {
+        public static string DisplayLayout(bool point) {
             // as Falstad: a..d down the left side, e..g along the bottom (with the point: e..dp down the right side of a wider box)
             var names = ["a", "b", "c", "d", "e", "f", "g", "dp"]
             if (!point) {
@@ -4416,9 +4416,9 @@ namespace Circuits {
             return w
         }
         /// <summary>Is segment i lit (0 a .. 6 g, 7 the point)?</summary>
-        bool Lit(defined int i) { return this.High(i) }
+        public bool Lit(defined int i) { return this.High(i) }
         /// <summary>The digit the lit segments make (0-9, A-F), -1 for none.</summary>
-        defined int Digit {
+        public defined int Digit {
             get {
                 var codes = [0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B, 0x77, 0x1F, 0x4E, 0x3D, 0x4F, 0x47]
                 var code = 0
@@ -4459,17 +4459,17 @@ namespace Circuits {
             this.contact = k
         }
 
-        Port Coil1 { get { return this.ports[0] } }
-        Port Coil2 { get { return this.ports[1] } }
-        Port Common { get { return this.ports[2] } }
+        public Port Coil1 { get { return this.ports[0] } }
+        public Port Coil2 { get { return this.ports[1] } }
+        public Port Common { get { return this.ports[2] } }
         Port NormallyClosed { get { return this.ports[3] } }
-        Port NormallyOpen { get { return this.ports[4] } }
+        public Port NormallyOpen { get { return this.ports[4] } }
 
         /// <summary>Is the relay pulled in (Common on NormallyOpen)?</summary>
-        bool Energized { get { return this.contact.pulled } }
+        public bool Energized { get { return this.contact.pulled } }
         /// <summary>The current through the coil.</summary>
-        float:A CoilCurrent { get { return this.coil.CurrentRaw() * 1A } }
-        override defined float CurrentRaw() { return this.coil.CurrentRaw() }
+        public float:A CoilCurrent { get { return this.coil.CurrentRaw() * 1A } }
+        public override defined float CurrentRaw() { return this.coil.CurrentRaw() }
     }
 
     /// <summary>A quartz crystal: its motional arm (resistance, inductance and series capacitance) from A to B with the capacitance of its holder in
@@ -4506,17 +4506,17 @@ namespace Circuits {
 
         construct(Circuits.RelayCoil coil) : base("coilstate") { this.coil = coil }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             this.commitsInFire = true
             return false
         }
-        override undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
-        override undefined Reset() {
+        public override undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
+        public override undefined Reset() {
             this.avg = 0.0
             this.state = 0
             this.coil.position = 0
         }
-        override undefined Commit(Circuits.Solver solver) {
+        public override undefined Commit(Circuits.Solver solver) {
             var k = this.coil
             var a = Math.Exp(-solver.dt * 1000.0)
             this.avg = a * this.avg + (1.0 - a) * Math.Abs(k.inductor.CurrentRaw())
@@ -4557,13 +4557,13 @@ namespace Circuits {
     /// 0 normal, 1 on-delay, 2 off-delay (by `delay`), 3 latching (every pull-in toggles), 4 set, 5 reset. Coils and contacts of the same label work
     /// together (Join).</summary>
     class RelayCoil : Circuit {
-        Circuits.Inductor inductor
-        defined float onCurrent
-        defined float offCurrent
-        defined int mode
-        defined float delay
+        public Circuits.Inductor inductor
+        public defined float onCurrent
+        public defined float offCurrent
+        public defined int mode
+        public defined float delay
         // 1: pulled in (the contacts of the label switch over); the coils of a label share the position of the first one
-        defined int position = 0
+        public defined int position = 0
         Circuits.RelayCoil leader
         List contacts
 
@@ -4589,22 +4589,22 @@ namespace Circuits {
         Port Coil1 { get { return this.ports[0] } }
         Port Coil2 { get { return this.ports[1] } }
 
-        Circuits.RelayCoil Leader() {
+        public Circuits.RelayCoil Leader() {
             if (this.leader == undefined) { return this }
             return this.leader
         }
 
         /// <summary>Makes this coil work the contacts of `leader` (the coils of one label).</summary>
-        undefined Join(Circuits.RelayCoil leader) {
+        public undefined Join(Circuits.RelayCoil leader) {
             if (leader == this) { this.leader = undefined } else { this.leader = leader }
         }
 
         /// <summary>Is it pulled in (the contacts of its label switched over)?</summary>
-        bool Energized { get { return this.Leader().position == 1 } }
+        public bool Energized { get { return this.Leader().position == 1 } }
         float:A CoilCurrent { get { return this.inductor.CurrentRaw() * 1A } }
-        override defined float CurrentRaw() { return this.inductor.CurrentRaw() }
+        public override defined float CurrentRaw() { return this.inductor.CurrentRaw() }
 
-        undefined Switch(defined int position) {
+        public undefined Switch(defined int position) {
             var lead = this.Leader()
             if (lead.position == position) { return }
             lead.position = position
@@ -4615,7 +4615,7 @@ namespace Circuits {
     /// <summary>A contact of a RelayCoil: closed (`onResistance`) while the coil is pulled in, else open (`offResistance`) - the other way round when
     /// `normallyClosed`. Attach it to the coil with Attach (a schematic does it by the label).</summary>
     class CoilContact : TwoTerminal {
-        Circuits.RelayCoil coil
+        public Circuits.RelayCoil coil
         bool normallyClosed
         defined float ron
         defined float roff
@@ -4627,12 +4627,12 @@ namespace Circuits {
             this.coil = undefined
         }
 
-        undefined Attach(Circuits.RelayCoil coil) {
+        public undefined Attach(Circuits.RelayCoil coil) {
             this.coil = coil
             this.Invalidate()
         }
 
-        bool Closed {
+        public bool Closed {
             get {
                 var pulled = this.coil != undefined && this.coil.Energized
                 return pulled != this.normallyClosed
@@ -4644,12 +4644,12 @@ namespace Circuits {
             return this.roff
         }
 
-        override bool Compile(Circuits.Solver solver) {
+        public override bool Compile(Circuits.Solver solver) {
             solver.Conductance(this.A, this.B, 1.0 / this.ResistanceRaw())
             return true
         }
-        override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.ResistanceRaw()) }
-        override defined float CurrentRaw() { return this.VoltageRaw() / this.ResistanceRaw() }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.ResistanceRaw()) }
+        public override defined float CurrentRaw() { return this.VoltageRaw() / this.ResistanceRaw() }
     }
 
     /// <summary>A stream of samples at a fixed rate between a circuit and the program: a ring of volts (docs/circuits/README.md, "Streams"). Circuit.Output fills it
@@ -4657,7 +4657,7 @@ namespace Circuits {
     /// program takes them out (Read, ReadPcm); Circuit.Input lets it drive a source, and the program puts samples in (Write, WritePcm). The raw numbers
     /// are volts; as 16 bit sound a full-scale sample is `fullScale` volts.</summary>
     class SignalStream {
-        defined int handle
+        public defined int handle
         defined float rate
 
         /// <summary>A stream of `rate` samples per second that holds `capacity` samples (0: one second).</summary>
@@ -4672,80 +4672,80 @@ namespace Circuits {
         destruct() { __CirStreamFree(this.handle) }
 
         /// <summary>Samples per second.</summary>
-        float:Hz Rate { get { return this.rate * 1Hz } }
+        public float:Hz Rate { get { return this.rate * 1Hz } }
         /// <summary>Samples in the stream now.</summary>
-        int Count { get { return __CirStreamInfo(this.handle, 0) } }
+        public int Count { get { return __CirStreamInfo(this.handle, 0) } }
         /// <summary>The most samples it holds.</summary>
-        int Capacity { get { return __CirStreamInfo(this.handle, 1) } }
+        public int Capacity { get { return __CirStreamInfo(this.handle, 1) } }
         /// <summary>Samples given up because the stream was full (an output nobody read in time).</summary>
-        int Lost { get { return __CirStreamInfo(this.handle, 2) } }
+        public int Lost { get { return __CirStreamInfo(this.handle, 2) } }
         /// <summary>Samples a source needed that were not there yet (an input fed too late): the last one held.</summary>
-        int Missing { get { return __CirStreamInfo(this.handle, 3) } }
+        public int Missing { get { return __CirStreamInfo(this.handle, 3) } }
 
         /// <summary>Puts volts into the stream (as many as fit); how many it took.</summary>
-        defined int Write(float values[]) { return __CirStreamWrite(this.handle, values) }
+        public defined int Write(float values[]) { return __CirStreamWrite(this.handle, values) }
         /// <summary>Takes up to `max` samples (volts) out of the stream; all there are with -1.</summary>
-        float[] Read(int max = -1) {
+        public float[] Read(int max = -1) {
             var n = max
             if (n < 0) { n = this.Count }
             return __CirStreamRead(this.handle, n)
         }
         /// <summary>Puts 16 bit samples (little endian, `channels` interleaved and mixed to one) from `offset` of `data` into the stream; a full-scale sample is
         /// `fullScale` volts. How many frames it took.</summary>
-        defined int WritePcm(byte data[], defined int offset, defined int frames, defined int channels = 1, defined float fullScale : any = 1) {
+        public defined int WritePcm(byte data[], defined int offset, defined int frames, defined int channels = 1, defined float fullScale : any = 1) {
             var n = __CirStreamWritePcm(this.handle, data, offset, frames, channels, Circuits.Units.Volts(fullScale))
             if (n < 0) { throw new ArgumentException(__CirLastError()) }
             return n
         }
         /// <summary>Takes up to `maxFrames` samples as 16 bit mono samples into `data` from `offset` (full scale at `fullScale` volts, clipped there); how many
         /// frames it wrote.</summary>
-        defined int ReadPcm(byte data[], defined int offset, defined int maxFrames, defined float fullScale : any = 1) {
+        public defined int ReadPcm(byte data[], defined int offset, defined int maxFrames, defined float fullScale : any = 1) {
             return __CirStreamReadPcm(this.handle, data, offset, maxFrames, Circuits.Units.Volts(fullScale))
         }
         /// <summary>Empties the stream.</summary>
-        undefined Clear() { __CirStreamClear(this.handle) }
+        public undefined Clear() { __CirStreamClear(this.handle) }
 
         // ---- sound devices (the fast way: the kernel hands the samples over itself) ----
         /// <summary>Plays the stream (an Output of a circuit) to a sound device - "default", another name of the platform (as for Audio.Output) or "sim" (a
         /// simulated device that keeps what it played, SimPlayed). The kernel hands the samples over itself, also while the circuit runs in its thread; at
         /// speed 1 the clock of the sound card leads the way. A sample of `fullScale` volts is full scale (louder ones are clipped); `latency`: the sound
         /// kept between the circuit and the device (more: fewer dropouts, later sound). The stream is not read by the program any more.</summary>
-        undefined PlayTo(string device = "default", defined float fullScale : any = 1, defined float latency : any = 0.05) {
+        public undefined PlayTo(string device = "default", defined float fullScale : any = 1, defined float latency : any = 0.05) {
             if (__CirStreamPlay(this.handle, device, Circuits.Units.Volts(fullScale), Circuits.Units.Seconds(latency)) == 0) { throw new Exception(__CirLastError()) }
         }
         /// <summary>Records from a sound device (a microphone, a line in; "default", a name of the platform or "sim") into the stream (an Input of a circuit):
         /// a full-scale sample is `fullScale` volts. Stereo is mixed to one.</summary>
-        undefined RecordFrom(string device = "default", defined float fullScale : any = 1, defined float latency : any = 0.05) {
+        public undefined RecordFrom(string device = "default", defined float fullScale : any = 1, defined float latency : any = 0.05) {
             if (__CirStreamRecord(this.handle, device, Circuits.Units.Volts(fullScale), Circuits.Units.Seconds(latency)) == 0) { throw new Exception(__CirLastError()) }
         }
         /// <summary>Closes the sound devices of the stream (PlayTo, RecordFrom).</summary>
-        undefined StopDevice() { __CirStreamDetach(this.handle, 3) }
+        public undefined StopDevice() { __CirStreamDetach(this.handle, 3) }
         /// <summary>Does the stream play to a sound device?</summary>
-        bool Playing { get { return __CirStreamDeviceInfo(this.handle, 3) == 1 } }
+        public bool Playing { get { return __CirStreamDeviceInfo(this.handle, 3) == 1 } }
         /// <summary>Does the stream record from a sound device?</summary>
-        bool Recording { get { return __CirStreamDeviceInfo(this.handle, 4) == 1 } }
+        public bool Recording { get { return __CirStreamDeviceInfo(this.handle, 4) == 1 } }
         /// <summary>The samples played to the device so far.</summary>
-        int FramesPlayed { get { return __CirStreamDeviceInfo(this.handle, 0) } }
+        public int FramesPlayed { get { return __CirStreamDeviceInfo(this.handle, 0) } }
         /// <summary>The samples recorded from the device so far.</summary>
-        int FramesRecorded { get { return __CirStreamDeviceInfo(this.handle, 1) } }
+        public int FramesRecorded { get { return __CirStreamDeviceInfo(this.handle, 1) } }
         /// <summary>What the simulated device "sim" played (volts) since the last call.</summary>
-        float[] SimPlayed() { return __CirStreamSimPlayed(this.handle) }
+        public float[] SimPlayed() { return __CirStreamSimPlayed(this.handle) }
         /// <summary>Sound for the simulated input "sim" to record: 16 bit mono samples, `count` bytes from `offset` (all without a count).</summary>
-        undefined SimInput(byte data[], defined int offset = 0, defined int count = -1) {
+        public undefined SimInput(byte data[], defined int offset = 0, defined int count = -1) {
             if (count < 0) { count = data.length - offset }
             if (__CirStreamSimInput(this.handle, data, offset, count) < 0) { throw new ArgumentException(__CirLastError()) }
         }
         /// <summary>Hands sound between all streams and their devices now. The thread of the kernel and AdvanceRealTime do it themselves; a program that
         /// steps a circuit with Step or Run calls this now and then.</summary>
-        static undefined Pump() { __CirStreamPump() }
+        public static undefined Pump() { __CirStreamPump() }
     }
 
     // a stream bound to a circuit: an output between two ports, or an input that drives a source
     class StreamBinding {
-        Circuits.SignalStream stream
-        Port plus
-        Port minus
-        Circuits.VoltageSource source
+        public Circuits.SignalStream stream
+        public Port plus
+        public Port minus
+        public Circuits.VoltageSource source
 
         construct(Circuits.SignalStream stream) {
             this.stream = take stream
@@ -4780,7 +4780,7 @@ namespace Circuits {
         destruct() { __CirRecFree(this.recorder) }
 
         /// <summary>A channel for the voltage of a port (against ground, or against `reference`).</summary>
-        undefined Voltage(string name, Port port, Port reference = undefined) {
+        public undefined Voltage(string name, Port port, Port reference = undefined) {
             var pair = new List()
             pair.Add(port)
             pair.Add(reference)
@@ -4790,7 +4790,7 @@ namespace Circuits {
         }
 
         /// <summary>A channel for the current through a part.</summary>
-        undefined Current(string name, Part part) { this.AddChannel(name, part) }
+        public undefined Current(string name, Part part) { this.AddChannel(name, part) }
 
         undefined AddChannel(string name, any source) {
             this.names.Add(name)
@@ -4807,7 +4807,7 @@ namespace Circuits {
         }
 
         // the probes of the channels in the plan; false if some channel is recorded in fire
-        bool Compile(Circuits.Solver solver) {
+        public bool Compile(Circuits.Solver solver) {
             this.inFire.Clear()
             this.fireChannels = 0
             this.kernelChannels = false
@@ -4830,7 +4830,7 @@ namespace Circuits {
             return this.fireChannels == 0
         }
 
-        undefined Record(Circuit circuit) {
+        public undefined Record(Circuit circuit) {
             if (this.fireChannels == 0) { return }
             if (!this.kernelChannels) { __CirRecTime(this.recorder, circuit.TimeRaw()) }
             foreach (i in this.inFire) {
@@ -4839,7 +4839,7 @@ namespace Circuits {
             }
         }
 
-        int Count { get { return __CirRecCount(this.recorder) } }
+        public int Count { get { return __CirRecCount(this.recorder) } }
 
         defined int ChannelOf(string name) {
             for (int i = 0; i < this.names.Count; i++) {
@@ -4849,44 +4849,44 @@ namespace Circuits {
         }
 
         /// <summary>The times of the samples (seconds).</summary>
-        float[] Times() { return __CirRecSamples(this.recorder, -1) }
+        public float[] Times() { return __CirRecSamples(this.recorder, -1) }
 
         /// <summary>The samples of a channel (volts or amperes).</summary>
-        float[] Samples(string name) { return __CirRecSamples(this.recorder, this.ChannelOf(name)) }
+        public float[] Samples(string name) { return __CirRecSamples(this.recorder, this.ChannelOf(name)) }
 
         /// <summary>The trace of a channel over `columns` columns (with `times` another channel, multiplied in: v * i is the power). `span` 0: the last
         /// `columns` samples; else that many seconds - with `trigger` 1 (rising) or 2 (falling) through `level` from the latest crossing that leaves room for
         /// the window, otherwise up to now. Result: [first column with data, value of column 0, ..., of column columns-1].</summary>
-        float[] Trace(string name, defined int columns, defined float span : any = 0, defined int trigger = 0, defined float level = 0.0, string times = "") {
+        public float[] Trace(string name, defined int columns, defined float span : any = 0, defined int trigger = 0, defined float level = 0.0, string times = "") {
             var x = -1
             if (times != "") { x = this.ChannelOf(times) }
             return __CirRecTrace(this.recorder, this.ChannelOf(name), x, Circuits.Units.Seconds(span), columns, trigger, level)
         }
 
         /// <summary>The scale of a trace (see Trace): [lo, hi] - ±range with `range` > 0, otherwise ± the largest value (at least ±1 for a flat trace).</summary>
-        static float[] TraceRange(float trace[], defined float range = 0.0) { return __CirTraceRange(trace, range) }
+        public static float[] TraceRange(float trace[], defined float range = 0.0) { return __CirTraceRange(trace, range) }
 
         /// <summary>A trace (see Trace) as the points of a path [x, y, ...] in a box at (x0, y0) of height h scaled to lo .. hi: column c at x0 + 1 + c,
         /// 0 in the middle; from the first column with data.</summary>
-        static float[] TracePoints(float trace[], defined float x0, defined float y0, defined float h, defined float lo, defined float hi) { return __CirTracePoints(trace, x0, y0, h, lo, hi) }
+        public static float[] TracePoints(float trace[], defined float x0, defined float y0, defined float h, defined float lo, defined float hi) { return __CirTracePoints(trace, x0, y0, h, lo, hi) }
 
         /// <summary>The last `count` pairs of two channels for an XY display: [x0, y0, x1, y1, ...].</summary>
-        float[] Pairs(string x, string y, defined int count = 2000) { return __CirRecPairs(this.recorder, this.ChannelOf(x), this.ChannelOf(y), count) }
+        public float[] Pairs(string x, string y, defined int count = 2000) { return __CirRecPairs(this.recorder, this.ChannelOf(x), this.ChannelOf(y), count) }
 
         /// <summary>The spectrum of a channel for an FFT analyzer: `size` samples (a power of two, 16 .. 8192) at the rate 2 * fmax (fmax 0: the rate of the
         /// simulation), Hann window. Result: [bin width in Hz, amplitude of bin 1, ..., of bin size/2]; empty while there are too few samples.</summary>
-        float[] Spectrum(string name, defined int size = 512, defined float fmax : any = 20000.0) { return __CirRecSpectrum(this.recorder, this.ChannelOf(name), size, Circuits.Units.Hertz(fmax)) }
+        public float[] Spectrum(string name, defined int size = 512, defined float fmax : any = 20000.0) { return __CirRecSpectrum(this.recorder, this.ChannelOf(name), size, Circuits.Units.Hertz(fmax)) }
 
         /// <summary>Measurements of a channel over what the scope holds (with `times` another channel, multiplied in: the power): [count, min, max, average,
         /// rms, frequency in Hz (0: no period found), duration in seconds]. Average and rms over whole periods when there are two.</summary>
-        float[] Stats(string name, string times = "") {
+        public float[] Stats(string name, string times = "") {
             var x = -1
             if (times != "") { x = this.ChannelOf(times) }
             return __CirRecStats(this.recorder, this.ChannelOf(name), x)
         }
 
         /// <summary>The last sample of a channel.</summary>
-        defined float Last(string name) { return __CirRecLast(this.recorder, this.ChannelOf(name)) }
+        public defined float Last(string name) { return __CirRecLast(this.recorder, this.ChannelOf(name)) }
 
         undefined Clear() { __CirRecClear(this.recorder) }
     }
@@ -4894,17 +4894,17 @@ namespace Circuits {
     /// <summary>A virtual multimeter.</summary>
     class Multimeter {
         /// <summary>The voltage between two ports (b: ground when left out).</summary>
-        static defined float:V Volts(Port a, Port b = undefined) {
+        public static defined float:V Volts(Port a, Port b = undefined) {
             var v = a.Raw()
             if (b != undefined) { v = v - b.Raw() }
             return v * 1V
         }
 
         /// <summary>The current through a part.</summary>
-        static defined float:A Amps(Part part) { return part.CurrentRaw() * 1A }
+        public static defined float:A Amps(Part part) { return part.CurrentRaw() * 1A }
 
         /// <summary>The root mean square of samples (an AC voltage or current from a Scope).</summary>
-        static defined float Rms(float samples[]) {
+        public static defined float Rms(float samples[]) {
             if (samples.length == 0) { return 0.0 }
             var sum = 0.0
             for (int i = 0; i < samples.length; i++) { sum = sum + samples[i] * samples[i] }
@@ -4915,7 +4915,7 @@ namespace Circuits {
     /// <summary>Frequency analysis of samples (from a Scope): a fast Fourier transform.</summary>
     class Fft {
         /// <summary>The amplitudes of the frequencies 0 .. sampleRate/2 (the samples are padded with zeros to a power of two; bin k is k * sampleRate / n).</summary>
-        static float[] Magnitudes(float samples[]) {
+        public static float[] Magnitudes(float samples[]) {
             var n = 1
             while (n < samples.length) { n = n * 2 }
             var re = new float[n]
@@ -4978,7 +4978,7 @@ namespace Circuits {
         }
 
         /// <summary>The frequency of the strongest component other than DC (Hz).</summary>
-        static defined float:Hz Dominant(float samples[], defined float sampleRate : any) {
+        public static defined float:Hz Dominant(float samples[], defined float sampleRate : any) {
             var rate = Circuits.Units.Hertz(sampleRate)
             var mags = Circuits.Fft.Magnitudes(samples)
             var n = (mags.length - 1) * 2

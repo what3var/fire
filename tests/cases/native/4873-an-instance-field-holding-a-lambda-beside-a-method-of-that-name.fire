@@ -2,24 +2,24 @@
 // object's class if it has one, else to the lambda in its field - for a receiver the compiler knows (var a = new A()), one it does not (any),
 // `this.Done(x)` and `Done(x)` in the class, a field of the base class, a lambda-typed field and one of type lambda; a field without a lambda: MissingMemberException
 class A {
-    any Done = undefined
+    public any Done = undefined
     construct() { }
-    undefined Fire(int x) { this.Done(x) }
-    undefined FireBare(int x) { Done(x) }
+    public undefined Fire(int x) { this.Done(x) }
+    public undefined FireBare(int x) { Done(x) }
 }
 class B {
-    undefined Done(int x) { print("B.Done " + x) }
+    public undefined Done(int x) { print("B.Done " + x) }
 }
 class C : A {
     construct() { }
 }
 class D {
-    string lambda<int> Done
-    lambda Format
+    public string lambda<int> Done
+    public lambda Format
     construct() { }
 }
 class E {
-    string Format(int x) { return "E.Format " + x }
+    public string Format(int x) { return "E.Format " + x }
 }
 var a = new A()
 a.Done = (int x) => print("a " + x)

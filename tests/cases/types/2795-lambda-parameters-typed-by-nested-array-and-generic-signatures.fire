@@ -1,11 +1,11 @@
 class Point {
-    int x = 1
+    public int x = 1
 }
 class Over {
-    static int Apply(int lambda<Point> f) { return f(new Point()) }
-    static int Apply(int n) { return n }
-    static int Loose(int lambda<Point> f) { return f(new Point()) }
-    static int Loose(any n) { return 0 }
+    public static int Apply(int lambda<Point> f) { return f(new Point()) }
+    public static int Apply(int n) { return n }
+    public static int Loose(int lambda<Point> f) { return f(new Point()) }
+    public static int Loose(any n) { return 0 }
 }
 // a lambda type in a signature keeps its parameters: 'g' takes one int
 int lambda<lambda<int>> n1 = g => g(3)

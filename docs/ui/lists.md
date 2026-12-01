@@ -32,18 +32,18 @@ click or Enter as *activation*. Their items can come from the element itself, fr
 #include "People.fxml"
 
 class Person {
-    string name
-    int born
-    string field
+    public string name
+    public int born
+    public string field
     construct(string name, int born, string field) { this.name = name; this.born = born; this.field = field }
 }
 
 class Model {
-    List people = new List()
+    public List people = new List()
 }
 
 class PeopleWindow : PeopleBase {
-    override undefined ShowPerson(any sender) { print("open " + this.table.selectedItem.name) }
+    public override undefined ShowPerson(any sender) { print("open " + this.table.selectedItem.name) }
 }
 
 var model = new Model()

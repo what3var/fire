@@ -6,16 +6,16 @@ namespace UI {
     // Draws the bar and handles dragging the thumb; ScrollViewer and the lists use it.
     class Scroller {
         bool horizontal = false
-        defined int offset = 0
-        defined int extent = 0
-        defined int viewport = 0
+        public defined int offset = 0
+        public defined int extent = 0
+        public defined int viewport = 0
         // Width of the bar in pixels
-        defined int size = 12
-        bool dragging = false
+        public defined int size = 12
+        public bool dragging = false
         defined int grab = 0
         bool hover = false
         // the element that shows the bar: it is repainted when something about the bar changes
-        Element owner
+        public Element owner
 
         construct(bool horizontal = false) { this.horizontal = horizontal }
 
@@ -24,24 +24,24 @@ namespace UI {
             if (o != undefined) { o.Invalidate() }
         }
 
-        undefined SetHover(bool value) {
+        public undefined SetHover(bool value) {
             if (this.hover == value) { return }
             this.hover = value
             this.Changed()
         }
 
-        defined int Max() { return UI.M.Max(0, this.extent - this.viewport) }
+        public defined int Max() { return UI.M.Max(0, this.extent - this.viewport) }
 
-        bool Needed() { return this.extent > this.viewport }
+        public bool Needed() { return this.extent > this.viewport }
 
-        undefined Set(defined int value) {
+        public undefined Set(defined int value) {
             var next = UI.M.Clamp(value, 0, this.Max())
             if (next == this.offset) { return }
             this.offset = next
             this.Changed()
         }
 
-        undefined By(defined int delta) { this.Set(this.offset + delta) }
+        public undefined By(defined int delta) { this.Set(this.offset + delta) }
 
         // Length and start of the thumb in a bar of length `track`
         defined int ThumbLength(defined int track) {
@@ -58,7 +58,7 @@ namespace UI {
         }
 
         // Draws the bar into the rectangle (x, y, length `track` in the running direction, `size` across).
-        undefined Draw(Root root, defined int x, defined int y, defined int track) {
+        public undefined Draw(Root root, defined int x, defined int y, defined int track) {
             var theme = root.theme
             var start = this.ThumbStart(track)
             var length = this.ThumbLength(track)
@@ -74,7 +74,7 @@ namespace UI {
         }
 
         // A click at the position `pos` (running direction, from the start of the bar): at the thumb dragging begins, next to it a page is scrolled.
-        undefined Press(defined int pos, defined int track) {
+        public undefined Press(defined int pos, defined int track) {
             var start = this.ThumbStart(track)
             var length = this.ThumbLength(track)
             if (pos >= start && pos < start + length) {
@@ -89,14 +89,14 @@ namespace UI {
         }
 
         // The pointer moves to the position `pos` while dragging.
-        undefined Drag(defined int pos, defined int track) {
+        public undefined Drag(defined int pos, defined int track) {
             if (!this.dragging) { return }
             var room = track - this.ThumbLength(track)
             if (room <= 0) { return }
             this.Set((pos - this.grab) * this.Max() / room)
         }
 
-        undefined Release() {
+        public undefined Release() {
             if (this.dragging) {
                 this.dragging = false
                 this.Changed()
@@ -109,8 +109,8 @@ namespace UI {
     // (a WrapPanel then wraps). The mouse wheel scrolls vertically (horizontally with Shift).
     class ScrollViewer : Element {
         Element content
-        Scroller vbar
-        Scroller hbar
+        public Scroller vbar
+        public Scroller hbar
         UI.ScrollMode VerticalScrollMode = UI.ScrollMode.Auto
         UI.ScrollMode HorizontalScrollMode = UI.ScrollMode.Disabled
         // at the last layout: visible bars and size of the section
@@ -126,15 +126,15 @@ namespace UI {
             this.hbar.owner = this
         }
 
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             if (this.content != undefined) { this.content.Poll(root) }
         }
 
-        override string StyleKey() { return "ScrollViewer" }
+        public override string StyleKey() { return "ScrollViewer" }
 
         // The child belongs to the ScrollViewer from now on.
-        undefined SetContent(Element element) {
+        public undefined SetContent(Element element) {
             if (this.content != undefined) { this.content.parent = undefined }
             this.content = element
             element.TakeTo(this)
@@ -142,7 +142,7 @@ namespace UI {
             this.Invalidate()
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var c = this.content
             if (c == undefined) {
                 this.cw = 0
@@ -186,7 +186,7 @@ namespace UI {
             return 0
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             var c = this.content
             if (c == undefined) { return }
             this.viewW = UI.M.Max(0, w - this.ShownBar(this.showV))
@@ -201,7 +201,7 @@ namespace UI {
             c.Arrange(root, -this.hbar.offset, -this.vbar.offset, UI.M.Max(c.dw, this.viewW), UI.M.Max(c.dh, this.viewH))
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
             var c = this.content
@@ -217,7 +217,7 @@ namespace UI {
         }
 
         // In the section the child, on the bars the ScrollViewer itself.
-        override UI.Element HitTest(defined int px, defined int py) {
+        public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible) { return undefined }
             if (!this.Contains(px, py)) { return undefined }
             var c = this.content
@@ -228,18 +228,18 @@ namespace UI {
             return this
         }
 
-        override undefined Collect(List list) {
+        public override undefined Collect(List list) {
             if (!this.Visible || !this.Enabled) { return }
             if (this.content != undefined) { this.content.Collect(list) }
         }
 
-        override UI.Element FindName(string name) {
+        public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
             if (this.content != undefined) { return this.content.FindName(name) }
             return undefined
         }
 
-        override bool MouseWheel(Root root, defined int dx, defined int dy) {
+        public override bool MouseWheel(Root root, defined int dx, defined int dy) {
             var step = this.TextHeight(root) * 3
             if (dx != 0 && this.showH) {
                 this.hbar.By(-dx * step)
@@ -256,35 +256,35 @@ namespace UI {
             return false
         }
 
-        override bool CanPan() { return this.showV || this.showH }
+        public override bool CanPan() { return this.showV || this.showH }
 
-        override bool Dragging() { return this.vbar.dragging || this.hbar.dragging }
+        public override bool Dragging() { return this.vbar.dragging || this.hbar.dragging }
 
-        override bool PanBy(Root root, defined int dx, defined int dy) {
+        public override bool PanBy(Root root, defined int dx, defined int dy) {
             if (!this.showV && !this.showH) { return false }
             if (this.showH) { this.hbar.By(-dx) }
             if (this.showV) { this.vbar.By(-dy) }
             return true
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             if (this.showV && px >= this.ax + this.viewW && py < this.ay + this.viewH) { this.vbar.Press(py - this.ay, this.viewH) }
             else if (this.showH && py >= this.ay + this.viewH && px < this.ax + this.viewW) { this.hbar.Press(px - this.ax, this.viewW) }
         }
 
-        override undefined MouseMove(Root root, defined int px, defined int py) {
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
             if (this.vbar.dragging) { this.vbar.Drag(py - this.ay, this.viewH) }
             if (this.hbar.dragging) { this.hbar.Drag(px - this.ax, this.viewW) }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             this.vbar.Release()
             this.hbar.Release()
         }
 
         // Moves the section so that the rectangle (x, y, w, h) of the content (in content coordinates) is visible.
-        undefined ScrollIntoView(defined int x, defined int y, defined int w, defined int h) {
+        public undefined ScrollIntoView(defined int x, defined int y, defined int w, defined int h) {
             if (y < this.vbar.offset) { this.vbar.Set(y) }
             else if (y + h > this.vbar.offset + this.viewH) { this.vbar.Set(y + h - this.viewH) }
             if (x < this.hbar.offset) { this.hbar.Set(x) }

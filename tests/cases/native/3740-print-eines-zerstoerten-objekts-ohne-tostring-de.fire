@@ -1,9 +1,9 @@
-class P { int a; construct(int a) { this.a = a } }
+class P { public int a; construct(int a) { this.a = a } }
 class Q {
-    P kept[]
-    any loose[]
+    public P kept[]
+    public any loose[]
     construct() { this.kept = new P[2]; this.loose = new any[2] }
-    undefined Keep(P e) { this.kept[0] = e; this.loose[0] = e }
+    public undefined Keep(P e) { this.kept[0] = e; this.loose[0] = e }
 }
 var q = new Q()
 q.Keep(new P(1))

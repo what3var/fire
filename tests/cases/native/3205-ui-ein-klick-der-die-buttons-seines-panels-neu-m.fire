@@ -1,9 +1,9 @@
 #import "ui"
 class Rebuilder {
     UI.StackPanel panel
-    defined int clicks = 0
+    public defined int clicks = 0
     construct(UI.StackPanel p) { this.panel = p }
-    undefined Build() {
+    public undefined Build() {
         this.panel.Clear()
         for (int i = 0; i < 2; i++) {
             var b = new UI.Button("Button " + i + " (" + this.clicks + ")", 0, 0, 180, 26)

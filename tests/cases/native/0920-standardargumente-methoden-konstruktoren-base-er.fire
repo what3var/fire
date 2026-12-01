@@ -1,20 +1,20 @@
 class Counter {
-    static int n = 0
-    static int Next() { Counter.n = Counter.n + 1; return Counter.n }
+    public static int n = 0
+    public static int Next() { Counter.n = Counter.n + 1; return Counter.n }
 }
 class Greeter {
     string greeting
     construct(string g = "Hi", int times = 2) { this.greeting = g; print("ctor " + g + " " + times) }
-    string Greet(string name, string suffix = "!", int n = Counter.Next()) { return this.greeting + ", " + name + suffix + n }
-    string Own(string mark = this.greeting + "?") { return mark }
-    static int Sum(int a, int b = 10, int c = 100) { return a + b + c }
+    public string Greet(string name, string suffix = "!", int n = Counter.Next()) { return this.greeting + ", " + name + suffix + n }
+    public string Own(string mark = this.greeting + "?") { return mark }
+    public static int Sum(int a, int b = 10, int c = 100) { return a + b + c }
 }
 class Loud : Greeter {
     construct(string g = "HEY") : base(g) { }
-    override string Greet(string name, string suffix = "!!", int n = 7) { return base.Greet(name, suffix) + "/" + n }
+    public override string Greet(string name, string suffix = "!!", int n = 7) { return base.Greet(name, suffix) + "/" + n }
 }
 class extends string {
-    string Wrap(string left = "[", string right = "]") { return left + this + right }
+    public string Wrap(string left = "[", string right = "]") { return left + this + right }
 }
 var g = new Greeter()
 var h = new Greeter("Yo")

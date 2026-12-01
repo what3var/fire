@@ -403,6 +403,7 @@
     "nothing": "There is no name at the caret.",
     "badName": "A name begins with a letter or _ and has letters, digits and _.",
     "cannot": "{name} cannot be renamed here (a name of the standard library, a local variable, nothing declared).",
+    "refused": "{name} cannot be renamed: {reason}",
     "failed": "The rename did not work: {reason}",
     "confirm": "Rename {name} to {newName}: {n} place(s) in {files} file(s)?",
     "disk": "These files are not open and are overwritten on the disk: {files}",

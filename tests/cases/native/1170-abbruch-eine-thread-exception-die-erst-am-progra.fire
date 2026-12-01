@@ -1,4 +1,4 @@
-class Item { int v }
+class Item { public int v }
 fire {
     var it = new Item()
     print(it.v + 1)

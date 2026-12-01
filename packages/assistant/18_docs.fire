@@ -5,17 +5,17 @@
 // context.
 namespace Assistant {
     class DocSection {
-        string File
-        string Heading
-        string Text
+        public string File
+        public string Heading
+        public string Text
         // the heading, the file and the text in lower case (searched with IndexOf: the VM is quick with that, slow letter by letter)
-        string lower = ""
-        string head = ""
-        defined int length = 1
+        public string lower = ""
+        public string head = ""
+        public defined int length = 1
     }
 
     class Docs {
-        string Root = ""
+        public string Root = ""
         List sections = new List()
         defined float average = 1.0
         bool loaded = false
@@ -24,7 +24,7 @@ namespace Assistant {
 
         // The folder of the documentation: FIRE_DOCS, else "Help/Docs" beside the program (spark's folder: forge runs the assistant from there), else a
         // "docs" folder above the current one (a checkout of fire). "" when there is none.
-        static string Find() {
+        public static string Find() {
             any env = Environment.Get("FIRE_DOCS")
             if (env != undefined && env != "" && IO.Directory.Exists(env)) { return env }
             List starts = new List()
@@ -139,7 +139,7 @@ namespace Assistant {
         }
 
         // The sections that fit the words of `query` best: "path: ... heading: ... - the start of the text" per line.
-        string Search(string query, defined int max = 3) {
+        public string Search(string query, defined int max = 3) {
             this.Load()
             List words = new List()
             foreach (x in Assistant.Docs.Words(query)) {
@@ -197,7 +197,7 @@ namespace Assistant {
         }
 
         // One section of a page (the path and heading search_docs named); without a heading, the headings of the page.
-        string Read(string path, string heading = "") {
+        public string Read(string path, string heading = "") {
             this.Load()
             path = Assistant.Docs.Lead(path.Replace("\\", "/"), "/")
             string h = Assistant.Docs.Lead(heading, "#").Trim().ToLower()

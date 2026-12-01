@@ -1,14 +1,14 @@
 #import "time"
-class Item { int v = 0
+class Item { public int v = 0
     construct(int v) { this.v = v } }
 class Calc {
-    static int Count(Item list[]) { Sleep(1ms); return list.Length }
-    static int Sum(Item list[]) { var s = 0; foreach (var i in list) { s = s + i.v }; return s }
-    static int Bump(Item list[]) { list[1].v = list[1].v + 10; return list[1].v }
-    static Item Make(int v) { return new Item(v) }
-    static int Boom(int v) { if (v > 0) { throw new ArgumentException("boom " + v) }; return v }
+    public static int Count(Item list[]) { Sleep(1ms); return list.Length }
+    public static int Sum(Item list[]) { var s = 0; foreach (var i in list) { s = s + i.v }; return s }
+    public static int Bump(Item list[]) { list[1].v = list[1].v + 10; return list[1].v }
+    public static Item Make(int v) { return new Item(v) }
+    public static int Boom(int v) { if (v > 0) { throw new ArgumentException("boom " + v) }; return v }
     int factor = 3
-    int Times(int x) { return x * this.factor }
+    public int Times(int x) { return x * this.factor }
 }
 var list = [new Item(1), new Item(2), new Item(3)]
 var n = await Calc.Count(list)

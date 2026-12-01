@@ -1,6 +1,6 @@
 class A {
     int n
-    int Count { get { return this.n } set { this.n = value } }
+    public int Count { get { return this.n } set { this.n = value } }
     float:m Len { get { return 1m } set { } }
     undefined Set() { Count = "text"; n = "x"; Len = 3s }
 }

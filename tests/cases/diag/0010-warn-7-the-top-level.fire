@@ -1,9 +1,9 @@
 warn 7: "the top level"
 class Box {
     warn 8: "Box is obsolete"
-    int size
+    public int size
     construct() { this.size = 3 }
-    Grow() {
+    public Grow() {
         warn 9: "Grow is obsolete: use Resize"
         this.size = this.size + 1
         return this.size

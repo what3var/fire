@@ -3,9 +3,9 @@
 // A call to one of its methods - from any thread, also the home thread - does not run at once: it becomes a MESSAGE in the actor's mailbox.
 // The home thread runs the messages in order with `process`. So there is no locking and no data race: only one thread ever touches the data.
 actor Logger {
-    int count
+    public int count
     construct() { this.count = 0 }
-    undefined log(string message) {
+    public undefined log(string message) {
         this.count = this.count + 1
         print("log " + this.count + ": " + message)
     }

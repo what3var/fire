@@ -1,5 +1,5 @@
 // List.Grow (by half again, the Values copied in one go): objects, strings (counted), mixed values, a list that owns its elements, ints and floats
-class Node { int v; construct(int v) { this.v = v } destruct() { if (this.v % 500 == 0) { print("bye " + this.v) } } }
+class Node { public int v; construct(int v) { this.v = v } destruct() { if (this.v % 500 == 0) { print("bye " + this.v) } } }
 var nodes = new List<Node>()
 for (int i = 0; i < 1001; i++) { nodes.Add(new Node(i)) }
 int s = 0

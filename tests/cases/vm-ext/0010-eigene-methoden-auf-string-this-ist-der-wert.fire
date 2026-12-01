@@ -1,7 +1,7 @@
 class extends string {
-    string Shout() { return this.ToUpper() + "!" }
-    bool IsBlank() { return this.Trim().Length == 0 }
-    string Twice() { return this + this }
+    public string Shout() { return this.ToUpper() + "!" }
+    public bool IsBlank() { return this.Trim().Length == 0 }
+    public string Twice() { return this + this }
 }
 var s = "hallo"
 print(s.Shout())

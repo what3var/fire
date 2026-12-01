@@ -1,7 +1,7 @@
 class Counter {
-    int n
+    public int n
     construct() { this.n = 0 }
-    Inc() { var old = this.n; this.n = old + 1 }
+    public Inc() { var old = this.n; this.n = old + 1 }
 }
 var c = new Counter()
 var done = 0

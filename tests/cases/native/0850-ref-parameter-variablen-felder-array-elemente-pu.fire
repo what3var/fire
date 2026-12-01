@@ -1,18 +1,18 @@
-class Box { int n; string s; construct() { this.n = 1; this.s = "a" } }
+class Box { public int n; public string s; construct() { this.n = 1; this.s = "a" } }
 class U {
-    static Swap(ref a, ref b) { var t = a; a = b; b = t }
-    static Inc(ref int x) { x++; x = x + 10 }
-    static Twice(ref int x) { U.Inc(x); U.Inc(x) }
-    static Append(ref string s, string t) { s = s + t }
-    static Plain(int x) { x = 99 }
-    static int Sum(ref int a, int b) { return a + b }
+    public static Swap(ref a, ref b) { var t = a; a = b; b = t }
+    public static Inc(ref int x) { x++; x = x + 10 }
+    public static Twice(ref int x) { U.Inc(x); U.Inc(x) }
+    public static Append(ref string s, string t) { s = s + t }
+    public static Plain(int x) { x = 99 }
+    public static int Sum(ref int a, int b) { return a + b }
 }
 class Counter {
-    int total
+    public int total
     construct(ref int seed) { this.total = seed; seed = 100 }
-    Add(ref int v) { v = v + this.total }
-    Bump(ref int v) { this.total = this.total + 1; v = this.total }
-    Self() { this.Bump(total) }
+    public Add(ref int v) { v = v + this.total }
+    public Bump(ref int v) { this.total = this.total + 1; v = this.total }
+    public Self() { this.Bump(total) }
 }
 var x = 1
 var y = 2

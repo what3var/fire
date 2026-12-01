@@ -2,24 +2,24 @@
 #import "reflection"
 enum Color { Red, Green, Blue }
 interface IShape { float Area() }
-class Sq : IShape { float s; construct(float s) { this.s = s } float Area() { return this.s * this.s } }
-class Dog { string name; construct(string n) { this.name = n } construct() { this.name = "" } }
+class Sq : IShape { float s; construct(float s) { this.s = s } public float Area() { return this.s * this.s } }
+class Dog { public string name; construct(string n) { this.name = n } construct() { this.name = "" } }
 class Cat { }
 class Owner {
-    defined string title
-    defined Color fav
-    defined Dog pet
-    defined IShape shape = new Sq(2.0)
+    public defined string title
+    public defined Color fav
+    public defined Dog pet
+    public defined IShape shape = new Sq(2.0)
     construct(Dog d) { this.pet = try take d }
     construct() { pet = new Dog("Standard") }
-    defined Dog Pet() { return this.pet }
-    defined string Bad() { any none = undefined; return none }
-    static string Greet(defined string who) { return "Hallo " + who }
-    static string Name(defined Dog d) { return d.name }
+    public defined Dog Pet() { return this.pet }
+    public defined string Bad() { any none = undefined; return none }
+    public static string Greet(defined string who) { return "Hallo " + who }
+    public static string Name(defined Dog d) { return d.name }
 }
-class Pal { defined Color c
-    defined string n
-    int k }
+class Pal { public defined Color c
+    public defined string n
+    public int k }
 any none = undefined
 any cat = new Cat()
 defined string s

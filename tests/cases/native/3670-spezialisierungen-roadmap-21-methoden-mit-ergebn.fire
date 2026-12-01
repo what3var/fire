@@ -1,19 +1,19 @@
 class Bag<T> {
-    T items[]
+    public T items[]
     int n
     construct() { this.items = new T[8]; this.n = 0 }
-    undefined Put(T v) { this.items[this.n] = v; this.n = this.n + 1 }
-    T Get(int i) { return this.items[i] }
+    public undefined Put(T v) { this.items[this.n] = v; this.n = this.n + 1 }
+    public T Get(int i) { return this.items[i] }
     defined int Get<int>(defined int i) { return this.items[i] }
     float Get<float>(defined int i) { return this.items[i] }
-    T Twice(T v) { return v }
+    public T Twice(T v) { return v }
     defined int Twice<int>(defined int v) { return v * 2 }
 }
 class U {
-    static int Sum(Bag<int> b, int n) { int s = 0; for (int i = 0; i < n; i++) { s = s + b.Get(i) } return s }
-    static float FSum(Bag<float> b, int n) { float s = 0.0; for (int i = 0; i < n; i++) { s = s + b.Get(i) } return s }
-    static int Tw(Bag<int> b, int v) { return b.Twice(v) + 1 }
-    static string Any(Bag<string> b) { return b.Get(0) + b.Twice("x") }
+    public static int Sum(Bag<int> b, int n) { int s = 0; for (int i = 0; i < n; i++) { s = s + b.Get(i) } return s }
+    public static float FSum(Bag<float> b, int n) { float s = 0.0; for (int i = 0; i < n; i++) { s = s + b.Get(i) } return s }
+    public static int Tw(Bag<int> b, int v) { return b.Twice(v) + 1 }
+    public static string Any(Bag<string> b) { return b.Get(0) + b.Twice("x") }
 }
 var b = new Bag<int>(); b.Put(3); b.Put(4)
 print(U.Sum(b, 2) + " " + U.Tw(b, 5))

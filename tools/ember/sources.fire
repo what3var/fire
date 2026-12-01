@@ -2,11 +2,11 @@
 
 /// <summary>One version of a package that a source offers.</summary>
 class PackageVersion {
-    string version
-    string url
-    string sha256
-    bool yanked
-    any size
+    public string version
+    public string url
+    public string sha256
+    public bool yanked
+    public any size
     construct(string version, string url, string sha256 = undefined, bool yanked = false, any size = undefined) {
         this.version = version
         this.url = url
@@ -14,23 +14,23 @@ class PackageVersion {
         this.yanked = yanked
         this.size = size
     }
-    PackageVersion Copy() { return new PackageVersion(this.version, this.url, this.sha256, this.yanked, this.size) }
+    public PackageVersion Copy() { return new PackageVersion(this.version, this.url, this.sha256, this.yanked, this.size) }
 }
 
 /// <summary>What a source says about a package.</summary>
 class PackageListing {
-    string name
-    string author = ""
-    string description = ""
-    List<PackageVersion> versions = new List<PackageVersion>(Owns.Values)
-    string source = ""
-    string license = ""
-    string homepage = ""
+    public string name
+    public string author = ""
+    public string description = ""
+    public List<PackageVersion> versions = new List<PackageVersion>(Owns.Values)
+    public string source = ""
+    public string license = ""
+    public string homepage = ""
 
     construct(string name) { this.name = name }
 
     /// <summary>The newest version that is not yanked (undefined: there is none).</summary>
-    PackageVersion Latest() {
+    public PackageVersion Latest() {
         PackageVersion best = undefined
         PackageVersion last = undefined
         foreach (v in this.versions) {
@@ -53,10 +53,10 @@ interface IPackageSource {
 
 /// <summary>Addresses and paths: `file:` addresses, https, the checks of the C# ember.</summary>
 class Web {
-    static bool IsWeb(string location) { return Ci.StartsWith(location, "http://") || Ci.StartsWith(location, "https://") }
+    public static bool IsWeb(string location) { return Ci.StartsWith(location, "http://") || Ci.StartsWith(location, "https://") }
 
     /// <summary>The path of a `file:` address (Uri.LocalPath).</summary>
-    static string LocalPath(string url) {
+    public static string LocalPath(string url) {
         string rest = url.Substring(5)
         if (rest.StartsWith("//")) {
             rest = rest.Substring(2)
@@ -72,7 +72,7 @@ class Web {
     }
 
     /// <summary>An address of the web must be https; plain http only for this machine.</summary>
-    static undefined CheckSecure(string url) {
+    public static undefined CheckSecure(string url) {
         Http.Url u = undefined
         try {
             u = Http.Url.Parse(url)
@@ -86,7 +86,7 @@ class Web {
     }
 
     /// <summary>A GET with the headers; `follow`: redirects are followed. The body is limited to `limit` bytes (Http.HttpException code 4 beyond).</summary>
-    static Http.Response Get(string url, Http.Headers headers, bool follow, defined int timeout, defined int limit) {
+    public static Http.Response Get(string url, Http.Headers headers, bool follow, defined int timeout, defined int limit) {
         var client = new Http.Client()
         client.timeout = timeout
         client.followRedirects = follow
@@ -96,7 +96,7 @@ class Web {
     }
 
     /// <summary>A GET whose body is streamed (`response.stream`): read it with Downloads.SaveLimited or `response.ReadBody()`, or Close the response.</summary>
-    static Http.Response Send(string url, Http.Headers headers, bool follow, defined int timeout) {
+    public static Http.Response Send(string url, Http.Headers headers, bool follow, defined int timeout) {
         var client = new Http.Client()
         client.timeout = timeout
         client.followRedirects = follow
@@ -107,14 +107,14 @@ class Web {
     }
 
     /// <summary>The Content-Length of an answer (undefined when it has none).</summary>
-    static any ContentLength(Http.Response response) {
+    public static any ContentLength(Http.Response response) {
         string cl = response.Header("Content-Length")
         if (cl == undefined) { return undefined }
         return cl.Trim().TryToInt()
     }
 
     /// <summary>The message .NET's EnsureSuccessStatusCode gives.</summary>
-    static string StatusText(Http.Response r) { return "Response status code does not indicate success: " + r.status + " (" + r.reason + ")." }
+    public static string StatusText(Http.Response r) { return "Response status code does not indicate success: " + r.status + " (" + r.reason + ")." }
 
     static string Message(Exception e) { return e.message }
 }
@@ -124,7 +124,7 @@ class PackageIndex {
     static int Format = 1
 
     /// <summary>`resolveBase`: the folder (a local index) or the address (a web index) a relative url is relative to.</summary>
-    static List<PackageListing> Parse(string json, string sourceName, string resolveBase, bool remote) {
+    public static List<PackageListing> Parse(string json, string sourceName, string resolveBase, bool remote) {
         var result = new List<PackageListing>(Owns.Values)
         JsonNode root = undefined
         any format = 1
@@ -180,7 +180,7 @@ class PackageIndex {
     }
 
     /// <summary>`ember index`: the index of the package files in a folder (`baseUrl`: where the files will be).</summary>
-    static string Build(string folder, string baseUrl) {
+    public static string Build(string folder, string baseUrl) {
         var names = new List<string>()
         var nodes = new List<JsonNode>(Owns.Values)
         foreach (fpk in Sources.FpkFiles(folder)) {
@@ -251,14 +251,14 @@ class PackageIndex {
 
 class Sources {
     /// <summary>The .fpk files of a folder, by name (not case sensitive).</summary>
-    static List<string> FpkFiles(string folder) {
+    public static List<string> FpkFiles(string folder) {
         var files = new List<string>()
         foreach (f in IO.Directory.GetFiles(folder)) { if (f.EndsWith(Fpk.Extension)) { files.Add(f) } }
         files.Sort((string a, string b) => Ci.Compare(a, b))
         return files
     }
 
-    static string TrimEndChar(string s, char c) {
+    public static string TrimEndChar(string s, char c) {
         string t = s
         while (t.Length > 0 && t[t.Length - 1] == c) { t = t.Substring(0, t.Length - 1) }
         return t
@@ -269,10 +269,10 @@ class Sources {
 class FolderSource : IPackageSource {
     string folder
     construct(string folder) { this.folder = IO.Path.GetFullPath(folder) }
-    string Name() { return this.folder }
-    bool IsFolder() { return true }
+    public string Name() { return this.folder }
+    public bool IsFolder() { return true }
 
-    List<PackageListing> List() {
+    public List<PackageListing> List() {
         var result = new List<PackageListing>(Owns.Values)
         if (!IO.Directory.Exists(this.folder)) { return result }
         foreach (fpk in Sources.FpkFiles(this.folder)) {
@@ -312,10 +312,10 @@ class FolderSource : IPackageSource {
 class IndexSource : IPackageSource {
     string location
     construct(string location) { this.location = location }
-    string Name() { return this.location }
-    bool IsFolder() { return false }
+    public string Name() { return this.location }
+    public bool IsFolder() { return false }
 
-    List<PackageListing> List() {
+    public List<PackageListing> List() {
         string json = undefined
         bool remote = Web.IsWeb(this.location)
         string resolveBase = this.location
@@ -342,7 +342,7 @@ class IndexSource : IPackageSource {
 
 /// <summary>ember.json next to the program: `{ "sources": [ ... ], "github": { "api", "token" } }`; without it the folder PackageSource and the index of the website.</summary>
 class EmberSettings {
-    static string FileName = "ember.json"
+    public static string FileName = "ember.json"
     static string DefaultIndexUrl = "https://what3var.github.io/packages/index.json"
 
     static JsonNode LoadFile() {
@@ -353,7 +353,7 @@ class EmberSettings {
         } catch (JsonException e) { throw new PackageException(file + " is not valid: " + e.message) }
     }
 
-    static List<IPackageSource> LoadSources() {
+    public static List<IPackageSource> LoadSources() {
         var specs = new List<string>()
         var root = EmberSettings.LoadFile()
         if (root != undefined) {
@@ -379,7 +379,7 @@ class EmberSettings {
         return new FolderSource(IO.Path.GetFullPath(IO.Path.Combine(baseDirectory, spec)))
     }
 
-    static GitHubSettings LoadGitHub() {
+    public static GitHubSettings LoadGitHub() {
         string api = undefined
         string token = undefined
         var root = EmberSettings.LoadFile()
@@ -398,9 +398,9 @@ class EmberSettings {
 
 /// <summary>Getting a package file - from the web (https; http only from this machine), a `file:` address or a path - and checking it against the index.</summary>
 class Downloads {
-    static int MaxPackageBytes = 67108864
+    public static int MaxPackageBytes = 67108864
 
-    static string Sha256Of(string file) {
+    public static string Sha256Of(string file) {
         var stream = IO.File.OpenRead(file)
         try {
             return Hash.Sha256.HexOf(stream)
@@ -409,7 +409,7 @@ class Downloads {
 
     /// <summary>The body of a GET into a file as it comes (not into memory), at most `limit` bytes: a Content-Length above it is refused before anything is
     /// read, more bytes than it stop the download (the file is deleted). The response is closed.</summary>
-    static undefined SaveLimited(Http.Response response, string target, int limit, string url) {
+    public static undefined SaveLimited(Http.Response response, string target, int limit, string url) {
         any announced = Web.ContentLength(response)
         if (announced != undefined && announced > limit) {
             response.Close()
@@ -441,7 +441,7 @@ class Downloads {
         response.Close()
     }
 
-    static string Fetch(PackageVersion version, string directory) {
+    public static string Fetch(PackageVersion version, string directory) {
         IO.Directory.CreateDirectory(directory)
         string url = version.url
         string target = undefined

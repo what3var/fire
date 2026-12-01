@@ -1,14 +1,14 @@
 class Item {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("destroy " + this.n) }
-    string Name() { return this.n }
+    public string Name() { return this.n }
 }
-class Factory { static Item Make(string n) { return new Item(n) } }
-class Box { Item content }
+class Factory { public static Item Make(string n) { return new Item(n) } }
+class Box { public Item content }
 class Builder {
-    int size = 0
-    Builder With(int n) { this.size = this.size + n; return this }
+    public int size = 0
+    public Builder With(int n) { this.size = this.size + n; return this }
     destruct() { print("destroy builder") }
 }
 print("1 temp:")

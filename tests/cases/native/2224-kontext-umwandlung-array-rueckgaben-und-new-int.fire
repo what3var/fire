@@ -2,17 +2,17 @@ class Animal { }
 class Cat : Animal { }
 class Dog : Animal { }
 class K {
-    static Cat[] F(any a) { return a }
-    static Animal[] G(any a) { return a }
-    static Cat[] H() { return new Cat[2] }
-    static int[] I(any a) { return a }
-    static string[] S(any a) { return a }
-    static float[] FL(any a) { return a }
-    static int[] Lit() { return [1, 2] }
-    static float:m[] M(any a) { return a }
-    int[] Prop { get { return "no" } }
+    public static Cat[] F(any a) { return a }
+    public static Animal[] G(any a) { return a }
+    public static Cat[] H() { return new Cat[2] }
+    public static int[] I(any a) { return a }
+    public static string[] S(any a) { return a }
+    public static float[] FL(any a) { return a }
+    public static int[] Lit() { return [1, 2] }
+    public static float:m[] M(any a) { return a }
+    public int[] Prop { get { return "no" } }
 }
-class U { static undefined T(lambda f) { try { print(f()) } catch (ArgumentException e) { print(e.message) } } }
+class U { public static undefined T(lambda f) { try { print(f()) } catch (ArgumentException e) { print(e.message) } } }
 any d = new Dog[2]
 U.T(() => K.F(d).length)
 U.T(() => K.G(d).length)

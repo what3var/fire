@@ -1,8 +1,8 @@
 #import "json"
-class U { static Set(ref int x, int v) { x = v } }
+class U { public static Set(ref int x, int v) { x = v } }
 class Sensor {
-    int[16] samples[]
-    float:cm sizes[]
+    public int[16] samples[]
+    public float:cm sizes[]
     construct() { this.samples = new int[4]; this.sizes = new float[2]; this.samples[0] = 70000 }
 }
 int m[2][3]
@@ -30,10 +30,10 @@ foreach (x in a) { if (x != undefined) { sum += x } }
 print(sum)
 print(Json.Serialize(a))
 class Holder {
-    int[8] x[4]
-    int y[]
-    float m[2][3]
-    static int s[3]
+    public int[8] x[4]
+    public int y[]
+    public float m[2][3]
+    public static int s[3]
 }
 var h1 = new Holder()
 print(h1.x.length + " " + h1.x[0] + " " + h1.y + " " + h1.m[1].length + " " + Holder.s.length)

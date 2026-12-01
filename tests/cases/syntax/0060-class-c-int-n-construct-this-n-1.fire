@@ -1,4 +1,4 @@
-class C { int n; construct() { this.n = 1 } }
+class C { public int n; construct() { this.n = 1 } }
 var c = new C()
 c.n += 41
 c.n *= 2

@@ -5,8 +5,8 @@ class Stone { }
 interface INamed { }
 class Bird : Animal, INamed { }
 class Box { Cat cats[]
-    undefined Set(any a) { this.cats = a } }
-class U { static undefined TakeCats(Cat c[]) { print("took " + c.length) } }
+    public undefined Set(any a) { this.cats = a } }
+class U { public static undefined TakeCats(Cat c[]) { print("took " + c.length) } }
 any d = new Dog[2]
 try { Cat c[] = d; print("1 accepted") } catch (ArgumentException e) { print("1 " + e.message) }
 try { Stone s[] = d; print("2 accepted") } catch (ArgumentException e) { print("2 " + e.message) }

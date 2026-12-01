@@ -1,6 +1,6 @@
-class Bad : Exception { string message; construct(string m) { this.message = m } }
+class Bad : Exception { public string message; construct(string m) { this.message = m } }
 class Thing {
-    string state
+    public string state
     int value
     construct(int v) {
         this.state = "init"

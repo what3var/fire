@@ -4,10 +4,10 @@
 // A download through the parts of a chunked answer, in odd pieces (a size line in two reads, CR and LF apart, an extension, leading zeros, a chunk
 // larger than a buffer, trailer fields), one that ends with the connection, and broken ones: what the client and Http.Download make of them.
 class Probe {
-    static defined int reports = 0
-    static bool unknown = true
-    static defined int last = -1
-    static bool growing = true
+    public static defined int reports = 0
+    public static bool unknown = true
+    public static defined int last = -1
+    public static bool growing = true
 }
 var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire-dl-chunked-" + DateTime.UtcNow.Ticks)
 IO.Directory.CreateDirectory(dir)

@@ -60,11 +60,11 @@ print(sensor.ReadRegister(0))                   // 21
 
 class Thermometer : Device {
     construct(Driver driver) : base(driver, "thermo0") { }
-    override any Read() { return 21 }          // ask the hardware here
+    public override any Read() { return 21 }          // ask the hardware here
 }
 class ThermometerDriver : Driver {
     construct() : base("thermo") { }
-    override undefined Refresh(bool fastScan = true) {
+    public override undefined Refresh(bool fastScan = true) {
         if (this.Find("thermo0") == undefined) { this.Add(new Thermometer(this)) }
     }
 }

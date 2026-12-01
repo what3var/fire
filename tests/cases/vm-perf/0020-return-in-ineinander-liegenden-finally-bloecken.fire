@@ -1,5 +1,5 @@
 class T {
-    static int Nested(int n) {
+    public static int Nested(int n) {
         try {
             n = n + 0
         } finally {
@@ -13,7 +13,7 @@ class T {
             }
         }
     }
-    static int WithLoops(int n) {
+    public static int WithLoops(int n) {
         var xs = [1, 2, 3]
         try {
             foreach (x in xs) {

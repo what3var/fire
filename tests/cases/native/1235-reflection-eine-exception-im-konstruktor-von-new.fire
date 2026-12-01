@@ -9,7 +9,7 @@ class Part {
 }
 class P {
     Part part
-    int n
+    public int n
     construct() {
         this.part = new Part("p")
         throw new Boom("from P")
@@ -19,15 +19,15 @@ class P {
         if (n < 0) { throw new Exception("negative") }
     }
     destruct() { print("P destructed " + this.n) }
-    int Twice() { if (this.n > 5) { throw new Boom("too big") } return this.n * 2 }
-    int Half { get { if (this.n == 0) { throw new Boom("zero") } return this.n / 2 } set { if (value < 0) { throw new Boom("neg set") } this.n = value * 2 } }
+    public int Twice() { if (this.n > 5) { throw new Boom("too big") } return this.n * 2 }
+    public int Half { get { if (this.n == 0) { throw new Boom("zero") } return this.n / 2 } set { if (value < 0) { throw new Boom("neg set") } this.n = value * 2 } }
 }
 class U {
-    static int Fail() { throw new Boom("default") }
-    static int F(int x = U.Fail()) { return x }
+    public static int Fail() { throw new Boom("default") }
+    public static int F(int x = U.Fail()) { return x }
 }
 class Q {
-    int n
+    public int n
     construct(int x = U.Fail()) { this.n = x }
 }
 // a plain `new`: the half-built object is gone, its destruct() does not run, what it owned is freed

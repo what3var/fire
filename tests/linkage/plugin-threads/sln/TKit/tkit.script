@@ -1,7 +1,7 @@
 #import "TApi"
 namespace TKit {
     class Item {
-        string name
+        public string name
         construct(string name) { this.name = name }
         destruct() { print("item " + name + " destroyed") }
     }
@@ -11,8 +11,8 @@ namespace TKit {
         static List<TKit.Item> items = new List<TKit.Item>()
         static string label = "kit" + 7
         construct() { }
-        string Show() { return TKit.Store.first.name + " " + TKit.Store.label + " " + TKit.Store.log.Count }
-        undefined Note(string s) { TKit.Store.log.Add(s) }
-        string Keep() { TKit.Store.items.Add(new TKit.Item("kept")); return "kept " + TKit.Store.items.Count }
+        public string Show() { return TKit.Store.first.name + " " + TKit.Store.label + " " + TKit.Store.log.Count }
+        public undefined Note(string s) { TKit.Store.log.Add(s) }
+        public string Keep() { TKit.Store.items.Add(new TKit.Item("kept")); return "kept " + TKit.Store.items.Count }
     }
 }

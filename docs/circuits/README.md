@@ -309,7 +309,7 @@ class LowPass : Circuits.Circuit {
         this.Bind(func (Circuits.Circuit p) on res => { Resistance = p.Get("R") })   // (bound to the part: a capture would be a copy)
         this.Bind(func (Circuits.Circuit p) on c => { Capacitance = p.Get("C") })
     }
-    float Cutoff() { return this.Value("1/(2*pi*R*C)") }
+    public float Cutoff() { return this.Value("1/(2*pi*R*C)") }
 }
 var filter = new LowPass(1kOhm, 1uF)
 print(Math.Round(filter.Cutoff()))     // 159
@@ -446,8 +446,8 @@ alone again. The same holds for instruments of your own (any object with `Record
 /// A lamp: a resistor that glows above 1 W.
 class Lamp : Circuits.TwoTerminal {
     construct() : base("lamp") { }
-    override undefined Stamp(Circuits.Solver solver) { solver.Conductance(this.A, this.B, 1.0 / 50) }
-    override float CurrentRaw() { return this.VoltageRaw() / 50 }
+    public override undefined Stamp(Circuits.Solver solver) { solver.Conductance(this.A, this.B, 1.0 / 50) }
+    public override float CurrentRaw() { return this.VoltageRaw() / 50 }
     bool Glows() { return this.PowerRaw() > 1 }
 }
 ```
@@ -472,7 +472,7 @@ and the parts at the simulated devices below are attached parts too.
 /// A part in fire: drives its pin with a square wave of 1 kHz.
 class Blinker : Circuits.Attached {
     construct() : base("blink") { this.AddPin("out") }
-    override undefined Update(float time) { this.DriveHigh(0, (Math.Floor(time * 2000)!int) % 2 == 0) }
+    public override undefined Update(float time) { this.DriveHigh(0, (Math.Floor(time * 2000)!int) % 2 == 0) }
 }
 
 var c = new Circuits.Circuit()

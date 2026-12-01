@@ -1,14 +1,14 @@
-class Node { string name
+class Node { public string name
     construct(string n) { this.name = n } }
 class Key : IEquatable { int a
     construct(int a) { this.a = a }
-    bool Equals(any o) { return o is of Key && o.a % 10 == this.a % 10 }
-    int GetHashCode() { return this.a % 10 + 4000000000 } }
+    public bool Equals(any o) { return o is of Key && o.a % 10 == this.a % 10 }
+    public int GetHashCode() { return this.a % 10 + 4000000000 } }
 class Probe<K, V> : Dictionary<K, V> {
     construct() : base() { }
-    string KeysTyped() { any old = this.keys[0]
+    public string KeysTyped() { any old = this.keys[0]
         try { this.keys[0] = "x"; this.keys[0] = old; return "untyped" } catch (ArgumentException e) { return "typed" } }
-    string ValsTyped() { any old = this.vals[0]
+    public string ValsTyped() { any old = this.vals[0]
         try { this.vals[0] = "x"; this.vals[0] = old; return "untyped" } catch (ArgumentException e) { return "typed" } }
 }
 var d = new Dictionary<int, float>()

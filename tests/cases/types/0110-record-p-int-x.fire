@@ -1,6 +1,6 @@
-record P { int x
+record P { public int x
  construct(int x) { this.x = x }
- undefined M() { this.x = 2 } }
+ public undefined M() { this.x = 2 } }
 var p = new P(1)
 p.x = 3
 p.x++

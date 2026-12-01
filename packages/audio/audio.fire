@@ -4,7 +4,7 @@ namespace Audio {
     enum Wave { Sine, Square, Triangle, Saw, Noise }
 
     class AudioException : Exception {
-        defined int code
+        public defined int code
 
         construct(string message, defined int code = 7) : base(message) {
             this.code = code
@@ -33,7 +33,7 @@ namespace Audio {
 
     class Errors {
         // Throws the exception that fits the last error of a native function.
-        static undefined Throw() {
+        public static undefined Throw() {
             var code = __AudioLastError()
             var message = __AudioLastErrorMessage()
             if (code == 3) { throw new NotFoundException(message) }
@@ -43,7 +43,7 @@ namespace Audio {
             throw new AudioException(message, code)
         }
 
-        static defined int Handle(defined int handle) {
+        public static defined int Handle(defined int handle) {
             if (handle < 0) { Throw() }
             return handle
         }
@@ -52,10 +52,10 @@ namespace Audio {
     // The sound devices of this machine.
     class Board {
         // true if this machine has a sound output (the device "sim" is always there).
-        static bool Available() { return __AudioSupported() == 1 }
+        public static bool Available() { return __AudioSupported() == 1 }
 
         // The names of the devices: "sim" first, then the real ones ("default", "pulse", "alsa" on Linux, "default" and the names of the devices on Windows, "pwm" on an ESP32 - there with a pin: "pwm:25").
-        static List Devices() {
+        public static List Devices() {
             var all = __AudioDevices()
             if (all == undefined) { Audio.Errors.Throw() }
             var list = new List()
@@ -67,7 +67,7 @@ namespace Audio {
         static bool InputAvailable() { return __AudioInSupported() == 1 }
 
         // The names of the inputs: "sim" first, then the real ones ("default", "pulse", "alsa" on Linux, "default" and the names of the devices on Windows and macOS).
-        static List Inputs() {
+        public static List Inputs() {
             var all = __AudioInDevices()
             if (all == undefined) { Audio.Errors.Throw() }
             var list = new List()
@@ -96,20 +96,20 @@ namespace Audio {
             this.length = length - (length % (channels * 2))
         }
 
-        defined int Rate { get { return this.rate } }
-        defined int Channels { get { return this.channels } }
+        public defined int Rate { get { return this.rate } }
+        public defined int Channels { get { return this.channels } }
         // The samples (a buffer of bytes), starting at Offset.
-        byte[] Data { get { return this.data } }
-        defined int Offset { get { return this.offset } }
+        public byte[] Data { get { return this.data } }
+        public defined int Offset { get { return this.offset } }
         // The number of bytes of the sound.
-        defined int Length { get { return this.length } }
+        public defined int Length { get { return this.length } }
         // The number of frames (a frame is one sample per channel).
-        defined int Frames { get { return this.length / (this.channels * 2) } }
+        public defined int Frames { get { return this.length / (this.channels * 2) } }
         // How long it plays, in milliseconds.
-        int Milliseconds { get { return this.Frames * 1000 / this.rate } }
+        public int Milliseconds { get { return this.Frames * 1000 / this.rate } }
 
         // The sound as a WAV file (PCM, 16 bit): the bytes to write to a file.
-        byte[] ToWav() {
+        public byte[] ToWav() {
             var n = this.length
             var wav = new byte[44 + n]
             var head = "RIFF"
@@ -136,12 +136,12 @@ namespace Audio {
         }
 
         // An output that fits the sound (its rate and channels) on the device.
-        Audio.Output Open(string device = "default") {
+        public Audio.Output Open(string device = "default") {
             return new Output(device, this.rate, this.channels)
         }
 
         // A generated tone: the frequency in Hz (a float is fine), the length in milliseconds, the wave and the volume in percent.
-        static Audio.Sound Tone(defined float frequency, defined int milliseconds, Audio.Wave wave = Audio.Wave.Sine, defined int volume = 100, defined int rate = 22050) {
+        public static Audio.Sound Tone(defined float frequency, defined int milliseconds, Audio.Wave wave = Audio.Wave.Sine, defined int volume = 100, defined int rate = 22050) {
             var frames = rate * milliseconds / 1000
             var data = new byte[frames * 2]
             if (__AudioWave(data, 0, frames, wave, frequency, volume, rate, 1, 0) < 0) { Audio.Errors.Throw() }
@@ -149,7 +149,7 @@ namespace Audio {
         }
 
         // Reads a WAV file (the bytes of it): PCM with 16 or 8 bits, mono or stereo, any rate.
-        static Audio.Sound FromWav(byte bytes[]) {
+        public static Audio.Sound FromWav(byte bytes[]) {
             if (bytes.length < 44 || bytes[0] != 82 || bytes[1] != 73 || bytes[2] != 70 || bytes[3] != 70 || bytes[8] != 87 || bytes[9] != 65 || bytes[10] != 86 || bytes[11] != 69) {
                 throw new AudioException("This is not a WAV file (RIFF/WAVE expected).", 1)
             }
@@ -228,13 +228,13 @@ namespace Audio {
 
         destruct() { try { this.Close() } catch (AudioException e) { } }
 
-        string Name { get { return this.name } }
-        defined int Rate { get { return this.rate } }
-        defined int Channels { get { return this.channels } }
-        bool IsClosed { get { return this.closed } }
+        public string Name { get { return this.name } }
+        public defined int Rate { get { return this.rate } }
+        public defined int Channels { get { return this.channels } }
+        public bool IsClosed { get { return this.closed } }
 
         // The volume in percent (0 .. 100) of what is written from now on.
-        defined int Volume {
+        public defined int Volume {
             get { return this.volume }
             set {
                 this.Check()
@@ -244,7 +244,7 @@ namespace Audio {
         }
 
         // The bytes that were taken and have not been played yet.
-        defined int Queued {
+        public defined int Queued {
             get {
                 this.Check()
                 var q = __AudioQueued(this.handle)
@@ -254,14 +254,14 @@ namespace Audio {
         }
 
         // true while something is being played.
-        bool Playing { get { return this.Queued > 0 } }
+        public bool Playing { get { return this.Queued > 0 } }
 
         undefined Check() {
             if (this.closed) { throw new AudioException("The output is closed.", 2) }
         }
 
         // Takes as much of the bytes as fits into the buffer of the device (whole frames) and returns how many it took (0: full) - without waiting.
-        defined int Offer(byte buffer[], defined int offset = 0, defined int count = -1) {
+        public defined int Offer(byte buffer[], defined int offset = 0, defined int count = -1) {
             this.Check()
             if (count < 0) { count = buffer.length - offset }
             var n = __AudioWrite(this.handle, buffer, offset, count)
@@ -270,7 +270,7 @@ namespace Audio {
         }
 
         // Plays `count` bytes of the buffer (all of it from `offset` on without a count): returns when the device has taken them all (that is, when the last part is queued, not played).
-        undefined Write(byte buffer[], defined int offset = 0, defined int count = -1) {
+        public undefined Write(byte buffer[], defined int offset = 0, defined int count = -1) {
             this.Check()
             if (count < 0) { count = buffer.length - offset }
             while (count > 0) {
@@ -283,7 +283,7 @@ namespace Audio {
         }
 
         // Plays a sound (queued behind what is playing). Its rate and channels must be those of the output: open it with `sound.Open()`.
-        undefined Play(Audio.Sound sound) {
+        public undefined Play(Audio.Sound sound) {
             if (sound.Rate != this.rate || sound.Channels != this.channels) {
                 throw new AudioException("The sound has " + sound.Rate + " Hz and " + sound.Channels + " channel(s), the output " + this.rate + " Hz and " + this.channels + ": open the output with sound.Open().", 1)
             }
@@ -291,7 +291,7 @@ namespace Audio {
         }
 
         // Queues a tone and returns: the frequency in Hz (a float is fine), the length in milliseconds, the wave (Audio.Wave.Sine, Square, Triangle, Saw, Noise) and the volume in percent.
-        undefined Tone(defined float frequency, defined int milliseconds, Audio.Wave wave = Audio.Wave.Sine, defined int volume = 100) {
+        public undefined Tone(defined float frequency, defined int milliseconds, Audio.Wave wave = Audio.Wave.Sine, defined int volume = 100) {
             this.Check()
             var left = this.rate * milliseconds / 1000
             var chunk = 2048
@@ -311,13 +311,13 @@ namespace Audio {
         }
 
         // A tone that is played to its end before Beep returns (440 Hz, 200 ms without arguments).
-        undefined Beep(defined float frequency = 440, defined int milliseconds = 200, defined int volume = 100) {
+        public undefined Beep(defined float frequency = 440, defined int milliseconds = 200, defined int volume = 100) {
             this.Tone(frequency, milliseconds, Audio.Wave.Sine, volume)
             this.Drain()
         }
 
         // Waits until everything that was taken has been played; `timeoutMs` (-1: no limit) gives up earlier. Returns true if the queue is empty.
-        bool Drain(defined int timeoutMs = -1) {
+        public bool Drain(defined int timeoutMs = -1) {
             this.Check()
             var waited = 0
             while (true) {
@@ -334,13 +334,13 @@ namespace Audio {
         }
 
         // Throws away what has not been played yet (the output stays open).
-        undefined Stop() {
+        public undefined Stop() {
             this.Check()
             if (!__AudioStop(this.handle)) { Audio.Errors.Throw() }
         }
 
         // Closes the output; what was taken is played to its end first (call Stop() before to cut it off).
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __AudioClose(this.handle) }
@@ -374,7 +374,7 @@ namespace Audio {
         bool IsClosed { get { return this.closed } }
 
         // The bytes recorded and not read yet.
-        int Available {
+        public int Available {
             get {
                 this.Check()
                 var n = __AudioInAvailable(this.handle)
@@ -397,7 +397,7 @@ namespace Audio {
         }
 
         // Records for `milliseconds` and returns the sound (waits until it is there; `timeoutMs` gives up earlier, -1: twice the length and a second).
-        Audio.Sound Record(defined int milliseconds, defined int timeoutMs = -1) {
+        public Audio.Sound Record(defined int milliseconds, defined int timeoutMs = -1) {
             this.Check()
             var frameBytes = this.channels * 2
             var total = this.rate * milliseconds / 1000 * frameBytes
@@ -419,7 +419,7 @@ namespace Audio {
         }
 
         // Closes the input.
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __AudioInClose(this.handle) }
@@ -429,20 +429,20 @@ namespace Audio {
     // The simulated device "sim" from the outside: what was played to it (for tests, and to try a program without sound).
     class Sim {
         // Forgets what was played and what the input had; the device plays again (it is not held).
-        static undefined Reset() { __AudioSimReset() }
+        public static undefined Reset() { __AudioSimReset() }
 
         // Holds the device (true): it takes only 4096 bytes and keeps them, as a slow device does; releases it (false): what it kept is played.
-        static undefined Hold(bool hold = true) { __AudioSimHold(hold) }
+        public static undefined Hold(bool hold = true) { __AudioSimHold(hold) }
 
         // The number of bytes that were played.
-        static defined int Played() { return __AudioSimInfo(0) }
+        public static defined int Played() { return __AudioSimInfo(0) }
         // The rate and the channels of the output that was opened last.
-        static defined int Rate() { return __AudioSimInfo(1) }
-        static defined int Channels() { return __AudioSimInfo(2) }
+        public static defined int Rate() { return __AudioSimInfo(1) }
+        public static defined int Channels() { return __AudioSimInfo(2) }
         // The bytes that wait while the device is held.
-        static defined int Waiting() { return __AudioSimInfo(3) }
+        public static defined int Waiting() { return __AudioSimInfo(3) }
         // The bytes that were played, as a buffer.
-        static any Data() { return __AudioSimData() }
+        public static any Data() { return __AudioSimData() }
 
         // Gives the simulated input sound to record (16 bit samples in the channels of the input that reads them): `count` bytes from `offset` (all without a count).
         static undefined Feed(byte data[], defined int offset = 0, defined int count = -1) {
@@ -451,10 +451,10 @@ namespace Audio {
         }
 
         // Feeds a sound (its bytes) to the simulated input.
-        static undefined FeedSound(Audio.Sound sound) { Audio.Sim.Feed(sound.Data, sound.Offset, sound.Length) }
+        public static undefined FeedSound(Audio.Sound sound) { Audio.Sim.Feed(sound.Data, sound.Offset, sound.Length) }
 
         // The bytes the simulated input still has, and those it handed over.
-        static defined int InputWaiting() { return __AudioSimInfo(4) }
-        static defined int Recorded() { return __AudioSimInfo(5) }
+        public static defined int InputWaiting() { return __AudioSimInfo(4) }
+        public static defined int Recorded() { return __AudioSimInfo(5) }
     }
 }

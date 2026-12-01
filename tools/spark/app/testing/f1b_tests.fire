@@ -192,4 +192,26 @@ class F1bTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on got => { return Count > 0 }, 30000))
         Testing.Assert.AreEqual(3, got[0])
     }
+    [Test "a name declared outside the solution is not renamed (F2): the status bar says why serve refuses it"]
+    undefined RenameRefused() {
+        var sln = Fixture.Solution("refused")
+        var main = Fixture.Main(sln)
+        IO.File.WriteAllText(main, "var s = \"fire\".Trim()\nprint(s)\n")
+        var w = Fixture.Opened("refused", sln)
+        w.OpenPath(main)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return services.serve.IsReady }, 30000))
+        t.code.SetCaret(t.code.Text.IndexOf("Trim") + 2)
+        w.RenameSymbol(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.InputDialog, "no dialog")
+        SparkApp.InputDialog ask = w.OpenDialog
+        ask.field.Text = "Cut"
+        ask.Press("ok")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return renamer.lastRefusal != "" }, 30000), w.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.renamer.lastRefusal, "standard library"), w.renamer.lastRefusal)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Trim cannot be renamed: ") && Fixture.Has(w.statusText.Text, "standard library"), w.statusText.Text)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(0, w.renamer.edits.Count)
+        Testing.Assert.IsTrue(Fixture.Has(t.code.Text, ".Trim()"), t.code.Text)
+    }
 }

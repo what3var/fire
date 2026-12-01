@@ -6,9 +6,9 @@
 class EditBase {
     Framebuffer framebuffer
     Window window
-    UI.Root UIRoot
-    UI.Code.FindBar find
-    UI.Code.CodeEditor code
+    public UI.Root UIRoot
+    public UI.Code.FindBar find
+    public UI.Code.CodeEditor code
 
     construct() {
         this.framebuffer = new Framebuffer(640, 400)
@@ -34,9 +34,9 @@ class EditBase {
     }
 
     // the handler of an event in the markup - override it in the derived class
-    undefined Closed(any sender) { }
+    public undefined Closed(any sender) { }
     // the handler of an event in the markup - override it in the derived class
-    undefined Signature(any sender, int offset) { }
+    public undefined Signature(any sender, int offset) { }
 
     // called once per cycle of this window (in Run(), also when it is attached to another window) - override it for a loop of your own
     undefined OnTick() { }
@@ -64,13 +64,13 @@ class EditBase {
 // The code-behind: the markup of a CodeEditor with WordWrap, WrapColumn, a FindBar of the window (FindBar="{Expr this.find}") and OnSignatureHelp -
 // Ctrl+F in the editor goes to the bar of the window, typing in it finds, Escape hides it (OnClose); a typed ',' asks for the signature.
 class Edit : EditBase {
-    defined int asked = 0
-    defined int closed = 0
-    override undefined Signature(any sender, int offset) {
+    public defined int asked = 0
+    public defined int closed = 0
+    public override undefined Signature(any sender, int offset) {
         this.asked = this.asked + 1
         this.code.ShowSignature("print(any a, any b)", ["any a", "any b"], this.code.ArgumentAt(this.code.CallAt(trust offset), trust offset))
     }
-    override undefined Closed(any sender) { this.closed = this.closed + 1 }
+    public override undefined Closed(any sender) { this.closed = this.closed + 1 }
 }
 
 var w = new Edit()

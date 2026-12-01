@@ -3,7 +3,7 @@
 /// `from..to` (RangeExpr): the whole numbers from `from` to `to`, both included, counting down when `to` is smaller; in the unit of `from`.
 /// (`any[]`: a return type `int[]` would be checked like `int a[]`, which takes no element with a unit - `1cm..3cm` would throw)
 class __Range {
-    static any[] Of(int first : any, int last : any) {
+    public static any[] Of(int first : any, int last : any) {
         int n = 0
         var v = first
         if (first <= last) { while (v <= last) { n++; v++ } } else { while (v >= last) { n++; v-- } }
@@ -20,7 +20,7 @@ class __Range {
 /// `await [ f(), g() ]` (docs/ROADMAP_TASKS.md): every call is a lambda (res, fails, i) made by the parser; they run side by side (natively), then
 /// the first exception in the order of the brackets is thrown, or the results are given back.
 class __Await {
-    static any[] All(any items[]) {
+    public static any[] All(any items[]) {
         any res[] = new any[items.Length]
         any fails[] = new any[items.Length]
         __await_run(items, res, fails)
@@ -30,7 +30,7 @@ class __Await {
 }
 
 class Exception {
-    string message
+    public string message
 
     construct(string message = "") {
         this.message = message
@@ -39,10 +39,10 @@ class Exception {
     /// (`__EnvCall` 9 and 10: EnvironmentMethod.ExceptionTrace / ExceptionFrames)
     /// The stack of its first `throw` (docs/language/14-exceptions.md "Stack traces"): a line `   at Function (file:line)` per frame, the innermost
     /// first; "" when it was never thrown or the program shows no traces (`#stacktrace off`). As text `e` is only `Class: message`.
-    string StackTrace { get { return __EnvCall(9, this) } }
+    public string StackTrace { get { return __EnvCall(9, this) } }
 
     /// The frames of StackTrace as records (function, file - "" for the prelude -, line - 0 without lines).
-    StackFrame[] Frames {
+    public StackFrame[] Frames {
         get {
             int n = __EnvCall(10, this, -1)
             StackFrame frames[] = new StackFrame[n]
@@ -55,9 +55,9 @@ class Exception {
 /// A frame of the stack trace of an exception (`e.Frames`): the function (`Store.Find`, `<main>`, `<lambda>`), its file as the trace shows it
 /// (relative to the folder of the program's first source; "" for the prelude) and its line (0: not known, or `#stacktrace calls`).
 record StackFrame {
-    string function
-    string file
-    int line
+    public string function
+    public string file
+    public int line
     construct(string function, string file, int line) { this.function = function; this.file = file; this.line = line }
 }
 
@@ -77,16 +77,16 @@ class TimeoutException : CancelledException {
 /// a task with `until` (`fire until source.Token { ... }`, `await Load(url) until token, 5s`) - it is never copied.
 [NoCopy]
 class CancellationToken {
-    int node = 0
+    public int node = 0
     construct(int node) { this.node = node }
     destruct() { __cancel_release(this.node) }
-    bool IsCancelled { get { return __cancel_state(this.node) != 0 } }
-    undefined ThrowIfCancelled() {
+    public bool IsCancelled { get { return __cancel_state(this.node) != 0 } }
+    public undefined ThrowIfCancelled() {
         int state = __cancel_state(this.node)
         if (state == 2) { throw new TimeoutException() }
         if (state == 1) { throw new CancelledException() }
     }
-    static CancellationToken Current() { return new CancellationToken(__cancel_current()) }
+    public static CancellationToken Current() { return new CancellationToken(__cancel_current()) }
 }
 
 /// What cancels: `Cancel()` (at once: the waits of the tasks it reaches wake), `CancelAfter(5s)`. Made inside a task it is a child of the task's
@@ -96,11 +96,11 @@ class CancellationSource {
     int node = 0
     construct(bool linked = true) { this.node = __cancel_new(linked) }
     destruct() { __cancel_release(this.node) }
-    static CancellationSource Detached() { return new CancellationSource(false) }
-    CancellationToken Token { get { return new CancellationToken(__cancel_ref(this.node)) } }
-    bool IsCancelled { get { return __cancel_state(this.node) != 0 } }
-    undefined Cancel() { __cancel_cancel(this.node) }
-    undefined CancelAfter(any time) { __cancel_after(this.node, time) }
+    public static CancellationSource Detached() { return new CancellationSource(false) }
+    public CancellationToken Token { get { return new CancellationToken(__cancel_ref(this.node)) } }
+    public bool IsCancelled { get { return __cancel_state(this.node) != 0 } }
+    public undefined Cancel() { __cancel_cancel(this.node) }
+    public undefined CancelAfter(any time) { __cancel_after(this.node, time) }
 }
 
 /// A value that another task delivers (docs/ROADMAP_TASKS.md section 6): `Set(value)` - the first `Set` or `Fail` counts, the Completion keeps a
@@ -112,16 +112,16 @@ class Completion {
     int node = 0
     construct() { this.node = __completion_new() }
     destruct() { __completion_release(this.node) }
-    Completion Share() {
+    public Completion Share() {
         var c = new Completion()
         __completion_release(c.node)
         c.node = __completion_ref(this.node)
         return c
     }
-    bool IsDone { get { return __completion_done(this.node) } }
-    bool Set(any value) { return __completion_set(this.node, value, false) }
-    bool Fail(Exception e) { return __completion_set(this.node, e, true) }
-    any Wait(any limit = undefined) { return __completion_wait(this.node, limit) }
+    public bool IsDone { get { return __completion_done(this.node) } }
+    public bool Set(any value) { return __completion_set(this.node, value, false) }
+    public bool Fail(Exception e) { return __completion_set(this.node, e, true) }
+    public any Wait(any limit = undefined) { return __completion_wait(this.node, limit) }
 }
 
 // A queue between threads (docs/ROADMAP_TASKS.md step 9): `Send` waits while it is full, `Receive` while it is empty (both serve meanwhile);
@@ -147,7 +147,7 @@ interface IChannel<T> : IChannelEnd<T, T> {
 
 [NoCopy]
 class Channel<T> : IChannel<T> {
-    int node = 0
+    public int node = 0
     bool original = true
     construct(int capacity = 16) { this.node = __chan_new(capacity) }
     destruct() {
@@ -155,24 +155,24 @@ class Channel<T> : IChannel<T> {
         __chan_release(this.node)
     }
     // (an end of its own on the same queue: what `fire with` gives a thread)
-    Channel<T> __End() {
+    public Channel<T> __End() {
         var c = new Channel<T>(1)
         __chan_release(c.node)
         c.node = __chan_ref(this.node)
         c.original = false
         return c
     }
-    bool Send(T value) { return __chan_send(this.node, value, value is from local) }
-    T Receive(any limit = undefined) { return __chan_receive(this.node, limit, true) }
-    T TryReceive() { return __chan_receive(this.node, undefined, false) }
-    undefined Close() { __chan_close(this.node) }
-    bool IsClosed { get { return __chan_closed(this.node) } }
-    int Count { get { return __chan_count(this.node) } }
+    public bool Send(T value) { return __chan_send(this.node, value, value is from local) }
+    public T Receive(any limit = undefined) { return __chan_receive(this.node, limit, true) }
+    public T TryReceive() { return __chan_receive(this.node, undefined, false) }
+    public undefined Close() { __chan_close(this.node) }
+    public bool IsClosed { get { return __chan_closed(this.node) } }
+    public int Count { get { return __chan_count(this.node) } }
     // (the queue Receive takes from: a wait for a socket or this channel, Net.IConnection.WaitReadableOr)
-    int __Node() { return this.node }
-    IEnumerator<T> GetEnumerator() { return new ChannelIter<T>(this) }
+    public int __Node() { return this.node }
+    public IEnumerator<T> GetEnumerator() { return new ChannelIter<T>(this) }
     // Two directions: the end that sends A and receives B (`.Other()` gives the end that sends B and receives A).
-    static ChannelEnd<A, B> Pair<A, B>(int capacity = 16) { return new ChannelEnd<A, B>(new Channel<A>(capacity), new Channel<B>(capacity)) }
+    public static ChannelEnd<A, B> Pair<A, B>(int capacity = 16) { return new ChannelEnd<A, B>(new Channel<A>(capacity), new Channel<B>(capacity)) }
 }
 
 // One end of a two-way channel (Channel.Pair): Send goes to the other end, Receive takes what the other end sent. Like a channel it goes to a
@@ -182,16 +182,16 @@ class ChannelEnd<A, B> : IChannelEnd<A, B> {
     Channel<A> outgoing
     Channel<B> incoming
     construct(Channel<A> o, Channel<B> i) { this.outgoing = take o; this.incoming = take i }
-    bool Send(A value) { return this.outgoing.Send(try take value) }
-    B Receive(any limit = undefined) { return this.incoming.Receive(limit) }
-    B TryReceive() { return this.incoming.TryReceive() }
-    undefined Close() { this.outgoing.Close() }
-    bool IsClosed { get { return this.incoming.IsClosed } }
-    int Count { get { return this.incoming.Count } }
-    int __Node() { return this.incoming.__Node() }
-    ChannelEnd<B, A> Other() { return new ChannelEnd<B, A>(this.incoming.__End(), this.outgoing.__End()) }
-    ChannelEnd<A, B> __End() { return new ChannelEnd<A, B>(this.outgoing.__End(), this.incoming.__End()) }
-    IEnumerator<B> GetEnumerator() { return this.incoming.GetEnumerator() }
+    public bool Send(A value) { return this.outgoing.Send(try take value) }
+    public B Receive(any limit = undefined) { return this.incoming.Receive(limit) }
+    public B TryReceive() { return this.incoming.TryReceive() }
+    public undefined Close() { this.outgoing.Close() }
+    public bool IsClosed { get { return this.incoming.IsClosed } }
+    public int Count { get { return this.incoming.Count } }
+    public int __Node() { return this.incoming.__Node() }
+    public ChannelEnd<B, A> Other() { return new ChannelEnd<B, A>(this.incoming.__End(), this.outgoing.__End()) }
+    public ChannelEnd<A, B> __End() { return new ChannelEnd<A, B>(this.outgoing.__End(), this.incoming.__End()) }
+    public IEnumerator<B> GetEnumerator() { return this.incoming.GetEnumerator() }
 }
 
 // ---- Expression trees (docs/ROADMAP_EXPRESSIONS.md): a lambda written at a call of a parameter `lambda expression<T>` arrives as a tree of
@@ -202,11 +202,11 @@ class ChannelEnd<A, B> : IChannelEnd<A, B> {
 /// Equals is structural - the same shape: kinds, types, operators, names, constants; a Captured node by its name and type, not its value (a
 /// translator caches the SQL of a shape: the same tree with other captured values has the same text). GetHashCode fits it (a Dictionary key).
 class Expression : IEquatable {
-    string Kind
-    string Type
+    public string Kind
+    public string Type
     construct(string kind, string type) { this.Kind = kind; this.Type = type }
     /// The same shape (see the class).
-    bool Equals(any other) {
+    public bool Equals(any other) {
         if (!(other is of Expression)) { return false }
         if (other.Kind != this.Kind || other.Type != this.Type || other.__Shape() != this.__Shape()) { return false }
         any mine = this.__Parts()
@@ -218,7 +218,7 @@ class Expression : IEquatable {
         }
         return true
     }
-    int GetHashCode() {
+    public int GetHashCode() {
         int h = __MathCall(15, this.Kind + "|" + this.Type + "|" + this.__Shape()) & 1073741823
         any parts = this.__Parts()
         for (int i = 0; i < parts.length; i++) {
@@ -229,22 +229,22 @@ class Expression : IEquatable {
         return h
     }
     // (what a node is besides its kind, type and children - Equals and GetHashCode compare it; its children in order)
-    string __Shape() { return "" }
-    any __Parts() { return [] }
+    public string __Shape() { return "" }
+    public any __Parts() { return [] }
     // (a new node of the same shape whose children went through the rewriter)
-    Expression __Rebuild(ExpressionRewriter r) { return copy this }
+    public Expression __Rebuild(ExpressionRewriter r) { return copy this }
 
     /// A new tree in which every part equal to `part` (Equals) is a copy of `replacement`. The result has no compiled code (Invoke: an
     /// ArgumentException); a translator reads it.
-    static Expression Replace(Expression tree, Expression part, Expression replacement) {
+    public static Expression Replace(Expression tree, Expression part, Expression replacement) {
         return new __ExpressionReplacer(part, replacement).Rewrite(tree)
     }
     /// `a && b` of two conditions with the same parameters (b's parameters become a's); its Invoke runs both compiled lambdas.
-    static LambdaExpression And(LambdaExpression a, LambdaExpression b) { return Expression.__Join("&&", a, b) }
+    public static LambdaExpression And(LambdaExpression a, LambdaExpression b) { return Expression.__Join("&&", a, b) }
     /// `a || b` (as And).
-    static LambdaExpression Or(LambdaExpression a, LambdaExpression b) { return Expression.__Join("||", a, b) }
+    public static LambdaExpression Or(LambdaExpression a, LambdaExpression b) { return Expression.__Join("||", a, b) }
     /// `!a`.
-    static LambdaExpression Not(LambdaExpression a) {
+    public static LambdaExpression Not(LambdaExpression a) {
         var tree = new LambdaExpression(Expression.__CopyParameters(a), new UnaryExpression("!", new ExpressionRewriter().Rewrite(a.Body), "bool"), "bool")
         any fa = copy a.Compiled
         if (fa != undefined) {
@@ -280,34 +280,34 @@ class Expression : IEquatable {
         return ps
     }
     /// The node for the visitor (ExpressionVisitor.VisitBinary, ...).
-    any Accept(ExpressionVisitor visitor) { return undefined }
+    public any Accept(ExpressionVisitor visitor) { return undefined }
     any Visit(ExpressionVisitor visitor) { return this.Accept(visitor) }
-    string ToString() { return this.Kind }
+    public string ToString() { return this.Kind }
     /// The Captured nodes of the tree in their order (the values that do not depend on a parameter - the parameters of an SQL text).
-    List<CapturedExpression> Captures() {
+    public List<CapturedExpression> Captures() {
         var found = new List<CapturedExpression>()
         var walker = new ExpressionCapturesWalker(found)
         this.Accept(walker)
         return found
     }
     // (a parameter `lambda expression<T>`: the call built the tree - a bare lambda came through a call the compiler did not know)
-    static bool __Require(any v, string name) {
+    public static bool __Require(any v, string name) {
         if (v == undefined || v is of LambdaExpression) { return true }
         throw new ArgumentException("'" + name + "' is an expression tree: it needs the lambda written at a call the compiler knows (a call through 'any' passes only the code)")
     }
     // (a value as fire writes it: texts in quotes)
-    static string __Text(any v) {
+    public static string __Text(any v) {
         if (v == undefined) { return "undefined" }
         if (v is of string) { return "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n") + "\"" }
         if (v is of bool) { if (v) { return "true" } return "false" }
         return "" + v
     }
-    static any __Copy(any items) {
+    public static any __Copy(any items) {
         any parts = new any[items.length]
         for (int i = 0; i < items.length; i++) { parts[i] = items[i] }
         return parts
     }
-    static string __List(any items) {
+    public static string __List(any items) {
         string text = ""
         for (int i = 0; i < items.length; i++) {
             if (i > 0) { text = text + ", " }
@@ -319,37 +319,37 @@ class Expression : IEquatable {
 
 /// The lambda: its parameters and its body; Invoke runs the compiled lambda (a nested lambda of a tree has none: Compiled is undefined).
 class LambdaExpression : Expression {
-    ParameterExpression Parameters[]
-    Expression Body
+    public ParameterExpression Parameters[]
+    public Expression Body
     string ResultType
-    any Compiled
+    public any Compiled
     construct(any parameters, Expression body, string resultType) : base("Lambda", resultType) {
         this.Parameters = take parameters
         this.Body = take body
         this.ResultType = resultType
     }
     // (the compiled lambda of the call - the compiler hands it on right after the tree)
-    LambdaExpression __Attach(any compiled) { this.Compiled = try take compiled; return this }
-    override string __Shape() { return this.Parameters.length + ":" + this.ResultType }
-    override any __Parts() {
+    public LambdaExpression __Attach(any compiled) { this.Compiled = try take compiled; return this }
+    public override string __Shape() { return this.Parameters.length + ":" + this.ResultType }
+    public override any __Parts() {
         any parts = new any[this.Parameters.length + 1]
         for (int i = 0; i < this.Parameters.length; i++) { parts[i] = this.Parameters[i] }
         parts[this.Parameters.length] = this.Body
         return parts
     }
-    override Expression __Rebuild(ExpressionRewriter r) {
+    public override Expression __Rebuild(ExpressionRewriter r) {
         any ps = new any[this.Parameters.length]
         for (int i = 0; i < ps.length; i++) { ps[i] = r.Rewrite(this.Parameters[i]) }
         return new LambdaExpression(take ps, r.Rewrite(this.Body), this.ResultType)
     }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitLambda(this) }
-    override string ToString() {
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitLambda(this) }
+    public override string ToString() {
         string body = this.Body.ToString()
         if (this.Parameters.length == 1) { return this.Parameters[0].Name + " => " + body }
         return "(" + Expression.__List(this.Parameters) + ") => " + body
     }
     /// The compiled lambda with these arguments.
-    any Invoke(any a = undefined, any b = undefined, any c = undefined) {
+    public any Invoke(any a = undefined, any b = undefined, any c = undefined) {
         any f = this.Compiled
         if (f == undefined) { throw new ArgumentException("This lambda of an expression tree has no compiled code: a nested lambda (invoke the tree around it), or a tree made by Expression.Replace or an ExpressionRewriter.") }
         int n = this.Parameters.length
@@ -359,24 +359,24 @@ class LambdaExpression : Expression {
         return f(a, b, c)
     }
     /// The compiled lambda itself.
-    any Compile() { return this.Compiled }
+    public any Compile() { return this.Compiled }
 }
 
 class ParameterExpression : Expression {
-    string Name
-    int Index
+    public string Name
+    public int Index
     construct(string name, int index, string type) : base("Parameter", type) { this.Name = name; this.Index = index }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitParameter(this) }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitParameter(this) }
     // (a parameter by its place, not its name: `p => p.age` and `x => x.age` have the same shape)
-    override string __Shape() { return "" + this.Index }
-    override string ToString() { return this.Name }
+    public override string __Shape() { return "" + this.Index }
+    public override string ToString() { return this.Name }
 }
 
 /// `p.age`: a field or a property of what Target gives.
 class MemberExpression : Expression {
-    Expression Target
-    string Name
-    bool IsField
+    public Expression Target
+    public string Name
+    public bool IsField
     bool IsProperty
     construct(Expression target, string name, string type, bool isField, bool isProperty) : base("Member", type) {
         this.Target = take target
@@ -384,106 +384,106 @@ class MemberExpression : Expression {
         this.IsField = isField
         this.IsProperty = isProperty
     }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitMember(this) }
-    override string ToString() { return this.Target.ToString() + "." + this.Name }
-    override string __Shape() { return this.Name + ":" + this.IsField + ":" + this.IsProperty }
-    override any __Parts() { return [this.Target] }
-    override Expression __Rebuild(ExpressionRewriter r) { return new MemberExpression(r.Rewrite(this.Target), this.Name, this.Type, this.IsField, this.IsProperty) }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitMember(this) }
+    public override string ToString() { return this.Target.ToString() + "." + this.Name }
+    public override string __Shape() { return this.Name + ":" + this.IsField + ":" + this.IsProperty }
+    public override any __Parts() { return [this.Target] }
+    public override Expression __Rebuild(ExpressionRewriter r) { return new MemberExpression(r.Rewrite(this.Target), this.Name, this.Type, this.IsField, this.IsProperty) }
 }
 
 /// A literal: `18`, `"A"`, `true`, `undefined`, `5m`.
 class ConstantExpression : Expression {
-    any Value
+    public any Value
     construct(any value, string type) : base("Constant", type) { this.Value = try take value }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitConstant(this) }
-    override string ToString() { return Expression.__Text(this.Value) }
-    override string __Shape() { return Expression.__Text(this.Value) }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitConstant(this) }
+    public override string ToString() { return Expression.__Text(this.Value) }
+    public override string __Shape() { return Expression.__Text(this.Value) }
 }
 
 /// What does not depend on a parameter - a variable, a field, a member of one, a call: its value when the tree was made.
 class CapturedExpression : Expression {
-    string Name
-    any Value
+    public string Name
+    public any Value
     construct(string name, any value, string type) : base("Captured", type) { this.Name = name; this.Value = try take value }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitCaptured(this) }
-    override string ToString() { return this.Name }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitCaptured(this) }
+    public override string ToString() { return this.Name }
     // (by its name: the value is what changes from call to call)
-    override string __Shape() { return this.Name }
+    public override string __Shape() { return this.Name }
 }
 
 /// `!x`, `-x`.
 class UnaryExpression : Expression {
-    string Op
-    Expression Operand
+    public string Op
+    public Expression Operand
     construct(string op, Expression operand, string type) : base("Unary", type) { this.Op = op; this.Operand = take operand }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitUnary(this) }
-    override string ToString() { return this.Op + this.Operand.ToString() }
-    override string __Shape() { return this.Op }
-    override any __Parts() { return [this.Operand] }
-    override Expression __Rebuild(ExpressionRewriter r) { return new UnaryExpression(this.Op, r.Rewrite(this.Operand), this.Type) }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitUnary(this) }
+    public override string ToString() { return this.Op + this.Operand.ToString() }
+    public override string __Shape() { return this.Op }
+    public override any __Parts() { return [this.Operand] }
+    public override Expression __Rebuild(ExpressionRewriter r) { return new UnaryExpression(this.Op, r.Rewrite(this.Operand), this.Type) }
 }
 
 /// `a op b` (`==` `!=` `<` `<=` `>` `>=` `&&` `||` `+` `-` `*` `/` `%` `??`, ...).
 class BinaryExpression : Expression {
-    string Op
-    Expression Left
-    Expression Right
+    public string Op
+    public Expression Left
+    public Expression Right
     construct(string op, Expression left, Expression right, string type) : base("Binary", type) {
         this.Op = op
         this.Left = take left
         this.Right = take right
     }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitBinary(this) }
-    override string ToString() { return "(" + this.Left.ToString() + " " + this.Op + " " + this.Right.ToString() + ")" }
-    override string __Shape() { return this.Op }
-    override any __Parts() { return [this.Left, this.Right] }
-    override Expression __Rebuild(ExpressionRewriter r) { return new BinaryExpression(this.Op, r.Rewrite(this.Left), r.Rewrite(this.Right), this.Type) }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitBinary(this) }
+    public override string ToString() { return "(" + this.Left.ToString() + " " + this.Op + " " + this.Right.ToString() + ")" }
+    public override string __Shape() { return this.Op }
+    public override any __Parts() { return [this.Left, this.Right] }
+    public override Expression __Rebuild(ExpressionRewriter r) { return new BinaryExpression(this.Op, r.Rewrite(this.Left), r.Rewrite(this.Right), this.Type) }
 }
 
 /// `test ? a : b`.
 class ConditionalExpression : Expression {
-    Expression Test
-    Expression IfTrue
-    Expression IfFalse
+    public Expression Test
+    public Expression IfTrue
+    public Expression IfFalse
     construct(Expression test, Expression ifTrue, Expression ifFalse, string type) : base("Conditional", type) {
         this.Test = take test
         this.IfTrue = take ifTrue
         this.IfFalse = take ifFalse
     }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitConditional(this) }
-    override any __Parts() { return [this.Test, this.IfTrue, this.IfFalse] }
-    override Expression __Rebuild(ExpressionRewriter r) { return new ConditionalExpression(r.Rewrite(this.Test), r.Rewrite(this.IfTrue), r.Rewrite(this.IfFalse), this.Type) }
-    override string ToString() { return "(" + this.Test.ToString() + " ? " + this.IfTrue.ToString() + " : " + this.IfFalse.ToString() + ")" }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitConditional(this) }
+    public override any __Parts() { return [this.Test, this.IfTrue, this.IfFalse] }
+    public override Expression __Rebuild(ExpressionRewriter r) { return new ConditionalExpression(r.Rewrite(this.Test), r.Rewrite(this.IfTrue), r.Rewrite(this.IfFalse), this.Type) }
+    public override string ToString() { return "(" + this.Test.ToString() + " ? " + this.IfTrue.ToString() + " : " + this.IfFalse.ToString() + ")" }
 }
 
 /// `s.StartsWith(x)`, `M.Abs(x)` (Target undefined: a static method of DeclaringType).
 class CallExpression : Expression {
-    Expression Target
-    string Method
+    public Expression Target
+    public string Method
     string DeclaringType
-    Expression Arguments[]
+    public Expression Arguments[]
     construct(Expression target, string method, string declaringType, any arguments, string type) : base("Call", type) {
         this.Target = take target
         this.Method = method
         this.DeclaringType = declaringType
         this.Arguments = take arguments
     }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitCall(this) }
-    override string __Shape() { return this.Method + ":" + this.DeclaringType }
-    override any __Parts() {
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitCall(this) }
+    public override string __Shape() { return this.Method + ":" + this.DeclaringType }
+    public override any __Parts() {
         any parts = new any[this.Arguments.length + 1]
         parts[0] = this.Target
         for (int i = 0; i < this.Arguments.length; i++) { parts[i + 1] = this.Arguments[i] }
         return parts
     }
-    override Expression __Rebuild(ExpressionRewriter r) {
+    public override Expression __Rebuild(ExpressionRewriter r) {
         any args = new any[this.Arguments.length]
         for (int i = 0; i < args.length; i++) { args[i] = r.Rewrite(this.Arguments[i]) }
         any target = undefined
         if (this.Target != undefined) { target = r.Rewrite(this.Target) }
         return new CallExpression(take target, this.Method, this.DeclaringType, take args, this.Type)
     }
-    override string ToString() {
+    public override string ToString() {
         string target = this.DeclaringType
         if (this.Target != undefined) { target = this.Target.ToString() }
         return target + "." + this.Method + "(" + Expression.__List(this.Arguments) + ")"
@@ -492,96 +492,96 @@ class CallExpression : Expression {
 
 /// `new T(arguments)`.
 class NewExpression : Expression {
-    Expression Arguments[]
+    public Expression Arguments[]
     construct(any arguments, string type) : base("New", type) { this.Arguments = take arguments }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitNew(this) }
-    override any __Parts() { return Expression.__Copy(this.Arguments) }
-    override Expression __Rebuild(ExpressionRewriter r) {
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitNew(this) }
+    public override any __Parts() { return Expression.__Copy(this.Arguments) }
+    public override Expression __Rebuild(ExpressionRewriter r) {
         any args = new any[this.Arguments.length]
         for (int i = 0; i < args.length; i++) { args[i] = r.Rewrite(this.Arguments[i]) }
         return new NewExpression(take args, this.Type)
     }
-    override string ToString() { return "new " + this.Type + "(" + Expression.__List(this.Arguments) + ")" }
+    public override string ToString() { return "new " + this.Type + "(" + Expression.__List(this.Arguments) + ")" }
 }
 
 /// `x is of T`.
 class IsTypeExpression : Expression {
-    Expression Operand
+    public Expression Operand
     string TypeName
     construct(Expression operand, string typeName) : base("IsType", "bool") { this.Operand = take operand; this.TypeName = typeName }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitIsType(this) }
-    override string __Shape() { return this.TypeName }
-    override any __Parts() { return [this.Operand] }
-    override Expression __Rebuild(ExpressionRewriter r) { return new IsTypeExpression(r.Rewrite(this.Operand), this.TypeName) }
-    override string ToString() { return "(" + this.Operand.ToString() + " is of " + this.TypeName + ")" }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitIsType(this) }
+    public override string __Shape() { return this.TypeName }
+    public override any __Parts() { return [this.Operand] }
+    public override Expression __Rebuild(ExpressionRewriter r) { return new IsTypeExpression(r.Rewrite(this.Operand), this.TypeName) }
+    public override string ToString() { return "(" + this.Operand.ToString() + " is of " + this.TypeName + ")" }
 }
 
 /// `row["name"]`, `arr[0]`.
 class IndexExpression : Expression {
-    Expression Target
-    Expression Index
+    public Expression Target
+    public Expression Index
     construct(Expression target, Expression index, string type) : base("Index", type) { this.Target = take target; this.Index = take index }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitIndex(this) }
-    override any __Parts() { return [this.Target, this.Index] }
-    override Expression __Rebuild(ExpressionRewriter r) { return new IndexExpression(r.Rewrite(this.Target), r.Rewrite(this.Index), this.Type) }
-    override string ToString() { return this.Target.ToString() + "[" + this.Index.ToString() + "]" }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitIndex(this) }
+    public override any __Parts() { return [this.Target, this.Index] }
+    public override Expression __Rebuild(ExpressionRewriter r) { return new IndexExpression(r.Rewrite(this.Target), r.Rewrite(this.Index), this.Type) }
+    public override string ToString() { return this.Target.ToString() + "[" + this.Index.ToString() + "]" }
 }
 
 /// `x!int`.
 class ConvertExpression : Expression {
-    Expression Operand
+    public Expression Operand
     construct(Expression operand, string type) : base("Convert", type) { this.Operand = take operand }
-    override any Accept(ExpressionVisitor visitor) { return visitor.VisitConvert(this) }
-    override any __Parts() { return [this.Operand] }
-    override Expression __Rebuild(ExpressionRewriter r) { return new ConvertExpression(r.Rewrite(this.Operand), this.Type) }
-    override string ToString() { return this.Operand.ToString() + "!" + this.Type }
+    public override any Accept(ExpressionVisitor visitor) { return visitor.VisitConvert(this) }
+    public override any __Parts() { return [this.Operand] }
+    public override Expression __Rebuild(ExpressionRewriter r) { return new ConvertExpression(r.Rewrite(this.Operand), this.Type) }
+    public override string ToString() { return this.Operand.ToString() + "!" + this.Type }
 }
 
 /// Walks a tree: one method per kind; by default it visits the children and returns undefined (a translator overrides what it knows).
 class ExpressionVisitor {
-    any VisitLambda(LambdaExpression e) {
+    public any VisitLambda(LambdaExpression e) {
         for (int i = 0; i < e.Parameters.length; i++) { e.Parameters[i].Accept(this) }
         e.Body.Accept(this)
         return undefined
     }
-    any VisitParameter(ParameterExpression e) { return undefined }
-    any VisitMember(MemberExpression e) { e.Target.Accept(this); return undefined }
-    any VisitConstant(ConstantExpression e) { return undefined }
-    any VisitCaptured(CapturedExpression e) { return undefined }
-    any VisitUnary(UnaryExpression e) { e.Operand.Accept(this); return undefined }
-    any VisitBinary(BinaryExpression e) { e.Left.Accept(this); e.Right.Accept(this); return undefined }
-    any VisitConditional(ConditionalExpression e) { e.Test.Accept(this); e.IfTrue.Accept(this); e.IfFalse.Accept(this); return undefined }
-    any VisitCall(CallExpression e) {
+    public any VisitParameter(ParameterExpression e) { return undefined }
+    public any VisitMember(MemberExpression e) { e.Target.Accept(this); return undefined }
+    public any VisitConstant(ConstantExpression e) { return undefined }
+    public any VisitCaptured(CapturedExpression e) { return undefined }
+    public any VisitUnary(UnaryExpression e) { e.Operand.Accept(this); return undefined }
+    public any VisitBinary(BinaryExpression e) { e.Left.Accept(this); e.Right.Accept(this); return undefined }
+    public any VisitConditional(ConditionalExpression e) { e.Test.Accept(this); e.IfTrue.Accept(this); e.IfFalse.Accept(this); return undefined }
+    public any VisitCall(CallExpression e) {
         if (e.Target != undefined) { e.Target.Accept(this) }
         for (int i = 0; i < e.Arguments.length; i++) { e.Arguments[i].Accept(this) }
         return undefined
     }
-    any VisitNew(NewExpression e) {
+    public any VisitNew(NewExpression e) {
         for (int i = 0; i < e.Arguments.length; i++) { e.Arguments[i].Accept(this) }
         return undefined
     }
-    any VisitIsType(IsTypeExpression e) { e.Operand.Accept(this); return undefined }
-    any VisitIndex(IndexExpression e) { e.Target.Accept(this); e.Index.Accept(this); return undefined }
-    any VisitConvert(ConvertExpression e) { e.Operand.Accept(this); return undefined }
+    public any VisitIsType(IsTypeExpression e) { e.Operand.Accept(this); return undefined }
+    public any VisitIndex(IndexExpression e) { e.Target.Accept(this); e.Index.Accept(this); return undefined }
+    public any VisitConvert(ConvertExpression e) { e.Operand.Accept(this); return undefined }
 }
 
 class ExpressionCapturesWalker : ExpressionVisitor {
     any found
     construct(any found) { this.found = found }
-    override any VisitCaptured(CapturedExpression e) { this.found.Add(e); return undefined }
+    public override any VisitCaptured(CapturedExpression e) { this.found.Add(e); return undefined }
 }
 
 /// Makes a new tree from a tree: Rewrite(e) gives a copy of `e` whose children went through Rewrite. Derive and override Rewrite to change
 /// parts (`base.Rewrite(e)` for the rest). The new tree has no compiled code.
 class ExpressionRewriter {
-    Expression Rewrite(Expression e) { return e.__Rebuild(this) }
+    public Expression Rewrite(Expression e) { return e.__Rebuild(this) }
 }
 
 class __ExpressionReplacer : ExpressionRewriter {
     Expression part
     Expression replacement
     construct(Expression part, Expression replacement) { this.part = copy part; this.replacement = copy replacement }
-    override Expression Rewrite(Expression e) {
+    public override Expression Rewrite(Expression e) {
         if (e.Equals(this.part)) { return copy this.replacement }
         return base.Rewrite(e)
     }
@@ -596,7 +596,7 @@ class __ExpressionParameterRenamer : ExpressionRewriter {
         this.to = new List<string>()
         for (int i = 0; i < source.Parameters.length; i++) { this.names.Add(source.Parameters[i].Name); this.to.Add(target.Parameters[i].Name) }
     }
-    override Expression Rewrite(Expression e) {
+    public override Expression Rewrite(Expression e) {
         if (e is of ParameterExpression) {
             ParameterExpression p = e!ParameterExpression
             int at = this.names.IndexOf(p.Name)
@@ -623,18 +623,18 @@ class ChannelIter<T> : IEnumerator<T> {
     any ch
     T current
     construct(any ch) { this.ch = ch }
-    bool MoveNext() {
+    public bool MoveNext() {
         any v = this.ch.Receive()   // (`any`: a lent value its owner destroyed meanwhile is handed on as it is - its use throws, SPEC 2.5)
         if (v == undefined) { return false }
         this.current = try take v   // (a lent record stays its owner's)
         return true
     }
-    T GetCurrent() { return this.current }
+    public T GetCurrent() { return this.current }
 }
 
 // (`until x`: a token, a source or a time limit as the node a task follows)
 class __Cancel {
-    static int Limit(any limit) {
+    public static int Limit(any limit) {
         if (limit is of CancellationToken) { return __cancel_ref(limit.node) }
         if (limit is of CancellationSource) { return __cancel_ref(limit.node) }
         return __cancel_time(limit)
@@ -649,8 +649,8 @@ class Assertion : Exception {
 }
 
 class IndexOutOfBoundsException : Exception {
-    int index
-    int length
+    public int index
+    public int length
 
     construct(string message, int index, int length) {
         this.message = message
@@ -709,8 +709,8 @@ class OverflowException : Exception {
 }
 
 class UnitMismatchException : Exception {
-    string expectedUnit
-    string actualUnit
+    public string expectedUnit
+    public string actualUnit
 
     construct(string message, string expectedUnit, string actualUnit) {
         this.message = message
@@ -736,7 +736,7 @@ interface ICommand<T> {
 
 /// <summary>A command object without a context. The lambda in `Command` is its body; derive from the class and override `Execute` if you need more.</summary>
 class Command : ICommand {
-    lambda Command
+    public lambda Command
 
     construct() { }
 
@@ -746,7 +746,7 @@ class Command : ICommand {
 
     /// <summary>Calls the lambda `Command`; without a lambda nothing happens.</summary>
     /// <returns>The result of the lambda, or `undefined`.</returns>
-    any Execute() {
+    public any Execute() {
         var body = this.Command
         if (body == undefined) {
             return undefined
@@ -757,7 +757,7 @@ class Command : ICommand {
 
 /// <summary>A command object with a context of type T (e.g. `Command<IDevice>`). The lambda in `Command` receives the context as its argument.</summary>
 class Command<T> : ICommand<T> {
-    lambda<T> Command
+    public lambda<T> Command
 
     construct() { }
 
@@ -768,7 +768,7 @@ class Command<T> : ICommand<T> {
     /// <summary>Calls the lambda `Command` with the context; without a lambda nothing happens.</summary>
     /// <param name="context">What the command works on, e.g. the device.</param>
     /// <returns>The result of the lambda, or `undefined`.</returns>
-    any Execute(T context) {
+    public any Execute(T context) {
         var body = this.Command
         if (body == undefined) {
             return undefined
@@ -799,12 +799,12 @@ class ListEnumerator : IEnumerator {
         this.index = -1
     }
 
-    bool MoveNext() {
+    public bool MoveNext() {
         this.index = this.index + 1
         return this.index < this.count
     }
 
-    any GetCurrent() {
+    public any GetCurrent() {
         return this.items[this.index]
     }
 }
@@ -821,12 +821,12 @@ class ListIter<T> : IEnumerator<T> {
         this.index = -1
     }
 
-    bool MoveNext() {
+    public bool MoveNext() {
         this.index = this.index + 1
         return this.index < this.count
     }
 
-    T GetCurrent() {
+    public T GetCurrent() {
         return this.list[this.index]
     }
 }
@@ -840,7 +840,7 @@ class List<T> : IEnumerable<T> {
     private Owns owns = Owns.Explicit
 
     /// The number of elements.
-    defined int Count { get { return this.count } }
+    public defined int Count { get { return this.count } }
 
     construct() {
         this.items = new T[8]
@@ -871,7 +871,7 @@ class List<T> : IEnumerable<T> {
         }
     }
 
-    undefined Add(T value) {
+    public undefined Add(T value) {
         if (this.count >= this.items.length) {
             this.Grow()
         }
@@ -882,7 +882,7 @@ class List<T> : IEnumerable<T> {
     }
 
     // (Dictionary.Keys/Values: an element of a table as it is - it stays the table's; one that was destroyed after it went in is passed on, SPEC 2.5)
-    undefined __AppendFrom(any from, int at) {
+    public undefined __AppendFrom(any from, int at) {
         if (this.count >= this.items.length) { this.Grow() }
         __array_copy(from, this.items, 1, at, this.count)
         this.count = this.count + 1
@@ -931,7 +931,7 @@ class List<T> : IEnumerable<T> {
     }
 
     // removes the element at `index` (the ones behind it move up); the element itself is destroyed if the list owns it
-    undefined RemoveAt(int index) {
+    public undefined RemoveAt(int index) {
         any old = this.items[index]
         // (the ones behind it move as they are - also an element that was destroyed after it went in, which no typed store takes: SPEC 2.5)
         if (index >= 0 && index < this.count - 1) { __array_copy(this.items, this.items, this.count - index - 1, index + 1, index) }
@@ -941,7 +941,7 @@ class List<T> : IEnumerable<T> {
     }
 
     // removes the element at `index` and gives it to the caller (who owns it then, if the list owned it)
-    T TakeAt(int index) {
+    public T TakeAt(int index) {
         any value = this.items[index]
         any taken = undefined   // (declared here: the call owns what `take` gives it, not the block of the `if`)
         if (value is from this) { taken = take value }
@@ -951,7 +951,7 @@ class List<T> : IEnumerable<T> {
     }
 
     // puts `value` in at `index`; the elements from there on move down
-    undefined Insert(int index, T value) {
+    public undefined Insert(int index, T value) {
         if (this.count >= this.items.length) {
             this.Grow()
         }
@@ -964,7 +964,7 @@ class List<T> : IEnumerable<T> {
     }
 
     // the index of `value` (the same object), -1 if it is not in the list
-    int IndexOf(T value) {
+    public int IndexOf(T value) {
         var i = 0
         while (i < this.count) {
             if (this.items[i] == value) {
@@ -976,10 +976,10 @@ class List<T> : IEnumerable<T> {
     }
 
     // is `value` in the list (`==`, an object: the same one)?
-    bool Contains(T value) { return this.IndexOf(value) >= 0 }
+    public bool Contains(T value) { return this.IndexOf(value) >= 0 }
 
     // removes `value` (the first one); false if it is not in the list
-    bool Remove(T value) {
+    public bool Remove(T value) {
         var at = this.IndexOf(value)
         if (at < 0) {
             return false
@@ -989,7 +989,7 @@ class List<T> : IEnumerable<T> {
     }
 
     // empties the list (the elements the list owns are destroyed)
-    undefined Clear() {
+    public undefined Clear() {
         var i = 0
         while (i < this.count) {
             any old = this.items[i]
@@ -1028,15 +1028,15 @@ class List<T> : IEnumerable<T> {
         delete old
     }
 
-    ListIter<T> GetEnumerator() {
+    public ListIter<T> GetEnumerator() {
         return new ListIter<T>(this, this.count)
     }
 
     // sorts the elements by `<` (numbers, texts, a class with operator<); stable: equal elements keep their order
-    undefined Sort() { this.SortBy(undefined) }
+    public undefined Sort() { this.SortBy(undefined) }
 
     // sorts the elements by `compare(a, b)`: below 0 - a comes first, 0 - equal (they keep their order), above 0 - b comes first
-    undefined Sort(int lambda<T, T> compare) { this.SortBy(compare) }
+    public undefined Sort(int lambda<T, T> compare) { this.SortBy(compare) }
 
     // (a merge sort from below: runs of 1, 2, 4, ... merged between two arrays of its own, which go away at the end; the elements stay the
     // list's - only their places change. The items are written only at the end: a comparison that throws - a destroyed element, SPEC 2.3 -
@@ -1096,7 +1096,7 @@ class __HashTable<K, V> {
     protected Owns owns
 
     /// The number of entries.
-    defined int Count { get { return this.count } }
+    public defined int Count { get { return this.count } }
 
     construct(Owns owns) {
         this.owns = owns
@@ -1114,7 +1114,7 @@ class __HashTable<K, V> {
     // (a destroyed object - not `is alive` - has no class any more: `is of IEquatable` would be the DestroyedException, SPEC 2.3; it is
     // compared by its reference, so a lookup, a Remove or ContainsValue past it does not throw. Its hash is -1: Find looks for the reference in every
     // entry - the hash it went in with (GetHashCode while it lived) is not known any more)
-    defined int HashOf(any key) {
+    public defined int HashOf(any key) {
         if (key is of class) {
             if (!(key is alive)) { return -1 }
             if (key is of IEquatable) { return key.GetHashCode() & 1073741823 }
@@ -1122,13 +1122,13 @@ class __HashTable<K, V> {
         return __MathCall(15, key) & 1073741823
     }
 
-    bool SameKey(any a, any b) {
+    public bool SameKey(any a, any b) {
         if (a is of class && a is alive && (!(b is of class) || b is alive) && a is of IEquatable) { return a.Equals(b) }
         return a == b
     }
 
     // the entry of `key` (hash `h`), -1 if there is none (a native build reads the elements of the typed arrays in place)
-    defined int Find(any key, defined int h) {
+    public defined int Find(any key, defined int h) {
         if (h < 0) {
             for (defined int k = 0; k < this.used; k++) { if (this.live[k] && this.keys[k] == key) { return k } }
             return -1
@@ -1155,7 +1155,7 @@ class __HashTable<K, V> {
     }
 
     // a new entry at the end (ownership is the caller's business: it must happen in the method that was given the values)
-    undefined Insert(any key, any value, defined int h) {
+    public undefined Insert(any key, any value, defined int h) {
         if (this.used >= this.keys.length) { this.Resize() }
         defined int i = this.used
         this.used = i + 1
@@ -1211,7 +1211,7 @@ class __HashTable<K, V> {
     }
 
     // takes the entry out of its chain; key and value stay with the caller (Drop or TakeLocal)
-    undefined Unlink(defined int at) {
+    public undefined Unlink(defined int at) {
         defined int b = this.hashes[at] & (this.buckets.length - 1)
         defined int i = this.buckets[b] - 1
         defined int prev = -1
@@ -1227,7 +1227,7 @@ class __HashTable<K, V> {
     }
 
     // a key or value that falls out: destroyed when the table owns it (it was handed over to the table - made in the call, `take`, `TakeTo`, Owns.Keys/Values)
-    undefined Drop(any x) {
+    public undefined Drop(any x) {
         if (x is from this) { delete x }
     }
 
@@ -1298,7 +1298,7 @@ class __HashTable<K, V> {
     }
 
     // empties the table; what it owns is destroyed
-    undefined ClearEntries() {
+    public undefined ClearEntries() {
         for (var i = 0; i < this.used; i = i + 1) {
             if (this.live[i]) {
                 any k = this.keys[i]
@@ -1316,20 +1316,20 @@ class __HashTable<K, V> {
     }
 
     // for the enumerators: the next live entry after `index` (-1 if there is none), its key and its value
-    int __NextEntry(int index) {
+    public int __NextEntry(int index) {
         var i = index + 1
         while (i < this.used && !this.live[i]) { i = i + 1 }
         if (i < this.used) { return i }
         return -1
     }
-    any __KeyAt(int index) { return this.keys[index] }
-    any __ValueAt(int index) { return this.vals[index] }
+    public any __KeyAt(int index) { return this.keys[index] }
+    public any __ValueAt(int index) { return this.vals[index] }
 }
 
 /// An entry of a Dictionary: `foreach (pair in dict) { print(pair.Key + " " + pair.Value) }`.
 class KeyValuePair<K, V> {
-    K Key
-    V Value
+    public K Key
+    public V Value
     // (`any`: the enumerator of a Dictionary gives a key or value that was destroyed after it went in as it is - SPEC 2.5; the fields check the rest)
     construct(any key, any value) {
         this.Key = key
@@ -1344,13 +1344,13 @@ class DictionaryIter<K, V> : IEnumerator<KeyValuePair<K, V>> {
         this.table = table
         this.index = -1
     }
-    bool MoveNext() {
+    public bool MoveNext() {
         any at = this.table.__NextEntry(this.index)
         if (at < 0) { return false }
         this.index = at
         return true
     }
-    KeyValuePair<K, V> GetCurrent() {
+    public KeyValuePair<K, V> GetCurrent() {
         return new KeyValuePair<K, V>(this.table.__KeyAt(this.index), this.table.__ValueAt(this.index))
     }
 }
@@ -1362,13 +1362,13 @@ class HashSetIter<T> : IEnumerator<T> {
         this.table = table
         this.index = -1
     }
-    bool MoveNext() {
+    public bool MoveNext() {
         any at = this.table.__NextEntry(this.index)
         if (at < 0) { return false }
         this.index = at
         return true
     }
-    T GetCurrent() {
+    public T GetCurrent() {
         return this.table.__KeyAt(this.index)
     }
 }
@@ -1379,7 +1379,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     construct(Owns owns = Owns.Explicit) : base(owns) { }
 
     /// Adds a key that is not there yet (an ArgumentException if it is).
-    undefined Add(K key, V value) {
+    public undefined Add(K key, V value) {
         var h = this.HashOf(key)
         if (this.Find(key, h) >= 0) { throw new ArgumentException("The key '" + key + "' is already in the dictionary.") }
         // (it takes what belongs to the call - `??.`: a number has no TakeTo; with Owns.Keys also an object or a lambda of someone else)
@@ -1438,23 +1438,23 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     }
 
     /// The value of `key`, or `fallback` if it is not there.
-    V Get(K key, V fallback = undefined) {
+    public V Get(K key, V fallback = undefined) {
         var at = this.Find(key, this.HashOf(key))
         if (at < 0) { return fallback }
         return this.vals[at]
     }
 
     /// Whether `key` is there; if it is, `value` gets its value.
-    bool TryGet(K key, ref V value) {
+    public bool TryGet(K key, ref V value) {
         var at = this.Find(key, this.HashOf(key))
         if (at < 0) { return false }
         value = this.vals[at]
         return true
     }
 
-    bool ContainsKey(K key) { return this.Find(key, this.HashOf(key)) >= 0 }
+    public bool ContainsKey(K key) { return this.Find(key, this.HashOf(key)) >= 0 }
 
-    bool ContainsValue(V value) {
+    public bool ContainsValue(V value) {
         for (var i = 0; i < this.used; i = i + 1) {
             if (this.live[i] && this.SameKey(this.vals[i], value)) { return true }
         }
@@ -1462,7 +1462,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     }
 
     /// Removes `key` and its value (what the dictionary owns of them is destroyed); false if it is not there.
-    bool Remove(K key) {
+    public bool Remove(K key) {
         var at = this.Find(key, this.HashOf(key))
         if (at < 0) { return false }
         any k = this.keys[at]
@@ -1474,7 +1474,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     }
 
     /// Removes `key` and gives its value to the caller (who owns it then, if the dictionary owned it).
-    V Take(K key) {
+    public V Take(K key) {
         var at = this.Find(key, this.HashOf(key))
         if (at < 0) { throw new ArgumentException("The key '" + key + "' is not in the dictionary.") }
         any k = this.keys[at]
@@ -1490,10 +1490,10 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     }
 
     /// Empties the dictionary (what it owns is destroyed).
-    undefined Clear() { this.ClearEntries() }
+    public undefined Clear() { this.ClearEntries() }
 
     /// The keys in the order they came in (a new list).
-    List<K> Keys {
+    public List<K> Keys {
         get {
             var list = new List<K>()
             for (var i = 0; i < this.used; i = i + 1) { if (this.live[i]) { list.__AppendFrom(this.keys, i) } }
@@ -1502,7 +1502,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     }
 
     /// The values in the order their keys came in (a new list).
-    List<V> Values {
+    public List<V> Values {
         get {
             var list = new List<V>()
             for (var i = 0; i < this.used; i = i + 1) { if (this.live[i]) { list.__AppendFrom(this.vals, i) } }
@@ -1510,7 +1510,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
         }
     }
 
-    DictionaryIter<K, V> GetEnumerator() {
+    public DictionaryIter<K, V> GetEnumerator() {
         return new DictionaryIter<K, V>(this)
     }
 }
@@ -1521,7 +1521,7 @@ class HashSet<T> : __HashTable<T, any>, IEnumerable<T> {
     construct(Owns owns = Owns.Explicit) : base(owns) { }
 
     /// Adds `item`; false if an equal one is already there.
-    bool Add(T item) {
+    public bool Add(T item) {
         var h = this.HashOf(item)
         if (this.Find(item, h) >= 0) { return false }
         // (it takes what belongs to the call - `??.`: a number has no TakeTo, it is passed by at once; with Owns.Values also an object or a lambda of someone else)
@@ -1530,10 +1530,10 @@ class HashSet<T> : __HashTable<T, any>, IEnumerable<T> {
         return true
     }
 
-    bool Contains(T item) { return this.Find(item, this.HashOf(item)) >= 0 }
+    public bool Contains(T item) { return this.Find(item, this.HashOf(item)) >= 0 }
 
     /// Removes `item` (destroyed if the set owns it); false if it is not there.
-    bool Remove(T item) {
+    public bool Remove(T item) {
         var at = this.Find(item, this.HashOf(item))
         if (at < 0) { return false }
         any k = this.keys[at]
@@ -1543,7 +1543,7 @@ class HashSet<T> : __HashTable<T, any>, IEnumerable<T> {
     }
 
     /// Removes `item` and gives the element of the set to the caller (who owns it then, if the set owned it).
-    T Take(T item) {
+    public T Take(T item) {
         var at = this.Find(item, this.HashOf(item))
         if (at < 0) { throw new ArgumentException("The item '" + item + "' is not in the set.") }
         any k = this.keys[at]
@@ -1557,44 +1557,44 @@ class HashSet<T> : __HashTable<T, any>, IEnumerable<T> {
     }
 
     /// Empties the set (what it owns is destroyed).
-    undefined Clear() { this.ClearEntries() }
+    public undefined Clear() { this.ClearEntries() }
 
-    HashSetIter<T> GetEnumerator() {
+    public HashSetIter<T> GetEnumerator() {
         return new HashSetIter<T>(this)
     }
 }
 // string extended as a base type (SPEC 5.5.1, 8.12): each method calls the ONE native function
 // __StringCall(id, text, arguments...) - the method is selected by its ID, not by its name.
 class extends string {
-    int IndexOf(any value) { return __StringCall(1, this, value) }
-    int IndexOf(any value, int start) { return __StringCall(1, this, value, start) }
-    int LastIndexOf(any value) { return __StringCall(2, this, value) }
-    int LastIndexOf(any value, int start) { return __StringCall(2, this, value, start) }
-    string Substring(int start) { return __StringCall(3, this, start) }
-    string Substring(int start, int count) { return __StringCall(3, this, start, count) }
-    char CharAt(int index) { return __StringCall(4, this, index) }
-    bool Contains(any value) { return __StringCall(5, this, value) }
-    bool StartsWith(any value) { return __StringCall(6, this, value) }
-    bool EndsWith(any value) { return __StringCall(7, this, value) }
-    string ToUpper() { return __StringCall(8, this) }
-    string ToLower() { return __StringCall(9, this) }
-    string Trim() { return __StringCall(10, this) }
-    string TrimStart() { return __StringCall(11, this) }
-    string TrimEnd() { return __StringCall(12, this) }
-    string Replace(any oldValue, any newValue) { return __StringCall(13, this, oldValue, newValue) }
-    string[] Split(any separator) { return __StringCall(14, this, separator) }
-    string PadLeft(int width) { return __StringCall(15, this, width) }
-    string PadLeft(int width, any fill) { return __StringCall(15, this, width, fill) }
-    string PadRight(int width) { return __StringCall(16, this, width) }
-    string PadRight(int width, any fill) { return __StringCall(16, this, width, fill) }
-    int : any ToInt() { return __StringCall(17, this) }
-    float : any ToFloat() { return __StringCall(18, this) }
-    any TryToInt() { return __StringCall(19, this) }
-    any TryToFloat() { return __StringCall(20, this) }
-    int CompareTo(any other) { return __StringCall(21, this, other) }
-    int CompareIgnoreCase(any other) { return __StringCall(23, this, other) }
-    bool EqualsIgnoreCase(any other) { return __StringCall(24, this, other) }
-    string Join(any items) {
+    public int IndexOf(any value) { return __StringCall(1, this, value) }
+    public int IndexOf(any value, int start) { return __StringCall(1, this, value, start) }
+    public int LastIndexOf(any value) { return __StringCall(2, this, value) }
+    public int LastIndexOf(any value, int start) { return __StringCall(2, this, value, start) }
+    public string Substring(int start) { return __StringCall(3, this, start) }
+    public string Substring(int start, int count) { return __StringCall(3, this, start, count) }
+    public char CharAt(int index) { return __StringCall(4, this, index) }
+    public bool Contains(any value) { return __StringCall(5, this, value) }
+    public bool StartsWith(any value) { return __StringCall(6, this, value) }
+    public bool EndsWith(any value) { return __StringCall(7, this, value) }
+    public string ToUpper() { return __StringCall(8, this) }
+    public string ToLower() { return __StringCall(9, this) }
+    public string Trim() { return __StringCall(10, this) }
+    public string TrimStart() { return __StringCall(11, this) }
+    public string TrimEnd() { return __StringCall(12, this) }
+    public string Replace(any oldValue, any newValue) { return __StringCall(13, this, oldValue, newValue) }
+    public string[] Split(any separator) { return __StringCall(14, this, separator) }
+    public string PadLeft(int width) { return __StringCall(15, this, width) }
+    public string PadLeft(int width, any fill) { return __StringCall(15, this, width, fill) }
+    public string PadRight(int width) { return __StringCall(16, this, width) }
+    public string PadRight(int width, any fill) { return __StringCall(16, this, width, fill) }
+    public int : any ToInt() { return __StringCall(17, this) }
+    public float : any ToFloat() { return __StringCall(18, this) }
+    public any TryToInt() { return __StringCall(19, this) }
+    public any TryToFloat() { return __StringCall(20, this) }
+    public int CompareTo(any other) { return __StringCall(21, this, other) }
+    public int CompareIgnoreCase(any other) { return __StringCall(23, this, other) }
+    public bool EqualsIgnoreCase(any other) { return __StringCall(24, this, other) }
+    public string Join(any items) {
         int n = 0
         if (items is of List) { n = items.Count } else { n = items.length }
         var texts = new string[n]
@@ -1608,7 +1608,7 @@ class StringBuilder {
     private any data
     construct() { this.data = new byte[64] }
     /// Appends a value as text (like `"" + value`).
-    undefined Append(any value) {
+    public undefined Append(any value) {
         if (__SbCall(1, this.data, value) != 0) { this.Put(value) }
     }
     // what did not go in at once: the text of an object, and a buffer that is full (the next one is at least twice as big)
@@ -1631,63 +1631,63 @@ class StringBuilder {
         }
     }
     /// Appends a value as text and a line break.
-    undefined AppendLine(any value) {
+    public undefined AppendLine(any value) {
         this.Append(value)
         this.Append("\n")
     }
     /// The number of characters collected so far.
-    int Length { get { return __SbCall(3, this.data) } }
+    public int Length { get { return __SbCall(3, this.data) } }
     /// Removes everything collected.
-    undefined Clear() { __SbCall(4, this.data) }
+    public undefined Clear() { __SbCall(4, this.data) }
     /// The collected text.
-    string ToString() { return __SbCall(5, this.data) }
+    public string ToString() { return __SbCall(5, this.data) }
 }
 
 // char als Basistyp erweitert (SPEC 5.5.1, 8.12): eine native Funktion __CharCall(id, char).
 class extends char {
-    bool IsDigit() { return __CharCall(1, this) }
-    bool IsLetter() { return __CharCall(2, this) }
-    bool IsLetterOrDigit() { return __CharCall(3, this) }
-    bool IsWhiteSpace() { return __CharCall(4, this) }
-    bool IsUpper() { return __CharCall(5, this) }
-    bool IsLower() { return __CharCall(6, this) }
-    char ToUpper() { return __CharCall(7, this) }
-    char ToLower() { return __CharCall(8, this) }
-    string ToString() { return __CharCall(9, this) }
-    int ToInt() { return __CharCall(10, this) }
+    public bool IsDigit() { return __CharCall(1, this) }
+    public bool IsLetter() { return __CharCall(2, this) }
+    public bool IsLetterOrDigit() { return __CharCall(3, this) }
+    public bool IsWhiteSpace() { return __CharCall(4, this) }
+    public bool IsUpper() { return __CharCall(5, this) }
+    public bool IsLower() { return __CharCall(6, this) }
+    public char ToUpper() { return __CharCall(7, this) }
+    public char ToLower() { return __CharCall(8, this) }
+    public string ToString() { return __CharCall(9, this) }
+    public int ToInt() { return __CharCall(10, this) }
 }
 
 // An embedded file (docs/stdlib/resources.md): `new Resource("images/logo.png")` - the compiler reads the file, embeds it and replaces the path by the number of the resource.
 class Resource {
-    int id
+    public int id
 
     construct(int id) { this.id = id }
 
     // the path as it was written in the source
-    string Name() { return __ResourceCall(3, this.id) }
-    int Length() { return __ResourceCall(1, this.id) }
+    public string Name() { return __ResourceCall(3, this.id) }
+    public int Length() { return __ResourceCall(1, this.id) }
     // the content as a byte buffer
-    byte[] Bytes() { return __ResourceCall(2, this.id) }
+    public byte[] Bytes() { return __ResourceCall(2, this.id) }
     // the content as text (UTF-8)
-    string Text() { return __ResourceCall(4, this.id) }
+    public string Text() { return __ResourceCall(4, this.id) }
 }
 
 /// Mathematical functions and constants (always available).
 class Math {
     /// The circle number π.
-    static readonly float PI = 3.141592653589793
+    public static readonly float PI = 3.141592653589793
     /// Euler's number e.
-    static readonly float E = 2.718281828459045
+    public static readonly float E = 2.718281828459045
     /// The square root; of a value with a unit also the root of the unit (`Math.Sqrt(16m * 1m)` is `4m`).
-    static any Sqrt(any x) { return __MathCall(1, x) }
+    public static any Sqrt(any x) { return __MathCall(1, x) }
     /// The value without its sign (the unit stays).
-    static any Abs(any x) { if (x < x - x) { return -x } return x }
+    public static any Abs(any x) { if (x < x - x) { return -x } return x }
     /// The smaller of two values (units are converted for the comparison).
-    static any Min(any a, any b) { if (b < a) { return b } return a }
+    public static any Min(any a, any b) { if (b < a) { return b } return a }
     /// The larger of two values.
-    static any Max(any a, any b) { if (b > a) { return b } return a }
+    public static any Max(any a, any b) { if (b > a) { return b } return a }
     /// The sum of the numbers of an array or a List (0 for an empty one); units are converted into the unit of the first value, like `+` does.
-    static any Sum(any values) {
+    public static any Sum(any values) {
         any total = 0
         bool first = true
         foreach (v in Math.Numbers(values, "Sum")) {
@@ -1696,13 +1696,13 @@ class Math {
         return total
     }
     /// The average of the numbers of an array or a List, a float in the unit of the first value (an ArgumentException for an empty one).
-    static any Average(any values) {
+    public static any Average(any values) {
         any numbers = Math.Numbers(values, "Average")
         if (numbers.length == 0) { throw new ArgumentException("Math.Average of an empty array or List.") }
         return Math.Sum(numbers) / (numbers.length * 1.0)
     }
     /// The smallest number of an array or a List (an ArgumentException for an empty one); units are converted for the comparison.
-    static any Min(any values) {
+    public static any Min(any values) {
         any numbers = Math.Numbers(values, "Min")
         if (numbers.length == 0) { throw new ArgumentException("Math.Min of an empty array or List.") }
         any best = numbers[0]
@@ -1710,7 +1710,7 @@ class Math {
         return best
     }
     /// The largest number of an array or a List (an ArgumentException for an empty one).
-    static any Max(any values) {
+    public static any Max(any values) {
         any numbers = Math.Numbers(values, "Max")
         if (numbers.length == 0) { throw new ArgumentException("Math.Max of an empty array or List.") }
         any best = numbers[0]
@@ -1732,35 +1732,35 @@ class Math {
         return values
     }
     /// `x` limited to `low`...`high`.
-    static any Clamp(any x, any low, any high) { if (x < low) { return low } if (x > high) { return high } return x }
+    public static any Clamp(any x, any low, any high) { if (x < low) { return low } if (x > high) { return high } return x }
     /// -1, 0 or 1 for a negative value, zero or a positive value.
-    static int Sign(any x) { if (x < x - x) { return -1 } if (x > x - x) { return 1 } return 0 }
+    public static int Sign(any x) { if (x < x - x) { return -1 } if (x > x - x) { return 1 } return 0 }
     /// Rounded to the nearest whole number (halves away from zero); the unit stays, an int stays an int.
-    static any Round(any x) { return __MathCall(2, x) }
+    public static any Round(any x) { return __MathCall(2, x) }
     /// The largest whole number that is not larger.
-    static any Floor(any x) { return __MathCall(3, x) }
+    public static any Floor(any x) { return __MathCall(3, x) }
     /// The smallest whole number that is not smaller.
-    static any Ceiling(any x) { return __MathCall(4, x) }
+    public static any Ceiling(any x) { return __MathCall(4, x) }
     /// The sine of an angle in radians.
-    static float Sin(any x) { return __MathCall(5, x) }
+    public static float Sin(any x) { return __MathCall(5, x) }
     /// The cosine of an angle in radians.
-    static float Cos(any x) { return __MathCall(6, x) }
+    public static float Cos(any x) { return __MathCall(6, x) }
     /// The tangent of an angle in radians.
-    static float Tan(any x) { return __MathCall(7, x) }
+    public static float Tan(any x) { return __MathCall(7, x) }
     /// The angle (radians) whose sine is `x`.
-    static float Asin(any x) { return __MathCall(8, x) }
+    public static float Asin(any x) { return __MathCall(8, x) }
     /// The angle (radians) whose cosine is `x`.
-    static float Acos(any x) { return __MathCall(9, x) }
+    public static float Acos(any x) { return __MathCall(9, x) }
     /// The angle (radians) whose tangent is `x`.
-    static float Atan(any x) { return __MathCall(10, x) }
+    public static float Atan(any x) { return __MathCall(10, x) }
     /// The angle (radians) of the point (x, y): -π ... π.
-    static float Atan2(any y, any x) { return __MathCall(11, y, x) }
+    public static float Atan2(any y, any x) { return __MathCall(11, y, x) }
     /// The natural logarithm.
-    static float Log(any x) { return __MathCall(12, x) }
+    public static float Log(any x) { return __MathCall(12, x) }
     /// The logarithm to base 10.
-    static float Log10(any x) { return __MathCall(13, x) }
+    public static float Log10(any x) { return __MathCall(13, x) }
     /// e to the power of `x`.
-    static float Exp(any x) { return __MathCall(14, x) }
+    public static float Exp(any x) { return __MathCall(14, x) }
 }
 
 /// The machine word of the target (`word`, SPEC 8.10): unsigned, without a unit.
@@ -1771,22 +1771,22 @@ class Word {
 #elif word32
     static readonly int Bits = 32
 #else
-    static readonly int Bits = 64
+    public static readonly int Bits = 64
 #endif
 }
 
 /// The program's process: its arguments, its path, the environment variables, its end (always available).
 class Environment {
     /// The arguments of the program, without its name (`forge run app.fire -- a b`: ["a", "b"]).
-    static string[] Args { get { return __EnvCall(1) } }
+    public static string[] Args { get { return __EnvCall(1) } }
     /// The path of the running program: the executable, or the main source file when the VM runs it from its source.
-    static string ProgramPath { get { return __EnvCall(2) } }
+    public static string ProgramPath { get { return __EnvCall(2) } }
     /// The value of an environment variable; undefined if it is not set.
-    static string Get(string name) { return __EnvCall(3, name) }
+    public static string Get(string name) { return __EnvCall(3, name) }
     /// Sets an environment variable of this program (and of the processes it starts); `undefined` removes it.
-    static undefined Set(string name, string value) { __EnvCall(4, name, value) }
+    public static undefined Set(string name, string value) { __EnvCall(4, name, value) }
     /// All environment variables by name (sorted by name).
-    static Dictionary<string, string> Variables {
+    public static Dictionary<string, string> Variables {
         get {
             any raw = __EnvCall(5)
             var all = new Dictionary<string, string>()
@@ -1795,18 +1795,18 @@ class Environment {
         }
     }
     /// Ends the program with an exit code (like `terminate(code)`).
-    static undefined Exit(int code = 0) { terminate(code) }
+    public static undefined Exit(int code = 0) { terminate(code) }
     /// The line break of the platform: "\r\n" on Windows, "\n" elsewhere.
-    static string NewLine { get { return __EnvCall(6) } }
+    public static string NewLine { get { return __EnvCall(6) } }
     /// The platform the program runs on: "windows", "linux", "macos", "wasm", "esp32", "freertos", ...
-    static string Platform { get { return __EnvCall(7) } }
+    public static string Platform { get { return __EnvCall(7) } }
     /// The memory of the machine in bytes (the physical memory; on a board the heap); undefined where the system does not tell.
-    static int TotalMemory { get { return __EnvCall(8, 1) } }
+    public static int TotalMemory { get { return __EnvCall(8, 1) } }
     /// The memory programs can still get, in bytes (Linux: MemAvailable, Windows: the available physical memory, macOS: free and inactive pages; on
     /// a board the free heap); undefined where the system does not tell.
-    static int FreeMemory { get { return __EnvCall(8, 2) } }
+    public static int FreeMemory { get { return __EnvCall(8, 2) } }
     /// The memory this program takes, in bytes (its resident set / working set; on a board the heap in use); undefined where the system does not tell.
-    static int ProcessMemory { get { return __EnvCall(8, 3) } }
+    public static int ProcessMemory { get { return __EnvCall(8, 3) } }
 }
 
 /// A native library that cannot be loaded, a function it does not have, a signature that is not one (`Library.Load`, `Get`).
@@ -1824,19 +1824,19 @@ class NativeHandle {
     construct(int address, int release) { this.address = address; this.release = release }
 
     /// The address (a DestroyedException once it is released).
-    int Address { get { return this.address } }
+    public int Address { get { return this.address } }
 
     destruct() { __LibCall(7, this.release, this.address) }
 
     /// (an argument of a library function: a handle passes its address - a released one throws the DestroyedException here; `is of class`
     /// only looks at the kind of the value, `is of NativeHandle` would throw it as well)
-    static any Arg(any a) {
+    public static any Arg(any a) {
         if (a is of class) { return a.Address }
         return a
     }
 
     /// (the result of a library function: with release: a pointer becomes a handle, NULL undefined)
-    static any Result(any r, bool wrap, int release) {
+    public static any Result(any r, bool wrap, int release) {
         if (!wrap) { return r }
         if (r == 0) { return undefined }
         return new NativeHandle(r, release)
@@ -1853,7 +1853,7 @@ class Library {
     /// Loads the native library at `path` (or a name the system finds: "libm.so.6", "kernel32.dll"); a LibraryException when it cannot.
     /// A fire plugin (`forge build --linkage plugin`, its `.fireplugin` file or the library next to it): its classes become part of the program
     /// (Reflect.New, Type.Named, `is of`, catch) - a LibraryException when it does not fit the program.
-    static Library Load(string path) {
+    public static Library Load(string path) {
         any handle = __LibCall(1, path)
         if (handle is of string) { throw new LibraryException(handle) }
         if (handle == 0) { throw new LibraryException("The library '" + path + "' could not be loaded.") }
@@ -1867,7 +1867,7 @@ class Library {
     }
 
     /// The classes of a fire plugin (their full names); empty for a C library.
-    any Classes() {
+    public any Classes() {
         if (this.classes == undefined) { return [] }
         return this.classes
     }
@@ -1875,23 +1875,23 @@ class Library {
     /// Unloads a fire plugin: what its static fields hold (its own global scope) is destroyed - their destructors run, a reference to one of
     /// those objects is the DestroyedException -, the static fields are undefined; its classes and their code stay, objects of them the program
     /// has live on. `Library.Load` of it again runs its static initialisers again. A LibraryException for a C library.
-    undefined Unload() {
+    public undefined Unload() {
         if (this.classes == undefined) { throw new LibraryException("The library '" + this.path + "' is no fire plugin: only a fire plugin can be unloaded.") }
         any r = __LibCall(8, this.handle)
         if (r is of string) { throw new LibraryException(r) }
     }
 
     /// Is the library a fire plugin?
-    bool IsPlugin { get { return this.classes != undefined } }
+    public bool IsPlugin { get { return this.classes != undefined } }
 
     /// The path (or name) the library was loaded from.
-    string Path { get { return this.path } }
+    public string Path { get { return this.path } }
 
     /// The function `name` of the library with the C signature `signature` - the result type, then the parameter types in parentheses:
     /// "int[32](string, float)" (bool, int, int[8|16|32|64], float, float[32], char, string, pointers with `*`, void) - as a lambda that calls it.
     /// `release: "free"`: the library's own function (`void(void*)`) that frees what this one returns - a returned pointer becomes a NativeHandle
     /// (`delete` or the end of its owner frees it, once; NULL is undefined), a returned string is copied and freed at once.
-    any Get(string name, string signature, string release = "") {
+    public any Get(string name, string signature, string release = "") {
         any n = __LibCall(3, signature)
         if (n == -1) { throw new LibraryException("The signature '" + signature + "' is not valid: write the result type and the parameter types in C order, like \"int[32](string, float)\" (bool, int, int[8|16|32|64], float, float[32], char, string, pointers with *, void).") }
         if (n == -2) { throw new LibraryException("The signature '" + signature + "' is not known to this native build: pass it to Get as a text constant.") }
@@ -1951,43 +1951,43 @@ class Library {
 /// works on the low bits of that width; without it the width of the program's int (64, or 32/16 with #intwidth) - of a word its width.
 class Bits {
     /// The number of bits that are 1.
-    static int PopCount(any x, int width = 0) { return __BitsCall(1, x, width) }
+    public static int PopCount(any x, int width = 0) { return __BitsCall(1, x, width) }
     /// The number of 0 bits above the highest 1 (the width for 0).
-    static int LeadingZeros(any x, int width = 0) { return __BitsCall(2, x, width) }
+    public static int LeadingZeros(any x, int width = 0) { return __BitsCall(2, x, width) }
     /// The number of 0 bits below the lowest 1 (the width for 0).
-    static int TrailingZeros(any x, int width = 0) { return __BitsCall(3, x, width) }
+    public static int TrailingZeros(any x, int width = 0) { return __BitsCall(3, x, width) }
     /// The bits rotated left by `n` (what leaves at the top comes in at the bottom).
-    static any RotateLeft(any x, int n, int width = 0) { return __BitsCall(4, x, n, width) }
+    public static any RotateLeft(any x, int n, int width = 0) { return __BitsCall(4, x, n, width) }
     /// The bits rotated right by `n`.
-    static any RotateRight(any x, int n, int width = 0) { return __BitsCall(5, x, n, width) }
+    public static any RotateRight(any x, int n, int width = 0) { return __BitsCall(5, x, n, width) }
     /// The bytes in the opposite order (the width a multiple of 8: 16, 32, 64).
-    static any ReverseBytes(any x, int width = 0) { return __BitsCall(6, x, width) }
+    public static any ReverseBytes(any x, int width = 0) { return __BitsCall(6, x, width) }
     /// The bits in the opposite order.
-    static any ReverseBits(any x, int width = 0) { return __BitsCall(7, x, width) }
+    public static any ReverseBits(any x, int width = 0) { return __BitsCall(7, x, width) }
     /// `count` bits of `x` from bit `start` on (0 is the lowest), as an unsigned number.
-    static int Extract(int x, int start, int count) {
+    public static int Extract(int x, int start, int count) {
         if (start < 0 || count < 0 || start + count > 64) { throw new ArgumentException("Bits.Extract: start " + start + " and count " + count + " do not fit 64 bits.") }
         if (count == 0) { return 0 }
         if (count >= 64) { return x >>> start }
         return (x >>> start) & ((1 << count) - 1)
     }
     /// `x` with `count` bits from bit `start` on replaced by the low bits of `value`.
-    static int Insert(int x, int value, int start, int count) {
+    public static int Insert(int x, int value, int start, int count) {
         if (start < 0 || count < 0 || start + count > 64) { throw new ArgumentException("Bits.Insert: start " + start + " and count " + count + " do not fit 64 bits.") }
         if (count == 0) { return x }
         int mask = count >= 64 ? -1 : (1 << count) - 1
         return (x & ~(mask << start)) | ((value & mask) << start)
     }
     /// The 64 bits of a float (IEEE binary64) as an int of 64 bits (also with #intwidth 32); NaN gives the bits of the standard NaN.
-    static int[64] FromFloat64(any f) { return __BitsCall(8, f) }
+    public static int[64] FromFloat64(any f) { return __BitsCall(8, f) }
     /// The float whose 64 bits (IEEE binary64) are `bits`.
-    static float ToFloat64(any bits) { return __BitsCall(9, bits) }
+    public static float ToFloat64(any bits) { return __BitsCall(9, bits) }
     /// The 32 bits of a float rounded to IEEE binary32 (0 to 2^32 - 1, an int of 64 bits).
-    static int[64] FromFloat32(any f) { return __BitsCall(10, f) }
+    public static int[64] FromFloat32(any f) { return __BitsCall(10, f) }
     /// The float whose 32 bits (IEEE binary32) are the low 32 bits of `bits`.
-    static float ToFloat32(any bits) { return __BitsCall(11, bits) }
+    public static float ToFloat32(any bits) { return __BitsCall(11, bits) }
     /// The 16 bits of a float rounded to half precision (IEEE binary16: largest value 65504, a larger one is infinity).
-    static int FromFloat16(any f) { return __BitsCall(12, f) }
+    public static int FromFloat16(any f) { return __BitsCall(12, f) }
     /// The float whose 16 bits (IEEE binary16) are the low 16 bits of `bits`.
-    static float ToFloat16(any bits) { return __BitsCall(13, bits) }
+    public static float ToFloat16(any bits) { return __BitsCall(13, bits) }
 }

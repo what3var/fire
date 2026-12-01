@@ -5,10 +5,10 @@ namespace UI {
     // every cycle of its root while it is visible (it moves with Root.cycles).
     class ProgressBar : Element {
         defined float Minimum = 0.0
-        defined float Maximum = 100.0
-        defined float Value = 0.0
-        bool IsIndeterminate = false
-        bool ShowText = false
+        public defined float Maximum = 100.0
+        public defined float Value = 0.0
+        public bool IsIndeterminate = false
+        public bool ShowText = false
         // the length of the running piece of an indeterminate bar (a share of the track, in percent) and how many pixels it moves per cycle
         defined int IndeterminateWidth = 30
         defined int Speed = 4
@@ -17,10 +17,10 @@ namespace UI {
             this.Value = value
         }
 
-        override string StyleKey() { return "ProgressBar" }
+        public override string StyleKey() { return "ProgressBar" }
 
         // The share that is done, 0 to 1 (0 for an indeterminate bar or an empty range).
-        defined float Fraction() {
+        public defined float Fraction() {
             if (this.IsIndeterminate) { return 0.0 }
             defined float range = this.Maximum - this.Minimum
             if (range <= 0.0) { return 0.0 }
@@ -31,15 +31,15 @@ namespace UI {
         }
 
         // The percentage as text ("42 %").
-        string PercentText() { return "" + (Math.Round(this.Fraction() * 100.0)!int) + " %" }
+        public string PercentText() { return "" + (Math.Round(this.Fraction() * 100.0)!int) + " %" }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = 120
             if (this.ShowText) { this.ch = this.TextHeight(root) + 4 }
             else { this.ch = 6 }
         }
 
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             // (the running piece moves: a new picture in every cycle, only of this bar)
             if (this.IsIndeterminate && this.Visible && this.laid) { this.Invalidate() }
@@ -47,14 +47,14 @@ namespace UI {
 
         // Where the running piece of an indeterminate bar is in a track of width `w` at the cycle `cycle`: its left edge (may be left of 0) and its length.
         defined int RunnerLength(defined int w) { return UI.M.Max(8, w * UI.M.Clamp(this.IndeterminateWidth, 5, 100) / 100) }
-        defined int RunnerStart(defined int w, defined int cycle) {
+        public defined int RunnerStart(defined int w, defined int cycle) {
             var length = this.RunnerLength(w)
             var period = w + length
             if (period <= 0) { return 0 }
             return (cycle * UI.M.Max(1, this.Speed)) % period - length
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
             var theme = root.theme

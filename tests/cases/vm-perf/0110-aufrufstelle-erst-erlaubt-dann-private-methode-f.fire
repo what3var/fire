@@ -1,4 +1,4 @@
-class Open { int f; Go() { return "offen" } construct() { this.f = 1 } }
+class Open { public int f; public Go() { return "offen" } construct() { this.f = 1 } }
 class Closed { private int f; private Go() { return "zu" } construct() { this.f = 2 } }
 var Probe = func (o) => {
     try { return o.Go() } catch (AccessDeniedException e) { return "verweigert" }

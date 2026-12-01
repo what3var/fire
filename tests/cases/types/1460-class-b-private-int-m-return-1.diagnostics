@@ -1,0 +1,1 @@
+error E4087: Method 'M' of class 'D' overrides the one of 'B', which is private - a private member cannot be overridden (make it protected or public there) (line 2)

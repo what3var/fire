@@ -403,6 +403,7 @@ static bool vmAccessAllowed(VmChunk* caller, VmClass* declaring, uint8_t access)
     VmClass* rc = caller ? caller->owner : NULL;
     if (access == 0) return true;
     if (!rc || !declaring) return false;
+    if (strcmp(rc->name, "__Tests") == 0) return true;   /* (the driver of `forge test` calls the tests whatever their access, SPEC 5.1 "Access") */
     if (access == 1) return rc == declaring;
     for (; rc; rc = rc->base) if (rc == declaring) return true;
     return false;

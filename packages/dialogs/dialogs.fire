@@ -22,17 +22,17 @@ namespace Dialogs {
             return true
         }
 
-        static undefined Ensure() {
+        public static undefined Ensure() {
             if (Dialogs.Texts.added) { return }
             Dialogs.Texts.added = Dialogs.Texts.Register()
         }
 
-        static string Get(string key) {
+        public static string Get(string key) {
             Dialogs.Texts.Ensure()
             return I18n.Text("dialogs", key)
         }
 
-        static string Format(string key, string name, any value) {
+        public static string Format(string key, string name, any value) {
             Dialogs.Texts.Ensure()
             return I18n.Format("dialogs", key, name, value)
         }
@@ -46,12 +46,12 @@ namespace Dialogs {
     class DialogWindow {
         Framebuffer framebuffer
         Window window
-        UI.Root root
-        UI.DockPanel body
+        public UI.Root root
+        public UI.DockPanel body
         Dialogs.DialogResult result = Dialogs.DialogResult.None
         bool done = false
         // what Escape and closing the window give
-        Dialogs.DialogResult cancelResult = Dialogs.DialogResult.Cancel
+        public Dialogs.DialogResult cancelResult = Dialogs.DialogResult.Cancel
 
         construct(string title, defined int width, defined int height) {
             this.framebuffer = new Framebuffer(width, height)
@@ -73,7 +73,7 @@ namespace Dialogs {
         }
 
         // Shows the window modal (Window.Show(true)) until the dialog is closed; its result. Closing the window with its frame cancels.
-        Dialogs.DialogResult Run() {
+        public Dialogs.DialogResult Run() {
             this.window.Show(true)
             if (!this.done) {
                 this.result = this.cancelResult
@@ -82,7 +82,7 @@ namespace Dialogs {
             return this.result
         }
 
-        undefined Close(Dialogs.DialogResult result) {
+        public undefined Close(Dialogs.DialogResult result) {
             this.result = result
             this.done = true
             this.window.Close()
@@ -104,7 +104,7 @@ namespace Dialogs {
 
     // A message with buttons: MessageBox.Show("Text", "Caption", Dialogs.MessageBoxButtons.YesNo) gives the DialogResult of the button (Escape: Cancel, No or OK).
     class MessageBox {
-        static Dialogs.DialogResult Show(string text, string caption = "", Dialogs.MessageBoxButtons buttons = Dialogs.MessageBoxButtons.OK) {
+        public static Dialogs.DialogResult Show(string text, string caption = "", Dialogs.MessageBoxButtons buttons = Dialogs.MessageBoxButtons.OK) {
             any lines = text.Replace("\r", "").Split("\n")
             var longest = 0
             for (var i = 0; i < lines.length; i++) { if (lines[i].length > longest) { longest = lines[i].length } }
@@ -159,7 +159,7 @@ namespace Dialogs {
 
     // Patterns like "*.txt" (`*` any text, `?` one character), without case.
     class Glob {
-        static bool Match(string pattern, string name) {
+        public static bool Match(string pattern, string name) {
             any p = pattern.Trim().ToLower()
             any n = name.ToLower()
             if (p == "" || p == "*" || p == "*.*") { return true }
@@ -188,7 +188,7 @@ namespace Dialogs {
         }
 
         // One of the patterns separated by ";".
-        static bool MatchAny(string patterns, string name) {
+        public static bool MatchAny(string patterns, string name) {
             foreach (p in patterns.Split(";")) {
                 if (Dialogs.Glob.Match(p, name)) { return true }
             }
@@ -200,40 +200,40 @@ namespace Dialogs {
     // and the name and the file type below. Double click or Enter on a folder opens it, on a file chooses it; Backspace on the list goes up.
     class FileDialog {
         // The caption of the window.
-        string Title = ""
+        public string Title = ""
         // The file types: pairs of a text and patterns, "Text files|*.txt|Pictures|*.png;*.bmp|All files|*.*" ("" = all files).
-        string Filter = ""
+        public string Filter = ""
         // The type chosen at the start and at the end (counted from 1, like in .NET).
-        defined int FilterIndex = 1
+        public defined int FilterIndex = 1
         // The chosen file (full path) - also a name or path to start with.
-        string FileName = ""
+        public string FileName = ""
         // The folder to start in ("" = the folder of FileName, else the current directory).
-        string InitialDirectory = ""
+        public string InitialDirectory = ""
         // Appended to a name without an extension ("txt" or ".txt"); "" = the extension of the chosen type if it has exactly one.
-        string DefaultExt = ""
+        public string DefaultExt = ""
         // Also names that start with "."
         bool ShowHiddenFiles = false
 
-        Dialogs.DialogWindow dialog
+        public Dialogs.DialogWindow dialog
         string current = ""
         UI.ListView list
         UI.TextBox nameBox
         UI.TextBox placeBox
-        UI.Label status
+        public UI.Label status
         UI.Button typeButton
         UI.ListBox places
         List placePaths
         // the rows of the file type menu while it is open (the menu does not own them)
         List typeRows
-        List filterNames
-        List filterPatterns
-        defined int filterAt = 0
-        bool foldersOnly = false
-        string acceptText = "Open"
-        string defaultTitle = "Open"
+        public List filterNames
+        public List filterPatterns
+        public defined int filterAt = 0
+        public bool foldersOnly = false
+        public string acceptText = "Open"
+        public string defaultTitle = "Open"
 
         // Shows the dialog; Dialogs.DialogResult.OK when a file was chosen (then in FileName), else Cancel.
-        Dialogs.DialogResult ShowDialog() {
+        public Dialogs.DialogResult ShowDialog() {
             this.ParseFilter()
             this.dialog = new Dialogs.DialogWindow(this.Title == "" ? this.defaultTitle : this.Title, 760, 480)
             this.Build()
@@ -248,7 +248,7 @@ namespace Dialogs {
             return result
         }
 
-        undefined Build() {
+        public undefined Build() {
             var body = this.dialog.body
 
             // top: up, home, the folder
@@ -339,7 +339,7 @@ namespace Dialogs {
             }
         }
 
-        undefined ParseFilter() {
+        public undefined ParseFilter() {
             this.filterNames = new List()
             this.filterPatterns = new List()
             if (this.Filter != "") {
@@ -484,7 +484,7 @@ namespace Dialogs {
         }
 
         // Appends DefaultExt (or the extension of the chosen type) to a name without one.
-        string WithExtension(string path) {
+        public string WithExtension(string path) {
             if (this.foldersOnly || IO.Path.HasExtension(path)) { return path }
             var ext = this.DefaultExt
             if (ext == "") {
@@ -503,7 +503,7 @@ namespace Dialogs {
         }
 
         // Whether the path may be chosen (the subclasses check: the file is there, may be overwritten).
-        bool Confirm(string path) { return true }
+        public bool Confirm(string path) { return true }
 
         // The file types as a menu below the type button.
         undefined ChooseType() {
@@ -516,7 +516,7 @@ namespace Dialogs {
             this.dialog.root.ShowMenu(this.typeRows, b.ax, b.ay + b.actualHeight, b)
         }
 
-        undefined SetType(defined int index) {
+        public undefined SetType(defined int index) {
             this.filterAt = index
             this.typeButton.Text = this.filterNames[index]
             this.Navigate(this.current)
@@ -545,7 +545,7 @@ namespace Dialogs {
             this.defaultTitle = Dialogs.Texts.Get("file.openTitle")
         }
 
-        override bool Confirm(string path) {
+        public override bool Confirm(string path) {
             if (this.CheckFileExists && !IO.File.Exists(path)) {
                 this.status.Text = Dialogs.Texts.Format("file.notFound", "file", IO.Path.GetFileName(path))
                 return false
@@ -554,7 +554,7 @@ namespace Dialogs {
         }
 
         // The quick way: the chosen file, or undefined.
-        static string Show(string filter = "", string title = "", string initialDirectory = "") {
+        public static string Show(string filter = "", string title = "", string initialDirectory = "") {
             var d = new Dialogs.OpenFileDialog()
             d.Filter = filter
             d.Title = title
@@ -575,7 +575,7 @@ namespace Dialogs {
             this.defaultTitle = Dialogs.Texts.Get("file.saveTitle")
         }
 
-        override bool Confirm(string path) {
+        public override bool Confirm(string path) {
             if (this.CheckPathExists && !IO.Directory.Exists(IO.Path.GetDirectoryName(path))) {
                 this.status.Text = Dialogs.Texts.Format("folder.notFound", "folder", IO.Path.GetDirectoryName(path))
                 return false
@@ -588,7 +588,7 @@ namespace Dialogs {
         }
 
         // The quick way: the chosen file, or undefined. `fileName`: the name proposed.
-        static string Show(string filter = "", string fileName = "", string title = "", string initialDirectory = "") {
+        public static string Show(string filter = "", string fileName = "", string title = "", string initialDirectory = "") {
             var d = new Dialogs.SaveFileDialog()
             d.Filter = filter
             d.FileName = fileName
@@ -612,7 +612,7 @@ namespace Dialogs {
             this.defaultTitle = Dialogs.Texts.Get("folder.selectTitle")
         }
 
-        override Dialogs.DialogResult ShowDialog() {
+        public override Dialogs.DialogResult ShowDialog() {
             if (this.Title == "" && this.Description != "") { this.Title = this.Description }
             if (this.InitialDirectory == "" && this.SelectedPath != "") { this.InitialDirectory = this.SelectedPath }
             any result = base.ShowDialog()
@@ -621,7 +621,7 @@ namespace Dialogs {
         }
 
         // The name box names a folder in the open one; empty: the open folder.
-        override bool Confirm(string path) {
+        public override bool Confirm(string path) {
             if (!IO.Directory.Exists(path)) {
                 this.status.Text = Dialogs.Texts.Format("folder.notFound", "folder", path)
                 return false
@@ -630,7 +630,7 @@ namespace Dialogs {
         }
 
         // The quick way: the chosen folder, or undefined.
-        static string Show(string description = "", string selectedPath = "") {
+        public static string Show(string description = "", string selectedPath = "") {
             var d = new Dialogs.FolderBrowserDialog()
             d.Description = description
             d.SelectedPath = selectedPath

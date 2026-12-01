@@ -17,7 +17,7 @@ class Cat {
 }
 
 class Box {
-    class content
+    public class content
     construct() { }
 }
 

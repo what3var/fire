@@ -1,24 +1,24 @@
 #import "circuits"
 class H {
-    static float R(float v) { return Math.Round(v * 1000) / 1000 }
+    public static float R(float v) { return Math.Round(v * 1000) / 1000 }
 }
 /// a lamp: only Stamp (the circuit stops calling it after the first step)
 class Lamp : Circuits.TwoTerminal {
     construct() : base("lamp") { }
-    override undefined Stamp(Circuits.Solver solver) { solver.Conductance(this.A, this.B, 1.0 / 50) }
-    override float CurrentRaw() { return this.VoltageRaw() / 50 }
+    public override undefined Stamp(Circuits.Solver solver) { solver.Conductance(this.A, this.B, 1.0 / 50) }
+    public override float CurrentRaw() { return this.VoltageRaw() / 50 }
 }
 /// a current source written in fire: StampStep every step
 class Pump : Circuits.TwoTerminal {
     float amps
-    int steps = 0
+    public int steps = 0
     construct(float amps) : base("pump") { this.amps = amps }
-    override undefined StampStep(Circuits.Solver solver) {
+    public override undefined StampStep(Circuits.Solver solver) {
         solver.CurrentInto(this.A, -this.amps)
         solver.CurrentInto(this.B, this.amps)
     }
-    override undefined Commit(Circuits.Solver solver) { this.steps = this.steps + 1 }
-    override float CurrentRaw() { return this.amps }
+    public override undefined Commit(Circuits.Solver solver) { this.steps = this.steps + 1 }
+    public override float CurrentRaw() { return this.amps }
 }
 var c = new Circuits.Circuit()
 var b = c.Add(new Circuits.VoltageSource(10V))

@@ -3,12 +3,12 @@
 #import "hash"
 #import "compression"
 class Item {
-    string name
-    int count
+    public string name
+    public int count
     construct(string name, int count) { this.name = name; this.count = count }
 }
 class Store {
-    List<Item> items = new List<Item>()
+    public List<Item> items = new List<Item>()
     construct() { }
 }
 var s = new Store()

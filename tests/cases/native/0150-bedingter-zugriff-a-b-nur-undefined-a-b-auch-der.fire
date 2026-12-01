@@ -1,9 +1,9 @@
 interface IAnimal { string Name() }
-class Dog : IAnimal { string Name() { return "dog" } string Bark() { return "wuff" } }
-class Cat : IAnimal { string Name() { return "cat" } }
-class Box { int v = 3; Box next; int Twice(int k) { return this.v * k } }
+class Dog : IAnimal { public string Name() { return "dog" } public string Bark() { return "wuff" } }
+class Cat : IAnimal { public string Name() { return "cat" } }
+class Box { public int v = 3; public Box next; public int Twice(int k) { return this.v * k } }
 class Demo {
-    static undefined Run() {
+    public static undefined Run() {
         Box b = new Box()
         Box none = undefined
         print(b?.v + " " + none?.v + " " + b?.Twice(2) + " " + none?.Twice(2))

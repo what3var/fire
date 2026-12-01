@@ -15,26 +15,26 @@ namespace Spark.Services {
     /// `Cancel()` ends it: with a CancelLine (forge's "cancel") the program is asked first and killed only after CancelGrace ms.</summary>
     class Job : IPumped {
         /// The program and its arguments.
-        string Program = ""
+        public string Program = ""
         List<string> Arguments
         /// The folder it starts in (undefined: the current one).
-        string WorkingDirectory = undefined
+        public string WorkingDirectory = undefined
         /// Variables set for it on top of the environment of this program.
-        Dictionary<string, string> Variables
+        public Dictionary<string, string> Variables
         /// stderr into the lines of stdout (one stream, in order).
         bool MergeError = false
         /// Keep everything it wrote (Output, Error); off for a program that writes much (the lines still reach the handlers).
-        bool KeepOutput = true
+        public bool KeepOutput = true
         /// The line written to its input to cancel it (undefined: Cancel kills at once), and how long it may take then (ms).
-        string CancelLine = undefined
+        public string CancelLine = undefined
         int CancelGrace = 10000
 
         /// A line of its stdout (without the line break).
-        lambda<string> OnOutput
+        public lambda<string> OnOutput
         /// A line of its stderr.
-        lambda<string> OnError
+        public lambda<string> OnError
         /// It ended: the exit code (after its last line).
-        lambda<int> OnExit
+        public lambda<int> OnExit
 
         private Process child = undefined
         private bool running = false
@@ -65,18 +65,18 @@ namespace Spark.Services {
 
         bool IsRunning { get { return this.running } }
         /// It has ended and its last line and OnExit were delivered.
-        bool Finished { get { return this.finished } }
+        public bool Finished { get { return this.finished } }
         /// The exit code (undefined while it runs, or when it did not start).
-        int ExitCode { get { return this.exitCode } }
+        public int ExitCode { get { return this.exitCode } }
         /// Whether Cancel ended it.
-        bool Cancelled { get { return this.cancelled } }
+        public bool Cancelled { get { return this.cancelled } }
         /// What it wrote to stdout / stderr (KeepOutput).
-        string Output { get { return this.output.ToString() } }
-        string Error { get { return this.error.ToString() } }
+        public string Output { get { return this.output.ToString() } }
+        public string Error { get { return this.error.ToString() } }
         /// Why it did not start ("" when it did).
-        string StartError { get { return this.startError } }
+        public string StartError { get { return this.startError } }
         /// The process id of the operating system while it runs (undefined otherwise) - for ProcessStats.
-        int ProcessId {
+        public int ProcessId {
             get {
                 if (this.child == undefined || !this.running) { return undefined }
                 try { return this.child.Id } catch (Exception e) { return undefined }
@@ -84,7 +84,7 @@ namespace Spark.Services {
         }
 
         /// Starts it. false when it cannot be started (StartError); then OnExit is not called.
-        bool Start() {
+        public bool Start() {
             if (this.running) { return true }
             var options = new ProcessOptions()
             options.RedirectInput = true
@@ -134,7 +134,7 @@ namespace Spark.Services {
         }
 
         /// A line for its standard input. false when it has ended or its input is closed.
-        bool WriteLine(string line) {
+        public bool WriteLine(string line) {
             if (!this.running || this.child == undefined) { return false }
             try {
                 var bytes = IO.Utf8.GetBytes(line + "\n")
@@ -144,14 +144,14 @@ namespace Spark.Services {
         }
 
         /// Closes its standard input (it reads the end).
-        undefined CloseInput() {
+        public undefined CloseInput() {
             if (this.child != undefined && this.child.StandardInput != undefined) {
                 try { this.child.StandardInput.Close() } catch (Exception e) { }
             }
         }
 
         /// Ends it: with a CancelLine it is asked (and killed after CancelGrace ms), else killed now. Its end comes through Pump as usual.
-        undefined Cancel() {
+        public undefined Cancel() {
             if (!this.running) { return }
             this.cancelled = true
             if (this.CancelLine != undefined && this.WriteLine(this.CancelLine)) {
@@ -162,13 +162,13 @@ namespace Spark.Services {
         }
 
         /// Kills it at once.
-        undefined Kill() {
+        public undefined Kill() {
             if (!this.running || this.child == undefined) { return }
             try { this.child.Kill() } catch (ProcessException e) { }
         }
 
         /// Delivers its lines and its end. true when something happened.
-        bool Pump() {
+        public bool Pump() {
             if (this.child == undefined || this.finished) { return false }
             var busy = false
             try {
@@ -191,7 +191,7 @@ namespace Spark.Services {
         }
 
         /// Pumps until it has ended (at most `timeoutMs`). true when it ended.
-        bool Wait(int timeoutMs = 60000) {
+        public bool Wait(int timeoutMs = 60000) {
             var end = Clock.Ticks() + timeoutMs
             while (!this.finished) {
                 if (Clock.Ticks() >= end) { return false }

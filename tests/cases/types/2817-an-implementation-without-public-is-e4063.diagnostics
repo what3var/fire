@@ -1,0 +1,1 @@
+error E4063: Method 'Area' of class 'Square' implements interface 'IShape' and must be public, not private (it has no access modifier: write 'public') (a member of an interface is public) (line 3)

@@ -1,16 +1,16 @@
 class Node {
-    string name
-    int items[]
+    public string name
+    public int items[]
     construct(string n) { this.name = n; this.items = new int[2]; print("new " + n) }
     destruct() { print("free " + this.name) }
 }
 class Keeper {
-    int store[]
+    public int store[]
     Node kid
     construct() { this.store = [1, 2, 3]; this.kid = new Node("kid") }
 }
 class Util {
-    static int[] Up() {
+    public static int[] Up() {
         var a = [7, 8]
         {
             var inner = new int[3]
@@ -20,7 +20,7 @@ class Util {
         }
         return a
     }
-    static int Sum(int xs[]) { var t = 0; foreach (x in xs) { t = t + x } return t }
+    public static int Sum(int xs[]) { var t = 0; foreach (x in xs) { t = t + x } return t }
 }
 var k = new Keeper()
 print(k.store[2])
@@ -42,7 +42,7 @@ print(buf.length)
 delete holder
 try { print(buf.length) } catch (e) { print("buffer died with holder") }
 class Pool {
-    static int[] Make(int n) {
+    public static int[] Make(int n) {
         var tmp = new int[n]
         for (var i = 0; i < n; i = i + 1) { tmp[i] = i * i }
         return tmp

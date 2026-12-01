@@ -1,4 +1,4 @@
-class Box { int v; construct(int v) { this.v = v } }
+class Box { public int v; construct(int v) { this.v = v } }
 var seen = 0
 fire {
     var b = new Box(5)

@@ -171,7 +171,7 @@ print(bag.item is from bag) // True
 
 class Item { }
 class Bag {
-    Item item
+    public Item item
     construct() { this.item = new Item() }
 }
 ```
@@ -211,9 +211,9 @@ as `Length` or `TakeTo` count too).
 
 ```fire
 interface IAnimal { string Name() }
-class Dog : IAnimal { string Name() { return "dog" } string Bark() { return "wuff" } }
-class Cat : IAnimal { string Name() { return "cat" } }
-class Box { int v = 3; Box next }
+class Dog : IAnimal { public string Name() { return "dog" } string Bark() { return "wuff" } }
+class Cat : IAnimal { public string Name() { return "cat" } }
+class Box { public int v = 3; public Box next }
 
 Box b = new Box()
 Box none = undefined

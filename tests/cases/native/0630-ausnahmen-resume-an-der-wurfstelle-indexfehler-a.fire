@@ -1,9 +1,9 @@
 class Ask : Exception {
-    string what
+    public string what
     construct(string w) { this.what = w }
 }
 class T {
-    static int Value(string k) {
+    public static int Value(string k) {
         var v = throw new Ask(k)
         return v
     }

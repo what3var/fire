@@ -3,8 +3,8 @@ int[64] t = 864000000000
 int x = t + 0
 var y = t + 1
 int z = (t + 2)!int
-class B { int v
-  static int Id(int p) { return p } }
+class B { public int v
+  public static int Id(int p) { return p } }
 var b = new B()
 b.v = t
 print(x)

@@ -27,22 +27,27 @@ The elements are the ones of the library `ui` ([user interfaces](README.md)): th
 #include "Greeter.fxml"                   // the script generated from the markup is included right here
 
 class UpperConverter : UI.Converter {
-    override any Convert(any value) { return value?.ToUpper() }      // undefined when the path is broken
+    public override any Convert(any value) { return value?.ToUpper() }      // undefined when the path is broken
 }
 
 class Person {
-    string Name = "fire"
-    bool Shout = false
+    public string Name = "fire"           // public: the bindings of the markup read and write it
+    public bool Shout = false
 }
 
 class GreeterWindow : GreeterBase {        // the inheritance is declared here, in the code-behind
-    override undefined Ok(any sender) { print("Hello " + this.dataContext.Name) }       // overrides the (empty) handler of OnClick="Ok"
+    public override undefined Ok(any sender) { print("Hello " + this.dataContext.Name) }       // overrides the (empty) handler of OnClick="Ok"
 }
 
 var window = new GreeterWindow()
 window.SetDataContext(new Person())
 window.Run()
 ```
+
+**Access** (SPEC 5.1.1): the generated class is the base class of the code-behind, not the code-behind itself, so the markup reaches only what is
+public. Its elements with a `Name`, `UIRoot`, `window`, `dataContext`, the handlers and `Run`/`Show`/`Open`/`Attach`/`SetDataContext` are public, its
+helpers (`fx...`) private; the code-behind overrides a handler with `public override`, and the members a binding names (of the data context, of an element,
+of the item of a template) are public - a binding reads public members only.
 
 `SetDataContext` keeps an object that is handed to it (`new Person()` or `take model`); an object that belongs to someone else (`SetDataContext(model)`
 with a variable of the caller) stays theirs and the window only points to it. Inside, it is `try context??.TakeTo(this)` ([Ownership](../language/13-ownership.md)),
@@ -205,7 +210,7 @@ An argument is a number (also with a unit: `2.5mm`), a text in quotes (`'it''s'`
 A text that starts with `[` and a name is written `{}[like this]`.
 
 **Handlers:** `OnClick="Ok"` calls the method `undefined Ok(any sender)` of the object. The generated base class defines it empty, so a derived class overrides it - and a handler you do not
-override does nothing. Mark the handler `override` (`override undefined Ok(any sender) { ... }`, SPEC 5.1 - without it the type checker warns, `TC014`). (The method has to be declared with exactly the parameters of the generated one: a different parameter list would be an overload, not an override - with `override` that is the error `TC015`.)
+override does nothing. Mark the handler `override` (`public override undefined Ok(any sender) { ... }`, SPEC 5.1 - without it the type checker warns, `TC014`). (The method has to be declared with exactly the parameters of the generated one: a different parameter list would be an overload, not an override - with `override` that is the error `TC015`.)
 
 ## Styles, triggers and templates
 

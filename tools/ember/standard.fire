@@ -2,7 +2,7 @@
 // `ember create` / `ember blank` (StandardPackages.cs, GitHubSource.PackWithForge, NativeLibraryCache.cs and Templates.cs of the C# ember).
 
 class Standard {
-    static string Prefix = "fire-"
+    public static string Prefix = "fire-"
 
     /// <summary>forge next to ember, as [program, arguments before the command] (forge.dll through dotnet), or undefined.</summary>
     static List<string> Forge() {
@@ -42,7 +42,7 @@ class Standard {
 
     /// <summary>Runs `forge install-standard` next to ember, which packs and installs the standard libraries from Source when they are missing or changed.
     /// Never throws; what forge says goes to the output.</summary>
-    static undefined EnsureInstalled() {
+    public static undefined EnsureInstalled() {
         try {
             if (!IO.File.Exists(IO.Path.Combine(Here.Folder(), "Source", "Packages.firesln"))) { return }
             var forge = Standard.Forge()
@@ -59,7 +59,7 @@ class Standard {
     }
 
     /// <summary>Packs a library project of a source snapshot with `forge build project -o folder`.</summary>
-    static string PackWithForge(string project, string output) {
+    public static string PackWithForge(string project, string output) {
         var forge = Standard.Forge()
         if (forge == undefined) { throw new PackageException("The source is a library project; packing it needs forge (the compiler), which is not next to ember.") }
         var args = new List<string>()
@@ -86,7 +86,7 @@ class Standard {
 /// <summary>The user-wide cache of the static libraries of native builds (linkage "static"): FIRE_NATIVE_CACHE, else fire/cache/native below the folder for
 /// application data of the user (~/.local/share on Linux, %LOCALAPPDATA% on Windows, ~/Library/Application Support on macOS).</summary>
 class NativeLibraryCache {
-    static string Root() {
+    public static string Root() {
         string dir = Environment.Get("FIRE_NATIVE_CACHE")
         if (dir != undefined && dir.Length > 0) { return dir }
         return IO.Path.Combine(NativeLibraryCache.LocalApplicationData(), "fire", "cache", "native")
@@ -111,7 +111,7 @@ class NativeLibraryCache {
     }
 
     /// <summary>[libraries, bytes] in the cache.</summary>
-    static int[] Size() {
+    public static int[] Size() {
         string root = NativeLibraryCache.Root()
         if (!IO.Directory.Exists(root)) { return [0, 0] }
         int count = 0
@@ -125,7 +125,7 @@ class NativeLibraryCache {
         return [count, bytes]
     }
 
-    static int[] Clean() {
+    public static int[] Clean() {
         var size = NativeLibraryCache.Size()
         string root = NativeLibraryCache.Root()
         if (IO.Directory.Exists(root)) { IO.Directory.Delete(root, true) }
@@ -157,7 +157,7 @@ class Templates {
     }
 
     /// <summary>A description with example values (and the example files it names, next to it, where they do not exist yet).</summary>
-    static PackageManifest Example(string forgeJsonPath, bool writeFiles) {
+    public static PackageManifest Example(string forgeJsonPath, bool writeFiles) {
         string dir = IO.Path.Combine(IO.Path.GetDirectoryName(IO.Path.GetFullPath(forgeJsonPath)), "mathkit")
         string prelude = IO.Path.Combine(dir, "mathkit.fire")
         string native = IO.Path.Combine(dir, "mathkit.hpp")
@@ -188,7 +188,7 @@ class Templates {
     }
 
     /// <summary>All fields there, nothing in them.</summary>
-    static PackageManifest Blank() {
+    public static PackageManifest Blank() {
         var m = new PackageManifest()
         var i = new PackageImport()
         i.prelude = ""

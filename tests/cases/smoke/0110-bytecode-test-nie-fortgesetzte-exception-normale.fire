@@ -1,5 +1,5 @@
 class MyError {
-    string message
+    public string message
     construct(msg) { this.message = msg }
 }
 

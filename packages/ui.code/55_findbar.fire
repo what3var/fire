@@ -6,18 +6,18 @@ namespace UI.Code {
     // The editor makes one of its own at Ctrl+F (shown over its top right corner); a program can place one itself (`new UI.Code.FindBar(editor)` or
     // `<FindBar Target="{Expr this.code}"/>` in markup) - then the editor's Ctrl+F opens that one.
     class FindBar : UI.StackPanel {
-        UI.Code.CodeEditor target
-        UI.TextBox findBox
-        UI.TextBox replaceBox
+        public UI.Code.CodeEditor target
+        public UI.TextBox findBox
+        public UI.TextBox replaceBox
         UI.CheckBox caseBox
         UI.CheckBox wordBox
         UI.CheckBox regexBox
         UI.Label countLabel
         UI.StackPanel replaceRow
         // shown over the editor as a popup (the editor's own bar) instead of in a panel of the program
-        bool floating = false
+        public bool floating = false
         // after Escape or the close button
-        lambda OnClose
+        public lambda OnClose
         // I18n.Subscribe: the count is written again in a new culture
         defined int cultureHandler = 0
 
@@ -86,11 +86,11 @@ namespace UI.Code {
 
         destruct() { I18n.Unsubscribe(this.cultureHandler) }
 
-        override string StyleKey() { return "FindBar" }
-        override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+        public override string StyleKey() { return "FindBar" }
+        public override defined int PopupRadius(UI.Root root) { return root.theme.radius }
 
         // The editor the bar searches in (its FindBar is this one then).
-        UI.Code.CodeEditor Target {
+        public UI.Code.CodeEditor Target {
             get { return this.target }
             set {
                 this.target = value
@@ -98,17 +98,17 @@ namespace UI.Code {
             }
         }
 
-        string FindText { get { return this.findBox.Text } }
+        public string FindText { get { return this.findBox.Text } }
         string ReplaceText { get { return this.replaceBox.Text } }
-        bool MatchCase { get { return this.caseBox.IsChecked } set { this.caseBox.IsChecked = value } }
+        public bool MatchCase { get { return this.caseBox.IsChecked } set { this.caseBox.IsChecked = value } }
         bool WholeWord { get { return this.wordBox.IsChecked } set { this.wordBox.IsChecked = value } }
-        bool UseRegex { get { return this.regexBox.IsChecked } set { this.regexBox.IsChecked = value } }
-        bool ReplaceMode { get { return this.replaceRow.Visible } }
-        string CountText { get { return this.countLabel.Text } }
+        public bool UseRegex { get { return this.regexBox.IsChecked } set { this.regexBox.IsChecked = value } }
+        public bool ReplaceMode { get { return this.replaceRow.Visible } }
+        public string CountText { get { return this.countLabel.Text } }
 
         // Shows the replacement (or not) and puts the focus into the field of the text (its text selected; `text` - the selection of the editor - into it
         // unless "").
-        undefined Open(bool replacing, string text = "") {
+        public undefined Open(bool replacing, string text = "") {
             this.replaceRow.Visible = replacing
             this.Visible = true
             if (text != "") { this.findBox.SetText(text) }
@@ -120,7 +120,7 @@ namespace UI.Code {
         }
 
         // Escape: the places are no longer highlighted, the bar goes (a floating one closes, one in a panel is hidden), the focus back to the editor.
-        undefined Close() {
+        public undefined Close() {
             var t = this.target
             if (t != undefined) {
                 t.ClearSearch()
@@ -134,7 +134,7 @@ namespace UI.Code {
         }
 
         // Looks for the text anew (as it is typed and when a switch changes).
-        undefined Search() {
+        public undefined Search() {
             var t = this.target
             if (t == undefined) { return }
             if (this.findBox.Text == "") {
@@ -190,7 +190,7 @@ namespace UI.Code {
             this.Invalidate()
         }
 
-        override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
             var shift = UI.Keyboard.Shift(mod)
             var ctrl = UI.Keyboard.Shortcut(mod)
             var alt = UI.Keyboard.Alt(mod)

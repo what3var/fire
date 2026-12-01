@@ -1,4 +1,4 @@
-class B { int x }
+class B { public int x }
 unit Inch: in
 var tries = [
     () => { any f = undefined; f(1) },

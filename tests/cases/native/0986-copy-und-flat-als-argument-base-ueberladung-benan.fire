@@ -1,18 +1,18 @@
-class Item { int v = 0
+class Item { public int v = 0
     construct(int v) { this.v = v } }
-class Holder { Item kept[] }
+class Holder { public Item kept[] }
 class Base {
-    int Bump(Item list[]) { list[1].v = list[1].v + 10; return list[1].v }
+    public int Bump(Item list[]) { list[1].v = list[1].v + 10; return list[1].v }
 }
 class Derived : Base {
-    override int Bump(Item list[]) { return base.Bump(copy list) + 1 }
-    int Over(int x) { return x }
-    int Over(Item list[]) { list[1].v = list[1].v + 7; return list[1].v }
+    public override int Bump(Item list[]) { return base.Bump(copy list) + 1 }
+    public int Over(int x) { return x }
+    public int Over(Item list[]) { list[1].v = list[1].v + 7; return list[1].v }
 }
 class Calc {
-    static int Named(Item list[], int add = 1) { list[1].v = list[1].v + add; return list[1].v }
-    static Item[] Back(Item list[]) { list[1].v = list[1].v + 1; return list }
-    static Item[] Keep(Item list[], Holder h) { h.kept = list; return list }
+    public static int Named(Item list[], int add = 1) { list[1].v = list[1].v + add; return list[1].v }
+    public static Item[] Back(Item list[]) { list[1].v = list[1].v + 1; return list }
+    public static Item[] Keep(Item list[], Holder h) { h.kept = list; return list }
 }
 var list = [new Item(1), new Item(2), new Item(3)]
 var dv = new Derived()

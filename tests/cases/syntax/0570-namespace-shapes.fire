@@ -10,11 +10,11 @@ namespace Shapes {
         float Area()
     }
     class Box : Shapes.IShape {
-        string Name { get { return "box" } }
-        int Size { get; set; }
-        float Width : mm { get; set; }
-        int[] Corners { get { return [1, 2, 3, 4] } }
-        float Area() { return 2.0 }
+        public string Name { get { return "box" } }
+        public int Size { get; set; }
+        public float Width : mm { get; set; }
+        public int[] Corners { get { return [1, 2, 3, 4] } }
+        public float Area() { return 2.0 }
     }
 }
 Shapes.IShape s = new Shapes.Box()

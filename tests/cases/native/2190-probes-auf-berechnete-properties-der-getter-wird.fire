@@ -1,11 +1,11 @@
 class Person {
-    string first = "Ada"
-    string last = "Lovelace"
-    int age = 36
-    string Name { get { return first + " " + this.last } }
+    public string first = "Ada"
+    public string last = "Lovelace"
+    public int age = 36
+    public string Name { get { return first + " " + this.last } }
     string Summary { get { return this.Name + " (" + this.Describe() + ")" } }
     string Describe() { return "" + age }
-    int Age { get { return this.age } set { this.age = value } }
+    public int Age { get { return this.age } set { this.age = value } }
 }
 var p = new Person()
 probe p.Summary changed { print("summary: " + old + " -> " + value) }

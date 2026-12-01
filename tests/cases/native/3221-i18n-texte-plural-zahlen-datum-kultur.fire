@@ -2,21 +2,21 @@
 #import "ui"
 
 class Shown {
-    string Text = ""
+    public string Text = ""
 }
 
 class Day {
-    defined int Year = 2026
-    defined int Month = 11
-    defined int Day = 29
-    defined int Hour = 9
-    defined int Minute = 5
-    defined int Second = 0
+    public defined int Year = 2026
+    public defined int Month = 11
+    public defined int Day = 29
+    public defined int Hour = 9
+    public defined int Minute = 5
+    public defined int Second = 0
 }
 
 // (U+202F and U+00A0 shown as _ and ~, so the output can be read)
 class Show {
-    static string Of(string s) { return s.Replace(I18nCulture.Char(8239), "_").Replace(I18nCulture.Char(160), "~") }
+    public static string Of(string s) { return s.Replace(I18nCulture.Char(8239), "_").Replace(I18nCulture.Char(160), "~") }
 }
 
 I18n.Add("app", "en", "{\"files.one\": \"{count} file in {folder}\", \"files.other\": \"{count} files in {folder}\", \"title\": \"Editor\"}")

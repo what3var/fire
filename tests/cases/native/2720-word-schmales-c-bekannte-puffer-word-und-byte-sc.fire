@@ -1,6 +1,6 @@
 flag enum Fl { a = 1, b = 2, c = 4 }
 class Narrow {
-    static string Run(int n) {
+    public static string Run(int n) {
         byte data[n]
         for (var i = 0; i < data.length; i++) { data[i] = i * 7 + (i >> 3) }
         word sum = 0
@@ -17,7 +17,7 @@ class Narrow {
         var flags = Fl.a | Fl.c
         return sum + " " + x + " " + w[3] + " " + (w[7] > w[0]) + " " + acc + " " + bits + " " + flags + " " + (sum / 7) + " " + (sum % 7)
     }
-    static string Errors() {
+    public static string Errors() {
         byte data[4]
         word w[2]
         var out = ""

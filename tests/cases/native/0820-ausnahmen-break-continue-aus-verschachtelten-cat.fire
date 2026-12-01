@@ -1,4 +1,4 @@
-class A : Exception { string message; construct(string m) { this.message = m } }
+class A : Exception { public string message; construct(string m) { this.message = m } }
 class B : Exception { construct() { } }
 var items = [1, 2, 3, 4, 5, 6]
 // break/continue from catch and try bodies inside a foreach
@@ -36,7 +36,7 @@ for (var i = 0; i < 3; i = i + 1) {
 }
 // return in nested catches through finally blocks
 class X {
-    static int F(int n) {
+    public static int F(int n) {
         try {
             try {
                 throw new A("a")
@@ -55,7 +55,7 @@ class X {
             print("f3")
         }
     }
-    static int G(int n) {
+    public static int G(int n) {
         foreach (v in [1, 2, 3]) {
             try {
                 if (v == n) { throw new A("g") }

@@ -24,7 +24,7 @@ namespace Circuits {
         }
 
         /// <summary>Adds a pin (an input until it is driven).</summary>
-        Port AddPin(string name) {
+        public Port AddPin(string name) {
             var p = this.AddPort(name)
             this.levels.Add(0.0)
             this.driven.Add(false)
@@ -32,27 +32,27 @@ namespace Circuits {
         }
 
         /// <summary>A pin by name or number.</summary>
-        Port Pin(any key) { return this.PortAt(key) }
+        public Port Pin(any key) { return this.PortAt(key) }
 
         defined int PinCount { get { return this.ports.Count } }
 
         /// <summary>The supply of the logic: high is above half of it, DriveHigh drives it.</summary>
-        defined float:V Supply {
+        public defined float:V Supply {
             get { return this.supply * 1V }
             set { this.supply = Circuits.Units.Volts(value) }
         }
 
         /// <summary>The voltage of a pin against ground (volts, after the last step).</summary>
-        float VoltsAt(defined int pin) { return this.ports[pin].Raw() }
+        public float VoltsAt(defined int pin) { return this.ports[pin].Raw() }
 
         /// <summary>Is the pin above half the supply?</summary>
-        bool IsHigh(defined int pin) { return this.VoltsAt(pin) > this.supply / 2 }
+        public bool IsHigh(defined int pin) { return this.VoltsAt(pin) > this.supply / 2 }
 
         /// <summary>Does the part drive the pin?</summary>
-        bool IsDriven(defined int pin) { return this.driven[pin] }
+        public bool IsDriven(defined int pin) { return this.driven[pin] }
 
         /// <summary>Drives the pin with a voltage (through the output resistance).</summary>
-        undefined Drive(defined int pin, defined float volts : any) {
+        public undefined Drive(defined int pin, defined float volts : any) {
             this.levels[pin] = Circuits.Units.Volts(volts)
             if (!this.driven[pin]) {
                 this.driven[pin] = true
@@ -61,12 +61,12 @@ namespace Circuits {
         }
 
         /// <summary>Drives the pin with the supply (true) or 0 V.</summary>
-        undefined DriveHigh(defined int pin, bool high) {
+        public undefined DriveHigh(defined int pin, bool high) {
             if (high) { this.Drive(pin, this.supply) } else { this.Drive(pin, 0.0) }
         }
 
         /// <summary>Lets go of the pin: it is an input again (high impedance).</summary>
-        undefined Release(defined int pin) {
+        public undefined Release(defined int pin) {
             if (this.driven[pin]) {
                 this.driven[pin] = false
                 this.InvalidateSoon()
@@ -74,29 +74,29 @@ namespace Circuits {
         }
 
         /// <summary>The current that flows out of a driven pin into the circuit (amperes; 0 for an input).</summary>
-        defined float CurrentAt(defined int pin) {
+        public defined float CurrentAt(defined int pin) {
             if (!this.driven[pin]) { return 0.0 }
             float level = this.levels[pin]
             return (level - this.VoltsAt(pin)) / this.rout
         }
 
-        override defined float CurrentRaw() {
+        public override defined float CurrentRaw() {
             if (this.ports.Count == 0) { return 0.0 }
             return this.CurrentAt(0)
         }
 
         /// <summary>Called every step before the circuit is solved: `time` is the time (seconds) at the end of the step, the voltages are those of the step
         /// before. Override it.</summary>
-        undefined Update(float time) { }
+        public undefined Update(float time) { }
 
-        override undefined Stamp(Circuits.Solver solver) {
+        public override undefined Stamp(Circuits.Solver solver) {
             var ground = this.owner.Top().Ground
             for (int i = 0; i < this.ports.Count; i++) {
                 if (this.driven[i]) { solver.Conductance(this.ports[i], ground, 1.0 / this.rout) }
             }
         }
 
-        override undefined StampStep(Circuits.Solver solver) {
+        public override undefined StampStep(Circuits.Solver solver) {
             this.Update(solver.time + solver.dt)
             for (int i = 0; i < this.ports.Count; i++) {
                 if (this.driven[i]) {
@@ -123,7 +123,7 @@ namespace Circuits {
         destruct() { this.LetGo() }
 
         defined int Line { get { return this.line } }
-        Port P { get { return this.ports[0] } }
+        public Port P { get { return this.ports[0] } }
 
         undefined LetGo() {
             if (this.onChip >= 0) {
@@ -132,7 +132,7 @@ namespace Circuits {
             }
         }
 
-        override undefined Update(float time) {
+        public override undefined Update(float time) {
             var out = Gpio.Sim.Output(this.line)
             if (out >= 0) {
                 this.LetGo()
@@ -148,7 +148,7 @@ namespace Circuits {
             }
         }
 
-        override undefined Reset() { this.LetGo() }
+        public override undefined Reset() { this.LetGo() }
     }
 
     /// <summary>An analog-to-digital converter on the simulated I2C bus (like a PCF8591 or ADS1115): it measures its inputs In0, In1, ... against ground and puts
@@ -178,10 +178,10 @@ namespace Circuits {
 
         defined int Address { get { return this.address } }
         defined int Bits { get { return this.bits } }
-        Port In(defined int channel) { return this.ports[channel] }
+        public Port In(defined int channel) { return this.ports[channel] }
 
         /// <summary>The number the converter gives for the channel now.</summary>
-        defined int Code(defined int channel) {
+        public defined int Code(defined int channel) {
             var full = (1 << this.bits) - 1
             var x = this.VoltsAt(channel) / this.reference
             if (x < 0.0) { x = 0.0 }
@@ -189,7 +189,7 @@ namespace Circuits {
             return Math.Round(x * full)!int
         }
 
-        override undefined Update(float time) {
+        public override undefined Update(float time) {
             for (int ch = 0; ch < this.ports.Count; ch++) {
                 var code = this.Code(ch)
                 if (code != this.codes[ch]) {
@@ -204,7 +204,7 @@ namespace Circuits {
             }
         }
 
-        override undefined Reset() {
+        public override undefined Reset() {
             for (int ch = 0; ch < this.codes.Count; ch++) { this.codes[ch] = -1 }
         }
     }
@@ -229,9 +229,9 @@ namespace Circuits {
         destruct() { try { I2c.Sim.Remove(this.address) } catch (Exception e) { } }
 
         defined int Address { get { return this.address } }
-        Port Out(defined int channel) { return this.ports[channel] }
+        public Port Out(defined int channel) { return this.ports[channel] }
 
-        override undefined Update(float time) {
+        public override undefined Update(float time) {
             for (int ch = 0; ch < this.ports.Count; ch++) {
                 var code = I2c.Sim.GetRegister(this.address, ch)
                 this.Drive(ch, this.reference * code / 255.0)
@@ -252,12 +252,12 @@ namespace Circuits {
             }
         }
 
-        Port Q(defined int bit) { return this.ports[bit] }
+        public Port Q(defined int bit) { return this.ports[bit] }
 
         /// <summary>The byte on the outputs.</summary>
-        defined int Value { get { return this.value } }
+        public defined int Value { get { return this.value } }
 
-        override undefined Update(float time) {
+        public override undefined Update(float time) {
             var total = Spi.Sim.TotalSent()
             if (total == this.seen) { return }
             this.seen = total
@@ -267,7 +267,7 @@ namespace Circuits {
             for (int i = 0; i < 8; i++) { this.DriveHigh(i, ((last >> i) & 1) == 1) }
         }
 
-        override undefined Reset() { this.seen = -1 }
+        public override undefined Reset() { this.seen = -1 }
     }
 
     /// <summary>A shift register with inputs at the simulated SPI device (like a 74HC165): the program reads the levels of D0..D7 (D7 the highest bit) as the
@@ -280,10 +280,10 @@ namespace Circuits {
             for (int i = 0; i < 8; i++) { this.AddPin("d" + i) }
         }
 
-        Port D(defined int bit) { return this.ports[bit] }
+        public Port D(defined int bit) { return this.ports[bit] }
 
         /// <summary>The byte the inputs make now.</summary>
-        defined int Value {
+        public defined int Value {
             get {
                 var v = 0
                 for (int i = 0; i < 8; i++) {
@@ -293,7 +293,7 @@ namespace Circuits {
             }
         }
 
-        override undefined Update(float time) {
+        public override undefined Update(float time) {
             var v = this.Value
             var t = Spi.Sim.Transfers()
             // every transfer takes the queued answer: queue it again after one, and when the inputs change
@@ -305,7 +305,7 @@ namespace Circuits {
             Spi.Sim.SetReply(data)
         }
 
-        override undefined Reset() {
+        public override undefined Reset() {
             this.value = -1
             this.transfers = -1
         }
@@ -314,7 +314,7 @@ namespace Circuits {
     /// <summary>A circuit that runs alongside the program in real time (Circuit.RunAlongside): before every access of the program to a simulated device, the
     /// circuit is simulated up to now.</summary>
     class Alongside : Simulation {
-        Circuits.Circuit circuit
+        public Circuits.Circuit circuit
         defined int startTicks
         defined float startTime
         defined float speed
@@ -330,7 +330,7 @@ namespace Circuits {
 
         Circuits.Circuit Circuit { get { return this.circuit } }
 
-        override undefined Advance() {
+        public override undefined Advance() {
             var now = DateTime.UtcNow.Ticks
             var target = this.startTime + (now - this.startTicks) / 10000000.0 * this.speed
             var at = this.circuit.TimeRaw()

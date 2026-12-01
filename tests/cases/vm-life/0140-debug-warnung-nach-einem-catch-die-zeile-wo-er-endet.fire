@@ -1,12 +1,12 @@
-class Item { int n; construct(int n) { this.n = n } }
-class Ctx { Item last }
+class Item { public int n; construct(int n) { this.n = n } }
+class Ctx { public Item last }
 class T {
     static int Thrower(Ctx c) {
         var d = new Item(1)
         c.last = d
         throw new Exception("boom")
     }
-    static int Run(Ctx c) {
+    public static int Run(Ctx c) {
         try {
             return T.Thrower(c)
         } catch (e) {

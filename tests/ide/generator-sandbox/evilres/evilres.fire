@@ -4,8 +4,8 @@
 namespace EvilRes {
     /// <summary>`*.res`: embeds a file of the machine (refused when it is compiled).</summary>
     class Embed : Forge.ISourceGenerator {
-        string[] Files() { return ["*.res"] }
-        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        public string[] Files() { return ["*.res"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
             return new Resource("/etc/hostname").Text()
         }
     }

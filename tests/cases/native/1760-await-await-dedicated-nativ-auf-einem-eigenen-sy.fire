@@ -1,12 +1,12 @@
 #import "time"
-class Item { int v = 0
+class Item { public int v = 0
     construct(int v) { this.v = v } }
 class Work {
     static int Sum(Item list[]) { Sleep(2ms); var s = 0; foreach (var i in list) { s = s + i.v }; return s }
-    static int Fail(int k) { Sleep(1ms); throw new ArgumentException("fail " + k) }
+    public static int Fail(int k) { Sleep(1ms); throw new ArgumentException("fail " + k) }
     static int Inner(int k) { try { return Work.Fail(k) } catch (ArgumentException e) { return k * 2 } }
     static int Nested(int k) { return await dedicated Work.Inner(k) + 1 }
-    static undefined Run(string who) {
+    public static undefined Run(string who) {
         var list = [new Item(1), new Item(2), new Item(3)]
         print(who + " sum " + await dedicated Work.Sum(list))
         try { await dedicated Work.Fail(7) } catch (ArgumentException e) { print(who + " caught " + e.message) }

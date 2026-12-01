@@ -175,6 +175,7 @@ static bool AccessAllowedHere(FcTC* t, const char* declaring, FcAccess access) {
     int i;
     if (access == ACC_Public) return true;
     if (t->cls == NULL) return false;
+    if (streq0(t->cls->name, "__Tests")) return true;   /* (the driver of `forge test` calls the tests whatever their access, SPEC 5.1 "Access") */
     if (access == ACC_Private) return streq0(t->cls->name, declaring);
     chain = Chain(t, stClassOf(TC_, t->cls->name, NULL));
     for (i = 0; i < chain->count; i++) if (streq0(((FcClassDecl*)((FcChainEntry*)chain->items[i])->decl)->name, declaring)) return true;

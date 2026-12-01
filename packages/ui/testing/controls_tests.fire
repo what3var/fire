@@ -5,7 +5,7 @@
 
 class Shots {
     // A root without a window in the plain look: the console font, light, the accent of Windows, no transparency - the same pictures on every machine.
-    static UI.Root Root(defined int w, defined int h) {
+    public static UI.Root Root(defined int w, defined int h) {
         var fb = new Framebuffer(w, h)
         var root = new UI.Root(fb, systemScale: false)
         root.theme.font = ""
@@ -18,7 +18,7 @@ class Shots {
     }
 
     // A pane with a frame and a word in it.
-    static UI.Element Pane(string text) {
+    public static UI.Element Pane(string text) {
         var b = new UI.Border()
         b.Background = new SolidBrush(UI.Color.Rgb(255, 255, 255))
         b.Padding = new UI.Thickness(4)
@@ -37,7 +37,7 @@ class Shots {
     }
 
     // Compares the framebuffer of the root with testing/references/<name>.png pixel by pixel; a missing picture (or FIRE_UPDATE_REFERENCES=1) is written.
-    static undefined Check(UI.Root root, string name) {
+    public static undefined Check(UI.Root root, string name) {
         root.Draw()
         var folder = Shots.Folder()
         var path = IO.Path.Combine(folder, name + ".png")
@@ -314,17 +314,17 @@ class TabTests {
 class Shape {
     [Category "Layout"]
     [Description "The width in pixels"]
-    int Width = 40
+    public int Width = 40
     [Category "Layout"]
-    float Scale = 1.5
+    public float Scale = 1.5
     [Category "Look"]
-    string Title = "box"
+    public string Title = "box"
     [Category "Look"]
-    bool Visible = true
+    public bool Visible = true
     [Browsable false]
     int Secret = 7
-    int Color = 0x336699
-    UI.HAlign Align = UI.HAlign.Left
+    public int Color = 0x336699
+    public UI.HAlign Align = UI.HAlign.Left
 }
 
 class PropertyGridTests {
@@ -458,9 +458,9 @@ class PropertyGridTests {
 }
 
 class Person {
-    string Name
-    int Age
-    bool Active
+    public string Name
+    public int Age
+    public bool Active
     construct(string name, int age, bool active = true) {
         this.Name = name
         this.Age = age

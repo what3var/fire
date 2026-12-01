@@ -1,17 +1,17 @@
 #import "data.sqlite"
 #import "data.memory"
 class Author : Data.Entity {
-    int id
-    string fullName
-    string secret
-    List<Book> books
+    public int id
+    public string fullName
+    public string secret
+    public List<Book> books
     construct() { }
 }
 class Book : Data.Entity {
-    int number
-    int authorId
-    string title
-    Author author
+    public int number
+    public int authorId
+    public string title
+    public Author author
     construct() { }
 }
 Data.Mapping.Entity<Author>().Table("authors").Key(a => a.id).Column(a => a.fullName, "full_name").Required(a => a.fullName).Length(a => a.fullName, 80).Ignore(a => a.secret).HasMany(a => a.books, "authorId")

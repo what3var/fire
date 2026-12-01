@@ -1,23 +1,23 @@
 // A static field or property that holds a lambda is called like an instance field holding one (SPEC 4.2): `I18n.Loader(domain, culture)` from
 // anywhere, `Loader(a, b)` in its class, a static property giving a lambda - and `obj.cb(x)`, `this.cb(x)`, `cb(x)`, a property - in the VM and natively.
 class I18n {
-    static string lambda<string, string> Loader
-    static int lambda<int> Twice { get { return x => x * 2 } }
-    static any Any
-    static string Load(string a, string b) { return I18n.Loader(a, b) }
-    static string Bare(string a) { return Loader(a, a) }
+    public static string lambda<string, string> Loader
+    public static int lambda<int> Twice { get { return x => x * 2 } }
+    public static any Any
+    public static string Load(string a, string b) { return I18n.Loader(a, b) }
+    public static string Bare(string a) { return Loader(a, a) }
 }
 class Other {
     // (a method of the same name in another class does not matter)
-    static string Loader(string a, string b) { return "method " + a + b }
-    static string Get(string a, string b) { return I18n.Loader(a, b) }
+    public static string Loader(string a, string b) { return "method " + a + b }
+    public static string Get(string a, string b) { return I18n.Loader(a, b) }
 }
 class Holder {
-    int lambda<int> cb
-    int lambda<int> Prop { get { return this.cb } }
-    int Run(int x) { return this.cb(x) }
-    int RunBare(int x) { return cb(x) }
-    int RunProp(int x) { return this.Prop(x) }
+    public int lambda<int> cb
+    public int lambda<int> Prop { get { return this.cb } }
+    public int Run(int x) { return this.cb(x) }
+    public int RunBare(int x) { return cb(x) }
+    public int RunProp(int x) { return this.Prop(x) }
 }
 I18n.Loader = (a, b) => a + "/" + b
 I18n.Any = () => "any"

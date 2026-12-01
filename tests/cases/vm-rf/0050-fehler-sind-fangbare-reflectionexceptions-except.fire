@@ -1,9 +1,9 @@
 #import "reflection"
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 class P {
-    int n
-    int Age { get { throw new Exception("kein Alter") } }
-    Boom() { throw new Exception("boom") }
+    public int n
+    public int Age { get { throw new Exception("kein Alter") } }
+    public Boom() { throw new Exception("boom") }
 }
 var p = new P()
 try { Reflect.Get(p, "nope") } catch (e) { print("1 " + e.message) }

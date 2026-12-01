@@ -1,5 +1,5 @@
 title: Zeilen nach #include: die Diagnosen, der Stack-Trace der VM und eines nativen Programms, #line und forge serve nennen die Datei und die Zeile, aus der eine Zeile stammt - die Zeilen nach einem #include sind die der Datei, die Zeilen einer eingefuegten Datei die ihren (auch verschachtelt)
-sh mkdir -p $OUT/inc/parts && printf '// shapes (included)\nclass Shapes {\n    static int Area(int w, int h) {\n        if (w < 0) throw new ArgumentException("negative width")\n        return w * h\n    }\n}\n' > $OUT/inc/parts/shapes.fire && printf '#include "deep.fire"\nclass More { static int One() { return Deep.One() } }\n' > $OUT/inc/parts/more.fire && printf 'class Deep {\n    static int One() {\n        throw new Exception("deep")\n    }\n}\n' > $OUT/inc/parts/deep.fire
+sh mkdir -p $OUT/inc/parts && printf '// shapes (included)\nclass Shapes {\n    public static int Area(int w, int h) {\n        if (w < 0) throw new ArgumentException("negative width")\n        return w * h\n    }\n}\n' > $OUT/inc/parts/shapes.fire && printf '#include "deep.fire"\nclass More { public static int One() { return Deep.One() } }\n' > $OUT/inc/parts/more.fire && printf 'class Deep {\n    public static int One() {\n        throw new Exception("deep")\n    }\n}\n' > $OUT/inc/parts/deep.fire
 sh printf '#include "parts/shapes.fire"\nprint(Shapes.Area(2, 3))\n\nShapes.Area(-1, 2)\n' > $OUT/inc/main.fire && printf '#include "parts/shapes.fire"\n#include "parts/more.fire"\n\nprint(More.One())\n' > $OUT/inc/nest.fire
 cd $OUT/inc
 # die VM: die Zeile nach dem #include ist 4 (nicht 4 + 7), die Zeile in der eingefuegten Datei ist ihre
@@ -27,7 +27,7 @@ err-contains "$OUT/inc/parts/syntax.fire(3): error E3041: Unexpected token '}'"
 sh printf '// pre\n#include "nothere.fire"\n' > $OUT/inc/parts/pre.fire && printf '\n#include "parts/pre.fire"\nprint(1)\n' > $OUT/inc/pre.fire
 forge! run pre.fire
 err-contains "$OUT/inc/parts/pre.fire(2): error E2002: '#include \"nothere.fire\"' - file not found"
-sh printf 'class W {\n    static Grow(int x) { return x }\n}\n' > $OUT/inc/parts/warn.fire && printf '#include "parts/warn.fire"\nprint(W.Grow(1))\n' > $OUT/inc/warn.fire
+sh printf 'class W {\n    public static Grow(int x) { return x }\n}\n' > $OUT/inc/parts/warn.fire && printf '#include "parts/warn.fire"\nprint(W.Grow(1))\n' > $OUT/inc/warn.fire
 forge run warn.fire
 err-contains "$OUT/inc/parts/warn.fire(2): warning TC005: Method 'Grow' has no return type"
 # serve: diagnose wie der Build (die Zeile im Dokument, der Fehler der eingefuegten Datei mit ihrem Pfad); Definition und Hover in der eingefuegten Datei an ihren Zeilen

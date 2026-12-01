@@ -11,13 +11,13 @@ namespace SparkApp {
         // the open group (nested groups are one): it collects its steps into one GroupStep
         GroupStep group
         defined int depth = 0
-        lambda onChange
+        public lambda onChange
 
         construct() {
             this.steps = new List(Owns.Values)
         }
 
-        undefined Push(Spark.IUndoStep step) {
+        public undefined Push(Spark.IUndoStep step) {
             if (this.depth > 0) {
                 this.group.steps.Add(take step)
                 return
@@ -30,52 +30,52 @@ namespace SparkApp {
             this.Changed()
         }
 
-        undefined BeginGroup(string title) {
+        public undefined BeginGroup(string title) {
             if (this.depth == 0) { replace this.group = new GroupStep(title) }
             this.depth = this.depth + 1
         }
 
-        undefined EndGroup() {
+        public undefined EndGroup() {
             if (this.depth == 0) { return }
             this.depth = this.depth - 1
             if (this.depth > 0 || this.group.steps.Count == 0) { return }
             this.Push(take this.group)
         }
 
-        bool CanUndo { get { return this.position > 0 } }
-        bool CanRedo { get { return this.position < this.steps.Count } }
-        string UndoTitle { get { return this.position > 0 ? this.steps[this.position - 1].Title : "" } }
-        string RedoTitle { get { return this.position < this.steps.Count ? this.steps[this.position].Title : "" } }
+        public bool CanUndo { get { return this.position > 0 } }
+        public bool CanRedo { get { return this.position < this.steps.Count } }
+        public string UndoTitle { get { return this.position > 0 ? this.steps[this.position - 1].Title : "" } }
+        public string RedoTitle { get { return this.position < this.steps.Count ? this.steps[this.position].Title : "" } }
 
-        undefined Undo() {
+        public undefined Undo() {
             if (this.position == 0) { return }
             this.position = this.position - 1
             this.steps[this.position].Undo()
             this.Changed()
         }
 
-        undefined Redo() {
+        public undefined Redo() {
             if (this.position >= this.steps.Count) { return }
             this.steps[this.position].Redo()
             this.position = this.position + 1
             this.Changed()
         }
 
-        undefined MarkSaved() {
+        public undefined MarkSaved() {
             this.saved = this.position
             this.Changed()
         }
 
-        bool AtSaved { get { return this.saved == this.position } }
+        public bool AtSaved { get { return this.saved == this.position } }
 
-        undefined Clear() {
+        public undefined Clear() {
             this.steps.Clear()
             this.position = 0
             this.saved = 0
             this.Changed()
         }
 
-        defined int Count { get { return this.steps.Count } }
+        public defined int Count { get { return this.steps.Count } }
 
         undefined Changed() {
             var f = this.onChange
@@ -86,20 +86,20 @@ namespace SparkApp {
     // Several steps as one (BeginGroup .. EndGroup).
     class GroupStep : Spark.IUndoStep {
         string title
-        List steps
+        public List steps
 
         construct(string title) {
             this.title = title
             this.steps = new List(Owns.Values)
         }
 
-        string Title { get { return this.title } }
+        public string Title { get { return this.title } }
 
-        undefined Undo() {
+        public undefined Undo() {
             for (var i = this.steps.Count - 1; i >= 0; i = i - 1) { this.steps[i].Undo() }
         }
 
-        undefined Redo() {
+        public undefined Redo() {
             for (var i = 0; i < this.steps.Count; i = i + 1) { this.steps[i].Redo() }
         }
     }
@@ -111,8 +111,8 @@ namespace SparkApp {
         Spark.DocumentKind kind = Spark.DocumentKind.Text
         defined int version = 0
         bool dirty = false
-        bool readOnly = false
-        string text = ""
+        public bool readOnly = false
+        public string text = ""
         byte bytes[]
         UndoStack undo
         // the handlers of Watch: ids and lambdas
@@ -122,7 +122,7 @@ namespace SparkApp {
         // the editor's own undo says whether the content is at the saved state (a text editor with its own history); -1: the document's stack decides
         defined int savedVersion = 0
         // the text as it is on the disk, as far as spark knows (read or written last): a change on the disk that is this is spark's own
-        string diskText = ""
+        public string diskText = ""
 
         construct(string path, string title, Spark.DocumentKind kind) {
             this.path = path
@@ -135,7 +135,7 @@ namespace SparkApp {
         }
 
         // A document of a file on the disk (text unless the name says it is a picture or other bytes).
-        static Document Load(string path) {
+        public static Document Load(string path) {
             var kind = Spark.DocumentKind.Text
             if (Document.IsBinary(path)) { kind = Spark.DocumentKind.Bytes }
             var d = new Document(path, IO.Path.GetFileName(path), kind)
@@ -150,39 +150,39 @@ namespace SparkApp {
             return ext == ".png" || ext == ".bmp" || ext == ".gif" || ext == ".jpg" || ext == ".fbc" || ext == ".f3d" || ext == ".fpk" || ext == ".zip"
         }
 
-        string Path { get { return this.path } }
-        string Title { get { return this.title } }
-        Spark.DocumentKind Kind { get { return this.kind } }
-        defined int Version { get { return this.version } }
-        bool IsDirty { get { return this.dirty } }
-        bool ReadOnly { get { return this.readOnly } }
-        Spark.IUndoStack Undo { get { return this.undo } }
+        public string Path { get { return this.path } }
+        public string Title { get { return this.title } }
+        public Spark.DocumentKind Kind { get { return this.kind } }
+        public defined int Version { get { return this.version } }
+        public bool IsDirty { get { return this.dirty } }
+        public bool ReadOnly { get { return this.readOnly } }
+        public Spark.IUndoStack Undo { get { return this.undo } }
 
-        string Text() { return this.text }
-        byte[] Bytes() {
+        public string Text() { return this.text }
+        public byte[] Bytes() {
             if (this.kind == Spark.DocumentKind.Text) { return this.text.ToUtf8() }
             return this.bytes
         }
 
-        undefined MarkChanged() {
+        public undefined MarkChanged() {
             this.version = this.version + 1
             this.SetDirty(true)
             this.Tell("changed")
         }
 
-        undefined SetText(string text) {
+        public undefined SetText(string text) {
             this.text = text
             this.version = this.version + 1
             this.Tell("changed")
         }
 
-        undefined SetBytes(byte bytes[]) {
+        public undefined SetBytes(byte bytes[]) {
             this.bytes = bytes
             this.version = this.version + 1
             this.Tell("changed")
         }
 
-        undefined SetDirty(bool value) {
+        public undefined SetDirty(bool value) {
             if (this.dirty == value) { return }
             this.dirty = value
             this.Tell("dirty")
@@ -193,7 +193,7 @@ namespace SparkApp {
         }
 
         // Writes the content to `path` (the editor put it into the document first); the document is clean then.
-        undefined WriteTo(string path) {
+        public undefined WriteTo(string path) {
             if (this.kind == Spark.DocumentKind.Text) { IO.File.WriteAllText(path, this.text) }
             else { IO.File.WriteAllBytes(path, this.bytes) }
             this.diskText = this.text
@@ -209,7 +209,7 @@ namespace SparkApp {
         }
 
         // The text on the disk now (undefined: it cannot be read; a document of bytes: "" - it is compared by its bytes).
-        string ReadDisk() {
+        public string ReadDisk() {
             if (this.path == "" || !IO.File.Exists(this.path)) { return undefined }
             try {
                 if (this.kind == Spark.DocumentKind.Text) { return IO.File.ReadAllText(this.path).Replace("\r\n", "\n") }
@@ -218,7 +218,7 @@ namespace SparkApp {
         }
 
         // The file changed on the disk and the document takes it (the editor reloads on "disk"): clean again, a new version.
-        undefined TakeDisk(string text) {
+        public undefined TakeDisk(string text) {
             if (this.kind == Spark.DocumentKind.Text) {
                 this.text = text
                 this.diskText = text
@@ -234,13 +234,13 @@ namespace SparkApp {
         }
 
         // The file was renamed or moved (the explorer): the document follows it.
-        undefined MoveTo(string path) {
+        public undefined MoveTo(string path) {
             this.path = path
             this.title = IO.Path.GetFileName(path)
             this.Tell("path")
         }
 
-        defined int Watch(lambda<string> handler) {
+        public defined int Watch(lambda<string> handler) {
             var id = this.nextWatch
             this.nextWatch = this.nextWatch + 1
             this.watchIds.Add(id)
@@ -248,7 +248,7 @@ namespace SparkApp {
             return id
         }
 
-        undefined Unwatch(defined int id) {
+        public undefined Unwatch(defined int id) {
             var i = this.watchIds.IndexOf(id)
             if (i < 0) { return }
             this.watchIds.RemoveAt(i)

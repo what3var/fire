@@ -2,16 +2,16 @@
 enum Color { Red, Green, Blue }
 enum Size { S, M }
 class Bag<T> {
-    T items[]
+    public T items[]
     int n
     construct() { this.items = new T[4]; this.n = 0 }
-    undefined Put(T item) { this.items[this.n] = item; this.n = this.n + 1 }
-    undefined Raw(any x) { any a[] = this.items; a[this.n] = x; this.n = this.n + 1 }
-    undefined Take(any arr) { this.items = arr }
-    T At(int i) { return this.items[i] }
-    bool IsColor() { return T is of Color }
+    public undefined Put(T item) { this.items[this.n] = item; this.n = this.n + 1 }
+    public undefined Raw(any x) { any a[] = this.items; a[this.n] = x; this.n = this.n + 1 }
+    public undefined Take(any arr) { this.items = arr }
+    public T At(int i) { return this.items[i] }
+    public bool IsColor() { return T is of Color }
 }
-class Palette { List<Color> colors; construct() { this.colors = new List<Color>() } }
+class Palette { public List<Color> colors; construct() { this.colors = new List<Color>() } }
 any five = 5
 any m = Size.M
 var b = new Bag<Color>()

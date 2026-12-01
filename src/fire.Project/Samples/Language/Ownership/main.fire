@@ -1,20 +1,20 @@
 // Every object has exactly one owner: a scope or another object. When the owner ends, the object is gone.
 class Box {
-    int value
+    public int value
     construct(int value) { this.value = value }
 }
 
 class Shelf {
-    List boxes
+    public List boxes
     construct() { this.boxes = new List() }
-    undefined Put(any box) {
+    public undefined Put(any box) {
         box.TakeTo(this)          // the shelf owns the box from now on
         this.boxes.Add(box)
     }
 }
 
 class Factory {
-    static Box Make(int v) {
+    public static Box Make(int v) {
         var b = new Box(v)
         return b                  // return hands the box to the caller
     }

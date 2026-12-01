@@ -1,13 +1,13 @@
 class Counter {
-    static int Total { get; set }
-    static int Twice {
+    public static int Total { get; set }
+    public static int Twice {
         get { return _twice }
         set { _twice = value * 2 }
     }
     static int _twice
 
-    static Init() { Total = 5 }
-    static Bump() {
+    public static Init() { Total = 5 }
+    public static Bump() {
         Total = Total + 10
         return Total
     }

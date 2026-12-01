@@ -16,13 +16,13 @@ class Scene3DException : Exception {
 
 // Units: lengths in meters, angles in radians (the units of the language convert, a number without a unit is refused).
 class S3D {
-    static defined float Length(any v) {
+    public static defined float Length(any v) {
         if (!(v is in m)) { throw new Scene3DException("A length needs a unit of length (m, cm, mm, ...), got: " + v) }
         any f = v * 1.0
         return (f:m) / 1m
     }
 
-    static defined float Angle(any v) {
+    public static defined float Angle(any v) {
         if (v is in deg) {
             any d = v * 1.0
             return ((d:deg) / 1deg) * 0.017453292519943295
@@ -35,17 +35,17 @@ class S3D {
     }
 
     // A time in seconds (s, ms, min, ...: a number without a unit is refused).
-    static defined float Seconds(any v) {
+    public static defined float Seconds(any v) {
         if (!(v is in s)) { throw new Scene3DException("A time needs a unit of time (s, ms, ...), got: " + v) }
         any f = v * 1.0
         return (f:s) / 1s
     }
 
     // A speed in meters a second (m/s, km/h, ...).
-    static defined float Speed(defined float v : m/s) { return v / (1m / 1s) }
+    public static defined float Speed(defined float v : m/s) { return v / (1m / 1s) }
 
     static defined float:m Meters(defined float m) { return m * 1m }
-    static defined float:deg Degrees(defined float radians) { return (radians * 57.29577951308232) * 1deg }
+    public static defined float:deg Degrees(defined float radians) { return (radians * 57.29577951308232) * 1deg }
 
     // The colour 0xAABBGGRR as three fractions.
     static defined float Red(defined int c) { return (c & 255) / 255.0 }
@@ -53,15 +53,15 @@ class S3D {
     static defined float Blue(defined int c) { return ((c >> 16) & 255) / 255.0 }
 
     // A colour from its parts (0..255 each).
-    static defined int Rgb(defined int r, defined int g, defined int b) { return r + g * 256 + b * 65536 + 255 * 16777216 }
+    public static defined int Rgb(defined int r, defined int g, defined int b) { return r + g * 256 + b * 65536 + 255 * 16777216 }
     // A colour with its alpha (0 transparent .. 255 solid).
-    static defined int Rgba(defined int r, defined int g, defined int b, defined int a) { return r + g * 256 + b * 65536 + a * 16777216 }
+    public static defined int Rgba(defined int r, defined int g, defined int b, defined int a) { return r + g * 256 + b * 65536 + a * 16777216 }
 
     // The GPU that RenderMode.Hardware draws with ("" when there is none: no Vulkan, no driver, no GPU; HardwareError says why).
-    static string HardwareName() { return __S3DHardwareName() }
+    public static string HardwareName() { return __S3DHardwareName() }
 
     // Why there is no GPU to draw with ("" when there is one).
-    static string HardwareError() {
+    public static string HardwareError() {
         __S3DHardwareName()
         return __S3DHardwareError()
     }
@@ -71,8 +71,8 @@ class S3D {
 // docs/graphics/models.md): parts in a tree with their colours, and animations (Object.Play). forge makes .f3d from glTF 2.0 (a resource "x.gltf"/"x.glb" is
 // converted when the program is built, `forge model x.gltf`).
 class Model {
-    defined int handle
-    defined int model
+    public defined int handle
+    public defined int model
 
     // (the handle of a mesh: use FromObj, FromArrays or FromTemplate)
     construct(defined int handle) {
@@ -95,16 +95,16 @@ class Model {
     }
 
     // A model from a resource of the program (`Model.FromResource(new Resource("robot.gltf"))`: glTF is made an .f3d when the program is built).
-    static Model FromResource(any resource) { return Model.FromBytes(resource.Bytes()) }
+    public static Model FromResource(any resource) { return Model.FromBytes(resource.Bytes()) }
 
     // The parts of a model file (1 for a mesh), its animations and their lengths.
-    int Parts {
+    public int Parts {
         get {
             if (this.model > 0) { return __S3DModelInfo(this.model, 0) }
             return 1
         }
     }
-    List Animations {
+    public List Animations {
         get {
             var list = new List()
             if (this.model > 0) {
@@ -125,7 +125,7 @@ class Model {
     }
 
     // `v`, `vt` and `f` lines (polygons are cut into triangles); the normals are computed. The unit of the coordinates is the meter.
-    static Model FromObj(string text) {
+    public static Model FromObj(string text) {
         var h = __S3DMeshFromObj(text)
         if (h == 0) { throw new Scene3DException("The text holds no triangles (a Wavefront OBJ file with v and f lines is expected).") }
         return new Model(h)
@@ -133,20 +133,20 @@ class Model {
 
     // Positions: x, y, z per vertex (meters); uvs: u, v per vertex (or an empty array); indices: three per triangle, counter clockwise seen from outside.
     // Each one is an array of numbers (`float[32] p[]` is read as it is) or a byte buffer of float32 numbers - the indices uint32 - in little endian (glTF).
-    static Model FromArrays(any positions, any uvs, any indices) {
+    public static Model FromArrays(any positions, any uvs, any indices) {
         var h = __S3DMeshNew(positions, uvs, indices)
         if (h == 0) { throw new Scene3DException("The arrays do not make a mesh (3 numbers per vertex, 2 per texture coordinate, 3 indices per triangle, indices below the number of vertices).") }
         return new Model(h)
     }
 
     // A box, sphere, cylinder, cone, plane or quad of the size 1m (a plane is 1m x 1m lying down, a quad 1m x 1m standing, facing +Z); `detail` is the number of segments around a round shape.
-    static Model FromTemplate(Template template, defined int detail = 24) {
+    public static Model FromTemplate(Template template, defined int detail = 24) {
         var h = __S3DMeshTemplate(template!int, detail)
         if (h == 0) { throw new Scene3DException("Unknown template: " + template) }
         return new Model(h)
     }
 
-    int Triangles {
+    public int Triangles {
         get {
             if (this.model > 0) { return __S3DModelInfo(this.model, 2) }
             return __S3DMeshTriangleCount(this.handle)
@@ -159,7 +159,7 @@ class Model {
 // (The scene lives in the renderer: objects, lights, cameras, materials and scenes are items there, and their properties read and write the slots of the item -
 // fire_bridge_scene3d.h lists them. Nothing is put together in fire for every picture.)
 class Material {
-    defined int h
+    public defined int h
 
     construct(defined float specular = 0.0, defined float shininess = 32.0, defined bool smooth = true, defined bool twoSided = false, defined int emissive = 0) {
         this.h = __S3DNew(5)
@@ -180,13 +180,13 @@ class Material {
     defined int Emissive { get { return __S3DGetI(this.h, 2) } set { __S3DSetI(this.h, 2, value) } }
 
     static Material Matte() { return new Material(0.0, 32.0) }
-    static Material Plastic() { return new Material(0.4, 32.0) }
-    static Material Metal() { return new Material(0.9, 96.0) }
+    public static Material Plastic() { return new Material(0.4, 32.0) }
+    public static Material Metal() { return new Material(0.9, 96.0) }
 }
 
 // A picture to put on objects (RGBA). It belongs to a scene (scene.Add(texture, "key")) or is assigned to an object directly.
 class Texture {
-    defined int handle
+    public defined int handle
     defined int width
     defined int height
 
@@ -217,7 +217,7 @@ class Texture {
     }
 
     // A checker board of cells x cells squares (the colours are 0xAABBGGRR) in a picture of size x size pixels.
-    static Texture Checker(defined int size = 64, defined int cells = 8, defined int colorA = 4294967295, defined int colorB = 4282400832) {
+    public static Texture Checker(defined int size = 64, defined int cells = 8, defined int colorA = 4294967295, defined int colorB = 4282400832) {
         var h = __S3DTexChecker(size, cells, colorA, colorB)
         if (h == 0) { throw new Scene3DException("A checker board needs 1 <= cells <= size <= 4096.") }
         return new Texture(h, size, size, true)
@@ -228,22 +228,22 @@ class Texture {
     // Whether the texture has a bump map.
     bool hasBump { get { return __S3DTexHasBump(this.handle) } }
     // How strongly the bump map tilts the light (1 = a full step of the heights over one texel is a slope of 45 degrees).
-    defined float BumpStrength { get { return __S3DTexStrength(this.handle) } set { __S3DTexSetStrength(this.handle, value) } }
+    public defined float BumpStrength { get { return __S3DTexStrength(this.handle) } set { __S3DTexSetStrength(this.handle, value) } }
     // How the colours are read between the texels (default Bilinear; the bump map stays bilinear, RenderMode.Fast always reads the nearest texel).
     TextureFilter Filter { get { return __S3DTexFilter(this.handle)!TextureFilter } set { __S3DTexSetFilter(this.handle, value!int) } }
 
     // A bump map made from the brightness of the texture itself: bright is high, dark is low (a little smoothed).
-    undefined AddBumpmap() {
+    public undefined AddBumpmap() {
         if (!__S3DTexBumpAuto(this.handle)) { throw new Scene3DException("The texture cannot get a bump map.") }
     }
 
     // A bump map from a picture (a framebuffer in the colour mode Rgba): its brightness is the height. A picture of another size is scaled to the texture.
-    undefined AddBumpmap(Framebuffer source) {
+    public undefined AddBumpmap(Framebuffer source) {
         if (!__S3DTexBump(this.handle, source.Width(), source.Height(), 4, source.ReadBytes())) { throw new Scene3DException("The picture cannot be a bump map (it has to be in the colour mode Rgba).") }
     }
 
     // A bump map from bytes: width * height heights (0..255), or width * height * 4 bytes (R, G, B, A) whose brightness is the height.
-    undefined AddBumpmap(defined int width, defined int height, byte bytes[]) {
+    public undefined AddBumpmap(defined int width, defined int height, byte bytes[]) {
         var channels = 1
         if (bytes.length == width * height * 4) { channels = 4 }
         else if (bytes.length != width * height) { throw new Scene3DException("A bump map needs width * height bytes (heights) or width * height * 4 bytes (R, G, B, A).") }
@@ -256,7 +256,7 @@ class Texture {
 
 // A light: ambient (everywhere), directional (parallel rays, like the sun) or point (from a place, weaker with the distance).
 class Light {
-    defined int h
+    public defined int h
 
     construct(LightKind kind = LightKind.Point, defined int color = 4294967295, defined float intensity = 1.0) {
         this.h = __S3DNew(2)
@@ -271,13 +271,13 @@ class Light {
     static Light Ambient(defined int color = 4294967295, defined float intensity = 0.3) { return new Light(LightKind.Ambient, color, intensity) }
 
     // Rays that travel in the direction (dx, dy, dz) (a vector without a unit).
-    static Light Directional(defined float dx, defined float dy, defined float dz, defined int color = 4294967295, defined float intensity = 1.0) {
+    public static Light Directional(defined float dx, defined float dy, defined float dz, defined int color = 4294967295, defined float intensity = 1.0) {
         var l = new Light(LightKind.Directional, color, intensity)
         l.Direction(dx, dy, dz)
         return l
     }
 
-    static Light Point(defined float x : any m, defined float y : any m, defined float z : any m, defined int color = 4294967295, defined float intensity = 1.0) {
+    public static Light Point(defined float x : any m, defined float y : any m, defined float z : any m, defined int color = 4294967295, defined float intensity = 1.0) {
         var l = new Light(LightKind.Point, color, intensity)
         __S3DSetF3(l.h, 1, S3D.Length(x), S3D.Length(y), S3D.Length(z), false)
         return l
@@ -295,18 +295,18 @@ class Light {
     defined float Range : m { get { return __S3DGetF(this.h, 7) * 1m } set { __S3DSetF(this.h, 7, S3D.Length(value)) } }
     // The end of a point light: from this distance on it lights nothing (its light fades smoothly to 0 there). 0m (default): no end - it reaches everything, weaker and
     // weaker. With an end, only the parts of the picture that it can reach look at it: hundreds of small lights (street lamps) cost little more than a few.
-    defined float Cutoff : m { get { return __S3DGetF(this.h, 8) * 1m } set { __S3DSetF(this.h, 8, S3D.Length(value)) } }
+    public defined float Cutoff : m { get { return __S3DGetF(this.h, 8) * 1m } set { __S3DSetF(this.h, 8, S3D.Length(value)) } }
     // false: the light is off (it lights nothing and casts no shadow).
-    defined bool Enabled { get { return __S3DGetB(this.h, 2) } set { __S3DSetI(this.h, 2, value) } }
+    public defined bool Enabled { get { return __S3DGetB(this.h, 2) } set { __S3DSetI(this.h, 2, value) } }
     // Whether what the light hits throws shadows (the scene's Shadows has to be on, too).
-    defined bool CastShadows { get { return __S3DGetB(this.h, 3) } set { __S3DSetI(this.h, 3, value) } }
+    public defined bool CastShadows { get { return __S3DGetB(this.h, 3) } set { __S3DSetI(this.h, 3, value) } }
     // The layers of objects that it lights: a number whose bits (1, 2, 4, ... up to 8388608) are layers; an object is lit when it shares a layer with the light (default: all).
     defined int Layers { get { return __S3DGetI(this.h, 4) } set { __S3DSetI(this.h, 4, value) } }
 }
 
 // Something in the scene with triangles, a position, a size and a look.
 class Object {
-    defined int h
+    public defined int h
     Texture texture
     Texture emissiveTexture
     Material material
@@ -327,10 +327,10 @@ class Object {
 
     // ---- animations of a model (an object made from a model file with clips) ----
     // Plays the animation from its start (looping as the model says, or as `loop` says); Play("") shows the rest pose.
-    undefined Play(string name) {
+    public undefined Play(string name) {
         if (!__S3DObjPlay(this.h, name, -1)) { throw new Scene3DException("The object's model has no animation '" + name + "'.") }
     }
-    undefined Play(string name, bool loop) {
+    public undefined Play(string name, bool loop) {
         var l = 0
         if (loop) { l = 1 }
         if (!__S3DObjPlay(this.h, name, l)) { throw new Scene3DException("The object's model has no animation '" + name + "'.") }
@@ -346,7 +346,7 @@ class Object {
         set { __S3DObjAnimate(this.h, 1, S3D.Seconds(value)) }
     }
     // The name of the animation ("" none) and whether it runs (an animation that does not loop stops at its end).
-    string Animation { get { return __S3DObjClip(this.h, 0) } }
+    public string Animation { get { return __S3DObjClip(this.h, 0) } }
     bool Playing { get { return __S3DObjClip(this.h, 1) != "" } }
 
     // From a template (Template.Box, Sphere, Cylinder, Cone, Plane, Quad): at (x, y, z), the outer dimensions width, height and depth (a plane has no height, a quad no depth: pass 0m).
@@ -366,26 +366,26 @@ class Object {
     }
 
     // ---- position, rotation, anchor ----
-    defined float X : m { get { return __S3DGetF(this.h, 0) * 1m } set { __S3DSetF(this.h, 0, S3D.Length(value)) } }
-    defined float Y : m { get { return __S3DGetF(this.h, 1) * 1m } set { __S3DSetF(this.h, 1, S3D.Length(value)) } }
-    defined float Z : m { get { return __S3DGetF(this.h, 2) * 1m } set { __S3DSetF(this.h, 2, S3D.Length(value)) } }
-    float RotationX : any { get { return S3D.Degrees(__S3DGetF(this.h, 3)) } set { __S3DSetF(this.h, 3, S3D.Angle(value)) } }
-    float RotationY : any { get { return S3D.Degrees(__S3DGetF(this.h, 4)) } set { __S3DSetF(this.h, 4, S3D.Angle(value)) } }
-    float RotationZ : any { get { return S3D.Degrees(__S3DGetF(this.h, 5)) } set { __S3DSetF(this.h, 5, S3D.Angle(value)) } }
+    public defined float X : m { get { return __S3DGetF(this.h, 0) * 1m } set { __S3DSetF(this.h, 0, S3D.Length(value)) } }
+    public defined float Y : m { get { return __S3DGetF(this.h, 1) * 1m } set { __S3DSetF(this.h, 1, S3D.Length(value)) } }
+    public defined float Z : m { get { return __S3DGetF(this.h, 2) * 1m } set { __S3DSetF(this.h, 2, S3D.Length(value)) } }
+    public float RotationX : any { get { return S3D.Degrees(__S3DGetF(this.h, 3)) } set { __S3DSetF(this.h, 3, S3D.Angle(value)) } }
+    public float RotationY : any { get { return S3D.Degrees(__S3DGetF(this.h, 4)) } set { __S3DSetF(this.h, 4, S3D.Angle(value)) } }
+    public float RotationZ : any { get { return S3D.Degrees(__S3DGetF(this.h, 5)) } set { __S3DSetF(this.h, 5, S3D.Angle(value)) } }
 
     // Where the position takes hold of the object, as a fraction of its width, height and depth (default 0.5: the centre).
     defined float AnchorX { get { return __S3DGetF(this.h, 9) } set { __S3DSetF(this.h, 9, value) } }
-    defined float AnchorY { get { return __S3DGetF(this.h, 10) } set { __S3DSetF(this.h, 10, value) } }
+    public defined float AnchorY { get { return __S3DGetF(this.h, 10) } set { __S3DSetF(this.h, 10, value) } }
     defined float AnchorZ { get { return __S3DGetF(this.h, 11) } set { __S3DSetF(this.h, 11, value) } }
     // true: the coordinates of the mesh are kept - its origin (0, 0, 0 of Model.FromArrays, of a model file) sits at the position instead of the
     // anchor; at position 0, 0, 0 the mesh is where its coordinates say (world coordinates). The anchor does not count while it is on.
     defined bool KeepMeshCoordinates { get { return __S3DGetB(this.h, 8) } set { __S3DSetI(this.h, 8, value) } }
 
-    undefined SetPosition(defined float x : any m, defined float y : any m, defined float z : any m) { __S3DSetF3(this.h, 0, S3D.Length(x), S3D.Length(y), S3D.Length(z), false) }
+    public undefined SetPosition(defined float x : any m, defined float y : any m, defined float z : any m) { __S3DSetF3(this.h, 0, S3D.Length(x), S3D.Length(y), S3D.Length(z), false) }
     undefined SetAnchor(defined float x, defined float y, defined float z) { __S3DSetF3(this.h, 9, x, y, z, false) }
     undefined SetRotation(defined float x : any, defined float y : any, defined float z : any) { __S3DSetF3(this.h, 3, S3D.Angle(x), S3D.Angle(y), S3D.Angle(z), false) }
     undefined Move(defined float dx : any m, defined float dy : any m, defined float dz : any m) { __S3DSetF3(this.h, 0, S3D.Length(dx), S3D.Length(dy), S3D.Length(dz), true) }
-    undefined Rotate(defined float x : any, defined float y : any, defined float z : any) { __S3DSetF3(this.h, 3, S3D.Angle(x), S3D.Angle(y), S3D.Angle(z), true) }
+    public undefined Rotate(defined float x : any, defined float y : any, defined float z : any) { __S3DSetF3(this.h, 3, S3D.Angle(x), S3D.Angle(y), S3D.Angle(z), true) }
 
     // ---- size: the outer dimensions (what is set becomes the scale of the axis) ----
     // (the size of the mesh itself, before it is scaled)
@@ -419,29 +419,29 @@ class Object {
 
     // ---- look ----
     // The colour (0xAABBGGRR, S3D.Rgb).
-    defined int Color { get { return __S3DGetI(this.h, 0) } set { __S3DSetI(this.h, 0, value) } }
-    defined bool Visible { get { return __S3DGetB(this.h, 1) } set { __S3DSetI(this.h, 1, value) } }
+    public defined int Color { get { return __S3DGetI(this.h, 0) } set { __S3DSetI(this.h, 0, value) } }
+    public defined bool Visible { get { return __S3DGetB(this.h, 1) } set { __S3DSetI(this.h, 1, value) } }
     // 1 = solid, below that the object is see-through (so is one whose texture coordinates reach transparent pixels of its texture; its opaque pixels stay solid). Transparent objects are drawn after the solid ones, from far to near.
-    defined float Opacity { get { return __S3DGetF(this.h, 17) } set { __S3DSetF(this.h, 17, value) } }
+    public defined float Opacity { get { return __S3DGetF(this.h, 17) } set { __S3DSetF(this.h, 17, value) } }
     // Above 0: pixels of the texture that are more transparent than this are left out completely and the rest is solid (leaves, fences: no sorting problems).
-    defined float AlphaCutoff { get { return __S3DGetF(this.h, 18) } set { __S3DSetF(this.h, 18, value) } }
+    public defined float AlphaCutoff { get { return __S3DGetF(this.h, 18) } set { __S3DSetF(this.h, 18, value) } }
     // false: no lighting, the colour as it is.
-    defined bool Lit { get { return __S3DGetB(this.h, 3) } set { __S3DSetI(this.h, 3, value) } }
+    public defined bool Lit { get { return __S3DGetB(this.h, 3) } set { __S3DSetI(this.h, 3, value) } }
     // Whether the object throws shadows / shows the shadows of others (a transparent object throws none).
-    defined bool CastShadows { get { return __S3DGetB(this.h, 4) } set { __S3DSetI(this.h, 4, value) } }
-    defined bool ReceiveShadows { get { return __S3DGetB(this.h, 5) } set { __S3DSetI(this.h, 5, value) } }
+    public defined bool CastShadows { get { return __S3DGetB(this.h, 4) } set { __S3DSetI(this.h, 4, value) } }
+    public defined bool ReceiveShadows { get { return __S3DGetB(this.h, 5) } set { __S3DSetI(this.h, 5, value) } }
     // The layers of the object (see Light.Layers): only lights that share a layer with it light it (default: all).
     defined int Layers { get { return __S3DGetI(this.h, 6) } set { __S3DSetI(this.h, 6, value) } }
     // BillboardMode.Facing: the object always faces the camera (Template.Quad: sprites, labels); Vertical: it turns around the vertical axis only (trees).
-    BillboardMode Billboard { get { return __S3DGetI(this.h, 7)!BillboardMode } set { __S3DSetI(this.h, 7, value!int) } }
+    public BillboardMode Billboard { get { return __S3DGetI(this.h, 7)!BillboardMode } set { __S3DSetI(this.h, 7, value!int) } }
     // true: the object is part of the backdrop (a sky: dome, stars, sun, moon, clouds). The backdrops are drawn first, before all other objects, in the order they
     // were added to the scene - without the depth test and without writing the depth, each over the ones before it by its alpha (texture, Opacity; clouds over
     // the dome). Everything else is drawn over them as usual: solid objects, transparent ones and particles (rain in front of the sky). A backdrop casts and
     // receives no shadows, is not mirrored by Reflectivity, and the fog (Scene.Fog) leaves it alone: once a picture has a backdrop, what no other object covers
     // is not fog. Keep it inside Camera.Far (and move it with the camera); Camera.Background shows only where no backdrop covers. Default false.
-    defined bool Background { get { return __S3DGetB(this.h, 9) } set { __S3DSetI(this.h, 9, value) } }
+    public defined bool Background { get { return __S3DGetB(this.h, 9) } set { __S3DSetI(this.h, 9, value) } }
 
-    Texture Texture {
+    public Texture Texture {
         get { return this.texture }
         set {
             if (value != undefined) { try value.TakeTo(this) }
@@ -470,9 +470,9 @@ class Object {
     // How much the surface mirrors what is above it (0 default: nothing .. 1): wet streets, puddles, water, a polished floor. A reflection in the picture itself
     // (screen space: what the camera does not see is not mirrored - there it shows the background or the fog), on the parts that face up, stronger at a grazing
     // view (fresnel). The software renderer and the GPU draw it (RenderMode.Fast does not); 0 costs nothing.
-    defined float Reflectivity { get { return __S3DGetF(this.h, 25) } set { __S3DSetF(this.h, 25, value) } }
+    public defined float Reflectivity { get { return __S3DGetF(this.h, 25) } set { __S3DSetF(this.h, 25, value) } }
 
-    Material Material {
+    public Material Material {
         get { return this.material }
         set {
             if (value != undefined) { try value.TakeTo(this) }
@@ -484,24 +484,24 @@ class Object {
     }
 
     // The part of the object one copy of the texture covers (default: the whole object once); a smaller size repeats the texture.
-    defined float TextureWidth : m { get { return __S3DGetF(this.h, 14) * 1m } set { __S3DSetF(this.h, 14, S3D.Length(value)) } }
-    defined float TextureHeight : m { get { return __S3DGetF(this.h, 15) * 1m } set { __S3DSetF(this.h, 15, S3D.Length(value)) } }
+    public defined float TextureWidth : m { get { return __S3DGetF(this.h, 14) * 1m } set { __S3DSetF(this.h, 14, S3D.Length(value)) } }
+    public defined float TextureHeight : m { get { return __S3DGetF(this.h, 15) * 1m } set { __S3DSetF(this.h, 15, S3D.Length(value)) } }
     // Where the texture starts on the object, and its rotation.
-    defined float TextureX : m { get { return __S3DGetF(this.h, 12) * 1m } set { __S3DSetF(this.h, 12, S3D.Length(value)) } }
+    public defined float TextureX : m { get { return __S3DGetF(this.h, 12) * 1m } set { __S3DSetF(this.h, 12, S3D.Length(value)) } }
     defined float TextureY : m { get { return __S3DGetF(this.h, 13) * 1m } set { __S3DSetF(this.h, 13, S3D.Length(value)) } }
     float TextureRotation : any { get { return S3D.Degrees(__S3DGetF(this.h, 16)) } set { __S3DSetF(this.h, 16, S3D.Angle(value)) } }
 
     // ---- movement by itself (Advance moves it on) ----
     // How far the object turns in a second about each axis (90deg: a quarter turn a second).
     float SpinX : any { get { return S3D.Degrees(__S3DGetF(this.h, 19)) } set { __S3DSetF(this.h, 19, S3D.Angle(value)) } }
-    float SpinY : any { get { return S3D.Degrees(__S3DGetF(this.h, 20)) } set { __S3DSetF(this.h, 20, S3D.Angle(value)) } }
+    public float SpinY : any { get { return S3D.Degrees(__S3DGetF(this.h, 20)) } set { __S3DSetF(this.h, 20, S3D.Angle(value)) } }
     float SpinZ : any { get { return S3D.Degrees(__S3DGetF(this.h, 21)) } set { __S3DSetF(this.h, 21, S3D.Angle(value)) } }
     undefined SetSpin(defined float x : any, defined float y : any, defined float z : any) { __S3DSetF3(this.h, 19, S3D.Angle(x), S3D.Angle(y), S3D.Angle(z), false) }
     // How fast the texture runs over the object (water, lava, a conveyor belt): TextureX / TextureY move on by this much a second.
-    defined float TextureScrollX : m/s { get { return __S3DGetF(this.h, 22) * 1m / 1s } set { __S3DSetF(this.h, 22, S3D.Speed(value)) } }
+    public defined float TextureScrollX : m/s { get { return __S3DGetF(this.h, 22) * 1m / 1s } set { __S3DSetF(this.h, 22, S3D.Speed(value)) } }
     defined float TextureScrollY : m/s { get { return __S3DGetF(this.h, 23) * 1m / 1s } set { __S3DSetF(this.h, 23, S3D.Speed(value)) } }
 
-    defined int Triangles { get { return __S3DObjTriangles(this.h) } }
+    public defined int Triangles { get { return __S3DObjTriangles(this.h) } }
 
     // ---- triangles of an empty object (coordinates in meters, counter clockwise seen from outside) ----
     undefined AddTriangle(defined float x1 : any m, defined float y1 : any m, defined float z1 : any m, defined float x2 : any m, defined float y2 : any m, defined float z2 : any m, defined float x3 : any m, defined float y3 : any m, defined float z3 : any m) {
@@ -518,7 +518,7 @@ class Camera {
     Framebuffer framebuffer
     byte pixels[]
     byte clearBytes[]
-    Scene scene
+    public Scene scene
     string Key
     defined bool pending       // a picture of RenderAsync that WaitRender has not put into the framebuffer yet
     defined int pendingW       // (its size: the framebuffer's when it began)
@@ -542,7 +542,7 @@ class Camera {
     defined float Y : m { get { return __S3DGetF(this.h, 1) * 1m } set { __S3DSetF(this.h, 1, S3D.Length(value)) } }
     defined float Z : m { get { return __S3DGetF(this.h, 2) * 1m } set { __S3DSetF(this.h, 2, S3D.Length(value)) } }
     float RotationX : any { get { return S3D.Degrees(__S3DGetF(this.h, 3)) } set { __S3DSetF(this.h, 3, S3D.Angle(value)) } }
-    float RotationY : any { get { return S3D.Degrees(__S3DGetF(this.h, 4)) } set { __S3DSetF(this.h, 4, S3D.Angle(value)) } }
+    public float RotationY : any { get { return S3D.Degrees(__S3DGetF(this.h, 4)) } set { __S3DSetF(this.h, 4, S3D.Angle(value)) } }
     float RotationZ : any { get { return S3D.Degrees(__S3DGetF(this.h, 5)) } set { __S3DSetF(this.h, 5, S3D.Angle(value)) } }
     // The vertical angle of view (default 60deg).
     defined float FieldOfView : any {
@@ -557,19 +557,19 @@ class Camera {
     defined float Near : m { get { return __S3DGetF(this.h, 7) * 1m } set { __S3DSetF(this.h, 7, S3D.Length(value)) } }
     defined float Far : m { get { return __S3DGetF(this.h, 8) * 1m } set { __S3DSetF(this.h, 8, S3D.Length(value)) } }
     // The colour of what no object covers (0xAABBGGRR).
-    defined int Background { get { return __S3DGetI(this.h, 0) } set { __S3DSetI(this.h, 0, value) } }
+    public defined int Background { get { return __S3DGetI(this.h, 0) } set { __S3DSetI(this.h, 0, value) } }
     // true: with the scene's RenderMode.Hardware the pictures go straight from the GPU into the window that shows the framebuffer, without the way through the framebuffer.
     // The framebuffer is then cleared to transparent by Render: what the program draws into it afterwards is laid over the picture (a HUD). Where that is not possible (no GPU,
     // no window, a window system the GPU cannot draw into) the camera draws as without.
-    defined bool DirectDrawing { get { return __S3DGetB(this.h, 1) } set { __S3DSetI(this.h, 1, value) } }
+    public defined bool DirectDrawing { get { return __S3DGetB(this.h, 1) } set { __S3DSetI(this.h, 1, value) } }
 
-    undefined SetPosition(defined float x : any m, defined float y : any m, defined float z : any m) { __S3DSetF3(this.h, 0, S3D.Length(x), S3D.Length(y), S3D.Length(z), false) }
+    public undefined SetPosition(defined float x : any m, defined float y : any m, defined float z : any m) { __S3DSetF3(this.h, 0, S3D.Length(x), S3D.Length(y), S3D.Length(z), false) }
 
     // Turns the camera (pitch and yaw, no roll) towards a point.
-    undefined LookAt(defined float x : any m, defined float y : any m, defined float z : any m) { __S3DCamLookAt(this.h, S3D.Length(x), S3D.Length(y), S3D.Length(z)) }
+    public undefined LookAt(defined float x : any m, defined float y : any m, defined float z : any m) { __S3DCamLookAt(this.h, S3D.Length(x), S3D.Length(y), S3D.Length(z)) }
 
     // Draws what the camera sees into its framebuffer. (A picture of RenderAsync that is not taken yet goes into the framebuffer first.)
-    undefined Render() {
+    public undefined Render() {
         if (this.scene == undefined) { throw new Scene3DException("The camera is not in a scene: scene.Add(camera).") }
         if (this.pending) { this.WaitRender() }
 #if dos16 || bios16
@@ -618,7 +618,7 @@ class Camera {
     // picture is still pending puts that one into the framebuffer first (WaitRender). The picture is the same as the one of Render.
     // RenderMode.Fast, the targets with the lean renderer only and the targets without threads draw at once (the picture is ready when RenderAsync returns,
     // WaitRender only puts it into the framebuffer).
-    undefined RenderAsync() {
+    public undefined RenderAsync() {
         if (this.scene == undefined) { throw new Scene3DException("The camera is not in a scene: scene.Add(camera).") }
         if (this.pending) { this.WaitRender() }
 #if dos16 || bios16
@@ -639,7 +639,7 @@ class Camera {
 
     // Waits for the picture of RenderAsync and puts it into the framebuffer (nothing when there is none). Before the HUD is drawn over it: what the program
     // draws into the framebuffer before WaitRender is drawn over by the picture.
-    undefined WaitRender() {
+    public undefined WaitRender() {
         if (!this.pending) { return }
         this.pending = false
 #if !(dos16 || bios16)
@@ -661,13 +661,13 @@ class Camera {
     }
 
     // A picture of RenderAsync is pending (it may be drawn already): WaitRender takes it.
-    defined bool Rendering { get { return this.pending } }
+    public defined bool Rendering { get { return this.pending } }
 
     // The last picture went straight from the GPU into the window (DirectDrawing), not through the framebuffer.
-    defined bool DrewDirectly { get { return __S3DCamRenderer(this.h) == 2 } }
+    public defined bool DrewDirectly { get { return __S3DCamRenderer(this.h) == 2 } }
 
     // Who drew the last picture: RenderMode.Software, RenderMode.Hardware (the scene asked for the hardware renderer and there is a GPU) or RenderMode.Fast.
-    RenderMode LastRenderer {
+    public RenderMode LastRenderer {
         get {
             var r = __S3DCamRenderer(this.h)
             if (r == 0) { return RenderMode.Software }
@@ -679,8 +679,8 @@ class Camera {
 
 // The space: objects, cameras, lights and textures, each also reachable by a key.
 class Scene {
-    defined int h
-    List Objects
+    public defined int h
+    public List Objects
     List Cameras
     List Lights
     List Textures
@@ -698,43 +698,43 @@ class Scene {
 
     destruct() { __S3DFree(this.h) }
 
-    defined int AmbientColor { get { return __S3DGetI(this.h, 0) } set { __S3DSetI(this.h, 0, value) } }
-    defined float AmbientIntensity { get { return __S3DGetF(this.h, 0) } set { __S3DSetF(this.h, 0, value) } }
+    public defined int AmbientColor { get { return __S3DGetI(this.h, 0) } set { __S3DSetI(this.h, 0, value) } }
+    public defined float AmbientIntensity { get { return __S3DGetF(this.h, 0) } set { __S3DSetF(this.h, 0, value) } }
     // false: no shadows at all (faster).
     defined bool Shadows { get { return __S3DGetB(this.h, 1) } set { __S3DSetI(this.h, 1, value) } }
     // The size of a shadow map in pixels (64 .. 4096): bigger is sharper and slower.
-    defined int ShadowResolution { get { return __S3DGetI(this.h, 2) } set { __S3DSetI(this.h, 2, value) } }
+    public defined int ShadowResolution { get { return __S3DGetI(this.h, 2) } set { __S3DSetI(this.h, 2, value) } }
     // How many threads draw (0 = as many as the machine has, up to 8; 1 = one). The picture is the same for every number.
     defined int Threads { get { return __S3DGetI(this.h, 3) } set { __S3DSetI(this.h, 3, value) } }
     // RenderMode.Software (default) or RenderMode.Hardware: the GPU draws (Vulkan), where there is one; else the software renderer.
-    RenderMode Renderer { get { return __S3DGetI(this.h, 4)!RenderMode } set { __S3DSetI(this.h, 4, value!int) } }
+    public RenderMode Renderer { get { return __S3DGetI(this.h, 4)!RenderMode } set { __S3DSetI(this.h, 4, value!int) } }
     // true (default): each part of the picture looks only at the point lights that can reach it (the ones with a Light.Cutoff); false: every pixel looks at every light -
     // the same picture, only slower (for comparisons).
-    defined bool LightCulling { get { return __S3DGetB(this.h, 7) } set { __S3DSetI(this.h, 7, value) } }
+    public defined bool LightCulling { get { return __S3DGetB(this.h, 7) } set { __S3DSetI(this.h, 7, value) } }
 
     // ---- the effects on the whole picture ----
     // Fog: from `start` on, the picture goes into the colour, from `end` on it is all fog - also where no object is (the background). It hides the end of the
     // world and is cheap (every renderer: Fast, Software and the GPU). NoFog() takes it away.
-    undefined Fog(defined int color, defined float start : any m, defined float end : any m) {
+    public undefined Fog(defined int color, defined float start : any m, defined float end : any m) {
         __S3DEffects()
         __S3DSetI(this.h, 5, color)
         __S3DSetF(this.h, 1, S3D.Length(start))
         __S3DSetF(this.h, 2, S3D.Length(end))
     }
-    undefined NoFog() { __S3DSetF(this.h, 1, 0.0); __S3DSetF(this.h, 2, 0.0) }
+    public undefined NoFog() { __S3DSetF(this.h, 1, 0.0); __S3DSetF(this.h, 2, 0.0) }
     defined int FogColor { get { return __S3DGetI(this.h, 5) } set { __S3DEffects(); __S3DSetI(this.h, 5, value) } }
     defined float FogStart : m { get { return __S3DGetF(this.h, 1) * 1m } set { __S3DEffects(); __S3DSetF(this.h, 1, S3D.Length(value)) } }
     defined float FogEnd : m { get { return __S3DGetF(this.h, 2) * 1m } set { __S3DEffects(); __S3DSetF(this.h, 2, S3D.Length(value)) } }
     // The tint: the whole picture towards a colour by `amount` (0 nothing .. 1 all the colour): fading out (black), a flash (white), under water (blue).
-    undefined Tint(defined int color, defined float amount) { __S3DEffects(); __S3DSetI(this.h, 6, color); __S3DSetF(this.h, 3, amount) }
+    public undefined Tint(defined int color, defined float amount) { __S3DEffects(); __S3DSetI(this.h, 6, color); __S3DSetF(this.h, 3, amount) }
     defined int TintColor { get { return __S3DGetI(this.h, 6) } set { __S3DEffects(); __S3DSetI(this.h, 6, value) } }
     defined float TintAmount { get { return __S3DGetF(this.h, 3) } set { __S3DEffects(); __S3DSetF(this.h, 3, value) } }
 
     // The time goes on for every object of the scene (Object.Advance: animations, spin, texture scroll, particles) - once a frame: scene.Advance(16ms).
-    undefined Advance(defined float time : any s) { __S3DSceneAdvance(this.h, S3D.Seconds(time)) }
+    public undefined Advance(defined float time : any s) { __S3DSceneAdvance(this.h, S3D.Seconds(time)) }
 
     // Adds an object, camera, light or texture (to Objects, Cameras, Lights or Textures); with a key the item can be fetched with Get(key). Returns the item.
-    any Add(any item, string key = "") {
+    public any Add(any item, string key = "") {
         List list = this.listOf(item)
         if (list == undefined) { throw new Scene3DException("A scene takes objects, cameras, lights and textures.") }
         if (key != "" && this.Get(key) != undefined) { throw new Scene3DException("The key '" + key + "' is used already.") }
@@ -767,7 +767,7 @@ class Scene {
     }
 
     // Takes an item out of the scene again.
-    undefined Remove(any item) {
+    public undefined Remove(any item) {
         List list = this.listOf(item)
         if (list == undefined) { return }
         this.RemoveFrom(list, item)

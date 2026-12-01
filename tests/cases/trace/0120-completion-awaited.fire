@@ -1,10 +1,10 @@
 class Producer {
-    static undefined Make(Completion c) {
+    public static undefined Make(Completion c) {
         try { throw new Exception("failed in producer") } catch (e) { c.Fail(e) }
     }
 }
 class Consumer {
-    static any Take(Completion c) { return c.Wait() }
+    public static any Take(Completion c) { return c.Wait() }
 }
 var c = new Completion()
 Producer.Make(c)

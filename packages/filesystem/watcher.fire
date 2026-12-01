@@ -14,9 +14,9 @@ namespace IO {
 
     // One change: what happened, to which path (Name relative to the folder, FullPath with it), and for a rename what it was called before.
     class FileSystemEvent {
-        IO.WatcherChange Change
-        string Name = ""
-        string FullPath = ""
+        public IO.WatcherChange Change
+        public string Name = ""
+        public string FullPath = ""
         string OldName = ""
         string OldFullPath = ""
 
@@ -28,7 +28,7 @@ namespace IO {
             this.OldFullPath = oldFullPath
         }
 
-        string ToString() {
+        public string ToString() {
             if (this.Change == IO.WatcherChange.Renamed) { return "Renamed " + this.OldName + " -> " + this.Name }
             return IO.WatcherChange.Name(this.Change) + " " + this.Name
         }
@@ -36,11 +36,11 @@ namespace IO {
 
     // (a change that waits until its file is quiet)
     class WatchEntry {
-        IO.WatcherChange change
-        string name = ""
-        string old = ""
-        defined int[64] last = 0
-        defined int[64] order = 0
+        public IO.WatcherChange change
+        public string name = ""
+        public string old = ""
+        public defined int[64] last = 0
+        public defined int[64] order = 0
     }
 
     class FileWatcher {
@@ -50,17 +50,17 @@ namespace IO {
         // Name patterns (* and ?, on the name of the file without its folder); none or "*" is everything. A rename counts when one of its names fits.
         List<string> Filters
         // How long a file must be quiet before its change is reported (ms).
-        defined int Delay = 100
+        public defined int Delay = 100
         // How often the comparison of listings runs (ms), when there is no native watcher.
-        defined int PollInterval = 500
+        public defined int PollInterval = 500
         // Compare listings even where the system could tell (also FIRE_FSWATCH_POLL=1 in the environment).
-        bool UsePolling = false
+        public bool UsePolling = false
         // The handlers (one change each), and one for all of them.
         lambda<IO.FileSystemEvent> OnCreated
         lambda<IO.FileSystemEvent> OnChanged
         lambda<IO.FileSystemEvent> OnDeleted
         lambda<IO.FileSystemEvent> OnRenamed
-        lambda<IO.FileSystemEvent> OnEvent
+        public lambda<IO.FileSystemEvent> OnEvent
 
         defined int handle = -1
         bool running = false
@@ -85,10 +85,10 @@ namespace IO {
         destruct() { this.Stop() }
 
         // Whether the system tells the changes (false: listings are compared).
-        bool IsNative { get { return this.running && !this.polling } }
+        public bool IsNative { get { return this.running && !this.polling } }
 
         // How the changes are found: "inotify", "kqueue", "scan" (listings in the natives), "ReadDirectoryChangesW", "polling".
-        string Kind {
+        public string Kind {
             get {
                 if (this.polling || !this.running) { return "polling" }
                 return __FSWatchKind()
@@ -96,16 +96,16 @@ namespace IO {
         }
 
         // Whether the handlers run by themselves (with threads), or Poll() has to be called.
-        bool Listening { get { return this.listening } }
+        public bool Listening { get { return this.listening } }
 
-        static defined int[64] Now() { return DateTime.UtcNow.Ticks / 10000 }
+        public static defined int[64] Now() { return DateTime.UtcNow.Ticks / 10000 }
 
         static bool NativeAvailable() {
             try { return __FSWatchSupported() } catch (Exception e) { return false }
         }
 
         // Starts watching. IO.DirectoryNotFoundException when the folder is not there.
-        undefined Start() {
+        public undefined Start() {
             if (this.running) { return }
             if (!IO.Directory.Exists(this.Folder)) { throw new IO.DirectoryNotFoundException("The folder '" + this.Folder + "' does not exist.") }
             this.full = IO.Path.GetFullPath(this.Folder)
@@ -131,7 +131,7 @@ namespace IO {
         }
 
         // Stops watching; what was not reported yet is dropped.
-        undefined Stop() {
+        public undefined Stop() {
             if (!this.running) { return }
             if (this.handle > 0) { __FSWatchClose(this.handle) }
             this.handle = -1
@@ -142,13 +142,13 @@ namespace IO {
 
         // Takes what the system reported (or compares the listing, when it is time) and gives the changes whose files are quiet now, after calling the
         // handlers with them. `all`: also those that are not quiet yet.
-        List<IO.FileSystemEvent> Poll(bool all = false) {
+        public List<IO.FileSystemEvent> Poll(bool all = false) {
             this.Collect()
             return this.Due(all)
         }
 
         // Waits up to `timeout` ms for changes (Poll in a loop); what came, or an empty list.
-        List<IO.FileSystemEvent> WaitForChanges(defined int timeout = 2000) {
+        public List<IO.FileSystemEvent> WaitForChanges(defined int timeout = 2000) {
             var end = IO.FileWatcher.Now() + timeout
             while (true) {
                 var got = this.Poll()
@@ -275,7 +275,7 @@ namespace IO {
         }
 
         // * and ? (ignoring case on Windows, where names are).
-        static bool Match(string name, string pattern, defined int i, defined int j) {
+        public static bool Match(string name, string pattern, defined int i, defined int j) {
             while (j < pattern.Length) {
                 var p = pattern[j]
                 if (p == '*') {

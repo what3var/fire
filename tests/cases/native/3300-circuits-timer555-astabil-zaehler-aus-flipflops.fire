@@ -1,6 +1,6 @@
 #import "circuits"
 class H {
-    static float R(float v) { return Math.Round(v * 1000) / 1000 }
+    public static float R(float v) { return Math.Round(v * 1000) / 1000 }
 }
 // 555 astable: RA 1k, RB 10k, C 100nF -> f = 1.44 / ((RA + 2 RB) C) = 686 Hz
 var c = new Circuits.Circuit()
@@ -68,7 +68,7 @@ class LowPass : Circuits.Circuit {
         this.Bind(func (Circuits.Circuit p) on res => { Resistance = p.Get("R") })   // (bound to the part: a capture would be a copy)
         this.Bind(func (Circuits.Circuit p) on c => { Capacitance = p.Get("C") })
     }
-    float Cutoff() { return this.Value("1/(2*pi*R*C)") }
+    public float Cutoff() { return this.Value("1/(2*pi*R*C)") }
 }
 var top = new Circuits.Circuit()
 var lp = top.Add(new LowPass(1kOhm, 1uF))

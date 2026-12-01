@@ -1,7 +1,7 @@
 #import "graphics"
 class Img {
-    static Bytes(a) { var b = new byte[a.length]; for (var i = 0; i < a.length; i++) { b[i] = a[i] } return b }
-    static Show(string name, data) {
+    public static Bytes(a) { var b = new byte[a.length]; for (var i = 0; i < a.length; i++) { b[i] = a[i] } return b }
+    public static Show(string name, data) {
         var fb = Framebuffer.FromImage(data)
         print(name + " " + fb.Width() + "x" + fb.Height() + " mode " + fb.Mode() + " transparent " + fb.TransparentIndex)
         var bytes = fb.ReadBytes()

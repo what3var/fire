@@ -1,8 +1,8 @@
 class Point {
-    int x
-    int y
+    public int x
+    public int y
     construct(int x, int y) { this.x = x; this.y = y }
-    int Sum() { return x + y }
+    public int Sum() { return x + y }
 }
 class Point3 : Point {
     int z = 7
@@ -10,19 +10,19 @@ class Point3 : Point {
 }
 class Other { int x = 99 }
 class Node {
-    int value
-    Node next
+    public int value
+    public Node next
     construct(int v) { value = v }
 }
-class Holder { static Point origin }
+class Holder { public static Point origin }
 class M {
-    static int Dist(Point a, Point b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) }
-    static int SumOf(Point p) { return p.Sum() }
-    static string Describe(Point p) {
+    public static int Dist(Point a, Point b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) }
+    public static int SumOf(Point p) { return p.Sum() }
+    public static string Describe(Point p) {
         if (p == undefined) return "nothing"
         return "(" + p.x + ", " + p.y + ")"
     }
-    static int Walk(Node start, int times) {
+    public static int Walk(Node start, int times) {
         int sum = 0
         for (int i = 0; i < times; i++) {
             Node k = start

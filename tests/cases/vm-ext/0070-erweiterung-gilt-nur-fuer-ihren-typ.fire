@@ -1,4 +1,4 @@
-class extends string { int Foo() { return 1 } }
+class extends string { public int Foo() { return 1 } }
 print("s".Foo())
 int i = 5
 print(i.Foo())

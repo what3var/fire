@@ -3,30 +3,30 @@
 enum Level { Low, High }
 [Table "countries"]
 class Country {
-    [Key] string code
-    string name
+    [Key] public string code
+    public string name
     construct() { }
 }
 [Table "customers"]
 class Customer {
-    [Key] int id
-    string name
-    Level level
-    string countryCode
-    [BelongsTo "countryCode"] Country country
-    [HasMany "customerId"] List<Purchase> purchases
+    [Key] public int id
+    public string name
+    public Level level
+    public string countryCode
+    [BelongsTo "countryCode"] public Country country
+    [HasMany "customerId"] public List<Purchase> purchases
     construct() { }
 }
 [Table "purchases"]
 class Purchase {
-    [Key] int id
-    float total
-    int customerId
-    [BelongsTo "customerId"] Customer customer
+    [Key] public int id
+    public float total
+    public int customerId
+    [BelongsTo "customerId"] public Customer customer
     construct() { }
 }
 class App {
-    static undefined Run(string url) {
+    public static undefined Run(string url) {
         print("== " + url)
         var db = new Data.Connection(url)
         db.Ensure<Country>()

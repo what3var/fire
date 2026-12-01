@@ -1,4 +1,4 @@
-class Box { int n; construct() { this.n = 0 } Add(int d) { this.n = this.n + d } }
+class Box { public int n; construct() { this.n = 0 } public Add(int d) { this.n = this.n + d } }
 var box = new Box()
 var done = 0
 fire { box.Add(2); box.Add(3); fire global { done = done + 1 } }

@@ -216,7 +216,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pkWEnd(w, ']');
         pnSettings(o, "settings", plan->settings);
         pnNative(o, "native", plan->native);
-        /* the libraries as `forge serve` takes them (its `project` message: names, import, name, namespace, requires, files, projectFile) */
+        /* the libraries as `forge serve` takes them (its `project` message: names, import, name, namespace, requires, files, projectFile, inSolution) */
         pkWName(w, "libraries");
         pkWStart(w, '[');
         for (i = 0; i < plan->libraries->count; i++) {
@@ -234,6 +234,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
             pnStrs(o, "requires", l->requires);
             pnPaths(o, "files", files);
             pnPathProp(o, "projectFile", l->project->project->filePath);
+            pnBool(o, "inSolution", l->project->inSolution);
             pnStrs(o, "packages", packages);
             pnSettings(o, "settings", l->settings);
             pnNative(o, "native", l->native);

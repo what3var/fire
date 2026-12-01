@@ -16,28 +16,28 @@ namespace UI.Code {
             return true
         }
 
-        static undefined Ensure() {
+        public static undefined Ensure() {
             if (UI.Code.Texts.added) { return }
             UI.Code.Texts.added = UI.Code.Texts.Register()
         }
 
-        static string Get(string key) {
+        public static string Get(string key) {
             UI.Code.Texts.Ensure()
             return I18n.Text("ui.code", key)
         }
 
-        static string Format(string key, string name1, any value1, string name2, any value2) {
+        public static string Format(string key, string name1, any value1, string name2, any value2) {
             UI.Code.Texts.Ensure()
             return I18n.Format("ui.code", key, name1, value1, name2, value2)
         }
 
-        static string Plural(string key, any count) {
+        public static string Plural(string key, any count) {
             UI.Code.Texts.Ensure()
             return I18n.Plural("ui.code", key, count)
         }
 
         // A property of an element shows the text of a key, also after the culture changes (I18n.Bind).
-        static undefined Bind(any target, string property, string key) {
+        public static undefined Bind(any target, string property, string key) {
             UI.Code.Texts.Ensure()
             I18n.Bind(target, property, "ui.code", key)
         }

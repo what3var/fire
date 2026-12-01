@@ -2,20 +2,20 @@
 // The controls of the workbench from the markup: a SplitPanel with two children, a TabControl with <TabItem>s, a ProgressBar, a PropertyGrid and a DataGrid
 // with <DataGridColumn>s; handlers with parameters and with a value they give back (OnClosing, OnCommit).
 class Row {
-    string Name
-    int Count
+    public string Name
+    public int Count
     construct(string name, int count) {
         this.Name = name
         this.Count = count
     }
 }
 class Thing {
-    string Title = "box"
-    int Size = 3
+    public string Title = "box"
+    public int Size = 3
 }
 class Main : Controls4850Base {
     List rows
-    Thing thing
+    public Thing thing
     construct() : base() {
         this.rows = new List()
         var a = new Row("b", 2)
@@ -28,20 +28,20 @@ class Main : Controls4850Base {
         this.thing = new Thing()
         this.grid.SelectedObject = this.thing
     }
-    override undefined Moved(any sender) { print("moved") }
-    override bool Closing(any sender, UI.TabItem tab) {
+    public override undefined Moved(any sender) { print("moved") }
+    public override bool Closing(any sender, UI.TabItem tab) {
         print("closing " + tab.Header)
         return !tab.IsDirty
     }
-    override undefined Closed(any sender, UI.TabItem tab) { print("closed " + tab.Header) }
-    override undefined Picked(any sender) { print("picked " + sender.SelectedTab.Header) }
-    override undefined Changed(any sender, UI.PropertyItem item) { print("changed " + item.Name) }
-    override bool Commit(any sender, any row, UI.DataGridColumn column, any value) {
+    public override undefined Closed(any sender, UI.TabItem tab) { print("closed " + tab.Header) }
+    public override undefined Picked(any sender) { print("picked " + sender.SelectedTab.Header) }
+    public override undefined Changed(any sender, UI.PropertyItem item) { print("changed " + item.Name) }
+    public override bool Commit(any sender, any row, UI.DataGridColumn column, any value) {
         print("commit " + column.Header + " " + value)
         return value != 99
     }
-    override undefined Edited(any sender, any row, UI.DataGridColumn column) { print("edited " + row.Name + " " + column.Header) }
-    override undefined Sorted(any sender, UI.DataGridColumn column, bool descending) { print("sort " + column.Header + " " + descending) }
+    public override undefined Edited(any sender, any row, UI.DataGridColumn column) { print("edited " + row.Name + " " + column.Header) }
+    public override undefined Sorted(any sender, UI.DataGridColumn column, bool descending) { print("sort " + column.Header + " " + descending) }
 }
 var w = new Main()
 var root = w.UIRoot

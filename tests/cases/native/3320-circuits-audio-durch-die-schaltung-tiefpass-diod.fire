@@ -1,8 +1,8 @@
 #import "circuits"
 #import "audio"
 class H {
-    static float R(float v) { return Math.Round(v * 1000) / 1000 }
-    static float Rms(byte data[], int offset, int frames) {
+    public static float R(float v) { return Math.Round(v * 1000) / 1000 }
+    public static float Rms(byte data[], int offset, int frames) {
         var sum = 0.0
         for (int i = frames / 2; i < frames; i++) {
             var v = data[offset + i * 2] + (data[offset + i * 2 + 1] << 8)

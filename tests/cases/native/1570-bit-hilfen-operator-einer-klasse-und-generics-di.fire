@@ -1,9 +1,9 @@
 class Reg {
-    int v
+    public int v
     construct(int v) { this.v = v }
     Reg operator>>>(int n) { return new Reg(this.v * 100 + n) }
 }
-class Box<T> { T item }
+class Box<T> { public T item }
 Reg r = new Reg(3) >>> 2
 print(r.v)
 var bb = new Box<Box<Box<int>>>()

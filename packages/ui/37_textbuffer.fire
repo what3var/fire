@@ -3,11 +3,11 @@ namespace UI {
     // where each starts relative to the block (`rel`), and two numbers per line that the user of the buffer keeps there (`width`: a measured width, `state`:
     // the state of a lexer at the start of the line; -1: not known). An edit sets both to -1 for the lines it touches; the other lines keep theirs.
     class TextLines {
-        int rel[]
-        int width[]
-        int state[]
-        defined int n = 0
-        defined int chars = 0
+        public int rel[]
+        public int width[]
+        public int state[]
+        public defined int n = 0
+        public defined int chars = 0
 
         construct(defined int capacity) {
             this.rel = new int[capacity]
@@ -31,8 +31,8 @@ namespace UI {
         int pBuf[]
         int pStart[]
         int pLen[]
-        defined int pCount = 0
-        defined int length = 0
+        public defined int pCount = 0
+        public defined int length = 0
         // the piece of the last lookup and where it starts in the text (reading along the text does not search again)
         defined int cPiece = 0
         defined int cPos = 0
@@ -40,18 +40,18 @@ namespace UI {
         string whole = ""
         bool wholeValid = false
         // the line index: the blocks, and per block the first line and the first character (one more entry: the totals); the block of the last lookup
-        List<UI.TextLines> blocks
+        public List<UI.TextLines> blocks
         int bLine[]
         int bChar[]
-        defined int lineCount = 1
+        public defined int lineCount = 1
         defined int cBlock = 0
         // how many tabs the text has (a text without any is measured by counting)
-        defined int tabs = 0
+        public defined int tabs = 0
         // Edits since the buffer was made (a version: anything that remembers a state of the text compares it).
-        defined int Version = 0
+        public defined int Version = 0
         // Called after every edit with (first line, lines it replaced, lines that took their place): the lines before `first` are as before, those after the
         // replaced ones moved by added - removed. SetText reports (0, old line count, new line count).
-        lambda<int, int, int> OnLines
+        public lambda<int, int, int> OnLines
 
         // the most lines a block gets when it is built (it may grow to twice that by edits before it is split)
         static defined int BlockLines() { return 512 }
@@ -70,18 +70,18 @@ namespace UI {
         }
 
         // Line breaks as "\n".
-        static string Normalize(string text) {
+        public static string Normalize(string text) {
             if (text == undefined) { return "" }
             if (text.IndexOf("\r") < 0) { return text }
             return text.Replace("\r\n", "\n").Replace("\r", "\n")
         }
 
-        defined int Length { get { return this.length } }
-        defined int LineCount { get { return this.lineCount } }
-        bool HasTabs { get { return this.tabs > 0 } }
+        public defined int Length { get { return this.length } }
+        public defined int LineCount { get { return this.lineCount } }
+        public bool HasTabs { get { return this.tabs > 0 } }
 
         // Replaces the whole text (with "\n" line breaks; see Normalize).
-        undefined SetText(string text) {
+        public undefined SetText(string text) {
             if (text == undefined) { text = "" }
             var oldLines = this.lineCount
             if (this.blocks.Count == 0) { oldLines = 0 }
@@ -111,7 +111,7 @@ namespace UI {
         }
 
         // How often `what` (one character) occurs in the text.
-        static defined int Count(string text, string what) {
+        public static defined int Count(string text, string what) {
             var n = 0
             any p = text.IndexOf(what)
             while (p >= 0) {
@@ -230,7 +230,7 @@ namespace UI {
         // ---- reading ----
 
         // The character code at `offset` (0 outside the text).
-        defined int CodeAt(defined int offset) {
+        public defined int CodeAt(defined int offset) {
             if (offset < 0 || offset >= this.length) { return 0 }
             if (this.wholeValid) { return this.whole.CharAt(offset).ToInt() }
             var i = this.Locate(offset)
@@ -239,7 +239,7 @@ namespace UI {
         }
 
         // `count` characters from `start` (clamped to the text).
-        string Sub(defined int start, defined int count) {
+        public string Sub(defined int start, defined int count) {
             if (start < 0) {
                 count = count + start
                 start = 0
@@ -267,7 +267,7 @@ namespace UI {
         }
 
         // The whole text. It is put together once; then the pieces are that one string again (until the next edit).
-        string Text() {
+        public string Text() {
             if (this.wholeValid) { return this.whole }
             var sb = new StringBuilder()
             for (var i = 0; i < this.pCount; i = i + 1) {
@@ -301,7 +301,7 @@ namespace UI {
         }
 
         // The first offset >= from where `what` starts (-1: none), within [from, limit) (limit -1: the end of the text) - line by line, without the whole text.
-        defined int IndexOf(string what, defined int from = 0, defined int limit = -1) {
+        public defined int IndexOf(string what, defined int from = 0, defined int limit = -1) {
             if (limit < 0 || limit > this.length) { limit = this.length }
             if (what == "" || from < 0) { return -1 }
             if (this.wholeValid) {
@@ -325,7 +325,7 @@ namespace UI {
         // ---- editing ----
 
         // Replaces `count` characters from `start` by `value` (with "\n" line breaks) and gives the text it removed.
-        string Replace(defined int start, defined int count, string value) {
+        public string Replace(defined int start, defined int count, string value) {
             if (value == undefined) { value = "" }
             start = UI.M.Clamp(start, 0, this.length)
             count = UI.M.Clamp(count, 0, this.length - start)
@@ -382,8 +382,8 @@ namespace UI {
             if (callback != undefined) { callback(l0, l1 - l0 + 1, breaks + 1) }
             return removed
         }
-        undefined Insert(defined int at, string value) { this.Replace(at, 0, value) }
-        undefined Delete(defined int start, defined int count) { this.Replace(start, count, "") }
+        public undefined Insert(defined int at, string value) { this.Replace(at, 0, value) }
+        public undefined Delete(defined int start, defined int count) { this.Replace(start, count, "") }
 
         // Puts `value` in as the piece i: typing on at the end of what was typed last grows the piece before it instead (then the answer is true).
         bool AddPiece(defined int i, string value) {
@@ -493,18 +493,18 @@ namespace UI {
         }
 
         // Where the line starts, where it ends (before its line break), the line of an offset, and the text of a line.
-        defined int LineStart(defined int line) {
+        public defined int LineStart(defined int line) {
             if (line <= 0) { return 0 }
             if (line >= this.lineCount) { return this.length }
             var b = this.BlockOfLine(line)
             UI.TextLines block = this.blocks[b]
             return this.bChar[b] + block.rel[line - this.bLine[b]]
         }
-        defined int LineEnd(defined int line) {
+        public defined int LineEnd(defined int line) {
             if (line + 1 < this.lineCount) { return this.LineStart(line + 1) - 1 }
             return this.length
         }
-        defined int LineOf(defined int offset) {
+        public defined int LineOf(defined int offset) {
             if (offset <= 0) { return 0 }
             if (offset >= this.length) { return this.lineCount - 1 }
             var nb = this.blocks.Count
@@ -530,7 +530,7 @@ namespace UI {
             }
             return this.bLine[b] + lo2
         }
-        string GetLine(defined int line) {
+        public string GetLine(defined int line) {
             if (line < 0 || line >= this.lineCount) { return "" }
             var start = this.LineStart(line)
             return this.Sub(start, this.LineEnd(line) - start)
@@ -541,45 +541,45 @@ namespace UI {
         }
 
         // The two numbers of a line that its user keeps (-1: not known; an edit of the line sets them to -1).
-        defined int LineWidth(defined int line) {
+        public defined int LineWidth(defined int line) {
             if (line < 0 || line >= this.lineCount) { return -1 }
             var b = this.BlockOfLine(line)
             UI.TextLines block = this.blocks[b]
             return block.width[line - this.bLine[b]]
         }
-        undefined SetLineWidth(defined int line, defined int value) {
+        public undefined SetLineWidth(defined int line, defined int value) {
             if (line < 0 || line >= this.lineCount) { return }
             var b = this.BlockOfLine(line)
             UI.TextLines block = this.blocks[b]
             block.width[line - this.bLine[b]] = value
         }
-        defined int LineState(defined int line) {
+        public defined int LineState(defined int line) {
             if (line < 0 || line >= this.lineCount) { return -1 }
             var b = this.BlockOfLine(line)
             UI.TextLines block = this.blocks[b]
             return block.state[line - this.bLine[b]]
         }
-        undefined SetLineState(defined int line, defined int value) {
+        public undefined SetLineState(defined int line, defined int value) {
             if (line < 0 || line >= this.lineCount) { return }
             var b = this.BlockOfLine(line)
             UI.TextLines block = this.blocks[b]
             block.state[line - this.bLine[b]] = value
         }
         // Forgets the widths (another font), or the states, of all lines.
-        undefined ClearWidths() {
+        public undefined ClearWidths() {
             for (var b = 0; b < this.blocks.Count; b = b + 1) {
                 UI.TextLines block = this.blocks[b]
                 for (var j = 0; j < block.n; j = j + 1) { block.width[j] = -1 }
             }
         }
-        undefined ClearStates() {
+        public undefined ClearStates() {
             for (var b = 0; b < this.blocks.Count; b = b + 1) {
                 UI.TextLines block = this.blocks[b]
                 for (var j = 0; j < block.n; j = j + 1) { block.state[j] = -1 }
             }
         }
         // The widest of the known widths, and the first line from `from` whose width is not known (-1: all are).
-        defined int MaxWidth() {
+        public defined int MaxWidth() {
             defined int most = 0
             for (var b = 0; b < this.blocks.Count; b = b + 1) {
                 UI.TextLines block = this.blocks[b]
@@ -590,7 +590,7 @@ namespace UI {
         }
         // Every width that is not known becomes the length of its line times `cell` (a font whose characters are all as wide, a text without tabs);
         // gives the widest of all.
-        defined int MeasureByLength(defined int cell) {
+        public defined int MeasureByLength(defined int cell) {
             defined int most = 0
             for (var b = 0; b < this.blocks.Count; b = b + 1) {
                 UI.TextLines block = this.blocks[b]
@@ -611,7 +611,7 @@ namespace UI {
             }
             return most
         }
-        defined int FirstUnmeasured(defined int from) {
+        public defined int FirstUnmeasured(defined int from) {
             if (from < 0) { from = 0 }
             if (from >= this.lineCount) { return -1 }
             var b = this.BlockOfLine(from)
@@ -630,7 +630,7 @@ namespace UI {
         }
 
         // The first line from `from` whose state is not known (-1: all are).
-        defined int FirstUnknownState(defined int from) {
+        public defined int FirstUnknownState(defined int from) {
             if (from < 0) { from = 0 }
             if (from >= this.lineCount) { return -1 }
             var b = this.BlockOfLine(from)

@@ -6,14 +6,14 @@
 // front of the sky. The hardware renderer (FIRE_S3D_GPU=cpu: lavapipe) gives the same picture as the software one (under 1 % of the bytes more than 24 apart); the
 // lean renderer (RenderMode.Fast) draws the backdrop first as well.
 class H {
-    static defined int At(byte b[], defined int x, defined int y, defined int c) { return b[(y * 64 + x) * 4 + c] }
-    static bool Near(byte b[], defined int x, defined int y, defined int r, defined int g, defined int bl, defined int tolerance) {
+    public static defined int At(byte b[], defined int x, defined int y, defined int c) { return b[(y * 64 + x) * 4 + c] }
+    public static bool Near(byte b[], defined int x, defined int y, defined int r, defined int g, defined int bl, defined int tolerance) {
         var dr = H.At(b, x, y, 0) - r
         var dg = H.At(b, x, y, 1) - g
         var db = H.At(b, x, y, 2) - bl
         return dr <= tolerance && dr >= -tolerance && dg <= tolerance && dg >= -tolerance && db <= tolerance && db >= -tolerance
     }
-    static bool Close(byte a[], byte b[]) {
+    public static bool Close(byte a[], byte b[]) {
         var off = 0
         for (var i = 0; i < a.length; i++) {
             var d = a[i] - b[i]
@@ -22,15 +22,15 @@ class H {
         return off * 100 < a.length
     }
     // pixels of the particles: nearly white, in the part of the sky around the emitter
-    static int White(byte b[]) {
+    public static int White(byte b[]) {
         var n = 0
         for (var y = 8; y < 24; y++) {
             for (var x = 24; x < 41; x++) { if (H.At(b, x, y, 0) > 200 && H.At(b, x, y, 1) > 200 && H.At(b, x, y, 2) > 200) { n++ } }
         }
         return n
     }
-    static bool Drew(Camera cam) { return cam.LastRenderer == RenderMode.Hardware || S3D.HardwareName() == "" }
-    static Texture Solid(defined int r, defined int g, defined int b, defined int a) {
+    public static bool Drew(Camera cam) { return cam.LastRenderer == RenderMode.Hardware || S3D.HardwareName() == "" }
+    public static Texture Solid(defined int r, defined int g, defined int b, defined int a) {
         var bytes = new byte[2 * 2 * 4]
         for (var i = 0; i < 4; i++) {
             bytes[i * 4] = r

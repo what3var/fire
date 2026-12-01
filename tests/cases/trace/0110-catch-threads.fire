@@ -4,7 +4,7 @@ catch threads(Exception e) {
     print(e.StackTrace)
 }
 class Job {
-    static undefined Run() { throw new Exception("boom") }
+    public static undefined Run() { throw new Exception("boom") }
 }
 fire { Job.Run() }
 Sleep(300ms)

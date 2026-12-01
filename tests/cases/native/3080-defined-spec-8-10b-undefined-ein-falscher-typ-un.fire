@@ -1,11 +1,11 @@
 class M {
-    defined int count
-    int plain
-    defined int Count { get { return this.count } set { this.count = value } }
-    static defined int Twice(defined int x) { return x * 2 }
-    static defined int Fail(defined int n) { if (n > 3) { throw new ArgumentException("too big") } return n }
-    static defined int NoReturn(int x) { if (x > 0) { return x } }
-    static defined int Store(defined int a, int b) { a = b; return a }
+    public defined int count
+    public int plain
+    public defined int Count { get { return this.count } set { this.count = value } }
+    public static defined int Twice(defined int x) { return x * 2 }
+    public static defined int Fail(defined int n) { if (n > 3) { throw new ArgumentException("too big") } return n }
+    public static defined int NoReturn(int x) { if (x > 0) { return x } }
+    public static defined int Store(defined int a, int b) { a = b; return a }
 }
 var m = new M()
 int u

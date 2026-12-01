@@ -47,7 +47,7 @@ int lambda<int, int> mul = (a, b) => a * b      // a and b are ints, from the de
 print(mul(6, 7))                                // 42
 
 class Runner {
-    int Apply(int lambda<int> f, int x) { return f(x) }
+    public int Apply(int lambda<int> f, int x) { return f(x) }
 }
 print(new Runner().Apply(n => n * 3, 5))        // 15
 ```
@@ -83,7 +83,7 @@ A lambda can use local variables of the method it is created in. A word where th
 
 ```fire
 class Box {
-    int v = 0
+    public int v = 0
     construct(int v) { this.v = v }
 }
 class Demo {
@@ -91,7 +91,7 @@ class Demo {
         var box = new Box(0)
         return () => { (handover box).v++; return box.v }   // the lambda owns the box: every call gets the same one
     }
-    static undefined Run() {
+    public static undefined Run() {
         var limit = 3
         var over = (int x) => x > (taking limit)    // a copy of limit: 3
         limit = 10
@@ -164,7 +164,7 @@ calling it is a `DestroyedException` ("Access to a destroyed lambda."). A lambda
 
 ```fire
 class Counter {
-    int n = 0
+    public int n = 0
 }
 var c = new Counter()
 var add = func (int by) on c => { n = n + by }
@@ -179,7 +179,7 @@ Unknown names in the body are members of the bound object; local variables, para
 
 ```fire
 class Counter {
-    int n = 0
+    public int n = 0
 }
 var a = new Counter()
 var b = new Counter()
@@ -198,9 +198,9 @@ The value before `on` must be a lambda (otherwise an `ArgumentException`).
 ```fire
 class Button {
     string text
-    any onClick                 // a callback; undefined until one is set
+    public any onClick                 // a callback; undefined until one is set
     construct(string text) { this.text = text }
-    undefined Click() {
+    public undefined Click() {
         if (this.onClick != undefined) { this.onClick() }
     }
 }
@@ -223,13 +223,13 @@ calls - next to the compiled code. A library can translate the tree (a query of 
 
 ```fire
 class Person {
-    int age
-    string name
+    public int age
+    public string name
     construct(int a, string n) { this.age = a; this.name = n }
 }
 class Probe<T> {
-    string Show(lambda expression<T> condition) { return condition.ToString() }
-    any Run(lambda expression<T> condition, T x) { return condition.Invoke(x) }
+    public string Show(lambda expression<T> condition) { return condition.ToString() }
+    public any Run(lambda expression<T> condition, T x) { return condition.Invoke(x) }
 }
 var probe = new Probe<Person>()
 var min = 18
@@ -258,13 +258,13 @@ print(probe.Run(p => p.age >= min, new Person(20, "Anna")))         // True
 
 ```fire
 #import "linq"
-class Order { int total; construct(int t) { this.total = t } }
+class Order { public int total; construct(int t) { this.total = t } }
 class Customer {
-    int age
-    List<Order> orders = new List<Order>()
+    public int age
+    public List<Order> orders = new List<Order>()
     construct(int a) { this.age = a }
 }
-class Trees<T> { LambdaExpression Keep(lambda expression<T> condition) { return condition } }
+class Trees<T> { public LambdaExpression Keep(lambda expression<T> condition) { return condition } }
 var trees = new Trees<Customer>()
 var adult = trees.Keep(c => c.age >= 18)
 var hasOrders = trees.Keep(c => c.orders.Any(o => o.total > 0))

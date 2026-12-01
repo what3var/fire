@@ -22,7 +22,7 @@ namespace Data {
         // (the shared databases that were forgotten while connections still had them open - Remove would destroy them at once, D3: kept until the
         // next Open or Forget finds none of them open any more; Close only counts, it also runs at the end of the program, when these lists are gone)
         static List forgotten = new List()
-        Data.IDriverConnection Open(string target, Data.Credentials credentials) {
+        public Data.IDriverConnection Open(string target, Data.Credentials credentials) {
             Data.MemoryDriver.DropForgotten()
             var c = new Data.MemoryConnection()
             Data.MemoryDriver.connections = Data.MemoryDriver.connections + 1
@@ -41,7 +41,7 @@ namespace Data {
             return c
         }
         // Forgets a shared database (its tables are gone for the connections that open it next; those open keep what they have).
-        static undefined Forget(string name) {
+        public static undefined Forget(string name) {
             Data.MemoryDriver.DropForgotten()
             string key = name.ToLower()
             if (!Data.MemoryDriver.named.ContainsKey(key)) { return }
@@ -55,7 +55,7 @@ namespace Data {
                 if (store.users == 0) { Data.MemoryDriver.forgotten.RemoveAt(i) }
             }
         }
-        static undefined Fail(string message, int code = 1) {
+        public static undefined Fail(string message, int code = 1) {
             int primary = code % 256
             if (primary == 19) { throw new Data.ConstraintException(message, code) }
             if (primary == 5) { throw new Data.BusyException(message, code) }
@@ -66,23 +66,23 @@ namespace Data {
     class MemoryDialect : Data.Dialect {
         construct() : base("memory") { }
         // (GROUP BY and JOIN are not in the SQL of the in-memory database: groups and joins run in the program)
-        override bool Groups() { return false }
-        override bool Joins() { return false }
-        override string ColumnsQuery() { return "SELECT name FROM _columns WHERE table_name = ?" }
-        override string TablesQuery() { return "SELECT DISTINCT table_name FROM _columns ORDER BY table_name" }
-        override string ColumnInfoQuery() { return "SELECT name, type, notnull = 0, pk FROM _columns WHERE table_name = ?" }
-        override string IndexesQuery() { return "SELECT name, column_name, is_unique FROM _indexes WHERE table_name = ? ORDER BY name" }
+        public override bool Groups() { return false }
+        public override bool Joins() { return false }
+        public override string ColumnsQuery() { return "SELECT name FROM _columns WHERE table_name = ?" }
+        public override string TablesQuery() { return "SELECT DISTINCT table_name FROM _columns ORDER BY table_name" }
+        public override string ColumnInfoQuery() { return "SELECT name, type, notnull = 0, pk FROM _columns WHERE table_name = ?" }
+        public override string IndexesQuery() { return "SELECT name, column_name, is_unique FROM _indexes WHERE table_name = ? ORDER BY name" }
     }
 
     // ---- the store ----
 
     class MemColumn {
-        string name
-        string type
-        bool key
-        bool notNull
-        bool unique
-        any defaultValue
+        public string name
+        public string type
+        public bool key
+        public bool notNull
+        public bool unique
+        public any defaultValue
         construct(string name) {
             this.name = name
             this.type = ""
@@ -90,7 +90,7 @@ namespace Data {
             this.notNull = false
             this.unique = false
         }
-        Data.MemColumn Copy() {
+        public Data.MemColumn Copy() {
             var c = new Data.MemColumn(this.name)
             c.type = this.type
             c.key = this.key
@@ -102,12 +102,12 @@ namespace Data {
     }
 
     class MemTable {
-        string name
-        List columns         // Data.MemColumn
-        List rows            // any[] per row
-        List checks          // Data.MemNode: the CHECK conditions of the columns and the table
-        List checkTexts      // their text (for the message)
-        int nextId
+        public string name
+        public List columns         // Data.MemColumn
+        public List rows            // any[] per row
+        public List checks          // Data.MemNode: the CHECK conditions of the columns and the table
+        public List checkTexts      // their text (for the message)
+        public int nextId
         construct(string name) {
             this.name = name
             this.columns = new List()
@@ -116,7 +116,7 @@ namespace Data {
             this.checkTexts = new List()
             this.nextId = 1
         }
-        int IndexOf(string column) {
+        public int IndexOf(string column) {
             string lower = column.ToLower()
             for (var i = 0; i < this.columns.Count; i++) {
                 Data.MemColumn c = this.columns[i]
@@ -124,7 +124,7 @@ namespace Data {
             }
             return -1
         }
-        int KeyIndex() {
+        public int KeyIndex() {
             for (var i = 0; i < this.columns.Count; i++) {
                 Data.MemColumn c = this.columns[i]
                 if (c.key) { return i }
@@ -132,13 +132,13 @@ namespace Data {
             return -1
         }
         // (an INTEGER PRIMARY KEY: the rowid - generated when it is NULL)
-        bool RowidKey() {
+        public bool RowidKey() {
             int k = this.KeyIndex()
             if (k < 0) { return false }
             Data.MemColumn c = this.columns[k]
             return c.type.ToUpper().StartsWith("INT")
         }
-        Data.MemTable Copy() {
+        public Data.MemTable Copy() {
             var t = new Data.MemTable(this.name)
             for (var i = 0; i < this.columns.Count; i++) {
                 Data.MemColumn c = this.columns[i]
@@ -160,8 +160,8 @@ namespace Data {
 
     /// <summary>A view: its name and its SELECT (run each time the view is read).</summary>
     class MemView {
-        string name
-        string sql
+        public string name
+        public string sql
         construct(string name, string sql) {
             this.name = name
             this.sql = sql
@@ -169,10 +169,10 @@ namespace Data {
     }
 
     class MemIndex {
-        string name
-        string table
-        string column
-        bool unique
+        public string name
+        public string table
+        public string column
+        public bool unique
         construct(string name, string table, string column, bool unique) {
             this.name = name
             this.table = table
@@ -182,11 +182,11 @@ namespace Data {
     }
 
     class MemStore {
-        List tables          // Data.MemTable
-        List indexes         // Data.MemIndex
-        List views           // Data.MemView
-        int lockedBy         // the connection whose transaction is open (0: none) - the others wait for nobody: they are busy
-        int users            // the open connections of a shared database
+        public List tables          // Data.MemTable
+        public List indexes         // Data.MemIndex
+        public List views           // Data.MemView
+        public int lockedBy         // the connection whose transaction is open (0: none) - the others wait for nobody: they are busy
+        public int users            // the open connections of a shared database
         construct() {
             this.tables = new List()
             this.indexes = new List()
@@ -195,13 +195,13 @@ namespace Data {
             this.users = 0
         }
         // (the state of another store, copied in - the store stays the one its connections share)
-        undefined Restore(Data.MemStore state) {
+        public undefined Restore(Data.MemStore state) {
             var c = state.Copy()
             this.tables = take c.tables
             this.indexes = take c.indexes
             this.views = take c.views
         }
-        Data.MemView FindView(string name) {
+        public Data.MemView FindView(string name) {
             string lower = name.ToLower()
             for (var i = 0; i < this.views.Count; i++) {
                 Data.MemView v = this.views[i]
@@ -209,7 +209,7 @@ namespace Data {
             }
             return undefined
         }
-        Data.MemTable Find(string name) {
+        public Data.MemTable Find(string name) {
             string lower = name.ToLower()
             for (var i = 0; i < this.tables.Count; i++) {
                 Data.MemTable t = this.tables[i]
@@ -217,12 +217,12 @@ namespace Data {
             }
             return undefined
         }
-        Data.MemTable Table(string name) {
+        public Data.MemTable Table(string name) {
             var t = this.Find(name)
             if (t == undefined) { Data.MemoryDriver.Fail("no such table: " + name) }
             return t
         }
-        Data.MemStore Copy() {
+        public Data.MemStore Copy() {
             var s = new Data.MemStore()
             for (var i = 0; i < this.tables.Count; i++) {
                 Data.MemTable t = this.tables[i]
@@ -243,13 +243,13 @@ namespace Data {
     // ---- the connection and its statements ----
 
     class MemoryConnection : Data.IDriverConnection {
-        Data.MemStore store
-        int id
-        string shared        // the name of a shared database (undefined: its own)
+        public Data.MemStore store
+        public int id
+        public string shared        // the name of a shared database (undefined: its own)
         List saved           // Data.MemStore per open transaction or savepoint (the state before it)
         List savedNames      // its name ("" for BEGIN)
-        int changes
-        int lastId
+        public int changes
+        public int lastId
         Data.MemoryDialect dialect
 
         construct() {
@@ -261,14 +261,14 @@ namespace Data {
             this.dialect = new Data.MemoryDialect()
         }
 
-        Data.IStatement Prepare(string sql) {
+        public Data.IStatement Prepare(string sql) {
             var p = new Data.MemParser(sql)
             Data.MemNode tree = p.Statement()
             p.End()
             return new Data.MemoryStatement(this, take tree)
         }
 
-        undefined Exec(string sql) {
+        public undefined Exec(string sql) {
             var p = new Data.MemParser(sql)
             while (!p.AtEnd()) {
                 Data.MemNode tree = p.Statement()
@@ -279,11 +279,11 @@ namespace Data {
             }
         }
 
-        int Changes() { return this.changes }
-        int LastId() { return this.lastId }
-        Data.Dialect Dialect() { return this.dialect }
+        public int Changes() { return this.changes }
+        public int LastId() { return this.lastId }
+        public Data.Dialect Dialect() { return this.dialect }
         // (a transaction left open is rolled back: the others may write again)
-        undefined Close() {
+        public undefined Close() {
             if (this.saved.Count > 0) { this.Rollback() }
             if (this.shared != undefined) {
                 // (only the count: at the end of the program this runs while the static fields of the driver are destroyed)
@@ -293,7 +293,7 @@ namespace Data {
             }
         }
         // (a write while another connection of the shared database is in a transaction: busy)
-        undefined CheckWrite() {
+        public undefined CheckWrite() {
             if (this.store.lockedBy != 0 && this.store.lockedBy != this.id) { Data.MemoryDriver.Fail("database is locked (another connection of memory:" + this.shared + " is in a transaction)", 5) }
         }
 
@@ -307,19 +307,19 @@ namespace Data {
             Data.MemoryDriver.Fail("no such savepoint: " + name)
             return -1
         }
-        undefined Begin() {
+        public undefined Begin() {
             if (this.saved.Count > 0) { Data.MemoryDriver.Fail("cannot start a transaction within a transaction") }
             this.CheckWrite()
             this.Save("")
             this.store.lockedBy = this.id
         }
-        undefined Commit() {
+        public undefined Commit() {
             if (this.saved.Count == 0) { Data.MemoryDriver.Fail("cannot commit - no transaction is active") }
             this.saved = new List()
             this.savedNames = new List()
             this.store.lockedBy = 0
         }
-        undefined Rollback() {
+        public undefined Rollback() {
             if (this.saved.Count == 0) { Data.MemoryDriver.Fail("cannot rollback - no transaction is active") }
             Data.MemStore first = this.saved[0]
             this.store.Restore(first)
@@ -327,15 +327,15 @@ namespace Data {
             this.savedNames = new List()
             this.store.lockedBy = 0
         }
-        undefined Savepoint(string name) { this.Save(name.ToLower()) }
-        undefined Release(string name) {
+        public undefined Savepoint(string name) { this.Save(name.ToLower()) }
+        public undefined Release(string name) {
             int at = this.SavedAt(name.ToLower())
             while (this.saved.Count > at) {
                 this.saved.RemoveAt(this.saved.Count - 1)
                 this.savedNames.RemoveAt(this.savedNames.Count - 1)
             }
         }
-        undefined RollbackTo(string name) {
+        public undefined RollbackTo(string name) {
             int at = this.SavedAt(name.ToLower())
             Data.MemStore before = this.saved[at]
             this.store.Restore(before)
@@ -365,7 +365,7 @@ namespace Data {
             if (this.tree.kind == "select") { this.names = Data.MemRun.Names(this.tree, this.connection.store) }
         }
 
-        undefined Bind(any args) {
+        public undefined Bind(any args) {
             int want = Data.MemNode.CountParams(this.tree)
             int have = 0
             if (args != undefined) { have = args.length }
@@ -384,7 +384,7 @@ namespace Data {
             }
             this.Reset()
         }
-        bool Next() {
+        public bool Next() {
             if (!this.ran) {
                 this.ran = true
                 var run = new Data.MemRun(this.connection, this.args)
@@ -394,27 +394,27 @@ namespace Data {
             this.at = this.at + 1
             return this.at < this.result.Count
         }
-        any Values() {
+        public any Values() {
             any row = this.result[this.at]
             return copy row
         }
-        any Names() { return copy this.names }
-        undefined Reset() {
+        public any Names() { return copy this.names }
+        public undefined Reset() {
             this.ran = false
             this.at = -1
             this.result = new List()
         }
-        undefined Close() { }
+        public undefined Close() { }
     }
 
     // ---- SQL: tokens, the tree, the parser ----
 
     class MemToken {
-        string kind          // id (a name), word (a keyword, upper case), num, str, sym, param, end
-        string text
-        any value
-        int start            // where it is in the SQL, and where it ends
-        int stop
+        public string kind          // id (a name), word (a keyword, upper case), num, str, sym, param, end
+        public string text
+        public any value
+        public int start            // where it is in the SQL, and where it ends
+        public int stop
         construct(string kind, string text, any value) {
             this.kind = kind
             this.text = text
@@ -425,16 +425,16 @@ namespace Data {
     }
 
     class MemNode {
-        string kind          // the statement or expression: select, insert, ..., lit, param, col, star, un, bin, isnull, like, in, between, call
-        string name          // a table, column, function, operator, savepoint
-        any value
-        int number           // a parameter's position
-        bool flag            // NOT (like, in, between, is null), DISTINCT, IF [NOT] EXISTS, UNIQUE, DESC
-        Data.MemNode a
-        Data.MemNode b
-        Data.MemNode c
-        List items           // the children: columns, values, rows, SET pairs, ORDER BY, arguments
-        List names           // names: columns of INSERT, aliases of SELECT
+        public string kind          // the statement or expression: select, insert, ..., lit, param, col, star, un, bin, isnull, like, in, between, call
+        public string name          // a table, column, function, operator, savepoint
+        public any value
+        public int number           // a parameter's position
+        public bool flag            // NOT (like, in, between, is null), DISTINCT, IF [NOT] EXISTS, UNIQUE, DESC
+        public Data.MemNode a
+        public Data.MemNode b
+        public Data.MemNode c
+        public List items           // the children: columns, values, rows, SET pairs, ORDER BY, arguments
+        public List names           // names: columns of INSERT, aliases of SELECT
         construct(string kind) {
             this.kind = kind
             this.number = 0
@@ -442,12 +442,12 @@ namespace Data {
             this.items = new List()
             this.names = new List()
         }
-        static Data.MemNode Lit(any value) {
+        public static Data.MemNode Lit(any value) {
             var n = new Data.MemNode("lit")
             n.value = value
             return n
         }
-        static int CountParams(Data.MemNode n) {
+        public static int CountParams(Data.MemNode n) {
             if (n == undefined) { return 0 }
             int count = 0
             if (n.kind == "param") { count = 1 }
@@ -623,14 +623,14 @@ namespace Data {
             this.Error()
             return ""
         }
-        bool AtEnd() { return this.Peek().kind == "end" }
-        undefined Semicolons() { while (this.AcceptSym(";")) { } }
-        undefined End() {
+        public bool AtEnd() { return this.Peek().kind == "end" }
+        public undefined Semicolons() { while (this.AcceptSym(";")) { } }
+        public undefined End() {
             this.Semicolons()
             if (!this.AtEnd()) { Data.MemoryDriver.Fail("Only one statement at a time can have parameters or rows: use Execute without parameters for several.") }
         }
 
-        Data.MemNode Statement() {
+        public Data.MemNode Statement() {
             this.Semicolons()
             if (this.IsWordToken("SELECT")) { return this.Select() }
             if (this.Accept("INSERT")) { return this.Insert() }
@@ -666,7 +666,7 @@ namespace Data {
             return undefined
         }
 
-        Data.MemNode Select() {
+        public Data.MemNode Select() {
             this.Expect("SELECT")
             var n = new Data.MemNode("select")
             n.flag = this.Accept("DISTINCT")
@@ -1106,7 +1106,7 @@ namespace Data {
     class MemRun {
         Data.MemoryConnection connection
         any args
-        any names
+        public any names
         string alias             // the name of the table of the SELECT that runs (its alias, else its name)
         List outerTables         // the SELECTs around a subquery (EXISTS): their tables, current rows and aliases
         List outerRows
@@ -1122,7 +1122,7 @@ namespace Data {
         }
 
         // The rows of a SELECT (an empty list for the others).
-        List Execute(Data.MemNode n) {
+        public List Execute(Data.MemNode n) {
             var store = this.connection.store
             string kind = n.kind
             if (kind == "select") { return this.Select(n) }
@@ -1423,7 +1423,7 @@ namespace Data {
             Data.MemNode tree = p.Select()
             return Data.MemRun.Names(tree, store)
         }
-        static any Names(Data.MemNode n, Data.MemStore store) {
+        public static any Names(Data.MemNode n, Data.MemStore store) {
             var list = new List()
             for (var i = 0; i < n.items.Count; i++) {
                 Data.MemNode item = n.items[i]

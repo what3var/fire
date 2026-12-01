@@ -1,7 +1,7 @@
 #nosync
 #import "time"
 
-class Item { int v; Item next }
+class Item { public int v; public Item next }
 var step = 0
 var it = new Item()
 it.v = 4

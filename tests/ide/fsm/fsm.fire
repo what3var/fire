@@ -6,9 +6,9 @@ namespace Fsm {
     /// <summary>The source generator: a file `lights.fsm` with lines `state <name> -> <next>` and `start <name>` becomes the class `LightsMachine`
     /// (the option `suffix`) with `State`, `Next()` and `States()`.</summary>
     class Generator : Forge.ISourceGenerator {
-        string[] Files() { return ["*.fsm"] }
+        public string[] Files() { return ["*.fsm"] }
 
-        string Generate(string path, string text, Forge.GeneratorContext ctx) {
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
             var names = new List<string>()
             var nexts = new List<string>()
             var lines = new List<int>()
@@ -38,15 +38,15 @@ namespace Fsm {
             var b = new StringBuilder()
             b.AppendLine("// generated from " + ctx.FileName + " by Fsm.Generator (project " + ctx.Project + ")")
             b.AppendLine("class " + cls + " {")
-            b.AppendLine("    string State = \"" + start + "\"")
-            b.AppendLine("    undefined Next() {")
+            b.AppendLine("    public string State = \"" + start + "\"")
+            b.AppendLine("    public undefined Next() {")
             for (int i = 0; i < names.Count; i++) {
                 string head = "        if"
                 if (i > 0) { head = "        else if" }
                 b.AppendLine(head + " (this.State == \"" + names[i] + "\") { this.State = \"" + nexts[i] + "\" }")
             }
             b.AppendLine("    }")
-            b.AppendLine("    static string[] States() { return [\"" + "\", \"".Join(names) + "\"] }")
+            b.AppendLine("    public static string[] States() { return [\"" + "\", \"".Join(names) + "\"] }")
             b.AppendLine("}")
             return b.ToString()
         }
@@ -54,9 +54,9 @@ namespace Fsm {
 
     /// <summary>The resource converter: "3a2b\n" -> the bytes "aaabb" (a count, then one character; white space is left out).</summary>
     class RunLength : Forge.IResourceConverter {
-        string[] Files() { return ["*.rle"] }
+        public string[] Files() { return ["*.rle"] }
 
-        byte[] Convert(string path, byte data[], Forge.GeneratorContext ctx) {
+        public byte[] Convert(string path, byte data[], Forge.GeneratorContext ctx) {
             var out = new List<int>()
             int count = 0
             int line = 1

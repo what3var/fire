@@ -1,8 +1,8 @@
 class Counter { }
 
 class Counter<T> {
-    static int Total { get; }
-    Read() { return Total }
+    public static int Total { get; }
+    public Read() { return Total }
 }
 
 var c = new Counter<int>()

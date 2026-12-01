@@ -30,7 +30,7 @@ namespace Markdown {
         }
 
         // The tree of `text`.
-        static Markdown.Node Parse(string text) {
+        public static Markdown.Node Parse(string text) {
             var p = new Markdown.Parser()
             return p.ParseDocument(text)
         }

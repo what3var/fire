@@ -1,13 +1,13 @@
 #import "time"
 actor Box {
-    int n
+    public int n
     construct() { this.n = 0 }
-    undefined Add(int k) { this.n += k }
+    public undefined Add(int k) { this.n += k }
 }
 actor Done {
-    int count
+    public int count
     construct() { this.count = 0 }
-    undefined One() { this.count++ }
+    public undefined One() { this.count++ }
 }
 var done = new Done()
 for (var t = 0; t < 50; t++) {

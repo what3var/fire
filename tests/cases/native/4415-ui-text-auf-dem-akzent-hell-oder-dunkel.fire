@@ -1,7 +1,7 @@
 #import "ui"
 // The text on the accent: white, or black on a light accent (by the WCAG contrast ratio) - chosen with every accent, overridable.
 class Probe {
-    static string Hex(defined int rgb) {
+    public static string Hex(defined int rgb) {
         var hexChars = "0123456789ABCDEF"
         var s = ""
         for (var i = 20; i >= 0; i = i - 4) { s = s + hexChars.Substring((rgb >> i) & 15, 1) }
@@ -14,7 +14,7 @@ class Probe {
         return Probe.Hex(((c & 255) << 16) | (c & 0xFF00) | ((c >> 16) & 255))
     }
 
-    static undefined Show(UI.Root root, string name) {
+    public static undefined Show(UI.Root root, string name) {
         root.Draw()
         print(name + " accent " + Probe.Hex(root.Accent) + " -> " + Probe.Hex(root.AccentForeground) + " accentText " + Probe.Of(root.theme.accentText) + " selectionText " + Probe.Of(root.theme.selectionText))
     }

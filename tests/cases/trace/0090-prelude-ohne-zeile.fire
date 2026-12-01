@@ -1,5 +1,5 @@
 class Use {
-    static undefined Twice(Dictionary<string, int> d) { d.Add("a", 2) }
+    public static undefined Twice(Dictionary<string, int> d) { d.Add("a", 2) }
 }
 var d = new Dictionary<string, int>()
 d.Add("a", 1)

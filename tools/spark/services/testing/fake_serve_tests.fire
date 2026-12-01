@@ -24,7 +24,7 @@ class FakeServe {
         return undefined
     }
 
-    static string Folder() {
+    public static string Folder() {
         FakeServe.made = FakeServe.made + 1
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-fake-" + Spark.Services.Clock.Ticks() + "-" + FakeServe.made)
         IO.Directory.CreateDirectory(dir)
@@ -44,7 +44,7 @@ class FakeServe {
     }
 
     // a client of the fake with these rules (lines); its log of what the client sent is <dir>/log.txt
-    static Spark.Services.ServeClient Client(string dir, string rules) {
+    public static Spark.Services.ServeClient Client(string dir, string rules) {
         var file = IO.Path.Combine(dir, "rules.txt")
         IO.File.WriteAllText(file, rules)
         var s = new Spark.Services.ServeClient()
@@ -57,13 +57,13 @@ class FakeServe {
         return s
     }
 
-    static string Log(string dir) {
+    public static string Log(string dir) {
         var file = IO.Path.Combine(dir, "log.txt")
         if (!IO.File.Exists(file)) { return "" }
         return IO.File.ReadAllText(file)
     }
 
-    static int Count(string text, string part) {
+    public static int Count(string text, string part) {
         var n = 0
         var at = text.IndexOf(part)
         while (at >= 0) {
@@ -74,7 +74,7 @@ class FakeServe {
     }
 
     // pumps until the client has no request waiting (at most 10 s)
-    static undefined Settle(Spark.Services.ServeClient s) {
+    public static undefined Settle(Spark.Services.ServeClient s) {
         var end = Spark.Services.Clock.Ticks() + 10000
         while (s.PendingCount > 0 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(1) } }
     }

@@ -1,13 +1,13 @@
     record Tag {
-        string label
+        public string label
         construct(string l) { this.label = l }
     }
     record Item {
-        string name
-        int n
-        Tag tag
+        public string name
+        public int n
+        public Tag tag
         construct(string s, int n) { this.name = s; this.n = n; this.tag = new Tag("t" + n) }
-        int Sum() {
+        public int Sum() {
             int r = 0
             for (int k = 0; k < 20; k++) { r = r + this.name.Length + this.tag.label.Length }
             return r

@@ -1,7 +1,7 @@
-class B { int x }
+class B { public int x }
 class Holder {
-    B kept
-    undefined Keep(any b, any target) { try b.TakeTo(target) }
+    public B kept
+    public undefined Keep(any b, any target) { try b.TakeTo(target) }
 }
 var tries = [
     () => { any b = new B(); b.TakeTo(5) },

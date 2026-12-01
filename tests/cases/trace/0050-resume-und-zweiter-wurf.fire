@@ -1,5 +1,5 @@
 class C {
-    static int Value() {
+    public static int Value() {
         int v = throw new Exception("missing")
         return v
     }

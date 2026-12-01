@@ -2,13 +2,13 @@ namespace Text {
     flag enum Style { None = 0, Bold = 1, Italic = 2, Underline = 4 }
     enum Plain { A = 1, B = 2 }
     class Fonts {
-        static Text.Style Without(Text.Style style, Text.Style off) {
+        public static Text.Style Without(Text.Style style, Text.Style off) {
             Text.Style left = style & ~off
             var all = Text.Style.Bold | Text.Style.Italic
             all = all & ~off
             return left | all
         }
-        static Text.Style Inverse(Text.Style style) { return ~style & (Text.Style.Bold | Text.Style.Italic | Text.Style.Underline) }
+        public static Text.Style Inverse(Text.Style style) { return ~style & (Text.Style.Bold | Text.Style.Italic | Text.Style.Underline) }
     }
 }
 print(Text.Fonts.Without(Text.Style.Bold | Text.Style.Underline, Text.Style.Bold))

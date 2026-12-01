@@ -46,7 +46,7 @@ env FIRE_TEST_PLUGIN=$OUT/other/kit.fireplugin
 vm=3 $OUT/host.fbc
 contains "load: The plugin 'Kit' cannot be loaded: it was built against another interface of the module 'Api'"
 # class extends of a class of a library with a field: the build says that a plugin adds only methods and properties
-sh sed -i 's/^    static string Kind()/    int age = 3\n    static string Kind()/' Kit/kit.script && grep -q 'age = 3' Kit/kit.script
+sh sed -i 's/^    public static string Kind()/    int age = 3\n    public static string Kind()/' Kit/kit.script && grep -q 'age = 3' Kit/kit.script
 forge! build All.firesln -p Kit --engine native --toolchain gcc --host $OUT/host/host -o $OUT/field/kit
 contains "'class extends Api.Device' in a plugin"
 contains "the field 'age' cannot be added"

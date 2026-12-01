@@ -4,7 +4,7 @@ namespace Colors {
 }
 namespace Geo {
     enum Side { Left, Right }
-    class Box<T> { T item }
+    class Box<T> { public T item }
     class Holder {
         Side field = Side.Left
         Geo.Side fullField = Geo.Side.Left
@@ -17,7 +17,7 @@ namespace Geo {
         static string Param(Side s) { return "" + s }
         static string ParamFull(Geo.Side s) { return "" + s }
         static string ParamUsing(Hue h) { return "" + h }
-        static undefined Run(any one) {
+        public static undefined Run(any one) {
             // a local, a field, a return value, a parameter: the short name, the full name, a name of a #using
             try { Side s = one; print("local " + s) } catch (ArgumentException e) { print("local " + e.message) }
             try { Geo.Side s = one; print("localFull " + s) } catch (ArgumentException e) { print("localFull " + e.message) }

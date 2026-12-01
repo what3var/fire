@@ -1,12 +1,12 @@
 #import "circuits"
 class H {
-    static Circuits.LogicInput In(Circuits.Circuit c, Circuits.Port p, bool high) {
+    public static Circuits.LogicInput In(Circuits.Circuit c, Circuits.Port p, bool high) {
         var s = c.Add(new Circuits.LogicInput(high))
         s.A.Connect(p)
         s.B.Connect(c.Ground)
         return s
     }
-    static float R(float v) { return Math.Round(v * 100) / 100 }
+    public static float R(float v) { return Math.Round(v * 100) / 100 }
 }
 // T flip-flop: T high, 8 clock pulses -> 8 toggles
 var c = new Circuits.Circuit()

@@ -1,8 +1,8 @@
 class Oops : Exception { construct(string m) : base(m) { } }
 actor Worker {
-    int handled = 0
-    undefined Fail(string why) { throw new Oops(why) }
-    undefined Ok() { this.handled = this.handled + 1 }
+    public int handled = 0
+    public undefined Fail(string why) { throw new Oops(why) }
+    public undefined Ok() { this.handled = this.handled + 1 }
 }
 string log = ""
 int done = 0
@@ -28,7 +28,7 @@ fire {
 }
 while (done < 1) { sync globals }
 print(log)
-actor Main2 { undefined Boom() { throw new Oops("main") } }
+actor Main2 { public undefined Boom() { throw new Oops("main") } }
 var m = new Main2()
 m.Boom()
 try { process m; print("not reached") } catch (Oops e) { print("main process: " + e.message) }

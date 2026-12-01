@@ -3,16 +3,16 @@
 namespace I18n {
   enum Kind { A, B }
   class CultureInfo {
-    string name
-    static string Default = "en"
+    public string name
+    public static string Default = "en"
     construct(string n) { this.name = n }
-    static string Normalize(string s) { return s.ToLower() }
+    public static string Normalize(string s) { return s.ToLower() }
   }
 }
 class I18n {
-  static string Current = "en"
-  static I18n.CultureInfo Info { get { return new I18n.CultureInfo(I18n.CultureInfo.Normalize("FR")) } }
-  static string Norm(string s) { return I18n.CultureInfo.Normalize(s) }
+  public static string Current = "en"
+  public static I18n.CultureInfo Info { get { return new I18n.CultureInfo(I18n.CultureInfo.Normalize("FR")) } }
+  public static string Norm(string s) { return I18n.CultureInfo.Normalize(s) }
 }
 var c = new I18n.CultureInfo("de")
 print(c.name)

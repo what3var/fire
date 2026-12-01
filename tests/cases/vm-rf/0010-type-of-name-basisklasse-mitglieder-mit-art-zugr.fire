@@ -1,20 +1,20 @@
 #import "reflection"
 class Shape {
-    string name
+    public string name
     construct(string name) { this.name = name }
-    string Describe() { return "shape " + this.name }
+    public string Describe() { return "shape " + this.name }
 }
 class Circle : Shape {
-    float radius
+    public float radius
     private int secret
     readonly int id
-    float w : mm = 5mm
+    public float w : mm = 5mm
     construct(float radius) : base("circle") { this.radius = radius; this.secret = 42; this.id = 7 }
-    float Diameter { get { return this.radius * 2 } set { this.radius = value / 2 } }
-    float Area() { return this.radius * this.radius * 3 }
-    Scale(float f, int times) { this.radius = this.radius * f }
+    public float Diameter { get { return this.radius * 2 } set { this.radius = value / 2 } }
+    public float Area() { return this.radius * this.radius * 3 }
+    public Scale(float f, int times) { this.radius = this.radius * f }
     private Hidden() { return "hidden" }
-    int PeekSecret() { return Reflect.Get(this, "secret") }
+    public int PeekSecret() { return Reflect.Get(this, "secret") }
 }
 var t = Type.Of(new Circle(5.0))
 print(t.Name + " : " + t.Base.Name)

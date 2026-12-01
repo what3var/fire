@@ -2,8 +2,8 @@ namespace UI.Docking {
     // A document in a DocumentArea: a tab with a title, a close button and the dot of unsaved changes (`IsDirty`), the path of its file (`Path`, shown as the
     // tooltip of its tab), the element that shows it (`Content`) and - for the markup - the group it opens in (`Group`, -1: the active one).
     class Document : UI.TabItem {
-        string Path = ""
-        defined int Group = -1
+        public string Path = ""
+        public defined int Group = -1
 
         construct(string title = "", UI.Element content = undefined, string path = "") : base(title, content) {
             this.CanClose = true
@@ -12,7 +12,7 @@ namespace UI.Docking {
         }
 
         // The title (the markup's attribute; Header of the tab).
-        string Title {
+        public string Title {
             get { return this.Header }
             set { this.Header = value }
         }
@@ -21,9 +21,9 @@ namespace UI.Docking {
     // A group of documents: the tabs of one part of the DocumentArea. Its hooks go to the area; a tab dragged out of its band goes to another group, or to a
     // new one at an edge of a group.
     class DocumentGroup : UI.TabControl {
-        UI.Docking.DocumentArea area
+        public UI.Docking.DocumentArea area
         // the share of the area's length (relative to the other groups)
-        defined int weight = 100
+        public defined int weight = 100
 
         construct() : base(0, 0, -1, -1) {
             this.ShowBorder = false
@@ -31,41 +31,41 @@ namespace UI.Docking {
             this.Shortcuts = false
         }
 
-        override string StyleKey() { return "DocumentGroup" }
+        public override string StyleKey() { return "DocumentGroup" }
 
-        override undefined Selected() {
+        public override undefined Selected() {
             base.Selected()
             if (this.area != undefined) { this.area.GroupSelected(this) }
         }
-        override undefined Reordered(defined int from, defined int to) {
+        public override undefined Reordered(defined int from, defined int to) {
             if (this.area != undefined) { this.area.GroupReordered(this, from, to) }
         }
-        override bool Closing(UI.TabItem tab) {
+        public override bool Closing(UI.TabItem tab) {
             if (this.area == undefined) { return true }
             return this.area.DocumentClosing(tab)
         }
-        override undefined Closed(UI.TabItem tab) {
+        public override undefined Closed(UI.TabItem tab) {
             if (this.area != undefined) { this.area.DocumentClosed(this, tab) }
         }
-        override bool DragOutside(UI.Root root, defined int index, defined int px, defined int py) {
+        public override bool DragOutside(UI.Root root, defined int index, defined int px, defined int py) {
             if (this.area == undefined) { return false }
             return this.area.DragTab(root, this, index, px, py)
         }
-        override bool DropOutside(UI.Root root, defined int index, defined int px, defined int py) {
+        public override bool DropOutside(UI.Root root, defined int index, defined int px, defined int py) {
             if (this.area == undefined) { return false }
             return this.area.DropTab(root, this, index, px, py)
         }
-        override undefined DragInside(UI.Root root) {
+        public override undefined DragInside(UI.Root root) {
             if (this.area != undefined) { this.area.ClearDropTarget() }
         }
-        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             if (this.area != undefined && this.area.activeGroup != this) {
                 this.area.activeGroup = this
                 this.area.Invalidate()
             }
             base.MouseDown(root, button, px, py)
         }
-        override undefined Poll(UI.Root root) {
+        public override undefined Poll(UI.Root root) {
             base.Poll(root)
             // (the focus inside a group makes it the active one)
             if (this.area != undefined && this.area.activeGroup != this && root.focusElement != undefined && root.Holds(root.focusElement, this)) { this.area.activeGroup = this }
@@ -80,14 +80,14 @@ namespace UI.Docking {
     // asks whether to save; false keeps it), OnClosed, OnReorder. An empty area shows `EmptyText`.
     class DocumentArea : UI.Element {
         List groups
-        UI.Docking.DocumentGroup activeGroup
+        public UI.Docking.DocumentGroup activeGroup
         bool Horizontal = true
         defined int SplitterSize = 5
-        string EmptyText = ""
+        public string EmptyText = ""
         bool Shortcuts = true
-        lambda OnSelect
-        bool lambda<UI.TabItem> OnClosing
-        lambda<UI.TabItem> OnClosed
+        public lambda OnSelect
+        public bool lambda<UI.TabItem> OnClosing
+        public lambda<UI.TabItem> OnClosed
         lambda<int, int> OnReorder
         // the documents of all groups, the last used first; Ctrl+Tab walks it while Ctrl is held
         List mru
@@ -96,8 +96,8 @@ namespace UI.Docking {
         // a tab dragged out of its group: the group it would go to (and whether into a new one before/after it: -1 before, 1 after, 0 into it) and the
         // shaded area (relative to the area)
         UI.Docking.DocumentGroup dropGroup
-        defined int dropSide = 0
-        bool dropping = false
+        public defined int dropSide = 0
+        public bool dropping = false
         defined int previewX = 0
         defined int previewY = 0
         defined int previewW = 0
@@ -119,12 +119,12 @@ namespace UI.Docking {
             this.AddGroup(-1)
         }
 
-        override string StyleKey() { return "DocumentArea" }
+        public override string StyleKey() { return "DocumentArea" }
 
         // ---- groups ----
 
         // A new empty group at `at` (-1: at the end).
-        UI.Docking.DocumentGroup AddGroup(defined int at = -1) {
+        public UI.Docking.DocumentGroup AddGroup(defined int at = -1) {
             var g = new UI.Docking.DocumentGroup()
             g.TakeTo(this)
             g.parent = this
@@ -137,19 +137,19 @@ namespace UI.Docking {
             return g
         }
 
-        defined int GroupCount { get { return this.groups.Count } }
-        UI.Docking.DocumentGroup GroupAt(defined int index) {
+        public defined int GroupCount { get { return this.groups.Count } }
+        public UI.Docking.DocumentGroup GroupAt(defined int index) {
             if (index < 0 || index >= this.groups.Count) { return undefined }
             return this.groups[index]
         }
 
-        UI.Docking.DocumentGroup ActiveGroup() {
+        public UI.Docking.DocumentGroup ActiveGroup() {
             if (this.activeGroup == undefined || this.groups.IndexOf(this.activeGroup) < 0) { this.activeGroup = this.groups[0] }
             return this.activeGroup
         }
 
         // The group of a document (undefined: it is not open here).
-        UI.Docking.DocumentGroup GroupOf(UI.TabItem document) {
+        public UI.Docking.DocumentGroup GroupOf(UI.TabItem document) {
             for (var i = 0; i < this.groups.Count; i = i + 1) {
                 if (this.groups[i].IndexOf(document) >= 0) { return this.groups[i] }
             }
@@ -191,7 +191,7 @@ namespace UI.Docking {
         }
 
         // Moves the document into a new group next to its own (after it; `before`: before it).
-        UI.Docking.DocumentGroup MoveToNewGroup(UI.TabItem document, bool before = false) {
+        public UI.Docking.DocumentGroup MoveToNewGroup(UI.TabItem document, bool before = false) {
             var from = this.GroupOf(document)
             if (from == undefined) { return undefined }
             var at = this.groups.IndexOf(from)
@@ -207,7 +207,7 @@ namespace UI.Docking {
         // ---- documents ----
 
         // Opens a document as the last tab of the active group (or of the group `Document.Group`, made if needed) and makes it the active one; it belongs to the area.
-        UI.Docking.Document Open(UI.Docking.Document document) {
+        public UI.Docking.Document Open(UI.Docking.Document document) {
             // (the path is the tooltip of the tab, unless it has one of its own)
             if (document.ToolTip == "") { document.ToolTip = document.Path }
             var g = this.ActiveGroup()
@@ -228,7 +228,7 @@ namespace UI.Docking {
         }
 
         // A new document with this title, content and path.
-        UI.Docking.Document OpenNew(string title, UI.Element content, string path = "") {
+        public UI.Docking.Document OpenNew(string title, UI.Element content, string path = "") {
             var document = new UI.Docking.Document(title, content, path)
             return this.Open(document)
         }
@@ -243,7 +243,7 @@ namespace UI.Docking {
             return list
         }
 
-        defined int Count {
+        public defined int Count {
             get {
                 var n = 0
                 for (var i = 0; i < this.groups.Count; i = i + 1) { UI.Docking.DocumentGroup g = this.groups[i]; n = n + g.Count }
@@ -252,7 +252,7 @@ namespace UI.Docking {
         }
 
         // The document `index` of all (group by group).
-        UI.TabItem TabAt(defined int index) {
+        public UI.TabItem TabAt(defined int index) {
             var all = this.Documents()
             if (index < 0 || index >= all.Count) { return undefined }
             return all[index]
@@ -261,7 +261,7 @@ namespace UI.Docking {
         defined int IndexOf(UI.TabItem document) { return this.Documents().IndexOf(document) }
 
         // The active document: the selected one of the active group (undefined: none).
-        UI.Docking.Document ActiveDocument {
+        public UI.Docking.Document ActiveDocument {
             get {
                 any tab = this.ActiveGroup().SelectedTab
                 if (tab != undefined && tab is of UI.Docking.Document) { return tab }
@@ -270,7 +270,7 @@ namespace UI.Docking {
         }
 
         // The index of the active document among all (-1: none).
-        defined int SelectedIndex {
+        public defined int SelectedIndex {
             get {
                 var tab = this.ActiveGroup().SelectedTab
                 if (tab == undefined) { return -1 }
@@ -279,10 +279,10 @@ namespace UI.Docking {
         }
 
         // Activates the document `index` of all.
-        undefined Select(defined int index) { this.Activate(this.TabAt(index)) }
+        public undefined Select(defined int index) { this.Activate(this.TabAt(index)) }
 
         // Activates the document (it must be open here): its group becomes the active one.
-        undefined Activate(UI.TabItem document) {
+        public undefined Activate(UI.TabItem document) {
             var g = this.GroupOf(document)
             if (g == undefined) { return }
             this.activeGroup = g
@@ -291,7 +291,7 @@ namespace UI.Docking {
         }
 
         // The open document of the file (undefined: none) - to activate it instead of opening it twice.
-        UI.Docking.Document Find(string path) {
+        public UI.Docking.Document Find(string path) {
             var all = this.Documents()
             for (var i = 0; i < all.Count; i = i + 1) {
                 any tab = all[i]
@@ -301,7 +301,7 @@ namespace UI.Docking {
         }
 
         // The documents with unsaved changes.
-        List DirtyDocuments() {
+        public List DirtyDocuments() {
             var list = new List()
             var all = this.Documents()
             for (var i = 0; i < all.Count; i = i + 1) {
@@ -311,14 +311,14 @@ namespace UI.Docking {
         }
 
         // Closes the document as its close button does (OnClosing may keep it); true if it went.
-        bool Close(UI.TabItem document) {
+        public bool Close(UI.TabItem document) {
             var g = this.GroupOf(document)
             if (g == undefined) { return false }
             return g.Close(g.IndexOf(document))
         }
 
         // Closes all documents (OnClosing may keep some); true if none is left.
-        bool CloseAll() {
+        public bool CloseAll() {
             var all = this.Documents()
             var i = all.Count - 1
             while (i >= 0) {
@@ -339,7 +339,7 @@ namespace UI.Docking {
         }
 
         // The documents, the last used first.
-        List RecentDocuments() {
+        public List RecentDocuments() {
             var list = new List()
             for (var i = 0; i < this.mru.Count; i = i + 1) { list.Add(this.mru[i]) }
             return list
@@ -385,33 +385,33 @@ namespace UI.Docking {
             return false
         }
 
-        override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
             if (!this.Shortcuts) { return false }
             return this.HandleKey(key, mod)
         }
 
         // ---- the hooks of the groups ----
 
-        undefined GroupSelected(UI.Docking.DocumentGroup g) {
+        public undefined GroupSelected(UI.Docking.DocumentGroup g) {
             this.activeGroup = g
             this.Used(g.SelectedTab)
             var callback = this.OnSelect
             if (callback != undefined) { callback() }
         }
 
-        undefined GroupReordered(UI.Docking.DocumentGroup g, defined int from, defined int to) {
+        public undefined GroupReordered(UI.Docking.DocumentGroup g, defined int from, defined int to) {
             var callback = this.OnReorder
             if (callback != undefined) { callback(from, to) }
         }
 
-        bool DocumentClosing(UI.TabItem document) {
+        public bool DocumentClosing(UI.TabItem document) {
             var closing = this.OnClosing
             if (closing == undefined) { return true }
             any allowed = closing(document)
             return allowed != false
         }
 
-        undefined DocumentClosed(UI.Docking.DocumentGroup g, UI.TabItem document) {
+        public undefined DocumentClosed(UI.Docking.DocumentGroup g, UI.TabItem document) {
             var at = this.mru.IndexOf(document)
             if (at >= 0) { this.mru.RemoveAt(at) }
             var callback = this.OnClosed
@@ -433,7 +433,7 @@ namespace UI.Docking {
         }
 
         // A tab of `from` is dragged out of its band to (px, py): into another group (its middle), or into a new group at an edge of a group (the outer quarter).
-        bool DragTab(UI.Root root, UI.Docking.DocumentGroup from, defined int index, defined int px, defined int py) {
+        public bool DragTab(UI.Root root, UI.Docking.DocumentGroup from, defined int index, defined int px, defined int py) {
             var g = this.GroupUnder(px, py)
             if (g == undefined) {
                 this.ClearDropTarget()
@@ -477,7 +477,7 @@ namespace UI.Docking {
             return true
         }
 
-        bool DropTab(UI.Root root, UI.Docking.DocumentGroup from, defined int index, defined int px, defined int py) {
+        public bool DropTab(UI.Root root, UI.Docking.DocumentGroup from, defined int index, defined int px, defined int py) {
             if (!this.DragTab(root, from, index, px, py)) {
                 this.ClearDropTarget()
                 return false
@@ -500,7 +500,7 @@ namespace UI.Docking {
             return true
         }
 
-        undefined ClearDropTarget() {
+        public undefined ClearDropTarget() {
             if (!this.dropping) { return }
             this.dropping = false
             this.dropGroup = undefined
@@ -555,7 +555,7 @@ namespace UI.Docking {
 
         // ---- layout ----
 
-        override undefined Poll(UI.Root root) {
+        public override undefined Poll(UI.Root root) {
             base.Poll(root)
             if (this.dropEmpty) {
                 this.dropEmpty = false
@@ -565,7 +565,7 @@ namespace UI.Docking {
             if (this.walking && !UI.Keyboard.Shortcut(root.modifiers)) { this.EndWalk() }
         }
 
-        override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
             var w = 0
             var h = 0
             for (var i = 0; i < this.groups.Count; i = i + 1) {
@@ -583,7 +583,7 @@ namespace UI.Docking {
             this.ch = h
         }
 
-        override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
             var n = this.groups.Count
             var s = this.SplitterSize
             var length = w
@@ -607,7 +607,7 @@ namespace UI.Docking {
             }
         }
 
-        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             this.ax = ax
             this.ay = ay
             var theme = root.theme
@@ -639,7 +639,7 @@ namespace UI.Docking {
             }
         }
 
-        override UI.Element HitTest(defined int px, defined int py) {
+        public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
             for (var i = 0; i < this.groups.Count; i = i + 1) {
                 any hit = this.groups[i].HitTest(px, py)
@@ -648,12 +648,12 @@ namespace UI.Docking {
             return this
         }
 
-        override undefined Collect(List list) {
+        public override undefined Collect(List list) {
             if (!this.Visible || !this.Enabled) { return }
             for (var i = 0; i < this.groups.Count; i = i + 1) { this.groups[i].Collect(list) }
         }
 
-        override UI.Element FindName(string name) {
+        public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
             for (var i = 0; i < this.groups.Count; i = i + 1) {
                 any found = this.groups[i].FindName(name)
@@ -677,7 +677,7 @@ namespace UI.Docking {
             return -1
         }
 
-        override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
             if (this.splitDrag >= 0 || this.SplitterAt(px, py) >= 0) {
                 if (this.Horizontal) { return UI.Cursor.SizeWE }
                 return UI.Cursor.SizeNS
@@ -685,7 +685,7 @@ namespace UI.Docking {
             return this.cursor
         }
 
-        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             var i = this.SplitterAt(px, py)
             if (i < 0) { return }
@@ -703,7 +703,7 @@ namespace UI.Docking {
             }
         }
 
-        override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
             if (this.splitDrag < 0) { return }
             var delta = px - this.splitStart
             if (!this.Horizontal) { delta = py - this.splitStart }
@@ -720,8 +720,8 @@ namespace UI.Docking {
             root.Invalidate()
         }
 
-        override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) { this.splitDrag = -1 }
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) { this.splitDrag = -1 }
 
-        override bool KeepsMouseDrag() { return this.splitDrag >= 0 }
+        public override bool KeepsMouseDrag() { return this.splitDrag >= 0 }
     }
 }

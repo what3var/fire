@@ -14,7 +14,7 @@
 namespace Spark {
     // The main version of the interfaces of this library (the "api" of the description of an extension).
     class Api {
-        static defined int Version() { return 1 }
+        public static defined int Version() { return 1 }
     }
 
     // What a document holds: text (a script, Markdown, markup) or bytes (an image, a model, a recording).
@@ -80,16 +80,16 @@ namespace Spark {
 
     // A diagnostic of a file: a problem from a check, a build, a generator. Lines and columns count from 1 (as serve and the error list say them).
     class Diagnostic {
-        string Path = ""
-        defined int Line = 1
-        defined int Column = 1
-        defined int EndLine = 1
-        defined int EndColumn = 1
-        Spark.Severity Kind = Spark.Severity.Error
-        string Message = ""
+        public string Path = ""
+        public defined int Line = 1
+        public defined int Column = 1
+        public defined int EndLine = 1
+        public defined int EndColumn = 1
+        public Spark.Severity Kind = Spark.Severity.Error
+        public string Message = ""
         // the code of the message (E4010, TC008) and who said it ("serve", "build", the id of an extension)
-        string Code = ""
-        string Source = ""
+        public string Code = ""
+        public string Source = ""
 
         construct(string path = "", defined int line = 1, defined int column = 1, string message = "", Spark.Severity kind = Spark.Severity.Error) {
             this.Path = path
@@ -104,9 +104,9 @@ namespace Spark {
 
     // A place in a file (a definition, a reference).
     class Location {
-        string Path = ""
-        defined int Line = 1
-        defined int Column = 1
+        public string Path = ""
+        public defined int Line = 1
+        public defined int Column = 1
 
         construct(string path = "", defined int line = 1, defined int column = 1) {
             this.Path = path

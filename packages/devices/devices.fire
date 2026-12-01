@@ -42,8 +42,8 @@ interface IDevice {
 /// through Read and Write (a device that cannot do one throws NotSupportedException); text, commands and waiting are built on them - a device can do them better itself
 /// (a serial port does).</summary>
 class Device : IDevice {
-    Driver owner
-    string name
+    public Driver owner
+    public string name
     // what Read gave that the waiting functions have not handed out yet (see WaitFor)
     any pending
 
@@ -54,40 +54,40 @@ class Device : IDevice {
     }
 
     /// <summary>The identifier: `driver:name`.</summary>
-    string Identifier() {
+    public string Identifier() {
         if (this.owner == undefined) { return this.name }
         return this.owner.Name() + ":" + this.name
     }
 
     /// <summary>The name of the device within its driver (`COM3`, `gpioa`, `i2c-1/0x48`).</summary>
-    string Name { get { return this.name } }
+    public string Name { get { return this.name } }
 
     /// <summary>The driver that made the device (undefined for one made by hand).</summary>
-    Driver Owner() { return this.owner }
+    public Driver Owner() { return this.owner }
 
-    string PortName() { return this.name }
+    public string PortName() { return this.name }
 
     /// <summary>A short text about the device for a device list (the IDE shows it next to the identifier): "" when there is nothing to add.</summary>
-    string Description() { return "" }
+    public string Description() { return "" }
 
     /// <summary>Connected? (A device without a connection of its own - a GPIO port - always is.)</summary>
-    bool IsConnected { get { return this.Connected() } }
-    bool IsConnected() { return this.Connected() }
-    bool Connected() { return true }
+    public bool IsConnected { get { return this.Connected() } }
+    public bool IsConnected() { return this.Connected() }
+    public bool Connected() { return true }
 
     /// <summary>Does the device belong to the host (the editor) and stay after the program?</summary>
-    bool IsShared { get { return this.Shared() } }
-    bool Shared() { return false }
+    public bool IsShared { get { return this.Shared() } }
+    public bool Shared() { return false }
 
     /// <summary>0 = Unavailable, 1 = Unchecked, 2 = Available.</summary>
-    defined int Availability() { return 2 }
-    defined int TestAvailability() { return this.Availability() }
+    public defined int Availability() { return 2 }
+    public defined int TestAvailability() { return this.Availability() }
 
-    bool Connect() { return true }
-    undefined Disconnect() { }
+    public bool Connect() { return true }
+    public undefined Disconnect() { }
 
     /// <summary>Connects only if not yet connected; throws DeviceConnectionException if that does not work. Returns the device.</summary>
-    Device EnsureConnected() {
+    public Device EnsureConnected() {
         if (!this.Connected()) {
             if (!this.Connect()) {
                 throw new DeviceConnectionException("Connection to '" + this.Identifier() + "' failed")
@@ -97,20 +97,20 @@ class Device : IDevice {
     }
 
     /// <summary>Reads what the device has (a byte buffer for a data device, the levels as an int for a GPIO port). Throws NotSupportedException when the device cannot.</summary>
-    any Read() {
+    public any Read() {
         throw new NotSupportedException("The device '" + this.Identifier() + "' cannot be read.")
     }
 
     /// <summary>Writes the data (a byte buffer for a data device, the levels as an int for a GPIO port). Throws NotSupportedException when the device cannot.</summary>
-    bool Write(any data) {
+    public bool Write(any data) {
         throw new NotSupportedException("The device '" + this.Identifier() + "' cannot be written.")
     }
 
     /// <summary>Is data waiting (from an earlier Read that a wait did not hand out)?</summary>
-    bool HasData() { return this.pending != undefined && this.pending.length > 0 }
+    public bool HasData() { return this.pending != undefined && this.pending.length > 0 }
 
     /// <summary>The next data as text, one character per byte (Latin1): "" if nothing is waiting.</summary>
-    string ReadString() {
+    public string ReadString() {
         any data = this.TakePending()
         if (data == undefined) { data = this.Read() }
         if (data == undefined || data is of int) { return "" }
@@ -118,10 +118,10 @@ class Device : IDevice {
     }
 
     /// <summary>Writes exactly these characters (one byte each, Latin1) without a line ending.</summary>
-    bool WriteString(string text) { return this.Write(text.ToBytes()) }
+    public bool WriteString(string text) { return this.Write(text.ToBytes()) }
 
     /// <summary>Sends a command: a text as a line (with a line ending); a command object (anything with `Execute(device)`) is executed with the device as its context.</summary>
-    bool DoCommand(any command) {
+    public bool DoCommand(any command) {
         if (command is of string) { return this.WriteString(command + "\n") }
         any result = command.Execute(this)
         if (result is of bool) { return result }
@@ -129,7 +129,7 @@ class Device : IDevice {
     }
 
     /// <summary>Executes the commands in order and stops at the first one that returns `false`.</summary>
-    bool DoCommands(any commands) {
+    public bool DoCommands(any commands) {
         foreach (c in commands) {
             if (!this.DoCommand(c)) { return false }
         }
@@ -137,11 +137,11 @@ class Device : IDevice {
     }
 
     /// <summary>Waits until the characters arrive and cuts the data behind them (what came after stays for the next read).</summary>
-    bool WaitForString(string text, any timeout = undefined) { return this.WaitFor(text.ToBytes(), timeout) }
+    public bool WaitForString(string text, any timeout = undefined) { return this.WaitFor(text.ToBytes(), timeout) }
 
     /// <summary>Waits until the bytes arrive (reading the device over and over) and cuts the data behind them. `timeout`: a TimeSpan, a time value (`5s`) or
     /// milliseconds (default: 30 seconds). False when the time ran out.</summary>
-    bool WaitFor(any data, any timeout = undefined) {
+    public bool WaitFor(any data, any timeout = undefined) {
         var limit = 30000
         if (timeout != undefined) {
             if (!(timeout is of int) && !(timeout is of float) && !(timeout is of TimeSpan)) {
@@ -222,7 +222,7 @@ class Device : IDevice {
 /// <summary>A driver: it knows a kind of device and makes the devices of this machine (Refresh). Derive from it for devices of your own.</summary>
 class Driver {
     string name
-    List devices
+    public List devices
 
     construct(string name) {
         this.name = name
@@ -230,16 +230,16 @@ class Driver {
     }
 
     /// <summary>The name of the driver - the first part of the identifiers of its devices.</summary>
-    string Name() { return this.name }
+    public string Name() { return this.name }
 
     /// <summary>The devices it found (Refresh looks again).</summary>
-    List Devices() { return this.devices }
+    public List Devices() { return this.devices }
 
     /// <summary>Looks for devices: new ones are added, known ones stay. `fastScan`: without testing whether each is available.</summary>
-    undefined Refresh(bool fastScan = true) { }
+    public undefined Refresh(bool fastScan = true) { }
 
     /// <summary>The device of this name (undefined if there is none). A driver may make one on demand (I2C: `i2c-1/0x48`).</summary>
-    Device Find(string name) {
+    public Device Find(string name) {
         foreach (d in this.devices) {
             if (d.Name == name) { return d }
         }
@@ -247,7 +247,7 @@ class Driver {
     }
 
     /// <summary>Adds a device it made (it belongs to the driver from now on).</summary>
-    undefined Add(Device device) {
+    public undefined Add(Device device) {
         device.TakeTo(this)
         this.devices.Add(device)
     }
@@ -259,13 +259,13 @@ class DeviceHost {
     construct() { }
 
     /// <summary>The identifier of the device the host chose as default ("" = none).</summary>
-    string DefaultIdentifier() { return __DEVHostDefault() }
+    public string DefaultIdentifier() { return __DEVHostDefault() }
 
     /// <summary>A packet went out (`sent`) or came in. The devices of the host (serial ports in the editor) are traced by the host itself.</summary>
-    undefined Trace(Device device, bool sent, any data) { }
+    public undefined Trace(Device device, bool sent, any data) { }
 
     /// <summary>The device list of the program has changed (a driver was added, a refresh found new devices).</summary>
-    undefined DevicesChanged(List devices) { }
+    public undefined DevicesChanged(List devices) { }
 }
 
 /// <summary>Something simulated that runs alongside the program - a circuit at the simulated GPIO chip, I2C bus and SPI device (docs/circuits/README.md): every time
@@ -277,18 +277,18 @@ class Simulation {
     construct() { }
 
     /// <summary>Brings the simulation up to now (called before every access of the program to a simulated device).</summary>
-    undefined Advance() { }
+    public undefined Advance() { }
 
     /// <summary>The simulation that runs alongside the program (undefined: none).</summary>
-    static Simulation Current() { return Simulation.current }
+    public static Simulation Current() { return Simulation.current }
 
     /// <summary>Makes `s` the simulation that runs alongside the program (undefined: none any more).</summary>
-    static undefined Start(Simulation s) { Simulation.current = s }
+    public static undefined Start(Simulation s) { Simulation.current = s }
 
-    static undefined Stop() { Simulation.current = undefined }
+    public static undefined Stop() { Simulation.current = undefined }
 
     /// <summary>A simulated device is used: the running simulation catches up (not again while it is busy with that).</summary>
-    static undefined Touch() {
+    public static undefined Touch() {
         var s = Simulation.current
         if (s == undefined || Simulation.busy == true) { return }
         Simulation.busy = true
@@ -302,7 +302,7 @@ class DeviceManager {
     static DeviceHost host
 
     /// <summary>What the host offers (see DeviceHost); a program may set its own.</summary>
-    static DeviceHost Host {
+    public static DeviceHost Host {
         get {
             if (DeviceManager.host == undefined) {
                 var h = new DeviceHost()
@@ -317,7 +317,7 @@ class DeviceManager {
         }
     }
 
-    static List Drivers() {
+    public static List Drivers() {
         if (DeviceManager.drivers == undefined) {
             var list = new List()
             list.TakeGlobal()
@@ -327,7 +327,7 @@ class DeviceManager {
     }
 
     /// <summary>Adds a driver (once per name) and looks for its devices: `DeviceManager.AddDriver(new GpioDriver())`.</summary>
-    static undefined AddDriver(Driver driver) {
+    public static undefined AddDriver(Driver driver) {
         var all = DeviceManager.Drivers()
         foreach (d in all) {
             if (d.Name() == driver.Name()) { return }
@@ -355,7 +355,7 @@ class DeviceManager {
     }
 
     /// <summary>All devices of all drivers.</summary>
-    static List Devices() {
+    public static List Devices() {
         DeviceManager.EnsureDrivers()
         var result = new List()
         foreach (d in DeviceManager.drivers) {
@@ -365,21 +365,21 @@ class DeviceManager {
     }
 
     /// <summary>Every driver looks again (`fastScan`: without testing whether the devices are available).</summary>
-    static undefined Refresh(bool fastScan = true) {
+    public static undefined Refresh(bool fastScan = true) {
         DeviceManager.EnsureDrivers()
         foreach (d in DeviceManager.drivers) { d.Refresh(fastScan) }
         DeviceManager.Host.DevicesChanged(DeviceManager.Devices())
     }
 
     /// <summary>The device with this identifier (`gpio:gpioa`) or name (`gpioa`, when only one driver has it); throws DeviceNotFoundException.</summary>
-    static Device Get(string identifier) {
+    public static Device Get(string identifier) {
         var found = DeviceManager.Find(identifier)
         if (found == undefined) { throw new DeviceNotFoundException("No device with identifier '" + identifier + "'") }
         return found
     }
 
     /// <summary>Is there a device with this identifier?</summary>
-    static bool Has(string identifier) { return DeviceManager.Find(identifier) != undefined }
+    public static bool Has(string identifier) { return DeviceManager.Find(identifier) != undefined }
 
     static Device Find(string identifier) {
         DeviceManager.EnsureDrivers()
@@ -415,7 +415,7 @@ class DeviceManager {
     }
 
     /// <summary>Has the host chosen a default device that the program has?</summary>
-    static bool HasDefault {
+    public static bool HasDefault {
         get {
             var id = DeviceManager.Host.DefaultIdentifier()
             return id != "" && DeviceManager.Find(id) != undefined
@@ -423,7 +423,7 @@ class DeviceManager {
     }
 
     /// <summary>The default device chosen by the host (in the editor: device overview -> "Set as Default Device"). Throws DeviceNotFoundException if none is chosen.</summary>
-    static Device Default {
+    public static Device Default {
         get {
             var id = DeviceManager.Host.DefaultIdentifier()
             if (id == "") { throw new DeviceNotFoundException("No default device selected") }
@@ -434,7 +434,7 @@ class DeviceManager {
     }
 
     /// <summary>Does the device list belong to the host (the editor) and stay after the program?</summary>
-    static bool IsShared() { return __DEVMgrIsShared() }
+    public static bool IsShared() { return __DEVMgrIsShared() }
 }
 
 /// <summary>A serial port (or the loopback device `loopback:echo`): the devices of the platform - in the editor those of the editor's device manager, which stay
@@ -446,17 +446,17 @@ class SerialPort : Device {
         this.handle = handle
     }
 
-    override string Identifier() { return __DEVIdentifier(this.handle) }
-    override bool Connected() { return __DEVIsConnected(this.handle) }
-    override bool Shared() { return __DEVIsShared(this.handle) }
-    override string PortName() { return __DEVPortName(this.handle) }
-    override defined int Availability() { return __DEVAvailability(this.handle) }
-    override defined int TestAvailability() { return __DEVTestAvailability(this.handle) }
-    override bool Connect() { return __DEVConnect(this.handle) }
-    override undefined Disconnect() { __DEVDisconnect(this.handle) }
+    public override string Identifier() { return __DEVIdentifier(this.handle) }
+    public override bool Connected() { return __DEVIsConnected(this.handle) }
+    public override bool Shared() { return __DEVIsShared(this.handle) }
+    public override string PortName() { return __DEVPortName(this.handle) }
+    public override defined int Availability() { return __DEVAvailability(this.handle) }
+    public override defined int TestAvailability() { return __DEVTestAvailability(this.handle) }
+    public override bool Connect() { return __DEVConnect(this.handle) }
+    public override undefined Disconnect() { __DEVDisconnect(this.handle) }
 
     /// <summary>A text goes out as a line (with a line ending, in the device's encoding); a command object is executed with the device as its context.</summary>
-    override bool DoCommand(any command) {
+    public override bool DoCommand(any command) {
         if (command is of string) { return __DEVDoCommand(this.handle, command) }
         any result = command.Execute(this)
         if (result is of bool) { return result }
@@ -464,22 +464,22 @@ class SerialPort : Device {
     }
 
     /// <summary>Is received data waiting? Data is read one packet at a time (after a WaitFor: the rest of the packet that was cut).</summary>
-    override bool HasData() { return __DEVHasData(this.handle) }
+    public override bool HasData() { return __DEVHasData(this.handle) }
     /// <summary>The next received packet as text, one character per byte (Latin1); "" if nothing is waiting.</summary>
-    override string ReadString() { return __DEVReadString(this.handle) }
+    public override string ReadString() { return __DEVReadString(this.handle) }
     /// <summary>The next received packet as a byte buffer (empty if nothing is waiting).</summary>
-    override any Read() { return __DEVRead(this.handle) }
-    override bool WriteString(string text) { return __DEVWriteString(this.handle, text) }
-    override bool Write(any data) { return __DEVWrite(this.handle, data) }
+    public override any Read() { return __DEVRead(this.handle) }
+    public override bool WriteString(string text) { return __DEVWriteString(this.handle, text) }
+    public override bool Write(any data) { return __DEVWrite(this.handle, data) }
 
     /// <summary>Waits until the characters appear in the receive buffer (also across packets) and cuts the buffer behind them. Without a time limit the program's
     /// `#timeout` applies, otherwise 30 seconds.</summary>
-    override bool WaitForString(string text, any timeout = undefined) {
+    public override bool WaitForString(string text, any timeout = undefined) {
         var r = __DEVWaitForString(this.handle, text, timeout)
         if (r < 0) { throw new DeviceArgumentException("Invalid wait time (expected: TimeSpan, a time value like 5s, or milliseconds)") }
         return r == 1
     }
-    override bool WaitFor(any data, any timeout = undefined) {
+    public override bool WaitFor(any data, any timeout = undefined) {
         var r = __DEVWaitFor(this.handle, data, timeout)
         if (r < 0) { throw new DeviceArgumentException("Invalid wait time (expected: TimeSpan, a time value like 5s, or milliseconds)") }
         return r == 1
@@ -491,7 +491,7 @@ class SerialPort : Device {
 class SerialDriver : Driver {
     construct() : base("serial") { }
 
-    override undefined Refresh(bool fastScan = true) {
+    public override undefined Refresh(bool fastScan = true) {
         __DEVMgrRefresh(fastScan)
         var n = __DEVMgrCount()
         for (int i = 0; i < n; i++) {
@@ -505,7 +505,7 @@ class SerialDriver : Driver {
         }
     }
 
-    override Device Find(string name) {
+    public override Device Find(string name) {
         foreach (d in this.devices) {
             if (d.Name == name || d.Identifier() == "serial:" + name) { return d }
         }

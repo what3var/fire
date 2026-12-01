@@ -1,15 +1,15 @@
     #import "time"
-    class Box { int v = 0; construct(int v) { this.v = v } }
+    class Box { public int v = 0; construct(int v) { this.v = v } }
     class Store {
-        List<Box> items = new List<Box>()
-        any cb
-        int Count() { return this.items.Count }
-        undefined Put(Box b) { this.items.Add(take b) }
-        int Sum() { int s = 0; foreach (b in this.items) { s = s + b.v }; return s }
-        Box First() { return this.items[0] }
-        undefined Fail() { throw new ArgumentException("from main") }
-        undefined SetCb(any g) { this.cb = take g }
-        int Slow(int x) { Sleep(5ms); return x * 2 }
+        public List<Box> items = new List<Box>()
+        public any cb
+        public int Count() { return this.items.Count }
+        public undefined Put(Box b) { this.items.Add(take b) }
+        public int Sum() { int s = 0; foreach (b in this.items) { s = s + b.v }; return s }
+        public Box First() { return this.items[0] }
+        public undefined Fail() { throw new ArgumentException("from main") }
+        public undefined SetCb(any g) { this.cb = take g }
+        public int Slow(int x) { Sleep(5ms); return x * 2 }
     }
     var store = new Store()
     var shared = new Box(11)

@@ -4,7 +4,7 @@
 
 class ShotDialog : Dialogs.OpenFileDialog {
     int cycles = 0
-    override undefined Build() {
+    public override undefined Build() {
         base.Build()
         this.dialog.root.onTick = func () on this => {
             this.cycles++

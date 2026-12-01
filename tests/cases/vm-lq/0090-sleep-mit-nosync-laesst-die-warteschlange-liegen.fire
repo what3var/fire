@@ -1,6 +1,6 @@
 #nosync
 #import "time"
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 var counter = 0
 fire { sync global { counter = counter + 1 } }
 Sleep(300ms)

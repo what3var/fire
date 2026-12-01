@@ -2,7 +2,7 @@
 #import "filesystem"
 #import "time"
 class Counter : Http.IRouter {
-    Http.Response Handle(Http.Context ctx, Http.Next next) {
+    public Http.Response Handle(Http.Context ctx, Http.Next next) {
         Http.Session s = ctx.Item("session")
         var path = ctx.Request.path
         if (path == "/count") {

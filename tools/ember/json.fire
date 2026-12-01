@@ -14,14 +14,14 @@
 
 /// <summary>Reads JSON text as the C# ember does: with `//` and `/* */` comments and trailing commas.</summary>
 class JsonReader {
-    static JsonNode Parse(string text) { return JsonNode.Parse(text, new JsonReadOptions(true)) }
+    public static JsonNode Parse(string text) { return JsonNode.Parse(text, new JsonReadOptions(true)) }
 }
 
 /// <summary>Writes JSON like System.Text.Json with WriteIndented, and reads typed values the way it does.</summary>
 class Json2 {
-    static string Quote(string s, bool relaxed) { return JsonTextWriter.Quote(s, relaxed ? JsonEscaping.Relaxed : JsonEscaping.Default) }
+    public static string Quote(string s, bool relaxed) { return JsonTextWriter.Quote(s, relaxed ? JsonEscaping.Relaxed : JsonEscaping.Default) }
 
-    static string Write(JsonNode node, bool relaxed) { return node.ToJson(new JsonWriteOptions(true, relaxed ? JsonEscaping.Relaxed : JsonEscaping.Default)) }
+    public static string Write(JsonNode node, bool relaxed) { return node.ToJson(new JsonWriteOptions(true, relaxed ? JsonEscaping.Relaxed : JsonEscaping.Default)) }
 
     // ---- reading typed values (System.Text.Json: a value of the wrong kind is an error; null is null) ----
 
@@ -31,12 +31,12 @@ class Json2 {
         return names[n.kind!int]
     }
 
-    static JsonException Mismatch(JsonNode n, string type, string path) {
+    public static JsonException Mismatch(JsonNode n, string type, string path) {
         return new JsonException("The JSON value could not be converted to " + type + ". Path: " + path + ".")
     }
 
     /// <summary>A string member: undefined when it is missing (then `fallback`) or null.</summary>
-    static string Str(JsonNode obj, string key, string path, string fallback, bool ci = false) {
+    public static string Str(JsonNode obj, string key, string path, string fallback, bool ci = false) {
         JsonNode v = undefined
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined) { return fallback }
@@ -45,7 +45,7 @@ class Json2 {
         return v.text
     }
 
-    static any BoolOf(JsonNode obj, string key, string path, any fallback, bool ci = false) {
+    public static any BoolOf(JsonNode obj, string key, string path, any fallback, bool ci = false) {
         JsonNode v = undefined
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined) { return fallback }
@@ -57,7 +57,7 @@ class Json2 {
         return v.flag
     }
 
-    static any IntOf(JsonNode obj, string key, string path, any fallback, bool ci = false) {
+    public static any IntOf(JsonNode obj, string key, string path, any fallback, bool ci = false) {
         JsonNode v = undefined
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined) { return fallback }
@@ -69,7 +69,7 @@ class Json2 {
     }
 
     /// <summary>A list of strings: undefined when the member is missing (the caller keeps its default) or null.</summary>
-    static List<string> StrList(JsonNode obj, string key, string path, bool ci = false) {
+    public static List<string> StrList(JsonNode obj, string key, string path, bool ci = false) {
         JsonNode v = undefined
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined || v.kind == JsonKind.Null) { return undefined }
@@ -85,7 +85,7 @@ class Json2 {
     }
 
     /// <summary>A dictionary of strings (in the order of the text).</summary>
-    static Dictionary<string, string> StrMap(JsonNode obj, string key, string path) {
+    public static Dictionary<string, string> StrMap(JsonNode obj, string key, string path) {
         var v = obj.Get(key)
         if (v == undefined || v.kind == JsonKind.Null) { return undefined }
         if (v.kind != JsonKind.Object) { throw Json2.Mismatch(v, "System.Collections.Generic.Dictionary`2[System.String,System.String]", path + "." + key) }
@@ -100,7 +100,7 @@ class Json2 {
     }
 
     /// <summary>A string map as an object node.</summary>
-    static JsonNode MapNode(Dictionary<string, string> map) {
+    public static JsonNode MapNode(Dictionary<string, string> map) {
         var n = JsonNode.MakeObject()
         foreach (pair in map) { n.Put(pair.Key, JsonNode.MakeText(pair.Value)) }
         return n

@@ -2,21 +2,21 @@ interface IShape { float Area() }
 class Sq : IShape {
     float s
     construct(float s) { this.s = s }
-    float Area() { return s * s }
+    public float Area() { return s * s }
 }
 class Blob { float Area() { return 1.0 } }
-class Animal { string name = "animal" }
+class Animal { public string name = "animal" }
 class Dog : Animal { }
 class Cage<T> where T is of Animal {
-    T inside
-    undefined Put(T a) { inside = a; try a.TakeTo(this) }
+    public T inside
+    public undefined Put(T a) { inside = a; try a.TakeTo(this) }
 }
 class Len<T> where T is in "m" {
-    T value
+    public T value
 }
 class Shapes {
-    static float Total(IShape a, IShape b) { return a.Area() + b.Area() }
-    static int Count(IEnumerable<int> xs) { int n = 0; foreach (x in xs) { n++ } return n }
+    public static float Total(IShape a, IShape b) { return a.Area() + b.Area() }
+    public static int Count(IEnumerable<int> xs) { int n = 0; foreach (x in xs) { n++ } return n }
 }
 print(Shapes.Total(new Sq(2.0), new Sq(3.0)))
 any blob = new Blob()

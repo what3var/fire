@@ -1,11 +1,11 @@
 enum Color { Red, Blue }
 class Row {
-    string name = ""
+    public string name = ""
     construct() { }
-    string Find(string key) { return "<" + key + ">" }
+    public string Find(string key) { return "<" + key + ">" }
     any operator[](string key) { return "name " + key }
     any operator[](int index) { return "position " + index }
-    string Any(any value) { return "" + value }
+    public string Any(any value) { return "" + value }
 }
 var r = new Row()
 int n = 5

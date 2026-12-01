@@ -1,4 +1,4 @@
-class Foo { int x
+class Foo { public int x
     construct() { } }
 var f = new Foo()
 delete f

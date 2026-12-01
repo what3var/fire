@@ -1,9 +1,9 @@
-class P { float x
-  int n
-  bool b
+class P { public float x
+  public int n
+  public bool b
   construct(float a, int k) { this.x = a
     this.n = k }
-  float Len() { return this.x * 2 } }
+  public float Len() { return this.x * 2 } }
 P p = new P(3, 4)
 print(p.x + " " + p.n + " " + p.b + " " + p.Len())
 any s = "text"
@@ -17,8 +17,8 @@ try { P q = new P(s, 1) } catch (ArgumentException e) { print(e.message) }
 try { P q2 = new P(1, 1.5) } catch (ArgumentException e) { print(e.message) }
 P r = new P(undefined, undefined)
 print(r.x + " " + r.n)
-class H { static int Twice(int a) { return a * 2 }
-  static float F = 1 }
+class H { public static int Twice(int a) { return a * 2 }
+  public static float F = 1 }
 print(H.Twice(21))
 try { print(H.Twice(s)) } catch (ArgumentException e) { print(e.message) }
 any t = true
@@ -31,9 +31,9 @@ try { print(lam("a")) } catch (ArgumentException e) { print(e.message) }
 any meter = 5m
 try { P q3 = new P(meter, 1) } catch (UnitMismatchException e) { print(e.message) }
 try { p.x = meter } catch (UnitMismatchException e) { print(e.message) }
-class U { float:m len = 0m
-  float : any free = 0m
-  static float Scale(float:cm v) { return v / 1cm } }
+class U { public float:m len = 0m
+  public float : any free = 0m
+  public static float Scale(float:cm v) { return v / 1cm } }
 U u = new U()
 u.len = 250cm
 u.free = 3s

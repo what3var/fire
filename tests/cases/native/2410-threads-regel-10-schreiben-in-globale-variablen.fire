@@ -1,6 +1,6 @@
     #import "time"
-    class Box { int v = 0; construct(int v) { this.v = v } }
-    class Holder { Box last; List<Box> list = new List<Box>() }
+    class Box { public int v = 0; construct(int v) { this.v = v } }
+    class Holder { public Box last; public List<Box> list = new List<Box>() }
     var h = new Holder()
     Box a = undefined
     Box b = undefined

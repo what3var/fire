@@ -3,10 +3,10 @@
 #include "shot.fire"
 
 class EditorWindow : EditorBase {
-    override undefined NewFile(any sender) { this.text.SetText("") }
-    override undefined OpenFile(any sender) { print("open ...") }
-    override undefined ToggleWrap(any sender) { this.text.WordWrap = !this.text.WordWrap }
-    override undefined Quit(any sender) { this.window.Close() }
+    public override undefined NewFile(any sender) { this.text.SetText("") }
+    public override undefined OpenFile(any sender) { print("open ...") }
+    public override undefined ToggleWrap(any sender) { this.text.WordWrap = !this.text.WordWrap }
+    public override undefined Quit(any sender) { this.window.Close() }
 }
 
 var window = new EditorWindow()

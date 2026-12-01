@@ -1,10 +1,10 @@
 #import "net.channel"
 record Note {
-    string text
+    public string text
     construct(string t) { this.text = t }
 }
 class Job {
-    int n
+    public int n
     construct(int n) { this.n = n }
 }
 var listener = new Net.ChannelListener<any>("127.0.0.1", 0)

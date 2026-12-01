@@ -10,7 +10,7 @@
 //
 // Here two threads count with their own objects (nobody else touches them) and report by adding to the global `done`.
 class Counter {
-    int n = 0
+    public int n = 0
 }
 var a = new Counter()
 var b = new Counter()

@@ -2,8 +2,8 @@ namespace IO {
     enum SeekOrigin { Begin, Current, End }
 
     class IOException : Exception {
-        string message
-        defined int code
+        public string message
+        public defined int code
 
         construct(string message, defined int code = 9) {
             this.message = message
@@ -34,7 +34,7 @@ namespace IO {
 
     class IOErrors {
         // Throws the exception matching the last error of a native IO function.
-        static undefined Throw() {
+        public static undefined Throw() {
             var code = __IOLastError()
             var message = __IOLastErrorMessage()
             if (code == 2) { throw new StreamClosedException(message) }
@@ -46,7 +46,7 @@ namespace IO {
         }
 
         // Returns a valid handle, throws the error on -1.
-        static defined int Handle(defined int handle) {
+        public static defined int Handle(defined int handle) {
             if (handle < 0) { Throw() }
             return handle
         }
@@ -62,54 +62,54 @@ namespace IO {
     // Base class for own streams: override Read/Write (and whatever else is
     // supported), the rest builds on that.
     class Stream : IStream {
-        bool CanRead { get { return false } }
-        bool CanWrite { get { return false } }
-        bool CanSeek { get { return false } }
+        public bool CanRead { get { return false } }
+        public bool CanWrite { get { return false } }
+        public bool CanSeek { get { return false } }
 
-        defined int Position {
+        public defined int Position {
             get { throw new IOException("This stream has no position.", 8) }
             set { throw new IOException("This stream does not support seeking.", 8) }
         }
 
-        defined int Length {
+        public defined int Length {
             get { throw new IOException("This stream does not know its length.", 8) }
             set { throw new IOException("The length of this stream cannot be changed.", 8) }
         }
 
-        defined int Read(byte buffer[], defined int offset, defined int count) {
+        public defined int Read(byte buffer[], defined int offset, defined int count) {
             throw new IOException("This stream is not readable.", 8)
         }
 
-        defined int Write(byte buffer[], defined int offset, defined int count) {
+        public defined int Write(byte buffer[], defined int offset, defined int count) {
             throw new IOException("This stream is not writable.", 8)
         }
 
-        defined int Seek(defined int offset, IO.SeekOrigin origin = IO.SeekOrigin.Begin) {
+        public defined int Seek(defined int offset, IO.SeekOrigin origin = IO.SeekOrigin.Begin) {
             throw new IOException("This stream does not support seeking.", 8)
         }
 
-        undefined Flush() { }
-        undefined Close() { }
+        public undefined Flush() { }
+        public undefined Close() { }
 
-        defined int Read(byte buffer[]) { return this.Read(buffer, 0, buffer.length) }
-        defined int Write(byte buffer[]) { return this.Write(buffer, 0, buffer.length) }
+        public defined int Read(byte buffer[]) { return this.Read(buffer, 0, buffer.length) }
+        public defined int Write(byte buffer[]) { return this.Write(buffer, 0, buffer.length) }
 
         // A byte (0..255), or -1 at the end of the stream.
-        int ReadByte() {
+        public int ReadByte() {
             var one = new byte[1]
             var n = this.Read(one, 0, 1)
             if (n <= 0) { return -1 }
             return one[0]
         }
 
-        undefined WriteByte(defined int value) {
+        public undefined WriteByte(defined int value) {
             var one = new byte[1]
             one[0] = value
             this.Write(one, 0, 1)
         }
 
         // Up to `count` bytes as a new buffer (shorter if the stream ends earlier).
-        byte[] ReadBytes(defined int count) {
+        public byte[] ReadBytes(defined int count) {
             var data = new byte[count]
             var total = 0
             while (total < count) {
@@ -124,7 +124,7 @@ namespace IO {
         }
 
         // Everything up to the end of the stream as a new buffer.
-        byte[] ReadAll() {
+        public byte[] ReadAll() {
             var all = new MemoryStream()
             this.CopyTo(all)
             var result = all.ToBuffer()
@@ -133,7 +133,7 @@ namespace IO {
         }
 
         // Copies everything up to the end of this stream into `target`.
-        undefined CopyTo(IO.Stream target, defined int bufferSize = 4096) {
+        public undefined CopyTo(IO.Stream target, defined int bufferSize = 4096) {
             var chunk = new byte[bufferSize]
             while (true) {
                 var n = this.Read(chunk, 0, bufferSize)
@@ -146,7 +146,7 @@ namespace IO {
     // Common base of FileStream and MemoryStream: behind them lies
     // a native handle. destruct() closes it when the owner ends.
     class NativeStream : Stream {
-        defined int handle
+        public defined int handle
         bool closed
 
         construct(defined int handle) {
@@ -164,23 +164,23 @@ namespace IO {
 
         bool IsClosed { get { return this.closed } }
 
-        override bool CanRead { get { return !this.closed && __IOCanRead(this.handle) } }
-        override bool CanWrite { get { return !this.closed && __IOCanWrite(this.handle) } }
-        override bool CanSeek { get { return !this.closed && __IOCanSeek(this.handle) } }
+        public override bool CanRead { get { return !this.closed && __IOCanRead(this.handle) } }
+        public override bool CanWrite { get { return !this.closed && __IOCanWrite(this.handle) } }
+        public override bool CanSeek { get { return !this.closed && __IOCanSeek(this.handle) } }
 
         // Throws if the stream is already closed.
-        undefined Check() {
+        public undefined Check() {
             if (this.closed) { throw new StreamClosedException("The stream is closed.") }
         }
 
         // Closes the handle; a further Close() has no effect.
-        override undefined Close() {
+        public override undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __IOClose(this.handle) }
         }
 
-        override defined int Position {
+        public override defined int Position {
             get {
                 this.Check()
                 var p = __IOPosition(this.handle)
@@ -193,7 +193,7 @@ namespace IO {
             }
         }
 
-        override defined int Length {
+        public override defined int Length {
             get {
                 this.Check()
                 var n = __IOLength(this.handle)
@@ -207,28 +207,28 @@ namespace IO {
         }
 
         // New position (from the start), `origin`: IO.SeekOrigin.
-        override defined int Seek(defined int offset, IO.SeekOrigin origin = IO.SeekOrigin.Begin) {
+        public override defined int Seek(defined int offset, IO.SeekOrigin origin = IO.SeekOrigin.Begin) {
             this.Check()
             var p = __IOSeek(this.handle, offset, origin)
             if (p < 0) { IO.IOErrors.Throw() }
             return p
         }
 
-        override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int offset, defined int count) {
             this.Check()
             var n = __IORead(this.handle, buffer, offset, count)
             if (n < 0) { IO.IOErrors.Throw() }
             return n
         }
 
-        override defined int Write(byte buffer[], defined int offset, defined int count) {
+        public override defined int Write(byte buffer[], defined int offset, defined int count) {
             this.Check()
             var n = __IOWrite(this.handle, buffer, offset, count)
             if (n < 0) { IO.IOErrors.Throw() }
             return n
         }
 
-        override defined int ReadByte() {
+        public override defined int ReadByte() {
             this.Check()
             var b = __IOReadByte(this.handle)
             if (b == -1) { IO.IOErrors.Throw() }
@@ -236,19 +236,19 @@ namespace IO {
             return b
         }
 
-        override undefined WriteByte(defined int value) {
+        public override undefined WriteByte(defined int value) {
             this.Check()
             if (__IOWriteByte(this.handle, value) < 0) { IO.IOErrors.Throw() }
         }
 
-        override byte[] ReadAll() {
+        public override byte[] ReadAll() {
             this.Check()
             var all = __IOReadRest(this.handle)
             if (all == undefined) { IO.IOErrors.Throw() }
             return all
         }
 
-        override undefined Flush() {
+        public override undefined Flush() {
             this.Check()
             if (!__IOFlush(this.handle)) { IO.IOErrors.Throw() }
         }
@@ -266,7 +266,7 @@ namespace IO {
         }
 
         // The entire content (regardless of position) as a new buffer.
-        byte[] ToBuffer() {
+        public byte[] ToBuffer() {
             this.Check()
             var all = __IOMemToBuffer(this.handle)
             if (all == undefined) { IO.IOErrors.Throw() }
@@ -277,11 +277,11 @@ namespace IO {
     // UTF-8 <-> buffer. (`string.ToBytes()` is ASCII only.)
     class Utf8 {
         // The text as UTF-8 (without byte-order mark) in a new buffer.
-        static byte[] GetBytes(string text) { return __IOUtf8Encode(text) }
+        public static byte[] GetBytes(string text) { return __IOUtf8Encode(text) }
 
         // A byte-order mark at the start is removed, invalid sequences
         // become U+FFFD. Without count: up to the end of the buffer.
-        static string GetString(byte buffer[], defined int offset = 0, defined int count = -1) {
+        public static string GetString(byte buffer[], defined int offset = 0, defined int count = -1) {
             if (count == -1) { count = buffer.length - offset }
             var text = __IOUtf8Decode(buffer, offset, count)
             if (text == undefined) { IO.IOErrors.Throw() }
@@ -331,7 +331,7 @@ namespace IO {
         bool IsClosed { get { return this.closed } }
 
         // true if no further character comes (reads ahead for that if necessary).
-        bool EndOfStream {
+        public bool EndOfStream {
             get {
                 this.Check()
                 return !this.Fill() && this.pending.Length == 0
@@ -368,7 +368,7 @@ namespace IO {
         }
 
         // The next line, or undefined at the end.
-        string ReadLine() {
+        public string ReadLine() {
             this.Check()
             while (this.Fill()) {
                 var nl = __IOBufferIndexOf(this.chunk, this.pos, this.len - this.pos, 10)
@@ -393,7 +393,7 @@ namespace IO {
         }
 
         // The entire rest as one string.
-        string ReadAll() {
+        public string ReadAll() {
             this.Check()
             while (this.Fill()) {
                 this.pending.Write(this.chunk, this.pos, this.len - this.pos)
@@ -416,9 +416,9 @@ namespace IO {
         }
 
         // `foreach (line in reader)` reads line by line.
-        IO.LineEnumerator GetEnumerator() { return new IO.LineEnumerator(this) }
+        public IO.LineEnumerator GetEnumerator() { return new IO.LineEnumerator(this) }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed == undefined || this.closed) { return }
             this.closed = true
             if (this.ownsSource) { this.source.Close() }
@@ -435,12 +435,12 @@ namespace IO {
             this.line = undefined
         }
 
-        bool MoveNext() {
+        public bool MoveNext() {
             this.line = this.reader.ReadLine()
             return this.line != undefined
         }
 
-        string GetCurrent() { return this.line }
+        public string GetCurrent() { return this.line }
     }
 
     // Writes UTF-8 text (without byte-order mark) to a stream: `new IO.TextWriter(stream[, leaveOpen])`
@@ -473,23 +473,23 @@ namespace IO {
         }
 
         // Writes the value as text (numbers etc. are converted).
-        undefined Write(any value) {
+        public undefined Write(any value) {
             this.Check()
             this.target.Write(IO.Utf8.GetBytes("" + value))
         }
 
         // Like Write, additionally appends a line break.
-        undefined WriteLine(any value = "") {
+        public undefined WriteLine(any value = "") {
             this.Check()
             this.target.Write(IO.Utf8.GetBytes("" + value + "\n"))
         }
 
-        undefined Flush() {
+        public undefined Flush() {
             this.Check()
             this.target.Flush()
         }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed == undefined || this.closed) { return }
             this.closed = true
             if (this.target == undefined) { return }
@@ -507,7 +507,7 @@ namespace IO {
             this.handle = IO.IOErrors.Handle(__IOStdHandle(kind))
         }
 
-        override undefined Close() { }
+        public override undefined Close() { }
     }
 
     // Convenient access to standard input/output/error:
@@ -521,16 +521,16 @@ namespace IO {
     // appears when the line break comes in the editor or Flush() is
     // called.
     class Stdio {
-        static IO.StdStream In() { return new IO.StdStream(0) }
+        public static IO.StdStream In() { return new IO.StdStream(0) }
         static IO.StdStream Out() { return new IO.StdStream(1) }
         static IO.StdStream Err() { return new IO.StdStream(2) }
 
         // Writes the value as text to standard output.
-        static undefined Write(any value) {
+        public static undefined Write(any value) {
             if (!__IOStdWrite(1, "" + value)) { IO.IOErrors.Throw() }
         }
 
-        static undefined WriteLine(any value = "") {
+        public static undefined WriteLine(any value = "") {
             if (!__IOStdWrite(1, "" + value + "\n")) { IO.IOErrors.Throw() }
         }
 
@@ -539,18 +539,18 @@ namespace IO {
             if (!__IOStdWrite(2, "" + value)) { IO.IOErrors.Throw() }
         }
 
-        static undefined ErrorLine(any value = "") {
+        public static undefined ErrorLine(any value = "") {
             if (!__IOStdWrite(2, "" + value + "\n")) { IO.IOErrors.Throw() }
         }
 
         // Outputs buffered output (also an incomplete line).
-        static undefined Flush() {
+        public static undefined Flush() {
             __IOStdFlush(1)
             __IOStdFlush(2)
         }
 
         // The next line of standard input, or undefined at the end.
-        static string ReadLine() {
+        public static string ReadLine() {
             var line = __IOStdReadLine()
             if (line == undefined && __IOLastError() != 0) { IO.IOErrors.Throw() }
             return line

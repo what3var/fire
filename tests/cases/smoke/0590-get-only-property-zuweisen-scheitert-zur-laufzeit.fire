@@ -1,7 +1,7 @@
 class Circle {
-    float radius
+    public float radius
     construct(float radius) { this.radius = radius }
-    float Area {
+    public float Area {
         get { return this.radius * this.radius * 3 }
     }
 }

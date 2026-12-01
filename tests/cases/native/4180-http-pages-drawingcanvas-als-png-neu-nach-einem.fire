@@ -1,10 +1,10 @@
 #import "http.pages"
 [Page "/draw"]
 class DrawPage {
-    UI.Panel view
+    public UI.Panel view
     UI.Label result
-    UI.DrawingCanvas canvas
-    Http.Browser browser
+    public UI.DrawingCanvas canvas
+    public Http.Browser browser
     List points
     construct() {
         this.points = new List()

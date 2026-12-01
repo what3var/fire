@@ -3,17 +3,17 @@
 // helpers, which are checked again after each safe point. Either the thread reads the array whole or it gets the DestroyedException - the
 // memory of a destroyed array is never touched (no use-after-free), a string it read stays its own.
 class U {
-    static int Sum(int b[]) {
+    public static int Sum(int b[]) {
         int s = 0
         for (int k = 0; k < 50; k++) { for (int i = 0; i < 200; i++) { s = s + b[i] } }
         return s
     }
-    static int Lengths(string a[]) {
+    public static int Lengths(string a[]) {
         int s = 0
         for (int k = 0; k < 400; k++) { string t = a[k % 16]; s = s + t.length % 3 }
         return s
     }
-    static int[] Make(int n) {
+    public static int[] Make(int n) {
         int a[] = new int[n]
         for (int i = 0; i < n; i++) { a[i] = 1 }
         return a

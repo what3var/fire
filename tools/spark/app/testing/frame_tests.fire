@@ -8,7 +8,7 @@
 class SparkShots {
     // The tests set FIRE_DISPLAY=headless and FIRE_SYSTEM_THEME=off themselves when they are not set (forge test has no environment per project):
     // before the first window, so the display and the theme of the system are never asked.
-    static undefined Headless() {
+    public static undefined Headless() {
         foreach (pair in [["FIRE_DISPLAY", "headless"], ["FIRE_SYSTEM_THEME", "off"]]) {
             var now = Environment.Get(pair[0])
             if (now == undefined || now == "") { Environment.Set(pair[0], pair[1]) }
@@ -25,7 +25,7 @@ class SparkShots {
     }
 
     // A temporary folder for spark's settings (a test never sees the user's).
-    static string Home(string name) {
+    public static string Home(string name) {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-tests-" + name)
         if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
         IO.Directory.CreateDirectory(dir)
@@ -33,7 +33,7 @@ class SparkShots {
     }
 
     // The window with the same look everywhere: the console font, no transparency, the culture given.
-    static SparkApp.MainWindow Make(string name, string culture = "en") {
+    public static SparkApp.MainWindow Make(string name, string culture = "en") {
         I18n.Culture = culture
         var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home(name)))
         w.askFirstStart = false
@@ -46,7 +46,7 @@ class SparkShots {
         return w
     }
 
-    static string Sample(string name, string text) {
+    public static string Sample(string name, string text) {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files")
         if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
         var path = IO.Path.Combine(dir, name)
@@ -54,14 +54,14 @@ class SparkShots {
         return path
     }
 
-    static undefined Settle(SparkApp.MainWindow w) {
+    public static undefined Settle(SparkApp.MainWindow w) {
         for (var i = 0; i < 3; i = i + 1) {
             w.Cycle()
             w.UIRoot.Draw()
         }
     }
 
-    static undefined Check(SparkApp.MainWindow w, string name) {
+    public static undefined Check(SparkApp.MainWindow w, string name) {
         SparkShots.Settle(w)
         var root = w.UIRoot
         var folder = SparkShots.Folder()
@@ -88,14 +88,14 @@ class SparkShots {
         Testing.Assert.AreEqual(0, differ, name + ": pixels that differ")
     }
 
-    static string Join(List<string> l) {
+    public static string Join(List<string> l) {
         var out = ""
         for (var i = 0; i < l.Count; i = i + 1) { out = out + (i > 0 ? "," : "") + l[i] }
         return out
     }
 
     // keys as the display sends them: [24, key, scancode, mods, repeat]
-    static undefined Key(UI.Root root, defined int key, defined int mods = 0) { root.Dispatch([24, key, 0, mods, false]) }
+    public static undefined Key(UI.Root root, defined int key, defined int mods = 0) { root.Dispatch([24, key, 0, mods, false]) }
 }
 
 class FrameTests {
@@ -354,7 +354,7 @@ class FrameTests {
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
         if (folder == undefined || folder == "") { return }
         if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
-        var code = "// Ein kleines Skript in spark\nclass Gruss {\n    string name\n    construct(string name) { this.name = name }\n    string Text() { return \"Hallo, \" + this.name + \"!\" }\n}\n\nvar g = new Gruss(\"fire\")\nfor (var i = 0; i < 3; i = i + 1) {\n    print(g.Text() + \" \" + i)\n}\n"
+        var code = "// Ein kleines Skript in spark\nclass Gruss {\n    string name\n    construct(string name) { this.name = name }\n    public string Text() { return \"Hallo, \" + this.name + \"!\" }\n}\n\nvar g = new Gruss(\"fire\")\nfor (var i = 0; i < 3; i = i + 1) {\n    print(g.Text() + \" \" + i)\n}\n"
         var path = SparkShots.Sample("MeinSkript.fire", code)
         foreach (look in ["dark", "light"]) {
             foreach (mode in ["full", "small"]) {
@@ -388,11 +388,11 @@ class LogStep : Spark.IUndoStep {
         this.name = name
         this.log = log
     }
-    string Title { get { return this.name } }
-    undefined Undo() { this.log.Add("undo " + this.name) }
-    undefined Redo() { this.log.Add("redo " + this.name) }
+    public string Title { get { return this.name } }
+    public undefined Undo() { this.log.Add("undo " + this.name) }
+    public undefined Redo() { this.log.Add("redo " + this.name) }
 }
 
 class BrokenFactory : Spark.IEditorFactory {
-    Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { throw new Exception("this editor always fails") }
+    public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { throw new Exception("this editor always fails") }
 }

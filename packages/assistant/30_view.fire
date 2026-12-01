@@ -728,7 +728,7 @@ namespace Assistant {
         }
 
         // Shows the window until it is closed.
-        undefined Run() {
+        public undefined Run() {
             this.UIRoot.Run()
             this.Brain.Close()
         }

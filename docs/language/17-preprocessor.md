@@ -78,7 +78,7 @@ project, the project settings provide the same information.
 
 ```fire
 class Old {
-    undefined Run() {
+    public undefined Run() {
         warn 204: "Run is obsolete - use Start()"
         print("run")
     }
@@ -105,7 +105,7 @@ class Circle {
     /// <summary>Scales the circle.</summary>
     /// <param name="factor">What the radius is multiplied by.</param>
     /// <returns>The new radius.</returns>
-    float Scale(float factor) {
+    public float Scale(float factor) {
         this.radius = this.radius * factor
         return this.radius
     }

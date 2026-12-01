@@ -1,5 +1,5 @@
 class Player {
-    int health
+    public int health
     construct() { this.health = 100 }
 }
 

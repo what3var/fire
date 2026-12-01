@@ -1,7 +1,7 @@
 #import "linq"
-class P { string name; int price; construct(string n, int p) { this.name = n; this.price = p } }
+class P { public string name; public int price; construct(string n, int p) { this.name = n; this.price = p } }
 class T {
-    static Run() {
+    public static Run() {
         var nums = new List([5, 3, 8, 1, 9, 2, 8])
         print(nums.First() + " " + nums.First(x => x > 5) + " " + nums.Last() + " " + nums.ElementAt(2))
         print(nums.Any() + " " + nums.Any(x => x > 8) + " " + nums.All(x => x > 0) + " " + nums.Contains(9) + " " + nums.Count(x => x > 4))

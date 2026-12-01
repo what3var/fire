@@ -1,4 +1,4 @@
-record P { int x
+record P { public int x
  construct(int x) { this.x = x } }
 any p = new P(1)
 try { p.x = 2 } catch (AccessDeniedException e) { print("denied") }

@@ -1,4 +1,4 @@
-class Box { int v }
+class Box { public int v }
 var a = [1]
 try { print(a[5]) } catch (Exception e) { print(e.message) }
 try { print(a[5]) } catch (IndexOutOfBoundsException e) { print(e.index + "/" + e.length) }

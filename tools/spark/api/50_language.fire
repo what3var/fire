@@ -32,12 +32,12 @@ namespace Spark {
 
     // A symbol of the outline (a class, a method, a field), with its children.
     class Symbol {
-        string Name = ""
+        public string Name = ""
         // "class", "interface", "enum", "method", "field", "property", "namespace"
-        string Kind = ""
-        defined int Line = 1
+        public string Kind = ""
+        public defined int Line = 1
         defined int EndLine = 1
-        List<Spark.Symbol> Children
+        public List<Spark.Symbol> Children
 
         construct(string name = "", string kind = "", defined int line = 1) {
             this.Name = name
@@ -59,23 +59,23 @@ namespace Spark {
             this.lexerName = lexer
         }
 
-        string Id { get { return this.id } }
+        public string Id { get { return this.id } }
 
-        UI.Code.ILexer Lexer() {
+        public UI.Code.ILexer Lexer() {
             if (this.lexerName == "fire") { return new UI.Code.FireLexer() }
             return new UI.Code.PlainLexer()
         }
 
-        undefined Opened(Spark.IDocument doc, string text) { }
-        undefined Changed(Spark.IDocument doc, string text) { }
-        undefined Closed(Spark.IDocument doc) { }
-        undefined Complete(Spark.IDocument doc, defined int offset, lambda<List, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
-        undefined Hover(Spark.IDocument doc, defined int offset, lambda<string> reply) { reply("") }
-        undefined Signature(Spark.IDocument doc, defined int offset, lambda<string, List, int, string> reply) { reply("", new List<string>(), 0, "") }
-        undefined Definition(Spark.IDocument doc, defined int offset, lambda<Spark.Location> reply) { reply(undefined) }
-        undefined References(Spark.IDocument doc, defined int offset, lambda<List> reply) { reply(new List<Spark.Location>()) }
-        undefined Folding(Spark.IDocument doc, lambda<any, any> reply) { reply(new int[0], new int[0]) }
-        undefined Inactive(Spark.IDocument doc, lambda<any, any> reply) { reply(new int[0], new int[0]) }
-        undefined Symbols(Spark.IDocument doc, lambda<List> reply) { reply(new List<Spark.Symbol>()) }
+        public undefined Opened(Spark.IDocument doc, string text) { }
+        public undefined Changed(Spark.IDocument doc, string text) { }
+        public undefined Closed(Spark.IDocument doc) { }
+        public undefined Complete(Spark.IDocument doc, defined int offset, lambda<List, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
+        public undefined Hover(Spark.IDocument doc, defined int offset, lambda<string> reply) { reply("") }
+        public undefined Signature(Spark.IDocument doc, defined int offset, lambda<string, List, int, string> reply) { reply("", new List<string>(), 0, "") }
+        public undefined Definition(Spark.IDocument doc, defined int offset, lambda<Spark.Location> reply) { reply(undefined) }
+        public undefined References(Spark.IDocument doc, defined int offset, lambda<List> reply) { reply(new List<Spark.Location>()) }
+        public undefined Folding(Spark.IDocument doc, lambda<any, any> reply) { reply(new int[0], new int[0]) }
+        public undefined Inactive(Spark.IDocument doc, lambda<any, any> reply) { reply(new int[0], new int[0]) }
+        public undefined Symbols(Spark.IDocument doc, lambda<List> reply) { reply(new List<Spark.Symbol>()) }
     }
 }

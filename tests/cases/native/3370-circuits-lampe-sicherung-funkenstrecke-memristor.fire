@@ -1,5 +1,5 @@
 #import "circuits"
-class H { static float R(float v) { return Math.Round(v * 1000) / 1000 } }
+class H { public static float R(float v) { return Math.Round(v * 1000) / 1000 } }
 // lamp: 120 V on a 100 W lamp warms up, the current drops
 var c = new Circuits.Circuit()
 c.TimeStep = 100us

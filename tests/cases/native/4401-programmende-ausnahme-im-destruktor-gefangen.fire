@@ -1,6 +1,6 @@
 class Reg {
-    static List items = new List()
-    static int nums[] = new int[2]
+    public static List items = new List()
+    public static int nums[] = new int[2]
 }
 class Other {
     construct() { }

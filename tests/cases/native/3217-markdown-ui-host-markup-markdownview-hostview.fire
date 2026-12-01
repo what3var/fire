@@ -7,9 +7,9 @@
 class HelpBase {
     Framebuffer framebuffer
     Window window
-    UI.Root UIRoot
-    Markdown.MarkdownView doc
-    UI.Host.HostView preview
+    public UI.Root UIRoot
+    public Markdown.MarkdownView doc
+    public UI.Host.HostView preview
 
     construct() {
         this.framebuffer = new Framebuffer(480, 320)
@@ -39,9 +39,9 @@ class HelpBase {
     }
 
     // the handler of an event in the markup - override it in the derived class
-    undefined Follow(any sender, string url) { }
+    public undefined Follow(any sender, string url) { }
     // the handler of an event in the markup - override it in the derived class
-    undefined Done(any sender, int code) { }
+    public undefined Done(any sender, int code) { }
     // the handler of an event in the markup - override it in the derived class
     undefined Said(any sender, string line) { }
 
@@ -71,8 +71,8 @@ class HelpBase {
 class Help : HelpBase {
     List<string> said
     construct() : base() { this.said = new List<string>() }
-    override undefined Follow(any sender, string url) { print("link " + url + " from " + (sender == this.doc)) }
-    override undefined Done(any sender, int code) { print("ended " + code) }
+    public override undefined Follow(any sender, string url) { print("link " + url + " from " + (sender == this.doc)) }
+    public override undefined Done(any sender, int code) { print("ended " + code) }
 }
 
 var w = new Help()

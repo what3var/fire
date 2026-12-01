@@ -1,8 +1,8 @@
 var count = 1
 class C {
-    int count = 2
-    int Get() { return count }
-    int Local() { var count = 3; return count }
+    public int count = 2
+    public int Get() { return count }
+    public int Local() { var count = 3; return count }
 }
 var c = new C()
 print(c.Get() + " " + c.Local() + " " + count)

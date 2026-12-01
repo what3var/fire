@@ -14,10 +14,10 @@ class Point {
 }
 
 class Person {
-    string name
-    int age
-    Person friend
-    List<Point> path
+    public string name
+    public int age
+    public Person friend
+    public List<Point> path
     [NonSerialized]
     int secret
     [JsonName "nick"]

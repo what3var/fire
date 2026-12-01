@@ -2,18 +2,18 @@
 #import "time"
 var released = 0
 [NoCopy]
-class Res { int id
+class Res { public int id
     construct(int i) { this.id = i }
     destruct() { print("release " + this.id)
         sync global { released = released + 1 } } }
-class Item { int v
+class Item { public int v
     construct(int v) { this.v = v } }
-class Conn { Res res; Item items[]; Item other
+class Conn { public Res res; public Item items[]; public Item other
     construct(int i) { this.res = new Res(i) } }
-class L { any f }
-class Worker { int n
+class L { public any f }
+class Worker { public int n
     undefined Run(int k) { print("run " + k + " " + this.n) }
-    undefined Start(Res r) { fire Run(r.id) handover r } }
+    public undefined Start(Res r) { fire Run(r.id) handover r } }
 var step = 0
 var keep = new Item(30)
 var c = new Conn(1)

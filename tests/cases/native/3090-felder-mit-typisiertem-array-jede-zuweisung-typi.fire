@@ -1,10 +1,10 @@
 #import "json"
 #import "reflection"
-class Grid { int cells[]
-    float w[]
-    static int counts[]
+class Grid { public int cells[]
+    public float w[]
+    public static int counts[]
     construct() { }
-    int Sum() { var s = 0
+    public int Sum() { var s = 0
         for (int i = 0; i < this.cells.length; i++) { s = s + this.cells[i] }
         return s } }
 var g = new Grid()

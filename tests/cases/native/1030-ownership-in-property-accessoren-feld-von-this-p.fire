@@ -1,45 +1,45 @@
 class Item {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("destroy " + this.n) }
 }
-class Node { Item child }
+class Node { public Item child }
 class Other {
-    Item kept
-    Item Slot { get { return this.kept } set { this.kept = value } }
-    Item AutoSlot { get; set; }
+    public Item kept
+    public Item Slot { get { return this.kept } set { this.kept = value } }
+    public Item AutoSlot { get; set; }
 }
 class Holder {
-    Item cache
-    Item other
-    int arr[]
-    Node node
-    Item slot
-    Other peer
+    public Item cache
+    public Item other
+    public int arr[]
+    public Node node
+    public Item slot
+    public Other peer
     construct() { this.node = new Node(); this.peer = new Other() }
-    Item Slot { get { return this.slot } set { this.slot = value } }
+    public Item Slot { get { return this.slot } set { this.slot = value } }
     // field of this (explicit and implicit), in an inner block
-    int Field { get { var it = new Item("field"); this.cache = it; if (true) { var x = new Item("inner"); other = x } return 1 } }
+    public int Field { get { var it = new Item("field"); this.cache = it; if (true) { var x = new Item("inner"); other = x } return 1 } }
     // return wins: the returned object goes to the caller (directly and read back from the field)
-    Item Ret { get { var it = new Item("ret"); this.cache = it; return it } }
-    Item RetField { get { var it = new Item("retfield"); this.other = it; return this.other } }
+    public Item Ret { get { var it = new Item("ret"); this.cache = it; return it } }
+    public Item RetField { get { var it = new Item("retfield"); this.other = it; return this.other } }
     // property of this and of another object, auto-property
-    int Prop { get { var it = new Item("prop"); this.Slot = it; return 2 } }
-    int PeerProp { get { var it = new Item("peer"); this.peer.Slot = it; return 3 } }
-    int PeerAuto { get { var it = new Item("auto"); this.peer.AutoSlot = it; return 4 } }
+    public int Prop { get { var it = new Item("prop"); this.Slot = it; return 2 } }
+    public int PeerProp { get { var it = new Item("peer"); this.peer.Slot = it; return 3 } }
+    public int PeerAuto { get { var it = new Item("auto"); this.peer.AutoSlot = it; return 4 } }
     // a field of a field: no move (only fields of this)
-    int Nested { get { var it = new Item("nested"); this.node.child = it; return 5 } }
+    public int Nested { get { var it = new Item("nested"); this.node.child = it; return 5 } }
     // an exception after the assignment: the field keeps the object
-    int Throws { get { var it = new Item("throws"); this.cache = it; throw new ArgumentException("boom") } }
+    public int Throws { get { var it = new Item("throws"); this.cache = it; throw new ArgumentException("boom") } }
     // arrays too
-    int Array { get { var a = new int[3]; a[0] = 42; this.arr = a; return a.Length } }
+    public int Array { get { var a = new int[3]; a[0] = 42; this.arr = a; return a.Length } }
     // setter: field and forwarding to another property
-    int Make { get { return 0 } set { var it = new Item("made " + value); this.cache = it } }
-    int Forward { get { return 0 } set { var it = new Item("fwd " + value); this.peer.Slot = it } }
+    public int Make { get { return 0 } set { var it = new Item("made " + value); this.cache = it } }
+    public int Forward { get { return 0 } set { var it = new Item("fwd " + value); this.peer.Slot = it } }
     // return of something else in a try/finally
-    Item Fin { get { var it = new Item("fin"); try { this.other = it; return it } finally { print("finally: " + (it is from this)) } } }
+    public Item Fin { get { var it = new Item("fin"); try { this.other = it; return it } finally { print("finally: " + (it is from this)) } } }
     // a normal method: unchanged (the object dies with the call)
-    undefined Method() { var it = new Item("method"); this.cache = it }
+    public undefined Method() { var it = new Item("method"); this.cache = it }
 }
 var h = new Holder()
 print("field: " + h.Field + " " + (h.cache is from h) + " " + (h.other is from h) + " " + h.other.n)

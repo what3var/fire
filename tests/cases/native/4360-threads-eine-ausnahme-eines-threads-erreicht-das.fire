@@ -1,5 +1,5 @@
 #import "time"
-class Boom { string message
+class Boom { public string message
   construct() { this.message = "from thread" } }
 // a sleeping thread does not hold the others up; an exception of a thread reaches the main program during its Sleep
 fire {

@@ -1,24 +1,24 @@
 class Key : IEquatable {
     string name
     construct(string name) { this.name = name }
-    bool Equals(any other) { return other is of Key && other.name == this.name }
-    int GetHashCode() { return this.name.Length }
+    public bool Equals(any other) { return other is of Key && other.name == this.name }
+    public int GetHashCode() { return this.name.Length }
 }
 class Item {
-    string name
+    public string name
     construct(string name) { this.name = name }
 }
 class Keep {
-    static Dictionary<Key, Item> byKey = new Dictionary<Key, Item>()
-    static Dictionary<string, Item> byName = new Dictionary<string, Item>()
-    static Dictionary<any, any> loose = new Dictionary<any, any>()
-    static HashSet<Key> keys = new HashSet<Key>()
-    static HashSet<any> anys = new HashSet<any>()
-    static List<Item> items = new List<Item>()
-    static Key live = new Key("live")
+    public static Dictionary<Key, Item> byKey = new Dictionary<Key, Item>()
+    public static Dictionary<string, Item> byName = new Dictionary<string, Item>()
+    public static Dictionary<any, any> loose = new Dictionary<any, any>()
+    public static HashSet<Key> keys = new HashSet<Key>()
+    public static HashSet<any> anys = new HashSet<any>()
+    public static List<Item> items = new List<Item>()
+    public static Key live = new Key("live")
 }
 class Fill {
-    static undefined Gone() {
+    public static undefined Gone() {
         for (int i = 0; i < 3; i++) {
             var k = new Key("k" + i)
             var it = new Item("i" + i)

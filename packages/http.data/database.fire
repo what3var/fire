@@ -11,7 +11,7 @@ namespace Http {
         Data.Connection connection
         construct(Data.Pool pool) { this.pool = pool }
 
-        Data.Connection Connection() {
+        public Data.Connection Connection() {
             if (this.connection == undefined) {
                 var c = this.pool.Take()
                 this.connection = take c
@@ -20,13 +20,13 @@ namespace Http {
         }
 
         // (for the services of Http.Rpc: the connection for a parameter `Data.Connection`)
-        any Provide(string typeName) {
+        public any Provide(string typeName) {
             if (typeName == "Data.Connection") { return this.Connection() }
             return undefined
         }
 
         // (the end of the request: the connection back to the pool)
-        undefined Release() {
+        public undefined Release() {
             if (this.connection == undefined) { return }
             var c = take this.connection
             this.pool.Give(take c)
@@ -43,7 +43,7 @@ namespace Http {
             this.item = item
         }
 
-        Http.Response Handle(Http.Context ctx, Http.Next next) {
+        public Http.Response Handle(Http.Context ctx, Http.Next next) {
             var scope = new Http.DatabaseScope(this.pool)
             ctx.SetItem(this.item, scope)
             Http.Response answer = undefined
@@ -60,7 +60,7 @@ namespace Http {
         }
 
         // The connection of the request (taken from the pool at the first call; the same for the rest of the request).
-        static Data.Connection Of(Http.Context ctx, string item = "data") {
+        public static Data.Connection Of(Http.Context ctx, string item = "data") {
             any scope = ctx.Item(item)
             if (scope == undefined) { throw new Data.StateException("No Http.Database in the chain before this router (or not under the item '" + item + "').") }
             Http.DatabaseScope s = scope

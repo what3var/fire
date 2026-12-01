@@ -1,9 +1,9 @@
 #import "circuits"
-class H { static float R(float v) { return Math.Round(v * 1000) / 1000 } }
+class H { public static float R(float v) { return Math.Round(v * 1000) / 1000 } }
 // a part in fire: drives its pin with a 1 kHz square wave
 class Blinker : Circuits.Attached {
     construct() : base("blink") { this.AddPin("out") }
-    override undefined Update(float time) { this.DriveHigh(0, (Math.Floor(time * 2000)!int) % 2 == 0) }
+    public override undefined Update(float time) { this.DriveHigh(0, (Math.Floor(time * 2000)!int) % 2 == 0) }
 }
 var c = new Circuits.Circuit()
 var b = c.Add(new Blinker())

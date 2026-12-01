@@ -1,7 +1,7 @@
 interface IAnimal { string Name() }
-class Animal : IAnimal { string Name() { return "animal" } }
+class Animal : IAnimal { public string Name() { return "animal" } }
 class Dog : Animal { }
-class Box { any item }
+class Box { public any item }
 enum Color { Red, Green }
 var d = new Dog()
 print(d is of Dog)

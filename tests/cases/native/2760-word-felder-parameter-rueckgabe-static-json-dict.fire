@@ -1,8 +1,8 @@
 #import "json"
-class C { word w
- static word count
- static word Twice(word x) { return x * 2 }
- static float Half(float v) { return v / 2 } }
+class C { public word w
+ public static word count
+ public static word Twice(word x) { return x * 2 }
+ public static float Half(float v) { return v / 2 } }
 var c = new C()
 c.w = -1
 print(c.w + " " + C.Twice(9223372036854775809) + " " + C.Twice(3) + " " + C.Half(c.w))

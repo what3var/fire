@@ -1,11 +1,11 @@
-class Dog { string name; construct(string n) { this.name = n } }
+class Dog { public string name; construct(string n) { this.name = n } }
 class Kennel {
-    int[] Numbers() { return [1, 2, 3] }
-    Dog[] Dogs() { return [new Dog("Rex"), new Dog("Fido")] }
-    string[][] Grid() { return [["a", "b"], ["c"]] }
-    byte[] Bytes() { return "AB".ToBytes() }
-    int[8] Small() { return 7 }
-    static int[] Twice() { return [4, 4] }
+    public int[] Numbers() { return [1, 2, 3] }
+    public Dog[] Dogs() { return [new Dog("Rex"), new Dog("Fido")] }
+    public string[][] Grid() { return [["a", "b"], ["c"]] }
+    public byte[] Bytes() { return "AB".ToBytes() }
+    public int[8] Small() { return 7 }
+    public static int[] Twice() { return [4, 4] }
 }
 var k = new Kennel()
 print(k.Numbers().Length)

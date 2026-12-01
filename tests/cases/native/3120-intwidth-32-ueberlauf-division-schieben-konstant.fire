@@ -15,7 +15,7 @@ int u[3]
 u[0] = 2147483647
 u[0]++
 print(u[0])
-class P { int x }
+class P { public int x }
 var p = new P()
 p.x = 70000 * 70000
 print(p.x)

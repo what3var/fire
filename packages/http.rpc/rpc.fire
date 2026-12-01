@@ -21,7 +21,7 @@ namespace Http {
     // What a call answers: the status and the JSON text (crosses threads as a text).
     class RpcCall {
         // "<status>\n<json>" of a call of `member` on `instance` (a [Remote] class `typeName`).
-        static string Run(any instance, string typeName, string memberName, string httpMethod, string body) {
+        public static string Run(any instance, string typeName, string memberName, string httpMethod, string body) {
             Type t = Type.Named(typeName)
             if (t == undefined) { return Http.RpcCall.Fail(404, "No class '" + typeName + "'.", "") }
             Member m = t.Find(memberName)
@@ -83,19 +83,19 @@ namespace Http {
             return "200\n{\"result\": " + Json.Serialize(result, options) + "}"
         }
 
-        static string Fail(defined int status, string message, string type) {
+        public static string Fail(defined int status, string message, string type) {
             return "" + status + "\n{\"error\": " + Json.Serialize(message) + ", \"type\": " + Json.Serialize(type) + "}"
         }
 
         // The answer of a "<status>\n<json>".
-        static Http.Response Answer(string out) {
+        public static Http.Response Answer(string out) {
             any nl = out.IndexOf("\n")
             var r = Http.Response.FromJson(out.Substring(nl + 1), Http.Num.Parse(out.Substring(0, nl)))
             return r
         }
 
         // A new instance of `t`: the first constructor whose parameters all come from the services (by their type); undefined when none fits.
-        static any Make(Type t, List services, Http.Context ctx = undefined) {
+        public static any Make(Type t, List services, Http.Context ctx = undefined) {
             List ctors = t.Constructors()
             if (ctors.Count == 0) { return t.New(new any[0]) }
             for (var c = 0; c < ctors.Count; c++) {
@@ -150,7 +150,7 @@ namespace Http {
         }
 
         // The lifetime of a class ("request", "session", "single") and its timeout in ticks.
-        static string LifetimeOf(Type t) {
+        public static string LifetimeOf(Type t) {
             Attribute a = t.FindAttribute("Lifetime")
             if (a == undefined || a.ArgCount() == 0) { return "request" }
             string l = "" + a.Args[0]
@@ -158,7 +158,7 @@ namespace Http {
         }
 
         // (the instances that were not called for their timeout end)
-        static undefined Sweep(Dictionary<string, Http.RpcSlot> slots) {
+        public static undefined Sweep(Dictionary<string, Http.RpcSlot> slots) {
             var now = DateTime.UtcNow.Ticks
             var gone = new List()
             foreach (var pair in slots) {
@@ -168,7 +168,7 @@ namespace Http {
             for (var i = 0; i < gone.Count; i++) { slots.Remove(gone[i]) }
         }
 
-        static defined int TimeoutTicksOf(Type t) {
+        public static defined int TimeoutTicksOf(Type t) {
             Attribute a = t.FindAttribute("Timeout")
             if (a == undefined || a.ArgCount() == 0) { return 300 * 10000000 }
             int seconds = a.Args[0]
@@ -178,9 +178,9 @@ namespace Http {
 
     // An instance of lifetime session or single at its home.
     class RpcSlot {
-        any instance
-        defined int touched
-        defined int timeoutTicks
+        public any instance
+        public defined int touched
+        public defined int timeoutTicks
 
         construct(any instance, defined int timeoutTicks) {
             this.instance = take instance
@@ -193,7 +193,7 @@ namespace Http {
     actor RpcHome {
         Dictionary<string, Http.RpcSlot> slots
         List services
-        bool stopped
+        public bool stopped
 
         construct(List services) {
             this.slots = new Dictionary<string, Http.RpcSlot>()
@@ -202,7 +202,7 @@ namespace Http {
         }
 
         // The call on the instance of `key` (made when it is not there).
-        string Call(string key, string typeName, string memberName, string httpMethod, string body) {
+        public string Call(string key, string typeName, string memberName, string httpMethod, string body) {
             Http.RpcCall.Sweep(this.slots)   // (not this.Sweep(): a call of an actor's own method would only post a message)
             Type t = Type.Named(typeName)
             if (t == undefined) { return Http.RpcCall.Fail(404, "No class '" + typeName + "'.", "") }
@@ -216,9 +216,9 @@ namespace Http {
             return Http.RpcCall.Run(slot.instance, typeName, memberName, httpMethod, body)
         }
 
-        defined int Count() { return this.slots.Count }
+        public defined int Count() { return this.slots.Count }
 
-        undefined Stop() { this.stopped = true }
+        public undefined Stop() { this.stopped = true }
 
     }
 
@@ -270,7 +270,7 @@ namespace Http {
             }
         }
 
-        Http.Response Handle(Http.Context ctx, Http.Next next) {
+        public Http.Response Handle(Http.Context ctx, Http.Next next) {
             var request = ctx.Request
             if (!request.path.StartsWith(this.prefix + "/")) { return next.Invoke(ctx) }
             string rest = request.path.Substring(this.prefix.Length + 1)
@@ -307,7 +307,7 @@ namespace Http {
             return n
         }
 
-        undefined Close() {
+        public undefined Close() {
             var h = this.home
             h.Stop()
         }

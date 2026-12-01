@@ -1,12 +1,12 @@
 namespace UI {
     // A polyline of points (part of a Geometry): `points` is [x0, y0, x1, y1, ...] as a list, `closed` connects end and start.
     class Figure {
-        List points
-        bool closed = false
+        public List points
+        public bool closed = false
 
         construct() { this.points = new List() }
 
-        defined int Count() { return this.points.Count / 2 }
+        public defined int Count() { return this.points.Count / 2 }
 
         // The points as an array for the renderer.
         int[] ToArray() {
@@ -19,7 +19,7 @@ namespace UI {
     // A shape made of polylines: MoveTo/LineTo/QuadTo/CubicTo/Close as with a path (curves are broken into segments), AddEllipse/AddArc/AddRect, or
     // `Geometry.Parse("M 10 10 L 50 10 L 50 40 Z")` with the notation of SVG paths (M L H V C Q Z, lower case = relative; numbers are integers, decimal places are dropped).
     class Geometry {
-        List figures
+        public List figures
         // the current point (start of the next segment) and the start of the current figure
         defined int cx = 0
         defined int cy = 0
@@ -122,7 +122,7 @@ namespace UI {
         }
 
         // The size of the rectangle around all points (bottom right = largest coordinates).
-        defined int Width() {
+        public defined int Width() {
             var w = 0
             for (var i = 0; i < this.figures.Count; i = i + 1) {
                 any p = this.figures[i].points
@@ -131,7 +131,7 @@ namespace UI {
             return w
         }
 
-        defined int Height() {
+        public defined int Height() {
             var h = 0
             for (var i = 0; i < this.figures.Count; i = i + 1) {
                 any p = this.figures[i].points
@@ -141,7 +141,7 @@ namespace UI {
         }
 
         // Reads path data (commands M L H V C Q Z, lower case relative to the current point).
-        static UI.Geometry Parse(string data) {
+        public static UI.Geometry Parse(string data) {
             var g = new Geometry()
             var pos = 0
             var command = 32
@@ -222,21 +222,21 @@ namespace UI {
 
     // The common properties of the shapes: fill (`fill`, a Brush; undefined: do not fill) and outline (`stroke`, a Pen; undefined: no outline).
     class Shape : Element {
-        Brush Fill
-        Pen Stroke
+        public Brush Fill
+        public Pen Stroke
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) { }
 
-        override string StyleKey() { return "Shape" }
+        public override string StyleKey() { return "Shape" }
     }
 
     // A rectangle of the size of the element.
     class Rectangle : Shape {
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) { }
 
-        override string StyleKey() { return "Rectangle" }
+        public override string StyleKey() { return "Rectangle" }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.Fill != undefined) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, this.Fill) }
             if (this.Stroke != undefined) { root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, this.Stroke) }
@@ -247,9 +247,9 @@ namespace UI {
     class Ellipse : Shape {
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) { }
 
-        override string StyleKey() { return "Ellipse" }
+        public override string StyleKey() { return "Ellipse" }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var rx = this.actualWidth / 2
             var ry = this.actualHeight / 2
@@ -275,14 +275,14 @@ namespace UI {
             this.Y2 = y2
         }
 
-        override string StyleKey() { return "Line" }
+        public override string StyleKey() { return "Line" }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = UI.M.Max(this.X1, this.X2) + 1
             this.ch = UI.M.Max(this.Y1, this.Y2) + 1
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.Stroke != undefined) { root.renderer.DrawLine(ax + this.X1, ay + this.Y1, ax + this.X2, ay + this.Y2, this.Stroke) }
         }
@@ -290,16 +290,16 @@ namespace UI {
 
     // Ready-made symbols for buttons and lists (Button.icon): shapes on a grid of 16 x 16 that are scaled to the size they are drawn at, in the colour of the text.
     class Icons {
-        static UI.Geometry Up() { return UI.Geometry.Parse("M 8 1 L 15 8 L 10 8 L 10 15 L 6 15 L 6 8 L 1 8 Z") }
-        static UI.Geometry Down() { return UI.Geometry.Parse("M 8 15 L 15 8 L 10 8 L 10 1 L 6 1 L 6 8 L 1 8 Z") }
-        static UI.Geometry Back() { return UI.Geometry.Parse("M 1 8 L 8 1 L 8 6 L 15 6 L 15 10 L 8 10 L 8 15 Z") }
-        static UI.Geometry Forward() { return UI.Geometry.Parse("M 15 8 L 8 1 L 8 6 L 1 6 L 1 10 L 8 10 L 8 15 Z") }
-        static UI.Geometry Home() { return UI.Geometry.Parse("M 8 1 L 15 8 L 13 8 L 13 15 L 9 15 L 9 10 L 7 10 L 7 15 L 3 15 L 3 8 L 1 8 Z") }
-        static UI.Geometry Folder() { return UI.Geometry.Parse("M 1 3 L 6 3 L 8 5 L 15 5 L 15 14 L 1 14 Z") }
-        static UI.Geometry File() { return UI.Geometry.Parse("M 3 1 L 10 1 L 13 4 L 13 15 L 3 15 Z") }
-        static UI.Geometry Close() { return UI.Geometry.Parse("M 3 3 L 13 13 M 13 3 L 3 13") }
-        static UI.Geometry Check() { return UI.Geometry.Parse("M 2 8 L 6 12 L 14 3") }
-        static UI.Geometry Add() { return UI.Geometry.Parse("M 7 2 L 9 2 L 9 7 L 14 7 L 14 9 L 9 9 L 9 14 L 7 14 L 7 9 L 2 9 L 2 7 L 7 7 Z") }
+        public static UI.Geometry Up() { return UI.Geometry.Parse("M 8 1 L 15 8 L 10 8 L 10 15 L 6 15 L 6 8 L 1 8 Z") }
+        public static UI.Geometry Down() { return UI.Geometry.Parse("M 8 15 L 15 8 L 10 8 L 10 1 L 6 1 L 6 8 L 1 8 Z") }
+        public static UI.Geometry Back() { return UI.Geometry.Parse("M 1 8 L 8 1 L 8 6 L 15 6 L 15 10 L 8 10 L 8 15 Z") }
+        public static UI.Geometry Forward() { return UI.Geometry.Parse("M 15 8 L 8 1 L 8 6 L 1 6 L 1 10 L 8 10 L 8 15 Z") }
+        public static UI.Geometry Home() { return UI.Geometry.Parse("M 8 1 L 15 8 L 13 8 L 13 15 L 9 15 L 9 10 L 7 10 L 7 15 L 3 15 L 3 8 L 1 8 Z") }
+        public static UI.Geometry Folder() { return UI.Geometry.Parse("M 1 3 L 6 3 L 8 5 L 15 5 L 15 14 L 1 14 Z") }
+        public static UI.Geometry File() { return UI.Geometry.Parse("M 3 1 L 10 1 L 13 4 L 13 15 L 3 15 Z") }
+        public static UI.Geometry Close() { return UI.Geometry.Parse("M 3 3 L 13 13 M 13 3 L 3 13") }
+        public static UI.Geometry Check() { return UI.Geometry.Parse("M 2 8 L 6 12 L 14 3") }
+        public static UI.Geometry Add() { return UI.Geometry.Parse("M 7 2 L 9 2 L 9 7 L 14 7 L 14 9 L 9 9 L 9 14 L 7 14 L 7 9 L 2 9 L 2 7 L 7 7 Z") }
     }
 
     // A shape from a Geometry (see above): closed figures are filled (even-odd) and outlined, open ones only drawn. The points are
@@ -311,14 +311,14 @@ namespace UI {
             this.data = try take data
         }
 
-        override string StyleKey() { return "Path" }
+        public override string StyleKey() { return "Path" }
 
         // Sets the Geometry from path data (see Geometry.Parse).
-        undefined SetData(string text) {
+        public undefined SetData(string text) {
             this.data = UI.Geometry.Parse(text)
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             if (this.data == undefined) {
                 this.cw = 0
                 this.ch = 0
@@ -328,7 +328,7 @@ namespace UI {
             this.ch = this.data.Height() + 1
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.data == undefined) { return }
             for (var i = 0; i < this.data.figures.Count; i = i + 1) {
@@ -351,30 +351,30 @@ namespace UI {
     // it instead shows a foreign framebuffer (an image, the output of another part of the program). Mouse events are reported by `onMouseDown/onMouseMove/onMouseUp` (lambda with x, y
     // relative to the surface and - for clicks - the button).
     class DrawingCanvas : Element {
-        Framebuffer framebuffer
-        Renderer renderer
-        lambda<DrawingCanvas> OnPaint
-        lambda<int, int, int> OnMouseDown
-        lambda<int, int> OnMouseMove
-        lambda<int, int, int> OnMouseUp
-        bool Continuous = false
-        bool dirty = true
+        public Framebuffer framebuffer
+        public Renderer renderer
+        public lambda<DrawingCanvas> OnPaint
+        public lambda<int, int, int> OnMouseDown
+        public lambda<int, int> OnMouseMove
+        public lambda<int, int, int> OnMouseUp
+        public bool Continuous = false
+        public bool dirty = true
         bool external = false
         // how the image gets onto the surface: UI.BlitMode (Copy, Transparent, Blend)
-        defined int blendMode = 0
+        public defined int blendMode = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = 200, defined int height = 150) : base(x, y, width, height) { }
 
-        override string StyleKey() { return "DrawingCanvas" }
+        public override string StyleKey() { return "DrawingCanvas" }
 
         // At the next cycle onPaint runs again and the surface is shown anew (also after drawing with `renderer` from outside).
-        override undefined Invalidate() {
+        public override undefined Invalidate() {
             this.dirty = true
             base.Invalidate()
         }
 
         // onPaint runs here (not while painting): what it changes on the elements then reports itself like any other change.
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             if (this.Continuous) { this.dirty = true }
             // the element has a different size than the surface: it is created anew and repainted
@@ -408,7 +408,7 @@ namespace UI {
         }
 
         // Makes sure that the own buffer is as big as the element.
-        undefined Ensure(defined int w, defined int h) {
+        public undefined Ensure(defined int w, defined int h) {
             if (this.external || w <= 0 || h <= 0) { return }
             if (this.framebuffer != undefined && this.framebuffer.Width() == w && this.framebuffer.Height() == h) { return }
             this.DropOwn()
@@ -417,7 +417,7 @@ namespace UI {
             this.dirty = true
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             if (this.external && this.framebuffer != undefined) {
                 this.cw = this.framebuffer.Width()
                 this.ch = this.framebuffer.Height()
@@ -427,7 +427,7 @@ namespace UI {
             this.ch = 0
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.framebuffer == undefined) { return }
             root.PushClip(ax, ay, this.actualWidth, this.actualHeight)
@@ -435,22 +435,22 @@ namespace UI {
             root.PopClip()
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             var callback = this.OnMouseDown
             if (callback != undefined) { callback(px - this.ax, py - this.ay, button) }
         }
 
-        override undefined MouseMove(Root root, defined int px, defined int py) {
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
             var callback = this.OnMouseMove
             if (callback != undefined) { callback(px - this.ax, py - this.ay) }
         }
 
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             var callback = this.OnMouseMove
             if (callback != undefined) { callback(px - this.ax, py - this.ay) }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             var callback = this.OnMouseUp
             if (callback != undefined) { callback(px - this.ax, py - this.ay, button) }
         }

@@ -1,5 +1,5 @@
 class Greeter {
-    string Greet(string name, string greeting = "Hallo") {
+    public string Greet(string name, string greeting = "Hallo") {
         return greeting + ", " + name
     }
 }

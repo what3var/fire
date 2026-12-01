@@ -1,5 +1,5 @@
 class Box<T> {
-    any items
+    public any items
     construct() { this.items = new T[4] }
 }
 var xs = new List<int>()

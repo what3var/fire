@@ -3,8 +3,8 @@
 #import "time"
 [Page "/draw"]
 class DrawPage {
-    UI.Panel view
-    [Vector] UI.DrawingCanvas canvas
+    public UI.Panel view
+    [Vector] public UI.DrawingCanvas canvas
     UI.DrawingCanvas picture
     int clicks = 0
     construct() {

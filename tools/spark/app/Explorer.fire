@@ -12,16 +12,16 @@ namespace SparkApp {
     class Explorer {
         Workbench bench
         // what was opened (a .firesln, a .fireproj) - undefined: nothing
-        string workspace
+        public string workspace
         // the projects sent to serve (their keys: the paths of their project files)
-        List<string> keys
+        public List<string> keys
         // the nodes that were open (by their value), kept when the tree is made anew
         List<string> expanded
         // the templates of forge (read once, when a dialog needs them)
         Spark.Services.TemplateList templates
         // the last message of the plan ("" when it worked)
-        string problem = ""
-        defined int plans = 0
+        public string problem = ""
+        public defined int plans = 0
 
         construct(Workbench bench) {
             this.bench = bench
@@ -29,9 +29,9 @@ namespace SparkApp {
             this.expanded = new List<string>()
         }
 
-        bool IsOpen { get { return this.workspace != undefined } }
+        public bool IsOpen { get { return this.workspace != undefined } }
 
-        Spark.Services.SolutionPlan Plan { get { return this.bench.services.plans.Current } }
+        public Spark.Services.SolutionPlan Plan { get { return this.bench.services.plans.Current } }
 
         // The solution or project of a path: the file itself, or the first .firesln (else .fireproj) of a folder.
         static string WorkspaceOf(string path) {
@@ -45,7 +45,7 @@ namespace SparkApp {
         }
 
         // Opens a folder, a project or a solution: the full mode, its plan, the background check of it.
-        bool Open(string path) {
+        public bool Open(string path) {
             var file = SparkApp.Explorer.WorkspaceOf(path)
             if (!IO.File.Exists(file) && !IO.Directory.Exists(file)) {
                 this.bench.Status(I18n.Format("spark", "status.notFound", "file", file))
@@ -67,7 +67,7 @@ namespace SparkApp {
             return true
         }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.workspace == undefined) { return }
             var services = this.bench.services
             services.plans.Close()
@@ -82,7 +82,7 @@ namespace SparkApp {
         }
 
         // A plan came (the first, or after a change in the folder): the projects go to serve, the documents get their context, the tree is made anew.
-        undefined PlanLoaded(Spark.Services.SolutionPlan plan) {
+        public undefined PlanLoaded(Spark.Services.SolutionPlan plan) {
             this.plans = this.plans + 1
             var serve = this.bench.services.serve
             foreach (k in this.keys) { serve.DropProject(k) }
@@ -103,14 +103,14 @@ namespace SparkApp {
             this.bench.Status(I18n.Format("spark", "status.planned", "name", name, "projects", plan.Projects.Count))
         }
 
-        undefined PlanFailed(string why) {
+        public undefined PlanFailed(string why) {
             this.problem = why
             this.bench.Output(I18n.Format("spark", "status.planFailed", "reason", why))
             this.bench.Status(I18n.Format("spark", "status.planFailed", "reason", why))
         }
 
         // The key (project file) of the project a source belongs to (undefined: none, or no plan).
-        string ProjectKeyOf(string path) {
+        public string ProjectKeyOf(string path) {
             var plan = this.Plan
             if (plan == undefined || this.workspace == undefined) { return undefined }
             var p = plan.ProjectOf(path)
@@ -130,7 +130,7 @@ namespace SparkApp {
         }
 
         // The check of the whole project (BackgroundCheck.OnProject): the files that are not open in an editor go to the Error List as "project".
-        undefined ProjectChecked(Spark.Services.ProjectCheck r) {
+        public undefined ProjectChecked(Spark.Services.ProjectCheck r) {
             if (!r.Ok) { return }
             this.bench.ClearDiagnostics("project")
             foreach (f in r.Files) {
@@ -218,7 +218,7 @@ namespace SparkApp {
         }
 
         // The value of the selected node ("file:/p/a.fire", "dir:...", "project:...", "solution:...") - "" none.
-        string Selected {
+        public string Selected {
             get {
                 var n = this.bench.solutionTree.selected
                 if (n == undefined) { return "" }
@@ -233,7 +233,7 @@ namespace SparkApp {
         }
 
         // A node was activated (double click, Enter): a file opens.
-        undefined Activated() {
+        public undefined Activated() {
             var v = this.Selected
             if (v.StartsWith("file:")) { this.bench.OpenPath(SparkApp.Explorer.PathOf(v)) }
         }
@@ -253,7 +253,7 @@ namespace SparkApp {
         // ---- files and folders ----
 
         // "" when the name can be a file name, else why not.
-        string CheckName(string name) {
+        public string CheckName(string name) {
             if (name == "") { return I18n.Text("spark", "explorer.nameEmpty") }
             foreach (c in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]) {
                 if (name.Contains(c)) { return I18n.Format("spark", "explorer.nameBad", "char", c) }
@@ -261,40 +261,40 @@ namespace SparkApp {
             return ""
         }
 
-        undefined NewFolder() {
+        public undefined NewFolder() {
             var folder = this.TargetFolder()
             this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "explorer.newFolder"), I18n.Format("spark", "explorer.newFolderIn", "folder", folder), "", "newFolder", folder))
         }
 
-        undefined NewFile() {
+        public undefined NewFile() {
             var folder = this.TargetFolder()
             this.bench.ShowDialog(new TemplateDialog(this.bench, "code", folder, this.ProjectKeyOf(IO.Path.Combine(folder, "x.fire"))))
         }
 
-        undefined NewProject(bool solution) {
+        public undefined NewProject(bool solution) {
             var home = IO.Directory.GetHomeDirectory()
             var where = this.workspace != undefined ? IO.Path.GetDirectoryName(this.workspace) : home
             this.bench.ShowDialog(new TemplateDialog(this.bench, "project", where, undefined))
         }
 
-        undefined Rename() {
+        public undefined Rename() {
             var v = this.Selected
             if (!v.StartsWith("file:") && !v.StartsWith("dir:")) { return }
             var path = SparkApp.Explorer.PathOf(v)
             this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "explorer.rename"), I18n.Format("spark", "explorer.renameOf", "file", path), IO.Path.GetFileName(path), "rename", path))
         }
 
-        undefined Delete() {
+        public undefined Delete() {
             var v = this.Selected
             if (!v.StartsWith("file:") && !v.StartsWith("dir:")) { return }
             var path = SparkApp.Explorer.PathOf(v)
             this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "explorer.delete"), I18n.Format("spark", "explorer.deleteOf", "file", path), "delete", path))
         }
 
-        undefined Refresh() { this.bench.services.plans.Refresh() }
+        public undefined Refresh() { this.bench.services.plans.Refresh() }
 
         // The answer of an InputDialog.
-        undefined InputDone(string purpose, string path, string value) {
+        public undefined InputDone(string purpose, string path, string value) {
             try {
                 if (purpose == "newFolder") {
                     IO.Directory.CreateDirectory(IO.Path.Combine(path, value))
@@ -314,7 +314,7 @@ namespace SparkApp {
         }
 
         // The answer of a ConfirmDialog.
-        undefined Confirmed(string purpose, string path) {
+        public undefined Confirmed(string purpose, string path) {
             if (purpose != "delete") { return }
             try {
                 if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) } else { IO.File.Delete(path) }
@@ -332,7 +332,7 @@ namespace SparkApp {
 
         // The rows for a node (selected already; undefined: next to the rows): files and folders - open, new, rename, delete; a project - new, set as
         // startup project, add reference; the solution - new project, read again.
-        undefined MenuFor(UI.TreeNode node, UI.MenuItem holder) {
+        public undefined MenuFor(UI.TreeNode node, UI.MenuItem holder) {
             if (!this.IsOpen) { return }
             string v = node == undefined ? "" : node.value
             if (v.StartsWith("file:")) {
@@ -426,7 +426,7 @@ namespace SparkApp {
         }
 
         // The startup project of the solution (its "startup"): what Start runs. "" when it worked, else why not.
-        string SetStartup(string name) {
+        public string SetStartup(string name) {
             var plan = this.Plan
             if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
             try {
@@ -443,14 +443,14 @@ namespace SparkApp {
             return ""
         }
 
-        undefined AddReferenceSelected() {
+        public undefined AddReferenceSelected() {
             var p = this.SelectedProject
             if (p == undefined) { return }
             this.bench.ShowDialog(new ReferenceDialog(this.bench, p.Path, this.ReferenceCandidates(p.Path)))
         }
 
         // The projects of the solution a project can reference: the libraries that are not it and that it does not reference yet.
-        List<string> ReferenceCandidates(string project) {
+        public List<string> ReferenceCandidates(string project) {
             var list = new List<string>()
             var plan = this.Plan
             if (plan == undefined) { return list }
@@ -472,7 +472,7 @@ namespace SparkApp {
         }
 
         // A reference of a project: another project (a .fireproj: relative to it) or a package ({"package": name}). "" when it worked.
-        string AddReference(string project, string target) {
+        public string AddReference(string project, string target) {
             try {
                 var node = SparkApp.Explorer.EditJson(project)
                 var one = ""
@@ -495,7 +495,7 @@ namespace SparkApp {
         // ---- dragging files and folders in the tree ----
 
         // A drag starts on a file or a folder of the tree (its path goes as the value; it stays inside spark).
-        UI.DragData DragOf(UI.TreeNode node) {
+        public UI.DragData DragOf(UI.TreeNode node) {
             if (node == undefined) { return undefined }
             string v = node.value
             if (!v.StartsWith("file:") && !v.StartsWith("dir:")) { return undefined }
@@ -516,7 +516,7 @@ namespace SparkApp {
         }
 
         // What a drop would do: a file of the tree moves into the folder (not into itself or where it is), files of another program are copied.
-        UI.DropEffect DropEffectOn(UI.TreeNode node, UI.DragData data) {
+        public UI.DropEffect DropEffectOn(UI.TreeNode node, UI.DragData data) {
             var folder = SparkApp.Explorer.FolderOf(node)
             if (folder == undefined) { return UI.DropEffect.None }
             if (data.Kind == "spark.file") {
@@ -529,7 +529,7 @@ namespace SparkApp {
         }
 
         // The drop: moved (an open document follows) or copied into the folder; the plan is read again.
-        UI.DropEffect DropOnto(UI.TreeNode node, UI.DragData data) {
+        public UI.DropEffect DropOnto(UI.TreeNode node, UI.DragData data) {
             var effect = this.DropEffectOn(node, data)
             if (effect == UI.DropEffect.None) { return effect }
             var folder = SparkApp.Explorer.FolderOf(node)
@@ -563,7 +563,7 @@ namespace SparkApp {
         }
 
         // The lambdas of the tree (Workbench: once, on the tree of the markup).
-        undefined Hook(UI.TreeView tree) {
+        public undefined Hook(UI.TreeView tree) {
             tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.MenuFor(node, holder) }
             tree.OnDragStart = func (int x, int y) on this => { return this.DragOf(this.bench.solutionTree.NodeAt(this.bench.UIRoot, x, y)) }
             tree.AllowDrop = true
@@ -573,7 +573,7 @@ namespace SparkApp {
 
         // ---- templates ----
 
-        List<Spark.Services.TemplateInfo> TemplatesOf(string scope) {
+        public List<Spark.Services.TemplateInfo> TemplatesOf(string scope) {
             if (this.templates == undefined) {
                 var t = new Spark.Services.Templates()
                 t.ForgePath = this.bench.services.forgePath
@@ -583,7 +583,7 @@ namespace SparkApp {
         }
 
         // `forge new`: "" when it worked (the file opens; a new project or solution is opened), else why not.
-        string FromTemplate(string scope, string template, string folder, string name, string project, bool solution) {
+        public string FromTemplate(string scope, string template, string folder, string name, string project, bool solution) {
             var t = new Spark.Services.Templates()
             t.ForgePath = this.bench.services.forgePath
             var made = t.New(template, folder, name, project, solution)

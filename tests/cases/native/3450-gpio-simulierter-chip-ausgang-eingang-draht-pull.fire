@@ -22,10 +22,10 @@ print("released " + up.Read())
 print("timeout " + up.WaitEdge(20))
 
 class Counter {
-    int rising
-    int falling
+    public int rising
+    public int falling
     construct() { this.rising = 0; this.falling = 0 }
-    Count(e, t) {
+    public Count(e, t) {
         if (e == Gpio.Edge.Rising) { this.rising = this.rising + 1 }
         if (e == Gpio.Edge.Falling) { this.falling = this.falling + 1 }
     }

@@ -979,10 +979,10 @@ static FcList* EnumHelperClass(FcParser* p, FcEnumDecl* ed) {
         fcBufFmt(&parse, "if (s == \"%s\") { return %s.%s } ", m->name, ed->name, m->name);
     }
     fcBufFmt(&source, "class %s {\n", EnumHelperClassName(p, ed->name));
-    fcBufFmt(&source, "    static string Name(any v) { %sreturn \"\" + (v!int) }\n", name.p);
-    fcBufFmt(&source, "    static %s Parse(string s) { %sthrow new ArgumentException(\"'\" + s + \"' is not a member of '%s'.\") }\n", ed->name, parse.p, ed->name);
-    fcBufFmt(&source, "    static bool IsDefined(any v) { %sreturn false }\n", defined.p);
-    fcBufFmt(&source, "    static %s[] Values() { return [%s] }\n", ed->name, values.p);
+    fcBufFmt(&source, "    public static string Name(any v) { %sreturn \"\" + (v!int) }\n", name.p);
+    fcBufFmt(&source, "    public static %s Parse(string s) { %sthrow new ArgumentException(\"'\" + s + \"' is not a member of '%s'.\") }\n", ed->name, parse.p, ed->name);
+    fcBufFmt(&source, "    public static bool IsDefined(any v) { %sreturn false }\n", defined.p);
+    fcBufFmt(&source, "    public static %s[] Values() { return [%s] }\n", ed->name, values.p);
     fcBufStr(&source, "}");
     fcBufFree(&name); fcBufFree(&parse); fcBufFree(&defined); fcBufFree(&values);
     parser = fcParserNew(p->ctx, fcTokenizeFc8(p->ctx, fcBufDone(p->ctx, &source)));
@@ -2625,6 +2625,23 @@ static FcTypeRef* BaseRef(FcParser* p, const char* baseName, const char* name, F
     return t;
 }
 
+/* a specialization `Add<int>(...)` without a modifier has the access of its generic method `Add` (when the class has one) */
+static void SpecializationAccess(FcList* members) {
+    int i, k;
+    for (i = 0; i < members->count; i++) {
+        FcMethodDecl* sp = (FcMethodDecl*)members->items[i];
+        const char* lt;
+        if (sp->h.kind != SK_MethodDecl || !sp->specialization || sp->accessExplicit || (lt = strchr(sp->name, '<')) == NULL) continue;
+        for (k = 0; k < members->count; k++) {
+            FcMethodDecl* g = (FcMethodDecl*)members->items[k];
+            if (g->h.kind == SK_MethodDecl && !g->specialization && strlen(g->name) == (size_t)(lt - sp->name) && strncmp(g->name, sp->name, (size_t)(lt - sp->name)) == 0) {
+                sp->access = g->access;
+                break;
+            }
+        }
+    }
+}
+
 static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     int line = Peek(p)->line;
     const char* name;
@@ -2667,6 +2684,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     p->currentClassName = savedClassName;
     p->currentClassIsGeneric = savedClassIsGeneric;
     Expect(p, TT_RBrace, "Expected '}' at the end of the class");
+    SpecializationAccess(members);
     return (FcStmt*)FC_NEW(C_, FcClassDecl, .h = {SK_ClassDecl, p->sourceIndex, line}, .name = QualifyDeclName(p, name), .baseRefs = baseRefs, .members = members,
         .typeParams = typeParams, .isActor = isActor, .isRecord = isRecord);
 }
@@ -2984,11 +3002,12 @@ static FcList* ParsePropertyBody(FcParser* p, int line, FcTypeRef* type, const c
     return result;
 }
 
+/* the access modifier of a member; none: private (SPEC 5.1 "Access" - a constructor without one is public, ParseClassMemberAfterAttributes) */
 static FcAccess ParseOptionalAccessModifier(FcParser* p) {
     if (Match(p, TT_Public)) return ACC_Public;
     if (Match(p, TT_Private)) return ACC_Private;
     if (Match(p, TT_Protected)) return ACC_Protected;
-    return ACC_Public;
+    return ACC_Private;
 }
 
 static FcList* ParseClassMemberCore(FcParser* p);
@@ -3204,7 +3223,28 @@ static FcStmt* ParseOperatorMember(FcParser* p, int line, FcTypeRef* returnType)
 static FcList* TryParseSpecialization(FcParser* p, bool isStatic);
 static const char* SpecializedName(FcParser* p, const char* name, FcList* specTypes);
 
+static FcList* ParseClassMemberWithAccess(FcParser* p, int line, bool* explicitAccess);
+
+/* a member and whether its access was written (accessExplicit of its declarations; the backing field of an auto-property is private as written) */
+
 static FcList* ParseClassMemberAfterAttributes(FcParser* p, int line) {
+    bool explicitAccess = false;
+    FcList* result = ParseClassMemberWithAccess(p, line, &explicitAccess);
+    int i;
+    for (i = 0; i < result->count; i++) {
+        FcStmt* m = (FcStmt*)result->items[i];
+        switch (m->kind) {
+            case SK_MethodDecl: ((FcMethodDecl*)m)->accessExplicit = explicitAccess; break;
+            case SK_PropertyDecl: ((FcPropertyDecl*)m)->accessExplicit = explicitAccess; break;
+            case SK_ConstructorDecl: ((FcConstructorDecl*)m)->accessExplicit = explicitAccess; break;
+            case SK_FieldDecl: ((FcFieldDecl*)m)->accessExplicit = explicitAccess || fcStartsWith(((FcFieldDecl*)m)->name, "_Auto"); break;
+            default: break;
+        }
+    }
+    return result;
+}
+
+static FcList* ParseClassMemberWithAccess(FcParser* p, int line, bool* explicitAccess) {
     FcAccess access;
     FcToken* overrideToken;
     bool isOverride, isStatic, isReadonly;
@@ -3216,20 +3256,23 @@ static FcList* ParseClassMemberAfterAttributes(FcParser* p, int line) {
     FcExpr* initializer = NULL;
     if (Check(p, TT_Override) && (PeekAt(p, 1)->type == TT_Public || PeekAt(p, 1)->type == TT_Private || PeekAt(p, 1)->type == TT_Protected))
         Error(p, S(p, "The access modifier comes first: '%s override ...'", PeekAt(p, 1)->lexeme), Peek(p));
+    *explicitAccess = Check(p, TT_Public) || Check(p, TT_Private) || Check(p, TT_Protected);
     access = ParseOptionalAccessModifier(p);
     overrideToken = Check(p, TT_Override) ? Advance(p) : NULL;
     isOverride = overrideToken != NULL;
     if (Check(p, TT_Construct)) {
         if (isOverride) Error(p, "A constructor is not inherited - it cannot be 'override'", overrideToken);
-        return L1(p, ParseConstructor(p, access));
+        return L1(p, ParseConstructor(p, *explicitAccess ? access : ACC_Public));
     }
     if (Check(p, TT_Destruct)) {
         if (isOverride) Error(p, "A destructor does not replace the one of the base class (both run) - it cannot be 'override'", overrideToken);
         return L1(p, ParseDestructor(p));
     }
-    if (Check(p, TT_Operator)) return L1(p, WithOverride(p, ParseOperatorMember(p, line, NULL), isOverride));
+    /* (an operator is public: its access is not written - `public` before it is allowed and changes nothing) */
+    if (Check(p, TT_Operator)) { *explicitAccess = true; return L1(p, WithOverride(p, ParseOperatorMember(p, line, NULL), isOverride)); }
     if (TypeThenOperatorAhead(p)) {
         FcTypeRef* operatorType = ParseTypeRef(p, true);
+        *explicitAccess = true;
         return L1(p, WithOverride(p, ParseOperatorMember(p, line, operatorType), isOverride));
     }
     isStatic = Match(p, TT_Static);

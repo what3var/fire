@@ -23,7 +23,7 @@ namespace SparkApp {
         destruct() { this.StopAll() }
 
         // The watchers follow the open documents: a folder no document is in any more is not watched; a new one is.
-        undefined Sync() {
+        public undefined Sync() {
             var want = new List<string>()
             foreach (d in this.bench.open) {
                 if (d.doc.Path == "") { continue }
@@ -52,7 +52,7 @@ namespace SparkApp {
         }
 
         // From the cycle of the window: a watcher without a thread of its own is asked here.
-        undefined Poll() {
+        public undefined Poll() {
             foreach (w in this.watchers) {
                 if (!w.Listening) { w.Poll() }
             }
@@ -64,7 +64,7 @@ namespace SparkApp {
             this.folders.Clear()
         }
 
-        bool Watches(string folder) { return this.folders.Contains(folder) }
+        public bool Watches(string folder) { return this.folders.Contains(folder) }
 
         undefined Noticed(IO.FileSystemEvent e) {
             var path = e.FullPath

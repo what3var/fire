@@ -1,9 +1,9 @@
 class Calc {
-    static int At(int a[], int i) { return a[i] }
-    static int Div(int a, int b) { return a / b }
-    static any Add(any a, any b) { return a + b }
-    static any Member(any o) { return o.nothing }
-    static int Convert(string s) { return s!int }
+    public static int At(int a[], int i) { return a[i] }
+    public static int Div(int a, int b) { return a / b }
+    public static any Add(any a, any b) { return a + b }
+    public static any Member(any o) { return o.nothing }
+    public static int Convert(string s) { return s!int }
 }
 int xs[] = [1, 2, 3]
 try { Calc.At(xs, 7) } catch (IndexOutOfBoundsException e) { print(e); print(e.StackTrace) }

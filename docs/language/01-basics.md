@@ -14,7 +14,7 @@ var greeting = Greeter.Make("World")
 print(greeting)
 
 class Greeter {
-    static string Make(string name) { return "Hello, " + name + "!" }
+    public static string Make(string name) { return "Hello, " + name + "!" }
 }
 ```
 
@@ -51,7 +51,7 @@ var first = names
     .Count                  // fluent: a `.` at the start of the line goes on
 
 class Math2 {
-    static int Max(int a, int b) { if (a > b) { return a } return b }
+    public static int Max(int a, int b) { if (a > b) { return a } return b }
 }
 ```
 

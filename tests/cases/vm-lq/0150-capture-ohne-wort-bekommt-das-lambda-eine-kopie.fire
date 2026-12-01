@@ -1,5 +1,5 @@
 class T {
-    static undefined Run() {
+    public static undefined Run() {
         var n = 1
         var f = () => { n = 2; return n }
         print(f() + " " + n)

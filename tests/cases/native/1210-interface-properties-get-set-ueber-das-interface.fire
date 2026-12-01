@@ -3,19 +3,19 @@ interface IGauge {
     string Label { get; }
     float Delay : ms { get; set; }
 }
-class Base { string Label { get { return "base" } } }
+class Base { public string Label { get { return "base" } } }
 class Gauge : Base, IGauge {
-    int Limit { get; set; }
-    float d : ms
-    float Delay : ms { get { return this.d } set { this.d = value } }
+    public int Limit { get; set; }
+    public float d : ms
+    public float Delay : ms { get { return this.d } set { this.d = value } }
 }
 class Strict : IGauge {
-    int Limit { get { throw new ArgumentException("no limit") } set { } }
-    string Label { get; set; } = "strict"
-    float Delay : ms { get; set; }
+    public int Limit { get { throw new ArgumentException("no limit") } set { } }
+    public string Label { get; set; } = "strict"
+    public float Delay : ms { get; set; }
 }
 class Use {
-    static string Show(IGauge g) {
+    public static string Show(IGauge g) {
         g.Limit = g.Limit + 2
         g.Delay = 1.5s
         return g.Label + " " + g.Limit + " " + g.Delay

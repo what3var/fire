@@ -4,11 +4,11 @@
 namespace SparkApp {
     // A request of IForge.Serve on its way: the reply of the extension, called with the result as JSON text.
     class ForgeCall {
-        any reply
-        bool done = false
+        public any reply
+        public bool done = false
         construct() { }
 
-        undefined Answered(Spark.Services.ServeReply r) {
+        public undefined Answered(Spark.Services.ServeReply r) {
             this.done = true
             var f = this.reply
             if (!r.Ok) {
@@ -34,7 +34,7 @@ namespace SparkApp {
             this.serveIds = new Dictionary<int, int>()
         }
 
-        bool Available { get { return this.bench.services.HasForge } }
+        public bool Available { get { return this.bench.services.HasForge } }
 
         ForgeCall Call(any reply) {
             var i = this.calls.Count - 1
@@ -48,7 +48,7 @@ namespace SparkApp {
             return this.calls[this.calls.Count - 1]
         }
 
-        defined int Serve(string method, string paramsJson, lambda<string, string> reply) {
+        public defined int Serve(string method, string paramsJson, lambda<string, string> reply) {
             var services = this.bench.services
             services.EnsureServe()
             var c = this.Call(reply)
@@ -59,7 +59,7 @@ namespace SparkApp {
             return id
         }
 
-        defined int Generate(string path, string text, lambda<string, string> reply) {
+        public defined int Generate(string path, string text, lambda<string, string> reply) {
             var w = new Spark.Services.JsonWriter()
             w.BeginObject().Name("path").String(path)
             if (text != undefined) { w.Name("text").String(text) }
@@ -67,7 +67,7 @@ namespace SparkApp {
             return this.Serve("generate", w.ToString(), reply)
         }
 
-        defined int Run(string arguments[], lambda<string> line, lambda<int> done) {
+        public defined int Run(string arguments[], lambda<string> line, lambda<int> done) {
             var id = this.next
             this.next = this.next + 1
             var list = new List<string>()
@@ -81,7 +81,7 @@ namespace SparkApp {
             return id
         }
 
-        defined int Plan(string path, lambda<string, string> reply) {
+        public defined int Plan(string path, lambda<string, string> reply) {
             var id = this.next
             this.next = this.next + 1
             var forge = this.bench.services.forgePath
@@ -100,7 +100,7 @@ namespace SparkApp {
             added.job.Start()
         }
 
-        undefined Cancel(defined int id) {
+        public undefined Cancel(defined int id) {
             if (this.serveIds.ContainsKey(id)) {
                 this.bench.services.serve.Cancel(this.serveIds[id])
                 return

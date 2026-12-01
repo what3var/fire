@@ -1,28 +1,28 @@
 class Box {
-    int v
+    public int v
     construct(int v) { this.v = v }
-    Describe() { return "Box(" + this.v + ")" }
+    public Describe() { return "Box(" + this.v + ")" }
 }
 
 class Box<T> {
-    T item
+    public T item
     construct(T item) { this.item = item }
-    Describe() { return "Box<T>(" + this.item + ")" }
+    public Describe() { return "Box<T>(" + this.item + ")" }
 }
 
 class Pair<A, B> {
-    A first
-    B second
+    public A first
+    public B second
     construct(A a, B b) { this.first = a; this.second = b }
 }
 
 class Pair {
-    string s
+    public string s
     construct() { this.s = "plain" }
 }
 
 class extends Box {
-    Extra() { return "extra" }
+    public Extra() { return "extra" }
 }
 
 var plain = new Box(1)

@@ -18,12 +18,12 @@ namespace UI.Code {
             foreach (t in typeWords) { this.types.Add(t) }
         }
 
-        defined int StartState() { return 0 }
+        public defined int StartState() { return 0 }
 
         static bool IsLetter(defined int c) { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 0xC0 }
         static bool IsDigit(defined int c) { return c >= 48 && c <= 57 }
 
-        defined int Lex(string line, defined int state, UI.Code.Spans spans) {
+        public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
             spans.Clear()
             var n = line.Length
             defined int i = 0

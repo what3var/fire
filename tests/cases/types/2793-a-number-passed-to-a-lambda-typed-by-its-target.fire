@@ -1,7 +1,7 @@
 class Holder {
-    int lambda<string> size = s => s.length
-    static int Apply(int lambda<string> f) { return f(4321) }
-    static int lambda<string> Make() { return s => s.length }
+    public int lambda<string> size = s => s.length
+    public static int Apply(int lambda<string> f) { return f(4321) }
+    public static int lambda<string> Make() { return s => s.length }
 }
 int lambda<string> g = s => s.length
 int lambda<string> typed = (string s) => s.length

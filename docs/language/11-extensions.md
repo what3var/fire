@@ -12,8 +12,8 @@ class Animal {
 }
 
 class extends Animal {
-    int age
-    string Describe() { return this.name + " (" + this.age + ")" }
+    public int age
+    public string Describe() { return this.name + " (" + this.age + ")" }
 }
 
 var a = new Animal("Tom")

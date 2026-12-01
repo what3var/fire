@@ -18,7 +18,7 @@ var fuzz = new Fuzz()
 
 class Player {
     // plays the notes: clean (no circuit), or through the circuit
-    static undefined Arpeggio(Audio.Output output, int notes[], defined int rate, Fuzz circuit = undefined) {
+    public static undefined Arpeggio(Audio.Output output, int notes[], defined int rate, Fuzz circuit = undefined) {
         foreach (f in notes) {
             var tone = Audio.Sound.Tone(f, 250, Audio.Wave.Sine, 90, rate)
             if (circuit == undefined) {

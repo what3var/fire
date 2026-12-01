@@ -1,13 +1,13 @@
 // What the ownership rules forbid and only the run time finds is a catchable exception - the same class and text in the VM and natively -
 // and nothing has moved when it is caught.
 class C {
-    int v
-    C child
+    public int v
+    public C child
     construct(int v) { this.v = v }
 }
 class U {
-    static undefined Up(C c) { c.TakeUpwards() }
-    static undefined Fine() {
+    public static undefined Up(C c) { c.TakeUpwards() }
+    public static undefined Fine() {
         var l = new C(3)
         l.TakeUpwards()
         print("up from a block: " + (l is from global))

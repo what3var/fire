@@ -690,6 +690,56 @@ static void fcGuardImplements(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* i
     FC_TRY(R_) { ValidateImplementsInterface(r, cd, iface, onlyOwn); } FC_CATCH(R_) { if (R_->err.kind != FC_ERR_RESOLVE) fcRethrow(R_); AddError(r, fcRErrorOfCtx(r)); } FC_END_TRY;
 }
 
+/* SPEC 5.1 "Access": an `override` writes its access, and it is the access of the member it overrides (the nearest method of the base classes with
+ * the name and the number of parameters, the nearest property of the name) - E4085, E4086; a private member cannot be overridden (every method is
+ * virtual: the code of the base class would call the override, which it may not) - E4087. Operators are public and write none. */
+static const char* fcAccessModName(FcAccess a) { return a == ACC_Private ? "private" : a == ACC_Protected ? "protected" : "public"; }
+static void CheckOverrideAccess(FcResolver* r, FcClassDecl* cd) {
+    FcDict* seen = fcDictNew(R_, FC_KEY_PTR);
+    int i, k;
+    for (i = 0; i < cd->members->count; i++) {
+        FcStmt* m = (FcStmt*)cd->members->items[i];
+        const char* name;
+        const char* kind;
+        FcAccess access;
+        bool isExplicit;
+        int line, arity = -1;
+        FcClassDecl* b;
+        FcClassDecl* where = NULL;
+        FcAccess baseAccess = ACC_Public;
+        if (m->kind == SK_MethodDecl) {
+            FcMethodDecl* md = (FcMethodDecl*)m;
+            if (!md->isOverride || md->isStatic || fcStartsWith(md->name, "operator") || streq0(md->name, "GetIndex") || streq0(md->name, "SetIndex")) continue;
+            name = md->name; kind = "Method"; access = md->access; isExplicit = md->accessExplicit; line = md->h.line; arity = md->params->count;
+        } else if (m->kind == SK_PropertyDecl) {
+            FcPropertyDecl* pd = (FcPropertyDecl*)m;
+            if (!pd->isOverride || pd->isStatic) continue;
+            name = pd->name; kind = "Property"; access = pd->access; isExplicit = pd->accessExplicit; line = pd->h.line;
+        } else continue;
+        fcDictClear(seen);
+        fcSetAdd(seen, cd);
+        for (b = GetBaseClassDecl(r, cd); b != NULL && where == NULL && fcSetAdd(seen, b); b = GetBaseClassDecl(r, b))
+            for (k = 0; k < b->members->count && where == NULL; k++) {
+                FcStmt* bm = (FcStmt*)b->members->items[k];
+                if (arity >= 0 && bm->kind == SK_MethodDecl && !((FcMethodDecl*)bm)->isStatic && streq0(((FcMethodDecl*)bm)->name, name)
+                    && ((FcMethodDecl*)bm)->params->count == arity) { where = b; baseAccess = ((FcMethodDecl*)bm)->access; }
+                else if (arity < 0 && bm->kind == SK_PropertyDecl && !((FcPropertyDecl*)bm)->isStatic && streq0(((FcPropertyDecl*)bm)->name, name)) {
+                    where = b; baseAccess = ((FcPropertyDecl*)bm)->access;
+                }
+            }
+        r->currentSource = m->source;
+        if (where && baseAccess == ACC_Private)
+            ADDERR(line, "%s '%s' of class '%s' overrides the one of '%s', which is private - a private member cannot be overridden (make it protected or public there)",
+                   kind, name, DisplayName(r, cd), DisplayName(r, where));
+        else if (!isExplicit)
+            ADDERR(line, "%s '%s' of class '%s' is 'override' without an access modifier - an override writes the access of the member it overrides: '%s override ...'",
+                   kind, name, DisplayName(r, cd), fcAccessModName(where ? baseAccess : ACC_Public));
+        else if (where && access != baseAccess)
+            ADDERR(line, "%s '%s' of class '%s' is %s, but the member it overrides in '%s' is %s - an override has the access of the member it overrides",
+                   kind, name, DisplayName(r, cd), fcAccessModName(access), DisplayName(r, where), fcAccessModName(baseAccess));
+    }
+}
+
 static void CollectClasses(FcResolver* r, FcList* statements) {
     int i, k, j;
     for (i = 0; i < statements->count; i++) {
@@ -745,6 +795,7 @@ static void CollectClasses(FcResolver* r, FcList* statements) {
     FC_DICT_EACH(&r->classes, e) {
         FcClassDecl* cd = (FcClassDecl*)e->value;
         fcGuardStaticAndInstance(r, cd);
+        CheckOverrideAccess(r, cd);
     }
     FC_DICT_EACH(&r->classes, e) {
         FcClassDecl* cd = (FcClassDecl*)e->value;
@@ -926,12 +977,14 @@ static bool FieldInClassChain(FcResolver* r, FcClassDecl* cd, const char* name);
 static bool ClassHasMethod(FcResolver* r, FcClassDecl* cd, const char* name, int arity);
 static bool PropertyTypeConflict(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* iface, FcInterfacePropertySig* p, FcTypeRef* have, const char** haveText, const char** wantText);
 
-static const char* fcAccessWord(FcAccess a) { return a == ACC_Private ? "private" : "protected"; }
+static const char* fcAccessWord(FcAccess a, bool isExplicit) {
+    return a == ACC_Protected ? "protected" : isExplicit ? "private" : "private (it has no access modifier: write 'public')";
+}
 _Noreturn static void NotPublic(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* iface, FcMethodDecl* md) {
-    RERR(md->h.line, "Method '%s' of class '%s' implements interface '%s' and must be public, not %s (a member of an interface is public)", md->name, cd->name, iface->name, fcAccessWord(md->access));
+    RERR(md->h.line, "Method '%s' of class '%s' implements interface '%s' and must be public, not %s (a member of an interface is public)", md->name, cd->name, iface->name, fcAccessWord(md->access, md->accessExplicit));
 }
 _Noreturn static void PropertyNotPublic(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* iface, FcPropertyDecl* pd) {
-    RERR(pd->h.line, "Property '%s' of class '%s' implements interface '%s' and must be public, not %s (a member of an interface is public)", pd->name, cd->name, iface->name, fcAccessWord(pd->access));
+    RERR(pd->h.line, "Property '%s' of class '%s' implements interface '%s' and must be public, not %s (a member of an interface is public)", pd->name, cd->name, iface->name, fcAccessWord(pd->access, pd->accessExplicit));
 }
 
 static void ValidateImplementsInterface(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* iface, bool onlyOwn) {

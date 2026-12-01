@@ -1,8 +1,8 @@
 enum C { A, B }
-class K { defined int n
-defined float f
-defined bool b
-static string S(defined int v) { return "" + v } }
+class K { public defined int n
+public defined float f
+public defined bool b
+public static string S(defined int v) { return "" + v } }
 var k = new K()
 defined int d
 var trust = 3

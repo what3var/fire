@@ -18,13 +18,13 @@ namespace Spark.Services {
     /// to the output of the program) and goes on with the next message.</summary>
     class HandlerFault {
         /// What called the handler ("serve: completion", "dispatcher: pump", "dispatcher: post", ...).
-        string Source
+        public string Source
         /// The exception as text: `Class: message`.
-        string Error
+        public string Error
         /// The message of the exception.
         string Message
         /// Its stack trace (a line `   at Function (file:line)` per frame; "" when the program shows no traces).
-        string StackTrace
+        public string StackTrace
 
         construct(string source, Exception e) {
             this.Source = source
@@ -35,7 +35,7 @@ namespace Spark.Services {
         }
 
         /// The fault as text for a log: a line with the source and the exception, then the trace.
-        string Text() {
+        public string Text() {
             var head = "spark.services: a handler of " + this.Source + " failed: " + this.Error
             if (this.StackTrace == "") { return head }
             return head + "\n" + this.StackTrace
@@ -43,7 +43,7 @@ namespace Spark.Services {
 
         /// Hands the fault of `e` in `source` to `sink`; without one (or when the sink itself throws) the text goes to the output of the program - a
         /// fault is never lost.
-        static undefined Report(lambda<HandlerFault> sink, string source, Exception e) {
+        public static undefined Report(lambda<HandlerFault> sink, string source, Exception e) {
             var fault = new HandlerFault(source, e)
             if (sink != undefined) {
                 try {
@@ -71,9 +71,9 @@ namespace Spark.Services {
         private List<IPumped> sources
         private List<lambda> queue
         /// Gets what a Pump or a posted action threw (undefined: the text goes to the output of the program).
-        lambda<HandlerFault> OnFault
+        public lambda<HandlerFault> OnFault
         /// How many faults Drain caught.
-        int Faults = 0
+        public int Faults = 0
 
         construct() {
             this.sources = new List<IPumped>()
@@ -81,21 +81,21 @@ namespace Spark.Services {
         }
 
         /// Adds a client that Drain pumps (only referred to: the client belongs to its owner and must be removed before it ends).
-        undefined Add(IPumped source) {
+        public undefined Add(IPumped source) {
             if (!this.sources.Contains(source)) { this.sources.Add(source) }
         }
 
         /// Removes a client.
-        undefined Remove(IPumped source) { this.sources.Remove(source) }
+        public undefined Remove(IPumped source) { this.sources.Remove(source) }
 
         /// Runs `action` at the next Drain (on the thread that drains). The dispatcher keeps the lambda.
-        undefined Post(lambda action) { this.queue.Add(take action) }
+        public undefined Post(lambda action) { this.queue.Add(take action) }
 
         /// The number of posted actions that wait.
         int Pending { get { return this.queue.Count } }
 
         /// Pumps every client once and runs the actions posted until now (one posted while they run waits for the next Drain). true when something happened.
-        bool Drain() {
+        public bool Drain() {
             var busy = false
             var i = 0
             while (i < this.sources.Count) {
@@ -136,18 +136,18 @@ namespace Spark.Services {
     class Clock {
         construct() { }
         /// Milliseconds (since some start; only differences count).
-        int Now() { return DateTime.UtcNow.Ticks / 10000 }
+        public int Now() { return DateTime.UtcNow.Ticks / 10000 }
         /// The real clock in milliseconds.
-        static int Ticks() { return DateTime.UtcNow.Ticks / 10000 }
+        public static int Ticks() { return DateTime.UtcNow.Ticks / 10000 }
     }
 
     /// <summary>A clock that only moves when told (tests of the debounce).</summary>
     class FakeClock : Clock {
         int time = 1000
         construct() { }
-        override int Now() { return this.time }
+        public override int Now() { return this.time }
         /// Moves the time on by `ms`.
-        undefined Advance(int ms) { this.time = this.time + ms }
+        public undefined Advance(int ms) { this.time = this.time + ms }
     }
 
     /// <summary>A writer of compact JSON text (the messages to forge serve, the settings): names and values in order, commas by itself.
@@ -176,30 +176,30 @@ namespace Spark.Services {
             if (this.first[n - 1]) { this.first[n - 1] = false } else { this.text.Append(",") }
         }
 
-        JsonWriter BeginObject() {
+        public JsonWriter BeginObject() {
             this.Before()
             this.text.Append("{")
             this.first.Add(true)
             return this
         }
-        JsonWriter EndObject() {
+        public JsonWriter EndObject() {
             this.text.Append("}")
             this.first.RemoveAt(this.first.Count - 1)
             return this
         }
-        JsonWriter BeginArray() {
+        public JsonWriter BeginArray() {
             this.Before()
             this.text.Append("[")
             this.first.Add(true)
             return this
         }
-        JsonWriter EndArray() {
+        public JsonWriter EndArray() {
             this.text.Append("]")
             this.first.RemoveAt(this.first.Count - 1)
             return this
         }
         /// The name of the next member of an object.
-        JsonWriter Name(string name) {
+        public JsonWriter Name(string name) {
             this.Before()
             this.text.Append(JsonWriter.Quote(name))
             this.text.Append(":")
@@ -207,13 +207,13 @@ namespace Spark.Services {
             return this
         }
         /// A string (undefined: null).
-        JsonWriter String(string value) {
+        public JsonWriter String(string value) {
             this.Before()
             if (value == undefined) { this.text.Append("null") } else { this.text.Append(JsonWriter.Quote(value)) }
             return this
         }
         /// A whole number (undefined: null).
-        JsonWriter Int(int value) {
+        public JsonWriter Int(int value) {
             this.Before()
             if (value == undefined) { this.text.Append("null") } else { this.text.Append("" + value) }
             return this
@@ -224,34 +224,34 @@ namespace Spark.Services {
             if (value == undefined) { this.text.Append("null") } else { this.text.Append(Json.Serialize(value)) }
             return this
         }
-        JsonWriter Bool(bool value) {
+        public JsonWriter Bool(bool value) {
             this.Before()
             if (value == undefined) { this.text.Append("null") } else if (value) { this.text.Append("true") } else { this.text.Append("false") }
             return this
         }
-        JsonWriter Null() {
+        public JsonWriter Null() {
             this.Before()
             this.text.Append("null")
             return this
         }
         /// A piece of JSON as it is (a value made elsewhere).
-        JsonWriter Raw(string json) {
+        public JsonWriter Raw(string json) {
             this.Before()
             this.text.Append(json)
             return this
         }
         /// An array of strings (a List<string> or a string[]; undefined: null).
-        JsonWriter Strings(any list) {
+        public JsonWriter Strings(any list) {
             if (list == undefined) { return this.Null() }
             this.BeginArray()
             foreach (s in list) { this.String(s) }
             return this.EndArray()
         }
         /// The text written so far.
-        string ToString() { return this.text.ToString() }
+        public string ToString() { return this.text.ToString() }
 
         /// A value of Json.Parse written back: a JsonObject (its members in order), an array, a string, a number, a bool, undefined (null).
-        JsonWriter Value(any v) {
+        public JsonWriter Value(any v) {
             if (v == undefined) { return this.Null() }
             if (v is of string) { return this.String(v) }
             if (v is of bool) { return this.Bool(v) }
@@ -271,62 +271,62 @@ namespace Spark.Services {
         }
 
         /// The JSON text of a value of Json.Parse.
-        static string ToJson(any v) {
+        public static string ToJson(any v) {
             var w = new JsonWriter()
             w.Value(v)
             return w.ToString()
         }
 
         /// A string as JSON with its quotes.
-        static string Quote(string s) { return Json.Serialize(s) }
+        public static string Quote(string s) { return Json.Serialize(s) }
     }
 
     /// <summary>Reading what Json.Parse gives (a JsonObject, arrays, numbers, strings, bools, undefined for null) without a check at every step: each
     /// accessor gives the default for a member that is missing or of another kind.</summary>
     class J {
-        static any Get(any o, string key) {
+        public static any Get(any o, string key) {
             if (o == undefined || !(o is of JsonObject)) { return undefined }
             return o.Get(key)
         }
-        static string Str(any o, string key, string fallback = undefined) {
+        public static string Str(any o, string key, string fallback = undefined) {
             any v = J.Get(o, key)
             if (v == undefined || !(v is of string)) { return fallback }
             return v
         }
-        static int Int(any o, string key, int fallback = 0) {
+        public static int Int(any o, string key, int fallback = 0) {
             any v = J.Get(o, key)
             if (v == undefined) { return fallback }
             if (v is of int) { return v }
             if (v is of float) { return v!int }
             return fallback
         }
-        static float Float(any o, string key, float fallback = 0.0) {
+        public static float Float(any o, string key, float fallback = 0.0) {
             any v = J.Get(o, key)
             if (v == undefined) { return fallback }
             if (v is of int || v is of float) { return v + 0.0 }
             return fallback
         }
-        static bool Bool(any o, string key, bool fallback = false) {
+        public static bool Bool(any o, string key, bool fallback = false) {
             any v = J.Get(o, key)
             if (v == undefined || !(v is of bool)) { return fallback }
             return v
         }
         /// The array of a member (an empty array when there is none).
-        static any Arr(any o, string key) {
+        public static any Arr(any o, string key) {
             any v = J.Get(o, key)
             if (v == undefined || v is of string || v is of JsonObject || !(v is of IEnumerable)) { return [] }
             return v
         }
         /// The strings of an array member.
-        static List<string> Strings(any o, string key) {
+        public static List<string> Strings(any o, string key) {
             var list = new List<string>()
             foreach (s in J.Arr(o, key)) { if (s is of string) { list.Add(s) } }
             return list
         }
         /// Whether a value is a JsonObject.
-        static bool IsObject(any v) { return v != undefined && v is of JsonObject }
+        public static bool IsObject(any v) { return v != undefined && v is of JsonObject }
         /// Whether a value is an array.
-        static bool IsArray(any v) { return v != undefined && !(v is of string) && !(v is of JsonObject) && v is of IEnumerable }
+        public static bool IsArray(any v) { return v != undefined && !(v is of string) && !(v is of JsonObject) && v is of IEnumerable }
     }
 
     /// <summary>Where spark finds forge and the VM (as the C# spark: fire.Tooling.Forge.Locate): FIRE_FORGE, next to the running program, then PATH;
@@ -338,7 +338,7 @@ namespace Spark.Services {
         }
 
         /// The program forge; undefined when there is none.
-        static string Forge() {
+        public static string Forge() {
             any env = Environment.Get("FIRE_FORGE")
             if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
             any program = Environment.ProgramPath
@@ -350,7 +350,7 @@ namespace Spark.Services {
         }
 
         /// The VM `fire` (to run a .fbc); undefined when there is none.
-        static string Vm(string forge = undefined) {
+        public static string Vm(string forge = undefined) {
             any env = Environment.Get("FIRE_VM")
             if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
             if (forge == undefined) { forge = Tools.Forge() }

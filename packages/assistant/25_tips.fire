@@ -1,7 +1,7 @@
 namespace Assistant {
     // Answers without a model: a few questions that come often, by their words. "" when none fits.
     class Tips {
-        static string Answer(string question) {
+        public static string Answer(string question) {
             string q = " " + question.ToLower() + " "
             if (Assistant.Tips.Has(q, "run|start|f5|execute|ausf|starten")) {
                 return "Press F5 (or Debug > Start) to run the program; Shift+F5 stops it. The output is in the Output panel."

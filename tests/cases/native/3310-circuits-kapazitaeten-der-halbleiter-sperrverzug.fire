@@ -1,8 +1,8 @@
 #import "circuits"
 class H {
-    static float R(float v) { return Math.Round(v * 1000) / 1000 }
+    public static float R(float v) { return Math.Round(v * 1000) / 1000 }
     // the most negative current after the source turns negative at 50 us, and how long it stays below -0.5 mA
-    static string Recovery(string model) {
+    public static string Recovery(string model) {
         var c = new Circuits.Circuit()
         var src = c.Add(new Circuits.SquareSource(5V, 10kHz, -5V))
         var r = c.Add(new Circuits.Resistor(1kOhm))

@@ -1,10 +1,10 @@
 namespace UI {
     // A node of a TreeView: text, an arbitrary value (`value`), children (Add), expanded or not.
     class TreeNode {
-        string Text = ""
-        any value
-        List children
-        bool Expanded = false
+        public string Text = ""
+        public any value
+        public List children
+        public bool Expanded = false
         TreeNode parent
 
         construct(string text = "", any value = undefined) {
@@ -14,16 +14,16 @@ namespace UI {
         }
 
         // Appends a node as a child; it belongs to this node.
-        UI.TreeNode Add(TreeNode node) {
+        public UI.TreeNode Add(TreeNode node) {
             node.TakeTo(this)
             node.parent = this
             this.children.Add(node)
             return node
         }
 
-        bool HasChildren() { return this.children.Count > 0 }
+        public bool HasChildren() { return this.children.Count > 0 }
 
-        defined int Depth() {
+        public defined int Depth() {
             var d = 0
             var p = this.parent
             while (p != undefined) {
@@ -41,22 +41,22 @@ namespace UI {
     // expands/collapses it and activates it (OnActivate/TakeActivated, like Enter); keys: Up/Down move, Right expands (or goes to the first child), Left
     // collapses (or goes to the parent node), Enter toggles and activates.
     class TreeView : Element {
-        List nodes
-        TreeNode selected
-        defined int Indent = 16
+        public List nodes
+        public TreeNode selected
+        public defined int Indent = 16
         defined int rowHeight = -1
-        Scroller scroller
-        lambda OnSelect
-        lambda OnActivate
+        public Scroller scroller
+        public lambda OnSelect
+        public lambda OnActivate
         // OnContextMenu(node, holder): a right click on a row (or next to the rows: node undefined) - the node is selected first, the program adds the
         // rows of the menu to `holder` (holder.Add(new UI.MenuItem(...))); no rows: no menu. Without it the tree has no menu of its own.
-        lambda<UI.TreeNode, UI.MenuItem> OnContextMenu
+        public lambda<UI.TreeNode, UI.MenuItem> OnContextMenu
         bool changed = false
         bool activated = false
         // the node of the last click on a row: a double click on the same one (Root.clickCount) activates it
         TreeNode lastClickNode
         // the visible nodes of the last arrangement, from top to bottom
-        List visibleNodes
+        public List visibleNodes
         defined int hotIndex = -1
         defined int seenSignature = -1
         defined int viewW = 0
@@ -69,18 +69,18 @@ namespace UI {
             this.scroller.owner = this
         }
 
-        override string StyleKey() { return "TreeView" }
+        public override string StyleKey() { return "TreeView" }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
-        UI.TreeNode AddNode(TreeNode node) {
+        public UI.TreeNode AddNode(TreeNode node) {
             node.TakeTo(this)
             this.nodes.Add(node)
             this.Invalidate()
             return node
         }
 
-        undefined Clear() {
+        public undefined Clear() {
             this.selected = undefined
             this.lastClickNode = undefined
             this.nodes = new List()
@@ -101,7 +101,7 @@ namespace UI {
             return sig
         }
 
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             var sig = this.Signature()
             if (sig != this.seenSignature) {
@@ -110,7 +110,7 @@ namespace UI {
             }
         }
 
-        defined int RowHeight(Root root) {
+        public defined int RowHeight(Root root) {
             if (this.rowHeight >= 0) { return this.rowHeight }
             return this.TextHeight(root) + 6
         }
@@ -123,12 +123,12 @@ namespace UI {
         }
 
         // Rebuilds the list of visible nodes.
-        undefined Flatten() {
+        public undefined Flatten() {
             this.visibleNodes = new List()
             for (var i = 0; i < this.nodes.Count; i = i + 1) { this.Collect_(this.visibleNodes, this.nodes[i]) }
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.Flatten()
             var widest = 0
             for (var i = 0; i < this.visibleNodes.Count; i = i + 1) {
@@ -139,7 +139,7 @@ namespace UI {
             this.ch = this.visibleNodes.Count * this.RowHeight(root) + 2
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             this.viewH = UI.M.Max(0, h - 2)
             this.scroller.extent = this.visibleNodes.Count * this.RowHeight(root)
             this.scroller.viewport = this.viewH
@@ -153,7 +153,7 @@ namespace UI {
             return this.visibleNodes.IndexOf(this.selected)
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             var r = root.renderer
@@ -210,7 +210,7 @@ namespace UI {
             return this.scroller.Needed() && px >= this.ax + this.actualWidth - 1 - this.scroller.size
         }
 
-        undefined SelectNode(TreeNode node) {
+        public undefined SelectNode(TreeNode node) {
             if (node == this.selected) { return }
             this.selected = node
             this.changed = true
@@ -225,30 +225,30 @@ namespace UI {
         }
 
         // Has a node been activated (double click, Enter) since the last query? (resets the flag)
-        bool TakeActivated() {
+        public bool TakeActivated() {
             var was = this.activated
             this.activated = false
             return was
         }
 
         // Reports the selected node as activated (OnActivate).
-        undefined Activate() {
+        public undefined Activate() {
             this.activated = true
             var callback = this.OnActivate
             if (callback != undefined) { callback() }
         }
 
         // A drag of a node shows the label with its text, not a picture of the whole tree.
-        override bool DragSnapshot() { return false }
+        public override bool DragSnapshot() { return false }
 
         // The node of the row at a point (undefined: none) - for OnContextMenu, OnDragStart, OnDragOver, OnDrop.
-        UI.TreeNode NodeAt(Root root, defined int px, defined int py) {
+        public UI.TreeNode NodeAt(Root root, defined int px, defined int py) {
             var index = this.RowAt(root, px, py)
             if (index < 0) { return undefined }
             return this.visibleNodes[index]
         }
 
-        override List BuiltInMenu(Root root) {
+        public override List BuiltInMenu(Root root) {
             var callback = this.OnContextMenu
             if (callback == undefined) { return undefined }
             var node = this.NodeAt(root, root.mouseX, root.mouseY)
@@ -268,7 +268,7 @@ namespace UI {
             else if ((index + 1) * h > this.scroller.offset + this.viewH) { this.scroller.Set((index + 1) * h - this.viewH) }
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             if (this.OverBar(px, py)) {
                 this.scroller.Press(py - (this.ay + 1), this.viewH)
@@ -294,35 +294,35 @@ namespace UI {
             this.lastClickNode = node
         }
 
-        override undefined MouseMove(Root root, defined int px, defined int py) {
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
             if (this.scroller.dragging) { this.scroller.Drag(py - (this.ay + 1), this.viewH) }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) { this.scroller.Release() }
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) { this.scroller.Release() }
 
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             this.hotIndex = this.RowAt(root, px, py)
             this.scroller.SetHover(this.OverBar(px, py))
         }
 
-        override bool MouseWheel(Root root, defined int dx, defined int dy) {
+        public override bool MouseWheel(Root root, defined int dx, defined int dy) {
             if (!this.scroller.Needed()) { return false }
             this.scroller.By(-dy * this.RowHeight(root) * 3)
             return true
         }
 
-        override bool CanPan() { return this.scroller.Needed() }
+        public override bool CanPan() { return this.scroller.Needed() }
 
-        override bool Dragging() { return this.scroller.dragging }
+        public override bool Dragging() { return this.scroller.dragging }
 
-        override bool PanBy(Root root, defined int dx, defined int dy) {
+        public override bool PanBy(Root root, defined int dx, defined int dy) {
             if (!this.scroller.Needed()) { return false }
             this.scroller.By(-dy)
             return true
         }
 
         // Up and Down select another node (at the edge the tree releases the key), Left and Right collapse/expand
-        override bool WantsKey(UI.Keys key) {
+        public override bool WantsKey(UI.Keys key) {
             var last = this.visibleNodes.Count - 1
             var index = this.IndexOfSelected()
             if (key == UI.Keys.Down) { return index < last }
@@ -330,7 +330,7 @@ namespace UI {
             return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Home || key == UI.Keys.End
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var index = this.IndexOfSelected()
             var count = this.visibleNodes.Count
             if (count == 0) { return }
@@ -367,7 +367,7 @@ namespace UI {
             this.EnsureVisible(root, node)
         }
 
-        override undefined Collect(List list) {
+        public override undefined Collect(List list) {
             if (this.Visible && this.Enabled && this.Focusable()) { list.Add(this) }
         }
     }

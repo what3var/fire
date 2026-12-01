@@ -1,15 +1,15 @@
 #nosync
 [NoCopy]
-class Res { int id
+class Res { public int id
     construct(int i) { this.id = i }
     destruct() { print("release " + this.id) } }
 class SubRes : Res { construct(int i) : base(i) { } }
-class Holder { string name; Res res
+class Holder { public string name; public Res res
     construct(string n) { this.name = n; this.res = new Res(3) } }
-class Plain { int v }
-class Worker { Res res; int n
+class Plain { public int v }
+class Worker { public Res res; public int n
     Run(int k) { print("never run " + k) }
-    Start() { fire Run(1) } }
+    public Start() { fire Run(1) } }
 var total = 0
 var done = 0
 var r = new Res(1)

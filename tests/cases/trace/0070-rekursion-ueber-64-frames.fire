@@ -1,5 +1,5 @@
 class R {
-    static int Down(int n) {
+    public static int Down(int n) {
         if (n == 0) { throw new Exception("bottom") }
         return R.Down(n - 1) + 1
     }

@@ -1,7 +1,7 @@
 #import "graphics"
 // a checksum of the pixels, order dependent
 class Util {
-    static Hash(Framebuffer fb) {
+    public static Hash(Framebuffer fb) {
         var bytes = fb.ReadBytes()
         var h = 17
         for (var i = 0; i < bytes.length; i++) { h = (h * 31 + bytes[i]) % 1000000007 }

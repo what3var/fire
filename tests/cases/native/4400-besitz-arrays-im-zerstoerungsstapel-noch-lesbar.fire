@@ -1,7 +1,7 @@
 class Reg {
-    static List items = new List()
-    static int arr[] = new int[3]
-    static string names[] = new string[2]
+    public static List items = new List()
+    public static int arr[] = new int[3]
+    public static string names[] = new string[2]
 }
 // a global object: its destructor runs at the end of the program, after the static List (created before it) was destroyed - its elements are still there
 class Holder {
@@ -27,7 +27,7 @@ class Reader {
 }
 // an object whose array dies with it: a later object of the same batch reads it
 class Box {
-    int data[]
+    public int data[]
     construct() { this.data = new int[2]; this.data[0] = 7 }
     destruct() { print("~box") }
 }
@@ -42,7 +42,7 @@ Reg.items.Add("six")
 Reg.arr[1] = 42
 Reg.names[0] = "a" + Reg.arr[1]
 Reg.names[1] = "b"
-class Ref { any list; any nums }
+class Ref { public any list; public any nums }
 var ref = new Ref()
 {
     var list = new List()

@@ -1,6 +1,6 @@
 #lax
 class G {
-  string K(word x) { return "word " + x }
+  public string K(word x) { return "word " + x }
 }
 var g = new G()
 any f = 2.5

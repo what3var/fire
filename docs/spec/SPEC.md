@@ -669,7 +669,7 @@ class T {
 
 ```
 class Runner {
-    Execute(lambda<int> callback, int x) {
+    public Execute(lambda<int> callback, int x) {
         return callback(x)
     }
 }
@@ -711,14 +711,50 @@ supported.
 - `base(...)` in the constructor calls the parent constructor.
 - `base.Method(...)` calls an overridden parent method.
 - **`override`:** a method, a property or an operator of an object that replaces one of a base class (any class up the chain; the rule of 5.4.3
-  "Overriding" decides which method replaces which) is marked `override`, after the access modifier: `override string Speak()`,
-  `protected override undefined Draw(UI.Root root, int x, int y)`, `override int Count { get { ... } }`, `override bool operator==(any o)`.
+  "Overriding" decides which method replaces which) is marked `override`, after the access modifier: `public override string Speak()`,
+  `protected override undefined Draw(UI.Root root, int x, int y)`, `public override int Count { get { ... } }`, `override bool operator==(any o)`.
+  The access modifier is written and is the one of the member it overrides (5.1.1, `E4085`/`E4086`); operators have none.
   The type checker reports a missing `override` (`TC014`: a warning in lax mode, an error in strict mode) and an `override` that replaces nothing - a mistyped
   name, other parameter types, a property the base classes do not have (`TC015`, an error in lax mode too). It changes nothing at run time: every method is
   virtual as before. Not marked: the implementation of an interface method (only interfaces declare it: `override` there is `TC015`), a method with other
   parameter types (another overload, 5.4.3), static members (they belong to their class; `static override` is a syntax error), constructors and destructors
   (both chains run). Code generated from markup follows the same rule: the handlers of a `.fxml` code-behind and `OnBuilt` of a circuit replace those of the
-  generated base class (`override undefined Ok(any sender)`).
+  generated base class (`public override undefined Ok(any sender)`).
+
+### 5.1.1 Access: `public`, `private`, `protected`
+
+- A **field, property or method** of a class (also a `record`, an `actor`, a `class extends`; static ones too) **without an access modifier is
+  private**: only the code of its own class uses it. `public` makes it usable everywhere, `protected` in its class and the classes derived from it
+  (an object of the class or of a derived one). The rule is about the code, not the object: a method of `Account` may use the private members of
+  another `Account`; a lambda written in a method is code of that class - also one bound with `on target`: the members of the target it reaches
+  (`func () on w => { Count }`) need the access of the class the lambda is written in, not of the target's class.
+- A **constructor** without a modifier is **public** (`private construct()`/`protected construct()` restrict it).
+- **Classes, interfaces, enums** and the values of an enum have no access modifier: they are public. The methods and properties an **interface**
+  declares are public.
+- **Operators** (`operator+`, `operator==`, `operator[]`, ...) are public and are written without a modifier (one before them changes nothing).
+- The backing field of an auto-property is private; a **specialization** `Add<int>(...)` without a modifier has the access of its generic method.
+- **Interfaces:** the method or property that implements an interface member must be written `public` - without a modifier it is private, the
+  compile error `E4063` (8.5 "`interface`").
+- **`override`** writes its access modifier (`public override ...`), and it is the access of the member it overrides: without one `E4085`, another one
+  `E4086` - as in C#. A **private member cannot be overridden** (`E4087`): every method is virtual, so the code of the base class would call the override,
+  which is not its own private member. (A `protected` member called through the code of the base class is checked against the class that declares
+  the override - see "Open" in docs/ROADMAP_IDE.md, Spur 10.)
+- **Checked:** at compile time wherever the class of the object is known (`TC012`, in lax mode too); for a value of type `any`, a member a bound lambda
+  reaches through its target, and the reflection (`Reflect.Get/Set/Call/New`, `Member.Get/Set/Call`) at run time: `AccessDeniedException`
+  (`#performance` leaves the run-time checks out). `Member.Access` of the reflection says `"public"`, `"private"` or `"protected"` - a member without a
+  modifier is `"private"`. VM and native backend check the same.
+- **Who reads public members only:** the bindings of markup and `UI.Element.Bind` (they go through the normal access check), the `PropertyGrid` and the
+  columns of a `DataGrid`/`ListView` (`Member=`) use the public members of an object, as in C#. The serializer (`json`) and the data mapping (`data`)
+  stay as they were: they write and read the instance **fields** of an object whatever their access (`[NonSerialized]` leaves one out) - an object
+  written to a file keeps its private state; the data model generator writes its fields public anyway. The code generated from markup is a base class
+  of the code-behind: its elements with a `Name`, `UIRoot`, `window`, `framebuffer`, `view`, `dataContext`, its handlers and `Run`/`Show`/`Open`/`Attach`/
+  `SetDataContext` are public, its helpers (`fx...`) private; the code-behind overrides the handlers with `public override`, and the members its
+  bindings name (of the data context or of an element) are public. The same for the classes generated from schematics (`public override undefined
+  OnBuilt()`, public fields of the named parts and ports) and from data models (public fields, `Model`, `Context`).
+- **Tests:** the driver of `forge test` calls the methods with `[Test]`, `[PrepareTest]`, `[CleanTest]`, `[PrepareTesting]` and `[CleanTesting]` whatever their
+  access (they may stay without a modifier).
+- **Breaking change (30.11.2026):** before, a member without a modifier was public. Code that uses such a member from outside its class writes `public`
+  now; an override and an implementation of an interface write their modifier.
 
 ### 5.2 Constructor
 
@@ -834,12 +870,12 @@ What a parameter receives depends on the kind of the argument:
 
 - **Objects and arrays (also byte buffers) are passed by reference.** The function works on the very same instance; nothing changes about its owner (2).
   Whoever wants a copy writes `flat x` or `copy x` in front of the argument (2.4).
-- **Basic types (`bool`, `int`, `float`, `char`) and strings are copied.** Assigning to the parameter does not change the variable of the caller.
-- **`ref`**: a parameter declared with a leading `ref` is passed by reference, whatever its type. The function reads and writes the variable of the caller itself.
+- **public Basic types (`bool`, `int`, `float`, `char`) and strings are copied.** Assigning to the parameter does not change the variable of the caller.
+- **public `ref`**: a parameter declared with a leading `ref` is passed by reference, whatever its type. The function reads and writes the variable of the caller itself.
 
 ```
-class Util {
-    static Swap(ref a, ref b) { var t = a; a = b; b = t }
+claspublic s Util {
+    public static Swap(ref a, ref b) { var t = a; a = b; b = t }
     static Add10(ref int x) { x = x + 10 }
 }
 var p = 1
@@ -868,13 +904,13 @@ arguments, and uses the return type of that overload.
 
 ```
 class Show {
-    static string Of(int x) { return "int" }
-    static string Of(float x) { return "float" }
-    static string Of(string x) { return "string" }
-    static string Of(Animal a) { return "animal" }
-    static string Of(Dog d) { return "dog" }
-    static string Of(IShape s) { return "shape" }
-    static string Of<T>(T x) { return "generic" }
+    public static string Of(int x) { return "int" }
+    public static string Of(float x) { return "float" }
+    public static string Of(string x) { return "string" }
+    public static string Of(Animal a) { return "animal" }
+    public static string Of(Dog d) { return "dog" }
+    public static string Of(IShape s) { return "shape" }
+    public static string Of<T>(T x) { return "generic" }
 }
 Show.Of(1)              // int
 Show.Of(new Puppy())    // dog (Puppy : Dog : Animal - the closest class)
@@ -915,7 +951,7 @@ The type checker reports `TC002` when there is no such generic method.
 
 **Overriding.** A method of a derived class overrides the one of a base class
 when it has the same number of parameters and, per parameter, the same type –
-or an untyped parameter or a type parameter on either side (`override string Over(int
+or an untyped parameter or a type parameter on either side (`public override string Over(int
 x)` in the derived class overrides `string Over(any x)` of the base class; such a method is marked `override`, 5.1).
 With other parameter types it stands next to the inherited method as another
 overload: `Derived.Hello(int)` and the inherited `Base.Hello(string)` are both
@@ -1341,7 +1377,7 @@ simply has an empty message:
 
 ```
 class Exception {
-    string message
+    public string message
 
     construct(string message = "") {
         this.message = message
@@ -2114,7 +2150,7 @@ order of the machine, each `Word.Bits / 8` bytes wide - **the size of a word buf
 8 bytes per word): what is written to a file or the network from its memory is platform dependent, as in C.
 
 **Bytes as arguments of natives.** A native of a package that **reads** bytes (writing a file or a stream, sending over
-the network or a bus, hashing, compressing, a queued `Spi.Sim.Reply`, ...) accepts everything that is bytes: a byte
+the public network or a bus, hashing, compressing, a queued `Spi.Sim.Reply`, ...) accepts everything that is bytes: a byte
 buffer, and an array of ints from 0 to 255 (copied for the call). A native that **fills** a buffer the caller passes
 (`stream.Read(buffer, ...)`, receiving, `TransferInto`) needs a real buffer: an array is an `ArgumentException` (`IO.Stream.Read
 expects a byte buffer (new byte[n]), not an array.`). Any other value (a string, an object, a number, `undefined`) and an
@@ -2178,7 +2214,7 @@ class List : IEnumerable {
   of the class; reflection's `Type.Interfaces` stays the list the class names.)
 - `catch (IName e)` with an interface catches an exception whose class implements it.
 - The methods of an interface are **public**: the method that implements one (found by name and number of parameters, the nearest in the base-class chain) must be
-  public - `private`/`protected` is the compile error `E4063`, also in a derived class of an implementing class (it would hide the public one). A public method
+  written public - `private`/`protected` and no modifier (a member without one is private, 5.1.1) is the compile error `E4063`, also in a derived class of an implementing class (it would hide the public one). A public method
   inherited from the base class counts; other methods of the name (another number of parameters) may be private. A call through a value of an interface type is
   therefore always allowed: neither the compiler nor the run time checks it.
 - An `interface` may be **generic** (`interface ICommand<T> { Execute(T context) }`) and stand next to a non-generic one of the same name (as with classes,
@@ -2246,13 +2282,13 @@ its values print their names, and `c!int` / `n!Color` convert. See [Enums](../la
 
 ```
 class Circle {
-    float radius
+    public float radius
 
     construct(float radius) {
         this.radius = radius
     }
 
-    float Diameter {
+    public float Diameter {
         get { return this.radius * 2 }
         set { this.radius = value / 2 }
     }
@@ -2532,7 +2568,7 @@ class Counter {
     defined int count                              // starts at 0, never undefined
     defined float : m length                       // starts at 0m
     defined int Count { get { return this.count } set { this.count = value } }
-    static defined int Mix(defined int a, defined int b, defined int c) { return a * 31 + b * 7 + c }
+    public static defined int Mix(defined int a, defined int b, defined int c) { return a * 31 + b * 7 + c }
 }
 int s = 0
 for (int i = 0; i < 10; i++) { s = Counter.Mix(s, i, 3) }   // quiet: s holds what it was given, a number
@@ -2797,7 +2833,7 @@ suggests them, and the types of the results (`Trim()` → string, `Split()` → 
 
 ### 8.13 Reflection (`#import "reflection"`)
 
-Classes and their members can be described at run time and used via their **name**. The library is pure fire source text over a few native functions
+Claspublic ses and their members can be described at run time and used via their **name**. The library is pure fire source text over a few native functions
 (`fire.Standard.ReflectionPrelude`; the natives in the VM in C: `native/vm/vm_reflect.c`); programs without the import incur no overhead, and the compiler only writes the type metadata (`ClassMeta`)
 when it needs it.
 

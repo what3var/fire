@@ -229,8 +229,9 @@ static const char* fmDataFieldLine(FcCtx* c, const FmField* fd, const char* colu
     if (fd->json) fcBufStr(&sb, "[Json] ");
     if (isEntity && fd->check) fcBufFmt(&sb, "[Check %s] ", fmDataLit(c, fd->check));
     if (isEntity && fd->dbType) fcBufFmt(&sb, "[DbType %s] ", fmDataLit(c, fd->dbType));
-    if (strcmp(fd->type, "bytes") == 0) fcBufFmt(&sb, "byte %s[]", fd->name);
-    else fcBufFmt(&sb, "%s %s", fd->type, fd->name);
+    /* (the fields are public: the program reads and writes them - SPEC 5.1.1 "Access") */
+    if (strcmp(fd->type, "bytes") == 0) fcBufFmt(&sb, "public byte %s[]", fd->name);
+    else fcBufFmt(&sb, "public %s %s", fd->type, fd->name);
     return fcBufDone(c, &sb);
 }
 
@@ -490,18 +491,18 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             to = fmDataEntity(g->entities, r->to);
             if (!fmDataHasField(to, fk)) {
                 const char* column = strcmp(columnNaming, "snake") == 0 && strcmp(fmDataSnake(c, fk), fk) != 0 ? fcFmt(c, "[Column \"%s\"] ", fmDataSnake(c, fk)) : "";
-                fmDataAdd(g, r->to, fk, fcFmt(c, "%s%s %s %s", column, one ? "[Unique]" : "[Index]", fmDataKeyType(g, r->from), fk), r->line);
+                fmDataAdd(g, r->to, fk, fcFmt(c, "%s%s public %s %s", column, one ? "[Unique]" : "[Index]", fmDataKeyType(g, r->from), fk), r->line);
             }
-            if (r->navigation) fmDataAdd(g, r->from, r->navigation, one ? fcFmt(c, "[HasOne \"%s\"] %s %s", fk, r->to, r->navigation) : fcFmt(c, "[HasMany \"%s\"] List<%s> %s", fk, r->to, r->navigation), r->line);
-            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[BelongsTo \"%s\"] %s %s", fk, r->from, r->inverse), r->line);
+            if (r->navigation) fmDataAdd(g, r->from, r->navigation, one ? fcFmt(c, "[HasOne \"%s\"] public %s %s", fk, r->to, r->navigation) : fcFmt(c, "[HasMany \"%s\"] public List<%s> %s", fk, r->to, r->navigation), r->line);
+            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[BelongsTo \"%s\"] public %s %s", fk, r->from, r->inverse), r->line);
             if (!r->navigation && !r->inverse) fcListAdd(c, g->errors, fmDiag(c, r->line, fcFmt(c, "The relation of '%s' and '%s' needs a navigation field on one side at least (\"navigation\" or \"inverse\").", r->from, r->to)));
         } else if (strcmp(r->kind, "many-to-many") == 0) {
             const char* join = r->joinTable ? r->joinTable : fcFmt(c, "%s_%s", fmDataLower(c, r->from), fmDataLower(c, r->to));
             const char* a = r->fromColumn ? r->fromColumn : fcFmt(c, "%sId", fmDataLower(c, r->from));
             const char* b = r->toColumn ? r->toColumn : fcFmt(c, "%sId", fmDataLower(c, r->to));
             if (!r->navigation) { fcListAdd(c, g->errors, fmDiag(c, r->line, fcFmt(c, "The many-to-many relation of '%s' and '%s' needs \"navigation\" (the list in '%s').", r->from, r->to, r->from))); continue; }
-            fmDataAdd(g, r->from, r->navigation, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] List<%s> %s", join, a, b, r->to, r->navigation), r->line);
-            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] List<%s> %s", join, b, a, r->from, r->inverse), r->line);
+            fmDataAdd(g, r->from, r->navigation, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] public List<%s> %s", join, a, b, r->to, r->navigation), r->line);
+            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] public List<%s> %s", join, b, a, r->from, r->inverse), r->line);
         } else fcListAdd(c, g->errors, fmDiag(c, r->line, fcFmt(c, "The kind of a relation is one-to-one, one-to-many or many-to-many, not '%s'.", r->kind)));
     }
     if (g->errors->count > 0) fmThrow(c, g->errors);
@@ -568,17 +569,17 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
     ordered = fcListNew(c);
     for (i = 0; i < g->entities->count; i++) if (!((FmEntity*)g->entities->items[i])->view) fcListAdd(c, ordered, g->entities->items[i]);
     for (i = 0; i < g->entities->count; i++) if (((FmEntity*)g->entities->items[i])->view) fcListAdd(c, ordered, g->entities->items[i]);
-    fcBufStr(&sb, "        static any Types() { return [");
+    fcBufStr(&sb, "        public static any Types() { return [");
     for (i = 0; i < ordered->count; i++) { if (i) fcBufStr(&sb, ", "); fcBufFmt(&sb, "\"%s.%s\"", ns, ((FmEntity*)ordered->items[i])->name); }
     fcBufStr(&sb, "] }\n");
-    fcBufStr(&sb, "        static any Tables() { return [");
+    fcBufStr(&sb, "        public static any Tables() { return [");
     for (i = 0; i < ordered->count; i++) { if (i) fcBufStr(&sb, ", "); fcBufFmt(&sb, "\"%s\"", ((FmEntity*)ordered->items[i])->table); }
     fcBufStr(&sb, "] }\n");
     fcBufStr(&sb, "    }\n\n");
     /* Context: the database through the model */
     fcBufFmt(&sb, "    /// <summary>A database through the model %s: a query per entity, sessions, the schema.</summary>\n", ns);
     fcBufStr(&sb, "    class Context {\n        Data.Connection db\n        construct(Data.Connection db) { this.db = db }\n");
-    fcBufStr(&sb, "        Data.Connection Connection { get { return this.db } }\n");
+    fcBufStr(&sb, "        public Data.Connection Connection { get { return this.db } }\n");
     sets = fcListNew(c);
     fcListAdd(c, sets, (void*)"Connection"); fcListAdd(c, sets, (void*)"Session"); fcListAdd(c, sets, (void*)"Ensure");
     fcListAdd(c, sets, (void*)"Migrate"); fcListAdd(c, sets, (void*)"Script"); fcListAdd(c, sets, (void*)"db");
@@ -590,15 +591,15 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             fmThrow1(c, e->line, fcFmt(c, "The query of '%s' in the Context would be '%s': give the entity another \"set\".", e->name, set));
         }
         fcListAdd(c, sets, (void*)set);
-        fcBufFmt(&sb, "        Data.Query<%s> %s { get { return this.db.From<%s>() } }\n", e->name, set, e->name);
+        fcBufFmt(&sb, "        public Data.Query<%s> %s { get { return this.db.From<%s>() } }\n", e->name, set, e->name);
     }
-    fcBufStr(&sb, "        Data.Session Session() { return this.db.Session() }\n");
+    fcBufStr(&sb, "        public Data.Session Session() { return this.db.Session() }\n");
     fcBufStr(&sb, "        // (the tables of the model: made when they are not there, missing columns and indexes added - never dropped)\n");
-    fcBufStr(&sb, "        undefined Ensure() {\n");
+    fcBufStr(&sb, "        public undefined Ensure() {\n");
     for (i = 0; i < ordered->count; i++) fcBufFmt(&sb, "            this.db.Ensure(\"%s.%s\")\n", ns, ((FmEntity*)ordered->items[i])->name);
     fcBufStr(&sb, "        }\n");
-    fcBufStr(&sb, "        int Migrate() { return this.db.Migrate() }\n");
+    fcBufStr(&sb, "        public int Migrate() { return this.db.Migrate() }\n");
     fcBufStr(&sb, "        // (the SQL that makes the tables of the model in an empty database, in the dialect of the connection)\n");
-    fcBufFmt(&sb, "        string Script() { return this.db.CreateScriptOf(%s.Model.Types()) }\n    }\n}\n", ns);
+    fcBufFmt(&sb, "        public string Script() { return this.db.CreateScriptOf(%s.Model.Types()) }\n    }\n}\n", ns);
     return fcBufDone(c, &sb);
 }

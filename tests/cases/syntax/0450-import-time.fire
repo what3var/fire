@@ -1,5 +1,5 @@
 #import "time"
-class Item { int v }
+class Item { public int v }
 var a = new Item()
 a.v = 1
 var b = 2

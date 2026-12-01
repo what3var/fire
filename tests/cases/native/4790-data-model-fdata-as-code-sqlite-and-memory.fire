@@ -6,8 +6,8 @@ namespace Shop {
     enum Level { Low, Mid, High }
 
     record Address {
-        string city
-        string zipCode
+        public string city
+        public string zipCode
         construct(string city, string zipCode) {
             this.city = city
             this.zipCode = zipCode
@@ -17,42 +17,42 @@ namespace Shop {
     /// <summary>Someone who buys</summary>
     [Table "customers"]
     class Customer : Data.Entity {
-        [Key] int id
-        [Column "full_name"] [Required] [Length 100] string fullName
-        [Length 200] [Unique] string email
-        Level level
-        DateTime born
-        [Json] Address address
-        [Version] int version
-        [HasMany "customerId"] List<Purchase> purchases
+        [Key] public int id
+        [Column "full_name"] [Required] [Length 100] public string fullName
+        [Length 200] [Unique] public string email
+        public Level level
+        public DateTime born
+        [Json] public Address address
+        [Version] public int version
+        [HasMany "customerId"] public List<Purchase> purchases
         construct() { }
     }
 
     [Table "purchases"]
     class Purchase : Data.Entity {
-        [Key] int id
-        [Required] float total
+        [Key] public int id
+        [Required] public float total
         // free text
-        string note
-        [Column "customer_id"] [Index] int customerId
-        [BelongsTo "customerId"] Customer customer
-        [ManyToMany "purchase_category", "purchaseId", "categoryId"] List<Category> categories
+        public string note
+        [Column "customer_id"] [Index] public int customerId
+        [BelongsTo "customerId"] public Customer customer
+        [ManyToMany "purchase_category", "purchaseId", "categoryId"] public List<Category> categories
         construct() { }
     }
 
     [Table "categories"]
     class Category : Data.Entity {
-        [Key] [Length 20] string code
-        string label
-        byte picture[]
-        [ManyToMany "purchase_category", "categoryId", "purchaseId"] List<Purchase> purchases
+        [Key] [Length 20] public string code
+        public string label
+        public byte picture[]
+        [ManyToMany "purchase_category", "categoryId", "purchaseId"] public List<Purchase> purchases
         construct() { }
     }
 
     /// <summary>The data model Shop: its entities and their tables.</summary>
     class Model {
-        static any Types() { return ["Shop.Customer", "Shop.Purchase", "Shop.Category"] }
-        static any Tables() { return ["customers", "purchases", "categories"] }
+        public static any Types() { return ["Shop.Customer", "Shop.Purchase", "Shop.Category"] }
+        public static any Tables() { return ["customers", "purchases", "categories"] }
     }
 
     /// <summary>A database through the model Shop: a query per entity, sessions, the schema.</summary>
@@ -60,25 +60,25 @@ namespace Shop {
         Data.Connection db
         construct(Data.Connection db) { this.db = db }
         Data.Connection Connection { get { return this.db } }
-        Data.Query<Customer> Customers { get { return this.db.From<Customer>() } }
-        Data.Query<Purchase> Purchases { get { return this.db.From<Purchase>() } }
+        public Data.Query<Customer> Customers { get { return this.db.From<Customer>() } }
+        public Data.Query<Purchase> Purchases { get { return this.db.From<Purchase>() } }
         Data.Query<Category> Categories { get { return this.db.From<Category>() } }
-        Data.Session Session() { return this.db.Session() }
+        public Data.Session Session() { return this.db.Session() }
         // (the tables of the model: made when they are not there, missing columns and indexes added - never dropped)
-        undefined Ensure() {
+        public undefined Ensure() {
             this.db.Ensure("Shop.Customer")
             this.db.Ensure("Shop.Purchase")
             this.db.Ensure("Shop.Category")
         }
         int Migrate() { return this.db.Migrate() }
         // (the SQL that makes the tables of the model in an empty database, in the dialect of the connection)
-        string Script() { return this.db.CreateScriptOf(Shop.Model.Types()) }
+        public string Script() { return this.db.CreateScriptOf(Shop.Model.Types()) }
     }
 }
 #import "data.sqlite"
 #import "data.memory"
 class App {
-    static undefined Run(string url) {
+    public static undefined Run(string url) {
         print("== " + url)
         var db = new Data.Connection(url)
         var ctx = new Shop.Context(db)

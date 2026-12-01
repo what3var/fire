@@ -16,12 +16,12 @@ namespace AI {
     // The machine the model runs on (to choose one that fits).
     class Machine {
         // The threads of the processor.
-        static int Cores() { return __AiMachine(0) }
+        public static int Cores() { return __AiMachine(0) }
         // The memory in MB, and the free memory (-1: not known).
-        static int MemoryMB() { return __AiMachine(1) }
+        public static int MemoryMB() { return __AiMachine(1) }
         static int FreeMemoryMB() { return __AiMachine(2) }
         // Whether the products use AVX2 or NEON (without: about three times slower).
-        static bool Simd() { return __AiMachine(3) == 1 }
+        public static bool Simd() { return __AiMachine(3) == 1 }
     }
 
     // What a session is doing: nothing, computing the prompt, generating, done, failed (Session.Error) or cancelled.
@@ -32,20 +32,20 @@ namespace AI {
 
     // How the next token is chosen. Temperature 0: always the most likely one (the same answer every time).
     class Settings {
-        float Temperature = 0.7
-        int TopK = 40
-        float TopP = 0.95
-        float MinP = 0.05
-        float RepeatPenalty = 1.1
+        public float Temperature = 0.7
+        public int TopK = 40
+        public float TopP = 0.95
+        public float MinP = 0.05
+        public float RepeatPenalty = 1.1
         // 0: until the model ends its answer (or the context is full).
-        int MaxTokens = 512
+        public int MaxTokens = 512
         // 0: a random seed; another number: the same answer for the same prompt.
-        int Seed = 0
+        public int Seed = 0
         // Texts that end the answer (they are not part of it).
-        List Stops = new List()
+        public List Stops = new List()
 
         // The most likely answer, always the same.
-        static AI.Settings Exact(int maxTokens = 512) {
+        public static AI.Settings Exact(int maxTokens = 512) {
             var s = new AI.Settings()
             s.Temperature = 0.0
             s.MaxTokens = maxTokens
@@ -55,7 +55,7 @@ namespace AI {
 
     // A model file. Its sessions use it; Close (or the destructor) frees it and them.
     class Model {
-        defined int handle = -1
+        public defined int handle = -1
 
         construct(string path) {
             this.handle = __AiLoad(path)
@@ -64,17 +64,17 @@ namespace AI {
 
         destruct() { this.Close() }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.handle > 0) { __AiClose(this.handle) }
             this.handle = -1
         }
 
         string Name { get { return __AiModelText(this.handle, 0) } }
-        string Architecture { get { return __AiModelText(this.handle, 1) } }
+        public string Architecture { get { return __AiModelText(this.handle, 1) } }
         // The chat template of the file (Jinja text; AI.Chat writes the ChatML of Qwen and SmolLM itself).
         string ChatTemplate { get { return __AiModelText(this.handle, 2) } }
         // The text of its start token ("<|startoftext|>"; "" when it has none).
-        string StartText { get { return __AiModelText(this.handle, 4) } }
+        public string StartText { get { return __AiModelText(this.handle, 4) } }
         // The kernels of the products: "AVX2", "NEON" or "C".
         string Kernels { get { return __AiModelText(this.handle, 3) } }
         int ContextLength { get { return __AiModelNumber(this.handle, 0) } }
@@ -83,7 +83,7 @@ namespace AI {
         int Parameters { get { return __AiModelNumber(this.handle, 4) } }
 
         // The number of tokens of a text (control tokens such as <|im_start|> written in it count as one).
-        int CountTokens(string text) { return __AiCountTokens(this.handle, text, true) }
+        public int CountTokens(string text) { return __AiCountTokens(this.handle, text, true) }
     }
 
     // The prompts of a chat in ChatML (<|im_start|>role ... <|im_end|>): the format of Qwen 2.5 / 3 / 3.5, SmolLM and LFM 3. `For(model)` adds what a model
@@ -97,7 +97,7 @@ namespace AI {
         bool Thinking = false
 
         // The format of `model` (its architecture and start token).
-        Chat For(AI.Model model) {
+        public Chat For(AI.Model model) {
             if (model != undefined) {
                 this.family = model.Architecture
                 if (this.family == "lfm3") { this.start = model.StartText }
@@ -110,14 +110,14 @@ namespace AI {
             this.texts.Add(text)
             return this
         }
-        Chat System(string text) { return this.Add("system", text) }
-        Chat User(string text) { return this.Add("user", text) }
+        public Chat System(string text) { return this.Add("system", text) }
+        public Chat User(string text) { return this.Add("user", text) }
         Chat Assistant(string text) { return this.Add("assistant", text) }
         int Count { get { return this.roles.Count } }
         undefined Clear() { this.roles.Clear(); this.texts.Clear() }
 
         // The prompt: the messages, then the start of the assistant's answer (`answerStart`: what it begins with, e.g. "The answer is").
-        string Prompt(string answerStart = "") {
+        public string Prompt(string answerStart = "") {
             string b = this.start
             for (var i = 0; i < this.roles.Count; i++) {
                 b += "<|im_start|>" + this.roles[i] + "\n" + this.texts[i] + "<|im_end|>\n"
@@ -133,7 +133,7 @@ namespace AI {
         }
 
         // A prompt of one question (`system` "": none) in the format of `model` (undefined: plain ChatML).
-        static string Question(string system, string question, string answerStart = "", AI.Model model = undefined) {
+        public static string Question(string system, string question, string answerStart = "", AI.Model model = undefined) {
             var c = new AI.Chat()
             c.For(model)
             if (system != "") { c.System(system) }
@@ -142,7 +142,7 @@ namespace AI {
         }
 
         // An answer without the thinking before it (what follows </think>).
-        static string WithoutThinking(string text) {
+        public static string WithoutThinking(string text) {
             int at = text.IndexOf("</think>")
             if (at < 0) { return text }
             return text.Substring(at + 8).Trim()
@@ -164,13 +164,13 @@ namespace AI {
 
         destruct() { this.Close() }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.handle > 0 && this.model.handle > 0) { __AiClose(this.handle) }
             this.handle = -1
         }
 
         // Starts generating the text after `prompt` (control tokens written as text: AI.Chat makes such prompts). Take gets the text as it comes.
-        undefined Start(string prompt, AI.Settings settings = undefined) {
+        public undefined Start(string prompt, AI.Settings settings = undefined) {
             var s = settings
             if (s == undefined) { s = new AI.Settings() }
             string sep = "" + 31.ToChar()
@@ -186,41 +186,41 @@ namespace AI {
             if (!__AiChoose(this.handle, prompt, sep.Join(options), perToken)) { throw new AI.AIException(__AiLastError()) }
         }
 
-        AI.State State { get { return __AiState(this.handle)!AI.State } }
+        public AI.State State { get { return __AiState(this.handle)!AI.State } }
         // Whether a job is running (the prompt or the answer).
-        bool Busy {
+        public bool Busy {
             get {
                 var s = __AiState(this.handle)
                 return s == 1 || s == 2
             }
         }
         // The text generated since the last call.
-        string Take() { return __AiTake(this.handle) }
+        public string Take() { return __AiTake(this.handle) }
         // Stops the job (after the token it is working on).
-        undefined Cancel() { __AiCancel(this.handle) }
+        public undefined Cancel() { __AiCancel(this.handle) }
         // The reason of State.Failed.
-        string Error { get { return __AiError(this.handle) } }
+        public string Error { get { return __AiError(this.handle) } }
         // Forgets what the cache holds.
         undefined Forget() { __AiForget(this.handle) }
         // Every prompt to come begins with `start` (instructions): models with recurrent layers (Qwen 3.5, LFM 3) keep its state, so a prompt whose later
         // part changed (a chat that left out its oldest turns, another question) does not compute it again. "": nothing kept. Not while a job runs.
-        undefined Keep(string start) { __AiKeep(this.handle, start) }
+        public undefined Keep(string start) { __AiKeep(this.handle, start) }
 
         // The numbers of the job - also while it runs (a user interface shows the progress):
         // the tokens of the prompt, those computed so far (with those from the cache), those from the cache (not computed again)
-        int PromptTokens { get { return __AiStat(this.handle, 0) } }
-        int PromptDone { get { return __AiStat(this.handle, 1) } }
-        int PromptReused { get { return __AiStat(this.handle, 7) } }
+        public int PromptTokens { get { return __AiStat(this.handle, 0) } }
+        public int PromptDone { get { return __AiStat(this.handle, 1) } }
+        public int PromptReused { get { return __AiStat(this.handle, 7) } }
         // the tokens generated so far, the milliseconds of the prompt and of the generation
-        int Generated { get { return __AiStat(this.handle, 2) } }
+        public int Generated { get { return __AiStat(this.handle, 2) } }
         int PromptMilliseconds { get { return __AiStat(this.handle, 3) } }
         int GenerateMilliseconds { get { return __AiStat(this.handle, 4) } }
         // Why the text ended (Done: the model ended it, MaxTokens, a stop text ...).
-        AI.End EndReason { get { return __AiStat(this.handle, 8)!AI.End } }
+        public AI.End EndReason { get { return __AiStat(this.handle, 8)!AI.End } }
         // The threads that compute.
         int Threads { get { return __AiStat(this.handle, 9) } }
         // The tokens generated per second (0 before the first).
-        float TokensPerSecond {
+        public float TokensPerSecond {
             get {
                 int ms = this.GenerateMilliseconds
                 if (ms <= 0) { return 0.0 }
@@ -251,12 +251,12 @@ namespace AI {
         }
 
         // The answer to one question (`system`: the instructions, "" for none).
-        string Ask(string system, string question, AI.Settings settings = undefined) {
+        public string Ask(string system, string question, AI.Settings settings = undefined) {
             return AI.Chat.WithoutThinking(this.Complete(AI.Chat.Question(system, question, "", this.model), settings)).Trim()
         }
 
         // The index of the most likely of `options` after `prompt` (waits for it).
-        int Choose(string prompt, string options[], bool perToken = false) {
+        public int Choose(string prompt, string options[], bool perToken = false) {
             this.StartChoice(prompt, options, perToken)
             this.Wait()
             return this.Choice

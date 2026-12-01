@@ -3,20 +3,20 @@ namespace UI {
     // with two parameters, negative/0/positive) and with a current element (`current`). The list controls show `items`. If the source changes, the view updates itself
     // at the next drawing (with the same count after a change in the element itself: Refresh()).
     class CollectionView {
-        List Source
-        List items
+        public List Source
+        public List items
         bool lambda<any> Filter
         string sortMember = ""
         bool Descending = false
         int lambda<any, any> Comparer
         // Index of the current element in `items`, -1: none
-        defined int current = -1
+        public defined int current = -1
         defined int sourceCount = -1
         // the source `items` was last built from (if `Source` is replaced, Update rebuilds)
         List seenSource
         bool dirty = true
         // counts the recomputations: whoever shows the view notices from it that `items` has changed
-        defined int revision = 0
+        public defined int revision = 0
 
         construct(List source) {
             this.Source = try take source
@@ -50,7 +50,7 @@ namespace UI {
         }
 
         // Updates the view if the source (its count) or the settings have changed.
-        undefined Update() {
+        public undefined Update() {
             if (this.Source == undefined) { return }
             if (this.dirty || this.Source != this.seenSource || this.Source.Count != this.sourceCount) { this.Refresh() }
         }
@@ -115,7 +115,7 @@ namespace UI {
         bool MoveCurrentToPrevious() { return this.MoveCurrentTo(this.current - 1) }
 
         // Sorts by the property (while `Descending` gives the direction).
-        undefined SortBy(string member, bool descending = false) {
+        public undefined SortBy(string member, bool descending = false) {
             this.sortMember = member
             this.Descending = descending
             this.Comparer = undefined
@@ -125,9 +125,9 @@ namespace UI {
 
     // A column of a ListView: title, the property of the elements that it shows, and the width in pixels (-1: the rest).
     class GridColumn {
-        string header
-        string member
-        defined int width
+        public string header
+        public string member
+        public defined int width
 
         construct(string header, string member = "", defined int width = 100) {
             this.header = header
@@ -140,28 +140,28 @@ namespace UI {
     // The text of a row is the property `displayMember` of the element (without a name: the element itself as text); with `itemTemplate` (DataTemplate) every row builds
     // an element of its own (for display only, not operable) that gets the row height.
     class ItemsControl : Element {
-        List items
-        CollectionView view
-        string DisplayMember = ""
-        DataTemplate ItemTemplate
+        public List items
+        public CollectionView view
+        public string DisplayMember = ""
+        public DataTemplate ItemTemplate
         // -1: one character height plus margin
         defined int rowHeight = -1
         Scroller scroller
-        defined int SelectedIndex = -1
+        public defined int SelectedIndex = -1
         defined int hotIndex = -1
-        lambda OnSelect
-        lambda OnActivate
+        public lambda OnSelect
+        public lambda OnActivate
         bool changed = false
-        bool activated = false
+        public bool activated = false
         // the built row elements of the template (by index)
-        List rowElements
-        defined int builtCount = -1
+        public List rowElements
+        public defined int builtCount = -1
         // what Poll saw last: row count of the list and state of the view
         defined int seenCount = -1
         defined int seenRevision = -1
         defined int seenSelected = -1
-        defined int headerHeight = 0
-        defined int viewW = 0
+        public defined int headerHeight = 0
+        public defined int viewW = 0
         defined int viewH = 0
         // the row of the last click: a double click on the same row (Root.clickCount) activates it (like Enter)
         defined int lastClickIndex = -1
@@ -180,7 +180,7 @@ namespace UI {
 
         // The rows: those of the view (brought up to date first: a view is built at the first use, Select(0) before the first drawing finds its rows),
         // otherwise the own list.
-        List Rows() {
+        public List Rows() {
             if (this.view != undefined) {
                 this.view.Update()
                 return this.view.items
@@ -188,12 +188,12 @@ namespace UI {
             return this.items
         }
 
-        int Count { get { return this.Rows().Count } }
+        public int Count { get { return this.Rows().Count } }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
         // Appends an element; an object belongs to the list from now on (numbers and text belong to nobody).
-        any Add(any item) {
+        public any Add(any item) {
             UI.M.Own(this, item)
             this.items.Add(item)
             this.Invalidate()
@@ -221,13 +221,13 @@ namespace UI {
 
         // The list of elements; assigning it shows the list without owning it (it belongs to whoever has it, e.g. the window; changes in it
         // are shown by the list by itself).
-        List ItemsSource {
+        public List ItemsSource {
             get { return this.items }
             set { this.SetItems(value, false); this.items = value }   // (a new list - no one else has it - belongs to the control: the field claims it, SPEC 2.1)
         }
 
         // Replaces the elements by `list`; `own`: the list belongs to this control from now on.
-        undefined SetItems(List list, bool own = true) {
+        public undefined SetItems(List list, bool own = true) {
             if (own) { list.TakeTo(this) }
             this.view = undefined
             this.items = list
@@ -239,7 +239,7 @@ namespace UI {
         }
 
         // Shows the elements of a CollectionView (the selection follows its `current`).
-        undefined SetView(CollectionView source, bool own = true) {
+        public undefined SetView(CollectionView source, bool own = true) {
             if (own) { source.TakeTo(this) }
             this.view = source
             this.SelectedIndex = source.current
@@ -250,14 +250,14 @@ namespace UI {
         }
 
         // After a change in the elements themselves: rebuild the template rows.
-        undefined Refresh() {
+        public undefined Refresh() {
             this.DropRows()
             if (this.view != undefined) { this.view.Update() }
             this.Invalidate()
         }
 
         // If the list changes from outside (list.Add) or the view, it is repainted.
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             if (this.SelectedIndex != this.seenSelected) {
                 // set from outside (e.g. by a binding): treat like a selection
@@ -291,7 +291,7 @@ namespace UI {
             }
         }
 
-        undefined DropRows() {
+        public undefined DropRows() {
             for (var i = 0; i < this.rowElements.Count; i = i + 1) {
                 any row = this.rowElements[i]
                 if (row != undefined) {
@@ -303,11 +303,11 @@ namespace UI {
             this.builtCount = -1
         }
 
-        string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
+        public string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
 
         // The selected element (undefined: none). A probe on it (a binding with ElementName=list, Path=selectedItem...) fires whenever the selection
         // changes - by Select, a click, a key, SelectedIndex, or rows that change under it (SelectedChanged).
-        any selectedItem {
+        public any selectedItem {
             get {
                 if (this.holding) { return this.seenItem }
                 return this.SelectedRow()
@@ -341,13 +341,13 @@ namespace UI {
             this.seenItem = now
         }
 
-        defined int RowHeight(Root root) {
+        public defined int RowHeight(Root root) {
             if (this.rowHeight >= 0) { return this.rowHeight }
             return this.TextHeight(root) + 6
         }
 
         // Selects the row (-1: none), scrolls it into view and reports the change.
-        undefined Select(int index) {
+        public undefined Select(int index) {
             var rows = this.Rows()
             if (index >= rows.Count) { index = rows.Count - 1 }
             if (index < -1) { index = -1 }
@@ -361,7 +361,7 @@ namespace UI {
             if (callback != undefined) { callback() }
         }
 
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.changed
             this.changed = false
             return was
@@ -380,13 +380,13 @@ namespace UI {
         }
 
         // Scrolls until the row is visible.
-        undefined EnsureVisible(Root root, int index) {
+        public undefined EnsureVisible(Root root, int index) {
             var h = this.RowHeight(root)
             if (index * h < this.scroller.offset) { this.scroller.Set(index * h) }
             else if ((index + 1) * h > this.scroller.offset + this.viewH) { this.scroller.Set((index + 1) * h - this.viewH) }
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             if (this.view != undefined) { this.view.Update() }
             var rows = this.Rows()
             var widest = 0
@@ -395,7 +395,7 @@ namespace UI {
             this.ch = rows.Count * this.RowHeight(root) + this.headerHeight + 2
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             var rows = this.Rows()
             var rh = this.RowHeight(root)
             this.viewH = UI.M.Max(0, h - 2 - this.headerHeight)
@@ -433,7 +433,7 @@ namespace UI {
         }
 
         // Draw a row: (x, y) is its top left corner, w x h the size; `textColor` the colour of the text.
-        undefined DrawRow(Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+        public undefined DrawRow(Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
             if (this.ItemTemplate != undefined) {
                 any row = this.rowElements[index]
                 if (row != undefined && row.Visible) { root.DrawChild(row, x + row.rx, y + row.ry) }
@@ -442,9 +442,9 @@ namespace UI {
             this.DrawString(root, x + 4, y + (h - this.TextHeight(root)) / 2, this.ItemText(item), textColor)
         }
 
-        undefined DrawHeader(Root root, defined int x, defined int y, defined int w) { }
+        public undefined DrawHeader(Root root, defined int x, defined int y, defined int w) { }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             var r = root.renderer
@@ -481,7 +481,7 @@ namespace UI {
         }
 
         // The index of the row at the screen position, -1 outside the rows.
-        defined int RowAt(Root root, defined int px, defined int py) {
+        public defined int RowAt(Root root, defined int px, defined int py) {
             var top = this.ay + 1 + this.headerHeight
             if (py < top || py >= top + this.viewH || px < this.ax + 1 || px >= this.ax + 1 + this.viewW) { return -1 }
             var index = (py - top + this.scroller.offset) / this.RowHeight(root)
@@ -489,11 +489,11 @@ namespace UI {
             return index
         }
 
-        bool OverBar(defined int px, defined int py) {
+        public bool OverBar(defined int px, defined int py) {
             return this.scroller.Needed() && px >= this.ax + this.actualWidth - 1 - this.scroller.size && py >= this.ay + 1 + this.headerHeight
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             if (this.OverBar(px, py)) {
                 this.scroller.Press(py - (this.ay + 1 + this.headerHeight), this.viewH)
@@ -513,46 +513,46 @@ namespace UI {
         }
 
         // A drag of a row shows the label with its text, not a picture of the whole list.
-        override bool DragSnapshot() { return false }
+        public override bool DragSnapshot() { return false }
 
-        undefined HeaderClick(Root root, defined int px, defined int py) { }
+        public undefined HeaderClick(Root root, defined int px, defined int py) { }
 
-        override undefined MouseMove(Root root, defined int px, defined int py) {
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
             if (this.scroller.dragging) { this.scroller.Drag(py - (this.ay + 1 + this.headerHeight), this.viewH) }
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) { this.scroller.Release() }
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) { this.scroller.Release() }
 
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             this.hotIndex = this.RowAt(root, px, py)
             this.scroller.SetHover(this.OverBar(px, py))
         }
 
-        override bool MouseWheel(Root root, defined int dx, defined int dy) {
+        public override bool MouseWheel(Root root, defined int dx, defined int dy) {
             if (!this.scroller.Needed()) { return false }
             this.scroller.By(-dy * this.RowHeight(root) * 3)
             return true
         }
 
-        override bool CanPan() { return this.scroller.Needed() }
+        public override bool CanPan() { return this.scroller.Needed() }
 
-        override bool Dragging() { return this.scroller.dragging }
+        public override bool Dragging() { return this.scroller.dragging }
 
-        override bool PanBy(Root root, defined int dx, defined int dy) {
+        public override bool PanBy(Root root, defined int dx, defined int dy) {
             if (!this.scroller.Needed()) { return false }
             this.scroller.By(-dy)
             return true
         }
 
         // Up and Down select another row - at the first or last entry the list releases the key (the focus moves on)
-        override bool WantsKey(UI.Keys key) {
+        public override bool WantsKey(UI.Keys key) {
             var last = this.Rows().Count - 1
             if (key == UI.Keys.Down) { return this.SelectedIndex < last }
             if (key == UI.Keys.Up) { return this.SelectedIndex > 0 }
             return key == UI.Keys.Home || key == UI.Keys.End || key == UI.Keys.PageUp || key == UI.Keys.PageDown
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var rows = this.Rows()
             var index = this.SelectedIndex
             var page = UI.M.Max(1, this.viewH / this.RowHeight(root))
@@ -572,11 +572,11 @@ namespace UI {
             this.EnsureVisible(root, index)
         }
 
-        override undefined Collect(List list) {
+        public override undefined Collect(List list) {
             if (this.Visible && this.Enabled && this.Focusable()) { list.Add(this) }
         }
 
-        override UI.ItemsControl FindName(string name) {
+        public override UI.ItemsControl FindName(string name) {
             if (this.Name == name) { return this }
             return undefined
         }
@@ -586,31 +586,31 @@ namespace UI {
     class ListBox : ItemsControl {
         construct(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120) : base(x, y, width, height) { }
 
-        override string StyleKey() { return "ListBox" }
+        public override string StyleKey() { return "ListBox" }
     }
 
     // Like the ListBox, but with columns and a header row: `AddColumn("Name", "name", 120)` shows the property `name` of the elements.
     // A click on a column title sorts the rows by it (with a CollectionView via `SortBy`, otherwise the own list).
     class ListView : ItemsControl {
-        List columns
+        public List columns
         // the column last sorted by, and the direction
-        string sortedBy = ""
-        bool sortDescending = false
+        public string sortedBy = ""
+        public bool sortDescending = false
 
         construct(defined int x = 0, defined int y = 0, defined int width = 240, defined int height = 140) : base(x, y, width, height) {
             this.columns = new List()
         }
 
-        override string StyleKey() { return "ListView" }
+        public override string StyleKey() { return "ListView" }
 
-        UI.GridColumn AddColumn(string header, string member = "", defined int width = 100) {
+        public UI.GridColumn AddColumn(string header, string member = "", defined int width = 100) {
             var column = new GridColumn(header, member, width)
             column.TakeTo(this)
             this.columns.Add(column)
             return column
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.headerHeight = this.RowHeight(root)
             base.MeasureCore(root, aw, ah)
             var w = 0
@@ -627,7 +627,7 @@ namespace UI {
             return UI.M.Max(20, total - used)
         }
 
-        override undefined DrawHeader(Root root, defined int x, defined int y, defined int w) {
+        public override undefined DrawHeader(Root root, defined int x, defined int y, defined int w) {
             var theme = root.theme
             var r = root.renderer
             var h = this.headerHeight
@@ -653,7 +653,7 @@ namespace UI {
             r.DrawLine(x, y + h - 1, x + w - 1, y + h - 1, theme.border)
         }
 
-        override undefined DrawRow(Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+        public override undefined DrawRow(Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
             if (this.ItemTemplate != undefined || this.columns.Count == 0) {
                 base.DrawRow(root, index, item, x, y, w, h, textColor)
                 return
@@ -670,7 +670,7 @@ namespace UI {
         }
 
         // A click on a title sorts by the column (once more: reversed).
-        override undefined HeaderClick(Root root, defined int px, defined int py) {
+        public override undefined HeaderClick(Root root, defined int px, defined int py) {
             if (py < this.ay + 1 || py >= this.ay + 1 + this.headerHeight) { return }
             var x = this.ax + 1
             for (var i = 0; i < this.columns.Count; i = i + 1) {
@@ -683,7 +683,7 @@ namespace UI {
             }
         }
 
-        undefined SortBy(string member) {
+        public undefined SortBy(string member) {
             if (member == "") { return }
             if (member == this.sortedBy) { this.sortDescending = !this.sortDescending }
             else {

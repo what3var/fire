@@ -1,11 +1,11 @@
 // A comparator that reads a list: bound with `on` (an object holding it, or the list itself as `this`) it uses the list, no copy (docs/language/12-lambdas.md)
 class Keys {
-    List<int> orders
+    public List<int> orders
     construct(List<int> orders) { this.orders = orders }
-    int Compare(int a, int b) { return this.orders[a] - this.orders[b] }
+    public int Compare(int a, int b) { return this.orders[a] - this.orders[b] }
 }
 class Demo {
-    static undefined Run() {
+    public static undefined Run() {
         var orders = new List<int>([30, 10, 20])
         var index = new List<int>([0, 1, 2])
         // a holder bound with `on`: no copy of the list

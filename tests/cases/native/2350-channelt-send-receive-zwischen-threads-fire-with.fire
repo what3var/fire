@@ -1,10 +1,10 @@
     #import "time"
     record Note {
-        string text
+        public string text
         construct(string t) { this.text = t }
     }
-    class Job { int n; construct(int n) { this.n = n } }
-    class Part { int n; construct(int n) { this.n = n } destruct() { print("part " + this.n + " gone") } }
+    class Job { public int n; construct(int n) { this.n = n } }
+    class Part { public int n; construct(int n) { this.n = n } destruct() { print("part " + this.n + " gone") } }
     var jobs = new Channel<Job>(2)
     var results = new Channel<int>()
     var notes = new Channel<Note>()

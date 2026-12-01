@@ -97,7 +97,7 @@ namespace Api {
 // the plugin (kit.fire, or a project with "linkage": "plugin"): forge build kit.fire --linkage plugin --host bin/app -o plugins/kit
 #import "Api"
 namespace Kit {
-    class MyDriver : Api.IDriver { string Name() { return "my driver" } }
+    class MyDriver : Api.IDriver { public string Name() { return "my driver" } }
 }
 
 // the program ("linkage": "shared" for a native build)
@@ -218,7 +218,7 @@ For the common case "let a method change my variable" you do not need pointers -
 ```fire
 var arr = [1, 2, 3]
 class U {
-    static undefined Twice(ref int v) { v = v * 2 }
+    public static undefined Twice(ref int v) { v = v * 2 }
 }
 U.Twice(arr[1])
 print(arr[1])       // 4

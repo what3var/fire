@@ -1,20 +1,20 @@
-class Animal { string name = "animal" }
+class Animal { public string name = "animal" }
 class Dog : Animal { }
 class Box<T> {
-    T value
-    undefined Put(T v) { T kept = v; any other = "x"; try { T w = other } catch (ArgumentException e) { print(e.message) } value = kept }
-    T Twice(T v) { return v + v }
+    public T value
+    public undefined Put(T v) { T kept = v; any other = "x"; try { T w = other } catch (ArgumentException e) { print(e.message) } value = kept }
+    public T Twice(T v) { return v + v }
 }
 class IntBox : Box<int> { }
 class U {
-    static Box<V> Nested<V>(V v, int n) { Box<V> last = new Box<V>(); for (int i = 0; i < n; i++) { var b = new Box<V>(); b.Put(v); last = b } return last }
-    static Box<V> Outer<V>(V v) { return U.Nested(v, 2) }
-    static V Max<V>(V a, V b) { if (a > b) return a; return b }
+    public static Box<V> Nested<V>(V v, int n) { Box<V> last = new Box<V>(); for (int i = 0; i < n; i++) { var b = new Box<V>(); b.Put(v); last = b } return last }
+    public static Box<V> Outer<V>(V v) { return U.Nested(v, 2) }
+    public static V Max<V>(V a, V b) { if (a > b) return a; return b }
 }
 class H<T> {
-    T item
-    Box<T> Wrap() { return U.Nested(this.item, 2) }
-    Box<T> WrapImplicit() { return U.Nested(item, 2) }
+    public T item
+    public Box<T> Wrap() { return U.Nested(this.item, 2) }
+    public Box<T> WrapImplicit() { return U.Nested(item, 2) }
 }
 any s = "a"
 any five = 5

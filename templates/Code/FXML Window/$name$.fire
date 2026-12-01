@@ -6,7 +6,7 @@
 
 class $class$ : $class$Base {
     // OnClick="Ok" in the markup
-    override undefined Ok(any sender) {
+    public override undefined Ok(any sender) {
         print("OK")
     }
 }

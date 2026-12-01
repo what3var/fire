@@ -1,18 +1,18 @@
 interface IShape { float Area() }
-class Sq : IShape { float s; construct(float s) { this.s = s } float Area() { return this.s * this.s } }
-class Animal { string name; int legs = 4; construct(string n) { this.name = n } string Say() { return this.name + "?" } }
-class Dog : Animal { construct(string n) : base(n) { } override string Say() { return this.name + " wuff" } }
+class Sq : IShape { float s; construct(float s) { this.s = s } public float Area() { return this.s * this.s } }
+class Animal { public string name; public int legs = 4; construct(string n) { this.name = n } public string Say() { return this.name + "?" } }
+class Dog : Animal { construct(string n) : base(n) { } public override string Say() { return this.name + " wuff" } }
 class Zoo {
-    Animal pets[]
+    public Animal pets[]
     IShape shapes[]
     construct() { this.pets = new Animal[3]; this.shapes = [new Sq(2.0), new Sq(3.0)] }
-    string All() {
+    public string All() {
         string r = ""
         for (int i = 0; i < this.pets.length; i++) { if (this.pets[i] != undefined) { r = r + this.pets[i].Say() + this.pets[i].legs + ";" } }
         return r
     }
-    float Sum() { float t = 0.0; for (int i = 0; i < this.shapes.length; i++) { t = t + this.shapes[i].Area() } return t }
-    static string First(Animal list[]) { return list[0].Say() + " " + list[0].name }
+    public float Sum() { float t = 0.0; for (int i = 0; i < this.shapes.length; i++) { t = t + this.shapes[i].Area() } return t }
+    public static string First(Animal list[]) { return list[0].Say() + " " + list[0].name }
 }
 var z = new Zoo()
 var rex = new Dog("Rex")

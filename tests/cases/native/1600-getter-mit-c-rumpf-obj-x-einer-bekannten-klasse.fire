@@ -1,11 +1,11 @@
 class Box {
-    defined float w
+    public defined float w
     defined float h
     construct(defined float w, defined float h) { this.w = w; this.h = h }
-    defined float Area { get { return this.w * this.h } }
-    defined int Big { get { return this.w * 2.0 > 3.0 ? 7 : 1 } }
-    defined float Side : m { get { return this.w * 1m } }
-    float Maybe { get { return this.w > 100.0 ? undefined : this.w } }
+    public defined float Area { get { return this.w * this.h } }
+    public defined int Big { get { return this.w * 2.0 > 3.0 ? 7 : 1 } }
+    public defined float Side : m { get { return this.w * 1m } }
+    public float Maybe { get { return this.w > 100.0 ? undefined : this.w } }
 }
 class Sub : Box {
     construct(defined float w) : base(w, 2.0) { }

@@ -1,6 +1,6 @@
 #import "json"
 enum Mode { Slow, Fast }
-class Car { Mode mode = Mode.Slow }
+class Car { public Mode mode = Mode.Slow }
 Car c = Json.Deserialize<Car>("{\"mode\": \"Fast\"}")
 print(c.mode)
 //# modes: Release

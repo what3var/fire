@@ -29,11 +29,11 @@ namespace Spark {
 
         construct(Spark.IEditorHost host = undefined) { this.host = host }
 
-        UI.Element View() { return undefined }
-        Spark.Toolbar Tools() { return this.tools }
-        undefined Shown() { }
-        undefined Hidden() { }
-        undefined Dispose() { }
+        public UI.Element View() { return undefined }
+        public Spark.Toolbar Tools() { return this.tools }
+        public undefined Shown() { }
+        public undefined Hidden() { }
+        public undefined Dispose() { }
     }
 
     // A command from a lambda (the built-in commands of spark are made this way).
@@ -46,13 +46,13 @@ namespace Spark {
             this.can = take can
         }
 
-        bool CanRun(Spark.IEditorHost host, string editor) {
+        public bool CanRun(Spark.IEditorHost host, string editor) {
             var f = this.can
             if (f == undefined) { return true }
             return f(editor) == true
         }
 
-        undefined Run(Spark.IEditorHost host) {
+        public undefined Run(Spark.IEditorHost host) {
             var f = this.run
             if (f != undefined) { f() }
         }

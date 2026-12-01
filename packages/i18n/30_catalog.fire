@@ -18,7 +18,7 @@ class I18nReader {
     }
 
     /// <summary>The texts of `text` into `into` (later entries replace earlier ones of the same key). `origin` names the resource in errors.</summary>
-    static undefined Read(string text, string origin, Dictionary<string, string> into) {
+    public static undefined Read(string text, string origin, Dictionary<string, string> into) {
         var r = new I18nReader(text, origin)
         // (a byte order mark at the start)
         if (r.text.Length > 0 && r.text[0].ToInt() == 65279) { r.pos = 1 }
@@ -143,7 +143,7 @@ class I18nReader {
 /// <summary>Puts values into the placeholders of a text: `{name}` is the value of `name` (a number written for the culture: 1234 in de is "1.234"),
 /// `{{` and `}}` are a brace. A placeholder without a value stays as it is.</summary>
 class I18nPlaceholders {
-    static string Fill(string text, Dictionary<string, any> args, I18nCulture culture) {
+    public static string Fill(string text, Dictionary<string, any> args, I18nCulture culture) {
         if (text.IndexOf('{') < 0 && text.IndexOf('}') < 0) { return text }
         var sb = new StringBuilder()
         defined int i = 0
@@ -192,9 +192,9 @@ class I18nCatalog {
     // domain + "|" + culture -> the texts
     static Dictionary<string, Dictionary<string, string>> tables = new Dictionary<string, Dictionary<string, string>>(Owns.Values)
     // the domains that have a resource, and the cultures of each ("ui" -> "en|de|fr|es")
-    static Dictionary<string, string> cultures = new Dictionary<string, string>()
+    public static Dictionary<string, string> cultures = new Dictionary<string, string>()
 
-    static undefined Add(string domain, string culture, string text) {
+    public static undefined Add(string domain, string culture, string text) {
         var name = I18nCulture.Normalize(culture)
         var id = domain + "|" + name
         if (!I18nCatalog.pending.ContainsKey(id)) { I18nCatalog.pending[id] = new List<string>() }
@@ -204,7 +204,7 @@ class I18nCatalog {
     }
 
     /// <summary>The texts of a domain in one culture (exactly that name, no fallback); undefined when it has none.</summary>
-    static Dictionary<string, string> Table(string domain, string culture) {
+    public static Dictionary<string, string> Table(string domain, string culture) {
         var id = domain + "|" + culture
         if (I18nCatalog.tables.ContainsKey(id)) { return I18nCatalog.tables[id] }
         I18nCatalog.tables[id] = new Dictionary<string, string>()
@@ -222,15 +222,15 @@ class I18nCatalog {
     }
 
     /// <summary>Drops what was read (after an Add for a culture that was read already, or a new Loader).</summary>
-    static undefined Reset(string domain, string culture) {
+    public static undefined Reset(string domain, string culture) {
         var id = domain + "|" + I18nCulture.Normalize(culture)
         if (I18nCatalog.tables.ContainsKey(id)) { I18nCatalog.tables.Remove(id) }
     }
 
-    static undefined ResetAll() { I18nCatalog.tables.Clear() }
+    public static undefined ResetAll() { I18nCatalog.tables.Clear() }
 
     /// <summary>The text of a key in a chain of cultures and then English; undefined when none has it.</summary>
-    static string Find(string domain, string key, string chain[]) {
+    public static string Find(string domain, string key, string chain[]) {
         for (int i = 0; i < chain.length; i++) {
             var t = I18nCatalog.Table(domain, chain[i])
             if (t.ContainsKey(key)) { return t[key] }

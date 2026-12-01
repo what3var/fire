@@ -1,13 +1,13 @@
 namespace Zoo {
     class Animal {
-        string Speak() { return "..." }
-        int Legs { get { return 4 } }
+        public string Speak() { return "..." }
+        public int Legs { get { return 4 } }
     }
 }
 namespace Farm {
-    class Beast { string Speak() { return "beast" } }
+    class Beast { public string Speak() { return "beast" } }
 }
-namespace Zoo { class Dog : Animal { override string Speek() { return "typo" } } }
+namespace Zoo { class Dog : Animal { public override string Speek() { return "typo" } } }
 print(1)
 //# modes: Release
 //# name: types 217: namespace Zoo {

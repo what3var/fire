@@ -1,17 +1,17 @@
     record Point {
-        int x
-        int y
+        public int x
+        public int y
         construct(int x, int y) { this.x = x; this.y = y }
     }
-    record Line { Point a; Point b; string name = "l" }
-    record Holder { any v = 1 }
-    class Part { int n; construct(int n) { this.n = n } }
+    record Line { public Point a; public Point b; public string name = "l" }
+    record Holder { public any v = 1 }
+    class Part { public int n; construct(int n) { this.n = n } }
     class Box {
-        int v
-        string label = "box"
-        List<int> items = new List<int>()
-        Part part
-        int Twice { get { return this.v * 2 } set { this.v = value / 2 } }
+        public int v
+        public string label = "box"
+        public List<int> items = new List<int>()
+        public Part part
+        public int Twice { get { return this.v * 2 } set { this.v = value / 2 } }
     }
     var p = new Point(1, 2)
     var q = p with { .x = 5 }

@@ -1,5 +1,5 @@
 class Base : Exception {
-    string message
+    public string message
     construct(string m) { this.message = m }
 }
 class Derived : Base {
@@ -11,9 +11,9 @@ class Res {
     destruct() { print("free " + n) }
 }
 class W {
-    int count
+    public int count
     construct() { this.count = 0 }
-    int Step(int k) {
+    public int Step(int k) {
         this.count = this.count + 1
         if (k % 3 == 0) { throw new Derived("k=" + k) }
         return k
@@ -55,7 +55,7 @@ try {
 }
 // return in catch with finally, finally return replaces
 class R {
-    static int A() {
+    public static int A() {
         try {
             throw new Derived("x")
         } catch (e) {
@@ -64,7 +64,7 @@ class R {
             print("A fin")
         }
     }
-    static int B() {
+    public static int B() {
         try {
             return 1
         } finally {
@@ -72,7 +72,7 @@ class R {
             return 2
         }
     }
-    static string C() {
+    public static string C() {
         var arr = [1, 2, 3]
         foreach (v in arr) {
             try {

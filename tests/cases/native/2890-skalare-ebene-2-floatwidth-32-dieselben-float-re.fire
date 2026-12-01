@@ -1,17 +1,17 @@
 #floatwidth 32
 class F {
-    static float Area(int n) {
+    public static float Area(int n) {
         float a = 0.0
         float x = 0.5
         for (int i = 0; i < n; i++) { a = a + x * x; x = x + 0.25 }
         return a
     }
-    static float Mixed(int n) {
+    public static float Mixed(int n) {
         float s = 1.0
         for (int i = 1; i <= n; i++) { s = s * 1.5 - i / 4.0 + i % 3 }
         return s
     }
-    static string Cmp(float a, float b) {
+    public static string Cmp(float a, float b) {
         float x = a
         float y = b
         string r = ""
@@ -22,11 +22,11 @@ class F {
         if (x <= y) { r = r + "le" }
         return r
     }
-    static float Neg(float v) { float t = v * 2.0
+    public static float Neg(float v) { float t = v * 2.0
         float u = -t
         t -= 0.5
         return u + t }
-    static float Round32(float v) { float w = v * 3.0
+    public static float Round32(float v) { float w = v * 3.0
         float[32] q = w / 7.0
         return q }
 }

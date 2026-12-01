@@ -1,6 +1,6 @@
 class B {
     static undefined Deep() { throw new Exception("first") }
-    static undefined Handle() {
+    public static undefined Handle() {
         try {
             B.Deep()
         } catch (e) {

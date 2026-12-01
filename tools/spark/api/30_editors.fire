@@ -77,31 +77,31 @@ namespace Spark {
 
     // The defaults of IEditor: an editor overrides what it has.
     class EditorBase : Spark.IEditor {
-        Spark.IDocument document
-        Spark.IEditorHost host
-        Spark.Toolbar tools
+        public Spark.IDocument document
+        public Spark.IEditorHost host
+        public Spark.Toolbar tools
 
         construct(Spark.IDocument doc = undefined, Spark.IEditorHost host = undefined) {
             this.document = doc
             this.host = host
         }
 
-        UI.Element View() { return undefined }
-        Spark.Toolbar Tools() { return this.tools }
-        undefined Activate() { }
-        undefined Deactivate() { }
-        bool Save(Spark.IDocument doc) { return true }
-        undefined Reload(Spark.IDocument doc) { }
-        bool OwnUndo { get { return false } }
-        bool CanUndo { get { return false } }
-        bool CanRedo { get { return false } }
-        undefined Undo() { }
-        undefined Redo() { }
-        bool CanEdit(string command) { return false }
-        bool Edit(string command) { return false }
-        string SelectedText() { return "" }
-        string Position() { return "" }
-        undefined GoTo(defined int line, defined int column) { }
-        undefined Dispose() { }
+        public UI.Element View() { return undefined }
+        public Spark.Toolbar Tools() { return this.tools }
+        public undefined Activate() { }
+        public undefined Deactivate() { }
+        public bool Save(Spark.IDocument doc) { return true }
+        public undefined Reload(Spark.IDocument doc) { }
+        public bool OwnUndo { get { return false } }
+        public bool CanUndo { get { return false } }
+        public bool CanRedo { get { return false } }
+        public undefined Undo() { }
+        public undefined Redo() { }
+        public bool CanEdit(string command) { return false }
+        public bool Edit(string command) { return false }
+        public string SelectedText() { return "" }
+        public string Position() { return "" }
+        public undefined GoTo(defined int line, defined int column) { }
+        public undefined Dispose() { }
     }
 }

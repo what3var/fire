@@ -1,4 +1,4 @@
-class K { defined int c }
+class K { public defined int c }
 var k = new K()
 int u
 defined int d = 1

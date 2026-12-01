@@ -1,4 +1,4 @@
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 class T {
     static N() { var x = 1; try { x = x + 1 } finally { print("N fin x=" + x) } return x }
     static P() { var x = 5; try { throw new Exception("p") } finally { print("P fin x=" + x) } }
@@ -8,7 +8,7 @@ class T {
     static RR() { try { try { return 1 } finally { print("inner") } } finally { print("outer") } }
     static RF(class l) { try { foreach (x in l) { return x } } finally { print("RF fin") } return 0 }
     static FR() { try { return 1 } finally { return 2 } }
-    static Run() {
+    public static Run() {
         print(1 + T.N() + 1)
         try { T.P() } catch (e) { print("caught " + e.message) }
         print(1 + T.R() + 1)

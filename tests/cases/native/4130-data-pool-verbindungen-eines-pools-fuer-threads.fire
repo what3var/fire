@@ -7,14 +7,14 @@
 class Items {
     Data.Connection db
     construct(Data.Connection db) { this.db = db }
-    [Remote] int Count() { return this.db.Scalar("select count(*) from items") }
-    [Remote] int Add(string name) {
+    [Remote] public int Count() { return this.db.Scalar("select count(*) from items") }
+    [Remote] public int Add(string name) {
         this.db.Execute("insert into items(name) values (?)", [name])
         return this.db.LastInsertId
     }
 }
 class Job {
-    static undefined Insert(Data.Pool pool, int n) {
+    public static undefined Insert(Data.Pool pool, int n) {
         var c = pool.Take()
         c.Execute("insert into hits(worker) values (?)", [n])
         Sleep(20ms)
@@ -22,7 +22,7 @@ class Job {
     }
 }
 class Checks {
-    static undefined Run(Data.Pool pool) {
+    public static undefined Run(Data.Pool pool) {
         var a = pool.Take()
         var b = pool.Take()
         try { pool.Take(100ms) } catch (TimeoutException e) { print("full: " + e.message) }

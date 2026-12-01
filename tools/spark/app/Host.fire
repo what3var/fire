@@ -6,19 +6,19 @@ namespace SparkApp {
 
     // What spark gives its editors (Spark.IEditorHost): the workbench behind an interface.
     class EditorHost : Spark.IEditorHost {
-        Workbench bench
+        public Workbench bench
 
         construct(Workbench bench) { this.bench = bench }
 
-        undefined Post(lambda work) { this.bench.Post(work) }
-        undefined Publish(string path, string source, List<Spark.Diagnostic> items) { this.bench.Publish(path, source, items) }
-        undefined Status(string text) { this.bench.Status(text) }
-        undefined Output(string text) { this.bench.Output(text) }
-        bool Open(string path, defined int line = 0, defined int column = 0) { return this.bench.OpenPath(path, line, column) }
-        undefined ShowProperties(any target) { this.bench.ShowProperties(target) }
-        Spark.ISettings Settings(string extension) { return new ExtensionSettings(this.bench.settings, extension) }
-        Spark.IForge Forge { get { return this.bench.forge } }
-        Spark.ILanguage LanguageFor(string path) { return this.bench.LanguageFor(path) }
-        undefined ToolsChanged() { this.bench.ToolsChanged() }
+        public undefined Post(lambda work) { this.bench.Post(work) }
+        public undefined Publish(string path, string source, List<Spark.Diagnostic> items) { this.bench.Publish(path, source, items) }
+        public undefined Status(string text) { this.bench.Status(text) }
+        public undefined Output(string text) { this.bench.Output(text) }
+        public bool Open(string path, defined int line = 0, defined int column = 0) { return this.bench.OpenPath(path, line, column) }
+        public undefined ShowProperties(any target) { this.bench.ShowProperties(target) }
+        public Spark.ISettings Settings(string extension) { return new ExtensionSettings(this.bench.settings, extension) }
+        public Spark.IForge Forge { get { return this.bench.forge } }
+        public Spark.ILanguage LanguageFor(string path) { return this.bench.LanguageFor(path) }
+        public undefined ToolsChanged() { this.bench.ToolsChanged() }
     }
 }

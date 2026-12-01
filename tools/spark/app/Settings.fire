@@ -20,7 +20,7 @@ namespace SparkApp {
         defined int nextWatch = 1
         IO.FileWatcher watcher
         // how often the file was read again because it changed on the disk
-        defined int reloads = 0
+        public defined int reloads = 0
 
         construct(string folder = "") {
             this.folder = folder
@@ -46,18 +46,18 @@ namespace SparkApp {
             return IO.Path.Combine(IO.Path.Combine(xdg, "fire"), "spark")
         }
 
-        string SettingsFile() { return IO.Path.Combine(this.folder, "settings.json") }
+        public string SettingsFile() { return IO.Path.Combine(this.folder, "settings.json") }
 
         // The services' store itself (FirstStart, the layout as JSON).
-        Spark.Services.Settings Store { get { return this.store } }
+        public Spark.Services.Settings Store { get { return this.store } }
 
-        undefined Save() {
+        public undefined Save() {
             if (!this.store.Save()) { print("spark: the settings could not be written (" + this.store.SaveError + ")") }
         }
 
         static string Full(string extension, string key) { return extension + "." + key }
 
-        any Get(string extension, string key, any fallback) {
+        public any Get(string extension, string key, any fallback) {
             var full = SparkApp.Settings.Full(extension, key)
             if (!this.store.Has(full)) { return fallback }
             if (fallback is of bool) { return this.store.GetBool(full, fallback) }
@@ -77,11 +77,11 @@ namespace SparkApp {
             return json
         }
 
-        undefined Set(string extension, string key, any value) { this.store.Set(SparkApp.Settings.Full(extension, key), value) }
+        public undefined Set(string extension, string key, any value) { this.store.Set(SparkApp.Settings.Full(extension, key), value) }
 
         // A value of its own shape (the dock layout): JSON text in and out.
-        string Json(string key) { return this.store.GetJson(key) }
-        undefined SetJson(string key, string json) { this.store.SetJson(key, json) }
+        public string Json(string key) { return this.store.GetJson(key) }
+        public undefined SetJson(string key, string json) { this.store.SetJson(key, json) }
 
         // A change of the store: the handlers of its extension (and key) hear it; "" (read again): every handler.
         undefined StoreChanged(string full) {
@@ -101,7 +101,7 @@ namespace SparkApp {
             }
         }
 
-        defined int Watch(string extension, string key, lambda<string> handler) {
+        public defined int Watch(string extension, string key, lambda<string> handler) {
             var id = this.nextWatch
             this.nextWatch = this.nextWatch + 1
             this.watchKeys.Add(extension + ":" + key)
@@ -110,7 +110,7 @@ namespace SparkApp {
             return id
         }
 
-        undefined Unwatch(defined int id) {
+        public undefined Unwatch(defined int id) {
             var i = this.watchIds.IndexOf(id)
             if (i < 0) { return }
             this.watchKeys.RemoveAt(i)
@@ -121,7 +121,7 @@ namespace SparkApp {
         // ---- the file on the disk ----
 
         // Watches settings.json: a change that is not spark's own (the text differs from what the store holds) reads it again.
-        undefined StartWatching() {
+        public undefined StartWatching() {
             if (this.watcher != undefined) { return }
             try {
                 if (!IO.Directory.Exists(this.folder)) { IO.Directory.CreateDirectory(this.folder) }
@@ -140,7 +140,7 @@ namespace SparkApp {
         }
 
         // From the cycle of the window: a watcher without a thread of its own is asked here.
-        undefined Poll() {
+        public undefined Poll() {
             if (this.watcher != undefined && !this.watcher.Listening) { this.watcher.Poll() }
         }
 
@@ -156,13 +156,13 @@ namespace SparkApp {
 
         // ---- the recent files and solutions: the newest first, each once ----
 
-        List<string> recent { get { return this.files.Items() } }
-        List<string> recentSolutions { get { return this.solutions.Items() } }
+        public List<string> recent { get { return this.files.Items() } }
+        public List<string> recentSolutions { get { return this.solutions.Items() } }
 
-        undefined AddRecent(string path) { this.files.Add(path) }
-        undefined AddRecentSolution(string path) { this.solutions.Add(path) }
+        public undefined AddRecent(string path) { this.files.Add(path) }
+        public undefined AddRecentSolution(string path) { this.solutions.Add(path) }
 
-        undefined ClearRecent() {
+        public undefined ClearRecent() {
             this.files.Clear()
             this.solutions.Clear()
         }
@@ -178,28 +178,28 @@ namespace SparkApp {
             this.extension = extension
         }
 
-        any Get(string key, any fallback) { return this.store.Get(this.extension, key, fallback) }
-        undefined Set(string key, any value) { this.store.Set(this.extension, key, value) }
+        public any Get(string key, any fallback) { return this.store.Get(this.extension, key, fallback) }
+        public undefined Set(string key, any value) { this.store.Set(this.extension, key, value) }
 
-        bool Bool(string key, bool fallback) {
+        public bool Bool(string key, bool fallback) {
             var v = this.Get(key, fallback)
             if (v is of bool) { return v }
             return fallback
         }
 
-        defined int Int(string key, defined int fallback) {
+        public defined int Int(string key, defined int fallback) {
             var v = this.Get(key, fallback)
             if (v is of int) { return v }
             return fallback
         }
 
-        string Text(string key, string fallback) {
+        public string Text(string key, string fallback) {
             var v = this.Get(key, fallback)
             if (v is of string) { return v }
             return fallback
         }
 
-        defined int Watch(string key, lambda<string> handler) { return this.store.Watch(this.extension, key, handler) }
-        undefined Unwatch(defined int id) { this.store.Unwatch(id) }
+        public defined int Watch(string key, lambda<string> handler) { return this.store.Watch(this.extension, key, handler) }
+        public undefined Unwatch(defined int id) { this.store.Unwatch(id) }
     }
 }

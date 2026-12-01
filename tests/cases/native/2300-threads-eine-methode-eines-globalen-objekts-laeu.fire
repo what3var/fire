@@ -1,7 +1,7 @@
     #import "time"
     class W {
-        int n = 0
-        Wait(int ms) {
+        public int n = 0
+        public Wait(int ms) {
             var start = DateTime.UtcNow
             while ((DateTime.UtcNow - start).TotalMilliseconds < ms) { Sleep(2) }
             this.n = this.n + 1

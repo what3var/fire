@@ -1,7 +1,7 @@
 #import "time"
 
 class RandomException : Exception {
-    string message
+    public string message
     construct(string message) { this.message = message }
 }
 
@@ -43,7 +43,7 @@ class PseudoRandom {
     }
 
     // The next 32 random bits as a number 0 .. 4294967295.
-    defined int NextUInt32() {
+    public defined int NextUInt32() {
         var m = (this.s1 * 5) & 4294967295
         m = ((m << 7) | (m >> 25)) & 4294967295
         var result = (m * 9) & 4294967295
@@ -58,21 +58,21 @@ class PseudoRandom {
     }
 
     // 0 .. 2147483646 (like Random.Next() of .NET).
-    defined int Next() {
+    public defined int Next() {
         var v = this.NextUInt32() >> 1
         if (v == 2147483647) { return 0 }
         return v
     }
 
     // 0 .. max - 1 (max must be above 0; a bigger max than 2^31 uses 62 random bits).
-    defined int Next(defined int max) {
+    public defined int Next(defined int max) {
         if (max <= 0) { throw new RandomException("max must be above 0") }
         if (max <= 4294967296) { return this.Bounded(max, 4294967296, false) }
         return this.Bounded(max, 4611686018427387904, true)
     }
 
     // min .. max - 1.
-    defined int Next(defined int min, defined int max) {
+    public defined int Next(defined int min, defined int max) {
         if (max <= min) { throw new RandomException("max must be above min") }
         return min + this.Next(max - min)
     }
@@ -88,7 +88,7 @@ class PseudoRandom {
     }
 
     // A number in the whole range of `int` (63 bits and the sign).
-    defined int NextInt() {
+    public defined int NextInt() {
         var hi = this.NextUInt32()
         var lo = this.NextUInt32()
         var v = ((hi & 2147483647) << 32) | lo
@@ -97,14 +97,14 @@ class PseudoRandom {
     }
 
     // 0.0 .. below 1.0 with 53 random bits.
-    defined float NextFloat() {
+    public defined float NextFloat() {
         var a = this.NextUInt32() >> 5
         var b = this.NextUInt32() >> 6
         return (a * 67108864 + b) / 9007199254740992.0
     }
 
     // true or false, each half of the time.
-    bool NextBool() { return (this.NextUInt32() & 1) == 1 }
+    public bool NextBool() { return (this.NextUInt32() & 1) == 1 }
 
     // The number of elements of a List or an array.
     defined int CountOf(any list) {
@@ -113,14 +113,14 @@ class PseudoRandom {
     }
 
     // A random element of the list or array (undefined if it is empty).
-    any Pick(any list) {
+    public any Pick(any list) {
         var n = this.CountOf(list)
         if (n == 0) { return undefined }
         return list[this.Next(n)]
     }
 
     // Mixes the elements of the list or array in place (Fisher-Yates) and returns it.
-    any Shuffle(any list) {
+    public any Shuffle(any list) {
         var i = this.CountOf(list) - 1
         while (i > 0) {
             var j = this.Next(i + 1)
@@ -141,11 +141,11 @@ class Guid {
     construct() { this.data = new byte[16] }
 
     // The Guid of all zeros.
-    static Guid Empty { get { return new Guid() } }
+    public static Guid Empty { get { return new Guid() } }
 
     // A new random Guid (version 4, variant RFC 9562). Its bits come from a PseudoRandom seeded once per program from the clock and the memory of the
     // process: unique in practice, but not unguessable - for a token use Guid.FromBytes(Net.SecureRandom.Bytes(16)).
-    static Guid NewGuid() {
+    public static Guid NewGuid() {
         if (Guid.shared == undefined) {
             defined int seed = DateTime.UtcNow.Ticks
             seed = seed # (Environment.ProcessMemory << 20) # Environment.FreeMemory
@@ -155,7 +155,7 @@ class Guid {
     }
 
     // A new version 4 Guid with the bits of this generator (the same seed gives the same Guids).
-    static Guid NewGuid(PseudoRandom random) {
+    public static Guid NewGuid(PseudoRandom random) {
         var g = new Guid()
         for (int i = 0; i < 16; i += 4) {
             defined int v = random.NextUInt32()
@@ -171,7 +171,7 @@ class Guid {
 
     // A Guid of 16 bytes in the order of its text (RFC 9562, big-endian) - not the order of .NET's ToByteArray, whose first three fields are little-endian.
     // The bytes are taken as they are (version and variant included).
-    static Guid FromBytes(byte bytes[]) {
+    public static Guid FromBytes(byte bytes[]) {
         if (bytes == undefined || bytes.length != 16) { throw new ArgumentException("A Guid is made of 16 bytes.") }
         var g = new Guid()
         for (int i = 0; i < 16; i++) { g.data[i] = bytes[i] }
@@ -179,7 +179,7 @@ class Guid {
     }
 
     // The 16 bytes in the order of the text (see FromBytes).
-    byte[] ToBytes() {
+    public byte[] ToBytes() {
         var b = new byte[16]
         for (int i = 0; i < 16; i++) { b[i] = this.data[i] }
         return b
@@ -187,14 +187,14 @@ class Guid {
 
     // Reads the forms of .NET: "D" (8-4-4-4-12 hex digits), "N" (32 digits), "B" ({D}), "P" ((D)); either case, spaces around it. An ArgumentException
     // for anything else.
-    static Guid Parse(string text) {
+    public static Guid Parse(string text) {
         var g = Guid.TryParse(text)
         if (g == undefined) { throw new ArgumentException("'" + text + "' is not a Guid (32 hex digits, as 8-4-4-4-12 with hyphens, optionally in {} or ()).") }
         return g
     }
 
     // Like Parse, undefined when the text is not a Guid.
-    static Guid TryParse(string text) {
+    public static Guid TryParse(string text) {
         if (text == undefined) { return undefined }
         string t = text.Trim()
         if (t.Length == 38 && ((t[0] == '{' && t[37] == '}') || (t[0] == '(' && t[37] == ')'))) { t = t.Substring(1, 36) }
@@ -221,10 +221,10 @@ class Guid {
     }
 
     // The text in the form "D": 8-4-4-4-12 lower-case hex digits, as .NET writes it.
-    string ToString() { return this.ToString("D") }
+    public string ToString() { return this.ToString("D") }
 
     // "D" (with hyphens), "N" (32 digits), "B" ({...}), "P" ((...)); an upper-case letter does the same (the digits stay lower-case, as in .NET).
-    string ToString(string format) {
+    public string ToString(string format) {
         string f = format.ToUpper()
         string digits = "0123456789abcdef"
         var sb = new StringBuilder()
@@ -243,9 +243,9 @@ class Guid {
     }
 
     // The version (4 for NewGuid, the high four bits of byte 6).
-    defined int Version { get { return this.data[6] >> 4 } }
+    public defined int Version { get { return this.data[6] >> 4 } }
 
-    bool IsEmpty {
+    public bool IsEmpty {
         get {
             for (int i = 0; i < 16; i++) { if (this.data[i] != 0) { return false } }
             return true
@@ -260,16 +260,16 @@ class Guid {
 
     bool operator!=(any other) { return !(this == other) }
 
-    bool Equals(any other) { return this == other }
+    public bool Equals(any other) { return this == other }
 
-    defined int GetHashCode() {
+    public defined int GetHashCode() {
         defined int h = 0
         for (int i = 0; i < 16; i++) { h = (h * 31 + this.data[i]) & 2147483647 }
         return h
     }
 
     // -1, 0 or 1: the order of the bytes (of the text).
-    defined int CompareTo(any other) {
+    public defined int CompareTo(any other) {
         byte o[] = other.ToBytes()
         for (int i = 0; i < 16; i++) {
             if (this.data[i] != o[i]) { return this.data[i] < o[i] ? -1 : 1 }

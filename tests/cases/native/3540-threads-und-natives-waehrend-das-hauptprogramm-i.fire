@@ -1,17 +1,17 @@
 #import "compression"
 class Table {
-    int v[] = new int[64]
+    public int v[] = new int[64]
     construct() { for (var i = 0; i < 64; i++) { this.v[i] = i } }
-    int Get(int i) { return this.v[i] }
-    int Bump(int i) { this.v[i] = this.v[i] + 1; return this.v[i] }
+    public int Get(int i) { return this.v[i] }
+    public int Bump(int i) { this.v[i] = this.v[i] + 1; return this.v[i] }
 }
 class Shared {
-    static Table tab = new Table()
-    static List<int> list = new List<int>()
-    static int last = 0
+    public static Table tab = new Table()
+    public static List<int> list = new List<int>()
+    public static int last = 0
 }
 class Frames {
-    static int Run(any done, any go) {
+    public static int Run(any done, any go) {
         var data = new byte[200000]
         for (var i = 0; i < data.length; i++) { data[i] = (i * 7 + i / 13) % 251 }
         go.Send(1)

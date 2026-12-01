@@ -61,7 +61,7 @@ initializer is `undefined` until it is assigned). This is checked at run time to
 
 ```fire
 class Box {
-    float size
+    public float size
     construct(float s) { this.size = s }
 }
 Box b = new Box(3)        // 3 becomes 3.0
@@ -82,10 +82,10 @@ A **local variable** keeps the promise of its type too: `int x = someAny` with a
 (`Variable 'x' is an int, not String.`), checked only where the type checker cannot tell beforehand.
 
 ```fire
-class Point { int x = 1 }
+class Point { public int x = 1 }
 class Other { int x = 2 }
 class Show {
-    static string Of(Point p) { return p == undefined ? "nothing" : "x = " + p.x }
+    public static string Of(Point p) { return p == undefined ? "nothing" : "x = " + p.x }
 }
 print(Show.Of(new Point()))
 print(Show.Of(undefined))
@@ -103,9 +103,9 @@ never holds `undefined`: a parameter, a field, a property, a return value or a v
 
 ```fire
 class Stats {
-    defined int count                      // starts at 0
+    public defined int count                      // starts at 0
     defined float : m distance             // starts at 0m
-    static defined int Mix(defined int a, defined int b) { return a * 31 + b }
+    public static defined int Mix(defined int a, defined int b) { return a * 31 + b }
 }
 var s = new Stats()
 print(s.count)                             // 0
@@ -129,13 +129,13 @@ parameter, a field, a property, a return value and a variable, with the same che
 ```fire
 enum Color { Red, Green, Blue }
 class Dog {
-    string name
+    public string name
     construct(string n) { this.name = n }
 }
 class Owner {
-    defined string label                   // starts at ""
-    defined Color favourite                // starts at the first value: Red
-    defined Dog pet                        // no zero: every constructor sets it
+    public defined string label                   // starts at ""
+    public defined Color favourite                // starts at the first value: Red
+    public defined Dog pet                        // no zero: every constructor sets it
     construct(Dog d) { this.pet = take d }
 }
 var o = new Owner(new Dog("Rex"))
@@ -183,8 +183,8 @@ JSON. What comes from outside is checked then: `Reflect.Set` and `Reflect.Call` 
 #import "reflection"
 [InferDefined]
 class Counter {
-    int count = 0
-    undefined Add(int n) { this.count = this.count + n }
+    public int count = 0
+    public undefined Add(int n) { this.count = this.count + n }
 }
 var c = new Counter()
 c.Add(2)
@@ -242,7 +242,7 @@ A method in strict mode needs its types:
 ```fire
 #strict
 class Calc {
-    static int Twice(int x) { return x * 2 }
+    public static int Twice(int x) { return x * 2 }
 }
 print(Calc.Twice(21))
 ```
@@ -284,11 +284,11 @@ namespace belongs to the type, any other name is the class.
 ```fire
 interface IAnimal { string Name() }
 class Dog : IAnimal {
-    string Name() { return "Rex" }
-    string Bark() { return "Woof" }
+    public string Name() { return "Rex" }
+    public string Bark() { return "Woof" }
 }
 class Cat : IAnimal {
-    string Name() { return "Tom" }
+    public string Name() { return "Tom" }
 }
 
 IAnimal a = new Dog()
@@ -344,7 +344,7 @@ not for the first one. Where the text is meant, say so: `"" + x` or `x.ToString(
 ```fire
 class Row {
     any operator[](string name) { return name }
-    string Find(string key) { return key }
+    public string Find(string key) { return key }
 }
 var row = new Row()
 print(row[0])            // TC037: A number ('int') is passed as text to parameter 'name' of 'operator[]' of 'Row', which is a 'string' - ...
@@ -395,7 +395,7 @@ small = 200
 print(small)            // -56
 byte b = 300
 print(b)                // 44
-class Calc { static int Narrow(int[16] x) { return x } }
+class Calc { public static int Narrow(int[16] x) { return x } }
 print(Calc.Narrow(70000))   // 4464
 ```
 

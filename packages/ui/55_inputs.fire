@@ -7,10 +7,10 @@ namespace UI {
     class RadioButtons : Element {
         List items
         string DisplayMember = ""
-        defined int SelectedIndex = -1
-        bool Horizontal = false
-        defined int Spacing = 6
-        string Header = ""
+        public defined int SelectedIndex = -1
+        public bool Horizontal = false
+        public defined int Spacing = 6
+        public string Header = ""
         lambda OnChange
         bool changed = false
         defined int hotIndex = -1
@@ -23,11 +23,11 @@ namespace UI {
             this.items = new List()
         }
 
-        override string StyleKey() { return "RadioButtons" }
+        public override string StyleKey() { return "RadioButtons" }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
-        any Add(any item) {
+        public any Add(any item) {
             UI.M.Own(this, item)
             this.items.Add(item)
             this.Invalidate()
@@ -88,7 +88,7 @@ namespace UI {
         }
 
         // (SelectedIndex set from outside, an element replaced: the watchers of selectedItem hear of it)
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             this.SelectedChanged()
         }
@@ -103,7 +103,7 @@ namespace UI {
         // The width of an option: circle, spacing, text.
         defined int OptionWidth(Root root, defined int index) { return 14 + 6 + this.TextWidth(root, this.ItemText(this.items[index])) }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             var h = 0
             var oh = this.OptionHeight(root)
@@ -147,7 +147,7 @@ namespace UI {
             return -1
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             var r = root.renderer
@@ -176,23 +176,23 @@ namespace UI {
             }
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             var index = this.OptionAt(root, px, py)
             if (index >= 0) { this.Select(index) }
         }
 
-        override undefined Hover(Root root, defined int px, defined int py) { this.hotIndex = this.OptionAt(root, px, py) }
+        public override undefined Hover(Root root, defined int px, defined int py) { this.hotIndex = this.OptionAt(root, px, py) }
 
         // The arrow keys change the option - at the first and last the group releases them (the focus moves on)
-        override bool WantsKey(UI.Keys key) {
+        public override bool WantsKey(UI.Keys key) {
             var last = this.items.Count - 1
             if (key == UI.Keys.Down || key == UI.Keys.Right) { return this.SelectedIndex < last }
             if (key == UI.Keys.Up || key == UI.Keys.Left) { return this.SelectedIndex > 0 }
             return false
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var step = 0
             if (key == UI.Keys.Down || key == UI.Keys.Right) { step = 1 }
             else if (key == UI.Keys.Up || key == UI.Keys.Left) { step = -1 }
@@ -206,11 +206,11 @@ namespace UI {
     // The suggestion list of an AutoSuggestBox: a click into the text field does not close it.
     class SuggestList : ListBox {
         // (floating: its shadow follows the corners of the list)
-        override defined int PopupRadius(Root root) { return root.theme.radius }
+        public override defined int PopupRadius(Root root) { return root.theme.radius }
 
         construct(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120) : base(x, y, width, height) { }
 
-        override bool PopupOutside(Root root, defined int px, defined int py) {
+        public override bool PopupOutside(Root root, defined int px, defined int py) {
             root.ClosePopup(this)
             return false
         }
@@ -235,9 +235,9 @@ namespace UI {
             this.popupList = new SuggestList(0, 0, width, 24)
         }
 
-        override string StyleKey() { return "AutoSuggestBox" }
+        public override string StyleKey() { return "AutoSuggestBox" }
 
-        any AddSuggestion(any item) {
+        public any AddSuggestion(any item) {
             UI.M.Own(this, item)
             this.suggestions.Add(item)
             return item
@@ -302,7 +302,7 @@ namespace UI {
             return root != undefined && root.IsPopup(this.popupList)
         }
 
-        override undefined Changed() {
+        public override undefined Changed() {
             base.Changed()
             if (!this.suppress) { this.Suggest() }
         }
@@ -320,7 +320,7 @@ namespace UI {
             this.suppress = false
         }
 
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             // a click in the list has chosen
             if (this.popupList.TakeChanged() && this.popupList.SelectedIndex >= 0 && this.ListOpen()) { this.Choose(this.popupList.selectedItem) }
@@ -328,12 +328,12 @@ namespace UI {
         }
 
         // With the list open, Up/Down select a suggestion
-        override bool WantsKey(UI.Keys key) {
+        public override bool WantsKey(UI.Keys key) {
             if (this.ListOpen() && (key == UI.Keys.Down || key == UI.Keys.Up)) { return true }
             return base.WantsKey(key)
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             if (this.ListOpen()) {
                 var list = this.popupList
                 if (key == UI.Keys.Down) {
@@ -362,30 +362,30 @@ namespace UI {
     // The drop-down list of a ComboBox: rows follow the pointer, a click chooses, a click outside only closes it.
     class ComboList : ListBox {
         // (floating: its shadow follows the corners of the list)
-        override defined int PopupRadius(Root root) { return root.theme.radius }
+        public override defined int PopupRadius(Root root) { return root.theme.radius }
 
-        ComboBox combo
+        public ComboBox combo
 
         construct() : base(0, 0, 160, 24) { }
 
-        override string StyleKey() { return "ComboList" }
+        public override string StyleKey() { return "ComboList" }
 
         // the keys stay with the ComboBox
-        override bool Focusable() { return false }
+        public override bool Focusable() { return false }
 
-        override bool PopupOutside(Root root, defined int px, defined int py) {
+        public override bool PopupOutside(Root root, defined int px, defined int py) {
             var consumed = this.owner != undefined && this.owner.Contains(px, py)
             root.ClosePopup(this)
             return consumed
         }
 
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             base.Hover(root, px, py)
             var index = this.RowAt(root, px, py)
             if (index >= 0) { this.Select(index) }
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             if (this.OverBar(px, py)) {
                 base.MouseDown(root, button, px, py)
@@ -405,9 +405,9 @@ namespace UI {
     class ComboBox : Element {
         List items
         string DisplayMember = ""
-        defined int SelectedIndex = -1
+        public defined int SelectedIndex = -1
         defined int seenSelected = -1
-        lambda OnSelect
+        public lambda OnSelect
         bool changed = false
         // at most that many rows are visible at once, more scroll
         defined int MaxDropDownItems = 8
@@ -422,14 +422,14 @@ namespace UI {
             this.popupList = new ComboList()
         }
 
-        override string StyleKey() { return "ComboBox" }
+        public override string StyleKey() { return "ComboBox" }
 
-        override bool Focusable() { return true }
+        public override bool Focusable() { return true }
 
         int Count { get { return this.items.Count } }
 
         // Appends an element; an object belongs to the box from now on (numbers and text belong to nobody).
-        any Add(any item) {
+        public any Add(any item) {
             UI.M.Own(this, item)
             this.items.Add(item)
             this.Invalidate()
@@ -508,7 +508,7 @@ namespace UI {
         }
 
         // The text of the selected element ("" without a selection).
-        string Text {
+        public string Text {
             get {
                 any item = this.selectedItem
                 if (item == undefined) { return "" }
@@ -517,7 +517,7 @@ namespace UI {
         }
 
         // Selects the element (-1: none) and reports the change.
-        undefined Select(int index) {
+        public undefined Select(int index) {
             if (index >= this.items.Count) { index = this.items.Count - 1 }
             if (index < -1) { index = -1 }
             if (index == this.SelectedIndex) { return }
@@ -531,7 +531,7 @@ namespace UI {
         }
 
         // Selects the first element whose text is `text`; false if there is none.
-        bool SelectText(string text) {
+        public bool SelectText(string text) {
             for (var i = 0; i < this.items.Count; i = i + 1) {
                 if (this.ItemText(this.items[i]) == text) {
                     this.Select(i)
@@ -541,7 +541,7 @@ namespace UI {
             return false
         }
 
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.changed
             this.changed = false
             return was
@@ -553,7 +553,7 @@ namespace UI {
         }
 
         // Opens the list below the box (above it if there is no room below).
-        undefined OpenDropDown() {
+        public undefined OpenDropDown() {
             var root = this.host
             if (root == undefined || this.IsDropDownOpen() || this.items.Count == 0) { return }
             var list = this.popupList
@@ -579,19 +579,19 @@ namespace UI {
         }
 
         // Takes the row of the list and closes it.
-        undefined Choose(int index) {
+        public undefined Choose(int index) {
             this.CloseDropDown()
             this.Select(index)
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             for (var i = 0; i < this.items.Count; i = i + 1) { w = UI.M.Max(w, this.TextWidth(root, this.ItemText(this.items[i]))) }
             this.cw = w + 30
             this.ch = this.TextHeight(root) + 10
         }
 
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             if (this.SelectedIndex != this.seenSelected) {
                 // set from outside (e.g. by a binding): treat like a selection
@@ -602,7 +602,7 @@ namespace UI {
             this.SelectedChanged()
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
             var theme = root.theme
@@ -637,18 +637,18 @@ namespace UI {
             }
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             if (this.IsDropDownOpen()) { this.CloseDropDown() } else { this.OpenDropDown() }
         }
 
-        override bool WantsKey(UI.Keys key) {
+        public override bool WantsKey(UI.Keys key) {
             if (key == UI.Keys.Down || key == UI.Keys.Up) { return this.IsDropDownOpen() || this.items.Count > 0 }
             return false
         }
 
         // the Alt keys are bits 9 and 10 (256, 512) of mod
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var alt = (mod / 256) % 4 != 0
             var open = this.IsDropDownOpen()
             if (open) {
@@ -684,14 +684,14 @@ namespace UI {
     class Separator : Element {
         construct() : base(0, 0, -1, -1) { }
 
-        override string StyleKey() { return "Separator" }
+        public override string StyleKey() { return "Separator" }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             this.cw = 5
             this.ch = 5
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var pen = this.Pen
             if (pen == undefined) { pen = root.theme.border }
@@ -710,7 +710,7 @@ namespace UI {
             this.ShowBorder = false
         }
 
-        override string StyleKey() { return "ToolBar" }
+        public override string StyleKey() { return "ToolBar" }
 
         UI.Button AddButton(string text, any onClick = undefined) {
             var button = new Button(text, 0, 0, -1, -1)
@@ -725,7 +725,7 @@ namespace UI {
             return s
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             base.Draw(root, ax, ay)
             // a line below the bar
             if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
@@ -736,16 +736,16 @@ namespace UI {
 
     // Shows a framebuffer (a loaded image: `Framebuffer.FromResource(new Resource("logo.png"))`) with alpha. `stretch` (UI.Stretch): None, Fill, Uniform (default), UniformToFill.
     class Image : Element {
-        Framebuffer Source
-        UI.Stretch Stretch = UI.Stretch.Uniform
+        public Framebuffer Source
+        public UI.Stretch Stretch = UI.Stretch.Uniform
 
         construct(any source = undefined, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Source = try take source
         }
 
-        override string StyleKey() { return "Image" }
+        public override string StyleKey() { return "Image" }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             if (this.Source == undefined) {
                 this.cw = 0
                 this.ch = 0
@@ -755,7 +755,7 @@ namespace UI {
             this.ch = this.Source.Height()
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.Background != undefined) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, this.Background) }
             if (this.Source == undefined) { return }

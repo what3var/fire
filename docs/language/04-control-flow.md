@@ -169,7 +169,7 @@ with p {
     print(.x + .y)      // 7
 }
 
-class Point { int x; int y }
+class Point { public int x; public int y }
 ```
 
 The expression after `with` is evaluated once. `with` blocks can be nested; a `.` always means the innermost one.

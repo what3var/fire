@@ -1,6 +1,6 @@
 #import "raser.world"
 namespace Simulation {
 class Sim {
-    int Steps() { return new Geo.World().size * 2 }
+    public int Steps() { return new Geo.World().size * 2 }
 }
 }

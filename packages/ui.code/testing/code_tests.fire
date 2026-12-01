@@ -123,7 +123,7 @@ class BufferTests {
 }
 
 class LinesLog {
-    List<int> items
+    public List<int> items
     construct() { this.items = new List<int>() }
 }
 

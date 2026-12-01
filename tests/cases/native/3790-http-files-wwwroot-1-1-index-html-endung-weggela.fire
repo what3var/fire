@@ -10,7 +10,7 @@ IO.File.WriteAllText(IO.Path.Combine(root, "sub", "big.txt"), "0123456789abcdefg
 IO.File.WriteAllText(IO.Path.Combine(root, "secret.fire"), "print(1)")
 IO.File.WriteAllText(IO.Path.Combine(root, ".env"), "KEY=1")
 class Last : Http.IRouter {
-    Http.Response Handle(Http.Context ctx, Http.Next next) { return Http.Response.FromText("fallback " + ctx.Request.path, 404) }
+    public Http.Response Handle(Http.Context ctx, Http.Next next) { return Http.Response.FromText("fallback " + ctx.Request.path, 404) }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
 server.PushTo(new Http.Files(root, "/", true)).PushTo(new Last())

@@ -3,7 +3,7 @@ int done = 0
 // (a call with a loop inside a section: safe points, where a task gives its worker away at the end of its time slice - the others wait parked for
 // their sections, not at the lock of the globals with their system threads: NATIVE_BACKEND.md, Sektionen ohne die GIL)
 class W {
-    static int Work(int n) {
+    public static int Work(int n) {
         int s = 0
         for (var k = 0; k < n; k++) { s = s + k % 3 }
         return s

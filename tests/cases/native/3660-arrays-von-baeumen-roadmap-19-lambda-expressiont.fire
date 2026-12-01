@@ -1,9 +1,9 @@
-class P { int a; construct(int a) { this.a = a } }
+class P { public int a; construct(int a) { this.a = a } }
 class Q {
-    lambda expression<P, bool> kept[]
+    public lambda expression<P, bool> kept[]
     construct() { this.kept = new LambdaExpression[2] }
-    undefined Keep(lambda expression<P, bool> e) { this.kept[0] = try take e }
-    undefined Raw(any x) { this.kept[1] = x }
+    public undefined Keep(lambda expression<P, bool> e) { this.kept[0] = try take e }
+    public undefined Raw(any x) { this.kept[1] = x }
 }
 var q = new Q()
 q.Keep(func (P p) => p.a > 1)

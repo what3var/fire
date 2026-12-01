@@ -1,5 +1,5 @@
 class extends List {
-    Peek() {
+    public Peek() {
         return this[this.count - 1]
     }
 }

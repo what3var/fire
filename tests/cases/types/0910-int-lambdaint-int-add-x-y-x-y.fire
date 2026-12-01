@@ -5,9 +5,9 @@ int lambda<int> sq = x => "s"
 var u = (p) => p
 var f = (int k, string m) => k
 try { bool g = f(1, "a") } catch (ArgumentException e) { }
-class Box { int v
+class Box { public int v
     construct(int v) { this.v = v }
-    int Twice(int lambda<int> fn) { return fn(this.v) }
+    public int Twice(int lambda<int> fn) { return fn(this.v) }
 }
 print(new Box(3).Twice(v => v * 2))
 //# modes: Release

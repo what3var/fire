@@ -1,5 +1,5 @@
 class A {
-    static defined float Fill(defined float a[], defined int n) {
+    public static defined float Fill(defined float a[], defined int n) {
         for (defined int i = 0; i < n; i++) { a[i] = i * 0.5 }
         defined float s = 0.0
         for (defined int i = 0; i < n; i++) { s = s + a[i] }

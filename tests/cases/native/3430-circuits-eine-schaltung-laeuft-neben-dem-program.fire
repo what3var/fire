@@ -1,8 +1,8 @@
 #import "circuits"
 class Counting : Simulation {
-    int n = 0
+    public int n = 0
     construct() : base() { }
-    override undefined Advance() { this.n = this.n + 1 }
+    public override undefined Advance() { this.n = this.n + 1 }
 }
 var counting = new Counting()
 Simulation.Start(counting)

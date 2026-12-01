@@ -1,9 +1,9 @@
 interface IReader { int Read() }
 interface IWriter { undefined Write(int v) }
 interface IStream : IReader, IWriter { int Size { get; } }
-class Mem : IStream { int Read() { return 1 }
- undefined Write(int v) { }
- int Size { get { return 1 } } }
+class Mem : IStream { public int Read() { return 1 }
+ public undefined Write(int v) { }
+ public int Size { get { return 1 } } }
 interface IOther { }
 IReader r = new Mem()
 IOther o = r

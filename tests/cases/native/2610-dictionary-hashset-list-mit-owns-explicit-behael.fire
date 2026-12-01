@@ -1,10 +1,10 @@
-class Node { string n
+class Node { public string n
   construct(string n) { this.n = n }
   destruct() { print("~" + this.n) } }
-class Pt : IEquatable { int x; int y
+class Pt : IEquatable { public int x; public int y
   construct(int x, int y) { this.x = x; this.y = y }
-  bool Equals(any other) { return other is of Pt && other.x == this.x && other.y == this.y }
-  int GetHashCode() { return this.x * 31 + this.y } }
+  public bool Equals(any other) { return other is of Pt && other.x == this.x && other.y == this.y }
+  public int GetHashCode() { return this.x * 31 + this.y } }
 var keep = new Node("outside")
 {
     var plain = new Dictionary<string, Node>()

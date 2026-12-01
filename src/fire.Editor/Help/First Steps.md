@@ -114,7 +114,7 @@ foreach (n in names) {
 
 ```fire
 class Animal {
-    string name
+    public string name
 
     construct(string name) {
         this.name = name
@@ -128,7 +128,7 @@ class Animal {
 class Dog : Animal {
     construct(string name) : base(name) { }
 
-    undefined Speak() {
+    public undefined Speak() {
         print(this.name + " barks")
     }
 }
@@ -187,7 +187,7 @@ print("done")                           // prints: driving, car destroyed, engin
 
 ```fire
 class Part {
-    string name
+    public string name
     construct(string name) { this.name = name }
     destruct() { print(this.name + " destroyed") }
 }
@@ -214,9 +214,9 @@ print("got " + part.name)               // prints: scratch destroyed, got gear (
 
 ```fire
 class Holder {
-    Part part
+    public Part part
 
-    undefined Keep(Part p) {
+    public undefined Keep(Part p) {
         p.TakeTo(this)          // the holder owns p from now on
         this.part = p
     }
@@ -240,7 +240,7 @@ By default only the object itself moves (what it owns goes along anyway). A seco
 
 ```fire
 class Note {
-    string text
+    public string text
     construct(string text) { this.text = text }
 }
 
@@ -257,11 +257,11 @@ try {
 
 ```fire
 class Item {
-    int value
+    public int value
     construct(int value) { this.value = value }
 }
 class Box {
-    Item item
+    public Item item
     construct(int v) { this.item = new Item(v) }
 }
 
@@ -330,7 +330,7 @@ print("main goes on")           // which line comes first is up to the scheduler
 #import "time"
 
 class Counter {
-    int value
+    public int value
     construct() { this.value = 10 }
 }
 
@@ -350,11 +350,11 @@ print("main: " + counter.value)             // main: 15 (without the sync it wou
 
 ```fire
 actor Logger {
-    int count
+    public int count
 
     construct() { this.count = 0 }
 
-    undefined log(string text) {
+    public undefined log(string text) {
         this.count++
         print("log: " + text)
     }

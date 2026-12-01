@@ -1,17 +1,17 @@
 class Row {
-    string name
-    string last = ""
-    string Title { get; set; }
+    public string name
+    public string last = ""
+    public string Title { get; set; }
     construct(string name) { this.name = name }
-    string Find(string key, string other = "-") { return key + "/" + other }
+    public string Find(string key, string other = "-") { return key + "/" + other }
     any operator[](string key) { return "[" + key + "]" }
     undefined operator[](string key, string value) { this.last = key + "=" + value }
     Row operator+(string more) { return new Row(this.name + more) }
-    undefined Rename() { Title = 42 }
-    static string Twice(string s) { return s + s }
+    public undefined Rename() { Title = 42 }
+    public static string Twice(string s) { return s + s }
 }
 class Defaults {
-    static string Of(string a = 7, string b = true, string c = 'c', string d = 2.5m) { return a + " " + b + " " + c + " " + d }
+    public static string Of(string a = 7, string b = true, string c = 'c', string d = 2.5m) { return a + " " + b + " " + c + " " + d }
 }
 var r = new Row(5)
 print(r.name)

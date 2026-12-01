@@ -1,7 +1,7 @@
 // `Take...` of a destroyed object, array or buffer is the DestroyedException (with every method and with a mode); `try` says False. A value
 // type has no Take... at all: the MissingMemberException counts every argument of the call, the mode too.
 class C {
-    int v
+    public int v
     construct(int v) { this.v = v }
 }
 var o = new C(1)

@@ -150,8 +150,8 @@ namespace fire.UI.Markup
                             string column = columnNaming == "snake" && Snake(fk) != fk ? $"[Column \"{Snake(fk)}\"] " : "";
                             Add(r.To, fk, $"{column}[Unique] {KeyType(r.From)} {fk}", r.Line);
                         }
-                        if (r.Navigation != null) Add(r.From, r.Navigation, $"[HasOne \"{fk}\"] {r.To} {r.Navigation}", r.Line);
-                        if (r.Inverse != null) Add(r.To, r.Inverse, $"[BelongsTo \"{fk}\"] {r.From} {r.Inverse}", r.Line);
+                        if (r.Navigation != null) Add(r.From, r.Navigation, $"[HasOne \"{fk}\"] public {r.To} {r.Navigation}", r.Line);
+                        if (r.Inverse != null) Add(r.To, r.Inverse, $"[BelongsTo \"{fk}\"] public {r.From} {r.Inverse}", r.Line);
                         if (r.Navigation == null && r.Inverse == null) errors.Add(new MarkupDiagnostic(r.Line, $"The relation of '{r.From}' and '{r.To}' needs a navigation field on one side at least (\"navigation\" or \"inverse\")."));
                     }
                     else if (r.Kind == "one-to-many")
@@ -163,10 +163,10 @@ namespace fire.UI.Markup
                         if (!to.Fields.Any(fd => fd.Name == fk))
                         {
                             string column = columnNaming == "snake" && Snake(fk) != fk ? $"[Column \"{Snake(fk)}\"] " : "";
-                            Add(r.To, fk, $"{column}[Index] {KeyType(r.From)} {fk}", r.Line);
+                            Add(r.To, fk, $"{column}[Index] public {KeyType(r.From)} {fk}", r.Line);
                         }
-                        if (r.Navigation != null) Add(r.From, r.Navigation, $"[HasMany \"{fk}\"] List<{r.To}> {r.Navigation}", r.Line);
-                        if (r.Inverse != null) Add(r.To, r.Inverse, $"[BelongsTo \"{fk}\"] {r.From} {r.Inverse}", r.Line);
+                        if (r.Navigation != null) Add(r.From, r.Navigation, $"[HasMany \"{fk}\"] public List<{r.To}> {r.Navigation}", r.Line);
+                        if (r.Inverse != null) Add(r.To, r.Inverse, $"[BelongsTo \"{fk}\"] public {r.From} {r.Inverse}", r.Line);
                         if (r.Navigation == null && r.Inverse == null) errors.Add(new MarkupDiagnostic(r.Line, $"The relation of '{r.From}' and '{r.To}' needs a navigation field on one side at least (\"navigation\" or \"inverse\")."));
                     }
                     else if (r.Kind == "many-to-many")
@@ -174,8 +174,8 @@ namespace fire.UI.Markup
                         string join = r.JoinTable ?? Lower(r.From) + "_" + Lower(r.To);
                         string a = r.FromColumn ?? Lower(r.From) + "Id", b = r.ToColumn ?? Lower(r.To) + "Id";
                         if (r.Navigation == null) { errors.Add(new MarkupDiagnostic(r.Line, $"The many-to-many relation of '{r.From}' and '{r.To}' needs \"navigation\" (the list in '{r.From}').")); continue; }
-                        Add(r.From, r.Navigation, $"[ManyToMany \"{join}\", \"{a}\", \"{b}\"] List<{r.To}> {r.Navigation}", r.Line);
-                        if (r.Inverse != null) Add(r.To, r.Inverse, $"[ManyToMany \"{join}\", \"{b}\", \"{a}\"] List<{r.From}> {r.Inverse}", r.Line);
+                        Add(r.From, r.Navigation, $"[ManyToMany \"{join}\", \"{a}\", \"{b}\"] public List<{r.To}> {r.Navigation}", r.Line);
+                        if (r.Inverse != null) Add(r.To, r.Inverse, $"[ManyToMany \"{join}\", \"{b}\", \"{a}\"] public List<{r.From}> {r.Inverse}", r.Line);
                     }
                     else errors.Add(new MarkupDiagnostic(r.Line, $"The kind of a relation is one-to-one, one-to-many or many-to-many, not '{r.Kind}'."));
                 }
@@ -223,28 +223,28 @@ namespace fire.UI.Markup
                 sb.Append("    class Model {\n");
                 // (the views after the tables: their queries name them)
                 var ordered = entities.Where(e => e.View == null).Concat(entities.Where(e => e.View != null)).ToList();
-                sb.Append("        static any Types() { return [").Append(string.Join(", ", ordered.Select(e => "\"" + ns + "." + e.Name + "\""))).Append("] }\n");
-                sb.Append("        static any Tables() { return [").Append(string.Join(", ", ordered.Select(e => "\"" + e.Table + "\""))).Append("] }\n");
+                sb.Append("        public static any Types() { return [").Append(string.Join(", ", ordered.Select(e => "\"" + ns + "." + e.Name + "\""))).Append("] }\n");
+                sb.Append("        public static any Tables() { return [").Append(string.Join(", ", ordered.Select(e => "\"" + e.Table + "\""))).Append("] }\n");
                 sb.Append("    }\n\n");
                 // Context: the database through the model
                 sb.Append("    /// <summary>A database through the model ").Append(ns).Append(": a query per entity, sessions, the schema.</summary>\n");
                 sb.Append("    class Context {\n        Data.Connection db\n        construct(Data.Connection db) { this.db = db }\n");
-                sb.Append("        Data.Connection Connection { get { return this.db } }\n");
+                sb.Append("        public Data.Connection Connection { get { return this.db } }\n");
                 var sets = new HashSet<string>(StringComparer.Ordinal) { "Connection", "Session", "Ensure", "Migrate", "Script", "db" };
                 foreach (var e in entities)
                 {
                     string set = e.Set ?? Plural(e.Name);
                     if (!IsName(set) || !sets.Add(set)) throw new MarkupException(new[] { new MarkupDiagnostic(e.Line, $"The query of '{e.Name}' in the Context would be '{set}': give the entity another \"set\".") });
-                    sb.Append("        Data.Query<").Append(e.Name).Append("> ").Append(set).Append(" { get { return this.db.From<").Append(e.Name).Append(">() } }\n");
+                    sb.Append("        public Data.Query<").Append(e.Name).Append("> ").Append(set).Append(" { get { return this.db.From<").Append(e.Name).Append(">() } }\n");
                 }
-                sb.Append("        Data.Session Session() { return this.db.Session() }\n");
+                sb.Append("        public Data.Session Session() { return this.db.Session() }\n");
                 sb.Append("        // (the tables of the model: made when they are not there, missing columns and indexes added - never dropped)\n");
-                sb.Append("        undefined Ensure() {\n");
+                sb.Append("        public undefined Ensure() {\n");
                 foreach (var e in ordered) sb.Append("            this.db.Ensure(\"").Append(ns).Append('.').Append(e.Name).Append("\")\n");
                 sb.Append("        }\n");
-                sb.Append("        int Migrate() { return this.db.Migrate() }\n");
+                sb.Append("        public int Migrate() { return this.db.Migrate() }\n");
                 sb.Append("        // (the SQL that makes the tables of the model in an empty database, in the dialect of the connection)\n");
-                sb.Append("        string Script() { return this.db.CreateScriptOf(").Append(ns).Append(".Model.Types()) }\n    }\n}\n");
+                sb.Append("        public string Script() { return this.db.CreateScriptOf(").Append(ns).Append(".Model.Types()) }\n    }\n}\n");
                 return sb.ToString();
             }
         }
@@ -263,8 +263,8 @@ namespace fire.UI.Markup
             if (fd.Json) sb.Append("[Json] ");
             if (isEntity && fd.Check != null) sb.Append("[Check ").Append(Lit(fd.Check)).Append("] ");
             if (isEntity && fd.DbType != null) sb.Append("[DbType ").Append(Lit(fd.DbType)).Append("] ");
-            if (fd.Type == "bytes") sb.Append("byte ").Append(fd.Name).Append("[]");
-            else sb.Append(fd.Type).Append(' ').Append(fd.Name);
+            if (fd.Type == "bytes") sb.Append("public byte ").Append(fd.Name).Append("[]");
+            else sb.Append("public ").Append(fd.Type).Append(' ').Append(fd.Name);
             return sb.ToString();
         }
 

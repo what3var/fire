@@ -11,26 +11,26 @@ namespace UI {
     class CircuitView : Element {
         Circuits.Circuit circuit
         /// <summary>Only look and switch: no editing.</summary>
-        bool readOnly = false
+        public bool readOnly = false
         /// <summary>Simulate while the view is shown.</summary>
-        bool running = true
+        public bool running = true
         defined float lastFrame = 0.0
         // cycles of the simulation since the last picture (the dots of the current move by that many)
         defined int pendingCycles = 0
         /// <summary>Pixels per unit of the grid (zoom).</summary>
-        defined float scale = 10.0
+        public defined float scale = 10.0
         /// <summary>Where the point (0, 0) of the grid is, in pixels from the upper left corner of the view.</summary>
-        defined float offsetX = 40.0
+        public defined float offsetX = 40.0
         defined float offsetY = 40.0
         bool showGrid = true
         bool showCurrent = true
         bool showValues = true
         /// <summary>The voltage that gets the full colour (green or red).</summary>
-        defined float voltageRange = 5.0
+        public defined float voltageRange = 5.0
         /// <summary>How fast the dots of the current move (grid units per second of the interface per ampere, on a logarithmic scale).</summary>
-        defined float currentSpeed = 1.0
+        public defined float currentSpeed = 1.0
         /// <summary>Elements snap to this many grid units when they are placed or moved.</summary>
-        defined int snap = 2
+        public defined int snap = 2
         // pixels of the framebuffer per logical pixel while the view draws: it draws at the full resolution of the screen itself (the renderer at scale 1),
         // so that lines and text are sharp at any scaling, not placed on the coarser grid of logical pixels
         defined float dev = 1.0
@@ -47,11 +47,11 @@ namespace UI {
 
         /// <summary>Called with the view when the schematic was changed by the user (to save it), when the selection changes, and when an element should be
         /// edited (a double click; without OnEdit the view shows its own editor).</summary>
-        lambda<UI.CircuitView> OnChange
+        public lambda<UI.CircuitView> OnChange
         lambda<UI.CircuitView> OnSelect
         lambda<Circuits.Element> OnEdit
         /// <summary>A text for the status (what is under the pointer, the hint of the tool).</summary>
-        string status = ""
+        public string status = ""
 
         List selection
         // the info box: the element it was made for and the properties with a unit of its kind ("resistance", "Ω", ...)
@@ -126,15 +126,15 @@ namespace UI {
             this.back = new SolidBrush(UI.Color.Rgb(24, 24, 28))
         }
 
-        override string StyleKey() { return "CircuitView" }
-        override bool Focusable() { return true }
-        override bool WantsKey(UI.Keys key) { return true }
+        public override string StyleKey() { return "CircuitView" }
+        public override bool Focusable() { return true }
+        public override bool WantsKey(UI.Keys key) { return true }
 
         /// <summary>The schematic that is shown.</summary>
-        Circuits.Schematic Schematic { get { return this.circuit.Schematic } }
+        public Circuits.Schematic Schematic { get { return this.circuit.Schematic } }
 
         /// <summary>Shows another circuit.</summary>
-        undefined SetCircuit(Circuits.Circuit circuit) {
+        public undefined SetCircuit(Circuits.Circuit circuit) {
             this.circuit = circuit
             this.selection.Clear()
             this.undo.Clear()
@@ -147,7 +147,7 @@ namespace UI {
 
         /// <summary>The next press on the view places an element of this kind (drag for its length and direction, a click gives it its default length).
         /// "" stops placing.</summary>
-        undefined BeginPlace(string type) {
+        public undefined BeginPlace(string type) {
             if (this.readOnly) { return }
             if (type != "" && !Circuits.Symbols.Known(type)) { throw new ArgumentException("There is no element '" + type + "'.") }
             this.placeType = type
@@ -159,10 +159,10 @@ namespace UI {
         string PlaceType { get { return this.placeType } }
 
         /// <summary>The selected elements.</summary>
-        List Selection() { return this.selection }
+        public List Selection() { return this.selection }
 
         /// <summary>The selected element (the first one; undefined if none).</summary>
-        Circuits.Element SelectedElement {
+        public Circuits.Element SelectedElement {
             get {
                 if (this.selection.Count == 0) { return undefined }
                 return this.selection[0]
@@ -189,7 +189,7 @@ namespace UI {
         }
 
         /// <summary>Did the user change the schematic since the last call? (once true per change, like TakeChanged of the controls)</summary>
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var c = this.changed
             this.changed = false
             return c
@@ -242,7 +242,7 @@ namespace UI {
         }
 
         /// <summary>Removes the selected elements.</summary>
-        undefined DeleteSelection() {
+        public undefined DeleteSelection() {
             if (this.readOnly || this.selection.Count == 0) { return }
             this.Remember()
             var s = this.Schematic
@@ -275,7 +275,7 @@ namespace UI {
 
         /// <summary>Turns the selected elements by 90 degrees - clockwise, or counterclockwise with `ccw` - around the first point of a single element, else
         /// around the middle of all (chips keep their orientation).</summary>
-        undefined RotateSelection(bool ccw = false) {
+        public undefined RotateSelection(bool ccw = false) {
             if (this.readOnly || this.selection.Count == 0) { return }
             this.Remember()
             var c = [0, 0]
@@ -292,7 +292,7 @@ namespace UI {
         }
 
         /// <summary>Mirrors the selected elements: those with a "flip" property change it, the others swap their two points.</summary>
-        undefined FlipSelection() {
+        public undefined FlipSelection() {
             if (this.readOnly || this.selection.Count == 0) { return }
             this.Remember()
             var s = this.Schematic
@@ -306,7 +306,7 @@ namespace UI {
 
         /// <summary>Mirrors the selection left to right (`horizontal`) or top to bottom around its middle: the points are mirrored, an element with a "flip"
         /// property changes it as well (its side follows the mirror); a chip moves to the mirrored place and keeps its orientation.</summary>
-        undefined MirrorSelection(bool horizontal) {
+        public undefined MirrorSelection(bool horizontal) {
             if (this.readOnly || this.selection.Count == 0) { return }
             this.Remember()
             var c = [0, 0]
@@ -341,7 +341,7 @@ namespace UI {
         }
 
         /// <summary>The selected elements as text for the clipboard: a JSON list of elements as in a `.biscuit` file ("" when nothing is selected).</summary>
-        string SelectionText() {
+        public string SelectionText() {
             if (this.selection.Count == 0) { return "" }
             var text = "["
             for (int i = 0; i < this.selection.Count; i++) {
@@ -358,7 +358,7 @@ namespace UI {
 
         /// <summary>Puts elements from the clipboard into the schematic (with undo), a bit away from where they were copied, and selects them: a JSON list of
         /// elements, or a whole `.biscuit` text. A name an element already has is not given twice (the copy has none). False if the text holds no elements.</summary>
-        bool PasteText(string text) {
+        public bool PasteText(string text) {
             if (this.readOnly) { return false }
             any doc = undefined
             try { doc = Json.Parse(text.Trim()) } catch (Exception ex) { return false }
@@ -408,7 +408,7 @@ namespace UI {
 
         /// <summary>Selects the next element (after the selected one, around to the start) whose name, kind or a property value contains `text` (any case) and
         /// moves the view to it. False if there is none.</summary>
-        bool FindNext(string text, bool backwards = false) {
+        public bool FindNext(string text, bool backwards = false) {
             any t = text.ToLower()
             if (t == "") { return false }
             var els = this.Schematic.Elements()
@@ -444,7 +444,7 @@ namespace UI {
 
         /// <summary>Replaces `find` with `replacement` in the names and property values of all elements (or only the selected ones), in one step of undo; the number
         /// of elements changed. Names that would clash or be no name are left.</summary>
-        defined int ReplaceAll(string find, string replacement, bool selectionOnly = false) {
+        public defined int ReplaceAll(string find, string replacement, bool selectionOnly = false) {
             if (this.readOnly || find == "") { return 0 }
             var s = this.Schematic
             var list = new List()
@@ -486,7 +486,7 @@ namespace UI {
         }
 
         /// <summary>Moves the view so that the element is in the middle (the zoom stays).</summary>
-        undefined ScrollTo(Circuits.Element e) {
+        public undefined ScrollTo(Circuits.Element e) {
             var mx = (e.x1 + e.x2) / 2.0
             var my = (e.y1 + e.y2) / 2.0
             this.offsetX = this.actualWidth / 2.0 - mx * this.scale
@@ -495,7 +495,7 @@ namespace UI {
         }
 
         /// <summary>Copies the selected elements next to themselves (the copies are selected).</summary>
-        undefined DuplicateSelection() {
+        public undefined DuplicateSelection() {
             if (this.readOnly || this.selection.Count == 0) { return }
             this.Remember()
             var s = this.Schematic
@@ -515,7 +515,7 @@ namespace UI {
         }
 
         /// <summary>Sets a property of an element as the user would (with undo).</summary>
-        undefined SetProperty(Circuits.Element e, string key, string value) {
+        public undefined SetProperty(Circuits.Element e, string key, string value) {
             if (e.Get(key) == value) { return }
             this.Remember()
             this.Schematic.Set(e, key, value)
@@ -525,7 +525,7 @@ namespace UI {
         /// <summary>A property of the circuit itself (with undo): "class" and "namespace" of the class generated from the file, "timeStep" (the step of the
         /// simulation, a number with an SI prefix and an optional "s": "10u", "1us"), "speed" (the pace of real time: "1", "0.01", "1/100"). False if the
         /// value is not valid.</summary>
-        bool SetCircuitProperty(string key, string value) {
+        public bool SetCircuitProperty(string key, string value) {
             var s = this.Schematic
             any v = value.Trim()
             if (key == "class") {
@@ -561,7 +561,7 @@ namespace UI {
         }
 
         /// <summary>A property of the circuit itself as text: "class", "namespace", "timeStep" (with "s").</summary>
-        string CircuitProperty(string key) {
+        public string CircuitProperty(string key) {
             if (key == "class") { return this.Schematic.className }
             if (key == "namespace") { return this.Schematic.namespaceName }
             if (key == "timeStep") { return Circuits.Schematic.Format(this.circuit.StepRaw()) + "s" }
@@ -570,7 +570,7 @@ namespace UI {
         }
 
         /// <summary>A pace as text: a number ("0.01", "10") or a fraction ("1/100"); undefined if it is neither.</summary>
-        static any ParseSpeed(string text) {
+        public static any ParseSpeed(string text) {
             any t = text.Trim().Replace("x", "").Replace("×", "").Trim()
             any slash = t.IndexOf("/")
             if (slash > 0) {
@@ -587,7 +587,7 @@ namespace UI {
 
         /// <summary>What can be operated while the circuit runs: potentiometers (a group once), switches, push buttons, selector switches and logic inputs.
         /// Each line: "index|kind|name|value|range", kind slider / switch / button / choice / logic; the value of a slider is the position 0..1.</summary>
-        List Positions() {
+        public List Positions() {
             var lines = new List()
             var groups = new List()
             var els = this.Schematic.Elements()
@@ -617,7 +617,7 @@ namespace UI {
 
         /// <summary>Operates element number `index` as Positions lists it: the position of a potentiometer (0..1, the whole group), a switch or a logic
         /// input on or off ("true"/"false"), a push button held ("true") or let go, a selector switch to a throw. Not part of the undo history.</summary>
-        undefined Operate(defined int index, string value) {
+        public undefined Operate(defined int index, string value) {
             var els = this.Schematic.Elements()
             if (index < 0 || index >= els.Count) { return }
             Circuits.Element e = els[index]
@@ -633,7 +633,7 @@ namespace UI {
 
         /// <summary>The ports of the circuit (its Pin elements) and the parts that connect it to the devices of a program (GPIO line, I2C, SPI): each line
         /// "index|type|name|key|value" - the key is the property that names the port or binds the device (port, line, address; "" for none).</summary>
-        List Ports() {
+        public List Ports() {
             var lines = new List()
             var els = this.Schematic.Elements()
             for (int i = 0; i < els.Count; i++) {
@@ -654,7 +654,7 @@ namespace UI {
 
         /// <summary>The inputs and outputs of the circuit: each line "index|name|direction|pin|color|error" (direction input/output, pin "R1.2", color "#RRGGBB",
         /// error what is wrong with it - "" if nothing).</summary>
-        List PortLines() {
+        public List PortLines() {
             var lines = new List()
             var defs = this.Schematic.PortDefinitions()
             for (int i = 0; i < defs.Count; i++) {
@@ -665,10 +665,10 @@ namespace UI {
         }
 
         /// <summary>The pins an input or output can be bound to ("R1.1", "R1.2", ...).</summary>
-        List PinNames() { return this.Schematic.PinNames() }
+        public List PinNames() { return this.Schematic.PinNames() }
 
         /// <summary>Adds an input ("input") or output ("output") with the next free name and color (with undo); bound to `pin` if it is given.</summary>
-        undefined AddPort(string direction, string pin = "") {
+        public undefined AddPort(string direction, string pin = "") {
             if (this.readOnly) { return }
             this.Remember()
             this.Schematic.AddPortDefinition("", direction, pin)
@@ -676,7 +676,7 @@ namespace UI {
         }
 
         /// <summary>Changes the input or output number `index` (with undo): "name", "direction", "pin" or "color".</summary>
-        undefined SetPort(defined int index, string key, string value) {
+        public undefined SetPort(defined int index, string key, string value) {
             var defs = this.Schematic.PortDefinitions()
             if (this.readOnly || index < 0 || index >= defs.Count) { return }
             Circuits.PortDefinition d = defs[index]
@@ -690,7 +690,7 @@ namespace UI {
 
         /// <summary>Makes pin `slot` (from 0) of the element an input ("input") or output ("output") of the circuit, in one step of undo: an element without a name
         /// gets one first (R1, W2, ...), since a pin is named by its element.</summary>
-        undefined BindPin(Circuits.Element e, defined int slot, string direction) {
+        public undefined BindPin(Circuits.Element e, defined int slot, string direction) {
             if (this.readOnly || e == undefined || slot < 0 || slot >= e.pins.Count / 2) { return }
             this.Remember()
             var s = this.Schematic
@@ -701,7 +701,7 @@ namespace UI {
         }
 
         /// <summary>Removes the input or output number `index` (with undo).</summary>
-        undefined RemovePort(defined int index) {
+        public undefined RemovePort(defined int index) {
             var defs = this.Schematic.PortDefinitions()
             if (this.readOnly || index < 0 || index >= defs.Count) { return }
             this.Remember()
@@ -710,7 +710,7 @@ namespace UI {
         }
 
         /// <summary>Renames an element (with undo).</summary>
-        undefined RenameElement(Circuits.Element e, string name) {
+        public undefined RenameElement(Circuits.Element e, string name) {
             if (e.name == name) { return }
             this.Remember()
             this.Schematic.Rename(e, name)
@@ -718,7 +718,7 @@ namespace UI {
         }
 
         /// <summary>Loads the schematic from a `.biscuit` text (with undo).</summary>
-        undefined LoadText(string text) {
+        public undefined LoadText(string text) {
             this.Remember()
             this.selection.Clear()
             this.Schematic.Load(text)
@@ -727,7 +727,7 @@ namespace UI {
         }
 
         /// <summary>Zooms and pans so that the whole schematic fits into the view.</summary>
-        undefined FitToView() {
+        public undefined FitToView() {
             var els = this.Schematic.Elements()
             if (els.Count == 0 || this.actualWidth <= 0) { return }
             var minX = 1000000
@@ -779,7 +779,7 @@ namespace UI {
 
         // ---- simulation ----
 
-        override undefined Poll(Root root) {
+        public override undefined Poll(Root root) {
             base.Poll(root)
             var c = this.circuit
             // the view always simulates in real time, at the pace of the circuit (Circuit.Speed); a pause is not made up afterwards
@@ -958,7 +958,7 @@ namespace UI {
 
         // ---- drawing ----
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             root.PushClip(ax, ay, this.actualWidth, this.actualHeight)
             // drawn in pixels of the framebuffer (see dev)
@@ -1074,7 +1074,7 @@ namespace UI {
         }
 
         /// <summary>The pace of a circuit for the eye: "real time", "1/100 real time", "10x real time".</summary>
-        static string SpeedText(defined float speed) {
+        public static string SpeedText(defined float speed) {
             if (Math.Abs(speed - 1.0) < 0.000001) { return "real time" }
             if (speed < 1.0) {
                 var d = 1.0 / speed
@@ -1088,7 +1088,7 @@ namespace UI {
 
         /// <summary>The lines of the info box for an element: its kind and name, its values with a unit, the voltage, current and power - for a scope or a
         /// probe what it measured (max, min, peak to peak, average, rms, frequency, period; the strongest line of a spectrum).</summary>
-        List InfoLines(Circuits.Element e) {
+        public List InfoLines(Circuits.Element e) {
             var lines = new List()
             var t = e.type
             if (t == "Wire" || t == "Text" || t == "Label" || t == "Ground") { return lines }
@@ -1254,15 +1254,15 @@ namespace UI {
             if (size <= 0) { size = 14 }
             return Math.Round(size * this.dev)!int
         }
-        override defined int TextWidth(Root root, string text) {
+        public override defined int TextWidth(Root root, string text) {
             if (!this.device) { return base.TextWidth(root, text) }
             return root.renderer.TextWidth(text, root.FontFor(this.FontName(root)), this.DeviceFontPixels(root))
         }
-        override defined int TextHeight(Root root) {
+        public override defined int TextHeight(Root root) {
             if (!this.device) { return base.TextHeight(root) }
             return root.renderer.TextHeight(root.FontFor(this.FontName(root)), this.DeviceFontPixels(root))
         }
-        override undefined DrawString(Root root, defined int x, defined int y, string text, Brush brush) {
+        public override undefined DrawString(Root root, defined int x, defined int y, string text, Brush brush) {
             if (!this.device) {
                 base.DrawString(root, x, y, text, brush)
                 return
@@ -1271,7 +1271,7 @@ namespace UI {
         }
 
         /// <summary>A number for the eye: 3 significant digits with an SI prefix ("1.81", "47.5m").</summary>
-        static string Short(defined float v) {
+        public static string Short(defined float v) {
             if (v == 0.0) { return "0" }
             any a = Math.Abs(v)
             any digits = Math.Floor(Math.Log(a) / Math.Log(10.0))
@@ -1280,7 +1280,7 @@ namespace UI {
         }
 
         /// <summary>The color of "#RRGGBB" (or "RRGGBB", "0xRRGGBB"); gray if it is none.</summary>
-        static any HexColor(string text) {
+        public static any HexColor(string text) {
             any t = text.Trim()
             if (t.StartsWith("#")) { t = t.Substring(1) }
             else if (t.StartsWith("0x") || t.StartsWith("0X")) { t = t.Substring(2) }
@@ -3214,7 +3214,7 @@ namespace UI {
             return false
         }
 
-        override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             root.SetFocus(this)
             this.downPX = px
             this.downPY = py
@@ -3277,7 +3277,7 @@ namespace UI {
             this.mode = 2
         }
 
-        override undefined MouseMove(Root root, defined int px, defined int py) {
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
             var lx = px - this.ax + 0.0
             var ly = py - this.ay + 0.0
             var ux = this.ToUnitX(lx)
@@ -3340,7 +3340,7 @@ namespace UI {
         }
 
         // the pointer: a cross while placing or over a pin (a wire starts there), a hand over a switch, arrows over what can be moved
-        override UI.Cursor CursorAt(Root root, defined int px, defined int py) {
+        public override UI.Cursor CursorAt(Root root, defined int px, defined int py) {
             if (this.cursor >= 0) { return this.cursor }
             if (this.placeType != "") { return UI.Cursor.Cross }
             // pressed: moving (1), placing or drawing a wire (3, 4), stretching (6), the rectangle (2), panning (5), a switch held (7)
@@ -3358,7 +3358,7 @@ namespace UI {
             return UI.Cursor.Arrow
         }
 
-        override undefined Hover(Root root, defined int px, defined int py) {
+        public override undefined Hover(Root root, defined int px, defined int py) {
             var ux = this.ToUnitX(px - this.ax + 0.0)
             var uy = this.ToUnitY(py - this.ay + 0.0)
             var hit = this.ElementAt(ux, uy)
@@ -3372,7 +3372,7 @@ namespace UI {
         }
 
         /// <summary>A line about an element: kind, name, the voltage across it and its current.</summary>
-        string Describe(Circuits.Element e) {
+        public string Describe(Circuits.Element e) {
             var text = e.type
             if (e.name != "") { text = text + " " + e.name }
             if (e.pins.Count >= 4) { text = text + "  V = " + UI.CircuitView.Short(e.PinVoltage(0) - e.PinVoltage(1)) + "V" }
@@ -3383,7 +3383,7 @@ namespace UI {
             return text
         }
 
-        override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             var mode = this.mode
             this.mode = 0
             var s = this.Schematic
@@ -3507,7 +3507,7 @@ namespace UI {
             return prefix + n
         }
 
-        override bool MouseWheel(Root root, defined int dx, defined int dy) {
+        public override bool MouseWheel(Root root, defined int dx, defined int dy) {
             if (dy == 0) { return false }
             // zoom around the pointer
             var lx = root.mouseX - this.ax + 0.0
@@ -3526,7 +3526,7 @@ namespace UI {
             return true
         }
 
-        override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
             var ctrl = UI.Keyboard.Shortcut(mod)
             var shift = UI.Keyboard.Shift(mod)
             if (key == UI.Keys.Escape) {
@@ -3671,7 +3671,7 @@ namespace UI {
         bool HasCurrent(Circuits.Element e) { return e.part != undefined && e.pins.Count == 4 }
 
         /// <summary>What a row of the context menu does (see ShowContextMenu): "scope <quantity> <display>", "display <how>", "edit", "rotate", ...</summary>
-        undefined MenuAction(string action) {
+        public undefined MenuAction(string action) {
             var e = this.contextElement
             any p = action.Split(" ")
             any a = p[0]
@@ -3711,7 +3711,7 @@ namespace UI {
 
         /// <summary>Puts a scope below an element that shows its voltage or current ("voltage"/"current") over time or as a spectrum ("time"/"spectrum").
         /// An element without a name gets one (the scope finds it by its name). Returns the scope element.</summary>
-        Circuits.Element AttachScope(Circuits.Element e, string quantity = "voltage", string display = "time", defined int pin = -1) {
+        public Circuits.Element AttachScope(Circuits.Element e, string quantity = "voltage", string display = "time", defined int pin = -1) {
             if (e == undefined || this.readOnly) { return undefined }
             this.Remember()
             var s = this.Schematic
@@ -3770,7 +3770,7 @@ namespace UI {
             this.action = action
         }
 
-        override undefined Activate() {
+        public override undefined Activate() {
             if (this.Checkable) { this.IsChecked = !this.IsChecked }
             this.view.MenuAction(this.action)
         }

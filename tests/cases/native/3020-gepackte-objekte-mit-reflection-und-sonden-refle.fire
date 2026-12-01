@@ -1,5 +1,5 @@
 #import "reflection"
-class P { defined int x; string name = "n"; defined float : cm w; int plain }
+class P { public defined int x; public string name = "n"; public defined float : cm w; public int plain }
 var p = new P()
 p.x = 4
 Reflect.Set(p, "x", 9)

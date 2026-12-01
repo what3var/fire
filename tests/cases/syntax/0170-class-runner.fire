@@ -2,13 +2,13 @@ class Runner {
     float:m dist
     float:s time
     construct(float:km d, float t : min) { dist = d; time = t }
-    float:m/s Speed() { return dist / time }
-    float : km/h SpeedKmh() { return dist / time }
-    float:any m/s Raw() { return dist / time }
-    float:m/s^2 Acc(float:m/s v, float t : s) { return v / t }
-    float:km/h Fast { get { return dist / time * 2 } }
-    float Slow : km/h { get { return dist / time / 2 } }
-    float:m/s Bad() { any d = dist; return d }
+    public float:m/s Speed() { return dist / time }
+    public float : km/h SpeedKmh() { return dist / time }
+    public float:any m/s Raw() { return dist / time }
+    public float:m/s^2 Acc(float:m/s v, float t : s) { return v / t }
+    public float:km/h Fast { get { return dist / time * 2 } }
+    public float Slow : km/h { get { return dist / time / 2 } }
+    public float:m/s Bad() { any d = dist; return d }
 }
 var r = new Runner(10km, 48min)
 print(r.Speed())

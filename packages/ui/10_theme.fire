@@ -1,47 +1,47 @@
 namespace UI {
     // The brushes and pens of the interface (Root.theme) - individual fields can be changed after the root has been created (e.g. `root.theme.back = new SolidBrush(...)`).
     class Theme {
-        Brush back
-        Brush panel
-        Brush face
-        Brush faceHover
-        Brush facePressed
-        Brush faceDisabled
-        Brush inputBack
-        Brush accent
+        public Brush back
+        public Brush panel
+        public Brush face
+        public Brush faceHover
+        public Brush facePressed
+        public Brush faceDisabled
+        public Brush inputBack
+        public Brush accent
         // the text on the accent (selected rows and menu items, selected text, the caption of the active pane): dark or light, whichever reads better on it
         // (UI.Theme.ForegroundOn; Root.AccentForeground overrides it)
-        Brush accentText
-        Brush text
-        Brush textDisabled
+        public Brush accentText
+        public Brush text
+        public Brush textDisabled
         // Listen, Menues, Bildlaufleisten
-        Brush selection
-        Brush selectionText
-        Brush scrollTrack
-        Brush scrollThumb
-        Brush scrollThumbHover
-        Brush menuBack
-        Pen border
-        Pen borderFocus
+        public Brush selection
+        public Brush selectionText
+        public Brush scrollTrack
+        public Brush scrollThumb
+        public Brush scrollThumbHover
+        public Brush menuBack
+        public Pen border
+        public Pen borderFocus
         // the caret of the text field
-        Pen caret
+        public Pen caret
         // The font of all text that does not choose another (Element.font): a name for Fonts.Get - a font added with Fonts.Add, a built-in one ("8x14", "8x8") or one installed
         // on the system; "" is the console font of the renderer. fontSize is the height of the letters in pixels (TrueType fonts; the bitmap fonts ignore it).
-        string font = ""
-        defined int fontSize = 14
+        public string font = ""
+        public defined int fontSize = 14
         // TrueType text (Renderer.TextSubpixel, TextContrast): sub-pixel (LCD) anti-aliasing - 0 off (the default), 1 RGB, 2 BGR; the root uses it only while the
         // window is opaque (no WindowBackdrop shown) - and the pixels of translucent surfaces get grey anyway. The contrast of small text (0..100).
-        defined int textSubpixel = 0
-        defined int textContrast = 50
+        public defined int textSubpixel = 0
+        public defined int textContrast = 50
         // The shape (docs/spec/UI_PLATFORM.md, "Materialien und Stil"): the corners of controls and of floating elements (menus, popups; 0: square, as before), the softness
         // of their shadows. Metrics belong to the theme, not to the controls.
-        defined int radius = 4
-        defined int popupRadius = 8
-        defined int shadowSize = 8
+        public defined int radius = 4
+        public defined int popupRadius = 8
+        public defined int shadowSize = 8
         // The effects (Root.Glass, Root.Transparency; they start with UI.Effects and the system): glass and acrylic behind menus and popups; translucent surfaces and
         // shadows at all. Off, the interface stays complete - flat, opaque, and cheaper.
-        bool glass = true
-        bool transparency = true
+        public bool glass = true
+        public bool transparency = true
 
         construct() {
             this.back = new SolidBrush(UI.Color.Rgb(240, 240, 240))
@@ -67,10 +67,10 @@ namespace UI {
         }
 
         // An accent 0xRRGGBB as a colour of the renderer.
-        static defined int FromRgb(defined int rgb) { return UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
+        public static defined int FromRgb(defined int rgb) { return UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
 
         // The colour `t` (0 to 1) of the way from a (0xRRGGBB) to b.
-        static defined int Mix(defined int a, defined int b, defined float t) {
+        public static defined int Mix(defined int a, defined int b, defined float t) {
             var r = ((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t
             var g = ((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t
             var bl = (a & 255) + ((b & 255) - (a & 255)) * t
@@ -78,7 +78,7 @@ namespace UI {
         }
 
         // The relative luminance of 0xRRGGBB (WCAG 2: 0 black to 1 white).
-        static defined float Luminance(defined int rgb) {
+        public static defined float Luminance(defined int rgb) {
             return 0.2126 * UI.Theme.Linear((rgb >> 16) & 255) + 0.7152 * UI.Theme.Linear((rgb >> 8) & 255) + 0.0722 * UI.Theme.Linear(rgb & 255)
         }
 
@@ -90,7 +90,7 @@ namespace UI {
         }
 
         // The contrast ratio of two colours 0xRRGGBB (WCAG 2: 1 to 21).
-        static defined float Contrast(defined int a, defined int b) {
+        public static defined float Contrast(defined int a, defined int b) {
             var la = UI.Theme.Luminance(a)
             var lb = UI.Theme.Luminance(b)
             if (la < lb) { return (lb + 0.05) / (la + 0.05) }
@@ -100,14 +100,14 @@ namespace UI {
         // The text colour (0xRRGGBB) for a background 0xRRGGBB: white (0xFFFFFF) or black (0x000000), the one with the higher contrast ratio - white as long as
         // it keeps 3:1 (the least WCAG asks of large text and of controls), so that the usual saturated accents (the blue of Windows, red, violet) keep their
         // white text and only light ones (yellow, orange, light green, cyan) get black.
-        static defined int ForegroundOn(defined int back) {
+        public static defined int ForegroundOn(defined int back) {
             var white = UI.Theme.Contrast(back, 0xFFFFFF)
             if (white >= 3.0 || white >= UI.Theme.Contrast(back, 0x000000)) { return 0xFFFFFF }
             return 0x000000
         }
 
         // The colour of a brush (a solid one; another kind: `fallback`).
-        static defined int ColorOf(Brush brush, defined int fallback) {
+        public static defined int ColorOf(Brush brush, defined int fallback) {
             if (brush is of SolidBrush) {
                 SolidBrush solid = brush!SolidBrush
                 return solid.Color
@@ -116,7 +116,7 @@ namespace UI {
         }
 
         // A brush of the theme gets a colour (a solid one; a brush of another kind that a program put there stays as it is).
-        static undefined Paint(Brush brush, defined int color) {
+        public static undefined Paint(Brush brush, defined int color) {
             if (brush is of SolidBrush) {
                 SolidBrush solid = brush!SolidBrush
                 solid.Color = color
@@ -126,7 +126,7 @@ namespace UI {
         // All colours for the light or the dark look with this accent colour (0xRRGGBB): Root.Dark and Root.Accent set them. The brushes and pens stay the same
         // objects (styles and elements that took one keep it), only their colours change. The text on the accent (accentText, selectionText) is
         // `accentForeground` (0xRRGGBB), or with -1 the one that reads best on the accent (ForegroundOn).
-        undefined SetColors(bool dark, defined int accent, defined int accentForeground = -1) {
+        public undefined SetColors(bool dark, defined int accent, defined int accentForeground = -1) {
             var a = UI.Theme.FromRgb(accent)
             if (dark) {
                 UI.Theme.Paint(this.back, UI.Color.Rgb(32, 32, 32))
@@ -179,7 +179,7 @@ namespace UI {
     // The effects for every root a program makes from now on (each root starts with them and the system, see Root.Glass, Root.Transparency): Glass - glass and acrylic
     // behind menus and popups; Transparency - translucent surfaces and shadows. Off, a program looks flat and draws less (a slow machine, a board).
     class Effects {
-        static bool Glass = true
-        static bool Transparency = true
+        public static bool Glass = true
+        public static bool Transparency = true
     }
 }

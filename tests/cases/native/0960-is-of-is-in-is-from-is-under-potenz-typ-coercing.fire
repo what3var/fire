@@ -2,9 +2,9 @@ interface Shape { }
 class Animal { }
 class Dog : Animal { }
 class Sq : Shape { }
-class Holder { Animal pet; Holder2 inner
+class Holder { public Animal pet; public Holder2 inner
     construct() { this.pet = new Dog(); this.inner = new Holder2() } }
-class Holder2 { Animal pet
+class Holder2 { public Animal pet
     construct() { this.pet = new Animal() } }
 var d = new Dog()
 var s = new Sq()

@@ -5,7 +5,7 @@ catch threads()
     caught = 1
 }
 class MyError {
-    string message
+    public string message
     construct(string message) { this.message = message }
 }
 fire {

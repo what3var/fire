@@ -7,25 +7,25 @@ namespace Circuits {
     /// <summary>One thing on a schematic: a part, a wire, a label, a scope, a text. It lies between (x1, y1) and (x2, y2) on the grid; its properties are texts
     /// ("resistance" = "4.7k").</summary>
     class Element {
-        string type
-        string name
-        defined int x1
-        defined int y1
-        defined int x2
-        defined int y2
-        List keys
-        List values
+        public string type
+        public string name
+        public defined int x1
+        public defined int y1
+        public defined int x2
+        public defined int y2
+        public List keys
+        public List values
         // made by the schematic: the part (it belongs to the circuit), the scope of a Scope element (it belongs to the element)
-        Part part
-        Circuits.Scope scope
+        public Part part
+        public Circuits.Scope scope
         // the points of the pins (x, y, x, y, ...), the port of the part at each pin (undefined: none), ports that go to ground
-        List pins
-        List pinPorts
-        List groundPorts
+        public List pins
+        public List pinPorts
+        public List groundPorts
         // a port on the node of each pin (to read its voltage; undefined: the pin is connected to nothing that has a port)
-        List nets
-        bool dirty = true
-        string error = ""
+        public List nets
+        public bool dirty = true
+        public string error = ""
 
         construct(string type, defined int x1, defined int y1, defined int x2, defined int y2) {
             this.type = type
@@ -44,23 +44,23 @@ namespace Circuits {
             this.scope = undefined
         }
 
-        string Type { get { return this.type } }
+        public string Type { get { return this.type } }
         string Name { get { return this.name } }
         Part Part { get { return this.part } }
         /// <summary>Why the element has no part ("" if all is well).</summary>
-        string Error { get { return this.error } }
+        public string Error { get { return this.error } }
 
         bool Has(string key) { return this.keys.IndexOf(key) >= 0 }
 
         /// <summary>The text of a property ("" if it has none).</summary>
-        string Get(string key) {
+        public string Get(string key) {
             var i = this.keys.IndexOf(key)
             if (i < 0) { return "" }
             return this.values[i]
         }
 
         /// <summary>Sets a property (the schematic makes the part again when it applies its changes).</summary>
-        undefined Set(string key, string value) {
+        public undefined Set(string key, string value) {
             var i = this.keys.IndexOf(key)
             if (i < 0) {
                 this.keys.Add(key)
@@ -72,15 +72,15 @@ namespace Circuits {
             this.dirty = true
         }
 
-        bool Flag(string key) {
+        public bool Flag(string key) {
             any v = this.Get(key).ToLower()
             return v == "true" || v == "1" || v == "yes" || v == "on"
         }
 
         /// <summary>The pins: the number of them, and where pin i is.</summary>
-        defined int PinCount { get { return this.pins.Count / 2 } }
-        defined int PinX(defined int i) { return this.PinCoord(i * 2) }
-        defined int PinY(defined int i) { return this.PinCoord(i * 2 + 1) }
+        public defined int PinCount { get { return this.pins.Count / 2 } }
+        public defined int PinX(defined int i) { return this.PinCoord(i * 2) }
+        public defined int PinY(defined int i) { return this.PinCoord(i * 2 + 1) }
         // (an entry of the pins: x and y of every pin are there - a missing one is a fault of the element)
         defined int PinCoord(defined int k) {
             any v = this.pins[k]
@@ -89,7 +89,7 @@ namespace Circuits {
         }
 
         /// <summary>The voltage at pin i against ground (volts as a plain number).</summary>
-        defined float PinVoltage(defined int i) {
+        public defined float PinVoltage(defined int i) {
             if (i >= this.nets.Count) { return 0.0 }
             Circuits.Port p = this.nets[i]
             if (p == undefined) { return 0.0 }
@@ -97,7 +97,7 @@ namespace Circuits {
         }
 
         /// <summary>The element as one line of the file (JSON).</summary>
-        string ToJson() {
+        public string ToJson() {
             var text = "{\"type\": " + Circuits.Schematic.Quote(this.type)
             if (this.name != "") { text = text + ", \"name\": " + Circuits.Schematic.Quote(this.name) }
             text = text + ", \"from\": [" + this.x1 + ", " + this.y1 + "], \"to\": [" + this.x2 + ", " + this.y2 + "]"
@@ -116,7 +116,7 @@ namespace Circuits {
     class Symbols {
         /// <summary>All kinds, one per line: category|type|properties. The properties are `name:kind=default` separated by ';'; the kind is a unit (Ohm, F, H,
         /// V, A, Hz, s or empty for a plain number), `bool`, `int`, `text`, `choice:a/b/c` or `model:NPN/PNP` (a model of these kinds).</summary>
-        static List Catalog() {
+        public static List Catalog() {
             var l = new List()
             l.Add("Basic|Wire|")
             l.Add("Basic|Ground|")
@@ -219,7 +219,7 @@ namespace Circuits {
         }
 
         /// <summary>The line of the catalog of a kind ("" if there is none).</summary>
-        static string Entry(string type) {
+        public static string Entry(string type) {
             foreach (line in Circuits.Symbols.Catalog()) {
                 string s = line
                 any parts = s.Split("|")
@@ -228,10 +228,10 @@ namespace Circuits {
             return ""
         }
 
-        static bool Known(string type) { return Circuits.Symbols.Entry(type) != "" }
+        public static bool Known(string type) { return Circuits.Symbols.Entry(type) != "" }
 
         /// <summary>A new element of a kind with the default properties.</summary>
-        static Circuits.Element Make(string type, defined int x1, defined int y1, defined int x2, defined int y2) {
+        public static Circuits.Element Make(string type, defined int x1, defined int y1, defined int x2, defined int y2) {
             var entry = Circuits.Symbols.Entry(type)
             if (entry == "") { throw new ArgumentException("There is no element '" + type + "' (see Circuits.Symbols.Catalog()).") }
             var e = new Circuits.Element(type, x1, y1, x2, y2)
@@ -249,7 +249,7 @@ namespace Circuits {
         }
 
         /// <summary>How an element is placed by default: the distance from its first point to its second (dx, dy).</summary>
-        static defined int DefaultLength(string type) {
+        public static defined int DefaultLength(string type) {
             if (type == "Ground" || type == "Rail" || type == "LogicInput" || type == "LogicOutput" || type == "Label" || type == "Pin" || type == "GpioLine" || type == "Sweep") { return 4 }
             if (type == "Text") { return 0 }
             if (type == "Scope") { return 16 }
@@ -259,7 +259,7 @@ namespace Circuits {
         }
 
         /// <summary>Is it a chip (a box with pins on both sides, whose second point only says how wide it is)?</summary>
-        static bool IsChip(string type) {
+        public static bool IsChip(string type) {
             if (Circuits.Symbols.IsKernelChip(type)) { return true }
             if (type == "DFlipFlop" || type == "SRLatch" || type == "JKFlipFlop" || type == "Counter" || type == "Timer555") { return true }
             if (type == "VCVS" || type == "VCCS" || type == "CCCS" || type == "CCVS" || type == "CurrentConveyor" || type == "Optocoupler") { return true }
@@ -267,7 +267,7 @@ namespace Circuits {
         }
 
         /// <summary>The names of the pins of a chip: left side, then right side ("D,CLK|Q,/Q").</summary>
-        static string ChipPins(Circuits.Element e) {
+        public static string ChipPins(Circuits.Element e) {
             if (e.type == "DFlipFlop") { return "D,CLK|Q,/Q" }
             if (e.type == "SRLatch") {
                 if (e.Flag("reset")) { return "S,R,RST|Q,/Q" }
@@ -301,7 +301,7 @@ namespace Circuits {
         }
 
         /// <summary>The distance of the pins of a chip in grid units ("spacing", default 2; Falstad's large chips have 4).</summary>
-        static defined int ChipSpacing(Circuits.Element e) {
+        public static defined int ChipSpacing(Circuits.Element e) {
             any n = e.Get("spacing").TryToInt()
             if (n == undefined || n < 1) { return 2 }
             if (n > 8) { return 8 }
@@ -309,7 +309,7 @@ namespace Circuits {
         }
 
         /// <summary>The rows of a chip (the longer side; empty names are gaps).</summary>
-        static defined int ChipRows(Circuits.Element e) {
+        public static defined int ChipRows(Circuits.Element e) {
             any sides = Circuits.Symbols.ChipPins(e).Split("|")
             any a = Circuits.Symbols.Names(sides[0]).length
             any b = Circuits.Symbols.Names(sides[1]).length
@@ -335,7 +335,7 @@ namespace Circuits {
         }
 
         /// <summary>An I2C address of an element: "0x48", "72" (undefined if it is none).</summary>
-        static any Address(Circuits.Element e) {
+        public static any Address(Circuits.Element e) {
             any text = e.Get("address").Trim().ToLower()
             var v = 0
             if (text.StartsWith("0x")) {
@@ -354,7 +354,7 @@ namespace Circuits {
             return v
         }
 
-        static defined int Line(Circuits.Element e) {
+        public static defined int Line(Circuits.Element e) {
             any n = e.Get("line").TryToInt()
             if (n == undefined || n < 0) { return 0 }
             return n
@@ -367,14 +367,14 @@ namespace Circuits {
             return n
         }
 
-        static defined int Throws(Circuits.Element e) {
+        public static defined int Throws(Circuits.Element e) {
             any n = e.Get("throws").TryToInt()
             if (n == undefined || n < 2) { return 2 }
             if (n > 8) { return 8 }
             return n
         }
 
-        static defined int Inputs(Circuits.Element e) {
+        public static defined int Inputs(Circuits.Element e) {
             any n = e.Get("inputs").TryToInt()
             if (n == undefined || n < 2) { return 2 }
             if (n > 8) { return 8 }
@@ -382,7 +382,7 @@ namespace Circuits {
         }
 
         // sign as in Falstad's simulator: of dy, or of dx for a horizontal element
-        static defined int Dsign(Circuits.Element e) {
+        public static defined int Dsign(Circuits.Element e) {
             var dx = e.x2 - e.x1
             var dy = e.y2 - e.y1
             if (dy == 0) {
@@ -418,7 +418,7 @@ namespace Circuits {
         }
 
         /// <summary>Works out where the pins of an element are (into e.pins).</summary>
-        static undefined Pins(Circuits.Element e) {
+        public static undefined Pins(Circuits.Element e) {
             e.pins.Clear()
             var t = e.type
             if (t == "Text" || t == "Scope") { return }
@@ -746,7 +746,7 @@ namespace Circuits {
         }
 
         /// <summary>The second end of an element that lies on the main axis of its drag (x2 for a wider drag, y2 for a taller one).</summary>
-        static int[] AxisEnd(Circuits.Element e) {
+        public static int[] AxisEnd(Circuits.Element e) {
             var r = new int[2]
             var dx = e.x2 - e.x1
             var dy = e.y2 - e.y1
@@ -813,13 +813,13 @@ namespace Circuits {
         }
 
         /// <summary>Is it a chip in the layout of Falstad's simulator (pins on all four sides)?</summary>
-        static bool IsFalstadChip(Circuits.Element e) {
+        public static bool IsFalstadChip(Circuits.Element e) {
             if (Circuits.Symbols.IsKernelChip(e.type)) { return true }
             return e.Get("layout") == "falstad" && (e.type == "DFlipFlop" || e.type == "Timer555" || e.type == "Counter")
         }
 
         /// <summary>The chips run by the kernel's chip (Circuits.Chip): always in Falstad's layout, their pins from Chip.Layout.</summary>
-        static bool IsKernelChip(string type) {
+        public static bool IsKernelChip(string type) {
             var kinds = ["TFlipFlop", "Latch", "RingCounter", "Multiplexer", "Demultiplexer", "HalfAdder", "FullAdder", "SipoShift", "PisoShift", "Adc", "Dac",
                          "SevenSegmentDecoder", "Monostable", "PhaseComparator", "Vco", "SevenSegment"]
             for (int i = 0; i < kinds.length; i++) {
@@ -862,7 +862,7 @@ namespace Circuits {
 
         /// <summary>A chip as Falstad lays it out: "sizeX,sizeY|side:pos:name:port;..." (side W, E, N or S; port the index of the port of the part, -1
         /// for a pin without one).</summary>
-        static string FalstadLayout(Circuits.Element e) {
+        public static string FalstadLayout(Circuits.Element e) {
             var t = e.type
             if (t == "SevenSegment") { return Circuits.SevenSegment.DisplayLayout(e.Flag("point")) }
             if (Circuits.Symbols.IsKernelChip(t)) { return Circuits.Chip.Layout(t, Circuits.Symbols.ChipBits(e), Circuits.Symbols.ChipFlags(e)) }
@@ -886,13 +886,13 @@ namespace Circuits {
         }
 
         // the size of a cell of a Falstad chip in grid units (4, or 2 for a small one)
-        static defined int FalstadCell(Circuits.Element e) {
+        public static defined int FalstadCell(Circuits.Element e) {
             any n = e.Get("spacing").TryToInt()
             if (n == undefined || n < 1) { return 4 }
             return n
         }
 
-        static defined int Int(string text) {
+        public static defined int Int(string text) {
             any n = text.TryToInt()
             if (n == undefined) { return 0 }
             return n
@@ -924,19 +924,19 @@ namespace Circuits {
             }
         }
 
-        static defined int ChipWidth(Circuits.Element e) {
+        public static defined int ChipWidth(Circuits.Element e) {
             var w = e.x2 - e.x1
             if (w < 0) { w = -w }
             if (w < 4) { return 12 }
             return w
         }
 
-        static any Names(string list) {
+        public static any Names(string list) {
             if (list == "") { return new string[0] }
             return list.Split(",")
         }
 
-        static bool IsPnp(Circuits.Element e) {
+        public static bool IsPnp(Circuits.Element e) {
             var m = e.Get("model")
             if (m == "" || !Circuits.Models.Has(m)) { return false }
             return Circuits.Models.Get(m).kind == "PNP"
@@ -944,7 +944,7 @@ namespace Circuits {
 
         /// <summary>A value of a property: a number with the prefixes f p n u µ m k M G T and a unit after it ("4.7kOhm", "10uF", "1meg"), or an expression of
         /// the parameters of the circuit ("2*R").</summary>
-        static defined float Value(Circuits.Element e, string key, Circuits.Circuit circuit) {
+        public static defined float Value(Circuits.Element e, string key, Circuits.Circuit circuit) {
             var text = e.Get(key)
             any v = Circuits.Symbols.Number(text)
             if (v != undefined) { return v }
@@ -953,7 +953,7 @@ namespace Circuits {
         }
 
         /// <summary>An expression with the numbers in it written out ("gain*1k" is "gain*1000"; "4.7kOhm" is "4700").</summary>
-        static string Expand(string text) {
+        public static string Expand(string text) {
             var r = ""
             var i = 0
             var n = text.Length
@@ -983,7 +983,7 @@ namespace Circuits {
         }
 
         /// <summary>A number with SI prefix and unit ("4.7k", "10uF", "2.2µH", "1meg", "-5V"); undefined if the text is not one.</summary>
-        static any Number(string text) {
+        public static any Number(string text) {
             any s = text.Trim()
             if (s == "") { return undefined }
             // the longest start that is a number
@@ -1033,7 +1033,7 @@ namespace Circuits {
         }
 
         /// <summary>Makes the part of an element (into e.part, e.pinPorts, e.groundPorts; undefined for elements without one).</summary>
-        static undefined Create(Circuits.Element e, Circuits.Circuit c) {
+        public static undefined Create(Circuits.Element e, Circuits.Circuit c) {
             e.pinPorts.Clear()
             e.groundPorts.Clear()
             e.part = undefined
@@ -1295,16 +1295,16 @@ namespace Circuits {
     /// <summary>An input or output of a circuit: a port of the circuit (seen from outside) bound to a pin of an element ("R1.2", counted from 1, or the name of
     /// the port of its part: "Q1.B"). Its color marks the pin in the drawing and the member in the source.</summary>
     class PortDefinition {
-        string name
+        public string name
         /// <summary>"input" or "output".</summary>
-        string direction = "input"
-        string pin = ""
+        public string direction = "input"
+        public string pin = ""
         /// <summary>"#RRGGBB".</summary>
-        string color = ""
+        public string color = ""
         /// <summary>What is wrong with it ("" if nothing): set when the schematic connects.</summary>
-        string error = ""
+        public string error = ""
         /// <summary>The element and the pin (from 0) it is bound to, set when the schematic connects ("", -1 if none).</summary>
-        string element = ""
+        public string element = ""
         defined int slot = -1
 
         construct(string name, string direction, string pin, string color) {
@@ -1326,8 +1326,8 @@ namespace Circuits {
         List elements
         // the inputs and outputs of the circuit (PortDefinition)
         List portDefs
-        string className = ""
-        string namespaceName = ""
+        public string className = ""
+        public string namespaceName = ""
         // counts the changes (an editor saves when it moved on)
         defined int version = 0
         bool reconnect = true
@@ -1343,16 +1343,16 @@ namespace Circuits {
         }
 
         /// <summary>The inputs and outputs of the circuit (PortDefinition), in their order.</summary>
-        List PortDefinitions() { return this.portDefs }
+        public List PortDefinitions() { return this.portDefs }
 
         /// <summary>The color of the n-th port when it gets none: red, violet, orange, blue, green, magenta, ochre, cyan.</summary>
-        static string PortColor(defined int n) {
+        public static string PortColor(defined int n) {
             var colors = ["#E03030", "#9040E0", "#E08020", "#3070E0", "#20A050", "#D030A0", "#B09010", "#10A0B0"]
             return colors[n % 8]
         }
 
         /// <summary>Adds an input or output; without a name it gets "In1"/"Out1"..., without a color the next one of PortColor. Returns it.</summary>
-        Circuits.PortDefinition AddPortDefinition(string name = "", string direction = "input", string pin = "", string color = "") {
+        public Circuits.PortDefinition AddPortDefinition(string name = "", string direction = "input", string pin = "", string color = "") {
             var n = name
             if (n == "") {
                 var stem = "In"
@@ -1382,7 +1382,7 @@ namespace Circuits {
         }
 
         /// <summary>The input or output of this name (undefined if there is none).</summary>
-        Circuits.PortDefinition PortDefinition(string name) {
+        public Circuits.PortDefinition PortDefinition(string name) {
             foreach (d in this.portDefs) {
                 if (d.name == name) { return d }
             }
@@ -1390,7 +1390,7 @@ namespace Circuits {
         }
 
         /// <summary>Changes the input or output number `index`: "name", "direction" (input/output), "pin" ("R1.2") or "color" ("#RRGGBB").</summary>
-        undefined SetPortDefinition(defined int index, string key, string value) {
+        public undefined SetPortDefinition(defined int index, string key, string value) {
             if (index < 0 || index >= this.portDefs.Count) { return }
             Circuits.PortDefinition d = this.portDefs[index]
             if (key == "name") { d.name = value }
@@ -1402,14 +1402,14 @@ namespace Circuits {
         }
 
         /// <summary>Removes the input or output number `index`.</summary>
-        undefined RemovePortDefinition(defined int index) {
+        public undefined RemovePortDefinition(defined int index) {
             if (index < 0 || index >= this.portDefs.Count) { return }
             this.portDefs.RemoveAt(index)
             this.Changed(true)
         }
 
         /// <summary>The input or output bound to pin `slot` (from 0) of the element (undefined if none).</summary>
-        Circuits.PortDefinition PortAtPin(Circuits.Element e, defined int slot) {
+        public Circuits.PortDefinition PortAtPin(Circuits.Element e, defined int slot) {
             if (e.name == "") { return undefined }
             foreach (d in this.portDefs) {
                 if (d.slot == slot && d.element == e.name) { return d }
@@ -1418,7 +1418,7 @@ namespace Circuits {
         }
 
         /// <summary>A free name for an element of this kind: its letter and the first free number (R1, C2, Q1, W3, GND1, ...).</summary>
-        string FreeName(string type) {
+        public string FreeName(string type) {
             var stem = type
             if (type == "Resistor" || type == "Potentiometer") { stem = "R" }
             else if (type == "Capacitor") { stem = "C" }
@@ -1438,7 +1438,7 @@ namespace Circuits {
         }
 
         /// <summary>The pins elements can be bound to: "name.N" for every pin of every element with a name (Wires, Texts, Scopes and the like have none).</summary>
-        List PinNames() {
+        public List PinNames() {
             var names = new List()
             foreach (e in this.elements) {
                 if (e.name == "" || e.type == "Wire" || e.type == "Scope" || e.type == "Text") { continue }
@@ -1448,7 +1448,7 @@ namespace Circuits {
         }
 
         /// <summary>The pin (from 0) of the element that "which" names: a number counted from 1 or the name of the port of its part; -1 if none.</summary>
-        static defined int PinIndex(Circuits.Element target, string which) {
+        public static defined int PinIndex(Circuits.Element target, string which) {
             var count = target.pins.Count / 2
             any number = which.TryToInt()
             if (number != undefined) {
@@ -1466,12 +1466,12 @@ namespace Circuits {
             return -1
         }
 
-        List Elements() { return this.elements }
+        public List Elements() { return this.elements }
         Circuits.Circuit Circuit() { return this.circuit }
-        defined int Version { get { return this.version } }
+        public defined int Version { get { return this.version } }
 
         /// <summary>Adds an element of a kind between two points of the grid, with properties "key=value;key=value" over the defaults. Returns it.</summary>
-        Circuits.Element Add(string type, defined int x1, defined int y1, defined int x2, defined int y2, string properties = "", string name = "") {
+        public Circuits.Element Add(string type, defined int x1, defined int y1, defined int x2, defined int y2, string properties = "", string name = "") {
             var e = Circuits.Symbols.Make(type, x1, y1, x2, y2)
             e.name = name
             Circuits.Schematic.SetAll(e, properties)
@@ -1491,7 +1491,7 @@ namespace Circuits {
         }
 
         /// <summary>Takes an element out of the schematic (and its part out of the circuit).</summary>
-        undefined Remove(Circuits.Element e) {
+        public undefined Remove(Circuits.Element e) {
             var i = this.elements.IndexOf(e)
             if (i < 0) { return }
             this.Drop(e)
@@ -1514,14 +1514,14 @@ namespace Circuits {
         }
 
         /// <summary>Removes all elements.</summary>
-        undefined Clear() {
+        public undefined Clear() {
             foreach (e in this.elements) { this.Drop(e) }
             this.elements.Clear()
             this.Changed(true)
         }
 
         /// <summary>The element of this name (undefined if there is none).</summary>
-        Circuits.Element Find(string name) {
+        public Circuits.Element Find(string name) {
             foreach (e in this.elements) {
                 if (e.name == name) { return e }
             }
@@ -1529,14 +1529,14 @@ namespace Circuits {
         }
 
         /// <summary>The part of the element of this name.</summary>
-        Part PartOf(string name) {
+        public Part PartOf(string name) {
             var e = this.Find(name)
             if (e == undefined) { throw new ArgumentException("The schematic has no element '" + name + "'.") }
             return e.part
         }
 
         /// <summary>Moves an element to new points.</summary>
-        undefined Move(Circuits.Element e, defined int x1, defined int y1, defined int x2, defined int y2) {
+        public undefined Move(Circuits.Element e, defined int x1, defined int y1, defined int x2, defined int y2) {
             if (e.x1 == x1 && e.y1 == y1 && e.x2 == x2 && e.y2 == y2) { return }
             e.x1 = x1
             e.y1 = y1
@@ -1547,7 +1547,7 @@ namespace Circuits {
         }
 
         /// <summary>Sets a property of an element and applies it.</summary>
-        undefined Set(Circuits.Element e, string key, string value) {
+        public undefined Set(Circuits.Element e, string key, string value) {
             e.Set(key, value)
             // potentiometers of a group turn together (a stereo potentiometer, a ganged one): one position for all
             if (e.type == "Potentiometer" && (key == "position" || key == "group") && e.Get("group") != "") {
@@ -1578,7 +1578,7 @@ namespace Circuits {
         }
 
         /// <summary>Renames an element.</summary>
-        undefined Rename(Circuits.Element e, string name) {
+        public undefined Rename(Circuits.Element e, string name) {
             if (e.name == name) { return }
             // the inputs and outputs bound to its pins follow
             if (e.name != "") {
@@ -1592,7 +1592,7 @@ namespace Circuits {
         }
 
         // the parameters of the circuit changed: elements whose values are expressions are made again
-        undefined ParametersChanged() {
+        public undefined ParametersChanged() {
             var found = false
             foreach (e in this.elements) {
                 foreach (v in e.values) {
@@ -1608,7 +1608,7 @@ namespace Circuits {
             if (found) { this.Changed(false) }
         }
 
-        undefined Changed(bool connections) {
+        public undefined Changed(bool connections) {
             this.version = this.version + 1
             if (connections) { this.reconnect = true }
             this.Apply()
@@ -1616,7 +1616,7 @@ namespace Circuits {
 
         /// <summary>Makes the parts of changed elements and connects everything again if needed. The changes of the methods above are applied at once; call it
         /// after changing elements directly.</summary>
-        undefined Apply() {
+        public undefined Apply() {
             if (this.applying) { return }
             this.applying = true
             try {
@@ -1954,7 +1954,7 @@ namespace Circuits {
         }
 
         /// <summary>True if the text is a name of fire (a letter or '_', then letters, digits and '_').</summary>
-        static bool IsName(string s) {
+        public static bool IsName(string s) {
             if (s.Length == 0) { return false }
             for (int i = 0; i < s.Length; i++) {
                 any c = s.CharAt(i)
@@ -1984,7 +1984,7 @@ namespace Circuits {
 
         // ---- the file ----
         /// <summary>A text as a JSON string.</summary>
-        static string Quote(string s) {
+        public static string Quote(string s) {
             var r = "\""
             for (int i = 0; i < s.Length; i++) {
                 any c = s.CharAt(i)
@@ -1999,7 +1999,7 @@ namespace Circuits {
         }
 
         /// <summary>The schematic as the text of a `.biscuit` file.</summary>
-        string ToText() {
+        public string ToText() {
             var c = this.circuit
             var text = "{\n  \"biscuit\": 1"
             if (this.className != "") { text = text + ",\n  \"class\": " + Circuits.Schematic.Quote(this.className) }
@@ -2032,7 +2032,7 @@ namespace Circuits {
         }
 
         /// <summary>A number with an SI prefix ("4.7k", "10u", "0").</summary>
-        static string Format(defined float v) {
+        public static string Format(defined float v) {
             if (v == 0.0) { return "0" }
             any a = Math.Abs(v)
             var prefixes = ["p", "n", "u", "m", "", "k", "M", "G"]
@@ -2047,7 +2047,7 @@ namespace Circuits {
             return s + prefixes[k]
         }
 
-        static string Trim(defined float x) {
+        public static string Trim(defined float x) {
             any r = Math.Round(x * 1000000.0) / 1000000.0
             if (r == Math.Round(r)) { return "" + Math.Round(r)!int }
             var s = "" + r
@@ -2055,7 +2055,7 @@ namespace Circuits {
         }
 
         /// <summary>Reads a `.biscuit` text: the elements, the parameters and the time step of the circuit. What was there before goes away.</summary>
-        undefined Load(string text) {
+        public undefined Load(string text) {
             any doc = Json.Parse(text)
             if (!(doc is of JsonObject)) { throw new ArgumentException("A .biscuit file is a JSON object.") }
             JsonObject o = doc!JsonObject

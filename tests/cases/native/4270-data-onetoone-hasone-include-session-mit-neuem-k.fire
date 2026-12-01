@@ -2,27 +2,27 @@
 #import "data.memory"
 [Table "users"]
 class User {
-    [Key] int id
-    [Required] [Length 50] string name
-    [Check "age >= 0"] int age
-    [DbType "sqlite: NUMERIC; memory: NUMBER; *: TEXT"] string note
-    [HasOne "userId"] Profile profile
+    [Key] public int id
+    [Required] [Length 50] public string name
+    [Check "age >= 0"] public int age
+    [DbType "sqlite: NUMERIC; memory: NUMBER; *: TEXT"] public string note
+    [HasOne "userId"] public Profile profile
     construct() { }
 }
 [Table "profiles"]
 [Check "length(bio) < 100"]
 class Profile {
-    [Key] int id
-    [Unique] int userId
-    string bio
-    [BelongsTo "userId"] User user
+    [Key] public int id
+    [Unique] public int userId
+    public string bio
+    [BelongsTo "userId"] public User user
     construct() { }
 }
 [Table "adults"]
 [View "SELECT id, name FROM users WHERE age >= 18"]
 class Adult {
     int id
-    string name
+    public string name
     construct() { }
 }
 foreach (url in ["sqlite::memory:", "memory:"]) {

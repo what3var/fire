@@ -1,4 +1,4 @@
-class A { int v
+class A { public int v
     construct() { this.v = 1 }
     operator+(any o) { return 1 }
     destruct() { }

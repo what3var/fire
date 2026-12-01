@@ -1,5 +1,5 @@
 class Animal {
-    string name
+    public string name
     construct(string name) { this.name = name }
 }
 class Rock {
@@ -7,24 +7,24 @@ class Rock {
 }
 interface IShape { float Area() }
 class Square : IShape {
-    float side = 2.0
-    float Area() { return side * side }
+    public float side = 2.0
+    public float Area() { return side * side }
 }
 enum Color { Red, Green }
 class Holder {
-    int lambda<string> size = s => s.length
-    int lambda<string> sizeTyped = (string s) => s.length
-    int lambda<string> later
+    public int lambda<string> size = s => s.length
+    public int lambda<string> sizeTyped = (string s) => s.length
+    public int lambda<string> later
     construct(int lambda<string> later) { this.later = take later }
-    static int Apply(int lambda<string> f, any x) { return f(x) }
-    static int lambda<string> Make() { return s => s.length }
-    static int lambda<string> MakeTyped() { return (string s) => s.length }
+    public static int Apply(int lambda<string> f, any x) { return f(x) }
+    public static int lambda<string> Make() { return s => s.length }
+    public static int lambda<string> MakeTyped() { return (string s) => s.length }
 }
 class Box<T> {
-    undefined Each(undefined lambda<T> f, any x) { f(x) }
+    public undefined Each(undefined lambda<T> f, any x) { f(x) }
 }
 class Gen {
-    static undefined Run<T>(T x, undefined lambda<T> f, any y) { f(y) }
+    public static undefined Run<T>(T x, undefined lambda<T> f, any y) { f(y) }
 }
 any num = 12345
 any text = "42"

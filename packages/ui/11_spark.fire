@@ -9,10 +9,10 @@ namespace UI {
         // the accent made lighter (the same hue) for text on the dark background
         static defined int AccentText() { return 0xFF479A }
         // the frame around the areas (main window, docking), header rows, popups
-        static defined int Shell() { return 0x1B181E }
+        public static defined int Shell() { return 0x1B181E }
         // the background of the editor and of all contents of the areas (text fields, lists, tables, trees)
-        static defined int Panel() { return 0x242028 }
-        static defined int Border() { return 0x3C3544 }
+        public static defined int Panel() { return 0x242028 }
+        public static defined int Border() { return 0x3C3544 }
         static defined int Text() { return 0xF4F0F2 }
         static defined int TextDim() { return 0xA094A8 }
         static defined int LineNumber() { return 0x7E7388 }
@@ -35,7 +35,7 @@ namespace UI {
         static defined int AcrylicTint() { return 0x110022 }
 
         // spark's look for the root: its colours (dark, or the light look with spark's accent), and acrylic behind the window where the desktop gives it.
-        static undefined Apply(Root root, bool dark = true, bool acrylic = true) {
+        public static undefined Apply(Root root, bool dark = true, bool acrylic = true) {
             root.accent = UI.SparkTheme.Accent()
             root.Dark = dark
             if (dark) { UI.SparkTheme.PaintDark(root.theme) }

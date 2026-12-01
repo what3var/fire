@@ -245,7 +245,7 @@ class Run {
     float:m dist
     float:s time
     construct(float:km d, float:min t) { dist = d; time = t }
-    float:km/h Speed() { return dist / time }
+    public float:km/h Speed() { return dist / time }
 }
 print(new Run(10km, 48min).Speed())   // 12.5km/h
 ```
@@ -260,9 +260,9 @@ float len : any m = 3km
 print(len)                      // 3km
 
 class Board {
-    float:mm thickness
+    public float:mm thickness
     construct(float t : mm) { this.thickness = t }
-    float:cm Thickness() { return this.thickness }
+    public float:cm Thickness() { return this.thickness }
 }
 var board = new Board(0.02m)
 print(board.thickness)          // 20mm

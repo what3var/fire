@@ -1,12 +1,12 @@
 #performance
 class F {
-  static Zero(ref int first, int n) {
+  public static Zero(ref int first, int n) {
     unsafe { int* p = &first
       for (var i = 0; i < n; i++) { *p = 0; p = p + 1 } }
   }
-  static Put(ref float x) { unsafe { float* p = &x
+  public static Put(ref float x) { unsafe { float* p = &x
     *p = 3 } }
-  static Sum(ref byte first, int n) {
+  public static Sum(ref byte first, int n) {
     var t = 0
     unsafe { byte* p = &first
       for (var i = 0; i < n; i++) { t = t + *p; p = p + 1 } }

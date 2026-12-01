@@ -1,17 +1,17 @@
 class Base {
-    defined int id
-    string name = "b"
-    defined bool active
-    Touch() { this.id = this.id + 1; this.active = !this.active }
+    public defined int id
+    public string name = "b"
+    public defined bool active
+    public Touch() { this.id = this.id + 1; this.active = !this.active }
 }
 class Item : Base {
-    defined float : m len
-    defined word mask
+    public defined float : m len
+    public defined word mask
     Base parent
-    defined int count = 7
-    Grow(defined float : m by) { this.len = this.len + by; this.count++; this.mask = this.mask | (this.count!word) }
+    public defined int count = 7
+    public Grow(defined float : m by) { this.len = this.len + by; this.count++; this.mask = this.mask | (this.count!word) }
 }
-class Holder { Item item; defined int n }
+class Holder { public Item item; public defined int n }
 var a = new Item()
 a.name = "a"
 a.Touch(); a.Touch(); a.Touch()

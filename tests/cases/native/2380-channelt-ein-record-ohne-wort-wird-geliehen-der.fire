@@ -1,12 +1,12 @@
     record Tag {
-        string name
+        public string name
         construct(string n) { this.name = n }
     }
     record Note {
-        string text
+        public string text
         Tag tag
         construct(string t, string n) { this.text = t; this.tag = new Tag(n) }
-        string Describe() { return this.text + "/" + this.tag.name }
+        public string Describe() { return this.text + "/" + this.tag.name }
     }
     var notes = new Channel<Note>()
     var back = new Channel<string>()

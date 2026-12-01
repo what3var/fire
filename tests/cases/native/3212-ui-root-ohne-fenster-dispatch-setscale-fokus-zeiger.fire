@@ -3,7 +3,7 @@
 // the focus with the pointer, the scancode of a key
 class Probe : UI.Button {
     construct() : base("p", 0, 0, 100, 30) { }
-    override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) { print("key " + key + " scancode " + root.KeyScancode + " repeat " + root.KeyRepeated) }
+    public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) { print("key " + key + " scancode " + root.KeyScancode + " repeat " + root.KeyRepeated) }
 }
 var fb = new Framebuffer(400, 200)
 var ui = new UI.Root(fb, systemScale: false)

@@ -1,9 +1,9 @@
 class Counter {
-    int Count { get; set; } = 5
-    string Label { get; } = "c" + 1
-    float:m Len { get; set; } = 2m
-    static int Total { get; set; } = 100
-    int plain = 1
+    public int Count { get; set; } = 5
+    public string Label { get; } = "c" + 1
+    public float:m Len { get; set; } = 2m
+    public static int Total { get; set; } = 100
+    public int plain = 1
 }
 var c = new Counter()
 print(c.Count + " " + c.Label + " " + c.Len + " " + Counter.Total)

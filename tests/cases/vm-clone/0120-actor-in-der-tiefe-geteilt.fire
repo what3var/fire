@@ -1,5 +1,5 @@
-actor Counter { int n; construct() { this.n = 0 } Inc() { this.n = this.n + 1 } }
-class Holder { Counter c; construct() { this.c = new Counter() } }
+actor Counter { public int n; construct() { this.n = 0 } public Inc() { this.n = this.n + 1 } }
+class Holder { public Counter c; construct() { this.c = new Counter() } }
 var h = new Holder()
 var d = copy h
 var f = flat h

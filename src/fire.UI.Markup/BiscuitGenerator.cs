@@ -179,7 +179,7 @@ namespace fire.UI.Markup
             sb.Append(indent).Append("/// <summary>The circuit of ").Append(file == "" ? "the schematic" : file).Append(": the parts and connections of the drawing; a field for every element with a name.</summary>\n");
             sb.Append(indent).Append("class ").Append(d.ClassName).Append(" : Circuits.Circuit {\n");
             var named = d.Elements.Where(e => e.Name != "").ToList();
-            foreach (var e in named) sb.Append(indent).Append("    ").Append(FieldTypes[e.Type]).Append(' ').Append(e.Name).Append('\n');
+            foreach (var e in named) sb.Append(indent).Append("    public ").Append(FieldTypes[e.Type]).Append(' ').Append(e.Name).Append('\n');
             if (named.Count > 0) sb.Append('\n');
             // the inputs and outputs: a port each, in the color of the drawing (Colorize is read by the editor only)
             foreach (var p in d.Ports)
@@ -187,7 +187,7 @@ namespace fire.UI.Markup
                 sb.Append(indent).Append("    /// <summary>The ").Append(p.Direction).Append(" ").Append(p.Name).Append(" of the circuit")
                   .Append(p.Pin == "" ? " (bound to no pin)" : ", bound to " + p.Pin).Append(".</summary>\n");
                 if (ColorNumber(p.Color) is { } rgb) sb.Append(indent).Append("    [Colorize 0x").Append(rgb).Append("]\n");
-                sb.Append(indent).Append("    Circuits.Port ").Append(p.Name).Append('\n');
+                sb.Append(indent).Append("    public Circuits.Port ").Append(p.Name).Append('\n');
             }
             if (d.Ports.Count > 0) sb.Append('\n');
             sb.Append(indent).Append("    construct() : base(").Append(Quote(d.ClassName)).Append(") {\n");
@@ -195,7 +195,7 @@ namespace fire.UI.Markup
             sb.Append(indent).Append("    }\n");
             sb.Append('\n');
             sb.Append(indent).Append("    /// <summary>The schematic made its parts (again): the fields point at them.</summary>\n");
-            sb.Append(indent).Append("    override undefined OnBuilt() {\n");
+            sb.Append(indent).Append("    public override undefined OnBuilt() {\n");
             if (named.Count > 0) sb.Append(indent).Append("        var s = this.Schematic\n");
             foreach (var p in d.Ports)
             {

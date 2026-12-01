@@ -4,24 +4,24 @@ namespace Colors {
     enum Hue { Red, Green }
     flag enum Mark { a = 1, b = 2 }
     interface IPaint { string Paint() }
-    class Brush : IPaint { string Paint() { return "brush" } }
+    class Brush : IPaint { public string Paint() { return "brush" } }
     class PaintException : Exception { construct(string m) : base(m) { } }
 }
 namespace Geo {
     enum Side { Left, Right }
     flag enum Test { x = 1, y = 2 }
     interface IB { int B() }
-    class C : IB { int B() { return 1 } }
+    class C : IB { public int B() { return 1 } }
     class GeoException : Exception { construct(string m) : base(m) { } }
-    class Pick<T> where T is of IB { T item }
-    class Paint<T> where T is of IPaint { T item }
+    class Pick<T> where T is of IB { public T item }
+    class Paint<T> where T is of IPaint { public T item }
     [Test y]
     [Mark b]
     class Tagged { }
     namespace Deep {
         class Inner {
-            static string Show(any v) { Side s = v; return "deep " + s }
-            static bool IsB(any v) { return v is of IB }
+            public static string Show(any v) { Side s = v; return "deep " + s }
+            public static bool IsB(any v) { return v is of IB }
         }
     }
     class Holder {
@@ -29,7 +29,7 @@ namespace Geo {
         static string Over(string s) { return "string" }
         static string Over2(IB b) { return "ib" }
         static string Over2(IPaint p) { return "paint" }
-        static undefined Run(any one, any brush) {
+        public static undefined Run(any one, any brush) {
             any c = new C()
             any left = Side.Left
             any red = Colors.Hue.Red

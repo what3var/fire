@@ -1,6 +1,6 @@
 #import "circuits"
 class H {
-    static float R(float v) { return Math.Round(v * 1000) / 1000 }
+    public static float R(float v) { return Math.Round(v * 1000) / 1000 }
 }
 // diode + resistor: 5V, 1k
 var c = new Circuits.Circuit()

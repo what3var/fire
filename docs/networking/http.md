@@ -139,14 +139,14 @@ runs through a **chain of routers**.
 ```fire
 #import "http"
 class Stamp : Http.IRouter {                                    // a link of the chain: hands on and works on the answer
-    Http.Response Handle(Http.Context ctx, Http.Next next) {
+    public Http.Response Handle(Http.Context ctx, Http.Next next) {
         Http.Response r = next.Invoke(ctx)
         r.headers.Set("X-Number", "" + ctx.Number)
         return r
     }
 }
 class Hello : Http.IRouter {                                    // answers itself, or hands on
-    Http.Response Handle(Http.Context ctx, Http.Next next) {
+    public Http.Response Handle(Http.Context ctx, Http.Next next) {
         if (ctx.Request.path == "/hello") { return Http.Response.FromText("hello " + ctx.Request.Query("name", "world")) }
         return next.Invoke(ctx)                                 // the end of the chain: 404
     }
@@ -201,7 +201,7 @@ of a stream.
 
 ```fire
 class Counter : Http.IRouter {
-    Http.Response Handle(Http.Context ctx, Http.Next next) {
+    public Http.Response Handle(Http.Context ctx, Http.Next next) {
         Http.Session s = ctx.Item("session")
         int n = Http.Num.Parse(s.Get("n", "0")) + 1
         s.Set("n", n)
@@ -276,7 +276,7 @@ server.PushTo(new Http.Sessions()).PushTo(new Http.Rpc("/rpc", services))
 
 ```fire
 class Echo : Http.IWebSocketHandler {
-    undefined Serve(Http.WebSocket ws) {                 // runs in the task of the connection, as long as it wants
+    public undefined Serve(Http.WebSocket ws) {                 // runs in the task of the connection, as long as it wants
         while (true) {
             var m = ws.Receive()                         // undefined: closed
             if (m == undefined) { break }
@@ -325,7 +325,7 @@ FXML views as web pages (docs/ROADMAP_HTTP.md step 6). The code-behind of a View
 #include "Hello.fxml"                 // <View Class="Hello"> with a TextBox nameBox, a Button OnClick="Greet", a Label title, ...
 [Page "/hello"]
 class HelloPage : HelloBase {
-    override undefined Greet(any sender) { this.title.Text = "Hello " + this.nameBox.Text }
+    public override undefined Greet(any sender) { this.title.Text = "Hello " + this.nameBox.Text }
 }
 var server = new Http.AppServer("", 8080)
 server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("My site"))

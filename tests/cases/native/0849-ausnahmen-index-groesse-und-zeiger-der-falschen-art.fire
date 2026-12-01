@@ -1,5 +1,5 @@
 class R {
-    static undefined Inc(ref int v) { v = v + 1 }
+    public static undefined Inc(ref int v) { v = v + 1 }
 }
 var tries = [
     () => { any a = new int[3]; any i = "x"; print(a[i]) },

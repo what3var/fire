@@ -8,7 +8,7 @@ for (var i = 1; i <= count; i++) {
 }
 
 class Maths {
-    static int Square(int n) { return n * n }
+    public static int Square(int n) { return n * n }
 }
 
 print("7 squared is " + Maths.Square(7))

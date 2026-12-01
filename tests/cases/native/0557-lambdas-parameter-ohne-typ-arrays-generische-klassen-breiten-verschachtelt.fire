@@ -1,19 +1,19 @@
 class Point {
-    int x = 1
+    public int x = 1
 }
 class Rock {
     int weight = 3
 }
 class Box<T> {
-    undefined lambda<T> f
-    undefined lambda<T> fTyped
+    public undefined lambda<T> f
+    public undefined lambda<T> fTyped
     construct() {
         f = x => print("f " + x)
         fTyped = (T x) => print("f " + x)
     }
-    undefined One(undefined lambda<T> g, any x) { g(x) }
-    undefined Each(undefined lambda<T[]> g, any x) { g(x) }
-    undefined Local(any x) {
+    public undefined One(undefined lambda<T> g, any x) { g(x) }
+    public undefined Each(undefined lambda<T[]> g, any x) { g(x) }
+    public undefined Local(any x) {
         undefined lambda<T> h = v => print("h " + v)
         undefined lambda<T> hTyped = (T v) => print("h " + v)
         try { h(x) } catch (ArgumentException e) { print("h " + e.message) }
@@ -21,7 +21,7 @@ class Box<T> {
     }
 }
 class Gen {
-    static undefined Run<T>(T seed, any x) {
+    public static undefined Run<T>(T seed, any x) {
         undefined lambda<T> k = v => print("k " + v)
         undefined lambda<T> kTyped = (T v) => print("k " + v)
         try { k(x) } catch (ArgumentException e) { print("k " + e.message) }
@@ -29,10 +29,10 @@ class Gen {
     }
 }
 class Over {
-    static string Apply(string lambda<int> f, any x) { return f(x) }
-    static string Apply(int n, any x) { return "n" + n }
-    static string Loose(string lambda<int> f, any x) { return f(x) }
-    static string Loose(any n, any x) { return "any" }
+    public static string Apply(string lambda<int> f, any x) { return f(x) }
+    public static string Apply(int n, any x) { return "n" + n }
+    public static string Loose(string lambda<int> f, any x) { return f(x) }
+    public static string Loose(any n, any x) { return "any" }
     construct(string lambda<int> f, any x) { print(f(x)) }
     construct(string s, any x) { print(s) }
 }

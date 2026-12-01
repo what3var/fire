@@ -6,13 +6,13 @@ w = 2m
 print(w)
 int n = 5
 try { n = 2mm } catch (UnitMismatchException e) { print("unitless") }
-class P { any v
+class P { public any v
     construct(any v) { this.v = v }
 }
 int d = new P(5mm).v
 d = 7s
 print(d)
-class B { float len = 1cm }
+class B { public float len = 1cm }
 var b = new B()
 b.len = 2m
 print(b.len)

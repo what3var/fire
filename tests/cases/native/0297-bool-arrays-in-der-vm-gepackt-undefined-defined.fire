@@ -1,6 +1,6 @@
-class Box { bool flags[]; construct() { this.flags = new bool[4] } }
+class Box { public bool flags[]; construct() { this.flags = new bool[4] } }
 class T {
-    static string All(bool xs[]) {
+    public static string All(bool xs[]) {
         string s = ""
         foreach (x in xs) { s = s + x + " " }
         return s

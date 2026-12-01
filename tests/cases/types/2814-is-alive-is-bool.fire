@@ -1,10 +1,10 @@
 // `x is alive` is a bool (SPEC 6): a typed bool, a condition, the result of a lambda, an argument of a bool parameter - no warning; `alive` is a name elsewhere
 class Item {
-    int n = 1
-    bool Usable() { return this is alive }
+    public int n = 1
+    public bool Usable() { return this is alive }
 }
 class Check {
-    static bool Both(bool x, bool y) { return x && y }
+    public static bool Both(bool x, bool y) { return x && y }
 }
 var a = new Item()
 Item b = new Item()

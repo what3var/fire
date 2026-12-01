@@ -10,15 +10,15 @@ namespace Data {
     [Driver "sqlite"]
     class SqliteDriver : Data.IDriver {
         construct() { }
-        Data.IDriverConnection Open(string target, Data.Credentials credentials) { return new Data.SqliteConnection(target) }
+        public Data.IDriverConnection Open(string target, Data.Credentials credentials) { return new Data.SqliteConnection(target) }
 
         // The version of the built-in SQLite ("3.54.1").
-        static string Version() { return __SqlVersion() }
+        public static string Version() { return __SqlVersion() }
         // (the connections the program has open - for tests)
-        static int OpenCount() { return __SqlOpenCount() }
+        public static int OpenCount() { return __SqlOpenCount() }
 
         // The last error of a native as the exception of its kind.
-        static undefined Fail() {
+        public static undefined Fail() {
             int code = __SqlLastError()
             string message = __SqlLastErrorMessage()
             int primary = code % 256
@@ -34,12 +34,12 @@ namespace Data {
 
     class SqliteDialect : Data.Dialect {
         construct() : base("sqlite") { }
-        override string ColumnsQuery() { return "select name from pragma_table_info(?)" }
-        override string TablesQuery() { return "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name" }
-        override string ColumnInfoQuery() { return "SELECT name, type, \"notnull\" = 0, pk > 0 FROM pragma_table_info(?) ORDER BY cid" }
-        override string IndexesQuery() { return "SELECT il.name, ii.name, il.\"unique\" FROM pragma_index_list(?) AS il, pragma_index_info(il.name) AS ii WHERE il.origin = 'c' ORDER BY il.name, ii.seqno" }
+        public override string ColumnsQuery() { return "select name from pragma_table_info(?)" }
+        public override string TablesQuery() { return "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name" }
+        public override string ColumnInfoQuery() { return "SELECT name, type, \"notnull\" = 0, pk > 0 FROM pragma_table_info(?) ORDER BY cid" }
+        public override string IndexesQuery() { return "SELECT il.name, ii.name, il.\"unique\" FROM pragma_index_list(?) AS il, pragma_index_info(il.name) AS ii WHERE il.origin = 'c' ORDER BY il.name, ii.seqno" }
         // (an INTEGER PRIMARY KEY is the rowid: generated without AUTOINCREMENT - a key of a deleted row can come again only after the largest one went)
-        override string ColumnType(Data.ColumnMap c) {
+        public override string ColumnType(Data.ColumnMap c) {
             if (c.key && c.generated) { return "INTEGER" }
             return base.ColumnType(c)
         }
@@ -76,16 +76,16 @@ namespace Data {
         }
         destruct() { this.Close() }
 
-        Data.IStatement Prepare(string sql) {
+        public Data.IStatement Prepare(string sql) {
             int h = __SqlPrepare(this.handle, sql)
             if (h < 0) { Data.SqliteDriver.Fail() }
             return new Data.SqliteStatement(h)
         }
-        undefined Exec(string sql) { if (!__SqlExec(this.handle, sql)) { Data.SqliteDriver.Fail() } }
-        int Changes() { return __SqlChanges(this.handle) }
-        int LastId() { return __SqlLastId(this.handle) }
-        Data.Dialect Dialect() { return this.dialect }
-        undefined Close() {
+        public undefined Exec(string sql) { if (!__SqlExec(this.handle, sql)) { Data.SqliteDriver.Fail() } }
+        public int Changes() { return __SqlChanges(this.handle) }
+        public int LastId() { return __SqlLastId(this.handle) }
+        public Data.Dialect Dialect() { return this.dialect }
+        public undefined Close() {
             if (this.handle <= 0) { return }
             __SqlClose(this.handle)
             this.handle = 0
@@ -97,22 +97,22 @@ namespace Data {
         construct(int handle) { this.handle = handle }
         destruct() { this.Close() }
 
-        undefined Bind(any args) { if (!__SqlBind(this.handle, args)) { Data.SqliteDriver.Fail() } }
-        bool Next() {
+        public undefined Bind(any args) { if (!__SqlBind(this.handle, args)) { Data.SqliteDriver.Fail() } }
+        public bool Next() {
             int r = __SqlStep(this.handle)
             if (r < 0) { Data.SqliteDriver.Fail() }
             return r == 1
         }
-        any Values() {
+        public any Values() {
             any values = __SqlRow(this.handle)
             for (var i = 0; i < values.length; i++) {
                 if (values[i] is of bool) { values[i] = __SqlBlob(this.handle, i) }   // (a BLOB: its bytes)
             }
             return values
         }
-        any Names() { return __SqlNames(this.handle) }
-        undefined Reset() { __SqlReset(this.handle) }
-        undefined Close() {
+        public any Names() { return __SqlNames(this.handle) }
+        public undefined Reset() { __SqlReset(this.handle) }
+        public undefined Close() {
             if (this.handle <= 0) { return }
             __SqlFinalize(this.handle)
             this.handle = 0

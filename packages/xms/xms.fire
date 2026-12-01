@@ -2,7 +2,7 @@
 // program in real mode cannot address itself. Only under DOS with an XMS driver (HIMEM.SYS; DOSBox has one); elsewhere an XmsException.
 
 class XmsException : Exception {
-    string message
+    public string message
     defined int code
     construct(string message, defined int code = 0) {
         this.message = message
@@ -11,12 +11,12 @@ class XmsException : Exception {
 }
 
 class Xms {
-    static undefined Check() {
+    public static undefined Check() {
         var why = __XmsUnavailable()
         if (why != undefined) { throw new XmsException(why) }
     }
     // Is there an XMS driver?
-    static bool Available() { return __XmsUnavailable() == undefined }
+    public static bool Available() { return __XmsUnavailable() == undefined }
     // The version of the XMS specification the driver follows (3.0: [3, 0]).
     static int[] Version() {
         Xms.Check()
@@ -36,7 +36,7 @@ class Xms {
         return __XmsCall(8, 0)[0]
     }
     // The text of an error code of the driver.
-    static string ErrorText(defined int code) {
+    public static string ErrorText(defined int code) {
         if (code == 160) { return "not enough extended memory" }
         if (code == 161) { return "no handle left" }
         if (code == 162 || code == 163 || code == 165) { return "an invalid handle" }

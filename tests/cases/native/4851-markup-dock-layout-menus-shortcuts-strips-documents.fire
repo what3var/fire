@@ -2,16 +2,16 @@
 // The main window of an IDE in markup: a menu bar with short keys, tool strips at two edges, tool windows docked, tabbed by Group, floating and hidden,
 // documents in two groups, a status bar; the handlers of menu rows, strip buttons, OnClose of a tool window and OnClosing/OnClosed of the documents.
 class Main : Shell4851Base {
-    override undefined Save(any sender) { print("save") }
-    override undefined Reopen(any sender) { print("reopen") }
-    override undefined Start(any sender) { print("run") }
-    override undefined OpenFile(any sender) { print("open") }
-    override undefined OutputClosed(any sender) { print("output closed") }
-    override bool Closing(any sender, UI.TabItem tab) {
+    public override undefined Save(any sender) { print("save") }
+    public override undefined Reopen(any sender) { print("reopen") }
+    public override undefined Start(any sender) { print("run") }
+    public override undefined OpenFile(any sender) { print("open") }
+    public override undefined OutputClosed(any sender) { print("output closed") }
+    public override bool Closing(any sender, UI.TabItem tab) {
         print("closing " + tab.Header)
         return !tab.IsDirty
     }
-    override undefined Closed(any sender, UI.TabItem tab) { print("closed " + tab.Header) }
+    public override undefined Closed(any sender, UI.TabItem tab) { print("closed " + tab.Header) }
 }
 var w = new Main()
 var root = w.UIRoot

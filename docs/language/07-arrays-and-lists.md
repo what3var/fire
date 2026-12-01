@@ -159,12 +159,12 @@ A parameter is declared with brackets after its name; a return type has empty br
 
 ```fire
 class Stats {
-    static int Sum(int values[]) {
+    public static int Sum(int values[]) {
         int total = 0
         foreach (v in values) { total += v }
         return total
     }
-    static int[] Squares(int n) {
+    public static int[] Squares(int n) {
         var result = new int[n]
         for (int i = 0; i < n; i++) { result[i] = i * i }
         return result
@@ -303,8 +303,8 @@ class Point : IEquatable {
     int x
     int y
     construct(int x, int y) { this.x = x; this.y = y }
-    bool Equals(any other) { return other is of Point && other.x == this.x && other.y == this.y }
-    int GetHashCode() { return this.x * 31 + this.y }
+    public bool Equals(any other) { return other is of Point && other.x == this.x && other.y == this.y }
+    public int GetHashCode() { return this.x * 31 + this.y }
 }
 var names = new Dictionary<Point, string>()
 names[new Point(1, 2)] = "home"
@@ -337,7 +337,7 @@ with `node.TakeTo(dict)`. An object that belongs to someone else (a plain refere
 
 ```fire
 class Node {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
 }

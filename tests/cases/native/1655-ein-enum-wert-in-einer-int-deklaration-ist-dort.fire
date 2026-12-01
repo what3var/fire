@@ -1,10 +1,10 @@
 enum Color { Red, Green, Blue }
 class H {
-    int f = 1
-    static int s = 1
-    int Take(int p) { return p }
-    int Ret() { any c = Color.Green; return c }
-    undefined Local() {
+    public int f = 1
+    public static int s = 1
+    public int Take(int p) { return p }
+    public int Ret() { any c = Color.Green; return c }
+    public undefined Local() {
         int k = Color.Blue
         print("local " + k + " " + (k is of int))
         int j = 1

@@ -3,29 +3,29 @@
 enum Status { Open, Paid }
 [Table "customers"]
 class Customer {
-    [Key] int id
-    string name
-    string city
+    [Key] public int id
+    public string name
+    public string city
     construct() { }
 }
 [Table "orders"]
 class Order {
-    [Key] int id
-    int customerId
-    float total
-    Status status
-    [BelongsTo "customerId"] Customer customer
+    [Key] public int id
+    public int customerId
+    public float total
+    public Status status
+    [BelongsTo "customerId"] public Customer customer
     construct() { }
 }
 record Line {
-    string name
-    float total
+    public string name
+    public float total
     construct(string name, float total) { this.name = name; this.total = total }
 }
 record Total {
-    int customer
-    int count
-    float sum
+    public int customer
+    public int count
+    public float sum
     construct(int customer, int count, float sum) { this.customer = customer; this.count = count; this.sum = sum }
 }
 foreach (url in ["sqlite::memory:", "memory:"]) {

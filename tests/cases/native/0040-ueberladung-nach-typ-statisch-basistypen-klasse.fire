@@ -1,6 +1,6 @@
 interface IShape { float Area() }
 class Animal {
-    string name
+    public string name
     construct(string n) { this.name = n }
 }
 class Dog : Animal {
@@ -10,20 +10,20 @@ class Puppy : Dog {
     construct(string n) : base(n) { }
 }
 class Square : IShape {
-    float Area() { return 4.0 }
+    public float Area() { return 4.0 }
 }
 class Show {
-    static string Of(int x) { return "int " + x }
-    static string Of(float x) { return "float " + x }
-    static string Of(string x) { return "string " + x }
-    static string Of(bool x) { return "bool " + x }
-    static string Of(Animal a) { return "animal " + a.name }
-    static string Of(Dog d) { return "dog " + d.name }
-    static string Of(IShape s) { return "shape " + s.Area() }
-    static string Of<T>(T x) { return "generic" }
+    public static string Of(int x) { return "int " + x }
+    public static string Of(float x) { return "float " + x }
+    public static string Of(string x) { return "string " + x }
+    public static string Of(bool x) { return "bool " + x }
+    public static string Of(Animal a) { return "animal " + a.name }
+    public static string Of(Dog d) { return "dog " + d.name }
+    public static string Of(IShape s) { return "shape " + s.Area() }
+    public static string Of<T>(T x) { return "generic" }
 
-    static string Num(float x) { return "float" }
-    static string Num(any x) { return "any" }
+    public static string Num(float x) { return "float" }
+    public static string Num(any x) { return "any" }
 }
 print(Show.Of(1))
 print(Show.Of(1.5))

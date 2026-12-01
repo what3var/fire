@@ -4,41 +4,41 @@
 /// <summary>A culture: its name (BCP 47, "de-AT"), the language, the script and the region, and how numbers, dates and times are written in it.</summary>
 class I18nCulture {
     /// <summary>The canonical name: "en", "de-AT", "zh-Hans-CN" (language lower case, script title case, region upper case).</summary>
-    string Name = "en"
+    public string Name = "en"
     /// <summary>The language ("de").</summary>
-    string Language = "en"
+    public string Language = "en"
     /// <summary>The script ("Hans"), "" when the name has none.</summary>
-    string Script = ""
+    public string Script = ""
     /// <summary>The region ("AT"), "" when the name has none.</summary>
-    string Region = ""
+    public string Region = ""
     /// <summary>The name of the language in the language itself ("Deutsch").</summary>
-    string NativeName = "English"
+    public string NativeName = "English"
     /// <summary>The decimal separator ("." in en, "," in de).</summary>
-    string Decimal = "."
+    public string Decimal = "."
     /// <summary>The grouping separator ("," in en, "." in de, U+202F in fr).</summary>
-    string Group = ","
+    public string Group = ","
     /// <summary>The fewest digits before the decimal point for which groups are written (CLDR's minimumGroupingDigits is 2 for es; 1 here, see the docs).</summary>
-    defined int MinGroup = 1
+    public defined int MinGroup = 1
     /// <summary>A percentage: `{n}` is the number ("{n}%"; de "{n} %" with U+00A0, fr with U+202F).</summary>
-    string PercentPattern = "{n}%"
+    public string PercentPattern = "{n}%"
     /// <summary>The patterns of dates and times (letters as in CLDR: y M d E H h m s a, text in '...').</summary>
-    string ShortDate = "M/d/yy"
-    string MediumDate = "MMM d, y"
-    string LongDate = "MMMM d, y"
-    string FullDate = "EEEE, MMMM d, y"
-    string ShortTime = "h:mm a"
-    string LongTime = "h:mm:ss a"
+    public string ShortDate = "M/d/yy"
+    public string MediumDate = "MMM d, y"
+    public string LongDate = "MMMM d, y"
+    public string FullDate = "EEEE, MMMM d, y"
+    public string ShortTime = "h:mm a"
+    public string LongTime = "h:mm:ss a"
     /// <summary>The pattern that joins a date and a time: `{date}`, `{time}`.</summary>
-    string DateTimePattern = "{date}, {time}"
-    string AM = "AM"
-    string PM = "PM"
+    public string DateTimePattern = "{date}, {time}"
+    public string AM = "AM"
+    public string PM = "PM"
     /// <summary>The names of the months (12, from January) and the days (7, from Sunday), wide and abbreviated.</summary>
-    string Months[]
-    string MonthsShort[]
-    string Days[]
-    string DaysShort[]
+    public string Months[]
+    public string MonthsShort[]
+    public string Days[]
+    public string DaysShort[]
     /// <summary>The units of sizes: byte, kilobyte, megabyte, gigabyte, terabyte ("B|KB|MB|GB|TB"; fr "o|ko|Mo|Go|To").</summary>
-    string SizeUnits[]
+    public string SizeUnits[]
 
     construct() { this.Fill("en") }
 
@@ -49,7 +49,7 @@ class I18nCulture {
 
     /// <summary>The names to look texts up under, the most specific first: "de-AT" gives ["de-AT", "de"], "zh-Hant-TW" ["zh-Hant-TW", "zh-Hant", "zh-TW"]
     /// (traditional Chinese never falls back to the simplified texts of "zh"). English and the key itself follow in I18n.</summary>
-    string[] Chain() {
+    public string[] Chain() {
         var parts = new List<string>()
         parts.Add(this.Name)
         if (this.Language == "zh" && I18nCulture.Traditional(this.Script, this.Region)) {
@@ -73,7 +73,7 @@ class I18nCulture {
 
     /// <summary>The canonical form of a culture name: "de_AT.UTF-8@euro" -> "de-AT", "EN-us" -> "en-US", "zh_hans_cn" -> "zh-Hans-CN";
     /// "C", "POSIX" and "" give "en".</summary>
-    static string Normalize(string name) {
+    public static string Normalize(string name) {
         if (name == undefined) { return "en" }
         var s = name.Trim()
         var cut = s.IndexOf('.')
@@ -254,7 +254,7 @@ class I18nCulture {
     }
 
     /// <summary>A text of one character (`code`: a UTF-16 unit, U+202F is 8239).</summary>
-    static string Char(defined int code) {
+    public static string Char(defined int code) {
         char c = code!char
         return "" + c
     }
@@ -263,7 +263,7 @@ class I18nCulture {
 /// <summary>The culture of the operating system: FIRE_CULTURE, then (POSIX) LANGUAGE, LC_ALL, LC_MESSAGES and LANG, on Windows the language of the user's
 /// interface (GetUserDefaultUILanguage), on macOS the current CFLocale; "en" when nothing says.</summary>
 class I18nSystem {
-    static string CultureName() {
+    public static string CultureName() {
         var given = I18nSystem.FromEnvironment()
         if (given != "") { return I18nCulture.Normalize(given) }
         var os = I18nSystem.FromOperatingSystem()
@@ -319,7 +319,7 @@ class I18nSystem {
     }
 
     /// <summary>The culture name of a Windows LANGID (the primary language in the low 10 bits, the sublanguage above them).</summary>
-    static string FromLangId(defined int id) {
+    public static string FromLangId(defined int id) {
         var primary = id & 0x3FF
         var sub = id >> 10
         switch (primary) {

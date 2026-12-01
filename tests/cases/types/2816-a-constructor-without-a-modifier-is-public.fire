@@ -1,0 +1,14 @@
+// SPEC 5.1 "Access": a constructor without a modifier is public (the members without one are private, their own class uses them)
+class Point {
+    int x
+    int y
+    construct(int x, int y) { this.x = x; this.y = y }
+    construct() { this.x = 0; this.y = 0 }
+    static int made = 0
+    public static Point Origin() { Point.made = Point.made + 1; return new Point() }
+    public string Text() { return "(" + this.x + ", " + this.y + ") " + Point.made }
+}
+print(new Point(3, 4).Text())
+print(Point.Origin().Text())
+//# modes: Release
+//# name: types: a constructor without an access modifier is public

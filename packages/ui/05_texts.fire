@@ -16,26 +16,26 @@ namespace UI {
         }
 
         // Adds the resources of the domain "ui" if that did not happen yet (every UI.Texts method does it first).
-        static undefined Ensure() {
+        public static undefined Ensure() {
             if (UI.Texts.added) { return }
             UI.Texts.added = UI.Texts.Register()
         }
 
         // The text of a key of "ui" in the current culture ("menu.copy": "Copy", "Kopieren", "Copier", "Copiar").
-        static string Get(string key) {
+        public static string Get(string key) {
             UI.Texts.Ensure()
             return I18n.Text("ui", key)
         }
 
         // A property of an element shows the text of a key of "ui", also after the culture changes (I18n.Bind).
-        static undefined Bind(any target, string property, string key) {
+        public static undefined Bind(any target, string property, string key) {
             UI.Texts.Ensure()
             I18n.Bind(target, property, "ui", key)
         }
 
         // The rows of the edit menu of a text control (TextBox, TextArea, the editor of ui.code: Undo, Redo, Cut, Copy, Paste, Select all) in the
         // current culture; `control` has Undo(), Redo(), Cut(), Copy(), Paste(), SelectAll(). The rows belong to the MenuItem given back.
-        static UI.MenuItem EditMenu(any control, bool readOnly, bool selection, bool canUndo, bool canRedo) {
+        public static UI.MenuItem EditMenu(any control, bool readOnly, bool selection, bool canUndo, bool canRedo) {
             var holder = new UI.MenuItem("")
             var undo = new UI.MenuItem(UI.Texts.Get("menu.undo"), func () on control => { this.Undo() })
             undo.Shortcut = "Ctrl+Z"

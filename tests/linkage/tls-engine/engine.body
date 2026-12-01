@@ -1,10 +1,10 @@
 // (the engine's records over a plain TCP connection: what Drain gives is sent, what comes is fed)
 class Shuttle {
-    static undefined Send(Net.TcpClient tcp, Tls.Engine e) {
+    public static undefined Send(Net.TcpClient tcp, Tls.Engine e) {
         byte out[] = e.Drain()
         if (out.length > 0) { tcp.Write(out, 0, out.length) }
     }
-    static bool Receive(Net.TcpClient tcp, Tls.Engine e) {
+    public static bool Receive(Net.TcpClient tcp, Tls.Engine e) {
         byte buf[] = new byte[16384]
         var n = tcp.Read(buf, 0, 16384)
         if (n <= 0) { return false }

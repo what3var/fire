@@ -3,21 +3,21 @@
 
 [Migration 1, "people"]
 class M1 {
-    undefined Up(Data.Migrator m) {
+    public undefined Up(Data.Migrator m) {
         m.CreateTable("people", [m.Key("id"), m.Column("name", "string", 100, true), m.Column("age", "int")])
         m.CreateIndex("ix_people_name", "people", "name")
     }
-    undefined Down(Data.Migrator m) { m.DropTable("people") }
+    public undefined Down(Data.Migrator m) { m.DropTable("people") }
 }
 [Migration 2, "email and a rename"]
 class M2 {
-    undefined Up(Data.Migrator m) {
+    public undefined Up(Data.Migrator m) {
         m.AddColumn("people", m.Column("email", "string", 200))
         m.CreateIndex("ix_people_email", "people", "email", true)
         m.RenameColumn("people", "age", "years")
         m.Sql("insert into people(name, years, email) values (?, ?, ?)", ["Ada", 36, "ada@x.org"])
     }
-    undefined Down(Data.Migrator m) {
+    public undefined Down(Data.Migrator m) {
         m.Sql("delete from people where name = ?", ["Ada"])
         m.RenameColumn("people", "years", "age")
         m.DropIndex("ix_people_email", "people")
@@ -26,7 +26,7 @@ class M2 {
 }
 [Migration 3, "broken"]
 class M3 {
-    undefined Up(Data.Migrator m) {
+    public undefined Up(Data.Migrator m) {
         m.AddColumn("people", m.Column("tmp", "int"))
         m.Sql("insert into nowhere values (1)")
     }
@@ -35,12 +35,12 @@ class M3 {
 
 [Table "people"]
 class Person {
-    [Key] int id
-    [Required] [Length 100] string name
+    [Key] public int id
+    [Required] [Length 100] public string name
     int years
     [Unique] [Length 200] string email
     [Index] string city
-    bool active
+    public bool active
     construct() { }
 }
 [Table "pets"]
@@ -85,7 +85,7 @@ class App {
         Data.MigrationInfo i = f[0]
         return i.version + " " + i.title + " " + i.typeName
     }
-    static undefined Run(string url) {
+    public static undefined Run(string url) {
         print("== " + url)
         var db = new Data.Connection(url)
         print("to 2: " + db.MigrateTo(2) + " applied " + App.List(db.Applied()))

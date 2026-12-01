@@ -1,6 +1,6 @@
 #import "reflection"
 class Rod {
-    int length = 2
+    public int length = 2
     int Inv { get { return 10 / (this.length - 2) } }
 }
 var r = new Rod()

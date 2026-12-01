@@ -1829,6 +1829,7 @@ static bool AccessAllowed(const FcRtClass* caller, const FcRtClass* declaring, i
     const FcRtClass* rc;
     if (access == ACC_Public) return true;
     if (!caller) return false;
+    if (streq0(caller->name, "__Tests")) return true;   /* (the driver of `forge test` calls the tests whatever their access, SPEC 5.1 "Access") */
     if (access == ACC_Private) return streq0(caller->name, declaring->name);
     for (rc = caller; rc; rc = rc->base) if (streq0(rc->name, declaring->name)) return true;
     return false;
@@ -1866,7 +1867,8 @@ static const char* AllowedExpr(FgGen* g, const FcRtClass* declaring, int access)
     int i;
     if (access == ACC_Public) return "";
     /* (with modules a caller may be a class of another module: private is the declaring class, protected a class derived from it - asked at run time) */
-    if (Modular) return access == ACC_Private ? fcFmt(g->c, "(caller == %s)", ClassIdExpr(g, RegisterClass(g, declaring->name))) : fcFmt(g->c, "fireClassIsSub(caller, %s)", CString(g, declaring->name));
+    if (Modular) return access == ACC_Private ? fcFmt(g->c, "(caller == %s || fireClassIsSub(caller, \"__Tests\"))", ClassIdExpr(g, RegisterClass(g, declaring->name)))
+                                              : fcFmt(g->c, "(fireClassIsSub(caller, %s) || fireClassIsSub(caller, \"__Tests\"))", CString(g, declaring->name));
     ids = fcListNew(g->c);
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* c = (FgClassInfo*)g->classList->items[i];

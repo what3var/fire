@@ -3,7 +3,7 @@
 class Boom : Exception { construct(string m) : base(m) { } }
 [Page "/bad"]
 class BadPage {
-    UI.Panel view
+    public UI.Panel view
     UI.Label title
     int n = 0
     construct() {

@@ -2,18 +2,18 @@ namespace UI.Code {
     // One suggestion of the completion: what the list shows (`Label`, and `Detail` at the right, e.g. the type), what goes into the text (`Insert`; ""
     // is the label), a kind for the program (a method, a field, a keyword ...) and anything else it wants to keep with it (`Data`).
     class CompletionItem {
-        string Label = ""
-        string Detail = ""
-        string Insert = ""
-        defined int Kind = 0
-        any Data
+        public string Label = ""
+        public string Detail = ""
+        public string Insert = ""
+        public defined int Kind = 0
+        public any Data
         construct(string label, string detail = "", string insert = "", defined int kind = 0) {
             this.Label = label
             this.Detail = detail
             this.Insert = insert
             this.Kind = kind
         }
-        string InsertText() {
+        public string InsertText() {
             if (this.Insert != "") { return this.Insert }
             return this.Label
         }
@@ -24,11 +24,11 @@ namespace UI.Code {
     class CompletionList : UI.Element {
         UI.Code.CodeEditor editor
         // the items that fit (references into the editor's list) and the chosen one; the first row shown
-        List<UI.Code.CompletionItem> shown
-        defined int Selected = 0
-        defined int top = 0
-        defined int MaxRows = 10
-        defined int rowH = 18
+        public List<UI.Code.CompletionItem> shown
+        public defined int Selected = 0
+        public defined int top = 0
+        public defined int MaxRows = 10
+        public defined int rowH = 18
 
         construct(UI.Code.CodeEditor editor) : base(0, 0, 200, 100) {
             this.editor = editor
@@ -36,13 +36,13 @@ namespace UI.Code {
             this.cursor = UI.Cursor.Arrow
         }
 
-        override string StyleKey() { return "CompletionList" }
-        override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+        public override string StyleKey() { return "CompletionList" }
+        public override defined int PopupRadius(UI.Root root) { return root.theme.radius }
 
         defined int Rows() { return UI.M.Min(this.shown.Count, this.MaxRows) }
 
         // The size for the items (in the font of the editor).
-        undefined Fit(UI.Root root) {
+        public undefined Fit(UI.Root root) {
             this.rowH = this.editor.TextHeight(root) + 4
             var widest = 120
             for (var i = 0; i < this.shown.Count && i < 200; i = i + 1) {
@@ -56,7 +56,7 @@ namespace UI.Code {
             this.Invalidate()
         }
 
-        undefined Move(defined int step) {
+        public undefined Move(defined int step) {
             if (this.shown.Count == 0) { return }
             this.Selected = UI.M.Clamp(this.Selected + step, 0, this.shown.Count - 1)
             if (this.Selected < this.top) { this.top = this.Selected }
@@ -64,12 +64,12 @@ namespace UI.Code {
             this.Invalidate()
         }
 
-        UI.Code.CompletionItem SelectedItem() {
+        public UI.Code.CompletionItem SelectedItem() {
             if (this.Selected < 0 || this.Selected >= this.shown.Count) { return undefined }
             return this.shown[this.Selected]
         }
 
-        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             var r = root.renderer
@@ -102,7 +102,7 @@ namespace UI.Code {
             return this.top + i
         }
 
-        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             // (the list takes no focus: the keys stay with the editor)
             root.SetFocus(this.editor)
             if (button != 1) { return }
@@ -112,7 +112,7 @@ namespace UI.Code {
             this.editor.AcceptCompletion()
         }
 
-        override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
             if (dy == 0) { return false }
             this.top = UI.M.Clamp(this.top - dy, 0, UI.M.Max(0, this.shown.Count - this.MaxRows))
             this.Invalidate()
@@ -120,7 +120,7 @@ namespace UI.Code {
         }
 
         // a click next to the list closes it (a click into the editor goes on to it: the caret moves)
-        override bool PopupOutside(UI.Root root, defined int px, defined int py) {
+        public override bool PopupOutside(UI.Root root, defined int px, defined int py) {
             root.ClosePopup(this)
             return false
         }
@@ -144,11 +144,11 @@ namespace UI.Code {
             this.cursor = UI.Cursor.Arrow
         }
 
-        override string StyleKey() { return "SignatureBox" }
-        override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+        public override string StyleKey() { return "SignatureBox" }
+        public override defined int PopupRadius(UI.Root root) { return root.theme.radius }
 
         // The label, its parameters as written in it (each is looked for after the one before), the active one, the documentation.
-        undefined Set(UI.Root root, string label, string parameters[], defined int active, string documentation) {
+        public undefined Set(UI.Root root, string label, string parameters[], defined int active, string documentation) {
             this.Label = label
             this.Active = active
             this.activeStart = 0
@@ -180,9 +180,9 @@ namespace UI.Code {
         }
 
         // The parameter being typed ("": none).
-        string ActiveText { get { return this.Label.Substring(this.activeStart, this.activeEnd - this.activeStart) } }
+        public string ActiveText { get { return this.Label.Substring(this.activeStart, this.activeEnd - this.activeStart) } }
 
-        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             var r = root.renderer
@@ -215,14 +215,14 @@ namespace UI.Code {
         }
 
         // a click on it gives the focus back to the editor; it stays open
-        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) { root.SetFocus(this.editor) }
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) { root.SetFocus(this.editor) }
     }
 
     // A text that floats over the editor: the answer to a hover (a type, a documentation comment, a diagnostic), or the signature of a call. Lines are
     // separated by "\n"; it closes when the pointer moves on, a key comes, or a click lands anywhere.
     class HoverBox : UI.Element {
         UI.Code.CodeEditor editor
-        string Text = ""
+        public string Text = ""
         List<string> lines
         defined int padding = 6
 
@@ -232,10 +232,10 @@ namespace UI.Code {
             this.cursor = UI.Cursor.Arrow
         }
 
-        override string StyleKey() { return "HoverBox" }
-        override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+        public override string StyleKey() { return "HoverBox" }
+        public override defined int PopupRadius(UI.Root root) { return root.theme.radius }
 
-        undefined SetText(UI.Root root, string text) {
+        public undefined SetText(UI.Root root, string text) {
             this.Text = text
             this.lines.Clear()
             foreach (part in text.Split("\n")) { this.lines.Add(part) }
@@ -246,7 +246,7 @@ namespace UI.Code {
             this.Invalidate()
         }
 
-        override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, theme.menuBack)
@@ -257,13 +257,13 @@ namespace UI.Code {
             root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
         }
 
-        override bool PopupOutside(UI.Root root, defined int px, defined int py) {
+        public override bool PopupOutside(UI.Root root, defined int px, defined int py) {
             root.ClosePopup(this)
             return false
         }
 
         // a click on it closes it; the keys stay with the editor
-        override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             root.SetFocus(this.editor)
             root.ClosePopup(this)
         }

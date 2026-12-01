@@ -7,12 +7,12 @@ namespace Assistant {
     enum Mood { Idle, Think, Talk, Sleep, Wave }
 
     class Character {
-        string Id
-        string Name
+        public string Id
+        public string Name
         // How it speaks (a line for the instructions of the model).
-        string Voice
+        public string Voice
         // What it says when it appears.
-        string Hello
+        public string Hello
 
         construct(string id, string name, string voice, string hello) {
             this.Id = id
@@ -38,7 +38,7 @@ namespace Assistant {
             r.FillRoundRect(Assistant.Character.I(x), Assistant.Character.I(y), Assistant.Character.I(w), Assistant.Character.I(h), Assistant.Character.I(rad), b)
         }
 
-        static List All() {
+        public static List All() {
             if (Assistant.Character.all != undefined) { return Assistant.Character.all }
             Assistant.Character.all = new List()
             List a = Assistant.Character.all
@@ -51,7 +51,7 @@ namespace Assistant {
             return Assistant.Character.all
         }
 
-        static Assistant.Character Find(string id) {
+        public static Assistant.Character Find(string id) {
             foreach (x in Assistant.Character.All()) {
                 Assistant.Character c = x
                 if (c.Id == id) { return c }
@@ -60,7 +60,7 @@ namespace Assistant {
         }
 
         // Paints the character into the area (x, y, w, h); `frame` counts up by one per frame (about 60 a second).
-        undefined Paint(Renderer r, defined float x, defined float y, defined float w, defined float h, defined int frame, Assistant.Mood mood) {
+        public undefined Paint(Renderer r, defined float x, defined float y, defined float w, defined float h, defined int frame, Assistant.Mood mood) {
             defined float t = frame / 60.0
             // breathing: a little up and down (slower when it sleeps)
             defined float breath = Math.Sin(t * (mood == Assistant.Mood.Sleep ? 1.2 : 2.4)) * h * 0.015

@@ -1,7 +1,7 @@
-class Counter { int n = 0 }
-class Box { int v = 2 }
+class Counter { public int n = 0 }
+class Box { public int v = 2 }
 class Demo {
-    static undefined Run() {
+    public static undefined Run() {
         var c = new Counter()
         var inc = func (int k) on c => { n = n + k; return n }
         var b = new Box()

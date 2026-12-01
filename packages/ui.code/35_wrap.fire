@@ -6,18 +6,18 @@ namespace UI.Code {
     class Wrapping {
         // the rows of each line (`count` lines)
         int rows[]
-        defined int count = 0
+        public defined int count = 0
         // the rows of each block and the rows before it (valid for the blocks below `baseValid`)
         int blockSum[]
         int blockBase[]
         defined int baseValid = 0
         // the width the rows were measured for (pixels; 0: not built) and what else they depend on (font, tab size)
-        defined int room = 0
-        string key = ""
+        public defined int room = 0
+        public string key = ""
         // the starts of the rows of one line after its first (offsets in the text), for the line and the version of the text they were found for
-        List<int> breaks
-        defined int cacheLine = -1
-        defined int cacheVersion = -1
+        public List<int> breaks
+        public defined int cacheLine = -1
+        public defined int cacheVersion = -1
 
         construct() {
             this.rows = new int[64]
@@ -28,16 +28,16 @@ namespace UI.Code {
 
         static defined int Block() { return 256 }
 
-        bool Built { get { return this.room > 0 } }
+        public bool Built { get { return this.room > 0 } }
 
         // Not built any more (the next layout measures every line).
-        undefined Forget() {
+        public undefined Forget() {
             this.room = 0
             this.cacheLine = -1
         }
 
         // `lines` lines of one row each, for the width `room`.
-        undefined Reset(defined int lines, defined int room, string key) {
+        public undefined Reset(defined int lines, defined int room, string key) {
             this.Capacity(lines)
             for (var i = 0; i < lines; i = i + 1) { this.rows[i] = 1 }
             this.count = lines
@@ -91,12 +91,12 @@ namespace UI.Code {
         }
 
         // The rows of a line.
-        defined int Rows(defined int line) {
+        public defined int Rows(defined int line) {
             if (line < 0 || line >= this.count) { return 1 }
             return this.rows[line]
         }
         // Sets the rows of a line; true when they changed.
-        bool Set(defined int line, defined int value) {
+        public bool Set(defined int line, defined int value) {
             if (line < 0 || line >= this.count) { return false }
             value = UI.M.Max(1, value)
             var was = this.rows[line]
@@ -109,7 +109,7 @@ namespace UI.Code {
         }
 
         // The lines [first, first + removed) became `added` lines (of one row each until the editor measures them).
-        undefined Shift(defined int first, defined int removed, defined int added) {
+        public undefined Shift(defined int first, defined int removed, defined int added) {
             if (removed == added) {
                 for (var i = first; i < first + added && i < this.count; i = i + 1) { this.Set(i, 1) }
                 return
@@ -139,7 +139,7 @@ namespace UI.Code {
         }
 
         // The rows of the lines before `line` (0 .. count).
-        defined int Before(defined int line) {
+        public defined int Before(defined int line) {
             if (line <= 0) { return 0 }
             if (line >= this.count) { return this.Total }
             var size = UI.Code.Wrapping.Block()
@@ -150,7 +150,7 @@ namespace UI.Code {
             return sum
         }
 
-        defined int Total {
+        public defined int Total {
             get {
                 var n = this.Blocks()
                 if (n == 0) { return 0 }
@@ -160,7 +160,7 @@ namespace UI.Code {
         }
 
         // The line whose rows hold the row `row` (counted over all lines).
-        defined int LineAtRow(defined int row) {
+        public defined int LineAtRow(defined int row) {
             var n = this.Blocks()
             if (n == 0 || row <= 0) { return 0 }
             this.EnsureBase(n - 1)

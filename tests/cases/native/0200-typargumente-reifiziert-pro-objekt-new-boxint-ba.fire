@@ -1,24 +1,24 @@
-class Animal { string name = "animal" }
+class Animal { public string name = "animal" }
 class Dog : Animal { }
 class Box<T> {
-    T value
-    undefined Put(T v) { value = v }
-    T Get() { return value }
+    public T value
+    public undefined Put(T v) { value = v }
+    public T Get() { return value }
 }
 class IntBox : Box<int> { }
 class Pair<A, B> {
-    Box<A> first
-    Box<B> second
+    public Box<A> first
+    public Box<B> second
     construct() { first = new Box<A>(); second = new Box<B>() }
 }
 class Cage<T> where T is of Animal {
-    T inside
-    undefined Put(T a) { inside = a; try a.TakeTo(this) }
+    public T inside
+    public undefined Put(T a) { inside = a; try a.TakeTo(this) }
 }
 class M {
-    static Box<V> Of<V>(V v) { var b = new Box<V>(); b.Put(v); return b }
-    static V Max<V>(V a, V b) { if (a > b) return a; return b }
-    static V Sum3<V>(V a, V b, V c) { return a + b + c }
+    public static Box<V> Of<V>(V v) { var b = new Box<V>(); b.Put(v); return b }
+    public static V Max<V>(V a, V b) { if (a > b) return a; return b }
+    public static V Sum3<V>(V a, V b, V c) { return a + b + c }
 }
 any s = "text"
 any n = 7

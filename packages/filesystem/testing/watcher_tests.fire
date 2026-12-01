@@ -2,9 +2,9 @@
 // the natives of the system (inotify, kqueue, ReadDirectoryChangesW) and with the comparison of listings (UsePolling). In the VM and natively.
 
 class Seen {
-    List<string> lines
+    public List<string> lines
     construct() { this.lines = new List<string>() }
-    undefined Add(IO.FileSystemEvent e) { this.lines.Add(e.ToString()) }
+    public undefined Add(IO.FileSystemEvent e) { this.lines.Add(e.ToString()) }
 }
 
 class WatcherTests {

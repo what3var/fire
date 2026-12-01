@@ -7,7 +7,7 @@ import is needed.
 
 ```fire
 class Config {
-    int volume = 10
+    public int volume = 10
     int Double { get { return this.volume * 2 } }
 }
 var cfg = new Config()
@@ -64,7 +64,7 @@ Reflection describes classes at run time and uses members by their **name**.
 #import "reflection"
 class Shape { string label = "shape" }
 class Circle : Shape {
-    float radius
+    public float radius
     construct(float r) { this.radius = r }
     float Diameter { get { return this.radius * 2 } set { this.radius = value / 2 } }
     float Scale(float f) { this.radius *= f; return this.radius }
@@ -194,11 +194,11 @@ describes that member:
 ```fire
 #import "reflection"
 class Circle {
-    float radius
+    public float radius
     construct(float r) { this.radius = r }
 }
 class Watch {
-    static undefined Show(lambda member<Circle> sel, Circle target) {
+    public static undefined Show(lambda member<Circle> sel, Circle target) {
         print(sel.Name + " = " + sel.Get(target))       // radius = 5
         sel.Set(target, 3.0)
     }

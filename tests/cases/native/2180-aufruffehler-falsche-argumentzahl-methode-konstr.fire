@@ -1,10 +1,10 @@
 #lax
 class P {
-    int x
+    public int x
     construct(int x) { this.x = x }
-    int M(int a, int b = 2) { return a + b }
+    public int M(int a, int b = 2) { return a + b }
 }
-class Q { undefined Run(any p) { p.Nope(1) } }
+class Q { public undefined Run(any p) { p.Nope(1) } }
 any p = new P(1)
 try { p.M() } catch (ArgumentException e) { print("arg: " + e.message) }
 try { p.M(1, 2, 3) } catch (ArgumentException e) { print("arg3: " + e.message) }

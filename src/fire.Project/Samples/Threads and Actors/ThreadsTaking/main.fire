@@ -8,12 +8,12 @@
 //   sync global { }       in the thread: a block that runs in the MAIN program with the real globals (to set a flag, add to a total).
 //   sync globals          in the main program: apply everything the threads have queued right now (waiting loops and Sleep do it by themselves).
 class Item {
-    int n
+    public int n
     construct(int n) { this.n = n }
 }
 class Player {
-    string name
-    Item item
+    public string name
+    public Item item
     construct(string name, int n) {
         this.name = name
         this.item = new Item(n)

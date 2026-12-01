@@ -1,4 +1,4 @@
-class P { int x
+class P { public int x
   construct() { this.x = 3 } }
 class Q { int y
   construct() { this.y = 4 }

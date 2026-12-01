@@ -1,10 +1,10 @@
 #import "http.pages"
-class Person { string name
-    int age
+class Person { public string name
+    public int age
     construct(string n, int a) { this.name = n; this.age = a } }
 [Page "/cols"]
 class ColsPage {
-    UI.Panel view
+    public UI.Panel view
     UI.ListView table
     UI.ListBox cards
     UI.Label chosen

@@ -9,13 +9,13 @@ print(f(5))
 class T {
     int n
     construct(int n) { this.n = n }
-    static Run() {
+    public static Run() {
         var k = 7
         var g = (a) => a + k
         k = 100
         return g(1)
     }
-    Make() {
+    public Make() {
         var inc = func (x) on this => { this.n = this.n + x; return this.n }
         return inc
     }

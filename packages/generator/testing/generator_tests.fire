@@ -4,8 +4,8 @@
 #import "generator"
 
 class Upper : Forge.ISourceGenerator {
-    string[] Files() { return ["*.up", "*.UPPER"] }
-    string Generate(string path, string text, Forge.GeneratorContext ctx) {
+    public string[] Files() { return ["*.up", "*.UPPER"] }
+    public string Generate(string path, string text, Forge.GeneratorContext ctx) {
         if (text.Contains("bad")) { throw new Forge.GeneratorException("bad word", 2, 3) }
         return text.ToUpper()
     }

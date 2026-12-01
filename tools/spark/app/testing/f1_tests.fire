@@ -7,10 +7,10 @@
 
 class F1 {
     // Cycles of the window until `condition()` holds (the watchers and the clients are pumped there).
-    static bool Until(SparkApp.MainWindow w, bool lambda condition, defined int ms = 20000) { return w.services.RunUntil(condition, ms) }
+    public static bool Until(SparkApp.MainWindow w, bool lambda condition, defined int ms = 20000) { return w.services.RunUntil(condition, ms) }
 
     // Cycles for `ms` milliseconds (to see that nothing comes).
-    static undefined Idle(SparkApp.MainWindow w, defined int ms) {
+    public static undefined Idle(SparkApp.MainWindow w, defined int ms) {
         var end = Spark.Services.Clock.Ticks() + ms
         w.services.RunUntil(func () => { return Spark.Services.Clock.Ticks() >= (taking end) }, ms + 1000)
     }
@@ -525,16 +525,16 @@ class F1Tests {
 // A settings page of an extension (Spark.ISettingsPage) for the test: one field; Apply says no while `refuse`.
 class ColoursPage : Spark.ISettingsPage {
     UI.TextBox field
-    bool refuse = false
-    int views = 0
+    public bool refuse = false
+    public int views = 0
 
-    UI.Element View(Spark.ISettings settings) {
+    public UI.Element View(Spark.ISettings settings) {
         this.views = this.views + 1
         this.field = new UI.TextBox(settings.Text("colour", "#336699"), 0, 0, -1, 28)
         return this.field
     }
 
-    bool Apply(Spark.ISettings settings) {
+    public bool Apply(Spark.ISettings settings) {
         if (this.refuse) { return false }
         settings.Set("colour", this.field.Text)
         return true

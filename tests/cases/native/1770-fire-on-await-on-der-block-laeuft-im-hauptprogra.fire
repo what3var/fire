@@ -1,11 +1,11 @@
 class Box {
-    int v
+    public int v
     construct(int v) { this.v = v }
 }
 class Panel {
-    string status = ""
-    int count = 0
-    Box box
+    public string status = ""
+    public int count = 0
+    public Box box
     construct() { this.box = new Box(5) }
 }
 var panel = new Panel()

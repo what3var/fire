@@ -4,15 +4,15 @@ enum Color { Red, Green, Blue }
 enum Size { S, M }
 flag enum Access { Read = 1, Write = 2, Exec = 4 }
 class Box {
-    Color c
-    Access a = Access.Read
-    static Color last
-    Color Tint { get { return this.c } set { this.c = value } }
+    public Color c
+    public Access a = Access.Read
+    public static Color last
+    public Color Tint { get { return this.c } set { this.c = value } }
     construct() { }
-    undefined Paint(Color c) { this.c = c }
-    Color Bad() { any five = 5; return five }
-    Color Good() { return this.c }
-    static string Name(Color c = Color.Blue) { return "" + c }
+    public undefined Paint(Color c) { this.c = c }
+    public Color Bad() { any five = 5; return five }
+    public Color Good() { return this.c }
+    public static string Name(Color c = Color.Blue) { return "" + c }
 }
 any five = 5
 any m = Size.M

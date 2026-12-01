@@ -1,16 +1,16 @@
-class Leaf { string name; int data[]
+class Leaf { public string name; int data[]
     construct(string n) { this.name = n; this.data = new int[2]; this.data[0] = 7 }
     destruct() { print("~" + this.name) } }
-class Node { string label; Leaf leaf; Node next; int nums[]
+class Node { public string label; public Leaf leaf; public Node next; public int nums[]
     construct(string l) { this.label = l; this.leaf = new Leaf(l + "-leaf"); this.nums = [1, 2, 3] }
     destruct() { print("~" + this.label) } }
-class Box { Node held
+class Box { public Node held
     construct(Node n) { this.held = copy n }
     Node Same() { return this.held } }
 class Eat {
-    static string Consume(Node n) { n.label = "eaten"; return n.label }
-    static Node Keep(Node n) { return n }
-    static int Sum(int xs[]) { var t = 0; for (var i = 0; i < xs.length; i = i + 1) { t = t + xs[i] }
+    public static string Consume(Node n) { n.label = "eaten"; return n.label }
+    public static Node Keep(Node n) { return n }
+    public static int Sum(int xs[]) { var t = 0; for (var i = 0; i < xs.length; i = i + 1) { t = t + xs[i] }
         return t }
 }
 var a = new Node("a")
