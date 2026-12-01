@@ -38416,6 +38416,7 @@ static const char* fgNativeCText(FgGen* g, const char* import) {
     FcList* texts;
     int i;
     if (known) return known;
+    fgPermIn(g);   /* (a cache of the whole generation: the first call can come from a round on the scratch arena) */
     if (fcStartsWith(import, "pkg:")) {
         FcPkgImport* pi = fcStoreFindKey(g->c, g->store, import);
         if (pi) found = fgInstalledImport(g->c, g->instImports, pi);
@@ -38436,6 +38437,7 @@ static const char* fgNativeCText(FgGen* g, const char* import) {
     }
     known = fcBufDone(g->c, &b);
     fcDictPut(g->bridgeCache, key, (void*)known);
+    fgPermOut(g);
     return known;
 }
 /* The prefix of the C functions of an import's natives (`fire_hash_`, `fire_gfx_`, `fire_win_`). */
