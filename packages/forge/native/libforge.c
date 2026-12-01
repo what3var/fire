@@ -33030,22 +33030,69 @@ static const char* LineFileLiteral(FgGen* g, int sourceIndex) {
     return literal;
 }
 /* Replaces the markers after the functions with `#line` directives that name the C file and its own line again. */
+/* The file a `#line` line names (`#line N "file"`): its quoted text (with the quotes) and its length; NULL when the line is no such directive */
+static const char* fgLineFileOf(const char* p, const char* next, size_t* n) {
+    const char* q;
+    const char* e;
+    if (strncmp(p, "#line ", 6) != 0) return NULL;
+    for (q = p + 6; q < next && *q >= '0' && *q <= '9'; q++) {}
+    if (q == p + 6 || q + 1 >= next || q[0] != ' ' || q[1] != '"') return NULL;
+    for (e = q + 2; e < next && *e != '"'; e++) if (*e == '\\' && e + 1 < next) e++;
+    if (e >= next) return NULL;
+    *n = (size_t)(e + 1 - (q + 1));
+    return q + 1;
+}
+/* (a directive of the preprocessor that may leave the file the next `#line` would keep unknown: a conditional - its group may be skipped, the `#line`s in it
+ * are not seen - or an `#include`) */
+static bool fgLineFileForgets(const char* p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '#') return false;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    return strncmp(p, "if", 2) == 0 || strncmp(p, "el", 2) == 0 || strncmp(p, "endif", 5) == 0 || strncmp(p, "include", 7) == 0;
+}
+/* The last pass on the text of a file: each reset marker becomes `#line` with the file's own name and line again, and a `#line` that names the file the one
+ * before it named keeps only its number (C: `#line n` keeps the presumed file) - the lines of a function are in one file, its name once. The file of a `#line`
+ * is known only up to a conditional or an #include (fgLineFileForgets): the next one names it again. */
 static void fgResolveLineResetsTo(const char* text, const char* fileName, FcBuf* result) {
     size_t ml = strlen(LineResetMarker);
     int lineNo = 1;
     const char* p = text;
+    const char* known = NULL;   /* (the quoted name the last `#line` gave, NULL: not known) */
+    size_t knownLen = 0;
+    FcBuf self = {0};           /* (the quoted name of the file itself: what a reset names) */
+    fcBufFmt(&self, "\"%s\"", fileName);
     while (*p) {
         const char* end = strchr(p, '\n');
         const char* next = end ? end + 1 : p + strlen(p);
-        if (strncmp(p, LineResetMarker, ml) == 0) fcBufFmt(result, "#line %d \"%s\"\n", lineNo + 1, fileName);
-        else fcBufPut(result, p, (size_t)(next - p));
+        const char* file;
+        size_t n;
+        if (strncmp(p, LineResetMarker, ml) == 0) {
+            if (known && knownLen == self.len && memcmp(known, self.p, knownLen) == 0) fcBufFmt(result, "#line %d\n", lineNo + 1);
+            else fcBufFmt(result, "#line %d %s\n", lineNo + 1, self.p);
+            known = self.p; knownLen = self.len;
+        }
+        else if ((file = fgLineFileOf(p, next, &n)) != NULL) {
+            if (known && knownLen == n && memcmp(known, file, n) == 0) {
+                fcBufPut(result, p, (size_t)(file - 1 - p));   /* (`#line N`) */
+                fcBufPut(result, file + n, (size_t)(next - (file + n)));
+            }
+            else fcBufPut(result, p, (size_t)(next - p));
+            known = file; knownLen = n;
+        }
+        else {
+            if (fgLineFileForgets(p)) known = NULL;
+            fcBufPut(result, p, (size_t)(next - p));
+        }
         lineNo++;
         p = next;
     }
+    fcBufFree(&self);
 }
 static const char* ResolveLineResets(FgGen* g, const char* text, const char* fileName) {
     FcBuf result = {0};
-    if (!strstr(text, LineResetMarker)) return text;
+    if (!strstr(text, LineResetMarker) && !strstr(text, "#line ")) return text;
+    fcBufStr(&result, "");
     fgResolveLineResetsTo(text, fileName, &result);
     return fcBufDone(g->c, &result);
 }
@@ -33054,7 +33101,7 @@ static void ResolveLineResetsInto(FgGen* g, FcBuf* b, const char* fileName) {
     FcBuf result = {0};
     (void)g;
     fcBufStr(b, "");
-    if (!strstr(b->p, LineResetMarker)) return;
+    if (!strstr(b->p, LineResetMarker) && !strstr(b->p, "#line ")) return;
     fcBufStr(&result, "");
     fgResolveLineResetsTo(b->p, fileName, &result);
     fcBufFree(b);
