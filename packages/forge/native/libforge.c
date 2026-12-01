@@ -36419,7 +36419,7 @@ static const char* DebugProgramTables(FgGen* g) {
     FcList* files = g->program->sourceFiles;
     FcList* hashes = g->program->sourceHashes;
     int nfiles = files ? files->count : 0, nhashes = hashes ? hashes->count : 0;
-    int nsources = nfiles > nhashes ? nfiles : nhashes, nglobals = 0, i, k, n;
+    int nsources = nfiles > nhashes ? nfiles : nhashes, nglobals = 0, nstatics = 0, i, k, n;
     int* globals;
     FcList* setters;
     FcList* lines;
@@ -36471,10 +36471,16 @@ static const char* DebugProgramTables(FgGen* g) {
         for (i = 0; i < g->classList->count; i++) {
             FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
             int count = FG_NAMES(c->rc)->count;
-            fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%s, %d, %s, %s}", CString(g, c->rc->name), count, count > 0 ? fcFmt(g->c, "kDbgFields%d", c->id) : "NULL",
-                count > 0 && placed[i] ? fcFmt(g->c, "kDbgPlaces%d", c->id) : "NULL"));
+            /* (its chain: `is of` of `evaluate`) */
+            FcList* chain = fcListNew(g->c);
+            const FcRtClass* b;
+            for (b = c->rc; b; b = b->base) fcListAdd(g->c, chain, (void*)CString(g, b->name));
+            fcListAdd(g->c, chain, (void*)"NULL");
+            fcBufFmt(&sb, "static const char* const kDbgIsa%d[] = {%s};\n", c->id, fgJoin(g->c, chain, ", "));
+            fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%s, %d, %s, %s, kDbgIsa%d}", CString(g, c->rc->name), count, count > 0 ? fcFmt(g->c, "kDbgFields%d", c->id) : "NULL",
+                count > 0 && placed[i] ? fcFmt(g->c, "kDbgPlaces%d", c->id) : "NULL", c->id));
         }
-        fcBufFmt(&sb, "static const DbgClass kDbgClasses[] = {%s};\n", rows->count ? fgJoin(g->c, rows, ", ") : "{\"\", 0, NULL, NULL}");
+        fcBufFmt(&sb, "static const DbgClass kDbgClasses[] = {%s};\n", rows->count ? fgJoin(g->c, rows, ", ") : "{\"\", 0, NULL, NULL, NULL}");
     }
     fcBufStr(&sb, "const DbgClass* fire_dbgClass(uint32_t cls) {\n");
     if (g->classList->count > 0) {
@@ -36519,8 +36525,23 @@ static const char* DebugProgramTables(FgGen* g) {
     lines = fgKeys(g->c, g->dbgLines);
     if (lines->count > 1) qsort(lines->items, (size_t)lines->count, sizeof(void*), fgCmpDbgLine);
     if (lines->count > 0) fcBufFmt(&sb, "static const int32_t kDbgLines[] = {%s};\n", fgJoin(g->c, lines, ","));
-    fcBufFmt(&sb, "static const DbgProgram kDbgProgram = {%s, %d, %d, %s, %d, %d, %d, %s, %s, %d};\n", nsources > 0 ? "kDbgSources" : "NULL", nsources, g->program->firstUserSource,
-        nglobals > 0 ? "kDbgGlobals" : "NULL", nglobals, entrySrc, entryLine, CString(g, g->target->name), lines->count > 0 ? "kDbgLines" : "NULL", lines->count);
+    {
+        /* the static fields ("Class.field" and its variable): the names of `evaluate` */
+        FcList* byIndex = fgByValue(g, g->staticFields);
+        FcList* items = fcListNew(g->c);
+        for (i = 0; i < byIndex->count; i++) {
+            FcDictEntry* e = (FcDictEntry*)byIndex->items[i];
+            FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
+            const char* cls = (const char*)parts->items[0];
+            const char* field = (const char*)parts->items[1];
+            fcListAdd(g->c, items, (void*)fcFmt(g->c, "{%s, &%s}", CString(g, fcFmt(g->c, "%s.%s", cls, field)), StaticFieldVar(g, cls, field)));
+        }
+        nstatics = items->count;
+        if (nstatics > 0) fcBufFmt(&sb, "static const DbgGlobal kDbgStatics[] = {%s};\n", fgJoin(g->c, items, ", "));
+    }
+    fcBufFmt(&sb, "static const DbgProgram kDbgProgram = {%s, %d, %d, %s, %d, %d, %d, %s, %s, %d, %s, %d};\n", nsources > 0 ? "kDbgSources" : "NULL", nsources, g->program->firstUserSource,
+        nglobals > 0 ? "kDbgGlobals" : "NULL", nglobals, entrySrc, entryLine, CString(g, g->target->name), lines->count > 0 ? "kDbgLines" : "NULL", lines->count,
+        nstatics > 0 ? "kDbgStatics" : "NULL", nstatics);
     return fcBufDone(g->c, &sb);
 }
 /* ---- (native/forge/gen/debug.c ends: native/forge/forge.c) ---- */

@@ -50,6 +50,8 @@ static int g_vmDbgStarted;
 static DbgClass* g_vmDbgClasses;  /* by class id - firstId (fire_dbgClass) */
 static uint32_t g_vmDbgClassCount;
 static Value g_vmDbgUndef;      /* (undefined: what a slot the scope does not have shows) */
+static DbgGlobal* g_vmDbgStatics;      /* the static fields of the classes for `evaluate` (made for g_vmDbgStaticClasses classes) */
+static uint32_t g_vmDbgStaticClasses;
 
 /* The location of an offset (Chunk.GetLocationRange): source and line, and the range of offsets where it holds. */
 static void vmDbgLocation(const VmChunk* c, uint32_t off, int32_t* src, int32_t* line, uint32_t* start, uint32_t* end) {
@@ -180,10 +182,9 @@ static const char* vmDbgFuncName(Vm* vm, const VmFrame* own) {
  * levels (innermost block first, `functionTop` where the parent is the global scope); the bottom frame of a fire thread with the level of its own globals
  * (functionTop 2). */
 static DbgFrame* vmDbgMaterialize(Vm* vm, VmDbg* d) {
-    int32_t i, nl = 0;
+    int32_t i, nl = 0, strandLevel = -1;
     uint32_t count = 0, k, nlev = 0, nvar = 0;
     VmScope* s;
-    VmFrame* inner;
     for (i = vm->nframes - 1; i >= 0; count++) i = vm->frames[i].kind == FR_CATCH ? vm->frames[i].rec->frame - 1 : i - 1;
     if (count == 0) return NULL;
     if (count > d->capFrames) {
@@ -192,28 +193,12 @@ static DbgFrame* vmDbgMaterialize(Vm* vm, VmDbg* d) {
         if (!d->frames || !d->fns) outOfMemory();
         d->capFrames = count;
     }
-    inner = &vm->frames[vm->nframes - 1];
-    /* the levels: the scope chain of the innermost frame, then (a fire thread) the level of its own globals */
-    for (s = inner->scope; s && s != vm->global; s = s->parent) { nlev++; nvar += s->n; }
+    /* the levels: the scope chain of every frame (for `evaluate` in an outer frame too), and (a fire thread) the level of its own globals */
+    for (i = vm->nframes - 1; i >= 0; i = vm->frames[i].kind == FR_CATCH ? vm->frames[i].rec->frame - 1 : i - 1)
+        for (s = vm->frames[i].scope; s && s != vm->global; s = s->parent) { nlev++; nvar += s->n; }
     if (vm->isStrand) { nlev++; nvar += vm->global->n > vm->sharedCount ? vm->global->n - vm->sharedCount : 0; }
     vmDbgLevelRoom(d, nlev + 1, nvar + 1);
     nvar = 0;
-    for (s = inner->scope; s && s != vm->global; s = s->parent) {
-        DbgLevel* lv = &d->levels[nl];
-        bool top = s->parent == vm->global;
-        lv->parent = -1;
-        lv->functionTop = top ? 1 : 0;
-        lv->count = (uint16_t)s->n;
-        lv->vars = &d->vars[nvar];
-        for (k = 0; k < s->n; k++) {
-            d->vars[nvar].name = vmDbgSlotName(vm, s, k, top, inner->chunk, false);
-            d->vars[nvar].index = (uint16_t)nvar;
-            d->slots[nvar] = k < s->hi ? &s->slots[k] : (Value*)&g_vmDbgUndef;
-            nvar++;
-        }
-        if (nl > 0) d->levels[nl - 1].parent = nl;
-        nl++;
-    }
     if (vm->isStrand) {
         DbgLevel* lv = &d->levels[nl];
         VmScope* g = vm->global;
@@ -227,10 +212,10 @@ static DbgFrame* vmDbgMaterialize(Vm* vm, VmDbg* d) {
             d->slots[nvar] = k < g->hi ? &g->slots[k] : (Value*)&g_vmDbgUndef;
             nvar++;
         }
-        if (nl > 0 && count == 1) d->levels[nl - 1].parent = nl;
-        nl++;
+        strandLevel = nl++;
     }
-    /* the frames */
+    /* the frames, each with its chain (innermost block first, `functionTop` where the parent is the global scope; the bottom one of a fire thread ends in
+     * the level of its globals) */
     {
         uint32_t j = 0;
         for (i = vm->nframes - 1; i >= 0; j++) {
@@ -239,20 +224,38 @@ static DbgFrame* vmDbgMaterialize(Vm* vm, VmDbg* d) {
             DbgFrame* df = &d->frames[j];
             DbgFunc* fn = &d->fns[j];
             uint32_t off = (uint32_t)(f->ip - f->chunk->code);
-            int32_t src = 0, line = 0;
+            int32_t src = 0, line = 0, first = nl;
             if (f->ip >= f->chunk->code && off <= f->chunk->ncode && f->chunk->lines) vmDbgLocation(f->chunk, j == 0 || off == 0 ? off : off - 1, &src, &line, NULL, NULL);
+            for (s = f->scope; s && s != vm->global && nvar + s->n < 0xFFF0u; s = s->parent) {   /* (a DbgVar's index is 16 bits) */
+                DbgLevel* lv = &d->levels[nl];
+                bool top = s->parent == vm->global;
+                lv->parent = -1;
+                lv->functionTop = top ? 1 : 0;
+                lv->count = (uint16_t)s->n;
+                lv->vars = &d->vars[nvar];
+                for (k = 0; k < s->n; k++) {
+                    d->vars[nvar].name = vmDbgSlotName(vm, s, k, top, f->chunk, false);
+                    d->vars[nvar].index = (uint16_t)nvar;
+                    d->slots[nvar] = k < s->hi ? &s->slots[k] : (Value*)&g_vmDbgUndef;
+                    nvar++;
+                }
+                if (nl > first) d->levels[nl - 1].parent = nl;
+                nl++;
+            }
             fn->name = vmDbgFuncName(vm, own);
-            fn->levels = NULL;
+            fn->levels = nl > 0 ? d->levels : NULL;
             df->fn = fn;
-            df->vars = NULL;
-            df->lv = -1;
+            df->vars = nl > 0 ? (Value* const*)d->slots : NULL;
+            df->lv = nl > first ? first : -1;
+            if (strandLevel >= 0 && j + 1 == count) {
+                if (nl > first) d->levels[nl - 1].parent = strandLevel;
+                else df->lv = strandLevel;
+            }
             df->thisSlot = &f->self;
             df->src = src; df->line = line;
             df->depth = count - 1 - j;
             df->hidden = 0;
             df->prev = j + 1 < count ? &d->frames[j + 1] : NULL;
-            if (nl > 0 && j == 0) { fn->levels = d->levels; df->vars = (Value* const*)d->slots; df->lv = inner->scope != vm->global ? 0 : (vm->isStrand ? nl - 1 : -1); }
-            else if (vm->isStrand && j + 1 == count) { fn->levels = d->levels; df->vars = (Value* const*)d->slots; df->lv = nl - 1; }
             i = f->kind == FR_CATCH ? f->rec->frame - 1 : i - 1;
         }
     }
@@ -279,6 +282,29 @@ static void vmDbgGlobals(void) {
     g_vmDbgProg.globals = g_vmDbgGlobals;
     g_vmDbgProg.nglobals = (int32_t)g->n;
     g_dbgGlobalCount = (int32_t)g->n;
+    if (g_vmDbgMain->prog->nclasses != g_vmDbgStaticClasses) {
+        /* the static fields ("Class.field": the names of `evaluate`), made again when a plugin brought classes */
+        VmProgram* p = g_vmDbgMain->prog;
+        uint32_t n = 0, k;
+        for (i = 0; i < p->nclasses; i++) n += p->classes[i]->nstatic;
+        free(g_vmDbgStatics);
+        g_vmDbgStatics = (DbgGlobal*)calloc(n + 1, sizeof(DbgGlobal));
+        if (!g_vmDbgStatics) outOfMemory();
+        n = 0;
+        for (i = 0; i < p->nclasses; i++) {
+            VmClass* c = p->classes[i];
+            for (k = 0; k < c->nstatic; k++) {
+                char text[300];
+                snprintf(text, sizeof text, "%s.%s", c->name, c->snames[k]);
+                g_vmDbgStatics[n].name = vmName(p, text);
+                g_vmDbgStatics[n].slot = &c->svals[k];
+                n++;
+            }
+        }
+        g_vmDbgProg.statics = g_vmDbgStatics;
+        g_vmDbgProg.nstatics = (int32_t)n;
+        g_vmDbgStaticClasses = p->nclasses;
+    }
 }
 
 /* The thread stops (the agent's dbgPark) with the frames made for the agent. */
@@ -387,7 +413,18 @@ static FIRE_COLD void vmDbgStep(Vm* vm) {
                     int fresh = t->fresh;
                     t->fresh = 0;
                     t->lastSrc = src; t->lastLine = line;
-                    if (!fresh && dbgBreakpointAt(src, line)) reason = "breakpoint";
+                    if (!fresh) {
+                        DbgBp* bp = dbgBreakpointAt(src, line);
+                        if (bp && DBG_BP_PLAIN(bp)) reason = "breakpoint";
+                        else if (bp) {
+                            /* (a condition, a hit count, a message: asked here, on the strand, with the frames made for the agent) */
+                            DbgFrame* top = vmDbgMaterialize(vm, d);
+                            vmDbgGlobals();
+                            g_dbgTop = top ? top : &d->cur;
+                            if (dbgBreakpointHit(t, bp)) reason = "breakpoint";
+                            g_dbgTop = &d->cur;
+                        }
+                    }
                 }
                 break;
             case DBG_INTO: if (line != t->startLine || depth != t->startDepth) reason = "step"; break;
@@ -458,7 +495,16 @@ const DbgClass* fire_dbgClass(uint32_t cls) {
     if (!c) return NULL;
     {
         DbgClass* dc = &g_vmDbgClasses[cls - vm->firstId];
-        if (!dc->name) { dc->name = c->name; dc->nfields = c->nlayout; dc->fields = c->layout; dc->places = NULL; }
+        if (!dc->name) {
+            /* (its chain for `is of` of `evaluate`: the class, then its bases) */
+            const VmClass* b;
+            uint32_t n = 0;
+            const char** isa;
+            for (b = c; b; b = b->base) n++;
+            isa = (const char**)calloc(n + 1, sizeof(char*));
+            if (isa) { n = 0; for (b = c; b; b = b->base) isa[n++] = b->name; }
+            dc->name = c->name; dc->nfields = c->nlayout; dc->fields = c->layout; dc->places = NULL; dc->isa = (const char* const*)isa;
+        }
         return dc;
     }
 }
@@ -547,5 +593,8 @@ static void vmDbgEnd(Vm* vm, int code) {
     g_vmDbgMain = NULL;
     free(g_vmDbgGlobals); g_vmDbgGlobals = NULL; g_vmDbgGlobalsCap = 0;
     g_vmDbgProg.globals = NULL; g_vmDbgProg.nglobals = 0; g_dbgGlobalCount = 0;
+    if (g_vmDbgClasses) { uint32_t i; for (i = 0; i < g_vmDbgClassCount; i++) free((void*)g_vmDbgClasses[i].isa); }
     free(g_vmDbgClasses); g_vmDbgClasses = NULL; g_vmDbgClassCount = 0;
+    free(g_vmDbgStatics); g_vmDbgStatics = NULL; g_vmDbgStaticClasses = 0;
+    g_vmDbgProg.statics = NULL; g_vmDbgProg.nstatics = 0;
 }
