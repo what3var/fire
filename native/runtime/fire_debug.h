@@ -903,9 +903,16 @@ int fire_dbgUnhandled(Value exception) {
 
 /* A `throw` that a catch of this thread takes, while the debugger asks for those too (`exceptions` with `thrown`): stop at the throw (reason `thrown`,
  * the exception in `stopped`); going on, the exception goes to its catch - `resume` does not apply. */
+#ifdef FIRE_VM
+static bool vmDbgWouldBeCaught(Value exception);
+#endif
 void fire_dbgThrown(Value exception) {
     DbgThread* t = g_dbgSelf;
     if (!t || !g_dbgArmed || !g_dbgThrown || g_dbgNest || exception.p == t->thrownSeen) return;
+#ifdef FIRE_VM
+    /* (the VM: the bottom of the script takes every exception - one only it takes is unhandled, it stops as such, not twice) */
+    if (!vmDbgWouldBeCaught(exception)) return;
+#endif
     t->exc = exception; t->hasExc = 1; t->resumeExc = 0; t->caught = 1;
     t->thrownSeen = exception.p;
     dbgPark(t, "thrown", 1);

@@ -639,6 +639,42 @@ class DebugTests {
         IO.Directory.Delete(dir, true)
     }
 
+    // break on thrown also for the exceptions the runtime raises itself (index, division, undefined, destroyed) that a catch takes; one nothing catches
+    // stops once, as unhandled
+    static undefined RuntimeThrown(string engine) {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.Write(dir, "rt.fire", "class P {\n    public int x\n}\nvar xs = [1, 2]\nvar z = 0\nP p = undefined\nvar gone = new P()\ndelete gone\ntry { print(xs[5]) } catch (Exception e) { print(\"c1\") }\ntry { print(10 / z) } catch (Exception e) { print(\"c2\") }\ntry { print(p.x) } catch (Exception e) { print(\"c3\") }\ntry { print(gone.x) } catch (Exception e) { print(\"c4\") }\nprint(\"end\")\nprint(xs[9])\n")
+        var run = new Spark.Services.DebugRun()
+        run.Engine = engine
+        var got = new Got()
+        var stops = new List<string>()
+        run.OnOutput = func (string line) on got => { log.Add("out " + line) }
+        run.OnStopped = func (Spark.Services.DebugThread t) on stops => { Add(t.Reason + " " + t.Line + " " + t.ExceptionClass) }
+        run.Client.SetBreakOnThrown(true)
+        Testing.Assert.IsTrue(run.Start(file))
+        for (var i = 0; i < 5; i = i + 1) {
+            defined int want = i + 1
+            Testing.Assert.IsTrue(run.Until(func () on stops => { return Count >= (taking want) }, 240000), "stop " + want + ": " + run.State + " " + run.Failure + " " + "|".Join(stops) + " " + "|".Join(got.log))
+            run.Client.Continue()
+        }
+        Testing.Assert.IsTrue(run.Wait(60000), "the end: " + run.State + " " + "|".Join(stops))
+        Testing.Assert.AreEqual(1, run.ExitCode)
+        Testing.Assert.AreEqual(5, stops.Count, "|".Join(stops))
+        Testing.Assert.AreEqual("thrown 9 IndexOutOfBoundsException", stops[0])
+        Testing.Assert.AreEqual("thrown 10 DivideByZeroException", stops[1])
+        Testing.Assert.IsTrue(stops[2].StartsWith("thrown 11 "), stops[2])
+        Testing.Assert.AreEqual("thrown 12 DestroyedException", stops[3])
+        Testing.Assert.AreEqual("unhandled 14 IndexOutOfBoundsException", stops[4])
+        Testing.Assert.IsTrue(got.log.Contains("out c1") && got.log.Contains("out c2") && got.log.Contains("out c3") && got.log.Contains("out c4") && got.log.Contains("out end"), "|".Join(got.log))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "break on thrown takes the exceptions of the runtime too, in the VM: index, division by zero, undefined, destroyed - caught; an unhandled one stops once"]
+    undefined RuntimeThrownVm() { DebugTests.RuntimeThrown("vm") }
+
+    [Test "break on thrown takes the exceptions of the runtime too, in a native debug build"]
+    undefined RuntimeThrownNative() { DebugTests.RuntimeThrown("native") }
+
     [Test "a deep recursion with a conditional breakpoint in the VM: only the frames read are made"]
     undefined DeepVm() { DebugTests.Deep("vm") }
 
