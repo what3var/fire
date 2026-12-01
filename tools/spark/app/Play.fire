@@ -21,9 +21,11 @@ namespace SparkApp {
     //     wait-title <text>      until the active document has that title
     //     wait-completion        until the completion list is open (it prints its items)
     //     breakpoint <line>      F9 on that line of the active editor
+    //     breakpoint-if <line> <condition>, breakpoint-log <line> <message>: a conditional breakpoint, a tracepoint there
+    //     breakpoints            prints the rows of the Breakpoints panel
     //     wait-stopped <line>    until the debugger stands at that line (the panels came)
     //     stack | threads | scope  prints the call stack / the threads / the top of the scope
-    //     watch <path>           adds a watch expression; wait-watch <text>: until a watch row has the text
+    //     watch <expression>     adds a watch expression; wait-watch <text>: until a watch row has the text
     //     errors | output        prints the rows of the Error List / the Output panel
     //     picture <file.png>     the picture of the window
     //
@@ -186,6 +188,19 @@ namespace SparkApp {
                 t.code.GoTo(rest.ToInt() - 1, 0)
                 w.ToggleBreakpoint(w)
                 print("spark: breakpoints " + ",".Join(w.debugger.BreakpointsOf(w.ActiveDocument.doc.Path)))
+            } else if (verb == "breakpoint-if" || verb == "breakpoint-log") {
+                // a conditional breakpoint / a tracepoint on a line of the active editor: "<line> <condition or message>"
+                var space = rest.IndexOf(" ")
+                var line = rest.Substring(0, space).ToInt()
+                var text = rest.Substring(space + 1)
+                var path = w.ActiveDocument.doc.Path
+                if (verb == "breakpoint-if") { w.debugger.SetBreakpoint(path, line, text, 0, "eq", "", true) }
+                else { w.debugger.SetBreakpoint(path, line, "", 0, "eq", text, true) }
+                print("spark: breakpoints " + ",".Join(w.debugger.BreakpointsOf(path)))
+            } else if (verb == "breakpoints") {
+                // the rows of the Breakpoints panel
+                w.debugger.RefreshBreakpoints()
+                foreach (r in w.debugger.breakpointRows) { print("spark: breakpoint " + r) }
             } else if (verb == "wait-stopped") {
                 // until the debugger stands at the line (of the file it shows) and its panels came
                 var n = rest.ToInt()

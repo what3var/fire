@@ -1,9 +1,15 @@
 # spark headless in the VM (Player, tools/spark/app/Play.fire), the debugger of F2: a breakpoint (F9) in a method, F5 stops there - call stack,
 # threads, scope, a watch -, F10 to the next line, Shift+F11 out of the method, F5 to the next hit, the breakpoint off, F5 to the end.
+# Then: a conditional breakpoint (it stops only when s == 3), a tracepoint (its message in the output, no stop), watch expressions the program
+# evaluates (total * 10 + 1, s * 2 + total), the Breakpoints panel.
 open calc.fire
 breakpoint 11
+breakpoint-if 12 s == 3
+breakpoint-log 18 i={i} total={total}
+breakpoints
 watch total
 watch p.y
+watch total * 10 + 1
 key F5
 wait-stopped 11
 stack
@@ -11,6 +17,8 @@ threads
 scope
 wait-watch total = 0
 wait-watch p.y = 4
+wait-watch total * 10 + 1 = 1
+wait-output calc.fire:18: i=0 total=0
 key F10
 wait-stopped 12
 key Shift+F11
@@ -18,6 +26,11 @@ wait-stopped 18
 key F5
 wait-stopped 11
 breakpoint 11
+watch s * 2 + total
+key F5
+wait-stopped 12
+wait-watch s * 2 + total = 7
+wait-output calc.fire:18: i=2 total=1
 key F5
 wait-output total 3 3
 wait-state ended

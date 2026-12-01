@@ -58,6 +58,8 @@ namespace SparkApp {
         // the strips of the debugger's panels (Exceptions, Watch) and of the build window
         public UI.Docking.ToolStrip exceptionStrip
         defined int exceptionToolsShown = -1
+        public UI.Docking.ToolStrip breakpointStrip
+        defined int breakpointToolsShown = -1
         public UI.Docking.ToolStrip watchStrip
         defined int watchToolsShown = -1
         public UI.Docking.ToolStrip buildStrip
@@ -130,6 +132,7 @@ namespace SparkApp {
             this.threads.ItemsSource = this.debugger.threadRows
             this.callStack.ItemsSource = this.debugger.stackRows
             this.exceptionsList.ItemsSource = this.debugger.exceptionRows
+            this.breakpointsList.ItemsSource = this.debugger.breakpointRows
             this.profileGrid.ItemsSource = this.debugger.profileRows
             // the bar of the status bar shows while something with steps runs (Runner.Progress)
             this.statusProgress.Visible = false
@@ -162,6 +165,7 @@ namespace SparkApp {
             var ext = IO.Path.GetExtension(first).ToLower()
             if (first != "" && ext != ".firesln" && ext != ".fireproj" && !IO.Directory.Exists(first)) {
                 this.SetSmallMode(true)
+                this.debugger.Restore(first)
                 this.OpenPath(first)
                 return
             }
@@ -873,6 +877,7 @@ namespace SparkApp {
             if (owner == "tests") { return this.testTools }
             if (owner == "exceptions") { return this.debugger.exceptionTools }
             if (owner == "watch") { return this.debugger.watchTools }
+            if (owner == "breakpoints") { return this.debugger.breakpointTools }
             if (owner == "build") { return this.runner.buildTools }
             if (this.active == undefined) { return undefined }
             Spark.Toolbar bar = undefined
@@ -1128,6 +1133,11 @@ namespace SparkApp {
                 this.exceptionStrip = this.PanelStrip(this.exceptionsPage, this.exceptionStrip, ex, "exceptions")
                 this.exceptionToolsShown = ex.Version
             }
+            var bpt = this.debugger.breakpointTools
+            if (bpt.Version != this.breakpointToolsShown) {
+                this.breakpointStrip = this.PanelStrip(this.breakpointsPage, this.breakpointStrip, bpt, "breakpoints")
+                this.breakpointToolsShown = bpt.Version
+            }
             var wt = this.debugger.watchTools
             if (wt.Version != this.watchToolsShown) {
                 this.watchStrip = this.PanelStrip(this.watchPage, this.watchStrip, wt, "watch")
@@ -1373,12 +1383,12 @@ namespace SparkApp {
 
         List<UI.Docking.ToolWindow> Panels() {
             var list = new List<UI.Docking.ToolWindow>()
-            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile]) { list.Add(w) }
+            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile, this.panelBreakpoints]) { list.Add(w) }
             return list
         }
 
         static List<string> PanelNames() {
-            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile"])
+            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile", "breakpoints"])
         }
 
         static string SideName(UI.Dock side) {

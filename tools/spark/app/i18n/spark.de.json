@@ -173,7 +173,8 @@
     "view.exceptions": "Aus_nahmen",
     "run.profile": "Mit _Profiler ausführen",
     "view.profile": "_Profil",
-    "test.debug": "Gewählten Test _debuggen"
+    "test.debug": "Gewählten Test _debuggen",
+    "view.breakpoints": "_Haltepunkte"
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -269,7 +270,8 @@
     "runtime.debugging": "Läuft im Debugger.",
     "runtime.paused": "Im Debugger angehalten.",
     "profile": "Profil",
-    "runtime.program": "{engine}, Prozess {pid}"
+    "runtime.program": "{engine}, Prozess {pid}",
+    "breakpoints": "Haltepunkte"
   },
   "status": {
     "ready": "Bereit.",
@@ -489,7 +491,8 @@
     "setValue": "Wert ändern...",
     "setValuePrompt": "Der neue Wert von {name} (eine Zahl, true/false, undefined, ein Text):",
     "setFailed": "Der Wert wurde nicht geändert: {reason}",
-    "valueSet": "Der Wert ist jetzt {value}."
+    "valueSet": "Der Wert ist jetzt {value}.",
+    "conditionFailed": "Die Bedingung des Haltepunkts in {file}:{line} ließ sich nicht auswerten: {reason}"
   },
   "watch": {
     "nothingSelected": "Erst einen Überwachungsausdruck wählen.",
@@ -499,7 +502,45 @@
     "refresh": "Neu auswerten",
     "clear": "Alle entfernen",
     "add": "Hinzufügen",
-    "input": "Ein Pfad von Namen: total, p.x, items[2].name, this.count (Enter fügt hinzu)"
+    "input": "Ein Ausdruck: total, p.x + 1, items[2].name, this.count > 3, d is of Dog (Enter fügt ihn hinzu)",
+    "error": "({reason})"
+  },
+  "breakpoint": {
+    "insert": "Haltepunkt einfügen",
+    "insertConditional": "Bedingten Haltepunkt einfügen...",
+    "insertTracepoint": "Ablaufverfolgungspunkt einfügen...",
+    "edit": "Einstellungen des Haltepunkts...",
+    "disable": "Haltepunkt deaktivieren",
+    "enable": "Haltepunkt aktivieren",
+    "delete": "Haltepunkt löschen",
+    "logDefault": "Zeile erreicht",
+    "nothingSelected": "Erst einen Haltepunkt wählen.",
+    "title": "Haltepunkt in {file}:{line}",
+    "condition": "Bedingung (hält an, wenn sie wahr ist; leer: immer):",
+    "condition.tip": "Ein Ausdruck, den das Programm an der Zeile auswertet: n > 3 && name == \"x\", items.Count == 0, p is of Dog",
+    "hits": "Trefferanzahl (leer: jeder Treffer):",
+    "hits.eq": "beim Treffer",
+    "hits.ge": "ab Treffer",
+    "hits.mod": "jeden n-ten Treffer",
+    "hits.tip": "Gezählt werden die Treffer, bei denen die Bedingung wahr ist",
+    "log": "Statt anzuhalten eine Meldung ausgeben (Ablaufverfolgungspunkt; {expr} wird durch seinen Wert ersetzt):",
+    "log.tip": "Die Meldung geht ins Panel Ausgabe; das Programm hält nicht an",
+    "enabled": "Aktiviert",
+    "badHits": "Die Trefferanzahl muss eine ganze Zahl ab 1 sein.",
+    "row.condition": "wenn {condition}",
+    "row.hits.eq": "beim Treffer {n}",
+    "row.hits.ge": "ab Treffer {n}",
+    "row.hits.mod": "jeden {n}. Treffer",
+    "row.log": "Meldung: {message}",
+    "row.disabled": "(deaktiviert)"
+  },
+  "breakpoints": {
+    "edit": "Einstellungen...",
+    "toggle": "Aktivieren/Deaktivieren",
+    "enableAll": "Alle aktivieren",
+    "disableAll": "Alle deaktivieren",
+    "delete": "Löschen",
+    "deleteAll": "Alle löschen"
   },
   "exceptions": {
     "break": "Bei unbehandelten anhalten",

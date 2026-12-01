@@ -111,18 +111,20 @@ types and settings pages are there at once; the code is loaded when it is needed
 
 `tools/spark/app` (project `spark.fireproj`, solution `tools/spark/spark.firesln`) is spark's side: the main window in markup
 (`MainWindow.fxml`: title bar of the small mode, menus, the four main strips, the DockManager with Solution Explorer, Runtime | Devices, Properties,
-Output | Build Log | Error List | References | Tests | Threads | Call Stack | Scope | Watch | Exceptions | Profile, the documents, the status bar), `Workbench.fire` (documents, the guard, the placing of toolbars,
+Output | Build Log | Error List | References | Tests | Threads | Call Stack | Scope | Watch | Exceptions | Profile | Breakpoints, the documents, the status bar), `Workbench.fire` (documents, the guard, the placing of toolbars,
 modes, theme, culture, recent files, welcome page), `Commands.fire` (the handlers of the markup), `Documents.fire` (`IDocument`, `IUndoStack`),
 `TextEditor.fire` (the built-in editor of text and code: the first editor written against spark.api), `Host.fire` (`IEditorHost`),
 `Services.fire` (the clients of spark.services on one `Dispatcher`, drained by the cycle of the window), `Language.fire` (`FireLanguage`, the
 `ILanguage` of fire on `ServeClient` + `BackgroundCheck`), `Forge.fire` (`IForge` on the clients), `Explorer.fire` (the Solution Explorer from the
 plan), `Runner.fire` (run, build, test: Build, Build virtual, Build Solution, Clean, Publish, Pack, the overlays of the unsaved texts, the build
-window), `Debugger.fire` (F2: the debugger in the frame - breakpoints of the gutter, the line of the debugger, the panels Threads, Call Stack, Scope,
-Watch, Exceptions, Profile; a test under the debugger), `Setup.fire` (Project > Properties, Tools > Toolchains, forge install-standard /
-toolchain-setup / toolchaintest), `Dialogs.fire` (spark's own dialogs: settings, first start, names, questions, templates, pack), `Play.fire`
+window), `Debugger.fire` (F2: the debugger in the frame - breakpoints of the gutter, also conditional ones, hit counts and tracepoints through the gutter's
+context menu and `BreakpointDialog`, the line of the debugger, the panels Threads, Call Stack, Scope, Watch - expressions the program evaluates
+at every stop, a changed value highlighted -, Exceptions, Profile, Breakpoints; the hover of a value while paused; the breakpoints and watches
+saved per workspace in the settings, `spark.debugState`; a test under the debugger), `Setup.fire` (Project > Properties, Tools > Toolchains, forge install-standard /
+toolchain-setup / toolchaintest), `Dialogs.fire` (spark's own dialogs: settings, first start, names, questions, templates, pack, the settings of a breakpoint), `Play.fire`
 (`spark --play <script>`, the end-to-end cases of `tests/spark`), `Settings.fire` (`settings.json` in spark's folder through
 `Spark.Services.Settings`: `FIRE_SPARK_HOME`, else `%APPDATA%\fire\spark` or `$XDG_CONFIG_HOME/fire/spark`, `~/.config/fire/spark`; watched on
-the disk; the recent files and solutions, the dock layout), `Icons.fire`, the texts in `i18n/spark.<culture>.json` (en and de complete, fr and es
+the disk; the recent files and solutions, the dock layout, the debugger's breakpoints and watches by workspace), `Icons.fire`, the texts in `i18n/spark.<culture>.json` (en and de complete, fr and es
 the menus and tools). Tests: `tools/spark/app/testing` (`forge test tools/spark/app/spark.fireproj`; the tests set `FIRE_DISPLAY=headless` and
 `FIRE_SYSTEM_THEME=off` themselves when they are missing), and `forge conformance spark` (tests/spark: `solution`, `f1`, `debugger`).
 

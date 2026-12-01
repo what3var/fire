@@ -5,6 +5,8 @@ namespace UI {
         public any value
         public List children
         public bool Expanded = false
+        // the colour of its text (undefined: the tree's) - a value that changed, a warning
+        public Brush Color = undefined
         TreeNode parent
 
         construct(string text = "", any value = undefined) {
@@ -97,6 +99,7 @@ namespace UI {
                 any n = list[i]
                 sig = (sig * 31 + n.Text.Length * 7 + n.Depth()) % 1000000007
                 if (n.Expanded) { sig = (sig * 31 + 1) % 1000000007 }
+                if (n.Color != undefined) { sig = (sig * 31 + 2) % 1000000007 }
             }
             return sig
         }
@@ -171,6 +174,7 @@ namespace UI {
                 var y = top + i * rh - this.scroller.offset
                 var text = theme.text
                 if (this.Foreground != undefined) { text = this.Foreground }
+                if (node.Color != undefined) { text = node.Color }
                 if (!this.Enabled) { text = theme.textDisabled }
                 if (node == this.selected) {
                     r.FillRect(ax + 1, y, this.viewW, rh, theme.selection)

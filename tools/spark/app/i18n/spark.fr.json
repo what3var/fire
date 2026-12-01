@@ -173,7 +173,8 @@
     "view.exceptions": "E_xceptions",
     "run.profile": "Exécuter avec le _profileur",
     "view.profile": "_Profil",
-    "test.debug": "_Déboguer le test choisi"
+    "test.debug": "_Déboguer le test choisi",
+    "view.breakpoints": "Points d'_arrêt"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -307,7 +308,8 @@
     "runtime.debugging": "S'exécute sous le débogueur.",
     "runtime.paused": "En pause dans le débogueur.",
     "profile": "Profil",
-    "runtime.program": "{engine}, processus {pid}"
+    "runtime.program": "{engine}, processus {pid}",
+    "breakpoints": "Points d'arrêt"
   },
   "status": {
     "deletedKept": "{file} n'est plus sur le disque - Enregistrer réécrit le fichier.",
@@ -489,7 +491,8 @@
     "setValue": "Modifier la valeur...",
     "setValuePrompt": "La nouvelle valeur de {name} (un nombre, true/false, undefined, un texte) :",
     "setFailed": "La valeur n'a pas été modifiée : {reason}",
-    "valueSet": "La valeur est maintenant {value}."
+    "valueSet": "La valeur est maintenant {value}.",
+    "conditionFailed": "La condition du point d'arrêt en {file}:{line} n'a pas pu être évaluée : {reason}"
   },
   "watch": {
     "nothingSelected": "Choisissez d'abord une expression espionnée.",
@@ -499,7 +502,45 @@
     "refresh": "Réévaluer",
     "clear": "Tout supprimer",
     "add": "Ajouter",
-    "input": "Un chemin de noms : total, p.x, items[2].name, this.count (Entrée l'ajoute)"
+    "input": "Une expression : total, p.x + 1, items[2].name, this.count > 3, d is of Dog (Entrée l'ajoute)",
+    "error": "({reason})"
+  },
+  "breakpoint": {
+    "insert": "Insérer un point d'arrêt",
+    "insertConditional": "Insérer un point d'arrêt conditionnel...",
+    "insertTracepoint": "Insérer un point de trace...",
+    "edit": "Paramètres du point d'arrêt...",
+    "disable": "Désactiver le point d'arrêt",
+    "enable": "Activer le point d'arrêt",
+    "delete": "Supprimer le point d'arrêt",
+    "logDefault": "ligne atteinte",
+    "nothingSelected": "Choisissez d'abord un point d'arrêt.",
+    "title": "Point d'arrêt en {file}:{line}",
+    "condition": "Condition (il s'arrête quand elle est vraie ; vide : toujours) :",
+    "condition.tip": "Une expression que le programme évalue à la ligne : n > 3 && name == \"x\", items.Count == 0, p is of Dog",
+    "hits": "Nombre d'accès (vide : chaque accès) :",
+    "hits.eq": "à l'accès",
+    "hits.ge": "à partir de l'accès",
+    "hits.mod": "tous les n accès",
+    "hits.tip": "Sont comptés les accès où la condition est vraie",
+    "log": "Écrire un message au lieu de s'arrêter (point de trace ; {expr} est remplacé par sa valeur) :",
+    "log.tip": "Le message va dans le panneau Sortie ; le programme ne s'arrête pas",
+    "enabled": "Activé",
+    "badHits": "Le nombre d'accès doit être un entier à partir de 1.",
+    "row.condition": "si {condition}",
+    "row.hits.eq": "à l'accès {n}",
+    "row.hits.ge": "à partir de l'accès {n}",
+    "row.hits.mod": "tous les {n} accès",
+    "row.log": "message : {message}",
+    "row.disabled": "(désactivé)"
+  },
+  "breakpoints": {
+    "edit": "Paramètres...",
+    "toggle": "Activer/Désactiver",
+    "enableAll": "Tout activer",
+    "disableAll": "Tout désactiver",
+    "delete": "Supprimer",
+    "deleteAll": "Tout supprimer"
   },
   "exceptions": {
     "break": "Arrêt sur non gérées",

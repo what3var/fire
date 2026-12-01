@@ -139,17 +139,21 @@ native debug build (`forge build --engine native -m DEBUG --debug-info`) both sp
   `State` (`idle`, `listening`, `connected`, `ended`), `ConnectTimedOut`; what hello said: `Engine`, `Transport`, `Pid`, `Target`, `Mode`,
   `SourceFiles`/`SourceHashes` (by source index; undefined: the prelude, a library), `FirstUserSource`, `MainThread`; `Threads` (`DebugThread`: `Id`,
   `Name`, `IsMain`, `State` running/paused/ended, `Reason` entry/breakpoint/step/pause/unhandled/thrown, `Source`, `Line`, `File`, `Depth`,
-  `ExceptionClass`/`ExceptionMessage`, `Unhandled`, `Thrown`), `Thread(id)`, `Main`, `Paused`; `FileOf(source)`, `SourceOf(file)`,
+  `ExceptionClass`/`ExceptionMessage`, `Unhandled`, `Thrown`, `ConditionError` - a breakpoint whose condition failed), `Thread(id)`, `Main`, `Paused`; `FileOf(source)`, `SourceOf(file)`,
   `SourcesNotMatching(texts)` (by the SHA-256 of hello: the files spark has changed since the build). Breakpoints by file: `SetBreakpoints(file,
-  lines)`, `ClearBreakpoints()`, `BreakpointsJson()` - sent when the program connects, when they change, and at once when a plugin brings
+  lines)` (ints or `DebugBreakpoint`: `Line`, `Condition`, `HitCount` with `HitOp` `eq`/`ge`/`mod`, `Log` - a tracepoint -, `Enabled` - a disabled
+  one is not sent; `IsConditional`, `IsLog`, `Copy()`, `OptionsJson()`), `ClearBreakpoints()`, `BreakpointsJson()` (`[source, line]`, with options
+  `[source, line, {"condition", "hitCount", "hitOp", "log"}]`) - sent when the program connects, when they change, and at once when a plugin brings
   sources (`sources`: the program waits for them). Commands: `Continue(thread?, breakpoints?)`, `Step(thread, "line"|"into"|"out", done?)` (out at
   the top level: refused without a request), `Pause(thread?)`, `ThreadsNow`, `Trace` (`DebugReply.Frames()`: `DebugFrame` function, source,
   line), `Scopes` (`Scopes()`: `DebugScope` depth, functionTop, `Variables`), `Globals` (`Values("variables")`), `This` (`Value()`), `Expand(ref)`
-  (`Values("children")`), `Set(thread, ref, literal)` (`DebugValue.Literal(kind, text)`: a string gets its quotes), `Resume(thread)`, `Terminate`,
+  (`Values("children")`), `Evaluate(thread, expression, done, frame?)` (the protocol's `evaluate`: `Value()` named by the expression, expandable
+  like a variable; refused - calls, assignments, `new` - and failed ones: `Ok` false with the reason; the program changes nothing), `Set(thread, ref, literal)` (`DebugValue.Literal(kind, text)`: a string gets its quotes), `Resume(thread)`, `Terminate`,
   `StartProfile` (`Profile`: `DebugProfileLine` source, line, hits, micros, file - with the end), `Detach`, `SetBreakOnThrown(bool)`/`BreakOnThrown`
   (the command `exceptions`, an addition to protocol 1). `Request(cmd, fields, done)` for anything else. A command without an answer within
   `RequestTimeout` gets `ErrorCode` `timeout`; when the connection ends, the waiting ones get `ended`. Handlers: `OnConnected`, `OnStopped`,
-  `OnRunning`, `OnThread`, `OnThreadExited`, `OnSourcesAdded`, `OnExited(code)`, `OnFault`. `DebugValue`: `Name`, `Kind`, `Class`, `Display`, `Ref`,
+  `OnRunning`, `OnThread`, `OnThreadExited`, `OnSourcesAdded`, `OnLog` (`DebugLogLine`: `Thread`, `Source`, `Line`, `File`, `Text` - a
+  tracepoint passed, the event `log`), `OnExited(code)`, `OnFault`. `DebugValue`: `Name`, `Kind`, `Class`, `Display`, `Ref`,
   `Expandable`, `Length`, `Truncated`, `Text()`, `CanSet`.
 * `DebugFraming` - `Crc16` (CRC-16/CCITT-FALSE), `Frame(json)` (pure ASCII, `\u` escapes), `Unframe(line)` (undefined: no frame or a wrong CRC), `RS()`.
 * `DebugRun` - the program from the source to the connection: `Engine` `vm` (`forge bytecode <target> -m DEBUG -o x.fbc --report json`, then the VM

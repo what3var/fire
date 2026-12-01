@@ -147,6 +147,11 @@ namespace SparkApp {
         public override undefined ViewStack(any sender) { this.Toggle(this.panelStack, this.menuViewStack) }
         public override undefined ViewWatch(any sender) { this.ShowPanel(this.panelWatch) }
         public override undefined ViewExceptions(any sender) { this.ShowPanel(this.panelExceptions) }
+        public override undefined ViewBreakpoints(any sender) {
+            this.debugger.RefreshBreakpoints()
+            this.ShowPanel(this.panelBreakpoints)
+        }
+        public override undefined BreakpointActivated(any sender) { this.debugger.BreakpointChosen(this.breakpointsList.SelectedIndex) }
         public override undefined ViewProfile(any sender) { this.ShowPanel(this.panelProfile) }
         public override undefined Profile(any sender) { this.runner.StartProfiled() }
         public override undefined ProfileChosen(any sender) {

@@ -173,7 +173,8 @@
     "view.exceptions": "E_xceptions",
     "run.profile": "Run with _Profiler",
     "view.profile": "_Profile",
-    "test.debug": "_Debug the Selected Test"
+    "test.debug": "_Debug the Selected Test",
+    "view.breakpoints": "_Breakpoints"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -269,7 +270,8 @@
     "runtime.debugging": "Running under the debugger.",
     "runtime.paused": "Paused in the debugger.",
     "profile": "Profile",
-    "runtime.program": "{engine}, process {pid}"
+    "runtime.program": "{engine}, process {pid}",
+    "breakpoints": "Breakpoints"
   },
   "status": {
     "ready": "Ready.",
@@ -489,7 +491,8 @@
     "setValue": "Change value...",
     "setValuePrompt": "The new value of {name} (a number, true/false, undefined, a text):",
     "setFailed": "The value was not changed: {reason}",
-    "valueSet": "The value is now {value}."
+    "valueSet": "The value is now {value}.",
+    "conditionFailed": "The condition of the breakpoint at {file}:{line} could not be evaluated: {reason}"
   },
   "watch": {
     "nothingSelected": "Choose a watch expression first.",
@@ -499,7 +502,45 @@
     "refresh": "Evaluate again",
     "clear": "Remove all",
     "add": "Add",
-    "input": "A path of names: total, p.x, items[2].name, this.count (Enter adds it)"
+    "input": "An expression: total, p.x + 1, items[2].name, this.count > 3, d is of Dog (Enter adds it)",
+    "error": "({reason})"
+  },
+  "breakpoint": {
+    "insert": "Insert Breakpoint",
+    "insertConditional": "Insert Conditional Breakpoint...",
+    "insertTracepoint": "Insert Tracepoint...",
+    "edit": "Breakpoint Settings...",
+    "disable": "Disable Breakpoint",
+    "enable": "Enable Breakpoint",
+    "delete": "Delete Breakpoint",
+    "logDefault": "line reached",
+    "nothingSelected": "Choose a breakpoint first.",
+    "title": "Breakpoint at {file}:{line}",
+    "condition": "Condition (it stops when it is true; empty: always):",
+    "condition.tip": "An expression the program evaluates at the line: n > 3 && name == \"x\", items.Count == 0, p is of Dog",
+    "hits": "Hit count (empty: every hit):",
+    "hits.eq": "at hit",
+    "hits.ge": "from hit",
+    "hits.mod": "every n-th hit",
+    "hits.tip": "The hits counted while the condition is true",
+    "log": "Log a message instead of stopping (a tracepoint; {expr} is replaced by its value):",
+    "log.tip": "The message goes to the Output panel; the program does not stop",
+    "enabled": "Enabled",
+    "badHits": "The hit count must be a whole number from 1 on.",
+    "row.condition": "if {condition}",
+    "row.hits.eq": "at hit {n}",
+    "row.hits.ge": "from hit {n}",
+    "row.hits.mod": "every {n}. hit",
+    "row.log": "log: {message}",
+    "row.disabled": "(disabled)"
+  },
+  "breakpoints": {
+    "edit": "Settings...",
+    "toggle": "Enable/Disable",
+    "enableAll": "Enable all",
+    "disableAll": "Disable all",
+    "delete": "Delete",
+    "deleteAll": "Delete all"
   },
   "exceptions": {
     "break": "Break on unhandled",

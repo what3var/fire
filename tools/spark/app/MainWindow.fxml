@@ -230,6 +230,7 @@
         <MenuItem Name="menuViewStack" Header="{I18n spark:menu.view.stack}" Checkable="true" IsChecked="true" OnClick="ViewStack"/>
         <MenuItem Header="{I18n spark:menu.view.watch}" OnClick="ViewWatch"/>
         <MenuItem Header="{I18n spark:menu.view.exceptions}" OnClick="ViewExceptions"/>
+        <MenuItem Header="{I18n spark:menu.view.breakpoints}" OnClick="ViewBreakpoints"/>
         <MenuItem Header="{I18n spark:menu.view.profile}" OnClick="ViewProfile"/>
         <MenuItem Name="menuViewDevices" Header="{I18n spark:menu.view.devices}" Checkable="true" IsChecked="true" OnClick="ViewDevices"/>
         <MenuItem Name="menuViewSolution" Header="{I18n spark:menu.view.solution}" Checkable="true" IsChecked="true" OnClick="ViewSolution"/>
@@ -378,7 +379,7 @@
         </DockPanel>
       </ToolWindow>
       <!-- the debugger: the threads, the call stack, the scope of the current thread (a node opens: the fields come from the program), the watch
-           expressions (paths of names), the exceptions; the strips of Watch and Exceptions are data (Debugger.watchTools, exceptionTools) -->
+           expressions (evaluated by the program at every stop), the exceptions; the strips of Watch and Exceptions are data (Debugger.watchTools, exceptionTools) -->
       <ToolWindow Name="panelThreads" Title="{I18n spark:panel.threads}" Side="Bottom" Group="bottom">
         <ListBox Name="threads" OnActivate="ThreadActivated"/>
       </ToolWindow>
@@ -408,6 +409,12 @@
             <DataGridColumn Header="{I18n spark:profile.micros}" Member="Micros" Width="110" Type="Integer" ReadOnly="true"/>
             <DataGridColumn Header="{I18n spark:profile.share}" Member="Share" Width="80" ReadOnly="true"/>
           </DataGrid>
+        </DockPanel>
+      </ToolWindow>
+      <!-- every breakpoint (file:line, condition, hit count, message, disabled); a double click: its line; the strip is data (Debugger.breakpointTools) -->
+      <ToolWindow Name="panelBreakpoints" Title="{I18n spark:panel.breakpoints}" Side="Bottom" Group="bottom" Hidden="true">
+        <DockPanel Name="breakpointsPage">
+          <ListBox Name="breakpointsList" OnActivate="BreakpointActivated"/>
         </DockPanel>
       </ToolWindow>
       <ToolWindow Name="panelExceptions" Title="{I18n spark:panel.exceptions}" Side="Bottom" Group="bottom" Hidden="true">

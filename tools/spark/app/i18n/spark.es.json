@@ -173,7 +173,8 @@
     "view.exceptions": "E_xcepciones",
     "run.profile": "Ejecutar con el _perfilador",
     "view.profile": "_Perfil",
-    "test.debug": "_Depurar la prueba elegida"
+    "test.debug": "_Depurar la prueba elegida",
+    "view.breakpoints": "Puntos de _interrupción"
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -307,7 +308,8 @@
     "runtime.debugging": "En ejecución con el depurador.",
     "runtime.paused": "En pausa en el depurador.",
     "profile": "Perfil",
-    "runtime.program": "{engine}, proceso {pid}"
+    "runtime.program": "{engine}, proceso {pid}",
+    "breakpoints": "Puntos de interrupción"
   },
   "status": {
     "deletedKept": "{file} ya no está en el disco: Guardar vuelve a escribir el archivo.",
@@ -489,7 +491,8 @@
     "setValue": "Cambiar el valor...",
     "setValuePrompt": "El nuevo valor de {name} (un número, true/false, undefined, un texto):",
     "setFailed": "El valor no se cambió: {reason}",
-    "valueSet": "El valor es ahora {value}."
+    "valueSet": "El valor es ahora {value}.",
+    "conditionFailed": "La condición del punto de interrupción en {file}:{line} no se pudo evaluar: {reason}"
   },
   "watch": {
     "nothingSelected": "Elija primero una expresión de inspección.",
@@ -499,7 +502,45 @@
     "refresh": "Evaluar de nuevo",
     "clear": "Quitar todas",
     "add": "Añadir",
-    "input": "Una ruta de nombres: total, p.x, items[2].name, this.count (Intro la añade)"
+    "input": "Una expresión: total, p.x + 1, items[2].name, this.count > 3, d is of Dog (Intro la añade)",
+    "error": "({reason})"
+  },
+  "breakpoint": {
+    "insert": "Insertar punto de interrupción",
+    "insertConditional": "Insertar punto de interrupción condicional...",
+    "insertTracepoint": "Insertar punto de seguimiento...",
+    "edit": "Configuración del punto de interrupción...",
+    "disable": "Deshabilitar punto de interrupción",
+    "enable": "Habilitar punto de interrupción",
+    "delete": "Eliminar punto de interrupción",
+    "logDefault": "línea alcanzada",
+    "nothingSelected": "Elija primero un punto de interrupción.",
+    "title": "Punto de interrupción en {file}:{line}",
+    "condition": "Condición (se detiene cuando es verdadera; vacía: siempre):",
+    "condition.tip": "Una expresión que el programa evalúa en la línea: n > 3 && name == \"x\", items.Count == 0, p is of Dog",
+    "hits": "Número de visitas (vacío: cada visita):",
+    "hits.eq": "en la visita",
+    "hits.ge": "desde la visita",
+    "hits.mod": "cada n visitas",
+    "hits.tip": "Se cuentan las visitas en las que la condición es verdadera",
+    "log": "Escribir un mensaje en lugar de detenerse (punto de seguimiento; {expr} se sustituye por su valor):",
+    "log.tip": "El mensaje va al panel Salida; el programa no se detiene",
+    "enabled": "Habilitado",
+    "badHits": "El número de visitas debe ser un entero desde 1.",
+    "row.condition": "si {condition}",
+    "row.hits.eq": "en la visita {n}",
+    "row.hits.ge": "desde la visita {n}",
+    "row.hits.mod": "cada {n} visitas",
+    "row.log": "mensaje: {message}",
+    "row.disabled": "(deshabilitado)"
+  },
+  "breakpoints": {
+    "edit": "Configuración...",
+    "toggle": "Habilitar/Deshabilitar",
+    "enableAll": "Habilitar todos",
+    "disableAll": "Deshabilitar todos",
+    "delete": "Eliminar",
+    "deleteAll": "Eliminar todos"
   },
   "exceptions": {
     "break": "Detener en no controladas",

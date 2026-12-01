@@ -193,6 +193,28 @@ namespace SparkApp {
             return text.Substring(a, b - a)
         }
 
+        // The expression of a hover at `offset`: the name there with the names before it joined by dots (`p.x` on x, `this.count`); "" none (a
+        // number, a keyword, no name).
+        public static string ExpressionAt(string text, defined int offset) {
+            if (offset < 0 || offset >= text.Length || !SparkApp.TextEditor.IsWord(text[offset])) { return "" }
+            var a = offset
+            var b = offset
+            while (a > 0 && SparkApp.TextEditor.IsWord(text[a - 1])) { a = a - 1 }
+            while (b < text.Length && SparkApp.TextEditor.IsWord(text[b])) { b = b + 1 }
+            if (text[a] >= '0' && text[a] <= '9') { return "" }
+            // the names before it: name.name.this
+            while (a >= 2 && text[a - 1] == '.' && SparkApp.TextEditor.IsWord(text[a - 2])) {
+                var c = a - 1
+                while (c > 0 && SparkApp.TextEditor.IsWord(text[c - 1])) { c = c - 1 }
+                a = c
+            }
+            var e = text.Substring(a, b - a)
+            foreach (k in ["var", "if", "else", "for", "while", "return", "class", "new", "true", "false", "undefined", "func", "foreach", "in", "public", "static", "int", "float", "string", "bool", "construct", "import"]) {
+                if (e == k) { return "" }
+            }
+            return e
+        }
+
         public static bool IsWord(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' }
 
         // The diagnostics of the document (all their sources): squiggles - from the column to the end of the word there, a whole line when the column
@@ -230,6 +252,11 @@ namespace SparkApp {
         }
 
         undefined HoverAt(defined int offset) {
+            // paused in the debugger: the value of the name there (a path like p.x, this.count), evaluated by the program
+            if (this.isScript && this.host is of EditorHost) {
+                EditorHost h = this.host
+                if (h.bench.debugger.Hover(this, SparkApp.TextEditor.ExpressionAt(this.code.Text, offset), offset)) { return }
+            }
             if (this.language == undefined) { return }
             this.language.Hover(this.document, offset, func (string text) on this => {
                 if (text != undefined && text != "") { this.code.ShowHover(text, offset) }

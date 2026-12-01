@@ -73,7 +73,7 @@ class F2Tests {
         Testing.Assert.IsTrue(Fixture.Has(scopeText, "a = 0") && Fixture.Has(scopeText, "b = 0"), scopeText)
         Testing.Assert.AreEqual("3", w.debugger.watches[0].Text)
         Testing.Assert.AreEqual("0", w.debugger.watches[1].Text)
-        Testing.Assert.AreEqual("(not found)", w.debugger.watches[2].Text)
+        Testing.Assert.AreEqual("(unknown name 'nope')", w.debugger.watches[2].Text)
         // the globals open: p is there, and p opens with its fields
         var globals = F2.Node(w.scope.nodes, "Globals")
         Testing.Assert.IsTrue(globals != undefined, scopeText)
