@@ -9,5 +9,7 @@ namespace NApi {
         public Style more[]
         construct() { this.style = new Style() }
     }
-    interface IPainter { string Paint(NApi.Look look) }
+    // (a method only the program's class has and the plugin calls through the interface - named like the lambda field of the prelude's Command)
+    interface ISide { string Command(string what) }
+    interface IPainter { string Paint(NApi.Look look, NApi.ISide side) }
 }

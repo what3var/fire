@@ -1142,6 +1142,10 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
             FcInterfaceDecl* id = (FcInterfaceDecl*)program->items[i];
             fcSetAdd(interfaceNames, id->name);
             fcDictAdd(interfaceDecls, id->name, id);
+            /* (a method of an interface is a method: `x.Command(...)` on a value of the interface is a call of the method, also where no class of the
+             * program implements it - a plugin calls the program's objects through the interfaces of a library - and some class has a lambda field
+             * of that name (the prelude's Command); CallMethod calls a lambda field as well, GetField + Call misses a method) */
+            if (id->methods) for (k = 0; k < id->methods->count; k++) fcSetAdd(cm->sh->refParams->methodNames, ((FcInterfaceMethodSig*)id->methods->items[k])->name);
         }
     FC_DICT_EACH(interfaceNames, e) fcSetAdd(cm->sh->refParams->interfaceNames, e->key);
     for (i = 0; i < program->count; i++) if (((FcStmt*)program->items[i])->kind == SK_EnumDecl) fcSetAdd(cm->sh->refParams->enumNames, ((FcEnumDecl*)program->items[i])->name);
