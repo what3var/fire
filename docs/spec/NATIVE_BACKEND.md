@@ -661,6 +661,57 @@ das übersetzte Programm < 10 MB (637 KB Bytecode plus Konstanten und Klassen), 
 5. **`#line` ohne Dateinamen**, wenn sich die Datei nicht ändert (C: `#line n` behält die Datei; in einem letzten linearen Durchlauf wie `ResolveLineResets`,
    je Einheit): das C 49 → ~30 MB, der Übersetzungslauf von gcc kürzer.
 
+**Zweite Runde (01.12.2026)** - die Schritte 1, 2, 4 und 5 sind gemacht, 3 nicht:
+
+* **Scratch-Arena** (`FcCtx.scratch`, util.c): Blöcke von 1 MB, deren Adressbereiche sie kennt (`fcScratchHas`); solange `scratchOn`, nimmt `fcAlloc`
+  von dort. Jeder Chunk und der Rest jeder Runde (RegisterTargets, die Feldhelfer - je Feld -, TArgTables, die Einheiten der Texte) laufen darauf
+  (`fgOnScratch`), auch die Flusszustände und `FG_TMP` (eine eigene Scratch-Arena); danach wird sie geleert. Eine Liste oder ein Dictionary der Arena
+  des Kontexts wächst dort auch, wenn die Scratch-Arena an ist (`fcAllocBeside`), ein neuer Text-Schlüssel eines solchen Dictionarys wird dorthin kopiert.
+  Was spätere Chunks und Runden lesen, legt `FG_PERM`/`fgPermIn` (die Caches von support.c: `fcScratchPause`) in der Arena des Kontexts an: Funktionen,
+  Klassen, Selektoren, die dekodierten Chunks, die Caches der Klassen, CAbi, Einheiten, Strings, Spezialisierungen, Interface-Dispatcher, Natives,
+  die faul gebauten Tabellen, die C-Signatur einer Funktion.
+* **`FORGE_ARENA_POISON=1`**: kein Block der Scratch-Arena wird wiederverwendet, jeder wird zurückgegeben und gesperrt (`madvise` + `mprotect(PROT_NONE)`,
+  ohne POSIX mit 0xA5 gefüllt); ein Wert der Scratch-Arena, der in eine Liste oder ein Dictionary des Kontexts kommt, bricht mit der Stelle ab. Die
+  Konformanz `native` (Release, Debug, `--split on`) und Docking, UI, Scene3D, Http, ember und spark laufen darin sauber.
+* **Das C nicht doppelt**: der Text jeder Funktion in eigenem Speicher (`FgFunc.codeOwned`, ersetzt statt in der Arena gestapelt, frei, sobald die
+  Datei ihn hat); der Text des Programms bleibt in seinem Puffer (keine Kopie in die Arena); der Split schneidet seine Teile darin aus (eine 0, wo eine
+  Marke beginnt), läuft auf der Scratch-Arena und legt die Bytes jeder Einheit in eine temporäre Datei (`FgSplitUnit.spill`), die der Build an ihren
+  Platz kopiert (`fgSplitUnitWrite`).
+* **Tokens**: in eigenem Speicher (`fcTokenizeHeap`), die einer Quelle gehen, sobald sie geparst ist.
+* **`#line` ohne Dateinamen**, wenn das `#line` davor dieselbe Datei nannte (der letzte Durchlauf jeder Datei, mit den Resets von `ResolveLineResets`,
+  nach dem Split); eine Bedingung (`#if`...`#endif`) oder ein `#include` vergisst die Datei. Geändert sind nur diese Zeilen (geprüft: jede Zeile, die
+  angenommene Datei nachgespielt); die Zeilentabelle von gcc bildet jede Adresse auf dieselbe Datei und Zeile ab. spark: 401 414 Zeilen kürzer,
+  das C (geteilt) 68,4 → 53,9 MB.
+
+Das erzeugte C ist in den Schritten 1, 2 und 4 Byte für Byte gleich (die 559 Programme der Konformanz `native` in Release, Debug und `--split on`;
+spark mit und ohne `--quick` und geteilt, Docking auch geteilt, UI, Scene3D, Http, ember).
+
+| Programm (nur das C, `--toolchain files`) | forge-c Spitze clippy | nachher | Zeit bis das C fertig ist clippy | nachher |
+|---|---:|---:|---:|---:|
+| spark (ohne `--quick`) | 1 709 MB | 568 MB | 53,4 s | 51,8 s |
+| spark (`--quick`) | 1 709 MB | 569 MB | 53,1 s | 51,3 s |
+| spark (`--quick --split on`, wie ein Build mit einem Compiler) | 1 984 MB | 676 MB | 53,0 s | 52,1 s |
+| Docking | 394 MB | 222 MB | 5,0 s | 4,9 s |
+| UI | 273 MB | 163 MB | 2,9 s | 2,9 s |
+| ember | 285 MB | 149 MB | 5,0 s | 4,5 s |
+| Http | 92 MB | 70 MB | 0,8 s | 0,7 s |
+| Scene3D | 69 MB | 60 MB | 0,3 s | 0,3 s |
+
+**Wo spark jetzt steht** (`--quick --split on`, VmRSS/VmHWM): nach dem Frontend 251 MB (Arena 241: geparst 32, Resolver +47, Typprüfer +114, Compiler
++48); der Fixpunkt +114 MB (Arena +53, davon die dekodierten Chunks 24; die Texte der Funktionen 37 MB; vorher +1,17 GB), die Spitze einer Runde
++76 MB darüber (der größte Chunk, `MainWindow.fxml`: 38 MB `FG_TMP`, 17 MB Flusszustände - meist Zeilen, die der erste Durchgang formatiert und
+verwirft); der Zusammenbau bis 676 MB (der Text des Programms 49 MB, die Analyse des Splits - `psScan` mit einer Namensmenge je Element, ~80 MB -,
+die Helfer und Dispatcher im Kopf ~80 MB in der Arena). Ohne Split 569 MB.
+
+**Was noch fehlt bis unter 100 MB**: das Frontend allein braucht 251 MB, bevor der Generator beginnt - unter 100 MB geht es nur mit einem Frontend, das
+seinen Speicher nach dem Compiler abgibt (Schritt 3) *und* kleiner ist: der Typprüfer (+114 MB, sein Zustand - `FcTC`, `FcST`, die Ausdruckstypen -
+ist nach `fcTypeCheckRun` tot; er schreibt nur in `resolved` und die Diagnosen) und der Resolver (+47) auf einer Scratch-Arena wie der Fixpunkt,
+geprüft mit `FORGE_ARENA_POISON`. Schritt 3 selbst (das Frontend nach dem Compiler frei): der Compiler legt Zeiger in den AST und seine Texte ab
+(Namen, `rc->decl`, Attribute, Einheiten der Konstanten, Typen der Extern-Signaturen) - sie müssten kopiert werden (Lexeme in die Arena des
+Kontexts, `decl` durch die zwei Felder ersetzen, die der Generator liest); −~200 MB im Generator. Im Generator: der Split ohne die Mengen je Element
+und ohne den ganzen Text (die Einheiten aus den Funktionstexten), die Helfer des Kopfs auf der Scratch-Arena, der erste Durchgang eines Chunks
+ohne formatierte Zeilen.
+
 ## Stand
 
 Übersetzt wird eine Teilmenge der ISA:
