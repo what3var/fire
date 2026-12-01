@@ -36471,10 +36471,20 @@ static const char* DebugProgramTables(FgGen* g) {
         for (i = 0; i < g->classList->count; i++) {
             FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
             int count = FG_NAMES(c->rc)->count;
-            /* (its chain: `is of` of `evaluate`) */
+            /* (its chain, then the interfaces of its chain: `is of` of `evaluate`) */
             FcList* chain = fcListNew(g->c);
+            FcList* seen = fcListNew(g->c);
             const FcRtClass* b;
             for (b = c->rc; b; b = b->base) fcListAdd(g->c, chain, (void*)CString(g, b->name));
+            for (b = c->rc; b; b = b->base) {
+                int q;
+                for (q = 0; b->interfaces && q < b->interfaces->count; q++) {
+                    const char* name = (const char*)b->interfaces->items[q];
+                    if (fcListHasStr(seen, name)) continue;
+                    fcListAdd(g->c, seen, (void*)name);
+                    fcListAdd(g->c, chain, (void*)CString(g, name));
+                }
+            }
             fcListAdd(g->c, chain, (void*)"NULL");
             fcBufFmt(&sb, "static const char* const kDbgIsa%d[] = {%s};\n", c->id, fgJoin(g->c, chain, ", "));
             fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%s, %d, %s, %s, kDbgIsa%d}", CString(g, c->rc->name), count, count > 0 ? fcFmt(g->c, "kDbgFields%d", c->id) : "NULL",
@@ -46611,7 +46621,8 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     FcLinked* linked;
     FcDict* notSerializable;
     const uint16_t* userText;
-    int userLength;
+    int userLength, user;
+    bool driven = false;
     const FgTarget* t = o->target;
     L->c = c;
     L->store.root = storeRoot;
@@ -46694,7 +46705,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`, Phase D 4) */
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`, Phase D 4) */
     resolved = fcResolve(c, program, &L->natives, NULL);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
@@ -46743,12 +46754,14 @@ FIRE_NATIVE(37, "__SbCall", 0)
     linked->sourceFiles = fcListNew(c);
     linked->sourceHashes = fcListNew(c);
     for (i = 0; i < total; i++) { fcListAdd(c, linked->sourceFiles, NULL); fcListAdd(c, linked->sourceHashes, NULL); }
-    if (total >= 1) {
-        linked->sourceFiles->items[total - 1] = (void*)full;
-        linked->sourceHashes->items[total - 1] = (void*)fcSha256OfText(c, fc8FromU16(c, userText, userLength));
+    /* (the user's file is the last source - `forge test`: before the driver, "<tests>", as in the linker; the debugger finds its lines by it) */
+    user = driven && total >= 2 ? total - 2 : total - 1;
+    if (user >= 0) {
+        linked->sourceFiles->items[user] = (void*)full;
+        linked->sourceHashes->items[user] = (void*)fcSha256OfText(c, fc8FromU16(c, userText, userLength));
     }
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
-    fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, total - 1, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
+    fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, user, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
     linked->optimize = o->optimize >= 0 ? o->optimize : t->optimize;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
@@ -69744,6 +69757,7 @@ static double trNow(void) { struct timeval tv; gettimeofday(&tv, NULL); return (
 typedef struct TrArgs {
     const char* file; const char* projectName; const char* engine; const char* filter; const char* toolchainName; const char* configFile;
     int mode; bool keepAll;
+    bool debugInfo;         /* --debug-info: the native tests built for the debugger (with -m DEBUG and FIRE_DEBUG: Test Explorer > Debug of spark) */
     FcList* files;          /* the files of the command line (several: their texts, Phase D 4) */
     FcList* defines;        /* -D */
     int floatWidth, intWidth, types;   /* -f, -i (0: none), --types (-1: none) */
@@ -69907,6 +69921,7 @@ static TrRun* trRunNative(FcCtx* c, const char* title, const TrArgs* a, PjPlan* 
     memset(&d, 0, sizeof d); d.run = run; d.plan = plan; d.files = files; d.filter = filter;
     target = nbResolveTarget(c, config, NULL);
     toolchain = nbResolveToolchain(c, config, target, a->toolchainName, NB_PURPOSE_BUILD);
+    if (a->debugInfo) toolchain = pjDebugToolchain(c, toolchain);   /* (without optimisation, with debug information: the program runs under the debugger) */
     dir = trTempFolder(c, "fire-test-");
     exe = fcFmt(c, "%s/tests", dir);
     memset(&b, 0, sizeof b);
@@ -70885,7 +70900,7 @@ static const char* const tcUsage =
     "  fire.Compiler generators [<project.fireproj>|<solution.firesln>] [--json]\n"
     "  fire.Compiler stats <before.stats.json> <after.stats.json>\n"
     "  fire.Compiler run|build <project.fireproj | solution.firesln> [-p <project>] [...]\n"
-    "  fire.Compiler test  [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m ...] [-f 32|64] [-i 32|64]\n"
+    "  fire.Compiler test  [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m ...] [-f 32|64] [-i 32|64] [--debug-info]\n"
     "  fire.Compiler data migrate|status|diff|import [<file>... | <project.fireproj>] --url <url> [...]   (forge data --help)\n"
     "\n"
     "run     compiles the files into one program and runs it. What follows `--` goes to the program (Environment.Args; for a project instead of its settings.arguments).\n"
@@ -70938,7 +70953,8 @@ static const char* const tcUsage =
     "--report json  build and publish write a report for tools instead of the text: one JSON object per line on stdout (progress, log, errors and warnings with\n"
     "        file, line and column, what was written, the end) - what spark reads (docs/tools/forge.md). The line \"cancel\" on the input (or SIGTERM) cancels the build.\n"
     "--overlay <source>=<file>  The text of the source file is read from <file> (an editor's unsaved text); repeatable.\n"
-    "--debug-info  A native build for the debugger: without optimisation, with debug information, not stripped.\n"
+    "--debug-info  A native build for the debugger: without optimisation, with debug information, not stripped (also for test --engine native: with -m DEBUG\n"
+    "        and FIRE_DEBUG the tests run under the debugger, as spark's Test Explorer > Debug does).\n"
     "--check  A library project is only compiled (for the target of -t), not packed.\n"
     "--all   Builds every project of the solution in the order of its references (a library is compiled, a program built; spark's Build Solution).\n"
     "-D name Defines the symbol \"name\" for #if (repeatable, also --define name or -Dname).\n"
@@ -71120,7 +71136,7 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
                 if (!replaced) { fcListAdd(c, o->overlays, (void*)source); fcListAdd(c, o->overlays, (void*)file); }
             }
         } else if (fcAsciiIEq(arg, "--debug-info")) {
-            if (k != TC_BUILD) TC_FAIL("--debug-info is only available with build.");
+            if (k != TC_BUILD && k != TC_TEST) TC_FAIL("--debug-info is only available with build and test.");
             o->debugInfo = true;
         } else if (fcAsciiIEq(arg, "--check")) {
             if (k != TC_BUILD) TC_FAIL("--check is only available with build.");
@@ -71640,7 +71656,7 @@ static int tcTest(const TcOptions* o, const char* prelude, const char* storeRoot
     memset(&a, 0, sizeof a);
     a.files = o->files; a.projectName = o->projectName; a.engine = o->engine; a.filter = o->testFilter; a.toolchainName = o->toolchainName; a.configFile = o->configFile;
     a.mode = o->mode; a.keepAll = o->keepAll; a.defines = o->defines; a.floatWidth = o->floatWidth; a.intWidth = o->intWidth; a.types = o->types;
-    a.config = tcTestConfig; a.options = o;
+    a.config = tcTestConfig; a.options = o; a.debugInfo = o->debugInfo;
     a.report = o->report != NULL; a.overlays = o->overlays->count > 0; a.planHook = tcTestPlanHook;
     tcTestOverlays = a.overlays ? o : NULL;
     return trTestRun(&a, prelude, storeRoot);

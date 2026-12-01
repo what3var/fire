@@ -925,7 +925,7 @@ namespace SparkApp {
             this.FillTestTree()
             this.bench.panelTests.Show()
             this.bench.panelTests.Activate()
-            tests.Engine = this.engine == 1 && !debug ? "native" : undefined
+            tests.Engine = this.engine == 1 ? "native" : undefined
             tests.Filter = filter
             if (tests.Variables.ContainsKey("FIRE_DEBUG")) { tests.Variables.Remove("FIRE_DEBUG") }
             this.debuggingTests = debug
@@ -933,6 +933,8 @@ namespace SparkApp {
                 // (a debug build: the program file names its sources and their hashes - the breakpoints find their lines)
                 tests.Arguments.Add("-m")
                 tests.Arguments.Add("DEBUG")
+                // (native: a debug build of the tests - its agent connects like the VM's; forge test --debug-info)
+                if (this.engine == 1) { tests.Arguments.Add("--debug-info") }
                 tests.Variables["FIRE_DEBUG"] = this.bench.debugger.AttachTests()
             }
             this.testsStarted = 0

@@ -338,9 +338,15 @@ class F2Tests {
     }
 
     [Test "Debug in the Test Explorer: the selected test runs under the debugger (its VM connects through forge test), a breakpoint in it stops, F5 lets it end with its result"]
-    undefined DebugTest() {
-        var w = SparkShots.Make("debug-test")
+    undefined DebugTest() { F2Tests.DebugATest(0) }
+
+    [Test "Debug in the Test Explorer with the engine Native: forge test --engine native -m DEBUG --debug-info, the native tests' agent connects, the breakpoint stops"]
+    undefined DebugTestNative() { F2Tests.DebugATest(1) }
+
+    static undefined DebugATest(defined int engine) {
+        var w = SparkShots.Make(engine == 1 ? "debug-test-native" : "debug-test")
         w.Begin(new string[0])
+        w.runner.engine = engine
         var path = SparkShots.Sample("dbg_tests.fire", "#import \"testing\"\nclass T {\n    [Test]\n    undefined Sum() {\n        var a = 20\n        var b = a + 22\n        Testing.Assert.AreEqual(42, b)\n    }\n}\n")
         w.OpenPath(path)
         SparkShots.Settle(w)
