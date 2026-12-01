@@ -830,6 +830,76 @@ der Speicher von forge-c unter 100 MB (`docs/spec/NATIVE_BACKEND.md`).
   Einrichtung (`forge install-standard`, `toolchain-setup`).
 * Größe: 6 000. Tests: gegen den Schein-Agenten (wie `fire.Testing`) und gegen `fire` mit echtem Programm; Ende-zu-Ende Haltepunkt/Schritt/Fortsetzen.
 
+#### Stand F2: Bauen, Debuggen, Testen (1.12.2026)
+
+**Erledigt** (jedes mit Tests; spark: `tools/spark/app/testing/f2_tests.fire`, spark.services: `tools/spark/services/testing/debug_tests.fire`, VM;
+Ende-zu-Ende `tests/spark/debugger`):
+
+* **Der Debug-Client** in spark.services (`55_debug.fire`, [SERVICES.md](spark/SERVICES.md) "DebugClient"): ein Port von `NativeDebugListener`,
+  `NativeDebugTarget`, `NativeDebugTransport` und `DebugJson`, aber gepumpt - nichts wartet, jede Antwort und jedes Ereignis kommt aus `Pump` an
+  einen Handler. tcp (spark lauscht auf 127.0.0.1, ein Programm mit anderem Token wird verworfen) und gerahmt über stdio (CRC-16, die Konsole
+  zwischen den Rahmen); Haltepunkte nach Datei (auch für die Quellen eines Plugins, sofort nach `sources`), continue/step/pause, threads, trace,
+  scopes, globals, this, expand, set, resume, terminate, profile, detach, die Hashes von hello (welche Dateien seit dem Bauen geändert sind),
+  Zeitlimit je Befehl. **`DebugRun`**: baut für den Debugger (VM: `forge bytecode -m DEBUG`, nativ: `forge build --engine native -m DEBUG
+  --debug-info`), startet mit `FIRE_DEBUG`, verbindet; `Attach()` nur die Verbindung für ein Programm, das ein anderer startet.
+* **Der Debugger im Rahmen** (`Debugger.fire`): F5 im Modus Debug startet unter dem Debugger (VM oder nativ, aus der Pille bzw. dem Menü), während er
+  angehalten ist, setzt F5 fort; F9 und ein Klick in die Randspalte setzen Haltepunkte (sie leben je Datei, auch über das Schließen des Editors
+  hinaus, und folgen einer umbenannten Datei), F10/F11/Umschalt+F11 schreiten, vor einem Lauf starten F10/F11 das Programm angehalten an seiner
+  ersten Zeile (der Prelude wird übersprungen), Umschalt+F5 hält an, Strg+F5 läuft ohne Debugger, Ausführen > Alle anhalten, Bis zum Ende,
+  Fehler übergehen (Umschalt+F8). Die **Zeile des Debuggers** (Pfeil und Hintergrund, `CodeEditor.SetDebugLine`; ihre Datei öffnet sich). Panels:
+  **Threads**, **Aufrufstapel** (Doppelklick: die Zeile), **Scope** (die Ebenen der Funktion, `this`, die Globalen; ein Knoten klappt auf und holt
+  seine Felder vom Programm; offene Knoten bleiben beim nächsten Halt offen; Kontextmenü *Wert ändern...* über `set`), neu **Watch** (Pfade von
+  Namen: `total`, `p.x`, `items[2].name`, `this.count` - je Halt neu ausgewertet; Leiste als Daten) und **Ausnahmen** (bei unbehandelten anhalten
+  oder nicht, neu *bei throw anhalten*, übergehen, Liste; Leiste als Daten). Im kleinen Modus stehen Start (wird zu *Weiter*), Neu starten, Stopp,
+  Schritt über/hinein/heraus und Haltepunkt in der Titelleiste; F10 öffnet im vollen Modus weiter die Menüs, solange kein Programm im Debugger
+  läuft (die Taste der Menüs), sonst ist es Schritt über.
+* **Protokoll additiv** ([NATIVE_DEBUG_PROTOCOL.md](spec/NATIVE_DEBUG_PROTOCOL.md)): der Befehl `exceptions` mit `thrown` - jeder Thread hält
+  auch an einem `throw` an, den ein `catch` nimmt (Grund `thrown`, mit `exception`; weiter geht er zu seinem catch, `resume` gilt nicht); im
+  Agenten der Runtime (`fire_debug.h`, `fire_rt.h`) und der VM (`vm_debug.c`). Der Agent leert stdout/stderr, bevor ein Thread anhält.
+* **Bauen** (`Runner.fire`): Build (nativ), Build virtual (`--engine vm`), Build Solution (`--all`), Clean (bin/ und obj/ des Projekts bzw. aller
+  Projekte), Publish (auch der Solution), Pack (eine Bibliothek: Dialog mit Version und Ordner, die Version kommt ins Projekt, `forge build -p
+  <lib> -o <ordner>`), Schnellbuild (`--quick`), Abbrechen. **Ungespeicherte Texte** gehen als `--overlay <datei>=<kopie>` an forge (Build,
+  Publish, Start, Debug, Tests) - nichts wird gespeichert (`spark.saveBeforeBuild` schaltet das Speichern wieder ein; eine Markup-Datei wird
+  gespeichert, forge nimmt von ihr kein Overlay). Ein einzelnes Skript baut nach `bin/<name>` (virtuell `bin/vm-<modus>/<name>`) neben sich - forge
+  allein schriebe `out.exe` in seinen Arbeitsordner. Das **Build-Fenster** ist das Panel *Build-Log* mit seiner Leiste als Daten (Bauen, Abbrechen,
+  Leeren) und einer Zeile mit dem Stand; der Fortschritt als Balken in der Statusleiste.
+* **Tests im Debugger**: Test-Explorer > *Debuggen* (und Test > Gewählten Test debuggen): `forge test -m DEBUG` mit `FIRE_DEBUG`, die VM der Tests
+  verbindet sich (sie erbt die Variable), die Haltepunkte halten im Test. (Ohne `-m DEBUG` nennt die Programmdatei der Tests keine Quellen.)
+  Native Tests sind keine Debug-Builds: Debuggen nimmt die VM.
+* **Profiler-Ansicht**: Ausführen > Mit Profiler ausführen - das Programm läuft unter dem Debugger und zählt seine Zeilen (`profile`), das Panel
+  *Profil* listet die Zeilen der eigenen Dateien nach ihrer Zeit (Treffer, µs, Anteil), eine Zeile springt.
+* **Laufzeit-Panel**: nennt das laufende Programm (VM oder nativ, Prozess) - beim nativen Lauf, im Debugger und angehalten.
+* **Projekteigenschaften** (Projekt > Eigenschaften, `Setup.fire`): die Einstellungen des Projekts auf Seiten (Allgemein, Build, Nativ &
+  Toolchain, Ausführen: version, author, description, license, mode, floatWidth, intWidth, defines, output, engine, target, toolchain, linkage,
+  optimize, port, baud, subsystem, globalJobs, arguments), an Ort und Stelle zurückgeschrieben (`JsonText`, neu `RemoveMember`: ein leerer Wert
+  geht samt Komma und Zeile, Kommentare bleiben). **Toolchains** (Extras > Toolchains): die C-Compiler der Maschine, die Wahl für Build und
+  Veröffentlichen (`Toolchain/toolchain.json` neben forge), *Testen* (`forge toolchaintest`), eine portable Toolchain holen (`forge toolchain-setup
+  tcc|w64devkit|watcom`); **Extras > Standardpakete** (`forge install-standard`); die Ausgabe im Build-Log.
+* **`ui.code`**: `OnMarker`, `DebugLine`, `Markers.LinesWith`/`Clear` öffentlich (die Sichtbarkeit seit der Sprachänderung); `spark.api`: alle
+  `CommandIds` öffentlich, neu `Continue`.
+* Texte de/en/fr/es vollständig.
+* **Tests**: `forge test tools/spark/app/spark.fireproj` 41 (34 vorher auf diesem Zweig + 7 in `f2_tests.fire`; auch `--engine native` 41/41),
+  `tools/spark/services` 49 (39 + 9 in `debug_tests.fire` + 1 `JsonText.RemoveMember`), `tools/spark/api` 4, `packages/ui.code` 40, `packages/ui`
+  34, `packages/process` 17; `forge conformance spark` 3 (neu `spark/debugger`: Haltepunkt mit F9, F5 hält, Aufrufstapel, Fäden, Scope, Watch, F10,
+  Umschalt+F11, weiter, Ende), `forge conformance ide` 22, `forge conformance types --engine all` 300.
+
+**Was F2 noch fehlt:**
+
+* **ESP32** (Transport uart): beschrieben, nicht gemacht - `DebugFraming` hat die Rahmen (`Feed`/`UseFramed` nehmen Zeilen gleich welcher
+  Herkunft); es fehlen der Weg über `Devices.SerialPort` (Package `devices`) mit dem Reset über RTS, das Flashen (`idf.py flash`, der Port aus
+  seinem Log) und ein Board oder QEMU zum Prüfen (hier keins); der C#-Weg (`Esp32Launch`, `SerialFramedTransport`) bleibt die Vorlage.
+* **Ein natives Programm ohne Debugger** schreibt seine Ausgabe in eine Pipe nicht zeilenweise (die Runtime kennt `FIRE_STDOUT_LINES` nicht, nur
+  `fire`): im Panel *Ausgabe* kommt sie in Blöcken oder am Ende. Im Debugger leert der Agent vor jedem Halt. Richtig wäre `FIRE_STDOUT_LINES` im
+  erzeugten `fire_init` (Generator, `cppgenerator2.c`) - nicht angefasst.
+* *Bei throw anhalten* nimmt nur `throw` des Programms, nicht die Ausnahmen der Runtime (Index, Division, ...), die ein `catch` nimmt.
+* **Watch** wertet keine Ausdrücke aus (das Protokoll hat kein `evaluate`): nur Pfade von Namen. Bedingte Haltepunkte, Haltepunkte über einen
+  Neustart von spark hinaus (gespeichert) und Datenhaltepunkte gibt es nicht.
+* **Native Tests im Debugger** laufen in der VM (forge test baut sie nicht als Debug-Build).
+* Das Profil gibt es nur über den Debugger und nur als Zeilentabelle (keine Aufrufbäume, kein Profil eines nativen Laufs ohne Debugger).
+* Die **Projekteigenschaften** haben die Seiten Symbol, Verweise, Veröffentlichen, Ordner, Notizen und die Seite der Solution des C#-spark nicht;
+  die Toolchains von `fire.native.json` werden nicht bearbeitet; der Erststart-Assistent bietet noch keinen C-Compiler an (nur git).
+* Das Build-Fenster ist ein Panel, kein eigenes Fenster wie `BuildProgressWindow` des C#-spark.
+
 ### Phase F3 - Erweiterungen laden (F-M3: ein Editor kommt als Plugin)
 
 * `spark.api` Version 1, das Laden (Beschreibung lesen, bauen in den Cache, `Library.Load` bei Bedarf, Fehler, Abschalten, `Unload`), das Panel

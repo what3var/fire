@@ -1,6 +1,6 @@
 # spark.services - the clients without a user interface
 
-Status: **F1, track 5** of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (decisions I2, I5, E9, E11). Code: `tools/spark/services` (library project
+Status: **F1, track 5**, the debugger since **F2** of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (decisions I2, I5, E9, E11). Code: `tools/spark/services` (library project
 `services.fireproj`, import `spark.services`, namespace `Spark.Services`), tests: `tools/spark/services/testing`.
 
 ```
@@ -9,7 +9,7 @@ FIRE_FORGE=<dist>/forge forge test tools/spark/services/services.fireproj --engi
 ```
 
 Everything spark does through a process lives here, as plain fire classes with doc comments and without `ui`: the language services
-(`forge serve`), the background check, the plan of a solution and the templates (`forge plan --json`, `forge templates --json`, `forge new`),
+(`forge serve`), the background check, the plan of a solution and the templates (`forge plan --json`, `forge templates --json`, `forge new`), the debugger (the debug protocol of the VM and of native debug builds),
 build/run/test (`forge build|publish|bytecode --report json`, `fire run`, `forge test --report json`), the settings, the recent files, the
 first-start check. `spark.api` (`IForge`, `ILanguage`) and the frame (`tools/spark/app`) wrap them; they never need a thread of their own.
 
@@ -126,6 +126,42 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
 * `ForgeEvent.Parse(line)`, `DiagnosticText.Parse(line)` (the text forge prints without a report: `error E4022: ... (line 3)`,
   `lib: a.fire(96): error E3046: ...`).
 
+## DebugClient, DebugFraming, DebugRun (`55_debug.fire`, F2)
+
+The debugger without a user interface: a pumped port of the C# `NativeDebugListener`/`NativeDebugTarget`/`NativeDebugTransport` for the
+[debug protocol](../spec/NATIVE_DEBUG_PROTOCOL.md) that the VM in C (`fire run x.fbc` with `FIRE_DEBUG`, its hello says `"engine": "vm"`) and a
+native debug build (`forge build --engine native -m DEBUG --debug-info`) both speak. Nothing blocks: every answer and event comes to a handler from
+`Pump`.
+
+* `DebugClient` - `Listen()` (tcp on 127.0.0.1, a free port: the value of `FIRE_DEBUG`, `tcp:127.0.0.1:PORT;token=T`; a connection whose hello has
+  another token is dropped) or `UseFramed(write)` (stdio: the caller hands every line of the program's stdout to `Feed(line)` - false: the console -,
+  the client writes its frames with `write`; the value `stdio;token=T`; the first command goes out at once, the program waits only 3 s for it).
+  `State` (`idle`, `listening`, `connected`, `ended`), `ConnectTimedOut`; what hello said: `Engine`, `Transport`, `Pid`, `Target`, `Mode`,
+  `SourceFiles`/`SourceHashes` (by source index; undefined: the prelude, a library), `FirstUserSource`, `MainThread`; `Threads` (`DebugThread`: `Id`,
+  `Name`, `IsMain`, `State` running/paused/ended, `Reason` entry/breakpoint/step/pause/unhandled/thrown, `Source`, `Line`, `File`, `Depth`,
+  `ExceptionClass`/`ExceptionMessage`, `Unhandled`, `Thrown`), `Thread(id)`, `Main`, `Paused`; `FileOf(source)`, `SourceOf(file)`,
+  `SourcesNotMatching(texts)` (by the SHA-256 of hello: the files spark has changed since the build). Breakpoints by file: `SetBreakpoints(file,
+  lines)`, `ClearBreakpoints()`, `BreakpointsJson()` - sent when the program connects, when they change, and at once when a plugin brings
+  sources (`sources`: the program waits for them). Commands: `Continue(thread?, breakpoints?)`, `Step(thread, "line"|"into"|"out", done?)` (out at
+  the top level: refused without a request), `Pause(thread?)`, `ThreadsNow`, `Trace` (`DebugReply.Frames()`: `DebugFrame` function, source,
+  line), `Scopes` (`Scopes()`: `DebugScope` depth, functionTop, `Variables`), `Globals` (`Values("variables")`), `This` (`Value()`), `Expand(ref)`
+  (`Values("children")`), `Set(thread, ref, literal)` (`DebugValue.Literal(kind, text)`: a string gets its quotes), `Resume(thread)`, `Terminate`,
+  `StartProfile` (`Profile`: `DebugProfileLine` source, line, hits, micros, file - with the end), `Detach`, `SetBreakOnThrown(bool)`/`BreakOnThrown`
+  (the command `exceptions`, an addition to protocol 1). `Request(cmd, fields, done)` for anything else. A command without an answer within
+  `RequestTimeout` gets `ErrorCode` `timeout`; when the connection ends, the waiting ones get `ended`. Handlers: `OnConnected`, `OnStopped`,
+  `OnRunning`, `OnThread`, `OnThreadExited`, `OnSourcesAdded`, `OnExited(code)`, `OnFault`. `DebugValue`: `Name`, `Kind`, `Class`, `Display`, `Ref`,
+  `Expandable`, `Length`, `Truncated`, `Text()`, `CanSet`.
+* `DebugFraming` - `Crc16` (CRC-16/CCITT-FALSE), `Frame(json)` (pure ASCII, `\u` escapes), `Unframe(line)` (undefined: no frame or a wrong CRC), `RS()`.
+* `DebugRun` - the program from the source to the connection: `Engine` `vm` (`forge bytecode <target> -m DEBUG -o x.fbc --report json`, then the VM
+  forge names with `run x.fbc -- args`, `FIRE_PKG_PATH`, `FIRE_STDOUT_LINES=1`) or `native` (`forge build <target> --engine native -m DEBUG
+  --debug-info -o prog --report json`, then the program); `Transport` `tcp` or `stdio`; `Project`, `BuildArguments` (the overlays), `WorkingDirectory`,
+  `Variables`, `RunAtEntry` (default: the main thread runs on from its entry at once; false: it stays there - spark's F10 before a run). `Client`
+  (its `OnStopped` is the run's: use `DebugRun.OnStopped`), `OnBuild`, `OnDiagnostic`, `OnOutput`, `OnError` (stdio: the console between the frames),
+  `OnState` (`building`, `starting`, `debugging`, `ended`, `failed`), `OnExit(code)` (-1: `Failure`); `Start(target, args)`, `WriteLine` (stdio: a
+  line that starts with `\x1E` loses it), `CloseInput`, `Stop()` (cancels the build, or `terminate` and a kill after a second), `ProcessId`,
+  `Output` (the file the build wrote), `Wait`, `Until`. `Attach()`: only the connection, for a program someone else starts (the VM of `forge test
+  -m DEBUG` inherits `FIRE_DEBUG`), `EndAttached()`.
+
 ## Settings, RecentList, FirstStart (`60_settings.fire`)
 
 * `Settings.Open(path?)` - `DefaultPath()`: `FIRE_SPARK_SETTINGS`, else `settings.json` in the folder of the program (spark's folder). Dotted keys
@@ -146,7 +182,8 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
 A project or solution file changed in place: `new JsonText(text)`, `Member(name)` (the value as JSON text), `SetMember(name, json)` (replaced where
 it is; a new member after the last one, with the indentation of its line), `AppendTo(name, json)` (an element after the last one of an array,
 the array made when missing), `ReplaceInArray(name, old, new)` (strings of an array), `ReplaceInObjects(name, key, old, new)` (a member of the
-objects of an array: the references of a project); `Text` is the result. Comments (`//`, `/* */`), trailing commas, the order, spaces and line breaks
+objects of an array: the references of a project), `RemoveMember(name)` (with its comma; a line that held only it goes too, the comments of the
+others stay - spark's project properties); `Text` is the result. Comments (`//`, `/* */`), trailing commas, the order, spaces and line breaks
 stay; a comment behind the last member stays on its line (the comma goes before it). spark writes `startup`, `references`, `entry` and the
 `projects` of a solution this way.
 
@@ -167,12 +204,14 @@ parsed value back), `J` (reading what `Json.Parse` gives without checks at each 
 | `plan_tests.fire` | templates (list, new, an unknown one), the plan of a solution with a library (projects, files, references, build order, libraries), the plan as the context of serve, a refresh when a file comes |
 | `run_tests.fire` | a hello program in the VM (lines, exit code, arguments), input and Stop, a program that does not build, an unhandled exception, the startup project of a solution, a native build (program, report, errors, cancel), `forge test` with a filter and the places of the tests, `ProcessStats` (from `/proc` and from the natives), the readers |
 | `settings_tests.fire` | the round trip, a broken file, the recent list, the first start |
+| `debug_tests.fire` | the framing (CRC, frames, a garbled one); a fake agent in the test's own process (a TCP connection that plays the program: a wrong token, hello, the breakpoints by file, continue, stopped, scopes, expand, trace, set refused, a request nobody answers, a plugin's sources, the connection that breaks); the real VM over tcp and framed over stdio and a native debug build: breakpoint, the hashes of hello, scopes, call stack, globals, step over/out/into, continue, the end; pause and Stop, a program that does not build; break on a caught throw (VM and native) |
 
 ## Open points
 
 * **Plan and serve disagree on library files**: `forge plan --json` writes `plan.libraries[].files` as paths, `forge serve` (`project`) reads only
   `[{"path","text"?}]` and ignores a bare path - the library is then unknown ("Unknown identifier 'Lib'"). The client converts; better would be that
   serve takes both (native/forge `serve.c`), as PLAN_JSON.md promises "the form of the message project".
-* The debug client (`NativeDebugTarget`/`Transport`, NATIVE_DEBUG_PROTOCOL.md), ember and the MCP tools are F2 and later; `Job` is their base.
+* The debug client is there (F2, above); the uart transport of an ESP32 is not (`DebugFraming` has the frames, a serial port is missing in fire's
+  packages here); ember and the MCP tools are F5; `Job` is their base.
 * Reading the settings of the C# spark at the first start (Übergang) is not done yet.
 * The messages of the clients (`LastError`, `Failure`) are English and meant for a log; the frame shows its own texts (i18n) by `ErrorCode`/`State`.
