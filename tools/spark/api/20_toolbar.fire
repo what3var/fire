@@ -152,7 +152,7 @@ namespace Spark {
             }
         }
 
-        undefined SetChecked(string id, bool value) {
+        public undefined SetChecked(string id, bool value) {
             var item = this.Find(id)
             if (item != undefined && item.IsChecked != value) {
                 item.IsChecked = value

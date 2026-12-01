@@ -12,9 +12,31 @@
 //   a default in the base class (Spark.EditorBase, Spark.PanelBase, ...) - derive from those rather than implementing the bare interfaces.
 
 namespace Spark {
-    // The main version of the interfaces of this library (the "api" of the description of an extension).
+    // The version of this library (docs/spark/API.md "Versions"). `Version()` is the main version - the "api" of the description of an extension:
+    // within it things are only added. `Revision()` counts what was added within the main version (an extension that needs something new says
+    // "api": "1.2"). spark checks both before it loads an extension (Spark.Api.Check), and the stamp of a built plugin keeps them (a plugin built for
+    // another version is built again); the interfaces themselves are checked once more by Library.Load (their hashes).
     class Api {
         public static defined int Version() { return 1 }
+        public static defined int Revision() { return 0 }
+        // "1.0"
+        public static string Text() { return Spark.Api.Version() + "." + Spark.Api.Revision() }
+
+        // What is wrong with the "api" of a description for this spark ("" nothing): "1" and "1.0" fit spark.api 1.0, "1.3" needs revision 3,
+        // "2" is a newer main version, "0" an older one (its extensions have to be ported), anything else is no version.
+        public static string Check(string api) {
+            if (api == undefined || api == "") { return "spark.api is missing (the main version of spark.api the extension is written against: \"" + Spark.Api.Version() + "\")." }
+            var parts = api.Trim().Split(".")
+            if (parts.length > 2 || parts[0].TryToInt() == undefined || (parts.length == 2 && parts[1].TryToInt() == undefined)) {
+                return "spark.api is '" + api + "' (a main version: \"" + Spark.Api.Version() + "\", or with the revision it needs: \"" + Spark.Api.Text() + "\")."
+            }
+            var main = parts[0].ToInt()
+            var revision = parts.length == 2 ? parts[1].ToInt() : 0
+            if (main > Spark.Api.Version()) { return "spark.api " + api + " is newer than this spark (" + Spark.Api.Text() + "): it needs a newer spark." }
+            if (main < Spark.Api.Version()) { return "spark.api " + api + " is an older main version than this spark's (" + Spark.Api.Text() + "): the extension has to be ported to spark.api " + Spark.Api.Version() + "." }
+            if (revision > Spark.Api.Revision()) { return "spark.api " + api + " needs revision " + revision + " of spark.api " + main + "; this spark has " + Spark.Api.Text() + "." }
+            return ""
+        }
     }
 
     // What a document holds: text (a script, Markdown, markup) or bytes (an image, a model, a recording).

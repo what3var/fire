@@ -23,9 +23,10 @@ namespace Spark {
         bool Apply(Spark.ISettings settings)
     }
 
+    // The defaults of IPanel: a panel overrides what it has (its host and its tools are its own to set).
     class PanelBase : Spark.IPanel {
-        Spark.IEditorHost host
-        Spark.Toolbar tools
+        public Spark.IEditorHost host
+        public Spark.Toolbar tools
 
         construct(Spark.IEditorHost host = undefined) { this.host = host }
 

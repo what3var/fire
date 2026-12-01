@@ -1,6 +1,7 @@
 # spark.api - what spark and its extensions say to each other
 
-Status: **version 1, first draft** (F1, track 6 of [ROADMAP_IDE.md](../ROADMAP_IDE.md); decisions E7, E14, the toolbar rule and the small mode).
+Status: **version 1.0, frozen** (F3 of [ROADMAP_IDE.md](../ROADMAP_IDE.md); drafted in F1, track 6; decisions E1, E7, E14, the toolbar rule and the small
+mode). What "frozen" means is in [Versions and stability](#versions-and-stability).
 Code: `tools/spark/api` (library project `spark.api.fireproj`, import `spark.api`, namespace `Spark`), tests `tools/spark/api/testing`
 (`forge test tools/spark/api/spark.api.fireproj`). The frame that implements spark's side is `tools/spark/app` ([below](#the-frame)).
 
@@ -36,9 +37,38 @@ class PixelEditor : Spark.EditorBase {
   the locals around it.
 * **No state in static fields** except caches. Editors, panels and their models are objects spark gets from the factory and owns (closing a tab
   destroys the editor after `Dispose`).
-* **Versions.** `"api": "1"` in the description is the main version. Within it things are only added; a new interface method comes with a default in a
-  base class (`Spark.EditorBase`, `Spark.PanelBase`) - derive from those instead of implementing the bare interfaces. A plugin built against another
-  interface hash is rebuilt from its sources (ROADMAP_IDE "Versionen und Isolation").
+* **Versions.** `"api": "1"` in the description is the main version; the rules are [below](#versions-and-stability).
+
+## Versions and stability
+
+spark.api has a **version**: `Spark.Api.Version()` (the main version, `1`), `Spark.Api.Revision()` (what was added within it, `0`) and
+`Spark.Api.Text()` (`"1.0"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.2"` (it needs
+revision 2). `Spark.Api.Check(api)` gives the reason an extension does not fit this spark, and spark lists it with that reason instead of loading it:
+
+| `"api"` | spark.api 1.0 says |
+|---|---|
+| `"1"`, `"1.0"` | fits |
+| `"1.3"` | `spark.api 1.3 needs revision 3 of spark.api 1; this spark has 1.0.` |
+| `"2"` | `spark.api 2 is newer than this spark (1.0): it needs a newer spark.` |
+| `"0"` | `spark.api 0 is an older main version than this spark's (1.0): the extension has to be ported to spark.api 1.` |
+| missing, `"one"` | `spark.api is missing ...` / `spark.api is 'one' (a main version ...)` |
+
+**The rules of a main version** (what may change without a new main version):
+
+* Only additions: a new interface, a new class, a new method of a **base class** (`EditorBase`, `PanelBase`, `ExtensionBase`, `LexerLanguage`) with a
+  default, a new public member of a data class (`ToolItem`, `Diagnostic`, the `...Info` classes), a new list or field of the description, a new id of
+  `CommandIds`. Each addition counts up `Revision()`.
+* Nothing that an extension uses changes or goes: no member of an interface is renamed, removed or gets other parameters, no new member is added to an
+  interface an extension **implements** (`IEditor`, `IEditorFactory`, `ICommand`, `IPanel`, `ISettingsPage`, `ILanguage`, `IUndoStep`, `IExtension`) -
+  a new one goes into the base class, which spark checks for. Interfaces spark implements (`IDocument`, `IUndoStack`, `IEditorHost`, `ISettings`,
+  `IForge`, `IRegistry`) may get members.
+* What breaks one of these is a new main version: spark then refuses the older extensions with the message above.
+
+**Binary compatibility** is a second, separate check: a plugin is built on the machine from its sources against the spark.api of the running spark
+(see [Loading](#loading-extensions)). `Library.Load` compares the hashes of the interfaces of every module the plugin was built against with the
+program's and refuses another one (`The plugin 'X' cannot be loaded: it was built against another interface of the module 'spark.api'`). spark
+answers that with a new build, not with compatibility across builds: the key of the cache contains the sources of spark.api and the program of
+spark itself, and the stamp of a built plugin keeps `Spark.Api.Text()` - a plugin built for another version is built again before it is loaded.
 
 ## The interfaces
 

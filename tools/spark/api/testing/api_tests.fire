@@ -35,6 +35,32 @@ class ApiTests {
         Testing.Assert.AreEqual(1, newer.Problems.Count)
     }
 
+    [Test "spark.api 1: the version, Check of the api of a description (newer, older, a revision, no version), the entry and the version of a project"]
+    undefined Versions() {
+        Testing.Assert.AreEqual(1, Spark.Api.Version())
+        Testing.Assert.AreEqual("1.0", Spark.Api.Text())
+        Testing.Assert.AreEqual("", Spark.Api.Check("1"))
+        Testing.Assert.AreEqual("", Spark.Api.Check("1.0"))
+        Testing.Assert.IsTrue(Spark.Api.Check("2").IndexOf("newer") >= 0)
+        Testing.Assert.IsTrue(Spark.Api.Check("0").IndexOf("ported") >= 0)
+        Testing.Assert.IsTrue(Spark.Api.Check("1.4").IndexOf("revision 4") >= 0)
+        Testing.Assert.IsTrue(Spark.Api.Check("one").IndexOf("'one'") >= 0)
+        Testing.Assert.IsTrue(Spark.Api.Check("").IndexOf("missing") >= 0)
+        var d = Spark.Description.FromProject("{ \"name\": \"spark.hex\", \"settings\": { \"version\": \"1.2.0\", \"description\": \"bytes\" },"
+            + " \"spark\": { \"api\": \"1\", \"entry\": \"Hex.Extension\", \"title\": \"Hex\","
+            + " \"editors\": [ { \"id\": \"hex\", \"class\": \"Hex.Factory\", \"files\": [\"*.bin\"] }, { \"id\": \"hexall\", \"class\": \"Hex.Factory\", \"files\": [\"*\"], \"priority\": \"option\" } ] } }")
+        Testing.Assert.AreEqual(0, d.Problems.Count)
+        Testing.Assert.AreEqual("Hex.Extension", d.Entry)
+        Testing.Assert.AreEqual("Hex", d.Title)
+        Testing.Assert.AreEqual("1.2.0", d.Version)
+        Testing.Assert.AreEqual("bytes", d.About)
+        Testing.Assert.AreEqual(2, d.EditorsFor("a.bin").Count)
+        Testing.Assert.AreEqual(1, d.EditorsFor("a.txt").Count)
+        Testing.Assert.AreEqual("hex", d.EditorFor("a.bin").Id)
+        Testing.Assert.IsTrue(d.EditorFor("a.txt") == undefined)
+        Testing.Assert.AreEqual("hexall", d.EditorNamed("hexall").Id)
+    }
+
     [Test]
     undefined Patterns() {
         var p = new List<string>()

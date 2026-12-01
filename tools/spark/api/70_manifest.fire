@@ -1,4 +1,5 @@
 #import "json"
+#import "filesystem"
 
 namespace Spark {
     // The description of an extension (kind B, and the first look at kind A): the entry "spark" of its project file - or of its package.json - read
@@ -60,7 +61,7 @@ namespace Spark {
 
         construct() { this.Files = new List<string>() }
 
-        bool Matches(string path) { return Spark.Description.MatchesAny(this.Files, path) }
+        public bool Matches(string path) { return Spark.Description.MatchesAny(this.Files, path) }
     }
 
     class NewFileInfo {
@@ -94,11 +95,20 @@ namespace Spark {
         public string Name = ""
         public string Import = ""
         public string Api = ""
+        // the class that registers what the extension has (a Spark.IExtension; "" none: every id is made from its "class")
+        public string Entry = ""
+        // what the lists show: "title" of the entry "spark" (else the name), the version and the description of the project ("settings")
+        public string Title = ""
+        public string Version = ""
+        public string About = ""
+        // the folder of the project file (set by whoever read it; "" for one read from a text only) and the project file itself
+        public string Folder = ""
+        public string ProjectFile = ""
         public List<Spark.EditorInfo> Editors
         public List<Spark.CommandInfo> Commands
         public List<Spark.PanelInfo> Panels
-        List<Spark.LanguageInfo> Languages
-        List<Spark.NewFileInfo> NewFiles
+        public List<Spark.LanguageInfo> Languages
+        public List<Spark.NewFileInfo> NewFiles
         public List<Spark.SettingInfo> Settings
         public List<Spark.SettingsPageInfo> SettingsPages
         // what is wrong with it (empty: nothing) - an extension with problems is listed, not loaded
@@ -130,6 +140,37 @@ namespace Spark {
             d.Name = Spark.Description.Str(root, "name")
             d.Import = Spark.Description.Str(root, "import")
             if (d.Import == "") { d.Import = d.Name }
+            d.Version = Spark.Description.Str(root, "version")
+            d.About = Spark.Description.Str(root, "description")
+            var settings = root.GetIgnoreCase("settings")
+            if (settings != undefined && settings.IsObject) {
+                if (d.Version == "") { d.Version = Spark.Description.Str(settings, "version") }
+                if (d.About == "") { d.About = Spark.Description.Str(settings, "description") }
+            }
+            if (d.Title == "") { d.Title = d.Name }
+            return d
+        }
+
+        // The description in the project file at `path` (undefined: it has no entry "spark"; one that cannot be read: a description with the problem).
+        public static Spark.Description FromFile(string path) {
+            string text = ""
+            try { text = IO.File.ReadAllText(path) } catch (Exception e) {
+                var bad = new Spark.Description()
+                bad.Problems.Add("the project file cannot be read: " + e.message)
+                bad.ProjectFile = path
+                bad.Folder = IO.Path.GetDirectoryName(path)
+                bad.Name = IO.Path.GetFileNameWithoutExtension(path)
+                bad.Title = bad.Name
+                return bad
+            }
+            var d = Spark.Description.FromProject(text)
+            if (d == undefined) { return undefined }
+            d.ProjectFile = path
+            d.Folder = IO.Path.GetDirectoryName(path)
+            if (d.Name == "") {
+                d.Name = IO.Path.GetFileNameWithoutExtension(path)
+                d.Title = d.Name
+            }
             return d
         }
 
@@ -141,9 +182,10 @@ namespace Spark {
                 return d
             }
             d.Api = Spark.Description.Str(spark, "api")
-            if (d.Api == "") { d.Problems.Add("spark.api is missing (the main version of spark.api the extension is written against: \"1\").") }
-            else if (d.Api.TryToInt() == undefined) { d.Problems.Add("spark.api is '" + d.Api + "' (a main version: \"1\").") }
-            else if (d.Api.ToInt() > Spark.Api.Version()) { d.Problems.Add("spark.api " + d.Api + " is newer than this spark (" + Spark.Api.Version() + ").") }
+            var wrong = Spark.Api.Check(d.Api)
+            if (wrong != "") { d.Problems.Add(wrong) }
+            d.Entry = Spark.Description.Str(spark, "entry")
+            d.Title = Spark.Description.Str(spark, "title")
             foreach (e in Spark.Description.Entries(spark, "editors", d)) {
                 var x = new Spark.EditorInfo()
                 x.Id = Spark.Description.Str(e, "id")
@@ -223,6 +265,22 @@ namespace Spark {
                 d.SettingsPages.Add(x)
             }
             return d
+        }
+
+        // Every editor of the extension for a file, of both priorities (Open With...).
+        public List<Spark.EditorInfo> EditorsFor(string path) {
+            var out = new List<Spark.EditorInfo>()
+            foreach (e in this.Editors) {
+                if (e.Matches(path)) { out.Add(e) }
+            }
+            return out
+        }
+
+        public Spark.EditorInfo EditorNamed(string id) {
+            foreach (e in this.Editors) {
+                if (e.Id == id) { return e }
+            }
+            return undefined
         }
 
         // The editor for a file: the first of priority "default" whose patterns match (undefined: none - spark's text editor).

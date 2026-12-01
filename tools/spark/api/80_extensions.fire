@@ -1,0 +1,34 @@
+namespace Spark {
+    // How an extension says what it has (spark.api 1, docs/spark/API.md "Registration"): its description names a class `entry` that implements
+    // IExtension; spark makes it once - with Reflect.New after Library.Load for a plugin, with `new` for an extension built into spark - and calls
+    // Register. The objects registered there belong to spark (it takes them) and are the ones of the ids of the description: an editor factory for
+    // each entry of "editors", a command for "commands", ... An id of the description that Register leaves out is made from its "class" by name
+    // (Reflect.New) when it is needed - so a plugin may also do without an entry class.
+    interface IExtension {
+        undefined Register(Spark.IRegistry registry)
+    }
+
+    // What an extension registers with (spark's side). Every object is taken by spark: register new ones (`registry.Editor("hex", new Hex.Factory())`).
+    interface IRegistry {
+        // the name of the extension (its description's "name"): the section of its settings and the domain of its texts
+        string Extension { get; }
+        // spark for the objects an extension makes now (a panel, a command): the same host its editors get
+        Spark.IEditorHost Host { get; }
+        // the folder of the extension (its project file; "" for one built into spark)
+        string Folder { get; }
+        undefined Editor(string id, Spark.IEditorFactory factory)
+        undefined Command(string id, Spark.ICommand command)
+        undefined Panel(string id, Spark.IPanel panel)
+        undefined SettingsPage(string id, Spark.ISettingsPage page)
+        undefined Language(string id, Spark.ILanguage language)
+        // texts of the extension for a culture ("en", "de", "fr", "es"): a JSON object of keys and texts (the i18n domain of the extension's name;
+        // "@key" in the titles of its description). A plugin's texts are also read by spark from its folder, i18n/<name>.<culture>.json.
+        undefined Texts(string culture, string json)
+    }
+
+    // An extension without anything of its own to register (every id of its description is made from its "class").
+    class ExtensionBase : Spark.IExtension {
+        construct() { }
+        public undefined Register(Spark.IRegistry registry) { }
+    }
+}

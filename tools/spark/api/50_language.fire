@@ -36,7 +36,7 @@ namespace Spark {
         // "class", "interface", "enum", "method", "field", "property", "namespace"
         public string Kind = ""
         public defined int Line = 1
-        defined int EndLine = 1
+        public defined int EndLine = 1
         public List<Spark.Symbol> Children
 
         construct(string name = "", string kind = "", defined int line = 1) {
