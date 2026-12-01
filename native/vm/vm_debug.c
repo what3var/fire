@@ -14,6 +14,20 @@
  * throw site) is the frame of its function; the frames of the throw site under it are gone for the debugger. */
 
 #define VM_DBG_HIDDEN 1
+#define VM_DBG_LAZY 0x80   /* (DbgFrame.hidden of a frame the VM made for the agent: its levels are made when it is read - vmDbgReady) */
+
+/* A frame for the agent (its DbgFrame first: the agent's pointer is the frame's) and what it is made from. */
+typedef struct VmDbgFrame {
+    DbgFrame f;
+    DbgFunc fn;
+    Vm* vm;
+    int32_t vmi, own;        /* the VM's frame (for a catch block: the frame of its scope and ip) and the frame of its function */
+    uint32_t j;              /* 0: the innermost */
+    uint8_t bottom, ready;
+    DbgLevel* levels; uint32_t capLevels;
+    DbgVar* vars; Value** slots; uint32_t capVars;
+} VmDbgFrame;
+static uint64_t g_vmDbgReadied;   /* frames made ready since the start (the tests measure the laziness: FIRE_DEBUG_STATS) */
 
 typedef struct VmDbg {
     DbgFrame cur;            /* g_dbgTop while the strand runs: the position of the innermost visible frame (no function, no variables) */
@@ -35,9 +49,8 @@ typedef struct VmDbg {
     uint32_t rangeStart, rangeEnd;
     int32_t posSrc, posLine;
     /* the frames as the agent reads them while the strand stands (vmDbgMaterialize) */
-    DbgFrame* frames; DbgFunc* fns; uint32_t capFrames;
-    DbgLevel* levels; uint32_t capLevels;
-    DbgVar* vars; Value** slots; uint32_t capVars;
+    VmDbgFrame* frames; uint32_t capFrames, nframes;
+    uint64_t made;           /* (how often the chain was made) */
 } VmDbg;
 
 static DbgProgram g_vmDbgProg;
@@ -87,8 +100,9 @@ static VmDbg* vmDbgOf(Vm* vm) {
 static void vmDbgFree(Vm* vm) {
     VmDbg* d = vm->dbg;
     if (!d) return;
-    if (g_dbgTop == &d->cur || (d->frames && g_dbgTop >= d->frames && g_dbgTop < d->frames + d->capFrames)) g_dbgTop = NULL;
-    free(d->hidden); free(d->opAt); free(d->keyProto); free(d->keyBase); free(d->keyKind); free(d->frames); free(d->fns); free(d->levels); free(d->vars); free(d->slots);
+    if (g_dbgTop == &d->cur || (d->frames && (void*)g_dbgTop >= (void*)d->frames && (void*)g_dbgTop < (void*)(d->frames + d->capFrames))) g_dbgTop = NULL;
+    if (d->frames) { uint32_t i; for (i = 0; i < d->capFrames; i++) { free(d->frames[i].levels); free(d->frames[i].vars); free(d->frames[i].slots); } }
+    free(d->hidden); free(d->opAt); free(d->keyProto); free(d->keyBase); free(d->keyKind); free(d->frames);
     free(d);
     vm->dbg = NULL;
 }
@@ -132,24 +146,6 @@ static bool vmDbgChain(Vm* vm, VmDbg* d) {
     return true;
 }
 
-static void vmDbgLevelRoom(VmDbg* d, uint32_t levels, uint32_t vars) {
-    if (levels > d->capLevels) {
-        uint32_t cap = d->capLevels ? d->capLevels : 16;
-        while (cap < levels) cap *= 2;
-        d->levels = (DbgLevel*)realloc(d->levels, cap * sizeof(DbgLevel));
-        if (!d->levels) outOfMemory();
-        d->capLevels = cap;
-    }
-    if (vars > d->capVars) {
-        uint32_t cap = d->capVars ? d->capVars : 64;
-        while (cap < vars) cap *= 2;
-        d->vars = (DbgVar*)realloc(d->vars, cap * sizeof(DbgVar));
-        d->slots = (Value**)realloc(d->slots, cap * sizeof(Value*));
-        if (!d->vars || !d->slots) outOfMemory();
-        d->capVars = cap;
-    }
-}
-
 /* The name of a slot (VM.DebugScopeChain): the DeclareLocal that made it, a parameter of the function's top level, else "(local N)". */
 static const char* vmDbgSlotName(Vm* vm, VmScope* s, uint32_t slot, bool top, const VmChunk* chunk, bool global) {
     char text[40];
@@ -180,86 +176,137 @@ static const char* vmDbgFuncName(Vm* vm, const VmFrame* own) {
 
 /* The shadow stack of a native build for the agent, made from the VM's frames while the strand stands: innermost first (g_dbgTop), its scope chain as
  * levels (innermost block first, `functionTop` where the parent is the global scope); the bottom frame of a fire thread with the level of its own globals
- * (functionTop 2). */
+ * (functionTop 2).
+ * Lazily: a stop (and every check of a conditional breakpoint) makes only the chain - each frame's link, depth, `this` and the position of the innermost
+ * one. The function name, the position and the levels of a frame are made when the agent first reads that frame (vmDbgReady, through DBG_READY in
+ * fire_debug.h: `trace` reads them all, `scopes`/`evaluate` only their frame), so a stop in a deep recursion costs the frames that are asked for. */
+static void vmDbgReadyFrame(VmDbgFrame* x);
 static DbgFrame* vmDbgMaterialize(Vm* vm, VmDbg* d) {
-    int32_t i, nl = 0, strandLevel = -1;
-    uint32_t count = 0, k, nlev = 0, nvar = 0;
-    VmScope* s;
+    int32_t i;
+    uint32_t count = 0, j;
     for (i = vm->nframes - 1; i >= 0; count++) i = vm->frames[i].kind == FR_CATCH ? vm->frames[i].rec->frame - 1 : i - 1;
     if (count == 0) return NULL;
     if (count > d->capFrames) {
-        d->frames = (DbgFrame*)realloc(d->frames, count * sizeof(DbgFrame));
-        d->fns = (DbgFunc*)realloc(d->fns, count * sizeof(DbgFunc));
-        if (!d->frames || !d->fns) outOfMemory();
-        d->capFrames = count;
+        uint32_t cap = d->capFrames ? d->capFrames : 16;
+        while (cap < count) cap *= 2;
+        d->frames = (VmDbgFrame*)realloc(d->frames, cap * sizeof(VmDbgFrame));
+        if (!d->frames) outOfMemory();
+        memset(d->frames + d->capFrames, 0, (cap - d->capFrames) * sizeof(VmDbgFrame));
+        d->capFrames = cap;
     }
-    /* the levels: the scope chain of every frame (for `evaluate` in an outer frame too), and (a fire thread) the level of its own globals */
-    for (i = vm->nframes - 1; i >= 0; i = vm->frames[i].kind == FR_CATCH ? vm->frames[i].rec->frame - 1 : i - 1)
-        for (s = vm->frames[i].scope; s && s != vm->global; s = s->parent) { nlev++; nvar += s->n; }
-    if (vm->isStrand) { nlev++; nvar += vm->global->n > vm->sharedCount ? vm->global->n - vm->sharedCount : 0; }
-    vmDbgLevelRoom(d, nlev + 1, nvar + 1);
+    d->nframes = count;
+    d->made++;
+    for (i = vm->nframes - 1, j = 0; i >= 0; j++) {
+        VmFrame* f = &vm->frames[i];
+        VmDbgFrame* x = &d->frames[j];
+        DbgFrame* df = &x->f;
+        x->vm = vm;
+        x->vmi = i;
+        x->own = f->kind == FR_CATCH ? f->rec->frame : i;
+        x->j = j;
+        x->bottom = j + 1 == count;
+        x->ready = 0;
+        x->fn.name = NULL;
+        x->fn.levels = NULL;
+        df->fn = &x->fn;
+        df->vars = NULL;
+        df->lv = -1;
+        df->thisSlot = &f->self;
+        df->src = 0; df->line = 0;
+        df->depth = count - 1 - j;
+        df->hidden = VM_DBG_LAZY;
+        df->prev = j + 1 < count ? &d->frames[j + 1].f : NULL;
+        i = f->kind == FR_CATCH ? f->rec->frame - 1 : i - 1;
+    }
+    {
+        /* (the innermost frame's position: the stop reports it) */
+        VmFrame* f = &vm->frames[d->frames[0].vmi];
+        uint32_t off = (uint32_t)(f->ip - f->chunk->code);
+        if (f->ip >= f->chunk->code && off <= f->chunk->ncode && f->chunk->lines) vmDbgLocation(f->chunk, off, &d->frames[0].f.src, &d->frames[0].f.line, NULL, NULL);
+    }
+    return &d->frames[0].f;
+}
+
+/* Room for the levels and the variables of one frame. */
+static void vmDbgFrameRoom(VmDbgFrame* x, uint32_t levels, uint32_t vars) {
+    if (levels > x->capLevels) {
+        uint32_t cap = x->capLevels ? x->capLevels : 4;
+        while (cap < levels) cap *= 2;
+        x->levels = (DbgLevel*)realloc(x->levels, cap * sizeof(DbgLevel));
+        if (!x->levels) outOfMemory();
+        x->capLevels = cap;
+    }
+    if (vars > x->capVars) {
+        uint32_t cap = x->capVars ? x->capVars : 8;
+        while (cap < vars) cap *= 2;
+        x->vars = (DbgVar*)realloc(x->vars, cap * sizeof(DbgVar));
+        x->slots = (Value**)realloc(x->slots, cap * sizeof(Value*));
+        if (!x->vars || !x->slots) outOfMemory();
+        x->capVars = cap;
+    }
+}
+
+/* A frame is read for the first time since the stop: its function name, its position, its scope chain (and at the bottom of a fire thread the level of
+ * its own globals). */
+static void vmDbgReadyFrame(VmDbgFrame* x) {
+    Vm* vm = x->vm;
+    VmFrame* f = &vm->frames[x->vmi];
+    VmFrame* own = &vm->frames[x->own];
+    DbgFrame* df = &x->f;
+    uint32_t off = (uint32_t)(f->ip - f->chunk->code), nlev = 0, nvar = 0, k;
+    int32_t nl = 0;
+    VmScope* s;
+    if (x->ready) return;
+    x->ready = 1;
+    if (x->j > 0 && f->ip >= f->chunk->code && off <= f->chunk->ncode && f->chunk->lines) vmDbgLocation(f->chunk, off == 0 ? off : off - 1, &df->src, &df->line, NULL, NULL);
+    x->fn.name = vmDbgFuncName(vm, own);
+    for (s = f->scope; s && s != vm->global; s = s->parent) { nlev++; nvar += s->n; }
+    if (vm->isStrand && x->bottom) { nlev++; nvar += vm->global->n > vm->sharedCount ? vm->global->n - vm->sharedCount : 0; }
+    vmDbgFrameRoom(x, nlev + 1, nvar + 1);
     nvar = 0;
-    if (vm->isStrand) {
-        DbgLevel* lv = &d->levels[nl];
+    for (s = f->scope; s && s != vm->global && nvar + s->n < 0xFFF0u; s = s->parent) {   /* (a DbgVar's index is 16 bits) */
+        DbgLevel* lv = &x->levels[nl];
+        bool top = s->parent == vm->global;
+        lv->parent = -1;
+        lv->functionTop = top ? 1 : 0;
+        lv->count = (uint16_t)s->n;
+        lv->vars = &x->vars[nvar];
+        for (k = 0; k < s->n; k++) {
+            x->vars[nvar].name = vmDbgSlotName(vm, s, k, top, f->chunk, false);
+            x->vars[nvar].index = (uint16_t)nvar;
+            x->slots[nvar] = k < s->hi ? &s->slots[k] : (Value*)&g_vmDbgUndef;
+            nvar++;
+        }
+        if (nl > 0) x->levels[nl - 1].parent = nl;
+        nl++;
+    }
+    df->lv = nl > 0 ? 0 : -1;
+    if (vm->isStrand && x->bottom) {
+        /* the level of the fire thread's own globals ends the chain of its bottom frame */
+        DbgLevel* lv = &x->levels[nl];
         VmScope* g = vm->global;
         lv->parent = -1;
         lv->functionTop = 2;
         lv->count = (uint16_t)(g->n > vm->sharedCount ? g->n - vm->sharedCount : 0);
-        lv->vars = &d->vars[nvar];
+        lv->vars = &x->vars[nvar];
         for (k = vm->sharedCount; k < g->n; k++) {
-            d->vars[nvar].name = vmDbgSlotName(vm, g, k, false, NULL, false);
-            d->vars[nvar].index = (uint16_t)nvar;
-            d->slots[nvar] = k < g->hi ? &g->slots[k] : (Value*)&g_vmDbgUndef;
+            x->vars[nvar].name = vmDbgSlotName(vm, g, k, false, NULL, false);
+            x->vars[nvar].index = (uint16_t)nvar;
+            x->slots[nvar] = k < g->hi ? &g->slots[k] : (Value*)&g_vmDbgUndef;
             nvar++;
         }
-        strandLevel = nl++;
+        if (nl > 0) x->levels[nl - 1].parent = nl;
+        else df->lv = nl;
+        nl++;
     }
-    /* the frames, each with its chain (innermost block first, `functionTop` where the parent is the global scope; the bottom one of a fire thread ends in
-     * the level of its globals) */
-    {
-        uint32_t j = 0;
-        for (i = vm->nframes - 1; i >= 0; j++) {
-            VmFrame* f = &vm->frames[i];
-            VmFrame* own = f->kind == FR_CATCH ? &vm->frames[f->rec->frame] : f;
-            DbgFrame* df = &d->frames[j];
-            DbgFunc* fn = &d->fns[j];
-            uint32_t off = (uint32_t)(f->ip - f->chunk->code);
-            int32_t src = 0, line = 0, first = nl;
-            if (f->ip >= f->chunk->code && off <= f->chunk->ncode && f->chunk->lines) vmDbgLocation(f->chunk, j == 0 || off == 0 ? off : off - 1, &src, &line, NULL, NULL);
-            for (s = f->scope; s && s != vm->global && nvar + s->n < 0xFFF0u; s = s->parent) {   /* (a DbgVar's index is 16 bits) */
-                DbgLevel* lv = &d->levels[nl];
-                bool top = s->parent == vm->global;
-                lv->parent = -1;
-                lv->functionTop = top ? 1 : 0;
-                lv->count = (uint16_t)s->n;
-                lv->vars = &d->vars[nvar];
-                for (k = 0; k < s->n; k++) {
-                    d->vars[nvar].name = vmDbgSlotName(vm, s, k, top, f->chunk, false);
-                    d->vars[nvar].index = (uint16_t)nvar;
-                    d->slots[nvar] = k < s->hi ? &s->slots[k] : (Value*)&g_vmDbgUndef;
-                    nvar++;
-                }
-                if (nl > first) d->levels[nl - 1].parent = nl;
-                nl++;
-            }
-            fn->name = vmDbgFuncName(vm, own);
-            fn->levels = nl > 0 ? d->levels : NULL;
-            df->fn = fn;
-            df->vars = nl > 0 ? (Value* const*)d->slots : NULL;
-            df->lv = nl > first ? first : -1;
-            if (strandLevel >= 0 && j + 1 == count) {
-                if (nl > first) d->levels[nl - 1].parent = strandLevel;
-                else df->lv = strandLevel;
-            }
-            df->thisSlot = &f->self;
-            df->src = src; df->line = line;
-            df->depth = count - 1 - j;
-            df->hidden = 0;
-            df->prev = j + 1 < count ? &d->frames[j + 1] : NULL;
-            i = f->kind == FR_CATCH ? f->rec->frame - 1 : i - 1;
-        }
-    }
-    return &d->frames[0];
+    x->fn.levels = nl > 0 ? x->levels : NULL;
+    df->vars = nl > 0 ? (Value* const*)x->slots : NULL;
+    g_vmDbgReadied++;
+}
+
+/* (DBG_READY of fire_debug.h: a frame the VM made lazily is about to be read) */
+static void vmDbgReady(DbgFrame* f) {
+    if (f && f->hidden == VM_DBG_LAZY) vmDbgReadyFrame((VmDbgFrame*)f);
 }
 
 /* The globals of the program for the agent (VM.DebugGlobals: the slots declared so far, with the names of their declarations). Under the GIL. */
@@ -327,6 +374,11 @@ static void vmDbgSnapshot(Vm* vm) {
     d->chainN = -1;
     if (!vmDbgChain(vm, d)) return;
     top = vmDbgMaterialize(vm, d);
+    {
+        /* (made at once: the runtime may unwind the frames before its agent reads them) */
+        uint32_t j;
+        for (j = 0; j < d->nframes; j++) vmDbgReadyFrame(&d->frames[j]);
+    }
     vmDbgGlobals();
     if (top) g_dbgTop = top;
 }
@@ -587,6 +639,12 @@ static void vmDbgBegin(Vm* vm) {
 /* The program under the debugger has ended (everything it had is gone): `profile`, `exited`. */
 static void vmDbgEnd(Vm* vm, int code) {
     if (vm != g_vmDbgMain) return;
+    if (getenv("FIRE_DEBUG_STATS")) {
+        /* (how lazy the frames were: the chains made at stops and checks, the frames the agent read of them) */
+        VmDbg* d = vm->dbg;
+        fprintf(stderr, "fire-debug-stats: chains %llu, frames read %llu\n", (unsigned long long)(d ? d->made : 0), (unsigned long long)g_vmDbgReadied);
+        fflush(stderr);
+    }
     fire_dbgExited(code);
     g_dbgTop = NULL;
     vmDbgFree(vm);

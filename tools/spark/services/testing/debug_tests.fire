@@ -577,6 +577,60 @@ class DebugTests {
         IO.Directory.Delete(dir, true)
     }
 
+    // a deep recursion with a conditional breakpoint on the line every level enters: the VM makes only the frames the agent reads (the stats of
+    // FIRE_DEBUG_STATS: before, every check made the levels of every frame - here 2000 checks of 1..2000 frames)
+    static undefined Deep(string engine) {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.Write(dir, "deep.fire", "class R {\n    public static int Deep(int n) {\n        var k = n\n        if (k == 0) { return 0 }\n        return R.Deep(n - 1) + 1\n    }\n}\nprint(\"deep \" + R.Deep(2000))\n")
+        var run = new Spark.Services.DebugRun()
+        run.Engine = engine
+        run.Variables["FIRE_DEBUG_STATS"] = "1"
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add("out " + line) }
+        run.OnError = func (string line) on got => { log.Add("err " + line) }
+        run.OnStopped = func (Spark.Services.DebugThread t) on got => { count = count + 1 }
+        var cond = new Spark.Services.DebugBreakpoint(4)
+        cond.Condition = "k == 0"
+        run.Client.SetBreakpoints(file, [cond])
+        var started = Spark.Services.Clock.Ticks()
+        Testing.Assert.IsTrue(run.Start(file))
+        Testing.Assert.IsTrue(run.Until(func () on run => { return !IsBusy || (Client.Main != undefined && Client.Main.IsPaused) }, 240000), "no stop: " + run.State + " " + run.Failure + " " + "|".Join(got.log))
+        var t = run.Client.Main
+        Testing.Assert.AreEqual("breakpoint", t.Reason, run.Failure)
+        Testing.Assert.AreEqual(2001, t.Depth)
+        defined int id = trust t.Id
+        Testing.Assert.AreEqual("int:0", DebugTests.Eval(run, id, "n"))
+        Testing.Assert.AreEqual("int:7", DebugTests.Eval(run, id, "n", 7))
+        var frames = new List<string>()
+        run.Client.Trace(id, func (Spark.Services.DebugReply r) on frames => { foreach (f in r.Frames()) { Add(f.Function + ":" + f.Line) } })
+        Testing.Assert.IsTrue(run.Until(func () on frames => { return Count > 0 }, 20000), "trace")
+        Testing.Assert.AreEqual(2002, frames.Count)
+        Testing.Assert.AreEqual("R.Deep:5", frames[1])
+        run.Client.ClearBreakpoints()
+        run.Client.Continue()
+        Testing.Assert.IsTrue(run.Wait(60000), "the end: " + run.State)
+        Testing.Assert.IsTrue(got.log.Contains("out deep 2000"), "|".Join(got.log))
+        print("debug: the deep recursion under the debugger (" + engine + ") took " + (Spark.Services.Clock.Ticks() - started) + " ms")
+        if (engine == "vm") {
+            string stats = undefined
+            foreach (l in got.log) { if (l.StartsWith("err fire-debug-stats:")) { stats = l } }
+            Testing.Assert.IsTrue(stats != undefined, "|".Join(got.log))
+            // "chains C, frames read F": a chain per check and stop; read: frame 0 per check, frame 7, the trace's 2002
+            var parts = stats.Split(" ")
+            var chains = parts[3].Replace(",", "").ToInt()
+            var read = parts[6].ToInt()
+            Testing.Assert.IsTrue(chains >= 2001, stats)
+            Testing.Assert.IsTrue(read < chains + 2100, stats)
+        }
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a deep recursion with a conditional breakpoint in the VM: only the frames read are made"]
+    undefined DeepVm() { DebugTests.Deep("vm") }
+
+    [Test "a deep recursion with a conditional breakpoint in a native debug build"]
+    undefined DeepNative() { DebugTests.Deep("native") }
+
     [Test "evaluate and conditional breakpoints in the VM (tcp): every construct, the errors, no side effects; condition, tracepoint, hit count, a failing condition"]
     undefined EvaluateVmTcp() { DebugTests.Evaluate("vm", "tcp") }
 

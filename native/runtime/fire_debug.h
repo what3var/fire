@@ -976,9 +976,19 @@ static void dbgPutValue(DbgBuf* b, const char* name, Value v, const char* ref) {
     dbgPut(b, "}");
 }
 
+/* A frame is about to be read: the VM in C makes the levels, the name and the position of its frames only for the frames the agent reads
+ * (vm_debug.c, vmDbgReady); the frames of a native build are always complete. */
+#ifdef FIRE_VM
+static void vmDbgReady(DbgFrame* f);
+#define DBG_READY(f) vmDbgReady(f)
+#else
+#define DBG_READY(f) ((void)0)
+#endif
+
 /* The level `depth` of the scope chain of a frame (0 = the innermost), null when there is none. */
 static const DbgLevel* dbgLevel(DbgFrame* f, int depth) {
     int32_t lv;
+    DBG_READY(f);
     if (!f || !f->fn || !f->fn->levels) return NULL;
     lv = f->lv;
     while (lv >= 0 && depth > 0) { lv = f->fn->levels[lv].parent; depth--; }
@@ -991,6 +1001,7 @@ static const DbgLevel* dbgThreadGlobals(DbgThread* t, DbgFrame** bottom) {
     if (!f) return NULL;
     while (f->prev) f = f->prev;
     *bottom = f;
+    DBG_READY(f);
     if (!f->fn || !f->fn->levels || f->lv < 0) return NULL;
     for (lv = f->lv; f->fn->levels[lv].parent >= 0; lv = f->fn->levels[lv].parent) {}
     return f->fn->levels[lv].functionTop == 2 ? &f->fn->levels[lv] : NULL;
@@ -1963,6 +1974,7 @@ static void dbgWriteFrames(DbgBuf* b, DbgThread* t) {
     }
     else
         for (f = *t->topp; f; f = f->prev) {
+            DBG_READY(f);
             if (!first) dbgPut(b, ",");
             first = 0;
             dbgPut(b, "{\"function\":"); dbgPutS(b, f->fn ? f->fn->name : "?");
@@ -2063,7 +2075,7 @@ static void dbgCommand(const char* json) {
     bool reads;
     if (!dbgStr(json, "cmd", cmd, sizeof cmd)) { dbgLock(&g_dbgM); dbgReplyError(id, "no cmd"); dbgUnlock(&g_dbgM); return; }
     /* the commands that read values hold the GIL (no other thread changes them meanwhile; the agent itself never runs fire code) */
-    reads = strcmp(cmd, "scopes") == 0 || strcmp(cmd, "globals") == 0 || strcmp(cmd, "this") == 0 || strcmp(cmd, "expand") == 0 || strcmp(cmd, "evaluate") == 0;
+    reads = strcmp(cmd, "trace") == 0 || strcmp(cmd, "scopes") == 0 || strcmp(cmd, "globals") == 0 || strcmp(cmd, "this") == 0 || strcmp(cmd, "expand") == 0 || strcmp(cmd, "evaluate") == 0;
     (void)reads;
 #if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
     /* (without the GIL a stopped thread answers it, under its own locks - see the head of this file) */
