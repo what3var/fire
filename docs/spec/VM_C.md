@@ -227,7 +227,7 @@ MCP-Servers übersetzt mit forge (`forge bytecode`, wie Start), nicht mehr mit d
   die Pipe), `NativeDebugTarget` wie bei einem nativen Programm; das `hello` sagt `"engine": "vm"` (`IDebugTarget.Engine`). Haltepunkte, Schritte, Scopes, Globals,
   Threads, `set`, Profil sind die des Agenten (Schritt 6); das Stack-Panel (Operandenstapel) ist wie bei nativ ausgeblendet. **Nicht** gerahmt über stdio
   (`NativeLaunch.LaunchDebugStdio` gibt es, `framed: true`): die Natives der Pakete (io) lesen stdin selbst und nähmen die Rahmen mit.
-* **`FIRE_STDOUT_LINES=1`** (setzt spark): `fire` schreibt stdout auch in eine Pipe zeilenweise (`setvbuf`), sonst käme die Ausgabe erst am Ende.
+* **`FIRE_STDOUT_LINES=1`** (setzt spark): `fire` schreibt stdout auch in eine Pipe zeilenweise (`setvbuf`), sonst käme die Ausgabe erst am Ende. Ein natives Programm macht es ebenso (`fire_setArgs` in `fire_rt.h`, POSIX und Windows).
 * **Das Ende mit spark** (`fire.Debugging.ChildProcesses`): was spark startet (`fire` mit Run, Debug, Live-Sitzungen, Skripten; forge, `forge serve`, native
   Programme, der Test-Runner) endet mit spark - bei `ProcessExit` und SIGTERM/SIGHUP tötet spark sie samt Baum. Linux, auch wenn spark getötet wird:
   `FIRE_END_WITH_PARENT=<pid von spark>`; ist das der Elternprozess von `fire`, verlangt `fire` beim Start `prctl(PR_SET_PDEATHSIG)` mit einem Echtzeitsignal
