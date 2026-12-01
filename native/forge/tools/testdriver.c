@@ -113,18 +113,18 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
     int classIndex = 0, si, i, k;
     *testCount = 0;
     fcBufStr(&sb, "class __Tests {\n");
-    fcBufStr(&sb, "    static undefined Say(string text) { print(\"" TD_MARKER "\" + text.Replace(\"\\r\", \"\").Replace(\"\\n\", \"\\\\n\")) }\n");
-    fcBufStr(&sb, "    static string Describe(any e) {\n");
+    fcBufStr(&sb, "    public static undefined Say(string text) { print(\"" TD_MARKER "\" + text.Replace(\"\\r\", \"\").Replace(\"\\n\", \"\\\\n\")) }\n");
+    fcBufStr(&sb, "    public static string Describe(any e) {\n");
     fcBufStr(&sb, "        if (e is of Exception) { if (e.message == undefined) { return \"\" } return \"\" + e.message }\n");
     fcBufStr(&sb, "        return \"\" + e\n");
     fcBufStr(&sb, "    }\n");
     /* (the stack trace behind the message, docs/spec/STACKTRACE.md) */
-    fcBufStr(&sb, "    static string Trace(any e) {\n");
+    fcBufStr(&sb, "    public static string Trace(any e) {\n");
     fcBufStr(&sb, "        string t = __EnvCall(9, e)\n");
     fcBufStr(&sb, "        if (t == \"\") { return \"\" }\n");
     fcBufStr(&sb, "        return \"\\n\" + t\n");
     fcBufStr(&sb, "    }\n");
-    fcBufStr(&sb, "    static undefined Failed(any e) {\n");
+    fcBufStr(&sb, "    public static undefined Failed(any e) {\n");
     fcBufStr(&sb, "        if (e is of Assertion) { __Tests.Say(\"F|\" + __Tests.Describe(e) + __Tests.Trace(e)) } else { __Tests.Say(\"E|\" + __Tests.Describe(e) + __Tests.Trace(e)) }\n");
     fcBufStr(&sb, "    }\n");
     for (si = 0; si < program->count; si++) {
@@ -177,10 +177,10 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
         }
         run = fcFmt(c, "Class%d", classIndex++);
         fcListAdd(c, runs, (void*)run);
-        fcBufFmt(&sb, "    static undefined %s() {\n", run);
+        fcBufFmt(&sb, "    public static undefined %s() {\n", run);
         fcBufFmt(&sb, "        try { __Tests.%sBody(new %s()) } catch (e) { __Tests.Say(\"X|%s|construct|\" + __Tests.Describe(e)) }\n", run, cls->name, tdEscape(c, cls->name));
         fcBufStr(&sb, "    }\n");
-        fcBufFmt(&sb, "    static undefined %sBody(%s o) {\n", run, cls->name);
+        fcBufFmt(&sb, "    public static undefined %sBody(%s o) {\n", run, cls->name);
         for (i = 0; i < methods->count; i++) {
             const FcMethodDecl* m = (const FcMethodDecl*)methods->items[i];
             if (tdHas(m, "PrepareTesting") && tdParamCount(m) == 0)

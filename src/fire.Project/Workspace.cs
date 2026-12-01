@@ -325,7 +325,7 @@ namespace fire.Projects
                 string file = Path.Combine(dir, type == OutputType.Library ? project.ImportName.ToLowerInvariant() + ".fire" : "main.fire");
                 if (!File.Exists(file))
                     File.WriteAllText(file, type == OutputType.Library
-                        ? $"// The library {project.Name}: classes and functions, no statements at the top level.\nclass Greeter {{\n    static string Hello(string name) {{ return \"Hello, \" + name }}\n}}\n"
+                        ? $"// The library {project.Name}: classes and functions, no statements at the top level.\nclass Greeter {{\n    public static string Hello(string name) {{ return \"Hello, \" + name }}\n}}\n"
                         : "print(\"Hello from " + project.Name + "\")\n");
             }
             project.Save(full);

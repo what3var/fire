@@ -9,7 +9,7 @@ A `warn` in a class or in a member is reported where the class or the member is 
 
 ```
 class Cache {
-    Flush() {
+    public Flush() {
         warn 204: "Flush is obsolete, use Clear() - it goes away in the next version"
         this.Clear()
     }
@@ -311,7 +311,7 @@ configuration of the native build, a toolchain that is missing).
 | `E4060` | Property '…' of class '…' needs a type (use the type it holds, or 'any' if every type is allowed) |
 | `E4061` | '…' is generic with … type parameter(s), not … |
 | `E4062` | '…' is ambiguous: … (more than one '#using' or imported library brings it); write the full name |
-| `E4063` | Method/Property '…' of class '…' implements interface '…' and must be public, not … (a member of an interface is public) |
+| `E4063` | Method/Property '…' of class '…' implements interface '…' and must be public, not … (a member of an interface is public) - also one without an access modifier: it is private, write `public` |
 | `E4064` | Class '…' does not implement interface '…' completely (missing property '…' with '…') (also a property without the `set` or `get` the interface names) |
 | `E4065` | '…' of class '…' is a field - interface '…' wants a property '…' with '…' |
 | `E4066` | Property '…' of class '…' is '…', interface '…' declares it as '…' (a type that does not fit: another value type or unit, a class the getter's type does not derive from, a different type with `get; set;`, `defined` missing on a getter) |
@@ -334,6 +334,9 @@ configuration of the native build, a toolchain that is missing).
 | `E4082` | 'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...') ([lambdas](../language/12-lambdas.md#on-a-lambda-with-an-object); a nested lambda does not see the binding of the lambda around it; `(() => this.n) on obj` is bound) |
 | `E4083` | 'base' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...') |
 | `E4084` | '…' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...') (a field, property or method of the class around used without `this.` in a lambda without `on`) |
+| `E4085` | Method/Property '…' of class '…' is 'override' without an access modifier - an override writes the access of the member it overrides: '… override ...' (SPEC 5.1.1) |
+| `E4086` | Method/Property '…' of class '…' is …, but the member it overrides in '…' is … - an override has the access of the member it overrides |
+| `E4087` | Method/Property '…' of class '…' overrides the one of '…', which is private - a private member cannot be overridden (make it protected or public there) (also a member without a modifier: it is private) |
 
 ### E5xxx - Bytecode compiler
 

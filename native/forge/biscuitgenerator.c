@@ -312,7 +312,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
     fcBufFmt(&sb, "%s/// <summary>The circuit of %s: the parts and connections of the drawing; a field for every element with a name.</summary>\n", indent, file[0] ? file : "the schematic");
     fcBufFmt(&sb, "%sclass %s : Circuits.Circuit {\n", indent, d->className);
     for (i = 0; i < d->elements->count; i++) { FmBiscuitElement* e = (FmBiscuitElement*)d->elements->items[i]; if (e->name[0]) fcListAdd(c, named, e); }
-    for (i = 0; i < named->count; i++) { FmBiscuitElement* e = (FmBiscuitElement*)named->items[i]; fcBufFmt(&sb, "%s    %s %s\n", indent, fmBiscuitFieldType(e->type), e->name); }
+    for (i = 0; i < named->count; i++) { FmBiscuitElement* e = (FmBiscuitElement*)named->items[i]; fcBufFmt(&sb, "%s    public %s %s\n", indent, fmBiscuitFieldType(e->type), e->name); }
     if (named->count > 0) fcBufChar(&sb, '\n');
     /* the inputs and outputs: a port each, in the color of the drawing (Colorize is read by the editor only) */
     for (i = 0; i < d->ports->count; i++) {
@@ -320,7 +320,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
         const char* rgb = fmColorNumber(c, p->color);
         fcBufFmt(&sb, "%s    /// <summary>The %s %s of the circuit%s.</summary>\n", indent, p->direction, p->name, !p->pin[0] ? " (bound to no pin)" : fcFmt(c, ", bound to %s", p->pin));
         if (rgb) fcBufFmt(&sb, "%s    [Colorize 0x%s]\n", indent, rgb);
-        fcBufFmt(&sb, "%s    Circuits.Port %s\n", indent, p->name);
+        fcBufFmt(&sb, "%s    public Circuits.Port %s\n", indent, p->name);
     }
     if (d->ports->count > 0) fcBufChar(&sb, '\n');
     fcBufFmt(&sb, "%s    construct() : base(%s) {\n", indent, fmUiQuote(c, d->className));
@@ -328,7 +328,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
     fcBufFmt(&sb, "%s    }\n", indent);
     fcBufChar(&sb, '\n');
     fcBufFmt(&sb, "%s    /// <summary>The schematic made its parts (again): the fields point at them.</summary>\n", indent);
-    fcBufFmt(&sb, "%s    override undefined OnBuilt() {\n", indent);
+    fcBufFmt(&sb, "%s    public override undefined OnBuilt() {\n", indent);
     if (named->count > 0) fcBufFmt(&sb, "%s        var s = this.Schematic\n", indent);
     for (i = 0; i < d->ports->count; i++) {
         FmBiscuitPort* p = (FmBiscuitPort*)d->ports->items[i];

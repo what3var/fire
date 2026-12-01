@@ -14,6 +14,8 @@ typedef struct FcBlockStmt FcBlockStmt;
 typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP__NONE } FcUnaryOp;
 typedef enum FcBinaryOp { BOP_Add, BOP_Sub, BOP_Mul, BOP_Div, BOP_Mod, BOP_Eq, BOP_NotEq, BOP_Lt, BOP_LtEq, BOP_Gt, BOP_GtEq, BOP_And, BOP_Or, BOP_BitAnd, BOP_BitOr,
     BOP_BitXor, BOP_ShiftLeft, BOP_ShiftRight, BOP_Power, BOP_ShiftRightLogical, BOP_Coalesce, BOP__NONE } FcBinaryOp;
+/* the access of a member (SPEC 5.1 "Access"): a field, a property or a method without a modifier is private, a constructor without one public;
+ * accessExplicit on the declarations says whether the modifier was written (an override must write it) */
 typedef enum FcAccess { ACC_Public, ACC_Private, ACC_Protected } FcAccess;
 typedef enum FcCoerceDirection { COE_Factor, COE_From, COE_To } FcCoerceDirection;
 typedef enum FcConstraintKind { TCK_IsOf, TCK_IsIn } FcConstraintKind;
@@ -138,20 +140,20 @@ typedef struct { FcStmt h; const char* varName; FcBlockStmt* body; } FcCatchTerm
 typedef struct FcCatchClause { int source; int line; FcTypeRef* typeRef; const char* varName; FcBlockStmt* body; } FcCatchClause;
 typedef struct { FcStmt h; FcBlockStmt* tryBlock; FcList* catches; FcBlockStmt* finallyBlock; bool isSyncSection; } FcTryStmt;
 typedef struct FcAttributeDecl { int line; const char* name; FcList* args; FcList* argTexts; } FcAttributeDecl;
-typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; } FcFieldDecl;
+typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; bool accessExplicit; } FcFieldDecl;
 typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; } FcTypeConstraint;   /* namespaces: where it stands (`is of IB`) */
 typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGroup;
 typedef struct FcTypeParam { const char* name; FcList* constraintGroups; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
-    FcList* attributes; bool isOverride; FcList* specialization; } FcMethodDecl;
-typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; } FcConstructorDecl;
+    FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit; } FcMethodDecl;
+typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; } FcConstructorDecl;
 typedef struct { FcStmt h; FcBlockStmt* body; } FcDestructorDecl, FcUnsafeStmt;
 typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord; } FcClassDecl;
 typedef struct FcInterfaceMethodSig { int line; FcTypeRef* returnType; const char* name; FcList* params; } FcInterfaceMethodSig;
 typedef struct FcInterfacePropertySig { int line; FcTypeRef* type; const char* name; bool hasGet; bool hasSet; } FcInterfacePropertySig;
 typedef struct { FcStmt h; const char* name; FcList* methods; FcList* typeParams; FcList* baseRefs; FcList* properties; } FcInterfaceDecl;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; const char* libName; const char* inlineC; int inlineLine; const char* displayName; } FcExternDecl;
-typedef struct { FcStmt h; FcTypeRef* type; const char* name; FcBlockStmt* getter; FcBlockStmt* setter; FcAccess access; bool isStatic; FcList* attributes; bool isOverride; } FcPropertyDecl;
+typedef struct { FcStmt h; FcTypeRef* type; const char* name; FcBlockStmt* getter; FcBlockStmt* setter; FcAccess access; bool isStatic; FcList* attributes; bool isOverride; bool accessExplicit; } FcPropertyDecl;
 typedef struct { FcStmt h; FcTypeRef* targetRef; FcList* members; } FcClassExtensionDecl;
 typedef struct { FcStmt h; const char* name; FcList* members; } FcNamespaceDecl;
 

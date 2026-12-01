@@ -1,0 +1,3 @@
+error TC012: Field 'count' of 'Counter' is private and cannot be accessed from here. (line 10)
+error TC012: Method 'Step' of 'Counter' is private and cannot be called from here. (line 11)
+error TC012: 'get_Twice' of 'Counter' is private and cannot be accessed from here. (line 12)

@@ -128,7 +128,7 @@ namespace fire.UI.Markup
             var code = new Writer();
             string file = string.IsNullOrEmpty(sourceName) ? "the markup" : Path.GetFileName(sourceName);
             code.Line($"// Generated from {file} - do not edit, change the markup. Derive from the class and override the methods named in on...=\"...\":");
-            code.Line($"//     class {document.ClassName} : {document.BaseName} {{ override undefined Save(any sender) {{ ... }} }}");
+            code.Line($"//     class {document.ClassName} : {document.BaseName} {{ public override undefined Save(any sender) {{ ... }} }}");
             code.Line("#import \"ui\"");
             // the packages of the elements that are not in ui (the code editor: ui.code)
             foreach (var import in document.AllElements().Concat(document.TemplateElements()).Concat(document.DataTemplateElements())
@@ -150,13 +150,13 @@ namespace fire.UI.Markup
             // ---- fields ----
             if (document.Kind == MarkupRootKind.Window || preview)
             {
-                code.Line("Framebuffer framebuffer");
-                code.Line("Window window");
-                code.Line("UI.Root UIRoot");
+                code.Line("public Framebuffer framebuffer");
+                code.Line("public Window window");
+                code.Line("public UI.Root UIRoot");
             }
-            if (document.Kind == MarkupRootKind.View) code.Line("UI.Panel view");
+            if (document.Kind == MarkupRootKind.View) code.Line("public UI.Panel view");
             if (preview) code.Line("List fxAll");
-            foreach (var info in infos.Values.Where(i => i.Field != null)) code.Line($"{info.Def.Class} {info.Field}");
+            foreach (var info in infos.Values.Where(i => i.Field != null)) code.Line($"public {info.Def.Class} {info.Field}");
             // (the elements the handlers reach through `this`: a field each, the parts of templates in one list)
             {
                 var inTemplates = new HashSet<MarkupElement>();
@@ -179,7 +179,7 @@ namespace fire.UI.Markup
             if (bindings.Count > 0)
             {
                 code.Line("// the data context of the bindings: set it with SetDataContext(object)");
-                code.Line("class dataContext");
+                code.Line("public class dataContext");
                 foreach (var b in bindings)
                 {
                     code.Line($"List fxHandles{b.Index}");
@@ -246,8 +246,8 @@ namespace fire.UI.Markup
             foreach (var (handler, eventDef) in handlers)
             {
                 code.Line($"// the handler of an event in the markup - override it in the derived class");
-                if (eventDef.Returns != null) code.Line($"{eventDef.Returns} {handler}(any sender{Parameters(eventDef)}) {{ return {eventDef.ReturnDefault} }}");
-                else code.Line($"undefined {handler}(any sender{Parameters(eventDef)}) {{ }}");
+                if (eventDef.Returns != null) code.Line($"public {eventDef.Returns} {handler}(any sender{Parameters(eventDef)}) {{ return {eventDef.ReturnDefault} }}");
+                else code.Line($"public undefined {handler}(any sender{Parameters(eventDef)}) {{ }}");
             }
             if (handlers.Count > 0) code.Line();
 
@@ -255,7 +255,7 @@ namespace fire.UI.Markup
             if (preview)
             {
                 code.Line("// where every element ended up, for the design view");
-                code.Line("undefined FxDump() {");
+                code.Line("public undefined FxDump() {");
                 code.Line("    print(\"@fb \" + this.framebuffer.id)");
                 code.Line("    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
                 code.Line("        var e = this.fxAll[i]");
@@ -266,19 +266,19 @@ namespace fire.UI.Markup
             else if (document.Kind == MarkupRootKind.Window)
             {
                 code.Line("// called once per cycle of this window (in Run(), also when it is attached to another window) - override it for a loop of your own");
-                code.Line("undefined OnTick() { }");
+                code.Line("public undefined OnTick() { }");
                 code.Line();
                 code.Line("// the start of the program: shows the window and runs its window manager on this thread until the windows are closed (if nobody runs it yet, else it is only shown); with `other` (another window of the markup, or a UI.Root) that window is opened as well");
-                code.Line("undefined Run(any other = undefined) {");
+                code.Line("public undefined Run(any other = undefined) {");
                 code.Line("    if (other != undefined) { this.Open(other) }");
                 code.Line("    this.UIRoot.Run()");
                 code.Line("}");
                 code.Line();
                 code.Line("// shows the window on its window manager (started with a thread of its own if nobody runs it yet), the events are handled at the program's safe points (and at its end); `modal`: returns when the window is closed, the other windows take no input meanwhile");
-                code.Line("undefined Show(bool modal = false) { this.UIRoot.Show(modal) }");
+                code.Line("public undefined Show(bool modal = false) { this.UIRoot.Show(modal) }");
                 code.Line();
                 code.Line("// opens another window (another object of a window of the markup, or a UI.Root): this window's Run/Tick works it off from now on until its window is closed");
-                code.Line("undefined Open(any other) {");
+                code.Line("public undefined Open(any other) {");
                 code.Line("    any root = other");
                 code.Line("    if (!(other is of UI.Root)) {");
                 code.Line("        root = other.UIRoot");
@@ -290,7 +290,7 @@ namespace fire.UI.Markup
             else
             {
                 code.Line("// adds the view to a container (UI.Root.content, a Panel or a Stack)");
-                code.Line("undefined Attach(any container) { container.Add(this.view) }");
+                code.Line("public undefined Attach(any container) { container.Add(this.view) }");
             }
 
             if (bindings.Count > 0) EmitBindings(code, bindings);
@@ -694,7 +694,7 @@ namespace fire.UI.Markup
             code.Line();
             code.Line("// ---- data binding: the properties follow the data context (probes, SPEC 8.14) ----");
             code.Line("// sets the object the bindings read from (and write to) and connects them; null disconnects");
-            code.Line("undefined SetDataContext(any context) {");
+            code.Line("public undefined SetDataContext(any context) {");
             code.Line("    this.fxUnbindAll()");
             code.Line("    this.dataContext = context");
             code.Line("    // a context handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to this object from now on; a variable of the");

@@ -1,0 +1,14 @@
+// SPEC 5.1 "Access": an override writes its access (E4085) - the one of the member it overrides (E4086)
+class Animal {
+    public string Speak() { return "..." }
+    protected int Legs() { return 4 }
+    public int Age { get { return 1 } }
+}
+class Dog : Animal {
+    override string Speak() { return "Woof" }
+    public override int Legs() { return 4 }
+    protected override int Age { get { return 2 } }
+}
+print(new Dog().Speak())
+//# modes: Release
+//# name: types: an override without an access modifier is E4085, one with another access than the member it overrides E4086

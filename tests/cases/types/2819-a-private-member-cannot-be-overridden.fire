@@ -1,0 +1,7 @@
+// SPEC 5.1 "Access": a private member - also one without a modifier - cannot be overridden (E4087): every method is virtual, the code of the
+// base class would call the override, which it may not
+class B { int M() { return 1 } }
+class D : B { private override int M() { return 2 } }
+print(1)
+//# modes: Release
+//# name: types: an override of a private member (one without a modifier) is E4087

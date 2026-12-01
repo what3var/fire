@@ -1406,6 +1406,9 @@ FIRE_ERROR(E4081, RESOLVER, "'{*}' is 'static readonly' - only its initializer s
 FIRE_ERROR(E4082, RESOLVER, "'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')")
 FIRE_ERROR(E4083, RESOLVER, "'base' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')")
 FIRE_ERROR(E4084, RESOLVER, "'{*}' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...')")
+FIRE_ERROR(E4085, RESOLVER, "{*} '{*}' of class '{*}' is 'override' without an access modifier - an override writes the access of the member it overrides: '{*} override ...'")
+FIRE_ERROR(E4086, RESOLVER, "{*} '{*}' of class '{*}' is {*}, but the member it overrides in '{*}' is {*} - an override has the access of the member it overrides")
+FIRE_ERROR(E4087, RESOLVER, "{*} '{*}' of class '{*}' overrides the one of '{*}', which is private - a private member cannot be overridden (make it protected or public there)")
 FIRE_ERROR(E5001, COMPILER, "Only the first 16 parameters of a method can be 'ref'.")
 FIRE_ERROR(E5002, COMPILER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E5003, COMPILER, "Statement {*} is not supported.")
@@ -3933,6 +3936,8 @@ typedef struct FcBlockStmt FcBlockStmt;
 typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP__NONE } FcUnaryOp;
 typedef enum FcBinaryOp { BOP_Add, BOP_Sub, BOP_Mul, BOP_Div, BOP_Mod, BOP_Eq, BOP_NotEq, BOP_Lt, BOP_LtEq, BOP_Gt, BOP_GtEq, BOP_And, BOP_Or, BOP_BitAnd, BOP_BitOr,
     BOP_BitXor, BOP_ShiftLeft, BOP_ShiftRight, BOP_Power, BOP_ShiftRightLogical, BOP_Coalesce, BOP__NONE } FcBinaryOp;
+/* the access of a member (SPEC 5.1 "Access"): a field, a property or a method without a modifier is private, a constructor without one public;
+ * accessExplicit on the declarations says whether the modifier was written (an override must write it) */
 typedef enum FcAccess { ACC_Public, ACC_Private, ACC_Protected } FcAccess;
 typedef enum FcCoerceDirection { COE_Factor, COE_From, COE_To } FcCoerceDirection;
 typedef enum FcConstraintKind { TCK_IsOf, TCK_IsIn } FcConstraintKind;
@@ -4057,20 +4062,20 @@ typedef struct { FcStmt h; const char* varName; FcBlockStmt* body; } FcCatchTerm
 typedef struct FcCatchClause { int source; int line; FcTypeRef* typeRef; const char* varName; FcBlockStmt* body; } FcCatchClause;
 typedef struct { FcStmt h; FcBlockStmt* tryBlock; FcList* catches; FcBlockStmt* finallyBlock; bool isSyncSection; } FcTryStmt;
 typedef struct FcAttributeDecl { int line; const char* name; FcList* args; FcList* argTexts; } FcAttributeDecl;
-typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; } FcFieldDecl;
+typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; bool accessExplicit; } FcFieldDecl;
 typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; } FcTypeConstraint;   /* namespaces: where it stands (`is of IB`) */
 typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGroup;
 typedef struct FcTypeParam { const char* name; FcList* constraintGroups; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
-    FcList* attributes; bool isOverride; FcList* specialization; } FcMethodDecl;
-typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; } FcConstructorDecl;
+    FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit; } FcMethodDecl;
+typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; } FcConstructorDecl;
 typedef struct { FcStmt h; FcBlockStmt* body; } FcDestructorDecl, FcUnsafeStmt;
 typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord; } FcClassDecl;
 typedef struct FcInterfaceMethodSig { int line; FcTypeRef* returnType; const char* name; FcList* params; } FcInterfaceMethodSig;
 typedef struct FcInterfacePropertySig { int line; FcTypeRef* type; const char* name; bool hasGet; bool hasSet; } FcInterfacePropertySig;
 typedef struct { FcStmt h; const char* name; FcList* methods; FcList* typeParams; FcList* baseRefs; FcList* properties; } FcInterfaceDecl;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; const char* libName; const char* inlineC; int inlineLine; const char* displayName; } FcExternDecl;
-typedef struct { FcStmt h; FcTypeRef* type; const char* name; FcBlockStmt* getter; FcBlockStmt* setter; FcAccess access; bool isStatic; FcList* attributes; bool isOverride; } FcPropertyDecl;
+typedef struct { FcStmt h; FcTypeRef* type; const char* name; FcBlockStmt* getter; FcBlockStmt* setter; FcAccess access; bool isStatic; FcList* attributes; bool isOverride; bool accessExplicit; } FcPropertyDecl;
 typedef struct { FcStmt h; FcTypeRef* targetRef; FcList* members; } FcClassExtensionDecl;
 typedef struct { FcStmt h; const char* name; FcList* members; } FcNamespaceDecl;
 
@@ -5556,10 +5561,10 @@ static FcList* EnumHelperClass(FcParser* p, FcEnumDecl* ed) {
         fcBufFmt(&parse, "if (s == \"%s\") { return %s.%s } ", m->name, ed->name, m->name);
     }
     fcBufFmt(&source, "class %s {\n", EnumHelperClassName(p, ed->name));
-    fcBufFmt(&source, "    static string Name(any v) { %sreturn \"\" + (v!int) }\n", name.p);
-    fcBufFmt(&source, "    static %s Parse(string s) { %sthrow new ArgumentException(\"'\" + s + \"' is not a member of '%s'.\") }\n", ed->name, parse.p, ed->name);
-    fcBufFmt(&source, "    static bool IsDefined(any v) { %sreturn false }\n", defined.p);
-    fcBufFmt(&source, "    static %s[] Values() { return [%s] }\n", ed->name, values.p);
+    fcBufFmt(&source, "    public static string Name(any v) { %sreturn \"\" + (v!int) }\n", name.p);
+    fcBufFmt(&source, "    public static %s Parse(string s) { %sthrow new ArgumentException(\"'\" + s + \"' is not a member of '%s'.\") }\n", ed->name, parse.p, ed->name);
+    fcBufFmt(&source, "    public static bool IsDefined(any v) { %sreturn false }\n", defined.p);
+    fcBufFmt(&source, "    public static %s[] Values() { return [%s] }\n", ed->name, values.p);
     fcBufStr(&source, "}");
     fcBufFree(&name); fcBufFree(&parse); fcBufFree(&defined); fcBufFree(&values);
     parser = fcParserNew(p->ctx, fcTokenizeFc8(p->ctx, fcBufDone(p->ctx, &source)));
@@ -7202,6 +7207,23 @@ static FcTypeRef* BaseRef(FcParser* p, const char* baseName, const char* name, F
     return t;
 }
 
+/* a specialization `Add<int>(...)` without a modifier has the access of its generic method `Add` (when the class has one) */
+static void SpecializationAccess(FcList* members) {
+    int i, k;
+    for (i = 0; i < members->count; i++) {
+        FcMethodDecl* sp = (FcMethodDecl*)members->items[i];
+        const char* lt;
+        if (sp->h.kind != SK_MethodDecl || !sp->specialization || sp->accessExplicit || (lt = strchr(sp->name, '<')) == NULL) continue;
+        for (k = 0; k < members->count; k++) {
+            FcMethodDecl* g = (FcMethodDecl*)members->items[k];
+            if (g->h.kind == SK_MethodDecl && !g->specialization && strlen(g->name) == (size_t)(lt - sp->name) && strncmp(g->name, sp->name, (size_t)(lt - sp->name)) == 0) {
+                sp->access = g->access;
+                break;
+            }
+        }
+    }
+}
+
 static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     int line = Peek(p)->line;
     const char* name;
@@ -7244,6 +7266,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     p->currentClassName = savedClassName;
     p->currentClassIsGeneric = savedClassIsGeneric;
     Expect(p, TT_RBrace, "Expected '}' at the end of the class");
+    SpecializationAccess(members);
     return (FcStmt*)FC_NEW(C_, FcClassDecl, .h = {SK_ClassDecl, p->sourceIndex, line}, .name = QualifyDeclName(p, name), .baseRefs = baseRefs, .members = members,
         .typeParams = typeParams, .isActor = isActor, .isRecord = isRecord);
 }
@@ -7561,11 +7584,12 @@ static FcList* ParsePropertyBody(FcParser* p, int line, FcTypeRef* type, const c
     return result;
 }
 
+/* the access modifier of a member; none: private (SPEC 5.1 "Access" - a constructor without one is public, ParseClassMemberAfterAttributes) */
 static FcAccess ParseOptionalAccessModifier(FcParser* p) {
     if (Match(p, TT_Public)) return ACC_Public;
     if (Match(p, TT_Private)) return ACC_Private;
     if (Match(p, TT_Protected)) return ACC_Protected;
-    return ACC_Public;
+    return ACC_Private;
 }
 
 static FcList* ParseClassMemberCore(FcParser* p);
@@ -7781,7 +7805,28 @@ static FcStmt* ParseOperatorMember(FcParser* p, int line, FcTypeRef* returnType)
 static FcList* TryParseSpecialization(FcParser* p, bool isStatic);
 static const char* SpecializedName(FcParser* p, const char* name, FcList* specTypes);
 
+static FcList* ParseClassMemberWithAccess(FcParser* p, int line, bool* explicitAccess);
+
+/* a member and whether its access was written (accessExplicit of its declarations; the backing field of an auto-property is private as written) */
+
 static FcList* ParseClassMemberAfterAttributes(FcParser* p, int line) {
+    bool explicitAccess = false;
+    FcList* result = ParseClassMemberWithAccess(p, line, &explicitAccess);
+    int i;
+    for (i = 0; i < result->count; i++) {
+        FcStmt* m = (FcStmt*)result->items[i];
+        switch (m->kind) {
+            case SK_MethodDecl: ((FcMethodDecl*)m)->accessExplicit = explicitAccess; break;
+            case SK_PropertyDecl: ((FcPropertyDecl*)m)->accessExplicit = explicitAccess; break;
+            case SK_ConstructorDecl: ((FcConstructorDecl*)m)->accessExplicit = explicitAccess; break;
+            case SK_FieldDecl: ((FcFieldDecl*)m)->accessExplicit = explicitAccess || fcStartsWith(((FcFieldDecl*)m)->name, "_Auto"); break;
+            default: break;
+        }
+    }
+    return result;
+}
+
+static FcList* ParseClassMemberWithAccess(FcParser* p, int line, bool* explicitAccess) {
     FcAccess access;
     FcToken* overrideToken;
     bool isOverride, isStatic, isReadonly;
@@ -7793,20 +7838,23 @@ static FcList* ParseClassMemberAfterAttributes(FcParser* p, int line) {
     FcExpr* initializer = NULL;
     if (Check(p, TT_Override) && (PeekAt(p, 1)->type == TT_Public || PeekAt(p, 1)->type == TT_Private || PeekAt(p, 1)->type == TT_Protected))
         Error(p, S(p, "The access modifier comes first: '%s override ...'", PeekAt(p, 1)->lexeme), Peek(p));
+    *explicitAccess = Check(p, TT_Public) || Check(p, TT_Private) || Check(p, TT_Protected);
     access = ParseOptionalAccessModifier(p);
     overrideToken = Check(p, TT_Override) ? Advance(p) : NULL;
     isOverride = overrideToken != NULL;
     if (Check(p, TT_Construct)) {
         if (isOverride) Error(p, "A constructor is not inherited - it cannot be 'override'", overrideToken);
-        return L1(p, ParseConstructor(p, access));
+        return L1(p, ParseConstructor(p, *explicitAccess ? access : ACC_Public));
     }
     if (Check(p, TT_Destruct)) {
         if (isOverride) Error(p, "A destructor does not replace the one of the base class (both run) - it cannot be 'override'", overrideToken);
         return L1(p, ParseDestructor(p));
     }
-    if (Check(p, TT_Operator)) return L1(p, WithOverride(p, ParseOperatorMember(p, line, NULL), isOverride));
+    /* (an operator is public: its access is not written - `public` before it is allowed and changes nothing) */
+    if (Check(p, TT_Operator)) { *explicitAccess = true; return L1(p, WithOverride(p, ParseOperatorMember(p, line, NULL), isOverride)); }
     if (TypeThenOperatorAhead(p)) {
         FcTypeRef* operatorType = ParseTypeRef(p, true);
+        *explicitAccess = true;
         return L1(p, WithOverride(p, ParseOperatorMember(p, line, operatorType), isOverride));
     }
     isStatic = Match(p, TT_Static);
@@ -9848,6 +9896,56 @@ static void fcGuardImplements(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* i
     FC_TRY(R_) { ValidateImplementsInterface(r, cd, iface, onlyOwn); } FC_CATCH(R_) { if (R_->err.kind != FC_ERR_RESOLVE) fcRethrow(R_); AddError(r, fcRErrorOfCtx(r)); } FC_END_TRY;
 }
 
+/* SPEC 5.1 "Access": an `override` writes its access, and it is the access of the member it overrides (the nearest method of the base classes with
+ * the name and the number of parameters, the nearest property of the name) - E4085, E4086; a private member cannot be overridden (every method is
+ * virtual: the code of the base class would call the override, which it may not) - E4087. Operators are public and write none. */
+static const char* fcAccessModName(FcAccess a) { return a == ACC_Private ? "private" : a == ACC_Protected ? "protected" : "public"; }
+static void CheckOverrideAccess(FcResolver* r, FcClassDecl* cd) {
+    FcDict* seen = fcDictNew(R_, FC_KEY_PTR);
+    int i, k;
+    for (i = 0; i < cd->members->count; i++) {
+        FcStmt* m = (FcStmt*)cd->members->items[i];
+        const char* name;
+        const char* kind;
+        FcAccess access;
+        bool isExplicit;
+        int line, arity = -1;
+        FcClassDecl* b;
+        FcClassDecl* where = NULL;
+        FcAccess baseAccess = ACC_Public;
+        if (m->kind == SK_MethodDecl) {
+            FcMethodDecl* md = (FcMethodDecl*)m;
+            if (!md->isOverride || md->isStatic || fcStartsWith(md->name, "operator") || streq0(md->name, "GetIndex") || streq0(md->name, "SetIndex")) continue;
+            name = md->name; kind = "Method"; access = md->access; isExplicit = md->accessExplicit; line = md->h.line; arity = md->params->count;
+        } else if (m->kind == SK_PropertyDecl) {
+            FcPropertyDecl* pd = (FcPropertyDecl*)m;
+            if (!pd->isOverride || pd->isStatic) continue;
+            name = pd->name; kind = "Property"; access = pd->access; isExplicit = pd->accessExplicit; line = pd->h.line;
+        } else continue;
+        fcDictClear(seen);
+        fcSetAdd(seen, cd);
+        for (b = GetBaseClassDecl(r, cd); b != NULL && where == NULL && fcSetAdd(seen, b); b = GetBaseClassDecl(r, b))
+            for (k = 0; k < b->members->count && where == NULL; k++) {
+                FcStmt* bm = (FcStmt*)b->members->items[k];
+                if (arity >= 0 && bm->kind == SK_MethodDecl && !((FcMethodDecl*)bm)->isStatic && streq0(((FcMethodDecl*)bm)->name, name)
+                    && ((FcMethodDecl*)bm)->params->count == arity) { where = b; baseAccess = ((FcMethodDecl*)bm)->access; }
+                else if (arity < 0 && bm->kind == SK_PropertyDecl && !((FcPropertyDecl*)bm)->isStatic && streq0(((FcPropertyDecl*)bm)->name, name)) {
+                    where = b; baseAccess = ((FcPropertyDecl*)bm)->access;
+                }
+            }
+        r->currentSource = m->source;
+        if (where && baseAccess == ACC_Private)
+            ADDERR(line, "%s '%s' of class '%s' overrides the one of '%s', which is private - a private member cannot be overridden (make it protected or public there)",
+                   kind, name, DisplayName(r, cd), DisplayName(r, where));
+        else if (!isExplicit)
+            ADDERR(line, "%s '%s' of class '%s' is 'override' without an access modifier - an override writes the access of the member it overrides: '%s override ...'",
+                   kind, name, DisplayName(r, cd), fcAccessModName(where ? baseAccess : ACC_Public));
+        else if (where && access != baseAccess)
+            ADDERR(line, "%s '%s' of class '%s' is %s, but the member it overrides in '%s' is %s - an override has the access of the member it overrides",
+                   kind, name, DisplayName(r, cd), fcAccessModName(access), DisplayName(r, where), fcAccessModName(baseAccess));
+    }
+}
+
 static void CollectClasses(FcResolver* r, FcList* statements) {
     int i, k, j;
     for (i = 0; i < statements->count; i++) {
@@ -9903,6 +10001,7 @@ static void CollectClasses(FcResolver* r, FcList* statements) {
     FC_DICT_EACH(&r->classes, e) {
         FcClassDecl* cd = (FcClassDecl*)e->value;
         fcGuardStaticAndInstance(r, cd);
+        CheckOverrideAccess(r, cd);
     }
     FC_DICT_EACH(&r->classes, e) {
         FcClassDecl* cd = (FcClassDecl*)e->value;
@@ -10084,12 +10183,14 @@ static bool FieldInClassChain(FcResolver* r, FcClassDecl* cd, const char* name);
 static bool ClassHasMethod(FcResolver* r, FcClassDecl* cd, const char* name, int arity);
 static bool PropertyTypeConflict(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* iface, FcInterfacePropertySig* p, FcTypeRef* have, const char** haveText, const char** wantText);
 
-static const char* fcAccessWord(FcAccess a) { return a == ACC_Private ? "private" : "protected"; }
+static const char* fcAccessWord(FcAccess a, bool isExplicit) {
+    return a == ACC_Protected ? "protected" : isExplicit ? "private" : "private (it has no access modifier: write 'public')";
+}
 _Noreturn static void NotPublic(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* iface, FcMethodDecl* md) {
-    RERR(md->h.line, "Method '%s' of class '%s' implements interface '%s' and must be public, not %s (a member of an interface is public)", md->name, cd->name, iface->name, fcAccessWord(md->access));
+    RERR(md->h.line, "Method '%s' of class '%s' implements interface '%s' and must be public, not %s (a member of an interface is public)", md->name, cd->name, iface->name, fcAccessWord(md->access, md->accessExplicit));
 }
 _Noreturn static void PropertyNotPublic(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* iface, FcPropertyDecl* pd) {
-    RERR(pd->h.line, "Property '%s' of class '%s' implements interface '%s' and must be public, not %s (a member of an interface is public)", pd->name, cd->name, iface->name, fcAccessWord(pd->access));
+    RERR(pd->h.line, "Property '%s' of class '%s' implements interface '%s' and must be public, not %s (a member of an interface is public)", pd->name, cd->name, iface->name, fcAccessWord(pd->access, pd->accessExplicit));
 }
 
 static void ValidateImplementsInterface(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl* iface, bool onlyOwn) {
@@ -15299,6 +15400,7 @@ static bool AccessAllowedHere(FcTC* t, const char* declaring, FcAccess access) {
     int i;
     if (access == ACC_Public) return true;
     if (t->cls == NULL) return false;
+    if (streq0(t->cls->name, "__Tests")) return true;   /* (the driver of `forge test` calls the tests whatever their access, SPEC 5.1 "Access") */
     if (access == ACC_Private) return streq0(t->cls->name, declaring);
     chain = Chain(t, stClassOf(TC_, t->cls->name, NULL));
     for (i = 0; i < chain->count; i++) if (streq0(((FcClassDecl*)((FcChainEntry*)chain->items[i])->decl)->name, declaring)) return true;
@@ -29324,6 +29426,7 @@ static bool AccessAllowed(const FcRtClass* caller, const FcRtClass* declaring, i
     const FcRtClass* rc;
     if (access == ACC_Public) return true;
     if (!caller) return false;
+    if (streq0(caller->name, "__Tests")) return true;   /* (the driver of `forge test` calls the tests whatever their access, SPEC 5.1 "Access") */
     if (access == ACC_Private) return streq0(caller->name, declaring->name);
     for (rc = caller; rc; rc = rc->base) if (streq0(rc->name, declaring->name)) return true;
     return false;
@@ -29361,7 +29464,8 @@ static const char* AllowedExpr(FgGen* g, const FcRtClass* declaring, int access)
     int i;
     if (access == ACC_Public) return "";
     /* (with modules a caller may be a class of another module: private is the declaring class, protected a class derived from it - asked at run time) */
-    if (Modular) return access == ACC_Private ? fcFmt(g->c, "(caller == %s)", ClassIdExpr(g, RegisterClass(g, declaring->name))) : fcFmt(g->c, "fireClassIsSub(caller, %s)", CString(g, declaring->name));
+    if (Modular) return access == ACC_Private ? fcFmt(g->c, "(caller == %s || fireClassIsSub(caller, \"__Tests\"))", ClassIdExpr(g, RegisterClass(g, declaring->name)))
+                                              : fcFmt(g->c, "(fireClassIsSub(caller, %s) || fireClassIsSub(caller, \"__Tests\"))", CString(g, declaring->name));
     ids = fcListNew(g->c);
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
@@ -57407,7 +57511,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
     fmLine(g, "");
     fmLine(g, "// ---- data binding: the properties follow the data context (probes, SPEC 8.14) ----");
     fmLine(g, "// sets the object the bindings read from (and write to) and connects them; null disconnects");
-    fmLine(g, "undefined SetDataContext(any context) {");
+    fmLine(g, "public undefined SetDataContext(any context) {");
     fmLine(g, "    this.fxUnbindAll()");
     fmLine(g, "    this.dataContext = context");
     fmLine(g, "    // a context handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to this object from now on; a variable of the");
@@ -57661,7 +57765,7 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
 
     file = !sourceName || !sourceName[0] ? "the markup" : fcBaseName(sourceName);
     fmLineF(g, "// Generated from %s - do not edit, change the markup. Derive from the class and override the methods named in on...=\"...\":", file);
-    fmLineF(g, "//     class %s : %s { override undefined Save(any sender) { ... } }", document->className, document->baseName);
+    fmLineF(g, "//     class %s : %s { public override undefined Save(any sender) { ... } }", document->className, document->baseName);
     fmLine(g, "#import \"ui\"");
     /* the packages of the elements that are not in ui (the code editor: ui.code) */
     {
@@ -57700,15 +57804,15 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
 
     /* ---- fields ---- */
     if (document->kind == FM_WINDOW || preview) {
-        fmLine(g, "Framebuffer framebuffer");
-        fmLine(g, "Window window");
-        fmLine(g, "UI.Root UIRoot");
+        fmLine(g, "public Framebuffer framebuffer");
+        fmLine(g, "public Window window");
+        fmLine(g, "public UI.Root UIRoot");
     }
-    if (document->kind == FM_VIEW) fmLine(g, "UI.Panel view");
+    if (document->kind == FM_VIEW) fmLine(g, "public UI.Panel view");
     if (preview) fmLine(g, "List fxAll");
     for (i = 0; i < g->infoValues->count; i++) {
         FmInfo* info = (FmInfo*)g->infoValues->items[i];
-        if (info->field) fmLineF(g, "%s %s", info->def->cls, info->field);
+        if (info->field) fmLineF(g, "public %s %s", info->def->cls, info->field);
     }
     /* (the elements the handlers reach through `this`: a field each, the parts of templates in one list) */
     {
@@ -57734,7 +57838,7 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
     if (!preview) for (i = 0; i < conv.keys->count; i++) fmLineF(g, "%s fxConv_%s", (const char*)conv.types->items[i], (const char*)conv.keys->items[i]);
     if (bindings->count > 0) {
         fmLine(g, "// the data context of the bindings: set it with SetDataContext(object)");
-        fmLine(g, "class dataContext");
+        fmLine(g, "public class dataContext");
         for (i = 0; i < bindings->count; i++) {
             FmBinding* b = (FmBinding*)bindings->items[i];
             fmLineF(g, "List fxHandles%d", b->index);
@@ -57809,15 +57913,15 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
     for (i = 0; i < handlerNames->count; i++) {
         const FmEventDef* ev = (const FmEventDef*)handlerDefs->items[i];
         fmLine(g, "// the handler of an event in the markup - override it in the derived class");
-        if (ev->ret) fmLineF(g, "%s %s(any sender%s) { return %s }", ev->ret, (const char*)handlerNames->items[i], fmParameters(c, ev), ev->retDefault);
-        else fmLineF(g, "undefined %s(any sender%s) { }", (const char*)handlerNames->items[i], fmParameters(c, ev));
+        if (ev->ret) fmLineF(g, "public %s %s(any sender%s) { return %s }", ev->ret, (const char*)handlerNames->items[i], fmParameters(c, ev), ev->retDefault);
+        else fmLineF(g, "public undefined %s(any sender%s) { }", (const char*)handlerNames->items[i], fmParameters(c, ev));
     }
     if (handlerNames->count > 0) fmLine(g, "");
 
     /* ---- run / attach ---- */
     if (preview) {
         fmLine(g, "// where every element ended up, for the design view");
-        fmLine(g, "undefined FxDump() {");
+        fmLine(g, "public undefined FxDump() {");
         fmLine(g, "    print(\"@fb \" + this.framebuffer.id)");
         fmLine(g, "    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
         fmLine(g, "        var e = this.fxAll[i]");
@@ -57826,19 +57930,19 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
         fmLine(g, "}");
     } else if (document->kind == FM_WINDOW) {
         fmLine(g, "// called once per cycle of this window (in Run(), also when it is attached to another window) - override it for a loop of your own");
-        fmLine(g, "undefined OnTick() { }");
+        fmLine(g, "public undefined OnTick() { }");
         fmLine(g, "");
         fmLine(g, "// the start of the program: shows the window and runs its window manager on this thread until the windows are closed (if nobody runs it yet, else it is only shown); with `other` (another window of the markup, or a UI.Root) that window is opened as well");
-        fmLine(g, "undefined Run(any other = undefined) {");
+        fmLine(g, "public undefined Run(any other = undefined) {");
         fmLine(g, "    if (other != undefined) { this.Open(other) }");
         fmLine(g, "    this.UIRoot.Run()");
         fmLine(g, "}");
         fmLine(g, "");
         fmLine(g, "// shows the window on its window manager (started with a thread of its own if nobody runs it yet), the events are handled at the program's safe points (and at its end); `modal`: returns when the window is closed, the other windows take no input meanwhile");
-        fmLine(g, "undefined Show(bool modal = false) { this.UIRoot.Show(modal) }");
+        fmLine(g, "public undefined Show(bool modal = false) { this.UIRoot.Show(modal) }");
         fmLine(g, "");
         fmLine(g, "// opens another window (another object of a window of the markup, or a UI.Root): this window's Run/Tick works it off from now on until its window is closed");
-        fmLine(g, "undefined Open(any other) {");
+        fmLine(g, "public undefined Open(any other) {");
         fmLine(g, "    any root = other");
         fmLine(g, "    if (!(other is of UI.Root)) {");
         fmLine(g, "        root = other.UIRoot");
@@ -57848,7 +57952,7 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
         fmLine(g, "}");
     } else {
         fmLine(g, "// adds the view to a container (UI.Root.content, a Panel or a Stack)");
-        fmLine(g, "undefined Attach(any container) { container.Add(this.view) }");
+        fmLine(g, "public undefined Attach(any container) { container.Add(this.view) }");
     }
 
     if (bindings->count > 0) fmEmitBindings(g, bindings);
@@ -58192,7 +58296,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
     fcBufFmt(&sb, "%s/// <summary>The circuit of %s: the parts and connections of the drawing; a field for every element with a name.</summary>\n", indent, file[0] ? file : "the schematic");
     fcBufFmt(&sb, "%sclass %s : Circuits.Circuit {\n", indent, d->className);
     for (i = 0; i < d->elements->count; i++) { FmBiscuitElement* e = (FmBiscuitElement*)d->elements->items[i]; if (e->name[0]) fcListAdd(c, named, e); }
-    for (i = 0; i < named->count; i++) { FmBiscuitElement* e = (FmBiscuitElement*)named->items[i]; fcBufFmt(&sb, "%s    %s %s\n", indent, fmBiscuitFieldType(e->type), e->name); }
+    for (i = 0; i < named->count; i++) { FmBiscuitElement* e = (FmBiscuitElement*)named->items[i]; fcBufFmt(&sb, "%s    public %s %s\n", indent, fmBiscuitFieldType(e->type), e->name); }
     if (named->count > 0) fcBufChar(&sb, '\n');
     /* the inputs and outputs: a port each, in the color of the drawing (Colorize is read by the editor only) */
     for (i = 0; i < d->ports->count; i++) {
@@ -58200,7 +58304,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
         const char* rgb = fmColorNumber(c, p->color);
         fcBufFmt(&sb, "%s    /// <summary>The %s %s of the circuit%s.</summary>\n", indent, p->direction, p->name, !p->pin[0] ? " (bound to no pin)" : fcFmt(c, ", bound to %s", p->pin));
         if (rgb) fcBufFmt(&sb, "%s    [Colorize 0x%s]\n", indent, rgb);
-        fcBufFmt(&sb, "%s    Circuits.Port %s\n", indent, p->name);
+        fcBufFmt(&sb, "%s    public Circuits.Port %s\n", indent, p->name);
     }
     if (d->ports->count > 0) fcBufChar(&sb, '\n');
     fcBufFmt(&sb, "%s    construct() : base(%s) {\n", indent, fmUiQuote(c, d->className));
@@ -58208,7 +58312,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
     fcBufFmt(&sb, "%s    }\n", indent);
     fcBufChar(&sb, '\n');
     fcBufFmt(&sb, "%s    /// <summary>The schematic made its parts (again): the fields point at them.</summary>\n", indent);
-    fcBufFmt(&sb, "%s    override undefined OnBuilt() {\n", indent);
+    fcBufFmt(&sb, "%s    public override undefined OnBuilt() {\n", indent);
     if (named->count > 0) fcBufFmt(&sb, "%s        var s = this.Schematic\n", indent);
     for (i = 0; i < d->ports->count; i++) {
         FmBiscuitPort* p = (FmBiscuitPort*)d->ports->items[i];
@@ -58465,8 +58569,9 @@ static const char* fmDataFieldLine(FcCtx* c, const FmField* fd, const char* colu
     if (fd->json) fcBufStr(&sb, "[Json] ");
     if (isEntity && fd->check) fcBufFmt(&sb, "[Check %s] ", fmDataLit(c, fd->check));
     if (isEntity && fd->dbType) fcBufFmt(&sb, "[DbType %s] ", fmDataLit(c, fd->dbType));
-    if (strcmp(fd->type, "bytes") == 0) fcBufFmt(&sb, "byte %s[]", fd->name);
-    else fcBufFmt(&sb, "%s %s", fd->type, fd->name);
+    /* (the fields are public: the mapping and the serializers read the public members of an object, SPEC 5.1 "Access") */
+    if (strcmp(fd->type, "bytes") == 0) fcBufFmt(&sb, "public byte %s[]", fd->name);
+    else fcBufFmt(&sb, "public %s %s", fd->type, fd->name);
     return fcBufDone(c, &sb);
 }
 
@@ -58726,18 +58831,18 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             to = fmDataEntity(g->entities, r->to);
             if (!fmDataHasField(to, fk)) {
                 const char* column = strcmp(columnNaming, "snake") == 0 && strcmp(fmDataSnake(c, fk), fk) != 0 ? fcFmt(c, "[Column \"%s\"] ", fmDataSnake(c, fk)) : "";
-                fmDataAdd(g, r->to, fk, fcFmt(c, "%s%s %s %s", column, one ? "[Unique]" : "[Index]", fmDataKeyType(g, r->from), fk), r->line);
+                fmDataAdd(g, r->to, fk, fcFmt(c, "%s%s public %s %s", column, one ? "[Unique]" : "[Index]", fmDataKeyType(g, r->from), fk), r->line);
             }
-            if (r->navigation) fmDataAdd(g, r->from, r->navigation, one ? fcFmt(c, "[HasOne \"%s\"] %s %s", fk, r->to, r->navigation) : fcFmt(c, "[HasMany \"%s\"] List<%s> %s", fk, r->to, r->navigation), r->line);
-            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[BelongsTo \"%s\"] %s %s", fk, r->from, r->inverse), r->line);
+            if (r->navigation) fmDataAdd(g, r->from, r->navigation, one ? fcFmt(c, "[HasOne \"%s\"] public %s %s", fk, r->to, r->navigation) : fcFmt(c, "[HasMany \"%s\"] public List<%s> %s", fk, r->to, r->navigation), r->line);
+            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[BelongsTo \"%s\"] public %s %s", fk, r->from, r->inverse), r->line);
             if (!r->navigation && !r->inverse) fcListAdd(c, g->errors, fmDiag(c, r->line, fcFmt(c, "The relation of '%s' and '%s' needs a navigation field on one side at least (\"navigation\" or \"inverse\").", r->from, r->to)));
         } else if (strcmp(r->kind, "many-to-many") == 0) {
             const char* join = r->joinTable ? r->joinTable : fcFmt(c, "%s_%s", fmDataLower(c, r->from), fmDataLower(c, r->to));
             const char* a = r->fromColumn ? r->fromColumn : fcFmt(c, "%sId", fmDataLower(c, r->from));
             const char* b = r->toColumn ? r->toColumn : fcFmt(c, "%sId", fmDataLower(c, r->to));
             if (!r->navigation) { fcListAdd(c, g->errors, fmDiag(c, r->line, fcFmt(c, "The many-to-many relation of '%s' and '%s' needs \"navigation\" (the list in '%s').", r->from, r->to, r->from))); continue; }
-            fmDataAdd(g, r->from, r->navigation, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] List<%s> %s", join, a, b, r->to, r->navigation), r->line);
-            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] List<%s> %s", join, b, a, r->from, r->inverse), r->line);
+            fmDataAdd(g, r->from, r->navigation, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] public List<%s> %s", join, a, b, r->to, r->navigation), r->line);
+            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] public List<%s> %s", join, b, a, r->from, r->inverse), r->line);
         } else fcListAdd(c, g->errors, fmDiag(c, r->line, fcFmt(c, "The kind of a relation is one-to-one, one-to-many or many-to-many, not '%s'.", r->kind)));
     }
     if (g->errors->count > 0) fmThrow(c, g->errors);
@@ -58804,17 +58909,17 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
     ordered = fcListNew(c);
     for (i = 0; i < g->entities->count; i++) if (!((FmEntity*)g->entities->items[i])->view) fcListAdd(c, ordered, g->entities->items[i]);
     for (i = 0; i < g->entities->count; i++) if (((FmEntity*)g->entities->items[i])->view) fcListAdd(c, ordered, g->entities->items[i]);
-    fcBufStr(&sb, "        static any Types() { return [");
+    fcBufStr(&sb, "        public static any Types() { return [");
     for (i = 0; i < ordered->count; i++) { if (i) fcBufStr(&sb, ", "); fcBufFmt(&sb, "\"%s.%s\"", ns, ((FmEntity*)ordered->items[i])->name); }
     fcBufStr(&sb, "] }\n");
-    fcBufStr(&sb, "        static any Tables() { return [");
+    fcBufStr(&sb, "        public static any Tables() { return [");
     for (i = 0; i < ordered->count; i++) { if (i) fcBufStr(&sb, ", "); fcBufFmt(&sb, "\"%s\"", ((FmEntity*)ordered->items[i])->table); }
     fcBufStr(&sb, "] }\n");
     fcBufStr(&sb, "    }\n\n");
     /* Context: the database through the model */
     fcBufFmt(&sb, "    /// <summary>A database through the model %s: a query per entity, sessions, the schema.</summary>\n", ns);
     fcBufStr(&sb, "    class Context {\n        Data.Connection db\n        construct(Data.Connection db) { this.db = db }\n");
-    fcBufStr(&sb, "        Data.Connection Connection { get { return this.db } }\n");
+    fcBufStr(&sb, "        public Data.Connection Connection { get { return this.db } }\n");
     sets = fcListNew(c);
     fcListAdd(c, sets, (void*)"Connection"); fcListAdd(c, sets, (void*)"Session"); fcListAdd(c, sets, (void*)"Ensure");
     fcListAdd(c, sets, (void*)"Migrate"); fcListAdd(c, sets, (void*)"Script"); fcListAdd(c, sets, (void*)"db");
@@ -58826,16 +58931,16 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             fmThrow1(c, e->line, fcFmt(c, "The query of '%s' in the Context would be '%s': give the entity another \"set\".", e->name, set));
         }
         fcListAdd(c, sets, (void*)set);
-        fcBufFmt(&sb, "        Data.Query<%s> %s { get { return this.db.From<%s>() } }\n", e->name, set, e->name);
+        fcBufFmt(&sb, "        public Data.Query<%s> %s { get { return this.db.From<%s>() } }\n", e->name, set, e->name);
     }
-    fcBufStr(&sb, "        Data.Session Session() { return this.db.Session() }\n");
+    fcBufStr(&sb, "        public Data.Session Session() { return this.db.Session() }\n");
     fcBufStr(&sb, "        // (the tables of the model: made when they are not there, missing columns and indexes added - never dropped)\n");
-    fcBufStr(&sb, "        undefined Ensure() {\n");
+    fcBufStr(&sb, "        public undefined Ensure() {\n");
     for (i = 0; i < ordered->count; i++) fcBufFmt(&sb, "            this.db.Ensure(\"%s.%s\")\n", ns, ((FmEntity*)ordered->items[i])->name);
     fcBufStr(&sb, "        }\n");
-    fcBufStr(&sb, "        int Migrate() { return this.db.Migrate() }\n");
+    fcBufStr(&sb, "        public int Migrate() { return this.db.Migrate() }\n");
     fcBufStr(&sb, "        // (the SQL that makes the tables of the model in an empty database, in the dialect of the connection)\n");
-    fcBufFmt(&sb, "        string Script() { return this.db.CreateScriptOf(%s.Model.Types()) }\n    }\n}\n", ns);
+    fcBufFmt(&sb, "        public string Script() { return this.db.CreateScriptOf(%s.Model.Types()) }\n    }\n}\n", ns);
     return fcBufDone(c, &sb);
 }
 /* ---- (native/forge/datamodelgenerator.c ends: native/forge/forge.c) ---- */
@@ -69116,18 +69221,18 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
     int classIndex = 0, si, i, k;
     *testCount = 0;
     fcBufStr(&sb, "class __Tests {\n");
-    fcBufStr(&sb, "    static undefined Say(string text) { print(\"" TD_MARKER "\" + text.Replace(\"\\r\", \"\").Replace(\"\\n\", \"\\\\n\")) }\n");
-    fcBufStr(&sb, "    static string Describe(any e) {\n");
+    fcBufStr(&sb, "    public static undefined Say(string text) { print(\"" TD_MARKER "\" + text.Replace(\"\\r\", \"\").Replace(\"\\n\", \"\\\\n\")) }\n");
+    fcBufStr(&sb, "    public static string Describe(any e) {\n");
     fcBufStr(&sb, "        if (e is of Exception) { if (e.message == undefined) { return \"\" } return \"\" + e.message }\n");
     fcBufStr(&sb, "        return \"\" + e\n");
     fcBufStr(&sb, "    }\n");
     /* (the stack trace behind the message, docs/spec/STACKTRACE.md) */
-    fcBufStr(&sb, "    static string Trace(any e) {\n");
+    fcBufStr(&sb, "    public static string Trace(any e) {\n");
     fcBufStr(&sb, "        string t = __EnvCall(9, e)\n");
     fcBufStr(&sb, "        if (t == \"\") { return \"\" }\n");
     fcBufStr(&sb, "        return \"\\n\" + t\n");
     fcBufStr(&sb, "    }\n");
-    fcBufStr(&sb, "    static undefined Failed(any e) {\n");
+    fcBufStr(&sb, "    public static undefined Failed(any e) {\n");
     fcBufStr(&sb, "        if (e is of Assertion) { __Tests.Say(\"F|\" + __Tests.Describe(e) + __Tests.Trace(e)) } else { __Tests.Say(\"E|\" + __Tests.Describe(e) + __Tests.Trace(e)) }\n");
     fcBufStr(&sb, "    }\n");
     for (si = 0; si < program->count; si++) {
@@ -69180,10 +69285,10 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
         }
         run = fcFmt(c, "Class%d", classIndex++);
         fcListAdd(c, runs, (void*)run);
-        fcBufFmt(&sb, "    static undefined %s() {\n", run);
+        fcBufFmt(&sb, "    public static undefined %s() {\n", run);
         fcBufFmt(&sb, "        try { __Tests.%sBody(new %s()) } catch (e) { __Tests.Say(\"X|%s|construct|\" + __Tests.Describe(e)) }\n", run, cls->name, tdEscape(c, cls->name));
         fcBufStr(&sb, "    }\n");
-        fcBufFmt(&sb, "    static undefined %sBody(%s o) {\n", run, cls->name);
+        fcBufFmt(&sb, "    public static undefined %sBody(%s o) {\n", run, cls->name);
         for (i = 0; i < methods->count; i++) {
             const FcMethodDecl* m = (const FcMethodDecl*)methods->items[i];
             if (tdHas(m, "PrepareTesting") && tdParamCount(m) == 0)
@@ -72478,6 +72583,9 @@ FIRE_ERROR(E4081, RESOLVER, "'{*}' is 'static readonly' - only its initializer s
 FIRE_ERROR(E4082, RESOLVER, "'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')")
 FIRE_ERROR(E4083, RESOLVER, "'base' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')")
 FIRE_ERROR(E4084, RESOLVER, "'{*}' is an instance member - a lambda without 'on' has no 'this' (bind it: 'func (...) on this => ...')")
+FIRE_ERROR(E4085, RESOLVER, "{*} '{*}' of class '{*}' is 'override' without an access modifier - an override writes the access of the member it overrides: '{*} override ...'")
+FIRE_ERROR(E4086, RESOLVER, "{*} '{*}' of class '{*}' is {*}, but the member it overrides in '{*}' is {*} - an override has the access of the member it overrides")
+FIRE_ERROR(E4087, RESOLVER, "{*} '{*}' of class '{*}' overrides the one of '{*}', which is private - a private member cannot be overridden (make it protected or public there)")
 FIRE_ERROR(E5001, COMPILER, "Only the first 16 parameters of a method can be 'ref'.")
 FIRE_ERROR(E5002, COMPILER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E5003, COMPILER, "Statement {*} is not supported.")
@@ -79890,8 +79998,10 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
     SvRange* rg = (SvRange*)fcAlloc(x->c, sizeof *rg);
     SvNsRange* span = (SvNsRange*)fcAlloc(x->c, sizeof *span);
     const char* className = info->simpleName;
-    bool isStatic = false;
-    SvAccess access = SA_PUBLIC;
+    bool isStatic = false, explicitAccess = false;
+    /* (SPEC 5.1 "Access": a member of a class without a modifier is private, a constructor public; the members of an interface are public) */
+    SvAccess defaultAccess = info->isInterface ? SA_PUBLIC : SA_PRIVATE;
+    SvAccess access = defaultAccess;
     rg->start = bodyStart; rg->end = bodyEnd;
     fcListAdd(x->c, info->bodyRanges, rg);
     span->name = info->name; span->start = svTokenOffset(x, bodyStart); span->end = svTokenOffset(x, bodyEnd) + 1;
@@ -79900,9 +80010,9 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
         FcTokenType type = SVTY(x, i);
         if (type == TT_Static) { isStatic = true; i++; continue; }
         if (type == TT_Override) { i++; continue; }
-        if (type == TT_Public) { access = SA_PUBLIC; i++; continue; }
-        if (type == TT_Private) { access = SA_PRIVATE; i++; continue; }
-        if (type == TT_Protected) { access = SA_PROTECTED; i++; continue; }
+        if (type == TT_Public) { access = SA_PUBLIC; explicitAccess = true; i++; continue; }
+        if (type == TT_Private) { access = SA_PRIVATE; explicitAccess = true; i++; continue; }
+        if (type == TT_Protected) { access = SA_PROTECTED; explicitAccess = true; i++; continue; }
         if (type == TT_LBracket) { i = svSkipBrackets(x, i, bodyEnd); continue; }
         if (type == TT_Identifier && svLex(x, i, "inline") && i + 1 < bodyEnd && SVTY(x, i + 1) == TT_Identifier && svLex(x, i + 1, "c") && !SVT(x, i + 1)->newlineBefore) {
             isStatic = true;
@@ -79915,7 +80025,7 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
                 int count = svCountParams(x, paren), after;
                 FcList* parms = svReadParamList(x, paren, &after);
                 SvMember* m = svMemberNew(x, className, SM_CONSTRUCTOR, count, SVT(x, i)->line);
-                m->access = access;
+                m->access = explicitAccess ? access : SA_PUBLIC;
                 svSetParams(x, m, parms, true);
                 svAddMember(x, info, m);
             }
@@ -79931,7 +80041,8 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
             continue;
         }
         isStatic = false;
-        access = SA_PUBLIC;
+        explicitAccess = false;
+        access = defaultAccess;
     }
     return bodyEnd + 1;
 }

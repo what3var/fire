@@ -709,8 +709,10 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
     SvRange* rg = (SvRange*)fcAlloc(x->c, sizeof *rg);
     SvNsRange* span = (SvNsRange*)fcAlloc(x->c, sizeof *span);
     const char* className = info->simpleName;
-    bool isStatic = false;
-    SvAccess access = SA_PUBLIC;
+    bool isStatic = false, explicitAccess = false;
+    /* (SPEC 5.1 "Access": a member of a class without a modifier is private, a constructor public; the members of an interface are public) */
+    SvAccess defaultAccess = info->isInterface ? SA_PUBLIC : SA_PRIVATE;
+    SvAccess access = defaultAccess;
     rg->start = bodyStart; rg->end = bodyEnd;
     fcListAdd(x->c, info->bodyRanges, rg);
     span->name = info->name; span->start = svTokenOffset(x, bodyStart); span->end = svTokenOffset(x, bodyEnd) + 1;
@@ -719,9 +721,9 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
         FcTokenType type = SVTY(x, i);
         if (type == TT_Static) { isStatic = true; i++; continue; }
         if (type == TT_Override) { i++; continue; }
-        if (type == TT_Public) { access = SA_PUBLIC; i++; continue; }
-        if (type == TT_Private) { access = SA_PRIVATE; i++; continue; }
-        if (type == TT_Protected) { access = SA_PROTECTED; i++; continue; }
+        if (type == TT_Public) { access = SA_PUBLIC; explicitAccess = true; i++; continue; }
+        if (type == TT_Private) { access = SA_PRIVATE; explicitAccess = true; i++; continue; }
+        if (type == TT_Protected) { access = SA_PROTECTED; explicitAccess = true; i++; continue; }
         if (type == TT_LBracket) { i = svSkipBrackets(x, i, bodyEnd); continue; }
         if (type == TT_Identifier && svLex(x, i, "inline") && i + 1 < bodyEnd && SVTY(x, i + 1) == TT_Identifier && svLex(x, i + 1, "c") && !SVT(x, i + 1)->newlineBefore) {
             isStatic = true;
@@ -734,7 +736,7 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
                 int count = svCountParams(x, paren), after;
                 FcList* parms = svReadParamList(x, paren, &after);
                 SvMember* m = svMemberNew(x, className, SM_CONSTRUCTOR, count, SVT(x, i)->line);
-                m->access = access;
+                m->access = explicitAccess ? access : SA_PUBLIC;
                 svSetParams(x, m, parms, true);
                 svAddMember(x, info, m);
             }
@@ -750,7 +752,8 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
             continue;
         }
         isStatic = false;
-        access = SA_PUBLIC;
+        explicitAccess = false;
+        access = defaultAccess;
     }
     return bodyEnd + 1;
 }
