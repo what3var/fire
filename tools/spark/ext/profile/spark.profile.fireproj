@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "spark.profile",
+  "type": "library",
+  "import": "spark.profile",
+  "references": [ { "project": "../../api/spark.api.fireproj" }, { "project": "../stats/spark.stats.fireproj" } ],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The profile view of spark: a .fireprofile (the lines of a profiled run: how often a thread came into them, their instructions or microseconds) - the lines that cost the most, and for every file its lines with code, those that never ran marked; a line opens in its editor."
+  },
+  "spark": {
+    "api": "1",
+    "entry": "SparkProfile.Extension",
+    "title": "@title",
+    "editors": [ { "id": "profile", "class": "SparkProfile.Factory", "files": ["*.fireprofile"], "title": "@editor" } ],
+    "settings": [ { "id": "profile.top", "type": "int", "default": 25, "title": "@setting.top", "page": "Editors/Profile" } ]
+  }
+}

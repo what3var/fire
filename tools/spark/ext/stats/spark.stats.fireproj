@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "spark.stats",
+  "type": "library",
+  "import": "spark.stats",
+  "references": [ { "project": "../../api/spark.api.fireproj" } ],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The build statistics of spark: the .stats.json of a native build with --stats - the size of the program, its code and data by origin, the typing of the generated functions by module, the biggest functions, why functions have no C interface, the generated helpers. Read only."
+  },
+  "spark": {
+    "api": "1",
+    "entry": "SparkStats.Extension",
+    "title": "@title",
+    "editors": [ { "id": "stats", "class": "SparkStats.Factory", "files": ["*.stats.json"], "title": "@editor" } ]
+  }
+}

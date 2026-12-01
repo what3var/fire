@@ -1,0 +1,20 @@
+{
+  "title": "Éditeur de pixels",
+  "editor": "Éditeur de pixels",
+  "setting": {
+    "grid": "Afficher la grille de pixels",
+    "zoom": "Zoom d'une nouvelle image"
+  },
+  "tool": {
+    "tool": "Outil",
+    "pencil": "Crayon",
+    "eraser": "Gomme",
+    "fill": "Remplir",
+    "picker": "Pipette",
+    "color": "Couleur",
+    "zoom": "Zoom",
+    "grid": "Grille",
+    "grid.tip": "Afficher la grille de pixels"
+  },
+  "status": "{width} × {height} pixels, zoom {zoom}×"
+}

@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "spark.markdown",
+  "type": "library",
+  "import": "spark.markdown",
+  "references": [ { "project": "../../api/spark.api.fireproj" } ],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The Markdown editor of spark: the text, its preview (Markdown.MarkdownView) or both side by side; links followed in the preview with back and forward; the help (Help > Documentation: the docs of fire, read only, in the preview)."
+  },
+  "spark": {
+    "api": "1",
+    "entry": "SparkMarkdown.Extension",
+    "title": "@title",
+    "editors": [ { "id": "markdown", "class": "SparkMarkdown.Factory", "files": ["*.md", "*.markdown", "*.mdown", "*.xmd"], "title": "@editor" } ],
+    "commands": [ { "id": "markdown.help", "title": "@command.help", "class": "SparkMarkdown.HelpCommand", "menu": "Help", "keys": "F1" } ],
+    "settings": [ { "id": "markdown.mode", "type": "choice", "default": "split", "choices": ["edit", "split", "preview"], "title": "@setting.mode", "page": "Editors/Markdown" } ]
+  }
+}

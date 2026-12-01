@@ -1,0 +1,29 @@
+{
+  "title": "Packet Recordings",
+  "editor": "Packet Recording",
+  "col": {
+    "time": "Time (UTC)",
+    "device": "Device",
+    "length": "Bytes",
+    "hex": "Hex",
+    "text": "Text"
+  },
+  "tool": {
+    "filter": "Direction",
+    "copy": "Copy",
+    "copy.tip": "Copy the shown packets as text"
+  },
+  "filter": {
+    "all": "All packets",
+    "h2d": "To the device",
+    "d2h": "From the device"
+  },
+  "copied": "{n} packets are on the clipboard.",
+  "info": "{n} packets: {h2d} to the device, {d2h} from it",
+  "status": "{n} packets shown",
+  "problem": {
+    "columns": "Line {line}: time, direction, device and the bytes, separated by tabs, are expected.",
+    "direction": "Line {line}: the direction '{text}' is neither H2D nor D2H.",
+    "bytes": "Line {line}: the bytes are expected in hex ('48 65 6C')."
+  }
+}

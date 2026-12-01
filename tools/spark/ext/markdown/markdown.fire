@@ -1,0 +1,271 @@
+#import "spark.api"
+#import "ui"
+#import "ui.code"
+#import "markdown"
+#import "i18n"
+#import "filesystem"
+
+// spark.markdown (ROADMAP_IDE F3): the editor of Markdown files - the text (ui.code), the preview (Markdown.MarkdownView) or both - and the help
+// view (Help > Documentation, F1: the docs of fire in the preview, links followed in the same tab with back and forward). Built into spark
+// (statically, docs/spark/API.md "Loading extensions"); a port of src/fire.Editor/Editors/MarkdownEditorControl.axaml.cs.
+namespace SparkMarkdown {
+    class Extension : Spark.IExtension {
+        construct() { }
+
+        // The description (spark reads it without loading code; built in, the project file is embedded).
+        public static string Manifest() { return new Resource("spark.markdown.fireproj").Text() }
+
+        // The texts (built in: embedded, added when spark starts - the titles of the description need them before the extension is loaded).
+        public static undefined AddTexts() {
+            I18n.Add("spark.markdown", "en", new Resource("i18n/spark.markdown.en.json").Text())
+            I18n.Add("spark.markdown", "de", new Resource("i18n/spark.markdown.de.json").Text())
+            I18n.Add("spark.markdown", "fr", new Resource("i18n/spark.markdown.fr.json").Text())
+            I18n.Add("spark.markdown", "es", new Resource("i18n/spark.markdown.es.json").Text())
+        }
+
+        public undefined Register(Spark.IRegistry registry) {
+            registry.Editor("markdown", new SparkMarkdown.Factory())
+            registry.Command("markdown.help", new SparkMarkdown.HelpCommand())
+        }
+    }
+
+    class Factory : Spark.IEditorFactory {
+        construct() { }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkMarkdown.MarkdownEditor(doc, host) }
+    }
+
+    // Help > Documentation (F1): docs/README.md of fire - FIRE_DOCS, else docs/ next to spark or in a folder above it, else in the working folder.
+    class HelpCommand : Spark.ICommand {
+        construct() { }
+
+        public static string DocsFolder() {
+            any env = Environment.Get("FIRE_DOCS")
+            if (env != undefined && env != "" && IO.Directory.Exists(env)) { return env }
+            var starts = new List<string>()
+            any program = Environment.ProgramPath
+            if (program != undefined && program != "") { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(program))) }
+            starts.Add(IO.Directory.GetCurrentDirectory())
+            foreach (start in starts) {
+                var dir = start
+                for (var up = 0; up < 6 && dir != undefined && dir != ""; up = up + 1) {
+                    var docs = IO.Path.Combine(dir, "docs")
+                    if (IO.File.Exists(IO.Path.Combine(docs, "README.md"))) { return docs }
+                    var parent = IO.Path.GetDirectoryName(dir)
+                    if (parent == dir) { break }
+                    dir = parent
+                }
+            }
+            return ""
+        }
+
+        public bool CanRun(Spark.IEditorHost host, string editor) { return true }
+
+        public undefined Run(Spark.IEditorHost host) {
+            var docs = SparkMarkdown.HelpCommand.DocsFolder()
+            if (docs == "") {
+                host.Status(I18n.Text("spark.markdown", "help.missing"))
+                return
+            }
+            host.Open(IO.Path.Combine(docs, "README.md"))
+        }
+    }
+
+    // The editor: a DockPanel with the text on the left and the preview filling the rest; the mode (Edit, Split, Preview: the selector of its
+    // toolbar, the default from the settings - a file of the docs, or one that is read only, starts in Preview) hides one of them. The text is the
+    // document's (its own undo: the code editor's); the preview follows it. A link in the preview: "#anchor" scrolls, another Markdown file opens in
+    // the same tab in Preview (back and forward), anything else opens in spark.
+    class MarkdownEditor : Spark.EditorBase {
+        public UI.DockPanel view
+        public UI.Code.CodeEditor code
+        public Markdown.MarkdownView preview
+        public defined int mode = 1
+        bool loading = false
+        // the files shown in the preview by following links (the document's own first), and where it is
+        public List<string> history
+        public defined int at = 0
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.history = new List<string>()
+            this.history.Add(doc.Path)
+            this.view = new UI.DockPanel(0, 0, -1, -1)
+            this.code = new UI.Code.CodeEditor(doc.Text(), 0, 0, 560, -1)
+            this.code.Dock = UI.Dock.Left
+            this.code.ReadOnly = doc.ReadOnly
+            this.code.OnChange = func () on this => { this.Edited() }
+            this.view.Add(this.code)
+            this.preview = new Markdown.MarkdownView(doc.Text(), 0, 0, -1, -1)
+            this.preview.Padding = 20
+            if (doc.Path != "") { this.preview.BasePath = IO.Path.GetDirectoryName(doc.Path) }
+            this.preview.OnLink = func (string url) on this => { this.Link(url) }
+            this.view.Add(this.preview)
+            string chosen = "split"
+            if (host != undefined) { chosen = host.Settings("spark.markdown").Text("markdown.mode", "split") }
+            var m = SparkMarkdown.MarkdownEditor.Modes().IndexOf(chosen)
+            if (m < 0) { m = 1 }
+            if (doc.ReadOnly || SparkMarkdown.MarkdownEditor.InDocs(doc.Path)) { m = 2 }
+            this.tools = new Spark.Toolbar()
+            this.tools.AddSelector("markdown.mode", SparkMarkdown.MarkdownEditor.T("tool.mode"), SparkMarkdown.MarkdownEditor.T("mode.edit") + "|" + SparkMarkdown.MarkdownEditor.T("mode.split") + "|" + SparkMarkdown.MarkdownEditor.T("mode.preview"), m, func (int i) on this => { this.SetMode(i) })
+            this.tools.AddSeparator()
+            this.tools.AddCommand("markdown.back", SparkMarkdown.MarkdownEditor.T("tool.back"), "M 10 2 L 4 8 L 10 14", SparkMarkdown.MarkdownEditor.T("tool.back.tip"), func () on this => { this.Back() })
+            this.tools.AddCommand("markdown.forward", SparkMarkdown.MarkdownEditor.T("tool.forward"), "M 6 2 L 12 8 L 6 14", SparkMarkdown.MarkdownEditor.T("tool.forward.tip"), func () on this => { this.Forward() })
+            this.tools.AddCommand("markdown.help", SparkMarkdown.MarkdownEditor.T("tool.help"), "M 5 5 L 6 2 L 10 2 L 11 5 L 8 8 L 8 10 M 8 13 L 8 14", SparkMarkdown.MarkdownEditor.T("tool.help.tip"), func () on this => { new SparkMarkdown.HelpCommand().Run(this.host) })
+            this.SetMode(m)
+        }
+
+        static List<string> Modes() { return new List<string>(["edit", "split", "preview"]) }
+        static string T(string key) { return I18n.Text("spark.markdown", key) }
+
+        // A file below a folder named docs (the help, the docs of a project).
+        public static bool InDocs(string path) { return path != "" && ("/" + path.Replace("\\", "/")).IndexOf("/docs/") >= 0 }
+
+        public override UI.Element View() { return this.view }
+
+        // 0 Edit, 1 Split, 2 Preview.
+        public undefined SetMode(defined int m) {
+            this.mode = m
+            this.code.Visible = m != 2
+            this.preview.Visible = m != 0
+            this.code.Width = m == 1 ? 560 : -1
+            var sel = this.tools.Find("markdown.mode")
+            if (sel != undefined && sel.Selected != m) { sel.Selected = m }
+            this.Sync()
+            this.view.Invalidate()
+        }
+
+        undefined Sync() {
+            var back = this.tools.Find("markdown.back")
+            back.Enabled = this.at > 0
+            this.tools.Find("markdown.forward").Enabled = this.at < this.history.Count - 1
+            this.tools.Changed()
+        }
+
+        undefined Edited() {
+            if (this.loading) { return }
+            this.document.MarkChanged()
+            // (the preview shows the text of the document while it is not on another file of its history)
+            if (this.at == 0) { this.preview.Text = this.code.Text }
+        }
+
+        public undefined Link(string url) {
+            if (url.StartsWith("#")) {
+                this.preview.ScrollToAnchor(url.Substring(1, url.Length - 1))
+                return
+            }
+            if (url.StartsWith("http:") || url.StartsWith("https:") || url.StartsWith("mailto:")) {
+                this.host.Status(url)
+                return
+            }
+            var target = SparkMarkdown.MarkdownEditor.Unescape(url)
+            var hash = target.IndexOf("#")
+            if (hash >= 0) { target = target.Substring(0, hash) }
+            var folder = this.preview.BasePath
+            var full = IO.Path.GetFullPath(folder == "" ? target : IO.Path.Combine(folder, target))
+            if (!IO.File.Exists(full)) {
+                this.host.Status(I18n.Format("spark.markdown", "link.missing", "file", url))
+                return
+            }
+            var ext = IO.Path.GetExtension(full).ToLower()
+            if (this.mode == 2 && (ext == ".md" || ext == ".markdown")) {
+                // in the preview: the same tab, with history
+                while (this.history.Count > this.at + 1) { this.history.RemoveAt(this.history.Count - 1) }
+                this.history.Add(full)
+                this.at = this.history.Count - 1
+                this.ShowAt()
+                return
+            }
+            this.host.Open(full)
+        }
+
+        undefined ShowAt() {
+            var path = this.history[this.at]
+            if (this.at == 0) {
+                this.preview.Text = this.code.Text
+                this.preview.BasePath = path == "" ? "" : IO.Path.GetDirectoryName(path)
+            } else {
+                this.preview.Text = IO.File.ReadAllText(path)
+                this.preview.BasePath = IO.Path.GetDirectoryName(path)
+            }
+            this.host.Status(path == "" ? this.document.Title : IO.Path.GetFileName(path))
+            this.Sync()
+        }
+
+        public undefined Back() {
+            if (this.at == 0) { return }
+            this.at = this.at - 1
+            this.ShowAt()
+        }
+
+        public undefined Forward() {
+            if (this.at >= this.history.Count - 1) { return }
+            this.at = this.at + 1
+            this.ShowAt()
+        }
+
+        // "%20" and the other escapes of a link ("First%20Steps.md").
+        public static string Unescape(string url) {
+            if (url.IndexOf("%") < 0) { return url }
+            var out = ""
+            var i = 0
+            while (i < url.Length) {
+                var c = url.Substring(i, 1)
+                if (c == "%" && i + 2 < url.Length + 0 && i + 2 <= url.Length - 1) {
+                    var v = ("0x" + url.Substring(i + 1, 2)).TryToInt()
+                    if (v != undefined) {
+                        out = out + (v!char)
+                        i = i + 3
+                        continue
+                    }
+                }
+                out = out + c
+                i = i + 1
+            }
+            return out
+        }
+
+        // The file the preview shows now (the document's own, or one of the history).
+        public string Showing() { return this.history[this.at] }
+
+        public override bool Save(Spark.IDocument doc) {
+            doc.SetText(this.code.Text)
+            return true
+        }
+
+        public override undefined Reload(Spark.IDocument doc) {
+            this.loading = true
+            this.code.SetText(doc.Text())
+            this.loading = false
+            if (this.at == 0) { this.preview.Text = doc.Text() }
+        }
+
+        public override bool OwnUndo { get { return true } }
+        public override bool CanUndo { get { return this.code.CanUndo } }
+        public override bool CanRedo { get { return this.code.CanRedo } }
+        public override undefined Undo() { this.code.Undo() }
+        public override undefined Redo() { this.code.Redo() }
+
+        public override bool CanEdit(string command) {
+            if (command == "copy" || command == "selectAll" || command == "goToLine") { return true }
+            if (command == "cut" || command == "paste" || command == "delete") { return !this.code.ReadOnly && this.mode != 2 }
+            return false
+        }
+
+        public override bool Edit(string command) {
+            if (command == "cut") { this.code.Cut() }
+            else if (command == "copy") { this.code.Copy() }
+            else if (command == "paste") { this.code.Paste() }
+            else if (command == "selectAll") { this.code.SelectAll() }
+            else { return false }
+            return true
+        }
+
+        public override string Position() {
+            if (this.mode == 2) { return I18n.Text("spark.markdown", "status.preview") }
+            return I18n.Format("spark.markdown", "status.position", "line", this.code.CaretLine + 1, "column", this.code.CaretColumn + 1)
+        }
+
+        public override undefined GoTo(defined int line, defined int column) {
+            if (this.mode == 2) { this.SetMode(1) }
+            this.code.GoTo(line - 1, UI.M.Max(0, column - 1))
+        }
+    }
+}

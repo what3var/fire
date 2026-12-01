@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "spark.hex",
+  "references": [ { "project": "../../api/spark.api.fireproj" } ],
+  "settings": {
+    "linkage": "plugin",
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The hex editor of spark - a plugin (built from these sources into spark's cache and loaded when it is first needed): the bytes of a file as offset, hex and text; a byte is typed over in hex, find bytes or text, go to an offset, 8, 16 or 32 bytes a row, undo."
+  },
+  "spark": {
+    "api": "1",
+    "entry": "SparkHex.Extension",
+    "title": "@title",
+    "editors": [ { "id": "hex", "class": "SparkHex.Factory", "files": ["*.bin", "*.dat", "*.fbc", "*.fpk", "*.fireplugin", "*.so", "*.dll", "*.dylib", "*.exe", "*.o", "*.obj", "*.f3d"], "title": "@editor" },
+                 { "id": "hex.any", "class": "SparkHex.Factory", "files": ["*"], "priority": "option", "title": "@editor" } ],
+    "settings": [ { "id": "hex.columns", "type": "choice", "default": "16", "choices": ["8", "16", "32"], "title": "@setting.columns", "page": "Editors/Hex" } ]
+  }
+}

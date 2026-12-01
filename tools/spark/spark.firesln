@@ -1,6 +1,7 @@
 {
   "format": 1,
   "name": "spark",
-  "projects": ["api/spark.api.fireproj", "services/services.fireproj", "app/spark.fireproj"],
+  "projects": ["api/spark.api.fireproj", "services/services.fireproj", "ext/markdown/spark.markdown.fireproj", "ext/stats/spark.stats.fireproj",
+    "ext/profile/spark.profile.fireproj", "ext/packets/spark.packets.fireproj", "ext/pixel/spark.pixel.fireproj", "app/spark.fireproj"],
   "startup": "spark"
 }

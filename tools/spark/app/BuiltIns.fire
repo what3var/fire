@@ -1,13 +1,23 @@
 #import "spark.api"
+#import "spark.markdown"
+#import "spark.stats"
+#import "spark.profile"
+#import "spark.packets"
+#import "spark.pixel"
 
 namespace SparkApp {
     // The extensions linked into spark (statically: one program, no Library.Load - ROADMAP_IDE "Die eingebauten Editoren sind Erweiterungen"). Each
     // is a library project under tools/spark/ext with the same description and the same Spark.IExtension as a plugin; spark reads the description
-    // from the project file the library embeds and calls the same Register. Hex and Image are plugins (tools/spark/ext/hex, ext/image): they are not
+    // from the project file the library embeds (and adds its texts at once: they are part of spark) and calls the same Register. Hex and Image are plugins (tools/spark/ext/hex, ext/image): they are not
     // here, spark finds their folders and builds them.
     class BuiltIns {
         public static List<BuiltIn> All() {
             var out = new List<BuiltIn>(Owns.Values)
+            out.Add(new BuiltIn(SparkMarkdown.Extension.Manifest(), func () => { return new SparkMarkdown.Extension() }, func () => { SparkMarkdown.Extension.AddTexts() }))
+            out.Add(new BuiltIn(SparkStats.Extension.Manifest(), func () => { return new SparkStats.Extension() }, func () => { SparkStats.Extension.AddTexts() }))
+            out.Add(new BuiltIn(SparkProfile.Extension.Manifest(), func () => { return new SparkProfile.Extension() }, func () => { SparkProfile.Extension.AddTexts() }))
+            out.Add(new BuiltIn(SparkPackets.Extension.Manifest(), func () => { return new SparkPackets.Extension() }, func () => { SparkPackets.Extension.AddTexts() }))
+            out.Add(new BuiltIn(SparkPixel.Extension.Manifest(), func () => { return new SparkPixel.Extension() }, func () => { SparkPixel.Extension.AddTexts() }))
             return out
         }
     }

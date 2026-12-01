@@ -1,0 +1,34 @@
+{
+  "title": "Markdown",
+  "editor": "Markdown-Editor",
+  "command": {
+    "help": "Dokumentation"
+  },
+  "setting": {
+    "mode": "Wie Markdown-Dateien öffnen"
+  },
+  "help": {
+    "missing": "Die Dokumentation von fire wurde nicht gefunden (FIRE_DOCS oder docs/ neben spark)."
+  },
+  "tool": {
+    "mode": "Ansicht",
+    "back": "Zurück",
+    "back.tip": "Zurück zur Seite davor (Alt+Links)",
+    "forward": "Vor",
+    "forward.tip": "Vor zur nächsten Seite",
+    "help": "Hilfe",
+    "help.tip": "Die Dokumentation von fire (F1)"
+  },
+  "mode": {
+    "edit": "Text",
+    "split": "Text und Vorschau",
+    "preview": "Vorschau"
+  },
+  "link": {
+    "missing": "Der Link führt ins Leere: {file}"
+  },
+  "status": {
+    "preview": "Vorschau",
+    "position": "Z {line}, Sp {column}"
+  }
+}

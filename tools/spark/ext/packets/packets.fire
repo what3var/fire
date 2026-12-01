@@ -1,0 +1,184 @@
+#import "spark.api"
+#import "ui"
+#import "i18n"
+#import "filesystem"
+
+// spark.packets (ROADMAP_IDE F3): a packet recording of the device manager as a table - a port of src/fire.Editor/Editors/PacketTraceControl.axaml.cs
+// (the viewer of a .fplog; the live recording of a device comes with the Devices panel, F5). The format (src/fire.Device.Manager PacketLog): a text
+// file, "# fire-packetlog 1", then one line per packet with tabs - the time (ISO 8601, UTC), the direction (H2D: from the host, D2H: from the
+// device), the device, the bytes in hex ("48 65 6C"); "#" lines and empty lines are skipped.
+namespace SparkPackets {
+    class Extension : Spark.IExtension {
+        construct() { }
+        public static string Manifest() { return new Resource("spark.packets.fireproj").Text() }
+
+        // The texts (built in: embedded, added when spark starts - the titles of the description need them before the extension is loaded).
+        public static undefined AddTexts() {
+            I18n.Add("spark.packets", "en", new Resource("i18n/spark.packets.en.json").Text())
+            I18n.Add("spark.packets", "de", new Resource("i18n/spark.packets.de.json").Text())
+            I18n.Add("spark.packets", "fr", new Resource("i18n/spark.packets.fr.json").Text())
+            I18n.Add("spark.packets", "es", new Resource("i18n/spark.packets.es.json").Text())
+        }
+
+        public undefined Register(Spark.IRegistry registry) {
+            registry.Editor("packets", new SparkPackets.Factory())
+        }
+    }
+
+    class Factory : Spark.IEditorFactory {
+        construct() { }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkPackets.PacketView(doc, host) }
+    }
+
+    // One packet (a row of the table: the members are its columns).
+    class Packet {
+        public string Time = ""
+        public string Direction = ""
+        public string Device = ""
+        public defined int Length = 0
+        public string Hex = ""
+        public string Text = ""
+        construct() { }
+    }
+
+    // A recording read: its packets, or the problem of a line.
+    class PacketLog {
+        public List<SparkPackets.Packet> packets
+        public string problem = ""
+
+        construct() { this.packets = new List<SparkPackets.Packet>(Owns.Values) }
+
+        public static SparkPackets.PacketLog Parse(string text) {
+            var log = new SparkPackets.PacketLog()
+            var n = 0
+            foreach (raw in text.Replace("\r\n", "\n").Split("\n")) {
+                n = n + 1
+                var line = raw.TrimEnd()
+                if (line.Trim() == "" || line.StartsWith("#")) { continue }
+                var cols = line.Split("\t")
+                if (cols.length < 3) {
+                    log.problem = I18n.Format("spark.packets", "problem.columns", "line", n)
+                    return log
+                }
+                var dir = cols[1].Trim().ToUpper()
+                if (dir != "H2D" && dir != "D2H") {
+                    log.problem = I18n.Format("spark.packets", "problem.direction", "line", n, "text", cols[1])
+                    return log
+                }
+                var p = new SparkPackets.Packet()
+                p.Time = cols[0].Replace("T", " ").Replace("Z", "")
+                p.Direction = dir == "H2D" ? "→" : "←"
+                p.Device = cols[2]
+                var hex = cols.length > 3 ? cols[3].Trim() : ""
+                var text = ""
+                var count = 0
+                if (hex != "") {
+                    foreach (t in hex.Split(" ")) {
+                        if (t == "") { continue }
+                        var b = ("0x" + t).TryToInt()
+                        if (b == undefined || t.Length > 2) {
+                            log.problem = I18n.Format("spark.packets", "problem.bytes", "line", n)
+                            return log
+                        }
+                        count = count + 1
+                        if (b >= 32 && b < 127) { text = text + (b!char) } else { text = text + "." }
+                    }
+                }
+                p.Hex = hex.ToUpper()
+                p.Length = count
+                p.Text = text
+                log.packets.Add(p)
+            }
+            return log
+        }
+    }
+
+    // The table: time, direction, device, length, hex, text; the selector of its toolbar shows all packets or one direction.
+    class PacketView : Spark.EditorBase {
+        public UI.DockPanel view
+        public UI.Label info
+        public UI.DataGrid grid
+        public SparkPackets.PacketLog log
+        public List<SparkPackets.Packet> rows
+        public defined int filter = 0
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.rows = new List<SparkPackets.Packet>()
+            this.view = new UI.DockPanel(0, 0, -1, -1)
+            this.info = new UI.Label("")
+            this.info.Dock = UI.Dock.Top
+            this.info.Margin = new UI.Thickness(6, 2, 6, 2)
+            this.view.Add(this.info)
+            this.grid = new UI.DataGrid(0, 0, -1, -1)
+            this.grid.AddColumn(SparkPackets.PacketView.T("col.time"), "Time", 190)
+            this.grid.AddColumn("", "Direction", 30)
+            this.grid.AddColumn(SparkPackets.PacketView.T("col.device"), "Device", 120)
+            this.grid.AddColumn(SparkPackets.PacketView.T("col.length"), "Length", 70)
+            this.grid.AddColumn(SparkPackets.PacketView.T("col.hex"), "Hex", 360)
+            this.grid.AddColumn(SparkPackets.PacketView.T("col.text"), "Text", 200)
+            this.view.Add(this.grid)
+            this.tools = new Spark.Toolbar()
+            this.tools.AddSelector("packets.filter", SparkPackets.PacketView.T("tool.filter"),
+                SparkPackets.PacketView.T("filter.all") + "|" + SparkPackets.PacketView.T("filter.h2d") + "|" + SparkPackets.PacketView.T("filter.d2h"), 0, func (int i) on this => { this.SetFilter(i) })
+            this.tools.AddCommand("packets.copy", SparkPackets.PacketView.T("tool.copy"), "Copy", SparkPackets.PacketView.T("tool.copy.tip"), func () on this => { this.CopyText() })
+            this.Read(doc.Text())
+        }
+
+        static string T(string key) { return I18n.Text("spark.packets", key) }
+
+        public override UI.Element View() { return this.view }
+
+        public undefined Read(string text) {
+            replace this.log = SparkPackets.PacketLog.Parse(text)
+            this.Fill()
+        }
+
+        // 0 all, 1 from the host, 2 from the device.
+        public undefined SetFilter(defined int f) {
+            this.filter = f
+            this.Fill()
+        }
+
+        undefined Fill() {
+            this.rows.Clear()
+            var h2d = 0
+            var d2h = 0
+            foreach (p in this.log.packets) {
+                if (p.Direction == "→") { h2d = h2d + 1 } else { d2h = d2h + 1 }
+                if (this.filter == 1 && p.Direction != "→") { continue }
+                if (this.filter == 2 && p.Direction != "←") { continue }
+                this.rows.Add(p)
+            }
+            this.grid.ItemsSource = this.rows
+            this.grid.Refresh()
+            if (this.log.problem != "") { this.info.Text = this.log.problem }
+            else { this.info.Text = I18n.Format("spark.packets", "info", "n", this.log.packets.Count, "h2d", h2d, "d2h", d2h) }
+        }
+
+        // The rows shown, as lines of text (tab separated).
+        public string AsText() {
+            var lines = new List<string>()
+            foreach (p in this.rows) { lines.Add(p.Time + "\t" + p.Direction + "\t" + p.Device + "\t" + p.Length + "\t" + p.Hex + "\t" + p.Text) }
+            return "\n".Join(lines)
+        }
+
+        undefined CopyText() {
+            Clipboard.SetText(this.AsText())
+            this.host.Status(I18n.Format("spark.packets", "copied", "n", this.rows.Count))
+        }
+
+        public override undefined Reload(Spark.IDocument doc) { this.Read(doc.Text()) }
+        public override string SelectedText() {
+            var p = this.grid.SelectedItem
+            if (p == undefined) { return "" }
+            return p.Hex
+        }
+        public override string Position() { return I18n.Format("spark.packets", "status", "n", this.rows.Count) }
+        public override bool CanEdit(string command) { return command == "copy" }
+        public override bool Edit(string command) {
+            if (command != "copy") { return false }
+            this.CopyText()
+            return true
+        }
+    }
+}

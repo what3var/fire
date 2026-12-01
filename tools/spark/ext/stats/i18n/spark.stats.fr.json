@@ -1,0 +1,37 @@
+{
+  "title": "Statistiques de compilation",
+  "editor": "Statistiques de compilation",
+  "none": "Ce ne sont pas des statistiques de compilation (un .stats.json qu'une compilation native avec --stats écrit à côté du programme).",
+  "heading": "Statistiques de compilation : {target}",
+  "size": "Le programme fait {bytes} octets.",
+  "load": "Son chargement prend {bytes} octets.",
+  "code": "Code : {bytes} octets",
+  "data": "Données : {bytes} octets",
+  "typing": "Les fonctions générées par module",
+  "biggest": "Les plus grandes fonctions",
+  "nocabi": "Pourquoi des fonctions n'ont pas d'interface C",
+  "generated": "Fonctions d'aide générées",
+  "col": {
+    "origin": "Origine",
+    "bytes": "Octets",
+    "functions": "Fonctions",
+    "module": "Module",
+    "cabi": "Interface C",
+    "params": "Paramètres C",
+    "locals": "Locales C",
+    "slots": "Ombres des emplacements",
+    "function": "Fonction",
+    "what": "Quoi",
+    "reason": "Raison",
+    "helper": "Aide",
+    "count": "Nombre"
+  },
+  "tool": {
+    "reload": "Recharger",
+    "reload.tip": "Relire le fichier",
+    "copy": "Copier",
+    "copy.tip": "Copier le rapport en texte"
+  },
+  "copied": "Le rapport est dans le presse-papiers.",
+  "status": "Statistiques de compilation (lecture seule)"
+}

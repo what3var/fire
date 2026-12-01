@@ -1,0 +1,20 @@
+{
+  "title": "Editor de píxeles",
+  "editor": "Editor de píxeles",
+  "setting": {
+    "grid": "Mostrar la cuadrícula de píxeles",
+    "zoom": "Zoom de una imagen nueva"
+  },
+  "tool": {
+    "tool": "Herramienta",
+    "pencil": "Lápiz",
+    "eraser": "Borrador",
+    "fill": "Rellenar",
+    "picker": "Cuentagotas",
+    "color": "Color",
+    "zoom": "Zoom",
+    "grid": "Cuadrícula",
+    "grid.tip": "Mostrar la cuadrícula de píxeles"
+  },
+  "status": "{width} × {height} píxeles, zoom {zoom}×"
+}

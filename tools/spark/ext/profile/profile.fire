@@ -1,0 +1,221 @@
+#import "spark.api"
+#import "spark.stats"
+#import "ui"
+#import "markdown"
+#import "json"
+#import "i18n"
+#import "filesystem"
+
+// spark.profile (ROADMAP_IDE F3): the view of a profile - a port of src/fire.Editor/Editors/ProfileViewerControl.cs. A .fireprofile is the JSON of the
+// C# ProfileReport: { "What", "Seconds", "Instructions", "Measure" ("instructions" or "µs"), "Files": [ { "Path", "SourceIndex", "Lines": [ { "Line",
+// "Text", "Hits", "Instructions", "Executable" } ] } ] } (spark's Profile panel saves one: Save Profile...). Read only.
+namespace SparkProfile {
+    class Extension : Spark.IExtension {
+        construct() { }
+        public static string Manifest() { return new Resource("spark.profile.fireproj").Text() }
+
+        // The texts (built in: embedded, added when spark starts - the titles of the description need them before the extension is loaded).
+        public static undefined AddTexts() {
+            I18n.Add("spark.profile", "en", new Resource("i18n/spark.profile.en.json").Text())
+            I18n.Add("spark.profile", "de", new Resource("i18n/spark.profile.de.json").Text())
+            I18n.Add("spark.profile", "fr", new Resource("i18n/spark.profile.fr.json").Text())
+            I18n.Add("spark.profile", "es", new Resource("i18n/spark.profile.es.json").Text())
+        }
+
+        public undefined Register(Spark.IRegistry registry) {
+            registry.Editor("profile", new SparkProfile.Factory())
+        }
+    }
+
+    class Factory : Spark.IEditorFactory {
+        construct() { }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkProfile.ProfileView(doc, host) }
+    }
+
+    // A place a row of the report links to.
+    class Place {
+        public string path = ""
+        public defined int line = 0
+        construct(string path, defined int line) {
+            this.path = path
+            this.line = line
+        }
+    }
+
+    class ProfileView : Spark.EditorBase {
+        public Markdown.MarkdownView view
+        public string report = ""
+        public bool valid = false
+        // "Only what never ran"
+        public bool onlyFallow = false
+        // the places of the links ("line:<n>")
+        public List<SparkProfile.Place> places
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.places = new List<SparkProfile.Place>(Owns.Values)
+            this.view = new Markdown.MarkdownView("", 0, 0, -1, -1)
+            this.view.Padding = 20
+            this.view.OnLink = func (string url) on this => { this.Link(url) }
+            this.tools = new Spark.Toolbar()
+            var only = this.tools.AddCommand("profile.fallow", SparkProfile.ProfileView.T("tool.fallow"), "", SparkProfile.ProfileView.T("tool.fallow.tip"), func () on this => { this.Toggle() })
+            only.Checkable = true
+            only.ShowText = true
+            this.tools.AddCommand("profile.reload", SparkProfile.ProfileView.T("tool.reload"), "Restart", SparkProfile.ProfileView.T("tool.reload.tip"), func () on this => { this.ReloadFile() })
+            this.Show()
+        }
+
+        static string T(string key) { return I18n.Text("spark.profile", key) }
+
+        public override UI.Element View() { return this.view }
+
+        undefined Toggle() {
+            this.onlyFallow = this.tools.Find("profile.fallow").IsChecked
+            this.Show()
+        }
+
+        public undefined Show() {
+            this.places.Clear()
+            var top = 25
+            if (this.host != undefined) { top = this.host.Settings("spark.profile").Int("profile.top", 25) }
+            this.report = this.Report(this.document.Text(), top)
+            this.valid = this.report != ""
+            if (!this.valid) { this.report = "# " + SparkProfile.ProfileView.T("title") + "\n\n" + SparkProfile.ProfileView.T("none") + "\n" }
+            this.view.Text = this.report
+        }
+
+        string LinkTo(string text, string path, defined int line) {
+            this.places.Add(new SparkProfile.Place(path, line))
+            return "[" + SparkStats.Md.Cell(text) + "](line:" + (this.places.Count - 1) + ")"
+        }
+
+        // "3, 4, 5, 9" as "3-5, 9".
+        public static string Ranges(List<int> lines) {
+            var parts = new List<string>()
+            var i = 0
+            while (i < lines.Count) {
+                var j = i
+                while (j + 1 < lines.Count && lines[j + 1] == lines[j] + 1) { j = j + 1 }
+                parts.Add(j > i ? lines[i] + "-" + lines[j] : "" + lines[i])
+                i = j + 1
+            }
+            return ", ".Join(parts)
+        }
+
+        public string Report(string json, defined int top) {
+            JsonNode r = undefined
+            try { r = JsonNode.Parse(json) } catch (Exception e) { return "" }
+            if (r == undefined || !r.IsObject) { return "" }
+            var files = r.GetIgnoreCase("Files")
+            if (files == undefined || !files.IsArray) { return "" }
+            var micros = SparkStats.Md.Str(r, "Measure") == "µs"
+            var unit = micros ? "µs" : SparkProfile.ProfileView.T("col.instructions")
+            var total = SparkStats.Md.Int(r, "Instructions")
+            // every line with its file
+            var all = new List()
+            var code = 0
+            var ran = 0
+            defined int max = 1
+            for (var f = 0; f < files.Count; f = f + 1) {
+                var lines = files.At(f).GetIgnoreCase("Lines")
+                if (lines == undefined || !lines.IsArray) { continue }
+                for (var i = 0; i < lines.Count; i = i + 1) {
+                    var l = lines.At(i)
+                    var exe = l.GetIgnoreCase("Executable")
+                    var isCode = exe != undefined && exe.IsBool && exe.AsBool()
+                    var instr = SparkStats.Md.Int(l, "Instructions")
+                    var hits = SparkStats.Md.Int(l, "Hits")
+                    if (isCode) { code = code + 1 }
+                    if (isCode && (hits > 0 || instr > 0)) { ran = ran + 1 }
+                    if (instr > max) { max = instr }
+                    all.Add([f, i, instr])
+                }
+            }
+            var md = new List<string>()
+            md.Add("# " + I18n.Format("spark.profile", "heading", "what", SparkStats.Md.Str(r, "What")))
+            md.Add("")
+            md.Add(I18n.Format("spark.profile", "summary", "seconds", SparkStats.Md.Str(r, "Seconds"), "total", SparkStats.Md.Num(total) + " " + unit) + " · "
+                + I18n.Format("spark.profile", "coverage", "ran", ran, "code", code, "never", code - ran))
+            if (!this.onlyFallow) {
+                md.Add("")
+                md.Add("## " + SparkProfile.ProfileView.T("top"))
+                md.Add("")
+                md.Add("| " + unit + " | % | | " + SparkProfile.ProfileView.T("col.hits") + " | " + SparkProfile.ProfileView.T("col.line") + " | " + SparkProfile.ProfileView.T("col.code") + " |")
+                md.Add("|---:|---:|---|---:|---|---|")
+                all.Sort(func (any a, any b) => { return b[2] - a[2] })
+                for (var k = 0; k < all.Count && k < top; k = k + 1) {
+                    var e = all[k]
+                    if (e[2] <= 0) { break }
+                    var file = files.At(e[0])
+                    var l = file.GetIgnoreCase("Lines").At(e[1])
+                    var path = SparkStats.Md.Str(file, "Path")
+                    var name = path == "" ? "source " + SparkStats.Md.Str(file, "SourceIndex") : IO.Path.GetFileName(path)
+                    var n = SparkStats.Md.Int(l, "Line")
+                    md.Add("| " + SparkStats.Md.Num(e[2]) + " | " + SparkStats.Md.Percent(e[2], total) + " | " + SparkStats.Md.Bar(e[2], max) + " | " + SparkStats.Md.Num(SparkStats.Md.Int(l, "Hits"))
+                        + " | " + this.LinkTo(name + ":" + n, path, n) + " | `" + SparkStats.Md.Cell(SparkStats.Md.Str(l, "Text").Trim()) + "` |")
+                }
+            }
+            for (var f = 0; f < files.Count; f = f + 1) {
+                var file = files.At(f)
+                var path = SparkStats.Md.Str(file, "Path")
+                var name = path == "" ? "source " + SparkStats.Md.Str(file, "SourceIndex") : IO.Path.GetFileName(path)
+                var lines = file.GetIgnoreCase("Lines")
+                if (lines == undefined || !lines.IsArray) { continue }
+                var fallow = new List<int>()
+                var fileCode = 0
+                for (var i = 0; i < lines.Count; i = i + 1) {
+                    var l = lines.At(i)
+                    var exe = l.GetIgnoreCase("Executable")
+                    if (exe == undefined || !exe.IsBool || !exe.AsBool()) { continue }
+                    fileCode = fileCode + 1
+                    if (SparkStats.Md.Int(l, "Hits") == 0 && SparkStats.Md.Int(l, "Instructions") == 0) { fallow.Add(SparkStats.Md.Int(l, "Line")) }
+                }
+                md.Add("")
+                md.Add("## " + I18n.Format("spark.profile", "file", "file", name, "ran", fileCode - fallow.Count, "code", fileCode))
+                if (fallow.Count > 0) {
+                    md.Add("")
+                    md.Add(I18n.Format("spark.profile", "never", "lines", SparkProfile.ProfileView.Ranges(fallow)))
+                }
+                md.Add("")
+                md.Add("| " + SparkProfile.ProfileView.T("col.line") + " | " + SparkProfile.ProfileView.T("col.hits") + " | " + unit + " | | " + SparkProfile.ProfileView.T("col.code") + " |")
+                md.Add("|---:|---:|---:|---|---|")
+                for (var i = 0; i < lines.Count; i = i + 1) {
+                    var l = lines.At(i)
+                    var exe = l.GetIgnoreCase("Executable")
+                    var isCode = exe != undefined && exe.IsBool && exe.AsBool()
+                    var hits = SparkStats.Md.Int(l, "Hits")
+                    var instr = SparkStats.Md.Int(l, "Instructions")
+                    var never = isCode && hits == 0 && instr == 0
+                    if (this.onlyFallow && !never) { continue }
+                    var n = SparkStats.Md.Int(l, "Line")
+                    var mark = never ? "✗" : SparkStats.Md.Bar(instr, max)
+                    md.Add("| " + this.LinkTo("" + n, path, n) + " | " + (hits == 0 ? "" : SparkStats.Md.Num(hits)) + " | " + (instr == 0 ? "" : SparkStats.Md.Num(instr)) + " | " + mark
+                        + " | `" + SparkStats.Md.Cell(SparkStats.Md.Str(l, "Text").Replace("\t", "    ")) + "` |")
+                }
+            }
+            return "\n".Join(md) + "\n"
+        }
+
+        public undefined Link(string url) {
+            if (!url.StartsWith("line:")) { return }
+            var i = url.Substring(5, url.Length - 5).ToInt()
+            if (i < 0 || i >= this.places.Count) { return }
+            var p = this.places[i]
+            if (p.path == "") {
+                this.host.Status(SparkProfile.ProfileView.T("noFile"))
+                return
+            }
+            this.host.Open(p.path, p.line, 1)
+        }
+
+        undefined ReloadFile() {
+            var path = this.document.Path
+            if (path == "" || !IO.File.Exists(path)) { return }
+            this.document.SetText(IO.File.ReadAllText(path))
+            this.Show()
+        }
+
+        public override undefined Reload(Spark.IDocument doc) { this.Show() }
+        public override string SelectedText() { return this.report }
+        public override string Position() { return this.valid ? SparkProfile.ProfileView.T("status") : "" }
+    }
+}

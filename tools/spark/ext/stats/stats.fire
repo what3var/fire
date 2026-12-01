@@ -1,0 +1,201 @@
+#import "spark.api"
+#import "ui"
+#import "markdown"
+#import "json"
+#import "i18n"
+#import "filesystem"
+
+// spark.stats (ROADMAP_IDE F3): the statistics of a native build (`forge build --stats` writes <program>.stats.json, native/forge/build/stats.c) as a
+// report in the preview of Markdown - a port of src/fire.Editor/Editors/BuildStatsViewerControl.cs. Read only; Reload and Copy as text in its toolbar.
+namespace SparkStats {
+    class Extension : Spark.IExtension {
+        construct() { }
+        public static string Manifest() { return new Resource("spark.stats.fireproj").Text() }
+
+        // The texts (built in: embedded, added when spark starts - the titles of the description need them before the extension is loaded).
+        public static undefined AddTexts() {
+            I18n.Add("spark.stats", "en", new Resource("i18n/spark.stats.en.json").Text())
+            I18n.Add("spark.stats", "de", new Resource("i18n/spark.stats.de.json").Text())
+            I18n.Add("spark.stats", "fr", new Resource("i18n/spark.stats.fr.json").Text())
+            I18n.Add("spark.stats", "es", new Resource("i18n/spark.stats.es.json").Text())
+        }
+
+        public undefined Register(Spark.IRegistry registry) {
+            registry.Editor("stats", new SparkStats.Factory())
+        }
+    }
+
+    class Factory : Spark.IEditorFactory {
+        construct() { }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkStats.StatsView(doc, host) }
+    }
+
+    // Helpers of the reports (also of spark.profile): a text in a cell of a Markdown table, numbers with separators, a percentage.
+    class Md {
+        public static string Cell(any v) {
+            var s = "" + v
+            return s.Replace("\\", "\\\\").Replace("|", "\\|").Replace("\n", " ")
+        }
+
+        public static string Num(any n) {
+            if (n == undefined) { return "" }
+            var s = "" + n
+            var neg = s.StartsWith("-")
+            if (neg) { s = s.Substring(1, s.Length - 1) }
+            var out = ""
+            var count = 0
+            for (var i = s.Length - 1; i >= 0; i = i - 1) {
+                out = s.Substring(i, 1) + out
+                count = count + 1
+                if (count % 3 == 0 && i > 0) { out = " " + out }
+            }
+            return neg ? "-" + out : out
+        }
+
+        public static string Percent(any part, any whole) {
+            if (whole == undefined || whole <= 0) { return "" }
+            var tenths = Math.Round(1000.0 * part / whole)!int
+            return (tenths / 10) + "." + (tenths % 10) + " %"
+        }
+
+        public static string Bar(any part, any whole) {
+            if (whole == undefined || whole <= 0) { return "" }
+            var n = Math.Round(20.0 * part / whole)!int
+            var out = ""
+            for (var i = 0; i < n; i = i + 1) { out = out + "█" }
+            return out
+        }
+
+        public static string Str(JsonNode o, string key) {
+            var v = o.GetIgnoreCase(key)
+            if (v == undefined || v.IsNull) { return "" }
+            if (v.IsString) { return v.AsString() }
+            return v.ToJson()
+        }
+
+        public static any Int(JsonNode o, string key) {
+            var v = o.GetIgnoreCase(key)
+            if (v == undefined || !v.IsNumber) { return 0 }
+            return v.AsInt()
+        }
+    }
+
+    // The report: a heading with the target and the size, the code and data by origin (bars), the typing by module, the biggest functions,
+    // the reasons for no C interface and the generated helpers - each a table.
+    class StatsView : Spark.EditorBase {
+        public Markdown.MarkdownView view
+        public string report = ""
+        public bool valid = false
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.view = new Markdown.MarkdownView("", 0, 0, -1, -1)
+            this.view.Padding = 20
+            this.tools = new Spark.Toolbar()
+            this.tools.AddCommand("stats.reload", SparkStats.StatsView.T("tool.reload"), "Restart", SparkStats.StatsView.T("tool.reload.tip"), func () on this => { this.ReloadFile() })
+            this.tools.AddCommand("stats.copy", SparkStats.StatsView.T("tool.copy"), "Copy", SparkStats.StatsView.T("tool.copy.tip"), func () on this => { this.CopyText() })
+            this.Show(doc.Text())
+        }
+
+        static string T(string key) { return I18n.Text("spark.stats", key) }
+
+        public override UI.Element View() { return this.view }
+
+        // The report of the JSON text (a text that is no report says so).
+        public undefined Show(string json) {
+            this.report = SparkStats.StatsView.Report(json)
+            this.valid = this.report != ""
+            if (!this.valid) { this.report = "# " + SparkStats.StatsView.T("title") + "\n\n" + SparkStats.StatsView.T("none") + "\n" }
+            this.view.Text = this.report
+        }
+
+        public static string Report(string json) {
+            JsonNode r = undefined
+            try { r = JsonNode.Parse(json) } catch (Exception e) { return "" }
+            if (r == undefined || !r.IsObject || r.GetIgnoreCase("Target") == undefined || r.GetIgnoreCase("Code") == undefined) { return "" }
+            var md = new List<string>()
+            md.Add("# " + I18n.Format("spark.stats", "heading", "target", SparkStats.Md.Str(r, "Target")))
+            md.Add("")
+            var line = I18n.Format("spark.stats", "size", "bytes", SparkStats.Md.Num(SparkStats.Md.Int(r, "FileBytes")))
+            var load = r.GetIgnoreCase("LoadBytes")
+            if (load != undefined && load.IsNumber) { line = line + " " + I18n.Format("spark.stats", "load", "bytes", SparkStats.Md.Num(load.AsInt())) }
+            md.Add(line)
+            foreach (section in [["Code", "code"], ["Data", "data"]]) {
+                var list = r.GetIgnoreCase(section[0])
+                if (list == undefined || !list.IsArray || list.Count == 0) { continue }
+                var total = 0
+                for (var i = 0; i < list.Count; i = i + 1) { total = total + SparkStats.Md.Int(list.At(i), "Bytes") }
+                md.Add("")
+                md.Add("## " + I18n.Format("spark.stats", section[1], "bytes", SparkStats.Md.Num(total)))
+                md.Add("")
+                md.Add("| " + I18n.Text("spark.stats", "col.origin") + " | " + I18n.Text("spark.stats", "col.bytes") + " | % | | " + I18n.Text("spark.stats", "col.functions") + " |")
+                md.Add("|---|---:|---:|---|---:|")
+                for (var i = 0; i < list.Count; i = i + 1) {
+                    var o = list.At(i)
+                    var b = SparkStats.Md.Int(o, "Bytes")
+                    md.Add("| " + SparkStats.Md.Cell(SparkStats.Md.Str(o, "Name")) + " | " + SparkStats.Md.Num(b) + " | " + SparkStats.Md.Percent(b, total) + " | " + SparkStats.Md.Bar(b, total) + " | " + SparkStats.Md.Num(SparkStats.Md.Int(o, "Functions")) + " |")
+                }
+            }
+            var typing = r.GetIgnoreCase("Typing")
+            if (typing != undefined && typing.IsArray && typing.Count > 0) {
+                md.Add("")
+                md.Add("## " + I18n.Text("spark.stats", "typing"))
+                md.Add("")
+                md.Add("| " + I18n.Text("spark.stats", "col.module") + " | " + I18n.Text("spark.stats", "col.functions") + " | " + I18n.Text("spark.stats", "col.bytes") + " | " + I18n.Text("spark.stats", "col.cabi")
+                    + " | " + I18n.Text("spark.stats", "col.params") + " | " + I18n.Text("spark.stats", "col.locals") + " | " + I18n.Text("spark.stats", "col.slots") + " |")
+                md.Add("|---|---:|---:|---:|---:|---:|---:|")
+                for (var i = 0; i < typing.Count; i = i + 1) {
+                    var m = typing.At(i)
+                    var f = SparkStats.Md.Int(m, "Functions")
+                    md.Add("| " + SparkStats.Md.Cell(SparkStats.Md.Str(m, "Module")) + " | " + SparkStats.Md.Num(f) + " | " + SparkStats.Md.Num(SparkStats.Md.Int(m, "Bytes")) + " | "
+                        + SparkStats.Md.Percent(SparkStats.Md.Int(m, "WithCAbi"), f) + " | " + SparkStats.Md.Int(m, "CParams") + "/" + SparkStats.Md.Int(m, "Params") + " | "
+                        + SparkStats.Md.Int(m, "CLocals") + "/" + (SparkStats.Md.Int(m, "CLocals") + SparkStats.Md.Int(m, "ValueLocals")) + " | " + SparkStats.Md.Int(m, "Shadows") + "/" + SparkStats.Md.Int(m, "StackSlots") + " |")
+                }
+            }
+            var biggest = r.GetIgnoreCase("Biggest")
+            if (biggest != undefined && biggest.IsArray && biggest.Count > 0) {
+                md.Add("")
+                md.Add("## " + I18n.Text("spark.stats", "biggest"))
+                md.Add("")
+                md.Add("| " + I18n.Text("spark.stats", "col.function") + " | " + I18n.Text("spark.stats", "col.what") + " | " + I18n.Text("spark.stats", "col.origin") + " | " + I18n.Text("spark.stats", "col.bytes") + " |")
+                md.Add("|---|---|---|---:|")
+                for (var i = 0; i < biggest.Count && i < 40; i = i + 1) {
+                    var x = biggest.At(i)
+                    md.Add("| `" + SparkStats.Md.Cell(SparkStats.Md.Str(x, "CName")) + "` | " + SparkStats.Md.Cell(SparkStats.Md.Str(x, "What")) + " | " + SparkStats.Md.Cell(SparkStats.Md.Str(x, "Origin")) + " | " + SparkStats.Md.Num(SparkStats.Md.Int(x, "Bytes")) + " |")
+                }
+            }
+            foreach (section in [["NoCAbi", "nocabi", "col.reason"], ["Generated", "generated", "col.helper"]]) {
+                var d = r.GetIgnoreCase(section[0])
+                if (d == undefined || !d.IsObject || d.Count == 0) { continue }
+                md.Add("")
+                md.Add("## " + I18n.Text("spark.stats", section[1]))
+                md.Add("")
+                md.Add("| " + I18n.Text("spark.stats", section[2]) + " | " + I18n.Text("spark.stats", "col.count") + " |")
+                md.Add("|---|---:|")
+                for (var i = 0; i < d.Count; i = i + 1) { md.Add("| " + SparkStats.Md.Cell(d.KeyAt(i)) + " | " + SparkStats.Md.Num(d.At(i).AsInt()) + " |") }
+            }
+            return "\n".Join(md) + "\n"
+        }
+
+        undefined ReloadFile() {
+            var path = this.document.Path
+            if (path == "" || !IO.File.Exists(path)) { return }
+            this.document.SetText(IO.File.ReadAllText(path))
+            this.Show(this.document.Text())
+        }
+
+        undefined CopyText() {
+            Clipboard.SetText(this.report)
+            this.host.Status(SparkStats.StatsView.T("copied"))
+        }
+
+        public override undefined Reload(Spark.IDocument doc) { this.Show(doc.Text()) }
+        public override string SelectedText() { return this.report }
+        public override string Position() { return this.valid ? SparkStats.StatsView.T("status") : "" }
+        public override bool CanEdit(string command) { return command == "copy" }
+        public override bool Edit(string command) {
+            if (command != "copy") { return false }
+            this.CopyText()
+            return true
+        }
+    }
+}

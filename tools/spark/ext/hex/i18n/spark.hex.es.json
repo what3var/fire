@@ -1,0 +1,24 @@
+{
+  "title": "Editor hexadecimal",
+  "editor": "Editor hexadecimal",
+  "setting": {
+    "columns": "Bytes por fila"
+  },
+  "tool": {
+    "columns": "Bytes por fila",
+    "find": "Buscar",
+    "find.tip": "Buscar la siguiente coincidencia",
+    "goto": "Ir a",
+    "goto.tip": "Ir a un desplazamiento (Editar > Ir a la línea: el desplazamiento + 1)"
+  },
+  "find": {
+    "bad": "Escriba bytes en hexadecimal como DE AD BE EF, o un texto entre comillas como \"abc\".",
+    "found": "Encontrado en {offset}.",
+    "none": "No encontrado.",
+    "how": "Buscar: Editar > Buscar con los bytes (DE AD) o un texto entre comillas."
+  },
+  "goto": {
+    "how": "Ir a un desplazamiento: Editar > Ir a la línea con el desplazamiento + 1."
+  },
+  "status": "{offset} de {size} bytes"
+}

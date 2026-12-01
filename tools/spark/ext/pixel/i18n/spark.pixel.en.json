@@ -1,0 +1,20 @@
+{
+  "title": "Pixel Editor",
+  "editor": "Pixel Editor",
+  "setting": {
+    "grid": "Show the pixel grid",
+    "zoom": "Zoom of a new picture"
+  },
+  "tool": {
+    "tool": "Tool",
+    "pencil": "Pencil",
+    "eraser": "Eraser",
+    "fill": "Fill",
+    "picker": "Picker",
+    "color": "Colour",
+    "zoom": "Zoom",
+    "grid": "Grid",
+    "grid.tip": "Show the pixel grid"
+  },
+  "status": "{width} × {height} pixels, zoom {zoom}×"
+}

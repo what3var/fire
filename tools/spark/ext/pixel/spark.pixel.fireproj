@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "spark.pixel",
+  "type": "library",
+  "import": "spark.pixel",
+  "references": [ { "project": "../../api/spark.api.fireproj" } ],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The pixel editor of spark: PNG, BMP and GIF pixel by pixel - pencil, eraser, fill, picker, a palette, zoom, a grid, its own undo; saved as PNG. Open With... on a picture (the image viewer opens them by default)."
+  },
+  "spark": {
+    "api": "1",
+    "entry": "SparkPixel.Extension",
+    "title": "@title",
+    "editors": [ { "id": "pixel", "class": "SparkPixel.Factory", "files": ["*.png", "*.bmp", "*.gif"], "priority": "option", "title": "@editor" } ],
+    "settings": [ { "id": "pixel.grid", "type": "bool", "default": true, "title": "@setting.grid", "page": "Editors/Pixel" },
+                  { "id": "pixel.zoom", "type": "choice", "default": "8", "choices": ["1", "2", "4", "8", "16", "32"], "title": "@setting.zoom", "page": "Editors/Pixel" } ]
+  }
+}

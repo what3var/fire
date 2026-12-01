@@ -1,0 +1,28 @@
+{
+  "title": "Profil",
+  "editor": "Profilansicht",
+  "setting": {
+    "top": "Zeilen in der Liste der teuersten"
+  },
+  "none": "Das ist kein Profil (eine .fireprofile eines Laufs mit Profiler).",
+  "heading": "Profil: {what}",
+  "summary": "{seconds} s, {total}",
+  "coverage": "{ran} von {code} Zeilen mit Code liefen, {never} nie",
+  "top": "Wo die Zeit bleibt: die teuersten Zeilen",
+  "file": "{file}: {ran} von {code} Zeilen mit Code liefen",
+  "never": "Nie gelaufen: Zeilen {lines}",
+  "col": {
+    "instructions": "Instruktionen",
+    "hits": "Betreten",
+    "line": "Zeile",
+    "code": "Code"
+  },
+  "tool": {
+    "fallow": "Nur was nie lief",
+    "fallow.tip": "Nur die Zeilen mit Code zeigen, die nie liefen",
+    "reload": "Neu laden",
+    "reload.tip": "Die Datei neu lesen"
+  },
+  "noFile": "Diese Quelle hat keine Datei (das ungespeicherte Dokument des Programms).",
+  "status": "Profil (nur lesen)"
+}

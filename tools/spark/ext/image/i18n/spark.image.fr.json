@@ -1,0 +1,15 @@
+{
+  "title": "Visionneuse d'images",
+  "editor": "Visionneuse d'images",
+  "tool": {
+    "zoom": "Zoom",
+    "actual": "100 %",
+    "actual.tip": "L'image à sa taille réelle"
+  },
+  "zoom": {
+    "fit": "Ajuster"
+  },
+  "problem": "Cette image ne peut pas être affichée : {reason}",
+  "none": "Pas d'image",
+  "status": "{width} × {height} pixels, {bytes} octets"
+}

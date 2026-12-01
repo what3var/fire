@@ -1,0 +1,24 @@
+{
+  "title": "Hex Editor",
+  "editor": "Hex Editor",
+  "setting": {
+    "columns": "Bytes per row"
+  },
+  "tool": {
+    "columns": "Bytes per row",
+    "find": "Find",
+    "find.tip": "Find the next match",
+    "goto": "Go To",
+    "goto.tip": "Go to an offset (Edit > Go to Line: the offset + 1)"
+  },
+  "find": {
+    "bad": "Write bytes in hex like DE AD BE EF, or a text in quotes like \"abc\".",
+    "found": "Found at {offset}.",
+    "none": "Not found.",
+    "how": "Find: Edit > Find with the bytes (DE AD) or a text in quotes."
+  },
+  "goto": {
+    "how": "Go to an offset: Edit > Go to Line with the offset + 1."
+  },
+  "status": "{offset} of {size} bytes"
+}

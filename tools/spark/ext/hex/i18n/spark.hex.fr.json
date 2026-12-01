@@ -1,0 +1,24 @@
+{
+  "title": "Éditeur hexadécimal",
+  "editor": "Éditeur hexadécimal",
+  "setting": {
+    "columns": "Octets par ligne"
+  },
+  "tool": {
+    "columns": "Octets par ligne",
+    "find": "Rechercher",
+    "find.tip": "Trouver l'occurrence suivante",
+    "goto": "Aller à",
+    "goto.tip": "Aller à un décalage (Édition > Aller à la ligne : le décalage + 1)"
+  },
+  "find": {
+    "bad": "Écrivez des octets en hexadécimal comme DE AD BE EF, ou un texte entre guillemets comme \"abc\".",
+    "found": "Trouvé à {offset}.",
+    "none": "Introuvable.",
+    "how": "Rechercher : Édition > Rechercher avec les octets (DE AD) ou un texte entre guillemets."
+  },
+  "goto": {
+    "how": "Aller à un décalage : Édition > Aller à la ligne avec le décalage + 1."
+  },
+  "status": "{offset} sur {size} octets"
+}

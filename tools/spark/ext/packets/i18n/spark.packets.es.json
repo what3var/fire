@@ -1,0 +1,29 @@
+{
+  "title": "Grabaciones de paquetes",
+  "editor": "Grabación de paquetes",
+  "col": {
+    "time": "Hora (UTC)",
+    "device": "Dispositivo",
+    "length": "Bytes",
+    "hex": "Hex",
+    "text": "Texto"
+  },
+  "tool": {
+    "filter": "Dirección",
+    "copy": "Copiar",
+    "copy.tip": "Copiar los paquetes mostrados como texto"
+  },
+  "filter": {
+    "all": "Todos los paquetes",
+    "h2d": "Al dispositivo",
+    "d2h": "Del dispositivo"
+  },
+  "copied": "{n} paquetes están en el portapapeles.",
+  "info": "{n} paquetes: {h2d} al dispositivo, {d2h} desde él",
+  "status": "{n} paquetes mostrados",
+  "problem": {
+    "columns": "Línea {line}: se esperan la hora, la dirección, el dispositivo y los bytes, separados por tabuladores.",
+    "direction": "Línea {line}: la dirección '{text}' no es H2D ni D2H.",
+    "bytes": "Línea {line}: se esperan los bytes en hexadecimal ('48 65 6C')."
+  }
+}

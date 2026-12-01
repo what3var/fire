@@ -12,10 +12,13 @@ namespace SparkApp {
     class BuiltIn {
         public string manifest = ""
         public lambda make
+        // adds its texts (I18n, the domain of its name): at the start, for the titles of its description
+        public lambda texts
 
-        construct(string manifest, lambda make) {
+        construct(string manifest, lambda make, lambda texts = undefined) {
             this.manifest = manifest
             this.make = take make
+            this.texts = take texts
         }
     }
 
@@ -58,7 +61,7 @@ namespace SparkApp {
         public string Name { get { return this.description.Name } }
         public bool IsLoaded { get { return this.state == "loaded" } }
         // the row of the Extensions panel
-        public string Title { get { return this.description.Title } }
+        public string Title { get { return SettingsDialog.TitleOf(this.description.Title, this.description.Name) } }
         public string Version { get { return this.description.Version } }
         public string Kind { get { return this.kind } }
         public string State { get { return this.state } }
@@ -180,6 +183,10 @@ namespace SparkApp {
                 var x = new Extension(take d)
                 x.kind = "static"
                 x.builtIn = b
+                var t = b.texts
+                if (t != undefined) {
+                    try { t() } catch (Exception e) { x.message = "i18n: " + e.message }
+                }
                 this.Add(take x)
             }
             foreach (f in folders) { this.Scan(f, 0) }

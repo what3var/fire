@@ -1,0 +1,37 @@
+{
+  "title": "Build-Statistik",
+  "editor": "Build-Statistik",
+  "none": "Das ist keine Build-Statistik (eine .stats.json, die ein nativer Build mit --stats neben das Programm schreibt).",
+  "heading": "Build-Statistik: {target}",
+  "size": "Das Programm hat {bytes} Bytes.",
+  "load": "Zum Laden braucht es {bytes} Bytes.",
+  "code": "Code: {bytes} Bytes",
+  "data": "Daten: {bytes} Bytes",
+  "typing": "Die erzeugten Funktionen nach Modul",
+  "biggest": "Die größten Funktionen",
+  "nocabi": "Warum Funktionen keine C-Schnittstelle haben",
+  "generated": "Erzeugte Helfer",
+  "col": {
+    "origin": "Herkunft",
+    "bytes": "Bytes",
+    "functions": "Funktionen",
+    "module": "Modul",
+    "cabi": "C-Schnittstelle",
+    "params": "C-Parameter",
+    "locals": "C-Lokale",
+    "slots": "Schatten der Slots",
+    "function": "Funktion",
+    "what": "Was",
+    "reason": "Grund",
+    "helper": "Helfer",
+    "count": "Anzahl"
+  },
+  "tool": {
+    "reload": "Neu laden",
+    "reload.tip": "Die Datei neu lesen",
+    "copy": "Kopieren",
+    "copy.tip": "Den Bericht als Text kopieren"
+  },
+  "copied": "Der Bericht ist in der Zwischenablage.",
+  "status": "Build-Statistik (nur lesen)"
+}

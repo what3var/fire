@@ -1,0 +1,29 @@
+{
+  "title": "Enregistrements de paquets",
+  "editor": "Enregistrement de paquets",
+  "col": {
+    "time": "Heure (UTC)",
+    "device": "Appareil",
+    "length": "Octets",
+    "hex": "Hex",
+    "text": "Texte"
+  },
+  "tool": {
+    "filter": "Direction",
+    "copy": "Copier",
+    "copy.tip": "Copier les paquets affichés en texte"
+  },
+  "filter": {
+    "all": "Tous les paquets",
+    "h2d": "Vers l'appareil",
+    "d2h": "De l'appareil"
+  },
+  "copied": "{n} paquets sont dans le presse-papiers.",
+  "info": "{n} paquets : {h2d} vers l'appareil, {d2h} depuis l'appareil",
+  "status": "{n} paquets affichés",
+  "problem": {
+    "columns": "Ligne {line} : l'heure, la direction, l'appareil et les octets, séparés par des tabulations, sont attendus.",
+    "direction": "Ligne {line} : la direction « {text} » n'est ni H2D ni D2H.",
+    "bytes": "Ligne {line} : les octets sont attendus en hexadécimal (« 48 65 6C »)."
+  }
+}

@@ -3,6 +3,8 @@
   "name": "spark",
   "type": "exe",
   "entry": "main.fire",
-  "references": [ { "project": "../api/spark.api.fireproj" }, { "project": "../services/services.fireproj" } ],
+  "references": [ { "project": "../api/spark.api.fireproj" }, { "project": "../services/services.fireproj" },
+    { "project": "../ext/markdown/spark.markdown.fireproj" }, { "project": "../ext/stats/spark.stats.fireproj" }, { "project": "../ext/profile/spark.profile.fireproj" },
+    { "project": "../ext/packets/spark.packets.fireproj" }, { "project": "../ext/pixel/spark.pixel.fireproj" } ],
   "settings": { "subsystem": "gui", "linkage": "shared", "name": "spark", "description": "spark, the development environment of fire (F1 preview)" }
 }

@@ -26,6 +26,8 @@ namespace SparkApp {
         // the extensions spark found (their descriptions, built-in and plugins, how far they are loaded: Extensions.fire) and what they registered:
         // commands, panels, languages by id
         public Extensions loader
+        // the extensions linked into spark (BuiltIns.fire)
+        List<BuiltIn> builtIns
         public Dictionary<string, any> commands
         public Dictionary<string, any> panels
         public Dictionary<string, any> languages
@@ -162,7 +164,8 @@ namespace SparkApp {
             this.extensionTools = this.MakeExtensionTools()
             // what a handler, Poll or Draw of an element throws (an editor of an extension): the root goes on, spark closes what threw
             root.OnFault = func (Exception e) on this => { this.UiFault(e) }
-            this.loader.Discover(SparkApp.BuiltIns.All(), this.loader.DefaultFolders())
+            this.builtIns = SparkApp.BuiltIns.All()
+            this.loader.Discover(this.builtIns, this.loader.DefaultFolders())
             this.ExtensionsDiscovered()
             // the bar of the status bar shows while something with steps runs (Runner.Progress)
             this.statusProgress.Visible = false
@@ -392,7 +395,7 @@ namespace SparkApp {
             foreach (d in this.open) {
                 if (d.doc.Path == full) {
                     this.dock.Documents().Activate(d.tab)
-                    if (line > 0) { d.editor.GoTo(line, column) }
+                    if (line > 0) { this.Guard(d, func () on d => { this.editor.GoTo(line, column) }) }
                     return true
                 }
             }
@@ -410,7 +413,7 @@ namespace SparkApp {
             this.settings.AddRecent(full)
             this.FillRecent()
             this.Status(I18n.Format("spark", "status.opened", "file", o.doc.Title))
-            if (line > 0) { o.editor.GoTo(line, column) }
+            if (line > 0) { this.Guard(o, func () on o => { this.editor.GoTo(line, column) }) }
             return true
         }
 
@@ -914,7 +917,12 @@ namespace SparkApp {
             // the title bar of the small mode shows the tools of the active editor
             if (!this.small) { return }
             Spark.Toolbar tools = undefined
-            if (this.active != undefined) { tools = this.active.editor.Tools() }
+            if (this.active != undefined) {
+                try { tools = this.active.editor.Tools() } catch (Exception e) {
+                    this.GuardFailed(this.active, e.message)
+                    return
+                }
+            }
             var version = tools == undefined ? -2 : tools.Version
             if (tools == this.titleShown && version == this.titleVersion) { return }
             this.titleShown = tools
@@ -1082,14 +1090,21 @@ namespace SparkApp {
             var canUndo = false
             var canRedo = false
             if (d != undefined) {
-                if (d.editor.OwnUndo) {
-                    canUndo = d.editor.CanUndo
-                    canRedo = d.editor.CanRedo
-                } else {
-                    canUndo = d.doc.Undo.CanUndo
-                    canRedo = d.doc.Undo.CanRedo
+                // (calls into the editor of an extension: one that throws loses its editor - GuardFailed)
+                var pos = ""
+                try {
+                    if (d.editor.OwnUndo) {
+                        canUndo = d.editor.CanUndo
+                        canRedo = d.editor.CanRedo
+                    } else {
+                        canUndo = d.doc.Undo.CanUndo
+                        canRedo = d.doc.Undo.CanRedo
+                    }
+                    pos = d.editor.Position()
+                } catch (Exception e) {
+                    this.GuardFailed(d, e.message)
+                    return
                 }
-                var pos = d.editor.Position()
                 if (this.statusPosition.Text != pos) { this.statusPosition.Text = pos }
             } else if (this.statusPosition.Text != "") { this.statusPosition.Text = "" }
             this.menuSave.Enabled = canSave

@@ -196,7 +196,10 @@ namespace SparkApp {
                 this.Tell("changed")
                 return
             }
-            this.bytes = bytes
+            // (a copy: the buffer stays the editor's, or the call's that made it)
+            var own = new byte[bytes.length]
+            for (var i = 0; i < bytes.length; i = i + 1) { own[i] = bytes[i] }
+            replace this.bytes = take own
             this.version = this.version + 1
             this.Tell("changed")
         }

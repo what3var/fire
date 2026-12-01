@@ -1,0 +1,15 @@
+{
+  "title": "Image Viewer",
+  "editor": "Image Viewer",
+  "tool": {
+    "zoom": "Zoom",
+    "actual": "100 %",
+    "actual.tip": "The picture as large as it is"
+  },
+  "zoom": {
+    "fit": "Fit"
+  },
+  "problem": "This picture cannot be shown: {reason}",
+  "none": "No picture",
+  "status": "{width} × {height} pixels, {bytes} bytes"
+}

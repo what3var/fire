@@ -1,0 +1,15 @@
+{
+  "title": "Bildbetrachter",
+  "editor": "Bildbetrachter",
+  "tool": {
+    "zoom": "Zoom",
+    "actual": "100 %",
+    "actual.tip": "Das Bild so groß, wie es ist"
+  },
+  "zoom": {
+    "fit": "Einpassen"
+  },
+  "problem": "Dieses Bild lässt sich nicht zeigen: {reason}",
+  "none": "Kein Bild",
+  "status": "{width} × {height} Pixel, {bytes} Bytes"
+}

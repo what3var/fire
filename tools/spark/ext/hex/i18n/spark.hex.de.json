@@ -1,0 +1,24 @@
+{
+  "title": "Hex-Editor",
+  "editor": "Hex-Editor",
+  "setting": {
+    "columns": "Bytes je Zeile"
+  },
+  "tool": {
+    "columns": "Bytes je Zeile",
+    "find": "Suchen",
+    "find.tip": "Den nächsten Treffer suchen",
+    "goto": "Gehe zu",
+    "goto.tip": "Zu einem Offset gehen (Bearbeiten > Gehe zu Zeile: der Offset + 1)"
+  },
+  "find": {
+    "bad": "Bytes hexadezimal wie DE AD BE EF schreiben oder einen Text in Anführungszeichen wie \"abc\".",
+    "found": "Gefunden bei {offset}.",
+    "none": "Nicht gefunden.",
+    "how": "Suchen: Bearbeiten > Suchen mit den Bytes (DE AD) oder einem Text in Anführungszeichen."
+  },
+  "goto": {
+    "how": "Zu einem Offset: Bearbeiten > Gehe zu Zeile mit dem Offset + 1."
+  },
+  "status": "{offset} von {size} Bytes"
+}

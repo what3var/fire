@@ -1,0 +1,20 @@
+{
+  "title": "Pixel-Editor",
+  "editor": "Pixel-Editor",
+  "setting": {
+    "grid": "Das Pixelraster zeigen",
+    "zoom": "Zoom eines neuen Bildes"
+  },
+  "tool": {
+    "tool": "Werkzeug",
+    "pencil": "Stift",
+    "eraser": "Radierer",
+    "fill": "Füllen",
+    "picker": "Pipette",
+    "color": "Farbe",
+    "zoom": "Zoom",
+    "grid": "Raster",
+    "grid.tip": "Das Pixelraster zeigen"
+  },
+  "status": "{width} × {height} Pixel, Zoom {zoom}×"
+}

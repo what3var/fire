@@ -1,0 +1,29 @@
+{
+  "title": "Paketaufzeichnungen",
+  "editor": "Paketaufzeichnung",
+  "col": {
+    "time": "Zeit (UTC)",
+    "device": "Gerät",
+    "length": "Bytes",
+    "hex": "Hex",
+    "text": "Text"
+  },
+  "tool": {
+    "filter": "Richtung",
+    "copy": "Kopieren",
+    "copy.tip": "Die gezeigten Pakete als Text kopieren"
+  },
+  "filter": {
+    "all": "Alle Pakete",
+    "h2d": "Zum Gerät",
+    "d2h": "Vom Gerät"
+  },
+  "copied": "{n} Pakete sind in der Zwischenablage.",
+  "info": "{n} Pakete: {h2d} zum Gerät, {d2h} vom Gerät",
+  "status": "{n} Pakete gezeigt",
+  "problem": {
+    "columns": "Zeile {line}: erwartet werden Zeit, Richtung, Gerät und die Bytes, durch Tabs getrennt.",
+    "direction": "Zeile {line}: die Richtung '{text}' ist weder H2D noch D2H.",
+    "bytes": "Zeile {line}: die Bytes werden hexadezimal erwartet ('48 65 6C')."
+  }
+}
