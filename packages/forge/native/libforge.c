@@ -20679,6 +20679,7 @@ static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
     int accessor, FcTypeRef* returnType, const char* name);
 static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructorDecl* ctor, int access);
+static void fcRelinkClassOwner(FcRtClass* rc);
 
 static void fcRtAddMethod(FcCtx* c, FcRtClass* rc, const char* name, FcProto* proto) {
     FcList* overloads = (FcList*)fcDictGet(rc->methods, name);
@@ -20874,6 +20875,31 @@ static void CompileClassBody(FcComp* cm, FcRtClass* rc) {
 
     if (ctorDecls->count == 0) fcRtAddConstructor(c, rc, CompileConstructorProto(cm, rc, NULL, ACC_Public));
     else for (i = 0; i < ctorDecls->count; i++) fcCompileCtorGuarded(cm, rc, (FcConstructorDecl*)ctorDecls->items[i]);
+    fcRelinkClassOwner(rc);
+}
+
+/* The code inside the members of a class - its lambdas, `fire` bodies, the defaults of parameters, specializations - is code of that class: the
+ * class that owns a chunk decides what it may use (SPEC 5.1.1). The VM links the owner the same way when it loads a program (vm_load.c
+ * vmRelinkOwner); the native backend reads ownerClass. A chunk that already has an owner keeps it. */
+static void fcRelinkOwner(FcProto* p, FcRtClass* rc, int depth) {
+    int i;
+    if (!p || depth > 64) return;
+    if (!p->chunk->ownerClass) p->chunk->ownerClass = rc;
+    for (i = 0; i < p->chunk->functions->count; i++) fcRelinkOwner((FcProto*)p->chunk->functions->items[i], rc, depth + 1);
+    if (p->paramDefaults) for (i = 0; i < p->paramDefaults->count; i++) fcRelinkOwner((FcProto*)p->paramDefaults->items[i], rc, depth + 1);
+    if (p->specializations) for (i = 0; i < p->specializations->count; i++) fcRelinkOwner((FcProto*)p->specializations->items[i], rc, depth + 1);
+}
+static void fcRelinkClassOwner(FcRtClass* rc) {
+    int i;
+    for (i = 0; rc->fieldInits && i < rc->fieldInits->count; i++) fcRelinkOwner((FcProto*)rc->fieldInits->items[i], rc, 0);
+    for (i = 0; rc->staticFieldInits && i < rc->staticFieldInits->count; i++) fcRelinkOwner((FcProto*)rc->staticFieldInits->items[i], rc, 0);
+    if (rc->methods) FC_DICT_EACH(rc->methods, e) {
+        FcList* l = (FcList*)e->value;
+        for (i = 0; l && i < l->count; i++) fcRelinkOwner((FcProto*)l->items[i], rc, 0);
+    }
+    for (i = 0; rc->ctorProtos && i < rc->ctorProtos->count; i++) fcRelinkOwner((FcProto*)rc->ctorProtos->items[i], rc, 0);
+    for (i = 0; rc->extraConstructors && i < rc->extraConstructors->count; i++) fcRelinkOwner((FcProto*)rc->extraConstructors->items[i], rc, 0);
+    fcRelinkOwner(rc->destructor, rc, 0);
 }
 
 /* CompileParamDefaults */
@@ -20885,6 +20911,7 @@ static FcList* CompileParamDefaults(FcComp* cm, FcRtClass* rc, FcList* parms) {
         FcComp* inner;
         if (p->defaultValue == NULL) { fcListAdd(CC_, defaults, NULL); continue; }
         inner = fcCompInner(cm, rc);
+        inner->chunk->ownerClass = rc;   /* (a default is code of its class: it may use the private members, natively as in the VM) */
         CompileExpr(inner, p->defaultValue);
         fcChunkOp(CC_, inner->chunk, OP_Return);
         fcListAdd(CC_, defaults, fcProtoNew(CC_, inner->chunk, 0, ACC_Private, NULL, false));
