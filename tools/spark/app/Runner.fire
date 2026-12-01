@@ -552,7 +552,21 @@ namespace SparkApp {
             cancel.IconColor = 0xC84B31
             cancel.Enabled = false
             bar.AddCommand("build.clear", I18n.Text("spark", "build.clear"), "Delete", I18n.Text("spark", "build.clear"), func () on this => { this.ClearLog() })
+            bar.AddCommand("build.window", I18n.Text("spark", "build.window"), "Up", I18n.Text("spark", "build.window.tip"), func () on this => { this.ToggleBuildWindow() })
             return bar
+        }
+
+        // The Build Log as a window of its own: it floats (a frame over the main window, or a window of the desktop with spark.separateWindows -
+        // the layout keeps where it is), again it goes back to its edge.
+        public undefined ToggleBuildWindow() {
+            var p = this.bench.panelBuildLog
+            if (p.isFloating) {
+                p.DockTo(p.lastSide)
+            } else {
+                p.Show()
+                p.Float()
+            }
+            this.bench.SaveLayoutIfChanged()
         }
 
         undefined ClearLog() {

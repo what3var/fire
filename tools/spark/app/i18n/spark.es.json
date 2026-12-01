@@ -465,7 +465,9 @@
     "cleanKept": "conservado: {folder}: {reason}",
     "cleaned": "Limpiado: {removed} carpeta(s) eliminada(s), {kept} conservada(s).",
     "cancel.tip": "Cancelar la compilación (forge termina sus herramientas y limpia)",
-    "clear": "Vaciar el registro"
+    "clear": "Vaciar el registro",
+    "window": "Ventana de compilación",
+    "window.tip": "El registro de compilación en una ventana propia (otra vez: de vuelta a su borde)"
   },
   "test": {
     "running": "Probando {file} ...",

@@ -413,7 +413,9 @@
     "cleanKept": "kept {folder}: {reason}",
     "cleaned": "Clean: {removed} folder(s) removed, {kept} kept.",
     "cancel.tip": "Cancel the build (forge ends its tools and cleans up)",
-    "clear": "Clear the log"
+    "clear": "Clear the log",
+    "window": "Build Window",
+    "window.tip": "The Build Log in a window of its own (again: back to its edge)"
   },
   "test": {
     "running": "Testing {file} ...",

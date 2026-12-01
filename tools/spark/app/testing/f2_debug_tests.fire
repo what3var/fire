@@ -319,6 +319,27 @@ class F2DebugTests {
         Testing.Assert.AreEqual(0, bar.openIndex, "the session ended: the menus")
     }
 
+    [Test "the Build Log in a window of its own (its strip's Build Window): it floats, the layout keeps it, again it docks at its edge"]
+    undefined BuildWindow() {
+        var w = SparkShots.Make("debug-buildwindow")
+        w.Begin(new string[0])
+        SparkShots.Settle(w)
+        var p = w.panelBuildLog
+        Testing.Assert.IsFalse(p.isFloating)
+        Testing.Assert.IsTrue(w.runner.buildTools.Find("build.window") != undefined, "the command in the strip")
+        w.runner.ToggleBuildWindow()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(p.isFloating)
+        Testing.Assert.IsFalse(p.isHidden)
+        Testing.Assert.IsTrue(SparkApp.Workbench.FrameOf(p) != undefined, "a frame of its own")
+        w.SaveLayoutIfChanged()
+        Testing.Assert.IsTrue(Fixture.Has(w.settings.Json("spark.layout"), "\"buildLog\":{\"hidden\":false,\"side\":\"float\""), w.settings.Json("spark.layout"))
+        w.runner.ToggleBuildWindow()
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(p.isFloating)
+        Testing.Assert.IsFalse(p.isHidden)
+    }
+
     [Test "the breakpoints and watches of a workspace are saved and come back at the next start; another workspace has its own"]
     undefined Persistence() {
         var w = SparkShots.Make("debug-state")

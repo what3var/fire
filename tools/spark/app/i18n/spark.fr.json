@@ -465,7 +465,9 @@
     "cleanKept": "conservé : {folder} : {reason}",
     "cleaned": "Nettoyé : {removed} dossier(s) supprimé(s), {kept} conservé(s).",
     "cancel.tip": "Annuler la génération (forge arrête ses outils et nettoie)",
-    "clear": "Vider le journal"
+    "clear": "Vider le journal",
+    "window": "Fenêtre de génération",
+    "window.tip": "Le journal de génération dans sa propre fenêtre (à nouveau : retour à son bord)"
   },
   "test": {
     "running": "Test de {file} ...",

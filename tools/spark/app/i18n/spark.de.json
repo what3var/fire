@@ -413,7 +413,9 @@
     "cleanKept": "behalten: {folder}: {reason}",
     "cleaned": "Bereinigt: {removed} Ordner entfernt, {kept} behalten.",
     "cancel.tip": "Den Build abbrechen (forge beendet seine Werkzeuge und räumt auf)",
-    "clear": "Log leeren"
+    "clear": "Log leeren",
+    "window": "Build-Fenster",
+    "window.tip": "Das Build-Log in einem eigenen Fenster (noch einmal: zurück an seinen Rand)"
   },
   "test": {
     "running": "{file} wird getestet ...",
