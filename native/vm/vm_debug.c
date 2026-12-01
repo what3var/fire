@@ -548,18 +548,30 @@ const DbgClass* fire_dbgClass(uint32_t cls) {
     {
         DbgClass* dc = &g_vmDbgClasses[cls - vm->firstId];
         if (!dc->name) {
-            /* (its chain for `is of` of `evaluate`: the class, then its bases) */
+            /* (its chain for `is of` of `evaluate`: the class, then its bases, then the interfaces of the chain) */
             const VmClass* b;
-            uint32_t n = 0;
+            uint32_t n = 0, k;
             const char** isa;
-            for (b = c; b; b = b->base) n++;
+            for (b = c; b; b = b->base) n += 1 + b->ninterfaces;
             isa = (const char**)calloc(n + 1, sizeof(char*));
-            if (isa) { n = 0; for (b = c; b; b = b->base) isa[n++] = b->name; }
+            if (isa) {
+                n = 0;
+                for (b = c; b; b = b->base) isa[n++] = b->name;
+                for (b = c; b; b = b->base)
+                    for (k = 0; k < b->ninterfaces; k++) {
+                        uint32_t q;
+                        bool seen = false;
+                        for (q = 0; q < n; q++) if (isa[q] && b->interfaces[k] && strcmp(isa[q], b->interfaces[k]) == 0) seen = true;
+                        if (!seen && b->interfaces[k]) isa[n++] = b->interfaces[k];
+                    }
+            }
             dc->name = c->name; dc->nfields = c->nlayout; dc->fields = c->layout; dc->places = NULL; dc->isa = (const char* const*)isa;
         }
         return dc;
     }
 }
+/* (the class ids the agent may ask fire_dbgClass for: `evaluate` looks a class up by its name) */
+static uint32_t vmDbgClassLimit(void) { return g_vmDbgMain ? g_vmDbgMain->firstId + g_vmDbgMain->nids : 0; }
 /* A fire plugin's sources got the indexes from `first` on (vm_plugin.c): the debugger hears of them (only the program under the debugger). */
 static void vmDbgPluginSources(const char* plugin, int32_t first, uint32_t n, const char** files, const char** hashes) {
     if (!g_vmDbgStarted || !g_vmDbgMain || (g_vmCur && g_vmCur->top && g_vmCur->top != g_vmDbgMain)) return;

@@ -30,8 +30,8 @@ typedef struct DbgLevel { int32_t parent; uint8_t functionTop; uint16_t count; c
 typedef struct DbgFunc { const char* name; const DbgLevel* levels; } DbgFunc;
 typedef struct DbgGlobal { const char* name; Value* slot; } DbgGlobal;          /* by global slot (slot null: no variable) */
 typedef struct DbgSource { const char* file; const char* hash; } DbgSource;     /* by source index (null: the prelude, no file) */
-/* (places: where each field lives - NULL when field i is slot i; isa: the names of the classes of its chain, the class first, NULL-terminated - `is of` of
- * `evaluate`; NULL: only the class itself) */
+/* (places: where each field lives - NULL when field i is slot i; isa: the names of the classes of its chain, the class first, then the interfaces of the
+ * chain, NULL-terminated - `is of` of `evaluate`; NULL: only the class itself) */
 typedef struct DbgClass { const char* name; uint32_t nfields; const char* const* fields; const FirePlace* places; const char* const* isa; } DbgClass;
 typedef struct DbgProgram {
     const DbgSource* sources; int32_t nsources; int32_t firstUser;
@@ -1390,8 +1390,41 @@ static bool dbgEvLookup(DbgEval* c, const char* name, DbgEv* out) {
     }
     return false;
 }
-/* A static field "Class.field". */
+/* The chain of the class named `cls` (its DbgClass: found among the classes of the program and its plugins), NULL when there is none. */
+#ifdef FIRE_VM
+static uint32_t vmDbgClassLimit(void);
+#endif
+static const DbgClass* dbgEvClassNamed(const char* cls) {
+    uint32_t id, limit;
+#ifdef FIRE_VM
+    limit = vmDbgClassLimit();
+#else
+    limit = g_classDescCount;
+#endif
+#ifdef FIRE_MODULES
+    {
+        int i;
+        for (i = 0; i < g_dbgPluginCount; i++) if (*g_dbgPlugins[i]->base + g_dbgPlugins[i]->nclasses > limit) limit = *g_dbgPlugins[i]->base + g_dbgPlugins[i]->nclasses;
+    }
+#endif
+    for (id = 0; id < limit; id++) {
+        const DbgClass* dc = dbgClassOf(id);
+        if (dc && dc->name && dbgEvSameClass(dc->name, cls)) return dc;
+    }
+    return NULL;
+}
+static bool dbgEvStaticOf(const char* cls, const char* field, DbgEv* out);
+/* A static field "Class.field" - declared by the class or by a base of it (`Derived.total` is the `total` of the base that declares it). */
 static bool dbgEvStatic(const char* cls, const char* field, DbgEv* out) {
+    const DbgClass* dc;
+    const char* const* isa;
+    if (dbgEvStaticOf(cls, field, out)) return true;
+    dc = dbgEvClassNamed(cls);
+    if (!dc || !dc->isa) return false;
+    for (isa = dc->isa + 1; *isa; isa++) if (dbgEvStaticOf(*isa, field, out)) return true;
+    return false;
+}
+static bool dbgEvStaticOf(const char* cls, const char* field, DbgEv* out) {
     int32_t i;
     size_t n = strlen(cls);
     for (i = 0; i < g_dbgProg->nstatics; i++) {
@@ -1417,7 +1450,14 @@ static bool dbgEvBool(DbgEval* c, const DbgEv* e, bool* b) {
     return true;
 }
 /* A unit the runtime converts only with a function of the program (dB, an offset unit): not evaluated here. */
-static bool dbgEvPlainUnit(uint32_t u) { return g_ud[u].ulconv < 0 && g_ud[u].conv < 0; }
+static bool dbgEvPlainUnit(uint32_t u) { return g_ud[u].ulconv < 0 && g_ud[u].conv < 0 && g_ud[u].offset == 0; }
+/* The unit with this symbol (`cm`) or name, -1: none. */
+static int32_t dbgEvUnitNamed(const char* sym) {
+    uint32_t i;
+    for (i = 1; i < g_udCount; i++) if (g_ud[i].display && strcmp(g_ud[i].display, sym) == 0) return (int32_t)i;
+    for (i = 1; i < g_udCount; i++) if (g_ud[i].name && strcmp(g_ud[i].name, sym) == 0) return (int32_t)i;
+    return -1;
+}
 /* Two numbers whose units the runtime handles without code: the same, or compatible plain ones. */
 static bool dbgEvUnitsOk(DbgEval* c, Value a, Value b) {
     if (a.unit == b.unit) return true;
@@ -1425,10 +1465,41 @@ static bool dbgEvUnitsOk(DbgEval* c, Value a, Value b) {
     dbgEvFail(c, "the units do not match", NULL, NULL);
     return false;
 }
+/* The text of a value for a concatenation: a string, a number with its unit, a bool, a char, undefined, an enum value (false: an object, an array, ... -
+ * their ToString() is code). */
+static bool dbgEvPiece(DbgEval* c, const DbgEv* e, const fire_char16** p, uint32_t* n, Piece* piece) {
+    Value v = e->v;
+    if (v.kind == K_String) { dbgEvText(e, p, n); return true; }
+    if (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer || v.kind == K_Lambda || v.kind == K_PtrVar || v.kind == K_PtrByte || v.kind == K_PtrElem || v.kind == K_PtrField) {
+        dbgEvFail(c, "the text of %s is not evaluated (ToString() is code)", v.kind == K_Class ? "an object" : dbgEvKind(e), NULL);
+        return false;
+    }
+    if (isNumeric(v) && v.unit && !dbgEvPlainUnit(v.unit)) { dbgEvFail(c, "units with a conversion function are not evaluated", NULL, NULL); return false; }
+    pieceOf(v, piece, NULL);   /* (not an object: no fire code, no allocation) */
+    *p = piece->p; *n = piece->n;
+    return true;
+}
+/* `a + b` with a string on one side: the text of both, in the expression's own strings (the program's heap is not touched). */
+static void dbgEvConcat(DbgEval* c, DbgEv* a, const DbgEv* b) {
+    const fire_char16* p; const fire_char16* q;
+    uint32_t n, m, cap = (uint32_t)(sizeof c->pool / sizeof c->pool[0]);
+    fire_char16 left[256];
+    Piece pa, pb;
+    if (!dbgEvPiece(c, a, &p, &n, &pa) || !dbgEvPiece(c, b, &q, &m, &pb)) return;
+    if (c->npool + n + m + 1 > cap || n > 256) { dbgEvFail(c, "the strings are too long", NULL, NULL); return; }
+    memcpy(left, p, n * sizeof(fire_char16));   /* (the left side may be in the pool already: copied first) */
+    memcpy(c->pool + c->npool, left, n * sizeof(fire_char16));
+    memcpy(c->pool + c->npool + n, q, m * sizeof(fire_char16));
+    dbgEvSet(a, Undef());
+    a->v.kind = K_String; a->v.p = NULL;
+    a->lit = c->pool + c->npool; a->nlit = n + m;
+    c->npool += n + m;
+}
 static void dbgEvArith(DbgEval* c, char op, DbgEv* a, const DbgEv* b) {
     Value x = a->v, y = b->v, r;
     if (c->skip || c->error) return;
-    if (x.kind == K_String || y.kind == K_String) { dbgEvFail(c, op == '+' ? "string concatenation is not evaluated" : "'%s' on a string", op == '+' ? NULL : (op == '-' ? "-" : op == '*' ? "*" : op == '/' ? "/" : "%"), NULL); return; }
+    if (op == '+' && (x.kind == K_String || y.kind == K_String)) { dbgEvConcat(c, a, b); return; }
+    if (x.kind == K_String || y.kind == K_String) { dbgEvFail(c, "'%s' on a string", op == '-' ? "-" : op == '*' ? "*" : op == '/' ? "/" : "%", NULL); return; }
     if (!isNumeric(x) || !isNumeric(y)) {
         char o[2] = {op, 0};
         dbgEvFail(c, "'%s' needs numbers, not %s", o, !isNumeric(x) ? dbgEvKind(a) : dbgEvKind(b));
@@ -1496,7 +1567,16 @@ static bool dbgEvLiteral(DbgEval* c, DbgEv* out) {
             else { long long i = strtoll(p, &end, 10); dbgEvSet(out, Int((int64_t)i)); }
         }
         c->p = end;
-        if (dbgEvIdStart(*c->p)) dbgEvFail(c, "a number with a unit is not evaluated", NULL, NULL);
+        if (dbgEvIdStart(*c->p)) {
+            /* a number with a unit (`5cm`): a unit of the program by its symbol; one with a conversion function (dB, an offset) is not evaluated */
+            char sym[32];
+            int32_t u;
+            dbgEvName(c, sym, sizeof sym);
+            u = dbgEvUnitNamed(sym);
+            if (u < 0) dbgEvFail(c, "unknown unit '%s'", sym, NULL);
+            else if (!dbgEvPlainUnit((uint32_t)u)) dbgEvFail(c, "units with a conversion function are not evaluated", NULL, NULL);
+            else out->v.unit = (uint32_t)u;
+        }
         return true;
     }
     if (*p == '"') {
@@ -1745,7 +1825,28 @@ static bool dbgEvIs(DbgEval* c, DbgEv* out) {
         if (!c->skip) dbgEvSet(out, Bool(v.kind == K_Undefined ? false : (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) ? dbgAlive(v) : true));
         return true;
     }
-    if (!dbgEvWord(c, "of")) { dbgEvFail(c, "only 'is of' and 'is alive' are evaluated", NULL, NULL); return false; }
+    if (dbgEvWord(c, "in")) {
+        /* `x is in unit`: the unit of x is compatible (unitless: unit 0) */
+        char sym[32];
+        int32_t u;
+        if (!dbgEvName(c, sym, sizeof sym)) { dbgEvFail(c, "a unit is missing after 'is in'", NULL, NULL); return false; }
+        if (c->skip) return true;
+        u = dbgEvUnitNamed(sym);
+        if (u < 0) { dbgEvFail(c, "unknown unit '%s'", sym, NULL); return false; }
+        dbgEvSet(out, Bool(unitCompatible(isNumeric(v) ? v.unit : 0, (uint32_t)u)));
+        return true;
+    }
+    if (dbgEvWord(c, "from") || dbgEvWord(c, "under")) {
+        /* `x is from owner` / `x is under owner`: the ownership chain as it is (nothing is changed) */
+        bool transitive = c->p[-1] == 'r' && c->p[-2] == 'e';
+        DbgEv owner;
+        dbgEvAdd(c, &owner);
+        if (c->skip || c->error) return !c->error;
+        if (owner.v.kind != K_Class) { dbgEvFail(c, "'is from' needs an object as the owner, not %s", dbgEvKind(&owner), NULL); return false; }
+        dbgEvSet(out, Bool(isFrom(v, owner.v, transitive)));
+        return true;
+    }
+    if (!dbgEvWord(c, "of")) { dbgEvFail(c, "only 'is of', 'is in', 'is from', 'is under' and 'is alive' are evaluated", NULL, NULL); return false; }
     if (!dbgEvName(c, name, sizeof name)) { dbgEvFail(c, "a type is missing after 'is of'", NULL, NULL); return false; }
     for (n = strlen(name); dbgEvOp(c, ".") && dbgEvName(c, part, sizeof part); n = strlen(name)) snprintf(name + n, sizeof name - n, ".%s", part);
     if (c->skip) return true;

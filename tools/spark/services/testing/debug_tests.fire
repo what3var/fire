@@ -425,7 +425,7 @@ class DebugTests {
 
     // the program of evaluate and the conditional breakpoints: classes with a chain, a static field, a list, a dictionary, a loop that calls a method
     static string EvalProgram(string dir) {
-        return DebugTests.Write(dir, "ev.fire", "class Animal {\n    public string name\n    construct(string name) { this.name = name }\n}\nclass Dog : Animal {\n    public int legs = 4\n    construct(string name) : base(name) { }\n}\nclass Counter {\n    public static int total = 7\n    public int n\n    construct() { this.n = 0 }\n    public undefined Step(int by) {\n        var before = this.n\n        this.n = this.n + by\n        Counter.total = Counter.total + 1\n    }\n}\nvar xs = [10, 20, 30]\nvar names = new List<string>()\nnames.Add(\"a\")\nnames.Add(\"bb\")\nvar ages = new Dictionary<string, int>()\nages[\"ann\"] = 31\nvar d = new Dog(\"rex\")\nvar c = new Counter()\nvar f = 2.5\nfor (var i = 0; i < 8; i = i + 1) {\n    c.Step(i)\n}\nprint(\"done \" + c.n + \" \" + Counter.total)\n")
+        return DebugTests.Write(dir, "ev.fire", "class Animal {\n    public string name\n    construct(string name) { this.name = name }\n}\nclass Dog : Animal {\n    public int legs = 4\n    construct(string name) : base(name) { }\n}\nclass Counter {\n    public static int total = 7\n    public int n\n    construct() { this.n = 0 }\n    public undefined Step(int by) {\n        var before = this.n\n        this.n = this.n + by\n        Counter.total = Counter.total + 1\n    }\n}\ninterface IWalker { int Walk() }\nclass Sub : Counter, IWalker {\n    construct() : base() { }\n    public int Walk() { return 1 }\n}\nclass Holder {\n    public Animal pet\n    construct() { this.pet = new Dog(\"fido\") }\n}\nvar sub = new Sub()\nvar h = new Holder()\nvar len = 5cm\nvar big = 2m\nvar tiny = 3mm\nvar xs = [10, 20, 30]\nvar names = new List<string>()\nnames.Add(\"a\")\nnames.Add(\"bb\")\nvar ages = new Dictionary<string, int>()\nages[\"ann\"] = 31\nvar d = new Dog(\"rex\")\nvar c = new Counter()\nvar f = 2.5\nfor (var i = 0; i < 8; i = i + 1) {\n    c.Step(i)\n}\nprint(\"done \" + c.n + \" \" + Counter.total)\n")
     }
 
     // the value of an expression as "kind:display" (+ expandable), or "error:why"
@@ -532,7 +532,21 @@ class DebugTests {
         Testing.Assert.AreEqual("error:index 7 out of range (length 3)", DebugTests.Eval(run, id, "xs[7]"))
         Testing.Assert.AreEqual("error:the key is not in the dictionary", DebugTests.Eval(run, id, "ages[\"zed\"]"))
         Testing.Assert.AreEqual("error:division by zero", DebugTests.Eval(run, id, "by / 0"))
-        Testing.Assert.AreEqual("error:string concatenation is not evaluated", DebugTests.Eval(run, id, "d.name + \"!\""))
+        // (additive: concatenation, `is of` an interface, `is in`, `is from`/`is under`, a static field through a derived class, units)
+        Testing.Assert.AreEqual("string:rex!", DebugTests.Eval(run, id, "d.name + \"!\""))
+        Testing.Assert.AreEqual("string:by=3 f=2.5 ok=True", DebugTests.Eval(run, id, "\"by=\" + by + \" f=\" + f + \" ok=\" + (by > 1)"))
+        Testing.Assert.AreEqual("string:3by", DebugTests.Eval(run, id, "by + \"by\""))
+        Testing.Assert.AreEqual("error:the text of an object is not evaluated (ToString() is code)", DebugTests.Eval(run, id, "\"x\" + d"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "sub is of IWalker && sub is of Counter && !(c is of IWalker)"))
+        Testing.Assert.AreEqual("int:10", DebugTests.Eval(run, id, "Sub.total"))
+        Testing.Assert.AreEqual("int:5cm", DebugTests.Eval(run, id, "len"))
+        Testing.Assert.AreEqual("int:10cm", DebugTests.Eval(run, id, "len * 2"))
+        Testing.Assert.AreEqual("string:len 5cm", DebugTests.Eval(run, id, "\"len \" + len"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "len == 50mm && len < 1m"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "len is in m && !(by is in m)"))
+        Testing.Assert.AreEqual("error:unknown unit 'zz'", DebugTests.Eval(run, id, "len is in zz"))
+        Testing.Assert.AreEqual("bool:True", DebugTests.Eval(run, id, "h.pet is from h && h.pet is under h && !(d is from h)"))
+        Testing.Assert.AreEqual("error:'is from' needs an object as the owner, not int", DebugTests.Eval(run, id, "d is from by"))
         Testing.Assert.IsTrue(DebugTests.Eval(run, id, "d.Bark").StartsWith("error:Dog has no field 'Bark'"))
         Testing.Assert.AreEqual("error:a condition must be a bool, not int", DebugTests.Eval(run, id, "by && true"))
         Testing.Assert.AreEqual("error:unexpected ')'", DebugTests.Eval(run, id, "by)"))

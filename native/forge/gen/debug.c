@@ -333,10 +333,20 @@ static const char* DebugProgramTables(FgGen* g) {
         for (i = 0; i < g->classList->count; i++) {
             FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
             int count = FG_NAMES(c->rc)->count;
-            /* (its chain: `is of` of `evaluate`) */
+            /* (its chain, then the interfaces of its chain: `is of` of `evaluate`) */
             FcList* chain = fcListNew(g->c);
+            FcList* seen = fcListNew(g->c);
             const FcRtClass* b;
             for (b = c->rc; b; b = b->base) fcListAdd(g->c, chain, (void*)CString(g, b->name));
+            for (b = c->rc; b; b = b->base) {
+                int q;
+                for (q = 0; b->interfaces && q < b->interfaces->count; q++) {
+                    const char* name = (const char*)b->interfaces->items[q];
+                    if (fcListHasStr(seen, name)) continue;
+                    fcListAdd(g->c, seen, (void*)name);
+                    fcListAdd(g->c, chain, (void*)CString(g, name));
+                }
+            }
             fcListAdd(g->c, chain, (void*)"NULL");
             fcBufFmt(&sb, "static const char* const kDbgIsa%d[] = {%s};\n", c->id, fgJoin(g->c, chain, ", "));
             fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%s, %d, %s, %s, kDbgIsa%d}", CString(g, c->rc->name), count, count > 0 ? fcFmt(g->c, "kDbgFields%d", c->id) : "NULL",
