@@ -170,7 +170,9 @@
     "edit.rename": "Re_name Symbol...",
     "run.pause": "_Break All",
     "view.watch": "_Watch",
-    "view.exceptions": "E_xceptions"
+    "view.exceptions": "E_xceptions",
+    "run.profile": "Run with _Profiler",
+    "view.profile": "_Profile"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -264,7 +266,9 @@
     "watch": "Watch",
     "exceptions": "Exceptions",
     "runtime.debugging": "Running under the debugger.",
-    "runtime.paused": "Paused in the debugger."
+    "runtime.paused": "Paused in the debugger.",
+    "profile": "Profile",
+    "runtime.program": "{engine}, process {pid}"
   },
   "status": {
     "ready": "Ready.",
@@ -554,5 +558,12 @@
     "running": "forge {what} ...",
     "done": "forge {what}: done.",
     "failed": "forge {what} failed (exit code {code}) - see the Build Log."
+  },
+  "profile": {
+    "none": "Run > Run with Profiler: the lines of the program by their time.",
+    "done": "{lines} lines ran, {ms} ms in all (the time of a paused thread does not count).",
+    "hits": "Hits",
+    "micros": "Time (µs)",
+    "share": "Share"
   }
 }

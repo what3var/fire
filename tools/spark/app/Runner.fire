@@ -140,6 +140,18 @@ namespace SparkApp {
 
         bool atFirstLine = false
 
+        // Run > Profile: the program runs under the debugger (whatever the mode) and counts its lines; the Profile panel shows them at its end.
+        public undefined StartProfiled() {
+            this.profiled = true
+            var mode = this.mode
+            this.mode = 0
+            this.Start(true)
+            this.mode = mode
+            this.profiled = false
+        }
+
+        bool profiled = false
+
         public undefined Start(bool debug = true) {
             if (debug && this.bench.debugger.IsPaused) {
                 this.bench.debugger.Continue()
@@ -164,7 +176,7 @@ namespace SparkApp {
             if (debug && this.mode == 0) {
                 this.debugging = true
                 this.stats.Reset()
-                this.bench.debugger.Start(target, this.engine, this.ArgumentsFor(target), overlays, this.atFirstLine)
+                this.bench.debugger.Start(target, this.engine, this.ArgumentsFor(target), overlays, this.atFirstLine, this.profiled)
                 return
             }
             this.debugging = false
@@ -353,6 +365,16 @@ namespace SparkApp {
             args.Add("-m")
             args.Add(this.ModeName)
             if (all && command == "build") { args.Add("--all") }
+            // a single script: its program next to it, in bin/ (bin/vm-<mode>/ for the virtual one) - forge would write out.exe into the folder it runs in;
+            // a project or a solution builds into its own bin/<target>-<mode>/
+            var ext = IO.Path.GetExtension(target).ToLower()
+            if (command == "build" && ext != ".fireproj" && ext != ".firesln") {
+                var dir = IO.Path.Combine(IO.Path.GetDirectoryName(target), "bin")
+                if (engine == "vm") { dir = IO.Path.Combine(dir, "vm-" + this.ModeName.ToLower()) }
+                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                args.Add("-o")
+                args.Add(IO.Path.Combine(dir, IO.Path.GetFileNameWithoutExtension(target) + (Environment.Platform == "windows" ? ".exe" : "")))
+            }
             var kind = command == "publish" ? "publish" : (all ? "solution" : engine)
             this.StartForge(command, target, args, overlays, I18n.Text("spark", "build.kind." + kind))
         }
@@ -664,6 +686,13 @@ namespace SparkApp {
             this.sampledAt = now
             var pid = this.ProgramProcess
             if (pid == undefined) { return }
+            // which program runs: the engine (a native program of Start, or under the debugger) and its process
+            if (this.state == "running" || this.state == "paused") {
+                var native = this.program != undefined || (this.bench.debugger.IsDebugging && this.bench.debugger.run.Engine == "native")
+                var key = this.state == "paused" ? "panel.runtime.paused" : (this.debugging ? "panel.runtime.debugging" : "panel.runtime.running")
+                var text = I18n.Text("spark", key) + "  " + I18n.Format("spark", "panel.runtime.program", "engine", native ? "native" : "VM", "pid", pid)
+                if (this.bench.runtimeState.Text != text) { this.bench.runtimeState.Text = text }
+            }
             if (!this.stats.Sample(pid)) {
                 this.bench.runtimeCpu.Text = I18n.Text("spark", "panel.runtime.noStats")
                 return

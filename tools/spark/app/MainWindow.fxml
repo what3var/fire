@@ -172,6 +172,7 @@
           <MenuItem Name="menuEngineNative" Header="{I18n spark:menu.run.engine.native}" Checkable="true" OnClick="EngineNative"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.run.arguments}" OnClick="RunSettings"/>
+        <MenuItem Header="{I18n spark:menu.run.profile}" OnClick="Profile"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.run.breakpoint}" Shortcut="F9" OnClick="ToggleBreakpoint"/>
       </Menu>
@@ -228,6 +229,7 @@
         <MenuItem Name="menuViewStack" Header="{I18n spark:menu.view.stack}" Checkable="true" IsChecked="true" OnClick="ViewStack"/>
         <MenuItem Header="{I18n spark:menu.view.watch}" OnClick="ViewWatch"/>
         <MenuItem Header="{I18n spark:menu.view.exceptions}" OnClick="ViewExceptions"/>
+        <MenuItem Header="{I18n spark:menu.view.profile}" OnClick="ViewProfile"/>
         <MenuItem Name="menuViewDevices" Header="{I18n spark:menu.view.devices}" Checkable="true" IsChecked="true" OnClick="ViewDevices"/>
         <MenuItem Name="menuViewSolution" Header="{I18n spark:menu.view.solution}" Checkable="true" IsChecked="true" OnClick="ViewSolution"/>
         <MenuItem Header="{I18n spark:menu.view.git}" Checkable="true" OnClick="NotYet"/>
@@ -392,6 +394,19 @@
             <TextBox Name="watchInput" Width="-1" Height="26" ToolTip="{I18n spark:watch.input}" OnEnter="AddWatch"/>
           </DockPanel>
           <TreeView Name="watchTree" Width="-1" Height="-1"/>
+        </DockPanel>
+      </ToolWindow>
+      <!-- the profile of the last run with Run > Profile (the lines of the program by their time, the protocol's `profile`); a double click: the line -->
+      <ToolWindow Name="panelProfile" Title="{I18n spark:panel.profile}" Side="Bottom" Group="bottom" Hidden="true">
+        <DockPanel>
+          <Label Name="profileState" DockPanel.Dock="Top" Text="{I18n spark:profile.none}" Margin="6,2,6,2" Color="#A094A8"/>
+          <DataGrid Name="profileGrid" OnSelect="ProfileChosen">
+            <DataGridColumn Header="{I18n spark:panel.errors.file}" Member="File" Width="160" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:panel.errors.line}" Member="Line" Width="60" Type="Integer" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:profile.hits}" Member="Hits" Width="90" Type="Integer" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:profile.micros}" Member="Micros" Width="110" Type="Integer" ReadOnly="true"/>
+            <DataGridColumn Header="{I18n spark:profile.share}" Member="Share" Width="80" ReadOnly="true"/>
+          </DataGrid>
         </DockPanel>
       </ToolWindow>
       <ToolWindow Name="panelExceptions" Title="{I18n spark:panel.exceptions}" Side="Bottom" Group="bottom" Hidden="true">

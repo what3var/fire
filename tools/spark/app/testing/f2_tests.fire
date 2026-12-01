@@ -60,6 +60,9 @@ class F2Tests {
         Testing.Assert.AreEqual(10, t.code.DebugLine)
         Testing.Assert.AreEqual(path, w.debugger.markFile)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "breakpoint") && Fixture.Has(w.statusText.Text, "calc.fire:11"), w.statusText.Text)
+        // the runtime panel says which program it is (the VM, its process)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(runtimeState.Text, "VM, process ") }, 5000), w.runtimeState.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.runtimeState.Text, "Paused"), w.runtimeState.Text)
         // the panels come
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stackRows.Count >= 2 && scope.nodes.Count >= 3 && debugger.watches[0].done && debugger.watches[1].done && debugger.watches[2].done }, 20000), "panels: " + ",".Join(w.debugger.stackRows) + " / " + F2.Tree(w.scope.nodes))
         Testing.Assert.IsTrue(w.debugger.stackRows[0].StartsWith("Calc.Add  calc.fire:11"), w.debugger.stackRows[0])
@@ -201,6 +204,7 @@ class F2Tests {
         // the program carries the VM and the unsaved text
         var program = r.Output("program")
         Testing.Assert.IsTrue(program != undefined && IO.File.Exists(program), "program: " + program)
+        Testing.Assert.AreEqual(IO.Path.Combine(IO.Path.GetDirectoryName(path), "bin", "vm-debug", "virt"), program)
         var job = new Spark.Services.Job(program, [])
         Testing.Assert.IsTrue(job.Start(), job.StartError)
         Testing.Assert.IsTrue(job.Wait(60000))
@@ -291,5 +295,28 @@ class F2Tests {
         Testing.Assert.AreEqual(0, w.setup.lastCode, ",".Join(w.setup.lines))
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "install-standard"), w.statusText.Text)
         IO.Directory.Delete(dir, true)
+    }
+
+    [Test "Run with Profiler: the program runs under the debugger and counts its lines; the Profile panel shows the lines of its file by their time"]
+    undefined Profile() {
+        var w = SparkShots.Make("profile")
+        var path = SparkShots.Sample("prof.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        w.Profile(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.programs > 0 && (runner.state == "ended" || runner.state == "failed") }, 60000), "the run: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.AreEqual(0, w.runner.exitCode, w.output.Text)
+        Testing.Assert.IsTrue(w.debugger.profileRows.Count >= 5, "rows: " + w.debugger.profileRows.Count)
+        Testing.Assert.AreEqual("prof.fire", w.debugger.profileRows[0].File)
+        Testing.Assert.IsTrue(w.debugger.profileRows[0].Micros >= w.debugger.profileRows[1].Micros)
+        var loop = undefined
+        foreach (r in w.debugger.profileRows) { if (r.Line == 18) { loop = r } }
+        Testing.Assert.IsTrue(loop != undefined, "line 18")
+        Testing.Assert.AreEqual(3, loop.Hits)
+        Testing.Assert.IsFalse(w.panelProfile.isHidden)
+        Testing.Assert.IsTrue(Fixture.Has(w.profileState.Text, "lines ran"), w.profileState.Text)
+        Testing.Assert.IsFalse(w.debugger.profiling)
     }
 }

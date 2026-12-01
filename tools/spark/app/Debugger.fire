@@ -21,6 +21,17 @@ namespace SparkApp {
         }
     }
 
+    // A line of the profile (Run > Profile): where, how often a thread entered it, the microseconds in it and its share of the time.
+    class ProfileRow {
+        public string File = ""
+        public defined int Line = 0
+        public defined int Hits = 0
+        public defined int Micros = 0
+        public string Share = ""
+        public string Path = ""
+        construct() { }
+    }
+
     // The debugger in the frame (ROADMAP_IDE F2): F5 under the mode Debug starts the program under the debugger (Spark.Services.DebugRun: the VM or a
     // native debug build), the breakpoints are the markers of the code editors (F9, a click in the gutter), F10/F11/Shift+F11 step, F5 continues,
     // Shift+F5 stops. When a thread stops: the line of the debugger in its file (it opens), the panels Threads, Call Stack, Scope (expandable: the
@@ -40,6 +51,9 @@ namespace SparkApp {
         public List<int> stackLines
         public List<string> exceptionRows
         public List<Watch> watches
+        // the profile of the last run with Run > Profile (its lines with code, by their time)
+        public List<ProfileRow> profileRows
+        public bool profiling = false
         // the line of the debugger: the file and the line (from 1) it is on ("" none)
         public string markFile = ""
         public defined int markLine = 0
@@ -68,6 +82,7 @@ namespace SparkApp {
             this.stackLines = new List<int>()
             this.exceptionRows = new List<string>()
             this.watches = new List<Watch>(Owns.Values)
+            this.profileRows = new List<ProfileRow>(Owns.Values)
             this.openScope = new List<string>()
             this.loading = new List<string>()
             this.loadingNodes = new List()
@@ -83,6 +98,7 @@ namespace SparkApp {
             this.run.Client.OnThread = func (Spark.Services.DebugThread t) on this => { this.RefreshThreads() }
             this.run.Client.OnThreadExited = func (Spark.Services.DebugThread t) on this => { this.RefreshThreads() }
             this.run.Client.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.run.Client.OnConnected = func () on this => { this.Connected() }
             this.exceptionTools = this.MakeExceptionTools()
             this.watchTools = this.MakeWatchTools()
         }
@@ -105,8 +121,9 @@ namespace SparkApp {
         }
 
         // Starts `target` under the debugger with the engine of the runner (0 the VM, 1 native) and the program's arguments; the build gets the overlays.
-        public bool Start(string target, defined int engine, List<string> arguments, List<string> buildArguments, bool atFirstLine = false) {
+        public bool Start(string target, defined int engine, List<string> arguments, List<string> buildArguments, bool atFirstLine = false, bool profile = false) {
             if (this.run.IsBusy) { return false }
+            this.profiling = profile
             // F10/F11 before a run: the main thread stays at its entry, then steps on to the first line of the program's own sources
             this.run.RunAtEntry = !atFirstLine
             this.toFirstLine = atFirstLine
@@ -190,7 +207,13 @@ namespace SparkApp {
             this.bench.RunStateChanged()
         }
 
+        // the program is there: a profiled run counts its lines from its first one
+        undefined Connected() {
+            if (this.profiling) { this.run.Client.StartProfile() }
+        }
+
         undefined Ended(int code) {
+            if (this.profiling) { this.ShowProfile() }
             this.active = false
             this.ClearMark()
             this.ClearPanels()
@@ -722,6 +745,43 @@ namespace SparkApp {
             w.done = true
             this.FillWatchTree()
             this.refreshed = this.refreshed + 1
+        }
+
+        // ---- the profile ----
+
+        // The lines of the program's own files that ran, by their time (most first); the share of the whole time.
+        undefined ShowProfile() {
+            this.profileRows.Clear()
+            var c = this.run.Client
+            defined int total = 0
+            foreach (p in c.Profile) { if (p.File != undefined && p.Hits > 0) { total = total + p.Micros } }
+            var rows = new List<ProfileRow>(Owns.Values)
+            foreach (p in c.Profile) {
+                if (p.File == undefined || p.Hits <= 0) { continue }
+                var r = new ProfileRow()
+                r.File = IO.Path.GetFileName(p.File)
+                r.Path = p.File
+                r.Line = p.Line
+                r.Hits = p.Hits
+                r.Micros = p.Micros
+                r.Share = total > 0 ? "" + Math.Round(1000.0 * p.Micros / total) / 10.0 + " %" : ""
+                // by their time, most first (insertion: the profile is small)
+                var at = 0
+                while (at < rows.Count && rows[at].Micros >= r.Micros) { at = at + 1 }
+                rows.Insert(at, take r)
+            }
+            while (rows.Count > 0) { this.profileRows.Add(rows.TakeAt(0)) }
+            this.bench.profileGrid.Refresh()
+            this.bench.profileState.Text = I18n.Format("spark", "profile.done", "lines", this.profileRows.Count, "ms", total / 1000)
+            this.bench.panelProfile.Show()
+            this.bench.panelProfile.Activate()
+            this.profiling = false
+        }
+
+        // a row of the profile: its file at its line
+        public undefined ProfileChosen(defined int index) {
+            if (index < 0 || index >= this.profileRows.Count) { return }
+            this.bench.OpenPath(this.profileRows[index].Path, this.profileRows[index].Line, 1)
         }
 
         // ---- the strips of the panels (data, the rule of the toolbars) ----

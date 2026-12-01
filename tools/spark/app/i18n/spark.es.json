@@ -170,7 +170,9 @@
     "edit.rename": "Cambiar el _nombre del símbolo...",
     "run.pause": "_Interrumpir todo",
     "view.watch": "_Inspección",
-    "view.exceptions": "E_xcepciones"
+    "view.exceptions": "E_xcepciones",
+    "run.profile": "Ejecutar con el _perfilador",
+    "view.profile": "_Perfil"
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -302,7 +304,9 @@
     "watch": "Inspección",
     "exceptions": "Excepciones",
     "runtime.debugging": "En ejecución con el depurador.",
-    "runtime.paused": "En pausa en el depurador."
+    "runtime.paused": "En pausa en el depurador.",
+    "profile": "Perfil",
+    "runtime.program": "{engine}, proceso {pid}"
   },
   "status": {
     "deletedKept": "{file} ya no está en el disco: Guardar vuelve a escribir el archivo.",
@@ -554,5 +558,12 @@
     "running": "forge {what} ...",
     "done": "forge {what}: hecho.",
     "failed": "forge {what} falló (código de salida {code}) - vea el registro de compilación."
+  },
+  "profile": {
+    "none": "Ejecutar > Ejecutar con el perfilador: las líneas del programa por su tiempo.",
+    "done": "{lines} líneas ejecutadas, {ms} ms en total (el tiempo de un hilo en pausa no cuenta).",
+    "hits": "Pasadas",
+    "micros": "Tiempo (µs)",
+    "share": "Parte"
   }
 }

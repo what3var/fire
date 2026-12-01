@@ -170,7 +170,9 @@
     "edit.rename": "Re_nommer le symbole...",
     "run.pause": "_Tout interrompre",
     "view.watch": "_Espion",
-    "view.exceptions": "E_xceptions"
+    "view.exceptions": "E_xceptions",
+    "run.profile": "Exécuter avec le _profileur",
+    "view.profile": "_Profil"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -302,7 +304,9 @@
     "watch": "Espion",
     "exceptions": "Exceptions",
     "runtime.debugging": "S'exécute sous le débogueur.",
-    "runtime.paused": "En pause dans le débogueur."
+    "runtime.paused": "En pause dans le débogueur.",
+    "profile": "Profil",
+    "runtime.program": "{engine}, processus {pid}"
   },
   "status": {
     "deletedKept": "{file} n'est plus sur le disque - Enregistrer réécrit le fichier.",
@@ -554,5 +558,12 @@
     "running": "forge {what} ...",
     "done": "forge {what} : terminé.",
     "failed": "forge {what} a échoué (code de sortie {code}) - voir le journal de génération."
+  },
+  "profile": {
+    "none": "Exécuter > Exécuter avec le profileur : les lignes du programme selon leur temps.",
+    "done": "{lines} lignes exécutées, {ms} ms en tout (le temps d'un fil en pause ne compte pas).",
+    "hits": "Passages",
+    "micros": "Temps (µs)",
+    "share": "Part"
   }
 }

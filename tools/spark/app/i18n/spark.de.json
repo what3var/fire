@@ -170,7 +170,9 @@
     "edit.rename": "Symbol _umbenennen...",
     "run.pause": "_Alle anhalten",
     "view.watch": "Über_wachung",
-    "view.exceptions": "Aus_nahmen"
+    "view.exceptions": "Aus_nahmen",
+    "run.profile": "Mit _Profiler ausführen",
+    "view.profile": "_Profil"
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -264,7 +266,9 @@
     "watch": "Überwachung",
     "exceptions": "Ausnahmen",
     "runtime.debugging": "Läuft im Debugger.",
-    "runtime.paused": "Im Debugger angehalten."
+    "runtime.paused": "Im Debugger angehalten.",
+    "profile": "Profil",
+    "runtime.program": "{engine}, Prozess {pid}"
   },
   "status": {
     "ready": "Bereit.",
@@ -554,5 +558,12 @@
     "running": "forge {what} ...",
     "done": "forge {what}: fertig.",
     "failed": "forge {what} ist fehlgeschlagen (Exit-Code {code}) - siehe Build-Log."
+  },
+  "profile": {
+    "none": "Ausführen > Mit Profiler ausführen: die Zeilen des Programms nach ihrer Zeit.",
+    "done": "{lines} Zeilen liefen, zusammen {ms} ms (die Zeit eines angehaltenen Fadens zählt nicht).",
+    "hits": "Treffer",
+    "micros": "Zeit (µs)",
+    "share": "Anteil"
   }
 }
