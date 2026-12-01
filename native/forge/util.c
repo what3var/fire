@@ -70,12 +70,174 @@ void fcCtxFree(FcCtx* c) {
     fbMapFree(&c->customTable);
     fbMapFree(&c->declaredNamespaces);
     fbMapFree(&c->unitWords);
+    fcScratchFree(c->scratch);
+    c->scratch = NULL;
+    fcScratchFreeOwned(c->scratchOwned);
+    c->scratchOwned = NULL;
+    c->scratchOn = false;
     fbArenaFree(&c->arena);
 }
 
-void* fcAlloc(FcCtx* c, size_t n) { return fbAlloc(&c->arena, n); }
-const char* fcStrN(FcCtx* c, const char* s, size_t n) { return fbStrDup(&c->arena, s, n); }
-const char* fcStr(FcCtx* c, const char* s) { return s ? fbStrDup(&c->arena, s, strlen(s)) : NULL; }
+/* ---- the scratch arena (FcCtx.scratch) ----
+ * Blocks of at least 1 MB, every one a range of addresses the scratch knows (a sorted table: fcScratchHas is a binary search - a list or a dictionary
+ * of the context's arena grows there even while the scratch is on). Emptied, the blocks of the standard size are used again (a few); the others go.
+ * FORGE_ARENA_POISON=1: no block is used again - on POSIX each is given back to the system and made inaccessible (PROT_NONE: a pointer that escaped
+ * faults where it is read), elsewhere filled with 0xA5; and fcScratchEscape reports what is stored into the context's memory from the scratch. */
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#endif
+typedef struct FcScratchBlock { struct FcScratchBlock* next; char* base; size_t used, cap; } FcScratchBlock;
+struct FcScratch {
+    FcScratchBlock* head;    /* the block in use first */
+    FcScratchBlock* spare;   /* emptied blocks of the standard size */
+    int spareCount;
+    uintptr_t* ranges;       /* [lo, hi) of the blocks in use and spare, sorted by lo */
+    int rangeCount, rangeCap;
+    int poison;
+    struct FcScratch* nextOwned;   /* (fcScratchNewOwned: the other scratches the same context frees) */
+};
+#define FC_SCRATCH_BLOCK ((size_t)1 << 20)
+#define FC_SCRATCH_SPARE 8
+bool fcScratchPoison(void) {
+    static int on = -1;
+    if (on < 0) { const char* v = getenv("FORGE_ARENA_POISON"); on = v && *v && strcmp(v, "0") != 0; }
+    return on != 0;
+}
+FcScratch* fcScratchNew(void) {
+    FcScratch* s = (FcScratch*)calloc(1, sizeof *s);
+    if (!s) { fbOutOfMemory(); return NULL; }
+    s->poison = fcScratchPoison();
+    return s;
+}
+static int fcScratchFind(const FcScratch* s, uintptr_t p) {   /* the index of the last range with lo <= p, or -1 */
+    int lo = 0, hi = s->rangeCount - 1, at = -1;
+    while (lo <= hi) { int m = (lo + hi) / 2; if (s->ranges[2 * m] <= p) { at = m; lo = m + 1; } else hi = m - 1; }
+    return at;
+}
+void fcScratchFreeOwned(FcScratch* s) { while (s) { FcScratch* next = s->nextOwned; fcScratchFree(s); s = next; } }
+FcScratch* fcScratchNewOwned(FcCtx* owner) { FcScratch* s = fcScratchNew(); s->nextOwned = owner->scratchOwned; owner->scratchOwned = s; return s; }
+bool fcScratchHas(const FcScratch* s, const void* p) {
+    int at;
+    if (!s || !s->rangeCount) return false;
+    at = fcScratchFind(s, (uintptr_t)p);
+    return at >= 0 && (uintptr_t)p < s->ranges[2 * at + 1];
+}
+static void fcScratchRangeAdd(FcScratch* s, char* base, size_t cap) {
+    int at = fcScratchFind(s, (uintptr_t)base) + 1;
+    if (s->rangeCount == s->rangeCap) {
+        int cap2 = s->rangeCap ? s->rangeCap * 2 : 64;
+        uintptr_t* r = (uintptr_t*)realloc(s->ranges, sizeof(uintptr_t) * 2 * (size_t)cap2);
+        if (!r) { fbOutOfMemory(); return; }
+        s->ranges = r; s->rangeCap = cap2;
+    }
+    memmove(s->ranges + 2 * at + 2, s->ranges + 2 * at, sizeof(uintptr_t) * 2 * (size_t)(s->rangeCount - at));
+    s->ranges[2 * at] = (uintptr_t)base; s->ranges[2 * at + 1] = (uintptr_t)base + cap;
+    s->rangeCount++;
+}
+static void fcScratchRangeRemove(FcScratch* s, char* base) {
+    int at = fcScratchFind(s, (uintptr_t)base);
+    if (at < 0 || s->ranges[2 * at] != (uintptr_t)base) return;
+    memmove(s->ranges + 2 * at, s->ranges + 2 * at + 2, sizeof(uintptr_t) * 2 * (size_t)(s->rangeCount - at - 1));
+    s->rangeCount--;
+}
+static char* fcScratchMap(size_t cap) {
+#if !defined(_WIN32)
+    void* p = mmap(NULL, cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return p == MAP_FAILED ? NULL : (char*)p;
+#else
+    return (char*)malloc(cap);
+#endif
+}
+static void fcScratchUnmap(char* base, size_t cap) {
+#if !defined(_WIN32)
+    munmap(base, cap);
+#else
+    (void)cap; free(base);
+#endif
+}
+static void fcScratchBlockGone(FcScratch* s, FcScratchBlock* b) {   /* (poison mode: the memory goes, the addresses stay taken and inaccessible) */
+    fcScratchRangeRemove(s, b->base);
+#if !defined(_WIN32)
+    madvise(b->base, b->cap, MADV_DONTNEED);
+    mprotect(b->base, b->cap, PROT_NONE);
+#else
+    memset(b->base, 0xA5, b->cap);
+#endif
+    free(b);
+}
+static void* fcScratchAlloc(FcScratch* s, size_t n) {
+    FcScratchBlock* b = s->head;
+    void* p;
+    n = (n + 15u) & ~(size_t)15u;
+    if (!b || b->used + n > b->cap) {
+        if (n <= FC_SCRATCH_BLOCK && s->spare) { b = s->spare; s->spare = b->next; s->spareCount--; b->used = 0; }
+        else {
+            /* (poison mode: no block is used again - small ones, the addresses they take stay taken) */
+            size_t cap = n <= FC_SCRATCH_BLOCK && !s->poison ? FC_SCRATCH_BLOCK : (n + 65535u) & ~(size_t)65535u;
+            b = (FcScratchBlock*)malloc(sizeof *b);
+            if (!b || !(b->base = fcScratchMap(cap))) { fbOutOfMemory(); return NULL; }
+            b->cap = cap; b->used = 0;
+            fcScratchRangeAdd(s, b->base, cap);
+        }
+        b->next = s->head;
+        s->head = b;
+    }
+    p = b->base + b->used;
+    b->used += n;
+    memset(p, 0, n);
+    return p;
+}
+void fcScratchReset(FcScratch* s) {
+    FcScratchBlock* b = s->head;
+    s->head = NULL;
+    while (b) {
+        FcScratchBlock* next = b->next;
+        if (s->poison) fcScratchBlockGone(s, b);
+        else if (b->cap == FC_SCRATCH_BLOCK && s->spareCount < FC_SCRATCH_SPARE) { b->next = s->spare; s->spare = b; s->spareCount++; }
+        else { fcScratchRangeRemove(s, b->base); fcScratchUnmap(b->base, b->cap); free(b); }
+        b = next;
+    }
+}
+void fcScratchKeep(FcScratch* s) {
+    /* (the blocks stay allocated and readable, but leave the scratch: what points into them - the message of an exception - stays valid) */
+    FcScratchBlock* b = s->head;
+    s->head = NULL;
+    while (b) { FcScratchBlock* next = b->next; fcScratchRangeRemove(s, b->base); free(b); b = next; }
+}
+void fcScratchFree(FcScratch* s) {
+    FcScratchBlock* b;
+    if (!s) return;
+    fcScratchReset(s);
+    b = s->spare;
+    while (b) { FcScratchBlock* next = b->next; fcScratchUnmap(b->base, b->cap); free(b); b = next; }
+    free(s->ranges);
+    free(s);
+}
+void* fcScratchAllocIn(FcScratch* s, size_t n) { return fcScratchAlloc(s, n); }
+void* fcAllocBeside(FcCtx* c, const void* owner, size_t n) {
+    if (c->scratchOn && !fcScratchHas(c->scratch, owner)) return fbAlloc(&c->arena, n);
+    return fcAlloc(c, n);
+}
+const char* fcStrBeside(FcCtx* c, const void* owner, const char* s) {
+    size_t n;
+    char* d;
+    if (!s) return NULL;
+    n = strlen(s);
+    d = (char*)fcAllocBeside(c, owner, n + 1);
+    memcpy(d, s, n + 1);
+    return d;
+}
+bool fcScratchPause(FcCtx* c, const void* owner) { bool was = c->scratchOn; if (was && !fcScratchHas(c->scratch, owner)) c->scratchOn = false; return was; }
+void fcScratchResume(FcCtx* c, bool was) { c->scratchOn = was; }
+void fcScratchEscape(FcCtx* c, const void* owner, const void* value, const char* what) {
+    if (!c->scratch || !value || !fcScratchHas(c->scratch, value) || fcScratchHas(c->scratch, owner)) return;
+    fprintf(stderr, "forge-c: FORGE_ARENA_POISON: %s of the context's memory (%p) gets a value of the scratch (%p)\n", what, owner, value);
+    abort();
+}
+
+void* fcAlloc(FcCtx* c, size_t n) { return c->scratchOn ? fcScratchAlloc(c->scratch, n) : fbAlloc(&c->arena, n); }
+const char* fcStrN(FcCtx* c, const char* s, size_t n) { char* d = (char*)fcAlloc(c, n + 1); if (n) memcpy(d, s, n); d[n] = 0; return d; }
+const char* fcStr(FcCtx* c, const char* s) { return s ? fcStrN(c, s, strlen(s)) : NULL; }
 const char* fcFmt(FcCtx* c, const char* fmt, ...) {
     FcBuf b = {0};
     va_list ap;
@@ -102,9 +264,10 @@ const char* fcBufDone(FcCtx* c, FcBuf* b) {
 FcList* fcListNew(FcCtx* c) { return (FcList*)fcAlloc(c, sizeof(FcList)); }
 void fcListAdd(FcCtx* c, FcList* l, void* item) { fcListInsert(c, l, l->count, item); }
 void fcListInsert(FcCtx* c, FcList* l, int at, void* item) {
+    if (c->scratch && c->scratch->poison) fcScratchEscape(c, l, item, "a list");
     if (l->count == l->cap) {
         int cap = l->cap ? l->cap * 2 : 4;
-        void** items = (void**)fcAlloc(c, (size_t)cap * sizeof(void*));
+        void** items = (void**)fcAllocBeside(c, l, (size_t)cap * sizeof(void*));   /* (a list of the context's arena grows there) */
         if (l->count) memcpy(items, l->items, (size_t)l->count * sizeof(void*));
         l->items = items;
         l->cap = cap;

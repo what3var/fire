@@ -155,7 +155,7 @@ static void xForgetArray(FgSC* x, const char* v) {
     int i, n = 0;
     const char** kept;
     if (!fgFlowHasArray(st, v)) return;
-    kept = (const char**)fbAlloc(&g->flowArena, sizeof(char*) * (size_t)(st->arrayCount + 1));
+    kept = (const char**)fgFlowAlloc(g, sizeof(char*) * (size_t)(st->arrayCount + 1));
     for (i = 0; i < st->arrayCount; i++) if (!streq0(st->arrays[i], v)) kept[n++] = st->arrays[i];
     st->arrays = kept; st->arrayCount = n;
 }
@@ -588,7 +588,7 @@ static void xKnowArray(FgSC* x, const char* v, int slot) {
     if (g->usesThreads) { fcDictPut(f->scalars, fcFmt(g->c, "%s_dom", v), (void*)"bool"); fcDictPut(f->scalars, fcFmt(g->c, "%s_seen", v), (void*)"uint32_t"); }
     fgSetKnownArrayElem(g, f, v, elem);
     ES(ArrayCheckText(g, v, elem));
-    arr = (const char**)fbAlloc(&g->flowArena, sizeof(char*) * (size_t)(st->arrayCount + 2));
+    arr = (const char**)fgFlowAlloc(g, sizeof(char*) * (size_t)(st->arrayCount + 2));
     if (st->arrayCount) memcpy(arr, st->arrays, sizeof(char*) * (size_t)st->arrayCount);
     arr[st->arrayCount] = v;
     st->arrays = arr; st->arrayCount++;

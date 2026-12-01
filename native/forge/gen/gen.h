@@ -1,8 +1,9 @@
 /* native/forge/gen/gen.h - the generator bytecode -> C in C (docs/ROADMAP_C_PORT.md Phase D 1, docs/spec/FORGE_C.md "Phase D"): a 1:1 port of
  * src/fire.Native/CppGenerator*.cs and ProgramSplit.cs (commit 808e9788). This header: the types of the generator - CppGenerator's nested classes
  * (Func, ClassInfo, Flow, Out, Region, HEntry, StepResult), the decoded instruction (OpInfo.cs: Instr), the target (src/fire/Runtime/TargetProfile.cs),
- * and the generator itself (FgGen: the fields of the partial class CppGenerator, every file). Memory: the arena of the context; the flow states of
- * one chunk in an arena of their own (FgGen.flowArena), freed when the chunk is done (C#: garbage). Texts are fc8 as in the frontend; the C the
+ * and the generator itself (FgGen: the fields of the partial class CppGenerator, every file). Memory: what lives for the whole generation in the arena of
+ * the context; a chunk (and the rest of each round of the fixpoint) on the scratch of the context (FcCtx.scratch, fgOnScratch), its flow states too,
+ * emptied when it is done (C#: garbage) - what later chunks and rounds read is made in the arena (FG_PERM). Texts are fc8 as in the frontend; the C the
  * generator writes is ASCII except in comments and #line paths. */
 #ifndef FIRE_GEN_H
 #define FIRE_GEN_H
@@ -90,6 +91,7 @@ typedef struct FgFunc {
     FcList* specClassArgs;      /* fc8, NULL: none */
     const char* code;
     const char* codeArgs;       /* the code as GenerateChunk made it last (before PointerFunction) */
+    char* codeOwned;            /* (the text of codeArgs in memory of its own, malloc: replaced when a round makes another, freed once the file has it) */
     FcDict* regions;            /* int (template) -> FgRegion* */
     FcDict* finReturn;          /* HashSet<int> */
     FcDict* finJumps;           /* int -> SortedSet<int> (FcDict of int keys) */
@@ -103,6 +105,7 @@ typedef struct FgFunc {
     FgOut* root;
     FgCAbi* cabi;
     const char* csig;
+    const char* csigKept;       /* (the last csig, in the context's arena) */
     FgFuncStat* stat;
     bool usesTryTake;
 } FgFunc;
@@ -395,12 +398,12 @@ struct FgGen {
     FcDict* nativeImportOf;     /* native -> import key */
     FcDict* typeIsOfNamesCache;
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */
-    /* the flow states of the chunk that is being generated */
+    /* the flow states of the chunk that is being generated (in its scratch, fgFlowAlloc; this arena only without one) */
     FbArena flowArena;
-    /* what the generation of a chunk needs only while it runs (keys of lookups, sorted lists of its locals, the copies of a list it walks): only its arena
-     * is used (FG_TMP), freed with the flow states when the chunk is done - the fixpoint generates every chunk again in each round */
+    /* what the generation of a chunk needs only while it runs (keys of lookups, sorted lists of its locals, the copies of a list it walks): only its
+     * allocations are used (FG_TMP), in a scratch of its own (fcScratchNewOwned), emptied when the chunk and when the round is done */
     FcCtx tmp;
-    bool helpersScratch;        /* the fixpoint makes the field helpers only for what they register: their text into FG_TMP (FG_HELPER_OUT) */
+    int permDepth; bool permSaved;   /* FG_PERM */
 };
 
 typedef struct FgSelectorPath { const char* name; FcList* path; } FgSelectorPath;
@@ -409,7 +412,14 @@ typedef struct FgUnitConv { int index; FgFunc* to; FgFunc* from; } FgUnitConv;
 /* an exception of the generator: NativeNotSupportedException (FC_ERR_NOTSUPPORTED with the message) */
 #define FG_FMT(...) fcFmt(g->c, __VA_ARGS__)
 #define FG_TMP (&g->tmp)
-#define FG_HELPER_OUT (g->helpersScratch ? FG_TMP : g->c)
+/* what a chunk registers for later chunks and rounds (functions, classes, dispatchers, strings, units, the C interface, ...): in the context's arena,
+ * not in the scratch of the chunk (GenerateChunk) - FG_PERM(expression) */
+static inline void fgPermIn(FgGen* g) { if (g->permDepth++ == 0) { g->permSaved = g->c->scratchOn; g->c->scratchOn = false; } }
+static inline void fgPermOut(FgGen* g) { if (g->permDepth > 0 && --g->permDepth == 0) g->c->scratchOn = g->permSaved; }
+static inline void* fgPermValue(FgGen* g, void* v) { fgPermOut(g); return v; }
+#define FG_PERM(T, expr) (fgPermIn(g), (T)fgPermValue(g, (void*)(expr)))
+#define FG_PERM_DO(stmt) do { fgPermIn(g); stmt; fgPermOut(g); } while (0)
+#define FG_HELPER_OUT g->c   /* (the fixpoint makes the helpers on the scratch: their text goes with it) */
 /* a part of the generator that is not ported yet: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
 #define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))
 

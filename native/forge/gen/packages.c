@@ -146,7 +146,17 @@ static const char* fgReadText(FcCtx* c, const char* path) {
 /* InstalledImport.FullPath: a file of an import - relative to the package's folder, or rooted (the natives of a project have absolute paths, Phase D 3) */
 static const char* fgPkgFile(FcCtx* c, const char* dir, const char* file) { return file[0] == '/' ? file : fcFmt(c, "%s/%s", dir, file); }
 /* The InstalledImport of an import of the store (its package's manifest read again) */
+static FgInstImport* fgInstalledImportCore(FcCtx* c, FcDict* cache, const FcPkgImport* pi);
 static FgInstImport* fgInstalledImport(FcCtx* c, FcDict* cache, const FcPkgImport* pi) {
+    FgInstImport* r = (FgInstImport*)fcDictGet(cache, pi);
+    bool was;
+    if (r) return r;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
+    r = fgInstalledImportCore(c, cache, pi);
+    fcScratchResume(c, was);
+    return r;
+}
+static FgInstImport* fgInstalledImportCore(FcCtx* c, FcDict* cache, const FcPkgImport* pi) {
     FgInstImport* r = (FgInstImport*)fcDictGet(cache, pi);
     FcJson* manifest;
     FcJson* imports;

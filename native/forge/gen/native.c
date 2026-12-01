@@ -239,6 +239,8 @@ static FcLinked* fgLinkNative(FcCtx* c, const char* path, const char* preludePat
 static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target) {
     FgGen* g = (FgGen*)fcAlloc(c, sizeof *g);
     g->c = c;
+    g->tmp.scratch = fcScratchNewOwned(c);   /* (FG_TMP: blocks of its own, emptied after each chunk and each round; freed with the context) */
+    g->tmp.scratchOn = true;
     g->program = program;
     g->natives = natives;
     g->target = target;
@@ -484,6 +486,6 @@ static void fgDumpNative(FcCtx* c, const char* options, const char* path, const 
         for (i = 0; i < s.units->count; i++) {
             FgSplitUnit* u = (FgSplitUnit*)s.units->items[i];
             fcBufFmt(out, "//==== %s %s %" PRId64 "\n", u->name, fgSplitUnitKindNames[u->kind], u->cost);
-            fcOut8(out, u->text);
+            fgSplitUnitAppend(u, out);
         }
 }

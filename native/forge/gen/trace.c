@@ -66,7 +66,7 @@ static void fgTraceNamesBuild(FgGen* g) {
 static const char* TraceNameOf(FgGen* g, FgFunc* f) {
     const char* name;
     if (f->kind == FK_Main) return "<main>";
-    if (!g->traceNames) fgTraceNamesBuild(g);
+    if (!g->traceNames) FG_PERM_DO(fgTraceNamesBuild(g));
     if ((name = (const char*)fcDictGet(g->traceNames, f->chunk)) != NULL) return name;
     return f->kind == FK_FireBody ? "<fire>" : "<lambda>";
 }
@@ -167,6 +167,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
         /* (the functions are only ever appended: the ones added since the last time join the table - the same table as made anew, without making it
          * anew for each new function) */
         int j = 0;
+        fgPermIn(g);   /* (made once, for the whole generation) */
         if (!g->traceCallees || g->traceCalleesCount > g->funcs->count) g->traceCallees = fcDictNew(g->c, FC_KEY_STR);
         else j = g->traceCalleesCount;
         for (; j < g->funcs->count; j++) {
@@ -176,6 +177,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
             if (!fcDictHas(g->traceCallees, cn)) fcDictPut(g->traceCallees, cn, (void*)h->name);
         }
         g->traceCalleesCount = g->funcs->count;
+        fgPermOut(g);
     }
     while (i < n) {
         char c = code[i];
@@ -212,7 +214,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
 static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless) {
     void* known;
     bool before;
-    if (!g->traceFrameless) g->traceFrameless = fcDictNew(g->c, FC_KEY_STR);
+    if (!g->traceFrameless) g->traceFrameless = FG_PERM(FcDict*, fcDictNew(g->c, FC_KEY_STR));
     before = fcDictTry(g->traceFrameless, f->name, &known) && FC_VALI(known);
     fcDictPut(g->traceFrameless, f->name, FC_IVAL(frameless ? 1 : 0));
     if (before != frameless) g->version++;

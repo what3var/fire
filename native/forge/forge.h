@@ -93,6 +93,11 @@ struct FcCtx {
     struct FcProcessed** lineSources;
     int lineSourceTotal, lineSourceCount;
     FcList* lineIncluded;
+    /* a scratch arena (the generator: one chunk, gen/cppgenerator3.c GenerateChunk): while `scratchOn`, fcAlloc allocates there; a list or a dictionary
+     * that lives in the arena of the context grows there all the same, and a new text key of such a dictionary is copied into it (util.c, dict.c) */
+    struct FcScratch* scratch;
+    bool scratchOn;
+    struct FcScratch* scratchOwned;   /* (fcScratchNewOwned) */
 };
 
 void fcCtxInit(FcCtx* c);
@@ -107,6 +112,25 @@ bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUs
 void fcCtxFree(FcCtx* c);
 
 void* fcAlloc(FcCtx* c, size_t n);
+/* the scratch arena (FcCtx.scratch): made once, emptied with fcScratchReset (FORGE_ARENA_POISON=1: its blocks are never used again but made
+ * inaccessible - a pointer into them that outlives the scratch faults where it is used); fcScratchKeep gives its blocks up without reusing them
+ * (an exception may point into them) */
+typedef struct FcScratch FcScratch;
+FcScratch* fcScratchNew(void);
+void fcScratchFree(FcScratch* s);
+void fcScratchReset(FcScratch* s);
+void fcScratchKeep(FcScratch* s);
+bool fcScratchHas(const FcScratch* s, const void* p);
+void* fcScratchAllocIn(FcScratch* s, size_t n);   /* (zeroed) */
+FcScratch* fcScratchNewOwned(FcCtx* owner);       /* (a scratch that fcCtxFree of `owner` frees) */
+void fcScratchFreeOwned(FcScratch* s);             /* (those of a context: the chain) */
+bool fcScratchPoison(void);   /* FORGE_ARENA_POISON is set */
+void* fcAllocBeside(FcCtx* c, const void* owner, size_t n);   /* memory where `owner` lives: the scratch only when it is there */
+const char* fcStrBeside(FcCtx* c, const void* owner, const char* s);
+/* a cache of the context's arena (`owner`): what is made for it while the scratch is on goes into the context's arena (Pause .. Resume) */
+bool fcScratchPause(FcCtx* c, const void* owner);
+void fcScratchResume(FcCtx* c, bool was);
+void fcScratchEscape(FcCtx* c, const void* owner, const void* value, const char* what);   /* (poison mode) a value of the scratch stored into memory of the context */
 const char* fcStr(FcCtx* c, const char* s);                 /* a copy in the arena */
 const char* fcStrN(FcCtx* c, const char* s, size_t n);
 const char* fcFmt(FcCtx* c, const char* fmt, ...);          /* printf into the arena */

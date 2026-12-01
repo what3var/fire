@@ -11,12 +11,27 @@ static int UnitId(FgGen* g, const FcU* unit) {
         const FcU* u = (const FcU*)g->units->items[i];
         if (fcUEquals(u, unit) && streq0(u->display, unit->display)) return i;
     }
-    fcListAdd(g->c, g->units, (void*)unit);
+    {
+        /* (the units of the program live for the whole generation: a copy, its texts too - the unit may come from the scratch of a chunk) */
+        FcU* copy;
+        int k;
+        fgPermIn(g);
+        copy = (FcU*)fcAlloc(g->c, sizeof *copy);
+        *copy = *unit;
+        for (k = 0; k < copy->u.dimCount; k++) copy->u.dimSym[k] = fcStr(g->c, unit->u.dimSym[k]);
+        copy->u.converter = fcStr(g->c, unit->u.converter); copy->u.unitlessConverter = fcStr(g->c, unit->u.unitlessConverter);
+        copy->display = fcStr(g->c, unit->display);
+        copy->terms = unit->termsKnown && unit->terms ? fcTermsCopy(g->c, unit->terms) : NULL;
+        if (copy->terms) for (k = 0; k < copy->terms->count; k++) copy->terms->items[k].sym = fcStr(g->c, copy->terms->items[k].sym);
+        fcListAdd(g->c, g->units, copy);
+        fgPermOut(g);
+        unit = copy;
+    }
     {
         const char* converter = unit->u.converter ? unit->u.converter : unit->u.unitlessConverter;
         if (converter && !fcDictHas(g->unitConverters, converter)) {
             FcRtClass* rc = FindClass(g, converter);
-            FgUnitConv* cv = (FgUnitConv*)fcAlloc(g->c, sizeof *cv);
+            FgUnitConv* cv = FG_PERM(FgUnitConv*, fcAlloc(g->c, sizeof(FgUnitConv)));
             FcProto* to = FG_FIND(rc, "To", 1).proto;
             FcProto* from = FG_FIND(rc, "From", 1).proto;
             if (!to) FG_NOTSUP("the conversion function %s.To is missing", converter);
@@ -111,7 +126,7 @@ static const char* Constant(FgGen* g, const FcConst* v) {
             void* at;
             int index;
             if (fcDictTry(g->stringIndex, v->s, &at)) index = FC_VALI(at) - 1;
-            else { index = g->strings->count; fcListAdd(g->c, g->strings, (void*)v->s); fcDictPut(g->stringIndex, v->s, FC_IVAL(index + 1)); g->version++; }
+            else { const char* s = fcStrBeside(g->c, g->strings, v->s); index = g->strings->count; fcListAdd(g->c, g->strings, (void*)s); fcDictPut(g->stringIndex, s, FC_IVAL(index + 1)); g->version++; }
             return fcFmt(g->c, "StrV(&%sK%d)", Px, index);
         }
         default:
@@ -448,11 +463,13 @@ static const char* PointerFunction(FgGen* g, const char* name, const char* code,
     fcBufFmt(&sb, "%s\n%s", newSignature, body);
     for (i = 0; i < ps->count; i++) if (!fcDictHas(written, ps->items[i])) fcBufFmt(&sb, "#undef %s\n", (const char*)ps->items[i]);
     fcBufStr(&sb, rest);
+    fgPermIn(g);   /* (read by the calls of other functions) */
     pf = (FgPFunc*)fcAlloc(g->c, sizeof *pf);
     pf->names = fcListNew(g->c); pf->count = decls->count;
     pf->byAddress = (bool*)fcAlloc(g->c, sizeof(bool) * (size_t)(decls->count + 1));
-    for (i = 0; i < decls->count; i++) { fcListAdd(g->c, pf->names, (void*)((FgPDecl*)decls->items[i])->name); pf->byAddress[i] = ((FgPDecl*)decls->items[i])->isValue; }
+    for (i = 0; i < decls->count; i++) { fcListAdd(g->c, pf->names, (void*)fcStr(g->c, ((FgPDecl*)decls->items[i])->name)); pf->byAddress[i] = ((FgPDecl*)decls->items[i])->isValue; }
     fcDictPut(g->pointerFuncs, name, pf);
+    fgPermOut(g);
     return fcBufDone(g->c, &sb);
 }
 /* AddressableArg: `^(?!(?:G|SF)\d+$)(?!g_)[A-Za-z_]\w*(?:\[\d+\])?$` */

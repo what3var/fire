@@ -91,5 +91,7 @@ bool fcIsKeyword(const char* word);
 /* Lexer.Tokenize; a LexException is thrown on the context */
 FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length);
 FcTokens fcTokenizeFc8(FcCtx* c, const char* source);
+/* the same in memory of its own (malloc): the caller frees `items` (fcParseMultiple: once the source is parsed) */
+FcTokens fcTokenizeHeap(FcCtx* c, const uint16_t* source, int length);
 
 #endif

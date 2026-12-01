@@ -810,7 +810,7 @@ static FgStep StepCore2(FgSC* x) {
             exitState = fgFlowClone(g, st);
             exitState->region = targetRegion;
             memset(&res, 0, sizeof res);
-            res.extra = (FgEdge*)fbAlloc(&g->flowArena, sizeof(FgEdge));
+            res.extra = (FgEdge*)fgFlowAlloc(g, sizeof(FgEdge));
             res.extra[0].addr = target; res.extra[0].state = exitState; res.extraCount = 1;
             return res;
         }

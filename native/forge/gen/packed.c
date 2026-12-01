@@ -73,8 +73,10 @@ static FgRawLayout* RawLayoutOf(FgGen* g, const FcRtClass* rc) {
     int at = 0, i;
     if (known) return &known->l;
     names = FG_NAMES(rc);
+    fgPermIn(g);   /* (a cache of the whole generation) */
     known = (FgRawLayoutX*)fcAlloc(g->c, sizeof *known);
     known->l.off = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(names->count + 1));
+    fgPermOut(g);
     known->l.count = names->count;
     for (i = 0; i < names->count; i++) {
         int type = RawTypeAt(g, rc, i), size;

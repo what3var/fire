@@ -177,7 +177,7 @@ static FgStep xCallExtern(FgSC* x) {
     {
         const char* retC = !sig->returnType ? "void" : ExternCType(g, sig->returnType, externName);
         const char* locs;
-        fcDictPut(g->externDecls, externName, (void*)fcFmt(g->c, "extern %s fire_ext_%s(%s) __asm__(FIRE_SYM(%s));   // library: %s", retC, Mangle(g, externName), fgJoin(g->c, ctypes, ", "), CString(g, externName), sig->libName));
+        fcDictPut(g->externDecls, externName, (void*)fcStrBeside(g->c, g->externDecls, fcFmt(g->c, "extern %s fire_ext_%s(%s) __asm__(FIRE_SYM(%s));   // library: %s", retC, Mangle(g, externName), fgJoin(g->c, ctypes, ", "), CString(g, externName), sig->libName)));
         call = fcFmt(g->c, "fire_ext_%s(%s)", Mangle(g, externName), fgJoin(g->c, args2, ", "));
         freeAll = fgJoin(g->c, frees, "");
         locs = fcBufDone(g->c, &loc);

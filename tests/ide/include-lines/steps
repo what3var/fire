@@ -14,7 +14,8 @@ forge build main.fire --engine native -o $OUT/inc/main-native
 sh! $OUT/inc/main-native
 contains "   at Shapes.Area (parts/shapes.fire:4)\n   at <main> (main.fire:4)"
 forge native main.fire -o $OUT/inc/main.c
-sh grep -q '^#line 4 "$OUT/inc/parts/shapes.fire"' $OUT/inc/main.c && grep -q '^#line 4 "$OUT/inc/main.fire"' $OUT/inc/main.c && ! grep -q '^#line 11 "$OUT/inc/main.fire"' $OUT/inc/main.c
+# (the file of each #line as the C compiler sees it: a `#line N` without a name keeps the file of the one before it, a conditional or an #include forgets it)
+sh awk '/^#line [0-9]+/ { if ($3 ~ /^"/) f = $3; print f ":" $2 } /^#[ \t]*(if|el|endif|include)/ { f = "" }' $OUT/inc/main.c > $OUT/inc/lines.txt && grep -qx '"$OUT/inc/parts/shapes.fire":4' $OUT/inc/lines.txt && grep -qx '"$OUT/inc/main.fire":4' $OUT/inc/lines.txt && ! grep -qx '"$OUT/inc/main.fire":11' $OUT/inc/lines.txt
 # die Diagnosen: ein Fehler der eingefuegten Datei mit ihrem Pfad und ihrer Zeile (Resolver, Parser, Praeprozessor, Warnung der Typpruefung), einer danach mit der Zeile der Datei
 sh printf 'class Broken {\n    static int Two() { return unknownThing }\n}\n' > $OUT/inc/parts/broken.fire && printf '#include "parts/shapes.fire"\n#include "parts/broken.fire"\nprint(missingHere)\n' > $OUT/inc/bad.fire
 forge! run bad.fire

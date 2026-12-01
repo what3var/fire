@@ -553,6 +553,20 @@ FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length) {
     return r;
 }
 
+FcTokens fcTokenizeHeap(FcCtx* c, const uint16_t* source, int length) {
+    FcTokens staged = {0};
+    FcTokens* volatile at = &staged;
+    FcTokens r;
+    FC_TRY(c) { lxTokenizeInto(c, source, length, at); }
+    FC_CATCH(c) { free(at->items); fcRethrow(c); }
+    FC_END_TRY;
+    r = *at;
+    r.items = (FcToken*)realloc(r.items, sizeof(FcToken) * (size_t)(r.count ? r.count : 1));
+    if (!r.items) fbOutOfMemory();
+    r.cap = r.count;
+    return r;
+}
+
 FcTokens fcTokenizeFc8(FcCtx* c, const char* source) {
     FcU16 u = {0};
     uint16_t* copy;

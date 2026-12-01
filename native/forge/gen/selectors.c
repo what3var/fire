@@ -118,11 +118,26 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
             GetFunc(g, protos[i], kind, 0);
             DefaultArgsPre(g, protos[i], argc, "self", "list", &args);
         }
+        fgPermIn(g);   /* (a selector lives for the whole generation: copies of what the call made) */
         selector = (FgSelector*)fcAlloc(g->c, sizeof *selector);
         selector->name = fcFmt(g->c, "%sovs_%d", Px, fcDictCount(g->overloadSelectors));
-        selector->rc = rc; selector->candidates = protos; selector->declaring = declaring; selector->count = n; selector->argc = argc; selector->kind = kind;
-        selector->denied = deniedMessages; selector->addresses = addresses; selector->method = name; selector->hint = hint;
+        selector->rc = rc; selector->count = n; selector->argc = argc; selector->kind = kind;
+        selector->candidates = (FcProto**)fcAlloc(g->c, sizeof(FcProto*) * (size_t)(n + 1));
+        selector->declaring = (const FcRtClass**)fcAlloc(g->c, sizeof(FcRtClass*) * (size_t)(n + 1));
+        selector->denied = (const char**)fcAlloc(g->c, sizeof(char*) * (size_t)(n + 1));
+        for (i = 0; i < n; i++) { selector->candidates[i] = protos[i]; selector->declaring[i] = declaring[i]; selector->denied[i] = fcStr(g->c, deniedMessages[i]); }
+        selector->addresses = addresses; selector->method = fcStr(g->c, name);
+        if (hint) {
+            FgHint* h = (FgHint*)fcAlloc(g->c, sizeof *h);
+            *h = *hint;
+            h->declaringClass = fcStr(g->c, hint->declaringClass); h->method = fcStr(g->c, hint->method);
+            h->assumptions = fcListNew(g->c);
+            for (i = 0; i < hint->assumptions->count; i++) fcListAdd(g->c, h->assumptions, (void*)fcStr(g->c, (const char*)hint->assumptions->items[i]));
+            hint = h;
+        }
+        selector->hint = hint;
         fcDictPut(g->overloadSelectors, k, selector);
+        fgPermOut(g);
     }
     return selector;
 }

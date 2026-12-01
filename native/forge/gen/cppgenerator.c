@@ -148,8 +148,8 @@ static void fgAddNameArgc(FgGen* g, FcDict* set, const char* name, int argc) {
     const char* key = fgNameArgcKey(g, name, argc);
     FgNameArgc* na;
     if (fcDictHas(set, key)) return;
-    na = (FgNameArgc*)fcAlloc(g->c, sizeof *na);
-    na->name = name; na->argc = argc;
+    na = (FgNameArgc*)fcAllocBeside(g->c, set, sizeof *na);   /* (the sets of the generation keep what they get) */
+    na->name = fcStrBeside(g->c, set, name); na->argc = argc;
     fcDictPut(set, key, na);
 }
 static bool fgHasNameArgc(FgGen* g, FcDict* set, const char* name, int argc) { return fcDictHas(set, fgNameArgcKey(g, name, argc)); }
@@ -169,8 +169,10 @@ static FcList* fgSortedNameArgc(FgGen* g, const FcDict* set) {
 
 /* ---- Func ---- */
 static FgFunc* fgFuncNew(FgGen* g, FcProto* proto, FcChunk* chunk, FgFuncKind kind, int index) {
-    FgFunc* f = (FgFunc*)fcAlloc(g->c, sizeof *f);
+    FgFunc* f;
     FcCtx* c = g->c;
+    fgPermIn(g);   /* (a function lives for the whole generation) */
+    f = (FgFunc*)fcAlloc(g->c, sizeof *f);
     f->proto = proto; f->chunk = chunk; f->kind = kind; f->index = index;
     f->prefix = Px;
     f->name = kind == FK_Main ? "fire_main" : fcFmt(c, "%sf%d", f->prefix, index);
@@ -184,7 +186,14 @@ static FgFunc* fgFuncNew(FgGen* g, FcProto* proto, FcChunk* chunk, FgFuncKind ki
     f->guardAddr = fcDictNew(c, FC_KEY_STR);
     f->targets = fcDictNew(c, FC_KEY_STR);
     f->scalars = fcDictNew(c, FC_KEY_STR);
+    fgPermOut(g);
     return f;
+}
+/* The file has the text of the function: it goes (nothing reads it again) */
+static void FgFuncTextDone(FgFunc* f) {
+    free(f->codeOwned);
+    f->codeOwned = NULL;
+    f->code = f->codeArgs = "";
 }
 static bool fgIsTop(const FgFunc* f) { return f->kind == FK_Main || f->kind == FK_FireBody; }
 static bool fgHasSelf(const FgFunc* f) { return f->kind == FK_Method || f->kind == FK_Ctor || f->kind == FK_Init || f->kind == FK_Dtor; }
@@ -471,12 +480,22 @@ static FgFunc* SpecFunc(FgGen* g, FgFunc* generic, const char* key, const char* 
     const char* k = fcFmt(g->c, "%p\x01%s", (void*)generic->proto, key);
     FgFunc* spec = (FgFunc*)fcDictGet(g->specFuncs, k);
     if (spec) return spec;
+    fgPermIn(g);
     spec = fgFuncNew(g, generic->proto, generic->chunk, generic->kind, g->funcs->count);
-    spec->specTArgs = methodTArgs;
-    spec->specParams = specParams;
+    spec->specTArgs = fcStr(g->c, methodTArgs);
+    if (specParams) {
+        int i;
+        spec->specParams = fcListNew(g->c);
+        for (i = 0; i < specParams->count; i++) {
+            FgSpecParam* p = (FgSpecParam*)fcAlloc(g->c, sizeof *p);
+            *p = *(const FgSpecParam*)specParams->items[i];
+            fcListAdd(g->c, spec->specParams, p);
+        }
+    }
     fcListAdd(g->c, g->funcs, spec);
     fcDictPut(g->specFuncs, k, spec);
     g->version++;
+    fgPermOut(g);
     return spec;
 }
 
@@ -559,7 +578,7 @@ static void AddTArgText(FgGen* g, FcDict* into, const char* key, const char* tex
     parts = fgSplit(g->c, text, '|');
     for (i = 0; i < parts->count && !any; i++) if (SpecKind(g, (const char*)parts->items[i], &kind, &unit)) any = true;
     if (!any) return;
-    if (!(set = (FcDict*)fcDictGet(into, key))) { set = fcDictNew(g->c, FC_KEY_STR); fcDictPut(into, fcStr(g->c, key), set); }
+    if (!(set = (FcDict*)fcDictGet(into, key))) { set = FG_PERM(FcDict*, fcDictNew(g->c, FC_KEY_STR)); fcDictPut(into, fcStr(g->c, key), set); }
     if (fcSetAdd(set, fcStr(g->c, text))) g->version++;
 }
 /* The constant type arguments of a class instantiation, and those it gives its base classes. */
@@ -726,8 +745,14 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
                     int kind, unit;
                     if (SpecKind(g, (const char*)parts->items[k], &kind, &unit)) fcBufFmt(&targs, " && %s == %s", TArgOfExpr(g, owner, k, "objAt(self)"), TArgRef(g, (const char*)parts->items[k]));
                 }
-                spec->specClassOwner = owner;
-                spec->specClassArgs = parts;
+                if (!spec->specClassArgs) {   /* (the same for the same key: kept from the first time, in the context's arena) */
+                    int a;
+                    fgPermIn(g);
+                    spec->specClassOwner = fcStr(g->c, owner);
+                    spec->specClassArgs = fcListNew(g->c);
+                    for (a = 0; a < parts->count; a++) fcListAdd(g->c, spec->specClassArgs, (void*)fcStr(g->c, (const char*)parts->items[a]));
+                    fgPermOut(g);
+                }
                 fcBufFmt(&lines, "    if (self.kind == K_Class%s%s) return %s%s(%s);\n", fcBufDone(g->c, &targs), ParamTests(g, ps), spec->name, Wrapped ? "_b" : "", args);
             }
         }
@@ -865,6 +890,7 @@ static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCou
         if (existing->captureCount != captureCount) FG_NOTSUP("a lambda is created with different numbers of captures");
         return existing;
     }
+    fgPermIn(g);
     func = fgFuncNew(g, proto, proto->chunk, kind, g->funcs->count);
     func->captureCount = captureCount;
     if (Modular && ProtoKey(g, proto, &module, &key) && module) {
@@ -876,6 +902,7 @@ static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCou
     fcListAdd(g->c, g->funcs, func);
     fcDictPut(g->funcByProto, proto, func);
     g->version++;
+    fgPermOut(g);
     return func;
 }
 
@@ -906,7 +933,8 @@ static FgClassInfo* RegisterClass(FgGen* g, const char* name) {
     info = (FgClassInfo*)fcDictGet(g->classes, name);
     if (info) return info;
     rc = FindClass(g, name);
-    if ((foreign = ForeignClass(g, name, rc)) != NULL) return foreign;
+    if ((foreign = FG_PERM(FgClassInfo*, ForeignClass(g, name, rc))) != NULL) return foreign;
+    fgPermIn(g);   /* (a class lives for the whole generation) */
     id = !g->fixedIds ? g->classList->count : fcDictTry(g->fixedIds, name, &fixedId) ? FC_VALI(fixedId) - 1 : g->nextClassId++;
     info = (FgClassInfo*)fcAlloc(g->c, sizeof *info);
     info->rc = rc;
@@ -915,6 +943,7 @@ static FgClassInfo* RegisterClass(FgGen* g, const char* name) {
     fcDictPut(g->classes, rc->name, info);
     fcListAdd(g->c, g->classList, info);
     g->version++;
+    fgPermOut(g);
     return info;
 }
 
@@ -1022,7 +1051,7 @@ static FgLayout* LayoutOf(FgGen* g, const FcRtClass* rc) {
     FgLayout* layout;
     int names = FG_NAMES(rc)->count;
     if (cached && cached->stampAddr == fcDictCount(g->fieldAddressTaken) && cached->stampThreads == g->usesThreads && cached->names == names) return cached;
-    layout = LayoutOfCore(g, rc);
+    layout = FG_PERM(FgLayout*, LayoutOfCore(g, rc));   /* (a cache of the whole generation) */
     layout->stampAddr = fcDictCount(g->fieldAddressTaken);
     layout->stampThreads = g->usesThreads;
     layout->names = names;
@@ -1150,9 +1179,11 @@ static void NoteProbeTarget(FgGen* g, const FcRtClass* cls, const char* member) 
     const char* key = fcFmt(g->c, "%p\x01%s", (const void*)cls, member ? member : "\x02");
     FgProbeTarget* t;
     if (fcDictHas(g->probeTargets, key)) return;
+    fgPermIn(g);
     t = (FgProbeTarget*)fcAlloc(g->c, sizeof *t);
-    t->cls = cls; t->member = member;
+    t->cls = cls; t->member = fcStr(g->c, member);
     fcDictPut(g->probeTargets, key, t);
+    fgPermOut(g);
     g->version++;
 }
 static void NoteProbeAnything(FgGen* g) { if (!g->probeAnything) { g->probeAnything = true; g->version++; } }
@@ -1290,7 +1321,7 @@ static int FieldType(FgGen* g, const char* name) { return FieldTypeIn(g, NULL, n
 static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c);
 static const char* TArgOfExpr(FgGen* g, const char* cls, int k, const char* ownerObj) {
     const char* key = fcFmt(g->c, "%s\x01%d", cls, k);
-    if (!fcDictHas(g->targOfs, key)) { FgNameArgc* na = (FgNameArgc*)fcAlloc(g->c, sizeof *na); na->name = cls; na->argc = k; fcDictPut(g->targOfs, key, na); }
+    if (!fcDictHas(g->targOfs, key)) { FgNameArgc* na; fgPermIn(g); na = (FgNameArgc*)fcAlloc(g->c, sizeof *na); na->name = fcStr(g->c, cls); na->argc = k; fcDictPut(g->targOfs, key, na); fgPermOut(g); }
     return fcFmt(g->c, "%s(%s)", TArgOfFn(g, cls, k), ownerObj);
 }
 
@@ -1855,12 +1886,14 @@ static bool IsExtensionMethod(FgGen* g, const FcProto* proto) {
     size_t k;
     if (!proto) return false;
     if (!g->extensionProtos) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->extensionProtos = fcDictNew(g->c, FC_KEY_PTR);
         for (k = 0; k < sizeof ExtendableKinds / sizeof ExtendableKinds[0]; k++) {
             FcRtClass* rc = fgClassOf(g, ExtendableKinds[k][0]);
             if (!rc) continue;
             FC_DICT_EACH(rc->methods, m) { FcList* l = (FcList*)m->value; int i; for (i = 0; i < l->count; i++) fcSetAdd(g->extensionProtos, l->items[i]); }
         }
+        fgPermOut(g);
     }
     return fcDictHas(g->extensionProtos, proto);
 }
@@ -1917,9 +1950,11 @@ typedef struct FgNativeThunk { int index, argc; bool needsList; } FgNativeThunk;
 static const char* NativeThunk(FgGen* g, const char* cppFunction, int argc, bool needsList) {
     FgNativeThunk* t = (FgNativeThunk*)fcDictGet(g->nativeThunks, cppFunction);
     if (!t) {
+        fgPermIn(g);
         t = (FgNativeThunk*)fcAlloc(g->c, sizeof *t);
         t->index = fcDictCount(g->nativeThunks); t->argc = argc; t->needsList = needsList;
         fcDictPut(g->nativeThunks, cppFunction, t);
+        fgPermOut(g);
     }
     return fcFmt(g->c, "fire_nat_%s%d", Px, t->index);
 }
@@ -2022,6 +2057,7 @@ static FcDict* BridgeOf(FgGen* g, const char* import, const char* prefix) {
     FgInstImport* found;
     int i;
     if (natives) return natives;
+    fgPermIn(g);   /* (a cache of the whole generation) */
     natives = fcDictNew(g->c, FC_KEY_STR);
     if ((pi = fcStoreFindImport(g->c, g->store, import)) != NULL && (found = fgInstalledImport(g->c, g->instImports, pi))->native)
         for (i = 0; i < found->native->bridge->count; i++) {
@@ -2030,6 +2066,7 @@ static FcDict* BridgeOf(FgGen* g, const char* import, const char* prefix) {
             fcDictPut(natives, fn->name + strlen(prefix), fn);
         }
     fcDictPut(g->bridgeCache, key, natives);
+    fgPermOut(g);
     return natives;
 }
 /* The C of an import the compiler knows itself (`graphics`, `windows`): the source of the standard package, put into the generated file like that of any package. */
@@ -2277,9 +2314,11 @@ static void fgAddIDispatch(FgGen* g, const char* iface, const char* name, int ar
     const char* key = fcFmt(g->c, "%s\x01%s\x01%d", iface, name, argc);
     FgIDisp* x;
     if (fcDictHas(g->interfaceDispatchers, key)) return;
+    fgPermIn(g);
     x = (FgIDisp*)fcAlloc(g->c, sizeof *x);
-    x->iface = iface; x->name = name; x->argc = argc;
+    x->iface = fcStr(g->c, iface); x->name = fcStr(g->c, name); x->argc = argc;
     fcDictPut(g->interfaceDispatchers, key, x);
+    fgPermOut(g);
 }
 /* SortedSet<(string Interface, string Name, int Argc)>: the default comparer of the strings (culture), then the count */
 static int fgIDispCmp(const FgIDisp* a, const FgIDisp* b) {

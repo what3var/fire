@@ -4,10 +4,12 @@
  * lines 3513-4679, in its order). */
 
 /* ---- Flow ---- */
-static FgFlow* fgFlowNew(FgGen* g) { return (FgFlow*)fbAlloc(&g->flowArena, sizeof(FgFlow)); }
-static void* fgFlowDup(FgGen* g, const void* p, size_t n) { void* q; if (!n) return NULL; q = fbAlloc(&g->flowArena, n); memcpy(q, p, n); return q; }
+/* (the flow states of a chunk live in its scratch - FcCtx.scratch, emptied when the chunk is done -, even inside FG_PERM) */
+static void* fgFlowAlloc(FgGen* g, size_t n) { return g->c->scratch ? fcScratchAllocIn(g->c->scratch, n) : fbAlloc(&g->flowArena, n); }
+static FgFlow* fgFlowNew(FgGen* g) { return (FgFlow*)fgFlowAlloc(g, sizeof(FgFlow)); }
+static void* fgFlowDup(FgGen* g, const void* p, size_t n) { void* q; if (!n) return NULL; q = fgFlowAlloc(g, n); memcpy(q, p, n); return q; }
 static FgFlow* fgFlowClone(FgGen* g, const FgFlow* o) {
-    FgFlow* f = (FgFlow*)fbAlloc(&g->flowArena, sizeof(FgFlow));
+    FgFlow* f = (FgFlow*)fgFlowAlloc(g, sizeof(FgFlow));
     *f = *o;
     f->scopes = (FgScope*)fgFlowDup(g, o->scopes, sizeof(FgScope) * (size_t)o->scopeCount); f->scopeCap = o->scopeCount;
     f->handlers = (FgHEntry*)fgFlowDup(g, o->handlers, sizeof(FgHEntry) * (size_t)o->handlerCount); f->handlerCap = o->handlerCount;
@@ -15,15 +17,15 @@ static FgFlow* fgFlowClone(FgGen* g, const FgFlow* o) {
     return f;
 }
 static void fgFlowPushScope(FgGen* g, FgFlow* f, int id, int declared) {
-    if (f->scopeCount == f->scopeCap) { int cap = f->scopeCap ? f->scopeCap * 2 : 4; FgScope* n = (FgScope*)fbAlloc(&g->flowArena, sizeof(FgScope) * (size_t)cap); if (f->scopeCount) memcpy(n, f->scopes, sizeof(FgScope) * (size_t)f->scopeCount); f->scopes = n; f->scopeCap = cap; }
+    if (f->scopeCount == f->scopeCap) { int cap = f->scopeCap ? f->scopeCap * 2 : 4; FgScope* n = (FgScope*)fgFlowAlloc(g, sizeof(FgScope) * (size_t)cap); if (f->scopeCount) memcpy(n, f->scopes, sizeof(FgScope) * (size_t)f->scopeCount); f->scopes = n; f->scopeCap = cap; }
     f->scopes[f->scopeCount].id = id; f->scopes[f->scopeCount].declared = declared; f->scopeCount++;
 }
 static void fgFlowPushHandler(FgGen* g, FgFlow* f, FgRegion* r, bool finOnly) {
-    if (f->handlerCount == f->handlerCap) { int cap = f->handlerCap ? f->handlerCap * 2 : 4; FgHEntry* n = (FgHEntry*)fbAlloc(&g->flowArena, sizeof(FgHEntry) * (size_t)cap); if (f->handlerCount) memcpy(n, f->handlers, sizeof(FgHEntry) * (size_t)f->handlerCount); f->handlers = n; f->handlerCap = cap; }
+    if (f->handlerCount == f->handlerCap) { int cap = f->handlerCap ? f->handlerCap * 2 : 4; FgHEntry* n = (FgHEntry*)fgFlowAlloc(g, sizeof(FgHEntry) * (size_t)cap); if (f->handlerCount) memcpy(n, f->handlers, sizeof(FgHEntry) * (size_t)f->handlerCount); f->handlers = n; f->handlerCap = cap; }
     f->handlers[f->handlerCount].region = r; f->handlers[f->handlerCount].finOnly = finOnly; f->handlerCount++;
 }
 static void fgFlowPushFin(FgGen* g, FgFlow* f, int addr) {
-    if (f->finCount == f->finCap) { int cap = f->finCap ? f->finCap * 2 : 4; int* n = (int*)fbAlloc(&g->flowArena, sizeof(int) * (size_t)cap); if (f->finCount) memcpy(n, f->fins, sizeof(int) * (size_t)f->finCount); f->fins = n; f->finCap = cap; }
+    if (f->finCount == f->finCap) { int cap = f->finCap ? f->finCap * 2 : 4; int* n = (int*)fgFlowAlloc(g, sizeof(int) * (size_t)cap); if (f->finCount) memcpy(n, f->fins, sizeof(int) * (size_t)f->finCount); f->fins = n; f->finCap = cap; }
     f->fins[f->finCount++] = addr;
 }
 /* Forgets the types of the slots from `from` on. */
@@ -165,13 +167,28 @@ static const char* TraceStartAt(FgGen* g, FcChunk* chunk, FgInstr* ins);
 static const char* CTypeOf(int type);
 /* (gen/stats.c) */
 static FgFuncStat* StatOf(FgGen* g, FgFunc* f, int valueLocals, int cLocals);
+/* Runs `fn` on the scratch of the context (FcCtx.scratch): the fixpoint generates every chunk again in each round - what the generation allocates
+ * lives in the scratch, emptied when `fn` is done; only what later chunks and rounds read is made in the context's arena (FG_PERM). An exception leaves
+ * the scratch's blocks allocated (its message may be there). */
+static void fgOnScratch(FgGen* g, void (*fn)(FgGen* g, void* arg), void* arg) {
+    if (!g->c->scratch) g->c->scratch = fcScratchNew();
+    g->c->scratchOn = true;
+    g->permDepth = 0;
+    FC_TRY(g->c) { fn(g, arg); }
+    FC_CATCH(g->c) { g->c->scratchOn = false; g->permDepth = 0; fcScratchKeep(g->c->scratch); fcRethrow(g->c); }
+    FC_END_TRY;
+    g->c->scratchOn = false;
+    g->permDepth = 0;
+    fcScratchReset(g->c->scratch);
+}
+static void GenerateChunkOn(FgGen* g, void* f) { GenerateChunkCore(g, (FgFunc*)f); }
 static void GenerateChunk(FgGen* g, FgFunc* f) {
     const char* owner;
     if (f->external) return;   /* (a member of another module: that module generates it) */
     /* (a library: what this function makes and calls counts for its class - the program follows only the classes it reaches, CollectNeeds MadeBy) */
     owner = g->demandOwner;
     g->demandOwner = LibraryRole ? DemandOwnerOf(f->chunk) : NULL;
-    FC_TRY(g->c) { GenerateChunkCore(g, f); }
+    FC_TRY(g->c) { fgOnScratch(g, GenerateChunkOn, f); }
     FC_CATCH(g->c) { g->demandOwner = owner; fcRethrow(g->c); }
     FC_END_TRY;
     g->demandOwner = owner;
@@ -185,7 +202,7 @@ static const char* fgMaxStr(const char* a) { return a; }
 /* ---- the two passes over a chunk ---- */
 typedef struct FgWork { int* items; int count, cap; } FgWork;
 static void fgWorkPush(FgGen* g, FgWork* w, int v) {
-    if (w->count == w->cap) { int cap = w->cap ? w->cap * 2 : 64; int* n = (int*)fbAlloc(&g->flowArena, sizeof(int) * (size_t)cap); if (w->count) memcpy(n, w->items, sizeof(int) * (size_t)w->count); w->items = n; w->cap = cap; }
+    if (w->count == w->cap) { int cap = w->cap ? w->cap * 2 : 64; int* n = (int*)fgFlowAlloc(g, sizeof(int) * (size_t)cap); if (w->count) memcpy(n, w->items, sizeof(int) * (size_t)w->count); w->items = n; w->cap = cap; }
     w->items[w->count++] = v;
 }
 typedef struct FgPropagate { FgGen* g; FgFunc* f; FgFlow** entry; FgWork* work; FcDict* finAddrs; const char* name; } FgPropagate;
@@ -208,7 +225,7 @@ static void Propagate(FgPropagate* p, int addr, FgFlow* state, int from, bool ow
         bool except = false;
         for (k = 0; k < existing->arrayCount; k++) if (!fgFlowHasArray(state, existing->arrays[k])) except = true;
         if (except) {
-            const char** kept = (const char**)fbAlloc(&g->flowArena, sizeof(char*) * (size_t)(existing->arrayCount + 1));
+            const char** kept = (const char**)fgFlowAlloc(g, sizeof(char*) * (size_t)(existing->arrayCount + 1));
             int n = 0, m;
             for (k = 0; k < existing->arrayCount; k++) {
                 bool dup = false;
@@ -309,7 +326,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         f->decoded = code;
         f->decodedFrom = chunk;
         f->indexOfLen = chunk->len + 1;
-        f->indexOf = (int*)fcAlloc(g->c, sizeof(int) * (size_t)f->indexOfLen);
+        f->indexOf = (int*)fcAllocBeside(g->c, f, sizeof(int) * (size_t)f->indexOfLen);   /* (kept for the next rounds) */
         for (i = 0; i < code.n; i++) f->indexOf[code.p[i].addr] = i + 1;
     }
     code = f->decoded;
@@ -327,7 +344,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     finAddrs = fcDictNew(g->c, FC_KEY_STR);
     for (i = 0; i < chunk->handlers->count; i++) { FcHandler* t = (FcHandler*)chunk->handlers->items[i]; if (t->finallyAddr >= 0) fgISetAdd(g->c, finAddrs, t->finallyAddr); }
 
-    entry = (FgFlow**)fbAlloc(&g->flowArena, sizeof(FgFlow*) * (size_t)(code.n + 1));
+    entry = (FgFlow**)fgFlowAlloc(g, sizeof(FgFlow*) * (size_t)(code.n + 1));
     f->entry = entry;
     start = fgFlowNew(g);
     start->selfAlive = f->kind == FK_Ctor && fgHasSelf(f);
@@ -670,7 +687,12 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     inFrame = fcDictNew(g->c, FC_KEY_STR);
     for (i = 0; i < members->count; i++) fcSetAdd(inFrame, ((FgMember*)members->items[i])->name);
     defSignature = framed ? fgSignatureOfFn(g, f, defName, fgSuffixInFrame, inFrame) : fgSignatureOf(g, f, defName, "");
-    if (f->cabi) defSignature = f->csig = CSignature(g, f, f->cabi);
+    if (f->cabi) {
+        /* (the prototypes read it when the file is put together: the text of the round before stays when it is the same) */
+        defSignature = CSignature(g, f, f->cabi);
+        if (!f->csigKept || strcmp(f->csigKept, defSignature) != 0) f->csigKept = FG_PERM(const char*, fcStr(g->c, defSignature));
+        f->csig = f->csigKept;
+    }
     if (framed) {
         fcBufFmt(&sb, "typedef struct %s { ", frame);
         for (i = 0; i < members->count; i++) fcBufFmt(&sb, "%s%s;", i ? " " : "", ((FgMember*)members->items[i])->decl);
@@ -734,12 +756,18 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         else fcBufFmt(&sb, f->kind == FK_FireBody ? "{ %s(%s); }\n" : "{ return %s(%s); }\n", defName, fgJoin(g->c, args, ", "));
     }
     {
-        /* (the fixpoint generates the function again in every round: the text of the round before is kept when it is the same) */
+        /* (the fixpoint generates the function again in every round: its text lives in memory of its own - the text of the round before is kept when it
+         * is the same, freed when it is not; the file takes it when it is put together, FgFuncTextDone) */
         FcBuf text = {0};
         PointerArgsTo(sb.p ? sb.p : "", &text);
         fcBufFree(&sb);
-        if (f->codeArgs && strcmp(f->codeArgs, text.p) == 0) fcBufFree(&text);
-        else f->codeArgs = fcBufDone(g->c, &text);
+        if (f->codeOwned && strcmp(f->codeOwned, text.p) == 0) fcBufFree(&text);
+        else {
+            char* t = (char*)realloc(text.p, text.len + 1);   /* (at its size) */
+            free(f->codeOwned);
+            f->codeOwned = t ? t : text.p;
+        }
+        f->codeArgs = f->codeOwned;
         f->code = f->codeArgs;
     }
     fcBufFree(&pre); fcBufFree(&decl); fcBufFree(&post); fcBufFree(&catchCode);
@@ -748,11 +776,12 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (PointerCallsOn && !framed && !dbg && streq0(defName, f->name) && !f->exportName && !f->external && !(f->kind == FK_Main || f->kind == FK_FireBody)) {
         f->code = PointerFunction(g, f->cabi ? CName(g, f) : f->name, f->code, defSignature);
         if (f->cabi) f->code = PointerFunction(g, f->name, f->code, fgSignature(g, f));
+        if (f->code != f->codeArgs) f->code = FG_PERM(const char*, fcStr(g->c, f->code));
     }
     NoteCReturn(g, f);
     fbArenaFree(&g->flowArena);
     memset(&g->flowArena, 0, sizeof g->flowArena);
-    fbArenaFree(&g->tmp.arena);
+    fcScratchReset(g->tmp.scratch);
     f->entry = NULL;
 }
 
@@ -825,25 +854,87 @@ static const char* LineFileLiteral(FgGen* g, int sourceIndex) {
     if (g->program->sourceFiles && sourceIndex < g->program->sourceFiles->count) file = (const char*)g->program->sourceFiles->items[sourceIndex];
     nameText = file ? file : sourceIndex < g->program->firstUserSource ? fcFmt(g->c, "fire:prelude/%d", sourceIndex) : fcFmt(g->c, "fire:source/%d", sourceIndex);
     literal = fcFmt(g->c, "\"%s\"", fgReplace(g->c, fgReplace(g->c, nameText, "\\", "\\\\"), "\"", "\\\""));
+    literal = fcStrBeside(g->c, g->lineFiles, literal);   /* (made once) */
     fgIMapPut(g->c, g->lineFiles, sourceIndex, (void*)literal);
     return literal;
 }
 /* Replaces the markers after the functions with `#line` directives that name the C file and its own line again. */
-static const char* ResolveLineResets(FgGen* g, const char* text, const char* fileName) {
-    FcBuf result = {0};
+/* The file a `#line` line names (`#line N "file"`): its quoted text (with the quotes) and its length; NULL when the line is no such directive */
+static const char* fgLineFileOf(const char* p, const char* next, size_t* n) {
+    const char* q;
+    const char* e;
+    if (strncmp(p, "#line ", 6) != 0) return NULL;
+    for (q = p + 6; q < next && *q >= '0' && *q <= '9'; q++) {}
+    if (q == p + 6 || q + 1 >= next || q[0] != ' ' || q[1] != '"') return NULL;
+    for (e = q + 2; e < next && *e != '"'; e++) if (*e == '\\' && e + 1 < next) e++;
+    if (e >= next) return NULL;
+    *n = (size_t)(e + 1 - (q + 1));
+    return q + 1;
+}
+/* (a directive of the preprocessor that may leave the file the next `#line` would keep unknown: a conditional - its group may be skipped, the `#line`s in it
+ * are not seen - or an `#include`) */
+static bool fgLineFileForgets(const char* p) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '#') return false;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    return strncmp(p, "if", 2) == 0 || strncmp(p, "el", 2) == 0 || strncmp(p, "endif", 5) == 0 || strncmp(p, "include", 7) == 0;
+}
+/* The last pass on the text of a file: each reset marker becomes `#line` with the file's own name and line again, and a `#line` that names the file the one
+ * before it named keeps only its number (C: `#line n` keeps the presumed file) - the lines of a function are in one file, its name once. The file of a `#line`
+ * is known only up to a conditional or an #include (fgLineFileForgets): the next one names it again. */
+static void fgResolveLineResetsTo(const char* text, const char* fileName, FcBuf* result) {
     size_t ml = strlen(LineResetMarker);
     int lineNo = 1;
     const char* p = text;
-    if (!strstr(text, LineResetMarker)) return text;
+    const char* known = NULL;   /* (the quoted name the last `#line` gave, NULL: not known) */
+    size_t knownLen = 0;
+    FcBuf self = {0};           /* (the quoted name of the file itself: what a reset names) */
+    fcBufFmt(&self, "\"%s\"", fileName);
     while (*p) {
         const char* end = strchr(p, '\n');
         const char* next = end ? end + 1 : p + strlen(p);
-        if (strncmp(p, LineResetMarker, ml) == 0) fcBufFmt(&result, "#line %d \"%s\"\n", lineNo + 1, fileName);
-        else fcBufPut(&result, p, (size_t)(next - p));
+        const char* file;
+        size_t n;
+        if (strncmp(p, LineResetMarker, ml) == 0) {
+            if (known && knownLen == self.len && memcmp(known, self.p, knownLen) == 0) fcBufFmt(result, "#line %d\n", lineNo + 1);
+            else fcBufFmt(result, "#line %d %s\n", lineNo + 1, self.p);
+            known = self.p; knownLen = self.len;
+        }
+        else if ((file = fgLineFileOf(p, next, &n)) != NULL) {
+            if (known && knownLen == n && memcmp(known, file, n) == 0) {
+                fcBufPut(result, p, (size_t)(file - 1 - p));   /* (`#line N`) */
+                fcBufPut(result, file + n, (size_t)(next - (file + n)));
+            }
+            else fcBufPut(result, p, (size_t)(next - p));
+            known = file; knownLen = n;
+        }
+        else {
+            if (fgLineFileForgets(p)) known = NULL;
+            fcBufPut(result, p, (size_t)(next - p));
+        }
         lineNo++;
         p = next;
     }
+    fcBufFree(&self);
+}
+static const char* ResolveLineResets(FgGen* g, const char* text, const char* fileName) {
+    FcBuf result = {0};
+    if (!strstr(text, LineResetMarker) && !strstr(text, "#line ")) return text;
+    fcBufStr(&result, "");
+    fgResolveLineResetsTo(text, fileName, &result);
     return fcBufDone(g->c, &result);
+}
+/* (the same on the text of a buffer: the buffer gets the result) */
+static void ResolveLineResetsInto(FgGen* g, FcBuf* b, const char* fileName) {
+    FcBuf result = {0};
+    (void)g;
+    fcBufStr(b, "");
+    if (!strstr(b->p, LineResetMarker) && !strstr(b->p, "#line ")) return;
+    fcBufStr(&result, "");
+    fgResolveLineResetsTo(b->p, fileName, &result);
+    fcBufFree(b);
+    *b = result;
 }
 
 /* ---- Exceptions: unwinding, landing sites, return through `finally` ---- */
@@ -992,7 +1083,7 @@ static const char* ExitLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals) {
 /* A `return` of the C variable `r` from the code described by `st`; returns the edges of the flow graph (the entries of the finally blocks). */
 typedef struct FgEdges { FgEdge* items; int count, cap; } FgEdges;
 static void fgEdgeAdd(FgGen* g, FgEdges* es, int addr, FgFlow* st) {
-    if (es->count == es->cap) { int cap = es->cap ? es->cap * 2 : 4; FgEdge* n = (FgEdge*)fbAlloc(&g->flowArena, sizeof(FgEdge) * (size_t)cap); if (es->count) memcpy(n, es->items, sizeof(FgEdge) * (size_t)es->count); es->items = n; es->cap = cap; }
+    if (es->count == es->cap) { int cap = es->cap ? es->cap * 2 : 4; FgEdge* n = (FgEdge*)fgFlowAlloc(g, sizeof(FgEdge) * (size_t)cap); if (es->count) memcpy(n, es->items, sizeof(FgEdge) * (size_t)es->count); es->items = n; es->cap = cap; }
     es->items[es->count].addr = addr; es->items[es->count].state = st; es->count++;
 }
 static void ReturnSeq(FgGen* g, FgFunc* f, FgFlow* st, bool rIsRef, bool retain, FgEmit* emit, FcDict* locals, FgEdges* edges) {

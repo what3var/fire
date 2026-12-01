@@ -3,6 +3,7 @@
  * 1971-3512, in its order). */
 
 static void GenerateChunk(FgGen* g, FgFunc* f);
+static void fgOnScratch(FgGen* g, void (*fn)(FgGen* g, void* arg), void* arg);
 static const char* FieldHelpers(FgGen* g, const char* name);
 static const char* Dispatcher(FgGen* g, const char* name, int argc);
 static const char* InterfaceDispatcher(FgGen* g, const char* iface, const char* name, int argc);
@@ -42,11 +43,13 @@ static const char* PointerCallsPass(FgGen* g, const char* text);
 static bool PointerCallsOnOf(FgGen* g);
 #define PointerCallsOn PointerCallsOnOf(g)
 static const char* WithoutSplitMarks(FgGen* g, const char* text);
-static FcList* ProgramSplitSplit(FgGen* g, const char* programText, FcList* splitKeys);
+static FcList* ProgramSplitSplit(FgGen* g, char* programText, FcList* splitKeys);
 typedef struct FgFuncKey { const char* module; const char* key; } FgFuncKey;
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f);
 static const char* SplitNativesGroup(FgGen* g, const char* import);
-typedef struct FgSplitUnit { const char* name; const char* text; int kind; int64_t cost; } FgSplitUnit;
+/* a unit of a split program: its text, or (text NULL) its bytes - UTF-8, as the file has them - in a temporary file (`spill`: the units of a big program are
+ * its whole C; the build copies them where they belong, fgSplitUnitWrite) */
+typedef struct FgSplitUnit { const char* name; const char* text; int kind; int64_t cost; FILE* spill; } FgSplitUnit;
 #define DebugAgent (streq0(g->target->platform, "posix") || streq0(g->target->platform, "windows") || streq0(g->target->platform, "esp32") || streq0(g->target->platform, "freertos"))
 
 /* the units a text may name */
@@ -60,6 +63,27 @@ static const char* MainParams(FgGen* g) { return streq0(g->target->platform, "wa
 static const char* MainSetArgs(FgGen* g) { return streq0(g->target->platform, "wasm") ? "fire_setArgs(0, NULL);" : "fire_setArgs(argc, argv);"; }
 
 static int fgCmpDims(const void* a, const void* b) { return fgCultureCmp(*(const char* const*)a, *(const char* const*)b); }
+
+/* The part of a round of the fixpoint after the chunks: the targets the code reached, the helpers (only for what they register), the units of texts -
+ * each part on the scratch (Run: fgOnScratch), the helpers of each field on their own */
+static void RoundTargets(FgGen* g, void* arg) {
+    (void)arg;
+    RegisterTargets(g);
+    if (g->role == FG_ROLE_PROGRAM) ReachLibraryClasses(g);   /* (the classes of the libraries the code reached so far can make) */
+    /* (modules: all of its helpers - their checks register strings, units, `is of` tests, type arguments and functions) */
+    if (Modular) ModularHelpers(g);
+}
+static void RoundFieldHelpers(FgGen* g, void* name) { FieldHelpers(g, (const char*)name); }   /* (the text goes with the scratch: only what they register counts) */
+static void RoundRest(FgGen* g, void* arg) {
+    int i;
+    (void)arg;
+    if (!Modular) TArgTables(g, true);
+    if ((!LibraryRole || g->plugin) && (g->usesStringCall || g->program->program->customUnits->count > 0)) {
+        size_t s;
+        for (s = 0; s < sizeof fgBuiltInSymbols / sizeof fgBuiltInSymbols[0]; s++) UnitId(g, fcUParse(g->c, fgBuiltInSymbols[s]));
+        for (i = 0; i < g->program->program->customUnits->count; i++) UnitId(g, fgUnitOfCustom(g, (const FcCustomUnit*)g->program->program->customUnits->items[i]));
+    }
+}
 
 static const char* Run(FgGen* g) {
     FgFunc* main;
@@ -96,22 +120,16 @@ static const char* Run(FgGen* g) {
                 f->code = UnsupportedStub(g, f, g->c->err.message);
             } FC_END_TRY;
         }
-        RegisterTargets(g);
-        if (g->role == FG_ROLE_PROGRAM) ReachLibraryClasses(g);   /* (the classes of the libraries the code reached so far can make) */
-        /* (made once more when the file is put together: the strings, units and type arguments they use are registered by now) */
-        if (Modular) ModularHelpers(g);   /* (modules: all of its helpers - their checks register strings, units, `is of` tests, type arguments and functions) */
-        else {
-            FcList* names = fgSortedKeys(g->c, g->fieldNames, true);
-            g->helpersScratch = true;   /* (the text is dropped: only what the helpers register counts here) */
-            for (i = 0; i < names->count; i++) FieldHelpers(g, (const char*)names->items[i]);
-            g->helpersScratch = false;
-            TArgTables(g, true);
+        /* (what the round does after the chunks counts only for what it registers: in the scratch, like a chunk) */
+        fgOnScratch(g, RoundTargets, NULL);
+        if (!Modular) {
+            /* (made once more when the file is put together: the strings, units and type arguments they use are registered by now; the names in the arena
+             * of FG_TMP, emptied at the end of the round) */
+            FcList* names = fgSortedKeys(FG_TMP, g->fieldNames, true);
+            for (i = 0; i < names->count; i++) fgOnScratch(g, RoundFieldHelpers, names->items[i]);
         }
-        if ((!LibraryRole || g->plugin) && (g->usesStringCall || g->program->program->customUnits->count > 0)) {
-            size_t s;
-            for (s = 0; s < sizeof fgBuiltInSymbols / sizeof fgBuiltInSymbols[0]; s++) UnitId(g, fcUParse(g->c, fgBuiltInSymbols[s]));
-            for (i = 0; i < g->program->program->customUnits->count; i++) UnitId(g, fgUnitOfCustom(g, (const FcCustomUnit*)g->program->program->customUnits->items[i]));
-        }
+        fgOnScratch(g, RoundRest, NULL);
+        fcScratchReset(g->tmp.scratch);
         if (g->version == before) break;
         if (round > 40) FG_NOTSUP("code generation does not settle");
     }
@@ -531,9 +549,11 @@ static const char* Run(FgGen* g) {
         FgFunc* f = (FgFunc*)g->funcs->items[i];
         if (marks) { fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, fcFmt(g->c, "func %d", splitKeys->count))); fcListAdd(g->c, splitKeys, SplitKeyOf(g, f)); }
         fcBufFmt(&sb, "%s\n", f->code);
+        FgFuncTextDone(f);
     }
     if (marks) { fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, fcFmt(g->c, "func %d", splitKeys->count))); fcListAdd(g->c, splitKeys, SplitKeyOf(g, main)); }
     fcBufFmt(&sb, "%s\n", main->code);
+    FgFuncTextDone(main);
     if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "tail"));
     /* the enums of the program: their names and members (the text of a value, `is of`) */
     if (g->enumList->count > 0) {
@@ -606,7 +626,9 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, g->usesThreads ? "    return mainExitCode();   // `terminate(n)` gives the exit code\n" : g->usesExceptions ? "    return g_unwind.active ? 1 : 0;   // an exception that nothing caught\n" : "    return 0;\n");
         fcBufStr(&sb, "}\n");
     }
-    programText = fcBufDone(g->c, &sb);
+    /* (the text stays in the buffer, no copy of it in the arena: the passes after it make their own text, the buffer goes when the last one has it) */
+    fcBufStr(&sb, "");
+    programText = sb.p;
     if (PointerCallsOn) programText = PointerCallsPass(g, programText);
     /* (a program that loads plugins: the classes from its first own id up to this are its own - a plugin's come after them) */
     if (g->openWorld) programText = InsertAfterRuntime(g, programText, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
@@ -614,11 +636,16 @@ static const char* Run(FgGen* g) {
         /* `auto`: a small program stays one file - the marks go, and the text is the one of a build without them */
         if (g->splitMode == 2 && fc8Units(programText) < 2 * 1024 * 1024) programText = WithoutSplitMarks(g, programText);
         else {
-            g->splitUnits = ProgramSplitSplit(g, programText, splitKeys);
+            /* (the split cuts its parts out of the buffer in place: with marks there is no pass before it, programText is the buffer) */
+            g->splitUnits = ProgramSplitSplit(g, sb.p, splitKeys);
+            fcBufFree(&sb);
             return ((FgSplitUnit*)g->splitUnits->items[1])->text;
         }
     }
-    return ResolveLineResets(g, programText, "fire_program.c");
+    programText = ResolveLineResets(g, programText, "fire_program.c");
+    if (programText == sb.p) programText = fcBufDone(g->c, &sb);   /* (no pass changed it: the text itself) */
+    else fcBufFree(&sb);
+    return programText;
 }
 
 /* The first lines of every file of the program (the configuration of the runtime: the target, the switches, the mode). */
@@ -1529,11 +1556,13 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
 /* The names of fields the type checker derived `defined` (FieldInfo.DerivedDefined) */
 static FcDict* DerivedFieldNames(FgGen* g) {
     if (!g->derivedFieldNames) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->derivedFieldNames = fcDictNew(g->c, FC_KEY_STR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FcRtClass* rc = (FcRtClass*)e->value;
             FC_DICT_EACH(rc->ownFieldInfo, f) if (((FcFieldInfo*)f->value)->derivedDefined) fcSetAdd(g->derivedFieldNames, f->key);
         }
+        fgPermOut(g);
     }
     return g->derivedFieldNames;
 }
@@ -1615,6 +1644,7 @@ static int KindOfDeclared(int declared) {
 static bool IsSetterFunc(FgGen* g, const FgFunc* f) {
     if (f->kind != FK_Method || !f->proto) return false;
     if (!g->setterProtos) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->setterProtos = fcDictNew(g->c, FC_KEY_PTR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FcRtClass* rc = (FcRtClass*)e->value;
@@ -1625,12 +1655,14 @@ static bool IsSetterFunc(FgGen* g, const FgFunc* f) {
                 for (i = 0; i < protos->count; i++) { FcProto* p = (FcProto*)protos->items[i]; if (!p->isStatic && p->paramCount == 1) fcSetAdd(g->setterProtos, p); }
             }
         }
+        fgPermOut(g);
     }
     return fcDictHas(g->setterProtos, f->proto);
 }
 /* Does some class of the program declare a property of this name (`get_name`/`set_name`)? */
 static bool HasProperty(FgGen* g, const char* name) {
     if (!g->propertyNames) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->propertyNames = fcDictNew(g->c, FC_KEY_STR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FC_DICT_EACH(((FcRtClass*)e->value)->methods, m) {
@@ -1638,6 +1670,7 @@ static bool HasProperty(FgGen* g, const char* name) {
                 if (fcStartsWith(method, "get_") || fcStartsWith(method, "set_")) fcSetAdd(g->propertyNames, method + 4);
             }
         }
+        fgPermOut(g);
     }
     return fcDictHas(g->propertyNames, name);
 }

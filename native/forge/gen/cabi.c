@@ -8,7 +8,7 @@ static FcDict* ReflectionMethodNames(FgGen* g) {
     static const char* const helpers[] = { "Reflect", "Type", "Member", "Selector", "Attribute" };
     size_t k;
     if (g->reflectionMethodNames) return g->reflectionMethodNames;
-    g->reflectionMethodNames = fcDictNew(g->c, FC_KEY_STR);
+    g->reflectionMethodNames = FG_PERM(FcDict*, fcDictNew(g->c, FC_KEY_STR));   /* (the names are the classes': only the set is new) */
     for (k = 0; k < sizeof helpers / sizeof helpers[0]; k++) {
         FcRtClass* rc = fgClassOf(g, helpers[k]);
         if (rc) FC_DICT_EACH(rc->methods, m) fcSetAdd(g->reflectionMethodNames, m->key);
@@ -65,7 +65,7 @@ static FgCAbi* CAbiOf(FgGen* g, FgFunc* f) {
     FgCAbi* abi;
     void* v;
     if (Wrapped) return NULL;
-    if (!fcDictTry(g->cAbiParams, f, &v)) { abi = CAbiParams(g, f); fcDictPut(g->cAbiParams, f, abi); }
+    if (!fcDictTry(g->cAbiParams, f, &v)) { abi = FG_PERM(FgCAbi*, CAbiParams(g, f)); fcDictPut(g->cAbiParams, f, abi); }   /* (once per function) */
     else abi = (FgCAbi*)v;
     if (!abi) return NULL;
     abi->retType = fcDictTry(g->cRet, f, &v) ? FC_VALI(v) : 0;
