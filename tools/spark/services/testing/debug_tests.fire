@@ -689,4 +689,100 @@ class DebugTests {
 
     [Test "evaluate and conditional breakpoints in a native debug build: the same results"]
     undefined EvaluateNative() { DebugTests.Evaluate("native", "tcp") }
+
+    [Test "the uart transport against a fake serial pair (the VM's framed stdio as the board): bytes in pieces, the log of ESP-IDF before a frame, the reset says hello, a breakpoint, the end"]
+    undefined UartTransport() {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.Program(dir)
+        var fbc = IO.Path.Combine(dir, "calc.fbc")
+        var args = new List<string>()
+        foreach (a in ["bytecode", file, "-m", "DEBUG", "-o", fbc]) { args.Add(a) }
+        var build = new Spark.Services.Job(Spark.Services.Tools.Forge(), args)
+        Testing.Assert.IsTrue(build.Start() && build.Wait(240000), "bytecode")
+        Testing.Assert.AreEqual(0, build.ExitCode, build.Output + build.Error)
+        var link = new FakeBoard(Spark.Services.Tools.Vm(), fbc)
+        var uart = new Spark.Services.DebugUart()
+        var got = new Got()
+        uart.OnOutput = func (string line) on got => { log.Add("out " + line) }
+        uart.Client.OnStopped = func (Spark.Services.DebugThread t) on got => { log.Add("stopped " + t.Reason + " " + t.Line) }
+        uart.Client.SetBreakpoints(file, [3])
+        // a frame split in pieces, a console line before a frame on the same line
+        uart.Take("I (31) boot: ESP-IDF v5.5\r\nI (32) cpu_start: ")
+        uart.Take("Starting scheduler on PRO CPU.\r\n")
+        Testing.Assert.IsTrue(got.log.Contains("out I (31) boot: ESP-IDF v5.5") && got.log.Contains("out I (32) cpu_start: Starting scheduler on PRO CPU."), "|".Join(got.log))
+        Testing.Assert.IsTrue(uart.Begin(link))
+        Testing.Assert.AreEqual(1, link.resets, "the reset started the board")
+        Testing.Assert.IsTrue(uart.Until(func () on uart => { return Client.Main != undefined && Client.Main.IsPaused }, 30000), uart.State + " " + uart.Failure + " " + "|".Join(got.log))
+        Testing.Assert.AreEqual("connected", uart.State, uart.Failure)
+        Testing.Assert.AreEqual("vm", uart.Client.Engine)
+        uart.Client.Continue()
+        Testing.Assert.IsTrue(uart.Until(func () on got => { return log.Contains("stopped breakpoint 3") }, 30000), "|".Join(got.log))
+        var r = new List<string>()
+        uart.Client.Evaluate(uart.Client.Main.Id, "a + b", func (Spark.Services.DebugReply x) on r => { Add(x.Ok ? x.Value().Display : x.ErrorMessage) })
+        Testing.Assert.IsTrue(uart.Until(func () on r => { return Count > 0 }, 10000), "evaluate")
+        Testing.Assert.AreEqual("0", r[0])
+        uart.Client.ClearBreakpoints()
+        uart.Client.Continue()
+        Testing.Assert.IsTrue(uart.Until(func () on uart => { return State == "ended" }, 30000), uart.State + " " + "|".Join(got.log))
+        Testing.Assert.IsTrue(got.log.Contains("out total 3"), "|".Join(got.log))
+        Testing.Assert.IsTrue(uart.Frames > 5 && link.pieces > uart.Frames, "frames " + uart.Frames + " pieces " + link.pieces)
+        uart.Close()
+        // the ESP32 run: the commands of its build and of the flash (no board here: not run)
+        var esp = new Spark.Services.DebugEsp32()
+        esp.IdfProject = dir
+        esp.Port = "/dev/ttyUSB0"
+        Testing.Assert.AreEqual(file + " -t esp32 -m DEBUG --debug-info -o " + IO.Path.Combine(dir, "main"), " ".Join(esp.BuildCommand(file)))
+        Testing.Assert.AreEqual("idf.py -p /dev/ttyUSB0 flash", " ".Join(esp.FlashCommand()))
+        // SerialLink is Devices.SerialPort (no hardware here: a port that is not there does not open; no RTS - Reset is false)
+        var serial = new Spark.Services.SerialLink("/dev/ttyUSB-none")
+        Testing.Assert.IsFalse(serial.Open())
+        Testing.Assert.IsFalse(serial.Reset())
+        Testing.Assert.AreEqual("", serial.Read())
+        var none = new Spark.Services.DebugUart()
+        Testing.Assert.IsFalse(none.Begin(serial))
+        Testing.Assert.AreEqual("failed", none.State)
+        IO.Directory.Delete(dir, true)
+    }
+}
+
+// A board for the uart transport: the VM with FIRE_DEBUG=stdio (framed, no token - like a board) is started by Reset; what it writes comes back from
+// Read in pieces of 7 characters (a serial line delivers bytes, not lines).
+class FakeBoard : Spark.Services.ISerialLink {
+    string vm
+    string fbc
+    Spark.Services.Job job = undefined
+    string pending = ""
+    public defined int resets = 0
+    public defined int pieces = 0
+    construct(string vm, string fbc) {
+        this.vm = vm
+        this.fbc = fbc
+    }
+    public bool Open() { return true }
+    public undefined Close() { if (this.job != undefined && !this.job.Finished) { this.job.Kill() } }
+    public bool Reset() {
+        this.resets = this.resets + 1
+        var args = new List<string>()
+        args.Add("run")
+        args.Add(this.fbc)
+        this.job = new Spark.Services.Job(this.vm, args)
+        this.job.KeepOutput = false
+        this.job.Variables["FIRE_DEBUG"] = "stdio"
+        this.job.Variables["FIRE_STDOUT_LINES"] = "1"
+        this.job.OnOutput = func (string line) on this => { this.pending = this.pending + line + "\r\n" }
+        return this.job.Start()
+    }
+    public bool Write(string text) {
+        if (this.job == undefined) { return false }
+        return this.job.WriteLine(text.EndsWith("\n") ? text.Substring(0, text.Length - 1) : text)
+    }
+    public string Read() {
+        if (this.job != undefined) { this.job.Pump() }
+        if (this.pending == "") { return "" }
+        var n = this.pending.Length < 7 ? this.pending.Length : 7
+        var piece = this.pending.Substring(0, n)
+        this.pending = this.pending.Substring(n)
+        this.pieces = this.pieces + 1
+        return piece
+    }
 }

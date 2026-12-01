@@ -399,9 +399,10 @@ namespace Spark.Services {
 
         /// The framed transport over the program's stdio: `write` sends a line to its stdin; the caller hands every line of its stdout to Feed. The value
         /// of FIRE_DEBUG it gets (`stdio;token=T`).
-        public string UseFramed(lambda<string> write) {
+        /// `board`: the program is on a board (uart) - it gets no FIRE_DEBUG, its hello has no token (it is the one on the line).
+        public string UseFramed(lambda<string> write, bool board = false) {
             this.Reset()
-            this.token = Net.SecureRandom.Hex(12)
+            this.token = board ? "" : Net.SecureRandom.Hex(12)
             this.framedWrite = take write
             this.framed = true
             this.listenUntil = Clock.Ticks() + this.ConnectTimeout

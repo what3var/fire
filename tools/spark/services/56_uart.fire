@@ -1,0 +1,300 @@
+// The debugger over a serial line (ROADMAP_IDE F2 "ESP32"; docs/spec/NATIVE_DEBUG_PROTOCOL.md "Gerahmt (stdio, uart)"): a debug build of an ESP32
+// program speaks the framed protocol on its console UART (FIRE_DEBUG_TRANSPORT_UART), between the program's output and the log of ESP-IDF. DebugUart is
+// the transport - the frames out of the bytes of the line (in pieces of any size), the console lines to OnOutput, the commands as frames to the line, the
+// restart of the board (RTS) so that the program says hello and waits for the debugger (3 s). DebugEsp32 is the run: forge builds the program for the
+// debugger as the main component of an ESP-IDF project, `idf.py -p PORT flash` puts it on the board (a build action of its own: its log goes to OnBuild
+// lines), then DebugUart connects. The line is an ISerialLink: SerialLink is Devices.SerialPort (package devices), the tests take a fake one.
+#import "devices"
+
+namespace Spark.Services {
+    /// A serial line to a board: text in Latin1 (a char per byte) both ways, and the restart of the chip.
+    interface ISerialLink {
+        bool Open()
+        undefined Close()
+        bool Write(string text)
+        /// what came since the last call ("" nothing)
+        string Read()
+        /// the chip restarts (ESP32: EN through RTS, IO0 high through DTR); false when the line cannot do it
+        bool Reset()
+    }
+
+    /// A serial port of this machine (Devices.SerialPort: `serial:/dev/ttyUSB0`, `serial:COM3`; 115200 baud 8N1, the rate of the console).
+    /// Devices.SerialPort has no control of RTS and DTR yet: Reset is false - the board must be restarted otherwise (DebugEsp32: the flash restarts
+    /// it right before the line is opened; or the button EN).
+    class SerialLink : ISerialLink {
+        public string Port = ""
+        Device device = undefined
+        construct(string port) { this.Port = port }
+        public bool Open() {
+            var id = this.Port.StartsWith("serial:") || this.Port.StartsWith("loopback:") ? this.Port : "serial:" + this.Port
+            DeviceManager.Refresh()
+            if (!DeviceManager.Has(id)) { return false }
+            this.device = DeviceManager.Get(id)
+            return this.device.Connect()
+        }
+        public undefined Close() {
+            if (this.device != undefined) { this.device.Disconnect() }
+            this.device = undefined
+        }
+        public bool Write(string text) { return this.device != undefined && this.device.WriteString(text) }
+        public string Read() {
+            if (this.device == undefined) { return "" }
+            var got = ""
+            while (this.device.HasData()) { got = got + this.device.ReadString() }
+            return got
+        }
+        public bool Reset() { return false }
+    }
+
+    /// The framed protocol over an ISerialLink (Client: the debugger's side, as with stdio). State: idle, connecting (the board was asked to restart and
+    /// says hello within ConnectTimeout), connected, ended, failed.
+    class DebugUart : IPumped {
+        public DebugClient Client
+        public ISerialLink Link = undefined
+        /// the lines of the line that are no frame: the program's output, the log of ESP-IDF
+        public lambda<string> OnOutput
+        string partial = ""
+        string state = "idle"
+        public string Failure = ""
+        /// (the tests) the frames and the console lines seen
+        public int Frames = 0
+        public int ConsoleLines = 0
+
+        construct() {
+            this.Client = new DebugClient()
+        }
+
+        public string State { get { return this.state } }
+
+        /// Opens the line, restarts the board and waits for its hello (Pump). false: the line did not open.
+        public bool Begin(ISerialLink link) {
+            this.Link = link
+            this.partial = ""
+            this.Failure = ""
+            if (!link.Open()) {
+                this.state = "failed"
+                this.Failure = "the serial line did not open"
+                return false
+            }
+            this.Client.UseFramed(func (string line) on this => { this.Send(line) }, true)
+            this.state = "connecting"
+            link.Reset()
+            return true
+        }
+
+        undefined Send(string frame) {
+            if (this.Link != undefined) { this.Link.Write(frame + "\n") }
+        }
+
+        /// A line for the program's standard input (the agent passes what is not a frame on to the program).
+        public bool WriteLine(string line) {
+            if (this.Link == undefined) { return false }
+            while (line.StartsWith(DebugFraming.RS())) { line = line.Substring(1) }
+            return this.Link.Write(line + "\n")
+        }
+
+        /// The bytes that came: whole lines go to the client (a frame) or to OnOutput (the console); a piece without its end waits for the rest.
+        public undefined Take(string text) {
+            this.partial = this.partial + text
+            while (true) {
+                var nl = this.partial.IndexOf("\n")
+                if (nl < 0) { break }
+                var line = this.partial.Substring(0, nl)
+                this.partial = this.partial.Substring(nl + 1)
+                if (line.EndsWith("\r")) { line = line.Substring(0, line.Length - 1) }
+                // (the log of ESP-IDF may stand before a frame on the same line: the frame begins at its \x1E)
+                var rs = line.IndexOf(DebugFraming.RS())
+                if (rs > 0) {
+                    this.Console(line.Substring(0, rs))
+                    line = line.Substring(rs)
+                }
+                if (this.Client.Feed(line)) { this.Frames = this.Frames + 1 }
+                else { this.Console(line) }
+            }
+        }
+
+        undefined Console(string line) {
+            this.ConsoleLines = this.ConsoleLines + 1
+            if (this.OnOutput != undefined) { this.OnOutput(line) }
+        }
+
+        public bool Pump() {
+            if (this.Link == undefined || this.state == "idle" || this.state == "failed") { return false }
+            var busy = false
+            var got = this.Link.Read()
+            if (got != "") {
+                this.Take(got)
+                busy = true
+            }
+            if (this.Client.Pump()) { busy = true }
+            if (this.state == "connecting") {
+                if (this.Client.IsConnected) { this.state = "connected" }
+                else if (this.Client.ConnectTimedOut) {
+                    this.state = "failed"
+                    this.Failure = "the board did not say hello in time (is it a debug build? was it restarted?)"
+                }
+            } else if (this.state == "connected" && this.Client.State == "ended") {
+                this.state = "ended"
+            }
+            return busy
+        }
+
+        /// Ends the session (terminate restarts the board) and closes the line.
+        public undefined Close() {
+            this.Client.Close()
+            if (this.Link != undefined) { this.Link.Close() }
+            if (this.state != "failed") { this.state = "ended" }
+        }
+
+        public bool Until(bool lambda condition, int timeoutMs = 20000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (true) {
+                if (condition()) { return true }
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+        }
+    }
+
+    /// A program on an ESP32 under the debugger: `forge build <target> -t esp32 -m DEBUG --debug-info -o <IdfProject>/main` (the main component of an
+    /// ESP-IDF project, forge's toolchain esp-idf runs `idf.py build`), then the flash as a build action of its own (`idf.py -p <Port> flash` in
+    /// IdfProject, its log to OnBuildLine), then DebugUart on the port. State: building, flashing, connecting, debugging, ended, failed.
+    class DebugEsp32 : IPumped {
+        public string ForgePath = undefined
+        /// the folder of the ESP-IDF project the program goes into (its main/ is forge's output)
+        public string IdfProject = ""
+        public string Port = ""
+        /// `idf.py` (undefined: from the PATH - an ESP-IDF that was exported)
+        public string IdfPy = undefined
+        public List<string> BuildArguments
+        public DebugUart Uart
+        /// the line to the board (undefined: SerialLink on Port)
+        public ISerialLink Link = undefined
+        public lambda<string> OnBuildLine
+        public lambda<string> OnState
+        BuildClient build
+        Job flash = undefined
+        string state = "idle"
+        public string Failure = ""
+
+        construct() {
+            this.BuildArguments = new List<string>()
+            this.Uart = new DebugUart()
+            this.build = new BuildClient()
+            this.build.OnEnd = func (BuildResult r) on this => { this.Built(r) }
+        }
+
+        public string State { get { return this.state } }
+        public DebugClient Client { get { return this.Uart.Client } }
+
+        undefined SetState(string s) {
+            this.state = s
+            if (this.OnState != undefined) { this.OnState(s) }
+        }
+
+        undefined Fail(string why) {
+            this.Failure = why
+            this.SetState("failed")
+        }
+
+        /// The arguments of the build of `target` (the tests look at them).
+        public List<string> BuildCommand(string target) {
+            var b = new List<string>()
+            b.Add(IO.Path.GetFullPath(target))
+            b.Add("-t")
+            b.Add("esp32")
+            b.Add("-m")
+            b.Add("DEBUG")
+            b.Add("--debug-info")
+            b.Add("-o")
+            b.Add(IO.Path.Combine(this.IdfProject, "main"))
+            foreach (x in this.BuildArguments) { b.Add(x) }
+            return b
+        }
+
+        /// The flash: the program and its arguments.
+        public List<string> FlashCommand() {
+            var a = new List<string>()
+            a.Add(this.IdfPy == undefined ? "idf.py" : this.IdfPy)
+            a.Add("-p")
+            a.Add(this.Port)
+            a.Add("flash")
+            return a
+        }
+
+        public bool Start(string target) {
+            if (this.state == "building" || this.state == "flashing" || this.state == "connecting" || this.state == "debugging") { return false }
+            this.Failure = ""
+            this.build.ForgePath = this.ForgePath
+            this.SetState("building")
+            this.build.Start("build", this.BuildCommand(target))
+            return true
+        }
+
+        undefined Built(BuildResult r) {
+            if (!r.Succeeded) {
+                this.Fail(r.Error == undefined || r.Error == "" ? "the build failed (exit code " + r.ExitCode + ")." : r.Error)
+                return
+            }
+            this.Flash()
+        }
+
+        /// The flash step alone (a build action: after a build of its own).
+        public undefined Flash() {
+            var cmd = this.FlashCommand()
+            var args = new List<string>()
+            for (var i = 1; i < cmd.Count; i = i + 1) { args.Add(cmd[i]) }
+            this.flash = new Job(cmd[0], args)
+            this.flash.WorkingDirectory = this.IdfProject
+            this.flash.MergeError = true
+            this.flash.OnOutput = func (string line) on this => { if (this.OnBuildLine != undefined) { this.OnBuildLine(line) } }
+            if (!this.flash.Start()) {
+                this.flash = undefined
+                this.Fail("idf.py did not start (is ESP-IDF exported - IDF_PATH, PATH?)")
+                return
+            }
+            this.SetState("flashing")
+        }
+
+        undefined Flashed(int code) {
+            if (code != 0) {
+                this.Fail("the flash failed (idf.py exit code " + code + ")")
+                return
+            }
+            // (the flash ends with a hard reset of the board: the program starts and waits 3 s for the debugger - the line opens right away)
+            var link = this.Link == undefined ? new SerialLink(this.Port) : this.Link
+            if (!this.Uart.Begin(link)) {
+                this.Fail(this.Uart.Failure)
+                return
+            }
+            this.SetState("connecting")
+        }
+
+        public bool Pump() {
+            var busy = this.build.Pump()
+            if (this.flash != undefined) {
+                if (this.flash.Pump()) { busy = true }
+                if (this.flash.Finished) {
+                    var code = this.flash.ExitCode
+                    this.flash = undefined
+                    this.Flashed(code)
+                    busy = true
+                }
+            }
+            if (this.state == "connecting" || this.state == "debugging") {
+                if (this.Uart.Pump()) { busy = true }
+                if (this.state == "connecting" && this.Uart.State == "connected") { this.SetState("debugging") }
+                if (this.Uart.State == "failed") { this.Fail(this.Uart.Failure) }
+                if (this.state == "debugging" && this.Uart.State == "ended") { this.SetState("ended") }
+            }
+            return busy
+        }
+
+        public undefined Stop() {
+            if (this.state == "building") { this.build.Cancel() }
+            if (this.flash != undefined) { this.flash.Kill() }
+            if (this.state == "connecting" || this.state == "debugging") { this.Uart.Close() }
+            if (this.state != "failed") { this.SetState("ended") }
+        }
+    }
+}
