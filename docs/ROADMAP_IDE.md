@@ -805,6 +805,21 @@ der Speicher von forge-c unter 100 MB (`docs/spec/NATIVE_BACKEND.md`).
   Grund, auch für eine Methode, die eine solche überschreibt oder ein Interface von dort implementiert (das Umbenennen würde sie brechen).
   spark zeigt den Grund in der Statusleiste (`rename.refused`; Tests: `tools/spark/app/testing/f1b_tests.fire`,
   `tools/spark/services/testing/serve_tests.fire`).
+* **Sprachänderung (Breaking Change, 30.11.2026): Mitglieder ohne Zugriffsmodifizierer sind privat** ([SPEC.md](spec/SPEC.md) 5.1.1, wie C#):
+  Felder, Eigenschaften und Methoden (auch statische) ohne Modifizierer sind `private`, Konstruktoren ohne einen `public`; Klassen, Interfaces, Enums
+  und die Mitglieder eines Interfaces bleiben öffentlich, Operatoren sind öffentlich. Eine Implementierung eines Interface-Mitglieds schreibt `public`
+  (sonst `E4063`), ein `override` schreibt seinen Zugriff, und zwar den des überschriebenen Mitglieds (`E4085` ohne, `E4086` ein anderer); ein privates
+  Mitglied kann nicht überschrieben werden (`E4087`). Ohne Warnphase eingeführt: Compiler (Parser, Resolver, Typprüfung, VM, nativer Generator,
+  Reflexion, `any` zur Laufzeit), serve (Index, Vervollständigung zeigt private Mitglieder nur in der Klasse), die Generatoren (Markup, Schaltpläne,
+  Datenmodelle, Enum-Helfer, der Treiber von `forge test`) und alles migriert: Prelude, Packages, spark, ember, Samples, Vorlagen, Tests, Doku.
+  Bindungen, `PropertyGrid` und Spalten lesen öffentliche Mitglieder; `json` und `data` schreiben und lesen die Felder wie bisher unabhängig vom
+  Zugriff; der Testtreiber ruft Tests unabhängig vom Zugriff.
+  Konformitätsfälle `types/2815`-`2819`, `native/4881`.
+* **Offen:** jede Methode ist virtuell, und die Prüfung zur Laufzeit (VM und nativ) vergleicht mit der Klasse, die die gefundene Methode erklärt: ruft
+  der Code einer Basisklasse eine `protected` Methode, die eine abgeleitete Klasse überschreibt (`protected override`), wird das verweigert (die
+  Basisklasse ist keine Ableitung der überschreibenden). Das war schon vorher so; richtig wäre die Prüfung gegen die erste Deklaration der Familie.
+  Darum sind die Handler des Markups und `OnBuilt` öffentlich. Zugriffe in Lambdas mit `on ziel` auf Mitglieder des Ziels prüft der Compiler
+  nicht (erst die Laufzeit).
 
 ### Phase F2 - Bauen, Debuggen, Testen (F-M2: der Alltag ohne C#-spark)
 

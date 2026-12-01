@@ -25,13 +25,13 @@ namespace Shapes {
     class Circle : IShape {
         float r
         construct(float r) { this.r = r }
-        float Area() { return Math.PI * this.r * this.r }
+        public float Area() { return Math.PI * this.r * this.r }
     }
 
     class Square : IShape {
         float side
         construct(float side) { this.side = side }
-        float Area() { return this.side * this.side }
+        public float Area() { return this.side * this.side }
     }
 }
 ```
@@ -114,7 +114,7 @@ Host/  Host.fireproj   references Api, "settings": { "linkage": "shared" }
 
 namespace Kit {
     class MyDriver : Api.IDriver {
-        string Name() { return "my driver" }
+        public string Name() { return "my driver" }
     }
 }
 ```

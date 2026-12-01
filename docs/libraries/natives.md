@@ -60,7 +60,7 @@ inline Value kit_twice(Value a) { return Int(a.i * 2); }
 
 namespace Kit {
     class MyDriver : Api.IDriver {
-        string Name() { return "my driver " + __kit_twice(21) }      // my driver 42
+        public string Name() { return "my driver " + __kit_twice(21) }      // my driver 42
     }
 }
 ```

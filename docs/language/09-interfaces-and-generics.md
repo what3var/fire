@@ -13,19 +13,19 @@ interface IShape {
 class Square : IShape {
     float side
     construct(float s) { this.side = s }
-    float Area() { return this.side * this.side }
-    string Name() { return "square" }
+    public float Area() { return this.side * this.side }
+    public string Name() { return "square" }
 }
 
 class Disc : IShape {
     float r
     construct(float r) { this.r = r }
-    float Area() { return 3.14159 * this.r * this.r }
-    string Name() { return "disc" }
+    public float Area() { return 3.14159 * this.r * this.r }
+    public string Name() { return "disc" }
 }
 
 class Report {
-    static undefined Show(IShape s) { print(s.Name() + ": " + s.Area()) }
+    public static undefined Show(IShape s) { print(s.Name() + ": " + s.Area()) }
 }
 Report.Show(new Square(2.0))
 Report.Show(new Disc(1.0))
@@ -35,8 +35,8 @@ print(new Square(1.0) is of IShape)     // True
 - A class names its interfaces after the base class: `class Dog : Animal, IShape, IComparable`. It has at most one base class but any number of
   interfaces.
 - A class that misses a method of its interfaces is a compile error (`E4010`). A method counts when its name and number of parameters match.
-- The methods of an interface are public, and so are the methods that implement them: `private int Area()` or `protected` for a method of
-  `IShape` is a compile error (`E4063`). That holds for a derived class too - it cannot hide a method of its base class's interface with a
+- The methods of an interface are public, and so are the methods that implement them - written `public`: `int Area()` without a modifier
+  (it is private), `private int Area()` or `protected` for a method of `IShape` is a compile error (`E4063`). That holds for a derived class too - it cannot hide a method of its base class's interface with a
   `private` one. A public method inherited from the base class counts, and other methods of the same name (another number of parameters) may be
   private. A call through a value of an interface type (`s.Area()` with `IShape s`) therefore needs no access check.
 - An interface is a type: parameters, fields, variables and return values can be declared with it, and `is of IShape` tests it. `catch (IShape e)`
@@ -59,9 +59,9 @@ interface IGauge {
 }
 
 class Gauge : IGauge {
-    int Limit { get; set; }                          // an auto-property
-    string Label { get { return "gauge" } }          // a property with its own get
-    float Delay : ms { get; set; }                   // read-write for a read-only member: fine
+    public int Limit { get; set; }                          // an auto-property
+    public string Label { get { return "gauge" } }          // a property with its own get
+    public float Delay : ms { get; set; }                   // read-write for a read-only member: fine
 }
 
 IGauge g = new Gauge()
@@ -92,13 +92,13 @@ interface IStream : IReader, IWriter { int Size { get; } }
 
 class Memory : IStream {
     int last
-    int Read() { return this.last }
-    undefined Write(int v) { this.last = v }
-    int Size { get { return 1 } }
+    public int Read() { return this.last }
+    public undefined Write(int v) { this.last = v }
+    public int Size { get { return 1 } }
 }
 
 class Copy {
-    static int Pull(IReader r) { return r.Read() }
+    public static int Pull(IReader r) { return r.Read() }
 }
 
 IStream s = new Memory()
@@ -126,13 +126,13 @@ print(s is of IWriter)           // True
 class Countdown : IEnumerable<int> {
     int start
     construct(int start) { this.start = start }
-    IEnumerator<int> GetEnumerator() { return new CountdownEnumerator(this.start) }
+    public IEnumerator<int> GetEnumerator() { return new CountdownEnumerator(this.start) }
 }
 class CountdownEnumerator : IEnumerator<int> {
     int current
     construct(int start) { this.current = start + 1 }
-    bool MoveNext() { this.current--; return this.current > 0 }
-    int GetCurrent() { return this.current }
+    public bool MoveNext() { this.current--; return this.current > 0 }
+    public int GetCurrent() { return this.current }
 }
 foreach (n in new Countdown(3)) { print(n) }    // 3 2 1
 ```
@@ -148,7 +148,7 @@ A class can have **type parameters**: `class Box<T>`. `T` stands for a type that
 class Box<T> {
     T item
     construct(T item) { this.item = item }
-    T Get() { return this.item }
+    public T Get() { return this.item }
 }
 var b = new Box<int>(5)
 print(b.Get() + 1)                  // 6
@@ -168,7 +168,7 @@ A parameter, a field, a return value or a variable declared with a generic class
 arguments - anything else is an `ArgumentException` at run time:
 
 ```fire
-class U { static int Count(List<int> l) { return l.Count } }
+class U { public static int Count(List<int> l) { return l.Count } }
 any floats = new List<float>()
 U.Count(floats)         // ArgumentException: Parameter 'l' is a List<int>, not List<float>.
 ```
@@ -210,7 +210,7 @@ In the code of a generic class or method, `T is of Name` asks the same at run ti
 
 ```fire
 class Box<T> {
-    string What() {
+    public string What() {
         if (T is of Animal) { return "animal" }    // Box<Dog>: the base class counts
         if (T is of IShape) { return "shape" }     // a class that implements IShape
         if (T is of int) { return "int" }
@@ -228,7 +228,7 @@ the same class - but every object keeps its type arguments, and what is stored i
 ```fire
 class Box<T> {
     T item
-    undefined Put(T item) { this.item = item }
+    public undefined Put(T item) { this.item = item }
 }
 var b = new Box<int>()
 any text = "x"
@@ -268,7 +268,7 @@ brackets after its name. It stands beside the generic method and is chosen by th
 class Box<T> {
     T items[]
     construct() { this.items = new T[4] }
-    string Describe(T value) { return "something" }
+    public string Describe(T value) { return "something" }
     string Describe<int>(defined int value) { return "the int " + value }
     T operator[](int i) { return this.items[i] }
     int operator[]<int>(defined int i) { return this.items[i] }
@@ -293,7 +293,7 @@ A method can have its own type parameters. They are taken from the arguments - t
 
 ```fire
 class Util {
-    static T Pick<T>(T a, T b, bool first) {
+    public static T Pick<T>(T a, T b, bool first) {
         if (first) { return a }
         return b
     }
@@ -311,8 +311,8 @@ The type arguments can also be written: `Util.Pick<string>(a, b, true)`. Then th
 
 ```fire
 class Util {
-    static string Describe(string s) { return "a string" }
-    static string Describe<T>(T x) { return "something" }
+    public static string Describe(string s) { return "a string" }
+    public static string Describe<T>(T x) { return "something" }
 }
 print(Util.Describe("x"))           // a string
 print(Util.Describe<string>("x"))   // something

@@ -30,7 +30,7 @@ class Item {
     destruct() { print("destroy " + this.n) }
 }
 class Bag {
-    Item item
+    public Item item
     construct() { this.item = new Item("in bag") }      // the bag owns its item
     destruct() { print("destroy bag") }
 }
@@ -52,7 +52,7 @@ class Item {
     string n
     construct(string n) { this.n = n }
     destruct() { print("destroy " + this.n) }
-    string Name() { return this.n }
+    public string Name() { return this.n }
 }
 print(new Item("temp").Name())      // temp, then: destroy temp
 print("next statement")             // next statement
@@ -62,8 +62,8 @@ A method that returns `this` passes the temporary on, so builders work: the last
 
 ```fire
 class Builder {
-    int size = 0
-    Builder With(int n) { this.size = this.size + n; return this }
+    public int size = 0
+    public Builder With(int n) { this.size = this.size + n; return this }
     destruct() { print("destroy builder") }
 }
 var b = new Builder().With(2).With(3)
@@ -132,13 +132,13 @@ that belongs to the method:
 
 ```fire
 class Item {
-    string n
+    public string n
     construct(string n) { this.n = n }
 }
 class Factory {
-    static Item Make(string n) { return new Item(n) }
+    public static Item Make(string n) { return new Item(n) }
 }
-class Box { Item content }
+class Box { public Item content }
 var kept = Factory.Make("returned")
 var box = new Box()
 box.content = Factory.Make("boxed")   // the box owns it
@@ -159,7 +159,7 @@ and lives as long as that block:
 
 ```fire
 class Item {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("destroy " + this.n) }
 }
@@ -268,7 +268,7 @@ wrong one.
 
 ```fire
 class Maker {
-    static List<int> Make() {
+    public static List<int> Make() {
         var l = new List<int>()
         l.Add(7)
         return l                    // the caller owns the list
@@ -320,12 +320,12 @@ nothing moves - `TakeGlobal(Takes.Locals)` (or `Takes.All`) takes such objects a
 
 ```fire
 class Item {
-    string n
+    public string n
     construct(string n) { this.n = n }
 }
 class Holder {
-    Item held
-    undefined Keep(Item i) {
+    public Item held
+    public undefined Keep(Item i) {
         this.held = i
         try i.TakeTo(this)          // keep it if it was handed over
     }
@@ -350,10 +350,10 @@ class Item {
     construct(string n) { this.n = n }
 }
 class Shelf {
-    List items
+    public List items
     construct() { this.items = new List() }
-    undefined Put(Item i) { this.items.Add(take i) }     // hand it on: the list owns it
-    undefined Look(Item i) { this.items.Add(i) }         // only a reference: it dies with the call
+    public undefined Put(Item i) { this.items.Add(take i) }     // hand it on: the list owns it
+    public undefined Look(Item i) { this.items.Add(i) }         // only a reference: it dies with the call
 }
 var shelf = new Shelf()
 shelf.Put(new Item("kept"))
@@ -403,8 +403,8 @@ class Item {
     construct(string n) { this.n = n }
 }
 class Holder {
-    Item cache
-    int Count {
+    public Item cache
+    public int Count {
         get {
             var it = new Item("cached")
             this.cache = it             // the holder owns it now
@@ -427,18 +427,18 @@ any object - and if it has none, to the first call it passes `value` to:
 
 ```fire
 class Item {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("destroy " + this.n) }
 }
 class Shelf {
-    Item top
+    public Item top
     List log = new List()
-    Item Top {
+    public Item Top {
         get { return this.top }
         set { this.top = value }            // the shelf owns the new item
     }
-    Item Peek {
+    public Item Peek {
         get { return this.top }
         set { print("only looked at " + value.n) }   // no field, no call: the value dies with the setter
     }
@@ -460,7 +460,7 @@ value is destroyed when the setter returns. Only the name `value` counts (`var v
 
 ```fire
 class Item {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("destroy " + this.n) }
 }
@@ -485,11 +485,11 @@ parameter whose type argument is a class (`List<Item>.Add(x)`, `Box<Item>.Set(x)
 ```fire
 class Item { string n = "" }
 class Shelf {
-    Item top
-    static Item last
+    public Item top
+    public static Item last
 }
 class Fill {
-    static undefined Run() { var i = new Item(); Shelf.last = i }    // `i` dies with the call
+    public static undefined Run() { var i = new Item(); Shelf.last = i }    // `i` dies with the call
 }
 Fill.Run()
 var s = new Shelf()
@@ -521,7 +521,7 @@ In `#performance` nothing is checked (SPEC 2.5).
 thread), `True` for every other value - a living object, array or buffer, a number, a text, a bool, a lambda. It is the guard in front of a use:
 
 ```fire
-class Item { string n; construct(string n) { this.n = n } }
+class Item { public string n; construct(string n) { this.n = n } }
 var items = new List<Item>()
 var keep = new Item("keep")
 var gone = new Item("gone")
@@ -549,15 +549,15 @@ stored.
 
 ```fire
 class Item {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("destroy " + this.n) }
 }
 class Shelf {
-    Item top
-    Item other
-    int sizes[]
-    static Item shared = new Item("static 1")
+    public Item top
+    public Item other
+    public int sizes[]
+    public static Item shared = new Item("static 1")
     construct() { this.top = new Item("one"); this.sizes = [1, 2] }
 }
 var shelf = new Shelf()
@@ -604,7 +604,7 @@ called `local` or `global` as the owner: `x is from (local)`.)
 ```fire
 class Bag {
     List items = new List()
-    undefined Put(any x) {
+    public undefined Put(any x) {
         if (x is from local) { print("mine to keep") }
         try x??.TakeTo(this)        // keeps it only if the call owns it; a number has no TakeTo: skipped
         this.items.Add(x)
@@ -626,7 +626,7 @@ bag.Put(5)
 ```fire
 class Item { string n }
 class Bag {
-    Item item
+    public Item item
     construct() { this.item = new Item() }
 }
 var bag = new Bag()

@@ -59,8 +59,8 @@ static inline Value calc_clamp(Value v, Value low, Value high) {
 ```fire
 namespace Calc {
     class Fast {
-        static int Add(int a, int b) { return __calc_add(a, b) }
-        static int Clamp(int v, int low, int high) { return __calc_clamp(v, low, high) }
+        public static int Add(int a, int b) { return __calc_add(a, b) }
+        public static int Clamp(int v, int low, int high) { return __calc_clamp(v, low, high) }
     }
 }
 ```
@@ -159,8 +159,8 @@ and gives them a nice name:
 
 ```
 class SensorKit {
-    static int Crc8(any buffer) { return __sk_crc8(buffer) }
-    static string Hex(any buffer) { return __sk_hex(buffer) }
+    public static int Crc8(any buffer) { return __sk_crc8(buffer) }
+    public static string Hex(any buffer) { return __sk_hex(buffer) }
 }
 ```
 

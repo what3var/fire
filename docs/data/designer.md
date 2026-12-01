@@ -58,28 +58,28 @@ declared twice, two entities with the same table, an entity without a key, a rel
 ```fire
 namespace Shop {
     enum Level { Low, Mid, High }
-    record Address { string city; string zipCode; construct(string city, string zipCode) { ... } }
+    record Address { public string city; public string zipCode; construct(string city, string zipCode) { ... } }
     [Table "customers"]
     class Customer : Data.Entity {          // (a class writes itself: c.Save(db), c.Delete(db), c.Reload(db))
-        [Key] int id
-        [Column "full_name"] [Required] [Length 100] string fullName
+        [Key] public int id
+        [Column "full_name"] [Required] [Length 100] public string fullName
         ...
-        [HasMany "customerId"] List<Purchase> purchases
+        [HasMany "customerId"] public List<Purchase> purchases
         construct() { }
     }
     ...
     class Model {
-        static any Types()                  // ["Shop.Customer", "Shop.Purchase", "Shop.Category"]
-        static any Tables()                 // ["customers", "purchases", "categories"]
+        public static any Types()                  // ["Shop.Customer", "Shop.Purchase", "Shop.Category"]
+        public static any Tables()                 // ["customers", "purchases", "categories"]
     }
     class Context {
         construct(Data.Connection db)
-        Data.Connection Connection
-        Data.Query<Customer> Customers      // db.From<Customer>() - one per entity
-        Data.Session Session()
-        undefined Ensure()                  // db.Ensure of every entity
-        int Migrate()                       // db.Migrate()
-        string Script()                     // the DDL of the model in the dialect of the connection (db.CreateScriptOf(Model.Types()))
+        public Data.Connection Connection
+        public Data.Query<Customer> Customers      // db.From<Customer>() - one per entity
+        public Data.Session Session()
+        public undefined Ensure()                  // db.Ensure of every entity
+        public int Migrate()                // db.Migrate()
+        public string Script()              // the DDL of the model in the dialect of the connection (db.CreateScriptOf(Model.Types()))
     }
 }
 ```

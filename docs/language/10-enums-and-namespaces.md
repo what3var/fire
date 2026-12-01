@@ -145,9 +145,9 @@ namespace Geo {
     enum Kind { Square, Circle }
 
     class Shape {
-        Kind kind
+        public Kind kind
         construct(Kind k) { this.kind = k }
-        static string Describe() { return "shape" }
+        public static string Describe() { return "shape" }
     }
 
     namespace Deep {
@@ -184,7 +184,7 @@ print(new Geo.Deep.Inner() is of Geo.Deep.Inner)
 ```fire
 #using Geo
 namespace Geo {
-    class Shape { static string Describe() { return "shape" } }
+    class Shape { public static string Describe() { return "shape" } }
 }
 Shape s = new Shape()               // Geo.Shape
 print(s is of Shape)

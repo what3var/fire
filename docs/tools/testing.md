@@ -11,7 +11,7 @@ fire has a small test framework, built into the language and the compiler:
 #import "testing"
 
 class Calc {
-    static int Add(int a, int b) { return a + b }
+    public static int Add(int a, int b) { return a + b }
 }
 
 class CalcTests {

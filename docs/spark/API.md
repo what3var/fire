@@ -8,7 +8,7 @@ Code: `tools/spark/api` (library project `spark.api.fireproj`, import `spark.api
 #import "spark.api"
 
 class PixelFactory : Spark.IEditorFactory {
-    Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new PixelEditor(doc, host) }
+    public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new PixelEditor(doc, host) }
 }
 
 class PixelEditor : Spark.EditorBase {
@@ -19,8 +19,8 @@ class PixelEditor : Spark.EditorBase {
         this.tools.AddSelector("pixel.zoom", "Zoom", "100 %|200 %|400 %", 0, func (int i) on this => { this.Zoom(i) })
         this.tools.AddCommand("pixel.grid", "Grid", "M 0 5 L 16 5 M 0 11 L 16 11 M 5 0 L 5 16 M 11 0 L 11 16", "Show the grid", func () on this => { this.Grid() })
     }
-    override UI.Element View() { return this.view }
-    override bool Save(Spark.IDocument doc) { doc.SetBytes(this.Encode()); return true }
+    public override UI.Element View() { return this.view }
+    public override bool Save(Spark.IDocument doc) { doc.SetBytes(this.Encode()); return true }
     ...
 }
 ```

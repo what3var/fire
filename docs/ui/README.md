@@ -28,7 +28,7 @@ by element; both use the same classes and the same property names, so everything
 #include "Greeter.fxml"                 // in a project the .fxml files are compiled with it, no #include needed
 
 class GreeterWindow : GreeterBase {     // GreeterBase is generated from the markup
-    override undefined Greet(any sender) { this.answer.Text = "Hello, " + this.nameBox.Text + "!" }
+    public override undefined Greet(any sender) { this.answer.Text = "Hello, " + this.nameBox.Text + "!" }
 }
 
 var window = new GreeterWindow()

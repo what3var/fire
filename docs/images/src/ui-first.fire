@@ -4,7 +4,7 @@
 #include "shot.fire"
 
 class GreeterWindow : GreeterBase {     // GreeterBase is generated from the markup
-    override undefined Greet(any sender) { this.answer.Text = "Hello, " + this.nameBox.Text + "!" }
+    public override undefined Greet(any sender) { this.answer.Text = "Hello, " + this.nameBox.Text + "!" }
 }
 
 var window = new GreeterWindow()

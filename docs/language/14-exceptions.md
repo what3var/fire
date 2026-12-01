@@ -7,12 +7,12 @@ An exception reports an error that the current code cannot handle itself. It is 
 
 ```fire
 class NotFound : Exception {
-    string key
+    public string key
     construct(string key) : base("not found: " + key) { this.key = key }
 }
 
 class Store {
-    static int Find(string key) {
+    public static int Find(string key) {
         if (key == "a") { return 1 }
         throw new NotFound(key)
     }
@@ -45,7 +45,7 @@ try {
 
 ```fire
 class T {
-    static int Run() {
+    public static int Run() {
         try {
             return 1
         } finally {
@@ -105,7 +105,7 @@ expression gives `value`.
 
 ```fire
 class Reader {
-    static int Read() {
+    public static int Read() {
         int v = throw new ArgumentException("no value")
         return v + 1
     }
@@ -159,8 +159,8 @@ An exception remembers where it was thrown: the functions on the stack at its **
 
 ```fire
 class Store {
-    static int Find(string key) { throw new NotFound(key) }
-    static int Lookup(string key) { return Store.Find(key) }
+    public static int Find(string key) { throw new NotFound(key) }
+    public static int Lookup(string key) { return Store.Find(key) }
 }
 try {
     Store.Lookup("b")

@@ -12,7 +12,7 @@ worked out at compile time (`Compiler.TrySelectorPath`); here it builds a whole 
 
 ```fire
 class Query<T> {
-    Query<T> Where(lambda expression<T> condition) {
+    public Query<T> Where(lambda expression<T> condition) {
         print(condition.Body)          // (p.age >= 18) && p.name.StartsWith(prefix)
         ...
     }
@@ -103,8 +103,8 @@ as the type checker knows it) and `ToString()` in fire syntax:
 ## Tests (examples)
 
 ```fire
-class Probe<T> { static string Show(lambda expression<T> e) { return e.ToString() } }
-class Person { int age; string name; List<Order> orders }
+class Probe<T> { public static string Show(lambda expression<T> e) { return e.ToString() } }
+class Person { public int age; string name; List<Order> orders }
 var min = 18
 print(Probe<Person>.Show(p => p.age >= min && !(p.name == undefined)))   // p => ((p.age >= min) && !(p.name == undefined))   (min = 18)
 print(Probe<Person>.Show(p => p.orders.Any(o => o.total > 10)))         // p => p.orders.Any(o => (o.total > 10))

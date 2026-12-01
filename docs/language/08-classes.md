@@ -7,16 +7,16 @@ from them with `new`.
 
 ```fire
 class Animal {
-    string name             // a field
+    public string name             // a field
     int legs = 4            // a field with an initial value
-    static int created = 0  // one value for the whole class
+    public static int created = 0  // one value for the whole class
 
     construct(string name) {
         this.name = name
         Animal.created++
     }
 
-    string Describe() {
+    public string Describe() {
         return this.name + " has " + this.legs + " legs"
     }
 }
@@ -61,17 +61,17 @@ print(Animal.created)       // 1
 
   ```fire
   class Config {
-      static int tile = Sizes.unit * 2       // runs after Sizes.unit, although Sizes comes later
-      static Grid grid = new Grid()          // the constructor reads Grid.width: runs after it
-      static int area = Config.Compute()     // Compute reads Grid.width: runs after it
+      public static int tile = Sizes.unit * 2       // runs after Sizes.unit, although Sizes comes later
+      public static Grid grid = new Grid()          // the constructor reads Grid.width: runs after it
+      public static int area = Config.Compute()     // Compute reads Grid.width: runs after it
       static int Compute() { return Grid.width * Grid.width }
   }
   class Sizes {
-      static int unit = 8
+      public static int unit = 8
   }
   class Grid {
-      static int width = Config.tile * 4
-      int cells
+      public static int width = Config.tile * 4
+      public int cells
       construct() { this.cells = Grid.width * 2 }
   }
   print(Config.tile)          // 16
@@ -84,9 +84,9 @@ print(Animal.created)       // 1
 
 ```fire
 class Calc {
-    int Add(int a, int b) { return a + b }
-    int Add(int a, int b, int c) { return a + b + c }
-    string Greet(string name, string greeting = "Hello") { return greeting + ", " + name }
+    public int Add(int a, int b) { return a + b }
+    public int Add(int a, int b, int c) { return a + b + c }
+    public string Greet(string name, string greeting = "Hello") { return greeting + ", " + name }
 }
 var c = new Calc()
 print(c.Add(1, 2))              // 3
@@ -107,7 +107,7 @@ print(c.Greet("World", "Hi"))   // Hi, World
 
 ```fire
 class Util {
-    static undefined Swap(ref int a, ref int b) { int t = a; a = b; b = t }
+    public static undefined Swap(ref int a, ref int b) { int t = a; a = b; b = t }
 }
 int x = 1
 int y = 2
@@ -124,11 +124,11 @@ its default value - also one in the middle:
 
 ```fire
 class Window {
-    string title
+    public string title
     construct(string title, int width = 640, int height = 480, bool resizable = true) {
         this.title = title + " " + width + "x" + height + (resizable ? "" : " fixed")
     }
-    static string Line(string text, int indent = 0, string bullet = "-") { return indent + bullet + " " + text }
+    public static string Line(string text, int indent = 0, string bullet = "-") { return indent + bullet + " " + text }
 }
 print(new Window("Editor", height: 300).title)              // Editor 640x300
 print(new Window("Tool", resizable: false, width: 200).title) // Tool 200x480 fixed
@@ -153,13 +153,13 @@ A class can derive from **one** base class: `class Dog : Animal`. It inherits al
 class Animal {
     string name
     construct(string name) { this.name = name }
-    string Speak() { return "..." }
-    string Describe() { return this.name + " says " + this.Speak() }
+    public string Speak() { return "..." }
+    public string Describe() { return this.name + " says " + this.Speak() }
 }
 class Dog : Animal {
     construct(string name) : base(name) { }
-    override string Speak() { return "Woof" }
-    override string Describe() { return base.Describe() + "!" }
+    public override string Speak() { return "Woof" }
+    public override string Describe() { return base.Describe() + "!" }
 }
 
 Animal a = new Dog("Rex")
@@ -167,8 +167,10 @@ print(a.Describe())             // Rex says Woof!
 print(a is of Dog)              // True
 ```
 
-- `override` stands after the access modifier (`protected override string Speak()`) and also marks a property (`override int Legs { get { ... } }`) and an
-  operator (`override bool operator==(any o)`) that replace inherited ones. Without it the type checker warns (`TC014`, in strict mode an error); `override` on a
+- `override` stands after the access modifier, which it always writes - the access of the member it replaces (`public override string Speak()`,
+  `protected override undefined Draw(...)`; without one it is the error `E4085`, another one `E4086`; a private member cannot be overridden, `E4087`). It
+  also marks a property (`public override int Legs { get { ... } }`) and an operator (`override bool operator==(any o)` - operators are public and take no
+  modifier) that replace inherited ones. Without it the type checker warns (`TC014`, in strict mode an error); `override` on a
   member that replaces nothing - a typo in the name, other parameter types - is always an error (`TC015`). A method that only implements an interface method is
   not marked, nor are static members, constructors and destructors.
 - `construct(...) : base(args)` calls the constructor of the base class first.
@@ -180,9 +182,15 @@ print(a is of Dog)              // True
 
 ## Access: `public`, `private`, `protected`
 
-Members are public by default. `private` members can only be used inside the class itself, `protected` members also in derived classes. The rule
-applies to the code, not to the object: a method of `Account` may use the `private` members of any other `Account`, and a lambda inside a method
-counts as code of its class. Code outside of every class (the top level of a program) may use only public members.
+A field, a property or a method **without an access modifier is private** (static ones too) - as in C#. `public` members can be used everywhere,
+`private` members only inside the class itself, `protected` members also in derived classes. A **constructor** without a modifier is public;
+classes, interfaces and enums are always public, and so are the members an interface declares. The rule applies to the code, not to the object: a
+method of `Account` may use the `private` members of any other `Account`, and a lambda inside a method counts as code of its class (also one bound
+with `on`: the members of its target need the access of the class the lambda is written in). Code outside of every class (the top level of a
+program) may use only public members.
+
+> **Changed on 30.11.2026:** before, members without a modifier were public. Write `public` on what other classes, the top level, markup bindings or
+> serializers use; an override and the implementation of an interface method write their modifier (`public override ...`, `public int Area()`).
 
 The access is decided when the program is compiled, wherever the class of the object is known: `this`, a variable, field or parameter with a type,
 `var a = new Account()`, the result of a method with a return type, `ClassName.Member` and `new ClassName(...)`. A forbidden access is then an error
@@ -192,8 +200,8 @@ The access is decided when the program is compiled, wherever the class of the ob
 class Account {
     private int balance = 0
     protected string owner = "nobody"
-    undefined Deposit(int amount) { this.balance += amount }
-    int Balance() { return this.balance }
+    public undefined Deposit(int amount) { this.balance += amount }
+    public int Balance() { return this.balance }
 }
 var acc = new Account()
 acc.Deposit(50)
@@ -217,7 +225,7 @@ A variable of a base class can hold an object of a derived class, and the member
 the same name again with another access, the compiler cannot know which one is found, and the run time decides. `#performance` leaves out the
 checks at run time, not the ones of the compiler.
 
-The methods and properties of an interface are public: a class implements them with public methods and properties (a `private` or `protected` one is the error `E4063`, see
+The methods and properties of an interface are public: a class implements them with methods and properties written `public` (a `private` or `protected` one, or one without a modifier, is the error `E4063`, see
 [Interfaces and generics](09-interfaces-and-generics.md)). A call through a value of an interface type is therefore always allowed - nothing is
 checked for it, neither by the compiler nor at run time.
 
@@ -231,7 +239,7 @@ only when every instance member of that name in the program is a `readonly` fiel
 
 ```fire
 class Circle {
-    readonly float radius
+    public readonly float radius
     construct(float r) { this.radius = r }
 }
 print(new Circle(2.5).radius)
@@ -243,12 +251,12 @@ A property looks like a field but runs code on reading (`get`) and writing (`set
 
 ```fire
 class Temperature {
-    float celsius
-    float Fahrenheit {
+    public float celsius
+    public float Fahrenheit {
         get { return this.celsius * 9 / 5 + 32 }
         set { this.celsius = (value - 32) * 5 / 9 }
     }
-    bool Freezing { get { return this.celsius <= 0 } }      // read-only
+    public bool Freezing { get { return this.celsius <= 0 } }      // read-only
 }
 var t = new Temperature()
 t.Fahrenheit = 212
@@ -261,8 +269,8 @@ set through it in the constructor:
 
 ```fire
 class Person {
-    string Name { get; set; }
-    int Age { get; }
+    public string Name { get; set; }
+    public int Age { get; }
     construct(string name, int age) {
         this.Name = name
         this._AutoAge = age
@@ -304,15 +312,15 @@ interface IShape { float Area() }
 class Animal { }
 class Dog : Animal { }
 class Puppy : Dog { }
-class Square : IShape { float Area() { return 4.0 } }
+class Square : IShape { public float Area() { return 4.0 } }
 
 class Show {
-    static string Of(int x) { return "int" }
-    static string Of(float x) { return "float" }
-    static string Of(Animal a) { return "animal" }
-    static string Of(Dog d) { return "dog" }
-    static string Of(IShape s) { return "shape" }
-    static string Of<T>(T x) { return "generic" }
+    public static string Of(int x) { return "int" }
+    public static string Of(float x) { return "float" }
+    public static string Of(Animal a) { return "animal" }
+    public static string Of(Dog d) { return "dog" }
+    public static string Of(IShape s) { return "shape" }
+    public static string Of<T>(T x) { return "generic" }
 }
 print(Show.Of(1))               // int
 print(Show.Of(2.5))             // float
@@ -502,13 +510,13 @@ try { some.x = 5 } catch (AccessDeniedException e) { print("unchangeable") }
 
 ```fire
 record Point {
-    int x
-    int y
+    public int x
+    public int y
     construct(int x, int y) { this.x = x; this.y = y }
 }
 class Settings {
-    string name = "default"
-    int size = 10
+    public string name = "default"
+    public int size = 10
 }
 var p = new Point(1, 2)
 var moved = p with { .x = 5 }

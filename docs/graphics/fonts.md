@@ -39,11 +39,11 @@ r.DrawText(8, 72, "Hello, world", ink)                                          
 
 ```
 class Fonts {
-    static Font Add(any resource, string alias = "")   // an embedded .ttf; GraphicsException if it is not a TrueType font
-    static Font FromBytes(byte data[])            // the bytes of a .ttf (a byte buffer); no name to find it by
-    static Font Get(string name)                   // see above
-    static bool Has(string name)
-    static Font Console()                          // the font of the renderer
+    public static Font Add(any resource, string alias = "")   // an embedded .ttf; GraphicsException if it is not a TrueType font
+    public static Font FromBytes(byte data[])            // the bytes of a .ttf (a byte buffer); no name to find it by
+    public static Font Get(string name)                   // see above
+    public static bool Has(string name)
+    public static Font Console()                          // the font of the renderer
 }
 class Font { string Name(); bool IsBitmap(); undefined Release() }    // Release frees a font from Add/FromBytes; the built-in ones stay
 ```

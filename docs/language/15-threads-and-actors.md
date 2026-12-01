@@ -36,7 +36,7 @@ Changes in the thread are invisible outside - until the thread writes the copy b
 ```fire
 #import "time"
 class Counter {
-    int value
+    public int value
     construct() { this.value = 10 }
 }
 var counter = new Counter()
@@ -72,10 +72,10 @@ the thread starts - the thread gets a copy of each `taking` variable (as with `f
 
 ```fire
 #import "time"
-class Item { int v
+class Item { public int v
     construct(int v) { this.v = v } }
 class Work {
-    static undefined Run() {
+    public static undefined Run() {
         var list = [new Item(1), new Item(2)]
         var node = new Item(7)
         fire {
@@ -110,7 +110,7 @@ without a copy: from then on the thread owns it (its destructor runs in the thre
 #import "time"
 [NoCopy]
 class Connection {
-    int id
+    public int id
     construct(int id) { this.id = id }
     destruct() { print("closed " + this.id) }
 }
@@ -160,9 +160,9 @@ A lambda goes to a thread like any other value - as a `taking` copy, moved with 
     at once.
 
 ```fire
-class Counter { int n = 0 }
+class Counter { public int n = 0 }
 class Demo {
-    static undefined Run() {
+    public static undefined Run() {
         var c = new Counter()
         var add = func (int k) on c => { n = n + k; return n }
         int sum = await taking add {
@@ -198,10 +198,10 @@ happens to it:
 
 ```fire
 #import "time"
-class Box { int v; construct(int v) { this.v = v } }
+class Box { public int v; construct(int v) { this.v = v } }
 class Store {
-    List<Box> items = new List<Box>()
-    undefined Put(Box b) { this.items.Add(take b) }
+    public List<Box> items = new List<Box>()
+    public undefined Put(Box b) { this.items.Add(take b) }
 }
 var store = new Store()
 Box last = undefined
@@ -316,7 +316,7 @@ section does not stop accesses outside of one), or send copies through a channel
 class Item { int v = 0
     construct(int v) { this.v = v } }
 class Stock {
-    static int Count(Item list[]) { Sleep(10ms); return list.Length }
+    public static int Count(Item list[]) { Sleep(10ms); return list.Length }
 }
 var list = [new Item(1), new Item(2)]
 var n = await Stock.Count(list)
@@ -353,7 +353,7 @@ print(n + " " + sum)
 
 ```fire
 #import "time"
-class Work { static int Slow() { Sleep(1s); return 1 } }
+class Work { public static int Slow() { Sleep(1s); return 1 } }
 try { var r = await Work.Slow() until 50ms } catch (TimeoutException e) { print(e.message) }   // The time limit ran out.
 var source = new CancellationSource()
 fire until source.Token {
@@ -402,7 +402,7 @@ end of its own on the same queue:
 
 ```fire
 #import "time"
-class Job { int n; construct(int n) { this.n = n } }
+class Job { public int n; construct(int n) { this.n = n } }
 var jobs = new Channel<Job>(4)      // at most 4 waiting values (the default: 16)
 var results = new Channel<int>()
 fire with jobs, results {
@@ -428,7 +428,7 @@ print(sum)                          // 14
   it any more). When the owner moves it on (`take r`, `handover`), the receivers' references end the same way:
 
 ```fire
-record Note { string text; construct(string t) { this.text = t } }
+record Note { public string text; construct(string t) { this.text = t } }
 var notes = new Channel<Note>()
 var read = new Channel<int>()
 var gone = new Channel<int>()
@@ -480,9 +480,9 @@ that created the actor (its home thread) runs the messages with `process`:
 
 ```fire
 actor Logger {
-    int count
+    public int count
     construct() { this.count = 0 }
-    undefined log(string text) {
+    public undefined log(string text) {
         this.count++
         print("log: " + text)
     }

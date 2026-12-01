@@ -114,7 +114,7 @@ every cycle. Keep it alive as long as it is open - for example as a field of the
 
 class MainWindow : MainBase {
     ToolsWindow tools
-    override undefined ShowTools(any sender) {
+    public override undefined ShowTools(any sender) {
         this.tools = new ToolsWindow()
         this.Open(this.tools)
     }
