@@ -877,8 +877,33 @@ Ende-zu-Ende `tests/spark/debugger`):
   tcc|w64devkit|watcom`); **Extras > Standardpakete** (`forge install-standard`); die Ausgabe im Build-Log.
 * **`ui.code`**: `OnMarker`, `DebugLine`, `Markers.LinesWith`/`Clear` öffentlich (die Sichtbarkeit seit der Sprachänderung); `spark.api`: alle
   `CommandIds` öffentlich, neu `Continue`.
+* **Ausdrücke im Debugger** (Protokoll additiv, [NATIVE_DEBUG_PROTOCOL.md](spec/NATIVE_DEBUG_PROTOCOL.md) "Ausdrücke", "Bedingte Haltepunkte"): der Befehl
+  `evaluate` (ein Ausdruck in einem Rahmen eines angehaltenen Threads; Literale, Namen - Variablen, Parameter, `this`, Felder von `this`, Globale,
+  statische Felder -, `a.b`, `a[i]` auf Arrays, Strings, `List`, `Dictionary`, `Count`/`Length`, `-` `!`, Arithmetik, Vergleiche, `==`/`!=`, `&&`/`||`,
+  Klammern, `is of Klasse`, `is alive`; Aufrufe, Zuweisungen, `++`, `new`, Lambdas abgelehnt; das Ergebnis ein V mit `ref` zum Aufklappen). Gelesen und
+  ausgewertet **im Agenten**: ein kleiner rekursiver Abstieg in `fire_debug.h` ohne Baum und ohne Tabellen, den der Agent der Runtime und der der VM teilen
+  (`vm_debug.c` zeigt ihm ihre Rahmen, jetzt mit den Ebenen jedes Rahmens) - dieselben Ergebnisse in beiden, nichts ändert das Programm. Der Generator schreibt
+  die Kette jeder Klasse (`DbgClass.isa`) und die statischen Felder (`DbgProgram.statics`). **Bedingte Haltepunkte**: `breakpoints` nimmt `[source, line,
+  {condition, hitCount, hitOp, log}]`; der Thread wertet selbst aus (eine falsche Bedingung kostet keine Nachricht), eine Bedingung, die scheitert, hält an
+  und nennt den Grund (`conditionError`), ein Ablaufverfolgungspunkt sendet `log` und läuft weiter.
+* **spark**: `DebugClient.Evaluate`, `DebugBreakpoint` (Bedingung, Trefferzahl gleich/ab/jeder n-te, Meldung, aktiviert), `OnLog`. Im Rahmen: das
+  Kontextmenü der Randspalte (Haltepunkt, bedingter Haltepunkt, Ablaufverfolgungspunkt einfügen; Einstellungen, deaktivieren, löschen) und der Dialog
+  (`BreakpointDialog`), eigene Markierungen (`ui.code`: `BreakpointConditional` - ein "=" im Kreis -, `BreakpointLog` - eine Raute -, deaktiviert ein Ring;
+  `OnGutterMenu`), das Panel **Haltepunkte** (alle, Einstellungen, an/aus, alle an/aus, löschen, alle löschen; Doppelklick: die Zeile). **Watch** nimmt
+  Ausdrücke, das Programm wertet sie bei jedem Halt aus, Objekte klappen auf, ein Wert, der sich seit dem Halt davor geändert hat, ist hervorgehoben
+  (`UI.TreeNode.Color`), ein Fehler zeigt seinen Grund. Der **Hover** über einem Namen (einem Pfad wie `p.x`) zeigt angehalten seinen Wert. Die Meldung eines
+  Ablaufverfolgungspunkts geht ins Panel Ausgabe. **Haltepunkte und Watches bleiben** je Arbeitsbereich (Solution, Projekt, die Datei des kleinen Modus) in
+  den Einstellungen (`spark.debugState`, neben Layout und zuletzt geöffneten Dateien) und kommen beim nächsten Start wieder.
+* Ein natives Programm nimmt `FIRE_STDOUT_LINES` jetzt auch (die Runtime: stdout zeilenweise, Windows ungepuffert, wie die VM): seine Ausgabe kommt
+  ohne Debugger zeilenweise ins Panel Ausgabe.
 * Texte de/en/fr/es vollständig.
-* **Tests**: `forge test tools/spark/app/spark.fireproj` 41 (34 vorher auf diesem Zweig + 7 in `f2_tests.fire`; auch `--engine native` 41/41),
+* **Tests (Ausdrücke)**: spark.services 53 (49 + 4 in `debug_tests.fire`: ein Agent zum Schein - die Optionen, `evaluate`, `log`, `conditionError` - und
+  die echten Agenten: die VM über tcp und gerahmt über stdio und ein nativer Debug-Build - jede Konstruktion von `evaluate`, die Fehler, keine
+  Nebenwirkung, bedingter Haltepunkt, Ablaufverfolgungspunkt, Trefferzahl, eine scheiternde Bedingung), spark app 44 (41 + 3 in `f2_debug_tests.fire`:
+  Dialog und Panel, Watch und Bedingungen in der VM, das Speichern; auch `--engine native` 44/44), `packages/ui.code` 41 (40 + 1), `packages/ui` 34,
+  `tools/spark/api` 4, `packages/process` 17, `forge conformance spark` 3 (`spark/debugger` jetzt auch mit bedingtem Haltepunkt,
+  Ablaufverfolgungspunkt, Watch-Ausdrücken und dem Panel Haltepunkte), `forge conformance ide` 22.
+* **Tests (vorher)**: `forge test tools/spark/app/spark.fireproj` 41 (34 vorher auf diesem Zweig + 7 in `f2_tests.fire`; auch `--engine native` 41/41),
   `tools/spark/services` 49 (39 + 9 in `debug_tests.fire` + 1 `JsonText.RemoveMember`), `tools/spark/api` 4, `packages/ui.code` 40, `packages/ui`
   34, `packages/process` 17; `forge conformance spark` 3 (neu `spark/debugger`: Haltepunkt mit F9, F5 hält, Aufrufstapel, Fäden, Scope, Watch, F10,
   Umschalt+F11, weiter, Ende), `forge conformance ide` 22, `forge conformance types --engine all` 300.
@@ -888,12 +913,14 @@ Ende-zu-Ende `tests/spark/debugger`):
 * **ESP32** (Transport uart): beschrieben, nicht gemacht - `DebugFraming` hat die Rahmen (`Feed`/`UseFramed` nehmen Zeilen gleich welcher
   Herkunft); es fehlen der Weg über `Devices.SerialPort` (Package `devices`) mit dem Reset über RTS, das Flashen (`idf.py flash`, der Port aus
   seinem Log) und ein Board oder QEMU zum Prüfen (hier keins); der C#-Weg (`Esp32Launch`, `SerialFramedTransport`) bleibt die Vorlage.
-* **Ein natives Programm ohne Debugger** schreibt seine Ausgabe in eine Pipe nicht zeilenweise (die Runtime kennt `FIRE_STDOUT_LINES` nicht, nur
+* schreibt seine Ausgabe in eine Pipe nicht zeilenweise (die Runtime kennt `FIRE_STDOUT_LINES` nicht, nur
   `fire`): im Panel *Ausgabe* kommt sie in Blöcken oder am Ende. Im Debugger leert der Agent vor jedem Halt. Richtig wäre `FIRE_STDOUT_LINES` im
   erzeugten `fire_init` (Generator, `cppgenerator2.c`) - nicht angefasst.
 * *Bei throw anhalten* nimmt nur `throw` des Programms, nicht die Ausnahmen der Runtime (Index, Division, ...), die ein `catch` nimmt.
-* **Watch** wertet keine Ausdrücke aus (das Protokoll hat kein `evaluate`): nur Pfade von Namen. Bedingte Haltepunkte, Haltepunkte über einen
-  Neustart von spark hinaus (gespeichert) und Datenhaltepunkte gibt es nicht.
+* **Ausdrücke**: `evaluate` ruft keinen Code auf - Properties mit Code (außer `Count` von `List`/`Dictionary`/`HashSet`), Methoden, Indexer, die
+  Verkettung von Strings, Einheiten mit Umrechnungsfunktion und `is of` einer Schnittstelle werden nicht ausgewertet; ein statisches Feld nur unter dem
+  Namen der Klasse, die es deklariert. spark wertet Watch, Hover und Bedingungen im innersten Rahmen aus (das Protokoll kann `frame`, der Aufrufstapel
+  wählt noch keinen Rahmen für Scope und Watch). Datenhaltepunkte gibt es nicht. Der C#-`NativeDebugTarget` kennt `evaluate` nicht.
 * **Native Tests im Debugger** laufen in der VM (forge test baut sie nicht als Debug-Build).
 * Das Profil gibt es nur über den Debugger und nur als Zeilentabelle (keine Aufrufbäume, kein Profil eines nativen Laufs ohne Debugger).
 * Die **Projekteigenschaften** haben die Seiten Symbol, Verweise, Veröffentlichen, Ordner, Notizen und die Seite der Solution des C#-spark nicht;
