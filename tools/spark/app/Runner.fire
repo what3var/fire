@@ -777,6 +777,7 @@ namespace SparkApp {
             all.ShowText = true
             all.IconColor = 0x3FB950
             bar.AddCommand("tests.runSelected", I18n.Text("spark", "tests.runSelected"), "StepInto", I18n.Text("spark", "tests.runSelected"), func () on this => { this.RunSelectedTest() })
+            bar.AddCommand("tests.debug", I18n.Text("spark", "tests.debug"), "Breakpoint", I18n.Text("spark", "tests.debug.tip"), func () on this => { this.DebugSelectedTest() }).IconColor = 0xE51400
             bar.AddCommand("tests.stop", I18n.Text("spark", "tool.stop"), "Stop", I18n.Text("spark", "tests.stop"), func () on this => { this.StopTests() }).IconColor = 0xC84B31
             bar.AddCommand("tests.goTo", I18n.Text("spark", "tests.goTo"), "Forward", I18n.Text("spark", "tests.goTo"), func () on this => { this.GoToSelectedTest() })
             bar.AddSeparator()
@@ -885,9 +886,20 @@ namespace SparkApp {
         }
 
         // The tests of the target (filter: a class or "Class.Method" - forge test --filter; undefined: all).
-        public undefined RunTests(string filter = undefined) {
+        // The selected class or test under the debugger (the strip, Test > Debug): its VM connects to spark (FIRE_DEBUG through forge test), the
+        // breakpoints stop in the tests; native tests are no debug builds - the tests run in the VM then.
+        public undefined DebugSelectedTest() {
+            var filter = this.SelectedFilter
+            if (filter == undefined) {
+                this.bench.Status(I18n.Text("spark", "tests.nothingSelected"))
+                return
+            }
+            this.RunTests(filter, true)
+        }
+
+        public undefined RunTests(string filter = undefined, bool debug = false) {
             var tests = this.bench.services.tests
-            if (tests.IsRunning) {
+            if (tests.IsRunning || this.bench.debugger.IsDebugging) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
@@ -913,8 +925,16 @@ namespace SparkApp {
             this.FillTestTree()
             this.bench.panelTests.Show()
             this.bench.panelTests.Activate()
-            tests.Engine = this.engine == 1 ? "native" : undefined
+            tests.Engine = this.engine == 1 && !debug ? "native" : undefined
             tests.Filter = filter
+            if (tests.Variables.ContainsKey("FIRE_DEBUG")) { tests.Variables.Remove("FIRE_DEBUG") }
+            this.debuggingTests = debug
+            if (debug) {
+                // (a debug build: the program file names its sources and their hashes - the breakpoints find their lines)
+                tests.Arguments.Add("-m")
+                tests.Arguments.Add("DEBUG")
+                tests.Variables["FIRE_DEBUG"] = this.bench.debugger.AttachTests()
+            }
             this.testsStarted = 0
             this.testsDone = 0
             this.bench.Status(I18n.Format("spark", "test.running", "file", IO.Path.GetFileName(target)))
@@ -943,7 +963,14 @@ namespace SparkApp {
             this.FillTestTree()
         }
 
+        // the last test run went under the debugger
+        public bool debuggingTests = false
+
         public undefined TestsEnded(Spark.Services.TestRun r) {
+            if (this.debuggingTests) {
+                this.debuggingTests = false
+                this.bench.debugger.run.EndAttached()
+            }
             foreach (p in r.Problems) { this.testRows.Add(new TestRow("problem", p, "")) }
             foreach (e in r.Errors) { this.testRows.Add(new TestRow("error", e, "")) }
             this.Progress(0, 0)

@@ -1194,6 +1194,10 @@ namespace Spark.Services {
         public bool Pump() {
             var busy = this.build.Pump()
             if (this.Client.Pump()) { busy = true }
+            if (this.attached && this.Client.State == "ended") {
+                this.EndAttached()
+                return true
+            }
             if (this.program == undefined) { return busy }
             if (this.program.Pump()) { busy = true }
             if (this.state == "starting" && this.Client.State == "listening" && this.Client.ConnectTimedOut) {
@@ -1224,6 +1228,36 @@ namespace Spark.Services {
             }
             return busy
         }
+
+        /// Only the connection, for a program someone else starts (the tests of forge test: their VM inherits FIRE_DEBUG): the value of FIRE_DEBUG
+        /// it needs. State "starting" until it connects, "debugging", then "ended" when the connection ends (OnExit with its code); EndAttached
+        /// gives up when no program came.
+        public string Attach() {
+            if (this.IsBusy) { return undefined }
+            this.failure = ""
+            this.exitCode = undefined
+            this.stopped = false
+            this.entered = false
+            this.killAt = 0
+            this.attached = true
+            var spec = this.Client.Listen()
+            this.SetState("starting")
+            return spec
+        }
+
+        /// The program of Attach is over (or never came): the session ends.
+        public undefined EndAttached() {
+            if (!this.attached) { return }
+            this.attached = false
+            if (this.Client.State != "ended" && this.Client.State != "idle") { this.Client.Close() }
+            if (this.state == "starting" || this.state == "debugging") {
+                this.exitCode = this.Client.ExitCode == undefined ? 0 : this.Client.ExitCode
+                this.SetState("ended")
+                if (this.OnExit != undefined) { this.OnExit(this.exitCode) }
+            }
+        }
+
+        private bool attached = false
 
         /// Pumps until the run is over (at most `timeoutMs`). true when it is.
         public bool Wait(int timeoutMs = 120000) {

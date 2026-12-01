@@ -148,6 +148,28 @@ namespace SparkApp {
             if (this.run.IsBusy) { this.run.Stop() }
         }
 
+        // A test run under the debugger (Runner.DebugSelectedTest): the breakpoints go to the connection, the VM of the tests connects to it;
+        // the value of FIRE_DEBUG for forge test.
+        public string AttachTests() {
+            this.run.Client.ClearBreakpoints()
+            foreach (pair in this.breakpoints) { this.run.Client.SetBreakpoints(pair.Key, pair.Value) }
+            this.run.RunAtEntry = true
+            this.toFirstLine = false
+            this.profiling = false
+            this.exceptionRows.Clear()
+            this.bench.exceptionsList.Refresh()
+            this.current = undefined
+            this.stops = 0
+            this.active = true
+            this.ClearMark()
+            this.ClearPanels()
+            this.testsAttached = true
+            return this.run.Attach()
+        }
+
+        // the session is a test run (its end is the test client's: the runner's state stays)
+        bool testsAttached = false
+
         public bool WriteLine(string line) { return this.run.WriteLine(line) }
         public int ProcessId { get { return this.run.ProcessId } }
 
@@ -201,6 +223,10 @@ namespace SparkApp {
         }
 
         undefined State(string s) {
+            if (this.testsAttached) {
+                this.bench.RunStateChanged()
+                return
+            }
             if (s == "building") { this.bench.runner.StateChanged("building") }
             else if (s == "starting" || s == "debugging") { this.bench.runner.StateChanged("running") }
             else if (s == "failed") { this.bench.runner.StateChanged("failed") }
@@ -217,6 +243,11 @@ namespace SparkApp {
             this.active = false
             this.ClearMark()
             this.ClearPanels()
+            if (this.testsAttached) {
+                this.testsAttached = false
+                this.bench.RunStateChanged()
+                return
+            }
             this.bench.runner.DebugEnded(code, this.run.Failure, this.run.Stopped, this.run.Diagnostics.Count)
         }
 
@@ -266,14 +297,14 @@ namespace SparkApp {
             } else {
                 this.RefreshThreads()
             }
-            this.bench.runner.StateChanged("paused")
+            if (!this.testsAttached) { this.bench.runner.StateChanged("paused") }
             this.bench.RunStateChanged()
         }
 
         undefined Running(Spark.Services.DebugThread t) {
             if (this.run.Client.Paused == undefined) {
                 this.ClearMark()
-                this.bench.runner.StateChanged("running")
+                if (!this.testsAttached) { this.bench.runner.StateChanged("running") }
                 this.bench.RunStateChanged()
             }
             this.RefreshThreads()

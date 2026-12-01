@@ -173,6 +173,7 @@ namespace SparkApp {
         public override undefined InstallStandard(any sender) { this.setup.InstallStandard() }
         public override undefined RunTests(any sender) { this.runner.RunTests() }
         public override undefined StopTests(any sender) { this.runner.StopTests() }
+        public override undefined DebugTest(any sender) { this.runner.DebugSelectedTest() }
 
         // the input line of the Output panel: a line for the program's stdin
         public override undefined SendInput(any sender) {

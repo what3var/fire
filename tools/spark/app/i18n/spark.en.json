@@ -172,7 +172,8 @@
     "view.watch": "_Watch",
     "view.exceptions": "E_xceptions",
     "run.profile": "Run with _Profiler",
-    "view.profile": "_Profile"
+    "view.profile": "_Profile",
+    "test.debug": "_Debug the Selected Test"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -464,7 +465,9 @@
     "status.failed": "failed",
     "status.error": "error",
     "status.running": "running",
-    "status.problem": "problem"
+    "status.problem": "problem",
+    "debug": "Debug",
+    "debug.tip": "Run the selected class or test under the debugger (in the VM): the breakpoints stop in the tests"
   },
   "debug": {
     "notPaused": "No thread is paused.",

@@ -172,7 +172,8 @@
     "view.watch": "Über_wachung",
     "view.exceptions": "Aus_nahmen",
     "run.profile": "Mit _Profiler ausführen",
-    "view.profile": "_Profil"
+    "view.profile": "_Profil",
+    "test.debug": "Gewählten Test _debuggen"
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -464,7 +465,9 @@
     "status.failed": "fehlgeschlagen",
     "status.error": "Fehler",
     "status.running": "läuft",
-    "status.problem": "Problem"
+    "status.problem": "Problem",
+    "debug": "Debuggen",
+    "debug.tip": "Die gewählte Klasse oder den gewählten Test im Debugger ausführen (in der VM): die Haltepunkte halten in den Tests"
   },
   "debug": {
     "notPaused": "Kein Faden ist angehalten.",

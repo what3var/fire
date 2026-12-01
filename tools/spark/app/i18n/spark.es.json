@@ -172,7 +172,8 @@
     "view.watch": "_Inspección",
     "view.exceptions": "E_xcepciones",
     "run.profile": "Ejecutar con el _perfilador",
-    "view.profile": "_Perfil"
+    "view.profile": "_Perfil",
+    "test.debug": "_Depurar la prueba elegida"
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -408,7 +409,9 @@
     "status.failed": "fallida",
     "status.error": "error",
     "status.running": "en curso",
-    "status.problem": "problema"
+    "status.problem": "problema",
+    "debug": "Depurar",
+    "debug.tip": "Ejecutar la clase o la prueba elegida con el depurador (en la VM): los puntos de interrupción se detienen en las pruebas"
   },
   "documents": {
     "empty": "Abra un archivo (Ctrl+O) o un proyecto (Ctrl+Mayús+O)",

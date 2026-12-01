@@ -172,7 +172,8 @@
     "view.watch": "_Espion",
     "view.exceptions": "E_xceptions",
     "run.profile": "Exécuter avec le _profileur",
-    "view.profile": "_Profil"
+    "view.profile": "_Profil",
+    "test.debug": "_Déboguer le test choisi"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -408,7 +409,9 @@
     "status.failed": "échoué",
     "status.error": "erreur",
     "status.running": "en cours",
-    "status.problem": "problème"
+    "status.problem": "problème",
+    "debug": "Déboguer",
+    "debug.tip": "Exécuter la classe ou le test choisi sous le débogueur (dans la VM) : les points d'arrêt s'arrêtent dans les tests"
   },
   "documents": {
     "empty": "Ouvrez un fichier (Ctrl+O) ou un projet (Ctrl+Maj+O)",

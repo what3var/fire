@@ -319,4 +319,30 @@ class F2Tests {
         Testing.Assert.IsTrue(Fixture.Has(w.profileState.Text, "lines ran"), w.profileState.Text)
         Testing.Assert.IsFalse(w.debugger.profiling)
     }
+
+    [Test "Debug in the Test Explorer: the selected test runs under the debugger (its VM connects through forge test), a breakpoint in it stops, F5 lets it end with its result"]
+    undefined DebugTest() {
+        var w = SparkShots.Make("debug-test")
+        w.Begin(new string[0])
+        var path = SparkShots.Sample("dbg_tests.fire", "#import \"testing\"\nclass T {\n    [Test]\n    undefined Sum() {\n        var a = 20\n        var b = a + 22\n        Testing.Assert.AreEqual(42, b)\n    }\n}\n")
+        w.OpenPath(path)
+        SparkShots.Settle(w)
+        w.ToolClickedId("tests", "tests.runAll")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 1 && !services.tests.IsRunning }, 120000), "tests: " + w.runner.testRows.Count)
+        w.testTree.SelectNode(w.testTree.nodes[0].children[0])
+        SparkApp.TextEditor t = w.ActiveDocument.editor
+        t.code.GoTo(5, 0)
+        w.ToggleBreakpoint(w)
+        w.ToolClickedId("tests", "tests.debug")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || !services.tests.IsRunning }, 120000), "no stop: " + w.buildLog.Text)
+        Testing.Assert.AreEqual(1, w.debugger.stops, w.buildLog.Text + " / " + w.debugger.run.Client.State + " " + w.debugger.run.State + " " + ",".Join(w.debugger.run.Client.SourceFiles) + " bp " + w.debugger.run.Client.BreakpointsJson() + " h " + ",".Join(w.debugger.run.Client.SourceHashes))
+        Testing.Assert.AreEqual(5, t.code.DebugLine)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "a = 20") }, 20000), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(w.debugger.stackRows[0].StartsWith("T.Sum"), ",".Join(w.debugger.stackRows))
+        w.Continue(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.tests.IsRunning && !debugger.IsDebugging }, 60000), "the end")
+        Testing.Assert.AreEqual(1, w.runner.testRows.Count)
+        Testing.Assert.AreEqual("passed", w.runner.testRows[0].Status)
+        Testing.Assert.AreEqual(-1, t.code.DebugLine)
+    }
 }

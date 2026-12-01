@@ -180,6 +180,7 @@
         <MenuItem Header="{I18n spark:menu.test.explorer}" OnClick="ViewTests"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.test.runAll}" Shortcut="Ctrl+R" OnClick="RunTests"/>
+        <MenuItem Header="{I18n spark:menu.test.debug}" OnClick="DebugTest"/>
         <MenuItem Header="{I18n spark:menu.test.runFile}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.test.runFailed}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.test.stop}" OnClick="StopTests"/>
