@@ -153,6 +153,8 @@ namespace SparkApp {
         // ---- the session ----
 
         public bool IsDebugging { get { return this.run.IsBusy } }
+        // a debug session exists: a run under the debugger from its build to its end, or a test run attached (F10 is Step Over in the full mode)
+        public bool HasSession { get { return this.active || this.run.IsBusy } }
         public bool IsPaused { get { return this.run.State == "debugging" && this.run.Client.Paused != undefined } }
 
         // The thread the commands act on: the chosen one if it is paused, else the first paused one.

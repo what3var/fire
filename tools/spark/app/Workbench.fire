@@ -290,8 +290,10 @@ namespace SparkApp {
         bool SmallKeys(UI.Keys key, UI.KeyMods mod) {
             var shift = UI.Keyboard.Shift(mod)
             var ctrl = UI.Keyboard.Shortcut(mod)
-            // F10 opens the menus of the full mode - while a program runs under the debugger it is Step Over (as in the small mode)
-            if (!this.small && key == UI.Keys.F10 && !shift && !ctrl && !UI.Keyboard.Alt(mod) && this.debugger.IsDebugging) {
+            // F10 in the full mode (ROADMAP_IDE "F10"): with a debug session (Debugger.HasSession - building or starting for the debugger, running,
+            // paused, also a test under the debugger) it is Step Over, as in the small mode; without one it opens the menus. A menu that is open
+            // takes it (F10 closes it again) whatever the session.
+            if (!this.small && key == UI.Keys.F10 && !shift && !ctrl && !UI.Keyboard.Alt(mod) && this.debugger.HasSession && this.menu.open == undefined) {
                 this.StepOver(this)
                 return true
             }

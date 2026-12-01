@@ -281,6 +281,44 @@ class F2DebugTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !debugger.active }, 30000), "the end")
     }
 
+    [Test "F10 in the full mode: the menus without a debug session, Step Over with one (also before the program is paused), an open menu takes it"]
+    undefined F10InTheFullMode() {
+        var w = SparkShots.Make("debug-f10")
+        w.Begin(new string[0])
+        SparkShots.Settle(w)
+        var bar = w.menu
+        Testing.Assert.IsFalse(w.IsSmall)
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, bar.openIndex, "no session: the menus")
+        SparkShots.Key(w.UIRoot, 27)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(bar.open == undefined, "Escape closes them")
+        // a session (as from its build on): Step Over - not paused yet, it says so; no menu opens
+        w.debugger.active = true
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(bar.open == undefined, "a session: Step Over")
+        Testing.Assert.AreEqual(I18n.Text("spark", "debug.notPaused"), w.statusText.Text)
+        // a menu that is open (opened before the session) takes F10: no step
+        w.debugger.active = false
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, bar.openIndex)
+        w.debugger.active = true
+        w.statusText.Text = "menu"
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("menu", w.statusText.Text, "the open menu takes F10, it is no step")
+        SparkShots.Key(w.UIRoot, 27)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(bar.open == undefined)
+        w.debugger.active = false
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, bar.openIndex, "the session ended: the menus")
+    }
+
     [Test "the breakpoints and watches of a workspace are saved and come back at the next start; another workspace has its own"]
     undefined Persistence() {
         var w = SparkShots.Make("debug-state")

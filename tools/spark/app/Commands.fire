@@ -109,7 +109,7 @@ namespace SparkApp {
 
         // F10/F11: a step of the paused thread; before a run they start it under the debugger at the first line of the program
         undefined DebugStep(string kind) {
-            if (this.debugger.IsDebugging) { this.debugger.Step(kind) }
+            if (this.debugger.HasSession) { this.debugger.Step(kind) }
             else if (kind != "out") { this.runner.StartAtFirstLine() }
         }
 
