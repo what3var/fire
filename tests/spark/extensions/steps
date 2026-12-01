@@ -1,0 +1,40 @@
+title: spark (headless in der VM): Erweiterungen (F3) - die Vorlage eines Dritten (ember create --template spark-extension: Editor als Plugin, Generator, Demo), ihr Generator im Build, ihr Editor als Plugin gebaut und geladen, seine Leiste; der Hex-Editor aus tools/spark/ext als Plugin, Oeffnen mit..., das Panel Erweiterungen, Abschalten; Markdown statisch
+# spark --play: tools/spark/app/Play.fire; forge und die VM sind die des Laufs (FIRE_FORGE, FIRE_VM); die Plugins baut spark mit diesem forge in seinen Cache
+# (FIRE_SPARK_HOME/extensions-cache) - gcc wird gebraucht
+needs: gcc
+env FIRE_DISPLAY=headless
+env FIRE_SYSTEM_THEME=off
+env FIRE_FORGE=$FORGE
+env FIRE_VM=$FIRE
+env FIRE_SPARK_HOME=$OUT/home
+env FIRE_SPARK_EXTENSIONS=$OUT/Traffic/traffic:$CASE/../../../tools/spark/ext
+timeout 900
+forge bytecode ../../../tools/spark/app/spark.fireproj -o $OUT/spark.fbc
+# die Vorlage: die Erweiterung, ihr Generator, die Demo - der Generator laeuft im Build der Demo
+forge run $CASE/../../../tools/ember/ember.fireproj -- create --template spark-extension $OUT/Traffic --api $CASE/../../../tools/spark/api/spark.api.fireproj
+contains "traffic/traffic.fireproj"
+contains "traffic.generator/generator.fire"
+forge run $OUT/Traffic/traffic.firesln
+expect-text "Red\nGreen\nYellow\nRed\nRed, Green, Yellow\n"
+sh printf 'AB\001\002C' > $OUT/data.bin && printf '# Notes\n\nSome *text*.\n' > $OUT/notes.md
+cd $OUT
+vm run $OUT/spark.fbc -- --play $CASE/play.txt
+contains "spark: extension traffic plugin described 0.1.0"
+contains "spark: extension spark.hex plugin described 1.0.0"
+contains "spark: extension spark.markdown static described 1.0.0"
+contains "spark: extension traffic loaded"
+contains "spark: editor lights.fsm traffic:traffic.fsm Traffic 1:1"
+contains "spark: status 3 states, all transitions go to states."
+contains "spark: extension spark.hex loaded"
+contains "spark: editor data.bin spark.hex:hex 0x00000000 of 5 bytes"
+contains "spark: open with spark:text True"
+contains "spark: editor data.bin spark:text"
+contains "spark: editor notes.md spark.markdown:markdown Ln 1, Col 1"
+contains "spark: extension spark.hex disable -> disabled"
+contains "spark: editor data.bin spark:text"
+contains "spark: extension traffic plugin loaded 0.1.0"
+contains "spark: extension spark.markdown static loaded 1.0.0"
+contains "spark: done"
+lacks "TIMEOUT"
+lacks "FAILED"
+lacks "is failed"

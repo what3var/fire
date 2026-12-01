@@ -1,0 +1,20 @@
+# spark headless in the VM (Player, tools/spark/app/Play.fire), F3: the extensions of FIRE_SPARK_EXTENSIONS (the template's and tools/spark/ext) are
+# described without code; a .fsm builds and loads the template's editor (a plugin), its toolbar checks the machine; data.bin builds and loads the hex
+# editor (a plugin), Open With... gives the text editor; Markdown is built in; disabling the hex editor gives its document the text editor.
+extensions
+open Traffic/demo/lights.fsm
+wait-extension traffic loaded
+editor
+tool traffic.check
+status
+open data.bin
+wait-extension spark.hex loaded
+editor
+open-with data.bin spark:text
+editor
+open notes.md
+editor
+open-with data.bin spark.hex:hex
+extension spark.hex disable
+editor
+extensions

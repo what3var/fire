@@ -18,6 +18,8 @@ class Ember {
             + "                                 --json: one JSON document on the output instead of the text (for tools: spark's Package Manager)\n"
             + "  ember sources                  the package sources in use (ember.json next to the compiler, or the defaults) and the GitHub API\n"
             + "  ember create File.json         write a package description with example values (and the example files next to it)\n"
+            + "  ember create --template spark-extension Folder [--api spark.api.fireproj]\n"
+            + "                                 a spark extension to start from: an editor (a plugin of spark), a generator of forge, a demo\n"
             + "  ember blank File.json          write a package description with all fields empty\n"
             + "  ember forge File.json [-o Dir] build the package (.fpk) from the description; the description with absolute paths is kept in Dir\\json\\\n"
             + "  ember index Folder [BaseUrl]   write Folder\\index.json for the .fpk files in Folder (to publish them on a web page)\n"
@@ -240,6 +242,24 @@ class Ember {
                 if (e != undefined) { line = line + "  from " + e.Origin() }
                 Log.Line(line)
             }
+            return 0
+        }
+        if (command == "create" && a.Count >= 2 && a[0] == "--template") {
+            // ember create --template spark-extension Folder [--api spark.api.fireproj]: a third party's extension of spark (SparkTemplate)
+            if (a[1] != "spark-extension") { throw new PackageException("Unknown template '" + a[1] + "' (there is: spark-extension).") }
+            string folder = undefined
+            string api = undefined
+            for (int i = 2; i < a.Count; i++) {
+                if (a[i] == "--api" && i + 1 < a.Count) {
+                    i++
+                    api = IO.Path.GetFullPath(a[i])
+                } else { folder = a[i] }
+            }
+            if (folder == undefined) { return Ember.Usage1("ember create --template spark-extension Folder [--api path/to/spark.api.fireproj]") }
+            if (api == undefined) { api = SparkTemplate.FindApi() }
+            var written = SparkTemplate.Create(folder, api)
+            foreach (f in written) { Log.Line("Wrote " + IO.Path.GetFullPath(f) + ".") }
+            Log.Line("The extension: " + IO.Path.GetFullPath(IO.Path.Combine(folder, SparkTemplate.NameOf(folder))) + " (put it into FIRE_SPARK_EXTENSIONS or spark's extensions folder); try the generator: forge run " + IO.Path.Combine(folder, SparkTemplate.NameOf(folder) + ".firesln"))
             return 0
         }
         if (command == "create" || command == "blank") {

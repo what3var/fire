@@ -27,6 +27,11 @@ namespace SparkApp {
     //     stack | threads | scope  prints the call stack / the threads / the top of the scope
     //     watch <expression>     adds a watch expression; wait-watch <text>: until a watch row has the text
     //     errors | output        prints the rows of the Error List / the Output panel
+    //     extensions             prints the rows of the Extensions panel (name, kind, state, version)
+    //     wait-extension <name> <state>   until the extension is in the state (loaded, ...; failed and refused end the wait as well)
+    //     editor                 prints the active document: its title, extension:editor and the editor's position
+    //     tool <id>              a tool of the active editor's toolbar;  command <id>: a command of an extension
+    //     open-with <path> <choice>  Open With... ("spark:text", "<extension>:<editor>");  extension <name> enable|disable|rebuild
     //     picture <file.png>     the picture of the window
     //
     // Every step prints a line ("spark: ..."); a wait that does not come within 60 s prints "spark: TIMEOUT ..." and the program ends with 1.
@@ -225,6 +230,46 @@ namespace SparkApp {
                 this.Wait("watch with '" + rest + "'", func () on w => { return SparkApp.Player.HasNode(watchTree.nodes, (taking rest)) })
             } else if (verb == "status") {
                 print("spark: status " + w.statusText.Text)
+            } else if (verb == "extensions") {
+                // the rows of the Extensions panel (F3): name, kind, state
+                w.FillExtensionRows()
+                foreach (x in w.extensionRows) { print("spark: extension " + x.Name + " " + x.kind + " " + x.state + (x.Version != "" ? " " + x.Version : "")) }
+            } else if (verb == "wait-extension") {
+                var parts = rest.Split(" ")
+                string name = parts[0]
+                string state = parts[1]
+                this.Wait("extension " + name + " " + state, func () on w => {
+                    var x = loader.Named((taking name))
+                    return x != undefined && (x.state == (taking state) || x.state == "failed" || x.state == "refused")
+                })
+                var x = w.loader.Named(name)
+                if (x != undefined && x.state != state) { print("spark: extension " + name + " is " + x.state + ": " + x.message) }
+            } else if (verb == "editor") {
+                var d = w.ActiveDocument
+                if (d == undefined) { print("spark: editor none") } else { print("spark: editor " + d.doc.Title + " " + d.extension + ":" + d.editorId + " " + d.editor.Position()) }
+            } else if (verb == "tool") {
+                // a tool of the active editor's toolbar, by its id
+                w.ToolClickedId("editor", rest)
+                this.Settle()
+                print("spark: tool " + rest)
+            } else if (verb == "command") {
+                print("spark: command " + rest + " " + w.RunExtensionCommand(rest))
+                this.Settle()
+            } else if (verb == "open-with") {
+                var space2 = rest.IndexOf(" ")
+                var choice = rest.Substring(space2 + 1, rest.Length - space2 - 1)
+                print("spark: open with " + choice + " " + w.OpenWith(rest.Substring(0, space2), choice, false))
+                this.Settle()
+            } else if (verb == "extension") {
+                // an action of the Extensions panel on an extension: "<name> enable|disable|rebuild"
+                var parts2 = rest.Split(" ")
+                w.FillExtensionRows()
+                for (var i = 0; i < w.extensionRows.Count; i = i + 1) {
+                    if (w.extensionRows[i].Name == parts2[0]) { w.extensionsGrid.SelectedIndex = i }
+                }
+                w.ExtensionAction(parts2[1])
+                this.Settle()
+                print("spark: extension " + parts2[0] + " " + parts2[1] + " -> " + w.loader.Named(parts2[0]).state)
             } else if (verb == "picture") {
                 this.Settle()
                 IO.File.WriteAllBytes(rest, root.framebuffer.ToPng())

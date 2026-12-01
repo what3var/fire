@@ -1,0 +1,321 @@
+/// <summary>`ember create --template spark-extension Folder [--api path/to/spark.api.fireproj]`: a third party's extension of spark as a starting point
+/// (docs/spark/API.md "A template"): a solution with three projects -
+/// <c>&lt;name&gt;</c> the extension (a library with the entry `spark` - an editor of `.fsm` files with its toolbar as data and its texts in de/en/fr/es,
+/// a command -, built by spark as a plugin), <c>&lt;name&gt;.generator</c> the generator forge runs for `.fsm` files (`generators`: a state machine becomes
+/// a class) and <c>demo</c>, a program with a machine that uses the generated class. `--api` names spark.api (default: FIRE_SPARK_API, else
+/// tools/spark/api of the checkout ember runs from, else next to forge).</summary>
+class SparkTemplate {
+    /// <summary>The name of a folder as the name of an extension: lower case letters, digits and '-' ("Traffic Lights" -> "traffic-lights").</summary>
+    public static string NameOf(string folder) {
+        string raw = IO.Path.GetFileName(IO.Path.GetFullPath(folder)).ToLower()
+        string out = ""
+        for (int i = 0; i < raw.Length; i++) {
+            string c = raw.Substring(i, 1)
+            if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9")) { out = out + c } else if (out != "" && !out.EndsWith("-")) { out = out + "-" }
+        }
+        while (out.EndsWith("-")) { out = out.Substring(0, out.Length - 1) }
+        if (out == "") { out = "extension" }
+        return out
+    }
+
+    /// <summary>The namespace of the classes ("traffic-lights" -> "TrafficLights").</summary>
+    public static string NamespaceOf(string name) {
+        string out = ""
+        bool up = true
+        for (int i = 0; i < name.Length; i++) {
+            string c = name.Substring(i, 1)
+            if (c == "-") { up = true; continue }
+            if (up) { out = out + c.ToUpper() } else { out = out + c }
+            up = false
+        }
+        if (out.Length > 0 && out.Substring(0, 1) >= "0" && out.Substring(0, 1) <= "9") { out = "X" + out }
+        return out
+    }
+
+    /// <summary>spark.api: FIRE_SPARK_API, tools/spark/api above ember's own folder (a checkout), spark/api next to forge (an installation).</summary>
+    public static string FindApi() {
+        any env = Environment.Get("FIRE_SPARK_API")
+        if (env != undefined && env != "" && IO.File.Exists(env)) { return IO.Path.GetFullPath(env) }
+        var starts = new List<string>()
+        any program = Environment.ProgramPath
+        if (program != undefined && program != "") { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(program))) }
+        starts.Add(IO.Directory.GetCurrentDirectory())
+        foreach (start in starts) {
+            string dir = start
+            for (int up = 0; up < 6 && dir != undefined && dir != ""; up++) {
+                foreach (rel in ["tools/spark/api/spark.api.fireproj", "spark/api/spark.api.fireproj"]) {
+                    string p = IO.Path.Combine(dir, rel)
+                    if (IO.File.Exists(p)) { return IO.Path.GetFullPath(p) }
+                }
+                string parent = IO.Path.GetDirectoryName(dir)
+                if (parent == dir) { break }
+                dir = parent
+            }
+        }
+        return undefined
+    }
+
+    /// <summary>A path as the project file writes it: relative to `from` when it can be, with '/'.</summary>
+    static string Relative(string from, string to) {
+        string a = IO.Path.GetFullPath(from).Replace("\\", "/")
+        string b = IO.Path.GetFullPath(to).Replace("\\", "/")
+        var pa = a.Split("/")
+        var pb = b.Split("/")
+        int same = 0
+        while (same < pa.length && same < pb.length && pa[same] == pb[same]) { same++ }
+        if (same <= 1) { return b }
+        string out = ""
+        for (int i = same; i < pa.length; i++) { if (pa[i] != "") { out = out + "../" } }
+        for (int i = same; i < pb.length; i++) { out = out + pb[i] + (i < pb.length - 1 ? "/" : "") }
+        return out
+    }
+
+    static undefined Write(string path, string text) {
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(path))
+        IO.File.WriteAllText(path, text)
+    }
+
+    /// <summary>Writes the solution into `folder` (which must not exist or be empty); returns the files written.</summary>
+    public static List<string> Create(string folder, string api) {
+        if (IO.Directory.Exists(folder) && IO.Directory.GetFileSystemEntries(folder).Count > 0) { throw new PackageException("'" + folder + "' exists already and is not empty.") }
+        if (api == undefined || !IO.File.Exists(api)) { throw new PackageException("spark.api was not found: name it with --api path/to/spark.api.fireproj (or FIRE_SPARK_API).") }
+        string name = SparkTemplate.NameOf(folder)
+        string ns = SparkTemplate.NamespaceOf(name)
+        string ext = IO.Path.Combine(folder, name)
+        string gen = IO.Path.Combine(folder, name + ".generator")
+        string demo = IO.Path.Combine(folder, "demo")
+        var files = new List<string>()
+        string sln = IO.Path.Combine(folder, name + ".firesln")
+        SparkTemplate.Write(sln, "{\n  \"format\": 1,\n  \"name\": \"" + name + "\",\n  \"projects\": [\"" + name + ".generator/" + name + ".generator.fireproj\", \"" + name + "/" + name + ".fireproj\", \"demo/demo.fireproj\"],\n  \"startup\": \"demo\"\n}\n")
+        files.Add(sln)
+        // the extension
+        string proj = IO.Path.Combine(ext, name + ".fireproj")
+        SparkTemplate.Write(proj, "{\n"
+            + "  \"format\": 1,\n"
+            + "  \"name\": \"" + name + "\",\n"
+            + "  \"type\": \"library\",\n"
+            + "  \"import\": \"" + name + "\",\n"
+            + "  \"references\": [ { \"project\": \"" + SparkTemplate.Relative(ext, api) + "\" } ],\n"
+            + "  \"settings\": {\n"
+            + "    \"linkage\": \"plugin\",\n"
+            + "    \"version\": \"0.1.0\",\n"
+            + "    \"author\": \"Your Name\",\n"
+            + "    \"license\": \"MIT\",\n"
+            + "    \"description\": \"An extension of spark: an editor of state machines (.fsm) - spark builds it as a plugin and loads it when a .fsm is opened.\"\n"
+            + "  },\n"
+            + "  \"spark\": {\n"
+            + "    \"api\": \"1\",\n"
+            + "    \"entry\": \"" + ns + ".Extension\",\n"
+            + "    \"title\": \"@title\",\n"
+            + "    \"editors\": [ { \"id\": \"" + name + ".fsm\", \"class\": \"" + ns + ".EditorFactory\", \"files\": [\"*.fsm\"], \"title\": \"@editor\" } ],\n"
+            + "    \"commands\": [ { \"id\": \"" + name + ".check\", \"title\": \"@command.check\", \"class\": \"" + ns + ".CheckCommand\", \"menu\": \"Tools\" } ],\n"
+            + "    \"settings\": [ { \"id\": \"" + name + ".states\", \"type\": \"bool\", \"default\": true, \"title\": \"@setting.states\", \"page\": \"Editors/" + ns + "\" } ]\n"
+            + "  }\n"
+            + "}\n")
+        files.Add(proj)
+        string src = IO.Path.Combine(ext, name + ".fire")
+        SparkTemplate.Write(src, SparkTemplate.ExtensionSource(name, ns))
+        files.Add(src)
+        var texts = new Dictionary<string, string>()
+        texts["en"] = "{\n  \"title\": \"" + ns + "\",\n  \"editor\": \"State Machine Editor\",\n  \"command\": { \"check\": \"Check the State Machine\" },\n  \"setting\": { \"states\": \"Show the states in the status bar\" },\n  \"tool\": { \"check\": \"Check\", \"check.tip\": \"Check the states of the machine\", \"add\": \"Add State\", \"add.tip\": \"Add a state at the end\" },\n  \"status\": { \"ok\": \"{n} states, all transitions go to states.\", \"bad\": \"Line {line}: '{state}' is no state.\" }\n}\n"
+        texts["de"] = "{\n  \"title\": \"" + ns + "\",\n  \"editor\": \"Zustandsautomat-Editor\",\n  \"command\": { \"check\": \"Zustandsautomat prüfen\" },\n  \"setting\": { \"states\": \"Die Zustände in der Statusleiste zeigen\" },\n  \"tool\": { \"check\": \"Prüfen\", \"check.tip\": \"Die Zustände des Automaten prüfen\", \"add\": \"Zustand anfügen\", \"add.tip\": \"Einen Zustand am Ende anfügen\" },\n  \"status\": { \"ok\": \"{n} Zustände, alle Übergänge führen zu Zuständen.\", \"bad\": \"Zeile {line}: '{state}' ist kein Zustand.\" }\n}\n"
+        texts["fr"] = "{\n  \"title\": \"" + ns + "\",\n  \"editor\": \"Éditeur d'automates\",\n  \"command\": { \"check\": \"Vérifier l'automate\" },\n  \"setting\": { \"states\": \"Afficher les états dans la barre d'état\" },\n  \"tool\": { \"check\": \"Vérifier\", \"check.tip\": \"Vérifier les états de l'automate\", \"add\": \"Ajouter un état\", \"add.tip\": \"Ajouter un état à la fin\" },\n  \"status\": { \"ok\": \"{n} états, toutes les transitions mènent à des états.\", \"bad\": \"Ligne {line} : « {state} » n'est pas un état.\" }\n}\n"
+        texts["es"] = "{\n  \"title\": \"" + ns + "\",\n  \"editor\": \"Editor de máquinas de estados\",\n  \"command\": { \"check\": \"Comprobar la máquina de estados\" },\n  \"setting\": { \"states\": \"Mostrar los estados en la barra de estado\" },\n  \"tool\": { \"check\": \"Comprobar\", \"check.tip\": \"Comprobar los estados de la máquina\", \"add\": \"Añadir estado\", \"add.tip\": \"Añadir un estado al final\" },\n  \"status\": { \"ok\": \"{n} estados, todas las transiciones van a estados.\", \"bad\": \"Línea {line}: '{state}' no es un estado.\" }\n}\n"
+        foreach (culture in ["en", "de", "fr", "es"]) {
+            string t = IO.Path.Combine(IO.Path.Combine(ext, "i18n"), name + "." + culture + ".json")
+            SparkTemplate.Write(t, texts[culture])
+            files.Add(t)
+        }
+        // the generator
+        string gproj = IO.Path.Combine(gen, name + ".generator.fireproj")
+        SparkTemplate.Write(gproj, "{\n"
+            + "  \"format\": 1,\n"
+            + "  \"name\": \"" + name + ".generator\",\n"
+            + "  \"type\": \"library\",\n"
+            + "  \"import\": \"" + name + ".generator\",\n"
+            + "  \"references\": [ { \"package\": \"fire-generator\" } ],\n"
+            + "  \"settings\": { \"version\": \"0.1.0\", \"author\": \"Your Name\", \"license\": \"MIT\", \"description\": \"The generator of " + name + ": a state machine (.fsm) becomes a fire class (forge runs it in every build).\" },\n"
+            + "  \"generators\": [ { \"files\": [\"*.fsm\"], \"output\": \"source\", \"class\": \"" + ns + "Generator.Machine\", \"title\": \"State machine\", \"options\": { \"suffix\": \"Machine\" } } ]\n"
+            + "}\n")
+        files.Add(gproj)
+        string gsrc = IO.Path.Combine(gen, "generator.fire")
+        SparkTemplate.Write(gsrc, SparkTemplate.GeneratorSource(name, ns))
+        files.Add(gsrc)
+        // the demo
+        string dproj = IO.Path.Combine(demo, "demo.fireproj")
+        SparkTemplate.Write(dproj, "{\n  \"format\": 1,\n  \"name\": \"demo\",\n  \"type\": \"exe\",\n  \"entry\": \"main.fire\",\n  \"references\": [ { \"project\": \"../" + name + ".generator/" + name + ".generator.fireproj\" } ]\n}\n")
+        files.Add(dproj)
+        string lights = IO.Path.Combine(demo, "lights.fsm")
+        SparkTemplate.Write(lights, "# a state machine: `state <name> -> <next>`, `start <name>`\nstart Red\nstate Red -> Green\nstate Green -> Yellow\nstate Yellow -> Red\n")
+        files.Add(lights)
+        string main = IO.Path.Combine(demo, "main.fire")
+        SparkTemplate.Write(main, "// lights.fsm becomes the class LightsMachine (the generator of " + name + ".generator)\nvar m = new LightsMachine()\nfor (var i = 0; i < 4; i = i + 1) {\n    print(m.State)\n    m.Next()\n}\nprint(\", \".Join(LightsMachine.States()))\n")
+        files.Add(main)
+        return files
+    }
+
+    static string ExtensionSource(string name, string ns) {
+        return "#import \"spark.api\"\n"
+            + "#import \"ui\"\n"
+            + "#import \"ui.code\"\n"
+            + "#import \"i18n\"\n"
+            + "\n"
+            + "// The extension " + name + " (docs/spark/API.md): spark reads the entry \"spark\" of the project file without loading this code, builds the\n"
+            + "// library as a plugin into its cache and loads it (Library.Load) when a .fsm file is opened or its command runs. Its texts are\n"
+            + "// i18n/" + name + ".<culture>.json - spark reads them from this folder (a plugin carries no resources).\n"
+            + "namespace " + ns + " {\n"
+            + "    // What the extension registers: the objects of the ids of its description.\n"
+            + "    class Extension : Spark.IExtension {\n"
+            + "        construct() { }\n"
+            + "        public undefined Register(Spark.IRegistry registry) {\n"
+            + "            registry.Editor(\"" + name + ".fsm\", new " + ns + ".EditorFactory())\n"
+            + "            registry.Command(\"" + name + ".check\", new " + ns + ".CheckCommand())\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
+            + "    class EditorFactory : Spark.IEditorFactory {\n"
+            + "        construct() { }\n"
+            + "        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new " + ns + ".MachineEditor(doc, host) }\n"
+            + "    }\n"
+            + "\n"
+            + "    // Tools > Check the State Machine (the description's command): the editor of the active document checks its states.\n"
+            + "    class CheckCommand : Spark.ICommand {\n"
+            + "        construct() { }\n"
+            + "        public bool CanRun(Spark.IEditorHost host, string editor) { return editor == \"" + name + ".fsm\" }\n"
+            + "        public undefined Run(Spark.IEditorHost host) { host.Status(" + ns + ".MachineEditor.T(\"command.check\")) }\n"
+            + "    }\n"
+            + "\n"
+            + "    // The editor: the text in the code editor of spark (ui.code) and a toolbar as data - Check (the states: every transition must go to a\n"
+            + "    // state; a problem is a diagnostic of the file in spark's Error List) and Add State. Derive from Spark.EditorBase: it has the defaults.\n"
+            + "    class MachineEditor : Spark.EditorBase {\n"
+            + "        public UI.Code.CodeEditor code\n"
+            + "        bool loading = false\n"
+            + "\n"
+            + "        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {\n"
+            + "            this.code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)\n"
+            + "            this.code.ReadOnly = doc.ReadOnly\n"
+            + "            this.code.OnChange = func () on this => { this.Edited() }\n"
+            + "            this.tools = new Spark.Toolbar()\n"
+            + "            var check = this.tools.AddCommand(\"" + name + ".check\", " + ns + ".MachineEditor.T(\"tool.check\"), \"M 2 8 L 6 12 L 14 3\", " + ns + ".MachineEditor.T(\"tool.check.tip\"), func () on this => { this.Check() })\n"
+            + "            check.ShowText = true\n"
+            + "            this.tools.AddCommand(\"" + name + ".add\", " + ns + ".MachineEditor.T(\"tool.add\"), \"M 8 2 L 8 14 M 2 8 L 14 8\", " + ns + ".MachineEditor.T(\"tool.add.tip\"), func () on this => { this.AddState() })\n"
+            + "        }\n"
+            + "\n"
+            + "        public static string T(string key) { return I18n.Text(\"" + name + "\", key) }\n"
+            + "\n"
+            + "        public override UI.Element View() { return this.code }\n"
+            + "\n"
+            + "        undefined Edited() {\n"
+            + "            if (!this.loading) { this.document.MarkChanged() }\n"
+            + "        }\n"
+            + "\n"
+            + "        // The states and the transitions of the text; a transition to no state is a diagnostic. Returns the number of problems.\n"
+            + "        public defined int Check() {\n"
+            + "            var states = new List<string>()\n"
+            + "            var nexts = new List<string>()\n"
+            + "            var lines = new List<int>()\n"
+            + "            var n = 0\n"
+            + "            foreach (raw in this.code.Text.Split(\"\\n\")) {\n"
+            + "                n = n + 1\n"
+            + "                var line = raw.Trim()\n"
+            + "                if (!line.StartsWith(\"state \")) { continue }\n"
+            + "                var arrow = line.IndexOf(\"->\")\n"
+            + "                if (arrow < 0) { continue }\n"
+            + "                states.Add(line.Substring(6, arrow - 6).Trim())\n"
+            + "                nexts.Add(line.Substring(arrow + 2, line.Length - arrow - 2).Trim())\n"
+            + "                lines.Add(n)\n"
+            + "            }\n"
+            + "            var problems = new List<Spark.Diagnostic>(Owns.Values)\n"
+            + "            for (var i = 0; i < nexts.Count; i = i + 1) {\n"
+            + "                if (states.IndexOf(nexts[i]) < 0) { problems.Add(new Spark.Diagnostic(this.document.Path, lines[i], 1, I18n.Format(\"" + name + "\", \"status.bad\", \"line\", lines[i], \"state\", nexts[i]))) }\n"
+            + "            }\n"
+            + "            this.host.Publish(this.document.Path, \"" + name + "\", problems)\n"
+            + "            if (problems.Count == 0) { this.host.Status(I18n.Format(\"" + name + "\", \"status.ok\", \"n\", states.Count)) } else { this.host.Status(problems[0].Message) }\n"
+            + "            return problems.Count\n"
+            + "        }\n"
+            + "\n"
+            + "        public undefined AddState() {\n"
+            + "            var text = this.code.Text\n"
+            + "            if (!text.EndsWith(\"\\n\")) { text = text + \"\\n\" }\n"
+            + "            this.code.SetText(text + \"state New -> New\\n\")\n"
+            + "            this.document.MarkChanged()\n"
+            + "        }\n"
+            + "\n"
+            + "        public override bool Save(Spark.IDocument doc) {\n"
+            + "            doc.SetText(this.code.Text)\n"
+            + "            return true\n"
+            + "        }\n"
+            + "\n"
+            + "        public override undefined Reload(Spark.IDocument doc) {\n"
+            + "            this.loading = true\n"
+            + "            this.code.SetText(doc.Text())\n"
+            + "            this.loading = false\n"
+            + "        }\n"
+            + "\n"
+            + "        public override bool OwnUndo { get { return true } }\n"
+            + "        public override bool CanUndo { get { return this.code.CanUndo } }\n"
+            + "        public override bool CanRedo { get { return this.code.CanRedo } }\n"
+            + "        public override undefined Undo() { this.code.Undo() }\n"
+            + "        public override undefined Redo() { this.code.Redo() }\n"
+            + "        public override string Position() { return \"" + ns + " \" + (this.code.CaretLine + 1) + \":\" + (this.code.CaretColumn + 1) }\n"
+            + "        public override undefined GoTo(defined int line, defined int column) { this.code.GoTo(line - 1, column - 1) }\n"
+            + "    }\n"
+            + "}\n"
+    }
+
+    static string GeneratorSource(string name, string ns) {
+        return "#import \"generator\"\n"
+            + "\n"
+            + "// The generator of " + name + " (docs/spec/GENERATORS.md): forge runs it for every .fsm of a project that references this library - in the\n"
+            + "// build, in forge serve, in spark's preview (forge generate). `lights.fsm` with lines `state <name> -> <next>` and `start <name>` becomes the\n"
+            + "// class LightsMachine (the option `suffix`) with State, Next() and States().\n"
+            + "namespace " + ns + "Generator {\n"
+            + "    class Machine : Forge.ISourceGenerator {\n"
+            + "        public string[] Files() { return [\"*.fsm\"] }\n"
+            + "\n"
+            + "        public string Generate(string path, string text, Forge.GeneratorContext ctx) {\n"
+            + "            var names = new List<string>()\n"
+            + "            var nexts = new List<string>()\n"
+            + "            var lines = new List<int>()\n"
+            + "            string start = \"\"\n"
+            + "            int number = 0\n"
+            + "            foreach (raw in text.Split(\"\\n\")) {\n"
+            + "                number++\n"
+            + "                string line = raw.Trim()\n"
+            + "                if (line.Length == 0 || line.StartsWith(\"#\")) { continue }\n"
+            + "                if (line.StartsWith(\"start \")) { start = line.Substring(6).Trim() }\n"
+            + "                else if (line.StartsWith(\"state \")) {\n"
+            + "                    string rest = line.Substring(6)\n"
+            + "                    int arrow = rest.IndexOf(\"->\")\n"
+            + "                    if (arrow < 0) { throw new Forge.GeneratorException(\"a state needs '-> <next state>'\", number, raw.IndexOf(\"state\") + 1) }\n"
+            + "                    names.Add(rest.Substring(0, arrow).Trim())\n"
+            + "                    nexts.Add(rest.Substring(arrow + 2).Trim())\n"
+            + "                    lines.Add(number)\n"
+            + "                } else { ctx.Error(number, raw.IndexOf(line) + 1, \"unknown line '\" + line + \"' (state, start)\") }\n"
+            + "            }\n"
+            + "            for (int i = 0; i < nexts.Count; i++) {\n"
+            + "                if (!names.Contains(nexts[i])) { ctx.Error(lines[i], \"the state '\" + names[i] + \"' goes to '\" + nexts[i] + \"', which is not a state\") }\n"
+            + "            }\n"
+            + "            if (start == \"\" && names.Count > 0) { start = names[0] }\n"
+            + "            if (names.Count == 0) { ctx.Error(0, \"the machine has no states\") }\n"
+            + "            string cls = ctx.Name.Substring(0, 1).ToUpper() + ctx.Name.Substring(1) + ctx.Option(\"suffix\", \"Machine\")\n"
+            + "            var b = new StringBuilder()\n"
+            + "            b.AppendLine(\"// generated from \" + ctx.FileName + \" by " + ns + "Generator.Machine\")\n"
+            + "            b.AppendLine(\"class \" + cls + \" {\")\n"
+            + "            b.AppendLine(\"    public string State = \\\"\" + start + \"\\\"\")\n"
+            + "            b.AppendLine(\"    construct() { }\")\n"
+            + "            b.AppendLine(\"    public undefined Next() {\")\n"
+            + "            for (int i = 0; i < names.Count; i++) {\n"
+            + "                string head = \"        if\"\n"
+            + "                if (i > 0) { head = \"        else if\" }\n"
+            + "                b.AppendLine(head + \" (this.State == \\\"\" + names[i] + \"\\\") { this.State = \\\"\" + nexts[i] + \"\\\" }\")\n"
+            + "            }\n"
+            + "            b.AppendLine(\"    }\")\n"
+            + "            b.AppendLine(\"    public static string[] States() { return [\\\"\" + \"\\\", \\\"\".Join(names) + \"\\\"] }\")\n"
+            + "            b.AppendLine(\"}\")\n"
+            + "            return b.ToString()\n"
+            + "        }\n"
+            + "    }\n"
+            + "}\n"
+    }
+}

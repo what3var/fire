@@ -2,5 +2,5 @@
   "format": 1,
   "name": "ember",
   "type": "exe",
-  "files": ["json.fire", "manifest.fire", "fpk.fire", "store.fire", "sources.fire", "github.fire", "service.fire", "standard.fire", "main.fire"]
+  "files": ["json.fire", "manifest.fire", "fpk.fire", "store.fire", "sources.fire", "github.fire", "service.fire", "standard.fire", "spark_template.fire", "main.fire"]
 }
