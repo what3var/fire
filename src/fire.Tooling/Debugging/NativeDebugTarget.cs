@@ -401,8 +401,59 @@ namespace fire.Debugging
             SendBreakpoints(all);
         }
 
-        private void SendBreakpoints(IEnumerable<(int SourceIndex, int Line)> breakpoints) =>
-            Request("breakpoints", ("breakpoints", breakpoints.OrderBy(b => b.SourceIndex).ThenBy(b => b.Line).Select(b => new List<object?> { (long)b.SourceIndex, (long)b.Line }).ToList()));
+        private void SendBreakpoints(IEnumerable<(int SourceIndex, int Line)> breakpoints)
+        {
+            Dictionary<(int, int), BreakpointOptions> options;
+            lock (_lock) options = new Dictionary<(int, int), BreakpointOptions>(_options);
+            Request("breakpoints", ("breakpoints", breakpoints.OrderBy(b => b.SourceIndex).ThenBy(b => b.Line).Select(b =>
+            {
+                var entry = new List<object?> { (long)b.SourceIndex, (long)b.Line };
+                if (options.TryGetValue((b.SourceIndex, b.Line), out var o) && o.ToJson() is { Count: > 0 } json) entry.Add(json);
+                return entry;
+            }).ToList()));
+        }
+
+        /// <summary>The options of a breakpoint (docs/spec/NATIVE_DEBUG_PROTOCOL.md "Bedingte Haltepunkte", additive): a condition, a hit count
+        /// (`hitOp` "eq", "ge" or "mod"), a message (a tracepoint: the program sends `log` and goes on).</summary>
+        public sealed record BreakpointOptions(string? Condition = null, int HitCount = 0, string HitOp = "eq", string? Log = null)
+        {
+            internal Dictionary<string, object?> ToJson()
+            {
+                var o = new Dictionary<string, object?>();
+                if (!string.IsNullOrEmpty(Condition)) o["condition"] = Condition;
+                if (HitCount > 0) { o["hitCount"] = (long)HitCount; o["hitOp"] = HitOp; }
+                if (!string.IsNullOrEmpty(Log)) o["log"] = Log;
+                return o;
+            }
+        }
+
+        private Dictionary<(int, int), BreakpointOptions> _options = new();
+
+        /// <summary>The options of the breakpoints by (source, line); they go out with the next breakpoints (now, when the program has them already).</summary>
+        public void SetBreakpointOptions(IReadOnlyDictionary<(int SourceIndex, int Line), BreakpointOptions> options)
+        {
+            HashSet<(int, int)>? sent;
+            lock (_lock)
+            {
+                _options = options.ToDictionary(p => ((int, int))p.Key, p => p.Value);
+                sent = _sentBreakpoints == null ? null : new HashSet<(int, int)>(_sentBreakpoints);
+            }
+            if (sent != null && !_closed) SendBreakpoints(sent);
+        }
+
+        /// <summary>`evaluate` (additive): the value of an expression in frame <paramref name="frame"/> of a paused thread (0: the innermost), evaluated by the
+        /// program without changing it; null with the reason (a call, an assignment, an unknown name, ...).</summary>
+        public DebugValue? Evaluate(int thread, string expression, int frame, out string error)
+        {
+            error = "";
+            try
+            {
+                var answer = Request("evaluate", ("thread", (long)thread), ("expression", expression), ("frame", (long)frame));
+                if (!answer.Flag("ok")) { error = answer.Str("error") ?? "evaluate failed"; return null; }
+                return answer.TryGetValue("value", out var v) && v is Dictionary<string, object?> value ? ToValue(value) : null;
+            }
+            catch (NativeDebugException ex) { error = ex.Message; return null; }
+        }
 
         // ---- fire plugins: their sources come with the event `sources` (after the program's); the breakpoints by file in them are sent at once ----
         private HashSet<(int, int)> _given = new();
