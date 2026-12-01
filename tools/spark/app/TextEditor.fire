@@ -90,6 +90,11 @@ namespace SparkApp {
             this.highlightStart = -1
             this.document.MarkChanged()
             if (this.language != undefined) { this.language.Changed(this.document, this.code.Text) }
+            // (the breakpoints moved with their lines: the debugger hears it at once, also while a session runs)
+            if (this.host is of EditorHost) {
+                EditorHost h = this.host
+                h.bench.debugger.TextEdited(this, this.document.Path)
+            }
         }
 
         undefined Moved() {

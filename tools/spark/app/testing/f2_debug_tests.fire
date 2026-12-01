@@ -245,6 +245,42 @@ class F2DebugTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !debugger.active }, 30000), "the end")
     }
 
+    [Test "the breakpoints follow an edit at once: their markers move with their lines, the program of a running session gets the new lines without a save or a new run"]
+    undefined LinesFollowEdits() {
+        var w = SparkShots.Make("debug-follow")
+        var path = SparkShots.Sample("calc.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.editor
+        w.debugger.SetBreakpoint(path, 11, "b >= 1", 0, "eq", "", true)
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.debugger.run.Client.BreakpointsJson(), ",11,{"), w.debugger.run.Client.BreakpointsJson())
+        defined int before = w.debugger.linesFollowed
+        // an edit that moves no breakpoint: nothing goes out
+        t.code.GoTo(19, 0)
+        t.code.InsertText("// below\n")
+        Testing.Assert.AreEqual(before, w.debugger.linesFollowed)
+        // two lines above it: the marker is on line 13, the program has 13 at once (no save, the panel was not touched)
+        t.code.GoTo(0, 0)
+        t.code.InsertText("// one\n// two\n")
+        Testing.Assert.AreEqual(before + 1, w.debugger.linesFollowed)
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t.code.markers.At(12))
+        Testing.Assert.AreEqual("13", ",".Join(w.debugger.BreakpointsOf(path)))
+        Testing.Assert.AreEqual("b >= 1", w.debugger.BreakpointAt(path, 13).Condition)
+        Testing.Assert.IsTrue(Fixture.Has(w.debugger.run.Client.BreakpointsJson(), ",13,{"), w.debugger.run.Client.BreakpointsJson())
+        Testing.Assert.IsTrue(Fixture.Has(w.debugger.breakpointRows[0], "calc.fire:13"), w.debugger.breakpointRows[0])
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty, "not saved")
+        // a line taken out above it: back to 12
+        t.code.Replace(0, t.code.Text.IndexOf("\n") + 1, "")
+        Testing.Assert.AreEqual("12", ",".Join(w.debugger.BreakpointsOf(path)))
+        Testing.Assert.IsTrue(Fixture.Has(w.debugger.run.Client.BreakpointsJson(), ",12,{"), w.debugger.run.Client.BreakpointsJson())
+        w.debugger.Stop()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !debugger.active }, 30000), "the end")
+    }
+
     [Test "the breakpoints and watches of a workspace are saved and come back at the next start; another workspace has its own"]
     undefined Persistence() {
         var w = SparkShots.Make("debug-state")

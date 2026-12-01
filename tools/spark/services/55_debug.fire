@@ -795,7 +795,7 @@ namespace Spark.Services {
 
         /// The breakpoints of a file: its lines (ints) or DebugBreakpoint (a condition, a hit count, a message; a disabled one is not sent), an empty
         /// list: none. They are sent when the program is connected (and when it brings new sources).
-        public undefined SetBreakpoints(string file, any lines) {
+        public undefined SetBreakpoints(string file, any lines, bool send = true) {
             var key = DebugClient.Normal(file)
             var list = new List<DebugBreakpoint>(Owns.Values)
             var seen = new List<int>()
@@ -818,8 +818,12 @@ namespace Spark.Services {
             } else {
                 this.breakpoints[key] = take list
             }
-            this.SendBreakpoints(false)
+            if (send) { this.SendBreakpoints(false) }
         }
+
+        /// Sends the breakpoints now if they changed since the last time (after SetBreakpoints/ClearBreakpoints with `send` false: all files in one
+        /// command - the program keeps the hit counts of the breakpoints that stayed).
+        public undefined FlushBreakpoints() { this.SendBreakpoints(false) }
 
         /// Whether the program stops at a caught `throw` too (sent at once when it is connected).
         public undefined SetBreakOnThrown(bool enabled) {
@@ -828,9 +832,9 @@ namespace Spark.Services {
         }
 
         /// Forgets every breakpoint.
-        public undefined ClearBreakpoints() {
+        public undefined ClearBreakpoints(bool send = true) {
             this.breakpoints.Clear()
-            this.SendBreakpoints(false)
+            if (send) { this.SendBreakpoints(false) }
         }
 
         /// The breakpoints as `[[source, line], ...]` for the sources the program has (a file it does not have is left out); one with a condition, a

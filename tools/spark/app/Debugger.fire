@@ -504,6 +504,30 @@ namespace SparkApp {
             this.BreakpointsChanged()
         }
 
+        // An edit of a text: when its breakpoint markers moved with their lines (or an edit took one), the breakpoints follow at once - the
+        // program of a running session, the panel and the saved state hear the new lines (nothing happens for an edit that moved none).
+        public undefined TextEdited(TextEditor t, string path) {
+            if (path == undefined || path == "") { return }
+            var full = IO.Path.GetFullPath(path)
+            var now = t.code.markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint)
+            var known = this.breakpoints.ContainsKey(full) ? this.breakpoints[full] : undefined
+            if (known == undefined && now.Count == 0) { return }
+            var same = known != undefined && known.Count == now.Count
+            if (same) {
+                var lines = new List<int>()
+                foreach (b in known) { lines.Add(b.Line) }
+                lines.Sort()
+                for (var i = 0; i < lines.Count; i = i + 1) { if (lines[i] != now[i] + 1) { same = false } }
+            }
+            if (same) { return }
+            this.SyncMarkers()
+            this.linesFollowed = this.linesFollowed + 1
+            this.BreakpointsChanged()
+        }
+
+        // how often the breakpoints followed an edit (the tests)
+        public defined int linesFollowed = 0
+
         // After every change of the breakpoints: to the program, the markers, the panel, the saved state.
         undefined BreakpointsChanged() {
             this.SendAllBreakpoints()
@@ -511,9 +535,11 @@ namespace SparkApp {
             this.SaveState()
         }
 
+        // (one command for all files: the program keeps the hit counts of the breakpoints that stayed)
         undefined SendAllBreakpoints() {
-            this.run.Client.ClearBreakpoints()
-            foreach (pair in this.breakpoints) { this.run.Client.SetBreakpoints(pair.Key, pair.Value) }
+            this.run.Client.ClearBreakpoints(false)
+            foreach (pair in this.breakpoints) { this.run.Client.SetBreakpoints(pair.Key, pair.Value, false) }
+            this.run.Client.FlushBreakpoints()
         }
 
         undefined Remark(string full) {
