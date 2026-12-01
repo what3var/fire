@@ -143,6 +143,52 @@ namespace SparkApp {
         }
     }
 
+    // Pack Library: the version of the package (written into the project) and the folder the .fpk goes to.
+    class PackDialog : SparkDialog {
+        public UI.TextBox version
+        public UI.TextBox folder
+        public UI.Label problem
+        string project = ""
+        string path = ""
+
+        construct(Workbench bench, string project, string path, string version, string folder) : base(bench, I18n.Format("spark", "pack.title", "project", project), 520, 270) {
+            this.project = project
+            this.path = path
+            this.AddLabel(I18n.Text("spark", "pack.version"))
+            this.version = new UI.TextBox(version, 0, 0, -1, 28)
+            this.AddElement(this.version)
+            this.AddLabel(I18n.Text("spark", "pack.folder"))
+            this.folder = new UI.TextBox(folder, 0, 0, -1, 28)
+            this.AddElement(this.folder)
+            this.problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "pack.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        // a version is numbers with dots (1.2.0), the folder not empty
+        public override bool Accept(string result) {
+            var v = this.version.Text.Trim()
+            var ok = v != ""
+            foreach (part in v.Split(".")) {
+                if (part == "" || part.TryToInt() == undefined) { ok = false }
+            }
+            if (!ok) {
+                this.problem.Text = I18n.Text("spark", "pack.badVersion")
+                return false
+            }
+            if (this.folder.Text.Trim() == "") {
+                this.problem.Text = I18n.Text("spark", "pack.noFolder")
+                return false
+            }
+            return true
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            this.bench.runner.PackNow(this.project, this.path, this.version.Text.Trim(), this.folder.Text.Trim())
+        }
+    }
+
     // A question with Yes / No (delete a file).
     class ConfirmDialog : SparkDialog {
         public string purpose = ""

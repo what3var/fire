@@ -50,7 +50,7 @@ namespace UI.Code {
         // milliseconds the pointer rests before OnHover (the clock of the root)
         defined int HoverDelay = 500
         // the line where the debugger stands (-1: none): marked in the gutter and on its background
-        defined int DebugLine = -1
+        public defined int DebugLine = -1
 
         // callbacks: OnChange() after every edit; OnCaret() when a caret moved; OnCompletion(offset) - the program answers with ShowCompletion;
         // OnHover(offset, line, column) - ShowHover; OnMarker(line, kind, on) after a click in the gutter toggled a marker; OnFold(line, collapsed)
@@ -58,7 +58,7 @@ namespace UI.Code {
         public lambda OnCaret
         public lambda<int> OnCompletion
         public lambda<int, int, int> OnHover
-        lambda<int, UI.Code.MarkerKind, bool> OnMarker
+        public lambda<int, UI.Code.MarkerKind, bool> OnMarker
         lambda<int, bool> OnFold
         // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
         // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)

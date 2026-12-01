@@ -621,7 +621,7 @@ namespace Spark.Services {
         public string Engine = undefined
         public string Filter = undefined
         /// More arguments (-m, -p, --overlay ...).
-        List<string> Arguments
+        public List<string> Arguments
         string WorkingDirectory = undefined
         Dictionary<string, string> Variables
 

@@ -1,0 +1,752 @@
+#import "spark.api"
+#import "spark.services"
+#import "ui.code"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // A watch expression: a path of names from a variable of the paused thread (`total`, `p.x`, `xs[2].name`, `this.count`), its value as text and
+    // the reference of the value (an object or an array opens in the tree).
+    class Watch {
+        public string Expression = ""
+        public string Text = ""
+        public string Ref = undefined
+        public bool Expandable = false
+        // the segments still to go and the reference reached so far (while it is evaluated)
+        public List<string> rest
+        public bool done = true
+        construct(string expression) {
+            this.Expression = expression
+            this.rest = new List<string>()
+        }
+    }
+
+    // The debugger in the frame (ROADMAP_IDE F2): F5 under the mode Debug starts the program under the debugger (Spark.Services.DebugRun: the VM or a
+    // native debug build), the breakpoints are the markers of the code editors (F9, a click in the gutter), F10/F11/Shift+F11 step, F5 continues,
+    // Shift+F5 stops. When a thread stops: the line of the debugger in its file (it opens), the panels Threads, Call Stack, Scope (expandable: the
+    // fields of an object come when its node opens), Watch (paths of names) and Exceptions (an unhandled one: break or not, ignore it).
+    class Debugger {
+        Workbench bench
+        public Spark.Services.DebugRun run
+        // the breakpoints by file (full paths) and their lines (from 1); they live beyond the editors and the runs
+        public Dictionary<string, List<int>> breakpoints
+        // the thread the panels show (undefined: the first paused one)
+        public int current = undefined
+        // the rows of the panels (the list boxes show these lists) and where each row of the call stack is
+        public List<string> threadRows
+        public List<int> threadIds
+        public List<string> stackRows
+        public List<string> stackFiles
+        public List<int> stackLines
+        public List<string> exceptionRows
+        public List<Watch> watches
+        // the line of the debugger: the file and the line (from 1) it is on ("" none)
+        public string markFile = ""
+        public defined int markLine = 0
+        // break when an exception nobody catches is thrown (else it takes its way, as without the debugger)
+        public bool breakOnUnhandled = true
+        // the nodes of the scope that were open (by their path of names): they open again after the next stop
+        List<string> openScope
+        // a request for the children of a node is out (by the node's key)
+        List<string> loading
+        List loadingNodes
+        // how many stops the session had (the tests wait for them)
+        public defined int stops = 0
+        public Spark.Toolbar exceptionTools
+        public Spark.Toolbar watchTools
+        // the session that runs, and the version of the panels for the tests
+        public bool active = false
+        public defined int refreshed = 0
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.breakpoints = new Dictionary<string, List<int>>(Owns.Values)
+            this.threadRows = new List<string>()
+            this.threadIds = new List<int>()
+            this.stackRows = new List<string>()
+            this.stackFiles = new List<string>()
+            this.stackLines = new List<int>()
+            this.exceptionRows = new List<string>()
+            this.watches = new List<Watch>(Owns.Values)
+            this.openScope = new List<string>()
+            this.loading = new List<string>()
+            this.loadingNodes = new List()
+            this.run = new Spark.Services.DebugRun()
+            this.run.OnOutput = func (string line) on this => { this.bench.runner.ProgramLine(line, false) }
+            this.run.OnError = func (string line) on this => { this.bench.runner.ProgramLine(line, true) }
+            this.run.OnDiagnostic = func (Spark.Services.Diagnostic d) on this => { this.bench.runner.BuildDiagnostic(d) }
+            this.run.OnBuild = func (Spark.Services.ForgeEvent e) on this => { this.bench.runner.BuildEvent(e) }
+            this.run.OnExit = func (int code) on this => { this.Ended(code) }
+            this.run.OnState = func (string s) on this => { this.State(s) }
+            this.run.OnStopped = func (Spark.Services.DebugThread t) on this => { this.Stopped(t) }
+            this.run.Client.OnRunning = func (Spark.Services.DebugThread t) on this => { this.Running(t) }
+            this.run.Client.OnThread = func (Spark.Services.DebugThread t) on this => { this.RefreshThreads() }
+            this.run.Client.OnThreadExited = func (Spark.Services.DebugThread t) on this => { this.RefreshThreads() }
+            this.run.Client.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.exceptionTools = this.MakeExceptionTools()
+            this.watchTools = this.MakeWatchTools()
+        }
+
+        // ---- the session ----
+
+        public bool IsDebugging { get { return this.run.IsBusy } }
+        public bool IsPaused { get { return this.run.State == "debugging" && this.run.Client.Paused != undefined } }
+
+        // The thread the commands act on: the chosen one if it is paused, else the first paused one.
+        public Spark.Services.DebugThread Thread {
+            get {
+                var c = this.run.Client
+                if (this.current != undefined) {
+                    var t = c.Thread(this.current)
+                    if (t != undefined && t.IsPaused) { return t }
+                }
+                return c.Paused
+            }
+        }
+
+        // Starts `target` under the debugger with the engine of the runner (0 the VM, 1 native) and the program's arguments; the build gets the overlays.
+        public bool Start(string target, defined int engine, List<string> arguments, List<string> buildArguments, bool atFirstLine = false) {
+            if (this.run.IsBusy) { return false }
+            // F10/F11 before a run: the main thread stays at its entry, then steps on to the first line of the program's own sources
+            this.run.RunAtEntry = !atFirstLine
+            this.toFirstLine = atFirstLine
+            this.firstSteps = 0
+            this.run.ForgePath = this.bench.services.forgePath
+            this.run.Engine = engine == 1 ? "native" : "vm"
+            this.run.BuildArguments.Clear()
+            foreach (a in buildArguments) { this.run.BuildArguments.Add(a) }
+            this.run.Client.ClearBreakpoints()
+            foreach (pair in this.breakpoints) { this.run.Client.SetBreakpoints(pair.Key, pair.Value) }
+            this.exceptionRows.Clear()
+            this.bench.exceptionsList.Refresh()
+            this.current = undefined
+            this.stops = 0
+            this.active = true
+            this.ClearMark()
+            this.ClearPanels()
+            return this.run.Start(target, arguments)
+        }
+
+        public undefined Stop() {
+            if (this.run.IsBusy) { this.run.Stop() }
+        }
+
+        public bool WriteLine(string line) { return this.run.WriteLine(line) }
+        public int ProcessId { get { return this.run.ProcessId } }
+
+        // F5 while paused: every paused thread runs on.
+        public undefined Continue() {
+            if (!this.IsPaused) { return }
+            this.run.Client.Continue()
+        }
+
+        // F10, F11, Shift+F11 on the current thread ("line", "into", "out").
+        public bool Step(string kind) {
+            var t = this.Thread
+            if (t == undefined) {
+                this.bench.Status(I18n.Text("spark", "debug.notPaused"))
+                return false
+            }
+            if (kind == "out" && t.Depth == 0) {
+                this.bench.Status(I18n.Text("spark", "debug.noStepOut"))
+                return false
+            }
+            this.run.Client.Step(t.Id, kind)
+            return true
+        }
+
+        // Break all: every running thread stops at its next line.
+        public undefined Pause() {
+            if (this.run.State == "debugging") { this.run.Client.Pause() }
+        }
+
+        // The unhandled exception the current thread stands at is ignored (the throw gives undefined); the thread stays right after it.
+        public undefined IgnoreException() {
+            var t = this.Thread
+            if (t == undefined || t.Reason != "unhandled") {
+                this.bench.Status(I18n.Text("spark", "debug.noException"))
+                return
+            }
+            this.run.Client.Resume(t.Id, func (Spark.Services.DebugReply r) on this => { this.Resumed(r) })
+        }
+
+        undefined Resumed(Spark.Services.DebugReply r) {
+            if (!r.Ok) {
+                this.bench.Status(r.ErrorMessage)
+                return
+            }
+            var t = this.Thread
+            if (t != undefined) {
+                t.Reason = "step"
+                t.ExceptionClass = undefined
+            }
+            this.bench.Status(I18n.Text("spark", "debug.ignored"))
+        }
+
+        undefined State(string s) {
+            if (s == "building") { this.bench.runner.StateChanged("building") }
+            else if (s == "starting" || s == "debugging") { this.bench.runner.StateChanged("running") }
+            else if (s == "failed") { this.bench.runner.StateChanged("failed") }
+            this.bench.RunStateChanged()
+        }
+
+        undefined Ended(int code) {
+            this.active = false
+            this.ClearMark()
+            this.ClearPanels()
+            this.bench.runner.DebugEnded(code, this.run.Failure, this.run.Stopped, this.run.Diagnostics.Count)
+        }
+
+        // ---- a thread stopped / runs ----
+
+        // stepping from the entry to the first line of the program (the prelude runs first: its lines have no file), at most this many steps
+        bool toFirstLine = false
+        defined int firstSteps = 0
+
+        undefined Stopped(Spark.Services.DebugThread t) {
+            if (this.toFirstLine && t.IsMain && (t.Reason == "entry" || t.Reason == "step")) {
+                var c = this.run.Client
+                if ((t.File == undefined || t.Source < c.FirstUserSource) && this.firstSteps < 20000) {
+                    this.firstSteps = this.firstSteps + 1
+                    c.Step(t.Id, "into")
+                    return
+                }
+                this.toFirstLine = false
+            }
+            if (t.Reason == "unhandled") {
+                var where = t.File == undefined ? "" : IO.Path.GetFileName(t.File) + ":" + t.Line
+                this.exceptionRows.Add(t.Unhandled + (where == "" ? "" : " - " + where))
+                this.bench.exceptionsList.Refresh()
+                if (!this.breakOnUnhandled) {
+                    // (not wanted: it takes its way as without the debugger)
+                    this.run.Client.Continue(t.Id)
+                    return
+                }
+                this.bench.panelExceptions.Show()
+                this.bench.Output(t.Unhandled)
+            }
+            this.stops = this.stops + 1
+            if (this.current == undefined || this.current == t.Id || this.Thread == t) { this.current = t.Id }
+            var reason = I18n.Text("spark", "debug.reason." + (t.Reason == undefined ? "pause" : t.Reason))
+            var file = t.File == undefined ? "?" : IO.Path.GetFileName(t.File)
+            this.bench.Status(I18n.Format("spark", "debug.stopped", "reason", reason, "file", file, "line", t.Line))
+            if (t.Id == this.current) {
+                this.Mark(t)
+                this.Refresh()
+            } else {
+                this.RefreshThreads()
+            }
+            this.bench.runner.StateChanged("paused")
+            this.bench.RunStateChanged()
+        }
+
+        undefined Running(Spark.Services.DebugThread t) {
+            if (this.run.Client.Paused == undefined) {
+                this.ClearMark()
+                this.bench.runner.StateChanged("running")
+                this.bench.RunStateChanged()
+            }
+            this.RefreshThreads()
+        }
+
+        // The line of the debugger: its file opens (a file of the prelude or a library has none: only the status says where), the editor shows the arrow.
+        undefined Mark(Spark.Services.DebugThread t) {
+            this.ClearMark()
+            if (t.File == undefined || !IO.File.Exists(t.File)) { return }
+            this.markFile = t.File
+            this.markLine = t.Line
+            this.bench.OpenPath(t.File, t.Line, 1)
+            var e = this.EditorOf(t.File)
+            if (e != undefined) { e.code.SetDebugLine(t.Line - 1) }
+        }
+
+        undefined ClearMark() {
+            if (this.markFile != "") {
+                var e = this.EditorOf(this.markFile)
+                if (e != undefined) { e.code.SetDebugLine(-1) }
+            }
+            this.markFile = ""
+            this.markLine = 0
+        }
+
+        TextEditor EditorOf(string path) {
+            var full = IO.Path.GetFullPath(path)
+            foreach (d in this.bench.open) {
+                if (d.doc.Path == full && d.editor is of TextEditor) {
+                    TextEditor t = d.editor
+                    return t
+                }
+            }
+            return undefined
+        }
+
+        // ---- breakpoints: the markers of the editors, kept by file ----
+
+        // A document was opened: its breakpoints become markers, the line of the debugger shows; the gutter tells the debugger of changes.
+        public undefined Attach(OpenDocument d) {
+            if (!(d.editor is of TextEditor) || d.doc.Path == "") { return }
+            TextEditor t = d.editor
+            var full = IO.Path.GetFullPath(d.doc.Path)
+            if (this.breakpoints.ContainsKey(full)) {
+                foreach (line in this.breakpoints[full]) { t.code.markers.Set(line - 1, UI.Code.MarkerKind.Breakpoint, true) }
+            }
+            if (this.markFile == full) { t.code.SetDebugLine(this.markLine - 1) }
+            t.code.OnMarker = func (int line, UI.Code.MarkerKind kind, bool set) on this => { this.MarkersChanged() }
+        }
+
+        // F9: the breakpoint of the caret's line of the active editor.
+        public undefined Toggle() {
+            var d = this.bench.active
+            if (d == undefined || !(d.editor is of TextEditor)) { return }
+            TextEditor t = d.editor
+            t.code.ToggleBreakpoint(t.code.CaretLine)
+            this.MarkersChanged()
+        }
+
+        // The markers of the open editors are the breakpoints of their files (sent to a program that runs).
+        public undefined MarkersChanged() {
+            foreach (d in this.bench.open) {
+                if (!(d.editor is of TextEditor) || d.doc.Path == "") { continue }
+                TextEditor t = d.editor
+                var full = IO.Path.GetFullPath(d.doc.Path)
+                var lines = new List<int>()
+                foreach (l in t.code.markers.LinesWith(UI.Code.MarkerKind.Breakpoint)) { lines.Add(l + 1) }
+                if (lines.Count == 0) {
+                    if (this.breakpoints.ContainsKey(full)) { this.breakpoints.Remove(full) }
+                } else {
+                    var kept = new List<int>()
+                    foreach (l in lines) { kept.Add(l) }
+                    this.breakpoints[full] = take kept
+                }
+                this.run.Client.SetBreakpoints(full, lines)
+            }
+        }
+
+        // The breakpoints of a file from 1 (the tests; the explorer).
+        public List<int> BreakpointsOf(string path) {
+            var full = IO.Path.GetFullPath(path)
+            var list = new List<int>()
+            if (this.breakpoints.ContainsKey(full)) { foreach (l in this.breakpoints[full]) { list.Add(l) } }
+            return list
+        }
+
+        // A file was renamed: its breakpoints follow.
+        public undefined Renamed(string from, string to) {
+            var a = IO.Path.GetFullPath(from)
+            if (!this.breakpoints.ContainsKey(a)) { return }
+            var lines = this.breakpoints.Take(a)
+            this.breakpoints[IO.Path.GetFullPath(to)] = take lines
+        }
+
+        // ---- the panels ----
+
+        undefined ClearPanels() {
+            this.threadRows.Clear()
+            this.threadIds.Clear()
+            this.stackRows.Clear()
+            this.stackFiles.Clear()
+            this.stackLines.Clear()
+            this.bench.threads.Refresh()
+            this.bench.callStack.Refresh()
+            this.bench.scope.Clear()
+            this.bench.scope.Invalidate()
+            this.loading.Clear()
+            this.loadingNodes.Clear()
+            foreach (w in this.watches) {
+                w.Text = ""
+                w.Ref = undefined
+                w.Expandable = false
+            }
+            this.FillWatchTree()
+        }
+
+        // Everything the panels show of the current thread, asked anew (threads, call stack, scope, watch).
+        public undefined Refresh() {
+            this.RefreshThreads()
+            var t = this.Thread
+            if (t == undefined) { return }
+            var c = this.run.Client
+            defined int id = t.Id
+            c.Trace(id, func (Spark.Services.DebugReply r) on this => { this.Traced(r) })
+            c.Scopes(id, func (Spark.Services.DebugReply r) on this => { this.Scoped(r, (taking id)) })
+        }
+
+        undefined RefreshThreads() {
+            this.threadRows.Clear()
+            this.threadIds.Clear()
+            foreach (t in this.run.Client.Threads) {
+                var text = t.Name + "  [" + I18n.Text("spark", "debug.state." + t.State) + "]"
+                if (t.IsPaused) {
+                    var file = t.File == undefined ? "?" : IO.Path.GetFileName(t.File)
+                    text = text + "  " + I18n.Text("spark", "debug.reason." + (t.Reason == undefined ? "pause" : t.Reason)) + " - " + file + ":" + t.Line
+                }
+                if (this.current == t.Id) { text = "> " + text }
+                this.threadRows.Add(text)
+                this.threadIds.Add(t.Id)
+            }
+            this.bench.threads.Refresh()
+            this.refreshed = this.refreshed + 1
+        }
+
+        // A row of the Threads panel: the panels show that thread.
+        public undefined ThreadChosen(defined int index) {
+            if (index < 0 || index >= this.threadIds.Count) { return }
+            this.current = this.threadIds[index]
+            var t = this.run.Client.Thread(this.current)
+            if (t != undefined && t.IsPaused) { this.Mark(t) }
+            this.Refresh()
+        }
+
+        undefined Traced(Spark.Services.DebugReply r) {
+            this.stackRows.Clear()
+            this.stackFiles.Clear()
+            this.stackLines.Clear()
+            if (r.Ok) {
+                foreach (f in r.Frames()) {
+                    var file = this.run.Client.FileOf(f.Source)
+                    var where = file == undefined ? I18n.Text("spark", "debug.noSource") : IO.Path.GetFileName(file) + ":" + f.Line
+                    this.stackRows.Add(f.Function + "  " + where)
+                    this.stackFiles.Add(file == undefined ? "" : file)
+                    this.stackLines.Add(f.Line)
+                }
+            }
+            this.bench.callStack.Refresh()
+            this.refreshed = this.refreshed + 1
+        }
+
+        // A row of the call stack: its file at its line.
+        public undefined FrameChosen(defined int index) {
+            if (index < 0 || index >= this.stackFiles.Count || this.stackFiles[index] == "") { return }
+            this.bench.OpenPath(this.stackFiles[index], this.stackLines[index], 1)
+        }
+
+        // The scope: the variables of the levels of the function (innermost first), `this`, then the globals (a node to open).
+        undefined Scoped(Spark.Services.DebugReply r, defined int id) {
+            var tree = this.bench.scope
+            tree.Clear()
+            this.loading.Clear()
+            this.loadingNodes.Clear()
+            if (r.Ok) {
+                foreach (s in r.Scopes()) {
+                    foreach (v in s.Variables) { tree.AddNode(this.NodeOf(v, "")) }
+                }
+            }
+            var c = this.run.Client
+            c.This(id, func (Spark.Services.DebugReply t) on this => { this.ThisCame(t) })
+            var globals = new UI.TreeNode(I18n.Text("spark", "debug.globals"), "globals:" + id)
+            globals.Add(new UI.TreeNode("...", "pending:"))
+            globals.Expanded = this.openScope.Contains("globals")
+            tree.AddNode(globals)
+            tree.Invalidate()
+            this.EvaluateWatches()
+            this.refreshed = this.refreshed + 1
+        }
+
+        undefined ThisCame(Spark.Services.DebugReply r) {
+            if (!r.Ok) { return }
+            var v = r.Value()
+            if (v == undefined) { return }
+            v.Name = "this"
+            var tree = this.bench.scope
+            tree.nodes.Insert(0, this.NodeOf(v, ""))
+            tree.Invalidate()
+        }
+
+        // A node of a value: "name = value"; an object or an array gets a child that stands for its fields until the node opens (Poll).
+        UI.TreeNode NodeOf(Spark.Services.DebugValue v, string parent) {
+            var key = parent == "" ? v.Name : parent + "/" + v.Name
+            var text = v.Name + " = " + v.Text()
+            if (v.Kind == "object" && v.Class != "" && v.Class != v.Display) { text = text + "  (" + v.Class + ")" }
+            var node = new UI.TreeNode(text, v.Ref == undefined ? "value:" + key : "ref:" + key + "|" + v.Ref)
+            if (v.Expandable) {
+                node.Add(new UI.TreeNode("...", "pending:"))
+                node.Expanded = this.openScope.Contains(key)
+            }
+            return node
+        }
+
+        static string KeyOf(UI.TreeNode n) {
+            string v = n.value
+            if (v.StartsWith("ref:")) { return v.Substring(4, v.IndexOf("|") - 4) }
+            if (v.StartsWith("globals:")) { return "globals" }
+            if (v.StartsWith("watch:")) { return v }
+            return ""
+        }
+
+        // Every cycle: a node that was opened and still has only its stand-in gets its children from the program; the open nodes are remembered.
+        public undefined Poll() {
+            if (!this.active || this.run.Client.State != "connected") { return }
+            this.PollTree(this.bench.scope.nodes, true)
+            this.PollTree(this.bench.watchTree.nodes, false)
+        }
+
+        undefined PollTree(List nodes, bool remember) {
+            foreach (x in nodes) {
+                UI.TreeNode n = x
+                var key = SparkApp.Debugger.KeyOf(n)
+                if (remember && key != "") {
+                    var known = this.openScope.Contains(key)
+                    if (n.Expanded && !known) { this.openScope.Add(key) }
+                    if (!n.Expanded && known && !this.IsPending(n)) { this.openScope.Remove(key) }
+                }
+                if (n.Expanded && this.IsPending(n)) { this.Load(n, key) }
+                if (n.Expanded) { this.PollTree(n.children, remember) }
+            }
+        }
+
+        bool IsPending(UI.TreeNode n) {
+            if (n.children.Count != 1) { return false }
+            UI.TreeNode only = n.children[0]
+            string v = only.value
+            return v == "pending:"
+        }
+
+        undefined Load(UI.TreeNode n, string key) {
+            if (this.loading.Contains(key)) { return }
+            this.loading.Add(key)
+            this.loadingNodes.Add(n)
+            string v = n.value
+            if (v.StartsWith("globals:")) {
+                var id = v.Substring(8).ToInt()
+                this.run.Client.Globals(id, func (Spark.Services.DebugReply r) on this => { this.Children((taking key), "", r, "variables") })
+                return
+            }
+            var bar = v.IndexOf("|")
+            if (bar < 0) { return }
+            var reference = v.Substring(bar + 1)
+            var parent = v.StartsWith("watch:") ? v.Substring(0, bar) : key
+            this.run.Client.Expand(reference, func (Spark.Services.DebugReply r) on this => { this.Children((taking key), (taking parent), r, "children") })
+        }
+
+        // the children of the node that waits under `key` came (a node of a scope that was made anew in the meantime waits no more: dropped)
+        undefined Children(string key, string parent, Spark.Services.DebugReply r, string member) {
+            var at = this.loading.IndexOf(key)
+            if (at < 0) { return }
+            UI.TreeNode node = this.loadingNodes[at]
+            this.loading.RemoveAt(at)
+            this.loadingNodes.RemoveAt(at)
+            node.children.Clear()
+            if (r.Ok) {
+                foreach (v in r.Values(member)) { node.Add(this.NodeOf(v, parent)) }
+            } else {
+                node.Add(new UI.TreeNode(r.ErrorMessage, "error:"))
+            }
+            this.bench.scope.Invalidate()
+            this.bench.watchTree.Invalidate()
+            this.refreshed = this.refreshed + 1
+        }
+
+        // ---- Watch: paths of names from a variable of the current thread, evaluated at every stop ----
+
+        public undefined AddWatch(string expression) {
+            var e = expression.Trim()
+            if (e == "") { return }
+            this.watches.Add(new Watch(e))
+            this.FillWatchTree()
+            this.EvaluateWatches()
+        }
+
+        public undefined RemoveWatch() {
+            var n = this.bench.watchTree.selected
+            if (n == undefined) {
+                this.bench.Status(I18n.Text("spark", "watch.nothingSelected"))
+                return
+            }
+            string v = n.value
+            for (var i = 0; i < this.watches.Count; i = i + 1) {
+                if (v.StartsWith("watch:" + i + "|") || v == "watch:" + i) {
+                    this.watches.RemoveAt(i)
+                    break
+                }
+            }
+            this.FillWatchTree()
+        }
+
+        public undefined ClearWatches() {
+            this.watches.Clear()
+            this.FillWatchTree()
+        }
+
+        undefined FillWatchTree() {
+            var tree = this.bench.watchTree
+            tree.Clear()
+            for (var i = 0; i < this.watches.Count; i = i + 1) {
+                var w = this.watches[i]
+                var text = w.Expression + " = " + (w.Text == "" ? I18n.Text("spark", "watch.noValue") : w.Text)
+                var node = new UI.TreeNode(text, w.Ref == undefined ? "watch:" + i : "watch:" + i + "|" + w.Ref)
+                if (w.Expandable) { node.Add(new UI.TreeNode("...", "pending:")) }
+                tree.AddNode(node)
+            }
+            tree.Invalidate()
+        }
+
+        // The path of a watch: names and indexes ("p.items[2].x" -> p, items, [2], x).
+        public static List<string> Segments(string expression) {
+            var list = new List<string>()
+            var now = ""
+            for (var i = 0; i < expression.Length; i = i + 1) {
+                var c = expression.Substring(i, 1)
+                if (c == ".") {
+                    if (now != "") { list.Add(now) }
+                    now = ""
+                } else if (c == "[") {
+                    if (now != "") { list.Add(now) }
+                    now = "["
+                } else if (c == "]") {
+                    list.Add(now.Replace(" ", "") + "]")
+                    now = ""
+                } else if (c != " ") {
+                    now = now + c
+                }
+            }
+            if (now != "") { list.Add(now) }
+            return list
+        }
+
+        undefined EvaluateWatches() {
+            var t = this.Thread
+            if (t == undefined || this.watches.Count == 0) { return }
+            defined int id = t.Id
+            for (var i = 0; i < this.watches.Count; i = i + 1) {
+                defined int index = i
+                var w = this.watches[i]
+                w.rest = SparkApp.Debugger.Segments(w.Expression)
+                w.done = false
+                w.Text = "..."
+                if (w.rest.Count == 0) {
+                    w.Text = I18n.Text("spark", "watch.notFound")
+                    w.done = true
+                    continue
+                }
+                if (w.rest[0] == "this") {
+                    w.rest.RemoveAt(0)
+                    this.run.Client.This(id, func (Spark.Services.DebugReply r) on this => { this.WatchThis((taking index), r) })
+                } else {
+                    this.run.Client.Scopes(id, func (Spark.Services.DebugReply r) on this => { this.WatchScopes((taking index), (taking id), r) })
+                }
+            }
+            this.FillWatchTree()
+        }
+
+        undefined WatchThis(defined int index, Spark.Services.DebugReply r) {
+            if (index >= this.watches.Count) { return }
+            var v = r.Ok ? r.Value() : undefined
+            if (v == undefined) {
+                this.WatchFailed(index)
+                return
+            }
+            this.WatchStep(index, v)
+        }
+
+        // the first name: a variable of the scopes (innermost first), then a field of `this`, then a global
+        undefined WatchScopes(defined int index, defined int id, Spark.Services.DebugReply r) {
+            if (index >= this.watches.Count) { return }
+            var w = this.watches[index]
+            var name = w.rest[0]
+            if (r.Ok) {
+                foreach (s in r.Scopes()) {
+                    foreach (v in s.Variables) {
+                        if (v.Name == name) {
+                            w.rest.RemoveAt(0)
+                            this.WatchStep(index, v)
+                            return
+                        }
+                    }
+                }
+            }
+            this.run.Client.Globals(id, func (Spark.Services.DebugReply g) on this => { this.WatchGlobals((taking index), g) })
+        }
+
+        undefined WatchGlobals(defined int index, Spark.Services.DebugReply r) {
+            if (index >= this.watches.Count) { return }
+            var w = this.watches[index]
+            if (r.Ok) {
+                foreach (v in r.Values("variables")) {
+                    if (v.Name == w.rest[0]) {
+                        w.rest.RemoveAt(0)
+                        this.WatchStep(index, v)
+                        return
+                    }
+                }
+            }
+            this.WatchFailed(index)
+        }
+
+        // the value reached: done when no name is left, else its children are asked for the next one
+        undefined WatchStep(defined int index, Spark.Services.DebugValue v) {
+            var w = this.watches[index]
+            if (w.rest.Count == 0) {
+                w.Text = v.Text()
+                if (v.Kind == "object" && v.Class != "" && v.Class != v.Display) { w.Text = w.Text + "  (" + v.Class + ")" }
+                w.Ref = v.Ref
+                w.Expandable = v.Expandable
+                w.done = true
+                this.FillWatchTree()
+                this.refreshed = this.refreshed + 1
+                return
+            }
+            if (!v.Expandable) {
+                this.WatchFailed(index)
+                return
+            }
+            this.run.Client.Expand(v.Ref, func (Spark.Services.DebugReply r) on this => { this.WatchChildren((taking index), r) })
+        }
+
+        undefined WatchChildren(defined int index, Spark.Services.DebugReply r) {
+            if (index >= this.watches.Count) { return }
+            var w = this.watches[index]
+            if (r.Ok) {
+                foreach (v in r.Values("children")) {
+                    if (v.Name == w.rest[0]) {
+                        w.rest.RemoveAt(0)
+                        this.WatchStep(index, v)
+                        return
+                    }
+                }
+            }
+            this.WatchFailed(index)
+        }
+
+        undefined WatchFailed(defined int index) {
+            var w = this.watches[index]
+            w.Text = I18n.Text("spark", "watch.notFound")
+            w.Ref = undefined
+            w.Expandable = false
+            w.done = true
+            this.FillWatchTree()
+            this.refreshed = this.refreshed + 1
+        }
+
+        // ---- the strips of the panels (data, the rule of the toolbars) ----
+
+        Spark.Toolbar MakeExceptionTools() {
+            var bar = new Spark.Toolbar()
+            var b = bar.AddCommand("exceptions.break", I18n.Text("spark", "exceptions.break"), "Breakpoint", I18n.Text("spark", "exceptions.break.tip"), func () on this => { this.BreakToggled() })
+            b.Checkable = true
+            b.IsChecked = true
+            b.ShowText = true
+            bar.AddCommand("exceptions.ignore", I18n.Text("spark", "exceptions.ignore"), "Forward", I18n.Text("spark", "exceptions.ignore.tip"), func () on this => { this.IgnoreException() })
+            bar.AddCommand("exceptions.clear", I18n.Text("spark", "exceptions.clear"), "Close", I18n.Text("spark", "exceptions.clear"), func () on this => { this.ClearExceptions() })
+            return bar
+        }
+
+        undefined BreakToggled() {
+            var t = this.exceptionTools.Find("exceptions.break")
+            this.breakOnUnhandled = t.IsChecked
+            this.exceptionTools.Changed()
+        }
+
+        undefined ClearExceptions() {
+            this.exceptionRows.Clear()
+            this.bench.exceptionsList.Refresh()
+        }
+
+        Spark.Toolbar MakeWatchTools() {
+            var bar = new Spark.Toolbar()
+            bar.AddCommand("watch.remove", I18n.Text("spark", "watch.remove"), "Close", I18n.Text("spark", "watch.remove"), func () on this => { this.RemoveWatch() })
+            bar.AddCommand("watch.refresh", I18n.Text("spark", "watch.refresh"), "Restart", I18n.Text("spark", "watch.refresh"), func () on this => { this.EvaluateWatches() })
+            bar.AddCommand("watch.clear", I18n.Text("spark", "watch.clear"), "Delete", I18n.Text("spark", "watch.clear"), func () on this => { this.ClearWatches() })
+            return bar
+        }
+    }
+}

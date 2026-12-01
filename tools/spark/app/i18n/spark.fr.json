@@ -167,7 +167,10 @@
     "edit.findReferences": "Rechercher les _références",
     "view.references": "_Références",
     "view.outline": "_Plan",
-    "edit.rename": "Re_nommer le symbole..."
+    "edit.rename": "Re_nommer le symbole...",
+    "run.pause": "_Tout interrompre",
+    "view.watch": "_Espion",
+    "view.exceptions": "E_xceptions"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -206,7 +209,9 @@
     "mode": "Mode d’exécution : Debug, Release ou Performance",
     "engine": "Moteur : la machine virtuelle ou une génération native",
     "more": "Plus d’outils",
-    "wrap": "Retour à la ligne"
+    "wrap": "Retour à la ligne",
+    "continue": "Continuer",
+    "continue.tip": "Continuer jusqu'au prochain point d'arrêt (F5)"
   },
   "selector": {
     "vm": "VM",
@@ -292,7 +297,12 @@
     "tests.name": "Test",
     "errors.code": "Code",
     "output.send": "Envoyer",
-    "output.input": "Une ligne pour l'entrée du programme (Entrée l'envoie)"
+    "output.input": "Une ligne pour l'entrée du programme (Entrée l'envoie)",
+    "stack": "Pile des appels",
+    "watch": "Espion",
+    "exceptions": "Exceptions",
+    "runtime.debugging": "S'exécute sous le débogueur.",
+    "runtime.paused": "En pause dans le débogueur."
   },
   "status": {
     "deletedKept": "{file} n'est plus sur le disque - Enregistrer réécrit le fichier.",
@@ -431,10 +441,69 @@
     "phase": "Génération : {phase}",
     "done": "Généré. {summary}",
     "cancelled": "La génération a été annulée.",
-    "failed": "La génération a échoué : {reason}"
+    "failed": "La génération a échoué : {reason}",
+    "needsSolution": "Générer la solution nécessite une solution ouverte.",
+    "kind.native": "natif",
+    "kind.vm": "virtuel",
+    "kind.solution": "solution, tous les projets",
+    "kind.publish": "publication",
+    "kind.pack": "paquet {version}",
+    "overlays": "{n} fichier(s) non enregistré(s) sont générés tels qu'ils sont dans l'éditeur.",
+    "cancelling": "Annulation de la génération ...",
+    "cleanNeedsProject": "Nettoyer nécessite un projet ou une solution ouverte : un script seul n'a pas de dossiers de génération.",
+    "cleanStarted": "------ Nettoyer ------",
+    "cleanRemoved": "supprimé : {folder}",
+    "cleanKept": "conservé : {folder} : {reason}",
+    "cleaned": "Nettoyé : {removed} dossier(s) supprimé(s), {kept} conservé(s).",
+    "cancel.tip": "Annuler la génération (forge arrête ses outils et nettoie)",
+    "clear": "Vider le journal"
   },
   "test": {
     "running": "Test de {file} ...",
     "ended": "Tests : {passed} réussis, {failed} échoués."
+  },
+  "debug": {
+    "notPaused": "Aucun fil n'est en pause.",
+    "noStepOut": "Sortir : le fil est au niveau supérieur du programme.",
+    "noException": "Le fil n'est pas arrêté sur une exception non gérée.",
+    "ignored": "L'exception est ignorée : le throw donne undefined.",
+    "stopped": "En pause : {reason} - {file}:{line}",
+    "reason.entry": "entrée",
+    "reason.breakpoint": "point d'arrêt",
+    "reason.step": "pas",
+    "reason.pause": "pause",
+    "reason.unhandled": "exception non gérée",
+    "state.running": "en cours",
+    "state.paused": "en pause",
+    "state.ended": "terminé",
+    "noSource": "(pas de source)",
+    "globals": "Globales"
+  },
+  "watch": {
+    "nothingSelected": "Choisissez d'abord une expression espionnée.",
+    "noValue": "(pas en pause)",
+    "notFound": "(introuvable)",
+    "remove": "Supprimer l'expression espionnée",
+    "refresh": "Réévaluer",
+    "clear": "Tout supprimer",
+    "add": "Ajouter",
+    "input": "Un chemin de noms : total, p.x, items[2].name, this.count (Entrée l'ajoute)"
+  },
+  "exceptions": {
+    "break": "Arrêt sur non gérées",
+    "break.tip": "S'arrêter au throw d'une exception que personne n'intercepte (désactivé : elle termine le programme comme sans débogueur)",
+    "ignore": "Ignorer et continuer",
+    "ignore.tip": "Ignorer l'exception où le fil est arrêté : le throw donne undefined (Maj+F8)",
+    "clear": "Vider la liste"
+  },
+  "pack": {
+    "needsProject": "Empaqueter nécessite une solution ou un projet ouvert avec une bibliothèque.",
+    "noLibrary": "Il n'y a pas de projet de bibliothèque : seule une bibliothèque est empaquetée.",
+    "title": "Empaqueter {project}",
+    "version": "La version du paquet (elle est écrite dans le projet) :",
+    "folder": "Le dossier du .fpk :",
+    "ok": "Empaqueter",
+    "badVersion": "Une version est faite de nombres et de points, par exemple 1.2.0.",
+    "noFolder": "Indiquez un dossier."
   }
 }

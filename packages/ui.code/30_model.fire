@@ -353,7 +353,7 @@ namespace UI.Code {
             return enabled
         }
         // The lines that have the kind, in order.
-        List<int> LinesWith(UI.Code.MarkerKind kind) {
+        public List<int> LinesWith(UI.Code.MarkerKind kind) {
             var found = new List<int>()
             for (var i = 0; i < this.lines.Count; i = i + 1) {
                 if ((this.kinds[i] & kind) != UI.Code.MarkerKind.None) { found.Add(this.lines[i]) }
@@ -362,7 +362,7 @@ namespace UI.Code {
             return found
         }
         // Takes the kinds off every line (undefined: all of them).
-        undefined Clear(UI.Code.MarkerKind kind = undefined) {
+        public undefined Clear(UI.Code.MarkerKind kind = undefined) {
             var i = 0
             while (i < this.lines.Count) {
                 var bits = UI.Code.MarkerKind.None

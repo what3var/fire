@@ -34,6 +34,8 @@ namespace SparkApp {
         public Services services
         public Explorer explorer
         public Runner runner
+        // the debugger (F5 under Debug, breakpoints, the panels Threads, Call Stack, Scope, Watch, Exceptions)
+        public Debugger debugger
         // the folders of the open documents, watched: a file changed by another program is read again (or, with changes, asked)
         public DiskWatch disk
         // Edit > Rename (a symbol in the whole project)
@@ -51,6 +53,13 @@ namespace SparkApp {
         Spark.Toolbar testTools
         public UI.Docking.ToolStrip testStrip
         defined int testToolsShown = -1
+        // the strips of the debugger's panels (Exceptions, Watch) and of the build window
+        public UI.Docking.ToolStrip exceptionStrip
+        defined int exceptionToolsShown = -1
+        public UI.Docking.ToolStrip watchStrip
+        defined int watchToolsShown = -1
+        public UI.Docking.ToolStrip buildStrip
+        defined int buildToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root)
         SparkDialog dialog
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
@@ -88,10 +97,12 @@ namespace SparkApp {
             this.services = new Services(this)
             this.explorer = new Explorer(this)
             this.runner = new Runner(this)
+            this.debugger = new Debugger(this)
             this.disk = new DiskWatch(this)
             this.renamer = new Renamer(this)
             this.explorer.Hook(this.solutionTree)
             this.services.dispatcher.Add(this.runner)
+            this.services.dispatcher.Add(this.debugger.run)
             this.forge = new Forge(this)
             this.host = new EditorHost(this)
             this.fireLanguage = new FireLanguage(this)
@@ -112,6 +123,9 @@ namespace SparkApp {
             this.SyncPanelTools()
             this.references.ItemsSource = this.referenceRows
             this.testTools = this.runner.MakeTestTools()
+            this.threads.ItemsSource = this.debugger.threadRows
+            this.callStack.ItemsSource = this.debugger.stackRows
+            this.exceptionsList.ItemsSource = this.debugger.exceptionRows
             // the bar of the status bar shows while something with steps runs (Runner.Progress)
             this.statusProgress.Visible = false
             this.statusProgress.ToolTip = I18n.Text("spark", "status.progress.tip")
@@ -124,7 +138,10 @@ namespace SparkApp {
         }
 
         destruct() {
-            try { this.services.dispatcher.Remove(this.runner) } catch (Exception e) { }
+            try {
+                this.services.dispatcher.Remove(this.runner)
+                this.services.dispatcher.Remove(this.debugger.run)
+            } catch (Exception e) { }
         }
 
         // The start (E4): one file - the small mode with only that file; a project or a solution, or nothing - the full mode (the welcome page).
@@ -246,6 +263,7 @@ namespace SparkApp {
             this.services.Drain()
             this.settings.Poll()
             this.disk.Poll()
+            this.debugger.Poll()
             if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
             while (this.posted.Count > 0) {
                 lambda work = this.posted.TakeAt(0)
@@ -260,12 +278,22 @@ namespace SparkApp {
 
         // The keys of the menus in the small mode (there is no menu bar to take them): run, build, save, open, new, definition, references.
         bool SmallKeys(UI.Keys key, UI.KeyMods mod) {
-            if (!this.small) { return false }
             var shift = UI.Keyboard.Shift(mod)
             var ctrl = UI.Keyboard.Shortcut(mod)
+            // F10 opens the menus of the full mode - while a program runs under the debugger it is Step Over (as in the small mode)
+            if (!this.small && key == UI.Keys.F10 && !shift && !ctrl && !UI.Keyboard.Alt(mod) && this.debugger.IsDebugging) {
+                this.StepOver(this)
+                return true
+            }
+            if (!this.small) { return false }
             if (key == UI.Keys.F5 && ctrl && shift) { this.Restart(this) }
             else if (key == UI.Keys.F5 && shift) { this.Stop(this) }
+            else if (key == UI.Keys.F5 && ctrl) { this.StartWithoutDebugging(this) }
             else if (key == UI.Keys.F5) { this.Start(this) }
+            else if (key == UI.Keys.F9 && !shift && !ctrl) { this.ToggleBreakpoint(this) }
+            else if (key == UI.Keys.F10 && !shift && !ctrl) { this.StepOver(this) }
+            else if (key == UI.Keys.F11 && shift) { this.StepOut(this) }
+            else if (key == UI.Keys.F11 && !ctrl) { this.StepInto(this) }
             else if (key == UI.Keys.F12 && shift) { this.FindReferences(this) }
             else if (key == UI.Keys.F12) { this.GoToDefinition(this) }
             else if (key == UI.Keys.F2 && !shift && !ctrl) { this.RenameSymbol(this) }
@@ -437,6 +465,7 @@ namespace SparkApp {
             this.dock.Documents().Open(tab)
             this.Activate(added)
             this.ShowDiagnosticsOf(added)
+            this.debugger.Attach(added)
             this.RunStateChanged()
             this.disk.Sync()
             return added
@@ -836,6 +865,9 @@ namespace SparkApp {
         Spark.Toolbar ToolsOf(string owner) {
             if (owner == "errors") { return this.errorTools }
             if (owner == "tests") { return this.testTools }
+            if (owner == "exceptions") { return this.debugger.exceptionTools }
+            if (owner == "watch") { return this.debugger.watchTools }
+            if (owner == "build") { return this.runner.buildTools }
             if (this.active == undefined) { return undefined }
             Spark.Toolbar bar = undefined
             try { bar = this.active.editor.Tools() } catch (Exception e) { this.GuardFailed(this.active, e.message) }
@@ -904,6 +936,7 @@ namespace SparkApp {
             else if (id == "run.stepInto") { this.StepInto(this) }
             else if (id == "run.stepOut") { this.StepOut(this) }
             else if (id == "run.breakpoint") { this.ToggleBreakpoint(this) }
+            else if (id == "run.continue") { this.Continue(this) }
             else if (id == "build.build") { this.Build(this) }
             else if (id == "edit.find") { this.Find(this) }
             else if (id == "test.run") { this.runner.RunTests() }
@@ -1084,6 +1117,21 @@ namespace SparkApp {
                 this.testStrip = this.PanelStrip(this.testsPage, this.testStrip, tests, "tests")
                 this.testToolsShown = tests.Version
             }
+            var ex = this.debugger.exceptionTools
+            if (ex.Version != this.exceptionToolsShown) {
+                this.exceptionStrip = this.PanelStrip(this.exceptionsPage, this.exceptionStrip, ex, "exceptions")
+                this.exceptionToolsShown = ex.Version
+            }
+            var wt = this.debugger.watchTools
+            if (wt.Version != this.watchToolsShown) {
+                this.watchStrip = this.PanelStrip(this.watchPage, this.watchStrip, wt, "watch")
+                this.watchToolsShown = wt.Version
+            }
+            var bt = this.runner.buildTools
+            if (bt.Version != this.buildToolsShown) {
+                this.buildStrip = this.PanelStrip(this.buildPage, this.buildStrip, bt, "build")
+                this.buildToolsShown = bt.Version
+            }
         }
 
         // The strip of a panel's toolbar at the top of its page (the one before goes).
@@ -1210,6 +1258,7 @@ namespace SparkApp {
             foreach (d in this.open) {
                 if (d.doc.Path == from) { d.doc.MoveTo(to) }
             }
+            this.debugger.Renamed(from, to)
         }
 
         // ---- the outline of the active document ----
@@ -1293,11 +1342,21 @@ namespace SparkApp {
         // The tools that depend on a running program: Stop and restart are on while it runs.
         public undefined RunStateChanged() {
             var running = this.runner.IsRunning
+            var paused = this.debugger != undefined && this.debugger.IsPaused
             this.toolStop.Enabled = running
             foreach (d in this.open) {
                 var tools = d.editor.Tools()
                 if (tools != undefined && tools.Find("run.stop") != undefined) {
                     tools.SetEnabled("run.stop", running)
+                    // (the steps of the debugger: while a thread is paused, or before a run - F10/F11 then start it)
+                    foreach (id in ["run.stepOver", "run.stepInto", "run.stepOut"]) {
+                        if (tools.Find(id) != undefined) { tools.SetEnabled(id, paused || !running) }
+                    }
+                    var start = tools.Find("run.start")
+                    if (start != undefined) {
+                        start.Text = I18n.Text("spark", paused ? "tool.continue" : "tool.start")
+                        start.ToolTip = I18n.Text("spark", paused ? "tool.continue.tip" : "tool.start.tip")
+                    }
                     tools.Changed()
                 }
             }
@@ -1308,12 +1367,12 @@ namespace SparkApp {
 
         List<UI.Docking.ToolWindow> Panels() {
             var list = new List<UI.Docking.ToolWindow>()
-            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope]) { list.Add(w) }
+            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions]) { list.Add(w) }
             return list
         }
 
         static List<string> PanelNames() {
-            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope"])
+            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions"])
         }
 
         static string SideName(UI.Dock side) {

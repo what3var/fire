@@ -167,7 +167,10 @@
     "edit.findReferences": "Buscar _referencias",
     "view.references": "_Referencias",
     "view.outline": "_Esquema",
-    "edit.rename": "Cambiar el _nombre del símbolo..."
+    "edit.rename": "Cambiar el _nombre del símbolo...",
+    "run.pause": "_Interrumpir todo",
+    "view.watch": "_Inspección",
+    "view.exceptions": "E_xcepciones"
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -206,7 +209,9 @@
     "mode": "Modo de ejecución: Debug, Release o Performance",
     "engine": "Motor: la máquina virtual o una compilación nativa",
     "more": "Más herramientas",
-    "wrap": "Ajuste de línea"
+    "wrap": "Ajuste de línea",
+    "continue": "Continuar",
+    "continue.tip": "Continuar hasta el siguiente punto de interrupción (F5)"
   },
   "selector": {
     "vm": "VM",
@@ -292,7 +297,12 @@
     "tests.name": "Prueba",
     "errors.code": "Código",
     "output.send": "Enviar",
-    "output.input": "Una línea para la entrada del programa (Intro la envía)"
+    "output.input": "Una línea para la entrada del programa (Intro la envía)",
+    "stack": "Pila de llamadas",
+    "watch": "Inspección",
+    "exceptions": "Excepciones",
+    "runtime.debugging": "En ejecución con el depurador.",
+    "runtime.paused": "En pausa en el depurador."
   },
   "status": {
     "deletedKept": "{file} ya no está en el disco: Guardar vuelve a escribir el archivo.",
@@ -431,10 +441,69 @@
     "phase": "Compilando: {phase}",
     "done": "Compilado. {summary}",
     "cancelled": "La compilación se canceló.",
-    "failed": "La compilación falló: {reason}"
+    "failed": "La compilación falló: {reason}",
+    "needsSolution": "Compilar la solución necesita una solución abierta.",
+    "kind.native": "nativo",
+    "kind.vm": "virtual",
+    "kind.solution": "solución, todos los proyectos",
+    "kind.publish": "publicación",
+    "kind.pack": "paquete {version}",
+    "overlays": "{n} archivo(s) sin guardar se compilan tal como están en el editor.",
+    "cancelling": "Cancelando la compilación ...",
+    "cleanNeedsProject": "Limpiar necesita un proyecto o una solución abierta: un script solo no tiene carpetas de compilación.",
+    "cleanStarted": "------ Limpiar ------",
+    "cleanRemoved": "eliminado: {folder}",
+    "cleanKept": "conservado: {folder}: {reason}",
+    "cleaned": "Limpiado: {removed} carpeta(s) eliminada(s), {kept} conservada(s).",
+    "cancel.tip": "Cancelar la compilación (forge termina sus herramientas y limpia)",
+    "clear": "Vaciar el registro"
   },
   "test": {
     "running": "Probando {file} ...",
     "ended": "Pruebas: {passed} superadas, {failed} fallidas."
+  },
+  "debug": {
+    "notPaused": "Ningún hilo está en pausa.",
+    "noStepOut": "Salir: el hilo está en el nivel superior del programa.",
+    "noException": "El hilo no está detenido en una excepción no controlada.",
+    "ignored": "La excepción se ignora: el throw da undefined.",
+    "stopped": "En pausa: {reason} - {file}:{line}",
+    "reason.entry": "entrada",
+    "reason.breakpoint": "punto de interrupción",
+    "reason.step": "paso",
+    "reason.pause": "pausa",
+    "reason.unhandled": "excepción no controlada",
+    "state.running": "en ejecución",
+    "state.paused": "en pausa",
+    "state.ended": "terminado",
+    "noSource": "(sin fuente)",
+    "globals": "Globales"
+  },
+  "watch": {
+    "nothingSelected": "Elija primero una expresión de inspección.",
+    "noValue": "(sin pausa)",
+    "notFound": "(no encontrado)",
+    "remove": "Quitar la expresión de inspección",
+    "refresh": "Evaluar de nuevo",
+    "clear": "Quitar todas",
+    "add": "Añadir",
+    "input": "Una ruta de nombres: total, p.x, items[2].name, this.count (Intro la añade)"
+  },
+  "exceptions": {
+    "break": "Detener en no controladas",
+    "break.tip": "Detenerse en el throw de una excepción que nadie captura (desactivado: termina el programa como sin depurador)",
+    "ignore": "Ignorar y continuar",
+    "ignore.tip": "Ignorar la excepción en la que está el hilo: el throw da undefined (Mayús+F8)",
+    "clear": "Vaciar la lista"
+  },
+  "pack": {
+    "needsProject": "Empaquetar necesita una solución o un proyecto abierto con una biblioteca.",
+    "noLibrary": "No hay ningún proyecto de biblioteca: solo se empaqueta una biblioteca.",
+    "title": "Empaquetar {project}",
+    "version": "La versión del paquete (se escribe en el proyecto):",
+    "folder": "La carpeta del .fpk:",
+    "ok": "Empaquetar",
+    "badVersion": "Una versión son números con puntos, por ejemplo 1.2.0.",
+    "noFolder": "Indique una carpeta."
   }
 }

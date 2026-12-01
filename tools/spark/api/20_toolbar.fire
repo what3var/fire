@@ -72,11 +72,12 @@ namespace Spark {
         public static string Stop() { return "run.stop" }
         public static string StepOver() { return "run.stepOver" }
         public static string StepInto() { return "run.stepInto" }
-        static string StepOut() { return "run.stepOut" }
-        static string Breakpoint() { return "run.breakpoint" }
-        static string Build() { return "build.build" }
+        public static string StepOut() { return "run.stepOut" }
+        public static string Breakpoint() { return "run.breakpoint" }
+        public static string Continue() { return "run.continue" }
+        public static string Build() { return "build.build" }
         public static string Find() { return "edit.find" }
-        static string Save() { return "file.save" }
+        public static string Save() { return "file.save" }
     }
 
     // The tools of an editor or a panel. It belongs to them; spark reads it and watches `Version` (Changed() after Enabled, IsChecked, Selected,

@@ -68,6 +68,7 @@ namespace SparkApp {
             if (name == "Folder") { return UI.Icons.Folder() }
             if (name == "File") { return UI.Icons.File() }
             if (name == "Close") { return UI.Icons.Close() }
+            if (name == "Delete") { return SparkApp.Icons.Delete() }
             if (name == "Check") { return UI.Icons.Check() }
             if (name == "Add") { return UI.Icons.Add() }
             return UI.Geometry.Parse(name)

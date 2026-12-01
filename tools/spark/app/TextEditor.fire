@@ -61,6 +61,10 @@ namespace SparkApp {
                 bar.AddSparkCommand(Spark.CommandIds.Stop(), I18n.Text("spark", "tool.stop"), "Stop", I18n.Text("spark", "tool.stop")).IconColor = 0xC84B31
                 bar.AddSparkCommand(Spark.CommandIds.StepOver(), I18n.Text("spark", "tool.stepOver"), "StepOver", I18n.Text("spark", "tool.stepOver"))
                 bar.AddSparkCommand(Spark.CommandIds.StepInto(), I18n.Text("spark", "tool.stepInto"), "StepInto", I18n.Text("spark", "tool.stepInto"))
+                bar.AddSparkCommand(Spark.CommandIds.StepOut(), I18n.Text("spark", "tool.stepOut"), "StepOut", I18n.Text("spark", "tool.stepOut")).Priority = -1
+                var bp = bar.AddSparkCommand(Spark.CommandIds.Breakpoint(), I18n.Text("spark", "tool.breakpoint"), "Breakpoint", I18n.Text("spark", "tool.breakpoint"))
+                bp.Priority = -2
+                bp.IconColor = 0xE51400
             } else {
                 var wrap = bar.AddCommand("text.wrap", I18n.Text("spark", "tool.wrap"), "Wrap", I18n.Text("spark", "tool.wrap"), func () on this => { this.ToggleWrap() })
                 wrap.Checkable = true

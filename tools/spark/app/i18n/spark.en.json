@@ -167,7 +167,10 @@
     "edit.findReferences": "Find _References",
     "view.references": "_References",
     "view.outline": "O_utline",
-    "edit.rename": "Re_name Symbol..."
+    "edit.rename": "Re_name Symbol...",
+    "run.pause": "_Break All",
+    "view.watch": "_Watch",
+    "view.exceptions": "E_xceptions"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -206,7 +209,9 @@
     "mode": "Execution mode: Debug, Release or Performance",
     "engine": "Run engine: the virtual machine or a native build",
     "more": "More tools",
-    "wrap": "Word wrap"
+    "wrap": "Word wrap",
+    "continue": "Continue",
+    "continue.tip": "Continue to the next breakpoint (F5)"
   },
   "selector": {
     "debug": "Debug",
@@ -254,7 +259,12 @@
     "output.input": "A line for the program's input (Enter sends it)",
     "runtime.cpuNow": "CPU {value} %",
     "runtime.memoryNow": "Memory {value}",
-    "runtime.noStats": "CPU and memory: not known on this system"
+    "runtime.noStats": "CPU and memory: not known on this system",
+    "stack": "Call Stack",
+    "watch": "Watch",
+    "exceptions": "Exceptions",
+    "runtime.debugging": "Running under the debugger.",
+    "runtime.paused": "Paused in the debugger."
   },
   "status": {
     "ready": "Ready.",
@@ -381,7 +391,22 @@
     "phase": "Building: {phase}",
     "done": "Built. {summary}",
     "cancelled": "The build was cancelled.",
-    "failed": "The build failed: {reason}"
+    "failed": "The build failed: {reason}",
+    "needsSolution": "Build Solution needs an open solution.",
+    "kind.native": "native",
+    "kind.vm": "virtual",
+    "kind.solution": "solution, every project",
+    "kind.publish": "publish",
+    "kind.pack": "package {version}",
+    "overlays": "{n} unsaved file(s) are built as they are in the editor.",
+    "cancelling": "Cancelling the build ...",
+    "cleanNeedsProject": "Clean needs an open project or solution: a single script has no build folders.",
+    "cleanStarted": "------ Clean ------",
+    "cleanRemoved": "removed {folder}",
+    "cleanKept": "kept {folder}: {reason}",
+    "cleaned": "Clean: {removed} folder(s) removed, {kept} kept.",
+    "cancel.tip": "Cancel the build (forge ends its tools and cleans up)",
+    "clear": "Clear the log"
   },
   "test": {
     "running": "Testing {file} ...",
@@ -436,5 +461,49 @@
     "status.error": "error",
     "status.running": "running",
     "status.problem": "problem"
+  },
+  "debug": {
+    "notPaused": "No thread is paused.",
+    "noStepOut": "Step out: the thread is at the top level of the program.",
+    "noException": "The thread does not stand at an unhandled exception.",
+    "ignored": "The exception is ignored: the throw gives undefined.",
+    "stopped": "Paused: {reason} - {file}:{line}",
+    "reason.entry": "entry",
+    "reason.breakpoint": "breakpoint",
+    "reason.step": "step",
+    "reason.pause": "pause",
+    "reason.unhandled": "unhandled exception",
+    "state.running": "running",
+    "state.paused": "paused",
+    "state.ended": "ended",
+    "noSource": "(no source)",
+    "globals": "Globals"
+  },
+  "watch": {
+    "nothingSelected": "Choose a watch expression first.",
+    "noValue": "(not paused)",
+    "notFound": "(not found)",
+    "remove": "Remove the watch expression",
+    "refresh": "Evaluate again",
+    "clear": "Remove all",
+    "add": "Add",
+    "input": "A path of names: total, p.x, items[2].name, this.count (Enter adds it)"
+  },
+  "exceptions": {
+    "break": "Break on unhandled",
+    "break.tip": "Pause at the throw of an exception nobody catches (off: it ends the program as without the debugger)",
+    "ignore": "Ignore and continue",
+    "ignore.tip": "Ignore the exception the thread stands at: the throw gives undefined (Shift+F8)",
+    "clear": "Clear the list"
+  },
+  "pack": {
+    "needsProject": "Pack needs an open solution or project with a library.",
+    "noLibrary": "There is no library project: only a library is packed.",
+    "title": "Pack {project}",
+    "version": "The version of the package (it is written into the project):",
+    "folder": "The folder for the .fpk:",
+    "ok": "Pack",
+    "badVersion": "A version is numbers with dots, such as 1.2.0.",
+    "noFolder": "Name a folder."
   }
 }
