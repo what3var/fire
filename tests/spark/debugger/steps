@@ -1,0 +1,30 @@
+title: spark (der Debugger headless in der VM): ein Haltepunkt mit F9, F5 haelt dort an - Aufrufstapel, Faeden, Scope, Watch -, F10, Umschalt+F11, F5 zum naechsten Halt, der Haltepunkt weg, F5 bis zum Ende
+# spark --play: tools/spark/app/Play.fire; forge und die VM sind die des Laufs (FIRE_FORGE, FIRE_VM); das Programm laeuft unter dem Debug-Protokoll (FIRE_DEBUG, tcp)
+env FIRE_DISPLAY=headless
+env FIRE_SYSTEM_THEME=off
+env FIRE_FORGE=$FORGE
+env FIRE_VM=$FIRE
+env FIRE_SPARK_HOME=$OUT/home
+timeout 600
+forge bytecode ../../../tools/spark/app/spark.fireproj -o $OUT/spark.fbc
+sh cp calc.fire $OUT/calc.fire
+cd $OUT
+vm run $OUT/spark.fbc -- --play $CASE/play.txt
+contains "spark: breakpoints 11"
+contains "spark: stopped at 11"
+contains "spark: debug line calc.fire:11"
+contains "spark: frame Calc.Add  calc.fire:11"
+contains "spark: frame <main>  calc.fire:18"
+contains "spark: thread > Main"
+contains "spark: scope a = 0"
+contains "spark: scope b = 0"
+contains "spark: watch with 'total = 0'"
+contains "spark: watch with 'p.y = 4'"
+contains "spark: stopped at 12"
+contains "spark: stopped at 18"
+contains "spark: breakpoints "
+contains "spark: output: total 3 3"
+contains "spark: state ended"
+contains "spark: done"
+lacks "TIMEOUT"
+lacks "FAILED"

@@ -20,6 +20,10 @@ namespace SparkApp {
     //     wait-state <state>     until the run is in that state (running, ended, failed)
     //     wait-title <text>      until the active document has that title
     //     wait-completion        until the completion list is open (it prints its items)
+    //     breakpoint <line>      F9 on that line of the active editor
+    //     wait-stopped <line>    until the debugger stands at that line (the panels came)
+    //     stack | threads | scope  prints the call stack / the threads / the top of the scope
+    //     watch <path>           adds a watch expression; wait-watch <text>: until a watch row has the text
     //     errors | output        prints the rows of the Error List / the Output panel
     //     picture <file.png>     the picture of the window
     //
@@ -176,6 +180,34 @@ namespace SparkApp {
             } else if (verb == "file") {
                 // a file as it is on the disk, line by line
                 foreach (l in IO.File.ReadAllText(rest).Split("\n")) { print("spark: file " + IO.Path.GetFileName(rest) + ": " + l) }
+            } else if (verb == "breakpoint") {
+                // a breakpoint on a line of the active editor (F9 there)
+                var t = this.Editor()
+                t.code.GoTo(rest.ToInt() - 1, 0)
+                w.ToggleBreakpoint(w)
+                print("spark: breakpoints " + ",".Join(w.debugger.BreakpointsOf(w.ActiveDocument.doc.Path)))
+            } else if (verb == "wait-stopped") {
+                // until the debugger stands at the line (of the file it shows) and its panels came
+                var n = rest.ToInt()
+                this.Wait("stopped at " + n, func () on w => { return debugger.IsPaused && debugger.markLine == (taking n) && debugger.stackRows.Count > 0 })
+                print("spark: debug line " + IO.Path.GetFileName(w.debugger.markFile) + ":" + w.debugger.markLine)
+            } else if (verb == "stack") {
+                foreach (r in w.debugger.stackRows) { print("spark: frame " + r) }
+            } else if (verb == "threads") {
+                foreach (r in w.debugger.threadRows) { print("spark: thread " + r) }
+            } else if (verb == "scope") {
+                this.Wait("scope", func () on w => { return scope.nodes.Count > 0 })
+                foreach (x in w.scope.nodes) {
+                    UI.TreeNode node = x
+                    print("spark: scope " + node.Text)
+                }
+            } else if (verb == "watch") {
+                w.watchInput.Text = rest
+                w.AddWatch(w)
+                print("spark: watch " + rest)
+            } else if (verb == "wait-watch") {
+                // until a watch row has the text
+                this.Wait("watch with '" + rest + "'", func () on w => { return SparkApp.Player.HasNode(watchTree.nodes, (taking rest)) })
             } else if (verb == "status") {
                 print("spark: status " + w.statusText.Text)
             } else if (verb == "picture") {
@@ -186,6 +218,15 @@ namespace SparkApp {
                 print("spark: FAILED unknown step " + verb)
                 this.failed = true
             }
+        }
+
+        // whether a row of the tree (the top level) has the text
+        public static bool HasNode(List nodes, string text) {
+            foreach (x in nodes) {
+                UI.TreeNode n = x
+                if (n.Text.IndexOf(text) >= 0) { return true }
+            }
+            return false
         }
 
         bool HasError(string text) {

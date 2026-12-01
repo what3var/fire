@@ -1,0 +1,20 @@
+class Point {
+    public int x
+    public int y
+    construct(int x, int y) {
+        this.x = x
+        this.y = y
+    }
+}
+class Calc {
+    public static int Add(int a, int b) {
+        var s = a + b
+        return s
+    }
+}
+var p = new Point(3, 4)
+var total = 0
+for (var i = 0; i < 3; i = i + 1) {
+    total = Calc.Add(total, i)
+}
+print("total " + total + " " + p.x)

@@ -1,0 +1,24 @@
+# spark headless in the VM (Player, tools/spark/app/Play.fire), the debugger of F2: a breakpoint (F9) in a method, F5 stops there - call stack,
+# threads, scope, a watch -, F10 to the next line, Shift+F11 out of the method, F5 to the next hit, the breakpoint off, F5 to the end.
+open calc.fire
+breakpoint 11
+watch total
+watch p.y
+key F5
+wait-stopped 11
+stack
+threads
+scope
+wait-watch total = 0
+wait-watch p.y = 4
+key F10
+wait-stopped 12
+key Shift+F11
+wait-stopped 18
+key F5
+wait-stopped 11
+breakpoint 11
+key F5
+wait-output total 3 3
+wait-state ended
+output
