@@ -1,0 +1,334 @@
+// The debugger client (DebugClient, DebugFraming, DebugRun): against a fake agent in this process (a TCP connection that plays the program's side of
+// docs/spec/NATIVE_DEBUG_PROTOCOL.md - hello, answers, events, a wrong token, a request nobody answers, a plugin's sources), and against the real
+// thing: a program in the VM in C (`fire run` with FIRE_DEBUG over tcp and framed over stdio) and a native debug build - breakpoint, the scopes, the
+// call stack, step over/into/out, continue, the end.
+#import "testing"
+#import "filesystem"
+#import "net"
+#import "json"
+#import "hash"
+
+// The program's side of the protocol: connects to the client, reads its commands (pumping the client while it waits), answers and sends events.
+class FakeAgent {
+    public Net.TcpClient conn
+    string inbox = ""
+    byte chunk[]
+    construct(defined int port) {
+        this.conn = new Net.TcpClient("127.0.0.1", port)
+        this.chunk = new byte[4096]
+    }
+
+    public undefined Send(string json) { this.conn.WriteString(json + "\n") }
+
+    // the next command of the client (its JSON), pumping `client` meanwhile; undefined after `ms`
+    public any Next(Spark.Services.DebugClient client, int ms = 5000) {
+        var end = Spark.Services.Clock.Ticks() + ms
+        while (true) {
+            var nl = this.inbox.IndexOf("\n")
+            if (nl >= 0) {
+                var line = this.inbox.Substring(0, nl)
+                this.inbox = this.inbox.Substring(nl + 1)
+                return Json.Parse(line)
+            }
+            if (Spark.Services.Clock.Ticks() >= end) { return undefined }
+            client.Pump()
+            if (this.conn.WaitReadable(0)) {
+                var n = this.conn.Read(this.chunk, 0, this.chunk.length)
+                if (n <= 0) { return undefined }
+                this.inbox = this.inbox + IO.Utf8.GetString(this.chunk, 0, n)
+            } else {
+                Sleep(1)
+            }
+        }
+    }
+
+    // the next command, which must be `cmd`; answered with ok and `fields`
+    public any Expect(Spark.Services.DebugClient client, string cmd, string fields = "") {
+        any m = this.Next(client)
+        Testing.Assert.IsTrue(m != undefined, "no command (expected " + cmd + ")")
+        Testing.Assert.AreEqual(cmd, Spark.Services.J.Str(m, "cmd"), Spark.Services.JsonWriter.ToJson(m))
+        this.Send("{\"re\":" + Spark.Services.J.Int(m, "id") + ",\"ok\":true" + (fields == "" ? "" : "," + fields) + "}")
+        return m
+    }
+
+    public undefined Close() { this.conn.Close() }
+}
+
+class DebugTests {
+    static string Write(string dir, string name, string text) {
+        var path = IO.Path.Combine(dir, name)
+        IO.File.WriteAllText(path, text)
+        return path
+    }
+
+    // port and token of the FIRE_DEBUG value tcp:127.0.0.1:PORT;token=T
+    static defined int PortOf(string spec) {
+        var colon = spec.LastIndexOf(":")
+        var semi = spec.IndexOf(";")
+        return spec.Substring(colon + 1, semi - colon - 1).ToInt()
+    }
+
+    static string TokenOf(string spec) { return spec.Substring(spec.IndexOf("token=") + 6) }
+
+    [Test "the framing of stdio/uart: CRC-16/CCITT-FALSE, a frame and back, a garbled one, pure ASCII"]
+    undefined Framing() {
+        Testing.Assert.AreEqual(0x29b1, Spark.Services.DebugFraming.Crc16("123456789"))
+        var f = Spark.Services.DebugFraming.Frame("{\"event\":\"exited\",\"code\":0}")
+        Testing.Assert.AreEqual(Spark.Services.DebugFraming.RS() + "FD:{\"event\":\"exited\",\"code\":0}*2a5a", f)
+        Testing.Assert.AreEqual("{\"event\":\"exited\",\"code\":0}", Spark.Services.DebugFraming.Unframe(f))
+        Testing.Assert.AreEqual("{\"event\":\"exited\",\"code\":0}", Spark.Services.DebugFraming.Unframe(f + "\r"))
+        Testing.Assert.IsTrue(Spark.Services.DebugFraming.Unframe(f.Replace("0}", "1}")) == undefined, "a garbled frame is dropped")
+        Testing.Assert.IsTrue(Spark.Services.DebugFraming.Unframe("FD:{}*0000") == undefined)
+        var u = Spark.Services.DebugFraming.Frame("{\"value\":\"ä\"}")
+        Testing.Assert.IsTrue(u.Contains("\\u00e4"), u)
+        Testing.Assert.AreEqual("\"text \\\"q\\\"\"", Spark.Services.DebugValue.Literal("string", "text \"q\""))
+        Testing.Assert.AreEqual("\"a\"", Spark.Services.DebugValue.Literal("string", "\"a\""))
+        Testing.Assert.AreEqual("42", Spark.Services.DebugValue.Literal("int", " 42 "))
+    }
+
+    [Test "a fake agent: a wrong token is dropped; hello, the breakpoints by file, continue, stopped, scopes, expand, trace, exited"]
+    undefined Fake() {
+        var client = new Spark.Services.DebugClient()
+        var got = new Got()
+        client.OnConnected = func () on got => { log.Add("connected") }
+        client.OnStopped = func (Spark.Services.DebugThread t) on got => { log.Add("stopped " + t.Reason + " " + t.Line) }
+        client.OnRunning = func (Spark.Services.DebugThread t) on got => { log.Add("running " + t.Id) }
+        client.OnThread = func (Spark.Services.DebugThread t) on got => { log.Add("thread " + t.Name) }
+        client.OnExited = func (int code) on got => { count = code }
+        var spec = client.Listen()
+        Testing.Assert.IsTrue(spec.StartsWith("tcp:127.0.0.1:"), spec)
+        Testing.Assert.AreEqual("listening", client.State)
+        var main = IO.Path.GetFullPath("/tmp/spark-fake/main.fire")
+        client.SetBreakpoints(main, [3, 5])
+        client.SetBreakpoints("/tmp/spark-fake/other.fire", [9])
+        // another program (a wrong token) is dropped
+        var stranger = new FakeAgent(DebugTests.PortOf(spec))
+        stranger.Send("{\"event\":\"hello\",\"protocol\":1,\"token\":\"nope\",\"sources\":[]}")
+        Testing.Assert.IsTrue(stranger.Next(client, 2000) == undefined, "the stranger got a command")
+        Testing.Assert.AreEqual("listening", client.State)
+        stranger.Close()
+        var agent = new FakeAgent(DebugTests.PortOf(spec))
+        agent.Send("{\"event\":\"hello\",\"protocol\":1,\"token\":\"" + DebugTests.TokenOf(spec) + "\",\"engine\":\"vm\",\"pid\":77,\"target\":\"linux\",\"mode\":\"debug\",\"transport\":\"tcp\",\"firstUserSource\":1,\"mainThread\":1,\"sources\":[{\"index\":0,\"file\":null,\"hash\":null},{\"index\":1,\"file\":" + Spark.Services.JsonWriter.Quote(main) + ",\"hash\":\"" + Hash.Sha256.HexOf("text") + "\"}]}")
+        any bp = agent.Expect(client, "breakpoints")
+        Testing.Assert.AreEqual("[[1,3],[1,5]]", Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(bp, "breakpoints")))
+        Testing.Assert.AreEqual("connected", client.State)
+        Testing.Assert.AreEqual("vm", client.Engine)
+        Testing.Assert.AreEqual(77, client.Pid)
+        Testing.Assert.AreEqual(1, client.SourceOf(main))
+        Testing.Assert.AreEqual(-1, client.SourceOf("/tmp/spark-fake/other.fire"))
+        var texts = new Dictionary<string, string>()
+        texts[main] = "changed text"
+        Testing.Assert.AreEqual(1, client.SourcesNotMatching(texts).Count)
+        texts[main] = "text"
+        Testing.Assert.AreEqual(0, client.SourcesNotMatching(texts).Count)
+        agent.Send("{\"event\":\"stopped\",\"thread\":1,\"reason\":\"entry\",\"source\":1,\"line\":1,\"depth\":0}")
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 2 }, 5000), "|".Join(got.log))
+        Testing.Assert.AreEqual("connected|stopped entry 1", "|".Join(got.log))
+        Testing.Assert.IsTrue(client.Main.IsPaused)
+        // continue: the thread runs, then stops at the breakpoint
+        client.Continue(1)
+        Testing.Assert.IsFalse(client.Main.IsPaused)
+        any c = agent.Expect(client, "continue")
+        Testing.Assert.AreEqual(1, Spark.Services.J.Int(c, "thread"))
+        agent.Send("{\"event\":\"stopped\",\"thread\":1,\"reason\":\"breakpoint\",\"source\":1,\"line\":3,\"depth\":1}")
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 4 }, 5000), "|".Join(got.log))
+        Testing.Assert.AreEqual("running 1|stopped breakpoint 3", got.log[2] + "|" + got.log[3])
+        Testing.Assert.AreEqual(main, client.Main.File)
+        Testing.Assert.AreEqual(1, client.Main.Depth)
+        // scopes and expand
+        client.Scopes(1, func (Spark.Services.DebugReply r) on got => {
+            foreach (s in r.Scopes()) {
+                foreach (v in s.Variables) { log.Add("var " + v.Name + "=" + v.Text() + (v.Expandable ? "+" : "") + " " + s.FunctionTop) }
+            }
+        })
+        agent.Expect(client, "scopes", "\"scopes\":[{\"depth\":0,\"functionTop\":true,\"variables\":[{\"name\":\"n\",\"kind\":\"int\",\"display\":\"3\",\"ref\":\"l:1:0:0\"},{\"name\":\"p\",\"kind\":\"object\",\"class\":\"Point\",\"display\":\"Point\",\"ref\":\"l:1:0:1\",\"expandable\":true},{\"name\":\"s\",\"kind\":\"string\",\"display\":\"hi\",\"ref\":\"l:1:0:2\"}]}]")
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 7 }, 5000), "|".Join(got.log))
+        Testing.Assert.AreEqual("var n=3 True|var p=Point+ True|var s=\"hi\" True", got.log[4] + "|" + got.log[5] + "|" + got.log[6])
+        client.Expand("l:1:0:1", func (Spark.Services.DebugReply r) on got => { foreach (v in r.Values("children")) { log.Add("field " + v.Name + "=" + v.Display) } })
+        any e = agent.Expect(client, "expand", "\"children\":[{\"name\":\"x\",\"kind\":\"int\",\"display\":\"1\",\"ref\":\"l:1:0:1/0\"}]")
+        Testing.Assert.AreEqual("l:1:0:1", Spark.Services.J.Str(e, "ref"))
+        client.Trace(1, func (Spark.Services.DebugReply r) on got => { foreach (f in r.Frames()) { log.Add("frame " + f.Function + " " + f.Line) } })
+        agent.Expect(client, "trace", "\"frames\":[{\"function\":\"Add\",\"source\":1,\"line\":3},{\"function\":\"<main>\",\"source\":1,\"line\":7}]")
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 10 }, 5000), "|".Join(got.log))
+        Testing.Assert.AreEqual("field x=1|frame Add 3|frame <main> 7", got.log[7] + "|" + got.log[8] + "|" + got.log[9])
+        // a failing command
+        client.Set(1, "l:1:0:0", "abc", func (Spark.Services.DebugReply r) on got => { log.Add("set " + r.Ok + " " + r.ErrorMessage) })
+        any s = agent.Next(client)
+        Testing.Assert.AreEqual("set", Spark.Services.J.Str(s, "cmd"))
+        Testing.Assert.AreEqual("abc", Spark.Services.J.Str(s, "value"))
+        agent.Send("{\"re\":" + Spark.Services.J.Int(s, "id") + ",\"ok\":false,\"error\":\"not a number\"}")
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 11 }, 5000), "|".Join(got.log))
+        Testing.Assert.AreEqual("set False not a number", got.log[10])
+        // a breakpoint that changes goes out at once; one that does not, not again
+        client.SetBreakpoints(main, [5])
+        any bp2 = agent.Expect(client, "breakpoints")
+        Testing.Assert.AreEqual("[[1,5]]", Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(bp2, "breakpoints")))
+        client.SetBreakpoints(main, [5])
+        // a new thread, the end
+        agent.Send("{\"event\":\"thread\",\"thread\":2,\"name\":\"Fire #1\"}")
+        agent.Send("{\"event\":\"exited\",\"code\":3}")
+        Testing.Assert.IsTrue(client.Until(func () on got => { return count == 3 }, 5000), "exited: " + "|".Join(got.log))
+        Testing.Assert.AreEqual("thread Fire #1", got.log[11])
+        Testing.Assert.AreEqual(12, got.log.Count)
+        Testing.Assert.AreEqual("ended", client.State)
+        Testing.Assert.AreEqual(3, client.ExitCode)
+        Testing.Assert.IsTrue(client.Main.IsEnded)
+        agent.Close()
+    }
+
+    [Test "a fake agent: a request nobody answers times out; a plugin's sources get the breakpoints at once; the connection that breaks ends it"]
+    undefined FakeTimeoutAndSources() {
+        var client = new Spark.Services.DebugClient()
+        client.RequestTimeout = 300
+        var got = new Got()
+        client.OnExited = func (int code) on got => { log.Add("exited " + (code == undefined ? "?" : "" + code)) }
+        client.OnSourcesAdded = func () on got => { log.Add("sources") }
+        var spec = client.Listen()
+        var kit = IO.Path.GetFullPath("/tmp/spark-fake/kit.fire")
+        client.SetBreakpoints(kit, [4])
+        var agent = new FakeAgent(DebugTests.PortOf(spec))
+        agent.Send("{\"event\":\"hello\",\"protocol\":1,\"token\":\"" + DebugTests.TokenOf(spec) + "\",\"mainThread\":1,\"sources\":[{\"index\":0,\"file\":null}]}")
+        any bp = agent.Expect(client, "breakpoints")
+        Testing.Assert.AreEqual("[]", Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(bp, "breakpoints")))
+        Testing.Assert.AreEqual("native", client.Engine)
+        // nobody answers trace
+        client.Trace(1, func (Spark.Services.DebugReply r) on got => { log.Add("trace " + r.ErrorCode) })
+        any t = agent.Next(client)
+        Testing.Assert.AreEqual("trace", Spark.Services.J.Str(t, "cmd"))
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 1 }, 3000), "no timeout")
+        Testing.Assert.AreEqual("trace timeout", got.log[0])
+        // a plugin: its file gets the breakpoints (sent even when the program had them)
+        agent.Send("{\"event\":\"sources\",\"plugin\":\"Kit\",\"sources\":[{\"index\":1,\"file\":" + Spark.Services.JsonWriter.Quote(kit) + ",\"hash\":\"x\"}]}")
+        any bp2 = agent.Expect(client, "breakpoints")
+        Testing.Assert.AreEqual("[[1,4]]", Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(bp2, "breakpoints")))
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 2 }, 3000))
+        Testing.Assert.AreEqual("sources", got.log[1])
+        // the connection breaks without exited
+        client.Pause()
+        agent.Close()
+        Testing.Assert.IsTrue(client.Until(func () on got => { return log.Count >= 3 }, 5000), "|".Join(got.log))
+        Testing.Assert.AreEqual("exited ?", got.log[2])
+        Testing.Assert.AreEqual("ended", client.State)
+        // a command now fails at once
+        client.ThreadsNow(func (Spark.Services.DebugReply r) on got => { log.Add("threads " + r.ErrorCode) })
+        Testing.Assert.AreEqual("threads ended", got.log[3])
+    }
+
+    // the program of the real runs: a call in a loop
+    static string Program(string dir) {
+        return DebugTests.Write(dir, "calc.fire", "class Calc {\n    public static int Add(int a, int b) {\n        var s = a + b\n        return s\n    }\n}\nvar total = 0\nfor (var i = 0; i < 3; i = i + 1) {\n    total = Calc.Add(total, i)\n}\nprint(\"total \" + total)\n")
+    }
+
+    // a breakpoint in Add, its scopes and call stack, step over / out, continue to the next hit, then to the end
+    static undefined Session(string engine, string transport) {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.Program(dir)
+        var run = new Spark.Services.DebugRun()
+        run.Engine = engine
+        run.Transport = transport
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add("out " + line) }
+        run.OnError = func (string line) on got => { log.Add("err " + line) }
+        run.OnStopped = func (Spark.Services.DebugThread t) on got => { count = count + 1 }
+        var client = run.Client
+        client.SetBreakpoints(file, [3])
+        Testing.Assert.IsTrue(run.Start(file))
+        Testing.Assert.IsTrue(run.Until(func () on run => { return !IsBusy || (Client.Main != undefined && Client.Main.IsPaused) }, 240000), "no stop: " + run.State + " " + run.Failure + " " + "|".Join(got.log))
+        var t = client.Main
+        Testing.Assert.AreEqual("debugging", run.State, run.Failure)
+        Testing.Assert.AreEqual(engine == "native" ? "native" : "vm", client.Engine)
+        Testing.Assert.AreEqual("breakpoint", t.Reason)
+        Testing.Assert.AreEqual(3, t.Line)
+        Testing.Assert.AreEqual(1, t.Depth)
+        Testing.Assert.AreEqual(IO.Path.GetFullPath(file), t.File)
+        var texts = new Dictionary<string, string>()
+        texts[file] = IO.File.ReadAllText(file)
+        Testing.Assert.AreEqual(0, client.SourcesNotMatching(texts).Count, "the hashes of hello")
+        // the scopes: a and b of the first call
+        var vars = new List<string>()
+        client.Scopes(t.Id, func (Spark.Services.DebugReply r) on vars => {
+            foreach (s in r.Scopes()) { foreach (v in s.Variables) { Add(v.Name + "=" + v.Display) } }
+            Add("done")
+        })
+        Testing.Assert.IsTrue(run.Until(func () on vars => { return Contains("done") }, 10000), "scopes")
+        Testing.Assert.IsTrue(vars.Contains("a=0") && vars.Contains("b=0"), "|".Join(vars))
+        var frames = new List<string>()
+        client.Trace(t.Id, func (Spark.Services.DebugReply r) on frames => { foreach (f in r.Frames()) { Add(f.Function + ":" + f.Line) } })
+        Testing.Assert.IsTrue(run.Until(func () on frames => { return Count > 0 }, 10000), "trace")
+        Testing.Assert.AreEqual("Calc.Add:3|<main>:9", "|".Join(frames))
+        var globals = new List<string>()
+        client.Globals(t.Id, func (Spark.Services.DebugReply r) on globals => { foreach (v in r.Values("variables")) { Add(v.Name + "=" + v.Display) }; Add("done") })
+        Testing.Assert.IsTrue(run.Until(func () on globals => { return Contains("done") }, 10000), "globals")
+        Testing.Assert.IsTrue(globals.Contains("total=0"), "|".Join(globals))
+        // step over: line 3; step out: back in the loop (depth 0)
+        client.Step(t.Id, "line")
+        Testing.Assert.IsTrue(run.Until(func () on got => { return count >= 2 }, 10000), "step")
+        Testing.Assert.AreEqual("step", t.Reason)
+        Testing.Assert.AreEqual(4, t.Line)
+        client.Step(t.Id, "out")
+        Testing.Assert.IsTrue(run.Until(func () on got => { return count >= 3 }, 10000), "step out")
+        Testing.Assert.AreEqual(0, t.Depth)
+        Testing.Assert.AreEqual(9, t.Line)
+        // continue: the next call stops again, with b=1
+        client.Continue()
+        Testing.Assert.IsTrue(run.Until(func () on got => { return count >= 4 }, 10000), "second hit")
+        Testing.Assert.AreEqual(3, t.Line)
+        var vars2 = new List<string>()
+        client.Scopes(t.Id, func (Spark.Services.DebugReply r) on vars2 => { foreach (s in r.Scopes()) { foreach (v in s.Variables) { Add(v.Name + "=" + v.Display) } }; Add("done") })
+        Testing.Assert.IsTrue(run.Until(func () on vars2 => { return Contains("done") }, 10000), "scopes 2")
+        Testing.Assert.IsTrue(vars2.Contains("b=1"), "|".Join(vars2))
+        // step into from the loop line goes into Add
+        client.ClearBreakpoints()
+        client.Step(t.Id, "out")
+        Testing.Assert.IsTrue(run.Until(func () on got => { return count >= 5 }, 10000), "out again")
+        client.Step(t.Id, "into")
+        Testing.Assert.IsTrue(run.Until(func () on got => { return count >= 6 }, 10000), "into")
+        Testing.Assert.IsTrue(t.Depth >= 0)
+        // to the end
+        client.Continue()
+        Testing.Assert.IsTrue(run.Wait(60000), "the end: " + run.State)
+        Testing.Assert.AreEqual("ended", run.State, run.Failure)
+        Testing.Assert.AreEqual(0, run.ExitCode)
+        Testing.Assert.IsTrue(got.log.Contains("out total 3"), "|".Join(got.log))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the VM under the debugger (tcp): breakpoint, scopes, call stack, globals, step over/out/into, continue, the end"]
+    undefined VmTcp() { DebugTests.Session("vm", "tcp") }
+
+    [Test "the VM under the debugger, framed over stdio: the same session, the console between the frames"]
+    undefined VmStdio() { DebugTests.Session("vm", "stdio") }
+
+    [Test "a native debug build under the debugger: the same session"]
+    undefined Native() { DebugTests.Session("native", "tcp") }
+
+    [Test "Stop ends a program under the debugger; a program that does not build fails with its diagnostics"]
+    undefined StopAndBroken() {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.Write(dir, "loop.fire", "#import \"time\"\nprint(\"started\")\nwhile (true) { Sleep(10) }\n")
+        var run = new Spark.Services.DebugRun()
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add(line) }
+        run.OnExit = func (int code) on got => { count = count + 1 }
+        Testing.Assert.IsTrue(run.Start(file))
+        Testing.Assert.IsTrue(run.Until(func () on got => { return log.Contains("started") }, 60000), run.State + " " + run.Failure)
+        // pause: the main thread stops in the loop
+        run.Client.Pause()
+        Testing.Assert.IsTrue(run.Until(func () on run => { return Client.Paused != undefined }, 10000), "pause")
+        Testing.Assert.AreEqual("pause", run.Client.Main.Reason)
+        run.Stop()
+        Testing.Assert.IsTrue(run.Wait(20000), "stop")
+        Testing.Assert.AreEqual("ended", run.State)
+        Testing.Assert.IsTrue(run.Stopped)
+        Testing.Assert.AreEqual(1, got.count)
+        var bad = DebugTests.Write(dir, "bad.fire", "var x = y\n")
+        var diags = new List<string>()
+        run.OnDiagnostic = func (Spark.Services.Diagnostic d) on diags => { Add(d.Code) }
+        Testing.Assert.IsTrue(run.Start(bad))
+        Testing.Assert.IsTrue(run.Wait(60000))
+        Testing.Assert.AreEqual("failed", run.State)
+        Testing.Assert.AreEqual(-1, run.ExitCode)
+        Testing.Assert.IsTrue(diags.Contains("E4022"), "|".Join(diags))
+        IO.Directory.Delete(dir, true)
+    }
+}

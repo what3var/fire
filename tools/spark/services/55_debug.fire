@@ -1,0 +1,1228 @@
+#import "net"
+#import "json"
+#import "hash"
+#import "io"
+#import "filesystem"
+
+// The debugger (ROADMAP_IDE F2): the client of the debug protocol (docs/spec/NATIVE_DEBUG_PROTOCOL.md) that the VM in C (`fire run x.fbc` with
+// FIRE_DEBUG, its hello says engine "vm") and a native debug build (forge build --engine native -m DEBUG --debug-info) both speak - a port of the C#
+// NativeDebugListener/NativeDebugTarget/NativeDebugTransport, but pumped: nothing blocks, every answer comes to a handler from Pump. Two transports:
+// tcp (spark listens on 127.0.0.1, the program connects; one JSON message per line) and the framed stdio (`\x1E FD: json * crc16`, the program's
+// console in the same stream). DebugRun builds a program for the debugger, starts it and connects it.
+namespace Spark.Services {
+    /// <summary>A value as the program shows it (V of the protocol): its name (the variable, the field, `[i]`), its kind (int, float, bool, string,
+    /// char, undefined, object, array, buffer, lambda, pointer), the class of an object, the text to show, the length of an array, and `Ref` - the path
+    /// that `Expand` and `Set` take (the client never reads it). `Expandable`: an object with fields, an array that is not empty.</summary>
+    class DebugValue {
+        public string Name = ""
+        public string Kind = "undefined"
+        public string Class = ""
+        public string Display = ""
+        public string Ref = undefined
+        public bool Expandable = false
+        public int Length = 0
+        public bool Truncated = false
+        construct() { }
+
+        /// A value of the protocol (a JsonObject); undefined: none.
+        public static DebugValue Of(any o) {
+            if (!J.IsObject(o)) { return undefined }
+            var v = new DebugValue()
+            v.Name = J.Str(o, "name", "?")
+            v.Kind = J.Str(o, "kind", "undefined")
+            v.Class = J.Str(o, "class", "")
+            v.Display = J.Str(o, "display", "")
+            v.Ref = J.Str(o, "ref")
+            v.Expandable = J.Bool(o, "expandable") && v.Ref != undefined
+            v.Length = J.Int(o, "length")
+            v.Truncated = J.Bool(o, "truncated")
+            return v
+        }
+
+        /// The text of the value as a panel shows it: a string in quotes, a cut string with "...".
+        public string Text() {
+            var t = this.Display
+            if (this.Kind == "string") { t = "\"" + t + "\"" }
+            if (this.Truncated) { t = t + "..." }
+            return t
+        }
+
+        /// Whether `Set` can change it (it has a path).
+        public bool CanSet { get { return this.Ref != undefined } }
+
+        /// The literal `set` wants for `text` typed by the user: a string gets its quotes (escaped) unless it has them, anything else as written.
+        public static string Literal(string kind, string text) {
+            if (kind != "string" && kind != "char") { return text.Trim() }
+            if (text.Length >= 2 && text.StartsWith("\"") && text.EndsWith("\"")) { return text }
+            return Json.Serialize(text)
+        }
+    }
+
+    /// <summary>One frame of a call stack (`trace`): the function (`<main>`, `Class.Method`, `<lambda>`), its source (index) and line, and the file of
+    /// the source (undefined: the prelude, a library).</summary>
+    class DebugFrame {
+        public string Function = ""
+        public int Source = 0
+        public int Line = 0
+        public string File = undefined
+        construct() { }
+    }
+
+    /// <summary>One level of the scope chain (`scopes`): depth 0 is the innermost block; `FunctionTop` the level of the function (its parameters).</summary>
+    class DebugScope {
+        public int Depth = 0
+        public bool FunctionTop = false
+        public List<DebugValue> Variables
+        construct() { this.Variables = new List<DebugValue>(Owns.Values) }
+    }
+
+    /// <summary>A thread of the program as the client knows it: its id and name, `State` "running", "paused" or "ended", and while paused why
+    /// (`Reason`: entry, breakpoint, step, pause, unhandled), where (source index, line, `File`) and how deep (`Depth`: 0 the top level); stopped at an
+    /// unhandled exception also its class and message.</summary>
+    class DebugThread {
+        public int Id = 0
+        public string Name = ""
+        public bool IsMain = false
+        public string State = "running"
+        public string Reason = undefined
+        public int Source = 0
+        public int Line = 0
+        public int Depth = 0
+        public string File = undefined
+        public string ExceptionClass = undefined
+        public string ExceptionMessage = undefined
+        construct() { }
+
+        public bool IsPaused { get { return this.State == "paused" } }
+        public bool IsEnded { get { return this.State == "ended" } }
+
+        /// The text of the unhandled exception it stands at ("Unhandled exception of type 'X': message", as the VM says it), undefined: none.
+        public string Unhandled {
+            get {
+                if (this.State != "paused" || this.Reason != "unhandled") { return undefined }
+                var cls = this.ExceptionClass == undefined ? "Exception" : this.ExceptionClass
+                var msg = this.ExceptionMessage == undefined ? "(no 'message' field)" : this.ExceptionMessage
+                return "Unhandled exception of type '" + cls + "': " + msg
+            }
+        }
+    }
+
+    /// <summary>A line of the profile the program sends at its end (after `StartProfile`): source, line, how often a thread entered it, microseconds.</summary>
+    class DebugProfileLine {
+        public int Source = 0
+        public int Line = 0
+        public int Hits = 0
+        public int Micros = 0
+        public string File = undefined
+        construct() { }
+    }
+
+    /// <summary>The answer of a command (`re`): Ok and the error (`ErrorCode` "program" with its message; "timeout", "ended" from the client) and the
+    /// parsed message with typed readers - `Values("variables"|"children")`, `Value()`, `Frames()`, `Scopes()`, `ThreadList()`.</summary>
+    class DebugReply : ServeAnswer {
+        public string Command = ""
+        public any message
+        construct() { }
+
+        /// The values of a member (`variables` of globals, `children` of expand).
+        public List<DebugValue> Values(string key) {
+            var list = new List<DebugValue>(Owns.Values)
+            foreach (o in J.Arr(this.message, key)) {
+                var v = DebugValue.Of(o)
+                if (v != undefined) { list.Add(take v) }
+            }
+            return list
+        }
+
+        /// The value of `this`, `set` (undefined: none).
+        public DebugValue Value() { return DebugValue.Of(J.Get(this.message, "value")) }
+
+        /// The frames of `trace`, innermost first.
+        public List<DebugFrame> Frames() {
+            var list = new List<DebugFrame>(Owns.Values)
+            foreach (o in J.Arr(this.message, "frames")) {
+                var f = new DebugFrame()
+                f.Function = J.Str(o, "function", "?")
+                f.Source = J.Int(o, "source")
+                f.Line = J.Int(o, "line")
+                list.Add(take f)
+            }
+            return list
+        }
+
+        /// The levels of `scopes`, innermost first.
+        public List<DebugScope> Scopes() {
+            var list = new List<DebugScope>(Owns.Values)
+            foreach (o in J.Arr(this.message, "scopes")) {
+                var s = new DebugScope()
+                s.Depth = J.Int(o, "depth")
+                s.FunctionTop = J.Bool(o, "functionTop")
+                foreach (x in J.Arr(o, "variables")) {
+                    var v = DebugValue.Of(x)
+                    if (v != undefined) { s.Variables.Add(take v) }
+                }
+                list.Add(take s)
+            }
+            return list
+        }
+    }
+
+    // a command that waits for its answer
+    class DebugPending {
+        public int Id = 0
+        public string Command = ""
+        public int Deadline = 0
+        public lambda<DebugReply> Done
+        construct() { }
+    }
+
+    /// <summary>The framing of the stdio and uart transports: `\x1E FD: <json> * <crc> \n`, the CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF)
+    /// of the bytes of the JSON as four hex digits. spark sends pure ASCII (`\u` escapes).</summary>
+    class DebugFraming {
+        /// CRC-16/CCITT-FALSE of the UTF-8 bytes of `text` (check value of "123456789": 0x29b1).
+        public static int Crc16(string text) {
+            var data = IO.Utf8.GetBytes(text)
+            var crc = 0xFFFF
+            for (var i = 0; i < data.length; i = i + 1) {
+                crc = crc # ((data[i] & 0xFF) << 8)
+                for (var k = 0; k < 8; k = k + 1) {
+                    if ((crc & 0x8000) != 0) { crc = ((crc << 1) # 0x1021) & 0xFFFF } else { crc = (crc << 1) & 0xFFFF }
+                }
+            }
+            return crc
+        }
+
+        /// The record separator (0x1E) that starts a frame.
+        public static string RS() { return 30.ToChar().ToString() }
+
+        static string Hex4(int n) {
+            var digits = "0123456789abcdef"
+            var t = ""
+            for (var s = 12; s >= 0; s = s - 4) { t = t + digits.Substring((n >> s) & 15, 1) }
+            return t
+        }
+
+        /// The JSON as pure ASCII (every character above 0x7E as \uXXXX).
+        public static string Ascii(string json) {
+            var b = new StringBuilder()
+            for (var i = 0; i < json.Length; i = i + 1) {
+                var c = json[i].ToInt()
+                if (c > 0x7E) {
+                    b.Append("\\u")
+                    b.Append(DebugFraming.Hex4(c))
+                } else {
+                    b.Append(json.Substring(i, 1))
+                }
+            }
+            return b.ToString()
+        }
+
+        /// A message as the line of a frame (without the line break).
+        public static string Frame(string json) {
+            var body = DebugFraming.Ascii(json)
+            return DebugFraming.RS() + "FD:" + body + "*" + DebugFraming.Hex4(DebugFraming.Crc16(body))
+        }
+
+        /// The JSON of a frame line (it starts with \x1E; a \r at its end is ignored); undefined when it is no frame or its CRC is wrong.
+        public static string Unframe(string line) {
+            if (line.EndsWith("\r")) { line = line.Substring(0, line.Length - 1) }
+            if (!line.StartsWith(DebugFraming.RS() + "FD:")) { return undefined }
+            var star = line.LastIndexOf("*")
+            if (star < 4 || line.Length - star - 1 != 4) { return undefined }
+            var json = line.Substring(4, star - 4)
+            var crc = line.Substring(star + 1)
+            if (crc.ToLower() != DebugFraming.Hex4(DebugFraming.Crc16(json))) { return undefined }
+            return json
+        }
+    }
+
+    /// <summary>The client of the debug protocol, pumped:
+    ///
+    ///     var client = new Spark.Services.DebugClient()
+    ///     var spec = client.Listen()                 // FIRE_DEBUG for the program: tcp:127.0.0.1:PORT;token=T
+    ///     client.SetBreakpoints("/p/main.fire", [12])
+    ///     client.OnStopped = func (Spark.Services.DebugThread t) on this => { Show(t) }
+    ///     ... start the program with FIRE_DEBUG=spec, Pump() (or a Dispatcher)
+    ///     client.Continue(); client.Step(t.Id, "line"); client.Scopes(t.Id, func (Spark.Services.DebugReply r) on this => { ... })
+    ///
+    /// `State`: "idle", "listening" (waiting for the program), "connected" (hello came), "ended" (exited, or the connection broke: ExitCode).
+    /// The main thread stops at its entry right after hello (Reason "entry") - the client sends the breakpoints then; the caller lets it go with
+    /// Continue. Over stdio (`UseFramed`): the caller feeds the program's stdout lines with `Feed` and the client writes its frames with the given
+    /// lambda; the lines that are no frames are the console (`Feed` returns false for them).</summary>
+    class DebugClient : IPumped {
+        /// How long a command waits for its answer (ms), and how long Listen waits for the program.
+        public int RequestTimeout = 10000
+        public int ConnectTimeout = 20000
+
+        /// hello came (the sources are known); the main thread stops at its entry next.
+        public lambda OnConnected
+        /// A thread stopped (entry, breakpoint, step, pause, unhandled).
+        public lambda<DebugThread> OnStopped
+        /// A thread was let run (continue, step) or a new one started (`thread`).
+        public lambda<DebugThread> OnRunning
+        /// A thread of the program started / ended.
+        public lambda<DebugThread> OnThread
+        public lambda<DebugThread> OnThreadExited
+        /// A plugin brought sources (SourceFiles grew; the breakpoints in them are sent already).
+        public lambda OnSourcesAdded
+        /// The program ended (its code; undefined when the connection broke without `exited`).
+        public lambda<int> OnExited
+        /// What a handler threw (undefined: the text goes to the output).
+        public lambda<HandlerFault> OnFault
+
+        /// What hello said: the engine ("vm", "native"), the transport, the process id, the target, the mode, the files and hashes of the sources (by
+        /// index; undefined: the prelude, a library), the first source of the program itself, the main thread.
+        public string Engine = undefined
+        public string Transport = undefined
+        public int Pid = 0
+        public string Target = undefined
+        public string Mode = undefined
+        public List<string> SourceFiles
+        public List<string> SourceHashes
+        public int FirstUserSource = 0
+        public int MainThread = 1
+        public List<DebugThread> Threads
+        /// The profile of the end (after StartProfile; empty otherwise).
+        public List<DebugProfileLine> Profile
+        public int ExitCode = undefined
+
+        private string state = "idle"
+        private Net.TcpListener listener = undefined
+        private Net.TcpClient conn = undefined
+        private string token = ""
+        private int listenUntil = 0
+        private bool helloSeen = false
+        private string inbox = ""
+        private byte chunk[]
+        private List<DebugPending> pending
+        private int nextId = 0
+        private lambda<string> framedWrite
+        private bool framed = false
+        // the breakpoints by file (full paths) and what was sent last ("" none yet)
+        private Dictionary<string, List<int>> breakpoints
+        private string sentBreakpoints = undefined
+
+        construct() {
+            this.SourceFiles = new List<string>()
+            this.SourceHashes = new List<string>()
+            this.Threads = new List<DebugThread>(Owns.Values)
+            this.Profile = new List<DebugProfileLine>(Owns.Values)
+            this.pending = new List<DebugPending>(Owns.Values)
+            this.breakpoints = new Dictionary<string, List<int>>(Owns.Values)
+            this.chunk = new byte[16384]
+        }
+
+        destruct() { this.Close() }
+
+        public string State { get { return this.state } }
+        public bool IsConnected { get { return this.state == "connected" } }
+        public string Token { get { return this.token } }
+
+        // ---- the connection ----
+
+        /// Listens on 127.0.0.1 (a free port) for the program: the value of FIRE_DEBUG it gets (`tcp:127.0.0.1:PORT;token=T`).
+        public string Listen() {
+            this.Reset()
+            this.token = Net.SecureRandom.Hex(12)
+            this.listener = new Net.TcpListener("127.0.0.1", 0)
+            this.listenUntil = Clock.Ticks() + this.ConnectTimeout
+            this.state = "listening"
+            return "tcp:127.0.0.1:" + this.listener.Port + ";token=" + this.token
+        }
+
+        /// The framed transport over the program's stdio: `write` sends a line to its stdin; the caller hands every line of its stdout to Feed. The value
+        /// of FIRE_DEBUG it gets (`stdio;token=T`).
+        public string UseFramed(lambda<string> write) {
+            this.Reset()
+            this.token = Net.SecureRandom.Hex(12)
+            this.framedWrite = take write
+            this.framed = true
+            this.listenUntil = Clock.Ticks() + this.ConnectTimeout
+            this.state = "listening"
+            return "stdio;token=" + this.token
+        }
+
+        private undefined Reset() {
+            this.CloseConnection()
+            this.state = "idle"
+            this.helloSeen = false
+            this.inbox = ""
+            this.framed = false
+            this.SourceFiles.Clear()
+            this.SourceHashes.Clear()
+            this.Threads.Clear()
+            this.Profile.Clear()
+            this.pending.Clear()
+            this.sentBreakpoints = undefined
+            this.ExitCode = undefined
+            this.Engine = undefined
+        }
+
+        /// A line of the program's stdout (framed transport): true when it was a frame (the client took it), false when it is the program's console.
+        public bool Feed(string line) {
+            if (!this.framed) { return false }
+            if (!line.StartsWith(DebugFraming.RS())) { return false }
+            var json = DebugFraming.Unframe(line)
+            if (json != undefined) { this.Message(json) }
+            return true
+        }
+
+        /// Whether the program has not connected within ConnectTimeout (the caller gives up then).
+        public bool ConnectTimedOut { get { return this.state == "listening" && Clock.Ticks() > this.listenUntil } }
+
+        private undefined CloseConnection() {
+            if (this.conn != undefined) {
+                try { this.conn.Close() } catch (Exception e) { }
+                this.conn = undefined
+            }
+            if (this.listener != undefined) {
+                try { this.listener.Close() } catch (Exception e) { }
+                this.listener = undefined
+            }
+        }
+
+        /// Ends the program (terminate) and closes the connection.
+        public undefined Close() {
+            if (this.state == "connected") {
+                try { this.Write(this.Command("terminate", "\"code\":1")) } catch (Exception e) { }
+            }
+            this.CloseConnection()
+            if (this.state != "idle") { this.Ended(this.ExitCode) }
+        }
+
+        private undefined Ended(int code) {
+            if (this.state == "ended") { return }
+            this.state = "ended"
+            if (this.ExitCode == undefined) { this.ExitCode = code }
+            this.CloseConnection()
+            foreach (t in this.Threads) { t.State = "ended" }
+            // what still waits: the program is gone
+            while (this.pending.Count > 0) {
+                var p = this.pending.TakeAt(0)
+                var r = new DebugReply()
+                r.Id = p.Id
+                r.Command = p.Command
+                r.Fail("ended", "The program is no longer connected.")
+                this.Deliver(p, r)
+            }
+            if (this.OnExited != undefined) {
+                try { this.OnExited(this.ExitCode) } catch (Exception e) { HandlerFault.Report(this.OnFault, "debug: exited", e) }
+            }
+        }
+
+        private undefined Write(string json) {
+            if (this.framed) {
+                if (this.framedWrite != undefined) { this.framedWrite(DebugFraming.Frame(json)) }
+                return
+            }
+            if (this.conn == undefined) { throw new Exception("not connected") }
+            this.conn.WriteString(json + "\n")
+        }
+
+        // ---- pumping ----
+
+        /// Accepts the program, reads its messages, delivers answers and events, gives up on requests without an answer. true when something happened.
+        public bool Pump() {
+            var busy = false
+            if (this.state == "listening" && !this.framed && this.conn == undefined && this.listener != undefined) {
+                Net.TcpClient c = undefined
+                try { c = this.listener.TryAccept(0) } catch (Exception e) { c = undefined }
+                if (c != undefined) {
+                    this.conn = take c
+                    this.inbox = ""
+                    busy = true
+                }
+            }
+            if (this.conn != undefined) {
+                if (this.Read()) { busy = true }
+            }
+            if (this.pending.Count > 0) {
+                var now = Clock.Ticks()
+                var i = 0
+                while (i < this.pending.Count) {
+                    if (now >= this.pending[i].Deadline) {
+                        var p = this.pending.TakeAt(i)
+                        var r = new DebugReply()
+                        r.Id = p.Id
+                        r.Command = p.Command
+                        r.Fail("timeout", "The program did not answer '" + p.Command + "'.")
+                        this.Deliver(p, r)
+                        busy = true
+                    } else {
+                        i = i + 1
+                    }
+                }
+            }
+            return busy
+        }
+
+        // what the connection has now: whole lines are messages; the end of the connection ends the session
+        private bool Read() {
+            var busy = false
+            var closed = false
+            try {
+                while (this.conn != undefined && this.conn.WaitReadable(0)) {
+                    var n = this.conn.Read(this.chunk, 0, this.chunk.length)
+                    if (n <= 0) {
+                        closed = true
+                        break
+                    }
+                    // (the program writes pure ASCII: a chunk never cuts a character)
+                    this.inbox = this.inbox + IO.Utf8.GetString(this.chunk, 0, n)
+                    busy = true
+                    if (this.inbox.Length > 0) { this.Lines() }
+                }
+            } catch (Exception e) {
+                closed = true
+            }
+            if (closed && this.conn != undefined) {
+                this.Lines()
+                if (this.helloSeen) { this.Ended(this.ExitCode) }
+                else {
+                    // (a connection that was not our program: wait for the next one)
+                    try { this.conn.Close() } catch (Exception x) { }
+                    this.conn = undefined
+                }
+                busy = true
+            }
+            return busy
+        }
+
+        private undefined Lines() {
+            while (true) {
+                var nl = this.inbox.IndexOf("\n")
+                if (nl < 0) { return }
+                var line = this.inbox.Substring(0, nl).Trim()
+                this.inbox = this.inbox.Substring(nl + 1)
+                if (line != "") { this.Message(line) }
+                if (this.conn == undefined && !this.framed) { return }
+            }
+        }
+
+        private undefined Message(string line) {
+            any m = undefined
+            try { m = Json.Parse(line) } catch (Exception e) { return }
+            if (!J.IsObject(m)) { return }
+            if (!this.helloSeen) {
+                if (J.Str(m, "event") != "hello" || J.Str(m, "token", "") != this.token) {
+                    // not our program (another one connected): drop it
+                    if (!this.framed && this.conn != undefined) {
+                        try { this.conn.Close() } catch (Exception e) { }
+                        this.conn = undefined
+                    }
+                    return
+                }
+                this.Hello(m)
+                return
+            }
+            any re = J.Get(m, "re")
+            if (re != undefined) {
+                this.Answer(J.Int(m, "re"), m)
+                return
+            }
+            this.Event(m)
+        }
+
+        private undefined Hello(any m) {
+            this.helloSeen = true
+            this.state = "connected"
+            if (this.listener != undefined) {
+                try { this.listener.Close() } catch (Exception e) { }
+                this.listener = undefined
+            }
+            this.Engine = J.Str(m, "engine", "native")
+            this.Transport = J.Str(m, "transport", this.framed ? "stdio" : "tcp")
+            this.Pid = J.Int(m, "pid")
+            this.Target = J.Str(m, "target")
+            this.Mode = J.Str(m, "mode")
+            this.FirstUserSource = J.Int(m, "firstUserSource")
+            this.MainThread = J.Int(m, "mainThread", 1)
+            this.AddSources(J.Arr(m, "sources"))
+            var main = new DebugThread()
+            main.Id = this.MainThread
+            main.Name = "Main"
+            main.IsMain = true
+            main.State = "running"
+            this.Threads.Add(take main)
+            if (this.framed) {
+                // (framed, the program waits only 3 s for a first command: claim it now)
+                this.Request("threads", "", undefined)
+            }
+            this.SendBreakpoints(true)
+            if (this.OnConnected != undefined) {
+                try { this.OnConnected() } catch (Exception e) { HandlerFault.Report(this.OnFault, "debug: connected", e) }
+            }
+        }
+
+        private undefined AddSources(any sources) {
+            foreach (s in sources) {
+                var index = J.Int(s, "index", -1)
+                if (index < 0) { continue }
+                while (this.SourceFiles.Count <= index) {
+                    this.SourceFiles.Add(undefined)
+                    this.SourceHashes.Add(undefined)
+                }
+                string file = J.Str(s, "file")
+                if (file != undefined && file != "") { file = IO.Path.GetFullPath(file) }
+                this.SourceFiles[index] = file
+                this.SourceHashes[index] = J.Str(s, "hash")
+            }
+        }
+
+        private undefined Answer(int id, any m) {
+            for (var i = 0; i < this.pending.Count; i = i + 1) {
+                if (this.pending[i].Id == id) {
+                    var p = this.pending.TakeAt(i)
+                    var r = new DebugReply()
+                    r.Id = id
+                    r.Command = p.Command
+                    r.message = m
+                    if (!J.Bool(m, "ok")) { r.Fail("program", J.Str(m, "error", "'" + p.Command + "' failed")) }
+                    this.Deliver(p, r)
+                    return
+                }
+            }
+        }
+
+        private undefined Deliver(DebugPending p, DebugReply r) {
+            if (p.Done == undefined) { return }
+            try { p.Done(r) } catch (Exception e) { HandlerFault.Report(this.OnFault, "debug: " + p.Command, e) }
+        }
+
+        private undefined Event(any m) {
+            var name = J.Str(m, "event", "")
+            if (name == "stopped") {
+                var t = this.ThreadOf(J.Int(m, "thread"), true)
+                t.State = "paused"
+                t.Reason = J.Str(m, "reason", "pause")
+                t.Source = J.Int(m, "source")
+                t.Line = J.Int(m, "line")
+                t.Depth = J.Int(m, "depth")
+                t.File = this.FileOf(t.Source)
+                any x = J.Get(m, "exception")
+                t.ExceptionClass = J.Str(x, "class")
+                t.ExceptionMessage = J.Str(x, "message")
+                this.Raise(this.OnStopped, t, "debug: stopped")
+            } else if (name == "thread") {
+                var t = this.ThreadOf(J.Int(m, "thread"), true)
+                t.Name = J.Str(m, "name", "Fire #" + t.Id)
+                t.State = "running"
+                this.Raise(this.OnThread, t, "debug: thread")
+            } else if (name == "threadExited") {
+                var t = this.ThreadOf(J.Int(m, "thread"), false)
+                if (t != undefined) {
+                    t.State = "ended"
+                    this.Raise(this.OnThreadExited, t, "debug: threadExited")
+                }
+            } else if (name == "sources") {
+                this.AddSources(J.Arr(m, "sources"))
+                // (the thread that loads the plugin waits for the next `breakpoints`: send them at once, even unchanged)
+                this.SendBreakpoints(true)
+                if (this.OnSourcesAdded != undefined) {
+                    try { this.OnSourcesAdded() } catch (Exception e) { HandlerFault.Report(this.OnFault, "debug: sources", e) }
+                }
+            } else if (name == "profile") {
+                this.Profile.Clear()
+                foreach (row in J.Arr(m, "lines")) {
+                    var cells = new List<int>()
+                    foreach (c in row) { cells.Add(c is of int ? c : 0) }
+                    if (cells.Count < 4) { continue }
+                    var p = new DebugProfileLine()
+                    p.Source = cells[0]
+                    p.Line = cells[1]
+                    p.Hits = cells[2]
+                    p.Micros = cells[3]
+                    p.File = this.FileOf(p.Source)
+                    this.Profile.Add(take p)
+                }
+            } else if (name == "exited") {
+                this.ExitCode = J.Int(m, "code")
+                this.Ended(this.ExitCode)
+            } else if (name == "hello") {
+                // (a board that started again: the program that was debugged is gone)
+                this.Ended(this.ExitCode)
+            }
+        }
+
+        private undefined Raise(lambda<DebugThread> handler, DebugThread t, string source) {
+            if (handler == undefined) { return }
+            try { handler(t) } catch (Exception e) { HandlerFault.Report(this.OnFault, source, e) }
+        }
+
+        /// The thread with the id (made when `make` and it is new; undefined otherwise).
+        public DebugThread Thread(int id) { return this.ThreadOf(id, false) }
+
+        private DebugThread ThreadOf(int id, bool make) {
+            foreach (t in this.Threads) { if (t.Id == id) { return t } }
+            if (!make) { return undefined }
+            var n = new DebugThread()
+            n.Id = id
+            n.Name = id == this.MainThread ? "Main" : "Fire #" + id
+            n.IsMain = id == this.MainThread
+            this.Threads.Add(take n)
+            return this.Threads[this.Threads.Count - 1]
+        }
+
+        /// The main thread (undefined before hello).
+        public DebugThread Main { get { return this.ThreadOf(this.MainThread, false) } }
+
+        /// The first paused thread (the main thread first; undefined: none).
+        public DebugThread Paused {
+            get {
+                var m = this.Main
+                if (m != undefined && m.IsPaused) { return m }
+                foreach (t in this.Threads) { if (t.IsPaused) { return t } }
+                return undefined
+            }
+        }
+
+        // ---- sources ----
+
+        /// The file of a source index (undefined: the prelude, a library, an index that is not known).
+        public string FileOf(int source) {
+            if (source < 0 || source >= this.SourceFiles.Count) { return undefined }
+            return this.SourceFiles[source]
+        }
+
+        /// The index of the source of a file (-1: the program has no such source).
+        public int SourceOf(string file) {
+            var full = DebugClient.Normal(file)
+            for (var i = 0; i < this.SourceFiles.Count; i = i + 1) {
+                var f = this.SourceFiles[i]
+                if (f != undefined && DebugClient.Normal(f) == full) { return i }
+            }
+            return -1
+        }
+
+        static string Normal(string path) {
+            var full = IO.Path.GetFullPath(path)
+            if (Environment.Platform == "windows") { full = full.ToLower() }
+            return full
+        }
+
+        /// The sources whose text is not what the program was built from: `texts` holds the texts spark has (by file); the files of those that
+        /// differ (by the SHA-256 of hello).
+        public List<string> SourcesNotMatching(Dictionary<string, string> texts) {
+            var list = new List<string>()
+            foreach (pair in texts) {
+                var i = this.SourceOf(pair.Key)
+                if (i < 0 || this.SourceHashes[i] == undefined) { continue }
+                if (Hash.Sha256.HexOf(pair.Value) != this.SourceHashes[i]) { list.Add(pair.Key) }
+            }
+            return list
+        }
+
+        // ---- breakpoints ----
+
+        /// The breakpoints of a file (its lines; an empty list: none). They are sent when the program is connected (and when it brings new sources).
+        public undefined SetBreakpoints(string file, any lines) {
+            var key = DebugClient.Normal(file)
+            var list = new List<int>()
+            foreach (l in lines) {
+                int n = l
+                if (n > 0 && !list.Contains(n)) { list.Add(n) }
+            }
+            if (list.Count == 0) {
+                if (this.breakpoints.ContainsKey(key)) { this.breakpoints.Remove(key) }
+            } else {
+                this.breakpoints[key] = take list
+            }
+            this.SendBreakpoints(false)
+        }
+
+        /// Forgets every breakpoint.
+        public undefined ClearBreakpoints() {
+            this.breakpoints.Clear()
+            this.SendBreakpoints(false)
+        }
+
+        /// The breakpoints as `[[source, line], ...]` for the sources the program has (a file it does not have is left out).
+        public string BreakpointsJson() {
+            var w = new JsonWriter()
+            w.BeginArray()
+            for (var i = 0; i < this.SourceFiles.Count; i = i + 1) {
+                var f = this.SourceFiles[i]
+                if (f == undefined) { continue }
+                var key = DebugClient.Normal(f)
+                if (!this.breakpoints.ContainsKey(key)) { continue }
+                foreach (line in this.breakpoints[key]) { w.BeginArray().Int(i).Int(line).EndArray() }
+            }
+            w.EndArray()
+            return w.ToString()
+        }
+
+        private undefined SendBreakpoints(bool always) {
+            if (this.state != "connected") { return }
+            var json = this.BreakpointsJson()
+            if (!always && json == this.sentBreakpoints) { return }
+            this.sentBreakpoints = json
+            this.Request("breakpoints", "\"breakpoints\":" + json, undefined)
+        }
+
+        // ---- commands ----
+
+        private string Command(string cmd, string fields) {
+            this.nextId = this.nextId + 1
+            var text = "{\"id\":" + this.nextId + ",\"cmd\":" + JsonWriter.Quote(cmd)
+            if (fields != "") { text = text + "," + fields }
+            return text + "}"
+        }
+
+        /// Sends a command (`fields`: more members as JSON text, "" none); `done` gets the answer (undefined: nobody waits). false: not connected.
+        public bool Request(string cmd, string fields, lambda<DebugReply> done) {
+            var json = this.Command(cmd, fields)
+            var p = new DebugPending()
+            p.Id = this.nextId
+            p.Command = cmd
+            p.Deadline = Clock.Ticks() + this.RequestTimeout
+            if (done != undefined) { p.Done = take done }
+            if (this.state != "connected") {
+                var r = new DebugReply()
+                r.Id = p.Id
+                r.Command = cmd
+                r.Fail("ended", "The program is not connected.")
+                this.Deliver(p, r)
+                return false
+            }
+            this.pending.Add(take p)
+            try { this.Write(json) } catch (Exception e) {
+                this.Ended(this.ExitCode)
+                return false
+            }
+            return true
+        }
+
+        private static string ThreadField(int thread) {
+            if (thread == undefined) { return "" }
+            return "\"thread\":" + thread
+        }
+
+        // a thread (all paused threads: undefined) is let run
+        private undefined Running(int thread) {
+            foreach (t in this.Threads) {
+                if (t.IsEnded || !t.IsPaused) { continue }
+                if (thread != undefined && t.Id != thread) { continue }
+                t.State = "running"
+                t.Reason = undefined
+                this.Raise(this.OnRunning, t, "debug: running")
+            }
+        }
+
+        /// Lets a thread run on (undefined: every paused one) up to a breakpoint, a pause or the end; `breakpoints` false: ignoring them.
+        public bool Continue(int thread = undefined, bool breakpoints = true) {
+            var fields = DebugClient.ThreadField(thread)
+            if (!breakpoints) { fields = (fields == "" ? "" : fields + ",") + "\"breakpoints\":false" }
+            var sent = this.Request("continue", fields, undefined)
+            if (sent) { this.Running(thread) }
+            return sent
+        }
+
+        /// One step of a paused thread: `kind` "line" (over), "into", "out". `done` gets the answer (out at the top level: Ok false, it stays).
+        public bool Step(int thread, string kind, lambda<DebugReply> done = undefined) {
+            var t = this.ThreadOf(thread, false)
+            if (kind == "out" && t != undefined && t.Depth == 0) {
+                var r = new DebugReply()
+                r.Command = "step"
+                r.Fail("program", "step out at the top level")
+                if (done != undefined) { done(r) }
+                return false
+            }
+            var sent = this.Request("step", "\"thread\":" + thread + ",\"kind\":" + JsonWriter.Quote(kind), take done)
+            if (sent) { this.Running(thread) }
+            return sent
+        }
+
+        /// Pauses a thread (undefined: every running one) at its next line.
+        public bool Pause(int thread = undefined) { return this.Request("pause", DebugClient.ThreadField(thread), undefined) }
+
+        /// The threads as the program has them (answer `threads`).
+        public bool ThreadsNow(lambda<DebugReply> done) { return this.Request("threads", "", take done) }
+
+        /// The call stack of a paused thread (DebugReply.Frames()).
+        public bool Trace(int thread, lambda<DebugReply> done) { return this.Request("trace", "\"thread\":" + thread, take done) }
+
+        /// The scope chain of a paused thread (DebugReply.Scopes()).
+        public bool Scopes(int thread, lambda<DebugReply> done) { return this.Request("scopes", "\"thread\":" + thread, take done) }
+
+        /// The globals (DebugReply.Values("variables")); a thread first gives its own variables of the top level.
+        public bool Globals(int thread, lambda<DebugReply> done) { return this.Request("globals", DebugClient.ThreadField(thread), take done) }
+
+        /// `this` of a paused thread (DebugReply.Value(); undefined: none bound).
+        public bool This(int thread, lambda<DebugReply> done) { return this.Request("this", "\"thread\":" + thread, take done) }
+
+        /// The fields or elements of a value (DebugReply.Values("children")).
+        public bool Expand(string reference, lambda<DebugReply> done) { return this.Request("expand", "\"ref\":" + JsonWriter.Quote(reference), take done) }
+
+        /// Gives a value a new one (`literal`: a number, true/false, undefined, a string in quotes - DebugValue.Literal); DebugReply.Value() is the new one.
+        public bool Set(int thread, string reference, string literal, lambda<DebugReply> done) {
+            return this.Request("set", "\"thread\":" + thread + ",\"ref\":" + JsonWriter.Quote(reference) + ",\"value\":" + JsonWriter.Quote(literal), take done)
+        }
+
+        /// Ignores the unhandled exception a thread stands at (the throw gives undefined; the thread stays paused right after it).
+        public bool Resume(int thread, lambda<DebugReply> done = undefined) { return this.Request("resume", "\"thread\":" + thread, take done) }
+
+        /// Ends the program (exited follows).
+        public bool Terminate(int code = 1) { return this.Request("terminate", "\"code\":" + code, undefined) }
+
+        /// The program counts its lines from now (the counts come with its end: Profile).
+        public bool StartProfile(bool enabled = true) { return this.Request("profile", "\"on\":" + (enabled ? "true" : "false"), undefined) }
+
+        /// Lets the program go: every thread runs on without the debugger, the connection closes.
+        public bool Detach() {
+            var sent = this.Request("detach", "", undefined)
+            this.Running(undefined)
+            return sent
+        }
+
+        /// Pumps until `condition()` holds (at most `timeoutMs`; tests and synchronous callers). true when it came.
+        public bool Until(bool lambda condition, int timeoutMs = 20000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (true) {
+                if (condition()) { return true }
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(1) }
+            }
+        }
+    }
+
+    /// <summary>A program under the debugger, from the source to the connection (the C# NativeLaunch/CVmLaunch): builds it for the debugger -
+    /// Engine "vm": `forge bytecode <target> -m DEBUG -o x.fbc --report json`, then `fire run x.fbc -- args` (the VM forge names); "native": `forge
+    /// build <target> --engine native -m DEBUG --debug-info -o prog --report json`, then the program - and starts it with FIRE_DEBUG (Transport "tcp",
+    /// or "stdio": framed over its stdout/stdin). `Client` is the connection (breakpoints, steps, values); the program's lines come to OnOutput/OnError
+    /// (stdio: the console between the frames), its stdin is WriteLine.
+    ///
+    ///     var run = new Spark.Services.DebugRun()
+    ///     run.Client.SetBreakpoints(file, [3])
+    ///     run.Client.OnStopped = func (Spark.Services.DebugThread t) on this => { ... }
+    ///     run.Start(file)        // State: building, starting, debugging, ended, failed
+    ///
+    /// The main thread stands at its entry once connected (State "debugging"); `Client.Continue()` lets it go.</summary>
+    class DebugRun : IPumped {
+        public string ForgePath = undefined
+        /// "vm" or "native".
+        public string Engine = "vm"
+        /// "tcp" or "stdio".
+        public string Transport = "tcp"
+        /// A project of a solution (`-p`); undefined: its startup project.
+        public string Project = undefined
+        /// More arguments of the build (--overlay src=file, -D NAME, ...).
+        public List<string> BuildArguments
+        /// The folder the program runs in (undefined: the one of the target).
+        public string WorkingDirectory = undefined
+        /// Variables for the program.
+        public Dictionary<string, string> Variables
+        /// The main thread is let run as soon as it stands at its entry (the breakpoints apply from the first line).
+        public bool RunAtEntry = true
+
+        public DebugClient Client
+        /// A thread stopped (the stop at the entry only when RunAtEntry is false) - Client.OnStopped is the run's own.
+        public lambda<DebugThread> OnStopped
+        public lambda<ForgeEvent> OnBuild
+        public lambda<Diagnostic> OnDiagnostic
+        public lambda<string> OnOutput
+        public lambda<string> OnError
+        public lambda<string> OnState
+        /// The program ended (its exit code) or did not build, start or connect (-1: Failure).
+        public lambda<int> OnExit
+
+        private BuildClient build
+        private Job program = undefined
+        private string state = "idle"
+        private string failure = ""
+        private int exitCode = undefined
+        private string target = undefined
+        private List<string> args
+        private string outputFile = undefined
+        private bool stopped = false
+        private int killAt = 0
+        private List<Diagnostic> diagnostics
+        private bool entered = false
+
+        construct() {
+            this.BuildArguments = new List<string>()
+            this.Variables = new Dictionary<string, string>()
+            this.args = new List<string>()
+            this.diagnostics = new List<Diagnostic>(Owns.Values)
+            this.Client = new DebugClient()
+            this.Client.OnExited = func (int code) on this => { this.ClientEnded(code) }
+            this.Client.OnStopped = func (DebugThread t) on this => { this.Entered(t) }
+            this.build = new BuildClient()
+            this.build.OnEvent = func (ForgeEvent e) on this => { this.BuildEvent(e) }
+            this.build.OnEnd = func (BuildResult r) on this => { this.Built(r) }
+        }
+
+        destruct() {
+            this.Stop()
+            if (this.program != undefined) { try { this.program.Kill() } catch (Exception e) { } }
+            this.DeleteOutput()
+        }
+
+        public string State { get { return this.state } }
+        public string Failure { get { return this.failure } }
+        public int ExitCode { get { return this.exitCode } }
+        public bool Stopped { get { return this.stopped } }
+        public List<Diagnostic> Diagnostics { get { return this.diagnostics } }
+        public bool IsBusy { get { return this.state == "building" || this.state == "starting" || this.state == "debugging" } }
+        /// The process of the program (the VM that runs it; undefined: none) - for ProcessStats.
+        public int ProcessId {
+            get {
+                if (this.program == undefined) { return undefined }
+                return this.program.ProcessId
+            }
+        }
+        /// The file the build wrote (the .fbc, the program).
+        public string Output { get { return this.outputFile } }
+
+        private undefined SetState(string s) {
+            this.state = s
+            if (this.OnState != undefined) { this.OnState(s) }
+        }
+
+        private undefined DeleteOutput() {
+            if (this.outputFile == undefined) { return }
+            try {
+                if (IO.File.Exists(this.outputFile)) { IO.File.Delete(this.outputFile) }
+            } catch (Exception e) { }
+            this.outputFile = undefined
+        }
+
+        /// Builds `target` (a .fire, .fireproj or .firesln) for the debugger and starts it with `arguments`. false when it is busy.
+        public bool Start(string target, any arguments = undefined) {
+            if (this.IsBusy) { return false }
+            this.target = IO.Path.GetFullPath(target)
+            this.args.Clear()
+            if (arguments != undefined) { foreach (a in arguments) { this.args.Add("" + a) } }
+            this.failure = ""
+            this.exitCode = undefined
+            this.stopped = false
+            this.entered = false
+            this.killAt = 0
+            this.diagnostics.Clear()
+            this.DeleteOutput()
+            var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-run")
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            var stem = IO.Path.GetFileNameWithoutExtension(this.target) + "-debug-" + Clock.Ticks()
+            var b = new List<string>()
+            b.Add(this.target)
+            if (this.Project != undefined) {
+                b.Add("-p")
+                b.Add(this.Project)
+            }
+            b.Add("-m")
+            b.Add("DEBUG")
+            var command = "bytecode"
+            if (this.Engine == "native") {
+                command = "build"
+                b.Add("--engine")
+                b.Add("native")
+                b.Add("--debug-info")
+                this.outputFile = IO.Path.Combine(dir, stem + (Environment.Platform == "windows" ? ".exe" : ""))
+            } else {
+                this.outputFile = IO.Path.Combine(dir, stem + ".fbc")
+            }
+            b.Add("-o")
+            b.Add(this.outputFile)
+            foreach (x in this.BuildArguments) { b.Add(x) }
+            this.build.ForgePath = this.ForgePath
+            this.SetState("building")
+            this.build.Start(command, b)
+            return true
+        }
+
+        private undefined BuildEvent(ForgeEvent e) {
+            if (e.Type == "diagnostic") {
+                var d = e.Diagnostic
+                this.diagnostics.Add(new Diagnostic(d.Line, d.Message, d.Severity, d.Code, d.File, d.Column))
+                if (this.OnDiagnostic != undefined) { this.OnDiagnostic(d) }
+            }
+            if (this.OnBuild != undefined) { this.OnBuild(e) }
+        }
+
+        private undefined Built(BuildResult r) {
+            if (this.stopped) {
+                this.Fail("stopped")
+                return
+            }
+            if (!r.Succeeded) {
+                var why = r.Error
+                if (why == undefined || why == "") { why = "the build failed (exit code " + r.ExitCode + ")." }
+                this.Fail(why)
+                return
+            }
+            var file = r.Output("program")
+            if (file == undefined) { file = this.outputFile }
+            if (this.Engine == "native") { this.Launch(file, new List<string>(), undefined) }
+            else { this.Launch(this.Vm(r), r.OutputsOf("library"), file) }
+        }
+
+        private string Vm(BuildResult r) {
+            var vm = r.Output("vm")
+            if (vm == undefined) { vm = Tools.Vm(this.ForgePath) }
+            return vm
+        }
+
+        private undefined Launch(string program, List<string> libraries, string fbc) {
+            if (program == undefined) {
+                this.Fail("the VM fire was not found (FIRE_VM, next to forge, PATH).")
+                return
+            }
+            var a = new List<string>()
+            if (fbc != undefined) {
+                a.Add("run")
+                a.Add(fbc)
+                if (this.args.Count > 0) { a.Add("--") }
+            }
+            foreach (x in this.args) { a.Add(x) }
+            this.program = new Job(program, a)
+            this.program.KeepOutput = false
+            var wd = this.WorkingDirectory
+            if (wd == undefined) { wd = IO.Path.GetDirectoryName(this.target) }
+            this.program.WorkingDirectory = wd
+            this.program.Variables["FIRE_STDOUT_LINES"] = "1"
+            var folders = new List<string>()
+            foreach (l in libraries) {
+                var d = IO.Path.GetDirectoryName(IO.Path.GetFullPath(l))
+                if (d != "" && !folders.Contains(d)) { folders.Add(d) }
+            }
+            any before = Environment.Get("FIRE_PKG_PATH")
+            if (before != undefined && before != "") { folders.Add(before) }
+            if (folders.Count > 0) { this.program.Variables["FIRE_PKG_PATH"] = (Environment.Platform == "windows" ? ";" : ":").Join(folders) }
+            foreach (pair in this.Variables) { this.program.Variables[pair.Key] = pair.Value }
+            var spec = ""
+            if (this.Transport == "stdio") { spec = this.Client.UseFramed(func (string line) on this => { this.SendFrame(line) }) }
+            else { spec = this.Client.Listen() }
+            this.program.Variables["FIRE_DEBUG"] = spec
+            this.program.OnOutput = func (string line) on this => { this.Out(line) }
+            this.program.OnError = func (string line) on this => { this.Err(line) }
+            if (!this.program.Start()) {
+                var why = this.program.StartError
+                this.program = undefined
+                this.Client.Close()
+                this.Fail("the program did not start: " + why)
+                return
+            }
+            this.SetState("starting")
+        }
+
+        private undefined SendFrame(string line) {
+            if (this.program != undefined) { this.program.WriteLine(line) }
+        }
+
+        private undefined Out(string line) {
+            if (this.Client.Feed(line)) { return }
+            if (this.OnOutput != undefined) { this.OnOutput(line) }
+        }
+
+        private undefined Err(string line) {
+            if (this.OnError != undefined) { this.OnError(line) }
+        }
+
+        // the main thread at its entry: the session is there; it runs on at once unless the caller wants to step from the start
+        private undefined Entered(DebugThread t) {
+            if (!this.entered && t.IsMain && t.Reason == "entry") {
+                this.entered = true
+                if (this.state == "starting") { this.SetState("debugging") }
+                if (this.RunAtEntry) {
+                    this.Client.Continue(t.Id)
+                    return
+                }
+            }
+            if (this.OnStopped != undefined) { this.OnStopped(t) }
+        }
+
+        private undefined ClientEnded(int code) {
+            if (code != undefined && this.exitCode == undefined) { this.exitCode = code }
+            // (the process ends by itself after exited; a terminate that is not answered is killed after a second)
+            if (this.program != undefined && this.killAt == 0) { this.killAt = Clock.Ticks() + 2000 }
+        }
+
+        private undefined Fail(string why) {
+            this.failure = why
+            this.exitCode = -1
+            this.SetState("failed")
+            if (this.OnExit != undefined) { this.OnExit(-1) }
+        }
+
+        /// A line for the program's standard input. false when no program runs.
+        public bool WriteLine(string line) {
+            if (this.program == undefined) { return false }
+            if (this.Transport == "stdio") {
+                // (framed: a line that starts with \x1E would be a frame - it goes without it)
+                while (line.StartsWith(DebugFraming.RS())) { line = line.Substring(1) }
+            }
+            return this.program.WriteLine(line)
+        }
+
+        /// Closes the program's input.
+        public undefined CloseInput() {
+            if (this.program != undefined) { this.program.CloseInput() }
+        }
+
+        /// Stops: cancels the build, or ends the program (terminate, killed after a second).
+        public undefined Stop() {
+            if (this.state == "building") {
+                this.stopped = true
+                this.build.Cancel()
+            }
+            if (this.program != undefined) {
+                this.stopped = true
+                if (this.Client.IsConnected) { this.Client.Terminate(1) }
+                if (this.killAt == 0) { this.killAt = Clock.Ticks() + 1000 }
+            }
+        }
+
+        public bool Pump() {
+            var busy = this.build.Pump()
+            if (this.Client.Pump()) { busy = true }
+            if (this.program == undefined) { return busy }
+            if (this.program.Pump()) { busy = true }
+            if (this.state == "starting" && this.Client.State == "listening" && this.Client.ConnectTimedOut) {
+                this.program.Kill()
+                this.failure = "The program did not connect to the debugger in time."
+            }
+            if (this.killAt > 0 && Clock.Ticks() >= this.killAt && !this.program.Finished) {
+                this.killAt = 0
+                this.program.Kill()
+            }
+            if (this.program.Finished) {
+                var code = this.program.ExitCode
+                this.program = undefined
+                // (the connection may still hold the last messages: read them before the end)
+                this.Client.Pump()
+                if (this.Client.State != "ended") { this.Client.Close() }
+                if (this.Client.ExitCode != undefined && !this.stopped) { code = this.Client.ExitCode }
+                if (this.state == "starting" && !this.entered) {
+                    var why = this.failure
+                    if (why == "") { why = "The program ended (exit code " + code + ") without connecting to the debugger." }
+                    this.Fail(why)
+                    return true
+                }
+                this.exitCode = code
+                this.SetState("ended")
+                if (this.OnExit != undefined) { this.OnExit(code) }
+                busy = true
+            }
+            return busy
+        }
+
+        /// Pumps until the run is over (at most `timeoutMs`). true when it is.
+        public bool Wait(int timeoutMs = 120000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (this.IsBusy) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+            return true
+        }
+
+        /// Pumps until `condition()` holds (at most `timeoutMs`). true when it came.
+        public bool Until(bool lambda condition, int timeoutMs = 60000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (true) {
+                if (condition()) { return true }
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+        }
+    }
+}
