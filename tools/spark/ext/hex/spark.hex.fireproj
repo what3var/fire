@@ -1,6 +1,8 @@
 {
   "format": 1,
   "name": "spark.hex",
+  "type": "library",
+  "import": "spark.hex",
   "references": [ { "project": "../../api/spark.api.fireproj" } ],
   "settings": {
     "linkage": "plugin",

@@ -1,6 +1,8 @@
 {
   "format": 1,
   "name": "spark.image",
+  "type": "library",
+  "import": "spark.image",
   "references": [ { "project": "../../api/spark.api.fireproj" } ],
   "settings": {
     "linkage": "plugin",

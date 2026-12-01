@@ -613,7 +613,9 @@ static int pjBuildMain(PjBuildArgs* a, const char* prelude, const char* storeRoo
                     } FC_END_TRY;
                     pjForwardWarnings(&po, &step);
                     fcBufFmt(&out, "%s: compiled%s (a library: its code goes into the programs that import it).\n", plan->project->project->name, target ? fcFmt(c, " for %s", target->name) : "");
-                } else if (plan->project->project->type == PJ_LIBRARY) {
+                } else if (plan->project->project->type == PJ_LIBRARY && !fcAsciiIEq(a->linkage ? a->linkage : (plan->settings->linkage ? plan->settings->linkage : ""), "plugin")) {
+                    /* (a library with linkage "plugin" - `--linkage plugin` or its settings - is built as a plugin: its classes for a program to load, as spark
+                     * builds an extension from its sources; without it a library is packed) */
                     const char* package = pjPackLibrary(c, &po, plan, a->output, prelude, storeRoot, false);
                     fcBufFmt(&out, "%s (package, import \"%s\")\n", package, pjImportName(c, plan->project->project));
                 } else {
