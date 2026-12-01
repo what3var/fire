@@ -229,4 +229,55 @@ class F2Tests {
         Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(lib), "// the library"), "the comment stays")
         IO.Directory.Delete(dir, true)
     }
+
+    [Test "Project > Properties: the settings of the project on pages, written back in place (comments stay, an empty value goes); Tools > Toolchains finds the compilers and tests one; Tools > install the standard packages"]
+    undefined ProjectAndToolchains() {
+        var w = SparkShots.Make("project-settings")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-f2-settings")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        var proj = IO.Path.Combine(dir, "App", "App.fireproj")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"App\", // the program\n  \"entry\": \"main.fire\",\n  \"settings\": {\n    \"version\": \"1.2.0\",\n    \"mode\": \"debug\" // while it is new\n  }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        w.explorer.Open(proj)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan != undefined && explorer.Plan.Projects.Count == 1 }, 30000), "plan")
+        w.ProjectProperties(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ProjectSettingsDialog, "no dialog")
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog
+        Testing.Assert.AreEqual(4, d.PageCount)
+        Testing.Assert.AreEqual("1.2.0", d.Setting("version").field.Text)
+        Testing.Assert.AreEqual(1, d.Setting("mode").choice.SelectedIndex)
+        d.Setting("mode").choice.SelectedIndex = 2
+        d.Setting("defines").field.Text = "A, B"
+        d.Setting("version").field.Text = ""
+        d.Setting("baud").field.Text = "fast"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "a baud that is no number keeps it open")
+        Testing.Assert.IsTrue(Fixture.Has(d.problem.Text, "Baud"), d.problem.Text)
+        d.Setting("baud").field.Text = "115200"
+        d.Press("ok")
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"mode\": \"release\", // while it is new"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"defines\": [\"A\",\"B\"]"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"baud\": 115200"), text)
+        Testing.Assert.IsFalse(Fixture.Has(text, "version"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "// the program"), text)
+        // the toolchains: gcc of this machine is found and tested
+        w.Toolchains(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ToolchainDialog, "no toolchain dialog")
+        SparkApp.ToolchainDialog td = w.OpenDialog
+        Testing.Assert.IsTrue(Fixture.Has(td.found[0], "gcc: /"), td.found[0])
+        td.Press("cancel")
+        w.setup.TestToolchain("gcc")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !setup.IsBusy }, 120000), "toolchaintest")
+        Testing.Assert.AreEqual(0, w.setup.lastCode, ",".Join(w.setup.lines))
+        Testing.Assert.IsTrue(Fixture.Has(w.buildLog.Text, "toolchain ok"), w.buildLog.Text)
+        // the standard packages (installed already: forge says nothing more)
+        w.InstallStandard(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !setup.IsBusy }, 300000), "install-standard")
+        Testing.Assert.AreEqual(0, w.setup.lastCode, ",".Join(w.setup.lines))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "install-standard"), w.statusText.Text)
+        IO.Directory.Delete(dir, true)
+    }
 }

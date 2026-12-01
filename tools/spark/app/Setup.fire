@@ -1,0 +1,401 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+#import "json"
+#import "process"
+
+namespace SparkApp {
+    // One setting of a project file ("settings" of a .fireproj, docs/tools/projects.md "Settings"): its key, the page it is on, how it is edited
+    // ("text", "list" - comma-separated strings -, "int", or a choice of `choices`, the first of which is "" - not set: forge's default).
+    class ProjectSetting {
+        public string Key = ""
+        public string Page = ""
+        public string Kind = "text"
+        public List<string> Choices
+        public UI.TextBox field
+        public UI.RadioButtons choice
+        construct(string key, string page, string kind, string choices = "") {
+            this.Key = key
+            this.Page = page
+            this.Kind = kind
+            this.Choices = new List<string>()
+            if (choices != "") { foreach (c in choices.Split("|")) { this.Choices.Add(c) } }
+        }
+    }
+
+    // Project > Properties: the settings of the project of the active document (or the startup project) on pages - General, Build, Native &
+    // Toolchain, Run -, read from its file and written back in place (comments, order and spaces stay - Spark.Services.JsonText); a value that is
+    // empty or "default" is taken out of the file (forge's default, the solution's or the source's applies).
+    class ProjectSettingsDialog : SparkDialog {
+        public string path = ""
+        public List<ProjectSetting> settings
+        UI.ListBox pageList
+        UI.StackPanel pageHost
+        List<string> pageNames
+        List pageViews
+        public UI.Label problem
+
+        public static List<ProjectSetting> Table() {
+            var t = new List<ProjectSetting>(Owns.Values)
+            t.Add(new ProjectSetting("version", "general", "text"))
+            t.Add(new ProjectSetting("author", "general", "text"))
+            t.Add(new ProjectSetting("description", "general", "text"))
+            t.Add(new ProjectSetting("license", "general", "text"))
+            t.Add(new ProjectSetting("mode", "build", "choice", "|debug|release|performance"))
+            t.Add(new ProjectSetting("floatWidth", "build", "choice", "|32|64"))
+            t.Add(new ProjectSetting("intWidth", "build", "choice", "|16|32|64"))
+            t.Add(new ProjectSetting("defines", "build", "list"))
+            t.Add(new ProjectSetting("output", "build", "text"))
+            t.Add(new ProjectSetting("engine", "native", "choice", "|vm|native"))
+            t.Add(new ProjectSetting("target", "native", "text"))
+            t.Add(new ProjectSetting("toolchain", "native", "text"))
+            t.Add(new ProjectSetting("linkage", "native", "choice", "|source|static|shared|plugin"))
+            t.Add(new ProjectSetting("optimize", "native", "choice", "|speed|size"))
+            t.Add(new ProjectSetting("port", "native", "text"))
+            t.Add(new ProjectSetting("baud", "native", "int"))
+            t.Add(new ProjectSetting("subsystem", "run", "choice", "|console|gui"))
+            t.Add(new ProjectSetting("globalJobs", "run", "choice", "|safepoints|sleep|sync"))
+            t.Add(new ProjectSetting("arguments", "run", "list"))
+            return t
+        }
+
+        construct(Workbench bench, string project, string path) : base(bench, I18n.Format("spark", "project.title", "project", project), 720, 470) {
+            this.path = path
+            this.settings = ProjectSettingsDialog.Table()
+            this.pageNames = new List<string>()
+            this.pageViews = new List()
+            var row = new UI.DockPanel(0, 0, -1, 340)
+            this.pageList = new UI.ListBox(0, 0, 170, -1)
+            this.pageList.Dock = UI.Dock.Left
+            this.pageList.Margin = new UI.Thickness(0, 0, 12, 0)
+            this.pageList.OnSelect = func () on this => { this.ShowPage(this.pageList.SelectedIndex) }
+            row.Add(this.pageList)
+            this.pageHost = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)
+            row.Add(this.pageHost)
+            this.AddElement(row)
+            this.problem = this.AddLabel("", true)
+            var values = this.Read()
+            foreach (s in this.settings) {
+                UI.StackPanel view = this.PageOf(s.Page)
+                view.Add(new UI.Label(I18n.Text("spark", "project.key." + s.Key)))
+                string now = values.ContainsKey(s.Key) ? values[s.Key] : ""
+                if (s.Kind == "choice") {
+                    var shown = new List<string>()
+                    foreach (c in s.Choices) { shown.Add(c == "" ? I18n.Text("spark", "project.default") : c) }
+                    s.choice = SparkDialog.Choice(shown, UI.M.Max(0, s.Choices.IndexOf(now)))
+                    view.Add(s.choice)
+                } else {
+                    s.field = new UI.TextBox(now, 0, 0, -1, 26)
+                    view.Add(s.field)
+                }
+            }
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.pageList.SelectedIndex = 0
+            this.ShowPage(0)
+        }
+
+        UI.StackPanel PageOf(string page) {
+            var at = this.pageNames.IndexOf(page)
+            if (at >= 0) { return this.pageViews[at] }
+            var view = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)
+            view.Visible = false
+            this.pageHost.Add(view)
+            this.pageNames.Add(page)
+            this.pageViews.Add(view)
+            this.pageList.Add(I18n.Text("spark", "project.page." + page))
+            return view
+        }
+
+        public undefined ShowPage(defined int index) {
+            for (var i = 0; i < this.pageViews.Count; i = i + 1) {
+                UI.StackPanel v = this.pageViews[i]
+                v.Visible = i == index
+            }
+            this.pageHost.Invalidate()
+        }
+
+        public defined int PageCount { get { return this.pageNames.Count } }
+
+        // The setting of a key (the tests).
+        public ProjectSetting Setting(string key) {
+            foreach (s in this.settings) { if (s.Key == key) { return s } }
+            return undefined
+        }
+
+        // the values of "settings" in the file as text (a list: comma-separated)
+        Dictionary<string, string> Read() {
+            var d = new Dictionary<string, string>()
+            try {
+                var inner = new Spark.Services.JsonText(IO.File.ReadAllText(this.path)).Member("settings")
+                if (inner == undefined) { return d }
+                var t = new Spark.Services.JsonText(inner)
+                foreach (s in this.settings) {
+                    var v = t.Member(s.Key)
+                    if (v == undefined) { continue }
+                    any x = Json.Parse(v)
+                    if (x == undefined) { continue }
+                    if (x is of string) { d[s.Key] = x }
+                    else if (Spark.Services.J.IsArray(x)) {
+                        var parts = new List<string>()
+                        foreach (e in x) { parts.Add("" + e) }
+                        d[s.Key] = ", ".Join(parts)
+                    } else { d[s.Key] = "" + x }
+                }
+            } catch (Exception e) { }
+            return d
+        }
+
+        // the JSON a setting gets (undefined: it is taken out); `why` the problem of a value that is none
+        string JsonOf(ProjectSetting s, any why) {
+            if (s.Kind == "choice") {
+                var i = s.choice.SelectedIndex
+                if (i <= 0 || i >= s.Choices.Count) { return undefined }
+                var c = s.Choices[i]
+                if (c.TryToInt() != undefined) { return c }
+                return Spark.Services.JsonWriter.Quote(c)
+            }
+            var text = s.field.Text.Trim()
+            if (text == "") { return undefined }
+            if (s.Kind == "int") {
+                if (text.TryToInt() == undefined) {
+                    why.text = I18n.Format("spark", "project.notNumber", "name", I18n.Text("spark", "project.key." + s.Key))
+                    return undefined
+                }
+                return "" + text.ToInt()
+            }
+            if (s.Kind == "list") {
+                var w = new Spark.Services.JsonWriter()
+                w.BeginArray()
+                foreach (part in text.Split(",")) {
+                    var p = part.Trim()
+                    if (p != "") { w.String(p) }
+                }
+                w.EndArray()
+                return w.ToString()
+            }
+            return Spark.Services.JsonWriter.Quote(text)
+        }
+
+        public override bool Accept(string result) {
+            var why = new ProblemText()
+            foreach (s in this.settings) {
+                this.JsonOf(s, why)
+                if (why.text != "") {
+                    this.problem.Text = why.text
+                    this.ShowPage(this.pageNames.IndexOf(s.Page))
+                    return false
+                }
+            }
+            return true
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            var why = this.Save()
+            if (why != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
+            else {
+                this.bench.Status(I18n.Format("spark", "project.saved", "file", IO.Path.GetFileName(this.path)))
+                this.bench.services.plans.Refresh()
+            }
+        }
+
+        // Writes the settings into the project file; "" when it worked, else why not.
+        public string Save() {
+            try {
+                var file = new Spark.Services.JsonText(IO.File.ReadAllText(this.path))
+                var had = file.Member("settings")
+                var inner = new Spark.Services.JsonText(had == undefined ? "{}" : had)
+                var why = new ProblemText()
+                foreach (s in this.settings) {
+                    var json = this.JsonOf(s, why)
+                    if (json == undefined) { inner.RemoveMember(s.Key) } else { inner.SetMember(s.Key, json) }
+                }
+                if (had != undefined || inner.Text.Trim() != "{}") { file.SetMember("settings", inner.Text) }
+                IO.File.WriteAllText(this.path, file.Text)
+            } catch (Exception e) { return e.message }
+            return ""
+        }
+    }
+
+    // the text of a problem a check found ("" none) - handed to a method that fills it in
+    class ProblemText {
+        public string text = ""
+        construct() { }
+    }
+
+    // Tools > Toolchains: the C compilers of this machine for native builds - which kinds there are (gcc, clang, tcc, msvc: found on the PATH or
+    // next to forge), the machine's choice for Build and Publish (Toolchain/toolchain.json next to forge, as forge reads it: "auto" or a kind), a test of
+    // a kind (forge toolchaintest), a portable toolchain downloaded (forge toolchain-setup tcc|w64devkit|watcom) - the output in the Build Log.
+    class ToolchainDialog : SparkDialog {
+        public UI.RadioButtons build
+        public UI.RadioButtons publish
+        public List<string> found
+
+        public static List<string> Kinds() { return new List<string>(["auto", "tcc", "gcc", "clang", "msvc"]) }
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "toolchains.title"), 640, 470) {
+            this.found = new List<string>()
+            foreach (k in ["gcc", "clang", "tcc", "cl"]) {
+                any where = Process.Which(k)
+                var text = where == undefined ? I18n.Format("spark", "toolchains.missing", "kind", k) : I18n.Format("spark", "toolchains.found", "kind", k, "path", where)
+                this.found.Add(text)
+                this.AddLabel(text, where == undefined)
+            }
+            var machine = SetupActions.MachineChoice(bench)
+            this.AddLabel(I18n.Text("spark", "toolchains.build"))
+            this.build = SparkDialog.Choice(ToolchainDialog.Kinds(), UI.M.Max(0, ToolchainDialog.Kinds().IndexOf(machine[0])))
+            this.AddElement(this.build)
+            this.AddLabel(I18n.Text("spark", "toolchains.publish"))
+            this.publish = SparkDialog.Choice(ToolchainDialog.Kinds(), UI.M.Max(0, ToolchainDialog.Kinds().IndexOf(machine[1])))
+            this.AddElement(this.publish)
+            var actions = new UI.StackPanel(0, 0, -1, 30, true, 8, 0)
+            var test = new UI.Button(I18n.Text("spark", "toolchains.test"), 0, 0, -1, 28)
+            test.OnClick = func () on this => { this.Test() }
+            actions.Add(test)
+            foreach (name in ["tcc", "w64devkit", "watcom"]) {
+                string n = name
+                var b = new UI.Button(I18n.Format("spark", "toolchains.download", "name", n), 0, 0, -1, 28)
+                b.OnClick = func () on this => { this.bench.setup.ToolchainSetup((taking n)) }
+                actions.Add(b)
+            }
+            this.AddElement(actions)
+            this.AddLabel(I18n.Text("spark", "toolchains.hint"), true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        string Chosen(UI.RadioButtons r) {
+            var i = r.SelectedIndex
+            if (i < 0) { return "auto" }
+            return ToolchainDialog.Kinds()[i]
+        }
+
+        // Test: the kind chosen for Build (auto: gcc)
+        undefined Test() {
+            var kind = this.Chosen(this.build)
+            if (kind == "auto") { kind = "gcc" }
+            this.bench.setup.TestToolchain(kind)
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            var why = SetupActions.SaveMachineChoice(this.bench, this.Chosen(this.build), this.Chosen(this.publish))
+            if (why != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
+            else { this.bench.Status(I18n.Text("spark", "toolchains.saved")) }
+        }
+    }
+
+    // The setup commands of forge (Tools): the standard packages installed (forge install-standard), a portable toolchain downloaded (forge
+    // toolchain-setup), a toolchain tested (forge toolchaintest). One at a time, pumped by the dispatcher; the lines go to the Build Log.
+    class SetupActions : Spark.Services.IPumped {
+        Workbench bench
+        public Spark.Services.Job job
+        public string what = ""
+        // the exit code of the last command (undefined: none ended yet) and its lines
+        public int lastCode = undefined
+        public List<string> lines
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.lines = new List<string>()
+        }
+
+        destruct() {
+            if (this.job != undefined) { try { this.job.Kill() } catch (Exception e) { } }
+        }
+
+        public bool IsBusy { get { return this.job != undefined } }
+
+        public undefined InstallStandard() { this.Run("install-standard", ["install-standard"]) }
+        public undefined ToolchainSetup(string name) { this.Run("toolchain-setup " + name, ["toolchain-setup", name]) }
+        public undefined TestToolchain(string kind) { this.Run("toolchaintest " + kind, ["toolchaintest", kind]) }
+
+        undefined Run(string what, any args) {
+            if (this.job != undefined) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            var forge = this.bench.services.forgePath
+            if (forge == undefined) {
+                this.bench.Status(I18n.Text("spark", "build.noForge"))
+                return
+            }
+            this.what = what
+            this.lines.Clear()
+            this.lastCode = undefined
+            this.job = new Spark.Services.Job(forge, args)
+            this.job.KeepOutput = false
+            this.job.MergeError = true
+            this.job.OnOutput = func (string line) on this => { this.Line(line) }
+            this.bench.runner.Log("> forge " + what)
+            this.bench.buildState.Text = I18n.Format("spark", "setup.running", "what", what)
+            this.bench.panelBuildLog.Show()
+            this.bench.panelBuildLog.Activate()
+            if (!this.job.Start()) {
+                this.Line(this.job.StartError)
+                this.job = undefined
+                this.lastCode = -1
+            }
+        }
+
+        undefined Line(string line) {
+            this.lines.Add(line)
+            this.bench.runner.Log(line)
+        }
+
+        public bool Pump() {
+            if (this.job == undefined) { return false }
+            var busy = this.job.Pump()
+            if (this.job.Finished) {
+                this.lastCode = this.job.ExitCode == undefined ? -1 : this.job.ExitCode
+                this.job = undefined
+                var text = I18n.Format("spark", this.lastCode == 0 ? "setup.done" : "setup.failed", "what", this.what, "code", this.lastCode)
+                this.bench.runner.Log(text)
+                this.bench.buildState.Text = text
+                this.bench.Status(text)
+                busy = true
+            }
+            return busy
+        }
+
+        // the file of the machine's choice of compilers: Toolchain/toolchain.json next to forge
+        public static string MachineFile(Workbench bench) {
+            var forge = bench.services.forgePath
+            if (forge == undefined) { return undefined }
+            return IO.Path.Combine(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchain"), "toolchain.json")
+        }
+
+        // [build, publish] of toolchain.json ("auto" when it says nothing)
+        public static List<string> MachineChoice(Workbench bench) {
+            var r = new List<string>(["auto", "auto"])
+            var file = SetupActions.MachineFile(bench)
+            if (file == undefined || !IO.File.Exists(file)) { return r }
+            try {
+                any o = Json.Parse(IO.File.ReadAllText(file))
+                var b = Spark.Services.J.Str(o, "build")
+                var p = Spark.Services.J.Str(o, "publish")
+                if (b != undefined) { r[0] = b }
+                if (p != undefined) { r[1] = p }
+            } catch (Exception e) { }
+            return r
+        }
+
+        // writes the choice into toolchain.json (what else it holds stays); "" when it worked
+        public static string SaveMachineChoice(Workbench bench, string build, string publish) {
+            var file = SetupActions.MachineFile(bench)
+            if (file == undefined) { return I18n.Text("spark", "build.noForge") }
+            try {
+                var text = IO.File.Exists(file) ? IO.File.ReadAllText(file) : "{\n}\n"
+                var t = new Spark.Services.JsonText(text)
+                t.SetMember("build", Spark.Services.JsonWriter.Quote(build))
+                t.SetMember("publish", Spark.Services.JsonWriter.Quote(publish))
+                var dir = IO.Path.GetDirectoryName(file)
+                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                IO.File.WriteAllText(file, t.Text)
+            } catch (Exception e) { return e.message }
+            return ""
+        }
+    }
+}

@@ -505,5 +505,51 @@
     "ok": "Empaquetar",
     "badVersion": "Una versión son números con puntos, por ejemplo 1.2.0.",
     "noFolder": "Indique una carpeta."
+  },
+  "project": {
+    "title": "Propiedades de {project}",
+    "default": "predeterminado",
+    "notNumber": "{name}: un número entero, por favor.",
+    "saved": "{file} guardado.",
+    "needsProject": "Las propiedades del proyecto necesitan un proyecto o una solución abierta.",
+    "page.general": "General",
+    "page.build": "Compilación",
+    "page.native": "Nativo y cadena de herramientas",
+    "page.run": "Ejecución",
+    "key.version": "Versión",
+    "key.author": "Autor",
+    "key.description": "Descripción",
+    "key.license": "Licencia (una biblioteca empaquetada)",
+    "key.mode": "Configuración",
+    "key.floatWidth": "Precisión de float (bits)",
+    "key.intWidth": "Anchura de int (bits)",
+    "key.defines": "Símbolos para #if (separados por comas)",
+    "key.output": "Carpeta de salida (relativa al proyecto)",
+    "key.engine": "Se ejecuta como",
+    "key.target": "Destino (linux, windows, esp32, ... o uno de fire.native.json)",
+    "key.toolchain": "Compilador de C (gcc, clang, msvc, tcc, ...)",
+    "key.linkage": "Enlace",
+    "key.optimize": "Optimizar para",
+    "key.port": "Puerto serie de la placa",
+    "key.baud": "Velocidad de su consola",
+    "key.subsystem": "Aplicación",
+    "key.globalJobs": "Tareas globales",
+    "key.arguments": "Argumentos de una ejecución (separados por comas)"
+  },
+  "toolchains": {
+    "title": "Cadenas de herramientas",
+    "missing": "{kind}: no encontrado",
+    "found": "{kind}: {path}",
+    "build": "El compilador de Compilar (y de las pruebas):",
+    "publish": "El compilador de Publicar:",
+    "test": "Probar",
+    "download": "Obtener {name}",
+    "hint": "Auto toma el primer compilador encontrado (Compilar: tcc, gcc, clang; Publicar: gcc, clang). Una cadena portátil va junto a forge (Toolchain/); la salida está en el registro de compilación.",
+    "saved": "La elección de los compiladores está guardada (Toolchain/toolchain.json)."
+  },
+  "setup": {
+    "running": "forge {what} ...",
+    "done": "forge {what}: hecho.",
+    "failed": "forge {what} falló (código de salida {code}) - vea el registro de compilación."
   }
 }

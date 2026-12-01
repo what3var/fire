@@ -505,5 +505,51 @@
     "ok": "Packen",
     "badVersion": "Eine Version sind Zahlen mit Punkten, etwa 1.2.0.",
     "noFolder": "Einen Ordner angeben."
+  },
+  "project": {
+    "title": "Eigenschaften von {project}",
+    "default": "Standard",
+    "notNumber": "{name}: bitte eine ganze Zahl.",
+    "saved": "{file} gespeichert.",
+    "needsProject": "Projekteigenschaften brauchen ein geöffnetes Projekt oder eine Solution.",
+    "page.general": "Allgemein",
+    "page.build": "Build",
+    "page.native": "Nativ & Toolchain",
+    "page.run": "Ausführen",
+    "key.version": "Version",
+    "key.author": "Autor",
+    "key.description": "Beschreibung",
+    "key.license": "Lizenz (eine gepackte Bibliothek)",
+    "key.mode": "Konfiguration",
+    "key.floatWidth": "Genauigkeit von float (Bit)",
+    "key.intWidth": "Breite von int (Bit)",
+    "key.defines": "Symbole für #if (durch Kommas getrennt)",
+    "key.output": "Ausgabeordner (relativ zum Projekt)",
+    "key.engine": "Läuft als",
+    "key.target": "Ziel (linux, windows, esp32, ... oder eins aus fire.native.json)",
+    "key.toolchain": "C-Compiler (gcc, clang, msvc, tcc, ...)",
+    "key.linkage": "Bindung",
+    "key.optimize": "Optimieren auf",
+    "key.port": "Serieller Anschluss des Boards",
+    "key.baud": "Baudrate seiner Konsole",
+    "key.subsystem": "Anwendung",
+    "key.globalJobs": "Globale Aufträge",
+    "key.arguments": "Argumente eines Laufs (durch Kommas getrennt)"
+  },
+  "toolchains": {
+    "title": "Toolchains",
+    "missing": "{kind}: nicht gefunden",
+    "found": "{kind}: {path}",
+    "build": "Der Compiler von Build (und der Tests):",
+    "publish": "Der Compiler von Veröffentlichen:",
+    "test": "Testen",
+    "download": "{name} holen",
+    "hint": "Auto nimmt den ersten gefundenen Compiler (Build: tcc, gcc, clang; Veröffentlichen: gcc, clang). Eine portable Toolchain kommt neben forge (Toolchain/); die Ausgabe steht im Build-Log.",
+    "saved": "Die Wahl der Compiler ist gespeichert (Toolchain/toolchain.json)."
+  },
+  "setup": {
+    "running": "forge {what} ...",
+    "done": "forge {what}: fertig.",
+    "failed": "forge {what} ist fehlgeschlagen (Exit-Code {code}) - siehe Build-Log."
   }
 }

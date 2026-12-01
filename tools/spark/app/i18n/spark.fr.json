@@ -505,5 +505,51 @@
     "ok": "Empaqueter",
     "badVersion": "Une version est faite de nombres et de points, par exemple 1.2.0.",
     "noFolder": "Indiquez un dossier."
+  },
+  "project": {
+    "title": "Propriétés de {project}",
+    "default": "par défaut",
+    "notNumber": "{name} : un nombre entier, s'il vous plaît.",
+    "saved": "{file} enregistré.",
+    "needsProject": "Les propriétés du projet nécessitent un projet ou une solution ouverte.",
+    "page.general": "Général",
+    "page.build": "Génération",
+    "page.native": "Natif et chaîne d'outils",
+    "page.run": "Exécution",
+    "key.version": "Version",
+    "key.author": "Auteur",
+    "key.description": "Description",
+    "key.license": "Licence (une bibliothèque empaquetée)",
+    "key.mode": "Configuration",
+    "key.floatWidth": "Précision de float (bits)",
+    "key.intWidth": "Largeur de int (bits)",
+    "key.defines": "Symboles pour #if (séparés par des virgules)",
+    "key.output": "Dossier de sortie (relatif au projet)",
+    "key.engine": "S'exécute comme",
+    "key.target": "Cible (linux, windows, esp32, ... ou une de fire.native.json)",
+    "key.toolchain": "Compilateur C (gcc, clang, msvc, tcc, ...)",
+    "key.linkage": "Liaison",
+    "key.optimize": "Optimiser pour",
+    "key.port": "Port série de la carte",
+    "key.baud": "Débit de sa console",
+    "key.subsystem": "Application",
+    "key.globalJobs": "Tâches globales",
+    "key.arguments": "Arguments d'une exécution (séparés par des virgules)"
+  },
+  "toolchains": {
+    "title": "Chaînes d'outils",
+    "missing": "{kind} : introuvable",
+    "found": "{kind} : {path}",
+    "build": "Le compilateur de Générer (et des tests) :",
+    "publish": "Le compilateur de Publier :",
+    "test": "Tester",
+    "download": "Obtenir {name}",
+    "hint": "Auto prend le premier compilateur trouvé (Générer : tcc, gcc, clang ; Publier : gcc, clang). Une chaîne d'outils portable va à côté de forge (Toolchain/) ; la sortie est dans le journal de génération.",
+    "saved": "Le choix des compilateurs est enregistré (Toolchain/toolchain.json)."
+  },
+  "setup": {
+    "running": "forge {what} ...",
+    "done": "forge {what} : terminé.",
+    "failed": "forge {what} a échoué (code de sortie {code}) - voir le journal de génération."
   }
 }

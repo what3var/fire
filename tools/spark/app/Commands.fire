@@ -149,9 +149,23 @@ namespace SparkApp {
         public override undefined ViewExceptions(any sender) { this.ShowPanel(this.panelExceptions) }
 
         // ---- project settings, toolchains, the standard packages ----
-        public override undefined ProjectProperties(any sender) { this.NotYetNamed("menu.project.properties") }
-        public override undefined Toolchains(any sender) { this.NotYetNamed("menu.tools.toolchains") }
-        public override undefined InstallStandard(any sender) { this.NotYetNamed("menu.tools.standardSources") }
+        public override undefined ProjectProperties(any sender) {
+            var plan = this.explorer.Plan
+            if (!this.explorer.IsOpen || plan == undefined) {
+                this.Status(I18n.Text("spark", "project.needsProject"))
+                return
+            }
+            var name = this.runner.ContextProject(plan)
+            foreach (p in plan.Projects) {
+                if (p.Name == name && p.Path != undefined) {
+                    this.ShowDialog(new ProjectSettingsDialog(this, p.Name, p.Path))
+                    return
+                }
+            }
+            this.Status(I18n.Text("spark", "project.needsProject"))
+        }
+        public override undefined Toolchains(any sender) { this.ShowDialog(new ToolchainDialog(this)) }
+        public override undefined InstallStandard(any sender) { this.setup.InstallStandard() }
         public override undefined RunTests(any sender) { this.runner.RunTests() }
         public override undefined StopTests(any sender) { this.runner.StopTests() }
 

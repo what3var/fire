@@ -36,6 +36,8 @@ namespace SparkApp {
         public Runner runner
         // the debugger (F5 under Debug, breakpoints, the panels Threads, Call Stack, Scope, Watch, Exceptions)
         public Debugger debugger
+        // forge's setup commands (install-standard, toolchain-setup, toolchaintest)
+        public SetupActions setup
         // the folders of the open documents, watched: a file changed by another program is read again (or, with changes, asked)
         public DiskWatch disk
         // Edit > Rename (a symbol in the whole project)
@@ -98,11 +100,13 @@ namespace SparkApp {
             this.explorer = new Explorer(this)
             this.runner = new Runner(this)
             this.debugger = new Debugger(this)
+            this.setup = new SetupActions(this)
             this.disk = new DiskWatch(this)
             this.renamer = new Renamer(this)
             this.explorer.Hook(this.solutionTree)
             this.services.dispatcher.Add(this.runner)
             this.services.dispatcher.Add(this.debugger.run)
+            this.services.dispatcher.Add(this.setup)
             this.forge = new Forge(this)
             this.host = new EditorHost(this)
             this.fireLanguage = new FireLanguage(this)
@@ -141,6 +145,7 @@ namespace SparkApp {
             try {
                 this.services.dispatcher.Remove(this.runner)
                 this.services.dispatcher.Remove(this.debugger.run)
+                this.services.dispatcher.Remove(this.setup)
             } catch (Exception e) { }
         }
 

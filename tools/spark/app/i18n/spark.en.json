@@ -505,5 +505,51 @@
     "ok": "Pack",
     "badVersion": "A version is numbers with dots, such as 1.2.0.",
     "noFolder": "Name a folder."
+  },
+  "project": {
+    "title": "Properties of {project}",
+    "default": "default",
+    "notNumber": "{name}: a whole number, please.",
+    "saved": "{file} saved.",
+    "needsProject": "Project properties need an open project or solution.",
+    "page.general": "General",
+    "page.build": "Build",
+    "page.native": "Native & Toolchain",
+    "page.run": "Run",
+    "key.version": "Version",
+    "key.author": "Author",
+    "key.description": "Description",
+    "key.license": "License (a packed library)",
+    "key.mode": "Configuration",
+    "key.floatWidth": "Float precision (bits)",
+    "key.intWidth": "Int width (bits)",
+    "key.defines": "Symbols for #if (comma-separated)",
+    "key.output": "Output folder (relative to the project)",
+    "key.engine": "Runs as",
+    "key.target": "Target (linux, windows, esp32, ... or one of fire.native.json)",
+    "key.toolchain": "C compiler (gcc, clang, msvc, tcc, ...)",
+    "key.linkage": "Linkage",
+    "key.optimize": "Optimize for",
+    "key.port": "Serial port of the board",
+    "key.baud": "Baud rate of its console",
+    "key.subsystem": "Application",
+    "key.globalJobs": "Global jobs",
+    "key.arguments": "Arguments of a run (comma-separated)"
+  },
+  "toolchains": {
+    "title": "Toolchains",
+    "missing": "{kind}: not found",
+    "found": "{kind}: {path}",
+    "build": "The compiler of Build (and of the tests):",
+    "publish": "The compiler of Publish:",
+    "test": "Test",
+    "download": "Get {name}",
+    "hint": "Auto takes the first compiler found (Build: tcc, gcc, clang; Publish: gcc, clang). A portable toolchain goes next to forge (Toolchain/); the output is in the Build Log.",
+    "saved": "The choice of the compilers is saved (Toolchain/toolchain.json)."
+  },
+  "setup": {
+    "running": "forge {what} ...",
+    "done": "forge {what}: done.",
+    "failed": "forge {what} failed (exit code {code}) - see the Build Log."
   }
 }

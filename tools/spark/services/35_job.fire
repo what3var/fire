@@ -22,7 +22,7 @@ namespace Spark.Services {
         /// Variables set for it on top of the environment of this program.
         public Dictionary<string, string> Variables
         /// stderr into the lines of stdout (one stream, in order).
-        bool MergeError = false
+        public bool MergeError = false
         /// Keep everything it wrote (Output, Error); off for a program that writes much (the lines still reach the handlers).
         public bool KeepOutput = true
         /// The line written to its input to cancel it (undefined: Cancel kills at once), and how long it may take then (ms).
