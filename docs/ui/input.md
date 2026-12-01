@@ -61,6 +61,11 @@ repeats a held key; `KeyDown(Root root, UI.Keys key, UI.KeyMods mod)` of the ele
 `ui.KeyDown(key, mod, scancode, repeated)` hands a key over from code (all but the key are optional: `ui.KeyDown(UI.Keys.Tab)`,
 `ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)`).
 
+**Faults of handlers:** `ui.OnFault = func (Exception e) on app => { ... }` takes what an element's handler, `Poll` or `Draw` throws while the root
+hands out an event or brings the interface up to date (`Dispatch`, `Tick`, `Draw`); the root goes on with the next event and the next frame (the clips
+and the painting mark of the frame that threw are put back). Without it the exception goes on to the caller, as before. spark uses it to close the
+editor of an extension that threw (docs/spark/API.md "Loading extensions").
+
 **Input methods (IME):** an input method (Chinese, Japanese, Korean; dead keys on some systems) sends what it is composing before the finished text:
 the event `EventType.TextEditing` (`[5, text, cursor, length]`; `text` "" when the composition ended), which the root hands to the focused element as
 `TextEditing(Root root, string text, int cursor, int length)` (`ui.TextEditing(text, cursor, length)` from code). The finished text comes as
