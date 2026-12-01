@@ -43,6 +43,7 @@ Rules for handlers (they follow from [ownership](../language/13-ownership.md) an
 `ServeClient` (the handler of an answer, `OnDiagnostics`, `OnReady`, `OnEnded` - a throwing `OnEnded` does not stop the restart) or of the
 `Dispatcher` (whatever a `Pump` of any client or a posted action throws; `Faults` counts them); the next answer, client and action still run.
 Without an `OnFault` the text goes to the output of the program. spark shows it in *Output* with the trace and a hint in the status bar.
+(`Message` is public since F3: spark's root hands what an element of an extension threw - `UI.Root.OnFault` - to the same `HandlerFault`.)
 
 Synchronous forms exist for tests and for code that may block (a command line tool): `ServeClient.StartAndWait`, `Request`, `Answer(id)`,
 `Wait(id)`, `Job.Wait`, `BuildClient.Wait`, `RunClient.Wait`, `PlanClient.LoadNow`/`WaitIdle`, `Templates.List`/`New`.
@@ -104,7 +105,8 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
 * `Job` - any child: `Program`, `Arguments`, `WorkingDirectory`, `Variables` (on top of the environment), `MergeError`, `KeepOutput`, `CancelLine`
   + `CancelGrace`; `OnOutput`, `OnError`, `OnExit`; `Start()`, `WriteLine`, `CloseInput`, `Cancel()` (the cancel line, kill after the grace; else
   kill), `Kill()`, `Pump()`, `Wait()`, `IsRunning`, `Finished`, `ExitCode`, `Cancelled`, `Output`, `Error`, `StartError`, `ProcessId` (while it runs). Git, ember and the MCP tools
-  can run through it as well.
+  can run through it as well. Since F3 the builds of spark's plugins run through it (`IForge.Run` -> the frame's `ForgeJob`: `forge build <extension>
+  --engine native --linkage plugin [--host <spark>] -o <cache>`, pumped by the dispatcher like every job; API.md "Loading extensions").
 * `BuildClient.Start(command, args)` - `forge build|publish|bytecode ... --report json`; `OnEvent(ForgeEvent)` (every line: `start`, `progress`,
   `background`, `log`, `diagnostic`, `output`, `project`, `end`, and `text` for a line that is none), `OnDiagnostic`, `OnEnd(BuildResult)`
   (`Succeeded`, `ExitCode` 0/1/2/3, `WasCancelled`, `Summary`, `Error`, `Diagnostics`, `Outputs`, `OutputsOf(kind)`, `Output(kind)`, `Log`); `Cancel()`

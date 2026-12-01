@@ -85,6 +85,8 @@ spark itself, and the stamp of a built plugin keeps `Spark.Api.Text()` - a plugi
 | `ISettingsPage` | extension | `View(settings)`, `Apply(settings)` (false keeps the dialog open on that page) - only when the declared settings (bool, int, float, string, choice; spark shows them on a page per `page`) are not enough. Until extensions are loaded (F3) the frame registers a page with `Workbench.RegisterSettingsPage(extension, id, page)` |
 | `ILanguage` (`LexerLanguage`) | extension | for the code editor: `Lexer()` (a `UI.Code.ILexer`, line by line, never waits), `Opened`/`Changed`/`Closed`, and asynchronously with a reply lambda: `Complete`, `Hover`, `Signature`, `Definition`, `References`, `Folding`, `Inactive`, `Symbols`; diagnostics come through `host.Publish` |
 | `IForge` | spark | `Available`, `Serve(method, paramsJson, reply)`, `Run(arguments, line, done)` (build, bytecode, test, ... with `--report json`), `Plan(path, reply)`, `Generate(path, text, reply)`, `Cancel(id)` - JSON text in and out (the protocols of FORGE_SERVE.md and PLAN_JSON.md), so an extension never starts forge itself |
+| `IExtension` (`ExtensionBase`), `IRegistry` | extension / spark | [Registration](#registration): `Register(registry)`; the registry takes `Editor(id, factory)`, `Command(id, command)`, `Panel(id, panel)`, `SettingsPage(id, page)`, `Language(id, language)`, `Texts(culture, json)` and gives `Extension` (the name), `Host`, `Folder` |
+| `Api` | data | `Version()`, `Revision()`, `Text()`, `Check(api)` - [Versions and stability](#versions-and-stability) |
 | `Diagnostic`, `Location`, `Symbol` | data | lines and columns from 1 |
 | `Toolbar`, `ToolItem`, `ToolKind`, `CommandIds` | data | below |
 
@@ -124,6 +126,10 @@ types and settings pages are there at once; the code is loaded when it is needed
     "settingsPages": [ { "id": "pixel", "class": "Pixel.SettingsPage", "title": "Pixel", "page": "Editors/Pixel" } ] } }
 ```
 
+Besides the lists, `"entry"` names the class that registers the objects ([Registration](#registration)) and `"title"` what the Extensions panel calls
+the extension (else its name); the version and the description shown are those of the project (`"version"`/`"settings.version"`,
+`"description"`/`"settings.description"`). A title may be `"@key"`: a text of the extension's i18n domain, which is its name.
+
 | List | Required | Meaning |
 |---|---|---|
 | `editors` | `id`, `class` (an `IEditorFactory`), `files` | `priority`: `default` opens the files, `option` only in *Open With...*; `title` |
@@ -137,14 +143,105 @@ types and settings pages are there at once; the code is loaded when it is needed
 `panels`, `languages` and `settingsPages` are new; ember and forge do not check them yet (they pass through). Generators are **not** here: they are
 `generators` at the top level of the manifest (forge runs them, E8).
 
+## Registration
+
+An extension's code says what it has through **one class**, the description's `"entry"`, a `Spark.IExtension`:
+
+```fire
+namespace Hex {
+    class Extension : Spark.IExtension {
+        construct() { }
+        public undefined Register(Spark.IRegistry registry) {
+            registry.Editor("hex", new Hex.Factory())        // the id of an entry of "editors"
+            registry.Command("hex.find", new Hex.FindCommand())
+        }
+    }
+}
+```
+
+spark makes it once, when the extension is first needed - with `Reflect.New(entry)` after `Library.Load` for a plugin, with `new` for one built into
+spark - and calls `Register`. What is registered belongs to spark (it takes the objects); the ids are those of the description. An id that
+`Register` leaves out is made from its `"class"` by name when it is needed, so a plugin may do without an entry class (`ExtensionBase` registers
+nothing). `registry.Texts(culture, json)` adds texts to the extension's i18n domain; a plugin's texts are also read by spark from its folder,
+`i18n/<anything>.<culture>.json` - before the code is loaded, for the titles of its description (a plugin carries no resources).
+
+## Loading extensions
+
+Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`), `ExtensionsUi.fire` (`PendingEditor`, `OpenWithDialog`),
+`BuiltIns.fire`. Tests: `tools/spark/app/testing/f3_tests.fire`, `ext_tests.fire`, `forge conformance spark/extensions`.
+
+* **Where.** At the start spark reads the descriptions of the extensions built into it (`BuiltIns.All()`: the project file each library embeds)
+  and of every folder in `FIRE_SPARK_EXTENSIONS` (paths separated by `:`, on Windows `;` - an extension's folder or a folder of them),
+  `<spark's folder>/extensions` and `ext/` next to spark or `tools/spark/ext` of a checkout above it. A name comes once (built in first). Nothing is
+  loaded: menus (`commands` with their `menu` and `keys`), file types, declared settings and settings pages are there at once; the Extensions
+  panel lists every extension with its kind, version, state and message.
+* **When.** An extension is loaded when one of its file types opens (or *Open With...* chooses one of its editors), one of its commands runs, a
+  language of it is asked for, or the settings dialog shows one of its pages.
+* **Built in (static).** `markdown`, `stats`, `profile`, `packets`, `pixel` (`tools/spark/ext/*`) are library projects that spark references:
+  one program, no `Library.Load`, the same `Register`. Their texts are embedded and added at the start.
+* **Plugins.** `hex`, `image` (`tools/spark/ext`) and every extension of a folder spark does not have built in. spark builds the folder's project
+  with `forge build <project> --engine native --linkage plugin [--host <spark>] -o <cache>/<name>/<name>` (a library with linkage `plugin` is built
+  as a plugin, not packed): the shared library for a native spark - built for the running spark with `--host` when `<spark>.firehost` lies next to
+  it (spark is linked `"shared"`) - and the bytecode (`.fireplugin`) for the VM, from one build. spark loads `<name>.fireplugin`: the VM takes the
+  bytecode, a native spark the library next to it. The cache is `<spark's folder>/extensions-cache/<name>` with `stamp.json` (the key, the
+  version of spark.api it was built for - `Spark.Api.Text()` -, whether it worked and why not) and `build.log`.
+* **The key** of a build is a hash of the version of spark.api, the files of the extension's folder (not `bin/`, `obj/`, `testing/`), the sources of
+  the spark.api its project references and the program of spark (path, size, time). A changed source, another spark.api or another spark: built
+  again before it is loaded. A build that failed is not repeated for the same key (the panel shows why; *Rebuild* builds again).
+* **The version check.** The `"api"` of the description against `Spark.Api.Check` (a newer or older main version, a revision this spark lacks:
+  the extension is listed as *does not fit* with the reason, never loaded - its files open as text); the stamp's `api` against `Spark.Api.Text()`
+  (else built again); `Library.Load` compares the interface hashes of every module the plugin was built against with the program's - a plugin
+  built against another interface of spark.api (`it was built against another interface of the module 'spark.api'`) is built once more and loaded.
+* **While it builds** the document of its file type shows a `PendingEditor` ("its editor is being built"); when the build is done the workbench
+  puts the extension's editor in (`ExtensionReady`), when it failed the text editor.
+* **Failures never take spark down.** An exception while loading (`Library.Load`, the entry, `Register`, a class that is no factory) switches the
+  extension off at once with the message (status bar, Output, the panel; its files open as text). An exception in a handler - a call of spark
+  into the editor (`Activate`, `Tools`, `Position`, a tool of its toolbar, ...) or anything its elements do while the root hands out an event or
+  paints (`UI.Root.OnFault`: the root goes on with the next event) - closes that editor: its document gets the text editor, the content stays.
+  After three failures the extension is off for the session.
+* **Disable / Enable** (the panel): disabled, its editors close (their documents get the text editor), what it registered goes, a plugin is
+  unloaded (`Library.Unload`: its static fields go; its code stays in the process); the settings keep it off (`spark.extensions.disabled`). Enabled,
+  it is loaded again when it is needed - a plugin from the same build (`Library.Load` of it again). A plugin rebuilt after it was linked into the
+  process cannot replace its classes: the panel says that the new build is active after the next start of spark.
+* **Open With...** (File, the explorer's context menu): the text editor and every editor of a usable extension whose patterns match, of both
+  priorities; *Always use it for .x files* remembers the choice for the type (`spark.openWith`), otherwise it is for this opening only.
+* **VM and native are the same path.** In the VM (spark run with `forge run`/`fire spark.fbc`, the tests, `tests/spark`) the built-in extensions
+  are linked into the program like in the native spark, and plugins are built with the same forge command and loaded in the same process with
+  `Library.Load` - the VM loads their `.fireplugin`. Only the `--host` differs: a VM has none (the bytecode of a plugin is checked against the
+  interfaces of the program's modules when it is loaded), a native spark builds its plugins for itself.
+
+## The extensions of spark
+
+| Extension | Kind | Files | What |
+|---|---|---|---|
+| `spark.markdown` | built in | `*.md`, `*.markdown`, `*.mdown`, `*.xmd` | text, preview or both (selector), links followed in the preview with back/forward; the help: *Help > Documentation* (F1) opens `docs/README.md` (`FIRE_DOCS`, or `docs/` next to spark) in the preview |
+| `spark.stats` | built in | `*.stats.json` | the statistics of a native build (`--stats`) as a report: size, code and data by origin, typing by module, the biggest functions, no C interface, helpers; reload, copy |
+| `spark.profile` | built in | `*.fireprofile` | a profiled run: the lines that cost the most, every file's lines with code (never ran marked), a line opens its file; *Run > Save Profile* writes one from the Profile panel |
+| `spark.packets` | built in | `*.fplog` | a packet recording: time, direction, device, length, hex, text; filtered by direction, copied |
+| `spark.pixel` | built in | `*.png`, `*.bmp`, `*.gif` (option) | pencil, eraser, fill, picker, palette, zoom, grid, its own undo; saved as PNG |
+| `spark.hex` | plugin | binaries (`*.bin`, `*.fbc`, `*.so`, ...); any file (option) | offset, hex, text; a hex digit types over a nibble, undo, find bytes or `"text"`, go to an offset (Go to Line), 8/16/32 a row |
+| `spark.image` | plugin | `*.png`, `*.bmp`, `*.gif` | fitted or zoomed over a checkerboard, its size |
+
+Each brings its toolbar as data and its texts in de, en, fr and es (`ExtTests.TextsComplete` compares the keys).
+
+## A template
+
+`ember create --template spark-extension <Folder> [--api path/to/spark.api.fireproj]` (`tools/ember/spark_template.fire`; spark.api by default
+from `FIRE_SPARK_API` or the checkout ember runs from) writes a solution to start from: `<name>/` the extension (a library with linkage
+`plugin`, an editor of `.fsm` state machines with its toolbar as data - Check publishes diagnostics, Add State -, a command, a setting, texts in
+four cultures), `<name>.generator/` the generator forge runs for `.fsm` files (`generators`: a machine becomes a class) and `demo/`, a program
+whose `lights.fsm` becomes `LightsMachine`. `forge run <Folder>/<name>.firesln` runs the demo; with `<Folder>/<name>` in `FIRE_SPARK_EXTENSIONS`
+spark builds and loads the editor (`tests/spark/extensions`). The generator is a library of its own: the editor's plugin must not import what
+spark does not have (`generator`).
+
 ## The frame
 
 `tools/spark/app` (project `spark.fireproj`, solution `tools/spark/spark.firesln`) is spark's side: the main window in markup
 (`MainWindow.fxml`: title bar of the small mode, menus, the four main strips, the DockManager with Solution Explorer, Runtime | Devices, Properties,
-Output | Build Log | Error List | References | Tests | Threads | Call Stack | Scope | Watch | Exceptions | Profile | Breakpoints, the documents, the status bar), `Workbench.fire` (documents, the guard, the placing of toolbars,
+Output | Build Log | Error List | References | Tests | Threads | Call Stack | Scope | Watch | Exceptions | Profile | Breakpoints | Extensions, the documents, the status bar), `Workbench.fire` (documents, the guard, the placing of toolbars,
 modes, theme, culture, recent files, welcome page), `Commands.fire` (the handlers of the markup), `Documents.fire` (`IDocument`, `IUndoStack`),
 `TextEditor.fire` (the built-in editor of text and code: the first editor written against spark.api), `Host.fire` (`IEditorHost`),
-`Services.fire` (the clients of spark.services on one `Dispatcher`, drained by the cycle of the window), `Language.fire` (`FireLanguage`, the
+`Extensions.fire`, `ExtensionsUi.fire`, `BuiltIns.fire` (F3: the extensions - [Loading extensions](#loading-extensions)), `Services.fire` (the clients of spark.services on one `Dispatcher`, drained by the cycle of the window), `Language.fire` (`FireLanguage`, the
 `ILanguage` of fire on `ServeClient` + `BackgroundCheck`), `Forge.fire` (`IForge` on the clients), `Explorer.fire` (the Solution Explorer from the
 plan), `Runner.fire` (run, build, test: Build, Build virtual, Build Solution, Clean, Publish, Pack, the overlays of the unsaved texts, the build
 window - the Build Log, also floating as a window of its own), `Debugger.fire` (F2: the debugger in the frame - breakpoints of the gutter, also conditional ones, hit counts and tracepoints through the gutter's
@@ -175,4 +272,6 @@ solution, it starts in the **full mode** with the welcome page; *View > Small Mo
   (`spark.separateWindows` in the settings: floating panels in windows of their own).
 * (spark.services is wired in since F1, track 7 of ROADMAP_IDE: `IForge` sits on `ServeClient.Send`, jobs of forge and `generate`; the language
   fire is `SparkApp.FireLanguage`.) What F-M1 still lacks is listed there.
-* Loading extensions as plugins (F3): the descriptions are read, the factories are registered by spark itself (statically built in).
+* Extensions (F3): `panels` of an extension become tool windows when it is loaded, but they are not in the layout spark saves; `languages`
+  with a class are loaded for `LanguageFor`, not yet for the outline and the language services of the frame; `newFiles` are not in the menus;
+  `when` of a command is not evaluated (only `CanRun`). A kind C extension (its own process) does not exist yet.

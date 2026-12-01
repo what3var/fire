@@ -787,8 +787,7 @@ bis unter 100 MB: [NATIVE_BACKEND.md](spec/NATIVE_BACKEND.md), "Speicher von for
   `packages/ui.code` 40, `packages/ui` 34, `tools/spark/api` 4; `forge conformance ide` 20 (neu `serve-locals`, `serve-hierarchy`,
   `markup-ctrlclick`), `forge conformance spark` 2, `forge conformance types --engine all` 295.
 
-**Was F-M1 noch fehlt:** die Einstellungsseiten kommen erst mit dem Laden der Erweiterungen (F3) aus Plugins - bis dahin registriert der Rahmen sie
-selbst; CPU und Speicher unter Windows und macOS sind auf diesen Systemen noch nicht gelaufen (siehe oben). Die Globalen eines Skripts und das
+**Was F-M1 noch fehlt:** die Einstellungsseiten kommen seit F3 aus den Erweiterungen (`registry.SettingsPage`, auch aus Plugins: "Stand F3"); CPU und Speicher unter Windows und macOS sind auf diesen Systemen noch nicht gelaufen (siehe oben). Die Globalen eines Skripts und das
 Umbenennen über Bibliotheken hinweg kamen mit Spur 10 (unten). Der native Build von spark geht seit dem 30.11.2026 (siehe oben); offen ist dort nur
 der Speicher von forge-c unter 100 MB (`docs/spec/NATIVE_BACKEND.md`).
 
@@ -974,6 +973,90 @@ Ende-zu-Ende `tests/spark/debugger`):
   echte Plugins geprüft, die anderen statisch.
 * Eine Beispiel-Erweiterung eines Dritten als Vorlage (`ember create --template spark-extension`), mit Editor und Generator.
 * Größe: 1 500 Laden + 3 500 Editoren. Tests: ein Plugin laden/entladen/neu bauen nach geänderter `spark.api`, ein Plugin, das wirft; VM und nativ.
+
+#### Stand F3: Erweiterungen laden (1.12.2026)
+
+**Erledigt** (jedes mit Tests; spark: `tools/spark/app/testing/f3_tests.fire`, `ext_tests.fire`, VM; Ende-zu-Ende `tests/spark/extensions`;
+[API.md](spark/API.md) "Versions and stability", "Registration", "Loading extensions", "The extensions of spark", "A template"):
+
+* **`spark.api` 1.0, eingefroren**: `Spark.Api.Version()` 1, `Revision()` 0, `Text()` "1.0", `Check(api)` - das `"api"` einer Beschreibung gegen diesen
+  spark (eine neuere oder ältere Hauptversion, eine Revision, die fehlt, keine Version: der Grund im Klartext, die Erweiterung wird nicht geladen). Die
+  Regeln der Stabilität in API.md (innerhalb einer Hauptversion nur hinzufügen; ein Interface, das eine Erweiterung implementiert, bekommt keine neuen
+  Mitglieder - die kommen in die Basisklasse). Neu: `IExtension`/`ExtensionBase` und `IRegistry` (`Editor`, `Command`, `Panel`, `SettingsPage`,
+  `Language`, `Texts`, `Extension`, `Host`, `Folder`), in der Beschreibung `entry` und `title`, `Description.FromFile`, `Version`, `About`,
+  `EditorsFor`, `EditorNamed`. Was die Sprachänderung versehentlich privat gemacht hatte, ist öffentlich (`Description.Languages`/`NewFiles`,
+  `LanguageInfo.Matches`, `Toolbar.SetChecked`, `Symbol.EndLine`, `PanelBase.host`/`tools`).
+* **Das Laden** (`tools/spark/app/Extensions.fire`): die Beschreibungen beim Start ohne Code (die eingebauten aus der eingebetteten Projektdatei, die
+  Ordner aus `FIRE_SPARK_EXTENSIONS`, `<spark-Ordner>/extensions`, `ext/` neben spark bzw. `tools/spark/ext` eines Checkouts); geladen wird bei
+  Bedarf - ein Dateityp, *Öffnen mit*, ein Befehl, eine Sprache, eine Einstellungsseite. Ein Plugin baut spark mit `forge build <projekt> --engine
+  native --linkage plugin [--host <spark>] -o <cache>/<name>/<name>` (die gemeinsame Bibliothek für einen nativen spark - mit `--host`, wenn
+  `<spark>.firehost` neben ihm liegt, spark ist jetzt `"linkage": "shared"` - und der Bytecode für die VM, ein Bau) in `<spark-Ordner>/extensions-cache`
+  mit `stamp.json` (Schlüssel, Version von spark.api, Erfolg, Grund) und `build.log`; der Schlüssel ist ein Hash der Dateien der Erweiterung, der
+  Quellen von spark.api und des Programms von spark - eine Änderung baut neu, ein gescheiterter Bau wird für denselben Schlüssel nicht wiederholt.
+  Geladen wird `<name>.fireplugin` (die VM nimmt den Bytecode, ein nativer spark die Bibliothek daneben), dann `Reflect.New(entry)` und `Register`.
+  Sagt `Library.Load` "built against another interface of the module 'spark.api'", baut spark einmal neu und lädt. Solange gebaut wird, zeigt das
+  Dokument einen `PendingEditor`, danach den Editor der Erweiterung (oder, wenn es scheiterte, den Texteditor).
+* **Fehler nehmen spark nicht mit**: eine Ausnahme beim Laden (Load, Einstiegsklasse, `Register`) schaltet die Erweiterung sofort ab (Meldung in der
+  Statusleiste, in der Ausgabe und im Panel; ihre Dateien öffnen als Text); eine in einem Handler - die Aufrufe des Rahmens in den Editor (jetzt alle
+  geschützt, auch `Position`, `Tools`, `CanUndo` im Zyklus) und alles, was ihre Elemente bei einem Ereignis oder beim Zeichnen werfen (neu
+  `UI.Root.OnFault` im Package `ui`: die Wurzel macht mit dem nächsten Ereignis weiter) - schließt den Editor (das Dokument bekommt den Texteditor, der
+  Inhalt bleibt); nach drei Fehlern ist sie für die Sitzung aus.
+* **Abschalten/Einschalten, `Unload`**: abgeschaltet schließen ihre Editoren, was sie registriert hat, geht, ein Plugin wird entladen
+  (`Library.Unload`); die Einstellungen behalten es (`spark.extensions.disabled`). Eingeschaltet lädt es wieder beim nächsten Bedarf (dasselbe
+  Plugin noch einmal mit `Library.Load`). Ein Plugin, das nach dem Laden neu gebaut wurde, kann seine Klassen im Prozess nicht ersetzen: das Panel
+  sagt "aktiv nach dem nächsten Start".
+* **VM und nativ gleich**: in der VM (Entwicklung, die Tests, `tests/spark`) sind die eingebauten Erweiterungen statisch gelinkt wie im nativen
+  spark, und Plugins werden mit demselben forge-Befehl gebaut und im selben Prozess mit `Library.Load` geladen (die VM lädt ihr `.fireplugin`, geprüft
+  gegen die Schnittstellen der Module des Programms); nur `--host` fehlt in der VM.
+* **Panel Erweiterungen** (Ansicht > Erweiterungen, Extras > Erweiterungen): je Erweiterung Name, Version, Art (static/plugin), Zustand, Meldung;
+  darunter Titel, Version, Beschreibung; die Leiste als Daten - Einschalten, Abschalten, Neu bauen, Ordner öffnen, Build-Log.
+* **Öffnen mit...** (Datei, Kontextmenü des Explorers): der Texteditor und jeder Editor einer nutzbaren Erweiterung, dessen Muster passt (beide
+  Prioritäten); "Immer für .x-Dateien" merkt sich die Wahl je Typ (`spark.openWith`), sonst gilt sie für dieses Öffnen.
+* **Einstellungsseiten der Erweiterungen**: `ISettingsPage` aus `registry.SettingsPage` (auch aus Plugins - der Dialog lädt die Erweiterung dafür)
+  und die in der Beschreibung erklärten Einstellungen im Einstellungsdialog (wie seit F1, jetzt aus den gefundenen Erweiterungen).
+* **Die kleinen Editoren als Erweiterungen** (`tools/spark/ext`, je eine Bibliothek mit Beschreibung, Leiste als Daten und Texten de/en/fr/es):
+  `spark.markdown` (Text, Vorschau oder beides; Links in der Vorschau mit Zurück/Vor; die Hilfe: Hilfe > Dokumentation, F1 - `docs/README.md`),
+  `spark.stats` (`.stats.json`), `spark.profile` (`.fireprofile`; neu *Ausführen > Profil speichern* aus dem Panel Profil), `spark.packets` (`.fplog`),
+  `spark.pixel` (PNG/BMP/GIF über *Öffnen mit*; Stift, Radierer, Füllen, Pipette, Palette, Zoom, Raster, eigenes Undo, gespeichert als PNG) -
+  statisch, dieselbe Registrierung; **`spark.hex`** (Binärdateien, jede Datei über *Öffnen mit*; ein Hex-Zeichen überschreibt ein Halbbyte, Undo,
+  Suchen nach Bytes oder `"Text"`, Gehe zu Offset, 8/16/32 je Zeile) und **`spark.image`** (eingepasst oder gezoomt, Größe) als **echte Plugins**,
+  gebaut und geladen in den Tests (VM) und im Fall `spark/extensions`. Portiert aus `src/fire.Editor` (die Berichte von Statistik und Profil als
+  Markdown, die Kodierer von BMP/GIF des Pixel-Editors nicht).
+* **Vorlage eines Dritten**: `ember create --template spark-extension <Ordner> [--api ...]` - eine Solution mit der Erweiterung (ein Editor von
+  `.fsm` als Plugin, Leiste, Befehl, Einstellung, Texte in vier Sprachen), ihrem Generator (`generators`, forge läuft ihn im Build) und einer Demo;
+  `tests/spark/extensions` baut sie, lässt den Generator laufen und lädt den Editor in spark.
+* **forge** (gefunden beim Laden echter Plugins, je mit Fall `tests/linkage/plugin-names`): (1) der Typname eines Feldes (Teil des Hashes der
+  Schnittstelle eines Moduls) löste `Style` in `namespace UI` zu `Markdown.Style` auf, wenn das Programm `markdown` importierte - ein Plugin ohne
+  diesen Import war "built against another interface of the module 'ui'" (`compiler.c` JsonTypeText: die Klasse des umgebenden Namensraums geht vor);
+  (2) ein Plugin rief eine Methode eines Objekts des Programms über ein Interface (`IRegistry.Command`) als GetField + Call, weil der Prelude eine
+  Klasse mit einem Lambda-Feld `Command` hat und keine Klasse des Plugins die Methode - die Methoden von Interfaces zählen jetzt als Methoden;
+  (3) eine Bibliothek mit Linkage `plugin` (`--linkage plugin` oder ihre Einstellungen) wird als Plugin gebaut, nicht gepackt.
+* **spark** nebenbei: `Document.Bytes()` eines Textes (`ToUtf8` gab es nicht), `SetBytes` behält eine Kopie und nimmt in einem Textdokument UTF-8,
+  Binärdateien erkennt spark auch an einem Null-Byte; `HandlerFault.Message` ist öffentlich; das Panel Erweiterungen ist im gespeicherten Layout.
+* **Tests**: spark app 62 (49 + 7 `F3Tests`: laden bei Bedarf, neu bauen nach Änderung - auch gegen eine andere Schnittstelle von spark.api und nach
+  einem Stempel einer anderen Version -, eine neuere Hauptversion abgelehnt, ein Plugin, das beim Laden und in Handlern wirft - Werkzeug der Leiste
+  und Klick in seine Ansicht -, Abschalten/Einschalten/Entladen, Öffnen mit, das Panel mit der Einstellungsseite eines Plugins; + 6 `ExtTests`:
+  Texte vollständig, Markdown, Hilfe, Statistik und Profil, Pakete, Hex/Bild als Plugins und Pixel; `F2Tests.Profile` erweitert), spark.services 58,
+  `tools/spark/api` 5 (+1), `packages/ui` 35 (+1 `FaultTests`), `packages/ui.code` 42, `packages/process` 17; `forge conformance spark` 4 (neu
+  `spark/extensions`), `ide` 22, `types --engine all` 300, `linkage` 16 richtig (neu `plugin-names`), 1 falsch (`tls-engine`, bekannt), 2 nicht gelaufen.
+
+**Was F3 noch fehlt:**
+
+* **Nativ** ist das Laden einmal von Hand geprüft, nicht als Fall: der native spark (`forge build tools/spark/app/spark.fireproj --engine native`,
+  Linkage `shared` mit `.firehost`; 21 Minuten, forge-c bis 1,8 GB - deutlich mehr als die 0,6 GB des statischen Baus, weil jede Bibliothek ganz
+  gebaut wird) spielt `tests/spark/extensions/play.txt` mit derselben Ausgabe wie die VM: er baut `traffic` (die Vorlage) und `spark.hex` mit `--host`
+  sich selbst und lädt ihre `.so`. `tests/spark` läuft in der VM; `forge test --engine native` der F3-Tests ist nicht gelaufen (die Plugins bräuchten
+  das `.firehost` des Testprogramms - ob `forge test` es bei `"linkage": "shared"` schreibt, ist ungeprüft).
+* Panels von Erweiterungen werden beim Laden Werkzeugfenster, stehen aber nicht im gespeicherten Layout; `languages` mit Klasse werden für
+  `LanguageFor` geladen, nicht für Gliederung und Sprachdienste des Rahmens; `newFiles` stehen nicht in den Menüs; `when` eines Befehls wird nicht
+  ausgewertet (nur `CanRun`); Tastenkürzel von Befehlen gehen über die Zeile im Menü (der kleine Modus hat sie nicht).
+* Packages des Stores mit Eintrag `spark` (von ember installiert) und Bibliotheken der offenen Solution werden noch nicht gesucht - nur die Ordner oben.
+* Art C (eigener Prozess) gibt es noch nicht. Ein Plugin, dessen Package-Natives spark nicht hat, lädt nicht (die Meldung von `Library.Load`); ob spark
+  die Natives aller Standard-Packages mitbringen soll, ist offen (Größe).
+* Ressourcen eines Plugins: `new Resource("...")` im Code eines Plugins gibt eine Ressource des Programms (die erste von `ui`), nicht die des Plugins
+  (VM und nativ) - deshalb liest spark die Texte eines Plugins aus seinem Ordner. Ein Fehler von forge, nicht behoben.
+* Der Pixel-Editor schreibt nur PNG (BMP und GIF werden als PNG gespeichert); Auswahl, Ebenen und die Encoder des C#-Editors fehlen. Der
+  Hex-Editor fragt Suchen und Gehe zu noch nicht in einer eigenen Leiste (Bearbeiten > Gehe zu Zeile, `Find` über die API).
 
 ### Phase F4 - Designer (F-M4)
 
