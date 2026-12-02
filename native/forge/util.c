@@ -215,7 +215,9 @@ void fcScratchFree(FcScratch* s) {
 }
 void* fcScratchAllocIn(FcScratch* s, size_t n) { return fcScratchAlloc(s, n); }
 void* fcAllocBeside(FcCtx* c, const void* owner, size_t n) {
-    if (c->scratchOn && !fcScratchHas(c->scratch, owner)) return fbAlloc(&c->arena, n);
+    if (c->scratchOn && fcScratchHas(c->scratch, owner)) return fcScratchAlloc(c->scratch, n);
+    if (c->region && fcScratchHas(c->region, owner)) return fcScratchAlloc(c->region, n);
+    if (c->scratchOn || c->region) return fbAlloc(&c->arena, n);
     return fcAlloc(c, n);
 }
 const char* fcStrBeside(FcCtx* c, const void* owner, const char* s) {
@@ -227,15 +229,53 @@ const char* fcStrBeside(FcCtx* c, const void* owner, const char* s) {
     memcpy(d, s, n + 1);
     return d;
 }
-bool fcScratchPause(FcCtx* c, const void* owner) { bool was = c->scratchOn; if (was && !fcScratchHas(c->scratch, owner)) c->scratchOn = false; return was; }
-void fcScratchResume(FcCtx* c, bool was) { c->scratchOn = was; }
+int fcScratchPause(FcCtx* c, const void* owner) {
+    int was = c->scratchOn ? 1 : 0;
+    bool inScratch = was && fcScratchHas(c->scratch, owner);
+    if (was && !inScratch) c->scratchOn = false;
+    /* (a region: what is made for an owner outside it goes into the context's arena too) */
+    if (c->region && !inScratch && !fcScratchHas(c->region, owner)) { c->regionPaused = c->region; c->region = NULL; was |= 2; }
+    return was;
+}
+void fcScratchResume(FcCtx* c, int was) {
+    c->scratchOn = (was & 1) != 0;
+    if (was & 2) { c->region = c->regionPaused; c->regionPaused = NULL; }
+}
 void fcScratchEscape(FcCtx* c, const void* owner, const void* value, const char* what) {
+    FcScratch* r = c->region ? c->region : c->regionPaused;
+    if (r && value && fcScratchHas(r, value) && !fcScratchHas(r, owner) && !(c->scratch && fcScratchHas(c->scratch, owner))) {
+        fprintf(stderr, "forge-c: FORGE_ARENA_POISON: %s of the context's memory (%p) gets a value of a region (%p)\n", what, owner, value);
+        abort();
+    }
     if (!c->scratch || !value || !fcScratchHas(c->scratch, value) || fcScratchHas(c->scratch, owner)) return;
     fprintf(stderr, "forge-c: FORGE_ARENA_POISON: %s of the context's memory (%p) gets a value of the scratch (%p)\n", what, owner, value);
     abort();
 }
 
-void* fcAlloc(FcCtx* c, size_t n) { return c->scratchOn ? fcScratchAlloc(c->scratch, n) : fbAlloc(&c->arena, n); }
+void* fcAlloc(FcCtx* c, size_t n) { return c->scratchOn ? fcScratchAlloc(c->scratch, n) : c->region ? fcScratchAlloc(c->region, n) : fbAlloc(&c->arena, n); }
+
+/* ---- regions (FcCtx.region): a part of the work whose memory goes when it is done (the generation of one library module, one round of the program,
+ * gen/staticlinkage.c) - what it makes with the scratch off is made in the region instead of the context's arena; a list or a dictionary of the arena
+ * grows there, a cache of the arena (fcScratchPause) is filled there. FORGE_ARENA_POISON=1: the region's blocks are made inaccessible when it ends, and a
+ * value of the region stored into a list or a dictionary of the arena is reported. One region at a time. */
+FcScratch* fcRegionBegin(FcCtx* c) {
+    if (c->region || c->regionPaused || c->scratchOn) return NULL;
+    c->region = fcScratchNew();
+    return c->region;
+}
+void fcRegionEnd(FcCtx* c, FcScratch* r, bool keep) {
+    if (!r) return;
+    if (c->region == r) c->region = NULL;
+    if (c->regionPaused == r) c->regionPaused = NULL;
+    if (keep) { r->nextOwned = c->scratchOwned; c->scratchOwned = r; }   /* (its blocks stay until the context goes) */
+    else fcScratchFree(r);
+}
+bool fcRegionHas(const FcCtx* c, const void* p) { FcScratch* r = c->region ? c->region : c->regionPaused; return r && fcScratchHas(r, p); }
+/* a scratch of fcScratchNewOwned given back before its context goes (a generator that is done) */
+void fcScratchReleaseOwned(FcCtx* owner, FcScratch* s) {
+    FcScratch** at;
+    for (at = &owner->scratchOwned; *at; at = &(*at)->nextOwned) if (*at == s) { *at = s->nextOwned; s->nextOwned = NULL; fcScratchFree(s); return; }
+}
 const char* fcStrN(FcCtx* c, const char* s, size_t n) { char* d = (char*)fcAlloc(c, n + 1); if (n) memcpy(d, s, n); d[n] = 0; return d; }
 const char* fcStr(FcCtx* c, const char* s) { return s ? fcStrN(c, s, strlen(s)) : NULL; }
 const char* fcFmt(FcCtx* c, const char* fmt, ...) {
@@ -264,7 +304,7 @@ const char* fcBufDone(FcCtx* c, FcBuf* b) {
 FcList* fcListNew(FcCtx* c) { return (FcList*)fcAlloc(c, sizeof(FcList)); }
 void fcListAdd(FcCtx* c, FcList* l, void* item) { fcListInsert(c, l, l->count, item); }
 void fcListInsert(FcCtx* c, FcList* l, int at, void* item) {
-    if (c->scratch && c->scratch->poison) fcScratchEscape(c, l, item, "a list");
+    if (fcScratchPoison()) fcScratchEscape(c, l, item, "a list");
     if (l->count == l->cap) {
         int cap = l->cap ? l->cap * 2 : 4;
         void** items = (void**)fcAllocBeside(c, l, (size_t)cap * sizeof(void*));   /* (a list of the context's arena grows there) */

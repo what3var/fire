@@ -98,6 +98,10 @@ struct FcCtx {
     struct FcScratch* scratch;
     bool scratchOn;
     struct FcScratch* scratchOwned;   /* (fcScratchNewOwned) */
+    /* a region (fcRegionBegin): while set, what fcAlloc makes with the scratch off is made there - freed when the region ends; regionPaused: the region
+     * while a cache outside it is filled (fcScratchPause) */
+    struct FcScratch* region;
+    struct FcScratch* regionPaused;
 };
 
 void fcCtxInit(FcCtx* c);
@@ -128,8 +132,14 @@ bool fcScratchPoison(void);   /* FORGE_ARENA_POISON is set */
 void* fcAllocBeside(FcCtx* c, const void* owner, size_t n);   /* memory where `owner` lives: the scratch only when it is there */
 const char* fcStrBeside(FcCtx* c, const void* owner, const char* s);
 /* a cache of the context's arena (`owner`): what is made for it while the scratch is on goes into the context's arena (Pause .. Resume) */
-bool fcScratchPause(FcCtx* c, const void* owner);
-void fcScratchResume(FcCtx* c, bool was);
+int fcScratchPause(FcCtx* c, const void* owner);
+void fcScratchResume(FcCtx* c, int was);
+/* a region of the context (FcCtx.region): NULL when one is there already or the scratch is on; fcRegionEnd frees it (keep: its blocks stay until the
+ * context goes) */
+FcScratch* fcRegionBegin(FcCtx* c);
+void fcRegionEnd(FcCtx* c, FcScratch* r, bool keep);
+bool fcRegionHas(const FcCtx* c, const void* p);
+void fcScratchReleaseOwned(FcCtx* owner, FcScratch* s);   /* (a scratch of fcScratchNewOwned freed before its context) */
 void fcScratchEscape(FcCtx* c, const void* owner, const void* value, const char* what);   /* (poison mode) a value of the scratch stored into memory of the context */
 const char* fcStr(FcCtx* c, const char* s);                 /* a copy in the arena */
 const char* fcStrN(FcCtx* c, const char* s, size_t n);

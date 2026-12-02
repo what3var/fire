@@ -194,7 +194,7 @@ static const char* fcRenderTerms(FcCtx* c, const FcTerms* terms) {
 /* Terms(): of the name, or of the dimensions when the factor is 1 */
 static const FcTerms* fcUTerms(FcCtx* c, const FcU* uc) {
     FcU* u = (FcU*)uc;
-    bool was;
+    int was;
     if (u->termsKnown) return u->terms;
     was = fcScratchPause(c, u);   /* (made once, where the unit lives) */
     if (u->display) u->terms = fcTermsOfText(c, u->display);

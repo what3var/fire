@@ -76,11 +76,13 @@ static bool fcDictTry(const FcDict* d, const void* key, void** value) { void** v
 static bool fcDictPut(FcDict* d, const void* key, void* value) {
     uint32_t h = fcDictHashOf(d, key), mask, k;
     int at = fcDictFind(d, key, h), slot;
-    if (d->ctx->scratch && d->ctx->scratch->poison) fcScratchEscape(d->ctx, d, value, "a value of a dictionary");
+    if (fcScratchPoison()) fcScratchEscape(d->ctx, d, value, "a value of a dictionary");
     if (at >= 0) { d->entries[d->index[at]].value = value; return false; }
     /* (a new text key of a dictionary of the context's arena, made in the scratch: a copy beside the dictionary) */
-    if (d->ctx->scratch && d->kind == FC_KEY_STR && fcScratchHas(d->ctx->scratch, key) && !fcScratchHas(d->ctx->scratch, d)) key = fbStrDup(&d->ctx->arena, (const char*)key, strlen((const char*)key));
-    if (d->ctx->scratch && d->ctx->scratch->poison && d->kind != FC_KEY_STR) fcScratchEscape(d->ctx, d, key, "a key of a dictionary");
+    if (d->ctx->scratch && d->kind == FC_KEY_STR && fcScratchHas(d->ctx->scratch, key) && !fcScratchHas(d->ctx->scratch, d)) key = fcStrBeside(d->ctx, d, (const char*)key);
+    /* (so too a key made in a region, of a dictionary outside it) */
+    else if ((d->ctx->region || d->ctx->regionPaused) && d->kind == FC_KEY_STR && fcRegionHas(d->ctx, key) && !fcRegionHas(d->ctx, d)) key = fbStrDup(&d->ctx->arena, (const char*)key, strlen((const char*)key));
+    if (fcScratchPoison() && d->kind != FC_KEY_STR) fcScratchEscape(d->ctx, d, key, "a key of a dictionary");
     if (d->freeCount > 0) {
         slot = d->freeList;
         d->freeList = -3 - d->entries[slot].next;

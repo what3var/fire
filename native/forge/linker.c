@@ -144,7 +144,10 @@ static int fcCmpIgnoreCase(const void* a, const void* b) {
 #ifndef _WIN32
 #include <dirent.h>
 #endif
-static void fcStoreLoad(FcCtx* c, FcStore* store) {
+static void fcStoreLoadCore(FcCtx* c, FcStore* store);
+/* (the store is read where it lives: not into a scratch or a region that the generation of a chunk or of a library module has on - gen/staticlinkage.c) */
+static void fcStoreLoad(FcCtx* c, FcStore* store) { int was = fcScratchPause(c, store); fcStoreLoadCore(c, store); fcScratchResume(c, was); }
+static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
     FcList* dirs = fcListNew(c);
     int i, k, f;
     store->loaded = true;

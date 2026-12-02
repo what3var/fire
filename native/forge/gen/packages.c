@@ -149,7 +149,7 @@ static const char* fgPkgFile(FcCtx* c, const char* dir, const char* file) { retu
 static FgInstImport* fgInstalledImportCore(FcCtx* c, FcDict* cache, const FcPkgImport* pi);
 static FgInstImport* fgInstalledImport(FcCtx* c, FcDict* cache, const FcPkgImport* pi) {
     FgInstImport* r = (FgInstImport*)fcDictGet(cache, pi);
-    bool was;
+    int was;
     if (r) return r;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     r = fgInstalledImportCore(c, cache, pi);

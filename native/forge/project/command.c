@@ -20,7 +20,14 @@ static void pjForwardWarnings(PjOut* out, FcCtx* step) {
         if (d->severity != FC_SEV_WARNING) continue;
         for (k = 0; k < out->seen->count; k++) if (pjSameDiag((const FcDiagnostic*)out->seen->items[k], d)) { seen = true; break; }
         if (seen) continue;
-        fcListAdd(out->c, out->seen, (void*)d);
+        {
+            /* (a copy in the caller's context: the step's memory may go before it - pjEffectiveModeName) */
+            FcDiagnostic* copy = (FcDiagnostic*)fcAlloc(out->c, sizeof *copy);
+            *copy = *d;
+            copy->message = fcStr(out->c, d->message); copy->code = fcStr(out->c, d->code); copy->file = fcStr(out->c, d->file);
+            fcListAdd(out->c, out->seen, copy);
+            d = copy;
+        }
         if (pjOnWarning) pjOnWarning(d);   /* (a build that reports: the report has it, tools/report.c) */
         else fcDiagLogLine(out->err, d);
     }
@@ -97,6 +104,7 @@ static const char* pjEffectiveModeName(PjOut* out, PjPlan* plan, const char* pre
         fcRethrow(out->c);
     } FC_END_TRY;
     pjForwardWarnings(out, &step);
+    fcCtxFree(&step);   /* (only its mode was wanted: the link goes - the build links again) */
     return name;
 }
 

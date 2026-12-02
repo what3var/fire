@@ -236,7 +236,7 @@ static const FcU* fgDemandUnitParse(FcCtx* c, const char* text);
 static FgCond* fgConditionOf(FcCtx* c, FcDict* cache, const char* text) {
     FgCond* cond = (FgCond*)fcDictGet(cache, text);
     const char* kind;
-    bool was;
+    int was;
     if (cond) return cond;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     text = fcStr(c, text);
@@ -254,7 +254,7 @@ static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const cha
     const char* end;
     const char* rest;
     const char* marks;
-    bool was;
+    int was;
     if (spec) return spec;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     t = text = fcStr(c, text);
@@ -351,7 +351,7 @@ typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; int coun
 static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* rc) {
     FcList* names = (FcList*)fcDictGet(cache, rc);
     int i;
-    bool was;
+    int was;
     if (names) return names;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = rc->base ? fcListCopy(c, fgFlattenedFieldNames(c, cache, rc->base)) : fcListNew(c);
@@ -365,7 +365,7 @@ static FcDict* fgFieldIndex(FcCtx* c, FcDict* namesCache, FcDict* cache, const F
     FcDict* index = (FcDict*)fcDictGet(cache, rc);
     FcList* names;
     int i;
-    bool was;
+    int was;
     if (index) return index;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = fgFlattenedFieldNames(c, namesCache, rc);
@@ -415,12 +415,12 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     FcList* seen;
     const FcRtClass* rc;
     int i;
-    bool was;
+    int was;
     /* (no class of the chain has a method of that name - most of what the dispatchers ask, every class for every name: one empty set for all of them) */
     for (rc = self; rc && !fcDictHas(rc->methods, name); rc = rc->base) { }
     if (!rc) {
         if (!(r = (FgCands*)fcDictGet(cache, "\x01none"))) {
-            bool was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
+            int was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
             r = (FgCands*)fcAlloc(c, sizeof *r);
             r->protos = (FcProto**)fcAlloc(c, sizeof(void*));
             r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*));
