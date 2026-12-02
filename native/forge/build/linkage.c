@@ -1,13 +1,14 @@
 /* native/forge/build/linkage.c - src/fire.Compiler/NativeBuilder.cs (commit 661e55b3): linkage "static" and "shared" of a native build - the choice in Build
  * (shared where gcc/clang can, else static; static with `files`: WriteStaticFiles), BuildStatic (every library module a static or shared library in the
  * user-wide cache, built once for its content and the switches of the program; the program's own C compiled and linked with them), LinkDlls (Windows),
- * WriteStaticFiles; and the dry run of `forge-c buildplan static|shared` (FrontendDump.DumpStaticPlan). The libraries that are not in the cache are compiled
- * one after the other (C#: side by side, Parallel.For - the log is the same, each library's lines together in the order of the plan). */
+ * WriteStaticFiles; and the dry run of `forge-c buildplan static|shared` (FrontendDump.DumpStaticPlan). The libraries that are not in the cache and the
+ * program's C are compiled side by side (BuildJobs at a time, the costly ones first - C#: Parallel.For), then the program is linked; the log has each
+ * library's lines together in the order of the plan. `--quick` builds the program and the libraries with its level (their own keys in the cache). */
 
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output);
 static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output);   /* (build/plugin.c) */
 
-/* QuickNotApplied: a quick build (`--quick`) with linkage static, shared or plugin builds as without it - the log says so */
+/* QuickNotApplied: a quick build (`--quick`) with linkage plugin builds as without it - the log says so (static and shared: nbBuildStatic builds it quick) */
 static NbResult nbQuickNotApplied(FcCtx* c, const NbConfig* config, NbResult r) {
     if (config->quick >= 0) r.log = fcFmt(c, "%s: only with linkage \"source\" - linkage \"%s\" builds as without it.\n%s", nbQuickLabel(c, config->quick, NULL), config->linkage, r.log);
     return r;
@@ -38,7 +39,7 @@ static bool nbBuildLinkage(FcCtx* c, const NbBuild* b, NbConfig* config, const F
     /* linkage "shared" (ROADMAP 9, phase C): Linux and macOS with gcc or clang, Windows with MinGW; elsewhere it is "static" and the log says so */
     if (fcAsciiIEq(config->linkage, "shared") && !filesOrCustom) {
         bool can = (streq0(kind, "gcc") || streq0(kind, "clang")) && ((streq0(target->platform, "posix") && nbIsHostTarget(target)) || streq0(target->platform, "windows"));
-        if (can) { *r = nbQuickNotApplied(c, config, nbBuildStatic(c, b, config, target, toolchain, output, true)); return true; }
+        if (can) { *r = nbBuildStatic(c, b, config, target, toolchain, output, true); return true; }
         if (b->dryRun) nbLinkageNote = fcFmt(c, "Linkage \"shared\" is only available on Linux and macOS with gcc or clang and on Windows with MinGW (not for the target '%s' with '%s'): built with linkage \"static\".", target->name, kind);
         *r = nbBuildAs(c, b, config, target, toolchain, output, "static", NULL);
         nbLinkageNote = NULL;
@@ -47,7 +48,7 @@ static bool nbBuildLinkage(FcCtx* c, const NbBuild* b, NbConfig* config, const F
         return true;
     }
     if (fcAsciiIEq(config->linkage, "plugin")) { *r = nbQuickNotApplied(c, config, nbBuildPluginC(c, b, config, target, toolchain, output)); return true; }
-    if (fcAsciiIEq(config->linkage, "static") && !filesOrCustom) { *r = nbQuickNotApplied(c, config, nbBuildStatic(c, b, config, target, toolchain, output, false)); return true; }
+    if (fcAsciiIEq(config->linkage, "static") && !filesOrCustom) { *r = nbBuildStatic(c, b, config, target, toolchain, output, false); return true; }
     if (fcAsciiIEq(config->linkage, "static") && streq0(kind, "files")) { *r = nbWriteStaticFiles(c, b, config, target, toolchain, output); return true; }
     return false;
 }
@@ -139,7 +140,79 @@ static const char* nbObjectsArg(FcCtx* c, const char* obj, const FcList* more) {
     for (i = 0; more && i < more->count; i++) fcBufFmt(&b, "\" \"%s", (const char*)more->items[i]);
     return fcBufDone(c, &b);
 }
-/* the commands of a library that is not in the cache (the dry run prints them, BuildLibrary runs them) */
+
+/* ---- the compilers side by side: chains of commands (a library's units, its C and its link; the program's C), BuildJobs at a time, the costly ones first ---- */
+/* A chain: its commands one after the other (the first that fails ends it); its log (malloc'd), whether it went through, the command that failed and its time. */
+typedef struct NbChain { FcList* commands; long long cost; FcBuf log; bool ok; int failedAt; long long ms; } NbChain;
+typedef struct NbChainJobs { NbChain** chains; int count, next; const char* workDir; pthread_mutex_t lock; } NbChainJobs;
+static NbChain* nbChainNew(FcCtx* c, long long cost) { NbChain* ch = (NbChain*)fcAlloc(c, sizeof *ch); ch->commands = fcListNew(c); ch->cost = cost; ch->failedAt = -1; return ch; }
+static long long nbSizeOf(const char* path) { struct stat st; return path && stat(path, &st) == 0 ? (long long)st.st_size : 0; }
+static void* nbChainWorker(void* arg) {
+    NbChainJobs* j = (NbChainJobs*)arg;
+    for (;;) {
+        NbChain* ch;
+        long long start;
+        int i, k;
+        pthread_mutex_lock(&j->lock);
+        i = j->next++;
+        pthread_mutex_unlock(&j->lock);
+        if (i >= j->count) return NULL;
+        ch = j->chains[i];
+        start = nbNowMs();
+        ch->ok = true;
+        fcBufStr(&ch->log, "");
+        for (k = 0; k < ch->commands->count; k++) {
+            NbCommand* cmd = (NbCommand*)ch->commands->items[k];
+            NbRunResult run;
+            fcBufFmt(&ch->log, "%s %s\n", cmd->exe, cmd->args);
+            run = nbRun(cmd->exe, cmd->args, j->workDir);
+            nbAppendRun(&ch->log, &run);
+            if (!run.ok) { ch->ok = false; ch->failedAt = k; break; }
+        }
+        ch->ms = nbNowMs() - start;
+    }
+}
+static int nbCmpChainCost(const void* a, const void* b) {
+    const NbChain* x = *(const NbChain* const*)a;
+    const NbChain* y = *(const NbChain* const*)b;
+    return x->cost == y->cost ? 0 : x->cost > y->cost ? -1 : 1;
+}
+/* Runs the chains side by side (BuildJobs at a time - FIRE_BUILD_JOBS, else the cores -, the costly ones first); each keeps its log for the caller, who
+ * puts the logs in the order of the plan. */
+static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir) {
+    NbChainJobs j;
+    FcList* byCost = fcListCopy(c, chains);
+    int jobs = nbBuildJobs(), threads, i;
+    pthread_t* ts;
+    if (chains->count == 0) return;
+    nbStableSort(byCost, nbCmpChainCost);
+    memset(&j, 0, sizeof j);
+    j.chains = (NbChain**)byCost->items;
+    j.count = byCost->count;
+    j.workDir = workDir;
+    pthread_mutex_init(&j.lock, NULL);
+    threads = jobs < chains->count ? jobs : chains->count;
+    ts = (pthread_t*)calloc((size_t)threads + 1, sizeof(pthread_t));
+    if (!ts) fbOutOfMemory();
+    for (i = 0; i < threads; i++) pthread_create(&ts[i], NULL, nbChainWorker, &j);
+    for (i = 0; i < threads; i++) pthread_join(ts[i], NULL);
+    pthread_mutex_destroy(&j.lock);
+    free(ts);
+}
+/* the log of a chain into the log of the build (its buffer goes) */
+static void nbChainLogTo(NbChain* ch, FcBuf* log) { if (ch->log.p) fcBufPut(log, ch->log.p, ch->log.len); fcBufFree(&ch->log); }
+static void nbChainsFree(FcList* chains) { int i; for (i = 0; i < chains->count; i++) fcBufFree(&((NbChain*)chains->items[i])->log); }
+
+/* The quick build of linkage static/shared (`--quick`): the program and the library modules with the level of the quick build (their own keys in the cache -
+ * the toolchain's stamp has the optimisation); the units of the packages (`native.units`) keep the toolchain's optimisation. */
+static const char* nbQuickModulesLogLine(FcCtx* c, int level, const char* kind) {
+    if (!nbQuickFlag(kind, level))
+        return fcFmt(c, "%s: the toolchain '%s' keeps its optimisation (only gcc, clang, Emscripten and msvc build quicker).", nbQuickLabel(c, level, kind), kind);
+    return fcFmt(c, "%s: a test build, not a release - the program and its library modules with %s (in the cache apart from those of a release); the units of the packages keep their optimisation.",
+        nbQuickLabel(c, level, kind), nbQuickFlag(kind, level));
+}
+
+/* the commands of a library that is not in the cache (the dry run prints them), the library modules and the program's C compiled side by side, then the link */
 static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output, bool shared) {
     NbResult r = { false, output, "", NULL };
     const char* kind = nbKind(toolchain);
@@ -162,16 +235,32 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     const char* ext;
     FcList* missing;
     FcList* unitObjects;          /* per library of `missing`: the objects of its units (`native.units`) */
+    FcList* libChains;            /* per library of `missing`: its chain */
+    FcList* libUnits;             /* per library of `missing`: its units (NbPkgUnit*) */
+    FcList* libTemps;             /* per library of `missing`: the temporary library its chain makes (NULL: a DLL, linked later) */
+    FcList* pkgUnitChains;        /* the units of packages that are compiled with the program (NbChain*, with pkgUnitList) */
+    FcList* pkgUnitList;
+    FcList* chains;               /* all of them, for nbRunChains */
+    NbChain* programChain = NULL; /* the program's C to its object (and the natives in C++ before the link) */
+    FcList* programCommands;
+    NbCommand* programLink;
     NbToolchain* programToolchain;
+    NbToolchain* releaseToolchain = toolchain;   /* (the units of the packages: their optimisation also in a quick build) */
     FcList* objects;
     FcList* libraries;
     FcList* commands;
     const char* statsMap = NULL;
     const char* identity = fgGeneratorIdentity;
+    const char* quickLine = NULL;
     bool gui, linkedOk = true, built;
-    long long watch = nbNowMs();
+    long long watch = nbNowMs(), compileWatch;
     int i, k;
     if (!nbFind(c, toolchain)) return nbBuildAs(c, b, config, target, toolchain, output, "source", NULL);   /* (no compiler: the normal build offers one) */
+    /* (a quick build: the toolchain with its level - before the keys of the libraries are made, they have the optimisation) */
+    if (config->quick >= 0) {
+        quickLine = nbQuickModulesLogLine(c, config->quick, kind);
+        toolchain = nbQuickApply(c, toolchain, config->quick);
+    }
     linked = nbLinkFor(c, b, config, target, kind, &registry, &o);
     memset(&store, 0, sizeof store);
     store.root = b->storeRoot;
@@ -181,10 +270,10 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     FC_TRY(c) { plan = nbGenerateStatic(c, linked, registry, target, toolchain, config, &store, cacheRoot, shared, &why); }
     FC_CATCH(c) { fgGeneratorIdentity = identity; if (b->dryRun) nbDeleteTree(c, cacheRoot); fcRethrow(c); } FC_END_TRY;
     fgGeneratorIdentity = identity;
-    if (!plan) { if (b->dryRun) nbDeleteTree(c, cacheRoot); return nbBuildAs(c, b, config, target, toolchain, output, "source", why); }
-    if (plan->natives && (cppToolchain = nbCppFallback(c, toolchain)) != NULL) {
+    if (!plan) { if (b->dryRun) nbDeleteTree(c, cacheRoot); return nbBuildAs(c, b, config, target, releaseToolchain, output, "source", why); }
+    if (plan->natives && (cppToolchain = nbCppFallback(c, releaseToolchain)) != NULL) {
         NbResult inner;
-        const char* note = nbCppFallbackNote(c, toolchain, cppToolchain, plan->natives);
+        const char* note = nbCppFallbackNote(c, releaseToolchain, cppToolchain, plan->natives);
         if (b->dryRun) nbDeleteTree(c, cacheRoot);
         nbPlanNote = note;
         inner = nbBuild(c, b, config, target, cppToolchain, output);
@@ -193,6 +282,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         return inner;
     }
     fcBufStr(&log, "");
+    if (quickLine) fcBufFmt(&log, "%s\n", quickLine);
     fcOut8(&log, plan->log);
     if (!b->dryRun) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
     workDir = b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", exe) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
@@ -205,105 +295,61 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     for (i = 0; i < plan->libraries->count; i++) if (!((FgStaticLibrary*)plan->libraries->items[i])->cached) fcListAdd(c, missing, plan->libraries->items[i]);
     commands = fcListNew(c);
     unitObjects = fcListNew(c);
+    libChains = fcListNew(c);
+    libUnits = fcListNew(c);
+    libTemps = fcListNew(c);
+    pkgUnitChains = fcListNew(c);
+    pkgUnitList = fcListNew(c);
+    chains = fcListNew(c);
     programToolchain = toolchain;
     /* the libraries that are not in the cache: each its C (the generator wrote it there) to an object file, that into the library, then its interface */
     for (i = 0; i < missing->count; i++) {
         FgStaticLibrary* library = (FgStaticLibrary*)missing->items[i];
         const char* obj = nbCombine(c, workDir, fcFmt(c, "%s%s", library->libraryName, streq0(kind, "msvc") ? ".obj" : ".o"));
         const char* temp = nbCombine(c, library->directory, b->dryRun ? fcFmt(c, "TEMP%s", ext) : fcFmt(c, "%s%s", nbGuid(c), ext));
-        FcBuf libLog = {0};
-        long long libraryWatch = nbNowMs();
         /* (the units of the package of the module, `native.units`: compiled once - with the library, which the cache keeps - and put into it; the module's C gets
          * FIRE_PKG_UNITS_<IMPORT>, so the bridge calls them directly) */
         FcList* units = nbModuleUnits(c, &store, instImports, library->module);
         FcList* libUnitObjects = fcListNew(c);
         NbToolchain* lt = nbWithUnitDefines(c, programToolchain, units);
-        fcBufStr(&libLog, "");
+        NbChain* ch = nbChainNew(c, nbSizeOf(library->cFile));
         fcListAdd(c, objects, (void*)obj);
         fcListAdd(c, unitObjects, libUnitObjects);
+        fcListAdd(c, libChains, ch);
+        fcListAdd(c, libUnits, units);
+        fcListAdd(c, libTemps, dll ? NULL : (void*)temp);
         if (units->count > 0) {
-            NbToolchain* ut = nbUnitToolchain(c, programToolchain, shared && !dll);
+            NbToolchain* ut = nbUnitToolchain(c, releaseToolchain, shared && !dll);
             if (nbIsWatcom(kind))
                 fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: the package '%s' has a unit of its own (`native.units`), which the toolchain '%s' does not build.", ((NbPkgUnit*)units->items[0])->import, kind));
             for (k = 0; k < units->count; k++) {
                 const NbPkgUnit* u = (const NbPkgUnit*)units->items[k];
                 const char* file = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, u->name));
                 const char* unitObj = nbChangeExtension(c, file, streq0(kind, "msvc") ? ".obj" : ".o");
-                NbCommand* compile;
-                NbRunResult run;
                 if (!nbCopyFile(c, u->file, file)) { r.error = fcFmt(c, "native-config: the unit '%s' of the package '%s' cannot be read.", u->file, u->import); goto failed; }
-                compile = nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, false, "c", true, NULL, NULL, NULL, false);
+                fcListAdd(c, ch->commands, nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, false, "c", true, NULL, NULL, NULL, false));
                 fcListAdd(c, libUnitObjects, (void*)unitObj);
-                if (b->dryRun) { fcListAdd(c, commands, compile); continue; }
-                fcBufFmt(&libLog, "%s %s\n", compile->exe, compile->args);
-                run = nbRun(compile->exe, compile->args, workDir);
-                nbAppendRun(&libLog, &run);
-                if (!run.ok || !nbFileExists(unitObj)) {
-                    fcBufPut(&log, libLog.p, libLog.len);
-                    r.error = fcFmt(c, "The C compiler reported errors in the unit '%s' of the package '%s' (see the build log).", fgFileNameOf(c, u->file), u->import);
-                    goto failed;
-                }
             }
         }
         if (dll) {
             /* a DLL: here only its object file - it is linked below, after the DLLs it imports from */
-            NbCommand* compile = nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, false);
-            if (b->dryRun) { fcListAdd(c, commands, compile); continue; }
-            fcBufFmt(&libLog, "%s %s\n", compile->exe, compile->args);
-            {
-                NbRunResult run = nbRun(compile->exe, compile->args, workDir);
-                nbAppendRun(&libLog, &run);
-                fcBufPut(&log, libLog.p, libLog.len);
-                if (!run.ok) { r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module); goto failed; }
-            }
-            fcBufFmt(&log, "module %s: compiled in %lld ms\n", library->module, nbNowMs() - libraryWatch);
-            continue;
-        }
-        if (shared) {
+            fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, false));
+        } else if (shared) {
             /* a shared library: position-independent, its own name inside; what it needs of the program the program exports (-rdynamic) */
             const char* so = fgLibraryFile(c, library, ext);
             NbCommand* link = nbCompilerCommand(c, lt, target, library->cFile, workDir, temp, true, NULL, false, "c", false, libUnitObjects->count > 0 ? libUnitObjects : NULL, NULL, NULL, false);
-            const char* args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
-            NbRunResult run;
-            if (b->dryRun) { NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2); k2->exe = link->exe; k2->args = args; fcListAdd(c, commands, k2); continue; }
-            fcBufFmt(&libLog, "%s %s\n", link->exe, args);
-            run = nbRun(link->exe, args, workDir);
-            nbAppendRun(&libLog, &run);
-            fcBufPut(&log, libLog.p, libLog.len);
-            if (!run.ok || !nbFileExists(temp)) { remove(temp); r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module); goto failed; }
-            rename(temp, so);
-            CommitStatic(library);
-            fcBufFmt(&log, "module %s: built in %lld ms -> %s\n", library->module, nbNowMs() - libraryWatch, so);
-            continue;
+            NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
+            k2->exe = link->exe; k2->args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
+            fcListAdd(c, ch->commands, k2);
+        } else {
+            fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, true));
+            fcListAdd(c, ch->commands, nbArchiveCommand(c, lt, temp, nbObjectsArg(c, obj, libUnitObjects)));
         }
-        {
-            NbCommand* compile = nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, true);
-            NbCommand* archive;
-            NbRunResult run;
-            const char* lib = fgLibraryFile(c, library, ext);
-            archive = nbArchiveCommand(c, lt, temp, nbObjectsArg(c, obj, libUnitObjects));
-            if (b->dryRun) { fcListAdd(c, commands, compile); fcListAdd(c, commands, archive); continue; }
-            fcBufFmt(&libLog, "%s %s\n", compile->exe, compile->args);
-            run = nbRun(compile->exe, compile->args, workDir);
-            nbAppendRun(&libLog, &run);
-            if (!run.ok) { fcBufPut(&log, libLog.p, libLog.len); r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module); goto failed; }
-            fcBufFmt(&libLog, "%s %s\n", archive->exe, archive->args);
-            run = nbRun(archive->exe, archive->args, workDir);
-            nbAppendRun(&libLog, &run);
-            fcBufPut(&log, libLog.p, libLog.len);
-            if (!run.ok || !nbFileExists(temp)) { remove(temp); r.error = fcFmt(c, "The library of the module '%s' could not be made (see the build log).", library->module); goto failed; }
-            rename(temp, lib);
-            CommitStatic(library);
-            fcBufFmt(&log, "module %s: built in %lld ms -> %s\n", library->module, nbNowMs() - libraryWatch, lib);
-        }
-    }
-    if (dll && !b->dryRun) {
-        const char* failure = nbLinkDlls(c, toolchain, target, plan->libraries, missing, objects, unitObjects, cFile, workDir, &log);
-        if (failure) { r.error = failure; goto failed; }
+        if (b->dryRun) { for (k = 0; k < ch->commands->count; k++) fcListAdd(c, commands, ch->commands->items[k]); continue; }
+        fcListAdd(c, chains, ch);
     }
     /* (a library before the ones it needs: the linker resolves in that order) */
     libraries = fcListNew(c);
-    watch = nbNowMs();
     {
         /* (the units of a package whose natives are in the program's file - no module of its own: compiled with the program and linked into it, as with
          * linkage "source") */
@@ -314,44 +360,54 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             const char* key = fcFmt(c, "pkg:%s", fcAsciiLower(c, u->import));
             const char* file;
             const char* unitObj;
-            NbCommand* compile;
-            NbRunResult run;
+            NbChain* ch;
             bool inModule = false;
             for (k = 0; k < plan->libraries->count; k++) if (streq0(((FgStaticLibrary*)plan->libraries->items[k])->module, key)) inModule = true;
             if (inModule) continue;
             if (nbIsWatcom(kind))
                 fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: the package '%s' has a unit of its own (`native.units`), which the toolchain '%s' does not build.", u->import, kind));
-            if (!ut) ut = nbUnitToolchain(c, toolchain, false);
+            if (!ut) ut = nbUnitToolchain(c, releaseToolchain, false);
             file = nbCombine(c, workDir, u->name);
             unitObj = nbChangeExtension(c, file, streq0(kind, "msvc") ? ".obj" : ".o");
             if (!nbCopyFile(c, u->file, file)) { r.error = fcFmt(c, "native-config: the unit '%s' of the package '%s' cannot be read.", u->file, u->import); goto failed; }
-            compile = nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, gui, "c", true, NULL, NULL, NULL, false);
+            ch = nbChainNew(c, nbSizeOf(file));
+            fcListAdd(c, ch->commands, nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, gui, "c", true, NULL, NULL, NULL, false));
             fcListAdd(c, libraries, (void*)unitObj);
-            if (b->dryRun) { fcListAdd(c, commands, compile); continue; }
-            fcBufFmt(&log, "%s %s\n", compile->exe, compile->args);
-            run = nbRun(compile->exe, compile->args, workDir);
-            nbAppendRun(&log, &run);
-            if (!run.ok || !nbFileExists(unitObj)) { r.error = fcFmt(c, "The C compiler reported errors in the unit '%s' of the package '%s' (see the build log).", fgFileNameOf(c, u->file), u->import); goto failed; }
+            if (b->dryRun) { fcListAdd(c, commands, ch->commands->items[0]); continue; }
+            fcListAdd(c, pkgUnitChains, ch);
+            fcListAdd(c, pkgUnitList, (void*)u);
+            fcListAdd(c, chains, ch);
         }
     }
     for (i = plan->libraries->count - 1; i >= 0; i--) fcListAdd(c, libraries, (void*)fgLibraryFile(c, (FgStaticLibrary*)plan->libraries->items[i], ext));
     if (config->stats && !shared && nsMapOptions(c, kind, "x")) statsMap = nsMapFileOf(c, exe);
     {
-        /* (the program gets the defines of the units its packages have, as with linkage "source") */
-        FcList* programCommands = nbBuildCommands(c, nbWithUnitDefines(c, toolchain, nbPackageUnits(c, &store, instImports, linked)), target, cFile, nativesFile, workDir, exe, gui, libraries);
+        /* (the program gets the defines of the units its packages have, as with linkage "source"; its C compiled to an object of its own - side by side with
+         * the libraries -, then linked with them: gcc and clang) */
+        NbToolchain* pt = nbWithUnitDefines(c, toolchain, nbPackageUnits(c, &store, instImports, linked));
+        if (!nativesFile && (streq0(kind, "gcc") || streq0(kind, "clang"))) {
+            const char* obj = nbCombine(c, workDir, "fire_program.o");
+            programCommands = fcListNew(c);
+            fcListAdd(c, programCommands, nbCompilerCommand(c, pt, target, cFile, workDir, obj, false, NULL, gui, "c", true, NULL, NULL, NULL, false));
+            fcListAdd(c, programCommands, nbCompilerCommand(c, pt, target, obj, workDir, exe, false, NULL, gui, "c", false, libraries, cFile, NULL, false));
+        } else programCommands = nbBuildCommands(c, pt, target, cFile, nativesFile, workDir, exe, gui, libraries);
         for (k = 0; k < programCommands->count; k++) {
             NbCommand* cmd = (NbCommand*)programCommands->items[k];
+            NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
             const char* args = cmd->args;
-            NbRunResult run;
             /* (shared: the program exports what the libraries need of it, and finds them next to itself) */
             if (shared && !dll && k == programCommands->count - 1) args = fcFmt(c, "%s -rdynamic -Wl,-rpath,$ORIGIN", args);
             /* (`--stats`: the map of the program - the code of the library modules is counted by the library it comes from) */
             if (statsMap) args = k == programCommands->count - 1 ? fcFmt(c, "%s %s", args, nsMapOptions(c, kind, statsMap)) : fcFmt(c, "%s -ffunction-sections", args);
-            if (b->dryRun) { NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2); k2->exe = cmd->exe; k2->args = args; fcListAdd(c, commands, k2); continue; }
-            fcBufFmt(&log, "%s %s\n", cmd->exe, args);
-            run = nbRun(cmd->exe, args, workDir);
-            nbAppendRun(&log, &run);
-            if (!(linkedOk = run.ok)) break;
+            k2->exe = cmd->exe; k2->args = args;
+            programCommands->items[k] = k2;
+            if (b->dryRun) fcListAdd(c, commands, k2);
+        }
+        programLink = (NbCommand*)programCommands->items[programCommands->count - 1];
+        if (!b->dryRun && programCommands->count > 1) {
+            programChain = nbChainNew(c, nbSizeOf(cFile));
+            for (k = 0; k < programCommands->count - 1; k++) fcListAdd(c, programChain->commands, programCommands->items[k]);
+            fcListAdd(c, chains, programChain);
         }
     }
     if (b->dryRun) {
@@ -360,7 +416,6 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         FcList* files = nbSortedFiles(c, workDir, true);
         const char* text = fcBufDone(c, &log);
         if (nbPlanNote) text = fcFmt(c, "%s\n%s", nbPlanNote, text);
-        if (config->quick >= 0) text = fcFmt(c, "%s: only with linkage \"source\" - linkage \"%s\" builds as without it.\n%s", nbQuickLabel(c, config->quick, NULL), config->linkage, text);
         if (nbLinkageNote) text = fcFmt(c, "%s\n%s", nbLinkageNote, text);
         text = fgReplace(c, fgReplace(c, text, workDir, "<build>"), cacheRoot, "<cache>");
         fcBufFmt(p, "toolchain %s\n", kind);
@@ -395,7 +450,62 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         r.ok = true; r.output = exe; r.log = "";
         return r;
     }
-    fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
+    /* ---- the libraries, the units and the program's C side by side; then, in the order of the plan, each library into the cache and the logs */
+    compileWatch = nbNowMs();
+    nbRunChains(c, chains, workDir);
+    if (chains->count > 0) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, nbBuildJobs() < chains->count ? nbBuildJobs() : chains->count);
+    for (i = 0; i < missing->count; i++) {
+        FgStaticLibrary* library = (FgStaticLibrary*)missing->items[i];
+        NbChain* ch = (NbChain*)libChains->items[i];
+        FcList* units = (FcList*)libUnits->items[i];
+        const char* temp = (const char*)libTemps->items[i];
+        const char* file = fgLibraryFile(c, library, ext);
+        nbChainLogTo(ch, &log);
+        if (!ch->ok) {
+            if (temp) remove(temp);
+            if (ch->failedAt < units->count) {
+                const NbPkgUnit* u = (const NbPkgUnit*)units->items[ch->failedAt];
+                r.error = fcFmt(c, "The C compiler reported errors in the unit '%s' of the package '%s' (see the build log).", fgFileNameOf(c, u->file), u->import);
+            } else if (!shared && !dll && ch->failedAt == ch->commands->count - 1)
+                r.error = fcFmt(c, "The library of the module '%s' could not be made (see the build log).", library->module);
+            else r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module);
+            goto failedChains;
+        }
+        if (dll) { fcBufFmt(&log, "module %s: compiled in %lld ms\n", library->module, ch->ms); continue; }
+        if (!temp || !nbFileExists(temp)) {
+            if (temp) remove(temp);
+            r.error = shared ? fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module)
+                : fcFmt(c, "The library of the module '%s' could not be made (see the build log).", library->module);
+            goto failedChains;
+        }
+        rename(temp, file);
+        CommitStatic(library);
+        fcBufFmt(&log, "module %s: built in %lld ms -> %s\n", library->module, ch->ms, file);
+    }
+    for (i = 0; i < pkgUnitChains->count; i++) {
+        NbChain* ch = (NbChain*)pkgUnitChains->items[i];
+        const NbPkgUnit* u = (const NbPkgUnit*)pkgUnitList->items[i];
+        const char* unitObj = nbChangeExtension(c, nbCombine(c, workDir, u->name), streq0(kind, "msvc") ? ".obj" : ".o");
+        nbChainLogTo(ch, &log);
+        if (!ch->ok || !nbFileExists(unitObj)) { r.error = fcFmt(c, "The C compiler reported errors in the unit '%s' of the package '%s' (see the build log).", fgFileNameOf(c, u->file), u->import); goto failedChains; }
+    }
+    if (dll) {
+        const char* failure = nbLinkDlls(c, toolchain, target, plan->libraries, missing, objects, unitObjects, cFile, workDir, &log);
+        if (failure) { r.error = failure; goto failed; }
+    }
+    watch = nbNowMs();
+    if (programChain) {
+        nbChainLogTo(programChain, &log);
+        linkedOk = programChain->ok;
+    }
+    if (linkedOk) {
+        NbRunResult run;
+        fcBufFmt(&log, "%s %s\n", programLink->exe, programLink->args);
+        run = nbRun(programLink->exe, programLink->args, workDir);
+        nbAppendRun(&log, &run);
+        linkedOk = run.ok;
+    }
+    fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch + (programChain ? programChain->ms : 0));
     built = linkedOk && nbFileExists(exe);
     if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, &log);
     if (built && config->stats) {
@@ -426,6 +536,8 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     r.log = fcBufDone(c, &log);
     if (!built) r.error = "The C++ compiler of the native build reported errors (see the build log).";
     return r;
+failedChains:
+    nbChainsFree(chains);
 failed:
     if (!b->keepSources) nbDeleteTree(c, workDir);
     r.ok = false;
