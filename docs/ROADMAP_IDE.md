@@ -1043,8 +1043,9 @@ Ende-zu-Ende `tests/spark/debugger`):
 **Was F3 noch fehlt:**
 
 * **Nativ** ist das Laden einmal von Hand geprüft, nicht als Fall: der native spark (`forge build tools/spark/app/spark.fireproj --engine native`,
-  Linkage `shared` mit `.firehost`; 21 Minuten, forge-c bis 1,8 GB - deutlich mehr als die 0,6 GB des statischen Baus, weil jede Bibliothek ganz
-  gebaut wird) spielt `tests/spark/extensions/play.txt` mit derselben Ausgabe wie die VM: er baut `traffic` (die Vorlage) und `spark.hex` mit `--host`
+  Linkage `shared` mit `.firehost`; anfangs 21 Minuten und forge-c bis 1,8 GB, seit dem 2.12.2026 mit `--quick` 2,5 Minuten mit leerem Cache und unter einer
+  Minute mit allen Modulen im Cache, Release 9 bzw. 2,5 Minuten, forge-c um 0,6-0,7 GB - `--quick` gilt für die Module, das Programm und große Bibliotheken
+  sind geteilt, alles wird nebeneinander übersetzt, jede Bibliothek in einer eigenen Region erzeugt: NATIVE_BACKEND.md "Der Bau der Module") spielt `tests/spark/extensions/play.txt` mit derselben Ausgabe wie die VM: er baut `traffic` (die Vorlage) und `spark.hex` mit `--host`
   sich selbst und lädt ihre `.so`. `tests/spark` läuft in der VM; `forge test --engine native` der F3-Tests ist nicht gelaufen (die Plugins bräuchten
   das `.firehost` des Testprogramms - ob `forge test` es bei `"linkage": "shared"` schreibt, ist ungeprüft).
 * Panels von Erweiterungen werden beim Laden Werkzeugfenster, stehen aber nicht im gespeicherten Layout; `languages` mit Klasse werden für

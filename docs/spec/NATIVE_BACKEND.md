@@ -1814,6 +1814,45 @@ einmal laufen; ein zweites `Load`, während ein anderer Thread `init` laufen lä
 Ein Debug-Build mit `static` debuggt wie sonst: jede Funktion einer Library hat ihre Tabellen (Variablen, Scopes) in ihrem Modul, ihre Zeilen melden die Quelle über
 `fire_dbgsrc_<m>`, das Programm hat die Quellen, Globals und Klassen. Ein Haltepunkt in einer Datei einer Library des Projekts hält dort (Test `FIRE_TESTS_ONLY=linkage`).
 
+### Der Bau der Module: schnell, nebeneinander, sparsam (forge-c, 2.12.2026)
+
+* **`--quick`** gilt auch mit `static`/`shared`: das Programm und die Library-Module mit `-O0` (`--quick=1`: `-O1`), die Units der Packages
+  (`native.units`) behalten die Optimierung der Toolchain. Der Stempel der Toolchain im Schlüssel einer Library enthält die Optimierung: eine schnelle und eine
+  Release-Library liegen unter verschiedenen Schlüsseln im Cache und werden nie verwechselt. Release bleibt `-O2`.
+* **Das Programm** wird geteilt wie mit `source` (`ProgramSplit`, docs/spec/NATIVE_SPLIT.md): `--quick` teilt immer, sonst entscheidet `"split"` (`auto`: ab
+  2 M Zeichen C). Die Einheiten rufen die Natives ihrer Einheiten über `fire_cu_<funktion>` - `fire_cn_` sind die Thunks, die die Libraries rufen
+  (`SharedNativeThunks`). Die JSON-Engine steht in der Einheit 0 nur, wenn sie nicht in einer Library steht. Nicht geteilt: DLLs (Windows) und die Aufrufe über
+  Zeiger.
+* **Große Libraries** von `shared` (Linux/macOS) werden auch geteilt: ab 2 M Zeichen und ohne eigene Natives in C (deren Deklarationen gehen in den Kopf) in
+  höchstens etwa vier Einheiten (`FG_LIBRARY_UNITS`: eine feste Zahl, nicht die Kerne - derselbe Schlüssel, dasselbe C); die Einheiten liegen im Ordner der
+  Library im Cache, ihre Symbole über die Einheiten sind `hidden` (nicht über die Library hinaus sichtbar). Der Schlüssel sagt `|split`. Bei `spark` sind das
+  `ui`, `pkg:ui.code`, `pkg:markdown`. Mit `static` bleibt eine Library eine Datei (die versteckten Namen zweier Archive träfen sich beim Binden).
+* **Nebeneinander**: die Libraries, die nicht im Cache sind, ihre Einheiten, die Units der Packages und die Einheiten des Programms laufen in einem Pool von
+  BuildJobs Compilern (`FIRE_BUILD_JOBS`, sonst die Kerne), die teuersten (nach der Größe ihres C) zuerst; eine geteilte Library wird gebunden, wenn alle ihre
+  Einheiten da sind, das Programm zuletzt. Das Protokoll hat die Zeilen jeder Library zusammen in der Reihenfolge des Plans und „compiled side by side in … ms“.
+  Erzeugt wird das C weiter nacheinander (die Runden der Schalter, `GenerateStatic`).
+* **Speicher**: jede Library wird in einer **Region** des Kontexts erzeugt (`fcRegionBegin`/`fcRegionEnd`, util.c): was der Generator ohne Scratch anlegt, liegt
+  dort und geht, wenn die Library fertig ist. Es bleiben ihre Schnittstelle - wie eine Library aus dem Cache sie hat (`InterfaceJson`, zurückgelesen mit
+  `OutputOf`) -, ihr Schlüssel und die Teile ihrer Datei (malloc, bis die Datei geschrieben ist). Jede Runde des Programms hat ihre Region, die der letzten bleibt
+  mit dem Plan. Caches der Arena (`fcScratchPause`) werden dort gefüllt, wo sie leben, ebenso der Store (`fcStoreLoad`); ein Schlüssel eines Wörterbuchs aus dem
+  Scratch wird neben das Wörterbuch kopiert, nicht in die Arena. Der Hash der Natives eines Moduls (`NativeSourcesHash`, in jedem Schlüssel jeder Library, die es
+  braucht) wird einmal je Modul berechnet, die gelesenen Quellen in einer Region. `FORGE_ARENA_POISON=1` macht eine beendete Region unzugänglich und meldet einen
+  Wert einer Region in einer Liste oder einem Wörterbuch der Arena (die linkage-Gruppe läuft so durch). Ohne `-o` linkt ein Projektbau einmal für seinen Modus
+  (`pjEffectiveModeName`): dieser Link wird danach freigegeben.
+
+Gemessen mit spark (`forge build tools/spark/app/spark.fireproj --engine native`, 27 Module, 4 Kerne, eigener Cache je Lauf, forge-c und der größte cc1 alle 0,5 s):
+
+| Lauf | vorher: Zeit | vorher: forge | nachher: Zeit | nachher: forge | nachher: größter cc1 |
+|---|---:|---:|---:|---:|---:|
+| `--quick`, leerer Cache | 1318 s | 4626 MB | 154 s | 656 MB | 888 MB |
+| `--quick`, alle Module im Cache | 376 s | 1230 MB | 53 s | 593 MB | 390 MB |
+| Release, leerer Cache | (wie `--quick`) | | 523 s | 684 MB | 1251 MB |
+| Release, alle Module im Cache | (wie `--quick`) | | 141 s | 603 MB | 507 MB |
+
+Vorher galt `--quick` nicht (alles `-O2`, eine Datei je Modul, nacheinander), Release war derselbe Bau. Zum Vergleich der Bau als ein Programm (`--linkage source
+--quick`, mit `-o`): 137 s, forge bis 848 MB. Der Erzeugung bleiben etwa 50 s (kalt) bzw. 23 s (warm). tests/linkage/meet (`shared`, 4 Module): `--quick` kalt
+85 s → 10 s, warm 8 s → 2 s; Release kalt 30 s, warm 8 s wie vorher.
+
 ### Aus einer Datei: `FIRE_MODULES=1`
 
 Dieselbe Erzeugung in Modulen, aber alles in **einer** Datei (die Libraries hinter der Runtime, dann das Programm; die Namen einer Library haben den Präfix ihres Moduls):
