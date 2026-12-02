@@ -1,0 +1,7 @@
+namespace Shapes {
+    enum Shape { Circle, Square, Star }
+    class Make {
+        public static Shape Square() { return Shape.Square }
+        public static Shape Of(int n) { return n!Shape }
+    }
+}

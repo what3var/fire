@@ -1,0 +1,1 @@
+{ "name": "Names", "type": "library", "references": [ { "project": "../Shapes/Shapes.fireproj" } ] }

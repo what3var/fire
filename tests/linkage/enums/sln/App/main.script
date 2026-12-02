@@ -1,0 +1,9 @@
+#import "Names"
+#import "Shapes"
+print(Names.Namer.Of(Shapes.Make.Square()))
+print(Names.Namer.Of(Shapes.Shape.Star))
+print(Names.Namer.Of(Shapes.Make.Of(0)))
+print(Names.Namer.Is(Shapes.Make.Square()) + " " + Names.Namer.Is(1))
+print(Names.Namer.Pass(Shapes.Make.Square(), func (Shapes.Shape s) => { return "lambda " + s }))
+any two = 2
+try { print(Names.Namer.Of(two)) } catch (Exception e) { print(e.message) }

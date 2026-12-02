@@ -44864,7 +44864,10 @@ static const char* ModIsOf(FgGen* g, const char* typeName) {
     int enumIndex, i;
     for (i = 0; i < served->count; i++) { FgClassInfo* c = (FgClassInfo*)served->items[i]; if (IsOwnClass(g, c->rc) && ClassIs(c->rc, typeName)) fcListAdd(g->c, ids, FC_IVAL(c->id)); }
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static bool %s(Value v) {\n", IsOfFn(g, typeName));
-    if ((enumIndex = EnumIndexNamed(g, typeName)) > 0) fcBufFmt(&sb, "    if (v.kind == K_Int) return v.reserved == %s;   // (the enum %s)\n", EnumC(g, enumIndex), typeName);
+    /* (an enum this module makes no value of is still one it gets - from the program, another module, a lambda: its number is in the module's table, too;
+     * else a parameter `UI.KeyMods mod` of a library refused every value of it) */
+    if ((enumIndex = EnumIndexNamed(g, typeName)) == 0) { const FcEnumType* et; if (ProgramEnumKnown(g, typeName, &et)) enumIndex = EnumIndex(g, et); }
+    if (enumIndex > 0) fcBufFmt(&sb, "    if (v.kind == K_Int) return v.reserved == %s;   // (the enum %s)\n", EnumC(g, enumIndex), typeName);
     if (streq0(typeName, "IEnumerable")) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer) return true;\n");
     fcBufStr(&sb, "    if (v.kind != K_Class) return false;\n");
     fcBufStr(&sb, "    if (FIRE_UNLIKELY(!leafAlive(v))) return false;   /* (destroyed: its class is not known any more - `is of` and `!` throw before) */\n");

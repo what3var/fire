@@ -1,0 +1,9 @@
+#import "Shapes"
+namespace Names {
+    // (makes no value of Shapes.Shape itself: it only gets them - from the program, from Shapes, through a lambda of the program)
+    class Namer {
+        public static string Of(Shapes.Shape s) { return "" + s }
+        public static bool Is(any v) { return v is of Shapes.Shape }
+        public static string Pass(any v, lambda<Shapes.Shape> f) { return f(v) }
+    }
+}
