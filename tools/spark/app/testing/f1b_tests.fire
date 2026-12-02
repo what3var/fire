@@ -105,6 +105,31 @@ class F1bTests {
         Testing.Assert.IsTrue(w.OpenOfPath(anew) != undefined)
     }
 
+    [Test "the watcher of the settings at a safe point inside a change: the event of spark's own earlier save reads nothing again, the change stays; a change by another program is read"]
+    undefined SettingsOwnSave() {
+        var s = new SparkApp.Settings(SparkShots.Home("ownsave"))
+        s.StartWatching()
+        s.SetJson("spark.layout", "{\"a\":1}")
+        // long enough without a wait for the watcher's thread to tell about that save (it waits until the folder was quiet for 100 ms): its handler runs at
+        // the next safe point - in the VM the first call of a package's native in the Save of the next change, when the store holds the new value already
+        int x = 0
+        for (int i = 0; i < 30000000; i++) { x = x + 1 }
+        s.SetJson("spark.layout", "{\"a\":2}")
+        Testing.Assert.AreEqual("{\"a\":2}", s.Json("spark.layout"))
+        Sleep(500)
+        Testing.Assert.AreEqual("{\"a\":2}", s.Json("spark.layout"))
+        Testing.Assert.AreEqual(0, s.reloads)
+        // another program writes the file: read again
+        IO.File.WriteAllText(s.SettingsFile(), "{ \"spark\": { \"layout\": { \"a\": 3 } } }\n")
+        var until = 0
+        while (s.reloads == 0 && until < 100) {
+            Sleep(50)
+            until = until + 1
+        }
+        Testing.Assert.AreEqual(1, s.reloads)
+        Testing.Assert.AreEqual("{\"a\":3}", s.Json("spark.layout"))
+    }
+
     [Test "the layout keeps groups: panels as tabs of one floating frame and panels in a window of their own (SeparateWindows) come back together, with their active tab"]
     undefined FloatingGroups() {
         var home = SparkShots.Home("floatgroups")

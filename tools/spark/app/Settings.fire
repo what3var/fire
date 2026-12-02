@@ -147,12 +147,16 @@ namespace SparkApp {
             if (this.watcher != undefined && !this.watcher.Listening) { this.watcher.Poll() }
         }
 
+        // (the handler of the watcher runs at a safe point of the program - a loop's jump back, a wait, in the VM also every call of a package's native - so
+        // it may come in the middle of a change of the store, before or while Save writes it: the file as spark itself left it - the event of an earlier save
+        // of its own - is no change by another program, and the store keeps what it holds now)
         undefined FileChanged() {
+            if (this.store.IsSaving) { return }
             var path = this.SettingsFile()
             if (!IO.File.Exists(path)) { return }
             string text = ""
             try { text = IO.File.ReadAllText(path) } catch (Exception e) { return }
-            if (text.Trim() == this.store.ToJson().Trim()) { return }
+            if (this.store.IsOwnText(text) || text.Trim() == this.store.ToJson().Trim()) { return }
             this.reloads = this.reloads + 1
             this.store.Reload()
         }

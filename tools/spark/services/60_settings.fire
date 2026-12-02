@@ -26,6 +26,10 @@ namespace Spark.Services {
         private JsonNode root
         private string loadError = ""
         private bool dirty = false
+        // the text of the file as this store last read or wrote it (undefined: none) - the watcher of spark tells it from a change by another program
+        private string diskText = undefined
+        // inside Save (a watcher's handler may run at a safe point in it, before the file is written)
+        private bool saving = false
 
         construct(string path = "") {
             this.Path = path
@@ -59,12 +63,15 @@ namespace Spark.Services {
         undefined Load() {
             this.loadError = ""
             this.dirty = false
+            this.diskText = undefined
             if (this.Path == "" || !IO.File.Exists(this.Path)) {
                 this.root = JsonNode.MakeObject()
                 return
             }
             try {
-                var node = JsonNode.Parse(IO.File.ReadAllText(this.Path), new JsonReadOptions(true))
+                var text = IO.File.ReadAllText(this.Path)
+                this.diskText = text
+                var node = JsonNode.Parse(text, new JsonReadOptions(true))
                 if (node.kind != JsonKind.Object) {
                     this.loadError = "the settings are no JSON object"
                     this.root = JsonNode.MakeObject()
@@ -86,20 +93,35 @@ namespace Spark.Services {
         /// Writes the file (indented; through a temporary file, so that a crash leaves the old one). false with LastError when it cannot be written.
         public bool Save() {
             if (this.Path == "") { return false }
+            this.saving = true
             try {
                 var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(this.Path))
                 if (dir != "" && !IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
                 if (this.loadError != "" && IO.File.Exists(this.Path)) { IO.File.Move(this.Path, this.Path + ".broken", true) }
                 var temp = this.Path + ".tmp"
-                IO.File.WriteAllText(temp, this.root.ToJson(new JsonWriteOptions(true, JsonEscaping.Relaxed)) + "\n")
+                var text = this.root.ToJson(new JsonWriteOptions(true, JsonEscaping.Relaxed)) + "\n"
+                IO.File.WriteAllText(temp, text)
                 IO.File.Move(temp, this.Path, true)
+                this.diskText = text
                 this.dirty = false
                 this.loadError = ""
                 return true
             } catch (Exception e) {
                 this.saveError = e.message
                 return false
+            } finally {
+                this.saving = false
             }
+        }
+
+        /// Whether Save runs now (a handler that runs at a safe point inside it: the file is not written yet).
+        public bool IsSaving { get { return this.saving } }
+
+        /// Whether a text of the file is the one this store last read or wrote: no change by another program, even when the store changed since (a change
+        /// not saved yet, or one that Save is about to write).
+        public bool IsOwnText(string text) {
+            if (text == undefined || this.diskText == undefined) { return false }
+            return text.Trim() == this.diskText.Trim()
         }
 
         private string saveError = ""
