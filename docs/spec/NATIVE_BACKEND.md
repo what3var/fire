@@ -1851,7 +1851,7 @@ Gemessen mit spark (`forge build tools/spark/app/spark.fireproj --engine native`
 
 Vorher galt `--quick` nicht (alles `-O2`, eine Datei je Modul, nacheinander), Release war derselbe Bau. Zum Vergleich der Bau als ein Programm (`--linkage source
 --quick`, mit `-o`): 137 s, forge bis 848 MB. Der Erzeugung bleiben etwa 50 s (kalt) bzw. 23 s (warm). tests/linkage/meet (`shared`, 4 Module): `--quick` kalt
-85 s → 10 s, warm 8 s → 2 s; Release kalt 30 s, warm 8 s wie vorher.
+85 s → 10 s, warm 8 s → 2 s; Release kalt 85 s → 30 s, warm 8 s wie vorher (das Programm ist klein: eine Datei).
 
 ### Aus einer Datei: `FIRE_MODULES=1`
 
