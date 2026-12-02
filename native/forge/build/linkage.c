@@ -66,13 +66,16 @@ static FcLinked* nbLinkFor(FcCtx* c, const NbBuild* b, NbConfig* config, const F
     return b->link ? b->link(c, b, o, registry, kind) : fgLinkNativeKind(c, b->path, b->prelude, b->storeRoot, b->strict, o, registry, kind);
 }
 
+/* The split mode of the program of linkage static/shared (fgSplitModeOf): as linkage "source" - `--quick` splits, else the configuration's (auto: by the size) */
+static int nbStaticSplitMode(const NbConfig* config, const NbToolchain* t, bool shared) { const char* kind = nbKind(t); return fgSplitModeOf(nbQuickSplitOf(config, kind), config->stats && !shared, kind); }
 /* GenerateStatic into the cache of the build (a dry run: a cache of its own, the generator named "cgen" - FrontendDump.DumpStaticPlan); NULL: not possible (why) */
 static FgStaticPlan* nbGenerateStatic(FcCtx* c, FcLinked* linked, FcNatives* registry, const FgTarget* target, NbToolchain* toolchain, NbConfig* config, FcStore* store, const char* cacheRoot,
     bool shared, const char** why) {
     FgStaticPlan* volatile plan = NULL;
     *why = NULL;
     FC_TRY(c) {
-        plan = GenerateStatic(c, linked, registry->names, target, nbToolchainStamp(c, toolchain), nbStrippingOf(config), cacheRoot, shared, config->stats && !shared, store);
+        plan = GenerateStatic(c, linked, registry->names, target, nbToolchainStamp(c, toolchain), nbStrippingOf(config), cacheRoot, shared, config->stats && !shared,
+            nbStaticSplitMode(config, toolchain, shared), store);
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_NATIVE) fcRethrow(c);
         *why = fcFmt(c, "Linkage \"static\" is not possible for this program (%s): built with linkage \"source\".", c->err.message);
@@ -238,10 +241,12 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     FcList* libChains;            /* per library of `missing`: its chain */
     FcList* libUnits;             /* per library of `missing`: its units (NbPkgUnit*) */
     FcList* libTemps;             /* per library of `missing`: the temporary library its chain makes (NULL: a DLL, linked later) */
+    FcList* libSplitChains;       /* per library of `missing`: a library in units (shared) - the chains of its units (NULL: none) */
+    FcList* libLinks;             /* per library of `missing`: a library in units - the chain that links it after its units (NULL: none) */
     FcList* pkgUnitChains;        /* the units of packages that are compiled with the program (NbChain*, with pkgUnitList) */
     FcList* pkgUnitList;
     FcList* chains;               /* all of them, for nbRunChains */
-    NbChain* programChain = NULL; /* the program's C to its object (and the natives in C++ before the link) */
+    FcList* programChains;        /* the program's C to its objects (each unit of a split program apart; the natives in C++ before the link) */
     FcList* programCommands;
     NbCommand* programLink;
     NbToolchain* programToolchain;
@@ -286,7 +291,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     fcOut8(&log, plan->log);
     if (!b->dryRun) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
     workDir = b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", exe) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
-    cFile = nbWriteFiles(c, &store, instImports, workDir, plan->programC, target, "fire_program.c", configDirectory, plan->natives, NULL);
+    cFile = nbWriteFiles(c, &store, instImports, workDir, plan->programC, target, "fire_program.c", configDirectory, plan->natives, plan->units);
     nativesFile = plan->natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
     gui = linked->asmInfo && linked->asmInfo->gui;
     ext = dll ? ".dll" : shared ? ".so" : streq0(kind, "msvc") ? ".lib" : ".a";
@@ -298,9 +303,12 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     libChains = fcListNew(c);
     libUnits = fcListNew(c);
     libTemps = fcListNew(c);
+    libSplitChains = fcListNew(c);
+    libLinks = fcListNew(c);
     pkgUnitChains = fcListNew(c);
     pkgUnitList = fcListNew(c);
     chains = fcListNew(c);
+    programChains = fcListNew(c);
     programToolchain = toolchain;
     /* the libraries that are not in the cache: each its C (the generator wrote it there) to an object file, that into the library, then its interface */
     for (i = 0; i < missing->count; i++) {
@@ -318,6 +326,8 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         fcListAdd(c, libChains, ch);
         fcListAdd(c, libUnits, units);
         fcListAdd(c, libTemps, dll ? NULL : (void*)temp);
+        fcListAdd(c, libSplitChains, NULL);
+        fcListAdd(c, libLinks, NULL);
         if (units->count > 0) {
             NbToolchain* ut = nbUnitToolchain(c, releaseToolchain, shared && !dll);
             if (nbIsWatcom(kind))
@@ -334,6 +344,32 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         if (dll) {
             /* a DLL: here only its object file - it is linked below, after the DLLs it imports from */
             fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, false));
+        } else if (shared && library->units) {
+            /* a large shared library in units (GenerateStatic): each unit to a position-independent object side by side, then the library from them */
+            const char* so = fgLibraryFile(c, library, ext);
+            FcList* splitChains = fcListNew(c);
+            FcList* objs = fcListNew(c);
+            NbChain* linkChain = nbChainNew(c, 0);
+            NbCommand* link;
+            NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
+            for (k = 0; k < library->units->count; k++) {
+                const char* unit = (const char*)library->units->items[k];
+                const char* unitObj = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, nbChangeExtension(c, fcBaseName(unit), ".o")));
+                NbChain* uc = nbChainNew(c, nbSizeOf(unit));
+                fcListAdd(c, uc->commands, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, true, NULL, false, "c", true, NULL, NULL, NULL, false));
+                fcListAdd(c, splitChains, uc);
+                fcListAdd(c, objs, (void*)unitObj);
+            }
+            for (k = 0; k < libUnitObjects->count; k++) fcListAdd(c, objs, libUnitObjects->items[k]);
+            {
+                FcList* rest = fcListNew(c);
+                for (k = 1; k < objs->count; k++) fcListAdd(c, rest, objs->items[k]);
+                link = nbCompilerCommand(c, lt, target, (const char*)objs->items[0], workDir, temp, true, NULL, false, "c", false, rest, library->cFile, NULL, false);
+            }
+            k2->exe = link->exe; k2->args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
+            fcListAdd(c, linkChain->commands, k2);
+            libSplitChains->items[libSplitChains->count - 1] = splitChains;
+            libLinks->items[libLinks->count - 1] = linkChain;
         } else if (shared) {
             /* a shared library: position-independent, its own name inside; what it needs of the program the program exports (-rdynamic) */
             const char* so = fgLibraryFile(c, library, ext);
@@ -345,8 +381,19 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, true));
             fcListAdd(c, ch->commands, nbArchiveCommand(c, lt, temp, nbObjectsArg(c, obj, libUnitObjects)));
         }
-        if (b->dryRun) { for (k = 0; k < ch->commands->count; k++) fcListAdd(c, commands, ch->commands->items[k]); continue; }
-        fcListAdd(c, chains, ch);
+        {
+            FcList* splitChains = (FcList*)libSplitChains->items[i];
+            NbChain* linkChain = (NbChain*)libLinks->items[i];
+            if (b->dryRun) {
+                for (k = 0; k < ch->commands->count; k++) fcListAdd(c, commands, ch->commands->items[k]);
+                for (k = 0; splitChains && k < splitChains->count; k++) fcListAdd(c, commands, ((NbChain*)splitChains->items[k])->commands->items[0]);
+                if (linkChain) fcListAdd(c, commands, linkChain->commands->items[0]);
+                continue;
+            }
+            if (ch->commands->count > 0) fcListAdd(c, chains, ch);
+            else ch->ok = true;
+            for (k = 0; splitChains && k < splitChains->count; k++) fcListAdd(c, chains, splitChains->items[k]);
+        }
     }
     /* (a library before the ones it needs: the linker resolves in that order) */
     libraries = fcListNew(c);
@@ -383,9 +430,18 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     if (config->stats && !shared && nsMapOptions(c, kind, "x")) statsMap = nsMapFileOf(c, exe);
     {
         /* (the program gets the defines of the units its packages have, as with linkage "source"; its C compiled to an object of its own - side by side with
-         * the libraries -, then linked with them: gcc and clang) */
-        NbToolchain* pt = nbWithUnitDefines(c, toolchain, nbPackageUnits(c, &store, instImports, linked));
-        if (!nativesFile && (streq0(kind, "gcc") || streq0(kind, "clang"))) {
+         * the libraries -, then linked with them: gcc and clang; a split program each unit apart, as with linkage "source" - in a quick build the natives of
+         * the packages with the toolchain's optimisation) */
+        FcList* pkgUnits = nbPackageUnits(c, &store, instImports, linked);
+        NbToolchain* pt = nbWithUnitDefines(c, toolchain, pkgUnits);
+        FcList* units = fcListNew(c);
+        if (plan->units) {
+            NbToolchain* nativesToolchain = config->quick >= 0 ? nbWithUnitDefines(c, releaseToolchain, pkgUnits) : NULL;
+            for (i = 0; i < plan->units->count; i++) if (((FgSplitUnit*)plan->units->items[i])->kind != SUK_Header) fcListAdd(c, units, plan->units->items[i]);
+            nbUnitOrderNatives = nativesToolchain != NULL;
+            nbStableSort(units, nbUnitOrderCmp);
+            programCommands = nbSplitCommands(c, pt, target, units, ((FgSplitUnit*)plan->units->items[0])->name, nativesFile, workDir, exe, gui, nativesToolchain, libraries);
+        } else if (!nativesFile && (streq0(kind, "gcc") || streq0(kind, "clang"))) {
             const char* obj = nbCombine(c, workDir, "fire_program.o");
             programCommands = fcListNew(c);
             fcListAdd(c, programCommands, nbCompilerCommand(c, pt, target, cFile, workDir, obj, false, NULL, gui, "c", true, NULL, NULL, NULL, false));
@@ -404,10 +460,20 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             if (b->dryRun) fcListAdd(c, commands, k2);
         }
         programLink = (NbCommand*)programCommands->items[programCommands->count - 1];
-        if (!b->dryRun && programCommands->count > 1) {
-            programChain = nbChainNew(c, nbSizeOf(cFile));
-            for (k = 0; k < programCommands->count - 1; k++) fcListAdd(c, programChain->commands, programCommands->items[k]);
-            fcListAdd(c, chains, programChain);
+        if (!b->dryRun && units->count > 0) {
+            /* (each unit a chain of its own, by the size of its file - as the files of the libraries) */
+            for (k = 0; k < units->count; k++) {
+                NbChain* ch = nbChainNew(c, nbSizeOf(nbCombine(c, workDir, ((FgSplitUnit*)units->items[k])->name)));
+                fcListAdd(c, ch->commands, programCommands->items[k]);
+                fcListAdd(c, programChains, ch);
+                fcListAdd(c, chains, ch);
+            }
+            /* (the natives in C++: compiled with the link) */
+        } else if (!b->dryRun && programCommands->count > 1) {
+            NbChain* ch = nbChainNew(c, nbSizeOf(cFile));
+            for (k = 0; k < programCommands->count - 1; k++) fcListAdd(c, ch->commands, programCommands->items[k]);
+            fcListAdd(c, programChains, ch);
+            fcListAdd(c, chains, ch);
         }
     }
     if (b->dryRun) {
@@ -454,13 +520,45 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     compileWatch = nbNowMs();
     nbRunChains(c, chains, workDir);
     if (chains->count > 0) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, nbBuildJobs() < chains->count ? nbBuildJobs() : chains->count);
+    {
+        /* (the libraries in units: linked when all their units are there - side by side too) */
+        FcList* links = fcListNew(c);
+        for (i = 0; i < missing->count; i++) {
+            FcList* splitChains = (FcList*)libSplitChains->items[i];
+            bool ok = ((NbChain*)libChains->items[i])->ok;
+            if (!libLinks->items[i]) continue;
+            for (k = 0; k < splitChains->count; k++) if (!((NbChain*)splitChains->items[k])->ok) ok = false;
+            if (ok) fcListAdd(c, links, libLinks->items[i]);
+        }
+        nbRunChains(c, links, workDir);
+    }
     for (i = 0; i < missing->count; i++) {
         FgStaticLibrary* library = (FgStaticLibrary*)missing->items[i];
         NbChain* ch = (NbChain*)libChains->items[i];
         FcList* units = (FcList*)libUnits->items[i];
         const char* temp = (const char*)libTemps->items[i];
         const char* file = fgLibraryFile(c, library, ext);
+        FcList* splitChains = (FcList*)libSplitChains->items[i];
+        NbChain* linkChain = (NbChain*)libLinks->items[i];
         nbChainLogTo(ch, &log);
+        if (splitChains) {
+            /* (a library in units: its units, then its link - the longest unit and the link count) */
+            bool unitsOk = true;
+            long long longest = ch->ms;
+            for (k = 0; k < splitChains->count; k++) {
+                NbChain* uc = (NbChain*)splitChains->items[k];
+                nbChainLogTo(uc, &log);
+                if (!uc->ok) unitsOk = false;
+                if (uc->ms > longest) longest = uc->ms;
+            }
+            if (ch->ok && unitsOk) { nbChainLogTo(linkChain, &log); if (!linkChain->ok) unitsOk = false; }
+            if (ch->ok && !unitsOk) {
+                if (temp) remove(temp);
+                r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module);
+                goto failedChains;
+            }
+            if (ch->ok) ch->ms = longest + linkChain->ms;
+        }
         if (!ch->ok) {
             if (temp) remove(temp);
             if (ch->failedAt < units->count) {
@@ -494,9 +592,15 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         if (failure) { r.error = failure; goto failed; }
     }
     watch = nbNowMs();
-    if (programChain) {
-        nbChainLogTo(programChain, &log);
-        linkedOk = programChain->ok;
+    {
+        long long longest = 0;
+        for (i = 0; i < programChains->count; i++) {
+            NbChain* ch = (NbChain*)programChains->items[i];
+            nbChainLogTo(ch, &log);
+            if (!ch->ok) linkedOk = false;
+            if (ch->ms > longest) longest = ch->ms;
+        }
+        watch -= longest;   /* (the program's C was compiled side by side with the libraries: its longest part counts) */
     }
     if (linkedOk) {
         NbRunResult run;
@@ -505,7 +609,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         nbAppendRun(&log, &run);
         linkedOk = run.ok;
     }
-    fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch + (programChain ? programChain->ms : 0));
+    fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
     built = linkedOk && nbFileExists(exe);
     if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, &log);
     if (built && config->stats) {
@@ -569,7 +673,7 @@ static NbResult nbWriteStaticFiles(FcCtx* c, const NbBuild* b, NbConfig* config,
     {
         FgStaticPlan* volatile p = NULL;
         why = NULL;
-        FC_TRY(c) { p = GenerateStatic(c, linked, registry->names, target, fcFmt(c, "files|%s", toolchain->layout ? toolchain->layout : ""), nbStrippingOf(config), nbNativeCacheRoot(c), false, false, &store); }
+        FC_TRY(c) { p = GenerateStatic(c, linked, registry->names, target, fcFmt(c, "files|%s", toolchain->layout ? toolchain->layout : ""), nbStrippingOf(config), nbNativeCacheRoot(c), false, false, -1, &store); }
         FC_CATCH(c) { if (c->err.kind != FC_ERR_NATIVE) fcRethrow(c); why = fcFmt(c, "Linkage \"static\" is not possible for this program (%s): written with linkage \"source\".", c->err.message); } FC_END_TRY;
         plan = p;
     }

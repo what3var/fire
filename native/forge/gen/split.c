@@ -6,6 +6,9 @@
 #define PS_MarkPrefix SplitMarkPrefix
 #define PS_HeaderName "fire_program.h"
 #define PS_HelperWeight 2
+/* the functions through which the units call the natives in units of their own: `fire_cn_` - in the program of linkage static/shared `fire_cu_`, since its
+ * `fire_cn_` are those the library modules call (SharedNativeThunks) */
+#define PS_CallPrefix (g->separate ? "fire_cu_" : "fire_cn_")
 enum { PS_Pre, PS_Func, PS_Proto, PS_Data, PS_Type, PS_Trivia, PS_Group };
 enum { SUK_Header, SUK_Runtime, SUK_Helpers, SUK_Functions, SUK_Natives };
 static const char* const fgSplitUnitKindNames[] = { "Header", "Runtime", "Helpers", "Functions", "Natives" };
@@ -599,7 +602,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     PsPlace *header, *unit0;
     FcList *helperUnits, *funcUnits, *nativesUnits, *headLines, *p1Items, *helperFuncs, *headerItems, *atomicItems, *regionItems, *units, *movedTypes, *calledNatives, *result;
     const char* headText;
-    bool rtImpl = false, json = false;
+    bool rtImpl = false, json = false, jsonImpl = false;   /* (jsonImpl: the engine is in the program - linkage static/shared: maybe in a library) */
     PsItem* atomicItem = NULL;
     FcDict *typeIn, *programUses;
     int i, k;
@@ -682,7 +685,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
         if (item->kind == PS_Pre) {
             const char* line = fcStrN(c, p1 + item->start, (size_t)(item->end - item->start));
             const char* trimmed = line;
-            if (strstr(line, "#define FIRE_JSON_IMPLEMENTATION 1")) { json = true; continue; }
+            if (strstr(line, "#define FIRE_JSON_IMPLEMENTATION 1")) { json = jsonImpl = true; continue; }
             if (strstr(line, "#include \"fire_json.h\"")) { json = true; continue; }
             while (*trimmed && isspace((unsigned char)*trimmed)) trimmed++;
             if (fcStartsWith(trimmed, PS_MarkPrefix "atomic ")) {
@@ -906,7 +909,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
         fcBufStr(&h, "/* the natives in C, in units of their own (fire_natives_*.c): called through these */\n");
         for (i = 0; i < calledNatives->count; i++) {
             FgNativeFn* nf = (FgNativeFn*)calledNatives->items[i];
-            fcBufFmt(&h, "FIRE_PS %s fire_cn_%s(%s);\n#define %s fire_cn_%s\n", nf->ret, nf->function, nf->params->count == 0 ? "void" : fgJoin(c, nf->params, ", "), nf->function, nf->function);
+            fcBufFmt(&h, "FIRE_PS %s %s%s(%s);\n#define %s %s%s\n", nf->ret, PS_CallPrefix, nf->function, nf->params->count == 0 ? "void" : fgJoin(c, nf->params, ", "), nf->function, PS_CallPrefix, nf->function);
         }
     }
     for (i = 0; i < headerItems->count; i++) {
@@ -952,7 +955,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
                 if (fcStartsWith(line, "// ") || fcStartsWith(line, "#define ")) fcBufFmt(&sb, "%s\n", line);
             }
             if (rtImpl) fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   // the runtime's global state lives in this file\n");
-            if (json) fcBufStr(&sb, "#define FIRE_JSON_IMPLEMENTATION 1   // the JSON engine too\n");
+            if (jsonImpl) fcBufStr(&sb, "#define FIRE_JSON_IMPLEMENTATION 1   // the JSON engine too\n");
         }
         fcBufFmt(&sb, "#include \"%s\"\n", PS_HeaderName);
         /* the static inline helpers this unit uses (and those they use), in the order of the program */
@@ -1014,7 +1017,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
                 fcListAdd(c, ps, (void*)(list ? fcFmt(c, "%s list", t) : fcFmt(c, "%s a%d", t, a)));
                 fcListAdd(c, args, (void*)(list ? "list" : fcFmt(c, "a%d", a)));
             }
-            fcBufFmt(&sb, "FIRE_PS %s fire_cn_%s(%s) { %s%s(%s); }\n", nf->ret, nf->function, ps->count == 0 ? "void" : fgJoin(c, ps, ", "), streq0(nf->ret, "void") ? "" : "return ", nf->function, fgJoin(c, args, ", "));
+            fcBufFmt(&sb, "FIRE_PS %s %s%s(%s) { %s%s(%s); }\n", nf->ret, PS_CallPrefix, nf->function, ps->count == 0 ? "void" : fgJoin(c, ps, ", "), streq0(nf->ret, "void") ? "" : "return ", nf->function, fgJoin(c, args, ", "));
         }
         FG_PERM_DO(fcListAdd(c, result, psUnitOf(g, p->name, &sb, SUK_Natives, p->cost)));
     }

@@ -297,11 +297,19 @@ static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind
 /* CppGenerator.GenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
  * generator made of each function (FgFuncStat*, NULL otherwise). split: FG_SPLIT_*, -1: null; toolchainKind: NULL: none */
 /* (FgSources: gen/gen.h) */
+/* The split mode of the generator of a program (gen.h: splitMode -1 null, 1 On, 2 Auto): FIRE_SPLIT goes before the configuration (split: FG_SPLIT_*, -1: null);
+ * a toolchain that cannot build units and `--stats` stay one file; `auto` decides by the size of the C once it is made (docs/spec/NATIVE_SPLIT.md). */
+static int fgSplitModeOf(int split, bool stats, const char* toolchainKind) {
+    int env = fgSplitFromEnvironment(), mode = env >= 0 ? env : split >= 0 ? split : FG_SPLIT_OFF;
+    if (mode != FG_SPLIT_OFF && !stats && (env == FG_SPLIT_ON ? !toolchainKind || fgSplitToolchainCan(toolchainKind)
+            : mode == FG_SPLIT_ON ? fgSplitToolchainCan(toolchainKind) : fgSplitAutoToolchain(toolchainKind)))
+        return mode == FG_SPLIT_ON ? 1 : 2;
+    return -1;
+}
 static FgSources fgGenerateSources(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, int stripping, bool stats, int split, const char* toolchainKind, FcStore* store) {
     FgGen* g;
     FgSources r;
     const char* text;
-    int env = fgSplitFromEnvironment(), mode = env >= 0 ? env : split >= 0 ? split : FG_SPLIT_OFF;
     if (fgModulesFromEnvironment() && program->sourceModules) {
         /* (tests, ROADMAP 9 phase A: the same program from modules; a program that cannot be split - it declares a class a library declares too - is built whole) */
         volatile bool done = false;
@@ -321,11 +329,8 @@ static FgSources fgGenerateSources(FcCtx* c, FcLinked* program, FcList* natives,
     /* EffectiveStripping: a debug build keeps everything, otherwise what is asked for, by default level 3 */
     g->strip = program->mode == 0 ? 0 : stripping >= 0 ? stripping : 3;
     g->collectStats = stats;
-    /* (the units, docs/spec/NATIVE_SPLIT.md: FIRE_SPLIT goes before the configuration; a toolchain that cannot build units and `--stats` stay one file; `auto`
-     * decides by the size of the C once it is made) (gen.h: splitMode -1 null, 0 Off, 1 On, 2 Auto) */
-    if (mode != FG_SPLIT_OFF && !stats && (env == FG_SPLIT_ON ? !toolchainKind || fgSplitToolchainCan(toolchainKind)
-            : mode == FG_SPLIT_ON ? fgSplitToolchainCan(toolchainKind) : fgSplitAutoToolchain(toolchainKind)))
-        g->splitMode = mode == FG_SPLIT_ON ? 1 : 2;
+    /* (the units, docs/spec/NATIVE_SPLIT.md) */
+    g->splitMode = fgSplitModeOf(split, stats, toolchainKind);
     g->store = store;
     CollectPackages(g, store);
     text = Run(g);
@@ -382,7 +387,7 @@ static void fgDumpModules(FcCtx* c, const char* linkage, FcLinked* linked, FcLis
         cache = fcFmt(c, "%s/fire-cgen-cache-%s", tmp && *tmp ? tmp : "/tmp", rnd);
     }
     fgGeneratorIdentity = "cgen";
-    FC_TRY(c) { plan = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, streq0(linkage, "shared"), false, store); }
+    FC_TRY(c) { plan = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, streq0(linkage, "shared"), false, -1, store); }
     FC_CATCH(c) { failed = true; } FC_END_TRY;
     fgGeneratorIdentity = identity;
     if (failed) { fgRemoveTree(c, cache); fcRethrow(c); }
@@ -424,7 +429,7 @@ static void fgDumpPlugin(FcCtx* c, bool withHost, const char* path, FcLinked* li
     FC_TRY(c) {
         FgPluginHostInfo* host = NULL;
         if (withHost) {
-            host = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, true, false, store)->host;
+            host = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, true, false, -1, store)->host;
             fcBufStr(out, "//==== host\n");
             if (host) fcOut8(out, fgHostInfoJson(c, host));
             fcBufChar(out, '\n');

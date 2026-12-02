@@ -213,6 +213,8 @@ typedef struct FgModuleOutput {
     bool jsonEngine;
     FcDict* hostImports;        /* SortedDictionary ordinal: name -> declaration */
     const char* linkC;
+    FcList* splitKeys;          /* the body has the marks of the split (FgFuncKey*, in the order of its `func N`); NULL: none */
+    bool nativesOwn;            /* linkage static/shared: the natives in C of its import live in its file (nativesC has more than declarations) */
 } FgModuleOutput;
 /* CppGenerator.GenerateSources (gen/native.c): the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), the stats */
 typedef struct FgSources { const char* program; const char* natives; FcList* units; FcList* funcs; } FgSources;
@@ -348,6 +350,7 @@ struct FgGen {
     /* CppGenerator.Split.cs */
     int splitMode;              /* SplitMode?: -1 null, 0 Off, 1 On, 2 Auto */
     FcList* splitUnits;         /* FgSplitUnit*, NULL: one file */
+    FcList* splitKeys;          /* a library module with the marks of the split (linkage shared, GenerateStatic): the key of each `func N` (FgFuncKey*) */
     /* CppGenerator.Stats.cs */
     bool collectStats;
     /* CppGenerator.PointerCalls.cs */

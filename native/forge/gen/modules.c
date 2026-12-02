@@ -359,9 +359,15 @@ static FgSources GenerateModular(FcCtx* c, FcLinked* program, FcList* natives, c
     }
 }
 
+/* GenerateStatic (linkage "shared", not DLLs): the library modules get the marks of the split (the split mode, -1: none) */
+static int fgSplitLibraries = -1;
+static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f);
+static FgModuleSpec* NativesOwnerSpec(FgGen* g, const char* import);
 static FgModuleNeeds* CollectNeeds(FgGen* g);
 static const char* LibraryNativesC(FgGen* g);
 static const char* LibraryLinkC(FgGen* g);
+/* A generator that is done: its scratch for the temporaries of a chunk (FG_TMP) goes - its blocks would stay until the context goes. */
+static void fgGenDone(FgGen* g) { if (g && g->tmp.scratch) { fcScratchReleaseOwned(g->c, g->tmp.scratch); g->tmp.scratch = NULL; } }
 /* Generates one library module (its view of the program, its own classes kept). plugin: FgModuleDep* (module, abi), NULL: no plugin. */
 static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* all, const FgTarget* target, int stripping,
     bool hasFlags, uint32_t flags, bool separate, bool dll, FcList* plugin, FcStore* store) {
@@ -375,6 +381,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     generator = fgGenNew(c, view, natives, target);
     generator->strip = fgLibraryStripping(program, stripping);
     generator->role = FG_ROLE_LIBRARY; generator->hasForced = hasFlags; generator->forced = flags; generator->self = spec; generator->separate = separate; generator->dll = dll;
+    if (separate && !dll && !plugin) generator->splitMode = fgSplitLibraries;
     generator->store = store; CollectPackages(generator, store);
     /* (a plugin: the tables a program defines for a library are its own; every member of its classes and of their bases is in their tables) */
     if (plugin) { generator->plugin = true; generator->pluginDeps = plugin; generator->tablesAll = true; generator->pluginProgram = program->program; }
@@ -402,6 +409,9 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     }
     out->hostImports = fcDictCopy(c, generator->hostImports);
     out->linkC = dll ? LibraryLinkC(generator) : "";
+    out->splitKeys = generator->splitKeys;
+    out->nativesOwn = separate && NativesOwnerSpec(generator, spec->name) == spec;
+    fgGenDone(generator);
     return out;
 }
 
@@ -786,11 +796,15 @@ static const char* LibraryReflectionRows(FgGen* g);
 static const char* PluginDeclarations(FgGen* g);
 static const char* PluginTrailer(FgGen* g);
 /* The code of a library module (after its fixpoint): what it declares of the program, its constants, tables and functions. */
+/* With the marks of the split (g->splitMode, a library of linkage "shared" - GenerateStatic): after the head of its file comes `head-end`, each function its
+ * `func N`, the end `tail` (the interface of the library and its link functions come after it); the keys in g->splitKeys. */
 static const char* LibraryBody(FgGen* g) {
     FcBuf sb = {0};
     FcBuf thunks = {0};
     FcList* l;
     int i, k;
+    bool marks = g->splitMode >= 0 && !g->plugin && !g->dll;
+    if (marks) { g->splitKeys = fcListNew(g->c); fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "head-end")); }
     fcBufStr(&sb, g->plugin ? PluginDeclarations(g) : LibraryDeclarations(g));
     l = fgSortedKeys(g->c, g->reflNativesUsed, true);
     for (i = 0; i < l->count; i++) {
@@ -854,7 +868,13 @@ static const char* LibraryBody(FgGen* g) {
     /* its helpers: they serve its own classes, the others through the tables of the runtime (ROADMAP 9 B2) - and its tables */
     fcBufStr(&sb, ModularHelpers(g));
     fcBufStr(&sb, LibraryReflectionRows(g));
-    for (i = 0; i < g->funcs->count; i++) { fcBufFmt(&sb, "%s\n", ((FgFunc*)g->funcs->items[i])->code); FgFuncTextDone((FgFunc*)g->funcs->items[i]); }
+    for (i = 0; i < g->funcs->count; i++) {
+        FgFunc* f = (FgFunc*)g->funcs->items[i];
+        if (marks) { fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, fcFmt(g->c, "func %d", g->splitKeys->count))); fcListAdd(g->c, g->splitKeys, SplitKeyOf(g, f)); }
+        fcBufFmt(&sb, "%s\n", f->code);
+        FgFuncTextDone(f);
+    }
+    if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "tail"));
     fcBufStr(&sb, PluginTrailer(g));
     return fcBufDone(g->c, &sb);   /* (the resets of `#line` are resolved in the file it ends up in) */
 }

@@ -198,7 +198,8 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-function\"\n");
     fcBufStr(&sb, "#endif\n");
-    marks = g->splitMode >= 0 && !g->separate && !Modular && !g->openWorld && !g->dll && !PointerCallsOn;
+    /* (the program of linkage static/shared too - its own code, the libraries are files of their own; not with DLLs or the calls through pointers) */
+    marks = g->splitMode >= 0 && (g->separate ? g->role == FG_ROLE_PROGRAM && !g->moduleBodies : !Modular && !g->openWorld) && !g->dll && !PointerCallsOn;
     if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "head-end"));
 
     /* The natives in C of the packages ("language": "c") and the bridges of graphics and windows: part of this file, after the runtime - a C compiler is enough
@@ -631,7 +632,14 @@ static const char* Run(FgGen* g) {
     programText = sb.p;
     if (PointerCallsOn) programText = PointerCallsPass(g, programText);
     /* (a program that loads plugins: the classes from its first own id up to this are its own - a plugin's come after them) */
-    if (g->openWorld) programText = InsertAfterRuntime(g, programText, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
+    if (g->openWorld && marks) {
+        /* (a split program: into the buffer the split cuts - the head, which every unit has) */
+        const char* with = InsertAfterRuntime(g, sb.p, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
+        fcBufFree(&sb);
+        fcBufStr(&sb, with);
+        programText = sb.p;
+    }
+    else if (g->openWorld) programText = InsertAfterRuntime(g, programText, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
     if (marks) {
         /* `auto`: a small program stays one file - the marks go, and the text is the one of a build without them */
         if (g->splitMode == 2 && fc8Units(programText) < 2 * 1024 * 1024) programText = WithoutSplitMarks(g, programText);
