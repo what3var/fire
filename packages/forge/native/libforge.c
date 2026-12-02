@@ -313,6 +313,10 @@ struct FcCtx {
     struct FcScratch* scratch;
     bool scratchOn;
     struct FcScratch* scratchOwned;   /* (fcScratchNewOwned) */
+    /* a region (fcRegionBegin): while set, what fcAlloc makes with the scratch off is made there - freed when the region ends; regionPaused: the region
+     * while a cache outside it is filled (fcScratchPause) */
+    struct FcScratch* region;
+    struct FcScratch* regionPaused;
 };
 
 void fcCtxInit(FcCtx* c);
@@ -343,8 +347,14 @@ bool fcScratchPoison(void);   /* FORGE_ARENA_POISON is set */
 void* fcAllocBeside(FcCtx* c, const void* owner, size_t n);   /* memory where `owner` lives: the scratch only when it is there */
 const char* fcStrBeside(FcCtx* c, const void* owner, const char* s);
 /* a cache of the context's arena (`owner`): what is made for it while the scratch is on goes into the context's arena (Pause .. Resume) */
-bool fcScratchPause(FcCtx* c, const void* owner);
-void fcScratchResume(FcCtx* c, bool was);
+int fcScratchPause(FcCtx* c, const void* owner);
+void fcScratchResume(FcCtx* c, int was);
+/* a region of the context (FcCtx.region): NULL when one is there already or the scratch is on; fcRegionEnd frees it (keep: its blocks stay until the
+ * context goes) */
+FcScratch* fcRegionBegin(FcCtx* c);
+void fcRegionEnd(FcCtx* c, FcScratch* r, bool keep);
+bool fcRegionHas(const FcCtx* c, const void* p);
+void fcScratchReleaseOwned(FcCtx* owner, FcScratch* s);   /* (a scratch of fcScratchNewOwned freed before its context) */
 void fcScratchEscape(FcCtx* c, const void* owner, const void* value, const char* what);   /* (poison mode) a value of the scratch stored into memory of the context */
 const char* fcStr(FcCtx* c, const char* s);                 /* a copy in the arena */
 const char* fcStrN(FcCtx* c, const char* s, size_t n);
@@ -1036,7 +1046,9 @@ void fcScratchFree(FcScratch* s) {
 }
 void* fcScratchAllocIn(FcScratch* s, size_t n) { return fcScratchAlloc(s, n); }
 void* fcAllocBeside(FcCtx* c, const void* owner, size_t n) {
-    if (c->scratchOn && !fcScratchHas(c->scratch, owner)) return fbAlloc(&c->arena, n);
+    if (c->scratchOn && fcScratchHas(c->scratch, owner)) return fcScratchAlloc(c->scratch, n);
+    if (c->region && fcScratchHas(c->region, owner)) return fcScratchAlloc(c->region, n);
+    if (c->scratchOn || c->region) return fbAlloc(&c->arena, n);
     return fcAlloc(c, n);
 }
 const char* fcStrBeside(FcCtx* c, const void* owner, const char* s) {
@@ -1048,15 +1060,53 @@ const char* fcStrBeside(FcCtx* c, const void* owner, const char* s) {
     memcpy(d, s, n + 1);
     return d;
 }
-bool fcScratchPause(FcCtx* c, const void* owner) { bool was = c->scratchOn; if (was && !fcScratchHas(c->scratch, owner)) c->scratchOn = false; return was; }
-void fcScratchResume(FcCtx* c, bool was) { c->scratchOn = was; }
+int fcScratchPause(FcCtx* c, const void* owner) {
+    int was = c->scratchOn ? 1 : 0;
+    bool inScratch = was && fcScratchHas(c->scratch, owner);
+    if (was && !inScratch) c->scratchOn = false;
+    /* (a region: what is made for an owner outside it goes into the context's arena too) */
+    if (c->region && !inScratch && !fcScratchHas(c->region, owner)) { c->regionPaused = c->region; c->region = NULL; was |= 2; }
+    return was;
+}
+void fcScratchResume(FcCtx* c, int was) {
+    c->scratchOn = (was & 1) != 0;
+    if (was & 2) { c->region = c->regionPaused; c->regionPaused = NULL; }
+}
 void fcScratchEscape(FcCtx* c, const void* owner, const void* value, const char* what) {
+    FcScratch* r = c->region ? c->region : c->regionPaused;
+    if (r && value && fcScratchHas(r, value) && !fcScratchHas(r, owner) && !(c->scratch && fcScratchHas(c->scratch, owner))) {
+        fprintf(stderr, "forge-c: FORGE_ARENA_POISON: %s of the context's memory (%p) gets a value of a region (%p)\n", what, owner, value);
+        abort();
+    }
     if (!c->scratch || !value || !fcScratchHas(c->scratch, value) || fcScratchHas(c->scratch, owner)) return;
     fprintf(stderr, "forge-c: FORGE_ARENA_POISON: %s of the context's memory (%p) gets a value of the scratch (%p)\n", what, owner, value);
     abort();
 }
 
-void* fcAlloc(FcCtx* c, size_t n) { return c->scratchOn ? fcScratchAlloc(c->scratch, n) : fbAlloc(&c->arena, n); }
+void* fcAlloc(FcCtx* c, size_t n) { return c->scratchOn ? fcScratchAlloc(c->scratch, n) : c->region ? fcScratchAlloc(c->region, n) : fbAlloc(&c->arena, n); }
+
+/* ---- regions (FcCtx.region): a part of the work whose memory goes when it is done (the generation of one library module, one round of the program,
+ * gen/staticlinkage.c) - what it makes with the scratch off is made in the region instead of the context's arena; a list or a dictionary of the arena
+ * grows there, a cache of the arena (fcScratchPause) is filled there. FORGE_ARENA_POISON=1: the region's blocks are made inaccessible when it ends, and a
+ * value of the region stored into a list or a dictionary of the arena is reported. One region at a time. */
+FcScratch* fcRegionBegin(FcCtx* c) {
+    if (c->region || c->regionPaused || c->scratchOn) return NULL;
+    c->region = fcScratchNew();
+    return c->region;
+}
+void fcRegionEnd(FcCtx* c, FcScratch* r, bool keep) {
+    if (!r) return;
+    if (c->region == r) c->region = NULL;
+    if (c->regionPaused == r) c->regionPaused = NULL;
+    if (keep) { r->nextOwned = c->scratchOwned; c->scratchOwned = r; }   /* (its blocks stay until the context goes) */
+    else fcScratchFree(r);
+}
+bool fcRegionHas(const FcCtx* c, const void* p) { FcScratch* r = c->region ? c->region : c->regionPaused; return r && fcScratchHas(r, p); }
+/* a scratch of fcScratchNewOwned given back before its context goes (a generator that is done) */
+void fcScratchReleaseOwned(FcCtx* owner, FcScratch* s) {
+    FcScratch** at;
+    for (at = &owner->scratchOwned; *at; at = &(*at)->nextOwned) if (*at == s) { *at = s->nextOwned; s->nextOwned = NULL; fcScratchFree(s); return; }
+}
 const char* fcStrN(FcCtx* c, const char* s, size_t n) { char* d = (char*)fcAlloc(c, n + 1); if (n) memcpy(d, s, n); d[n] = 0; return d; }
 const char* fcStr(FcCtx* c, const char* s) { return s ? fcStrN(c, s, strlen(s)) : NULL; }
 const char* fcFmt(FcCtx* c, const char* fmt, ...) {
@@ -1085,7 +1135,7 @@ const char* fcBufDone(FcCtx* c, FcBuf* b) {
 FcList* fcListNew(FcCtx* c) { return (FcList*)fcAlloc(c, sizeof(FcList)); }
 void fcListAdd(FcCtx* c, FcList* l, void* item) { fcListInsert(c, l, l->count, item); }
 void fcListInsert(FcCtx* c, FcList* l, int at, void* item) {
-    if (c->scratch && c->scratch->poison) fcScratchEscape(c, l, item, "a list");
+    if (fcScratchPoison()) fcScratchEscape(c, l, item, "a list");
     if (l->count == l->cap) {
         int cap = l->cap ? l->cap * 2 : 4;
         void** items = (void**)fcAllocBeside(c, l, (size_t)cap * sizeof(void*));   /* (a list of the context's arena grows there) */
@@ -3913,7 +3963,7 @@ static const char* fcRenderTerms(FcCtx* c, const FcTerms* terms) {
 /* Terms(): of the name, or of the dimensions when the factor is 1 */
 static const FcTerms* fcUTerms(FcCtx* c, const FcU* uc) {
     FcU* u = (FcU*)uc;
-    bool was;
+    int was;
     if (u->termsKnown) return u->terms;
     was = fcScratchPause(c, u);   /* (made once, where the unit lives) */
     if (u->display) u->terms = fcTermsOfText(c, u->display);
@@ -9194,11 +9244,13 @@ static bool fcDictTry(const FcDict* d, const void* key, void** value) { void** v
 static bool fcDictPut(FcDict* d, const void* key, void* value) {
     uint32_t h = fcDictHashOf(d, key), mask, k;
     int at = fcDictFind(d, key, h), slot;
-    if (d->ctx->scratch && d->ctx->scratch->poison) fcScratchEscape(d->ctx, d, value, "a value of a dictionary");
+    if (fcScratchPoison()) fcScratchEscape(d->ctx, d, value, "a value of a dictionary");
     if (at >= 0) { d->entries[d->index[at]].value = value; return false; }
     /* (a new text key of a dictionary of the context's arena, made in the scratch: a copy beside the dictionary) */
-    if (d->ctx->scratch && d->kind == FC_KEY_STR && fcScratchHas(d->ctx->scratch, key) && !fcScratchHas(d->ctx->scratch, d)) key = fbStrDup(&d->ctx->arena, (const char*)key, strlen((const char*)key));
-    if (d->ctx->scratch && d->ctx->scratch->poison && d->kind != FC_KEY_STR) fcScratchEscape(d->ctx, d, key, "a key of a dictionary");
+    if (d->ctx->scratch && d->kind == FC_KEY_STR && fcScratchHas(d->ctx->scratch, key) && !fcScratchHas(d->ctx->scratch, d)) key = fcStrBeside(d->ctx, d, (const char*)key);
+    /* (so too a key made in a region, of a dictionary outside it) */
+    else if ((d->ctx->region || d->ctx->regionPaused) && d->kind == FC_KEY_STR && fcRegionHas(d->ctx, key) && !fcRegionHas(d->ctx, d)) key = fbStrDup(&d->ctx->arena, (const char*)key, strlen((const char*)key));
+    if (fcScratchPoison() && d->kind != FC_KEY_STR) fcScratchEscape(d->ctx, d, key, "a key of a dictionary");
     if (d->freeCount > 0) {
         slot = d->freeList;
         d->freeList = -3 - d->entries[slot].next;
@@ -25116,7 +25168,10 @@ static int fcCmpIgnoreCase(const void* a, const void* b) {
 #ifndef _WIN32
 #include <dirent.h>
 #endif
-static void fcStoreLoad(FcCtx* c, FcStore* store) {
+static void fcStoreLoadCore(FcCtx* c, FcStore* store);
+/* (the store is read where it lives: not into a scratch or a region that the generation of a chunk or of a library module has on - gen/staticlinkage.c) */
+static void fcStoreLoad(FcCtx* c, FcStore* store) { int was = fcScratchPause(c, store); fcStoreLoadCore(c, store); fcScratchResume(c, was); }
+static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
     FcList* dirs = fcListNew(c);
     int i, k, f;
     store->loaded = true;
@@ -26192,6 +26247,8 @@ typedef struct FgModuleOutput {
     bool jsonEngine;
     FcDict* hostImports;        /* SortedDictionary ordinal: name -> declaration */
     const char* linkC;
+    FcList* splitKeys;          /* the body has the marks of the split (FgFuncKey*, in the order of its `func N`); NULL: none */
+    bool nativesOwn;            /* linkage static/shared: the natives in C of its import live in its file (nativesC has more than declarations) */
 } FgModuleOutput;
 /* CppGenerator.GenerateSources (gen/native.c): the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), the stats */
 typedef struct FgSources { const char* program; const char* natives; FcList* units; FcList* funcs; } FgSources;
@@ -26327,6 +26384,7 @@ struct FgGen {
     /* CppGenerator.Split.cs */
     int splitMode;              /* SplitMode?: -1 null, 0 Off, 1 On, 2 Auto */
     FcList* splitUnits;         /* FgSplitUnit*, NULL: one file */
+    FcList* splitKeys;          /* a library module with the marks of the split (linkage shared, GenerateStatic): the key of each `func N` (FgFuncKey*) */
     /* CppGenerator.Stats.cs */
     bool collectStats;
     /* CppGenerator.PointerCalls.cs */
@@ -26989,7 +27047,7 @@ static const FcU* fgDemandUnitParse(FcCtx* c, const char* text);
 static FgCond* fgConditionOf(FcCtx* c, FcDict* cache, const char* text) {
     FgCond* cond = (FgCond*)fcDictGet(cache, text);
     const char* kind;
-    bool was;
+    int was;
     if (cond) return cond;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     text = fcStr(c, text);
@@ -27007,7 +27065,7 @@ static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const cha
     const char* end;
     const char* rest;
     const char* marks;
-    bool was;
+    int was;
     if (spec) return spec;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     t = text = fcStr(c, text);
@@ -27104,7 +27162,7 @@ typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; int coun
 static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* rc) {
     FcList* names = (FcList*)fcDictGet(cache, rc);
     int i;
-    bool was;
+    int was;
     if (names) return names;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = rc->base ? fcListCopy(c, fgFlattenedFieldNames(c, cache, rc->base)) : fcListNew(c);
@@ -27118,7 +27176,7 @@ static FcDict* fgFieldIndex(FcCtx* c, FcDict* namesCache, FcDict* cache, const F
     FcDict* index = (FcDict*)fcDictGet(cache, rc);
     FcList* names;
     int i;
-    bool was;
+    int was;
     if (index) return index;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = fgFlattenedFieldNames(c, namesCache, rc);
@@ -27168,12 +27226,12 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     FcList* seen;
     const FcRtClass* rc;
     int i;
-    bool was;
+    int was;
     /* (no class of the chain has a method of that name - most of what the dispatchers ask, every class for every name: one empty set for all of them) */
     for (rc = self; rc && !fcDictHas(rc->methods, name); rc = rc->base) { }
     if (!rc) {
         if (!(r = (FgCands*)fcDictGet(cache, "\x01none"))) {
-            bool was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
+            int was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
             r = (FgCands*)fcAlloc(c, sizeof *r);
             r->protos = (FcProto**)fcAlloc(c, sizeof(void*));
             r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*));
@@ -27454,7 +27512,7 @@ static const char* fgPkgFile(FcCtx* c, const char* dir, const char* file) { retu
 static FgInstImport* fgInstalledImportCore(FcCtx* c, FcDict* cache, const FcPkgImport* pi);
 static FgInstImport* fgInstalledImport(FcCtx* c, FcDict* cache, const FcPkgImport* pi) {
     FgInstImport* r = (FgInstImport*)fcDictGet(cache, pi);
-    bool was;
+    int was;
     if (r) return r;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     r = fgInstalledImportCore(c, cache, pi);
@@ -30487,7 +30545,8 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-function\"\n");
     fcBufStr(&sb, "#endif\n");
-    marks = g->splitMode >= 0 && !g->separate && !Modular && !g->openWorld && !g->dll && !PointerCallsOn;
+    /* (the program of linkage static/shared too - its own code, the libraries are files of their own; not with DLLs or the calls through pointers) */
+    marks = g->splitMode >= 0 && (g->separate ? g->role == FG_ROLE_PROGRAM && !g->moduleBodies : !Modular && !g->openWorld) && !g->dll && !PointerCallsOn;
     if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "head-end"));
 
     /* The natives in C of the packages ("language": "c") and the bridges of graphics and windows: part of this file, after the runtime - a C compiler is enough
@@ -30920,7 +30979,14 @@ static const char* Run(FgGen* g) {
     programText = sb.p;
     if (PointerCallsOn) programText = PointerCallsPass(g, programText);
     /* (a program that loads plugins: the classes from its first own id up to this are its own - a plugin's come after them) */
-    if (g->openWorld) programText = InsertAfterRuntime(g, programText, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
+    if (g->openWorld && marks) {
+        /* (a split program: into the buffer the split cuts - the head, which every unit has) */
+        const char* with = InsertAfterRuntime(g, sb.p, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
+        fcBufFree(&sb);
+        fcBufStr(&sb, with);
+        programText = sb.p;
+    }
+    else if (g->openWorld) programText = InsertAfterRuntime(g, programText, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
     if (marks) {
         /* `auto`: a small program stays one file - the marks go, and the text is the one of a build without them */
         if (g->splitMode == 2 && fc8Units(programText) < 2 * 1024 * 1024) programText = WithoutSplitMarks(g, programText);
@@ -37377,6 +37443,9 @@ static const char* TraceStartAt(FgGen* g, FcChunk* chunk, FgInstr* ins) {
 #define PS_MarkPrefix SplitMarkPrefix
 #define PS_HeaderName "fire_program.h"
 #define PS_HelperWeight 2
+/* the functions through which the units call the natives in units of their own: `fire_cn_` - in the program of linkage static/shared `fire_cu_`, since its
+ * `fire_cn_` are those the library modules call (SharedNativeThunks) */
+#define PS_CallPrefix (g->separate ? "fire_cu_" : "fire_cn_")
 enum { PS_Pre, PS_Func, PS_Proto, PS_Data, PS_Type, PS_Trivia, PS_Group };
 enum { SUK_Header, SUK_Runtime, SUK_Helpers, SUK_Functions, SUK_Natives };
 static const char* const fgSplitUnitKindNames[] = { "Header", "Runtime", "Helpers", "Functions", "Natives" };
@@ -37970,7 +38039,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     PsPlace *header, *unit0;
     FcList *helperUnits, *funcUnits, *nativesUnits, *headLines, *p1Items, *helperFuncs, *headerItems, *atomicItems, *regionItems, *units, *movedTypes, *calledNatives, *result;
     const char* headText;
-    bool rtImpl = false, json = false;
+    bool rtImpl = false, json = false, jsonImpl = false;   /* (jsonImpl: the engine is in the program - linkage static/shared: maybe in a library) */
     PsItem* atomicItem = NULL;
     FcDict *typeIn, *programUses;
     int i, k;
@@ -38053,7 +38122,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
         if (item->kind == PS_Pre) {
             const char* line = fcStrN(c, p1 + item->start, (size_t)(item->end - item->start));
             const char* trimmed = line;
-            if (strstr(line, "#define FIRE_JSON_IMPLEMENTATION 1")) { json = true; continue; }
+            if (strstr(line, "#define FIRE_JSON_IMPLEMENTATION 1")) { json = jsonImpl = true; continue; }
             if (strstr(line, "#include \"fire_json.h\"")) { json = true; continue; }
             while (*trimmed && isspace((unsigned char)*trimmed)) trimmed++;
             if (fcStartsWith(trimmed, PS_MarkPrefix "atomic ")) {
@@ -38277,7 +38346,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
         fcBufStr(&h, "/* the natives in C, in units of their own (fire_natives_*.c): called through these */\n");
         for (i = 0; i < calledNatives->count; i++) {
             FgNativeFn* nf = (FgNativeFn*)calledNatives->items[i];
-            fcBufFmt(&h, "FIRE_PS %s fire_cn_%s(%s);\n#define %s fire_cn_%s\n", nf->ret, nf->function, nf->params->count == 0 ? "void" : fgJoin(c, nf->params, ", "), nf->function, nf->function);
+            fcBufFmt(&h, "FIRE_PS %s %s%s(%s);\n#define %s %s%s\n", nf->ret, PS_CallPrefix, nf->function, nf->params->count == 0 ? "void" : fgJoin(c, nf->params, ", "), nf->function, PS_CallPrefix, nf->function);
         }
     }
     for (i = 0; i < headerItems->count; i++) {
@@ -38323,7 +38392,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
                 if (fcStartsWith(line, "// ") || fcStartsWith(line, "#define ")) fcBufFmt(&sb, "%s\n", line);
             }
             if (rtImpl) fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   // the runtime's global state lives in this file\n");
-            if (json) fcBufStr(&sb, "#define FIRE_JSON_IMPLEMENTATION 1   // the JSON engine too\n");
+            if (jsonImpl) fcBufStr(&sb, "#define FIRE_JSON_IMPLEMENTATION 1   // the JSON engine too\n");
         }
         fcBufFmt(&sb, "#include \"%s\"\n", PS_HeaderName);
         /* the static inline helpers this unit uses (and those they use), in the order of the program */
@@ -38385,7 +38454,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
                 fcListAdd(c, ps, (void*)(list ? fcFmt(c, "%s list", t) : fcFmt(c, "%s a%d", t, a)));
                 fcListAdd(c, args, (void*)(list ? "list" : fcFmt(c, "a%d", a)));
             }
-            fcBufFmt(&sb, "FIRE_PS %s fire_cn_%s(%s) { %s%s(%s); }\n", nf->ret, nf->function, ps->count == 0 ? "void" : fgJoin(c, ps, ", "), streq0(nf->ret, "void") ? "" : "return ", nf->function, fgJoin(c, args, ", "));
+            fcBufFmt(&sb, "FIRE_PS %s %s%s(%s) { %s%s(%s); }\n", nf->ret, PS_CallPrefix, nf->function, ps->count == 0 ? "void" : fgJoin(c, ps, ", "), streq0(nf->ret, "void") ? "" : "return ", nf->function, fgJoin(c, args, ", "));
         }
         FG_PERM_DO(fcListAdd(c, result, psUnitOf(g, p->name, &sb, SUK_Natives, p->cost)));
     }
@@ -43679,9 +43748,15 @@ static FgSources GenerateModular(FcCtx* c, FcLinked* program, FcList* natives, c
     }
 }
 
+/* GenerateStatic (linkage "shared", not DLLs): the library modules get the marks of the split (the split mode, -1: none) */
+static int fgSplitLibraries = -1;
+static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f);
+static FgModuleSpec* NativesOwnerSpec(FgGen* g, const char* import);
 static FgModuleNeeds* CollectNeeds(FgGen* g);
 static const char* LibraryNativesC(FgGen* g);
 static const char* LibraryLinkC(FgGen* g);
+/* A generator that is done: its scratch for the temporaries of a chunk (FG_TMP) goes - its blocks would stay until the context goes. */
+static void fgGenDone(FgGen* g) { if (g && g->tmp.scratch) { fcScratchReleaseOwned(g->c, g->tmp.scratch); g->tmp.scratch = NULL; } }
 /* Generates one library module (its view of the program, its own classes kept). plugin: FgModuleDep* (module, abi), NULL: no plugin. */
 static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* all, const FgTarget* target, int stripping,
     bool hasFlags, uint32_t flags, bool separate, bool dll, FcList* plugin, FcStore* store) {
@@ -43695,6 +43770,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     generator = fgGenNew(c, view, natives, target);
     generator->strip = fgLibraryStripping(program, stripping);
     generator->role = FG_ROLE_LIBRARY; generator->hasForced = hasFlags; generator->forced = flags; generator->self = spec; generator->separate = separate; generator->dll = dll;
+    if (separate && !dll && !plugin) generator->splitMode = fgSplitLibraries;
     generator->store = store; CollectPackages(generator, store);
     /* (a plugin: the tables a program defines for a library are its own; every member of its classes and of their bases is in their tables) */
     if (plugin) { generator->plugin = true; generator->pluginDeps = plugin; generator->tablesAll = true; generator->pluginProgram = program->program; }
@@ -43722,6 +43798,9 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     }
     out->hostImports = fcDictCopy(c, generator->hostImports);
     out->linkC = dll ? LibraryLinkC(generator) : "";
+    out->splitKeys = generator->splitKeys;
+    out->nativesOwn = separate && NativesOwnerSpec(generator, spec->name) == spec;
+    fgGenDone(generator);
     return out;
 }
 
@@ -44106,11 +44185,15 @@ static const char* LibraryReflectionRows(FgGen* g);
 static const char* PluginDeclarations(FgGen* g);
 static const char* PluginTrailer(FgGen* g);
 /* The code of a library module (after its fixpoint): what it declares of the program, its constants, tables and functions. */
+/* With the marks of the split (g->splitMode, a library of linkage "shared" - GenerateStatic): after the head of its file comes `head-end`, each function its
+ * `func N`, the end `tail` (the interface of the library and its link functions come after it); the keys in g->splitKeys. */
 static const char* LibraryBody(FgGen* g) {
     FcBuf sb = {0};
     FcBuf thunks = {0};
     FcList* l;
     int i, k;
+    bool marks = g->splitMode >= 0 && !g->plugin && !g->dll;
+    if (marks) { g->splitKeys = fcListNew(g->c); fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "head-end")); }
     fcBufStr(&sb, g->plugin ? PluginDeclarations(g) : LibraryDeclarations(g));
     l = fgSortedKeys(g->c, g->reflNativesUsed, true);
     for (i = 0; i < l->count; i++) {
@@ -44174,7 +44257,13 @@ static const char* LibraryBody(FgGen* g) {
     /* its helpers: they serve its own classes, the others through the tables of the runtime (ROADMAP 9 B2) - and its tables */
     fcBufStr(&sb, ModularHelpers(g));
     fcBufStr(&sb, LibraryReflectionRows(g));
-    for (i = 0; i < g->funcs->count; i++) { fcBufFmt(&sb, "%s\n", ((FgFunc*)g->funcs->items[i])->code); FgFuncTextDone((FgFunc*)g->funcs->items[i]); }
+    for (i = 0; i < g->funcs->count; i++) {
+        FgFunc* f = (FgFunc*)g->funcs->items[i];
+        if (marks) { fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, fcFmt(g->c, "func %d", g->splitKeys->count))); fcListAdd(g->c, g->splitKeys, SplitKeyOf(g, f)); }
+        fcBufFmt(&sb, "%s\n", f->code);
+        FgFuncTextDone(f);
+    }
+    if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "tail"));
     fcBufStr(&sb, PluginTrailer(g));
     return fcBufDone(g->c, &sb);   /* (the resets of `#line` are resolved in the file it ends up in) */
 }
@@ -45269,10 +45358,12 @@ static const char* ModularHelpers(FgGen* g) {
  * its assembly): forge-c names itself by the time it was compiled - the cache of forge-c is its own; the measurements (`cgen static`) set a fixed text. */
 
 /* ---- the library and the plan (StaticLibrary, StaticBuildPlan) ---- */
-typedef struct FgStaticLibrary { const char* module; const char* key; const char* directory; const char* cFile; const char* libraryName; const char* interfaceFile; bool cached; } FgStaticLibrary;
+/* (units: a new library split into units - the files of its units next to its C, FgSplitUnit names, the header not among them; NULL: its C file alone) */
+typedef struct FgStaticLibrary { const char* module; const char* key; const char* directory; const char* cFile; const char* libraryName; const char* interfaceFile; bool cached; FcList* units; } FgStaticLibrary;
 typedef struct FgPluginHostModule { const char* name; const char* abi; const char* library; } FgPluginHostModule;
 typedef struct FgPluginHostInfo { int format; const char* target; const char* flags; const char* head; const char* runtime; FcList* modules; } FgPluginHostInfo;
-typedef struct FgStaticPlan { const char* programC; const char* natives; FcList* libraries; const char* log; FgPluginHostInfo* host; FcList* funcs; } FgStaticPlan;
+/* (units: the program's units, FgSplitUnit* as FgSources has them - NULL: one file) */
+typedef struct FgStaticPlan { const char* programC; const char* natives; FcList* libraries; const char* log; FgPluginHostInfo* host; FcList* funcs; FcList* units; } FgStaticPlan;
 static const char* fgLibraryFile(FcCtx* c, const FgStaticLibrary* l, const char* extension) { return fcFmt(c, "%s/%s%s", l->directory, l->libraryName, extension); }
 
 static const char* fgGeneratorIdentity = "forge-c " __DATE__ " " __TIME__;
@@ -45561,7 +45652,21 @@ static FgInstImport* fgModuleImport(FgGen* g, const char* module) {
     return NULL;
 }
 /* The hash of the natives in C of an import (empty: none). */
+static const char* NativeSourcesHashCore(FgGen* g, const char* module);
+/* (once per module and generation - every key of a library has those of the modules it needs: the sources are read in a region, only the hash stays) */
 static const char* NativeSourcesHash(FgGen* g, const char* module) {
+    const char* key = fcFmt(g->c, "nshash\x01%s", module);
+    const char* known = (const char*)fcDictGet(g->bridgeCache, key);
+    FcScratch* region;
+    const char* hash;
+    if (known) return known;
+    region = fcRegionBegin(g->c);
+    hash = NativeSourcesHashCore(g, module);
+    if (region) { g->c->region = NULL; hash = fcStr(g->c, hash); fcRegionEnd(g->c, region, false); }
+    FG_PERM_DO(fcDictPut(g->bridgeCache, fcStr(g->c, key), (void*)hash));
+    return hash;
+}
+static const char* NativeSourcesHashCore(FgGen* g, const char* module) {
     FgInstImport* imp = fgModuleImport(g, module);
     FcList* texts;
     FcBuf b = {0};
@@ -45988,11 +46093,115 @@ static FgModuleOutput* OutputOf(FcCtx* c, const FcLinked* program, const FcJson*
 /* ---- GenerateStatic ---- */
 static const char* RuntimeDllC(FgGen* g, const char* head, const char* abi);
 static FgPluginHostInfo* HostInfo(FgGen* g, FcDict* libraryFiles, const char* runtimeFile);
+/* The parts of the file of a module just generated that its interface does not carry (malloc'd: the generation's memory is gone when the file is written). */
+typedef struct FgFreshModule { char* nativesC; char* body; char* linkC; const char* json; FcList* splitKeys; bool nativesOwn; } FgFreshModule;
+static char* fgMallocStr(const char* s) { size_t n = s ? strlen(s) : 0; char* d = (char*)malloc(n + 1); if (!d) fbOutOfMemory(); if (n) memcpy(d, s, n); d[n] = 0; return d; }
+static void fgFreshFree(FcDict* fresh) { FC_DICT_EACH(fresh, e) { FgFreshModule* m = (FgFreshModule*)e->value; free(m->nativesC); free(m->body); free(m->linkC); } }
+/* the interface JSON of a text as fgReadInterfaceJson reads it from its file (the text of InterfaceJson, as UTF-8) */
+static FcJson* fgInterfaceJsonOf(FcCtx* c, const char* fc8) {
+    FcBuf text = {0};
+    FcJsonReader j;
+    FcJson* root;
+    fcBufStr(&text, "");
+    fcOut8(&text, fc8);
+    j.c = c; j.p = text.p; j.bad = false;
+    root = fcJsonValue(&j);
+    fcBufFree(&text);
+    return j.bad ? NULL : root;
+}
+/* Generates a library module in a region of its own (FcCtx.region): what the program needs of it - its interface, as a library from the cache has it - and
+ * the parts of its file stay, the rest of the generation's memory goes. */
+static FgModuleOutput* fgGenerateLibraryApart(FcCtx* c, FgGen* probe, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* specs, const FgTarget* target,
+    int stripping, bool hasFlags, uint32_t flags, bool dll, FcStore* store, const char* key, const char* abi, FgFreshModule* part) {
+    FcScratch* volatile region = fcRegionBegin(c);
+    FcJson* json;
+    FC_TRY(c) {
+        FgModuleOutput* output = GenerateLibrary(c, program, natives, spec, specs, target, stripping, hasFlags, flags, true, dll, NULL, store);
+        const char* json = InterfaceJson(probe, output, key, abi, output->exports);
+        FcScratch* r = region ? c->region : NULL;
+        if (r) { c->region = NULL; c->regionPaused = r; }   /* (the interface and the parts outside the region) */
+        part->json = fcStr(c, json);
+        part->nativesC = fgMallocStr(output->nativesC);
+        part->body = fgMallocStr(output->body);
+        part->linkC = fgMallocStr(output->linkC);
+        part->nativesOwn = output->nativesOwn;
+        if (output->splitKeys) {
+            int i;
+            part->splitKeys = fcListNew(c);
+            for (i = 0; i < output->splitKeys->count; i++) {
+                const FgFuncKey* k = (const FgFuncKey*)output->splitKeys->items[i];
+                FgFuncKey* copy = (FgFuncKey*)fcAlloc(c, sizeof *copy);
+                copy->module = fcStr(c, k->module); copy->key = fcStr(c, k->key);
+                fcListAdd(c, part->splitKeys, copy);
+            }
+        }
+        if (r) { c->region = r; c->regionPaused = NULL; }
+    } FC_CATCH(c) {
+        fcRegionEnd(c, region, true);   /* (the message of the exception may be there) */
+        fcRethrow(c);
+    } FC_END_TRY;
+    fcRegionEnd(c, region, false);
+    if (!(json = fgInterfaceJsonOf(c, part->json))) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "module '%s': its interface cannot be read back", spec->name));
+    return OutputOf(c, program, json, spec);
+}
+/* The text of a buffer without the marks of the split (in place: WithoutSplitMarks without a copy). */
+static void fgStripSplitMarks(FcBuf* b) {
+    size_t ml = strlen(SplitMarkPrefix), r = 0, w = 0;
+    if (!b->p) return;
+    while (r < b->len) {
+        char* e = (char*)memchr(b->p + r, '\n', b->len - r);
+        size_t next = e ? (size_t)(e - b->p) + 1 : b->len;
+        if (!(next - r >= ml && memcmp(b->p + r, SplitMarkPrefix, ml) == 0)) { memmove(b->p + w, b->p + r, next - r); w += next - r; }
+        r = next;
+    }
+    b->len = w;
+    b->p[w] = 0;
+}
+static bool fgWriteUnitText(FcCtx* c, const char* path, const char* fc8) {
+    FcBuf u = {0};
+    FILE* f;
+    bool ok;
+    (void)c;
+    fcOut8(&u, fc8);
+    if (!(f = fopen(path, "wb"))) { fcBufFree(&u); return false; }
+    ok = fwrite(u.p ? u.p : "", 1, u.len, f) == u.len;
+    if (fclose(f) != 0) ok = false;
+    fcBufFree(&u);
+    return ok;
+}
+/* A large library of linkage "shared" in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
+ * stays one file (small, natives in C of its own, no marks). text: the whole file with the marks (cut in place). */
+typedef struct FgLibrarySplit { FgGen* g; char* text; FcList* keys; FcList* units; } FgLibrarySplit;
+/* (a library has at most about FG_LIBRARY_UNITS units - each unit reads the runtime and the header again, which costs more than it gains beyond the cores of
+ * a machine; a fixed number, not the cores: the same C for the same key) */
+#define FG_LIBRARY_UNITS 4
+static void fgLibrarySplitOn(FgGen* g, void* arg) {
+    FgLibrarySplit* r = (FgLibrarySplit*)arg;
+    int64_t cost = fgSplitUnitCost(), part = (int64_t)fc8Units(r->text) / FG_LIBRARY_UNITS;
+    r->units = fgProgramSplit(g, r->text, r->keys, fcListNew(g->c), part > cost ? part : cost);
+}
+static FcList* fgSplitLibraryFile(FcCtx* c, FgGen* main, FgStaticLibrary* lib, FcBuf* file, FcList* keys) {
+    FgLibrarySplit r;
+    FcList* names = fcListNew(c);
+    int i;
+    r.g = main; r.text = file->p; r.keys = keys; r.units = NULL;
+    fgOnScratch(main, fgLibrarySplitOn, &r);
+    for (i = 0; i < r.units->count; i++) {
+        FgSplitUnit* u = (FgSplitUnit*)r.units->items[i];
+        const char* path = fcFmt(c, "%s/%s", lib->directory, u->name);
+        fgMkdirs(c, lib->directory);
+        if (!fgSplitUnitWrite(u, path, fgWriteUnitText, c)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot write '%s'", path));
+        if (u->kind != SUK_Header) fcListAdd(c, names, (void*)path);
+        if (u->kind == SUK_Runtime) lib->cFile = path;
+    }
+    return names;
+}
 /* Linkage "static" (ROADMAP 9): the program's C and, per library module, its static library in the cache - looked up by its key, or its C file written next to
  * where the library goes (the caller compiles it and puts the library there). shared: linkage "shared" (the libraries are shared libraries). cacheRoot: the
- * root of the cache (NativeLibraryCache.Root). */
+ * root of the cache (NativeLibraryCache.Root). splitMode: the program's (fgSplitModeOf; -1: one file) - the units in plan->units. Memory: each library module is generated in a region of its own and each round of the program in one - only
+ * the interfaces (as a library from the cache has them), the keys and the parts of the new files stay (fgGenerateLibraryApart); the last round's stays. */
 static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, const char* toolchainStamp, int stripping, const char* cacheRoot,
-    bool shared, bool stats, FcStore* store) {
+    bool shared, bool stats, int splitMode, FcStore* store) {
     bool dll = shared && streq0(target->platform, "windows");
     FcList* specs;
     FcDict* abi = fcDictNew(c, FC_KEY_PTR);
@@ -46003,6 +46212,9 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     FgGen* probe;
     int round, i;
     if (shared) toolchainStamp = fcFmt(c, "%s%s", toolchainStamp, dll ? "|shared|dll" : "|shared");
+    /* (linkage "shared", not DLLs: a large library is split into units as the program is - its key says so) */
+    fgSplitLibraries = shared && !dll && splitMode >= 0 ? splitMode : -1;
+    if (fgSplitLibraries >= 0) toolchainStamp = fcFmt(c, "%s|split", toolchainStamp);
     specs = ModulesOf(c, program);
     probe = fgGenNew(c, program, natives, target);   /* (a generator for the questions of the static functions: the store, the classes) */
     probe->store = store;
@@ -46012,11 +46224,13 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     fcBufStr(&log, "");
     for (round = 0;; round++) {
         FcList* outputs = fcListNew(c);
-        FcDict* fresh = fcDictNew(c, FC_KEY_PTR);
+        FcDict* fresh = fcDictNew(c, FC_KEY_PTR);   /* spec -> FgFreshModule* */
         FcDict* keys = fcDictNew(c, FC_KEY_PTR);
         uint32_t u = hasFlags ? flags : 0;
-        FgGen* main;
-        const char* text;
+        FgGen* volatile main = NULL;
+        const char* volatile text = NULL;
+        FgStaticPlan* volatile plan = NULL;
+        FcScratch* volatile region;
         for (i = 0; i < specs->count; i++) {
             FgModuleSpec* spec = (FgModuleSpec*)specs->items[i];
             const char* key = LibraryKey(probe, program, spec, abi, target, toolchainStamp, hasFlags, flags, fgLibraryStripping(program, stripping));
@@ -46030,100 +46244,129 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                 bool same = classes->count == spec->classes->count;
                 int k;
                 for (k = 0; same && k < classes->count; k++) if (!streq0((const char*)classes->items[k], (const char*)spec->classes->items[k])) same = false;
-                if (!same) fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': the program declares classes of the module anew", spec->name));
+                if (!same) { fgFreshFree(fresh); fgSplitLibraries = -1; fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': the program declares classes of the module anew", spec->name)); }
                 output = OutputOf(c, program, known, spec);
             } else {
-                output = GenerateLibrary(c, program, natives, spec, specs, target, stripping, hasFlags, flags, true, dll, NULL, store);
-                fcDictPut(fresh, spec, output);
-                if (!hasFlags)   /* (the module's own switches: only its interface is kept) */
-                    fgWriteAtomically(c, iface, InterfaceJson(probe, output, key, (const char*)fcDictGet(abi, spec), output->exports));
+                FgFreshModule* part = (FgFreshModule*)fcAlloc(c, sizeof *part);
+                FC_TRY(c) { output = fgGenerateLibraryApart(c, probe, program, natives, spec, specs, target, stripping, hasFlags, flags, dll, store, key, (const char*)fcDictGet(abi, spec), part); }
+                FC_CATCH(c) { fgFreshFree(fresh); fgSplitLibraries = -1; fcRethrow(c); } FC_END_TRY;
+                fcDictPut(fresh, spec, part);
+                if (!hasFlags) fgWriteAtomically(c, iface, part->json);   /* (the module's own switches: only its interface is kept) */
             }
             fcListAdd(c, outputs, output);
             u |= output->flags;
         }
-        main = fgGenNew(c, program, natives, target);
-        main->strip = fgEffectiveStripping(program, stripping);
-        main->role = FG_ROLE_PROGRAM; main->hasForced = hasFlags; main->forced = flags; main->libraries = outputs; main->separate = true; main->collectStats = stats;
-        if (shared) {
-            main->sharedAbis = fcListNew(c);
-            for (i = 0; i < specs->count; i++) {
-                FgModuleDep* d = (FgModuleDep*)fcAlloc(c, sizeof *d);
-                d->spec = (FgModuleSpec*)specs->items[i]; d->module = d->spec->name; d->abi = fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, (const char*)fcDictGet(abi, d->spec));
-                fcListAdd(c, main->sharedAbis, d);
+        /* (the program: a region for the round - the last one's stays, with the plan) */
+        region = fcRegionBegin(c);
+        FC_TRY(c) {
+            main = fgGenNew(c, program, natives, target);
+            main->strip = fgEffectiveStripping(program, stripping);
+            main->role = FG_ROLE_PROGRAM; main->hasForced = hasFlags; main->forced = flags; main->libraries = outputs; main->separate = true; main->collectStats = stats;
+            if (shared) {
+                main->sharedAbis = fcListNew(c);
+                for (i = 0; i < specs->count; i++) {
+                    FgModuleDep* d = (FgModuleDep*)fcAlloc(c, sizeof *d);
+                    d->spec = (FgModuleSpec*)specs->items[i]; d->module = d->spec->name; d->abi = fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, (const char*)fcDictGet(abi, d->spec));
+                    fcListAdd(c, main->sharedAbis, d);
+                }
             }
-        }
-        main->dll = dll; main->dllModules = dll ? outputs : NULL; main->toolchainStamp = toolchainStamp;
-        main->openWorld = shared;
-        main->store = store; CollectPackages(main, store);
-        SetModules(main, specs, NULL);
-        text = Run(main);
-        u |= CurrentFlags(main);
-        if (hasFlags && flags == u) {
-            FgStaticPlan* plan = (FgStaticPlan*)fcAlloc(c, sizeof *plan);
-            FcList* libraries = fcListNew(c);
-            const char* rtKey = dll ? main->runtimeKey : NULL;
-            FcDict* files = fcDictNew(c, FC_KEY_PTR);
-            if (rtKey) {
-                /* the runtime's DLL: built once for its head (the switches, the target) - the program checks that the one next to it is that one */
-                const char* dir = fcFmt(c, "%s/%s", root, rtKey);
-                FgStaticLibrary* lib = (FgStaticLibrary*)fcAlloc(c, sizeof *lib);
-                lib->module = "runtime"; lib->key = rtKey; lib->directory = dir; lib->cFile = fcFmt(c, "%s/rt.c", dir);
-                lib->interfaceFile = fcFmt(c, "%s/rt%s", dir, FG_INTERFACE_EXTENSION); lib->libraryName = fcFmt(c, "libfire_rt_%.8s", rtKey);
-                lib->cached = fgReadInterfaceJson(c, lib->interfaceFile, rtKey) != NULL;
-                if (!lib->cached) {
-                    fgWriteAtomically(c, lib->cFile, RuntimeDllC(main, main->libraryHead, fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, rtKey)));
-                    {
-                        FcBuf j = {0};
-                        fcBufFmt(&j, "{\"Format\":%d,\"Module\":\"runtime\",\"Key\":", FG_INTERFACE_FORMAT); fgJsonStr(&j, rtKey);
-                        fcBufStr(&j, ",\"Abi\":"); fgJsonStr(&j, rtKey);
-                        fcBufStr(&j, ",\"Flags\":\"\",\"Classes\":[],\"Exports\":[],\"Dispatchers\":[],\"Fields\":[],\"FieldAddresses\":[],\"IsOf\":[],\"TArgOfs\":[],\"Operators\":[],\"OverloadClasses\":[],\"ErrorClasses\":[],\"RefCallSites\":[],\"StaticFields\":[],\"Units\":[],\"Enums\":[],\"ExcTypes\":[],\"ArrClasses\":[],\"JsonReads\":[],\"ReflectionNatives\":[],\"Made\":[],\"MadeBy\":null,\"SharedNatives\":[],\"NativeThunks\":\"\",\"JsonEngine\":false,\"HostImports\":[]}");
-                        fgWriteAtomically(c, fcFmt(c, "%s.new", lib->interfaceFile), fcBufDone(c, &j));
+            main->dll = dll; main->dllModules = dll ? outputs : NULL; main->toolchainStamp = toolchainStamp;
+            main->openWorld = shared;
+            main->splitMode = splitMode;
+            main->store = store; CollectPackages(main, store);
+            SetModules(main, specs, NULL);
+            text = Run(main);
+            u |= CurrentFlags(main);
+            if (hasFlags && flags == u) {
+                FgStaticPlan* p = (FgStaticPlan*)fcAlloc(c, sizeof *p);
+                FcList* libraries = fcListNew(c);
+                const char* rtKey = dll ? main->runtimeKey : NULL;
+                FcDict* files = fcDictNew(c, FC_KEY_PTR);
+                if (rtKey) {
+                    /* the runtime's DLL: built once for its head (the switches, the target) - the program checks that the one next to it is that one */
+                    const char* dir = fcFmt(c, "%s/%s", root, rtKey);
+                    FgStaticLibrary* lib = (FgStaticLibrary*)fcAlloc(c, sizeof *lib);
+                    lib->module = "runtime"; lib->key = rtKey; lib->directory = dir; lib->cFile = fcFmt(c, "%s/rt.c", dir);
+                    lib->interfaceFile = fcFmt(c, "%s/rt%s", dir, FG_INTERFACE_EXTENSION); lib->libraryName = fcFmt(c, "libfire_rt_%.8s", rtKey);
+                    lib->cached = fgReadInterfaceJson(c, lib->interfaceFile, rtKey) != NULL;
+                    if (!lib->cached) {
+                        fgWriteAtomically(c, lib->cFile, RuntimeDllC(main, main->libraryHead, fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, rtKey)));
+                        {
+                            FcBuf j = {0};
+                            fcBufFmt(&j, "{\"Format\":%d,\"Module\":\"runtime\",\"Key\":", FG_INTERFACE_FORMAT); fgJsonStr(&j, rtKey);
+                            fcBufStr(&j, ",\"Abi\":"); fgJsonStr(&j, rtKey);
+                            fcBufStr(&j, ",\"Flags\":\"\",\"Classes\":[],\"Exports\":[],\"Dispatchers\":[],\"Fields\":[],\"FieldAddresses\":[],\"IsOf\":[],\"TArgOfs\":[],\"Operators\":[],\"OverloadClasses\":[],\"ErrorClasses\":[],\"RefCallSites\":[],\"StaticFields\":[],\"Units\":[],\"Enums\":[],\"ExcTypes\":[],\"ArrClasses\":[],\"JsonReads\":[],\"ReflectionNatives\":[],\"Made\":[],\"MadeBy\":null,\"SharedNatives\":[],\"NativeThunks\":\"\",\"JsonEngine\":false,\"HostImports\":[]}");
+                            fgWriteAtomically(c, fcFmt(c, "%s.new", lib->interfaceFile), fcBufDone(c, &j));
+                        }
                     }
+                    fcBufFmt(&log, "module runtime: %s (%.12s)\n", lib->cached ? "from the cache" : "new", rtKey);
+                    fcListAdd(c, libraries, lib);
                 }
-                fcBufFmt(&log, "module runtime: %s (%.12s)\n", lib->cached ? "from the cache" : "new", rtKey);
-                fcListAdd(c, libraries, lib);
-            }
-            for (i = 0; i < specs->count; i++) {
-                FgModuleSpec* spec = (FgModuleSpec*)specs->items[i];
-                const char* key = (const char*)fcDictGet(keys, spec);
-                const char* dir = fcFmt(c, "%s/%s", root, key);
-                FgStaticLibrary* lib = (FgStaticLibrary*)fcAlloc(c, sizeof *lib);
-                FgModuleOutput* output = (FgModuleOutput*)fcDictGet(fresh, spec);
-                /* (a DLL: named by its interface and the runtime, not its key - the DLLs that need it import it by that name, a new build of its code keeps it) */
-                lib->module = spec->name; lib->key = key; lib->directory = dir;
-                lib->libraryName = dll ? fcFmt(c, "libfire_%s_%.8s", spec->id, fcSha256OfText(c, fcFmt(c, "%s|%s", (const char*)fcDictGet(abi, spec), rtKey ? rtKey : "")))
-                    : shared ? fcFmt(c, "libfire_%s_%.8s", spec->id, key) : fcFmt(c, "fire_%s", spec->id);
-                lib->cFile = fcFmt(c, "%s/%s.c", dir, spec->id);
-                lib->interfaceFile = fcFmt(c, "%s/%s%s", dir, spec->id, FG_INTERFACE_EXTENSION);
-                lib->cached = output == NULL;
-                if (output) {
-                    const char* head = main->libraryHead;
-                    const char* abiText = "";
-                    if (output->jsonEngine) head = fgReplace(c, head, "#include \"fire_json.h\"", "#define FIRE_JSON_IMPLEMENTATION 1   // (the JSON engine: in the file of the module that calls it)\n#include \"fire_json.h\"");
-                    /* (shared: the interface it is built with - the program checks it when it starts) */
-                    if (shared) abiText = fcFmt(c, "%sconst char* const fire_abi_%s = %s;\n", dll ? "__declspec(dllexport) " : "", spec->id, CString(main, fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, (const char*)fcDictGet(abi, spec))));
-                    fgWriteAtomically(c, lib->cFile, ResolveLineResets(main, fcFmt(c, "%s%s%s%s%s", head, output->nativesC, output->body, abiText, output->linkC), "fire_program.c"));
-                    /* (the interface last: it says the library is there - the caller writes it after building the library, see CommitStatic) */
-                    fgWriteAtomically(c, fcFmt(c, "%s.new", lib->interfaceFile), InterfaceJson(probe, output, key, (const char*)fcDictGet(abi, spec), output->exports));
-                    fcBufFmt(&log, "module %s: new (%.12s)\n", spec->name, key);
+                for (i = 0; i < specs->count; i++) {
+                    FgModuleSpec* spec = (FgModuleSpec*)specs->items[i];
+                    const char* key = (const char*)fcDictGet(keys, spec);
+                    const char* dir = fcFmt(c, "%s/%s", root, key);
+                    FgStaticLibrary* lib = (FgStaticLibrary*)fcAlloc(c, sizeof *lib);
+                    FgFreshModule* part = (FgFreshModule*)fcDictGet(fresh, spec);
+                    FgModuleOutput* output = (FgModuleOutput*)outputs->items[i];
+                    /* (a DLL: named by its interface and the runtime, not its key - the DLLs that need it import it by that name, a new build of its code keeps it) */
+                    lib->module = spec->name; lib->key = key; lib->directory = dir;
+                    lib->libraryName = dll ? fcFmt(c, "libfire_%s_%.8s", spec->id, fcSha256OfText(c, fcFmt(c, "%s|%s", (const char*)fcDictGet(abi, spec), rtKey ? rtKey : "")))
+                        : shared ? fcFmt(c, "libfire_%s_%.8s", spec->id, key) : fcFmt(c, "fire_%s", spec->id);
+                    lib->cFile = fcFmt(c, "%s/%s.c", dir, spec->id);
+                    lib->interfaceFile = fcFmt(c, "%s/%s%s", dir, spec->id, FG_INTERFACE_EXTENSION);
+                    lib->cached = part == NULL;
+                    if (part) {
+                        const char* head = main->libraryHead;
+                        FcBuf file = {0};
+                        if (output->jsonEngine) head = fgReplace(c, head, "#include \"fire_json.h\"", "#define FIRE_JSON_IMPLEMENTATION 1   // (the JSON engine: in the file of the module that calls it)\n#include \"fire_json.h\"");
+                        fcBufStr(&file, head);
+                        fcBufStr(&file, part->nativesC);
+                        fcBufStr(&file, part->body);
+                        /* (shared: the interface it is built with - the program checks it when it starts) */
+                        if (shared) fcBufFmt(&file, "%sconst char* const fire_abi_%s = %s;\n", dll ? "__declspec(dllexport) " : "", spec->id, CString(main, fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, (const char*)fcDictGet(abi, spec))));
+                        fcBufStr(&file, part->linkC);
+                        free(part->body); part->body = NULL;
+                        /* (a large library without natives in C of its own - their declarations go into the header: in units; else one file - the marks go) */
+                        if (part->splitKeys && !part->nativesOwn && fc8Units(file.p) >= 2 * 1024 * 1024) lib->units = fgSplitLibraryFile(c, main, lib, &file, part->splitKeys);
+                        else {
+                            fgStripSplitMarks(&file);
+                            ResolveLineResetsInto(main, &file, "fire_program.c");
+                            fgWriteAtomically(c, lib->cFile, file.p);
+                        }
+                        fcBufFree(&file);
+                        /* (the interface last: it says the library is there - the caller writes it after building the library, see CommitStatic) */
+                        fgWriteAtomically(c, fcFmt(c, "%s.new", lib->interfaceFile), part->json);
+                        fcBufFmt(&log, "module %s: new (%.12s)\n", spec->name, key);
+                    }
+                    else fcBufFmt(&log, "module %s: from the cache (%.12s)\n", spec->name, key);
+                    fcListAdd(c, libraries, lib);
                 }
-                else fcBufFmt(&log, "module %s: from the cache (%.12s)\n", spec->name, key);
-                fcListAdd(c, libraries, lib);
+                for (i = 0; i < specs->count; i++) {
+                    FgModuleSpec* spec = (FgModuleSpec*)specs->items[i];
+                    int k;
+                    for (k = 0; k < libraries->count; k++) if (streq0(((FgStaticLibrary*)libraries->items[k])->module, spec->name)) { fcDictPut(files, spec, (void*)((FgStaticLibrary*)libraries->items[k])->libraryName); break; }
+                }
+                p->programC = text;
+                p->units = main->splitUnits;
+                p->natives = main->nativesCode;
+                p->libraries = libraries;
+                p->log = fcBufDone(c, &log);
+                p->host = HostInfo(main, files, rtKey ? ((FgStaticLibrary*)libraries->items[0])->libraryName : NULL);
+                p->funcs = stats ? FuncStats(main) : NULL;
+                plan = p;
             }
-            for (i = 0; i < specs->count; i++) {
-                FgModuleSpec* spec = (FgModuleSpec*)specs->items[i];
-                int k;
-                for (k = 0; k < libraries->count; k++) if (streq0(((FgStaticLibrary*)libraries->items[k])->module, spec->name)) { fcDictPut(files, spec, (void*)((FgStaticLibrary*)libraries->items[k])->libraryName); break; }
-            }
-            plan->programC = text;
-            plan->natives = main->nativesCode;
-            plan->libraries = libraries;
-            plan->log = fcBufDone(c, &log);
-            plan->host = HostInfo(main, files, rtKey ? ((FgStaticLibrary*)libraries->items[0])->libraryName : NULL);
-            plan->funcs = stats ? FuncStats(main) : NULL;
-            return plan;
-        }
-        if (round > 4) fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, "the modules do not agree on the switches of the program");
+        } FC_CATCH(c) {
+            fgFreshFree(fresh);
+            fgSplitLibraries = -1;
+            fcRegionEnd(c, region, true);   /* (the message of the exception may be there) */
+            fcRethrow(c);
+        } FC_END_TRY;
+        fgFreshFree(fresh);
+        fgGenDone(main);
+        if (plan) { fcRegionEnd(c, region, true); fgGenDone(probe); fgSplitLibraries = -1; return plan; }
+        fcRegionEnd(c, region, false);
+        if (round > 4) { fgSplitLibraries = -1; fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, "the modules do not agree on the switches of the program"); }
         flags = u; hasFlags = true;
     }
 }
@@ -47431,11 +47674,19 @@ static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind
 /* CppGenerator.GenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
  * generator made of each function (FgFuncStat*, NULL otherwise). split: FG_SPLIT_*, -1: null; toolchainKind: NULL: none */
 /* (FgSources: gen/gen.h) */
+/* The split mode of the generator of a program (gen.h: splitMode -1 null, 1 On, 2 Auto): FIRE_SPLIT goes before the configuration (split: FG_SPLIT_*, -1: null);
+ * a toolchain that cannot build units and `--stats` stay one file; `auto` decides by the size of the C once it is made (docs/spec/NATIVE_SPLIT.md). */
+static int fgSplitModeOf(int split, bool stats, const char* toolchainKind) {
+    int env = fgSplitFromEnvironment(), mode = env >= 0 ? env : split >= 0 ? split : FG_SPLIT_OFF;
+    if (mode != FG_SPLIT_OFF && !stats && (env == FG_SPLIT_ON ? !toolchainKind || fgSplitToolchainCan(toolchainKind)
+            : mode == FG_SPLIT_ON ? fgSplitToolchainCan(toolchainKind) : fgSplitAutoToolchain(toolchainKind)))
+        return mode == FG_SPLIT_ON ? 1 : 2;
+    return -1;
+}
 static FgSources fgGenerateSources(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, int stripping, bool stats, int split, const char* toolchainKind, FcStore* store) {
     FgGen* g;
     FgSources r;
     const char* text;
-    int env = fgSplitFromEnvironment(), mode = env >= 0 ? env : split >= 0 ? split : FG_SPLIT_OFF;
     if (fgModulesFromEnvironment() && program->sourceModules) {
         /* (tests, ROADMAP 9 phase A: the same program from modules; a program that cannot be split - it declares a class a library declares too - is built whole) */
         volatile bool done = false;
@@ -47455,11 +47706,8 @@ static FgSources fgGenerateSources(FcCtx* c, FcLinked* program, FcList* natives,
     /* EffectiveStripping: a debug build keeps everything, otherwise what is asked for, by default level 3 */
     g->strip = program->mode == 0 ? 0 : stripping >= 0 ? stripping : 3;
     g->collectStats = stats;
-    /* (the units, docs/spec/NATIVE_SPLIT.md: FIRE_SPLIT goes before the configuration; a toolchain that cannot build units and `--stats` stay one file; `auto`
-     * decides by the size of the C once it is made) (gen.h: splitMode -1 null, 0 Off, 1 On, 2 Auto) */
-    if (mode != FG_SPLIT_OFF && !stats && (env == FG_SPLIT_ON ? !toolchainKind || fgSplitToolchainCan(toolchainKind)
-            : mode == FG_SPLIT_ON ? fgSplitToolchainCan(toolchainKind) : fgSplitAutoToolchain(toolchainKind)))
-        g->splitMode = mode == FG_SPLIT_ON ? 1 : 2;
+    /* (the units, docs/spec/NATIVE_SPLIT.md) */
+    g->splitMode = fgSplitModeOf(split, stats, toolchainKind);
     g->store = store;
     CollectPackages(g, store);
     text = Run(g);
@@ -47516,7 +47764,7 @@ static void fgDumpModules(FcCtx* c, const char* linkage, FcLinked* linked, FcLis
         cache = fcFmt(c, "%s/fire-cgen-cache-%s", tmp && *tmp ? tmp : "/tmp", rnd);
     }
     fgGeneratorIdentity = "cgen";
-    FC_TRY(c) { plan = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, streq0(linkage, "shared"), false, store); }
+    FC_TRY(c) { plan = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, streq0(linkage, "shared"), false, -1, store); }
     FC_CATCH(c) { failed = true; } FC_END_TRY;
     fgGeneratorIdentity = identity;
     if (failed) { fgRemoveTree(c, cache); fcRethrow(c); }
@@ -47558,7 +47806,7 @@ static void fgDumpPlugin(FcCtx* c, bool withHost, const char* path, FcLinked* li
     FC_TRY(c) {
         FgPluginHostInfo* host = NULL;
         if (withHost) {
-            host = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, true, false, store)->host;
+            host = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, true, false, -1, store)->host;
             fcBufStr(out, "//==== host\n");
             if (host) fcOut8(out, fgHostInfoJson(c, host));
             fcBufChar(out, '\n');
@@ -50050,13 +50298,14 @@ static const char* nbDefaultOutput(FcCtx* c, const FgTarget* target) { return fc
 /* native/forge/build/linkage.c - src/fire.Compiler/NativeBuilder.cs (commit 661e55b3): linkage "static" and "shared" of a native build - the choice in Build
  * (shared where gcc/clang can, else static; static with `files`: WriteStaticFiles), BuildStatic (every library module a static or shared library in the
  * user-wide cache, built once for its content and the switches of the program; the program's own C compiled and linked with them), LinkDlls (Windows),
- * WriteStaticFiles; and the dry run of `forge-c buildplan static|shared` (FrontendDump.DumpStaticPlan). The libraries that are not in the cache are compiled
- * one after the other (C#: side by side, Parallel.For - the log is the same, each library's lines together in the order of the plan). */
+ * WriteStaticFiles; and the dry run of `forge-c buildplan static|shared` (FrontendDump.DumpStaticPlan). The libraries that are not in the cache and the
+ * program's C are compiled side by side (BuildJobs at a time, the costly ones first - C#: Parallel.For), then the program is linked; the log has each
+ * library's lines together in the order of the plan. `--quick` builds the program and the libraries with its level (their own keys in the cache). */
 
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output);
 static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output);   /* (build/plugin.c) */
 
-/* QuickNotApplied: a quick build (`--quick`) with linkage static, shared or plugin builds as without it - the log says so */
+/* QuickNotApplied: a quick build (`--quick`) with linkage plugin builds as without it - the log says so (static and shared: nbBuildStatic builds it quick) */
 static NbResult nbQuickNotApplied(FcCtx* c, const NbConfig* config, NbResult r) {
     if (config->quick >= 0) r.log = fcFmt(c, "%s: only with linkage \"source\" - linkage \"%s\" builds as without it.\n%s", nbQuickLabel(c, config->quick, NULL), config->linkage, r.log);
     return r;
@@ -50087,7 +50336,7 @@ static bool nbBuildLinkage(FcCtx* c, const NbBuild* b, NbConfig* config, const F
     /* linkage "shared" (ROADMAP 9, phase C): Linux and macOS with gcc or clang, Windows with MinGW; elsewhere it is "static" and the log says so */
     if (fcAsciiIEq(config->linkage, "shared") && !filesOrCustom) {
         bool can = (streq0(kind, "gcc") || streq0(kind, "clang")) && ((streq0(target->platform, "posix") && nbIsHostTarget(target)) || streq0(target->platform, "windows"));
-        if (can) { *r = nbQuickNotApplied(c, config, nbBuildStatic(c, b, config, target, toolchain, output, true)); return true; }
+        if (can) { *r = nbBuildStatic(c, b, config, target, toolchain, output, true); return true; }
         if (b->dryRun) nbLinkageNote = fcFmt(c, "Linkage \"shared\" is only available on Linux and macOS with gcc or clang and on Windows with MinGW (not for the target '%s' with '%s'): built with linkage \"static\".", target->name, kind);
         *r = nbBuildAs(c, b, config, target, toolchain, output, "static", NULL);
         nbLinkageNote = NULL;
@@ -50096,7 +50345,7 @@ static bool nbBuildLinkage(FcCtx* c, const NbBuild* b, NbConfig* config, const F
         return true;
     }
     if (fcAsciiIEq(config->linkage, "plugin")) { *r = nbQuickNotApplied(c, config, nbBuildPluginC(c, b, config, target, toolchain, output)); return true; }
-    if (fcAsciiIEq(config->linkage, "static") && !filesOrCustom) { *r = nbQuickNotApplied(c, config, nbBuildStatic(c, b, config, target, toolchain, output, false)); return true; }
+    if (fcAsciiIEq(config->linkage, "static") && !filesOrCustom) { *r = nbBuildStatic(c, b, config, target, toolchain, output, false); return true; }
     if (fcAsciiIEq(config->linkage, "static") && streq0(kind, "files")) { *r = nbWriteStaticFiles(c, b, config, target, toolchain, output); return true; }
     return false;
 }
@@ -50114,13 +50363,16 @@ static FcLinked* nbLinkFor(FcCtx* c, const NbBuild* b, NbConfig* config, const F
     return b->link ? b->link(c, b, o, registry, kind) : fgLinkNativeKind(c, b->path, b->prelude, b->storeRoot, b->strict, o, registry, kind);
 }
 
+/* The split mode of the program of linkage static/shared (fgSplitModeOf): as linkage "source" - `--quick` splits, else the configuration's (auto: by the size) */
+static int nbStaticSplitMode(const NbConfig* config, const NbToolchain* t, bool shared) { const char* kind = nbKind(t); return fgSplitModeOf(nbQuickSplitOf(config, kind), config->stats && !shared, kind); }
 /* GenerateStatic into the cache of the build (a dry run: a cache of its own, the generator named "cgen" - FrontendDump.DumpStaticPlan); NULL: not possible (why) */
 static FgStaticPlan* nbGenerateStatic(FcCtx* c, FcLinked* linked, FcNatives* registry, const FgTarget* target, NbToolchain* toolchain, NbConfig* config, FcStore* store, const char* cacheRoot,
     bool shared, const char** why) {
     FgStaticPlan* volatile plan = NULL;
     *why = NULL;
     FC_TRY(c) {
-        plan = GenerateStatic(c, linked, registry->names, target, nbToolchainStamp(c, toolchain), nbStrippingOf(config), cacheRoot, shared, config->stats && !shared, store);
+        plan = GenerateStatic(c, linked, registry->names, target, nbToolchainStamp(c, toolchain), nbStrippingOf(config), cacheRoot, shared, config->stats && !shared,
+            nbStaticSplitMode(config, toolchain, shared), store);
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_NATIVE) fcRethrow(c);
         *why = fcFmt(c, "Linkage \"static\" is not possible for this program (%s): built with linkage \"source\".", c->err.message);
@@ -50188,7 +50440,79 @@ static const char* nbObjectsArg(FcCtx* c, const char* obj, const FcList* more) {
     for (i = 0; more && i < more->count; i++) fcBufFmt(&b, "\" \"%s", (const char*)more->items[i]);
     return fcBufDone(c, &b);
 }
-/* the commands of a library that is not in the cache (the dry run prints them, BuildLibrary runs them) */
+
+/* ---- the compilers side by side: chains of commands (a library's units, its C and its link; the program's C), BuildJobs at a time, the costly ones first ---- */
+/* A chain: its commands one after the other (the first that fails ends it); its log (malloc'd), whether it went through, the command that failed and its time. */
+typedef struct NbChain { FcList* commands; long long cost; FcBuf log; bool ok; int failedAt; long long ms; } NbChain;
+typedef struct NbChainJobs { NbChain** chains; int count, next; const char* workDir; pthread_mutex_t lock; } NbChainJobs;
+static NbChain* nbChainNew(FcCtx* c, long long cost) { NbChain* ch = (NbChain*)fcAlloc(c, sizeof *ch); ch->commands = fcListNew(c); ch->cost = cost; ch->failedAt = -1; return ch; }
+static long long nbSizeOf(const char* path) { struct stat st; return path && stat(path, &st) == 0 ? (long long)st.st_size : 0; }
+static void* nbChainWorker(void* arg) {
+    NbChainJobs* j = (NbChainJobs*)arg;
+    for (;;) {
+        NbChain* ch;
+        long long start;
+        int i, k;
+        pthread_mutex_lock(&j->lock);
+        i = j->next++;
+        pthread_mutex_unlock(&j->lock);
+        if (i >= j->count) return NULL;
+        ch = j->chains[i];
+        start = nbNowMs();
+        ch->ok = true;
+        fcBufStr(&ch->log, "");
+        for (k = 0; k < ch->commands->count; k++) {
+            NbCommand* cmd = (NbCommand*)ch->commands->items[k];
+            NbRunResult run;
+            fcBufFmt(&ch->log, "%s %s\n", cmd->exe, cmd->args);
+            run = nbRun(cmd->exe, cmd->args, j->workDir);
+            nbAppendRun(&ch->log, &run);
+            if (!run.ok) { ch->ok = false; ch->failedAt = k; break; }
+        }
+        ch->ms = nbNowMs() - start;
+    }
+}
+static int nbCmpChainCost(const void* a, const void* b) {
+    const NbChain* x = *(const NbChain* const*)a;
+    const NbChain* y = *(const NbChain* const*)b;
+    return x->cost == y->cost ? 0 : x->cost > y->cost ? -1 : 1;
+}
+/* Runs the chains side by side (BuildJobs at a time - FIRE_BUILD_JOBS, else the cores -, the costly ones first); each keeps its log for the caller, who
+ * puts the logs in the order of the plan. */
+static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir) {
+    NbChainJobs j;
+    FcList* byCost = fcListCopy(c, chains);
+    int jobs = nbBuildJobs(), threads, i;
+    pthread_t* ts;
+    if (chains->count == 0) return;
+    nbStableSort(byCost, nbCmpChainCost);
+    memset(&j, 0, sizeof j);
+    j.chains = (NbChain**)byCost->items;
+    j.count = byCost->count;
+    j.workDir = workDir;
+    pthread_mutex_init(&j.lock, NULL);
+    threads = jobs < chains->count ? jobs : chains->count;
+    ts = (pthread_t*)calloc((size_t)threads + 1, sizeof(pthread_t));
+    if (!ts) fbOutOfMemory();
+    for (i = 0; i < threads; i++) pthread_create(&ts[i], NULL, nbChainWorker, &j);
+    for (i = 0; i < threads; i++) pthread_join(ts[i], NULL);
+    pthread_mutex_destroy(&j.lock);
+    free(ts);
+}
+/* the log of a chain into the log of the build (its buffer goes) */
+static void nbChainLogTo(NbChain* ch, FcBuf* log) { if (ch->log.p) fcBufPut(log, ch->log.p, ch->log.len); fcBufFree(&ch->log); }
+static void nbChainsFree(FcList* chains) { int i; for (i = 0; i < chains->count; i++) fcBufFree(&((NbChain*)chains->items[i])->log); }
+
+/* The quick build of linkage static/shared (`--quick`): the program and the library modules with the level of the quick build (their own keys in the cache -
+ * the toolchain's stamp has the optimisation); the units of the packages (`native.units`) keep the toolchain's optimisation. */
+static const char* nbQuickModulesLogLine(FcCtx* c, int level, const char* kind) {
+    if (!nbQuickFlag(kind, level))
+        return fcFmt(c, "%s: the toolchain '%s' keeps its optimisation (only gcc, clang, Emscripten and msvc build quicker).", nbQuickLabel(c, level, kind), kind);
+    return fcFmt(c, "%s: a test build, not a release - the program and its library modules with %s (in the cache apart from those of a release); the units of the packages keep their optimisation.",
+        nbQuickLabel(c, level, kind), nbQuickFlag(kind, level));
+}
+
+/* the commands of a library that is not in the cache (the dry run prints them), the library modules and the program's C compiled side by side, then the link */
 static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output, bool shared) {
     NbResult r = { false, output, "", NULL };
     const char* kind = nbKind(toolchain);
@@ -50211,16 +50535,34 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     const char* ext;
     FcList* missing;
     FcList* unitObjects;          /* per library of `missing`: the objects of its units (`native.units`) */
+    FcList* libChains;            /* per library of `missing`: its chain */
+    FcList* libUnits;             /* per library of `missing`: its units (NbPkgUnit*) */
+    FcList* libTemps;             /* per library of `missing`: the temporary library its chain makes (NULL: a DLL, linked later) */
+    FcList* libSplitChains;       /* per library of `missing`: a library in units (shared) - the chains of its units (NULL: none) */
+    FcList* libLinks;             /* per library of `missing`: a library in units - the chain that links it after its units (NULL: none) */
+    FcList* pkgUnitChains;        /* the units of packages that are compiled with the program (NbChain*, with pkgUnitList) */
+    FcList* pkgUnitList;
+    FcList* chains;               /* all of them, for nbRunChains */
+    FcList* programChains;        /* the program's C to its objects (each unit of a split program apart; the natives in C++ before the link) */
+    FcList* programCommands;
+    NbCommand* programLink;
     NbToolchain* programToolchain;
+    NbToolchain* releaseToolchain = toolchain;   /* (the units of the packages: their optimisation also in a quick build) */
     FcList* objects;
     FcList* libraries;
     FcList* commands;
     const char* statsMap = NULL;
     const char* identity = fgGeneratorIdentity;
+    const char* quickLine = NULL;
     bool gui, linkedOk = true, built;
-    long long watch = nbNowMs();
+    long long watch = nbNowMs(), compileWatch;
     int i, k;
     if (!nbFind(c, toolchain)) return nbBuildAs(c, b, config, target, toolchain, output, "source", NULL);   /* (no compiler: the normal build offers one) */
+    /* (a quick build: the toolchain with its level - before the keys of the libraries are made, they have the optimisation) */
+    if (config->quick >= 0) {
+        quickLine = nbQuickModulesLogLine(c, config->quick, kind);
+        toolchain = nbQuickApply(c, toolchain, config->quick);
+    }
     linked = nbLinkFor(c, b, config, target, kind, &registry, &o);
     memset(&store, 0, sizeof store);
     store.root = b->storeRoot;
@@ -50230,10 +50572,10 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     FC_TRY(c) { plan = nbGenerateStatic(c, linked, registry, target, toolchain, config, &store, cacheRoot, shared, &why); }
     FC_CATCH(c) { fgGeneratorIdentity = identity; if (b->dryRun) nbDeleteTree(c, cacheRoot); fcRethrow(c); } FC_END_TRY;
     fgGeneratorIdentity = identity;
-    if (!plan) { if (b->dryRun) nbDeleteTree(c, cacheRoot); return nbBuildAs(c, b, config, target, toolchain, output, "source", why); }
-    if (plan->natives && (cppToolchain = nbCppFallback(c, toolchain)) != NULL) {
+    if (!plan) { if (b->dryRun) nbDeleteTree(c, cacheRoot); return nbBuildAs(c, b, config, target, releaseToolchain, output, "source", why); }
+    if (plan->natives && (cppToolchain = nbCppFallback(c, releaseToolchain)) != NULL) {
         NbResult inner;
-        const char* note = nbCppFallbackNote(c, toolchain, cppToolchain, plan->natives);
+        const char* note = nbCppFallbackNote(c, releaseToolchain, cppToolchain, plan->natives);
         if (b->dryRun) nbDeleteTree(c, cacheRoot);
         nbPlanNote = note;
         inner = nbBuild(c, b, config, target, cppToolchain, output);
@@ -50242,10 +50584,11 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         return inner;
     }
     fcBufStr(&log, "");
+    if (quickLine) fcBufFmt(&log, "%s\n", quickLine);
     fcOut8(&log, plan->log);
     if (!b->dryRun) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
     workDir = b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", exe) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
-    cFile = nbWriteFiles(c, &store, instImports, workDir, plan->programC, target, "fire_program.c", configDirectory, plan->natives, NULL);
+    cFile = nbWriteFiles(c, &store, instImports, workDir, plan->programC, target, "fire_program.c", configDirectory, plan->natives, plan->units);
     nativesFile = plan->natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
     gui = linked->asmInfo && linked->asmInfo->gui;
     ext = dll ? ".dll" : shared ? ".so" : streq0(kind, "msvc") ? ".lib" : ".a";
@@ -50254,105 +50597,103 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     for (i = 0; i < plan->libraries->count; i++) if (!((FgStaticLibrary*)plan->libraries->items[i])->cached) fcListAdd(c, missing, plan->libraries->items[i]);
     commands = fcListNew(c);
     unitObjects = fcListNew(c);
+    libChains = fcListNew(c);
+    libUnits = fcListNew(c);
+    libTemps = fcListNew(c);
+    libSplitChains = fcListNew(c);
+    libLinks = fcListNew(c);
+    pkgUnitChains = fcListNew(c);
+    pkgUnitList = fcListNew(c);
+    chains = fcListNew(c);
+    programChains = fcListNew(c);
     programToolchain = toolchain;
     /* the libraries that are not in the cache: each its C (the generator wrote it there) to an object file, that into the library, then its interface */
     for (i = 0; i < missing->count; i++) {
         FgStaticLibrary* library = (FgStaticLibrary*)missing->items[i];
         const char* obj = nbCombine(c, workDir, fcFmt(c, "%s%s", library->libraryName, streq0(kind, "msvc") ? ".obj" : ".o"));
         const char* temp = nbCombine(c, library->directory, b->dryRun ? fcFmt(c, "TEMP%s", ext) : fcFmt(c, "%s%s", nbGuid(c), ext));
-        FcBuf libLog = {0};
-        long long libraryWatch = nbNowMs();
         /* (the units of the package of the module, `native.units`: compiled once - with the library, which the cache keeps - and put into it; the module's C gets
          * FIRE_PKG_UNITS_<IMPORT>, so the bridge calls them directly) */
         FcList* units = nbModuleUnits(c, &store, instImports, library->module);
         FcList* libUnitObjects = fcListNew(c);
         NbToolchain* lt = nbWithUnitDefines(c, programToolchain, units);
-        fcBufStr(&libLog, "");
+        NbChain* ch = nbChainNew(c, nbSizeOf(library->cFile));
         fcListAdd(c, objects, (void*)obj);
         fcListAdd(c, unitObjects, libUnitObjects);
+        fcListAdd(c, libChains, ch);
+        fcListAdd(c, libUnits, units);
+        fcListAdd(c, libTemps, dll ? NULL : (void*)temp);
+        fcListAdd(c, libSplitChains, NULL);
+        fcListAdd(c, libLinks, NULL);
         if (units->count > 0) {
-            NbToolchain* ut = nbUnitToolchain(c, programToolchain, shared && !dll);
+            NbToolchain* ut = nbUnitToolchain(c, releaseToolchain, shared && !dll);
             if (nbIsWatcom(kind))
                 fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: the package '%s' has a unit of its own (`native.units`), which the toolchain '%s' does not build.", ((NbPkgUnit*)units->items[0])->import, kind));
             for (k = 0; k < units->count; k++) {
                 const NbPkgUnit* u = (const NbPkgUnit*)units->items[k];
                 const char* file = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, u->name));
                 const char* unitObj = nbChangeExtension(c, file, streq0(kind, "msvc") ? ".obj" : ".o");
-                NbCommand* compile;
-                NbRunResult run;
                 if (!nbCopyFile(c, u->file, file)) { r.error = fcFmt(c, "native-config: the unit '%s' of the package '%s' cannot be read.", u->file, u->import); goto failed; }
-                compile = nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, false, "c", true, NULL, NULL, NULL, false);
+                fcListAdd(c, ch->commands, nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, false, "c", true, NULL, NULL, NULL, false));
                 fcListAdd(c, libUnitObjects, (void*)unitObj);
-                if (b->dryRun) { fcListAdd(c, commands, compile); continue; }
-                fcBufFmt(&libLog, "%s %s\n", compile->exe, compile->args);
-                run = nbRun(compile->exe, compile->args, workDir);
-                nbAppendRun(&libLog, &run);
-                if (!run.ok || !nbFileExists(unitObj)) {
-                    fcBufPut(&log, libLog.p, libLog.len);
-                    r.error = fcFmt(c, "The C compiler reported errors in the unit '%s' of the package '%s' (see the build log).", fgFileNameOf(c, u->file), u->import);
-                    goto failed;
-                }
             }
         }
         if (dll) {
             /* a DLL: here only its object file - it is linked below, after the DLLs it imports from */
-            NbCommand* compile = nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, false);
-            if (b->dryRun) { fcListAdd(c, commands, compile); continue; }
-            fcBufFmt(&libLog, "%s %s\n", compile->exe, compile->args);
-            {
-                NbRunResult run = nbRun(compile->exe, compile->args, workDir);
-                nbAppendRun(&libLog, &run);
-                fcBufPut(&log, libLog.p, libLog.len);
-                if (!run.ok) { r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module); goto failed; }
+            fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, false));
+        } else if (shared && library->units) {
+            /* a large shared library in units (GenerateStatic): each unit to a position-independent object side by side, then the library from them */
+            const char* so = fgLibraryFile(c, library, ext);
+            FcList* splitChains = fcListNew(c);
+            FcList* objs = fcListNew(c);
+            NbChain* linkChain = nbChainNew(c, 0);
+            NbCommand* link;
+            NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
+            for (k = 0; k < library->units->count; k++) {
+                const char* unit = (const char*)library->units->items[k];
+                const char* unitObj = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, nbChangeExtension(c, fcBaseName(unit), ".o")));
+                NbChain* uc = nbChainNew(c, nbSizeOf(unit));
+                fcListAdd(c, uc->commands, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, true, NULL, false, "c", true, NULL, NULL, NULL, false));
+                fcListAdd(c, splitChains, uc);
+                fcListAdd(c, objs, (void*)unitObj);
             }
-            fcBufFmt(&log, "module %s: compiled in %lld ms\n", library->module, nbNowMs() - libraryWatch);
-            continue;
-        }
-        if (shared) {
+            for (k = 0; k < libUnitObjects->count; k++) fcListAdd(c, objs, libUnitObjects->items[k]);
+            {
+                FcList* rest = fcListNew(c);
+                for (k = 1; k < objs->count; k++) fcListAdd(c, rest, objs->items[k]);
+                link = nbCompilerCommand(c, lt, target, (const char*)objs->items[0], workDir, temp, true, NULL, false, "c", false, rest, library->cFile, NULL, false);
+            }
+            k2->exe = link->exe; k2->args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
+            fcListAdd(c, linkChain->commands, k2);
+            libSplitChains->items[libSplitChains->count - 1] = splitChains;
+            libLinks->items[libLinks->count - 1] = linkChain;
+        } else if (shared) {
             /* a shared library: position-independent, its own name inside; what it needs of the program the program exports (-rdynamic) */
             const char* so = fgLibraryFile(c, library, ext);
             NbCommand* link = nbCompilerCommand(c, lt, target, library->cFile, workDir, temp, true, NULL, false, "c", false, libUnitObjects->count > 0 ? libUnitObjects : NULL, NULL, NULL, false);
-            const char* args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
-            NbRunResult run;
-            if (b->dryRun) { NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2); k2->exe = link->exe; k2->args = args; fcListAdd(c, commands, k2); continue; }
-            fcBufFmt(&libLog, "%s %s\n", link->exe, args);
-            run = nbRun(link->exe, args, workDir);
-            nbAppendRun(&libLog, &run);
-            fcBufPut(&log, libLog.p, libLog.len);
-            if (!run.ok || !nbFileExists(temp)) { remove(temp); r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module); goto failed; }
-            rename(temp, so);
-            CommitStatic(library);
-            fcBufFmt(&log, "module %s: built in %lld ms -> %s\n", library->module, nbNowMs() - libraryWatch, so);
-            continue;
+            NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
+            k2->exe = link->exe; k2->args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
+            fcListAdd(c, ch->commands, k2);
+        } else {
+            fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, true));
+            fcListAdd(c, ch->commands, nbArchiveCommand(c, lt, temp, nbObjectsArg(c, obj, libUnitObjects)));
         }
         {
-            NbCommand* compile = nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, true);
-            NbCommand* archive;
-            NbRunResult run;
-            const char* lib = fgLibraryFile(c, library, ext);
-            archive = nbArchiveCommand(c, lt, temp, nbObjectsArg(c, obj, libUnitObjects));
-            if (b->dryRun) { fcListAdd(c, commands, compile); fcListAdd(c, commands, archive); continue; }
-            fcBufFmt(&libLog, "%s %s\n", compile->exe, compile->args);
-            run = nbRun(compile->exe, compile->args, workDir);
-            nbAppendRun(&libLog, &run);
-            if (!run.ok) { fcBufPut(&log, libLog.p, libLog.len); r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module); goto failed; }
-            fcBufFmt(&libLog, "%s %s\n", archive->exe, archive->args);
-            run = nbRun(archive->exe, archive->args, workDir);
-            nbAppendRun(&libLog, &run);
-            fcBufPut(&log, libLog.p, libLog.len);
-            if (!run.ok || !nbFileExists(temp)) { remove(temp); r.error = fcFmt(c, "The library of the module '%s' could not be made (see the build log).", library->module); goto failed; }
-            rename(temp, lib);
-            CommitStatic(library);
-            fcBufFmt(&log, "module %s: built in %lld ms -> %s\n", library->module, nbNowMs() - libraryWatch, lib);
+            FcList* splitChains = (FcList*)libSplitChains->items[i];
+            NbChain* linkChain = (NbChain*)libLinks->items[i];
+            if (b->dryRun) {
+                for (k = 0; k < ch->commands->count; k++) fcListAdd(c, commands, ch->commands->items[k]);
+                for (k = 0; splitChains && k < splitChains->count; k++) fcListAdd(c, commands, ((NbChain*)splitChains->items[k])->commands->items[0]);
+                if (linkChain) fcListAdd(c, commands, linkChain->commands->items[0]);
+                continue;
+            }
+            if (ch->commands->count > 0) fcListAdd(c, chains, ch);
+            else ch->ok = true;
+            for (k = 0; splitChains && k < splitChains->count; k++) fcListAdd(c, chains, splitChains->items[k]);
         }
-    }
-    if (dll && !b->dryRun) {
-        const char* failure = nbLinkDlls(c, toolchain, target, plan->libraries, missing, objects, unitObjects, cFile, workDir, &log);
-        if (failure) { r.error = failure; goto failed; }
     }
     /* (a library before the ones it needs: the linker resolves in that order) */
     libraries = fcListNew(c);
-    watch = nbNowMs();
     {
         /* (the units of a package whose natives are in the program's file - no module of its own: compiled with the program and linked into it, as with
          * linkage "source") */
@@ -50363,44 +50704,73 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             const char* key = fcFmt(c, "pkg:%s", fcAsciiLower(c, u->import));
             const char* file;
             const char* unitObj;
-            NbCommand* compile;
-            NbRunResult run;
+            NbChain* ch;
             bool inModule = false;
             for (k = 0; k < plan->libraries->count; k++) if (streq0(((FgStaticLibrary*)plan->libraries->items[k])->module, key)) inModule = true;
             if (inModule) continue;
             if (nbIsWatcom(kind))
                 fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: the package '%s' has a unit of its own (`native.units`), which the toolchain '%s' does not build.", u->import, kind));
-            if (!ut) ut = nbUnitToolchain(c, toolchain, false);
+            if (!ut) ut = nbUnitToolchain(c, releaseToolchain, false);
             file = nbCombine(c, workDir, u->name);
             unitObj = nbChangeExtension(c, file, streq0(kind, "msvc") ? ".obj" : ".o");
             if (!nbCopyFile(c, u->file, file)) { r.error = fcFmt(c, "native-config: the unit '%s' of the package '%s' cannot be read.", u->file, u->import); goto failed; }
-            compile = nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, gui, "c", true, NULL, NULL, NULL, false);
+            ch = nbChainNew(c, nbSizeOf(file));
+            fcListAdd(c, ch->commands, nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, gui, "c", true, NULL, NULL, NULL, false));
             fcListAdd(c, libraries, (void*)unitObj);
-            if (b->dryRun) { fcListAdd(c, commands, compile); continue; }
-            fcBufFmt(&log, "%s %s\n", compile->exe, compile->args);
-            run = nbRun(compile->exe, compile->args, workDir);
-            nbAppendRun(&log, &run);
-            if (!run.ok || !nbFileExists(unitObj)) { r.error = fcFmt(c, "The C compiler reported errors in the unit '%s' of the package '%s' (see the build log).", fgFileNameOf(c, u->file), u->import); goto failed; }
+            if (b->dryRun) { fcListAdd(c, commands, ch->commands->items[0]); continue; }
+            fcListAdd(c, pkgUnitChains, ch);
+            fcListAdd(c, pkgUnitList, (void*)u);
+            fcListAdd(c, chains, ch);
         }
     }
     for (i = plan->libraries->count - 1; i >= 0; i--) fcListAdd(c, libraries, (void*)fgLibraryFile(c, (FgStaticLibrary*)plan->libraries->items[i], ext));
     if (config->stats && !shared && nsMapOptions(c, kind, "x")) statsMap = nsMapFileOf(c, exe);
     {
-        /* (the program gets the defines of the units its packages have, as with linkage "source") */
-        FcList* programCommands = nbBuildCommands(c, nbWithUnitDefines(c, toolchain, nbPackageUnits(c, &store, instImports, linked)), target, cFile, nativesFile, workDir, exe, gui, libraries);
+        /* (the program gets the defines of the units its packages have, as with linkage "source"; its C compiled to an object of its own - side by side with
+         * the libraries -, then linked with them: gcc and clang; a split program each unit apart, as with linkage "source" - in a quick build the natives of
+         * the packages with the toolchain's optimisation) */
+        FcList* pkgUnits = nbPackageUnits(c, &store, instImports, linked);
+        NbToolchain* pt = nbWithUnitDefines(c, toolchain, pkgUnits);
+        FcList* units = fcListNew(c);
+        if (plan->units) {
+            NbToolchain* nativesToolchain = config->quick >= 0 ? nbWithUnitDefines(c, releaseToolchain, pkgUnits) : NULL;
+            for (i = 0; i < plan->units->count; i++) if (((FgSplitUnit*)plan->units->items[i])->kind != SUK_Header) fcListAdd(c, units, plan->units->items[i]);
+            nbUnitOrderNatives = nativesToolchain != NULL;
+            nbStableSort(units, nbUnitOrderCmp);
+            programCommands = nbSplitCommands(c, pt, target, units, ((FgSplitUnit*)plan->units->items[0])->name, nativesFile, workDir, exe, gui, nativesToolchain, libraries);
+        } else if (!nativesFile && (streq0(kind, "gcc") || streq0(kind, "clang"))) {
+            const char* obj = nbCombine(c, workDir, "fire_program.o");
+            programCommands = fcListNew(c);
+            fcListAdd(c, programCommands, nbCompilerCommand(c, pt, target, cFile, workDir, obj, false, NULL, gui, "c", true, NULL, NULL, NULL, false));
+            fcListAdd(c, programCommands, nbCompilerCommand(c, pt, target, obj, workDir, exe, false, NULL, gui, "c", false, libraries, cFile, NULL, false));
+        } else programCommands = nbBuildCommands(c, pt, target, cFile, nativesFile, workDir, exe, gui, libraries);
         for (k = 0; k < programCommands->count; k++) {
             NbCommand* cmd = (NbCommand*)programCommands->items[k];
+            NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
             const char* args = cmd->args;
-            NbRunResult run;
             /* (shared: the program exports what the libraries need of it, and finds them next to itself) */
             if (shared && !dll && k == programCommands->count - 1) args = fcFmt(c, "%s -rdynamic -Wl,-rpath,$ORIGIN", args);
             /* (`--stats`: the map of the program - the code of the library modules is counted by the library it comes from) */
             if (statsMap) args = k == programCommands->count - 1 ? fcFmt(c, "%s %s", args, nsMapOptions(c, kind, statsMap)) : fcFmt(c, "%s -ffunction-sections", args);
-            if (b->dryRun) { NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2); k2->exe = cmd->exe; k2->args = args; fcListAdd(c, commands, k2); continue; }
-            fcBufFmt(&log, "%s %s\n", cmd->exe, args);
-            run = nbRun(cmd->exe, args, workDir);
-            nbAppendRun(&log, &run);
-            if (!(linkedOk = run.ok)) break;
+            k2->exe = cmd->exe; k2->args = args;
+            programCommands->items[k] = k2;
+            if (b->dryRun) fcListAdd(c, commands, k2);
+        }
+        programLink = (NbCommand*)programCommands->items[programCommands->count - 1];
+        if (!b->dryRun && units->count > 0) {
+            /* (each unit a chain of its own, by the size of its file - as the files of the libraries) */
+            for (k = 0; k < units->count; k++) {
+                NbChain* ch = nbChainNew(c, nbSizeOf(nbCombine(c, workDir, ((FgSplitUnit*)units->items[k])->name)));
+                fcListAdd(c, ch->commands, programCommands->items[k]);
+                fcListAdd(c, programChains, ch);
+                fcListAdd(c, chains, ch);
+            }
+            /* (the natives in C++: compiled with the link) */
+        } else if (!b->dryRun && programCommands->count > 1) {
+            NbChain* ch = nbChainNew(c, nbSizeOf(cFile));
+            for (k = 0; k < programCommands->count - 1; k++) fcListAdd(c, ch->commands, programCommands->items[k]);
+            fcListAdd(c, programChains, ch);
+            fcListAdd(c, chains, ch);
         }
     }
     if (b->dryRun) {
@@ -50409,7 +50779,6 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         FcList* files = nbSortedFiles(c, workDir, true);
         const char* text = fcBufDone(c, &log);
         if (nbPlanNote) text = fcFmt(c, "%s\n%s", nbPlanNote, text);
-        if (config->quick >= 0) text = fcFmt(c, "%s: only with linkage \"source\" - linkage \"%s\" builds as without it.\n%s", nbQuickLabel(c, config->quick, NULL), config->linkage, text);
         if (nbLinkageNote) text = fcFmt(c, "%s\n%s", nbLinkageNote, text);
         text = fgReplace(c, fgReplace(c, text, workDir, "<build>"), cacheRoot, "<cache>");
         fcBufFmt(p, "toolchain %s\n", kind);
@@ -50444,6 +50813,99 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         r.ok = true; r.output = exe; r.log = "";
         return r;
     }
+    /* ---- the libraries, the units and the program's C side by side; then, in the order of the plan, each library into the cache and the logs */
+    compileWatch = nbNowMs();
+    nbRunChains(c, chains, workDir);
+    if (chains->count > 0) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, nbBuildJobs() < chains->count ? nbBuildJobs() : chains->count);
+    {
+        /* (the libraries in units: linked when all their units are there - side by side too) */
+        FcList* links = fcListNew(c);
+        for (i = 0; i < missing->count; i++) {
+            FcList* splitChains = (FcList*)libSplitChains->items[i];
+            bool ok = ((NbChain*)libChains->items[i])->ok;
+            if (!libLinks->items[i]) continue;
+            for (k = 0; k < splitChains->count; k++) if (!((NbChain*)splitChains->items[k])->ok) ok = false;
+            if (ok) fcListAdd(c, links, libLinks->items[i]);
+        }
+        nbRunChains(c, links, workDir);
+    }
+    for (i = 0; i < missing->count; i++) {
+        FgStaticLibrary* library = (FgStaticLibrary*)missing->items[i];
+        NbChain* ch = (NbChain*)libChains->items[i];
+        FcList* units = (FcList*)libUnits->items[i];
+        const char* temp = (const char*)libTemps->items[i];
+        const char* file = fgLibraryFile(c, library, ext);
+        FcList* splitChains = (FcList*)libSplitChains->items[i];
+        NbChain* linkChain = (NbChain*)libLinks->items[i];
+        nbChainLogTo(ch, &log);
+        if (splitChains) {
+            /* (a library in units: its units, then its link - the longest unit and the link count) */
+            bool unitsOk = true;
+            long long longest = ch->ms;
+            for (k = 0; k < splitChains->count; k++) {
+                NbChain* uc = (NbChain*)splitChains->items[k];
+                nbChainLogTo(uc, &log);
+                if (!uc->ok) unitsOk = false;
+                if (uc->ms > longest) longest = uc->ms;
+            }
+            if (ch->ok && unitsOk) { nbChainLogTo(linkChain, &log); if (!linkChain->ok) unitsOk = false; }
+            if (ch->ok && !unitsOk) {
+                if (temp) remove(temp);
+                r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module);
+                goto failedChains;
+            }
+            if (ch->ok) ch->ms = longest + linkChain->ms;
+        }
+        if (!ch->ok) {
+            if (temp) remove(temp);
+            if (ch->failedAt < units->count) {
+                const NbPkgUnit* u = (const NbPkgUnit*)units->items[ch->failedAt];
+                r.error = fcFmt(c, "The C compiler reported errors in the unit '%s' of the package '%s' (see the build log).", fgFileNameOf(c, u->file), u->import);
+            } else if (!shared && !dll && ch->failedAt == ch->commands->count - 1)
+                r.error = fcFmt(c, "The library of the module '%s' could not be made (see the build log).", library->module);
+            else r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module);
+            goto failedChains;
+        }
+        if (dll) { fcBufFmt(&log, "module %s: compiled in %lld ms\n", library->module, ch->ms); continue; }
+        if (!temp || !nbFileExists(temp)) {
+            if (temp) remove(temp);
+            r.error = shared ? fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module)
+                : fcFmt(c, "The library of the module '%s' could not be made (see the build log).", library->module);
+            goto failedChains;
+        }
+        rename(temp, file);
+        CommitStatic(library);
+        fcBufFmt(&log, "module %s: built in %lld ms -> %s\n", library->module, ch->ms, file);
+    }
+    for (i = 0; i < pkgUnitChains->count; i++) {
+        NbChain* ch = (NbChain*)pkgUnitChains->items[i];
+        const NbPkgUnit* u = (const NbPkgUnit*)pkgUnitList->items[i];
+        const char* unitObj = nbChangeExtension(c, nbCombine(c, workDir, u->name), streq0(kind, "msvc") ? ".obj" : ".o");
+        nbChainLogTo(ch, &log);
+        if (!ch->ok || !nbFileExists(unitObj)) { r.error = fcFmt(c, "The C compiler reported errors in the unit '%s' of the package '%s' (see the build log).", fgFileNameOf(c, u->file), u->import); goto failedChains; }
+    }
+    if (dll) {
+        const char* failure = nbLinkDlls(c, toolchain, target, plan->libraries, missing, objects, unitObjects, cFile, workDir, &log);
+        if (failure) { r.error = failure; goto failed; }
+    }
+    watch = nbNowMs();
+    {
+        long long longest = 0;
+        for (i = 0; i < programChains->count; i++) {
+            NbChain* ch = (NbChain*)programChains->items[i];
+            nbChainLogTo(ch, &log);
+            if (!ch->ok) linkedOk = false;
+            if (ch->ms > longest) longest = ch->ms;
+        }
+        watch -= longest;   /* (the program's C was compiled side by side with the libraries: its longest part counts) */
+    }
+    if (linkedOk) {
+        NbRunResult run;
+        fcBufFmt(&log, "%s %s\n", programLink->exe, programLink->args);
+        run = nbRun(programLink->exe, programLink->args, workDir);
+        nbAppendRun(&log, &run);
+        linkedOk = run.ok;
+    }
     fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
     built = linkedOk && nbFileExists(exe);
     if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, &log);
@@ -50475,6 +50937,8 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     r.log = fcBufDone(c, &log);
     if (!built) r.error = "The C++ compiler of the native build reported errors (see the build log).";
     return r;
+failedChains:
+    nbChainsFree(chains);
 failed:
     if (!b->keepSources) nbDeleteTree(c, workDir);
     r.ok = false;
@@ -50506,7 +50970,7 @@ static NbResult nbWriteStaticFiles(FcCtx* c, const NbBuild* b, NbConfig* config,
     {
         FgStaticPlan* volatile p = NULL;
         why = NULL;
-        FC_TRY(c) { p = GenerateStatic(c, linked, registry->names, target, fcFmt(c, "files|%s", toolchain->layout ? toolchain->layout : ""), nbStrippingOf(config), nbNativeCacheRoot(c), false, false, &store); }
+        FC_TRY(c) { p = GenerateStatic(c, linked, registry->names, target, fcFmt(c, "files|%s", toolchain->layout ? toolchain->layout : ""), nbStrippingOf(config), nbNativeCacheRoot(c), false, false, -1, &store); }
         FC_CATCH(c) { if (c->err.kind != FC_ERR_NATIVE) fcRethrow(c); why = fcFmt(c, "Linkage \"static\" is not possible for this program (%s): written with linkage \"source\".", c->err.message); } FC_END_TRY;
         plan = p;
     }
@@ -67503,7 +67967,14 @@ static void pjForwardWarnings(PjOut* out, FcCtx* step) {
         if (d->severity != FC_SEV_WARNING) continue;
         for (k = 0; k < out->seen->count; k++) if (pjSameDiag((const FcDiagnostic*)out->seen->items[k], d)) { seen = true; break; }
         if (seen) continue;
-        fcListAdd(out->c, out->seen, (void*)d);
+        {
+            /* (a copy in the caller's context: the step's memory may go before it - pjEffectiveModeName) */
+            FcDiagnostic* copy = (FcDiagnostic*)fcAlloc(out->c, sizeof *copy);
+            *copy = *d;
+            copy->message = fcStr(out->c, d->message); copy->code = fcStr(out->c, d->code); copy->file = fcStr(out->c, d->file);
+            fcListAdd(out->c, out->seen, copy);
+            d = copy;
+        }
         if (pjOnWarning) pjOnWarning(d);   /* (a build that reports: the report has it, tools/report.c) */
         else fcDiagLogLine(out->err, d);
     }
@@ -67580,6 +68051,7 @@ static const char* pjEffectiveModeName(PjOut* out, PjPlan* plan, const char* pre
         fcRethrow(out->c);
     } FC_END_TRY;
     pjForwardWarnings(out, &step);
+    fcCtxFree(&step);   /* (only its mode was wanted: the link goes - the build links again) */
     return name;
 }
 
