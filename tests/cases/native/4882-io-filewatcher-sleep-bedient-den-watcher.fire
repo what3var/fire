@@ -1,0 +1,24 @@
+#import "filesystem"
+// docs/stdlib/filesystem.md "On the program's thread": with threads the watcher's handlers run on the program's thread at its next safe point - in a script
+// while it waits (Sleep). A Sleep without any other call in between serves them (the VM served a library's services only at the calls of its natives, or
+// while a library pumped windows: here the handler came only at the next call of a native after the Sleep).
+class Seen {
+    public int n = 0
+    construct() { }
+    public undefined Count() { this.n = this.n + 1 }
+}
+var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire-watchsleep-" + DateTime.UtcNow.Ticks)
+IO.Directory.CreateDirectory(dir)
+var seen = new Seen()
+var w = new IO.FileWatcher(dir, "*.txt", false)
+w.OnEvent = func (IO.FileSystemEvent e) on seen => { Count() }
+w.Start()
+IO.File.WriteAllText(IO.Path.Combine(dir, "a.txt"), "x")
+Sleep(1500)
+// (without threads the program asks itself)
+if (!w.Listening) { w.Poll(true) }
+var after = seen.n
+print("after the sleep: " + (after >= 1))
+w.Stop()
+IO.Directory.Delete(dir, true)
+//# name: IO.FileWatcher: Sleep bedient den Watcher - sein Handler laeuft waehrend des Wartens, nicht erst beim naechsten Aufruf eines Natives

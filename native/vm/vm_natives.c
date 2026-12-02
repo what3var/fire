@@ -84,7 +84,8 @@ static Value vmHostSleep(Vm* vm, VmFrame* fr, const Value* a, OwnList* list) {
         else snprintf(text, sizeof text, "Sleep expects a TimeSpan, a time value or milliseconds, got: %s.", kindName(a[0]));
         return fireError("TimeException", text);
     }
-    for (lib = g_vmLibs; lib; lib = lib->next) if (!lib->failure && lib->idle) idle = true;
+    /* (a library with services - the file watcher's thread asks for its turn - is served while the program sleeps, too: docs/stdlib/filesystem.md) */
+    for (lib = g_vmLibs; lib; lib = lib->next) if (!lib->failure && (lib->idle || lib->service)) idle = true;
     if (!idle && !g_vmPkgPosted) { sleepTicks(ticks); if (!g_unwind.active) (void)pollSignals(); return Undef(); }   /* (terminate ends the wait: the leaving starts here) */
     {
         int64_t deadline = fire_plat_nowMs() + (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS, now;
