@@ -3045,7 +3045,12 @@ its queue by itself - the `fire global` jobs, the sections of its fire threads (
 | `sleep` | `Sleep` and the wait functions, `sync globals`, the end of the program |
 | `sync` | only `sync globals` and the end of the program |
 
-No safe point for the queue: a call (of a function, method, constructor, lambda), a return, a native function (`print`, `Window.Tick`, a device read), a single statement.
+The other waits of the main program count as wait functions: a channel's receive, `await`, a `Completion`, the reply of an actor, the wait for a socket (a
+read or an accept of `Net`, `Http`) - and `Process.WaitForExit`, `IO.FileWatcher.WaitForChanges` wait with loops and `Sleep`. The host callbacks are
+the lambdas a library calls from a thread of its own (the handlers of `IO.FileWatcher`) and the services of the libraries (the cycles of a started
+`WindowManager`).
+No safe point for the queue: a call (of a function, method, constructor, lambda), a return, a native function (`print`, `Window.Tick`, a device read, a native of
+a package such as `IO.Directory.Exists`), a single statement.
 `leave`/`terminate` of other threads and the exceptions of fire threads (`catch threads`) still act at a call too. Inside a **destructor**, a running **job** or **host
 callback** (each runs for itself: the next one never starts inside it) and a `catch threads`/`catch terminate` handler the queue is not processed automatically; inside a
 property, an operator, a lambda called by a library function (`Where`, `Sort`) or an actor's message it is (their loops and `Sleep` are safe points as usual). `sync globals`

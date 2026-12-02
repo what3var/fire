@@ -457,10 +457,20 @@ Hosts sind alle erlaubt (wie die gepackte Runtime der C#-VM: sie hat keinen ande
 eigenen Treiber), `win_attach`/`win_detach` gehen an `libfire_gfx`. **Lambdas** (`FIRE_LAMBDA`): ein Handle je Lambda, das bis zum Ende des Programms
 lebt; `call_lambda` auf dem Thread der VM läuft sofort, verschachtelt (`fire_cbCall`) - eine Ausnahme darin, während das Programm auf den Native wartet,
 behält die VM und wirft sie am Aufruf des Natives, wenn er zurück ist (2, SPEC 8.1.4); wo niemand wartet (ein Dienst, ein Leerlauf), meldet sie sie.
-Von einem anderen Thread wird der Aufruf (mit kopierten Argumenten) gemerkt und am nächsten sicheren Punkt ausgeführt - jeder Aufruf eines Paket-Natives,
-jede Runde eines Wartens (`Sleep`, das Ende des Programms). **Dienste** (`request_service`): an denselben Punkten `fire_pkg_service` aller
-Bibliotheken, die es haben; **Leerlauf** (`fire_pkg_idle`) in jeder Runde eines Wartens; **Halte** (`hold`): das Ende des Programms wartet, solange
-eine Bibliothek es hält (offene Fenster), und bedient dabei, was ankommt. Ein Native, der nichts aus der gemeinsamen Domäne bekommt (keine Lambdas, keine Puffer der Globals) und dessen
+Von einem anderen Thread wird der Aufruf (mit kopierten Argumenten) gemerkt und an einem sicheren Punkt der Warteschlange ausgeführt, wie im nativen
+Build (SPEC `#globaljobs`): `vmPkgServe` ist ein Host-Dienst der Runtime (`hostAddService`), eine Anfrage setzt deren Flagge (`hostRequest`:
+`g_hostPending`, das Bit `ATTN_SECT`, und weckt ein Warten). Bedient wird am Rücksprung einer Schleife (`pollLoop` - dieselbe Prüfung eines Bits wie für
+die Aufträge der Threads, eine enge Schleife zahlt nichts dazu), in `Sleep` (auch `Sleep(0)`), in den Wartefunktionen und den anderen Wartestellen der
+Runtime (`blockUntilServing`: ein Kanal, `await`, ein Socket), bei `sync globals` und am Ende des Programms (`mainPoll`, `fire_mainDone`) - nach dem
+Modus von `#globaljobs`, nie in einem Host-Callback, einem laufenden Auftrag oder einem Destruktor (`g_noSyncDepth`). Ein Aufruf eines Natives ist
+**kein** sicherer Punkt: bis zum 02.12.2026 bediente `vmPkgCall` die Warteschlange vor und nach jedem Native eines Pakets, in jedem Modus und auch
+mitten in einem Host-Callback - ein Handler des `IO.FileWatcher` lief dann in `IO.Directory.Exists` oder `DateTime.UtcNow` mitten in Anweisungen,
+nativ nicht (`native/4883`); jeder Aufruf zahlte dafür zwei Prüfungen. Ein Programm, das in einem blockierenden Native wartet (`Console.ReadLine`), bedient
+währenddessen nichts - wie nativ; das Lesen vom Netz wartet in `__fd_wait` und bedient. **Dienste** (`request_service`): an denselben Punkten
+`fire_pkg_service` aller Bibliotheken, die es haben (die Zyklen eines gestarteten `WindowManager`: `Run` wartet in einer Schleife mit
+`__GRPHWinMgrWait`, ihr Rücksprung bedient sie); **Leerlauf** (`fire_pkg_idle`) in jeder Runde eines Wartens, das die VM selbst führt (`Sleep` mit einer
+Bibliothek, die Fenster pumpt, `WaitFor`, das Ende des Programms); **Halte** (`hold`): das Ende des Programms wartet, solange eine Bibliothek es hält
+(offene Fenster), und bedient dabei, was ankommt (in jedem Modus, wie das Ende des Programms). Ein Native, der nichts aus der gemeinsamen Domäne bekommt (keine Lambdas, keine Puffer der Globals) und dessen
 Bibliothek keine Dienste/keinen Leerlauf hat, läuft ohne die GIL (wie die Threads der C#-VM ihre Natives gleichzeitig rufen); das Hauptprogramm ist
 dann "weg": ein Thread, der eine Sektion will, nimmt sie sich selbst, einer nach dem anderen (`fire_vmGrantAway`, der einzige zweite Eingriff in die
 Runtime hinter `FIRE_VM`, nur mit der GIL), und das Hauptprogramm wartet nach dem Native, bis diese Sektionen fertig sind. Ein Native, der die GIL behält

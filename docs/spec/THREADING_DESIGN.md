@@ -438,8 +438,12 @@ keinen Snapshot und keine Kopie mehr:
   | `sleep` | nur `Sleep` und die Wartefunktionen, `sync globals`, Programmende |
   | `sync` | nur `sync globals` und das Programmende (`#nosync` ist der alte Name dafür) |
 
+  Die anderen Wartestellen des Hauptprogramms zählen als Wartefunktionen: das Empfangen aus einem Kanal, `await`, eine `Completion`, die Antwort
+  eines Aktors, das Warten auf einen Socket (Lesen, Annehmen von `Net`/`Http`; `blockUntilServing` in fire_rt.h); `Process.WaitForExit` und
+  `IO.FileWatcher.WaitForChanges` warten mit Schleifen und `Sleep`. Host-Callbacks sind die Lambdas, die eine Bibliothek von einem eigenen Thread
+  ruft (die Handler von `IO.FileWatcher`), und die Dienste der Bibliotheken (`hostRequest`: die Zyklen eines gestarteten `WindowManager`).
   **Kein** sicherer Punkt für die Warteschlange: ein Aufruf (Funktion, Methode, Konstruktor, Lambda), ein `return`, eine native Funktion (`print`,
-  `Window.Tick`, ein Lesen vom Gerät), eine einzelne Anweisung. Die Liste ist bewusst klein und billig: der Rücksprung prüft einen Zähler (VM) bzw. ein
+  `Window.Tick`, ein Lesen vom Gerät, ein Native eines Pakets wie `IO.Directory.Exists`), eine einzelne Anweisung. Die Liste ist bewusst klein und billig: der Rücksprung prüft einen Zähler (VM) bzw. ein
   Bit (nativ), nur wenn etwas eingereiht wurde, wird abgearbeitet. `leave`/`terminate` anderer Threads und die Ausnahmen der Fire-Threads
   (`catch threads`) wirken weiter auch beim Aufruf und nach einer nativen Funktion. **Nicht** automatisch abgearbeitet wird in einem Destruktor
   (er läuft mitten in einer Anweisung), in einem laufenden Auftrag oder Host-Callback (jeder läuft für sich, der nächste beginnt nie in ihm) und im

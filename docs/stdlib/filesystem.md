@@ -107,7 +107,8 @@ compares listings itself in `Poll()` - a rename is then a delete and a create.
 
 **On the program's thread.** With threads - the VM, a native build with fire threads - each watcher has a thread that waits for the system; once the folder
 was quiet for `Delay` it asks the program for its turn (`hostRequest`, the service of the package), and the handlers run on the program's thread at its next
-safe point: in a UI program between two cycles of the window, in a script while it waits (`Sleep`). Without threads (`Listening` false) the program calls
+safe point (SPEC `#globaljobs`): in a UI program between two cycles of the window, in a script at the jump back of a loop and while it waits (`Sleep`,
+`WaitForChanges`, a wait for a socket) - not inside a call of a native such as `IO.File.Exists`. Without threads (`Listening` false) the program calls
 `Poll()` itself, for example from `Root.onTick`.
 
 ## Errors
