@@ -284,9 +284,11 @@ static int32_t vmHostCallLambda(int64_t handle, const fire_val* args, int32_t ar
     *g_vmPkgPostedTail = p;
     g_vmPkgPostedTail = &p->next;
     vmPkgUnlock();
+    hostRequest();   /* (the main program's next safe point serves it: vmPkgServe is a host service of the runtime) */
     return 0;
 }
-static void vmHostRequestService(void) { fire_atomic_store(&g_vmPkgService, 1); }
+/* (from any thread: like a native build's hostRequest - the flag of the queue, ATTN_SECT, which a loop's jump back looks at, and a wait wakes up) */
+static void vmHostRequestService(void) { fire_atomic_store(&g_vmPkgService, 1); hostRequest(); }
 static void vmHostHold(int32_t delta) { fire_atomic_add(&g_vmPkgHolds, (uint32_t)delta); }
 
 static fire_host g_vmHost;
@@ -601,14 +603,12 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
     char error[512];
     VmPkgArena arena;
     int i, rc;
-    Value r;
     memset(&arena, 0, sizeof arena);
     if (argc > 8) fargs = (fire_val*)vmPkgAlloc(&arena, (size_t)argc * sizeof(fire_val));
     for (i = 0; i < argc; i++)
         if (!vmPkgToNative(&arena, args[i], &fargs[i], name)) { vmPkgArenaFree(&arena); return Undef(); }
     error[0] = 0;
     memset(&result, 0, sizeof result);
-    if (g_vmPkgPosted || fire_atomic_load(&g_vmPkgService)) vmPkgServe();
     g_vmPkgDepth++;
     g_vmPkgNat = nat;
     if (vmPkgAway(lib, argc, args)) {
@@ -649,17 +649,21 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
         snprintf(text, sizeof text, "%s: %s", name, error);
         fatal(text);
     }
-    r = vmPkgFromNative(&result, list);
-    if (g_vmPkgPosted || fire_atomic_load(&g_vmPkgService)) vmPkgServe();
-    return r;
+    return vmPkgFromNative(&result, list);
 }
 
-/* A safe point: the callbacks other threads posted, the services the libraries asked for. Callbacks have no native that waits for them here (their exceptions
- * are reported). */
+/* The queue of the libraries: the callbacks other threads posted, the services the libraries asked for. A host service of the runtime (hostAddService,
+ * vmPkgBegin): the main program runs it where it serves its queue - at the safe points of `#globaljobs` (a loop's jump back, Sleep, the waits), `sync globals`
+ * and the end of the program (fire_rt.h mainPoll, hostServe), as a native build does - not at the calls of natives (SPEC `#globaljobs`). A request
+ * (vmHostRequestService, vmHostCallLambda) sets the runtime's flag of the queue. Callbacks have no native that waits for them here (their exceptions are
+ * reported); what they run does not serve the queue itself (hostServe: g_noSyncDepth). */
 static void vmPkgServe(void) {
     int barrier = g_vmPkgBarrier;
     VmPkgLib* lib;
-    if (!g_vmCur || g_unwind.active) return;
+    if (!g_vmCur || g_unwind.active) {
+        if (g_vmPkgPosted || fire_atomic_load(&g_vmPkgService)) hostRequest();   /* (not now: at the next safe point) */
+        return;
+    }
     g_vmPkgBarrier = g_vmPkgDepth;
     if (fire_atomic_exchange(&g_vmPkgService, 0))
         for (lib = g_vmLibs; lib; lib = lib->next) if (!lib->failure && lib->service) lib->service();
@@ -679,14 +683,19 @@ static void vmPkgServe(void) {
     g_vmPkgBarrier = barrier;
 }
 
-/* A turn of a wait of the program (Sleep, the end of the program): the libraries with `fire_pkg_idle` serve what this thread has of them (the windows they pump). */
-static void vmPkgIdle(void) {
+/* The libraries with `fire_pkg_idle` serve what this thread has of them (the windows they pump: the system's events go into their queues, no fire code runs). */
+static void vmPkgIdleLibs(void) {
     int barrier = g_vmPkgBarrier;
     VmPkgLib* lib;
     g_vmPkgBarrier = g_vmPkgDepth;
     for (lib = g_vmLibs; lib; lib = lib->next) if (!lib->failure && lib->idle) lib->idle();
     g_vmPkgBarrier = barrier;
-    vmPkgServe();
+}
+/* A turn of a wait of the program that the VM runs itself (Sleep with a library that pumps windows, WaitFor): the idle turn of the libraries, and the main
+ * program serves its queue as at any wait (fire_sleepWake: mainPoll(true) - with the mode of `#globaljobs`). */
+static void vmPkgIdle(void) {
+    vmPkgIdleLibs();
+    if (!g_isThread) (void)fire_sleepWake(NULL);
 }
 
 /* The program starts: the VM's thread is this one. */
@@ -703,12 +712,19 @@ static void vmPkgBegin(const char* programPath) {
     g_vmPkgProgramDir = dir;
     g_vmPkgDeferredSet = 0;
     g_vmPkgDepth = g_vmPkgBarrier = 0;
+    {
+        static bool registered = false;
+        if (!registered) { registered = true; hostAddService(vmPkgServe); }   /* (the queue of the libraries: served where the runtime serves its own) */
+    }
 }
 
-/* The program's code has ended: while a library holds it (open windows), the VM serves what is posted to it. */
+/* The program's code has ended: while a library holds it (open windows), the VM serves what is posted to it - the end of the program serves the queue in
+ * every mode of `#globaljobs` (fire_mainDone, as mainFinish does after it). */
 static void vmPkgHoldEnd(void) {
     while ((int32_t)fire_atomic_load(&g_vmPkgHolds) > 0 && !g_unwind.active && g_vmCur && !g_vmCur->failed && !g_vmCur->terminated) {
-        vmPkgIdle();
+        vmPkgIdleLibs();
+        (void)fire_mainDone(NULL);
+        if (g_unwind.active) break;
         fire_plat_sleepMs(5);
     }
 }
@@ -730,6 +746,7 @@ static void vmPkgEnd(void) {
     g_vmPkgLamCount = 0;
     fire_atomic_store(&g_vmPkgHolds, 0);
     fire_atomic_store(&g_vmPkgService, 0);
+    fire_atomic_store(&g_hostPending, 0);   /* (a request of this program's libraries: not for the next one) */
     g_vmPkgDeferredSet = 0;
     g_vmPkgUsesGraphics = false;
 }

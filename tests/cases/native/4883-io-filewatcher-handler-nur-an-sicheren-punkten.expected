@@ -1,0 +1,3 @@
+after the wait: 0; natives: True, the handler ran in them: False
+after a loop: 1
+after the sleep: 2
