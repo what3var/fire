@@ -1,0 +1,13 @@
+title: forge test --engine native baut das Testprogramm mit der Einstellung linkage des Projekts: ein Programm mit linkage shared ist ein Host fuer Plugins, und seine Tests auch - ein Plugin, das ein Test mit `--host <das Testprogramm>` baut, laedt in das Testprogramm (vorher: static gebaut, "has no description for plugins" - die Plugin-Tests von spark nativ); --linkage auf der Kommandozeile gewinnt
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/kit && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+env FIRE_TEST_SLN=$OUT/sln/All.firesln
+env FIRE_TEST_OUT=$OUT/kit
+forge test All.firesln -p THost --engine native --toolchain gcc
+contains "  ok      HostTests.a plugin built against the test program loads into it"
+contains "1 test: 1 passed, 0 failed, 0 errors"
+forge! test All.firesln -p THost --engine native --toolchain gcc --linkage static
+contains "  FAILED  HostTests.a plugin built against the test program loads into it"
+contains "has no description for plugins (tests.firehost)"

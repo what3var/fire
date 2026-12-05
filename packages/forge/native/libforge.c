@@ -70810,6 +70810,7 @@ static double trNow(void) { struct timeval tv; gettimeofday(&tv, NULL); return (
 
 typedef struct TrArgs {
     const char* file; const char* projectName; const char* engine; const char* filter; const char* toolchainName; const char* configFile;
+    const char* linkage;    /* --linkage (NULL: the project's, as `forge build` takes it) */
     int mode; bool keepAll;
     bool debugInfo;         /* --debug-info: the native tests built for the debugger (with -m DEBUG and FIRE_DEBUG: Test Explorer > Debug of spark) */
     FcList* files;          /* the files of the command line (several: their texts, Phase D 4) */
@@ -70982,6 +70983,14 @@ static TrRun* trRunNative(FcCtx* c, const char* title, const TrArgs* a, PjPlan* 
     b.path = a->file; b.prelude = prelude; b.storeRoot = storeRoot; b.strict = plan ? false : fcStrictTag(a->file); b.mode = a->mode;
     b.floatWidth = a->floatWidth; b.intWidth = a->intWidth;
     if (!plan && trPlanWanted(a)) { b.link = pjNbLink; b.project = tcTestFilesPlan(c, a->files, a->defines, a->types); }
+    /* (the linkage of the project, as `forge build` takes it - a program of linkage "shared" is a host for plugins, and so are its tests: what they
+     * build with `--host <the test program>` loads into them; a plugin's own tests are an ordinary program) */
+    if (plan && !a->linkage && plan->settings->linkage && !fcAsciiIEq(plan->settings->linkage, "plugin")) {
+        NbConfig* own = (NbConfig*)fcAlloc(c, sizeof *own);
+        *own = *config;
+        own->linkage = plan->settings->linkage;
+        config = own;
+    }
     /* (the C++ natives of the project and its libraries: in the store of the generator, ProjectNativeOverlay) */
     if (plan) { pjApplyBuildSettings(c, config, plan); b.link = pjNbLink; b.overlay = pjNbOverlay; b.project = plan; }
     c->testDriver = trDriverText;
@@ -72709,6 +72718,7 @@ static int tcTest(const TcOptions* o, const char* prelude, const char* storeRoot
     TrArgs a;
     memset(&a, 0, sizeof a);
     a.files = o->files; a.projectName = o->projectName; a.engine = o->engine; a.filter = o->testFilter; a.toolchainName = o->toolchainName; a.configFile = o->configFile;
+    a.linkage = o->linkage;
     a.mode = o->mode; a.keepAll = o->keepAll; a.defines = o->defines; a.floatWidth = o->floatWidth; a.intWidth = o->intWidth; a.types = o->types;
     a.config = tcTestConfig; a.options = o; a.debugInfo = o->debugInfo;
     a.report = o->report != NULL; a.overlays = o->overlays->count > 0; a.planHook = tcTestPlanHook;

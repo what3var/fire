@@ -56,6 +56,12 @@ tests ran will of course complain when only some of them run.
 
 `-m`, `-f`, `-D`, `--types`, `--config` and `--toolchain` work as with `run`/`build`. The tests run in the virtual machine unless `--engine native` is given.
 
+**The linkage of a native test program.** With `--engine native` the test program of a project is built with the project's setting `linkage`, as
+`forge build` builds the program (`--linkage` on the command line wins). A project of linkage `shared` (spark) is a host for plugins, and so are its tests:
+the libraries and the description for plugins (`tests.firehost`) lie next to the test program, and a plugin a test builds with
+`--linkage plugin --host <the test program>` (`Environment.ProgramPath`) loads into it with `Library.Load`. A project of linkage `plugin` is not a program:
+its tests are built as an ordinary one.
+
 **Tests that start forge or the VM.** The test program (VM or native) gets `FIRE_FORGE` (the path of the forge that runs the tests) and `FIRE_VM` (the VM `fire`
 next to that forge, when there is one) in its environment, unless they are already set - so a test that starts forge or a program file (spark's services,
 `UI.Host.HostView`) finds them although a native test program has neither next to it.

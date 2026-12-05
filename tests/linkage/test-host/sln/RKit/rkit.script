@@ -1,0 +1,7 @@
+#import "RApi"
+namespace Kit {
+    class Greeter : RApi.IGreeter {
+        construct() { }
+        public string Greet(string who) { return "hello " + who }
+    }
+}

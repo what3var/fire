@@ -1,0 +1,3 @@
+#import "RApi"
+// a host for plugins (linkage shared): its tests are one too
+print("host")

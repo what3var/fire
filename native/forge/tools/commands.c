@@ -710,6 +710,7 @@ static int tcTest(const TcOptions* o, const char* prelude, const char* storeRoot
     TrArgs a;
     memset(&a, 0, sizeof a);
     a.files = o->files; a.projectName = o->projectName; a.engine = o->engine; a.filter = o->testFilter; a.toolchainName = o->toolchainName; a.configFile = o->configFile;
+    a.linkage = o->linkage;
     a.mode = o->mode; a.keepAll = o->keepAll; a.defines = o->defines; a.floatWidth = o->floatWidth; a.intWidth = o->intWidth; a.types = o->types;
     a.config = tcTestConfig; a.options = o; a.debugInfo = o->debugInfo;
     a.report = o->report != NULL; a.overlays = o->overlays->count > 0; a.planHook = tcTestPlanHook;
