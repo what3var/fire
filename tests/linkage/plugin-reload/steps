@@ -1,0 +1,15 @@
+title: Ein abgewiesenes Plugin wird losgelassen: nach der Abweisung (gebaut gegen eine andere Schnittstelle) laedt das Programm einen neuen Bau am selben Pfad (vorher gab dlopen die alte, abgewiesene Bibliothek zurueck - spark baute ein Plugin neu und es blieb "failed")
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/host $OUT/kit $OUT/old-host $OUT/old-kit $OUT/p && cp -r $CASE/sln $OUT/sln && cp -r $CASE/sln $OUT/old && cp $CASE/old-rapi.script $OUT/old/RApi/rapi.script
+cd $OUT/old
+forge build All.firesln -p RHost --engine native --toolchain gcc -o $OUT/old-host/host
+forge build All.firesln -p RKit --engine native --toolchain gcc --host $OUT/old-host/host -o $OUT/old-kit/kit
+cd $OUT/sln
+forge build All.firesln -p RHost --engine native --toolchain gcc -o $OUT/host/host
+forge build All.firesln -p RKit --engine native --toolchain gcc --host $OUT/host/host -o $OUT/kit/kit
+sh cp $OUT/old-kit/kit.so $OUT/p/kit.so
+env FIRE_TEST_PLUGIN=$OUT/p/kit.so
+env FIRE_TEST_NEW=$OUT/kit/kit.so
+run $OUT/host/host
+expect-text "refused: True\nloaded Kit.Greeter\nhello again\n"

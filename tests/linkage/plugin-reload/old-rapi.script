@@ -1,0 +1,8 @@
+namespace RApi {
+    // (another interface of the module - one class more: a plugin built against it is refused by the program of sln)
+    class Extra {
+        public int n = 0
+        construct() { }
+    }
+    interface IGreeter { string Greet(string who) }
+}

@@ -1,0 +1,1 @@
+{ "name": "RHost", "references": [ { "project": "../RApi/RApi.fireproj" } ], "settings": { "linkage": "shared" } }

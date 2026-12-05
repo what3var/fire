@@ -339,7 +339,7 @@ forge-c conformance spark --spark /tmp/spark-native/spark -j 1
 static, values across modules (arrays of classes, JSON into a class of the program, `FIRE_MODULES=1`, an enum a library gets but never makes, a field with a lambda called like a method through a module's dispatcher, a probe on an object whose class of another module writes its private packed field), channel ends in libraries, modules without the GIL
 (threads in natives, 400 sleeping threads under 10 s, 300000 global writes under 5 s; gcc static/shared, TinyCC), a project whose library changes (code,
 interface) and its shared libraries (another interface: exit code 70), the fallback to source, TinyCC (static, shared falls back), `Library.Load`/`Get` with
-`release:` (also under ASan), the plugins (interface hashes, units, natives in C++ and C, JSON, the errors; in threads, `Unload`, packed objects; twice in one
+`release:` (also under ASan), the plugins (interface hashes, a refused one let go for a new build at its path, units, natives in C++ and C, JSON, the errors; in threads, `Unload`, packed objects; twice in one
 VM process under ASan), `Tls.Engine` on OpenSSL and mbedTLS. `tests/wine`: the command line of `fire.exe` (Unicode arguments and paths, two programs, the
 variant of 32-bit ints, the input), packed programs (with their DLLs in the cache of the user), forge-c.exe (MinGW) under Wine (bytecode byte for byte the one
 of Linux, dump, run, build, test), the linkages, `Library.Load`, the plugins and `Tls.Engine` (SChannel) for Windows.

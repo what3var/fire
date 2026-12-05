@@ -9623,7 +9623,13 @@ FIRE_FN Value libCall(Value id, Value a, Value b, Value c, Value d, OwnList* lis
             const void* info = a.kind == K_Int ? fire_plat_dlsym((void*)(intptr_t)a.i, "fire_module_info") : NULL;
             if (!info) return Undef();
 #ifdef FIRE_MODULES
-            return fireRegisterPlugin((const FirePlugin*)info, list);
+            {
+                Value r = fireRegisterPlugin((const FirePlugin*)info, list);
+                /* (refused - before anything of it was registered: the library goes again, so that a new build at the same path is loaded anew; dlopen would
+                 * hand back this one while it is open) */
+                if (r.kind == K_String) fire_plat_dlclose((void*)(intptr_t)a.i);
+                return r;
+            }
 #else
             return Int(-1);   /* (this program cannot load fire plugins: not built with modules) */
 #endif

@@ -155,10 +155,12 @@ static inline void* fire_plat_dlopen(const char* path) { return dlopen(path, RTL
 static inline void* fire_plat_dlsym(void* library, const char* name) { return library ? dlsym(library, name) : NULL; }
 /* why the last fire_plat_dlopen failed (NULL: not known) */
 static inline const char* fire_plat_dlerror(void) { return dlerror(); }
+static inline void fire_plat_dlclose(void* library) { if (library) dlclose(library); }
 #else
 static inline void* fire_plat_dlopen(const char* path) { (void)path; return NULL; }
 static inline void* fire_plat_dlsym(void* library, const char* name) { (void)library; (void)name; return NULL; }
 static inline const char* fire_plat_dlerror(void) { return NULL; }
+static inline void fire_plat_dlclose(void* library) { (void)library; }
 #endif
 
 #endif

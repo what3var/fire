@@ -1,0 +1,13 @@
+#import "RApi"
+#import "reflection"
+#import "filesystem"
+// FIRE_TEST_PLUGIN: a plugin built against another interface of RApi (refused); FIRE_TEST_NEW: the same plugin built against this program - moved to the
+// same path, it is loaded there (the refused library was let go: dlopen would hand back the old one while it is open)
+string path = Environment.Get("FIRE_TEST_PLUGIN")
+any lib = undefined
+try { lib = Library.Load(path) } catch (LibraryException e) { print("refused: " + e.message.Contains("another interface")) }
+IO.File.Move(Environment.Get("FIRE_TEST_NEW"), path, true)
+try { lib = Library.Load(path) } catch (LibraryException e) { print("load: " + e.message); terminate(3) }
+print("loaded " + lib.Classes()[0])
+RApi.IGreeter g = Reflect.New("Kit.Greeter", [])
+print(g.Greet("again"))
