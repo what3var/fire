@@ -462,6 +462,13 @@ static void cfStepProcess(CfSteps* S, const char* cmd, char** words, int count) 
     else if (cmd[cl] == '=') { want = atoi(cmd + cl + 1); anyCode = false; }
     if (strncmp(cmd, "forge", cl) == 0 && cl == 5) { exe = R->self; argv[a++] = (char*)R->self; if (!timeout) timeout = 1200; }
     else if (strncmp(cmd, "vm", cl) == 0 && cl == 2) { exe = R->fire; argv[a++] = (char*)R->fire; }
+    else if (strncmp(cmd, "spark", cl) == 0 && cl == 5) {
+        /* spark <spark.fbc> <arguments>: spark's bytecode in the VM (`fire run <fbc> -- <arguments>`), with --spark that native spark */
+        if (count < 2) { cfStepFail(S, "spark: which bytecode?", NULL, 0); S->stop = true; return; }
+        if (R->spark) { exe = R->spark; argv[a++] = (char*)R->spark; }
+        else { exe = R->fire; argv[a++] = (char*)R->fire; argv[a++] = "run"; argv[a++] = words[1]; argv[a++] = "--"; }
+        words++; count--;
+    }
     else if (strncmp(cmd, "run", cl) == 0 && cl == 3) {
         if (count < 2) { cfStepFail(S, "run: which program?", NULL, 0); S->stop = true; return; }
         resolved = words[1][0] == '/' ? cfDup(words[1]) : cfPrintf("%s/%s", S->cwd, words[1]);
@@ -585,7 +592,7 @@ static void cfStepsCase(CfRunner* R, CfJob* j) {
                 for (i = 1; i < count; i++) { if (i > 1) fcBufChar(&jb, ' '); fcBufStr(&jb, words[i]); }
                 joined = jb.p;
             }
-            if ((cl == 5 && strncmp(cmd, "forge", 5) == 0) || (cl == 3 && strncmp(cmd, "run", 3) == 0) || (cl == 2 && strncmp(cmd, "vm", 2) == 0)
+            if ((cl == 5 && (strncmp(cmd, "forge", 5) == 0 || strncmp(cmd, "spark", 5) == 0)) || (cl == 3 && strncmp(cmd, "run", 3) == 0) || (cl == 2 && strncmp(cmd, "vm", 2) == 0)
                 || (cl == 4 && strncmp(cmd, "wine", 4) == 0) || (cl == 2 && strncmp(cmd, "sh", 2) == 0)) cfStepProcess(&S, cmd, words, count);
             else if (streq0(cmd, "timeout")) S.timeout = count > 1 ? atoi(words[1]) : 0;
             else if (streq0(cmd, "cd")) {

@@ -55,6 +55,7 @@ typedef struct CfJob {
 typedef struct CfRunner {
     const char* self;        /* this forge-c */
     const char* fire;        /* the VM */
+    const char* spark;       /* --spark: a native spark the step `spark` runs instead of its bytecode in the VM (NULL: the VM) */
     const char* cache;       /* the program files and native programs */
     const char* toolchain;   /* --toolchain of the native builds (NULL: the one forge chooses) */
     const char* config;      /* --sanitize, --werror, --wine: the fire.native.json of the native builds (its toolchain "conformance"), NULL: none */
@@ -1097,6 +1098,7 @@ static const char* cfFindCases(FcCtx* c, const char* given) {
 static const char* const cfUsage =
     "usage: forge-c conformance [<group>|<group>/<case>|<suite>|<suite>/<case>...] [--filter <text>] [-j <jobs>] [--engine vm|native|all] [--fire <fire>]\n"
     "                           [--cases <dir>] [--toolchain <name>] [--sanitize address|thread] [--werror] [--wine] [--cache <dir>] [--list] [--no-retry] [--keep]\n"
+    "                           [--spark <program>]\n"
     "Runs the cases of tests/cases (docs/tools/testing.md): every case is compiled by this forge-c and run in the VM in C, its output compared with\n"
     "<case>.expected (.diagnostics, .error, .unhandled); --engine native builds the cases of the group native as native programs with the C compiler\n"
     "of this machine and runs them (all: both). The groups are the folders of tests/cases (default: all); <group>/<case>: the cases whose name starts so.\n"
@@ -1117,6 +1119,8 @@ static const char* const cfUsage =
     "--cache   keeps the program files between runs (written again when the case or forge-c is newer); default: a temporary folder\n"
     "--list    every case with its verdict (default: only those that are not right)\n"
     "--no-retry  a case that is wrong is not run again alone; --keep: the native programs stay in the cache (and the folders of the suites' cases)\n"
+    "--spark   a native spark (forge build tools/spark/app/spark.fireproj --engine native): the step `spark` of the suite tests/spark runs it instead of\n"
+    "          spark's bytecode in the VM\n"
     "Exit code: 0 when every case that ran is right, 1 when one is wrong, 2 on a wrong command line or when the VM cannot be built.\n";
 
 static int cfCmpJob(const void* a, const void* b) {
@@ -1214,6 +1218,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
         else if (streq0(a, "--list")) list = true;
         else if (streq0(a, "--no-retry")) retry = false;
         else if (streq0(a, "--keep")) R.keep = true;
+        else if (streq0(a, "--spark") && i + 1 < argc) R.spark = argv[++i];
         else if (streq0(a, "--help") || streq0(a, "-h")) { fputs(cfUsage, stdout); fcCtxFree(c); return 0; }
         else if (a[0] == '-') { fprintf(stderr, "Unknown option '%s'.\n%s", a, cfUsage); fcCtxFree(c); return 2; }
         else fcListAdd(c, wanted, (void*)a);
@@ -1274,6 +1279,10 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     if (fireArg && !wine) R.fire = fcFullPath(c, ".", fireArg);
     else if (getenv("FIRE_VM_EXE") && *getenv("FIRE_VM_EXE")) R.fire = fcFullPath(c, ".", getenv("FIRE_VM_EXE"));
     else R.fire = cfLocateVm(c, R.self, storeRoot);
+    if (R.spark) {
+        R.spark = fcFullPath(c, ".", R.spark);
+        if (!nbFileExists(R.spark)) { fprintf(stderr, "The spark of --spark is not there: %s\n", R.spark); fcCtxFree(c); return 2; }
+    }
     if (!R.fire || !nbFileExists(R.fire)) { fprintf(stderr, "The VM in C is not there%s%s.\n", R.fire ? ": " : "", R.fire ? R.fire : ""); fcCtxFree(c); return 2; }
     if (wine && fireArg) R.winFire = fcFullPath(c, ".", fireArg);
     if (wine && getenv("WINEPREFIX") && *getenv("WINEPREFIX")) R.winePrefix = fcFullPath(c, ".", getenv("WINEPREFIX"));

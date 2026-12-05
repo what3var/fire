@@ -9,7 +9,8 @@ timeout 600
 forge bytecode ../../../tools/spark/app/spark.fireproj -o $OUT/spark.fbc
 sh cp -r S $OUT/S
 cd $OUT/S
-vm run $OUT/spark.fbc -- --play $CASE/play.txt
+# (`spark`: the bytecode in the VM - with `conformance --spark <program>` a native spark instead)
+spark $OUT/spark.fbc --play $CASE/play.txt
 contains "spark: planned"
 contains "spark: project App (2 files)"
 contains "spark: error: main.fire:6: E4022 Unknown identifier 'nope'"

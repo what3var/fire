@@ -18,7 +18,8 @@ forge run $OUT/Traffic/traffic.firesln
 expect-text "Red\nGreen\nYellow\nRed\nRed, Green, Yellow\n"
 sh printf 'AB\001\002C' > $OUT/data.bin && printf '# Notes\n\nSome *text*.\n' > $OUT/notes.md
 cd $OUT
-vm run $OUT/spark.fbc -- --play $CASE/play.txt
+# (`spark`: the bytecode in the VM - with `conformance --spark <program>` a native spark instead)
+spark $OUT/spark.fbc --play $CASE/play.txt
 contains "spark: extension traffic plugin described 0.1.0"
 contains "spark: extension spark.hex plugin described 1.0.0"
 contains "spark: extension spark.markdown static described 1.0.0"

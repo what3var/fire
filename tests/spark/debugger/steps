@@ -9,7 +9,8 @@ timeout 600
 forge bytecode ../../../tools/spark/app/spark.fireproj -o $OUT/spark.fbc
 sh cp calc.fire $OUT/calc.fire
 cd $OUT
-vm run $OUT/spark.fbc -- --play $CASE/play.txt
+# (`spark`: the bytecode in the VM - with `conformance --spark <program>` a native spark instead)
+spark $OUT/spark.fbc --play $CASE/play.txt
 contains "spark: breakpoints 11"
 contains "spark: breakpoints 11,12"
 contains "spark: breakpoints 11,12,18"

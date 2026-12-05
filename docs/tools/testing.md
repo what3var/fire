@@ -303,7 +303,7 @@ forge-c conformance linkage/plugins wine    one case, and the suite wine
 ```
 
 `steps` is a list of steps, one per line (`#` a comment): the processes - `forge <arguments>` (this forge-c), `run <program> <arguments>`,
-`vm <arguments>` (the VM), `wine <program.exe> <arguments>` (the prefix of the run, the libraries of the packages for Windows), `sh <command line>` (copying,
+`vm <arguments>` (the VM), `spark <spark.fbc> <arguments>` (spark's bytecode in the VM, or the native spark of `--spark`), `wine <program.exe> <arguments>` (the prefix of the run, the libraries of the packages for Windows), `sh <command line>` (copying,
 editing a copy of a source, building a C library) - each must end with 0 (`forge!`: with anything else, `run=70`: with that code); the checks of the last
 process - `expect <file>`, `expect-text "<text>"`, `contains "<text>"`, `lacks "<text>"`, `err-contains "<text>"`, `count "<text>" >=5`, `under <seconds>`,
 `save <name>`/`same <name>`; `env NAME=VALUE`, `winenv NAME=VALUE` (only for the programs under Wine), `unenv NAME`, `cd <folder>`, `input "<text>"` (the
@@ -327,8 +327,16 @@ count ": built in " =0
 ```
 
 `tests/spark`: spark's frame headless in the VM, driven by `spark --play <script>` (tools/spark/app/Play.fire) - a solution, an error typed, the
-completion, F12, F5 with an input line. `tests/linkage`: the CLI program with source, static (the cache, the interfaces) and shared, the classes of program and libraries meeting, stripping with
-static, values across modules (arrays of classes, JSON into a class of the program, `FIRE_MODULES=1`), channel ends in libraries, modules without the GIL
+completion, F12, F5 with an input line. The same cases with a native spark: build it, then hand it to the suite with `--spark` (the step `spark` runs it
+instead of the bytecode; one at a time - a native spark builds plugins and runs programs of its own):
+
+```
+forge build tools/spark/app/spark.fireproj --engine native --quick -o /tmp/spark-native/spark
+forge-c conformance spark --spark /tmp/spark-native/spark -j 1
+```
+
+`tests/linkage`: the CLI program with source, static (the cache, the interfaces) and shared, the classes of program and libraries meeting, stripping with
+static, values across modules (arrays of classes, JSON into a class of the program, `FIRE_MODULES=1`, an enum a library gets but never makes, a field with a lambda called like a method through a module's dispatcher), channel ends in libraries, modules without the GIL
 (threads in natives, 400 sleeping threads under 10 s, 300000 global writes under 5 s; gcc static/shared, TinyCC), a project whose library changes (code,
 interface) and its shared libraries (another interface: exit code 70), the fallback to source, TinyCC (static, shared falls back), `Library.Load`/`Get` with
 `release:` (also under ASan), the plugins (interface hashes, units, natives in C++ and C, JSON, the errors; in threads, `Unload`, packed objects; twice in one
