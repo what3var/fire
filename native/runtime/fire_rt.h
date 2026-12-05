@@ -3255,7 +3255,7 @@ FIRE_RT_FN int fireClassScore(uint32_t cls, const char* name, int exact, int non
 FIRE_RT_FN const TArg* fireTArgOf(Obj* o, const char* cls, int k);
 /* A probe on an object of any module (Reflect.Set): the member is written and read by its name (no access check for reading the old value of a field). */
 FIRE_RT_FN void fireProbeRawSet(Value obj, const char* name, Value value, OwnList* list, uint32_t caller);
-FIRE_RT_FN Value fireProbeRawGet(Value obj, const char* name, OwnList* list);
+FIRE_RT_FN Value fireProbeRawGet(Value obj, const char* name, OwnList* list, uint32_t caller);
 
 /* ---- fire plugins (ROADMAP 9, phase D b; docs/spec/NATIVE_BACKEND.md "Plugins"): a library module built on its own (`--linkage plugin`), loaded while the program
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
@@ -6669,7 +6669,7 @@ FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw
     if (!node || nested || node->nrunning >= 8) { FIRE_PROBE_RAW(); leave(&local); return; }
     node->running[node->nrunning++] = name;
 #ifdef FIRE_MODULES
-    oldValue = get ? get(obj, &local) : fireProbeRawGet(obj, name, &local);
+    oldValue = get ? get(obj, &local) : fireProbeRawGet(obj, name, &local, caller);
 #else
     oldValue = get(obj, &local);
 #endif
@@ -14929,16 +14929,18 @@ const TArg* fireTArgOf(Obj* o, const char* cls, int k) {
 
 FIRE_RT_FN void fireProbeRawSet(Value obj, const char* name, Value value, OwnList* list, uint32_t caller) { fireSetField(obj, value, name, list, caller); }
 
-Value fireProbeRawGet(Value obj, const char* name, OwnList* list) {
+/* The old value of a member a probe watches, read for the code that writes it (`caller`: its access is that of the write - a private field of a class of
+ * another module, written by that class, is read by it too). */
+Value fireProbeRawGet(Value obj, const char* name, OwnList* list, uint32_t caller) {
     uint32_t k;
     const FireField* f = fireFindField(asObj(obj)->cls, name, &k);
     const FireMethod* m;
     char accessor[200];
     if (f && f->index >= 0) return objFields(asObj(obj))[f->index];
-    if (f && f->get) { Value r = f->get(k, obj, list, 0xFFFFFFFFu); adopt(r, list); return r; }   /* (a packed field: its place is its module's) */
+    if (f && f->get) { Value r = f->get(k, obj, list, caller); adopt(r, list); return r; }   /* (a packed field: its place is its module's) */
     snprintf(accessor, sizeof accessor, "get_%s", name);
     m = fireFindMethod(asObj(obj)->cls, accessor, 0, &k);
-    if (m) { Value r = m->fn(k, obj, NULL, list, 0xFFFFFFFFu); adopt(r, list); return r; }
+    if (m) { Value r = m->fn(k, obj, NULL, list, caller); adopt(r, list); return r; }
     return Undef();
 }
 

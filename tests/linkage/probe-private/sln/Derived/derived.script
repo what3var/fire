@@ -1,0 +1,7 @@
+#import "Base"
+namespace Derived {
+    class Group : Base.Tabs {
+        construct() : base() { }
+        public undefined Close() { this.Remove(); this.count = this.count + 10 }
+    }
+}

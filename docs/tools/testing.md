@@ -336,7 +336,7 @@ forge-c conformance spark --spark /tmp/spark-native/spark -j 1
 ```
 
 `tests/linkage`: the CLI program with source, static (the cache, the interfaces) and shared, the classes of program and libraries meeting, stripping with
-static, values across modules (arrays of classes, JSON into a class of the program, `FIRE_MODULES=1`, an enum a library gets but never makes, a field with a lambda called like a method through a module's dispatcher), channel ends in libraries, modules without the GIL
+static, values across modules (arrays of classes, JSON into a class of the program, `FIRE_MODULES=1`, an enum a library gets but never makes, a field with a lambda called like a method through a module's dispatcher, a probe on an object whose class of another module writes its private packed field), channel ends in libraries, modules without the GIL
 (threads in natives, 400 sleeping threads under 10 s, 300000 global writes under 5 s; gcc static/shared, TinyCC), a project whose library changes (code,
 interface) and its shared libraries (another interface: exit code 70), the fallback to source, TinyCC (static, shared falls back), `Library.Load`/`Get` with
 `release:` (also under ASan), the plugins (interface hashes, units, natives in C++ and C, JSON, the errors; in threads, `Unload`, packed objects; twice in one
