@@ -1,0 +1,14 @@
+#import "Lib"
+class Bell {
+    public lambda<int> Ping
+    construct() { }
+}
+var c = new Lib.Client()
+c.Request(func (Lib.Reply r) => { print("done " + r.n) })
+c.Answer(7)
+var s = new Lib.Saver()
+s.Done()
+print(s.count)
+var b = new Bell()
+b.Ping = func (int n) => { print("ping " + n) }
+Lib.Caller.Ring(b)

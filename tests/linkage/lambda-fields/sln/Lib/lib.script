@@ -1,0 +1,41 @@
+namespace Lib {
+    class Reply {
+        public int n = 0
+        construct(int n) { this.n = n }
+    }
+    // a field that holds a lambda, called like a method (`p.Done(r)`) - and a method of the same name in another class, so the call goes through the
+    // dispatcher of the module
+    class Pending {
+        public int Id = 0
+        public lambda<Reply> Done
+        construct() { }
+    }
+    class Saver {
+        public int count = 0
+        construct() { }
+        public undefined Done() { this.count = this.count + 1 }
+    }
+    class Client {
+        List<Pending> pending
+        construct() { this.pending = new List<Pending>(Owns.Values) }
+        public undefined Request(lambda<Reply> done) {
+            var p = new Pending()
+            if (done != undefined) { p.Done = take done }
+            this.pending.Add(take p)
+        }
+        public undefined Answer(int n) {
+            var p = this.pending.TakeAt(0)
+            Lib.Client.Deliver(p, new Reply(n))
+        }
+        static undefined Deliver(Pending p, Reply r) {
+            if (p.Done == undefined) { return }
+            try { p.Done(r) } catch (Exception e) { print("threw " + e.message) }
+        }
+    }
+    // the field of a class of the program, called by the library
+    class Caller {
+        public static undefined Ring(any x) {
+            try { x.Ping(3) } catch (Exception e) { print("threw " + e.message) }
+        }
+    }
+}

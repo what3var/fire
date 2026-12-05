@@ -44395,8 +44395,11 @@ static bool VisibleMember(FgGen* g, const FcRtClass* rc, const char* name, int a
 /* Is the member of this module (a library: its own code; the program: code of the program)? */
 static bool OwnsProto(FgGen* g, const FcProto* p) { FgModuleSpec* owner; return ProtoKey(g, p, &owner, NULL) && owner == g->self; }
 
+static bool fgAnyDispatcherNamed(FgGen* g, FcDict* set, const char* name);
 static bool WantsField(FgGen* g, const char* name) {
-    return LibraryRole || g->tablesAll || fcDictHas(g->fieldNames, name) || fcDictHas(g->libFields, name) || fcDictHas(g->libFieldAddresses, name);
+    return LibraryRole || g->tablesAll || fcDictHas(g->fieldNames, name) || fcDictHas(g->libFields, name) || fcDictHas(g->libFieldAddresses, name)
+        /* (a field called like a method - it holds a lambda: the dispatcher finds it in the table, fireCallFieldLambda) */
+        || fgAnyDispatcherNamed(g, g->dispatchers, name) || fgAnyDispatcherNamed(g, g->libDispatchers, name);
 }
 
 /* Does the table of the program list the method (some module calls it by name)? A library lists all its members. */
@@ -44683,6 +44686,9 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
     } else {
         /* (every object has ToString(), DECISIONS D14: `<object Name>` for one whose class has none) */
         if (streq0(name, "ToString") && argc == 0) fcBufStr(&sb, "    if (self.kind == K_Class) return retainedV(toStringValue(self, list));\n");
+        /* (a field that holds a lambda, of a class without a method of the name: it is called - SPEC 4.2, as the VM's OP_CallMethod and LambdaFieldClass of a
+         * program of one piece; the field from the tables of the class's module) */
+        fcBufFmt(&sb, "    { Value r_; %sif (fireCallFieldLambda(self, %s, %d, %s, list, caller, &r_)) return r_; }\n", avDecl, CString(g, name), argc, av);
         fcBufFmt(&sb, "    return fireNoMethod(self, %s, %d);\n", CString(g, name), argc);
     }
     fcBufStr(&sb, "}\n");
@@ -45155,6 +45161,10 @@ static bool fgFieldWanted(FgTableCtx* t, const char* field) {
         FgModuleNeeds* n = ((FgModuleOutput*)t->others->items[i])->needs;
         if (fcDictHas(n->fields, field) || fcDictHas(n->fieldAddresses, field)) return true;
     }
+    /* (a field called like a method - it holds a lambda - by any module, its own too: the dispatcher finds it in the table, fireCallFieldLambda) */
+    if (fgAnyDispatcherNamed(g, g->dispatchers, field)) return true;
+    for (i = 0; g->libraries && i < g->libraries->count; i++)
+        if (fgAnyDispatcherNamed(g, ((FgModuleOutput*)g->libraries->items[i])->needs->dispatchers, field)) return true;
     return false;
 }
 static bool fgTableWanted(FgTableCtx* t, const char* name, int argc) {

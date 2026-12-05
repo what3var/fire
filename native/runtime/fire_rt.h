@@ -3245,6 +3245,7 @@ FIRE_RT_FN const FireMethod* fireFindMethod(uint32_t cls, const char* name, int 
 FIRE_RT_FN const FireMethod* fireFindValueMethod(Value self, const char* name, int argc, uint32_t* k);
 FIRE_RT_FN Value fireCallMethod(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller);
 FIRE_RT_FN Value fireNoMethod(Value self, const char* name, int argc);
+FIRE_RT_FN bool fireCallFieldLambda(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller, Value* result);
 FIRE_RT_FN Value fireGetField(Value v, const char* name, OwnList* list, uint32_t caller);
 FIRE_RT_FN void fireSetField(Value v, Value x, const char* name, OwnList* list, uint32_t caller);
 FIRE_RT_FN Value fireFieldPtr(Value v, const char* name);
@@ -14825,6 +14826,27 @@ static const FireField* fireFindField(uint32_t cls, const char* name, uint32_t* 
         }
     }
     return NULL;
+}
+
+/* `obj.name(args)` on an object whose class has no method `name` (with any number of arguments) but a field `name` that holds a lambda: the lambda is called
+ * (SPEC 4.2, the VM's OP_CallMethod) - for the dispatcher of a module, which finds the field in the tables of the class's module. false: no such field. */
+bool fireCallFieldLambda(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller, Value* result) {
+    const FireClassDesc* d;
+    const FireMembers* const* t;
+    const FireField* f;
+    uint32_t k, i;
+    Value v;
+    if (self.kind != K_Class || !leafAlive(self)) return false;
+    d = classDescOf(asObj(self)->cls);
+    if (d && d->members)
+        for (t = d->members; *t; t++)
+            for (i = 0; i < (*t)->nmethods; i++) if (strcmp((*t)->methods[i].name, name) == 0) return false;
+    f = fireFindField(asObj(self)->cls, name, &k);
+    if (!f) return false;
+    v = f->get(k, self, list, caller);
+    if (v.kind != K_Lambda) return false;
+    *result = callLamU(v, argc, a, list);
+    return true;
 }
 
 /* A field of an object (a real field of its class wins, otherwise its property `get_name`), by name like the VM. */
