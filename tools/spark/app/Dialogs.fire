@@ -9,12 +9,17 @@ namespace SparkApp {
     // spark's own dialogs (E10: the `ui` controls, not those of the system): a framed panel floating in the middle of the window, modal for the window -
     // a click next to it does nothing, Escape cancels, Enter takes the first button. It is a popup of the root (transient: destroyed when it closes), so it
     // works the same in the small mode, the full mode and headless; the tests press its buttons with `Press(result)`.
+    // A dialog of spark: it floats over the window (Root.ShowPopup) with a title bar of its own - the same UI.TitleBar as the window's (the title, close;
+    // minimize and maximize off), in the colour of the window's title bar - by which it is moved inside the window; its content and its row of buttons below.
     class SparkDialog : UI.Border {
         public Workbench bench
         UI.DockPanel body
+        UI.DockPanel inner
         UI.StackPanel content
         UI.StackPanel buttons
-        UI.Label caption
+        // the title bar and the title in it
+        public UI.TitleBar titleBar
+        public UI.Label caption
         // the result it closed with ("" open; "ok", "cancel", ...) and the result of Enter
         string result = ""
         public string defaultResult = "ok"
@@ -22,27 +27,43 @@ namespace SparkApp {
 
         construct(Workbench bench, string title, defined int width, defined int height) : base(0, 0, width, height) {
             this.bench = bench
-            this.CornerRadius = 8
+            this.CornerRadius = 0
             this.Thickness = 1
-            this.Padding = new UI.Thickness(16)
+            this.Padding = new UI.Thickness(0)
             var dark = bench.UIRoot.Dark
             this.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Panel() : 0xFFFFFF))
             this.Pen = new Pen(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xD6CFDA), 1)
             this.body = new UI.DockPanel(0, 0, -1, -1)
+            // the title bar: as the window's (the colour of the shell), moves the dialog, close cancels
+            this.titleBar = new UI.TitleBar(0, 0, -1, -1)
+            this.titleBar.BarHeight = SparkDialog.BarHeight
+            this.titleBar.CanMinimize = false
+            this.titleBar.CanMaximize = false
+            this.titleBar.MakeFrameless = false
+            this.titleBar.ResizeBorder = 0
+            this.titleBar.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Shell() : 0xEDE8EF))
+            this.titleBar.Dock = UI.Dock.Top
             this.caption = new UI.Label(title)
-            this.caption.FontSize = 18
-            this.caption.Dock = UI.Dock.Top
-            this.caption.Margin = new UI.Thickness(0, 0, 0, 12)
-            this.body.Add(this.caption)
+            this.caption.Margin = new UI.Thickness(14, 0, 0, 0)
+            this.caption.VerticalAlign = UI.VAlign.Center
+            this.titleBar.Add(this.caption)
+            this.titleBar.OnClose = func () on this => { this.Press("cancel") }
+            this.body.Add(this.titleBar)
+            this.inner = new UI.DockPanel(0, 0, -1, -1)
+            this.inner.Margin = new UI.Thickness(16, 14, 16, 16)
             this.buttons = new UI.StackPanel(0, 0, -1, -1, true, 8, 0)
             this.buttons.Dock = UI.Dock.Bottom
             this.buttons.HorizontalAlign = UI.HAlign.Right
             this.buttons.Margin = new UI.Thickness(0, 12, 0, 0)
-            this.body.Add(this.buttons)
+            this.inner.Add(this.buttons)
             this.content = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
-            this.body.Add(this.content)
+            this.inner.Add(this.content)
+            this.body.Add(this.inner)
             this.SetChild(this.body)
         }
+
+        // the height of the title bar of every dialog (that of the window's: TitleBar.BarHeight)
+        public static defined int BarHeight = 32
 
         // A button that closes the dialog with `result` (the first one is Enter).
         public UI.Button AddButton(string text, string result) {
@@ -60,15 +81,23 @@ namespace SparkApp {
 
         public undefined AddElement(UI.Element e) { this.content.Add(e) }
 
-        // The look of the user's mockups (the assistant of the first start, the welcome dialog - the direction of spark-fire's design): no caption,
-        // no padding and square corners; `header` is a band across the top, `footer` (undefined: none) the row of its own buttons below the content
-        // (DialogButton), the content keeps a margin of 20.
-        public undefined Restyle(UI.Element header, UI.Element footer) {
-            this.Padding = new UI.Thickness(0)
-            this.CornerRadius = 0
-            this.body.Remove(this.caption)
-            this.body.Remove(this.buttons)
-            this.body.Remove(this.content)
+        // The look of the user's mockups (the assistant of the first start, the welcome dialog - the direction of spark-fire's design): `header` is a band
+        // across the top - the title bar above it takes its colour and leaves the title to it (one surface) -, `footer` (undefined: none) the row of its own
+        // buttons below the content (DialogButton), the content keeps a margin of 20.
+        public undefined Restyle(UI.Border header, UI.Element footer) {
+            this.inner.Remove(this.buttons)
+            this.inner.Remove(this.content)
+            this.body.Remove(this.inner)
+            if (header.Background != undefined) {
+                defined int band = UI.Theme.ColorOf(header.Background, 0) & 0xFFFFFF
+                this.titleBar.Background = new SolidBrush(UI.Theme.FromRgb(band))
+                // (white symbols on a dark band)
+                var r = (band >> 16) & 255
+                var g = (band >> 8) & 255
+                var b = band & 255
+                if (r * 299 + g * 587 + b * 114 < 140000) { this.titleBar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF)) }
+            }
+            this.caption.Visible = false
             header.Dock = UI.Dock.Top
             this.body.Add(header)
             if (footer != undefined) {
@@ -916,7 +945,7 @@ namespace SparkApp {
         // the width of the content (the dialog less its margins)
         static defined int Room = 680
 
-        construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 720, 620) {
+        construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 720, 652) {
             this.pages = new List<UI.StackPanel>()
             this.pageNames = new List<string>()
             // the band and the row of buttons
@@ -1169,7 +1198,7 @@ namespace SparkApp {
         public UI.CheckBox showAtStart
         static defined int Room = 680
 
-        construct(Workbench bench) : base(bench, I18n.Text("spark", "welcome.title"), 720, 580) {
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "welcome.title"), 720, 612) {
             this.tiles = new List<UI.Button>()
             this.rows = new List<UI.Button>()
             this.recent = new List<string>()

@@ -164,6 +164,15 @@ namespace SparkApp {
             // the picture of the window in the task bar and Alt+Tab (the flame of the C# spark, Assets/spark.ico - the exe has it from the project's `icon`)
             this.window.SetIcon(SparkApp.MainWindow.Icon())
             this.window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.window) })
+            // spark draws its title bar itself (the full mode: captionBar on the surface of the menu bar; the small mode: titleBar), the window keeps the
+            // rest of the desktop's frame; the flame in the bar
+            this.window.CustomTitleBar = true
+            // the dialogs in windows of their own (open, save, message boxes) draw theirs as well
+            Dialogs.DialogWindow.OwnTitleBar = true
+            Dialogs.DialogWindow.TitleBarHeight = 34
+            var flame = SparkApp.MainWindow.Icon()
+            flame.TakeTo(this.captionIcon)
+            this.captionIcon.Source = flame
             this.Resized(root.width, root.height)
             this.errors.ItemsSource = this.errorRows
             this.errorTools = this.MakeErrorTools()
@@ -433,6 +442,7 @@ namespace SparkApp {
         public undefined SetSmallMode(bool small) {
             this.small = small
             this.titleBar.Visible = small
+            this.captionBar.Visible = !small
             this.menu.Visible = !small
             foreach (strip in this.dock.ToolStrips()) { strip.Visible = !small && this.menuViewToolbars.IsChecked }
             if (small) {
@@ -448,8 +458,10 @@ namespace SparkApp {
             this.panelRuntime.Activate()
             var w = this.window
             if (w != undefined) {
-                w.Frameless = small
-                this.UIRoot.ResizeBorder = small ? 5 : 0
+                // (both modes draw their title bar: the window keeps the desktop's frame around it; where the program resizes it - X11, Wayland, macOS -
+                // its edges do)
+                w.CustomTitleBar = true
+                this.UIRoot.ResizeBorder = 5
             }
             foreach (d in this.open) { d.shownVersion = -1 }
             this.titleVersion = -1
@@ -709,6 +721,7 @@ namespace SparkApp {
             var name = "spark"
             if (this.active != undefined) { name = this.active.doc.Title + (this.active.doc.IsDirty ? " *" : "") }
             this.titleFile.Text = name
+            this.captionTitle.Text = this.active != undefined ? name + " - spark" : "spark"
             // the title of the window (task bar, Alt+Tab): "<file> - spark"
             var w = this.window
             string windowTitle = this.active != undefined ? name + " - spark" : "spark"

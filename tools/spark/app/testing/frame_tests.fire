@@ -187,8 +187,8 @@ class FrameTests {
         bar.ToggleMaximize(w.UIRoot)
         Testing.Assert.AreEqual("maximize", bar.lastAction)
         Testing.Assert.AreEqual("MyScript.fire - spark", w.window.Title)
-        // the window itself (headless: the state; a frameless window maximized covers its whole monitor on the desktops) - and back
-        Testing.Assert.IsTrue(w.window.Frameless)
+        // the window itself (headless: the state; spark draws its title bar, the window keeps the rest of the frame - maximized into the work area) - and back
+        Testing.Assert.IsTrue(w.window.CustomTitleBar && !w.window.Frameless)
         w.window.Tick()
         Testing.Assert.IsTrue(w.window.IsMaximized)
         Testing.Assert.IsFalse(w.window.IsFullscreen)
@@ -528,4 +528,106 @@ class LogStep : Spark.IUndoStep {
 
 class BrokenFactory : Spark.IEditorFactory {
     public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { throw new Exception("this editor always fails") }
+}
+
+// spark's own title bar: in the full mode on the surface of the menu bar (one surface), the window keeps the rest of the desktop's frame; the dialogs have
+// the same bar - title, close, moved by it.
+class SparkTitleBarTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the full mode: spark's title bar (the flame, the title, the buttons) right above the menu bar and in its colour; the window keeps the desktop's frame (CustomTitleBar) and gets the parts of the bar. FIRE_SPARK_SHOTS=<folder> writes spark-titlebar.png and spark-titlebar-light.png"]
+    undefined FullModeBarIsTheMenusSurface() {
+        var w = SparkShots.Make("captionbar", "en")
+        var shots = Environment.Get("FIRE_SPARK_SHOTS")
+        if (shots != undefined && shots != "") {
+            w.UIRoot.theme.font = "DejaVu Sans"
+            w.UIRoot.theme.fontSize = 13
+        }
+        w.Begin(new string[0])
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.window.CustomTitleBar)
+        Testing.Assert.IsFalse(w.window.Frameless)
+        Testing.Assert.IsTrue(w.captionBar.Visible)
+        Testing.Assert.IsFalse(w.titleBar.Visible)
+        Testing.Assert.AreEqual("spark", w.captionTitle.Text)
+        Testing.Assert.AreEqual(34, w.captionBar.actualHeight)
+        // the menu bar right below it, the same colour: one surface
+        Testing.Assert.AreEqual(w.captionBar.ay + w.captionBar.actualHeight, w.menu.ay)
+        var r = new Renderer(w.UIRoot.framebuffer)
+        Testing.Assert.AreEqual(r.GetPixel(600, w.captionBar.ay + 4), r.GetPixel(1100, w.menu.ay + 4))
+        // the three buttons of the window; the bar drags; the parts went to the window
+        Testing.Assert.AreEqual(3, w.captionBar.Shown(w.UIRoot).Count)
+        int a[] = w.captionBar.Areas(w.UIRoot)
+        Testing.Assert.AreEqual(1, a[0])
+        Testing.Assert.AreEqual(4, a[a.length - 5])
+        // a document: its name in the bar
+        w.NewScript(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.captionTitle.Text.EndsWith(" - spark"), w.captionTitle.Text)
+        if (shots != undefined && shots != "") {
+            IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-titlebar.png"), w.UIRoot.framebuffer.ToPng())
+            w.SetTheme("light")
+            SparkShots.Settle(w)
+            IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-titlebar-light.png"), w.UIRoot.framebuffer.ToPng())
+            w.SetTheme("dark")
+        }
+        // the small mode: its own bar, the window as before
+        w.SetSmallMode(true)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.captionBar.Visible)
+        Testing.Assert.IsTrue(w.titleBar.Visible)
+        Testing.Assert.IsTrue(w.window.CustomTitleBar)
+        w.SetSmallMode(false)
+    }
+
+    [Test "the dialogs: a title bar with the title and close only (minimize and maximize are the window's), in the colour of the window's; dragged by it the dialog moves; close cancels. The mockup dialogs: the bar takes the colour of their band. FIRE_SPARK_SHOTS=<folder> writes spark-dialog-titlebar.png"]
+    undefined DialogsHaveTheBar() {
+        var w = SparkShots.Make("dialogbar", "en")
+        var shots = Environment.Get("FIRE_SPARK_SHOTS")
+        if (shots != undefined && shots != "") {
+            w.UIRoot.theme.font = "DejaVu Sans"
+            w.UIRoot.theme.fontSize = 13
+        }
+        w.Begin(new string[0])
+        SparkShots.Settle(w)
+        w.ShowDialog(new SparkApp.SettingsDialog(w))
+        SparkShots.Settle(w)
+        SparkApp.SparkDialog d = w.OpenDialog
+        Testing.Assert.IsTrue(d != undefined)
+        Testing.Assert.AreEqual("Settings", d.caption.Text)
+        Testing.Assert.AreEqual(32, d.titleBar.actualHeight)
+        Testing.Assert.AreEqual(1, d.titleBar.Shown(w.UIRoot).Count)
+        // the window's colour (the shell of the small mode's bar)
+        Testing.Assert.AreEqual(UI.Theme.ColorOf(w.titleBar.Background, 0), UI.Theme.ColorOf(d.titleBar.Background, 1))
+        if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-dialog-titlebar.png"), w.UIRoot.framebuffer.ToPng()) }
+        // moved by its bar
+        var root = w.UIRoot
+        var x0 = d.Left
+        var y0 = d.Top
+        var gx = d.titleBar.ax + 40
+        var gy = d.titleBar.ay + 10
+        root.Dispatch([9, gx, gy])
+        root.Dispatch([8, 1, gx, gy])
+        root.Dispatch([9, gx - 30, gy + 20])
+        root.Dispatch([11, 1, gx - 30, gy + 20])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(x0 - 30, d.Left)
+        Testing.Assert.AreEqual(y0 + 20, d.Top)
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        // close: cancelled
+        var cx = d.titleBar.ax + d.titleBar.actualWidth - 20
+        var cy = d.titleBar.ay + 10
+        root.Dispatch([9, cx, cy])
+        root.Dispatch([8, 1, cx, cy])
+        root.Dispatch([11, 1, cx, cy])
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        // the welcome dialog: the bar in the colour of its band, the title left to the band
+        w.ShowWelcome()
+        SparkShots.Settle(w)
+        SparkApp.WelcomeDialog wd = w.OpenDialog
+        Testing.Assert.IsFalse(wd.caption.Visible)
+        Testing.Assert.AreEqual(0x332D39, UI.Theme.ColorOf(wd.titleBar.Background, 0) & 0xFFFFFF)
+        wd.Press("cancel")
+    }
 }

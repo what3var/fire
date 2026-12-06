@@ -5,7 +5,7 @@
   <DockPanel Name="frame" Width="1280" Height="800">
     <!-- the small mode (E4): one bar at the top - app, menu, save/undo/redo | the pill with the selectors of the document and its name | the tools of
          the document and the buttons of the window -->
-    <TitleBar Name="titleBar" DockPanel.Dock="Top" Height="40" Visible="false" MakeFrameless="false" OnClose="CloseRequested">
+    <TitleBar Name="titleBar" DockPanel.Dock="Top" BarHeight="40" Visible="false" MakeFrameless="false" OnClose="CloseRequested">
       <StackPanel Name="titleLeft" DockPanel.Dock="Left" Orientation="Horizontal" Spacing="2" Margin="8,0,0,0" VerticalAlign="Center">
         <Path Name="appIcon" Data="M 8 0 L 12 5 L 14 10 L 12 14 L 8 16 L 4 14 L 2 10 L 4 6 L 6 8 Z" Fill="#B70052" Width="18" Height="18" Margin="0,0,8,0" ToolTip="spark"/>
         <Button Name="hamburger" Icon="{Expr SparkApp.Icons.Menu()}" Width="34" Height="30" ToolTip="{I18n spark:hamburger.tip}" OnClick="OpenHamburger">
@@ -34,6 +34,12 @@
           <Label Name="titleFile" Text="spark" Margin="8,0,0,0" VerticalAlign="Center"/>
         </StackPanel>
       </Border>
+    </TitleBar>
+    <!-- the full mode: spark's own title bar (as the C# spark: the flame and the title, the buttons of the window) on the surface of the menu bar below it -
+         the two are one surface; the window keeps the desktop's frame around it (resizing, snapping, maximized into the work area: KeepDesktopFrame) -->
+    <TitleBar Name="captionBar" DockPanel.Dock="Top" BarHeight="34" KeepDesktopFrame="true" OnClose="CloseRequested">
+      <Image Name="captionIcon" DockPanel.Dock="Left" Width="20" Height="20" Margin="10,0,8,0" VerticalAlign="Center"/>
+      <Label Name="captionTitle" Text="spark" VerticalAlign="Center"/>
     </TitleBar>
     <!-- the full mode: the menus of the C# spark (same structure and keys; the new order is still to be decided) -->
     <MenuBar Name="menu" DockPanel.Dock="Top">
