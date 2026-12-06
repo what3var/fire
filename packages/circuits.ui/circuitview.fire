@@ -48,8 +48,8 @@ namespace UI {
         /// <summary>Called with the view when the schematic was changed by the user (to save it), when the selection changes, and when an element should be
         /// edited (a double click; without OnEdit the view shows its own editor).</summary>
         public lambda<UI.CircuitView> OnChange
-        lambda<UI.CircuitView> OnSelect
-        lambda<Circuits.Element> OnEdit
+        public lambda<UI.CircuitView> OnSelect
+        public lambda<Circuits.Element> OnEdit
         /// <summary>A text for the status (what is under the pointer, the hint of the tool).</summary>
         public string status = ""
 
@@ -175,7 +175,7 @@ namespace UI {
             this.SelectionChanged()
         }
 
-        undefined SelectAll() {
+        public undefined SelectAll() {
             this.selection.Clear()
             foreach (e in this.Schematic.Elements()) { this.selection.Add(e) }
             this.SelectionChanged()
@@ -216,10 +216,10 @@ namespace UI {
             this.Invalidate()
         }
 
-        bool CanUndo { get { return this.undo.Count > 0 } }
-        bool CanRedo { get { return this.redo.Count > 0 } }
+        public bool CanUndo { get { return this.undo.Count > 0 } }
+        public bool CanRedo { get { return this.redo.Count > 0 } }
 
-        undefined Undo() {
+        public undefined Undo() {
             if (this.undo.Count == 0 || this.readOnly) { return }
             this.redo.Add(this.Schematic.ToText())
             string text = this.undo[this.undo.Count - 1]
@@ -230,7 +230,7 @@ namespace UI {
             this.Changed()
         }
 
-        undefined Redo() {
+        public undefined Redo() {
             if (this.redo.Count == 0 || this.readOnly) { return }
             this.undo.Add(this.Schematic.ToText())
             string text = this.redo[this.redo.Count - 1]

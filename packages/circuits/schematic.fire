@@ -1305,7 +1305,7 @@ namespace Circuits {
         public string error = ""
         /// <summary>The element and the pin (from 0) it is bound to, set when the schematic connects ("", -1 if none).</summary>
         public string element = ""
-        defined int slot = -1
+        public defined int slot = -1
 
         construct(string name, string direction, string pin, string color) {
             this.name = name
@@ -1314,11 +1314,11 @@ namespace Circuits {
             this.color = color
         }
 
-        string Name { get { return this.name } }
-        string Direction { get { return this.direction } }
-        string Pin { get { return this.pin } }
-        string Color { get { return this.color } }
-        string Error { get { return this.error } }
+        public string Name { get { return this.name } }
+        public string Direction { get { return this.direction } }
+        public string Pin { get { return this.pin } }
+        public string Color { get { return this.color } }
+        public string Error { get { return this.error } }
     }
 
     class Schematic {
