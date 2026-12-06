@@ -893,3 +893,120 @@ class InvertLightnessTests {
         Testing.Assert.AreEqual(UI.Color.Rgb(255, 255, 255) & 0xFFFFFF, shot.GetPixel(0, 0) & 0xFFFFFF)
     }
 }
+
+// UI.TitleBar: the buttons that are off by the rules of each system, its height, the parts it gives the desktop, a dialog moved by its bar.
+class TitleBarTests {
+    [Test]
+    undefined ButtonsOffByTheSystemsRules() {
+        var root = Shots.Root(400, 100)
+        var bar = new UI.TitleBar(0, 0, 400, -1)
+        root.Add(bar)
+        root.Draw()
+        // all on: minimize, maximize, close; the height is BarHeight
+        Testing.Assert.AreEqual(3, bar.Shown(root).Count)
+        Testing.Assert.AreEqual(32, bar.actualHeight)
+        bar.BarHeight = 40
+        root.Draw()
+        Testing.Assert.AreEqual(40, bar.actualHeight)
+        // Windows: one of minimize/maximize off - shown greyed (no click); both off - neither shown; close off - greyed
+        bar.ButtonRule = "windows"
+        bar.CanMaximize = false
+        Testing.Assert.AreEqual(3, bar.Shown(root).Count)
+        Testing.Assert.IsFalse(bar.ButtonOn(root, 1))
+        bar.CanMinimize = false
+        Testing.Assert.AreEqual(1, bar.Shown(root).Count)
+        bar.CanClose = false
+        Testing.Assert.AreEqual(1, bar.Shown(root).Count)
+        Testing.Assert.IsFalse(bar.ButtonOn(root, 2))
+        // macOS: the traffic lights stay, greyed
+        bar.ButtonRule = "macos"
+        Testing.Assert.AreEqual(3, bar.Shown(root).Count)
+        // Linux: what is off is left out
+        bar.ButtonRule = "linux"
+        Testing.Assert.AreEqual(0, bar.Shown(root).Count)
+        bar.CanClose = true
+        bar.CanMaximize = true
+        Testing.Assert.AreEqual(2, bar.Shown(root).Count)
+        Testing.Assert.AreEqual(1, bar.Shown(root)[0])
+        // a click on a greyed button does nothing
+        bar.ButtonRule = "windows"
+        bar.CanMaximize = false
+        bar.CanMinimize = true
+        root.Draw()
+        root.Dispatch([8, 1, 400 - 46 * 2 + 10, 10])
+        root.Dispatch([11, 1, 400 - 46 * 2 + 10, 10])
+        Testing.Assert.AreEqual("", bar.lastAction)
+        root.Dispatch([8, 1, 400 - 46 * 3 + 10, 10])
+        root.Dispatch([11, 1, 400 - 46 * 3 + 10, 10])
+        Testing.Assert.AreEqual("minimize", bar.lastAction)
+    }
+
+    [Test]
+    undefined AreasForTheDesktop() {
+        var root = Shots.Root(400, 100)
+        var bar = new UI.TitleBar(0, 0, 400, -1)
+        var title = new UI.Label("Title")
+        title.Dock = UI.Dock.Left
+        bar.Add(title)
+        var search = new UI.TextBox("", 0, 0, 120, 24)
+        search.Dock = UI.Dock.Left
+        bar.Add(search)
+        root.Add(bar)
+        root.Draw()
+        int a[] = bar.Areas(root)
+        // the bar drags, the text field is the program's, then minimize, maximize, close
+        Testing.Assert.AreEqual(5 * 5, a.length)
+        Testing.Assert.AreEqual(1, a[0])
+        Testing.Assert.AreEqual(400, a[3])
+        Testing.Assert.AreEqual(0, a[5])
+        Testing.Assert.AreEqual(search.ax, a[6])
+        Testing.Assert.AreEqual(120, a[8])
+        Testing.Assert.AreEqual(2, a[10])
+        Testing.Assert.AreEqual(400 - 46 * 3, a[11])
+        Testing.Assert.AreEqual(3, a[15])
+        Testing.Assert.AreEqual(4, a[20])
+        Testing.Assert.AreEqual(400 - 46, a[21])
+        // a button that is off (greyed) is the program's
+        bar.ButtonRule = "windows"
+        bar.CanMaximize = false
+        a = bar.Areas(root)
+        Testing.Assert.AreEqual(0, a[15])
+    }
+
+    [Test]
+    undefined MovesTheDialogItIsIn() {
+        var root = Shots.Root(400, 300)
+        var dialog = new UI.Border(0, 0, 200, 120)
+        var body = new UI.DockPanel(0, 0, -1, -1)
+        var bar = new UI.TitleBar(0, 0, -1, -1)
+        bar.Dock = UI.Dock.Top
+        bar.Add(new UI.Label("Dialog"))
+        body.Add(bar)
+        dialog.SetChild(body)
+        root.ShowPopup(dialog, 50, 40, false)
+        root.Draw()
+        // in a floating element: only close (minimize and maximize are the window's)
+        Testing.Assert.AreEqual(1, bar.Shown(root).Count)
+        // dragged by its bar inside the window
+        root.Dispatch([9, 80, 50])
+        root.Dispatch([8, 1, 80, 50])
+        root.Dispatch([9, 130, 90])
+        root.Dispatch([11, 1, 130, 90])
+        root.Draw()
+        Testing.Assert.AreEqual(100, dialog.Left)
+        Testing.Assert.AreEqual(80, dialog.Top)
+        Testing.Assert.AreEqual("move", bar.lastAction)
+        // not above the window
+        root.Dispatch([9, 120, 85])
+        root.Dispatch([8, 1, 120, 85])
+        root.Dispatch([9, 120, 0])
+        root.Dispatch([11, 1, 120, 0])
+        Testing.Assert.AreEqual(0, dialog.Top)
+        // close closes it
+        root.Draw()
+        root.Dispatch([9, dialog.Left + 200 - 20, 10])
+        root.Dispatch([8, 1, dialog.Left + 200 - 20, 10])
+        root.Dispatch([11, 1, dialog.Left + 200 - 20, 10])
+        Testing.Assert.IsFalse(root.IsPopup(dialog))
+    }
+}

@@ -25571,6 +25571,7 @@ FIRE_BRIDGE_NATIVE(windows, 50, "__GRPHWinGetFullscreen")
 FIRE_BRIDGE_NATIVE(windows, 51, "__GRPHWinPresentPath")
 FIRE_BRIDGE_NATIVE(windows, 52, "__GRPHWinWindowOp")
 FIRE_BRIDGE_NATIVE(windows, 53, "__GRPHWinSetTitle")
+FIRE_BRIDGE_NATIVE(windows, 54, "__GRPHWinSetCaption")
 FIRE_BRIDGE_NATIVE(reflection, 0, "__refl_class_name")
 FIRE_BRIDGE_NATIVE(reflection, 1, "__refl_class_info")
 FIRE_BRIDGE_NATIVE(reflection, 2, "__refl_members")
@@ -55137,6 +55138,8 @@ static const FmPropDef fmBorderOwn[] = { FM_P("Padding", PK_Thickness), FM_P("Th
 static const FmPropDef fmTitleBarOwn[] = {
     FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool), FM_P("LastChildFill", PK_Bool), FM_P("ShowButtons", PK_Bool), FM_P("ShowMinimize", PK_Bool),
     FM_P("ShowMaximize", PK_Bool), FM_P("ButtonWidth", PK_Int), FM_P("MakeFrameless", PK_Bool), FM_P("ResizeBorder", PK_Int),
+    FM_P("CanMinimize", PK_Bool), FM_P("CanMaximize", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("ButtonRule", PK_Text), FM_P("BarHeight", PK_Int),
+    FM_P("KeepDesktopFrame", PK_Bool),
 };
 static const FmPropDef fmScrollOwn[] = { FM_PE("VerticalScrollMode", "UI.ScrollMode", fmChoicesScroll), FM_PE("HorizontalScrollMode", "UI.ScrollMode", fmChoicesScroll) };
 static const FmPropDef fmLabelOwn[] = { FM_P("Text", PK_Text), FM_P("Color", PK_Color), FM_P("WordWrap", PK_Bool) };

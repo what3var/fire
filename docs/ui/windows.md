@@ -170,6 +170,43 @@ A window that gets or loses its frame while maximized is maximized the other way
 | Browser | nothing (the page is the window) |
 | headless | only the state |
 
+### Keeping the desktop's frame: `CustomTitleBar`
+
+A frameless window loses everything the frame gave: the shadow, snapping to the sides of the screen, the snap layouts of Windows 11, being maximized
+into the work area. `window.CustomTitleBar = true` (in a `UI.TitleBar`: `KeepDesktopFrame="true"`) keeps all of that and replaces only the title bar.
+The bar is the program's - as high as it likes (`BarHeight`, also maximized: the caption of the desktop gets narrow then, the program's does not), in
+the colour it likes (`Background`; undefined: the surface of a menu bar, so that the bar and a `MenuBar` below are one surface), with anything in it (a
+menu bar, a search box: what takes the mouse stays the program's). The bar tells the desktop which parts move the window and where its buttons are
+(`window.SetTitleBarAreas(areas)`: groups of `TitleBarArea` kind, x, y, width, height; `UI.TitleBar` gives them whenever its layout changes).
+
+| | Windows | X11 | Wayland | macOS |
+|---|---|---|---|---|
+| the frame | `WS_OVERLAPPEDWINDOW`; `WM_NCCALCSIZE` gives the caption to the client area (maximized: without the part beyond the monitor, so nothing of the bar is cut off) | no decorations (`_MOTIF_WM_HINTS`) | client side decorations | borderless |
+| moving, double click, window menu | `WM_NCHITTEST` says `HTCAPTION` over the bar: Windows moves, snaps, maximizes, opens the window menu | `BeginMove` (`_NET_WM_MOVERESIZE`) | `xdg_toplevel.move` | `BeginMove` |
+| resizing | the frame's edges (`HTTOP` on the top edge) | `Root.ResizeBorder` (`BeginResize`) | the same | the window's own edges |
+| maximized | the work area | `_NET_WM_STATE_MAXIMIZED_*` (the work area) | `set_maximized` | the visible frame of the screen (menu bar and Dock stay) |
+| the buttons | `HTMINBUTTON`, `HTMAXBUTTON` (the snap layouts of Windows 11 appear over it), `HTCLOSE`; the mouse over them comes to the program as its own moves and clicks | drawn and run by the bar | the same | the same |
+
+`window.ResizedByProgram` says whether the program resizes the window at its edges (frameless, or `CustomTitleBar` except on Windows); `UI.Root`
+asks it. Only X11 and headless are tried; the Windows part is compiled with MinGW, macOS not compiled.
+
+### Buttons that are off
+
+`window.CanMinimize`, `CanMaximize`, `CanClose` (default true) say which buttons the window offers - for the desktop's frame, its shortcuts and its window
+menu; `UI.TitleBar` has the same three and passes them on. What becomes of a button that is off follows the system (`TitleBar.ButtonRule`: `"windows"`,
+`"macos"`, `"linux"`; empty: the system the program runs on):
+
+| | minimize or maximize off | both off | close off |
+|---|---|---|---|
+| Windows | shown greyed (`WS_MINIMIZEBOX`/`WS_MAXIMIZEBOX` taken away) | neither shown | greyed (`SC_CLOSE` greyed: Alt+F4 does nothing) |
+| macOS | greyed (the traffic lights are always there) | greyed | greyed |
+| Linux (X11: `_MOTIF_WM_HINTS` functions) | left out | left out | left out |
+
+A program's `Close()` always works. A `UI.TitleBar` inside a floating element (a dialog the program shows over its window, `Root.ShowPopup`) moves that
+element inside the window instead of the window, has only close (it closes the element, or runs `OnClose`) and leaves the window alone.
+`Dialogs.DialogWindow.OwnTitleBar = true` gives the dialogs of the dialogs package (open, save, message boxes - real windows, modal with `Show(true)`) such
+a bar as well, with the title and close.
+
 ## The title
 
 `new Window(framebuffer, title)` names the window; `window.Title` reads and sets that text at any time - the title bar, the button in the task bar and

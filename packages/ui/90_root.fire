@@ -1608,7 +1608,7 @@ namespace UI {
             var top = py < b
             var bottom = py >= h - b
             if (!left && !right && !top && !bottom) { return -1 }
-            if (!this.window.Frameless || this.window.IsMaximized || this.window.IsFullscreen) { return -1 }
+            if (!this.window.ResizedByProgram || this.window.IsMaximized || this.window.IsFullscreen) { return -1 }
             if ((top && px < corner) || (left && py < corner)) { return 0 }
             if ((top && px >= w - corner) || (right && py < corner)) { return 2 }
             if ((bottom && px >= w - corner) || (right && py >= h - corner)) { return 4 }
