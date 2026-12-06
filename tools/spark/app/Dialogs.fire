@@ -60,6 +60,63 @@ namespace SparkApp {
 
         public undefined AddElement(UI.Element e) { this.content.Add(e) }
 
+        // The look of the user's mockups (the assistant of the first start, the welcome dialog - the direction of spark-fire's design): no caption,
+        // no padding and square corners; `header` is a band across the top, `footer` (undefined: none) the row of its own buttons below the content
+        // (DialogButton), the content keeps a margin of 20.
+        public undefined Restyle(UI.Element header, UI.Element footer) {
+            this.Padding = new UI.Thickness(0)
+            this.CornerRadius = 0
+            this.body.Remove(this.caption)
+            this.body.Remove(this.buttons)
+            this.body.Remove(this.content)
+            header.Dock = UI.Dock.Top
+            this.body.Add(header)
+            if (footer != undefined) {
+                footer.Dock = UI.Dock.Bottom
+                footer.Margin = new UI.Thickness(20, 0, 20, 20)
+                this.body.Add(footer)
+            }
+            this.content.Margin = new UI.Thickness(20, 18, 20, 12)
+            this.body.Add(this.content)
+        }
+
+        // A big tile (the mockups): its symbol (a name of SparkApp.Icons) and text centred together, `width` x `height`, in the colours given
+        // (0xRRGGBB; -1: the theme's).
+        public static UI.Button Tile(string text, string icon, defined int width, defined int height, defined int back, defined int fore) {
+            var t = new UI.Button(text, 0, 0, width, height)
+            SparkDialog.SetIcon(t, icon)
+            t.IconSize = 24
+            t.FontSize = 15
+            SparkDialog.Paint(t, back, fore)
+            return t
+        }
+
+        // The symbol `icon` (a name of SparkApp.Icons) on a button (it belongs to the button).
+        public static undefined SetIcon(UI.Button b, string icon) {
+            var g = SparkApp.Icons.Named(icon)
+            if (g != undefined) { g.TakeTo(b) }
+            b.Icon = g
+        }
+
+        // The colours of a button (0xRRGGBB; -1: the theme's): its face and frame, its text.
+        public static undefined Paint(UI.Button b, defined int back, defined int fore) {
+            if (back >= 0) {
+                b.Background = new SolidBrush(UI.Theme.FromRgb(back))
+                b.Pen = new Pen(UI.Theme.FromRgb(back), 1)
+            } else {
+                b.Background = undefined
+                b.Pen = undefined
+            }
+            if (fore >= 0) { b.Foreground = new SolidBrush(UI.Theme.FromRgb(fore)) }
+            else { b.Foreground = undefined }
+        }
+
+        // The colour of a tile: a plain one and the chosen one (the accent, with white text) - after the look of the dialog.
+        public defined int TileBack(bool chosen) {
+            if (chosen) { return 0xB70052 }
+            return this.bench.UIRoot.Dark ? 0x332D39 : 0xE9E3EC
+        }
+
         // A button was pressed: Accept may keep the dialog open (false); then it closes and Closed hears the result.
         public undefined Press(string result) {
             if (this.closed) { return }
@@ -785,10 +842,47 @@ namespace SparkApp {
         construct() { }
     }
 
-    // The assistant of the first start and of an upgrade (E9; again after every update - Spark.Services.FirstStart), as the setup wizard of the C#
-    // spark: pages of which one is seen at a time (UI.Element.Visible), Back and Next, Finish and Skip on each. The pages: the language and the look;
-    // git - found, or the plan to install it (Setup.Tools.InstallPlan) with a button that runs it elevated (Setup.Tools.Install; the system asks);
-    // the compilers (ToolchainPanel, as Tools > Toolchains: the choice for Build and Publish, a test, a portable toolchain to download); the assistant of
+    // A choice of big tiles (the mockups of the user): `columns` in a row, each with its symbol and text centred together; the chosen one in the
+    // accent colour. SelectedIndex as UI.RadioButtons.
+    class TileChoice : UI.StackPanel {
+        SparkDialog dialog
+        public List<UI.Button> tiles
+        public defined int SelectedIndex = 0
+
+        construct(SparkDialog dialog, List<string> texts, List<string> icons, defined int columns, defined int width, defined int selected) : base(0, 0, -1, -1, false, 10, 0) {
+            this.dialog = dialog
+            this.tiles = new List<UI.Button>()
+            var each = (width - (columns - 1) * 10) / columns
+            UI.StackPanel row = undefined
+            for (var i = 0; i < texts.Count; i = i + 1) {
+                if (i % columns == 0) {
+                    row = new UI.StackPanel(0, 0, -1, -1, true, 10, 0)
+                    this.Add(row)
+                }
+                var tile = SparkDialog.Tile(texts[i], icons[i], each, 52, -1, -1)
+                defined int k = i
+                tile.OnClick = func () on this => { this.Select(k) }
+                row.Add(tile)
+                this.tiles.Add(tile)
+            }
+            this.Select(selected)
+        }
+
+        public undefined Select(defined int index) {
+            this.SelectedIndex = UI.M.Clamp(index, 0, this.tiles.Count - 1)
+            for (var j = 0; j < this.tiles.Count; j = j + 1) {
+                var chosen = j == this.SelectedIndex
+                SparkDialog.Paint(this.tiles[j], this.dialog.TileBack(chosen), chosen ? 0xFFFFFF : -1)
+            }
+            this.Invalidate()
+        }
+    }
+
+    // The assistant of the first start and of an upgrade (E9; again after every update - Spark.Services.FirstStart) after the user's mockup: a band
+    // in the accent colour with "Welcome to spark", the page's name and "n/6"; one page at a time (UI.Element.Visible); Skip at the left, Previous and
+    // Next (Finish on the last page) at the right. The pages: the language (big tiles, the languages of spark's texts); the look; git - found, or
+    // the plan to install it (Setup.Tools.InstallPlan) with a button that runs it elevated (Setup.Tools.Install; the system asks); the compilers
+    // (ToolchainPanel, as Tools > Toolchains: the choice for Build and Publish, a test, a portable toolchain to download); the assistant of
     // docs/ai/assistant.md (off unless switched on; its character and model go into assistant.json, which packages/assistant reads - the model itself
     // only after asking, when the assistant is poked); the summary, with the standard packages to install now. Finish applies everything, Skip
     // nothing; both keep the stamp.
@@ -797,18 +891,20 @@ namespace SparkApp {
         public List<UI.StackPanel> pages
         public List<string> pageNames
         public defined int page = 0
+        // the name of the page and "n/count" in the band
         public UI.Label step
+        public UI.Label counter
         public UI.Button back
         public UI.Button next
         public UI.Button finish
-        public UI.RadioButtons culture
-        public UI.RadioButtons theme
+        public TileChoice culture
+        public TileChoice theme
         public UI.Label gitState
         UI.Button install
         public Setup.InstallPlan plan
         public ToolchainPanel toolchains
         public UI.CheckBox assistantOn
-        public UI.RadioButtons character
+        public TileChoice character
         public UI.RadioButtons model
         public UI.StackPanel summary
         public UI.CheckBox standard
@@ -817,21 +913,63 @@ namespace SparkApp {
         // assistant picks it -, or the stronger one)
         public static List<string> Characters() { return new List<string>(["sparky", "flint", "wick"]) }
         public static List<string> Models() { return new List<string>(["", "lfm3-1.7b"]) }
+        // the width of the content (the dialog less its margins)
+        static defined int Room = 680
 
-        construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 700, 560) {
+        construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 720, 620) {
             this.pages = new List<UI.StackPanel>()
             this.pageNames = new List<string>()
-            this.step = this.AddLabel("", true)
-            // the language and the look
-            var p = this.Page("welcome")
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.intro"), true))
-            p.Add(new UI.Label(I18n.Text("spark", "settings.culture")))
+            // the band and the row of buttons
+            var band = new UI.Border(0, 0, -1, -1)
+            band.Background = new SolidBrush(UI.Theme.FromRgb(0xB70052))
+            band.Thickness = 0
+            band.Padding = new UI.Thickness(20, 14, 20, 12)
+            var head = new UI.DockPanel(0, 0, -1, -1)
+            var title = new UI.Label(I18n.Text("spark", "first.title"))
+            title.FontSize = 26
+            title.Color = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF))
+            title.Dock = UI.Dock.Top
+            title.Margin = new UI.Thickness(0, 0, 0, 6)
+            head.Add(title)
+            this.counter = new UI.Label("")
+            this.counter.Color = new SolidBrush(UI.Theme.FromRgb(0xF6C4D8))
+            this.counter.FontSize = 15
+            this.counter.Dock = UI.Dock.Right
+            head.Add(this.counter)
+            this.step = new UI.Label("")
+            this.step.Color = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF))
+            this.step.FontSize = 15
+            head.Add(this.step)
+            band.SetChild(head)
+            var foot = new UI.DockPanel(0, 0, -1, -1)
+            foot.LastChildFill = false
+            var skip = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.skip"), this, "cancel"))
+            skip.Dock = UI.Dock.Left
+            foot.Add(skip)
+            this.finish = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.finish"), this, "ok"))
+            this.finish.Dock = UI.Dock.Right
+            foot.Add(this.finish)
+            this.next = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.next"), this, "next"))
+            this.next.Dock = UI.Dock.Right
+            foot.Add(this.next)
+            this.back = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.back"), this, "back"))
+            this.back.Dock = UI.Dock.Right
+            this.back.Margin = new UI.Thickness(0, 0, 10, 0)
+            foot.Add(this.back)
+            this.Restyle(band, foot)
+            // the language: the languages of spark's texts, each in its own words
+            var p = this.Page("language")
             var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español"])
-            this.culture = SparkDialog.Choice(names, UI.M.Max(0, SettingsDialog.Cultures().IndexOf(bench.settings.Get("spark", "culture", ""))))
+            var globes = new List<string>()
+            foreach (n in names) { globes.Add("Translate") }
+            this.culture = new TileChoice(this, names, globes, 2, FirstStartDialog.Room, UI.M.Max(0, SettingsDialog.Cultures().IndexOf(bench.settings.Get("spark", "culture", ""))))
             p.Add(this.culture)
-            p.Add(new UI.Label(I18n.Text("spark", "settings.theme")))
+            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.intro"), true))
+            // the look
+            p = this.Page("look")
             var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
-            this.theme = SparkDialog.Choice(looks, UI.M.Max(0, SettingsDialog.Themes().IndexOf(bench.themeChoice)))
+            var lookIcons = new List<string>(["ThemeSystem", "ThemeDark", "ThemeLight"])
+            this.theme = new TileChoice(this, looks, lookIcons, 3, FirstStartDialog.Room, UI.M.Max(0, SettingsDialog.Themes().IndexOf(bench.themeChoice)))
             p.Add(this.theme)
             // git
             p = this.Page("git")
@@ -846,7 +984,7 @@ namespace SparkApp {
                 this.gitState = FirstStartDialog.Text(I18n.Format("spark", "first.gitMissing", "plan", how), false)
                 p.Add(this.gitState)
                 if (this.plan.CanRun) {
-                    this.install = new UI.Button(I18n.Text("spark", "first.install"), 0, 0, -1, 28)
+                    this.install = SparkDialog.Tile(I18n.Text("spark", "first.install"), "Git", 260, 52, -1, -1)
                     this.install.HorizontalAlign = UI.HAlign.Left
                     this.install.OnClick = func () on this => { this.Install() }
                     p.Add(this.install)
@@ -864,7 +1002,8 @@ namespace SparkApp {
             p.Add(this.assistantOn)
             var chosen = FirstStartDialog.ReadAssistant(bench)
             p.Add(new UI.Label(I18n.Text("spark", "first.assistant.character")))
-            this.character = SparkDialog.Choice(new List<string>(["Sparky", "Flint", "Wick"]), UI.M.Max(0, FirstStartDialog.Characters().IndexOf(chosen[0])))
+            var figures = new List<string>(["Flame", "Stone", "Candle"])
+            this.character = new TileChoice(this, new List<string>(["Sparky", "Flint", "Wick"]), figures, 3, FirstStartDialog.Room, UI.M.Max(0, FirstStartDialog.Characters().IndexOf(chosen[0])))
             p.Add(this.character)
             p.Add(new UI.Label(I18n.Text("spark", "first.assistant.model")))
             this.model = new UI.RadioButtons(0, 0)
@@ -876,20 +1015,22 @@ namespace SparkApp {
             p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.hint"), true))
             // the summary
             p = this.Page("summary")
-            this.summary = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)
+            this.summary = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
             p.Add(this.summary)
             this.standard = new UI.CheckBox(I18n.Text("spark", "first.standard"), 0, 0, false)
             p.Add(this.standard)
-            this.back = this.AddButton(I18n.Text("spark", "first.back"), "back")
-            this.next = this.AddButton(I18n.Text("spark", "first.next"), "next")
-            this.finish = this.AddButton(I18n.Text("spark", "first.finish"), "ok")
-            this.AddButton(I18n.Text("spark", "first.skip"), "cancel")
             this.ShowPage(0)
+        }
+
+        static UI.Button FootButton(UI.Button b) {
+            b.Width = 120
+            b.Height = 34
+            return b
         }
 
         // A new page (hidden until it is shown).
         UI.StackPanel Page(string name) {
-            var p = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
+            var p = new UI.StackPanel(0, 0, -1, -1, false, 12, 0)
             p.Visible = false
             this.pages.Add(p)
             this.pageNames.Add(name)
@@ -905,14 +1046,15 @@ namespace SparkApp {
             return l
         }
 
-        // Shows page `i` (only it is visible), the step, and the buttons: Back from the second page on, Next up to the last, Finish on the last
-        // (Enter: Next, on the last page Finish).
+        // Shows page `i` (only it is visible), its name and number in the band, and the buttons: Previous from the second page on, Next up to the
+        // last, Finish on the last (Enter: Next, on the last page Finish).
         public undefined ShowPage(defined int i) {
             this.page = UI.M.Clamp(i, 0, this.pages.Count - 1)
             for (var k = 0; k < this.pages.Count; k = k + 1) { this.pages[k].Visible = k == this.page }
             var last = this.page == this.pages.Count - 1
             if (last) { this.Summarize() }
-            this.step.Text = I18n.Format("spark", "first.step", "n", this.page + 1, "count", this.pages.Count, "page", I18n.Text("spark", "first.page." + this.pageNames[this.page]))
+            this.step.Text = I18n.Text("spark", "first.page." + this.pageNames[this.page])
+            this.counter.Text = "" + (this.page + 1) + "/" + this.pages.Count
             this.back.Visible = this.page > 0
             this.next.Visible = !last
             this.finish.Visible = last
@@ -920,7 +1062,7 @@ namespace SparkApp {
             this.Invalidate()
         }
 
-        // The page of the given name (welcome, git, toolchains, assistant, summary).
+        // The page of the given name (language, look, git, toolchains, assistant, summary).
         public UI.StackPanel PageNamed(string name) { return this.pages[this.pageNames.IndexOf(name)] }
 
         // Back and Next turn the pages (the dialog stays); Finish and Skip close it.
@@ -1013,6 +1155,112 @@ namespace SparkApp {
                 if (c != b.settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             }
             b.FirstStartDone()
+        }
+    }
+
+    // The welcome dialog after the user's mockup (at the start of the full mode, after the assistant of the first start): a band with "Welcome" and
+    // three big tiles - a new script, a new circuit (a .biscuit, docs/circuits) and a new project -, below the rows "Open..." and the recent
+    // solutions and files; "Continue without code" closes it. "Show at start" (spark.welcomeDialog) switches it off. Each choice closes it first.
+    class WelcomeDialog : SparkDialog {
+        public List<UI.Button> tiles
+        // the rows: Open..., then the recent ones (`recent` holds their paths, in the order of the rows after Open)
+        public List<UI.Button> rows
+        public List<string> recent
+        public UI.CheckBox showAtStart
+        static defined int Room = 680
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "welcome.title"), 720, 580) {
+            this.tiles = new List<UI.Button>()
+            this.rows = new List<UI.Button>()
+            this.recent = new List<string>()
+            var dark = bench.UIRoot.Dark
+            var band = new UI.Border(0, 0, -1, -1)
+            band.Background = new SolidBrush(UI.Theme.FromRgb(dark ? 0x332D39 : 0xE4DEE8))
+            band.Thickness = 0
+            band.Padding = new UI.Thickness(20, 16, 20, 20)
+            var head = new UI.StackPanel(0, 0, -1, -1, false, 14, 0)
+            var title = new UI.Label(I18n.Text("spark", "welcome.title"))
+            title.FontSize = 34
+            head.Add(title)
+            var row = new UI.StackPanel(0, 0, -1, -1, true, 12, 0)
+            var each = (WelcomeDialog.Room - 2 * 12) / 3
+            var texts = new List<string>([I18n.Text("spark", "welcome.newScript"), I18n.Text("spark", "welcome.newCircuit"), I18n.Text("spark", "welcome.newProject")])
+            var icons = new List<string>(["NewScript", "Circuit", "NewProject"])
+            var colours = [0x7B1FA2, 0xB70052, 0xD84315]
+            var results = ["script", "circuit", "project"]
+            for (var i = 0; i < 3; i = i + 1) {
+                var t = SparkDialog.Tile(texts[i], icons[i], each, 56, colours[i], 0xFFFFFF)
+                string r = results[i]
+                t.OnClick = func () on this => { this.Press((taking r)) }
+                row.Add(t)
+                this.tiles.Add(t)
+            }
+            head.Add(row)
+            band.SetChild(head)
+            var foot = new UI.DockPanel(0, 0, -1, -1)
+            foot.LastChildFill = false
+            this.showAtStart = new UI.CheckBox(I18n.Text("spark", "welcome.showAtStart"), 0, 0, bench.settings.Get("spark", "welcomeDialog", true))
+            this.showAtStart.Dock = UI.Dock.Left
+            this.showAtStart.VerticalAlign = UI.VAlign.Center
+            foot.Add(this.showAtStart)
+            var go = new DialogButton(I18n.Text("spark", "welcome.continue"), this, "cancel")
+            go.Width = -1
+            go.Height = 30
+            go.FontSize = 15
+            // (a link: no face of its own)
+            go.Background = this.Background
+            go.Pen = new Pen(UI.Theme.ColorOf(this.Background, 0), 1)
+            go.Dock = UI.Dock.Right
+            foot.Add(go)
+            this.Restyle(band, foot)
+            this.AddRow(I18n.Text("spark", "welcome.open"), "Open", "open")
+            var shown = 0
+            foreach (sln in bench.settings.recentSolutions) {
+                if (shown >= 5) { break }
+                this.recent.Add(sln)
+                this.AddRow(sln, "Recent", "recent:" + shown)
+                shown = shown + 1
+            }
+            foreach (file in bench.settings.recent) {
+                if (shown >= 5) { break }
+                this.recent.Add(file)
+                this.AddRow(file, "Recent", "recent:" + shown)
+                shown = shown + 1
+            }
+            if (shown == 0) { this.AddLabel(I18n.Text("spark", "welcome.noRecent"), true) }
+            this.defaultResult = "cancel"
+        }
+
+        // A row across the dialog: its symbol and text from the left, framed.
+        undefined AddRow(string text, string icon, string result) {
+            var b = new DialogButton(text, this, result)
+            b.Width = -1
+            b.Height = 44
+            SparkDialog.SetIcon(b, icon)
+            b.IconSize = 22
+            b.FontSize = 15
+            b.ContentAlign = UI.HAlign.Left
+            b.HorizontalAlign = UI.HAlign.Stretch
+            this.rows.Add(b)
+            this.AddElement(b)
+        }
+
+        public override undefined Closed(string result) {
+            var b = this.bench
+            b.settings.Set("spark", "welcomeDialog", this.showAtStart.IsChecked)
+            if (result == "script") { b.NewScript(b) }
+            else if (result == "circuit") { b.NewDocument(".biscuit") }
+            else if (result == "project") { b.NewProject(b) }
+            else if (result == "open") { b.OpenWorkspace(b) }
+            else if (result.StartsWith("recent:")) {
+                var i = result.Substring(7).ToInt()
+                if (i >= 0 && i < this.recent.Count) {
+                    string path = this.recent[i]
+                    var ext = IO.Path.GetExtension(path).ToLower()
+                    if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(path)) { b.explorer.Open(path) }
+                    else { b.OpenPath(path) }
+                }
+            }
         }
     }
 }

@@ -7,7 +7,7 @@ namespace SparkApp {
     // {Expr SparkApp.Icons.Save()}, the toolbars of the editors (Spark.ToolItem.Icon) by name: Icons.Named("Save").
     class Icons {
         // the names of the glyphs in the order of the font: U+E000 + index (make-icons.py, ICONS)
-        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools"
+        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone"
         static bool fontTried = false
         static bool fontThere = false
 

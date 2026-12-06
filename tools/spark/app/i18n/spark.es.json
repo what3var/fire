@@ -429,7 +429,14 @@
   },
   "welcome": {
     "text": "# Bienvenido a spark\n\nspark es el entorno de desarrollo de **fire**, escrito en fire.\n\n## Empezar\n\n- **Abrir un archivo** - `Ctrl+O`, o *Archivo > Abrir...*\n- **Abrir un proyecto o una solución** - `Ctrl+Mayús+O`\n- **Un script nuevo** - `Ctrl+N`\n\n## Archivos recientes\n\n{recent}\n\n## Teclas\n\n| Tecla | |\n|---|---|\n| `F10`, `Alt` + letra | los menús |\n| `Ctrl+Tab` | los documentos en el orden de uso |\n| `F5` / `Mayús+F5` | iniciar / detener |\n| `Ctrl+Mayús+B` | compilar la solución |\n| `F1` | primeros pasos |\n\nspark-fire es una versión preliminar (fase F1): primero el editor, la salida y la ejecución.\n",
-    "noRecent": "Todavía no hay archivos."
+    "noRecent": "Todavía no hay archivos.",
+    "title": "Bienvenido",
+    "newScript": "Nuevo script",
+    "newCircuit": "Nuevo biscuit",
+    "newProject": "Nuevo proyecto...",
+    "open": "Abrir una carpeta, un proyecto o una solución...",
+    "continue": "Continuar sin código",
+    "showAtStart": "Mostrar al iniciar"
   },
   "first": {
     "title": "Bienvenido a spark",
@@ -440,15 +447,15 @@
     "installed": "La instalación terminó con el código de salida {code}.",
     "installFailed": "No se pudo instalar git: {reason}",
     "skip": "Omitir",
-    "step": "Paso {n} de {count}: {page}",
     "page": {
-      "welcome": "Idioma y aspecto",
       "git": "Git",
       "toolchains": "Compiladores para compilar y publicar",
       "assistant": "El asistente",
-      "summary": "Resumen"
+      "summary": "Resumen",
+      "language": "Selección de idioma",
+      "look": "Aspecto"
     },
-    "back": "Atrás",
+    "back": "Anterior",
     "next": "Siguiente",
     "finish": "Finalizar",
     "gitIntro": "spark muestra el estado de un repositorio en el explorador de soluciones y ejecuta git para commits, ramas, pull y push.",

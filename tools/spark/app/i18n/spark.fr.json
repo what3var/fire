@@ -429,7 +429,14 @@
   },
   "welcome": {
     "text": "# Bienvenue dans spark\n\nspark est l'environnement de développement de **fire**, écrit en fire.\n\n## Démarrer\n\n- **Ouvrir un fichier** - `Ctrl+O`, ou *Fichier > Ouvrir...*\n- **Ouvrir un projet ou une solution** - `Ctrl+Maj+O`\n- **Un nouveau script** - `Ctrl+N`\n\n## Fichiers récents\n\n{recent}\n\n## Touches\n\n| Touche | |\n|---|---|\n| `F10`, `Alt` + lettre | les menus |\n| `Ctrl+Tab` | les documents dans l'ordre d'utilisation |\n| `F5` / `Maj+F5` | démarrer / arrêter |\n| `Ctrl+Maj+B` | générer la solution |\n| `F1` | premiers pas |\n\nspark-fire est un aperçu (phase F1) : d'abord l'éditeur, la sortie et l'exécution.\n",
-    "noRecent": "Pas encore de fichiers."
+    "noRecent": "Pas encore de fichiers.",
+    "title": "Bienvenue",
+    "newScript": "Nouveau script",
+    "newCircuit": "Nouveau biscuit",
+    "newProject": "Nouveau projet...",
+    "open": "Ouvrir un dossier, un projet ou une solution...",
+    "continue": "Continuer sans code",
+    "showAtStart": "Afficher au démarrage"
   },
   "first": {
     "title": "Bienvenue dans spark",
@@ -440,13 +447,13 @@
     "installed": "L'installation s'est terminée avec le code de sortie {code}.",
     "installFailed": "git n'a pas pu être installé : {reason}",
     "skip": "Passer",
-    "step": "Étape {n} sur {count} : {page}",
     "page": {
-      "welcome": "Langue et apparence",
       "git": "Git",
       "toolchains": "Compilateurs pour la génération et la publication",
       "assistant": "L'assistant",
-      "summary": "Résumé"
+      "summary": "Résumé",
+      "language": "Choix de la langue",
+      "look": "Apparence"
     },
     "back": "Précédent",
     "next": "Suivant",

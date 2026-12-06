@@ -235,7 +235,15 @@ namespace SparkApp {
             if (!this.askFirstStart) { return }
             replace this.firstStart = new Spark.Services.FirstStart(this.settings.Store, "0.1.0")
             if (this.firstStart.ShouldRun) { this.ShowFirstStart() }
+            else { this.ShowWelcomeAtStart() }
         }
+
+        // The welcome dialog at the start (spark.welcomeDialog, on by default; after the assistant of the first start when that came).
+        undefined ShowWelcomeAtStart() {
+            if (this.settings.Get("spark", "welcomeDialog", true)) { this.ShowWelcome() }
+        }
+
+        public undefined ShowWelcome() { this.ShowDialog(new WelcomeDialog(this)) }
 
         public undefined ShowFirstStart() {
             if (this.firstStart == undefined) { replace this.firstStart = new Spark.Services.FirstStart(this.settings.Store, "0.1.0") }
@@ -245,6 +253,7 @@ namespace SparkApp {
         // The assistant ended or was skipped: the stamp is kept (it comes again after the next update).
         public undefined FirstStartDone() {
             if (this.firstStart != undefined) { this.firstStart.Done() }
+            if (this.askFirstStart && !this.small) { this.ShowWelcomeAtStart() }
         }
 
         // ---- dialogs ----

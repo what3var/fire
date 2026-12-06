@@ -340,7 +340,14 @@
   },
   "welcome": {
     "text": "# Willkommen in spark\n\nspark ist die Entwicklungsumgebung von **fire**, geschrieben in fire.\n\n## Loslegen\n\n- **Eine Datei öffnen** - `Strg+O` oder *Datei > Öffnen...*\n- **Ein Projekt oder eine Solution öffnen** - `Strg+Umschalt+O`\n- **Ein neues Skript** - `Strg+N`\n\n## Zuletzt geöffnet\n\n{recent}\n\n## Tasten\n\n| Taste | |\n|---|---|\n| `F10`, `Alt` + Buchstabe | die Menüs |\n| `Strg+Tab` | die Dokumente in der Reihenfolge der Benutzung |\n| `F5` / `Umschalt+F5` | starten / stoppen |\n| `Strg+Umschalt+B` | die Solution bauen |\n| `F1` | erste Schritte |\n\nspark-fire ist eine Vorschau (Phase F1): zuerst Editor, Ausgabe und Ausführen.\n",
-    "noRecent": "Noch keine Dateien."
+    "noRecent": "Noch keine Dateien.",
+    "title": "Willkommen",
+    "newScript": "Neues Skript",
+    "newCircuit": "Neues Biscuit",
+    "newProject": "Neues Projekt ...",
+    "open": "Ordner, Projekt oder Projektmappe öffnen ...",
+    "continue": "Ohne Code fortfahren",
+    "showAtStart": "Beim Start zeigen"
   },
   "settings": {
     "theme": "Design",
@@ -388,13 +395,13 @@
     "installed": "Die Installation endete mit Exit-Code {code}.",
     "installFailed": "git konnte nicht installiert werden: {reason}",
     "skip": "Überspringen",
-    "step": "Schritt {n} von {count}: {page}",
     "page": {
-      "welcome": "Sprache und Aussehen",
       "git": "Git",
       "toolchains": "Compiler für Erstellen und Veröffentlichen",
       "assistant": "Der Assistent",
-      "summary": "Zusammenfassung"
+      "summary": "Zusammenfassung",
+      "language": "Sprachauswahl",
+      "look": "Aussehen"
     },
     "back": "Zurück",
     "next": "Weiter",

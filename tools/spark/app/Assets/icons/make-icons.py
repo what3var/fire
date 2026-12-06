@@ -65,6 +65,21 @@ ICONS = [
     ("Extension", "mdiPuzzleOutline"),
     ("Robot", "mdiRobotOutline"),
     ("Tools", "mdiTools"),
+    # the assistant of the first start and the welcome dialog
+    ("Translate", "mdiTranslate"),
+    ("ThemeSystem", "mdiThemeLightDark"),
+    ("ThemeDark", "mdiWeatherNight"),
+    ("ThemeLight", "mdiWhiteBalanceSunny"),
+    ("Git", "mdiGit"),
+    ("Circuit", "mdiChip"),
+    ("NewProject", "mdiPackageVariantPlus"),
+    ("NewScript", "mdiScriptTextOutline"),
+    ("Open", "mdiFolderOpenOutline"),
+    ("Recent", "mdiHistory"),
+    ("Summary", "mdiClipboardCheckOutline"),
+    ("Flame", "mdiFire"),
+    ("Candle", "mdiCandle"),
+    ("Stone", "mdiCircleHalfFull"),
 ]
 
 UPM = 1200          # units per em; an icon's 24 units are one em
