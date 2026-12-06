@@ -693,7 +693,8 @@ namespace SparkApp {
                 var d = this.open[i]
                 if (d.tab == tab) {
                     if (this.active == d) { this.active = undefined }
-                    this.Guard(d, func () on this => { this.Closing(tab) })
+                    // (bound to the document: a captured tab would be a copy, and the editor was never told)
+                    this.Guard(d, func () on d => { this.editor.Dispose() })
                     d.doc.Unwatch(d.watch)
                     this.open.RemoveAt(i)
                     break
@@ -702,11 +703,6 @@ namespace SparkApp {
             this.disk.Sync()
             this.titleVersion = -1
             this.UpdateTitle()
-        }
-
-        undefined Closing(UI.TabItem tab) {
-            var d = this.OpenOf(tab)
-            if (d != undefined) { d.editor.Dispose() }
         }
 
         // ---- files changed on the disk ----
