@@ -1142,7 +1142,8 @@ static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size
     if (mdIsModelSource(path)) {
         const char *type, *message;
         size_t m = 0;
-        const uint8_t* data = mdConvertFile(c, path, MD_FPS, &m, &type, &message);
+        /* (the text given - an editor's unsaved one -, not the file on the disk) */
+        const uint8_t* data = mdConvertBytes(c, path, bytes, n, MD_FPS, &m, &type, &message);
         r->generator = "model";
         r->resource = true;
         r->log = "";
@@ -1191,6 +1192,30 @@ static void gxLoadProjectOf(FcCtx* c, const char* path, const char* project) {
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
     } FC_END_TRY;
+}
+/* serve's `generate`: the generators of the project of the file (the nearest project file, or `project`) are known, as `forge generate` knows them
+ * (gxLoadProjectOf) - a client that only opened a file of a project, without a `project` message, gets what its library generates. Once per project
+ * file (serve's main thread only; a `project` message registers its libraries again) */
+static FcList* gxKnownProjects;
+static void gxKnowProjectOf(const char* path, const char* project) {
+    FcCtx t;
+    int i;
+    fcCtxInit(&t);
+    FC_TRY(&t) {
+        const char* p = project ? pjFull(&t, project, ".") : gxProjectFileOf(&t, path);
+        bool seen = false;
+        if (p && !gxOff()) {
+            gxInit();
+            gxLock();
+            if (!gxKnownProjects) gxKnownProjects = fcListNew(&gxArena);
+            for (i = 0; i < gxKnownProjects->count && !seen; i++) seen = strcmp((const char*)gxKnownProjects->items[i], p) == 0;
+            if (!seen) fcListAdd(&gxArena, gxKnownProjects, (void*)fcStr(&gxArena, p));
+            gxUnlock();
+            if (!seen) gxLoadProjectOf(&t, path, p);
+        }
+    } FC_CATCH(&t) {
+    } FC_END_TRY;
+    fcCtxFree(&t);
 }
 static int gxGenerateMain(int argc, char** argv, const char* prelude, const char* store) {
     FcCtx ctx;

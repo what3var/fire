@@ -84,15 +84,18 @@ static uint32_t bmParseColor(const char* s) {
     while (a < b && u.p[a] == '#') a++;
     if (b - a != 6) ok = false;
     else {
-        int x = a, y = b;
-        while (x < y && (u.p[x] == ' ' || (u.p[x] >= 0x09 && u.p[x] <= 0x0D))) x++;
-        while (y > x && (u.p[y - 1] == ' ' || (u.p[y - 1] >= 0x09 && u.p[y - 1] <= 0x0D))) y--;
-        if (x == y) ok = false;
-        for (i = x; ok && i < y; i++) {
+        /* the six units: white space of TryParse around the digits (leading, then trailing), the hex digits between. (One pass over the six:
+         * gcc 13 -O2 dropped the loop of digits of the earlier form - two trimming loops, then the digits - and gave every palette colour 0, black) */
+        int digits = 0, trailing = 0;
+        for (i = a; i < b && ok; i++) {
             uint16_t ch = u.p[i];
+            bool space = ch == ' ' || (ch >= 0x09 && ch <= 0x0D);
             int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
-            if (d < 0) ok = false; else v = v * 16 + (uint32_t)d;
+            if (space) { if (digits > 0) trailing = 1; }
+            else if (d < 0 || trailing) ok = false;
+            else { v = v * 16 + (uint32_t)d; digits++; }
         }
+        if (digits == 0) ok = false;
     }
     fcU16Free(&u);
     return ok ? v : 0xFFFFFF;

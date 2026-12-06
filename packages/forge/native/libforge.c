@@ -62117,22 +62117,25 @@ static bool mdExtIs(const char* path, const char* ext) {
 /* IsModelSource */
 static bool mdIsModelSource(const char* path) { return mdExtIs(path, ".gltf") || mdExtIs(path, ".glb") || mdExtIs(path, ".fblocks") || mdExtIs(path, ".fmesh"); }
 
-/* ConvertFile: the .f3d of a model file; NULL and the exception (the name of its .NET type, its message) when it cannot be read */
-static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t* size, const char** errType, const char** errMessage) {
+/* ConvertBytes: the .f3d of the content of a model file (`bytes`: NULL reads the file; else the text of an editor - serve's generate with an
+ * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the exception (the name of its .NET type, its message) when it cannot be
+ * read */
+static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, int fps, size_t* size, const char** errType, const char** errMessage) {
     const uint8_t* volatile result = NULL;
     *errType = NULL;
     *errMessage = NULL;
     FC_TRY(c) {
+        MdBytes data;
+        if (bytes) { data.p = bytes; data.n = n; }
+        else data = mdReadAllBytes(c, path);
         if (mdExtIs(path, ".fblocks") || mdExtIs(path, ".fmesh")) {
-            MdBytes b = mdReadAllBytes(c, path);
             FcU16 u = {0};
             const char* text;
-            fcDecodeText(b.p, b.n, &u);   /* File.ReadAllText */
+            fcDecodeText(data.p, data.n, &u);   /* File.ReadAllText */
             text = fc8FromU16(c, u.p, u.len);
             fcU16Free(&u);
             result = mdExtIs(path, ".fblocks") ? mdConvertBlocks(c, text, size) : mdConvertMesh(c, text, size);
         } else {
-            MdBytes data = mdReadAllBytes(c, path);
             result = mdConvert(c, data.p, data.n, fcDirectoryName(c, fcFullPath(c, ".", path)), fps, size);
         }
     } FC_CATCH(c) {
@@ -62141,6 +62144,10 @@ static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t*
         result = NULL;
     } FC_END_TRY;
     return result;
+}
+/* ConvertFile: the .f3d of a model file */
+static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t* size, const char** errType, const char** errMessage) {
+    return mdConvertBytes(c, path, NULL, 0, fps, size, errType, errMessage);
 }
 /* ---- (native/forge/model/modelconverter.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/model/blockmodel.c ---- */
@@ -62230,15 +62237,18 @@ static uint32_t bmParseColor(const char* s) {
     while (a < b && u.p[a] == '#') a++;
     if (b - a != 6) ok = false;
     else {
-        int x = a, y = b;
-        while (x < y && (u.p[x] == ' ' || (u.p[x] >= 0x09 && u.p[x] <= 0x0D))) x++;
-        while (y > x && (u.p[y - 1] == ' ' || (u.p[y - 1] >= 0x09 && u.p[y - 1] <= 0x0D))) y--;
-        if (x == y) ok = false;
-        for (i = x; ok && i < y; i++) {
+        /* the six units: white space of TryParse around the digits (leading, then trailing), the hex digits between. (One pass over the six:
+         * gcc 13 -O2 dropped the loop of digits of the earlier form - two trimming loops, then the digits - and gave every palette colour 0, black) */
+        int digits = 0, trailing = 0;
+        for (i = a; i < b && ok; i++) {
             uint16_t ch = u.p[i];
+            bool space = ch == ' ' || (ch >= 0x09 && ch <= 0x0D);
             int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
-            if (d < 0) ok = false; else v = v * 16 + (uint32_t)d;
+            if (space) { if (digits > 0) trailing = 1; }
+            else if (d < 0 || trailing) ok = false;
+            else { v = v * 16 + (uint32_t)d; digits++; }
         }
+        if (digits == 0) ok = false;
     }
     fcU16Free(&u);
     return ok ? v : 0xFFFFFF;
@@ -79303,7 +79313,8 @@ static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size
     if (mdIsModelSource(path)) {
         const char *type, *message;
         size_t m = 0;
-        const uint8_t* data = mdConvertFile(c, path, MD_FPS, &m, &type, &message);
+        /* (the text given - an editor's unsaved one -, not the file on the disk) */
+        const uint8_t* data = mdConvertBytes(c, path, bytes, n, MD_FPS, &m, &type, &message);
         r->generator = "model";
         r->resource = true;
         r->log = "";
@@ -79352,6 +79363,30 @@ static void gxLoadProjectOf(FcCtx* c, const char* path, const char* project) {
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
     } FC_END_TRY;
+}
+/* serve's `generate`: the generators of the project of the file (the nearest project file, or `project`) are known, as `forge generate` knows them
+ * (gxLoadProjectOf) - a client that only opened a file of a project, without a `project` message, gets what its library generates. Once per project
+ * file (serve's main thread only; a `project` message registers its libraries again) */
+static FcList* gxKnownProjects;
+static void gxKnowProjectOf(const char* path, const char* project) {
+    FcCtx t;
+    int i;
+    fcCtxInit(&t);
+    FC_TRY(&t) {
+        const char* p = project ? pjFull(&t, project, ".") : gxProjectFileOf(&t, path);
+        bool seen = false;
+        if (p && !gxOff()) {
+            gxInit();
+            gxLock();
+            if (!gxKnownProjects) gxKnownProjects = fcListNew(&gxArena);
+            for (i = 0; i < gxKnownProjects->count && !seen; i++) seen = strcmp((const char*)gxKnownProjects->items[i], p) == 0;
+            if (!seen) fcListAdd(&gxArena, gxKnownProjects, (void*)fcStr(&gxArena, p));
+            gxUnlock();
+            if (!seen) gxLoadProjectOf(&t, path, p);
+        }
+    } FC_CATCH(&t) {
+    } FC_END_TRY;
+    fcCtxFree(&t);
 }
 static int gxGenerateMain(int argc, char** argv, const char* prelude, const char* store) {
     FcCtx ctx;
@@ -84498,6 +84533,7 @@ static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     fcCtxInit(&t);
     bytes = svBytesOf(S, path, svJStr(params, "text"), &n);
     if (!bytes) { fcCtxFree(&t); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document"); }
+    gxKnowProjectOf(path, svJStr(params, "project"));
     gxGenerateAny(&t, path, bytes, n, &r);
     free(bytes);
     fcBufStr(b, "");
