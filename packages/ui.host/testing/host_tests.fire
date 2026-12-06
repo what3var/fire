@@ -104,4 +104,34 @@ class HostTests {
         Testing.Assert.IsTrue(view.Messages.Contains("bye"), ", ".Join(view.Messages))
         Testing.Assert.AreEqual(1, ended.Count)
     }
+
+    // What docs/ui/host.md names for the program (WorkingDirectory, Start, Pump, HasExited, HasPicture, Restart): a program that draws once and ends
+    // (the design view of spark) - started by hand in its folder, its last picture stays after its end.
+    [Test]
+    undefined DrawsOnceAndEnds() {
+        var source = IO.Path.Combine(this.folder, "once.fire")
+        IO.File.WriteAllText(source, "#import \"ui\"\n#import \"filesystem\"\nvar fb = new Framebuffer(80, 50)\nvar win = new Window(fb, \"once\")\nvar r = new Renderer(fb)\nr.FillRect(0, 0, 80, 50, new SolidBrush(0xFF2060A0))\nwin.PresentArea(0, 0, 80, 50)\nprint(IO.File.Exists(\"once.fire\"))\nwin.Cycle()\n")
+        var view = new UI.Host.HostView(0, 0, 80, 50)
+        view.AutoStart = false
+        view.Program = "once.fire"
+        view.WorkingDirectory = this.folder
+        Testing.Assert.IsFalse(view.HasExited)
+        view.Start()
+        var end = DateTime.UtcNow.Ticks / 10000 + 60000
+        while (!view.HasExited && DateTime.UtcNow.Ticks / 10000 < end) {
+            view.Pump()
+            Sleep(10)
+        }
+        Testing.Assert.IsTrue(view.HasExited, "it did not end: " + ", ".Join(view.Messages))
+        Testing.Assert.AreEqual(0, view.ExitCode, ", ".Join(view.Messages))
+        Testing.Assert.IsTrue(view.Messages.Contains("True"), "not in its folder: " + ", ".Join(view.Messages))
+        Testing.Assert.IsTrue(view.HasPicture)
+        Testing.Assert.AreEqual(80, view.Picture.Width())
+        // (Pixel reads the bytes in memory order: B, G, R)
+        Testing.Assert.AreEqual(0xA06020, HostTests.Pixel(view.Picture, 10, 10))
+        view.Restart()
+        Testing.Assert.IsTrue(view.IsRunning)
+        view.Stop(10000)
+        Testing.Assert.IsFalse(view.IsRunning)
+    }
 }

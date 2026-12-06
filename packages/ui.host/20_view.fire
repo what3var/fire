@@ -36,9 +36,9 @@ namespace UI.Host {
         // Arguments of the program (separated by spaces).
         public string Arguments = ""
         // The folder the program starts in ("" this program's current one).
-        string WorkingDirectory = ""
+        public string WorkingDirectory = ""
         // The program to start instead of forge/fire ("" those next to this program, else in PATH); it gets the arguments as they are.
-        string Executable = ""
+        public string Executable = ""
         public bool AutoStart = true
         // The picture is shown at the scale of the root (false: one pixel of the program is one pixel of the screen).
         public lambda<string> OnMessage
@@ -59,12 +59,12 @@ namespace UI.Host {
         public bool IsRunning { get { return this.st.running } }
         // The exit code of the program after it ended.
         public defined int ExitCode { get { return this.st.exitCode } }
-        bool HasExited { get { return this.st.exited } }
+        public bool HasExited { get { return this.st.exited } }
         // The display file of the program (undefined while it does not run).
         public UI.Host.DisplayFile Display { get { return this.st.display } }
         // The picture the program showed last.
         public Framebuffer Picture { get { return this.st.picture } }
-        bool HasPicture { get { return this.st.hasPicture } }
+        public bool HasPicture { get { return this.st.hasPicture } }
         // Why the program could not be started by AutoStart ("" it could).
         public string LastError { get { return this.st.lastError } }
         // What the program printed (also without OnMessage).
@@ -88,7 +88,7 @@ namespace UI.Host {
         }
 
         // Starts the program (a running one is stopped first). IO.IOException / ProcessException when it cannot be started.
-        undefined Start() {
+        public undefined Start() {
             this.Stop()
             var st = this.st
             st.started = true
@@ -148,7 +148,7 @@ namespace UI.Host {
         }
 
         // Stops and starts it again.
-        undefined Restart() { this.Start() }
+        public undefined Restart() { this.Start() }
 
         undefined Ended() {
             var st = this.st
@@ -169,7 +169,7 @@ namespace UI.Host {
 
         // Takes what the program did since the last look: its output, its picture, its pointer, its end. The root does it before every update; a
         // program without a root calls it itself.
-        undefined Pump() {
+        public undefined Pump() {
             var st = this.st
             if (!st.running) { return }
             st.proc.Pump()
