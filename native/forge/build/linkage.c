@@ -357,32 +357,37 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         if (dll) {
             /* a DLL: here only its object file - it is linked below, after the DLLs it imports from */
             fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, false));
-        } else if (shared && library->units) {
-            /* a large shared library in units (GenerateStatic): each unit to a position-independent object side by side, then the library from them */
-            const char* so = fgLibraryFile(c, library, ext);
+        } else if (library->units) {
+            /* a large library in units (GenerateStatic): each unit to an object side by side (shared: position-independent), then the library from them -
+             * a shared library linked, a static one archived */
             FcList* splitChains = fcListNew(c);
             FcList* objs = fcListNew(c);
             NbChain* linkChain = nbChainNew(c, 0);
-            NbCommand* link;
-            NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
-            linkChain->label = fcFmt(c, "module %s link", library->module);
+            linkChain->label = fcFmt(c, "module %s %s", library->module, shared ? "link" : "archive");
             for (k = 0; k < library->units->count; k++) {
                 const char* unit = (const char*)library->units->items[k];
-                const char* unitObj = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, nbChangeExtension(c, fcBaseName(unit), ".o")));
+                const char* unitObj = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, nbChangeExtension(c, fcBaseName(unit), streq0(kind, "msvc") ? ".obj" : ".o")));
                 NbChain* uc = nbChainNew(c, nbSizeOf(unit));
                 uc->label = fcFmt(c, "module %s unit %s (%lld KB)", library->module, fcBaseName(unit), nbSizeOf(unit) / 1024);
-                fcListAdd(c, uc->commands, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, true, NULL, false, "c", true, NULL, NULL, NULL, false));
+                fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared, NULL, false, "c", true, NULL, NULL, NULL, !shared), kind));
                 fcListAdd(c, splitChains, uc);
                 fcListAdd(c, objs, (void*)unitObj);
             }
             for (k = 0; k < libUnitObjects->count; k++) fcListAdd(c, objs, libUnitObjects->items[k]);
-            {
+            if (shared) {
+                const char* so = fgLibraryFile(c, library, ext);
                 FcList* rest = fcListNew(c);
+                NbCommand* link;
+                NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
                 for (k = 1; k < objs->count; k++) fcListAdd(c, rest, objs->items[k]);
                 link = nbCompilerCommand(c, lt, target, (const char*)objs->items[0], workDir, temp, true, NULL, false, "c", false, rest, library->cFile, NULL, false);
+                k2->exe = link->exe; k2->args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
+                fcListAdd(c, linkChain->commands, k2);
+            } else {
+                FcList* rest = fcListNew(c);
+                for (k = 1; k < objs->count; k++) fcListAdd(c, rest, objs->items[k]);
+                fcListAdd(c, linkChain->commands, nbArchiveCommand(c, lt, temp, nbObjectsArg(c, (const char*)objs->items[0], rest)));
             }
-            k2->exe = link->exe; k2->args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
-            fcListAdd(c, linkChain->commands, k2);
             libSplitChains->items[libSplitChains->count - 1] = splitChains;
             libLinks->items[libLinks->count - 1] = linkChain;
         } else if (shared) {

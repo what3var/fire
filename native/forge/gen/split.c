@@ -671,6 +671,8 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     headLines = fgSplit(c, head, '\n');
     for (i = headLines->count - 1; i >= 0; i--)
         if (fcStartsWith((const char*)headLines->items[i], "#define FIRE_RT_IMPLEMENTATION 1")) { fcListRemoveAt(headLines, i); rtImpl = true; }
+        /* (a library module whose code calls the JSON engine has it in its head - GenerateStatic: in unit 0 only, as the runtime's state) */
+        else if (fcStartsWith((const char*)headLines->items[i], "#define FIRE_JSON_IMPLEMENTATION 1")) { fcListRemoveAt(headLines, i); json = jsonImpl = true; }
     headText = fgJoin(c, headLines, "\n");
 
     /* ---- the program before the functions */

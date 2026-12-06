@@ -38127,6 +38127,8 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     headLines = fgSplit(c, head, '\n');
     for (i = headLines->count - 1; i >= 0; i--)
         if (fcStartsWith((const char*)headLines->items[i], "#define FIRE_RT_IMPLEMENTATION 1")) { fcListRemoveAt(headLines, i); rtImpl = true; }
+        /* (a library module whose code calls the JSON engine has it in its head - GenerateStatic: in unit 0 only, as the runtime's state) */
+        else if (fcStartsWith((const char*)headLines->items[i], "#define FIRE_JSON_IMPLEMENTATION 1")) { fcListRemoveAt(headLines, i); json = jsonImpl = true; }
     headText = fgJoin(c, headLines, "\n");
 
     /* ---- the program before the functions */
@@ -43768,7 +43770,7 @@ static FgSources GenerateModular(FcCtx* c, FcLinked* program, FcList* natives, c
     }
 }
 
-/* GenerateStatic (linkage "shared", not DLLs): the library modules get the marks of the split (the split mode, -1: none) */
+/* GenerateStatic (linkage "static" and "shared", not DLLs): the library modules get the marks of the split (the split mode, -1: none) */
 static int fgSplitLibraries = -1;
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f);
 static FgModuleSpec* NativesOwnerSpec(FgGen* g, const char* import);
@@ -46204,7 +46206,7 @@ static bool fgWriteUnitText(FcCtx* c, const char* path, const char* fc8) {
     fcBufFree(&u);
     return ok;
 }
-/* A large library of linkage "shared" in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
+/* A large library of linkage "static" or "shared" in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
  * stays one file (small, natives in C of its own, no marks). text: the whole file with the marks (cut in place). */
 typedef struct FgLibrarySplit { FgGen* g; char* text; FcList* keys; FcList* units; } FgLibrarySplit;
 /* (a library has at most about FG_LIBRARY_UNITS units - each unit reads the runtime and the header again, which costs more than it gains beyond the cores of
@@ -46247,9 +46249,10 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     FgGen* probe;
     int round, i;
     if (shared) toolchainStamp = fcFmt(c, "%s%s", toolchainStamp, dll ? "|shared|dll" : "|shared");
-    /* (linkage "shared", not DLLs: a large library is split into units as the program is - its key says so) */
-    fgSplitLibraries = shared && !dll && splitMode >= 0 ? splitMode : -1;
-    if (fgSplitLibraries >= 0) toolchainStamp = fcFmt(c, "%s|split", toolchainStamp);
+    /* (linkage "static" and "shared", not DLLs: a large library is split into units as the program is - its key says so) */
+    fgSplitLibraries = !dll && splitMode >= 0 ? splitMode : -1;
+    /* (`on`, FIRE_SPLIT=1: every library in units, whatever its size - `auto` only the large ones: another C, another key) */
+    if (fgSplitLibraries >= 0) toolchainStamp = fcFmt(c, "%s|split%s", toolchainStamp, fgSplitLibraries == 1 ? "-on" : "");
     specs = ModulesOf(c, program);
     probe = fgGenNew(c, program, natives, target);   /* (a generator for the questions of the static functions: the store, the classes) */
     probe->store = store;
@@ -46363,7 +46366,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                         fcBufStr(&file, part->linkC);
                         free(part->body); part->body = NULL;
                         /* (a large library without natives in C of its own - their declarations go into the header: in units; else one file - the marks go) */
-                        if (part->splitKeys && !part->nativesOwn && fc8Units(file.p) >= 2 * 1024 * 1024) lib->units = fgSplitLibraryFile(c, main, lib, &file, part->splitKeys);
+                        if (part->splitKeys && !part->nativesOwn && (fgSplitLibraries == 1 || fc8Units(file.p) >= 2 * 1024 * 1024)) lib->units = fgSplitLibraryFile(c, main, lib, &file, part->splitKeys);
                         else {
                             fgStripSplitMarks(&file);
                             ResolveLineResetsInto(main, &file, "fire_program.c");
@@ -50783,32 +50786,37 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         if (dll) {
             /* a DLL: here only its object file - it is linked below, after the DLLs it imports from */
             fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, false));
-        } else if (shared && library->units) {
-            /* a large shared library in units (GenerateStatic): each unit to a position-independent object side by side, then the library from them */
-            const char* so = fgLibraryFile(c, library, ext);
+        } else if (library->units) {
+            /* a large library in units (GenerateStatic): each unit to an object side by side (shared: position-independent), then the library from them -
+             * a shared library linked, a static one archived */
             FcList* splitChains = fcListNew(c);
             FcList* objs = fcListNew(c);
             NbChain* linkChain = nbChainNew(c, 0);
-            NbCommand* link;
-            NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
-            linkChain->label = fcFmt(c, "module %s link", library->module);
+            linkChain->label = fcFmt(c, "module %s %s", library->module, shared ? "link" : "archive");
             for (k = 0; k < library->units->count; k++) {
                 const char* unit = (const char*)library->units->items[k];
-                const char* unitObj = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, nbChangeExtension(c, fcBaseName(unit), ".o")));
+                const char* unitObj = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, nbChangeExtension(c, fcBaseName(unit), streq0(kind, "msvc") ? ".obj" : ".o")));
                 NbChain* uc = nbChainNew(c, nbSizeOf(unit));
                 uc->label = fcFmt(c, "module %s unit %s (%lld KB)", library->module, fcBaseName(unit), nbSizeOf(unit) / 1024);
-                fcListAdd(c, uc->commands, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, true, NULL, false, "c", true, NULL, NULL, NULL, false));
+                fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared, NULL, false, "c", true, NULL, NULL, NULL, !shared), kind));
                 fcListAdd(c, splitChains, uc);
                 fcListAdd(c, objs, (void*)unitObj);
             }
             for (k = 0; k < libUnitObjects->count; k++) fcListAdd(c, objs, libUnitObjects->items[k]);
-            {
+            if (shared) {
+                const char* so = fgLibraryFile(c, library, ext);
                 FcList* rest = fcListNew(c);
+                NbCommand* link;
+                NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
                 for (k = 1; k < objs->count; k++) fcListAdd(c, rest, objs->items[k]);
                 link = nbCompilerCommand(c, lt, target, (const char*)objs->items[0], workDir, temp, true, NULL, false, "c", false, rest, library->cFile, NULL, false);
+                k2->exe = link->exe; k2->args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
+                fcListAdd(c, linkChain->commands, k2);
+            } else {
+                FcList* rest = fcListNew(c);
+                for (k = 1; k < objs->count; k++) fcListAdd(c, rest, objs->items[k]);
+                fcListAdd(c, linkChain->commands, nbArchiveCommand(c, lt, temp, nbObjectsArg(c, (const char*)objs->items[0], rest)));
             }
-            k2->exe = link->exe; k2->args = fcFmt(c, "%s -Wl,-soname,%s -lm", link->args, fcBaseName(so));
-            fcListAdd(c, linkChain->commands, k2);
             libSplitChains->items[libSplitChains->count - 1] = splitChains;
             libLinks->items[libLinks->count - 1] = linkChain;
         } else if (shared) {

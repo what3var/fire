@@ -816,7 +816,7 @@ static bool fgWriteUnitText(FcCtx* c, const char* path, const char* fc8) {
     fcBufFree(&u);
     return ok;
 }
-/* A large library of linkage "shared" in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
+/* A large library of linkage "static" or "shared" in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
  * stays one file (small, natives in C of its own, no marks). text: the whole file with the marks (cut in place). */
 typedef struct FgLibrarySplit { FgGen* g; char* text; FcList* keys; FcList* units; } FgLibrarySplit;
 /* (a library has at most about FG_LIBRARY_UNITS units - each unit reads the runtime and the header again, which costs more than it gains beyond the cores of
@@ -859,9 +859,10 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     FgGen* probe;
     int round, i;
     if (shared) toolchainStamp = fcFmt(c, "%s%s", toolchainStamp, dll ? "|shared|dll" : "|shared");
-    /* (linkage "shared", not DLLs: a large library is split into units as the program is - its key says so) */
-    fgSplitLibraries = shared && !dll && splitMode >= 0 ? splitMode : -1;
-    if (fgSplitLibraries >= 0) toolchainStamp = fcFmt(c, "%s|split", toolchainStamp);
+    /* (linkage "static" and "shared", not DLLs: a large library is split into units as the program is - its key says so) */
+    fgSplitLibraries = !dll && splitMode >= 0 ? splitMode : -1;
+    /* (`on`, FIRE_SPLIT=1: every library in units, whatever its size - `auto` only the large ones: another C, another key) */
+    if (fgSplitLibraries >= 0) toolchainStamp = fcFmt(c, "%s|split%s", toolchainStamp, fgSplitLibraries == 1 ? "-on" : "");
     specs = ModulesOf(c, program);
     probe = fgGenNew(c, program, natives, target);   /* (a generator for the questions of the static functions: the store, the classes) */
     probe->store = store;
@@ -975,7 +976,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                         fcBufStr(&file, part->linkC);
                         free(part->body); part->body = NULL;
                         /* (a large library without natives in C of its own - their declarations go into the header: in units; else one file - the marks go) */
-                        if (part->splitKeys && !part->nativesOwn && fc8Units(file.p) >= 2 * 1024 * 1024) lib->units = fgSplitLibraryFile(c, main, lib, &file, part->splitKeys);
+                        if (part->splitKeys && !part->nativesOwn && (fgSplitLibraries == 1 || fc8Units(file.p) >= 2 * 1024 * 1024)) lib->units = fgSplitLibraryFile(c, main, lib, &file, part->splitKeys);
                         else {
                             fgStripSplitMarks(&file);
                             ResolveLineResetsInto(main, &file, "fire_program.c");

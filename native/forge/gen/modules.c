@@ -359,7 +359,7 @@ static FgSources GenerateModular(FcCtx* c, FcLinked* program, FcList* natives, c
     }
 }
 
-/* GenerateStatic (linkage "shared", not DLLs): the library modules get the marks of the split (the split mode, -1: none) */
+/* GenerateStatic (linkage "static" and "shared", not DLLs): the library modules get the marks of the split (the split mode, -1: none) */
 static int fgSplitLibraries = -1;
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f);
 static FgModuleSpec* NativesOwnerSpec(FgGen* g, const char* import);
