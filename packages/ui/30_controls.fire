@@ -93,6 +93,8 @@ namespace UI {
         // true: a text wider than the button breaks at spaces into several lines (the button grows in height when its height is not fixed);
         // false: one line. Whatever does not fit is cut off at the edge of the button.
         public bool WordWrap = false
+        // where the symbol and the text sit: in the middle (Center, the default) or from the left edge (Left: a row of a list, 12 px in)
+        public UI.HAlign ContentAlign = UI.HAlign.Center
 
         construct(string text, defined int x = 0, defined int y = 0, defined int width = 90, defined int height = 26) : base(x, y, width, height) {
             this.Text = text
@@ -224,6 +226,7 @@ namespace UI {
             // (centred while it fits; wider: from a small margin at the left, cut at the right)
             var tx = ax + (this.actualWidth - content) / 2
             if (content > this.actualWidth) { tx = ax + 6 }
+            if (this.ContentAlign == UI.HAlign.Left) { tx = ax + 12 }
             if (this.HasSymbol()) {
                 this.DrawSymbol(root, tx, ay + (this.actualHeight - this.IconSize) / 2, color)
                 tx = tx + this.IconSize + 6
