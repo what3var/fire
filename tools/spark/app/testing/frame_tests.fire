@@ -380,6 +380,42 @@ class FrameTests {
         }
         I18n.Culture = "en"
     }
+
+    // The bars over the acrylic (Theme.bar, Theme.barTray) without a desktop: FIRE_SPARK_ACRYLIC=<folder> writes the main window with its alpha
+    // (spark-acrylic-<look>.png; the background of the window as the acrylic leaves it, the shell colour at alpha 0x40) - to be laid over a blurred
+    // picture. Without the variable it only checks that the bars are translucent while a material is shown and opaque without.
+    [Test]
+    undefined AcrylicBars() {
+        var w = SparkShots.Make("acrylic")
+        var root = w.UIRoot
+        root.Transparency = true
+        w.SetTheme("dark")
+        w.Begin(new string[0])
+        // (headless: the window gets Backdrop.Transparent for any material once it is open - one frame opens it)
+        root.window.Cycle()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(root.BackdropShown())
+        Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(w.dock.topStrips.strips[0].BackBrush(root), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
+        var folder = Environment.Get("FIRE_SPARK_ACRYLIC")
+        if (folder != undefined && folder != "") {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            foreach (look in ["dark", "light"]) {
+                w.SetTheme(look)
+                root.theme.font = "DejaVu Sans"
+                root.theme.fontSize = 13
+                root.WindowBackground = new SolidBrush((UI.Theme.ColorOf(root.theme.back, 0) & 0xFFFFFF) + 0x40 * 0x1000000)
+                root.Invalidate()
+                SparkShots.Settle(w)
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-acrylic-" + look + ".png"), root.framebuffer.ToPng())
+            }
+            root.WindowBackground = undefined
+        }
+        root.Transparency = false
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(root.BackdropShown())
+        Testing.Assert.AreEqual(255, (UI.Theme.ColorOf(w.dock.topStrips.strips[0].BackBrush(root), 0) >> 24) & 255)
+    }
 }
 
 class LogStep : Spark.IUndoStep {

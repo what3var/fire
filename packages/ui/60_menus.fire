@@ -548,7 +548,7 @@ namespace UI {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             var back = this.Background
-            if (back == undefined) { back = theme.panel }
+            if (back == undefined) { back = root.BarBack(theme.panel, theme.bar) }
             root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, back)
             var x = ax
             for (var i = 0; i < this.menus.Count; i = i + 1) {

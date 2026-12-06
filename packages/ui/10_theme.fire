@@ -21,6 +21,11 @@ namespace UI {
         public Brush scrollThumb
         public Brush scrollThumbHover
         public Brush menuBack
+        // The bars (the menu bar, the tool strips in their panels) and the panel of the tool strips at the edges of a window (ToolStripPanel, the status bar)
+        // while the desktop draws a material behind the window (Root.BackdropShown): colours with alpha that only darken (or lighten) the material instead
+        // of covering it - alpha 0 leaves the material as it is. undefined (the default): opaque as without a material (`panel`, `back`); see Root.BarBack.
+        public Brush bar
+        public Brush barTray
         public Pen border
         public Pen borderFocus
         // the caret of the text field

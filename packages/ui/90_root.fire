@@ -226,6 +226,13 @@ namespace UI {
             return this.window.Backdrop != Backdrop.None
         }
 
+        // The background of a bar: `translucent` (a brush of the theme with alpha: Theme.bar, Theme.barTray) while the desktop draws a material behind the
+        // window, otherwise - or when the theme has none - the opaque `opaque`.
+        public Brush BarBack(Brush opaque, Brush translucent) {
+            if (translucent != undefined && this.BackdropShown()) { return translucent }
+            return opaque
+        }
+
         // Is the backdrop asked for given to the window? (Transparent always; the materials only with transparency.)
         bool BackdropWanted() {
             return this.windowBackdrop != Backdrop.None && (this.theme.transparency || this.windowBackdrop == Backdrop.Transparent)

@@ -759,8 +759,10 @@ namespace UI.Docking {
             if (!this.HasOverflow() && this.OverflowOpen()) { this.CloseOverflow() }
         }
 
+        // (in the panel at an edge of the window a bar over the material of the window, Theme.bar; elsewhere - in a pane, floating - the opaque panel colour)
         public Brush BackBrush(UI.Root root) {
             if (this.Background != undefined) { return this.Background }
+            if (this.parent is of UI.Docking.ToolStripPanel) { return root.BarBack(root.theme.panel, root.theme.bar) }
             return root.theme.panel
         }
 
@@ -872,7 +874,7 @@ namespace UI.Docking {
 
         public override Brush BackBrush(UI.Root root) {
             if (this.Background != undefined) { return this.Background }
-            return root.theme.back
+            return root.BarBack(root.theme.back, root.theme.barTray)
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
@@ -1096,7 +1098,7 @@ namespace UI.Docking {
             this.ay = ay
             if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
                 var back = this.Background
-                if (back == undefined) { back = root.theme.back }
+                if (back == undefined) { back = root.BarBack(root.theme.back, root.theme.barTray) }
                 root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, back)
             }
             for (var i = 0; i < this.strips.Count; i = i + 1) {

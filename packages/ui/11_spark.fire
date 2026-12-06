@@ -41,7 +41,29 @@ namespace UI {
             if (dark) { UI.SparkTheme.PaintDark(root.theme) }
             if (acrylic) { root.WindowBackdrop = Backdrop.Acrylic }
             else { root.WindowBackdrop = Backdrop.None }
+            UI.SparkTheme.PaintBars(root.theme, dark, acrylic)
             root.Invalidate()
+        }
+
+        // How much the bars over the acrylic cover it (0..255): the menu bar and the tool strips (as BarAcrylic of the C# spark: its tint at 60 % over
+        // the window), the panel of the tool strips and the status bar around them a little less. 0 for the panel would leave the acrylic as it is.
+        public static defined int BarAlpha = 0x80
+        public static defined int TrayAlpha = 0x40
+
+        // The bars of spark over the acrylic (Theme.bar, Theme.barTray): the tint of the acrylic (dark) or white (light) with alpha, so that they darken or
+        // lighten the material instead of covering it; without acrylic opaque as before.
+        static undefined PaintBars(Theme t, bool dark, bool acrylic) {
+            if (!acrylic) {
+                t.bar = undefined
+                t.barTray = undefined
+                return
+            }
+            defined int tint = dark ? UI.SparkTheme.AcrylicTint() : 0xFFFFFF
+            var color = UI.Theme.FromRgb(tint) & 0xFFFFFF
+            if (t.bar == undefined) { t.bar = new SolidBrush(color) }
+            if (t.barTray == undefined) { t.barTray = new SolidBrush(color) }
+            UI.Theme.Paint(t.bar, color + UI.SparkTheme.BarAlpha * 0x1000000)
+            UI.Theme.Paint(t.barTray, color + UI.SparkTheme.TrayAlpha * 0x1000000)
         }
 
         // The dark colours of spark into a theme (the brushes and pens stay the same objects).
