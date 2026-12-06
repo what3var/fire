@@ -1210,25 +1210,48 @@ Ende-zu-Ende `tests/spark/debugger`):
   wie [spark-mcp.md](tools/spark-mcp.md)), Assistent (baut und startet `packages/assistant` wie heute), Über-Fenster.
 * Größe: 9 000. Tests: Git gegen ein Repository im Temp-Ordner (wie `GitTests`), MCP mit dem Client aus `packages/mcp`, Notizen wie `NotesTests`.
 
-#### Offen: Aussehen und Rahmen von spark-fire (Wünsche des Benutzers, 6.12.2026)
+#### Aussehen und Rahmen von spark-fire (Wünsche des Benutzers, 6.12.2026)
 
-* **Icon**: das Fenster (`MainWindow`) und die ausführbare Datei haben noch kein Icon (das C#-spark: `Assets/ico fire 2.ico`, `fileicons.res`).
-* **Desktop-Programm**: `tools/spark/app/spark.fireproj` ist noch ein Konsolenprogramm (unter Windows ein Konsolenfenster neben spark); es wird
-  ein Desktop-Programm.
-* **Symbole**: die Symbole der Werkzeugleisten werden wie im C#-spark **Material Icons**.
-* **Rahmen**: der Rand eines Containers wird teils vom Inhalt übermalt, z. B. im Markdown-Viewer, wenn der Rand aktiv (hervorgehoben) ist - der
-  Inhalt muss innerhalb des Randes geschnitten werden.
-* **Werkzeugleisten**: etwas mehr Innenabstand, etwa 2 px je Seite.
-* **Acryl**: die Hintergründe der Werkzeugleisten und der Menüs halbtransparent, so dass sie den Acryl-Hintergrund nur abdunkeln statt ihn zu
-  verdecken; der Hintergrund des Bereichs der Werkzeugleisten (`ToolStripPanel`) dann ganz transparent oder ebenfalls halbtransparent - beides
-  ausprobieren und vergleichen, der Benutzer entscheidet nach dem Aussehen.
-* **Fortschritt**: während Downloads und Installationen (Toolchains, Packages, Erweiterungen) ein Popup mit Fortschrittsbalken (`UI.ProgressBar`,
-  `packages/ui/58_progress.fire`).
-* **Assistent für den ersten Start und das Upgrade** (`Setup.fire`): deutlich aufgeräumter und über mehrere Seiten (z. B. mehrere Panels, von denen
-  nur eines zu sehen ist - `UI.Element.Visible` gibt es schon), mit Weiter/Zurück. Dort auch die **Einstellungen der Toolchains** und die
-  **Einrichtung des Assistenten** (`docs/ai/assistant.md`).
-* Gesamteindruck (Benutzer, Stand 6d6d1590): die Oberfläche des C#-spark ist das Maß; die neue lässt noch viel zu wünschen übrig - die Punkte
-  dieses Abschnitts sind der Anfang.
+Die Wünsche: ein Icon, ein Desktop-Programm, Material Icons, Ränder über dem Inhalt, etwas mehr Innenabstand der Werkzeugleisten, halbtransparente
+Leisten über dem Acryl, ein Fortschritts-Popup bei Downloads und Installationen, ein mehrseitiger Assistent für den ersten Start und das Upgrade
+(mit den Toolchains und dem Assistenten aus `docs/ai/assistant.md`) und - dazugekommen - ein Startbildschirm. Gesamteindruck (Benutzer, Stand
+6d6d1590): die Oberfläche des C#-spark ist das Maß; die neue lässt noch viel zu wünschen übrig - die Punkte dieses Abschnitts sind der Anfang.
+
+#### Stand: Aussehen und Rahmen (6.12.2026)
+
+* **Icon und Desktop-Programm**: forge-c übernahm die Einstellungen eines Projekts für das Programm bisher nicht (eine Lücke der Portierung gegenüber
+  `Linker.ApplySettings`): `project/linkplan.c` reicht jetzt `subsystem` (`"gui"`), `name`, `codename`, `description`, `author`, `comments`,
+  `icon`, `version` und `fileversion` an den Linker, `build/peres.c` nimmt auch ein `.fireproj`/`.firesln` (Test `tests/ide/project-pe-resources`).
+  `tools/spark/app/spark.fireproj` ist ein Desktop-Programm (`"subsystem": "gui"`) mit der Flamme des C#-spark (`Assets/spark.ico`); das Fenster
+  bekommt sie über `Window.SetIcon` (`Assets/spark-64.png`). Offen: die Symbole der Dateitypen (`fileicons.res`, IDs 101-111 für `setup.iss`) -
+  forge schreibt nur eine Icon-Gruppe.
+* **Material Icons**: `Assets/spark-icons.ttf` mit 46 Symbolen der Material Design Icons (Apache 2.0, `Assets/icons/LICENSE-MaterialDesignIcons.txt`),
+  denen des C#-spark, als Glyphen ab U+E000; `Assets/icons/make-icons.py` erzeugt die Schrift aus `@mdi/js` mit fontTools. `UI.Geometry.Glyph(font,
+  text)` ist ein Symbol aus einer Schrift (`Geometry.DrawSymbol`, von `UI.Button` und den Werkzeugleisten benutzt): es skaliert, behält seine Löcher
+  und nimmt die Farbe des Textes an - ein Satz für hell und dunkel. `SparkApp.Icons` liefert die Glyphen (die Strichzeichnungen bleiben als Ersatz
+  ohne Schrift). Für weiße Bild-Symbole gibt es `UI.InvertLightnessConverter` (Helligkeit umkehren, Farbton und Alpha bleiben; `Framebuffer`,
+  `SolidBrush`, Farbe; mit `onlyInLight` nur im hellen Aussehen) - an `UI.Image.SourceConverter` oder in einer Bindung
+  (`{Binding Icon, Converter=Invert}` mit `<Converter Key="Invert" Type="UI.InvertLightnessConverter"/>`).
+* **Ränder**: `Root.Frame` merkt sich den Rahmen eines Elements, während es gezeichnet wird, und `DrawChild` zeichnet ihn nach den Kindern (innerhalb
+  des Clips) - Panel, Border, ListBox, TextArea, TreeView, DataGrid, FlowPanel, TabControl, der Code-Editor, der Markdown-Viewer und die Dock-Fenster;
+  ein Kind, das den Container füllt, oder ein 2 px breiter Fokusrahmen übermalt den Rand nicht mehr (Test `FrameTests.FramesLieOverTheContent`).
+* **Werkzeugleisten**: `ToolStrip.Pad` (4 statt 2 px je Seite; die Statusleiste bleibt bei 2).
+* **Acryl**: Menüleiste, Werkzeugleisten und ihr `ToolStripPanel` sind über dem Acryl halbtransparent (`Theme.bar` Alpha 0x80, `Theme.barTray`
+  0x40; ohne Hintergrundmaterial deckend) - der Benutzer hat sich nach dem Vergleich für halbtransparent entschieden, ganz transparent braucht keine
+  Einstellung.
+* **Fortschritt**: `SparkApp.ProgressPopup` unten rechts im Fenster, eine Zeile je Arbeit mit Titel, letzter Zeile von forge und `UI.ProgressBar`
+  (bestimmt, sobald forge Prozent meldet - "Downloading... 42% (3 MB)" -, sonst laufend): Toolchain-Downloads, die Standardpakete, die Builds der
+  Erweiterungen (`Workbench.ProgressBegin/Line/End`). Es bleibt bei einem Klick daneben offen, *Ausblenden* lässt die Arbeit weiterlaufen, eine
+  gelungene Arbeit verschwindet, eine gescheiterte bleibt mit dem Grund bis *Schließen*.
+* **Erststart- und Upgrade-Assistent**: fünf Seiten, von denen eine zu sehen ist (Sprache und Aussehen; git; die Compiler - `ToolchainPanel`, dasselbe
+  wie *Extras > Toolchains*; der Assistent - aus, bis er eingeschaltet wird, Figur und Modell in `assistant.json`, die `packages/assistant` liest;
+  die Zusammenfassung mit den Standardpaketen), Zurück/Weiter/Fertigstellen/Überspringen. Das Starten des Assistenten selbst kommt mit dem
+  Punkt "Assistent" dieser Phase; spark-fire merkt sich bis dahin nur die Wahl (`spark.assistant`).
+* **Startbildschirm**: `SparkApp.Splash` wie das `SplashWindow` des C#-spark (`Assets/splash.png`, ohne Rahmen, über den anderen Fenstern, ohne
+  Eintrag in der Taskleiste, mit Statuszeile und laufendem Balken): `main.fire` öffnet ihn vor der Werkbank, den Erweiterungen und `forge serve`
+  und schließt ihn, wenn das Hauptfenster steht (Test `FrameTests.SplashMadeAndClosed`).
+* Texte in de/en/fr/es; Tests in `packages/ui` (Rahmen, Konverter), `ui.docking` (Bild der Werkbank), spark (`FrameTests`: Acryl, Splash,
+  Fortschritt; `ServicesTests`: der Assistent; die Referenzbilder mit den neuen Symbolen).
 
 ### Phase F6 - Ablösung (F-M6: kein .NET mehr)
 
