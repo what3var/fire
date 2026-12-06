@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "spark.blocks",
+  "type": "library",
+  "import": "spark.blocks",
+  "references": [ { "project": "../../api/spark.api.fireproj" } ],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The block editor of spark (.fblocks, docs/graphics/models.md): a model of coloured blocks in a grid - drawn in 3D and layer by layer with the palette -, its parts and the keys of their animations in the Properties panel, the preview of the model file a build makes of it (drawn by scene3d in spark's process, its animations playing) and the export of that model file. The model editors' common part (undo, the preview, the export) is used by spark.mesh."
+  },
+  "spark": {
+    "api": "1.3",
+    "entry": "SparkBlocks.Extension",
+    "title": "@title",
+    "editors": [ { "id": "blocks", "class": "SparkBlocks.Factory", "files": ["*.fblocks"], "title": "@editor" } ]
+  }
+}

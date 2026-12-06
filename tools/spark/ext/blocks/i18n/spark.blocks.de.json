@@ -1,0 +1,89 @@
+{
+  "title": "Blockmodelle",
+  "editor": "Block-Editor",
+  "tool": {
+    "tool": "Werkzeug der linken Maustaste (die rechte löscht)",
+    "pencil": "Stift",
+    "paint": "Färben",
+    "fill": "Ebene füllen",
+    "erase": "Löschen",
+    "layerDown": "Ebene tiefer",
+    "layerUp": "Ebene höher",
+    "mirror": "Spiegeln",
+    "mirror.tip": "Auf beiden Seiten der Mitte von x zeichnen",
+    "part": "Der Teil, zu dem neue Blöcke gehören",
+    "addPart": "Neuer Teil",
+    "addColor": "Neue Farbe",
+    "size": "Größe des Rasters",
+    "animation": "Die Animation, deren Schlüssel das Eigenschaften-Panel zeigt",
+    "addAnimation": "Neue Animation",
+    "preview": "Vorschau",
+    "preview.tip": "Das Modell, wie ein Build es macht, gezeichnet von scene3d (mit seinen Animationen)",
+    "export": "Exportieren",
+    "export.tip": "Die Modelldatei von fire (.f3d) neben das Dokument schreiben"
+  },
+  "palette": {
+    "title": "Palette (Doppelklick: Farbe ändern)"
+  },
+  "layer": {
+    "label": "Ebene {layer} von {count} - {blocks} Blöcke"
+  },
+  "status": {
+    "cell": "x {x}, y {y}, z {z}",
+    "position": "Ebene {layer}, {blocks} Blöcke"
+  },
+  "color": {
+    "add": "Neue Farbe",
+    "edit": "Farbe ändern",
+    "prompt": "Die Farbe als #RRGGBB:",
+    "wrong": "Eine Farbe wird #RRGGBB geschrieben (sechs Hex-Ziffern)."
+  },
+  "part": {
+    "add": "Neuer Teil",
+    "prompt": "Der Name des Teils (er hängt am gewählten Teil):",
+    "empty": "Ein Teil braucht einen Namen.",
+    "taken": "Das Modell hat schon einen Teil dieses Namens."
+  },
+  "size": {
+    "title": "Größe des Rasters",
+    "prompt": "Breite, Höhe und Tiefe in Blöcken (1 bis 256); was außerhalb liegt, entfällt:",
+    "wrong": "Drei ganze Zahlen von 1 bis 256, etwa 16 16 16."
+  },
+  "animation": {
+    "none": "(keine Animation)",
+    "add": "Neue Animation",
+    "prompt": "Der Name der Animation:",
+    "empty": "Eine Animation braucht einen Namen.",
+    "taken": "Das Modell hat schon eine Animation dieses Namens."
+  },
+  "props": {
+    "title": "Blockmodell",
+    "model": "Modell",
+    "size": "Größe",
+    "block": "Block (m)",
+    "blocks": "Blöcke",
+    "part": "Teil",
+    "name": "Name",
+    "parent": "Eltern",
+    "noParent": "(keiner)",
+    "pivot": "Drehpunkt",
+    "animation": "Animation",
+    "length": "Länge (s)",
+    "loop": "Schleife",
+    "time": "Zeit (s)",
+    "key": "Schlüssel des Teils",
+    "rotate": "Drehen (Grad)",
+    "move": "Verschieben",
+    "scale": "Skalieren"
+  },
+  "preview": {
+    "animation": "Animation",
+    "rest": "(Ruhepose)"
+  },
+  "export": {
+    "title": "Exportieren",
+    "unsaved": "Erst das Modell speichern: die Modelldatei wird daneben geschrieben.",
+    "done": "{file} geschrieben.",
+    "failed": "forge konnte die Modelldatei nicht schreiben:\n{lines}"
+  }
+}

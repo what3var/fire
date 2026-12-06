@@ -1,0 +1,307 @@
+// F4 (ROADMAP_IDE "Designer"): spark.blocks - the block editor (.fblocks): the model read and written as the C# editor writes it (the sample of the
+// repository byte for byte), drawn in 3D and by layers, edited with the tools and the mouse (with undo), the parts and the keys of an animation in the
+// Properties panel, the questions in spark's dialogs, the preview of the model file forge makes of it (drawn by scene3d in spark's process) and the
+// export with forge model - the same model file as forge makes of the original file. Headless, against the real forge.
+#import "testing"
+
+class F4Blocks {
+    // the samples of the repository (src/fire.Project/Samples/Graphics and UI/Scene3D Models)
+    public static string Sample(string name) {
+        return IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "src/fire.Project/Samples/Graphics and UI/Scene3D Models", name)
+    }
+
+    public static string Folder(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    // forge answered for the model as it is now (the editor's tick asks a moment after a change)
+    public static bool Answered(SparkApp.MainWindow w) {
+        return w.services.RunUntil(func () on w => {
+            UIRoot.Update()
+            SparkBlocks.ModelEditor e = ActiveDocument.editor
+            return e.due == 0 && e.answered == e.version
+        }, 60000)
+    }
+
+    // the bytes forge makes of a model text (serve's generate, as the preview gets them)
+    public static byte[] Generated(SparkApp.MainWindow w, string path, string text) {
+        var box = new List<string>()
+        w.host.Forge.Generate(path, text, func (string result, string error) on box => { this.Add(error == "" ? result : "error " + error) })
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on box => { return this.Count > 0 }, 60000), "forge did not answer")
+        Testing.Assert.IsFalse(box[0].StartsWith("error"), box[0])
+        var root = JsonNode.Parse(box[0])
+        Testing.Assert.IsTrue(root.Get("ok").AsBool(), box[0])
+        return SparkBlocks.Base64.Decode(root.Get("base64").AsString())
+    }
+
+    public static bool Same(byte a[], byte b[]) {
+        if (a.length != b.length) { return false }
+        for (var i = 0; i < a.length; i = i + 1) { if (a[i] != b[i]) { return false } }
+        return true
+    }
+}
+
+class F4BlocksTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the block model: the sample read and written byte for byte as the C# editor writes it; a new model, blocks set and removed, the layer filled, mirrored, resized, a part and a key - and written so that it reads back the same"]
+    undefined Model() {
+        var text = IO.File.ReadAllText(F4Blocks.Sample("figure.fblocks"))
+        var m = SparkBlocks.BlockModel.Parse(text)
+        Testing.Assert.AreEqual(6, m.SizeX)
+        Testing.Assert.AreEqual(8, m.SizeY)
+        Testing.Assert.AreEqual(4, m.SizeZ)
+        Testing.Assert.AreEqual(2, m.Parts.Count)
+        Testing.Assert.AreEqual("head", m.Parts[1].Name)
+        Testing.Assert.AreEqual(text, m.ToJson())
+        // a new model: 16 x 16 x 16, the default palette, the part "body"
+        var n = SparkBlocks.BlockModel.Parse("")
+        Testing.Assert.AreEqual(16, n.SizeX)
+        Testing.Assert.AreEqual("body", n.Parts[0].Name)
+        Testing.Assert.IsTrue(n.Palette.Count >= 8)
+        Testing.Assert.IsTrue(n.Set(1, 0, 2, 3))
+        Testing.Assert.IsFalse(n.Set(16, 0, 0, 3))
+        Testing.Assert.AreEqual(3, n.ColorAt(1, 0, 2))
+        // the layer filled from an empty cell: every empty cell of the layer
+        Testing.Assert.AreEqual(255, n.FloodFillLayer(0, 0, 0, 2, 0))
+        Testing.Assert.AreEqual(256, n.Count)
+        Testing.Assert.AreEqual(3, n.ColorAt(1, 0, 2))
+        Testing.Assert.IsTrue(n.Remove(1, 0, 2))
+        Testing.Assert.AreEqual(255, n.Count)
+        // a box of faces: the top layer of one colour is one face upwards (merged)
+        var plane = SparkBlocks.BlockModel.Parse("")
+        plane.FillBox(new SparkBlocks.Box(0, 0, 0, 15, 0, 15), 1, 0)
+        var ups = 0
+        foreach (q in plane.Quads()) { if (q.Dir == 2) { ups = ups + 1 } }
+        Testing.Assert.AreEqual(1, ups)
+        // mirror, resize (what lies outside goes)
+        n.Set(0, 5, 0, 4)
+        n.MirrorX()
+        Testing.Assert.AreEqual(4, n.ColorAt(15, 5, 0))
+        n.Resize(8, 8, 8)
+        Testing.Assert.AreEqual(8 * 8 + 1, n.Count)
+        // a part and a key: written and read back the same
+        n.Parts.Add(new SparkBlocks.Part("arm", 0, 1.0, 2.0, 3.5))
+        n.Animations.Add(new SparkBlocks.Animation("wave", 2.0, true))
+        var key = n.SetKey(n.Animations[0], 1, 0.5)
+        key.Rotate[2] = 45.0
+        var written = n.ToJson()
+        Testing.Assert.IsTrue(written.Contains("\"arm\""), written)
+        Testing.Assert.AreEqual(written, SparkBlocks.BlockModel.Parse(written).ToJson())
+        // a ray from above hits the top block, a ray beside the grid nothing
+        var o = new float[3]
+        o[0] = 0.5
+        o[1] = 20.0
+        o[2] = 0.5
+        var d = new float[3]
+        d[1] = -1.0
+        var hit = n.Raycast(o, d)
+        Testing.Assert.IsTrue(hit != undefined)
+        Testing.Assert.AreEqual(5, hit.Y)
+        Testing.Assert.AreEqual(2, hit.Face)
+        o[0] = 30.0
+        Testing.Assert.IsTrue(n.Raycast(o, d) == undefined)
+        // the bytes of forge's answer (base64)
+        var hello = SparkBlocks.Base64.Decode("aGVsbG8sIGZpcmUh")
+        Testing.Assert.AreEqual(12, hello.length)
+        Testing.Assert.AreEqual(104, hello[0])
+        Testing.Assert.AreEqual(33, hello[11])
+        Testing.Assert.AreEqual(2, SparkBlocks.Base64.Decode("/+8=").length)
+        Testing.Assert.AreEqual(255, SparkBlocks.Base64.Decode("/+8=")[0])
+        Testing.Assert.AreEqual(239, SparkBlocks.Base64.Decode("/+8=")[1])
+        // bytes that are no model file: the problem of scene3d, nothing shown
+        var view = new SparkBlocks.PreviewView()
+        view.Show(SparkBlocks.Base64.Decode("aGVsbG8sIGZpcmUh"))
+        Testing.Assert.IsTrue(view.Problem != "")
+        Testing.Assert.IsFalse(view.HasModel)
+        // what is no model
+        Testing.Assert.Throws(func () => { SparkBlocks.BlockModel.Parse("{ \"size\": [1, 2, 3] }") })
+    }
+
+    [Test "the block editor: a .fblocks in its editor - drawn on the layer with the tools (pencil, fill, erase, mirror) with undo, a colour, a part and an animation key through spark's dialogs and the Properties panel, saved; the preview draws the model file forge makes of it with scene3d, and the export writes the same model file as forge makes of the original"]
+    undefined Editor() {
+        var w = Ext.Window("f4blocks")
+        var dir = F4Blocks.Folder("f4blocks")
+        var path = IO.Path.Combine(dir, "figure.fblocks")
+        var original = IO.File.ReadAllText(F4Blocks.Sample("figure.fblocks"))
+        IO.File.WriteAllText(path, original)
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.AreEqual("spark.blocks", w.ActiveDocument.extension, w.loader.Named("spark.blocks").message + w.output.Text)
+        SparkBlocks.BlockEditor m = w.ActiveDocument.editor
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(original, m.Text())
+        // the palette under the editor: an outer vertical StackPanel - the editor on top, the colours underneath across its width, in one row
+        Testing.Assert.IsTrue(m.view is of UI.StackPanel)
+        Testing.Assert.IsFalse(m.view.Horizontal)
+        Testing.Assert.IsTrue(m.palette.ay >= m.blockView.ay + m.blockView.actualHeight, "the palette is not under the view")
+        Testing.Assert.IsTrue(m.palette.ay + m.palette.actualHeight <= m.view.ay + m.view.actualHeight, "the palette is cut off")
+        Testing.Assert.IsTrue(m.palette.actualWidth >= m.view.actualWidth - 20, "the palette is not as wide as the editor")
+        Testing.Assert.IsTrue(m.palette.actualHeight < 40, "the palette has more than one row")
+        Testing.Assert.IsTrue(m.blockView.actualHeight > m.view.actualHeight / 2, "the view has not the height the palette leaves")
+        Testing.Assert.IsTrue(m.blockView.Drawn > 0, "no faces drawn")
+        Testing.Assert.AreEqual("Block model", w.shownSet.Title)
+        Testing.Assert.AreEqual("6 8 4", w.shownSet.Find("Size").Value)
+        var count = m.model.Count
+        // the pencil on the layer view (a cell of layer 0 that is empty) - and undo
+        m.SetLayer(0)
+        var lv = m.layerView
+        var c = lv.Cell()
+        var root = w.UIRoot
+        var px = lv.ax + lv.Left() + 0 * c + c / 2
+        var py = lv.ay + lv.Top() + 0 * c + c / 2
+        Testing.Assert.IsFalse(m.model.Has(0, 0, 0))
+        lv.MouseDown(root, 1, px, py)
+        lv.MouseUp(root, 1, px, py)
+        Testing.Assert.IsTrue(m.model.Has(0, 0, 0))
+        Testing.Assert.AreEqual(count + 1, m.model.Count)
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        Testing.Assert.IsTrue(m.CanUndo)
+        m.Undo()
+        Testing.Assert.AreEqual(count, m.model.Count)
+        m.Redo()
+        Testing.Assert.AreEqual(count + 1, m.model.Count)
+        // the right button erases
+        lv.MouseDown(root, 3, px, py)
+        lv.MouseUp(root, 3, px, py)
+        Testing.Assert.AreEqual(count, m.model.Count)
+        // mirror: both sides of x
+        m.Tools().Find("blocks.mirror").Run()
+        Testing.Assert.IsTrue(m.mirror)
+        lv.MouseDown(root, 1, px, py)
+        lv.MouseUp(root, 1, px, py)
+        Testing.Assert.IsTrue(m.model.Has(5, 0, 0))
+        m.Undo()
+        m.Tools().Find("blocks.mirror").Run()
+        // the 3D view: the pencil on the top of the model puts a block on it
+        SparkShots.Settle(w)
+        var bv = m.blockView
+        var top = 0
+        foreach (k in m.model.Keys()) { top = UI.M.Max(top, k / 65536) }
+        var hit = bv.Pick(bv.actualWidth / 2, bv.actualHeight / 2)
+        Testing.Assert.IsTrue(hit != undefined, "the middle of the view hits the model")
+        var before = m.model.Count
+        bv.MouseDown(root, 1, bv.ax + bv.actualWidth / 2, bv.ay + bv.actualHeight / 2)
+        bv.MouseUp(root, 1, bv.ax + bv.actualWidth / 2, bv.ay + bv.actualHeight / 2)
+        Testing.Assert.AreEqual(before + 1, m.model.Count)
+        m.Undo()
+        // turning the view (the right button dragged) changes nothing in the model
+        var yaw = bv.Yaw
+        bv.MouseDown(root, 3, bv.ax + 10, bv.ay + 10)
+        bv.MouseMove(root, bv.ax + 60, bv.ay + 10)
+        bv.MouseUp(root, 3, bv.ax + 60, bv.ay + 10)
+        Testing.Assert.IsTrue(bv.Yaw != yaw)
+        Testing.Assert.AreEqual(before, m.model.Count)
+        // fill: the empty cells of the layer reached from the corner (as the model's own flood fill does it)
+        m.Tools().Find("blocks.tool").Choose(2)
+        m.SetLayer(1)
+        var twin = SparkBlocks.BlockModel.Parse(m.Text())
+        var empty = twin.FloodFillLayer(0, 1, 0, m.color, m.part)
+        Testing.Assert.IsTrue(empty > 0)
+        lv.MouseDown(root, 1, px, py)
+        lv.MouseUp(root, 1, px, py)
+        Testing.Assert.AreEqual(before + empty, m.model.Count)
+        Testing.Assert.AreEqual(twin.ToJson(), m.Text())
+        m.Undo()
+        m.Tools().Find("blocks.tool").Choose(0)
+        // a new colour through spark's dialog (a wrong one is refused under the field)
+        var colours = m.model.Palette.Count
+        m.Tools().Find("blocks.addColor").Run()
+        SparkApp.ExtensionDialog ask = w.OpenDialog
+        Testing.Assert.IsTrue(ask != undefined, "no dialog for the colour")
+        ask.field.Text = "red"
+        ask.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog != undefined, "a wrong colour closed the dialog")
+        ask.field.Text = "#12AB34"
+        ask.Press("ok")
+        Testing.Assert.AreEqual(colours + 1, m.model.Palette.Count)
+        Testing.Assert.AreEqual(0x12AB34, m.model.Palette[colours])
+        Testing.Assert.AreEqual(colours, m.color)
+        // a part (a name that is taken is refused) hanging from the part chosen
+        m.Tools().Find("blocks.addPart").Run()
+        SparkApp.ExtensionDialog part = w.OpenDialog
+        part.field.Text = "head"
+        part.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog != undefined, "a part name that is taken")
+        part.field.Text = "hat"
+        part.Press("ok")
+        Testing.Assert.AreEqual(3, m.model.Parts.Count)
+        Testing.Assert.AreEqual(2, m.part)
+        Testing.Assert.AreEqual(3, m.Tools().Find("blocks.part").Choices.Count)
+        Testing.Assert.AreEqual("hat", w.shownSet.Find("Name").Value)
+        // the size in the Properties panel
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("Size"), "6 9 4")
+        Testing.Assert.AreEqual(9, m.model.SizeY)
+        // an animation and a key of the part chosen
+        m.Tools().Find("blocks.addAnimation").Run()
+        SparkApp.ExtensionDialog anim = w.OpenDialog
+        anim.field.Text = "nod"
+        anim.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog != undefined, "the sample has an animation 'nod' already")
+        anim.field.Text = "wave"
+        anim.Press("ok")
+        Testing.Assert.AreEqual(3, m.model.Animations.Count)
+        Testing.Assert.AreEqual(3, m.Tools().Find("blocks.animation").Selected)
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("Time (s)"), "0.5")
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("Rotate (degrees)"), "20 0 0")
+        Testing.Assert.AreEqual(1, m.model.Animations[2].Keys.Count)
+        Testing.Assert.AreEqual(2, m.model.Animations[2].Keys[0].Part)
+        Testing.Assert.AreEqual(20.0, m.model.Animations[2].Keys[0].Rotate[0])
+        Testing.Assert.AreEqual("20 0 0", w.shownSet.Find("Rotate (degrees)").Value)
+        // saved: the text of the model, read back the same
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        var saved = IO.File.ReadAllText(path)
+        Testing.Assert.IsTrue(saved.Contains("\"wave\""), saved)
+        Testing.Assert.AreEqual(saved, SparkBlocks.BlockModel.Parse(saved).ToJson())
+        // the preview: forge's model file of the text, drawn by scene3d with its parts and the animation
+        m.Tools().Find("model.preview").Run()
+        Testing.Assert.IsTrue(m.previewPane.Visible)
+        Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
+        Testing.Assert.AreEqual("", m.preview.Problem, ", ".Join(m.problems))
+        Testing.Assert.IsTrue(m.preview.HasModel)
+        Testing.Assert.IsTrue(m.preview.Parts >= 3, "parts: " + m.preview.Parts)
+        Testing.Assert.AreEqual("nod,hop,wave", ",".Join(m.preview.Clips))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.preview.Frames > 0, "the preview drew no picture")
+        m.clipBox.SelectedIndex = 1
+        m.clipBox.OnSelect()
+        Testing.Assert.AreEqual("nod", m.preview.Animation)
+        m.preview.Step()
+        // a text that is no model: the problem, kept as it is
+        w.ActiveDocument.doc.SetText("{ \"fblocks\": 1, \"size\": [1, 2] }")
+        m.Reload(w.ActiveDocument.doc)
+        Testing.Assert.IsTrue(m.broken != "")
+        Testing.Assert.IsTrue(m.ReadOnly)
+        Testing.Assert.IsTrue(F4Blocks.Answered(w))
+        Testing.Assert.IsTrue(m.problems.Count > 0)
+        // the export of the sample: the same model file as forge makes of the original text
+        w.ActiveDocument.doc.SetText(original)
+        m.Reload(w.ActiveDocument.doc)
+        Testing.Assert.AreEqual("", m.broken)
+        var target = IO.Path.Combine(dir, "figure.f3d")
+        m.Export(target)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return exportResult != "" }, 120000), "the export did not end")
+        Testing.Assert.AreEqual("ok", m.exportResult, ", ".Join(m.exportLines))
+        var exported = IO.File.ReadAllBytes(target)
+        Testing.Assert.IsTrue(F4Blocks.Same(exported, F4Blocks.Generated(w, F4Blocks.Sample("figure.fblocks"), original)), "the export is another model file")
+        Testing.Assert.IsTrue(F4Blocks.Same(exported, F4Blocks.Generated(w, path, SparkBlocks.BlockModel.Parse(original).ToJson())))
+    }
+
+    [Test "the block editor as it looks: the sample in 3D, the palette, the layer and the preview"]
+    undefined Picture() {
+        var w = Ext.Window("f4blocksshot")
+        var dir = F4Blocks.Folder("f4blocksshot")
+        var path = IO.Path.Combine(dir, "figure.fblocks")
+        IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample("figure.fblocks")))
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkBlocks.BlockEditor m = w.ActiveDocument.editor
+        m.SetLayer(2)
+        m.ShowPreview(true)
+        Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
+        Testing.Assert.IsTrue(m.preview.HasModel, m.preview.Problem)
+        SparkShots.Check(w, "f4-blocks")
+    }
+}

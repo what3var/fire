@@ -47,7 +47,7 @@
           <MenuItem Header="{I18n spark:menu.file.new.markdown}" Shortcut="Ctrl+Shift+N" OnClick="NewMarkdown"/>
           <MenuItem Header="{I18n spark:menu.file.new.image}" OnClick="NotYet"/>
           <MenuItem Header="{I18n spark:menu.file.new.circuit}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.file.new.blocks}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.file.new.blocks}" OnClick="NewBlocks"/>
           <MenuItem Header="{I18n spark:menu.file.new.mesh}" OnClick="NotYet"/>
           <MenuItem Header="{I18n spark:menu.file.new.datamodel}" OnClick="NotYet"/>
         </MenuItem>

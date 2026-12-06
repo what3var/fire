@@ -1,0 +1,923 @@
+#import "json"
+
+// The model of the block editor (`.fblocks`, docs/graphics/models.md): a grid of SizeX x SizeY x SizeZ cells, each empty or a block of a colour of
+// the palette that belongs to a part; parts form a tree and turn around their pivot (what an animation moves). Read from its JSON and written back
+// in the form of the C# editor (the same keys in the same order, one block a line, blocks by y, z, x) - so forge, which turns the file into fire's
+// model file (.f3d) when a program takes it as a resource, sees the same file. A port of src/fire.Tooling/BlockModel.cs (the model file itself is
+// made by forge: `forge generate`, `forge model`).
+namespace SparkBlocks {
+    // A part: its name, its parent (an earlier part, or -1) and its pivot (cells for a block model, meters for a mesh model).
+    class Part {
+        public string Name = "part"
+        public defined int Parent = -1
+        public defined float Pivot[]
+
+        construct(string name = "part", defined int parent = -1, defined float x = 0.0, defined float y = 0.0, defined float z = 0.0) {
+            this.Name = name
+            this.Parent = parent
+            this.Pivot = new float[3]
+            this.Pivot[0] = x
+            this.Pivot[1] = y
+            this.Pivot[2] = z
+        }
+
+        public SparkBlocks.Part Clone() { return new SparkBlocks.Part(this.Name, this.Parent, this.Pivot[0], this.Pivot[1], this.Pivot[2]) }
+    }
+
+    // A key of an animation: where a part is at a time - turned around its pivot (degrees around x, y, z: R = Ry * Rx * Rz, as scene3d turns
+    // objects), moved (cells or meters) and scaled, relative to its rest pose.
+    class Key {
+        public defined int Part = 0
+        public defined float Time = 0.0
+        public defined float Rotate[]
+        public defined float Move[]
+        public defined float Scale[]
+
+        construct(defined int part = 0, defined float time = 0.0) {
+            this.Part = part
+            this.Time = time
+            this.Rotate = SparkBlocks.ModelData.Three(0.0)
+            this.Move = SparkBlocks.ModelData.Three(0.0)
+            this.Scale = SparkBlocks.ModelData.Three(1.0)
+        }
+
+        public SparkBlocks.Key Clone() {
+            var k = new SparkBlocks.Key(this.Part, this.Time)
+            for (var i = 0; i < 3; i = i + 1) {
+                k.Rotate[i] = this.Rotate[i]
+                k.Move[i] = this.Move[i]
+                k.Scale[i] = this.Scale[i]
+            }
+            return k
+        }
+    }
+
+    class Animation {
+        public string Name = "animation"
+        public defined float Length = 1.0
+        public bool Loop = true
+        public List<SparkBlocks.Key> Keys
+
+        construct(string name = "animation", defined float length = 1.0, bool loop = true) {
+            this.Name = name
+            this.Length = length
+            this.Loop = loop
+            this.Keys = new List<SparkBlocks.Key>(Owns.Values)
+        }
+
+        // the keys of a part, by time
+        public List<SparkBlocks.Key> KeysOf(defined int part) {
+            var out = new List<SparkBlocks.Key>()
+            foreach (k in this.Keys) {
+                if (k.Part != part) { continue }
+                var at = out.Count
+                while (at > 0 && out[at - 1].Time > k.Time) { at = at - 1 }
+                out.Insert(at, k)
+            }
+            return out
+        }
+
+        // the key of a part at exactly that time (undefined: none)
+        public SparkBlocks.Key KeyAt(defined int part, defined float time) {
+            foreach (k in this.Keys) {
+                if (k.Part == part && Math.Abs(k.Time - time) < 0.000001) { return k }
+            }
+            return undefined
+        }
+    }
+
+    // What both model files share: the palette, the parts and the animations, their JSON, the poses.
+    class ModelData {
+        public List<int> Palette
+        public List<SparkBlocks.Part> Parts
+        public List<SparkBlocks.Animation> Animations
+
+        construct() {
+            this.Palette = new List<int>()
+            this.Parts = new List<SparkBlocks.Part>(Owns.Values)
+            this.Animations = new List<SparkBlocks.Animation>(Owns.Values)
+        }
+
+        public static float[] Three(defined float v) {
+            var a = new float[3]
+            a[0] = v
+            a[1] = v
+            a[2] = v
+            return a
+        }
+
+        // 16 colours to start with: black, greys, white, and the bright and the dark of six hues.
+        public static List<int> DefaultPalette() {
+            return new List<int>([0x1A1A1A, 0x6E6E6E, 0xBDBDBD, 0xF5F5F5, 0xC83232, 0xE8873A, 0xF2D13D, 0x5DAE4B,
+                0x2E7D4F, 0x3A9AD9, 0x2F4FA8, 0x8A4FB5, 0xD970A6, 0x8B5A2B, 0x5C3A1E, 0xE8C99A])
+        }
+
+        // ---- JSON ----
+
+        public static JsonNode Root(string text, string key) {
+            var options = new JsonReadOptions()
+            options.comments = true
+            options.trailingCommas = true
+            JsonNode root = JsonNode.Parse(text, options)
+            if (!root.IsObject || root.Get(key) == undefined || !root.Get(key).IsNumber || root.Get(key).AsInt() != 1) {
+                throw new Exception("Not a " + (key == "fblocks" ? "block" : "mesh") + " model (\"" + key + "\": 1 is missing).")
+            }
+            return root
+        }
+
+        public static defined int Int(JsonNode n) {
+            if (n == undefined || !n.IsNumber) { throw new Exception("A number is expected.") }
+            return n.AsFloat()!int
+        }
+
+        public static defined float Num(JsonNode n) {
+            if (n == undefined || !n.IsNumber) { throw new Exception("A number is expected.") }
+            return n.AsFloat()
+        }
+
+        // `n` numbers of an array (missing ones are `fill`)
+        public static float[] Nums(JsonNode n, defined int count, defined float fill) {
+            var a = new float[count]
+            for (var i = 0; i < count; i = i + 1) {
+                a[i] = fill
+                if (n != undefined && n.IsArray && i < n.Count) { a[i] = SparkBlocks.ModelData.Num(n.At(i)) }
+            }
+            return a
+        }
+
+        // "#RRGGBB" (anything else: white)
+        // Is the text a colour (#RRGGBB, the # may be left out)?
+        public static bool ColorValid(string s) {
+            var t = s.Trim()
+            if (t.StartsWith("#")) { t = t.Substring(1, t.Length - 1) }
+            if (t.Length != 6) { return false }
+            for (var i = 0; i < 6; i = i + 1) {
+                if ("0123456789abcdef".IndexOf(t.Substring(i, 1).ToLower()) < 0) { return false }
+            }
+            return true
+        }
+
+        public static defined int ParseColor(string s) {
+            var t = s.Trim()
+            if (t.StartsWith("#")) { t = t.Substring(1, t.Length - 1) }
+            if (t.Length != 6) { return 0xFFFFFF }
+            var v = 0
+            for (var i = 0; i < 6; i = i + 1) {
+                var d = "0123456789abcdef".IndexOf(t.Substring(i, 1).ToLower())
+                if (d < 0) { return 0xFFFFFF }
+                v = v * 16 + d
+            }
+            return v
+        }
+
+        public static string ColorText(defined int c) {
+            var hex = "0123456789ABCDEF"
+            var s = "#"
+            for (var i = 5; i >= 0; i = i - 1) {
+                var d = (c >> (i * 4)) & 15
+                s = s + hex.Substring(d, 1)
+            }
+            return s
+        }
+
+        // A number as C#'s "R" writes it (shortest round trip; a whole number without a point).
+        public static string N(defined float v) {
+            if (v == Math.Floor(v) && Math.Abs(v) < 1000000000000000.0) {
+                var i = v!int
+                if (i == 0) { return "0" }
+                return "" + i
+            }
+            return "" + v
+        }
+
+        public static string Q(string s) { return JsonNode.MakeText(s).ToJson() }
+
+        public static string V(defined float v[]) { return "[" + SparkBlocks.ModelData.N(v[0]) + ", " + SparkBlocks.ModelData.N(v[1]) + ", " + SparkBlocks.ModelData.N(v[2]) + "]" }
+
+        public undefined ReadPalette(JsonNode root) {
+            var pal = root.Get("palette")
+            if (pal != undefined && pal.IsArray) {
+                for (var i = 0; i < pal.Count; i = i + 1) {
+                    var c = pal.At(i)
+                    this.Palette.Add(SparkBlocks.ModelData.ParseColor(c.IsString ? c.AsString() : "#FFFFFF"))
+                }
+            }
+            if (this.Palette.Count == 0) { foreach (c in SparkBlocks.ModelData.DefaultPalette()) { this.Palette.Add(c) } }
+        }
+
+        // `"parts"`: name, parent (an earlier part or -1), pivot
+        public undefined ReadParts(JsonNode root) {
+            var parts = root.Get("parts")
+            if (parts == undefined || !parts.IsArray) { return }
+            for (var i = 0; i < parts.Count; i = i + 1) {
+                var p = parts.At(i)
+                var n = p.Get("name")
+                var pa = p.Get("parent")
+                var pv = SparkBlocks.ModelData.Nums(p.Get("pivot"), 3, 0.0)
+                var part = new SparkBlocks.Part(n != undefined && n.IsString ? n.AsString() : "part", pa != undefined ? SparkBlocks.ModelData.Int(pa) : -1, pv[0], pv[1], pv[2])
+                if (part.Parent >= this.Parts.Count) { throw new Exception("The part '" + part.Name + "' names a parent that comes after it.") }
+                this.Parts.Add(take part)
+            }
+        }
+
+        // `"animations"`: name, length, loop, the keys of the parts
+        public undefined ReadAnimations(JsonNode root) {
+            var anims = root.Get("animations")
+            if (anims == undefined || !anims.IsArray) { return }
+            for (var i = 0; i < anims.Count; i = i + 1) {
+                var a = anims.At(i)
+                var n = a.Get("name")
+                var anim = new SparkBlocks.Animation(n != undefined && n.IsString ? n.AsString() : "animation")
+                var len = a.Get("length")
+                if (len != undefined && SparkBlocks.ModelData.Num(len) > 0.0) { anim.Length = SparkBlocks.ModelData.Num(len) }
+                var loop = a.Get("loop")
+                anim.Loop = loop == undefined || !loop.IsBool || loop.AsBool()
+                var keys = a.Get("keys")
+                if (keys != undefined && keys.IsArray) {
+                    for (var j = 0; j < keys.Count; j = j + 1) {
+                        var k = keys.At(j)
+                        var kp = k.Get("part")
+                        var kt = k.Get("time")
+                        var key = new SparkBlocks.Key(kp != undefined ? SparkBlocks.ModelData.Int(kp) : 0, kt != undefined ? Math.Max(0.0, SparkBlocks.ModelData.Num(kt)) : 0.0)
+                        key.Rotate = SparkBlocks.ModelData.Nums(k.Get("rotate"), 3, 0.0)
+                        key.Move = SparkBlocks.ModelData.Nums(k.Get("move"), 3, 0.0)
+                        key.Scale = SparkBlocks.ModelData.Nums(k.Get("scale"), 3, 1.0)
+                        anim.Keys.Add(take key)
+                    }
+                }
+                this.Animations.Add(take anim)
+            }
+        }
+
+        // `  "parts": [...]` (without the comma after it)
+        public string PartsJson() {
+            var s = "  \"parts\": [\n"
+            for (var i = 0; i < this.Parts.Count; i = i + 1) {
+                var p = this.Parts[i]
+                s = s + "    {\"name\": " + SparkBlocks.ModelData.Q(p.Name) + ", \"parent\": " + p.Parent + ", \"pivot\": " + SparkBlocks.ModelData.V(p.Pivot) + "}" + (i + 1 < this.Parts.Count ? ",\n" : "\n")
+            }
+            return s + "  ]"
+        }
+
+        // `,\n  "animations": [...]` when there are any
+        public string AnimationsJson() {
+            if (this.Animations.Count == 0) { return "" }
+            var s = ",\n  \"animations\": [\n"
+            for (var i = 0; i < this.Animations.Count; i = i + 1) {
+                var a = this.Animations[i]
+                s = s + "    {\"name\": " + SparkBlocks.ModelData.Q(a.Name) + ", \"length\": " + SparkBlocks.ModelData.N(a.Length) + ", \"loop\": " + (a.Loop ? "true" : "false") + ", \"keys\": ["
+                // by part, then by time (stable)
+                var keys = new List<SparkBlocks.Key>()
+                foreach (k in a.Keys) {
+                    var at = keys.Count
+                    while (at > 0 && (keys[at - 1].Part > k.Part || (keys[at - 1].Part == k.Part && keys[at - 1].Time > k.Time))) { at = at - 1 }
+                    keys.Insert(at, k)
+                }
+                for (var j = 0; j < keys.Count; j = j + 1) {
+                    var key = keys[j]
+                    s = s + (j == 0 ? "\n      " : ",\n      ")
+                    s = s + "{\"part\": " + key.Part + ", \"time\": " + SparkBlocks.ModelData.N(key.Time) + ", \"rotate\": " + SparkBlocks.ModelData.V(key.Rotate) + ", \"move\": " + SparkBlocks.ModelData.V(key.Move) + ", \"scale\": " + SparkBlocks.ModelData.V(key.Scale) + "}"
+                }
+                s = s + (keys.Count > 0 ? "\n    ]}" : "]}") + (i + 1 < this.Animations.Count ? ",\n" : "\n")
+            }
+            return s + "  ]"
+        }
+
+        public string PaletteJson() {
+            var s = "  \"palette\": ["
+            for (var i = 0; i < this.Palette.Count; i = i + 1) {
+                if (i > 0) { s = s + ", " }
+                s = s + "\"" + SparkBlocks.ModelData.ColorText(this.Palette[i]) + "\""
+            }
+            return s + "],\n"
+        }
+
+        // ---- parts, colours, animations ----
+
+        // A part was taken out: its keys go, its children hang from its parent; the numbers after it move down. Gives the part its things go to.
+        public defined int RemovePartOnly(defined int index) {
+            if (index <= 0 || index >= this.Parts.Count) { return -1 }
+            var parent = UI.M.Max(0, this.Parts[index].Parent)
+            foreach (p in this.Parts) { if (p.Parent == index) { p.Parent = parent } }
+            foreach (p in this.Parts) { if (p.Parent > index) { p.Parent = p.Parent - 1 } }
+            this.Parts.RemoveAt(index)
+            foreach (a in this.Animations) {
+                var i = a.Keys.Count - 1
+                while (i >= 0) {
+                    if (a.Keys[i].Part == index) { a.Keys.RemoveAt(i) }
+                    else if (a.Keys[i].Part > index) { a.Keys[i].Part = a.Keys[i].Part - 1 }
+                    i = i - 1
+                }
+            }
+            if (parent > index) { parent = parent - 1 }
+            return parent
+        }
+
+        // A key of a part at a time (made, or changed when there is one at that time).
+        public SparkBlocks.Key SetKey(SparkBlocks.Animation anim, defined int part, defined float time) {
+            var k = anim.KeyAt(part, time)
+            if (k != undefined) { return k }
+            anim.Keys.Add(new SparkBlocks.Key(part, time))
+            return anim.Keys[anim.Keys.Count - 1]
+        }
+
+        // ---- poses ----
+
+        // The rotation (row major 4x4) of angles in degrees around x, y, z: Ry * Rx * Rz.
+        public static float[] Rotation(defined float deg[]) {
+            defined float ax = deg[0] * Math.PI / 180.0
+            defined float ay = deg[1] * Math.PI / 180.0
+            defined float az = deg[2] * Math.PI / 180.0
+            defined float cx = Math.Cos(ax)
+            defined float sx = Math.Sin(ax)
+            defined float cy = Math.Cos(ay)
+            defined float sy = Math.Sin(ay)
+            defined float cz = Math.Cos(az)
+            defined float sz = Math.Sin(az)
+            defined float rx[] = [1.0, 0.0, 0.0, 0.0, 0.0, cx, -sx, 0.0, 0.0, sx, cx, 0.0, 0.0, 0.0, 0.0, 1.0]
+            defined float ry[] = [cy, 0.0, sy, 0.0, 0.0, 1.0, 0.0, 0.0, -sy, 0.0, cy, 0.0, 0.0, 0.0, 0.0, 1.0]
+            defined float rz[] = [cz, -sz, 0.0, 0.0, sz, cz, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+            return SparkBlocks.ModelData.Mul(ry, SparkBlocks.ModelData.Mul(rx, rz))
+        }
+
+        public static float[] Mul(defined float a[], defined float b[]) {
+            var r = new float[16]
+            for (var i = 0; i < 4; i = i + 1) {
+                for (var j = 0; j < 4; j = j + 1) {
+                    defined float v = 0.0
+                    for (var k = 0; k < 4; k = k + 1) { v = v + a[i * 4 + k] * b[k * 4 + j] }
+                    r[i * 4 + j] = v
+                }
+            }
+            return r
+        }
+
+        public static float[] Translation(defined float x, defined float y, defined float z) {
+            defined float m[] = [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0]
+            return m
+        }
+
+        public static float[] Scaling(defined float v[]) {
+            defined float m[] = [v[0], 0.0, 0.0, 0.0, 0.0, v[1], 0.0, 0.0, 0.0, 0.0, v[2], 0.0, 0.0, 0.0, 0.0, 1.0]
+            return m
+        }
+
+        // A point through a matrix (row major, cells to cells).
+        public static float[] Apply(defined float m[], defined float x, defined float y, defined float z) {
+            var r = new float[3]
+            r[0] = m[0] * x + m[1] * y + m[2] * z + m[3]
+            r[1] = m[4] * x + m[5] * y + m[6] * z + m[7]
+            r[2] = m[8] * x + m[9] * y + m[10] * z + m[11]
+            return r
+        }
+
+        // The pose of a part at a time of an animation (relative to its rest pose): rotation, movement, scale (9 numbers) - between its keys linearly.
+        public static float[] PoseOf(SparkBlocks.Animation anim, defined int part, defined float time) {
+            var r = new float[9]
+            r[6] = 1.0
+            r[7] = 1.0
+            r[8] = 1.0
+            if (anim == undefined) { return r }
+            var keys = anim.KeysOf(part)
+            if (keys.Count == 0) { return r }
+            defined float len = anim.Length > 0.0 ? anim.Length : 1.0
+            defined float t = anim.Loop ? time - Math.Floor(time / len) * len : Math.Clamp(time, 0.0, len)
+            if (keys.Count == 1) { return SparkBlocks.ModelData.Lerp(keys[0], keys[0], 0.0) }
+            var first = keys[0]
+            var last = keys[keys.Count - 1]
+            if (t < first.Time) {
+                if (!anim.Loop) { return SparkBlocks.ModelData.Lerp(first, first, 0.0) }
+                return SparkBlocks.ModelData.Lerp(last, first, SparkBlocks.ModelData.Fraction(t, last.Time - len, first.Time))
+            }
+            for (var i = 0; i + 1 < keys.Count; i = i + 1) {
+                if (t < keys[i + 1].Time) { return SparkBlocks.ModelData.Lerp(keys[i], keys[i + 1], SparkBlocks.ModelData.Fraction(t, keys[i].Time, keys[i + 1].Time)) }
+            }
+            if (!anim.Loop) { return SparkBlocks.ModelData.Lerp(last, last, 0.0) }
+            return SparkBlocks.ModelData.Lerp(last, first, SparkBlocks.ModelData.Fraction(t, last.Time, first.Time + len))
+        }
+
+        static defined float Fraction(defined float t, defined float ta, defined float tb) { return tb > ta ? (t - ta) / (tb - ta) : 0.0 }
+
+        static float[] Lerp(SparkBlocks.Key a, SparkBlocks.Key b, defined float f) {
+            var r = new float[9]
+            for (var i = 0; i < 3; i = i + 1) {
+                r[i] = a.Rotate[i] + (b.Rotate[i] - a.Rotate[i]) * f
+                r[3 + i] = a.Move[i] + (b.Move[i] - a.Move[i]) * f
+                r[6 + i] = a.Scale[i] + (b.Scale[i] - a.Scale[i]) * f
+            }
+            return r
+        }
+
+        // For every part the matrix (row major 4x4) that takes a point of its rest pose to where it is at the time of the animation.
+        public List<any> PoseMatrices(SparkBlocks.Animation anim, defined float time) {
+            var result = new List<any>()
+            for (var i = 0; i < this.Parts.Count; i = i + 1) {
+                var pose = SparkBlocks.ModelData.PoseOf(anim, i, time)
+                var pv = this.Parts[i].Pivot
+                var rot = new float[3]
+                var scale = new float[3]
+                for (var k = 0; k < 3; k = k + 1) {
+                    rot[k] = pose[k]
+                    scale[k] = pose[6 + k]
+                }
+                var local = SparkBlocks.ModelData.Mul(SparkBlocks.ModelData.Translation(pv[0] + pose[3], pv[1] + pose[4], pv[2] + pose[5]),
+                    SparkBlocks.ModelData.Mul(SparkBlocks.ModelData.Rotation(rot), SparkBlocks.ModelData.Mul(SparkBlocks.ModelData.Scaling(scale), SparkBlocks.ModelData.Translation(-pv[0], -pv[1], -pv[2]))))
+                var parent = this.Parts[i].Parent
+                if (parent >= 0 && parent < i) {
+                    defined float pm[] = result[parent]
+                    result.Add(SparkBlocks.ModelData.Mul(pm, local))
+                } else {
+                    result.Add(local)
+                }
+            }
+            return result
+        }
+    }
+
+    // A face of the model for a view: four corners (cells), the direction, the colour, the part.
+    class Quad {
+        public defined int Dir = 0
+        public defined float P[]
+        public defined int Color = 0
+        public defined int Part = 0
+        construct() { this.P = new float[12] }
+    }
+
+    // A box of cells (both corners inside).
+    class Box {
+        public defined int X0 = 0
+        public defined int Y0 = 0
+        public defined int Z0 = 0
+        public defined int X1 = 0
+        public defined int Y1 = 0
+        public defined int Z1 = 0
+        construct(defined int xa, defined int ya, defined int za, defined int xb, defined int yb, defined int zb) {
+            this.X0 = UI.M.Min(xa, xb)
+            this.Y0 = UI.M.Min(ya, yb)
+            this.Z0 = UI.M.Min(za, zb)
+            this.X1 = UI.M.Max(xa, xb)
+            this.Y1 = UI.M.Max(ya, yb)
+            this.Z1 = UI.M.Max(za, zb)
+        }
+        public bool Contains(defined int x, defined int y, defined int z) { return x >= this.X0 && x <= this.X1 && y >= this.Y0 && y <= this.Y1 && z >= this.Z0 && z <= this.Z1 }
+    }
+
+    // Blocks taken out of a model (copied): x, y, z (relative to the corner of their box), colour, part - five numbers a block.
+    class Clip {
+        public defined int Width = 0
+        public defined int Height = 0
+        public defined int Depth = 0
+        public List<int> Blocks
+        construct() { this.Blocks = new List<int>() }
+    }
+
+    // The result of a ray: the cell and the face it entered through (to put a block next to it); y -1: the floor.
+    class Hit {
+        public defined int X = 0
+        public defined int Y = 0
+        public defined int Z = 0
+        public defined int Face = -1
+        construct(defined int x, defined int y, defined int z, defined int face) {
+            this.X = x
+            this.Y = y
+            this.Z = z
+            this.Face = face
+        }
+    }
+
+    class BlockModel : SparkBlocks.ModelData {
+        public defined int SizeX = 16
+        public defined int SizeY = 16
+        public defined int SizeZ = 16
+        // the edge of a block in meters
+        public defined float BlockSize = 0.1
+        // the blocks: the key of the cell ((y * 256 + z) * 256 + x) -> part * 65536 + colour
+        public Dictionary<int, int> cells
+
+        construct() : base() { this.cells = new Dictionary<int, int>() }
+
+        public static SparkBlocks.BlockModel CreateDefault(defined int sx = 16, defined int sy = 16, defined int sz = 16) {
+            var m = new SparkBlocks.BlockModel()
+            m.SizeX = sx
+            m.SizeY = sy
+            m.SizeZ = sz
+            foreach (c in SparkBlocks.ModelData.DefaultPalette()) { m.Palette.Add(c) }
+            m.Parts.Add(new SparkBlocks.Part("body", -1, sx / 2.0, 0.0, sz / 2.0))
+            return m
+        }
+
+        public static defined int KeyOf(defined int x, defined int y, defined int z) { return (y * 256 + z) * 256 + x }
+
+        public defined int Count { get { return this.cells.Count } }
+
+        public bool Inside(defined int x, defined int y, defined int z) { return x >= 0 && y >= 0 && z >= 0 && x < this.SizeX && y < this.SizeY && z < this.SizeZ }
+
+        public bool Has(defined int x, defined int y, defined int z) { return this.Inside(x, y, z) && this.cells.ContainsKey(SparkBlocks.BlockModel.KeyOf(x, y, z)) }
+
+        // the colour of a block (-1: none)
+        public defined int ColorAt(defined int x, defined int y, defined int z) {
+            if (!this.Has(x, y, z)) { return -1 }
+            return this.cells[SparkBlocks.BlockModel.KeyOf(x, y, z)] % 65536
+        }
+
+        public defined int PartAt(defined int x, defined int y, defined int z) {
+            if (!this.Has(x, y, z)) { return -1 }
+            return this.cells[SparkBlocks.BlockModel.KeyOf(x, y, z)] / 65536
+        }
+
+        // Puts a block (or changes one); false outside the grid.
+        public bool Set(defined int x, defined int y, defined int z, defined int color, defined int part = 0) {
+            if (!this.Inside(x, y, z)) { return false }
+            var c = UI.M.Clamp(color, 0, UI.M.Max(0, this.Palette.Count - 1))
+            var p = UI.M.Clamp(part, 0, UI.M.Max(0, this.Parts.Count - 1))
+            this.cells[SparkBlocks.BlockModel.KeyOf(x, y, z)] = p * 65536 + c
+            return true
+        }
+
+        public bool Remove(defined int x, defined int y, defined int z) {
+            if (!this.Has(x, y, z)) { return false }
+            this.cells.Remove(SparkBlocks.BlockModel.KeyOf(x, y, z))
+            return true
+        }
+
+        public undefined Clear() { this.cells.Clear() }
+
+        // the keys of the blocks in the order of the file (y, z, x)
+        public List<int> Keys() {
+            var keys = new List<int>()
+            foreach (pair in this.cells) { keys.Add(pair.Key) }
+            keys.Sort()
+            return keys
+        }
+
+        // A new size: what lies outside goes.
+        public undefined Resize(defined int sx, defined int sy, defined int sz) {
+            this.SizeX = UI.M.Clamp(sx, 1, 256)
+            this.SizeY = UI.M.Clamp(sy, 1, 256)
+            this.SizeZ = UI.M.Clamp(sz, 1, 256)
+            foreach (k in this.Keys()) {
+                if (!this.Inside(k % 256, k / 65536, (k / 256) % 256)) { this.cells.Remove(k) }
+            }
+        }
+
+        // A colour of the palette was taken out: its blocks take colour 0, the colours after it move down.
+        public undefined RemoveColor(defined int index) {
+            if (index < 0 || index >= this.Palette.Count || this.Palette.Count <= 1) { return }
+            this.Palette.RemoveAt(index)
+            foreach (k in this.Keys()) {
+                var v = this.cells[k]
+                var c = v % 65536
+                var p = v / 65536
+                if (c == index) { this.cells[k] = p * 65536 }
+                else if (c > index) { this.cells[k] = p * 65536 + c - 1 }
+            }
+        }
+
+        // A part was taken out: its blocks go to its parent (or part 0), its children hang from its parent.
+        public undefined RemovePart(defined int index) {
+            var parent = this.RemovePartOnly(index)
+            if (parent < 0) { return }
+            foreach (k in this.Keys()) {
+                var v = this.cells[k]
+                var c = v % 65536
+                var p = v / 65536
+                if (p == index) { this.cells[k] = parent * 65536 + c }
+                else if (p > index) { this.cells[k] = (p - 1) * 65536 + c }
+            }
+        }
+
+        // ---- regions ----
+
+        public SparkBlocks.Clip Copy(SparkBlocks.Box box) {
+            var clip = new SparkBlocks.Clip()
+            clip.Width = box.X1 - box.X0 + 1
+            clip.Height = box.Y1 - box.Y0 + 1
+            clip.Depth = box.Z1 - box.Z0 + 1
+            foreach (k in this.Keys()) {
+                var x = k % 256
+                var y = k / 65536
+                var z = (k / 256) % 256
+                if (!box.Contains(x, y, z)) { continue }
+                var v = this.cells[k]
+                clip.Blocks.Add(x - box.X0)
+                clip.Blocks.Add(y - box.Y0)
+                clip.Blocks.Add(z - box.Z0)
+                clip.Blocks.Add(v % 65536)
+                clip.Blocks.Add(v / 65536)
+            }
+            return clip
+        }
+
+        // Takes the blocks of a box away; how many.
+        public defined int Delete(SparkBlocks.Box box) {
+            var n = 0
+            foreach (k in this.Keys()) {
+                if (box.Contains(k % 256, k / 65536, (k / 256) % 256)) {
+                    this.cells.Remove(k)
+                    n = n + 1
+                }
+            }
+            return n
+        }
+
+        // Puts copied blocks with their corner at (x, y, z); `part` >= 0: they all belong to it, else they keep theirs (one the model lacks: 0).
+        public defined int Paste(SparkBlocks.Clip clip, defined int x, defined int y, defined int z, defined int part = -1) {
+            var n = 0
+            for (var i = 0; i + 4 < clip.Blocks.Count; i = i + 5) {
+                var bp = clip.Blocks[i + 4]
+                var p = part >= 0 ? part : (bp < this.Parts.Count ? bp : 0)
+                if (this.Set(x + clip.Blocks[i], y + clip.Blocks[i + 1], z + clip.Blocks[i + 2], clip.Blocks[i + 3], p)) { n = n + 1 }
+            }
+            return n
+        }
+
+        // Fills a box with blocks of a colour and a part; how many cells.
+        public defined int FillBox(SparkBlocks.Box box, defined int color, defined int part) {
+            var n = 0
+            for (var y = box.Y0; y <= box.Y1; y = y + 1) {
+                for (var z = box.Z0; z <= box.Z1; z = z + 1) {
+                    for (var x = box.X0; x <= box.X1; x = x + 1) {
+                        if (this.Set(x, y, z, color, part)) { n = n + 1 }
+                    }
+                }
+            }
+            return n
+        }
+
+        // Fills from a cell across its layer: every cell reached through sides that holds what the start cell holds (the same colour and part, or
+        // nothing) becomes a block of the colour and part; how many cells changed.
+        public defined int FloodFillLayer(defined int x, defined int y, defined int z, defined int color, defined int part) {
+            if (!this.Inside(x, y, z)) { return 0 }
+            var startKey = SparkBlocks.BlockModel.KeyOf(x, y, z)
+            var full = this.cells.ContainsKey(startKey)
+            defined int start = full ? this.cells[startKey] : -1
+            if (full && start == part * 65536 + color) { return 0 }
+            var seen = new Dictionary<int, bool>()
+            var todo = new List<int>()
+            todo.Add(x)
+            todo.Add(z)
+            var n = 0
+            while (todo.Count > 0) {
+                var cz = todo.TakeAt(todo.Count - 1)
+                var cx = todo.TakeAt(todo.Count - 1)
+                if (cx < 0 || cz < 0 || cx >= this.SizeX || cz >= this.SizeZ) { continue }
+                var key = SparkBlocks.BlockModel.KeyOf(cx, y, cz)
+                if (seen.ContainsKey(key)) { continue }
+                seen[key] = true
+                var here = this.cells.ContainsKey(key)
+                if (here != full || (full && this.cells[key] != start)) { continue }
+                this.cells[key] = part * 65536 + color
+                n = n + 1
+                todo.Add(cx + 1)
+                todo.Add(cz)
+                todo.Add(cx - 1)
+                todo.Add(cz)
+                todo.Add(cx)
+                todo.Add(cz + 1)
+                todo.Add(cx)
+                todo.Add(cz - 1)
+            }
+            return n
+        }
+
+        // Every block on the other side of the middle of x as well (Mirror X).
+        public undefined MirrorX() {
+            foreach (k in this.Keys()) {
+                var x = k % 256
+                var v = this.cells[k]
+                var mx = this.SizeX - 1 - x
+                this.cells[SparkBlocks.BlockModel.KeyOf(mx, k / 65536, (k / 256) % 256)] = v
+            }
+        }
+
+        // ---- text ----
+
+        public static SparkBlocks.BlockModel Parse(string text) {
+            if (text == undefined || text.Trim() == "") { return SparkBlocks.BlockModel.CreateDefault() }
+            var root = SparkBlocks.ModelData.Root(text, "fblocks")
+            var m = new SparkBlocks.BlockModel()
+            var size = root.Get("size")
+            if (size != undefined) {
+                if (!size.IsArray || size.Count != 3) { throw new Exception("\"size\" has three numbers.") }
+                m.SizeX = UI.M.Clamp(SparkBlocks.ModelData.Int(size.At(0)), 1, 256)
+                m.SizeY = UI.M.Clamp(SparkBlocks.ModelData.Int(size.At(1)), 1, 256)
+                m.SizeZ = UI.M.Clamp(SparkBlocks.ModelData.Int(size.At(2)), 1, 256)
+            }
+            var bs = root.Get("block")
+            if (bs != undefined) { m.BlockSize = SparkBlocks.ModelData.Num(bs) > 0.0 ? SparkBlocks.ModelData.Num(bs) : 0.1 }
+            m.ReadPalette(root)
+            m.ReadParts(root)
+            if (m.Parts.Count == 0) { m.Parts.Add(new SparkBlocks.Part("body", -1, m.SizeX / 2.0, 0.0, m.SizeZ / 2.0)) }
+            m.ReadAnimations(root)
+            var blocks = root.Get("blocks")
+            if (blocks != undefined && blocks.IsArray) {
+                for (var i = 0; i < blocks.Count; i = i + 1) {
+                    var b = blocks.At(i)
+                    if (!b.IsArray || b.Count < 4) { throw new Exception("A block is [x, y, z, colour] or [x, y, z, colour, part].") }
+                    m.Set(SparkBlocks.ModelData.Int(b.At(0)), SparkBlocks.ModelData.Int(b.At(1)), SparkBlocks.ModelData.Int(b.At(2)), SparkBlocks.ModelData.Int(b.At(3)), b.Count > 4 ? SparkBlocks.ModelData.Int(b.At(4)) : 0)
+                }
+            }
+            return m
+        }
+
+        // The text of the model: stable (blocks by y, z, x), one block a line - small diffs in git.
+        public string ToJson() {
+            var sb = new List<string>()
+            sb.Add("{\n  \"fblocks\": 1,\n")
+            sb.Add("  \"size\": [" + this.SizeX + ", " + this.SizeY + ", " + this.SizeZ + "],\n")
+            sb.Add("  \"block\": " + SparkBlocks.ModelData.N(this.BlockSize) + ",\n")
+            sb.Add(this.PaletteJson())
+            sb.Add(this.PartsJson())
+            sb.Add(",\n  \"blocks\": [")
+            var keys = this.Keys()
+            for (var i = 0; i < keys.Count; i = i + 1) {
+                var k = keys[i]
+                var v = this.cells[k]
+                var part = v / 65536
+                sb.Add((i == 0 ? "\n    " : ",\n    ") + "[" + (k % 256) + ", " + (k / 65536) + ", " + ((k / 256) % 256) + ", " + (v % 65536) + (part != 0 ? ", " + part + "]" : "]"))
+            }
+            sb.Add(keys.Count > 0 ? "\n  ]" : "]")
+            sb.Add(this.AnimationsJson())
+            sb.Add("\n}\n")
+            return "".Join(sb)
+        }
+
+        // ---- faces ----
+
+        // the six directions: +x, -x, +y, -y, +z, -z
+        public static defined int DirX(defined int d) { return d == 0 ? 1 : (d == 1 ? -1 : 0) }
+        public static defined int DirY(defined int d) { return d == 2 ? 1 : (d == 3 ? -1 : 0) }
+        public static defined int DirZ(defined int d) { return d == 4 ? 1 : (d == 5 ? -1 : 0) }
+
+        // Is the face of the block (x, y, z) towards `dir` seen? Not when a block of the same part is there.
+        public bool FaceVisible(defined int x, defined int y, defined int z, defined int dir, defined int part) {
+            var nx = x + SparkBlocks.BlockModel.DirX(dir)
+            var ny = y + SparkBlocks.BlockModel.DirY(dir)
+            var nz = z + SparkBlocks.BlockModel.DirZ(dir)
+            if (!this.Has(nx, ny, nz)) { return true }
+            return this.cells[SparkBlocks.BlockModel.KeyOf(nx, ny, nz)] / 65536 != part
+        }
+
+        // The visible faces merged greedily: per part, colour, direction and layer the rectangles that cover them (the faces of the model file).
+        public List<SparkBlocks.Quad> Quads() {
+            var quads = new List<SparkBlocks.Quad>(Owns.Values)
+            var size = new int[3]
+            size[0] = this.SizeX
+            size[1] = this.SizeY
+            size[2] = this.SizeZ
+            var c = new int[3]
+            for (var dir = 0; dir < 6; dir = dir + 1) {
+                var axis = dir / 2
+                var sign = dir % 2 == 0 ? 1 : -1
+                var ua = (axis + 1) % 3
+                var va = (axis + 2) % 3
+                var su = size[ua]
+                var sv = size[va]
+                for (var layer = 0; layer < size[axis]; layer = layer + 1) {
+                    // the mask: per cell of the plane the value of a visible face (part * 65536 + colour), or -1
+                    var mask = new int[su * sv]
+                    var any = false
+                    for (var u = 0; u < su; u = u + 1) {
+                        for (var v = 0; v < sv; v = v + 1) {
+                            c[axis] = layer
+                            c[ua] = u
+                            c[va] = v
+                            mask[u * sv + v] = -1
+                            var key = SparkBlocks.BlockModel.KeyOf(c[0], c[1], c[2])
+                            if (this.cells.ContainsKey(key)) {
+                                var b = this.cells[key]
+                                if (this.FaceVisible(c[0], c[1], c[2], dir, b / 65536)) {
+                                    mask[u * sv + v] = b
+                                    any = true
+                                }
+                            }
+                        }
+                    }
+                    if (!any) { continue }
+                    for (var v = 0; v < sv; v = v + 1) {
+                        var u = 0
+                        while (u < su) {
+                            var m = mask[u * sv + v]
+                            if (m < 0) {
+                                u = u + 1
+                                continue
+                            }
+                            var w = 1
+                            while (u + w < su && mask[(u + w) * sv + v] == m) { w = w + 1 }
+                            var h = 1
+                            var ok = true
+                            while (ok && v + h < sv) {
+                                for (var k = 0; k < w; k = k + 1) {
+                                    if (mask[(u + k) * sv + v + h] != m) {
+                                        ok = false
+                                        break
+                                    }
+                                }
+                                if (ok) { h = h + 1 }
+                            }
+                            for (var dv = 0; dv < h; dv = dv + 1) {
+                                for (var k = 0; k < w; k = k + 1) { mask[(u + k) * sv + v + dv] = -1 }
+                            }
+                            defined float plane = layer + (sign > 0 ? 1 : 0)
+                            var q = new SparkBlocks.Quad()
+                            q.Dir = dir
+                            q.Color = m % 65536
+                            q.Part = m / 65536
+                            // (u, v, axis) is right handed: counter clockwise seen from +axis is (u0,v0) (u1,v0) (u1,v1) (u0,v1)
+                            if (sign > 0) {
+                                SparkBlocks.BlockModel.Corner(q, 0, axis, ua, va, plane, u, v)
+                                SparkBlocks.BlockModel.Corner(q, 1, axis, ua, va, plane, u + w, v)
+                                SparkBlocks.BlockModel.Corner(q, 2, axis, ua, va, plane, u + w, v + h)
+                                SparkBlocks.BlockModel.Corner(q, 3, axis, ua, va, plane, u, v + h)
+                            } else {
+                                SparkBlocks.BlockModel.Corner(q, 0, axis, ua, va, plane, u, v)
+                                SparkBlocks.BlockModel.Corner(q, 1, axis, ua, va, plane, u, v + h)
+                                SparkBlocks.BlockModel.Corner(q, 2, axis, ua, va, plane, u + w, v + h)
+                                SparkBlocks.BlockModel.Corner(q, 3, axis, ua, va, plane, u + w, v)
+                            }
+                            quads.Add(take q)
+                            u = u + w
+                        }
+                    }
+                }
+            }
+            return quads
+        }
+
+        static undefined Corner(SparkBlocks.Quad q, defined int i, defined int axis, defined int ua, defined int va, defined float plane, defined float pu, defined float pv) {
+            q.P[i * 3 + axis] = plane
+            q.P[i * 3 + ua] = pu
+            q.P[i * 3 + va] = pv
+        }
+
+        // ---- picking ----
+
+        // The first block a ray hits (origin and direction in cells): the cell and the face it entered through; a ray that hits no block but the floor
+        // (y = 0) inside the grid: the cell below the floor (y = -1) and the face up. Undefined: nothing.
+        public SparkBlocks.Hit Raycast(defined float o[], defined float d[]) {
+            defined float tMin = 0.0
+            defined float tMax = 1000000000.0
+            var size = new int[3]
+            size[0] = this.SizeX
+            size[1] = this.SizeY
+            size[2] = this.SizeZ
+            var enterAxis = -1
+            for (var a = 0; a < 3; a = a + 1) {
+                if (Math.Abs(d[a]) < 0.000000000001) {
+                    if (o[a] < 0.0 || o[a] > size[a]) { return this.FloorHit(o, d) }
+                    continue
+                }
+                defined float t1 = (0.0 - o[a]) / d[a]
+                defined float t2 = (size[a] - o[a]) / d[a]
+                if (t1 > t2) {
+                    var t = t1
+                    t1 = t2
+                    t2 = t
+                }
+                if (t1 > tMin) {
+                    tMin = t1
+                    enterAxis = a
+                }
+                tMax = Math.Min(tMax, t2)
+            }
+            if (tMin > tMax) { return this.FloorHit(o, d) }
+            var p = new float[3]
+            var c = new int[3]
+            for (var a = 0; a < 3; a = a + 1) {
+                p[a] = o[a] + d[a] * (tMin + 0.000000001)
+                c[a] = UI.M.Clamp(Math.Floor(p[a])!int, 0, size[a] - 1)
+            }
+            var step = new int[3]
+            var tNext = new float[3]
+            var tDelta = new float[3]
+            for (var a = 0; a < 3; a = a + 1) {
+                step[a] = d[a] > 0.0 ? 1 : -1
+                var level = Math.Abs(d[a]) < 0.000000000001
+                tDelta[a] = level ? 1000000000000000000000000000000.0 : Math.Abs(1.0 / d[a])
+                defined float boundary = c[a] + (d[a] > 0.0 ? 1 : 0)
+                tNext[a] = level ? 1000000000000000000000000000000.0 : tMin + (boundary - p[a]) / d[a]
+            }
+            var lastAxis = enterAxis
+            while (c[0] >= 0 && c[1] >= 0 && c[2] >= 0 && c[0] < this.SizeX && c[1] < this.SizeY && c[2] < this.SizeZ) {
+                if (this.cells.ContainsKey(SparkBlocks.BlockModel.KeyOf(c[0], c[1], c[2]))) {
+                    var face = lastAxis < 0 ? 2 : lastAxis * 2 + (d[lastAxis] > 0.0 ? 1 : 0)
+                    return new SparkBlocks.Hit(c[0], c[1], c[2], face)
+                }
+                var m = tNext[0] < tNext[1] ? (tNext[0] < tNext[2] ? 0 : 2) : (tNext[1] < tNext[2] ? 1 : 2)
+                c[m] = c[m] + step[m]
+                tNext[m] = tNext[m] + tDelta[m]
+                lastAxis = m
+            }
+            return this.FloorHit(o, d)
+        }
+
+        SparkBlocks.Hit FloorHit(defined float o[], defined float d[]) {
+            if (d[1] >= -0.000000000001 || o[1] < 0.0) { return undefined }
+            defined float t = -o[1] / d[1]
+            defined float x = o[0] + d[0] * t
+            defined float z = o[2] + d[2] * t
+            if (x < 0.0 || z < 0.0 || x >= this.SizeX || z >= this.SizeZ) { return undefined }
+            return new SparkBlocks.Hit(Math.Floor(x)!int, -1, Math.Floor(z)!int, 2)
+        }
+    }
+}

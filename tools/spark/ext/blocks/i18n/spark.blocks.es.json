@@ -1,0 +1,89 @@
+{
+  "title": "Modelos de bloques",
+  "editor": "Editor de bloques",
+  "tool": {
+    "tool": "Herramienta del botón izquierdo (el derecho borra)",
+    "pencil": "Lápiz",
+    "paint": "Pintar",
+    "fill": "Rellenar capa",
+    "erase": "Borrar",
+    "layerDown": "Capa abajo",
+    "layerUp": "Capa arriba",
+    "mirror": "Espejo",
+    "mirror.tip": "Dibujar a ambos lados del centro de x",
+    "part": "La parte de los bloques nuevos",
+    "addPart": "Parte nueva",
+    "addColor": "Color nuevo",
+    "size": "Tamaño de la cuadrícula",
+    "animation": "La animación cuyas claves muestra el panel Propiedades",
+    "addAnimation": "Animación nueva",
+    "preview": "Vista previa",
+    "preview.tip": "El modelo tal como lo hace una compilación, dibujado por scene3d (con sus animaciones)",
+    "export": "Exportar",
+    "export.tip": "Escribir el archivo de modelo de fire (.f3d) junto al documento"
+  },
+  "palette": {
+    "title": "Paleta (doble clic: cambiar un color)"
+  },
+  "layer": {
+    "label": "Capa {layer} de {count} - {blocks} bloques"
+  },
+  "status": {
+    "cell": "x {x}, y {y}, z {z}",
+    "position": "Capa {layer}, {blocks} bloques"
+  },
+  "color": {
+    "add": "Color nuevo",
+    "edit": "Cambiar color",
+    "prompt": "El color como #RRGGBB:",
+    "wrong": "Un color se escribe #RRGGBB (seis dígitos hexadecimales)."
+  },
+  "part": {
+    "add": "Parte nueva",
+    "prompt": "El nombre de la parte (cuelga de la parte elegida):",
+    "empty": "Una parte necesita un nombre.",
+    "taken": "El modelo ya tiene una parte con este nombre."
+  },
+  "size": {
+    "title": "Tamaño de la cuadrícula",
+    "prompt": "Ancho, alto y fondo en bloques (1 a 256); lo que queda fuera se pierde:",
+    "wrong": "Tres números enteros de 1 a 256, como 16 16 16."
+  },
+  "animation": {
+    "none": "(sin animación)",
+    "add": "Animación nueva",
+    "prompt": "El nombre de la animación:",
+    "empty": "Una animación necesita un nombre.",
+    "taken": "El modelo ya tiene una animación con este nombre."
+  },
+  "props": {
+    "title": "Modelo de bloques",
+    "model": "Modelo",
+    "size": "Tamaño",
+    "block": "Bloque (m)",
+    "blocks": "Bloques",
+    "part": "Parte",
+    "name": "Nombre",
+    "parent": "Padre",
+    "noParent": "(ninguno)",
+    "pivot": "Pivote",
+    "animation": "Animación",
+    "length": "Duración (s)",
+    "loop": "Bucle",
+    "time": "Tiempo (s)",
+    "key": "Clave de la parte",
+    "rotate": "Rotar (grados)",
+    "move": "Mover",
+    "scale": "Escalar"
+  },
+  "preview": {
+    "animation": "Animación",
+    "rest": "(pose de reposo)"
+  },
+  "export": {
+    "title": "Exportar",
+    "unsaved": "Guarde primero el modelo: el archivo de modelo se escribe a su lado.",
+    "done": "{file} escrito.",
+    "failed": "forge no pudo escribir el archivo de modelo:\n{lines}"
+  }
+}
