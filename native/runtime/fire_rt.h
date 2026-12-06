@@ -4120,8 +4120,9 @@ FIRE_FN Value callLamV(Value callee, int argc, const Value* args, OwnList* list)
     return l->fn(callee, args);
 }
 /* `f(args)` of the generated code: a lambda whose owner ended is the DestroyedException "Access to a destroyed lambda." (docs/ROADMAP_TASKS.md step 8), a
- * lambda whose `on` target is destroyed the DestroyedException "Access to a destroyed object." (SPEC 4.2). What the runtime keeps and calls itself (a probe, a job, a callback: callLam) is called as it is - like the VM, which checks only the calls of the
- * language. */
+ * lambda whose `on` target is destroyed the DestroyedException "Access to a destroyed object." (SPEC 4.2). What the runtime keeps and calls itself (a probe,
+ * a callback of a native: probeRun, fire_cbLam) is not called at all when its `on` target is destroyed (lamTargetGone); the jobs of `await` and of a target
+ * in another thread (callLam) are called as they are. */
 #ifdef FIRE_THREADS
 FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* list);
 #endif
@@ -4134,6 +4135,11 @@ FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list)
     /* (bound with `on` to an object that is destroyed: the call is the DestroyedException of the object - SPEC 4.2; the VM: OP_Call) */
     if (FIRE_UNLIKELY(callee.kind == K_Lambda && lamOf(callee)->on.kind == K_Class && !leafAlive(lamOf(callee)->on))) return destroyedError(lamOf(callee)->on);
     return callLamV(callee, argc, args, list);
+}
+/* A lambda that the runtime calls itself (a probe's handler, a callback of a native) bound with `on` to an object that is destroyed: it is skipped - not
+ * called at all, its result undefined, no exception (SPEC 4.2; the VM the same, it goes through probeRun and fire_cbCall too). */
+FIRE_FN bool lamTargetGone(Value lam) {
+    return lam.kind == K_Lambda && lamOf(lam)->on.kind == K_Class && !leafAlive(lamOf(lam)->on);
 }
 /* A lambda that the runtime or a native calls (a probe, a job, a callback): in a debug build the VM runs it nested - no stops inside. */
 #ifdef FIRE_NO_GIL
@@ -6326,6 +6332,9 @@ FIRE_FN void fire_cbDefer(Value exception) {
 FIRE_FN Value fire_cbLam(Value lam, int argc, const Value* args, OwnList* list) {
 #ifndef FIRE_VM
     const FireFnInfo* nat = g_traceNat;
+#endif
+    if (FIRE_UNLIKELY(lamTargetGone(lam))) return Undef();   /* (its `on` target is destroyed: skipped, SPEC 4.2) */
+#ifndef FIRE_VM
     if (FIRE_UNLIKELY(nat != NULL) && g_traceTop != NULL) {
         FireTFrame nf;
         Value r;
@@ -6640,6 +6649,7 @@ FIRE_FN Value probeRun(const ProbeEntry* e, Value obj, const char* name, Value o
     else if (np == 2) { args[0] = oldValue; args[1] = newValue; argc = 2; }
     else if (np == 3) { args[0] = obj; args[1] = oldValue; args[2] = newValue; argc = 3; }
     else { args[0] = obj; args[1] = strFromUtf8(name, list); args[2] = oldValue; args[3] = newValue; argc = 4; }
+    if (FIRE_UNLIKELY(lamTargetGone(handler))) return Undef();   /* (its `on` target is destroyed: skipped - a `changing` handler then cancels nothing; SPEC 4.2) */
     retain(handler);   /* a handler that silences itself must stay alive until it returns */
     r = callLam(handler, argc, args, list);
     release(handler);
