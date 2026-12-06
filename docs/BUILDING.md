@@ -14,7 +14,20 @@ spark alone and in Visual Studio. Steps 1 and 2 are incremental: forge-c is comp
 `native/abi`) changed, the folder of step 2 only when forge-c, `native/`, `packages/` or `tools/ember` changed - a second build skips both. The first build of
 step 2 takes a few minutes (it compiles the six VMs and the libraries of the standard packages).
 
-A publish of spark (`dotnet publish src/fire.Editor -c Release -r win-x64`) puts the same folder into the publish folder - what `setup.iss` packs.
+A publish of spark (`dotnet publish src/fire.Editor -c Release -r win-x64`) makes two folders in the publish folder (see [Publishing](#publishing)).
+
+## Publishing
+
+`dotnet publish src/fire.Editor/fire.Editor.csproj -p:PublishProfile=FolderProfile` (Visual Studio: fire.Editor > Publish > FolderProfile) makes two folders
+side by side in the publish folder (`src/fire.Editor/bin/publish/`, or the `PublishDir` given), `src/SparkFire.targets`:
+
+| Folder | What it holds |
+| --- | --- |
+| `spark-sharp/` | the C# spark as before: spark self-contained with forge, `fire`, ember, `native/`, `Source/`, `Prebuilt/`, Help and Assistant - what `setup.iss` packs |
+| `spark-fire/` | the spark written in fire (`tools/spark`, [ROADMAP_IDE.md](ROADMAP_IDE.md)), built natively by the forge of step 2 (`forge build tools/spark/app/spark.fireproj --engine native`), with the same forge, `fire`, ember, `native/`, `Source/` and `Prebuilt/` next to it, its extensions as sources (`ext/`, `api/`: the plugins among them are built on the machine when they are first needed) and the documentation (`docs/`, Help > Documentation) |
+
+The fire spark is built for the machine that publishes: a publish for another system (`-r` of another OS or architecture) leaves `spark-fire/` out with a
+warning. Its native build takes a few minutes; `-p:SparkFireQuick=true` builds it with `--quick` (-O0) to try the publish quickly.
 
 ## Building on Windows with Visual Studio
 
@@ -48,6 +61,9 @@ On Linux and macOS the same solution builds with `dotnet build fire.sln`: forge-
 | `FireCC=<compiler>` | The C compiler of forge-c (a path or a name on the `PATH`; a name that is not found fails the build). |
 | `PrebuildStandard=false` | No `Prebuilt/`: the VM builds the libraries of a package when it first loads it (a quicker first build). |
 | `BuildEmber=false` | No ember in the folder. |
+| `SparkPublishLayout=false` | The old layout of a publish: the C# spark directly in the publish folder, no `spark-fire/`. |
+| `PublishSparkFire=false` | A publish without `spark-fire/` (only `spark-sharp/`). |
+| `SparkFireQuick=true` | `spark-fire` built with `--quick` (-O0). |
 | `PublishForge=false` | A publish of spark alone (forge, the VM and ember from a folder made with `native/forge/package-dist.sh`: `iscc /DForgeDist=<folder> setup.iss`). |
 
 Pass them on the command line (`dotnet build fire.sln -p:BuildForgeDist=false`), or, for Visual Studio, as environment variables before it starts

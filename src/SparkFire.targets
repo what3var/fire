@@ -1,0 +1,68 @@
+<Project>
+  <!--
+    A publish of spark makes two folders side by side (docs/BUILDING.md, "Publishing"):
+
+      <publish folder>/spark-sharp/   the C# spark as before: spark self-contained, with forge, fire, ember, native/, Source/, Prebuilt/ (src/ForgeDist.targets),
+                                      Help and Assistant - what setup.iss packs
+      <publish folder>/spark-fire/    the spark written in fire (tools/spark, docs/ROADMAP_IDE.md), built natively by the forge of src/ember for this machine,
+                                      with the same forge, fire, ember, native/, Source/ and Prebuilt/ next to it, its extensions as sources (ext/, api/ - the
+                                      plugins among them are built on the machine when they are first needed) and the documentation (docs/, Help > Documentation)
+
+    <publish folder> is the PublishDir of the publish (FolderProfile: src/fire.Editor/bin/publish/).
+
+    Properties: SparkPublishLayout=false (the old layout: the C# spark directly in the publish folder, no spark-fire), PublishSparkFire=false (spark-sharp
+    only), SparkFireQuick=true (the native spark built with the option quick, -O0: quicker, for trying the publish). The fire spark is built for the machine that
+    publishes; a publish for another system (a RuntimeIdentifier of another OS or architecture) leaves spark-fire out with a warning.
+  -->
+  <PropertyGroup>
+    <_SparkHostRid Condition="$([MSBuild]::IsOSPlatform('Windows'))">win</_SparkHostRid>
+    <_SparkHostRid Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</_SparkHostRid>
+    <_SparkHostRid Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx</_SparkHostRid>
+    <_SparkHostRid>$(_SparkHostRid)-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</_SparkHostRid>
+  </PropertyGroup>
+
+  <!-- spark-sharp: the publish folder of the C# spark is <publish folder>/spark-sharp/ (before anything of the publish uses PublishDir) -->
+  <Target Name="SparkPublishLayout" BeforeTargets="PrepareForPublish" Condition="'$(SparkPublishLayout)' != 'false' And '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <SparkPublishRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</SparkPublishRoot>
+      <PublishDir>$(SparkPublishRoot)spark-sharp$([System.IO.Path]::DirectorySeparatorChar)</PublishDir>
+    </PropertyGroup>
+    <Message Importance="high" Text="spark-sharp -&gt; $(PublishDir)" />
+  </Target>
+
+  <!-- spark-fire: after the publish of the C# spark -->
+  <Target Name="PublishSparkFire" AfterTargets="Publish" DependsOnTargets="SparkPublishLayout"
+          Condition="'$(SparkPublishLayout)' != 'false' And '$(PublishSparkFire)' != 'false' And '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_SparkFireDir>$(SparkPublishRoot)spark-fire$([System.IO.Path]::DirectorySeparatorChar)</_SparkFireDir>
+      <_SparkFireForge>$(FireDistDir)forge$(FireExeSuffix)</_SparkFireForge>
+      <_SparkFireOtherSystem Condition="'$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != '$(_SparkHostRid)'">true</_SparkFireOtherSystem>
+      <_SparkFireArgs>--engine native</_SparkFireArgs>
+      <_SparkFireArgs Condition="'$(SparkFireQuick)' == 'true'">$(_SparkFireArgs) --quick</_SparkFireArgs>
+    </PropertyGroup>
+    <Warning Condition="'$(_SparkFireOtherSystem)' == 'true'"
+             Text="spark-fire is built for this machine ($(_SparkHostRid)), not for $(RuntimeIdentifier): left out of this publish (publish on a $(RuntimeIdentifier) machine, or -p:PublishSparkFire=false to silence this)." />
+    <Error Condition="'$(_SparkFireOtherSystem)' != 'true' And !Exists('$(_SparkFireForge)')"
+           Text="spark-fire needs forge from src/ember ($(_SparkFireForge)): build the solution with the C part (not -p:BuildForgeDist=false), or publish without it: -p:PublishSparkFire=false." />
+  </Target>
+
+  <Target Name="_PublishSparkFireFolder" AfterTargets="PublishSparkFire"
+          Condition="'$(SparkPublishLayout)' != 'false' And '$(PublishSparkFire)' != 'false' And '$(DesignTimeBuild)' != 'true' And '$(_SparkFireOtherSystem)' != 'true' And '$(_SparkFireDir)' != ''">
+    <ItemGroup>
+      <_SparkFireDist Include="$(FireDistDir)**" Exclude="$(FireDistDir).stamp*" />
+      <_SparkFireExt Include="$(FireRepo)/tools/spark/ext/**" Exclude="$(FireRepo)/tools/spark/ext/**/bin/**;$(FireRepo)/tools/spark/ext/**/obj/**;$(FireRepo)/tools/spark/ext/**/testing/**" />
+      <_SparkFireApi Include="$(FireRepo)/tools/spark/api/**" Exclude="$(FireRepo)/tools/spark/api/bin/**;$(FireRepo)/tools/spark/api/obj/**;$(FireRepo)/tools/spark/api/testing/**" />
+      <_SparkFireDocs Include="$(FireRepo)/docs/**" Exclude="$(FireRepo)/docs/ROADMAP*.md" />
+    </ItemGroup>
+    <!-- a fresh folder: nothing of an older spark-fire stays -->
+    <RemoveDir Directories="$(_SparkFireDir)" />
+    <Message Importance="high" Text="spark-fire: forge build tools/spark/app/spark.fireproj $(_SparkFireArgs) -o $(_SparkFireDir)spark$(FireExeSuffix)" />
+    <Exec Command="&quot;$(_SparkFireForge)&quot; build &quot;$(FireRepo)/tools/spark/app/spark.fireproj&quot; $(_SparkFireArgs) -o &quot;$(_SparkFireDir)spark$(FireExeSuffix)&quot;"
+          EnvironmentVariables="FIRE_PACKAGES=$(FireRepo)/src/ember/obj/Packages" />
+    <Copy SourceFiles="@(_SparkFireDist)" DestinationFiles="@(_SparkFireDist->'$(_SparkFireDir)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_SparkFireExt)" DestinationFiles="@(_SparkFireExt->'$(_SparkFireDir)ext/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_SparkFireApi)" DestinationFiles="@(_SparkFireApi->'$(_SparkFireDir)api/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_SparkFireDocs)" DestinationFiles="@(_SparkFireDocs->'$(_SparkFireDir)docs/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Message Importance="high" Text="spark-fire -&gt; $(_SparkFireDir)" />
+  </Target>
+</Project>

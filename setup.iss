@@ -110,16 +110,16 @@ Name: "{app}\Packages"; Permissions: users-modify
 Name: "{app}\Toolchain"; Permissions: users-modify
 
 [Files]
-Source: "C:\Users\david\source\repos\what3var\fire\src\fire.Editor\bin\publish\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "C:\Users\david\source\repos\what3var\fire\src\fire.Editor\bin\publish\spark-sharp\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; forge, the VM and ember are C and fire programs (docs/ROADMAP_C_PORT.md, M3): the publish of spark puts them into its folder - `forge package-dist` (forge-c,
 ; fire and its variants, native\, Source\, Prebuilt\) and ember (tools/ember, built by that forge), src/ForgeDist.targets; nothing of .NET but spark.
 #ifdef ForgeDist
 ; Or from a folder of its own: iscc /DForgeDist=<folder> setup.iss, the folder made by `native/forge/package-dist.sh <folder>` and ember built into it
 ; (`<folder>\forge.exe build tools\ember\ember.fireproj -o <folder>\ember.exe`); spark published with -p:PublishForge=false (without them)
-Source: "C:\Users\david\source\repos\what3var\fire\src\fire.Editor\bin\publish\*"; DestDir: "{app}"; Excludes: "\forge.exe,\ember.exe,\fire.exe,\fire.exe.key,\fire-*,\Source\*,\Prebuilt\*,\native\*,\packages\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "C:\Users\david\source\repos\what3var\fire\src\fire.Editor\bin\publish\spark-sharp\*"; DestDir: "{app}"; Excludes: "\forge.exe,\ember.exe,\fire.exe,\fire.exe.key,\fire-*,\Source\*,\Prebuilt\*,\native\*,\packages\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ForgeDist}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 #else
-Source: "C:\Users\david\source\repos\what3var\fire\src\fire.Editor\bin\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "C:\Users\david\source\repos\what3var\fire\src\fire.Editor\bin\publish\spark-sharp\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
