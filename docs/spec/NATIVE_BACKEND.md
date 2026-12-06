@@ -742,7 +742,9 @@ ohne formatierte Zeilen.
   Captures sind Variablen hinter den Parametern. Standard-Parameterwerte (Methoden, Konstruktoren, Erweiterungen, Lambdas): jeder Standardwert ist eine
   eigene Funktion (sie sieht `this` des Ziels, bei einem Lambda dessen `on`-Ziel); der Aufrufer wertet die fehlenden der Reihe nach aus (`adoptV`) und ruft
   dann mit allen Argumenten, der Dispatcher einer Methode mit Standardwerten bekommt dafür die Liste des Aufrufers; ein Lambda trägt `nreq` und `dflt`
-  (`callLam` füllt auf).
+  (`callLam` füllt auf). Ein Aufruf aus der Sprache (`callLamU`) eines Lambdas, dessen `on`-Ziel zerstört ist, ist die `DestroyedException` des Objekts, bevor
+  der Rumpf läuft (SPEC 4.2; die VM in `OP_Call` ebenso) - ein Ziel in einem anderen Thread geht wie bisher zuerst an `lamCallAtHome`. Was die Laufzeit selbst
+  aufruft (`callLam`: Probes, Rückrufe) prüft das nicht; eine Benutzung von `this` oder eines Members im Rumpf wirft dort.
 
 * **Ausnahmen** (SPEC 7): `throw` (auch als Ausdruck), `try`/`catch` (nach Typ, `catch (e)`, mehrere Klauseln, `catch` ohne `try`), `finally` auf
   jedem Weg (normal, `break`, `continue`, `return`, Ausnahme, aus dem `catch` heraus), Weiterwerfen, `e.resume(wert)` an der Wurfstelle, auch aus

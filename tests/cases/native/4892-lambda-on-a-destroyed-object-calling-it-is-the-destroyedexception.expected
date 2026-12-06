@@ -1,0 +1,17 @@
+  the body ran
+row 3 7
+a member: Access to a destroyed object.
+a method: Access to a destroyed object.
+++: Access to a destroyed object.
+a property: Access to a destroyed object.
+this: Access to a destroyed object.
+no use of this: Access to a destroyed object.
+made by the row: Access to a destroyed object.
+rebound: Access to a destroyed object.
+  closed
+died during the call: Access to a destroyed object.
+again: Access to a destroyed object.
+  ran
+held in a field: Access to a destroyed object.
+the field called: Access to a destroyed object.
+end

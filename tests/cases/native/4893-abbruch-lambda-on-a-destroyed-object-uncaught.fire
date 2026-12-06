@@ -1,0 +1,13 @@
+class Row { public string name = "row" }
+class Tab {
+    public Row row
+    construct() { this.row = new Row() }
+}
+var tab = new Tab()
+var f = func () on tab.row => { print("the body ran") }
+f()
+delete tab
+print("before")
+f()
+print("not reached")
+//# name: Abbruch: a lambda bound with 'on' to a destroyed object, called without a catch - the unhandled DestroyedException as usual, no silent crash (VM and native the same)

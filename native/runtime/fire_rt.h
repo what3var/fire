@@ -4119,8 +4119,8 @@ FIRE_FN Value callLamV(Value callee, int argc, const Value* args, OwnList* list)
     if (FIRE_UNLIKELY(l->nparams != (uint32_t)argc)) return callLamDefaults(callee, argc, args, list);
     return l->fn(callee, args);
 }
-/* `f(args)` of the generated code: a lambda whose owner ended is the DestroyedException "Access to a destroyed lambda." (docs/ROADMAP_TASKS.md step 8).
- * What the runtime keeps and calls itself (a probe, a job, a callback: callLam) is called as it is - like the VM, which checks only the calls of the
+/* `f(args)` of the generated code: a lambda whose owner ended is the DestroyedException "Access to a destroyed lambda." (docs/ROADMAP_TASKS.md step 8), a
+ * lambda whose `on` target is destroyed the DestroyedException "Access to a destroyed object." (SPEC 4.2). What the runtime keeps and calls itself (a probe, a job, a callback: callLam) is called as it is - like the VM, which checks only the calls of the
  * language. */
 #ifdef FIRE_THREADS
 FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* list);
@@ -4131,6 +4131,8 @@ FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list)
     /* (bound to an object that lives elsewhere: the body runs there - docs/ROADMAP_TASKS.md step 8 (e)) */
     if (FIRE_UNLIKELY(callee.kind == K_Lambda && lamOf(callee)->home != 0) && (lamOf(callee)->home == 2 || g_isThread)) return lamCallAtHome(callee, argc, args, list);
 #endif
+    /* (bound with `on` to an object that is destroyed: the call is the DestroyedException of the object - SPEC 4.2; the VM: OP_Call) */
+    if (FIRE_UNLIKELY(callee.kind == K_Lambda && lamOf(callee)->on.kind == K_Class && !leafAlive(lamOf(callee)->on))) return destroyedError(lamOf(callee)->on);
     return callLamV(callee, argc, args, list);
 }
 /* A lambda that the runtime or a native calls (a probe, a job, a callback): in a debug build the VM runs it nested - no stops inside. */

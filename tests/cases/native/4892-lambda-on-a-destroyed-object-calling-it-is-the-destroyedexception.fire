@@ -1,0 +1,52 @@
+class Row {
+    public string name = "row"
+    public int n = 1
+    public Tab tab
+    public int Count() { return 3 }
+    public int Size { get { return this.n } set { this.n = value } }
+    public lambda Handler() { return func () on this => this.name }
+    public lambda Closer() { return func () on this => { delete this.tab; print("  closed"); print(name) } }
+}
+class Tab {
+    public Row row
+    construct() { this.row = new Row(); this.row.tab = this }
+}
+var tab = new Tab()
+var r1 = func () on tab.row => name
+var r2 = func () on tab.row => Count()
+var r3 = func () on tab.row => { n++; return n }
+var r4 = func () on tab.row => { Size = 4; return Size }
+var r5 = func () on tab.row => this
+var r6 = func () on tab.row => { print("  the body ran"); return 7 }
+var r7 = tab.row.Handler()
+r7.TakeLocal()
+var r8 = r6 on tab.row
+print(r1() + " " + r2() + " " + r6())
+delete tab
+for (var i = 0; i < 100; i++) { var t = new Tab(); t.row.name = "x" + i }
+try { print(r1()) } catch (DestroyedException e) { print("a member: " + e.message) }
+try { print(r2()) } catch (DestroyedException e) { print("a method: " + e.message) }
+try { print(r3()) } catch (DestroyedException e) { print("++: " + e.message) }
+try { print(r4()) } catch (DestroyedException e) { print("a property: " + e.message) }
+try { print(r5()) } catch (DestroyedException e) { print("this: " + e.message) }
+try { print(r6()) } catch (DestroyedException e) { print("no use of this: " + e.message) }
+try { print(r7()) } catch (DestroyedException e) { print("made by the row: " + e.message) }
+try { print(r8()) } catch (DestroyedException e) { print("rebound: " + e.message) }
+var tab2 = new Tab()
+var c = tab2.row.Closer()
+c.TakeLocal()
+try { c() } catch (DestroyedException e) { print("died during the call: " + e.message) }
+try { c() } catch (DestroyedException e) { print("again: " + e.message) }
+class Keeper {
+    public any handler
+    public undefined Fire() { this.handler() }
+}
+var k = new Keeper()
+var tab3 = new Tab()
+k.handler = func () on tab3.row => { print("  ran") }
+k.handler()
+delete tab3
+try { k.Fire() } catch (DestroyedException e) { print("held in a field: " + e.message) }
+try { k.handler() } catch (DestroyedException e) { print("the field called: " + e.message) }
+print("end")
+//# name: a lambda bound with 'on' to a destroyed object: calling it is the catchable DestroyedException before its body runs, also when the body does not use 'this'; a target that dies during the call throws at the next use (SPEC 4.2; VM and native the same)

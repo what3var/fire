@@ -1128,6 +1128,8 @@ static void vmRun(Vm* vm, int32_t base) {
                     fireError("ArgumentException", text);
                     goto unwind;
                 }
+                /* (bound with `on` to an object that is destroyed: the DestroyedException of the object, before the body runs - SPEC 4.2; natively callLamU) */
+                if (FIRE_UNLIKELY(l->on.kind == K_Class && !leafAlive(l->on))) { destroyedError(l->on); goto unwind; }
                 vmPushCall(vm, lp, (int)argc, 1, l->on, FR_CALL);
                 vmLamEnter(vm, l);
                 if (g_unwind.active) goto unwind;
