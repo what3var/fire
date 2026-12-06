@@ -28,8 +28,44 @@ namespace UI {
         Figure current
         // number of segments per curve
         defined int segments = 16
+        // A symbol of a font instead of figures (Geometry.Glyph): `glyph` (a character) in the font `glyphFont` (a name for Fonts.Get, e.g. one added with
+        // Fonts.Add - a font of icons such as the Material Design Icons), drawn as large as the symbol in the colour of its brush.
+        public string glyph
+        public string glyphFont = ""
 
         construct() { this.figures = new List() }
+
+        // A symbol from a font of icons: `text` (one character, e.g. "\uE001") in the font `font`. It fills the square it is drawn in (the font's em) and
+        // takes the colour of the text - sharp and smooth at every size, with holes, as the outlines of the font have them.
+        public static UI.Geometry Glyph(string font, string text) {
+            var g = new Geometry()
+            g.glyphFont = font
+            g.glyph = text
+            return g
+        }
+
+        // Draws the symbol into the square (x, y, size): a glyph in its font, or the figures scaled to fit - closed ones filled, open ones drawn as lines
+        // (Button and the tool strips of ui.docking draw their symbols so).
+        public undefined DrawSymbol(Root root, defined int x, defined int y, defined int size, Brush brush) {
+            if (this.glyph != undefined) {
+                root.renderer.DrawText(x, y, this.glyph, brush, undefined, root.FontFor(this.glyphFont), size)
+                return
+            }
+            var box = UI.M.Max(this.Width(), this.Height()) + 1
+            var scale = size * 1.0 / box
+            var pen = new Pen(__GRPHBshGetColor(brush.id), UI.M.Max(1, size / 8))
+            for (var i = 0; i < this.figures.Count; i = i + 1) {
+                any f = this.figures[i]
+                if (f.Count() < 2) { continue }
+                var pts = new float[f.points.Count]
+                for (var k = 0; k < f.points.Count; k = k + 2) {
+                    pts[k] = x + f.points[k] * scale
+                    pts[k + 1] = y + f.points[k + 1] * scale
+                }
+                if (f.closed && f.Count() >= 3) { root.renderer.FillPolygon(pts, brush) }
+                else { root.renderer.DrawPath(pts, pen, f.closed) }
+            }
+        }
 
         Figure Begin(defined int x, defined int y) {
             var f = new Figure()
@@ -123,6 +159,7 @@ namespace UI {
 
         // The size of the rectangle around all points (bottom right = largest coordinates).
         public defined int Width() {
+            if (this.glyph != undefined) { return 15 }
             var w = 0
             for (var i = 0; i < this.figures.Count; i = i + 1) {
                 any p = this.figures[i].points
@@ -132,6 +169,7 @@ namespace UI {
         }
 
         public defined int Height() {
+            if (this.glyph != undefined) { return 15 }
             var h = 0
             for (var i = 0; i < this.figures.Count; i = i + 1) {
                 any p = this.figures[i].points

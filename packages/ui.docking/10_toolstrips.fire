@@ -26,20 +26,7 @@ namespace UI.Docking {
                 return
             }
             if (icon == undefined) { return }
-            var box = UI.M.Max(icon.Width(), icon.Height()) + 1
-            var scale = size * 1.0 / box
-            var pen = new Pen(__GRPHBshGetColor(brush.id), UI.M.Max(1, size / 8))
-            for (var i = 0; i < icon.figures.Count; i = i + 1) {
-                any f = icon.figures[i]
-                if (f.Count() < 2) { continue }
-                var pts = new float[f.points.Count]
-                for (var k = 0; k < f.points.Count; k = k + 2) {
-                    pts[k] = x + f.points[k] * scale
-                    pts[k + 1] = y + f.points[k + 1] * scale
-                }
-                if (f.closed && f.Count() >= 3) { root.renderer.FillPolygon(pts, brush) }
-                else { root.renderer.DrawPath(pts, pen, f.closed) }
-            }
+            icon.DrawSymbol(root, x, y, size, brush)
         }
 
         // A small check mark centred at (cx, cy).

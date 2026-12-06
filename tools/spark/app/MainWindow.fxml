@@ -274,8 +274,8 @@
     <DockManager Name="dock" LeftSize="240" RightSize="320" BottomSize="200">
       <!-- the main tool strips: only what holds for every document (the rule of the toolbars) - File, Edit, Run/Debug, Build -->
       <ToolStrip Name="stripFile" Text="{I18n spark:tool.file}" Side="Top" Row="0">
-        <ToolStripButton Text="{I18n spark:tool.new}" Icon="File" ShowText="false" ToolTip="{I18n spark:tool.new}" OnClick="NewScript"/>
-        <ToolStripButton Text="{I18n spark:tool.open}" Icon="Folder" ShowText="false" ToolTip="{I18n spark:tool.open}" OnClick="OpenFile"/>
+        <ToolStripButton Text="{I18n spark:tool.new}" Icon="{Expr SparkApp.Icons.NewFile()}" ShowText="false" ToolTip="{I18n spark:tool.new}" OnClick="NewScript"/>
+        <ToolStripButton Text="{I18n spark:tool.open}" Icon="{Expr SparkApp.Icons.Folder()}" ShowText="false" ToolTip="{I18n spark:tool.open}" OnClick="OpenFile"/>
         <ToolStripButton Name="toolSave" Text="{I18n spark:tool.save}" Icon="{Expr SparkApp.Icons.Save()}" ShowText="false" ToolTip="{I18n spark:tool.save}" OnClick="Save"/>
         <ToolStripButton Text="{I18n spark:tool.saveAll}" Icon="{Expr SparkApp.Icons.SaveAll()}" ShowText="false" ToolTip="{I18n spark:tool.saveAll}" OnClick="SaveAll"/>
       </ToolStrip>
@@ -306,11 +306,11 @@
       <ToolWindow Name="panelSolution" Title="{I18n spark:panel.solution}" Side="Left" Group="left">
         <DockPanel>
           <StackPanel Name="solutionTools" DockPanel.Dock="Top" Orientation="Horizontal" Spacing="2" Margin="4">
-            <Button Name="solutionNewFile" Icon="File" Width="28" Height="26" ToolTip="{I18n spark:explorer.newFile}" OnClick="ExplorerNewFile"/>
-            <Button Name="solutionNewFolder" Icon="Folder" Width="28" Height="26" ToolTip="{I18n spark:explorer.newFolder}" OnClick="ExplorerNewFolder"/>
+            <Button Name="solutionNewFile" Icon="{Expr SparkApp.Icons.NewFile()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.newFile}" OnClick="ExplorerNewFile"/>
+            <Button Name="solutionNewFolder" Icon="{Expr SparkApp.Icons.NewFolder()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.newFolder}" OnClick="ExplorerNewFolder"/>
             <Button Name="solutionRename" Icon="{Expr SparkApp.Icons.Rename()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.rename}" OnClick="ExplorerRename"/>
             <Button Name="solutionDelete" Icon="{Expr SparkApp.Icons.Delete()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.delete}" OnClick="ExplorerDelete"/>
-            <Button Name="solutionRefresh" Icon="{Expr SparkApp.Icons.Restart()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.refresh}" OnClick="ExplorerRefresh"/>
+            <Button Name="solutionRefresh" Icon="{Expr SparkApp.Icons.Refresh()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.refresh}" OnClick="ExplorerRefresh"/>
           </StackPanel>
           <FlowPanel Name="solutionHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.solution.empty}" Color="#A094A8"/></FlowPanel>
           <TreeView Name="solutionTree" Width="-1" Height="-1" OnActivate="SolutionActivated"/>
