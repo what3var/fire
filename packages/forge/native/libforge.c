@@ -53237,8 +53237,10 @@ static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, 
 #endif
 }
 
-/* `peres <file.fire>`: the PE resources a native build for Windows writes for a source (its #noconsole, #name, ... #icon): the subsystem, VS_VERSIONINFO and,
- * with an icon, its images and the group, each as its length and hex (FrontendDump.DumpPeResources of the C# forge) */
+/* `peres <file.fire|project>`: the PE resources a native build for Windows writes for a source (its #noconsole, #name, ... #icon) or a project (its settings
+ * `subsystem`, `name`, ... `icon` over the tags of its sources): the subsystem, VS_VERSIONINFO and, with an icon, its images and the group, each as its length
+ * and hex (FrontendDump.DumpPeResources of the C# forge) */
+static FcLinked* pjLinkProjectFile(FcCtx* c, const char* path, const char* prelude, const char* storeRoot, int mode, bool native);   /* (project/cli.c) */
 static void nbHexLine(FcBuf* out, const char* what, const uint8_t* p, size_t n) {
     size_t i;
     fcBufFmt(out, "%s %d ", what, (int)n);
@@ -53256,7 +53258,8 @@ static void nbDumpPeResources(FcCtx* c, const char* path, const char* prelude, c
     o.target = fgTargetNamed("windows");
     o.mode = -1;
     o.optimize = -1;
-    linked = fgLinkNativeKind(c, path, prelude, storeRoot, fcStrictTag(path), &o, &registry, "gcc");
+    if (fcEndsWith(path, ".fireproj") || fcEndsWith(path, ".firesln")) linked = pjLinkProjectFile(c, path, prelude, storeRoot, -1, false);
+    else linked = fgLinkNativeKind(c, path, prelude, storeRoot, fcStrictTag(path), &o, &registry, "gcc");
     v = nbPeVersionInfoOf(linked->asmInfo);
     fcBufFmt(out, "subsystem %d\n", v.subsystem);
     n = nbPeBuildVersionInfo(c, &v, &data);
@@ -66457,6 +66460,18 @@ FIRE_NATIVE(37, "__SbCall", 0)
     if (plan->settings->intWidth != FC_NULL_INT) L->directiveIntWidth = plan->settings->intWidth;
     if (plan->settings->mode) L->executionMode = streq0(plan->settings->mode, "debug") ? 0 : streq0(plan->settings->mode, "performance") ? 2 : 1;
     if (plan->settings->floatWidth != FC_NULL_INT) L->directiveFloatWidth = plan->settings->floatWidth;
+    /* (and the subsystem, the version info and the icon over #noconsole, #name, ... #icon: Linker.ApplySettings - what a native build for Windows writes
+     * into the program, the subsystem also into a program of the VM) */
+    if (plan->settings->subsystem) L->asmInfo.gui = streq0(plan->settings->subsystem, "gui");
+    if (plan->settings->name) fcLinkerAsmInfo(&L->asmInfo, "name", plan->settings->name);
+    if (plan->settings->codename) fcLinkerAsmInfo(&L->asmInfo, "codename", plan->settings->codename);
+    if (plan->settings->description) fcLinkerAsmInfo(&L->asmInfo, "description", plan->settings->description);
+    if (plan->settings->author) fcLinkerAsmInfo(&L->asmInfo, "author", plan->settings->author);
+    if (plan->settings->comments) fcLinkerAsmInfo(&L->asmInfo, "comments", plan->settings->comments);
+    if (plan->settings->icon) fcLinkerAsmInfo(&L->asmInfo, "icon", plan->settings->icon);
+    if (plan->settings->version) fcLinkerAsmInfo(&L->asmInfo, "version", plan->settings->version);
+    if (plan->settings->fileVersion) fcLinkerAsmInfo(&L->asmInfo, "fileversion", plan->settings->fileVersion);
+    linked->asmInfo = &L->asmInfo;
     floatWidth = floatOverride ? floatOverride : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t ? t->floatWidth : 64;
     if (floatWidth != 32 && floatWidth != 64) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "The float width must be 32 or 64.");
     if (floatWidth == 32) fcNarrow(c, compiled, fcNarrowFloat, 32);

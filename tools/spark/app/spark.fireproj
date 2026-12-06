@@ -11,5 +11,5 @@
     { "project": "../ext/circuit/spark.circuit.fireproj" },
     { "project": "../ext/blocks/spark.blocks.fireproj" },
     { "project": "../ext/mesh/spark.mesh.fireproj" } ],
-  "settings": { "subsystem": "gui", "linkage": "shared", "name": "spark", "description": "spark, the development environment of fire (F1 preview)" }
+  "settings": { "subsystem": "gui", "icon": "Assets/spark.ico", "linkage": "shared", "name": "spark", "description": "spark, the development environment of fire (F1 preview)" }
 }

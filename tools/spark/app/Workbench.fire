@@ -159,6 +159,8 @@ namespace SparkApp {
             root.onResize = func (int w, int h) on this => { this.Resized(w, h) }
             root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.SmallKeys(key, mod) }
             this.window.AutoClose = false
+            // the picture of the window in the task bar and Alt+Tab (the flame of the C# spark, Assets/spark.ico - the exe has it from the project's `icon`)
+            this.window.SetIcon(SparkApp.MainWindow.Icon())
             this.window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.window) })
             this.Resized(root.width, root.height)
             this.errors.ItemsSource = this.errorRows
@@ -188,6 +190,9 @@ namespace SparkApp {
             this.CheckCulture()
             this.RunStateChanged()
         }
+
+        // The picture of spark's windows (64 x 64, the desktop scales it).
+        public static Framebuffer Icon() { return Framebuffer.FromResource(new Resource("Assets/spark-64.png")) }
 
         destruct() {
             try {

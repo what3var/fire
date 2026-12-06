@@ -1,0 +1,20 @@
+title: Die Einstellungen eines Projekts fuer die Datei des Programms (subsystem, name, icon, version) gelten wie die Tags der Quelle (#noconsole, #name, #icon) und gehen ihnen vor - forge peres <projekt>
+env ROOT=$CASE/../../..
+sh mkdir -p $OUT/app && cp "$ROOT/tools/spark/app/Assets/spark.ico" $OUT/app/app.ico && printf '#name "Tag"\nprint("hi")\n' > $OUT/app/main.fire
+sh printf '{ "format": 1, "name": "app", "type": "exe", "entry": "main.fire", "settings": { "subsystem": "gui", "icon": "app.ico", "name": "App", "description": "a desktop program", "version": "1.2.3.4" } }\n' > $OUT/app/app.fireproj
+cd $OUT/app
+forge peres app.fireproj
+contains "subsystem 2\n"
+contains "icon $OUT/app/app.ico\n"
+contains "image 7 "
+contains "group "
+# (VS_VERSIONINFO: the product name of the project, not the one of the tag, and its version 1.2.3.4 in the fixed part)
+contains "4100700070000000"
+lacks "5400610067000000"
+contains "0200010004000300"
+# without settings: a console program without an icon, the name of the tag
+sh printf '{ "format": 1, "name": "app", "type": "exe", "entry": "main.fire" }\n' > $OUT/app/plain.fireproj
+forge peres plain.fireproj
+contains "subsystem 3\n"
+contains "5400610067000000"
+lacks "icon "

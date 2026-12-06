@@ -260,8 +260,10 @@ static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, 
 #endif
 }
 
-/* `peres <file.fire>`: the PE resources a native build for Windows writes for a source (its #noconsole, #name, ... #icon): the subsystem, VS_VERSIONINFO and,
- * with an icon, its images and the group, each as its length and hex (FrontendDump.DumpPeResources of the C# forge) */
+/* `peres <file.fire|project>`: the PE resources a native build for Windows writes for a source (its #noconsole, #name, ... #icon) or a project (its settings
+ * `subsystem`, `name`, ... `icon` over the tags of its sources): the subsystem, VS_VERSIONINFO and, with an icon, its images and the group, each as its length
+ * and hex (FrontendDump.DumpPeResources of the C# forge) */
+static FcLinked* pjLinkProjectFile(FcCtx* c, const char* path, const char* prelude, const char* storeRoot, int mode, bool native);   /* (project/cli.c) */
 static void nbHexLine(FcBuf* out, const char* what, const uint8_t* p, size_t n) {
     size_t i;
     fcBufFmt(out, "%s %d ", what, (int)n);
@@ -279,7 +281,8 @@ static void nbDumpPeResources(FcCtx* c, const char* path, const char* prelude, c
     o.target = fgTargetNamed("windows");
     o.mode = -1;
     o.optimize = -1;
-    linked = fgLinkNativeKind(c, path, prelude, storeRoot, fcStrictTag(path), &o, &registry, "gcc");
+    if (fcEndsWith(path, ".fireproj") || fcEndsWith(path, ".firesln")) linked = pjLinkProjectFile(c, path, prelude, storeRoot, -1, false);
+    else linked = fgLinkNativeKind(c, path, prelude, storeRoot, fcStrictTag(path), &o, &registry, "gcc");
     v = nbPeVersionInfoOf(linked->asmInfo);
     fcBufFmt(out, "subsystem %d\n", v.subsystem);
     n = nbPeBuildVersionInfo(c, &v, &data);

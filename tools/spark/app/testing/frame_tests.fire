@@ -109,6 +109,10 @@ class FrameTests {
         SparkShots.Settle(w)
         var dock = w.dock
         Testing.Assert.AreEqual(4, dock.topStrips.strips.Count)
+        // the picture of the window (Assets/spark-64.png, from the icon of the C# spark)
+        var icon = SparkApp.MainWindow.Icon()
+        Testing.Assert.AreEqual(64, icon.Width())
+        Testing.Assert.AreEqual(64, icon.Height())
         Testing.Assert.IsFalse(w.titleBar.Visible)
         Testing.Assert.IsTrue(w.menu.Visible)
         Testing.Assert.IsFalse(w.panelSolution.isHidden)

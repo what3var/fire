@@ -514,6 +514,18 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     if (plan->settings->intWidth != FC_NULL_INT) L->directiveIntWidth = plan->settings->intWidth;
     if (plan->settings->mode) L->executionMode = streq0(plan->settings->mode, "debug") ? 0 : streq0(plan->settings->mode, "performance") ? 2 : 1;
     if (plan->settings->floatWidth != FC_NULL_INT) L->directiveFloatWidth = plan->settings->floatWidth;
+    /* (and the subsystem, the version info and the icon over #noconsole, #name, ... #icon: Linker.ApplySettings - what a native build for Windows writes
+     * into the program, the subsystem also into a program of the VM) */
+    if (plan->settings->subsystem) L->asmInfo.gui = streq0(plan->settings->subsystem, "gui");
+    if (plan->settings->name) fcLinkerAsmInfo(&L->asmInfo, "name", plan->settings->name);
+    if (plan->settings->codename) fcLinkerAsmInfo(&L->asmInfo, "codename", plan->settings->codename);
+    if (plan->settings->description) fcLinkerAsmInfo(&L->asmInfo, "description", plan->settings->description);
+    if (plan->settings->author) fcLinkerAsmInfo(&L->asmInfo, "author", plan->settings->author);
+    if (plan->settings->comments) fcLinkerAsmInfo(&L->asmInfo, "comments", plan->settings->comments);
+    if (plan->settings->icon) fcLinkerAsmInfo(&L->asmInfo, "icon", plan->settings->icon);
+    if (plan->settings->version) fcLinkerAsmInfo(&L->asmInfo, "version", plan->settings->version);
+    if (plan->settings->fileVersion) fcLinkerAsmInfo(&L->asmInfo, "fileversion", plan->settings->fileVersion);
+    linked->asmInfo = &L->asmInfo;
     floatWidth = floatOverride ? floatOverride : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t ? t->floatWidth : 64;
     if (floatWidth != 32 && floatWidth != 64) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "The float width must be 32 or 64.");
     if (floatWidth == 32) fcNarrow(c, compiled, fcNarrowFloat, 32);

@@ -584,7 +584,8 @@ forge-c pkglib <import>... | --all | graphics+windows                (die Biblio
 forge pkglibplan <import> / forge-c pkglibplan <import>              (was PackageLibrary bauen würde: Datei, Schlüssel, Toolchain, Befehl, Dateien des Ordners)
 tests/compare-frontend.sh <forge> <forge-c> pkglib [<ordner>]       (`pkglibplan` jedes Imports mit Natives im Store und von graphics+windows)
 forge bootimage <exe> / forge-c bootimage <exe>                      (WatcomToolchain.AfterLink von bios16 auf einer eigenen Datei: <exe>.img daneben)
-forge peres <x.fire> / forge-c peres <x.fire>                        (die PE-Ressourcen eines nativen Builds für Windows: Subsystem, VS_VERSIONINFO, Icon)
+forge peres <x.fire|projekt> / forge-c peres <x.fire|projekt>      (die PE-Ressourcen eines nativen Builds für Windows: Subsystem, VS_VERSIONINFO, Icon;
+                                                                     ein Projekt mit seinen Einstellungen subsystem, name, ... icon über den Tags)
 forge toolchaintest <toolchain> / forge-c toolchaintest <toolchain>  (NativeBuilder.TestToolchain; eine fire.native.json im Ordner gilt)
 ```
 
