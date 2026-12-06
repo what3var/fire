@@ -4119,8 +4119,8 @@ FIRE_FN Value callLamV(Value callee, int argc, const Value* args, OwnList* list)
     if (FIRE_UNLIKELY(l->nparams != (uint32_t)argc)) return callLamDefaults(callee, argc, args, list);
     return l->fn(callee, args);
 }
-/* `f(args)` of the generated code: a lambda whose owner ended is the DestroyedException "Access to a destroyed lambda." (docs/ROADMAP_TASKS.md step 8).
- * What the runtime keeps and calls itself (a probe, a job, a callback: callLam) is called as it is - like the VM, which checks only the calls of the
+/* `f(args)` of the generated code: a lambda whose owner ended is the DestroyedException "Access to a destroyed lambda." (docs/ROADMAP_TASKS.md step 8), a
+ * lambda whose `on` target is destroyed the DestroyedException "Access to a destroyed object." (SPEC 4.2). What the runtime keeps and calls itself (a probe, a job, a callback: callLam) is called as it is - like the VM, which checks only the calls of the
  * language. */
 #ifdef FIRE_THREADS
 FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* list);
@@ -4131,6 +4131,8 @@ FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list)
     /* (bound to an object that lives elsewhere: the body runs there - docs/ROADMAP_TASKS.md step 8 (e)) */
     if (FIRE_UNLIKELY(callee.kind == K_Lambda && lamOf(callee)->home != 0) && (lamOf(callee)->home == 2 || g_isThread)) return lamCallAtHome(callee, argc, args, list);
 #endif
+    /* (bound with `on` to an object that is destroyed: the call is the DestroyedException of the object - SPEC 4.2; the VM: OP_Call) */
+    if (FIRE_UNLIKELY(callee.kind == K_Lambda && lamOf(callee)->on.kind == K_Class && !leafAlive(lamOf(callee)->on))) return destroyedError(lamOf(callee)->on);
     return callLamV(callee, argc, args, list);
 }
 /* A lambda that the runtime or a native calls (a probe, a job, a callback): in a debug build the VM runs it nested - no stops inside. */
@@ -8702,9 +8704,13 @@ FIRE_FN void fire_carryFromArgs(Value v, OwnList* al) {
         moveReachable(o, TK_LOCALS, &scopes, NULL);
     }
 }
+/* The arguments are scopes of the call (SPEC 2.3): what the call returned that belongs to `al` - directly or through objects in it (an element of a list
+ * that was passed as `Boxes()`, a field of an argument object) - leaves `al` (the caller's `adopt` takes it), like a local of the callee at its `return`
+ * (the VM keeps such arguments in the callee's base scope, vmReturn's transferTree sees them there). */
 FIRE_FN void finishArgs(Value result, OwnList* al) {
+    Owned* o = ownedOf(result);
     g_argIn = NULL;   /* (`try x.Take...`: a callee that was no fire function did not take it) */
-    transferOut(result, al);
+    if (o && o->owner && (o->owner == al || (al->head && scopeListOf(o) == al))) ownUnlink(o);
     if (al->head) fire_carryFromArgs(result, al);
     if (al->head) destroyList(al);
 }

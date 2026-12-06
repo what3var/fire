@@ -1186,8 +1186,9 @@ Ende-zu-Ende `tests/spark/debugger`):
 * Schaltplan: (dritte Runde erledigt: Rückfrage vor Beispiel und Import, Werkzeugkasten mit dem Schaltplan, Umbruch der Erklärung,
   `Shown()/Hidden()`.)
 * **Nativ**: `forge test tools/spark/app/spark.fireproj --engine native` lief einmal ganz (72 von 73; `F4DataTests.Designer` griff auf einen Kasten
-  einer temporären Liste nach ihrer Anweisung zu - nativ zerstört, in der VM nicht; behoben), danach die drei F4-Klassen nativ einzeln: 5, 3 und 2
-  richtig. (Der ganze native Lauf nach der zweiten Runde: 77 von 77, siehe oben.)
+  einer temporären Liste nach ihrer Anweisung zu - nativ zerstört, in der VM nicht; erst in spark umgangen, dann im nativen Backend behoben: was ein Aufruf über
+  seine Argumentliste zurückgibt, geht an den Aufrufer, `finishArgs`; die Umgehung ist zurückgenommen, `F4DataTests.Designer` nativ richtig), danach die drei F4-Klassen nativ einzeln: 5, 3 und 2
+  richtig. (Der ganze native Lauf nach der dritten Runde: 85 von 85, siehe oben.)
 * Fragen an die Sprache (nicht geändert): ein Methodenverweis als Wert (`var f = Klasse.Methode`) übersetzt, scheitert aber zur Laufzeit ("no
   static field"); ein Zugriff auf ein privates Feld über einen Wert vom Typ `any` (eine untypisierte `List`) fällt erst zur Laufzeit auf, so blieben
   die privaten Felder der Packages oben unbemerkt; Warnungen in der Ausgabe von `forge bytecode` haben `"file": null`.
