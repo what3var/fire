@@ -1,0 +1,80 @@
+{
+  "title": "Circuit",
+  "editor": "Circuit Editor",
+  "tool": {
+    "run": "Run",
+    "run.tip": "Run or pause the simulation (Space in the schematic)",
+    "reset": "Reset",
+    "reset.tip": "Start the simulation again at time 0",
+    "speed": "Speed of the simulation (saved with the circuit)",
+    "rotate": "Rotate clockwise",
+    "rotateBack": "Rotate counterclockwise",
+    "mirrorH": "Mirror horizontally",
+    "mirrorV": "Mirror vertically",
+    "fit": "Fit to view",
+    "port": "Inputs and outputs of the circuit",
+    "import": "Import",
+    "import.tip": "A circuit of Falstad's simulator (a file or the clipboard) as the schematic (Undo brings the old one back)",
+    "script": "Script",
+    "script.tip": "The problems and the script a build makes of the circuit"
+  },
+  "speed": {
+    "real": "Real time"
+  },
+  "port": {
+    "choose": "Ports...",
+    "input": "input",
+    "output": "output"
+  },
+  "palette": {
+    "filter": "Filter the parts"
+  },
+  "find": {
+    "find": "Find",
+    "next": "Next",
+    "previous": "Previous",
+    "replace": "Replace with",
+    "all": "Replace all",
+    "close": "Close",
+    "none": "'{text}' was not found.",
+    "replaced": "{count} replaced."
+  },
+  "category": {
+    "element": "Element",
+    "properties": "Properties",
+    "values": "Values now",
+    "circuit": "Circuit",
+    "positions": "Positions",
+    "ports": "Inputs and outputs"
+  },
+  "props": {
+    "circuit": "Circuit",
+    "hint": "Click an element in the schematic for its properties; a part from the palette is placed with a click or a drag.",
+    "many": "{count} elements",
+    "manyNote": "Select one element to see its properties.",
+    "unit": "unit: {unit}, default {default}",
+    "invalid": "'{value}' is no valid value for {key}.",
+    "taken": "The name '{name}' is taken."
+  },
+  "problem": {
+    "none": "No problems: a build makes the class of this circuit."
+  },
+  "script": {
+    "none": "// The circuit has problems (see the list): no script."
+  },
+  "import": {
+    "label": "Import a circuit of Falstad's simulator:",
+    "hint": "the file (empty: the clipboard)",
+    "run": "Import",
+    "cancel": "Cancel",
+    "running": "forge falstad is running ...",
+    "empty": "The clipboard is empty.",
+    "done": "The circuit was imported (Undo brings the old one back).",
+    "failed": "The import: {reason}",
+    "exit": "forge ended with exit code {code}."
+  },
+  "status": {
+    "elements": "{count} elements",
+    "selected": "{element} ({count} elements)"
+  }
+}

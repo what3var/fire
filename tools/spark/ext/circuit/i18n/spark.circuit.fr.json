@@ -1,0 +1,80 @@
+{
+  "title": "Circuit",
+  "editor": "Éditeur de circuits",
+  "tool": {
+    "run": "Exécuter",
+    "run.tip": "Lancer ou mettre en pause la simulation (Espace dans le schéma)",
+    "reset": "Réinitialiser",
+    "reset.tip": "Recommencer la simulation au temps 0",
+    "speed": "Vitesse de la simulation (enregistrée avec le circuit)",
+    "rotate": "Tourner dans le sens horaire",
+    "rotateBack": "Tourner dans le sens antihoraire",
+    "mirrorH": "Miroir horizontal",
+    "mirrorV": "Miroir vertical",
+    "fit": "Ajuster à la vue",
+    "port": "Entrées et sorties du circuit",
+    "import": "Importer",
+    "import.tip": "Un circuit du simulateur de Falstad (un fichier ou le presse-papiers) comme schéma (Annuler rétablit l'ancien)",
+    "script": "Script",
+    "script.tip": "Les erreurs et le script qu'une compilation produit du circuit"
+  },
+  "speed": {
+    "real": "Temps réel"
+  },
+  "port": {
+    "choose": "Ports...",
+    "input": "entrée",
+    "output": "sortie"
+  },
+  "palette": {
+    "filter": "Filtrer les composants"
+  },
+  "find": {
+    "find": "Rechercher",
+    "next": "Suivant",
+    "previous": "Précédent",
+    "replace": "Remplacer par",
+    "all": "Tout remplacer",
+    "close": "Fermer",
+    "none": "'{text}' est introuvable.",
+    "replaced": "{count} remplacé(s)."
+  },
+  "category": {
+    "element": "Élément",
+    "properties": "Propriétés",
+    "values": "Valeurs actuelles",
+    "circuit": "Circuit",
+    "positions": "Positions",
+    "ports": "Entrées et sorties"
+  },
+  "props": {
+    "circuit": "Circuit",
+    "hint": "Cliquez un élément du schéma pour ses propriétés ; un composant de la palette se place d'un clic ou en faisant glisser.",
+    "many": "{count} éléments",
+    "manyNote": "Sélectionnez un seul élément pour voir ses propriétés.",
+    "unit": "unité : {unit}, par défaut {default}",
+    "invalid": "'{value}' n'est pas une valeur valide pour {key}.",
+    "taken": "Le nom '{name}' est déjà pris."
+  },
+  "problem": {
+    "none": "Aucune erreur : une compilation produit la classe de ce circuit."
+  },
+  "script": {
+    "none": "// Le circuit contient des erreurs (voir la liste) : pas de script."
+  },
+  "import": {
+    "label": "Importer un circuit du simulateur de Falstad :",
+    "hint": "le fichier (vide : le presse-papiers)",
+    "run": "Importer",
+    "cancel": "Annuler",
+    "running": "forge falstad s'exécute ...",
+    "empty": "Le presse-papiers est vide.",
+    "done": "Le circuit a été importé (Annuler rétablit l'ancien).",
+    "failed": "L'import : {reason}",
+    "exit": "forge s'est terminé avec le code {code}."
+  },
+  "status": {
+    "elements": "{count} éléments",
+    "selected": "{element} ({count} éléments)"
+  }
+}

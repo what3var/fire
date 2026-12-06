@@ -1,0 +1,197 @@
+// F4 (ROADMAP_IDE "Designer"): spark.circuit - the schematic of a .biscuit in a UI.CircuitView in spark's own process (simulated while it is
+// shown), its properties in the Properties panel, the palette, undo, copy and paste, the problems and the script from forge, and the import of a
+// circuit of Falstad's simulator through `forge falstad`. Headless, against the real forge.
+#import "testing"
+
+class F4Circuit {
+    // The RC low-pass of docs/circuits/README.md with a switch and a potentiometer to operate, as the text of a .biscuit file.
+    public static string Rc() {
+        var c = new Circuits.Circuit("rc")
+        var s = c.Schematic
+        s.Add("Source", 0, 8, 0, 0, "voltage=5V")
+        s.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "r1")
+        s.Add("Capacitor", 8, 0, 8, 8, "capacitance=1uF", "c1")
+        s.Add("Wire", 0, 8, 8, 8)
+        s.Add("Ground", 0, 8, 0, 12)
+        s.Add("Switch", 16, 0, 20, 0, "", "s1")
+        s.Add("Potentiometer", 24, 0, 24, 8, "", "p1")
+        return s.ToText()
+    }
+
+    public static string Folder() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", "f4circuit")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    public static SparkCircuit.CircuitEditor Open(SparkApp.MainWindow w, string path) {
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.AreEqual("spark.circuit", w.ActiveDocument.extension, w.loader.Named("spark.circuit").message + w.output.Text)
+        SparkCircuit.CircuitEditor m = w.ActiveDocument.editor
+        return m
+    }
+
+    // The circuit of the active editor simulated this far (the root updates: the view simulates in its Poll).
+    public static bool Simulated(SparkApp.MainWindow w, defined float seconds) {
+        return w.services.RunUntil(func () on w => {
+            UIRoot.Update()
+            SparkCircuit.CircuitEditor e = ActiveDocument.editor
+            return e.circuit.Time / 1s > (taking seconds)
+        }, 30000)
+    }
+
+    // forge answered for the circuit as it is now (the root updates: the editor's tick asks a moment after a change).
+    public static bool Answered(SparkApp.MainWindow w) {
+        return w.services.RunUntil(func () on w => {
+            UIRoot.Update()
+            SparkCircuit.CircuitEditor e = ActiveDocument.editor
+            return e.due == 0 && e.answered == e.version
+        }, 60000)
+    }
+}
+
+class F4CircuitTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the circuit editor: a .biscuit in the CircuitView in spark's process, simulated while it is shown and paused while another document is; an element's properties in the Properties panel (changed with undo, a name that is taken refused), the palette, copy and paste, the speed, the problems and the script from forge"]
+    undefined Editor() {
+        var w = Ext.Window("f4circuit")
+        var path = IO.Path.Combine(F4Circuit.Folder(), "Rc.biscuit")
+        IO.File.WriteAllText(path, F4Circuit.Rc())
+        var m = F4Circuit.Open(w, path)
+        Testing.Assert.AreEqual(7, m.schematic.Schematic.Elements().Count)
+        Testing.Assert.IsFalse(m.schematic.readOnly)
+        Testing.Assert.IsTrue(m.schematic.running)
+        SparkShots.Settle(w)
+        // it simulates in spark's process: the time goes on, the capacitor charges
+        Testing.Assert.IsTrue(F4Circuit.Simulated(w, 0.002), "the simulation did not run")
+        Testing.Assert.IsTrue(m.schematic.Schematic.Find("c1").PinVoltage(0) > 0.5)
+        // the run tool pauses it
+        m.Tools().Find("circuit.run").Run()
+        Testing.Assert.IsFalse(m.schematic.running)
+        Testing.Assert.IsFalse(m.Tools().Find("circuit.run").IsChecked)
+        m.Tools().Find("circuit.run").Run()
+        Testing.Assert.IsTrue(m.schematic.running)
+        // forge: no problems, the script of the class
+        Testing.Assert.IsTrue(F4Circuit.Answered(w), "forge did not answer")
+        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
+        Testing.Assert.IsTrue(m.code.Contains("class Rc"), m.code)
+        m.Tools().Find("circuit.script").Run()
+        Testing.Assert.IsTrue(m.bottom.Visible)
+        Testing.Assert.IsTrue(m.script.Text.Contains("class Rc"))
+        // nothing selected: the circuit
+        Testing.Assert.IsTrue(w.shownSet != undefined && w.shownSet.Title == "Circuit", "the properties of the circuit")
+        Testing.Assert.AreEqual("10us", w.shownSet.Find("timeStep").Value)
+        // an element: found (and selected) by its name, its properties
+        Testing.Assert.IsTrue(m.schematic.FindNext("r1", false))
+        Testing.Assert.AreEqual("Resistor r1", w.shownSet.Title)
+        Testing.Assert.AreEqual("1k", w.shownSet.Find("resistance").Value)
+        Testing.Assert.IsTrue(w.shownSet.Find("resistance").Description.Contains("Ohm"))
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("resistance"), "2.2k")
+        Testing.Assert.AreEqual("2.2k", m.schematic.Schematic.Find("r1").Get("resistance"))
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        Testing.Assert.IsTrue(m.Text().Contains("2.2k"))
+        Testing.Assert.IsTrue(m.CanUndo)
+        m.Undo()
+        Testing.Assert.AreEqual("1k", m.schematic.Schematic.Find("r1").Get("resistance"))
+        m.Redo()
+        Testing.Assert.AreEqual("2.2k", m.schematic.Schematic.Find("r1").Get("resistance"))
+        // a name that is taken is refused, a free one is taken
+        Testing.Assert.IsTrue(m.schematic.FindNext("r1", false))
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("name"), "c1")
+        Testing.Assert.IsTrue(m.schematic.Schematic.Find("r1") != undefined)
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("name"), "rLoad")
+        Testing.Assert.IsTrue(m.schematic.Schematic.Find("rLoad") != undefined)
+        Testing.Assert.AreEqual("Resistor rLoad", w.shownSet.Title)
+        // copy and paste: one more resistor
+        Testing.Assert.IsTrue(m.CanEdit("copy"))
+        Testing.Assert.IsTrue(m.Edit("copy"))
+        Testing.Assert.IsTrue(Clipboard.GetText().Contains("Resistor"))
+        Testing.Assert.IsTrue(m.Edit("paste"))
+        Testing.Assert.AreEqual(8, m.schematic.Schematic.Elements().Count)
+        m.Edit("delete")
+        Testing.Assert.AreEqual(7, m.schematic.Schematic.Elements().Count)
+        // the palette: filtered, a row starts placing that part
+        m.filter.Text = "resis"
+        m.filter.OnChange()
+        Testing.Assert.IsTrue(m.types.Contains("Resistor"))
+        Testing.Assert.IsFalse(m.types.Contains("Capacitor"))
+        m.palette.Select(m.types.IndexOf("Resistor"))
+        Testing.Assert.IsTrue(m.schematic.status.Contains("Resistor"), m.schematic.status)
+        m.Place("")
+        // the speed (saved with the circuit, with undo)
+        m.Tools().Find("circuit.speed").Choose(3)
+        Testing.Assert.AreEqual("0.01", m.schematic.CircuitProperty("speed"))
+        Testing.Assert.IsTrue(m.Text().Contains("\"speed\""))
+        m.Undo()
+        Testing.Assert.AreEqual(1, m.Tools().Find("circuit.speed").Selected)
+        // a wrong value: forge says so
+        Testing.Assert.IsTrue(m.schematic.FindNext("c1", false))
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("capacitance"), "lots")
+        Testing.Assert.IsTrue(F4Circuit.Answered(w))
+        Testing.Assert.IsTrue(m.problems.Count > 0, m.code)
+        m.Undo()
+        Testing.Assert.IsTrue(F4Circuit.Answered(w))
+        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
+        // saved: the file is the schematic
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(path).Contains("rLoad"))
+        // another document: the simulation pauses; back: it runs again
+        var other = SparkShots.Sample("other.md", "# Other\n")
+        Testing.Assert.IsTrue(w.OpenPath(other))
+        Testing.Assert.IsFalse(m.schematic.running)
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.IsTrue(m.schematic.running)
+    }
+
+    [Test "the circuit editor: with nothing selected the Properties panel shows the circuit - a position operated there (a switch closed), an input added and bound to a pin -, and a circuit of Falstad's simulator imported through forge falstad (Undo brings the old one back)"]
+    undefined CircuitAndImport() {
+        var w = Ext.Window("f4circuit2")
+        var dir = F4Circuit.Folder()
+        var path = IO.Path.Combine(dir, "Rc.biscuit")
+        IO.File.WriteAllText(path, F4Circuit.Rc())
+        var m = F4Circuit.Open(w, path)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Circuit", w.shownSet.Title)
+        // the positions: the switch and the potentiometer
+        var s1 = w.shownSet.Find("s1")
+        Testing.Assert.IsTrue(s1 != undefined, "a row for the switch")
+        Testing.Assert.AreEqual("bool", s1.Kind)
+        SparkApp.Workbench.SetProperty(s1, "true")
+        Testing.Assert.IsTrue(m.schematic.Schematic.Find("s1").Flag("closed"))
+        Testing.Assert.AreEqual("number", w.shownSet.Find("p1").Kind)
+        // an input of the circuit, bound to the first pin of r1
+        m.Tools().Find("circuit.port").Choose(1)
+        Testing.Assert.AreEqual(0, m.Tools().Find("circuit.port").Selected)
+        Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
+        var port = w.shownSet.Find("In1 (input)")
+        Testing.Assert.IsTrue(port != undefined, m.schematic.PortLines()[0])
+        Testing.Assert.IsTrue(port.Choices.Contains("r1.1"), ", ".Join(port.Choices))
+        SparkApp.Workbench.SetProperty(port, "r1.1")
+        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|r1.1|"), m.schematic.PortLines()[0])
+        Testing.Assert.IsTrue(F4Circuit.Answered(w))
+        Testing.Assert.IsTrue(m.code.Contains("In1"), m.code)
+        // a circuit of Falstad's simulator from a file
+        var falstad = IO.Path.Combine(dir, "rc.txt")
+        IO.File.WriteAllText(falstad, "$ 1 0.000005 10.20027730826997 50 5 50\nv 112 368 112 48 0 0 40 5 0 0 0.5\nr 112 48 336 48 0 1000\nc 336 48 336 368 0 0.00001 0\nw 112 368 336 368 0\n")
+        m.AskImport(true)
+        Testing.Assert.IsTrue(m.importBar.Visible)
+        m.importPath.Text = falstad
+        m.RunImport()
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return importResult != "" }, 120000), "the import did not end")
+        Testing.Assert.AreEqual("ok", m.importResult, m.importOutput)
+        Testing.Assert.IsFalse(m.importBar.Visible)
+        Testing.Assert.AreEqual(4, m.schematic.Schematic.Elements().Count)
+        Testing.Assert.AreEqual("5us", m.schematic.CircuitProperty("timeStep"))
+        m.Undo()
+        Testing.Assert.AreEqual(7, m.schematic.Schematic.Elements().Count)
+        // a file that is no circuit: an error
+        m.AskImport(true)
+        m.importPath.Text = IO.Path.Combine(dir, "missing.txt")
+        m.RunImport()
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return importResult != "" }, 120000))
+        Testing.Assert.AreEqual("error", m.importResult)
+    }
+}

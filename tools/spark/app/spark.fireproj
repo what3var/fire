@@ -7,6 +7,7 @@
     { "project": "../ext/markdown/spark.markdown.fireproj" }, { "project": "../ext/stats/spark.stats.fireproj" }, { "project": "../ext/profile/spark.profile.fireproj" },
     { "project": "../ext/packets/spark.packets.fireproj" }, { "project": "../ext/pixel/spark.pixel.fireproj" },
     { "project": "../ext/markup/spark.markup.fireproj" },
-    { "project": "../ext/datamodel/spark.datamodel.fireproj" } ],
+    { "project": "../ext/datamodel/spark.datamodel.fireproj" },
+    { "project": "../ext/circuit/spark.circuit.fireproj" } ],
   "settings": { "subsystem": "gui", "linkage": "shared", "name": "spark", "description": "spark, the development environment of fire (F1 preview)" }
 }

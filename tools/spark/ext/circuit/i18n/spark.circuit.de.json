@@ -1,0 +1,80 @@
+{
+  "title": "Schaltplan",
+  "editor": "Schaltplan-Editor",
+  "tool": {
+    "run": "Ausführen",
+    "run.tip": "Die Simulation ausführen oder anhalten (Leertaste im Schaltplan)",
+    "reset": "Zurücksetzen",
+    "reset.tip": "Die Simulation wieder bei 0 beginnen",
+    "speed": "Tempo der Simulation (wird mit dem Schaltplan gespeichert)",
+    "rotate": "Im Uhrzeigersinn drehen",
+    "rotateBack": "Gegen den Uhrzeigersinn drehen",
+    "mirrorH": "Waagerecht spiegeln",
+    "mirrorV": "Senkrecht spiegeln",
+    "fit": "Ganz zeigen",
+    "port": "Ein- und Ausgänge der Schaltung",
+    "import": "Importieren",
+    "import.tip": "Eine Schaltung aus Falstads Simulator (Datei oder Zwischenablage) als Schaltplan (Rückgängig holt den alten zurück)",
+    "script": "Skript",
+    "script.tip": "Die Fehler und das Skript, das ein Build aus der Schaltung macht"
+  },
+  "speed": {
+    "real": "Echtzeit"
+  },
+  "port": {
+    "choose": "Anschlüsse...",
+    "input": "Eingang",
+    "output": "Ausgang"
+  },
+  "palette": {
+    "filter": "Bauteile filtern"
+  },
+  "find": {
+    "find": "Suchen",
+    "next": "Weiter",
+    "previous": "Zurück",
+    "replace": "Ersetzen durch",
+    "all": "Alle ersetzen",
+    "close": "Schließen",
+    "none": "'{text}' wurde nicht gefunden.",
+    "replaced": "{count} ersetzt."
+  },
+  "category": {
+    "element": "Element",
+    "properties": "Eigenschaften",
+    "values": "Werte jetzt",
+    "circuit": "Schaltung",
+    "positions": "Stellungen",
+    "ports": "Ein- und Ausgänge"
+  },
+  "props": {
+    "circuit": "Schaltung",
+    "hint": "Ein Element im Schaltplan anklicken für seine Eigenschaften; ein Bauteil aus der Palette wird mit einem Klick oder Ziehen gesetzt.",
+    "many": "{count} Elemente",
+    "manyNote": "Ein einzelnes Element wählen, um seine Eigenschaften zu sehen.",
+    "unit": "Einheit: {unit}, Vorgabe {default}",
+    "invalid": "'{value}' ist kein gültiger Wert für {key}.",
+    "taken": "Der Name '{name}' ist vergeben."
+  },
+  "problem": {
+    "none": "Keine Fehler: ein Build erzeugt die Klasse dieser Schaltung."
+  },
+  "script": {
+    "none": "// Die Schaltung hat Fehler (siehe Liste): kein Skript."
+  },
+  "import": {
+    "label": "Eine Schaltung aus Falstads Simulator importieren:",
+    "hint": "die Datei (leer: die Zwischenablage)",
+    "run": "Importieren",
+    "cancel": "Abbrechen",
+    "running": "forge falstad läuft ...",
+    "empty": "Die Zwischenablage ist leer.",
+    "done": "Die Schaltung wurde importiert (Rückgängig holt die alte zurück).",
+    "failed": "Der Import: {reason}",
+    "exit": "forge endete mit dem Code {code}."
+  },
+  "status": {
+    "elements": "{count} Elemente",
+    "selected": "{element} ({count} Elemente)"
+  }
+}

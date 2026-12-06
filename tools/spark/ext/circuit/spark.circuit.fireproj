@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "spark.circuit",
+  "type": "library",
+  "import": "spark.circuit",
+  "references": [ { "project": "../../api/spark.api.fireproj" } ],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The circuit editor of spark (.biscuit, docs/circuits/README.md): the schematic in a UI.CircuitView of circuits.ui in spark's own process - simulated live while it is shown, edited right in the view - with the palette of the parts, the tools of the simulation, the properties of an element or of the circuit (positions, inputs and outputs) in the Properties panel, the problems and the script forge makes of the file, and the import of a circuit of Falstad's simulator."
+  },
+  "spark": {
+    "api": "1.1",
+    "entry": "SparkCircuit.Extension",
+    "title": "@title",
+    "editors": [ { "id": "circuit", "class": "SparkCircuit.Factory", "files": ["*.biscuit"], "title": "@editor" } ]
+  }
+}
