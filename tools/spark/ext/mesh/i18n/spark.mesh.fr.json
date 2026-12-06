@@ -1,0 +1,56 @@
+{
+  "title": "Modèles maillés",
+  "editor": "Éditeur CAO",
+  "tool": {
+    "add": "Ajouter...",
+    "add.tip": "Ajouter un pavé, un cylindre, une sphère ou un plan à côté du modèle",
+    "extrude": "Extruder",
+    "extrude.tip": "Tirer les faces choisies vers l’extérieur (des parois les relient au modèle)",
+    "move": "Déplacer",
+    "move.tip": "Déplacer les faces choisies",
+    "scale": "Mettre à l’échelle",
+    "scale.tip": "Mettre les faces choisies à l’échelle autour de leur milieu",
+    "rotate": "Tourner",
+    "rotate.tip": "Tourner les faces choisies autour de leur milieu",
+    "mirror": "Miroir",
+    "mirror.tip": "Copier les faces choisies de l’autre côté de x = 0",
+    "flip": "Retourner",
+    "flip.tip": "Retourner les faces choisies (l’autre côté est vu)",
+    "delete": "Supprimer",
+    "delete.tip": "Supprimer les faces choisies"
+  },
+  "shape": {
+    "box": "Pavé",
+    "cylinder": "Cylindre",
+    "sphere": "Sphère",
+    "plane": "Plan"
+  },
+  "prompt": {
+    "extrude": "De combien (mètres ; négatif : vers l’intérieur) :",
+    "move": "De x y z (mètres) :",
+    "scale": "Facteurs x y z :",
+    "rotate": "Axe et degrés (comme y 90) :"
+  },
+  "wrong": {
+    "number": "Un nombre, comme 0.25.",
+    "three": "Trois nombres, comme 0 0.5 0.",
+    "rotate": "Un axe (x, y ou z) et les degrés, comme y 90."
+  },
+  "palette": {
+    "title": "Palette (un clic colore les faces choisies ; double clic : changer une couleur)"
+  },
+  "status": {
+    "nothing": "Choisissez d’abord des faces (un clic dans la vue ; Maj : une de plus).",
+    "position": "{faces} faces, {selected} choisies"
+  },
+  "props": {
+    "title": "Modèle maillé",
+    "model": "Modèle",
+    "corners": "Sommets",
+    "faces": "Faces",
+    "triangles": "Triangles",
+    "selection": "Faces choisies",
+    "selected": "Choisies",
+    "center": "Milieu"
+  }
+}

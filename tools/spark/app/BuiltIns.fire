@@ -8,6 +8,7 @@
 #import "spark.datamodel"
 #import "spark.circuit"
 #import "spark.blocks"
+#import "spark.mesh"
 
 namespace SparkApp {
     // The extensions linked into spark (statically: one program, no Library.Load - ROADMAP_IDE "Die eingebauten Editoren sind Erweiterungen"). Each
@@ -26,6 +27,7 @@ namespace SparkApp {
             out.Add(new BuiltIn(SparkData.Extension.Manifest(), func () => { return new SparkData.Extension() }, func () => { SparkData.Extension.AddTexts() }))
             out.Add(new BuiltIn(SparkCircuit.Extension.Manifest(), func () => { return new SparkCircuit.Extension() }, func () => { SparkCircuit.Extension.AddTexts() }))
             out.Add(new BuiltIn(SparkBlocks.Extension.Manifest(), func () => { return new SparkBlocks.Extension() }, func () => { SparkBlocks.Extension.AddTexts() }))
+            out.Add(new BuiltIn(SparkMesh.Extension.Manifest(), func () => { return new SparkMesh.Extension() }, func () => { SparkMesh.Extension.AddTexts() }))
             return out
         }
     }

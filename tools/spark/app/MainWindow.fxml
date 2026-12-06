@@ -48,7 +48,7 @@
           <MenuItem Header="{I18n spark:menu.file.new.image}" OnClick="NotYet"/>
           <MenuItem Header="{I18n spark:menu.file.new.circuit}" OnClick="NotYet"/>
           <MenuItem Header="{I18n spark:menu.file.new.blocks}" OnClick="NewBlocks"/>
-          <MenuItem Header="{I18n spark:menu.file.new.mesh}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.file.new.mesh}" OnClick="NewMesh"/>
           <MenuItem Header="{I18n spark:menu.file.new.datamodel}" OnClick="NotYet"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.file.open}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
