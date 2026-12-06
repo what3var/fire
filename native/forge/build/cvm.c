@@ -105,8 +105,12 @@ static const char* nvCacheFolder(FcCtx* c) {
     const char* xdg = getenv("XDG_DATA_HOME");
     const char* home = getenv("HOME");
     const char* local = NULL;
-    if (xdg && nbIsRooted(xdg)) local = xdg;
-    else if (home && *home) local = nbCombine(c, home, ".local/share");
+#ifdef _WIN32
+    /* (LocalApplicationData of Windows: %LOCALAPPDATA%) */
+    { const char* w = getenv("LOCALAPPDATA"); if (w && *w) local = w; }
+#endif
+    if (!local && xdg && nbIsRooted(xdg)) local = xdg;
+    else if (!local && home && *home) local = nbCombine(c, home, ".local/share");
     if (local) nbMkdirs(c, local);
     if (!local || !*local) local = nbTempPath(c);
     return nbCombine(c, nbCombine(c, nbCombine(c, local, "fire"), "vm"), nlRid());

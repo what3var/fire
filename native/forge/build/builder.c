@@ -690,6 +690,8 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         bool windowsGui;
         const char* found;
         fcBufFmt(&args, "%s %s ", fcFmt(c, "/std:%s", std), debugBuild ? "/Od /Zi" : smallMsvc ? "/O1 /Gy /Gw" : t->optimization ? t->optimization : "/O2");
+        /* /bigobj: a large module (ui, a program split into units) has more sections than the default COFF object allows (C1128) */
+        fcBufStr(&args, "/bigobj ");
         if (sharedLibrary) fcBufStr(&args, "/LD ");
         if (compileOnly) fcBufStr(&args, "/c ");
         if (t->args) for (i = 0; i < t->args->count; i++) fcBufFmt(&args, "%s ", (const char*)t->args->items[i]);
@@ -724,6 +726,8 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         if (sections && !small && !tcc && !debugBuild && !streq0(kind, "emscripten")) fcBufStr(&args, "-ffunction-sections -fdata-sections ");
         if (!tcc && !debugBuild) for (i = 0; i < extraInputs->count; i++) if (nbEndsWithI((const char*)extraInputs->items[i], ".a")) gcLibraries = true;
         if (compileOnly) fcBufStr(&args, "-c ");
+        /* MinGW: the big COFF object, as /bigobj of MSVC (a large module has more sections than a COFF object allows: "too many sections") */
+        if ((streq0(kind, "gcc") || streq0(kind, "clang")) && streq0(target->platform, "windows")) fcBufStr(&args, "-Wa,-mbig-obj ");
         /* a library for the VM carries its C++ runtime */
         if (sharedLibrary) fcBufStr(&args, tcc ? "-shared " : apple ? "-dynamiclib -fPIC " : "-shared -fPIC ");
         if (t->args) for (i = 0; i < t->args->count; i++) fcBufFmt(&args, "%s ", (const char*)t->args->items[i]);
@@ -947,6 +951,13 @@ static const char* nbNativeCacheRoot(FcCtx* c) {
     const char* data = getenv("XDG_DATA_HOME");
     const char* home = getenv("HOME");
     if (env && *env) return env;
+#ifdef _WIN32
+    /* (LocalApplicationData of Windows: %LOCALAPPDATA% - HOME is usually not set there, which made it \.local\share of the current drive) */
+    {
+        const char* local = getenv("LOCALAPPDATA");
+        if (local && *local) return fcFmt(c, "%s/fire/cache/native", local);
+    }
+#endif
 #ifdef __APPLE__
     return fcFmt(c, "%s/Library/Application Support/fire/cache/native", home ? home : "");
 #else

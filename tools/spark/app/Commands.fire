@@ -256,11 +256,6 @@ namespace SparkApp {
         public override undefined ViewProperties(any sender) { this.Toggle(this.panelProperties, this.menuViewProperties) }
         public override undefined ViewRuntime(any sender) { this.Toggle(this.panelRuntime, this.menuViewRuntime) }
 
-        undefined ShowPanel(UI.Docking.ToolWindow w) {
-            if (w.isHidden) { w.Show() }
-            w.Activate()
-        }
-
         public override undefined ViewTests(any sender) { this.ShowPanel(this.panelTests) }
         public override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
         public override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }

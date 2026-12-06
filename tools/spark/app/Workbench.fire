@@ -2212,6 +2212,12 @@ namespace SparkApp {
             if (this.extensionInfo.Text != text) { this.extensionInfo.Text = text }
         }
 
+        // Shows a tool window (also a hidden one) and makes it the active one.
+        protected undefined ShowPanel(UI.Docking.ToolWindow w) {
+            if (w.isHidden) { w.Show() }
+            w.Activate()
+        }
+
         // The tools of the panel on the selected extension ("enable", "disable", "rebuild", "folder", "log"); the tests call it too.
         public undefined ExtensionAction(string what) {
             var x = this.SelectedExtension()
