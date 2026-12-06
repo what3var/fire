@@ -1110,7 +1110,7 @@ Ende-zu-Ende `tests/spark/debugger`):
     (`AddPortDefinition` scheiterte in der VM; Fall `native/3435`) mit `Name`/`Direction`/`Pin`/`Color`/`Error`, und an `UI.CircuitView`
     `Undo`, `Redo`, `CanUndo`, `CanRedo`, `SelectAll`, `OnSelect`, `OnEdit`.
 * **Tests**: spark app 73 (63 + 5 `F4Tests`: Lexer, Attribut ändern, Designer, Fehler, Vervollständigung; + 3 `F4DataTests`: Modell, Designer,
-  Datenbank über forge data mit SQLite; + 2 `F4CircuitTests`: Editor, Schaltung und Import; `ExtTests` zählt 33 Textdateien), `tools/spark/api` 6
+  Datenbank über forge data mit SQLite; + 2 `F4CircuitTests`: Editor, Schaltung und Import; `ExtTests` zählt 33 Textdateien; nativ siehe unten), `tools/spark/api` 6
   (+1), `packages/ui` 36, `packages/ui.code` 42, `packages/ui.host` 3 (+1); `forge conformance spark` 4, `ide` 24 (neu `serve-markup-model`,
   `data-tools`), `native` mit Filter circuits/data 62 richtig, 3 nicht gelaufen (Server), `native/3435` in VM und nativ richtig.
 
@@ -1125,7 +1125,9 @@ Ende-zu-Ende `tests/spark/debugger`):
 * Schaltplan: die Beispiele (*Samples*), die Bildchen der Bauteile in der Palette, die Werkzeugleiste als eigenes Werkzeugfenster (*Toolbox*), der
   Dialog der Ein- und Ausgänge mit Farben (die Farbe wählt die View), Schieberegler für Potis (ein Zahlenfeld 0..1) und das Halten eines Tasters im
   Panel (ein An/Aus) fehlen.
-* **Nativ**: die F4-Tests laufen in der VM; `forge test tools/spark/app/spark.fireproj --engine native` siehe unten im Bericht des Laufs.
+* **Nativ**: `forge test tools/spark/app/spark.fireproj --engine native` lief einmal ganz (72 von 73; `F4DataTests.Designer` griff auf einen Kasten
+  einer temporären Liste nach ihrer Anweisung zu - nativ zerstört, in der VM nicht; behoben), danach die drei F4-Klassen nativ einzeln: 5, 3 und 2
+  richtig. Ein zweiter ganzer nativer Lauf nach der Korrektur fehlt.
 * Fragen an die Sprache (nicht geändert): ein Methodenverweis als Wert (`var f = Klasse.Methode`) übersetzt, scheitert aber zur Laufzeit ("no
   static field"); ein Zugriff auf ein privates Feld über einen Wert vom Typ `any` (eine untypisierte `List`) fällt erst zur Laufzeit auf, so blieben
   die privaten Felder der Packages oben unbemerkt; Warnungen in der Ausgabe von `forge bytecode` haben `"file": null`.
