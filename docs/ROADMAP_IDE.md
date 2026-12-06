@@ -1266,7 +1266,23 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
 * **Startbildschirm**: `SparkApp.Splash` wie das `SplashWindow` des C#-spark (`Assets/splash.png`, ohne Rahmen, über den anderen Fenstern, ohne
   Eintrag in der Taskleiste, mit Statuszeile und laufendem Balken): `main.fire` öffnet ihn vor der Werkbank, den Erweiterungen und `forge serve`
   und schließt ihn, wenn das Hauptfenster steht (Test `FrameTests.SplashMadeAndClosed`).
-* Texte in de/en/fr/es/pl/ru; Tests in `packages/ui` (Rahmen, Konverter), `ui.docking` (Bild der Werkbank), spark (`FrameTests`: Acryl, Splash,
+* **Eigene Titelleiste**: spark zeichnet seine Titelleiste selbst - ein Modell für alle Systeme. Das Fenster behält den Rahmen des Desktops
+  (`Window.CustomTitleBar`, im Markup `TitleBar KeepDesktopFrame="true"`): unter Windows bleibt `WS_OVERLAPPEDWINDOW`, `WM_NCCALCSIZE` gibt die
+  Beschriftung dem Inhalt, `WM_NCHITTEST` meldet nach den Bereichen, die die Leiste dem Fenster gibt (`Window.SetTitleBarAreas`, nativ
+  `__GRPHWinSetCaption`), `HTCAPTION` (Verschieben, Einrasten, Doppelklick, Fenstermenü), `HTMINBUTTON`/`HTMAXBUTTON` (die Snap-Layouts von
+  Windows 11)/`HTCLOSE` und `HTTOP` am oberen Rand; Schatten, Größe ändern und Maximieren in den Arbeitsbereich bleiben die von Windows. X11,
+  Wayland und macOS: ohne Dekoration, Verschieben/Größe über `BeginMove`/`BeginResize`, maximiert der Arbeitsbereich (`FIRE_STYLE_MAXFULL` nur noch
+  rahmenlos). Gewählt, weil ein selbst gezeichneter Inhalt mit dem Rahmen des Systems überall dasselbe Bild gibt und Windows trotzdem nichts von
+  seinem Verhalten verliert. `TitleBar.BarHeight` (auch maximiert), `Background` (ein Pinsel, mit Acryl auch durchscheinend; leer: die Fläche der
+  Menüleiste), beliebiger Inhalt (Menü, Suchfeld - was die Maus nimmt, bleibt des Programms) außer den Knöpfen; `CanMinimize`/`CanMaximize`/
+  `CanClose` je Knopf mit den Regeln des Systems (`ButtonRule`; Windows: einer von Min/Max aus grau, beide aus ausgeblendet, Schließen grau; macOS:
+  grau; Linux: ausgeblendet; Doku [ui/windows.md](ui/windows.md)). spark: die Leiste mit Flamme und Titel (`captionBar`, 34 px) über der Menüleiste,
+  in ihrer Farbe - eine Fläche. Nur X11 und ohne Fenster geprüft; Win32 mit MinGW übersetzt, Cocoa nicht übersetzt - offen.
+* **Titelleisten der Dialoge**: `SparkDialog` (Optionen, Assistent, Willkommen, die Dialoge der Erweiterungen) hat dieselbe `UI.TitleBar` mit Titel
+  und Schließen (Minimieren/Maximieren aus), in der Farbe der Fensterleiste, verschiebt den Dialog im Fenster; Schließen bricht ab. Die Entwürfe
+  (Assistent, Willkommen) geben der Leiste die Farbe ihres Bandes. Die echten Fenster des Pakets `dialogs` (Öffnen, Speichern, Meldungen; modal mit
+  `Show(true)`) bekommen mit `Dialogs.DialogWindow.OwnTitleBar` dieselbe Leiste.
+* Texte in de/en/fr/es/pl/ru; Tests in `packages/ui` (Rahmen, Konverter, `TitleBarTests`), `ui.docking` (Bild der Werkbank), spark (`SparkTitleBarTests`, `FrameTests`: Acryl, Splash,
   Fortschritt, Sprachen; `ServicesTests`: der Assistent, der Willkommen-Dialog; `ExtTests`: die Schlüssel aller sechs Sprachen; die Referenzbilder
   mit den neuen Symbolen).
 
