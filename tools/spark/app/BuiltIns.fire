@@ -5,6 +5,7 @@
 #import "spark.packets"
 #import "spark.pixel"
 #import "spark.markup"
+#import "spark.datamodel"
 
 namespace SparkApp {
     // The extensions linked into spark (statically: one program, no Library.Load - ROADMAP_IDE "Die eingebauten Editoren sind Erweiterungen"). Each
@@ -20,6 +21,7 @@ namespace SparkApp {
             out.Add(new BuiltIn(SparkPackets.Extension.Manifest(), func () => { return new SparkPackets.Extension() }, func () => { SparkPackets.Extension.AddTexts() }))
             out.Add(new BuiltIn(SparkPixel.Extension.Manifest(), func () => { return new SparkPixel.Extension() }, func () => { SparkPixel.Extension.AddTexts() }))
             out.Add(new BuiltIn(SparkMarkup.Extension.Manifest(), func () => { return new SparkMarkup.Extension() }, func () => { SparkMarkup.Extension.AddTexts() }))
+            out.Add(new BuiltIn(SparkData.Extension.Manifest(), func () => { return new SparkData.Extension() }, func () => { SparkData.Extension.AddTexts() }))
             return out
         }
     }

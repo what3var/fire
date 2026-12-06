@@ -1,0 +1,85 @@
+{
+  "title": "Modèle de données",
+  "editor": "Concepteur de modèles de données",
+  "tool": {
+    "mode": "Affichage",
+    "diagram": "Diagramme",
+    "entity": "+ Entité",
+    "entity.tip": "Une nouvelle entité avec une clé 'id'",
+    "enum": "+ Énumération",
+    "enum.tip": "Une nouvelle énumération",
+    "type": "+ Type",
+    "type.tip": "Un nouveau type (un record stocké en JSON)",
+    "field": "+ Champ",
+    "field.tip": "Un nouveau champ de l'entité ou du type sélectionné (une valeur d'une énumération)",
+    "up": "Champ vers le haut",
+    "down": "Champ vers le bas",
+    "relation": "Relation : cliquez le bouton, puis les deux entités",
+    "delete": "Supprimer",
+    "delete.tip": "Supprime la sélection (une entité avec ses relations)",
+    "preview": "Aperçu",
+    "import": "Importer",
+    "import.tip": "Les tables d'une base de données comme modèle (Annuler rétablit le modèle)",
+    "create": "Créer la base",
+    "create.tip": "Crée ce qui manque du modèle dans une base de données (rien n'est supprimé)",
+    "migration": "Migration",
+    "migration.tip": "Écrit la migration qui manque à une base dans le dossier Migrations du projet"
+  },
+  "mode": {
+    "diagram": "Diagramme",
+    "text": "Texte"
+  },
+  "diagram": {
+    "new": "Nouveau diagramme...",
+    "name": "Diagramme"
+  },
+  "relation": {
+    "choose": "Relation...",
+    "first": "Cliquez la première entité (from).",
+    "second": "Cliquez la seconde entité (to)."
+  },
+  "preview": {
+    "code": "Code fire",
+    "none": "// Le modèle contient des erreurs (voir la liste) : pas de code.",
+    "making": "création du DDL ..."
+  },
+  "problem": {
+    "none": "Aucune erreur : une compilation produit le code de ce modèle.",
+    "line": "ligne {line} : {message}"
+  },
+  "props": {
+    "model": "Modèle de données",
+    "hint": "Cliquez une boîte, un champ ou une relation dans le diagramme.",
+    "fields": "Cliquez un champ de la boîte pour ses propriétés ; + Champ en ajoute un."
+  },
+  "category": {
+    "model": "Modèle",
+    "box": "Boîte",
+    "field": "Champ",
+    "database": "Base de données",
+    "relation": "Relation"
+  },
+  "rename": {
+    "taken": "Le nom '{name}' est déjà pris."
+  },
+  "db": {
+    "import": "Importer depuis la base :",
+    "create": "Créer les tables dans la base :",
+    "migration": "La migration qui manque à la base :",
+    "user": "Utilisateur",
+    "password": "Mot de passe",
+    "run": "Exécuter",
+    "cancel": "Annuler",
+    "running": "forge data s'exécute ...",
+    "problems": "Le modèle contient des erreurs : corrigez-les d'abord.",
+    "driver": "Aucun pilote pour l'URL '{url}' (sqlite:, mysql://, sqlserver://, postgres://, memory:).",
+    "imported": "Le modèle est maintenant la base (Annuler rétablit l'ancien).",
+    "written": "La migration a été écrite : {file}",
+    "failed": "La base de données : {reason}",
+    "exit": "forge s'est terminé avec le code {code}."
+  },
+  "status": {
+    "position": "Li {line}, Col {column}",
+    "diagram": "{entities} entités, {relations} relations"
+  }
+}

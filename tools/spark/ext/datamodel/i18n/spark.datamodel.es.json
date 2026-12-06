@@ -1,0 +1,85 @@
+{
+  "title": "Modelo de datos",
+  "editor": "Diseñador de modelos de datos",
+  "tool": {
+    "mode": "Vista",
+    "diagram": "Diagrama",
+    "entity": "+ Entidad",
+    "entity.tip": "Una nueva entidad con una clave 'id'",
+    "enum": "+ Enumeración",
+    "enum.tip": "Una nueva enumeración",
+    "type": "+ Tipo",
+    "type.tip": "Un nuevo tipo (un record guardado como JSON)",
+    "field": "+ Campo",
+    "field.tip": "Un nuevo campo de la entidad o del tipo seleccionado (un valor de una enumeración)",
+    "up": "Campo arriba",
+    "down": "Campo abajo",
+    "relation": "Relación: pulse el botón y luego las dos entidades",
+    "delete": "Eliminar",
+    "delete.tip": "Elimina lo seleccionado (una entidad con sus relaciones)",
+    "preview": "Vista previa",
+    "import": "Importar",
+    "import.tip": "Las tablas de una base de datos como modelo (Deshacer recupera el modelo)",
+    "create": "Crear base de datos",
+    "create.tip": "Crea lo que falta del modelo en una base de datos (no se borra nada)",
+    "migration": "Migración",
+    "migration.tip": "Escribe la migración que le falta a una base en la carpeta Migrations del proyecto"
+  },
+  "mode": {
+    "diagram": "Diagrama",
+    "text": "Texto"
+  },
+  "diagram": {
+    "new": "Nuevo diagrama...",
+    "name": "Diagrama"
+  },
+  "relation": {
+    "choose": "Relación...",
+    "first": "Pulse la primera entidad (from).",
+    "second": "Pulse la segunda entidad (to)."
+  },
+  "preview": {
+    "code": "Código fire",
+    "none": "// El modelo tiene errores (vea la lista): no hay código.",
+    "making": "creando el DDL ..."
+  },
+  "problem": {
+    "none": "Sin errores: una compilación genera el código de este modelo.",
+    "line": "línea {line}: {message}"
+  },
+  "props": {
+    "model": "Modelo de datos",
+    "hint": "Pulse una caja, un campo o una relación en el diagrama.",
+    "fields": "Pulse un campo de la caja para ver sus propiedades; + Campo añade uno."
+  },
+  "category": {
+    "model": "Modelo",
+    "box": "Caja",
+    "field": "Campo",
+    "database": "Base de datos",
+    "relation": "Relación"
+  },
+  "rename": {
+    "taken": "El nombre '{name}' ya existe."
+  },
+  "db": {
+    "import": "Importar desde la base de datos:",
+    "create": "Crear las tablas en la base de datos:",
+    "migration": "La migración que le falta a la base:",
+    "user": "Usuario",
+    "password": "Contraseña",
+    "run": "Ejecutar",
+    "cancel": "Cancelar",
+    "running": "forge data se está ejecutando ...",
+    "problems": "El modelo tiene errores: corríjalos primero.",
+    "driver": "No hay controlador para la URL '{url}' (sqlite:, mysql://, sqlserver://, postgres://, memory:).",
+    "imported": "El modelo es ahora la base de datos (Deshacer recupera el anterior).",
+    "written": "La migración se escribió: {file}",
+    "failed": "La base de datos: {reason}",
+    "exit": "forge terminó con el código {code}."
+  },
+  "status": {
+    "position": "Lín {line}, Col {column}",
+    "diagram": "{entities} entidades, {relations} relaciones"
+  }
+}

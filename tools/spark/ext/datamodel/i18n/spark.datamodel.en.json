@@ -1,0 +1,85 @@
+{
+  "title": "Data Model",
+  "editor": "Data Model Designer",
+  "tool": {
+    "mode": "View",
+    "diagram": "Diagram",
+    "entity": "+ Entity",
+    "entity.tip": "A new entity with a key 'id'",
+    "enum": "+ Enum",
+    "enum.tip": "A new enum",
+    "type": "+ Type",
+    "type.tip": "A new type (a record stored as JSON)",
+    "field": "+ Field",
+    "field.tip": "A new field of the selected entity or type (a value of an enum)",
+    "up": "Field up",
+    "down": "Field down",
+    "relation": "Relation: click the button, then the two entities",
+    "delete": "Delete",
+    "delete.tip": "Delete what is selected (an entity with its relations)",
+    "preview": "Preview",
+    "import": "Import",
+    "import.tip": "The tables of a database as the model (Undo brings the model back)",
+    "create": "Create database",
+    "create.tip": "Make what is missing of the model in a database (nothing is dropped)",
+    "migration": "Migration",
+    "migration.tip": "Write the migration a database lacks into the folder Migrations of the project"
+  },
+  "mode": {
+    "diagram": "Diagram",
+    "text": "Text"
+  },
+  "diagram": {
+    "new": "New diagram...",
+    "name": "Diagram"
+  },
+  "relation": {
+    "choose": "Relation...",
+    "first": "Click the first entity (from).",
+    "second": "Click the second entity (to)."
+  },
+  "preview": {
+    "code": "fire code",
+    "none": "// The model has problems (see the list): no code.",
+    "making": "making the DDL ..."
+  },
+  "problem": {
+    "none": "No problems: a build makes the code of this model.",
+    "line": "line {line}: {message}"
+  },
+  "props": {
+    "model": "Data model",
+    "hint": "Click a box, a field or a relation in the diagram.",
+    "fields": "Click a field in the box for its properties; + Field adds one."
+  },
+  "category": {
+    "model": "Model",
+    "box": "Box",
+    "field": "Field",
+    "database": "Database",
+    "relation": "Relation"
+  },
+  "rename": {
+    "taken": "The name '{name}' is taken."
+  },
+  "db": {
+    "import": "Import from the database:",
+    "create": "Create the tables in the database:",
+    "migration": "The migration the database lacks:",
+    "user": "User",
+    "password": "Password",
+    "run": "Run",
+    "cancel": "Cancel",
+    "running": "forge data is running ...",
+    "problems": "The model has problems: fix them first.",
+    "driver": "No driver for the URL '{url}' (sqlite:, mysql://, sqlserver://, postgres://, memory:).",
+    "imported": "The model is the database now (Undo brings the old one back).",
+    "written": "The migration was written: {file}",
+    "failed": "The database: {reason}",
+    "exit": "forge ended with exit code {code}."
+  },
+  "status": {
+    "position": "Ln {line}, Col {column}",
+    "diagram": "{entities} entities, {relations} relations"
+  }
+}

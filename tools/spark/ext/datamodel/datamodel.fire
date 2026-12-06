@@ -1,0 +1,1417 @@
+#import "spark.api"
+#import "ui"
+#import "ui.code"
+#import "json"
+#import "i18n"
+#import "filesystem"
+
+// spark.datamodel (ROADMAP_IDE F4): the designer of data models (.fdata, docs/data/designer.md) - the diagram of the entities, enums and types
+// with their relations, their properties in the Properties panel (a Spark.PropertySet), the problems a build would report and the preview (the fire
+// code forge makes, or the DDL of a database) from forge itself (serve's `generate`, `forge run` of a script), and the database through the command
+// line of forge as the C# designer did (`forge data import|diff`, a script that makes the tables). The file stays the JSON the designer writes
+// (SparkData.DataModel); the Text view shows and edits it. A port of src/fire.Editor/Editors/DataModelEditorControl.cs and fire.Tooling/DataModelTools.
+namespace SparkData {
+    class Extension : Spark.IExtension {
+        construct() { }
+
+        public static string Manifest() { return new Resource("spark.datamodel.fireproj").Text() }
+
+        public static undefined AddTexts() {
+            I18n.Add("spark.datamodel", "en", new Resource("i18n/spark.datamodel.en.json").Text())
+            I18n.Add("spark.datamodel", "de", new Resource("i18n/spark.datamodel.de.json").Text())
+            I18n.Add("spark.datamodel", "fr", new Resource("i18n/spark.datamodel.fr.json").Text())
+            I18n.Add("spark.datamodel", "es", new Resource("i18n/spark.datamodel.es.json").Text())
+        }
+
+        public undefined Register(Spark.IRegistry registry) { registry.Editor("datamodel", new SparkData.Factory()) }
+    }
+
+    class Factory : Spark.IEditorFactory {
+        construct() { }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkData.DataModelEditor(doc, host) }
+    }
+
+    // A box of the diagram as it is drawn: an entity, an enum or a type with its rows (the fields first - `fields` of them -, then the navigation
+    // fields of the relations, or the values of an enum).
+    class Box {
+        public string Name = ""
+        // "entity", "view", "enum", "type"
+        public string Kind = "entity"
+        public List<string> Rows
+        public defined int Fields = 0
+        public defined int X = 0
+        public defined int Y = 0
+        public defined int W = 0
+        public defined int H = 0
+        construct() { this.Rows = new List<string>() }
+    }
+
+    // The databases the DDL is shown for: their name, the package of their driver, the class of their dialect.
+    class Dialect {
+        public string Name = ""
+        public string Package = ""
+        public string Class = ""
+        construct(string name, string package, string cls) {
+            this.Name = name
+            this.Package = package
+            this.Class = cls
+        }
+
+        public static List<SparkData.Dialect> All() {
+            var out = new List<SparkData.Dialect>(Owns.Values)
+            out.Add(new SparkData.Dialect("SQLite", "data.sqlite", "Data.SqliteDialect"))
+            out.Add(new SparkData.Dialect("MySQL / MariaDB", "data.mysql", "Data.MysqlDialect"))
+            out.Add(new SparkData.Dialect("SQL Server", "data.sqlserver", "Data.SqlServerDialect"))
+            out.Add(new SparkData.Dialect("PostgreSQL", "data.postgres", "Data.PostgresDialect"))
+            out.Add(new SparkData.Dialect("In-memory", "data.memory", "Data.MemoryDialect"))
+            return out
+        }
+
+        // The package of the driver of a database URL ("": none).
+        public static string DriverPackage(string url) {
+            var colon = url.IndexOf(":")
+            if (colon <= 0) { return "" }
+            var scheme = url.Substring(0, colon).ToLower()
+            if (scheme == "sqlite") { return "data.sqlite" }
+            if (scheme == "mysql") { return "data.mysql" }
+            if (scheme == "sqlserver") { return "data.sqlserver" }
+            if (scheme == "postgres" || scheme == "postgresql") { return "data.postgres" }
+            if (scheme == "memory") { return "data.memory" }
+            return ""
+        }
+    }
+
+    // The view of the editor; its Poll is the tick of the editor.
+    class DataPanel : UI.DockPanel {
+        public lambda OnTick
+        construct() : base(0, 0, -1, -1) { }
+        public override undefined Poll(UI.Root root) {
+            var f = this.OnTick
+            if (f != undefined) { f() }
+            base.Poll(root)
+        }
+    }
+
+    class DataModelEditor : Spark.EditorBase {
+        public SparkData.DataPanel view
+        public UI.DrawingCanvas canvas
+        public UI.Code.CodeEditor text
+        public UI.DockPanel bottom
+        public UI.ListBox problemList
+        public UI.Code.CodeEditor preview
+        // the bar that asks for the database (URL, user, password) and the action it is for: "import", "create", "migration"
+        public UI.DockPanel dbBar
+        public UI.Label dbLabel
+        public UI.TextBox dbUrl
+        public UI.TextBox dbUser
+        public UI.TextBox dbPassword
+        public string dbAction = ""
+        public SparkData.DataModel model
+        // the text of a file that is no model (shown in the Text view until it is one)
+        public string broken = ""
+        // 0 the diagram, 1 the text
+        public defined int mode = 0
+        public defined int diagram = 0
+        // what is selected: "" the model, "box:Name", "field:Name:index", "rel:index"
+        public string selected = ""
+        // a relation being drawn: its kind and its first entity
+        public string relationKind = ""
+        public string relationFrom = ""
+        // the undo of the diagram: the texts before each change
+        public List<string> undo
+        public List<string> redo
+        // the problems of the newest answer of forge, the generated code ("": none), the preview kind (0 the code, then the dialects)
+        public List<string> problems
+        public string code = ""
+        public defined int previewKind = 0
+        public defined int version = 0
+        public defined int asked = -1
+        public defined int answers = 0
+        // the version of the model the newest answer was about
+        public defined int answered = -1
+        public defined int due = 0
+        public string ddl = ""
+        public defined int ddlRuns = 0
+        // the output of the last database action and how it ended ("": running or none)
+        public string dbOutput = ""
+        public string dbResult = ""
+        public string written = ""
+        // the sets for the Properties panel: the newest is shown, an older one goes once the panel shows the newer
+        public List<Spark.PropertySet> sets
+        public Spark.PropertySet shown { get { return this.sets.Count > 0 ? this.sets[this.sets.Count - 1] : undefined } }
+        bool active = false
+        bool loading = false
+        // the scroll of the diagram, a drag (of a box, or of the view)
+        public defined int ox = 0
+        public defined int oy = 0
+        string dragging = ""
+        defined int dragX = 0
+        defined int dragY = 0
+        defined int dragStartX = 0
+        defined int dragStartY = 0
+        bool moved = false
+        defined int stamp = 0
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.undo = new List<string>()
+            this.redo = new List<string>()
+            this.problems = new List<string>()
+            this.sets = new List<Spark.PropertySet>(Owns.Values)
+            this.jobs = new List<SparkData.Job>(Owns.Values)
+            this.stamp = SparkData.DataModelEditor.Now() % 1000000000
+            this.view = new SparkData.DataPanel()
+            this.view.OnTick = func () on this => { this.Tick() }
+            // the database bar
+            this.dbBar = new UI.DockPanel(0, 0, -1, 34)
+            this.dbBar.Dock = UI.Dock.Top
+            this.dbBar.Visible = false
+            var row = new UI.StackPanel(0, 0, -1, 34, true, 6, 4)
+            this.dbLabel = new UI.Label("")
+            row.Add(this.dbLabel)
+            this.dbUrl = new UI.TextBox("sqlite:model.db", 0, 0, 260, 24)
+            this.dbUrl.Hint = "URL"
+            row.Add(this.dbUrl)
+            this.dbUser = new UI.TextBox("", 0, 0, 110, 24)
+            this.dbUser.Hint = SparkData.DataModelEditor.T("db.user")
+            row.Add(this.dbUser)
+            this.dbPassword = new UI.TextBox("", 0, 0, 110, 24)
+            this.dbPassword.Hint = SparkData.DataModelEditor.T("db.password")
+            row.Add(this.dbPassword)
+            var go = new UI.Button(SparkData.DataModelEditor.T("db.run"), 0, 0, 90, 24)
+            go.OnClick = func () on this => { this.RunDatabase() }
+            row.Add(go)
+            var cancel = new UI.Button(SparkData.DataModelEditor.T("db.cancel"), 0, 0, 90, 24)
+            cancel.OnClick = func () on this => { this.AskDatabase("") }
+            row.Add(cancel)
+            this.dbBar.Add(row)
+            this.view.Add(this.dbBar)
+            // the problems and the preview
+            this.bottom = new UI.DockPanel(0, 0, -1, 190)
+            this.bottom.Dock = UI.Dock.Bottom
+            this.problemList = new UI.ListBox(0, 0, 380, -1)
+            this.problemList.Dock = UI.Dock.Left
+            this.bottom.Add(this.problemList)
+            this.preview = new UI.Code.CodeEditor("", 0, 0, -1, -1)
+            this.preview.ReadOnly = true
+            this.preview.Lexer = new UI.Code.FireLexer()
+            this.bottom.Add(this.preview)
+            this.view.Add(this.bottom)
+            // the text and the diagram
+            this.text = new UI.Code.CodeEditor("", 0, 0, -1, -1)
+            this.text.ReadOnly = doc.ReadOnly
+            this.text.Visible = false
+            this.text.OnChange = func () on this => { this.TextEdited() }
+            this.view.Add(this.text)
+            this.canvas = new UI.DrawingCanvas(0, 0, -1, -1)
+            this.canvas.OnPaint = func (UI.DrawingCanvas c) on this => { this.Paint(c) }
+            this.canvas.OnMouseDown = func (int x, int y, int button) on this => { this.Down(x, y, button) }
+            this.canvas.OnMouseMove = func (int x, int y) on this => { this.Move(x, y) }
+            this.canvas.OnMouseUp = func (int x, int y, int button) on this => { this.Up(x, y) }
+            this.view.Add(this.canvas)
+            this.Load(doc.Text())
+            // the toolbar
+            this.tools = new Spark.Toolbar()
+            this.tools.AddSelector("data.mode", SparkData.DataModelEditor.T("tool.mode"), SparkData.DataModelEditor.T("mode.diagram") + "|" + SparkData.DataModelEditor.T("mode.text"), 0, func (int i) on this => { this.SetMode(i) })
+            this.tools.AddSelector("data.diagram", SparkData.DataModelEditor.T("tool.diagram"), this.DiagramNames(), 0, func (int i) on this => { this.ShowDiagram(i) })
+            this.tools.AddSeparator()
+            this.tools.AddCommand("data.entity", SparkData.DataModelEditor.T("tool.entity"), "M 2 3 L 14 3 L 14 13 L 2 13 Z M 2 6 L 14 6", SparkData.DataModelEditor.T("tool.entity.tip"), func () on this => { this.AddBox("entity") })
+            this.tools.AddCommand("data.enum", SparkData.DataModelEditor.T("tool.enum"), "M 3 4 L 13 4 M 3 8 L 13 8 M 3 12 L 13 12", SparkData.DataModelEditor.T("tool.enum.tip"), func () on this => { this.AddBox("enum") })
+            this.tools.AddCommand("data.type", SparkData.DataModelEditor.T("tool.type"), "M 4 3 L 2 8 L 4 13 M 12 3 L 14 8 L 12 13", SparkData.DataModelEditor.T("tool.type.tip"), func () on this => { this.AddBox("type") })
+            this.tools.AddCommand("data.field", SparkData.DataModelEditor.T("tool.field"), "M 8 3 L 8 13 M 3 8 L 13 8", SparkData.DataModelEditor.T("tool.field.tip"), func () on this => { this.AddField() })
+            this.tools.AddCommand("data.up", SparkData.DataModelEditor.T("tool.up"), "M 8 3 L 3 9 M 8 3 L 13 9 M 8 3 L 8 14", SparkData.DataModelEditor.T("tool.up"), func () on this => { this.MoveSelectedField(-1) })
+            this.tools.AddCommand("data.down", SparkData.DataModelEditor.T("tool.down"), "M 8 13 L 3 7 M 8 13 L 13 7 M 8 13 L 8 2", SparkData.DataModelEditor.T("tool.down"), func () on this => { this.MoveSelectedField(1) })
+            this.tools.AddSelector("data.relation", SparkData.DataModelEditor.T("tool.relation"), SparkData.DataModelEditor.T("relation.choose") + "|1 : 1|1 : n|n : m", 0, func (int i) on this => { this.StartRelation(i) })
+            this.tools.AddCommand("data.delete", SparkData.DataModelEditor.T("tool.delete"), "M 3 3 L 13 13 M 13 3 L 3 13", SparkData.DataModelEditor.T("tool.delete.tip"), func () on this => { this.DeleteSelected() })
+            this.tools.AddSeparator()
+            var kinds = new List<string>()
+            kinds.Add(SparkData.DataModelEditor.T("preview.code"))
+            foreach (d in SparkData.Dialect.All()) { kinds.Add(d.Name) }
+            this.tools.AddSelector("data.preview", SparkData.DataModelEditor.T("tool.preview"), kinds, 0, func (int i) on this => { this.SetPreview(i) })
+            this.tools.AddSeparator()
+            this.tools.AddCommand("data.import", SparkData.DataModelEditor.T("tool.import"), "M 8 2 L 8 11 M 4 7 L 8 11 L 12 7 M 2 14 L 14 14", SparkData.DataModelEditor.T("tool.import.tip"), func () on this => { this.AskDatabase("import") })
+            this.tools.AddCommand("data.create", SparkData.DataModelEditor.T("tool.create"), "M 3 4 A 5 2 0 1 0 13 4 A 5 2 0 1 0 3 4 M 3 4 L 3 12 A 5 2 0 0 0 13 12 L 13 4", SparkData.DataModelEditor.T("tool.create.tip"), func () on this => { this.AskDatabase("create") })
+            this.tools.AddCommand("data.migration", SparkData.DataModelEditor.T("tool.migration"), "M 2 8 L 12 8 M 9 4 L 13 8 L 9 12", SparkData.DataModelEditor.T("tool.migration.tip"), func () on this => { this.AskDatabase("migration") })
+            if (this.broken != "") { this.SetMode(1) }
+            this.Refresh()
+        }
+
+        public static string T(string key) { return I18n.Text("spark.datamodel", key) }
+        public static defined int Now() { return (DateTime.UtcNow.Ticks / 10000)!int }
+
+        public override UI.Element View() { return this.view }
+
+        // The model of a text: a text that is no model stays as it is (the Text view shows it, the problem is said).
+        undefined Load(string text) {
+            this.broken = ""
+            try {
+                replace this.model = SparkData.DataModel.Parse(text)
+            } catch (Exception e) {
+                if (this.model == undefined) { replace this.model = new SparkData.DataModel() }
+                this.broken = e.message
+            }
+            if (this.diagram >= this.model.Diagrams.Count) { this.diagram = 0 }
+            this.loading = true
+            this.text.SetText(text)
+            this.loading = false
+        }
+
+        // The text of the document: the model's, or the text as it is while it is no model.
+        public string Text() { return this.broken != "" ? this.text.Text : this.model.ToJson() }
+
+        List<string> DiagramNames() {
+            var out = new List<string>()
+            foreach (d in this.model.Diagrams) { out.Add(d.Name) }
+            out.Add(SparkData.DataModelEditor.T("diagram.new"))
+            return out
+        }
+
+        // ---- modes and the tick ----
+
+        // 0 the diagram, 1 the text (the text of the model as it is now; back to the diagram: the text is read).
+        public undefined SetMode(defined int m) {
+            if (m == this.mode) { return }
+            if (m == 0 && this.broken != "") {
+                // (a text that is no model stays in the Text view)
+                var sel = this.tools.Find("data.mode")
+                sel.Selected = 1
+                this.tools.Changed()
+                if (this.host != undefined) { this.host.Status(this.broken) }
+                return
+            }
+            if (m == 1) {
+                this.loading = true
+                this.text.SetText(this.model.ToJson())
+                this.loading = false
+            }
+            this.mode = m
+            this.text.Visible = m == 1
+            this.canvas.Visible = m == 0
+            var s = this.tools.Find("data.mode")
+            if (s.Selected != m) { s.Selected = m }
+            this.tools.Changed()
+            this.Repaint()
+        }
+
+        public undefined Tick() {
+            if (this.due > 0 && SparkData.DataModelEditor.Now() >= this.due) {
+                this.due = 0
+                this.Refresh()
+            }
+        }
+
+        // A change of the text in the Text view: the model of it (a text that is no model is kept and said).
+        undefined TextEdited() {
+            if (this.loading) { return }
+            var t = this.text.Text
+            try {
+                replace this.model = SparkData.DataModel.Parse(t)
+                this.broken = ""
+            } catch (Exception e) {
+                this.broken = e.message
+            }
+            if (this.diagram >= this.model.Diagrams.Count) { this.diagram = 0 }
+            this.version = this.version + 1
+            this.document.MarkChanged()
+            this.due = SparkData.DataModelEditor.Now() + 400
+        }
+
+        // ---- changes (one step of the undo each) ----
+
+        undefined Before() {
+            this.undo.Add(this.model.ToJson())
+            this.redo.Clear()
+        }
+
+        // After a change of the model: the document, the problems and the preview, the diagram, the properties.
+        undefined After() {
+            this.version = this.version + 1
+            this.document.MarkChanged()
+            this.due = SparkData.DataModelEditor.Now() + 400
+            this.Repaint()
+            this.UpdateProperties()
+        }
+
+        undefined Restore(string text) {
+            replace this.model = SparkData.DataModel.Parse(text)
+            if (this.diagram >= this.model.Diagrams.Count) { this.diagram = 0 }
+            if (!this.Exists(this.selected)) { this.selected = "" }
+            this.UpdateDiagrams()
+            this.After()
+        }
+
+        public undefined Repaint() {
+            this.canvas.Invalidate()
+            this.view.Invalidate()
+        }
+
+        // ---- forge: the problems, the code, the DDL ----
+
+        string PathForServe() {
+            if (this.document.Path != "") { return this.document.Path }
+            return IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled.fdata")
+        }
+
+        // Asks forge for what a build makes of the model (serve's generate with the text): its problems and its code.
+        public undefined Refresh() {
+            this.due = 0
+            if (this.host == undefined || this.host.Forge == undefined || !this.host.Forge.Available) { return }
+            this.asked = this.version
+            defined int v = this.version
+            this.host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
+        }
+
+        undefined Generated(string result, string error, defined int v) {
+            if (v != this.version) { return }
+            this.answers = this.answers + 1
+            this.answered = v
+            this.problems.Clear()
+            this.code = ""
+            var diagnostics = new List<Spark.Diagnostic>(Owns.Values)
+            if (error != "") {
+                this.problems.Add(error)
+            } else {
+                var root = JsonNode.Parse(result)
+                var items = root.Get("items")
+                if (items != undefined) {
+                    for (var i = 0; i < items.Count; i = i + 1) {
+                        var x = items.At(i)
+                        var line = x.Get("line").AsInt()
+                        var message = x.Get("message").AsString()
+                        this.problems.Add(line > 0 ? I18n.Format("spark.datamodel", "problem.line", "line", line, "message", message) : message)
+                        diagnostics.Add(new Spark.Diagnostic(this.document.Path, line > 0 ? line : 1, 1, message))
+                    }
+                }
+                var text = root.Get("text")
+                if (root.Get("ok").AsBool() && text != undefined && text.IsString) { this.code = text.AsString() }
+            }
+            var shown = new List()
+            foreach (p in this.problems) { shown.Add(p) }
+            if (shown.Count == 0) { shown.Add(SparkData.DataModelEditor.T("problem.none")) }
+            this.problemList.SetItems(shown)
+            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.datamodel", diagnostics) }
+            this.ShowPreview()
+        }
+
+        public undefined SetPreview(defined int kind) {
+            this.previewKind = kind
+            this.ShowPreview()
+        }
+
+        // The preview: the code, or the DDL of the chosen database (a script forge runs: the classes and Data.Script.Of their types).
+        undefined ShowPreview() {
+            if (this.code == "") {
+                this.preview.SetText(SparkData.DataModelEditor.T("preview.none"))
+                return
+            }
+            if (this.previewKind <= 0) {
+                this.preview.SetText(this.code)
+                return
+            }
+            var d = SparkData.Dialect.All()[this.previewKind - 1]
+            this.preview.SetText("-- " + SparkData.DataModelEditor.T("preview.making"))
+            var script = "#import \"" + d.Package + "\"\n" + this.code + "\nprint(Data.Script.Of(new " + d.Class + "(), " + this.model.Namespace + ".Model.Types()))\n"
+            this.ddlRuns = this.ddlRuns + 1
+            defined int run = this.ddlRuns
+            this.RunScript(script, func (string output, string error) on this => { this.DdlDone(output, error, (taking run)) })
+        }
+
+        undefined DdlDone(string output, string error, defined int run) {
+            if (run != this.ddlRuns) { return }
+            this.ddl = error != "" ? "-- " + error.Replace("\n", "\n-- ") : output
+            if (this.previewKind > 0) { this.preview.SetText(this.ddl) }
+        }
+
+        // Runs a fire script with `forge run` (a file in the temporary folder): reply(output, error - "" when it ended well).
+        undefined RunScript(string script, lambda<string, string> reply) {
+            var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-datamodel")
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            var file = IO.Path.Combine(dir, "script-" + this.stamp + "-" + SparkData.DataModelEditor.Now() % 100000 + ".fire")
+            IO.File.WriteAllText(file, script)
+            var args = new string[2]
+            args[0] = "run"
+            args[1] = file
+            this.RunForge(args, reply, file)
+        }
+
+        // A command of forge: its output; the error is the output when it did not end with 0 (`remove`: a file that goes afterwards).
+        undefined RunForge(string args[], lambda<string, string> reply, string remove = "") {
+            var job = new SparkData.Job()
+            job.reply = take reply
+            job.remove = remove
+            this.nextJob = this.nextJob + 1
+            job.Id = this.nextJob
+            defined int id = job.Id
+            this.jobs.Add(take job)
+            var j = this.jobs[this.jobs.Count - 1]
+            this.host.Forge.Run(args, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
+        }
+
+        public List<SparkData.Job> jobs
+        defined int nextJob = 0
+
+        // (by its number: a job captured by the lambda would be a copy)
+        undefined JobDone(defined int id, defined int code) {
+            SparkData.Job j = undefined
+            foreach (x in this.jobs) {
+                if (x.Id == id) { j = x }
+            }
+            if (j == undefined) { return }
+            if (j.remove != "") {
+                try { IO.File.Delete(j.remove) } catch (Exception e) { }
+            }
+            var output = "\n".Join(j.lines)
+            var f = j.reply
+            var error = code == 0 ? "" : (output.Trim() != "" ? output.Trim() : I18n.Format("spark.datamodel", "db.exit", "code", code))
+            if (j.remove != "") { error = error.Replace(j.remove, "model") }
+            for (var i = 0; i < this.jobs.Count; i = i + 1) {
+                if (this.jobs[i].Id == id) {
+                    if (f != undefined) { f(code == 0 ? output : "", error) }
+                    this.jobs.RemoveAt(i)
+                    return
+                }
+            }
+        }
+
+        // ---- the database (import, create, migration) ----
+
+        // Shows the bar that asks for the database for an action ("": hides it).
+        public undefined AskDatabase(string action) {
+            this.dbAction = action
+            this.dbBar.Visible = action != ""
+            if (action != "") { this.dbLabel.Text = SparkData.DataModelEditor.T("db." + action) }
+            this.view.Invalidate()
+        }
+
+        // The URL with a relative SQLite file made absolute (forge runs in the folder of spark): next to the model.
+        public string Url() {
+            var url = this.dbUrl.Text.Trim()
+            if (url.ToLower().StartsWith("sqlite:")) {
+                var file = url.Substring(7)
+                if (file != "" && !IO.Path.IsPathRooted(file) && this.document.Path != "") { return "sqlite:" + IO.Path.Combine(IO.Path.GetDirectoryName(this.document.Path), file) }
+            }
+            return url
+        }
+
+        static string Lit(string text) { return "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"" }
+
+        public undefined RunDatabase() {
+            var action = this.dbAction
+            if (action == "" || this.host == undefined || this.host.Forge == undefined) { return }
+            this.dbOutput = ""
+            this.dbResult = ""
+            this.written = ""
+            var url = this.Url()
+            var user = this.dbUser.Text.Trim()
+            var password = this.dbPassword.Text
+            this.AskDatabase("")
+            this.host.Status(SparkData.DataModelEditor.T("db.running"))
+            if (action == "import") {
+                var args = new List<string>(["data", "import", "--url", url, "--format", "fdata", "--namespace", this.model.Namespace])
+                if (user != "") {
+                    args.Add("--user")
+                    args.Add(user)
+                }
+                if (password != "") {
+                    args.Add("--password")
+                    args.Add(password)
+                }
+                this.RunForge(SparkData.DataModelEditor.Array(args), func (string output, string error) on this => { this.Imported(output, error) })
+                return
+            }
+            if (this.code == "") {
+                this.DatabaseDone("", SparkData.DataModelEditor.T("db.problems"))
+                return
+            }
+            if (action == "create") {
+                var package = SparkData.Dialect.DriverPackage(url)
+                if (package == "") {
+                    this.DatabaseDone("", I18n.Format("spark.datamodel", "db.driver", "url", url))
+                    return
+                }
+                var cred = user == "" ? "undefined" : "new Data.Credentials(" + SparkData.DataModelEditor.Lit(user) + ", " + SparkData.DataModelEditor.Lit(password) + ")"
+                var script = "#import \"" + package + "\"\n" + this.code + "\nvar db = new Data.Connection(" + SparkData.DataModelEditor.Lit(url) + ", " + cred + ")\nvar ctx = new " +
+                    this.model.Namespace + ".Context(db)\nctx.Ensure()\nprint(\"tables: \" + db.Schema().Count)\ndb.Close()\n"
+                this.RunScript(script, func (string output, string error) on this => { this.DatabaseDone(output, error) })
+                return
+            }
+            // the migration the database lacks: of the project of the model (the nearest .fireproj), or of the model alone
+            var project = SparkData.DataModelEditor.ProjectOf(this.document.Path)
+            var program = project
+            var remove = ""
+            if (project == "") {
+                var dir = this.document.Path != "" ? IO.Path.GetDirectoryName(this.document.Path) : IO.Path.GetTempPath()
+                program = IO.Path.Combine(dir, ".fire-data-" + this.stamp + ".fire")
+                IO.File.WriteAllText(program, this.code)
+                remove = program
+            }
+            var args = new List<string>(["data", "diff", program, "--url", url, "--title", "designer"])
+            if (user != "") {
+                args.Add("--user")
+                args.Add(user)
+            }
+            if (password != "") {
+                args.Add("--password")
+                args.Add(password)
+            }
+            string folder = IO.Path.Combine(IO.Path.GetDirectoryName(project != "" ? project : program), "Migrations")
+            this.RunForge(SparkData.DataModelEditor.Array(args), func (string output, string error) on this => { this.Diffed(output, error, (taking folder)) }, remove)
+        }
+
+        static string[] Array(List<string> list) {
+            var a = new string[list.Count]
+            for (var i = 0; i < list.Count; i = i + 1) { a[i] = list[i] }
+            return a
+        }
+
+        // The project the model belongs to: the only .fireproj in its folder or above ("": none).
+        public static string ProjectOf(string path) {
+            if (path == "") { return "" }
+            var dir = IO.Path.GetDirectoryName(path)
+            while (dir != undefined && dir != "") {
+                var found = IO.Directory.GetFiles(dir, "*.fireproj")
+                if (found.Count == 1) { return found[0] }
+                var up = IO.Path.GetDirectoryName(dir)
+                if (up == dir) { return "" }
+                dir = up
+            }
+            return ""
+        }
+
+        undefined Imported(string output, string error) {
+            if (error == "" && output.Trim().StartsWith("{")) {
+                try {
+                    var m = SparkData.DataModel.Parse(output)
+                    this.Before()
+                    this.Restore(output)
+                } catch (Exception e) {
+                    error = e.message
+                }
+            }
+            this.DatabaseDone(error == "" ? SparkData.DataModelEditor.T("db.imported") : "", error)
+        }
+
+        undefined Diffed(string output, string error, string folder) {
+            if (error != "") {
+                this.DatabaseDone("", error)
+                return
+            }
+            var at = output.IndexOf("[Migration ")
+            if (at < 0) {
+                this.DatabaseDone(output, "")
+                return
+            }
+            var number = ""
+            var i = at + 11
+            while (i < output.Length && output[i] >= '0' && output[i] <= '9') {
+                number = number + output.Substring(i, 1)
+                i = i + 1
+            }
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            var file = IO.Path.Combine(folder, "Migration" + number + ".fire")
+            IO.File.WriteAllText(file, output)
+            this.written = file
+            this.DatabaseDone(I18n.Format("spark.datamodel", "db.written", "file", file), "")
+            this.host.Open(file)
+        }
+
+        undefined DatabaseDone(string output, string error) {
+            this.dbOutput = error != "" ? error : output
+            this.dbResult = error != "" ? "error" : "ok"
+            if (this.host == undefined) { return }
+            this.host.Status(error != "" ? I18n.Format("spark.datamodel", "db.failed", "reason", error.Split("\n")[0]) : output.Trim().Split("\n")[0])
+            if (output.Trim() != "" || error != "") { this.host.Output((error != "" ? error : output).Trim()) }
+        }
+
+        // ---- the diagram ----
+
+        // The boxes of the diagram shown, in the order they are drawn (entities, enums, types), at their places (a box without a place gets one).
+        public List<SparkData.Box> Boxes() {
+            var out = new List<SparkData.Box>(Owns.Values)
+            var places = this.model.DiagramOf(this.diagram)
+            var root = this.canvas.host
+            foreach (e in this.model.Entities) {
+                if (!this.model.Shows(this.diagram, e.Name)) { continue }
+                var b = new SparkData.Box()
+                b.Name = e.Name
+                b.Kind = e.View != "" ? "view" : "entity"
+                foreach (f in e.Fields) { b.Rows.Add(SparkData.DataModelEditor.Describe(f)) }
+                b.Fields = b.Rows.Count
+                foreach (r in this.model.Relations) {
+                    if (r.From == e.Name && r.Navigation != "") { b.Rows.Add("→ " + r.Navigation + " : " + r.To + (r.Kind == "one-to-one" ? "" : "[]")) }
+                    if (r.To == e.Name && r.Inverse != "") { b.Rows.Add("→ " + r.Inverse + " : " + r.From + (r.Kind == "many-to-many" ? "[]" : "")) }
+                }
+                out.Add(take b)
+            }
+            foreach (en in this.model.Enums) {
+                if (!this.model.Shows(this.diagram, en.Name)) { continue }
+                var b = new SparkData.Box()
+                b.Name = en.Name
+                b.Kind = "enum"
+                foreach (v in en.Values) { b.Rows.Add(v) }
+                out.Add(take b)
+            }
+            foreach (t in this.model.Types) {
+                if (!this.model.Shows(this.diagram, t.Name)) { continue }
+                var b = new SparkData.Box()
+                b.Name = t.Name
+                b.Kind = "type"
+                foreach (f in t.Fields) { b.Rows.Add(SparkData.DataModelEditor.Describe(f)) }
+                b.Fields = b.Rows.Count
+                out.Add(take b)
+            }
+            // the sizes, the places; a box without a place goes below the ones that have one (four in a row)
+            var bottom = 0
+            foreach (b in out) {
+                var w = this.TextWidth(root, b.Name) + 24
+                foreach (r in b.Rows) { w = UI.M.Max(w, this.TextWidth(root, r) + 20) }
+                b.W = UI.M.Max(150, w)
+                b.H = SparkData.DataModelEditor.Head() + UI.M.Max(1, b.Rows.Count) * SparkData.DataModelEditor.RowHeight() + 6
+                var p = places.Find(b.Name)
+                if (p != undefined) {
+                    b.X = p.X
+                    b.Y = p.Y
+                    bottom = UI.M.Max(bottom, b.Y + b.H)
+                }
+            }
+            var free = 0
+            var rowTop = bottom + 40
+            var rowHeight = 0
+            foreach (b in out) {
+                if (places.Has(b.Name)) { continue }
+                if (free > 0 && free % 4 == 0) {
+                    rowTop = rowTop + rowHeight + 40
+                    rowHeight = 0
+                }
+                b.X = 40 + (free % 4) * 260
+                b.Y = rowTop
+                rowHeight = UI.M.Max(rowHeight, b.H)
+                free = free + 1
+            }
+            return out
+        }
+
+        public static defined int Head() { return 24 }
+        public static defined int RowHeight() { return 18 }
+
+        defined int TextWidth(UI.Root root, string text) {
+            if (root == undefined) { return text.Length * 7 }
+            return root.renderer.TextWidth(text, root.FontFor(this.canvas.FontName(root)), this.canvas.FontPixels(root))
+        }
+
+        // A field as a row of its box: `* id : int` (the key), `fullName : string(100) !` (required).
+        public static string Describe(SparkData.DmField f) {
+            var s = (f.Key ? "* " : "") + f.Name + " : " + f.Type
+            if (f.Length > 0) { s = s + "(" + f.Length + ")" }
+            if (f.Required) { s = s + " !" }
+            if (f.Unique) { s = s + " u" }
+            return s
+        }
+
+        SparkData.Box BoxNamed(List<SparkData.Box> boxes, string name) {
+            foreach (b in boxes) {
+                if (b.Name == name) { return b }
+            }
+            return undefined
+        }
+
+        // Where the line from the middle of a box toward a point leaves the box.
+        static List<int> Edge(SparkData.Box b, defined int tx, defined int ty) {
+            var cx = b.X + b.W / 2
+            var cy = b.Y + b.H / 2
+            var dx = tx - cx
+            var dy = ty - cy
+            var out = new List<int>()
+            if (dx == 0 && dy == 0) {
+                out.Add(cx)
+                out.Add(cy)
+                return out
+            }
+            // the scale at which the line meets the side it meets first
+            float sx = dx == 0 ? 1000000.0 : (b.W / 2.0) / UI.M.Abs(dx)
+            float sy = dy == 0 ? 1000000.0 : (b.H / 2.0) / UI.M.Abs(dy)
+            float s = sx < sy ? sx : sy
+            out.Add(cx + (dx * s)!int)
+            out.Add(cy + (dy * s)!int)
+            return out
+        }
+
+        // The ends of the line of a relation (from the edge of From to the edge of To); empty when a box is not shown.
+        public List<int> LineOf(List<SparkData.Box> boxes, SparkData.DmRelation r) {
+            var out = new List<int>()
+            var a = this.BoxNamed(boxes, r.From)
+            var b = this.BoxNamed(boxes, r.To)
+            if (a == undefined || b == undefined) { return out }
+            if (a == b) {
+                // (a relation of an entity with itself: a loop at its right side)
+                out.Add(a.X + a.W)
+                out.Add(a.Y + 8)
+                out.Add(a.X + a.W)
+                out.Add(a.Y + 28)
+                return out
+            }
+            var p = SparkData.DataModelEditor.Edge(a, b.X + b.W / 2, b.Y + b.H / 2)
+            var q = SparkData.DataModelEditor.Edge(b, a.X + a.W / 2, a.Y + a.H / 2)
+            out.Add(p[0])
+            out.Add(p[1])
+            out.Add(q[0])
+            out.Add(q[1])
+            return out
+        }
+
+        static Brush Solid(defined int rgb) { return new SolidBrush(UI.Theme.FromRgb(rgb)) }
+
+        undefined Paint(UI.DrawingCanvas c) {
+            var r = c.renderer
+            var w = c.framebuffer.Width()
+            var h = c.framebuffer.Height()
+            r.FillRect(0, 0, w, h, SparkData.DataModelEditor.Solid(0x1F1B24))
+            var root = c.host
+            if (root == undefined) { return }
+            var font = root.FontFor(c.FontName(root))
+            var size = c.FontPixels(root)
+            var boxes = this.Boxes()
+            var ox = this.ox
+            var oy = this.oy
+            // the relations under the boxes
+            for (var i = 0; i < this.model.Relations.Count; i = i + 1) {
+                var rel = this.model.Relations[i]
+                var line = this.LineOf(boxes, rel)
+                if (line.Count < 4) { continue }
+                var sel = this.selected == "rel:" + i
+                var pen = new Pen(UI.Theme.FromRgb(sel ? 0xFF9142 : 0xC06ADE), sel ? 2 : 1)
+                r.DrawLine(line[0] + ox, line[1] + oy, line[2] + ox, line[3] + oy, pen)
+                var one = SparkData.DataModelEditor.Solid(0xE8D8F0)
+                r.DrawText(line[0] + ox + 4, line[1] + oy - 14, rel.Kind == "many-to-many" ? "*" : "1", one, undefined, font, size)
+                r.DrawText(line[2] + ox + 4, line[3] + oy - 14, rel.Kind == "one-to-one" ? "1" : "*", one, undefined, font, size)
+            }
+            var text = SparkData.DataModelEditor.Solid(0xF0E0F0)
+            var dim = SparkData.DataModelEditor.Solid(0xB8A8C0)
+            foreach (b in boxes) {
+                var x = b.X + ox
+                var y = b.Y + oy
+                var head = 0x5B2146
+                if (b.Kind == "enum") { head = 0x1E4D5C }
+                else if (b.Kind == "view") { head = 0x4A3A6E }
+                else if (b.Kind == "type") { head = 0x3D4A1E }
+                r.FillRect(x, y, b.W, b.H, SparkData.DataModelEditor.Solid(0x2B2631))
+                r.FillRect(x, y, b.W, SparkData.DataModelEditor.Head(), SparkData.DataModelEditor.Solid(head))
+                r.DrawText(x + 8, y + 4, b.Name, text, undefined, font, size)
+                var boxSelected = this.selected == "box:" + b.Name || this.relationFrom == b.Name
+                for (var k = 0; k < b.Rows.Count; k = k + 1) {
+                    var ry = y + SparkData.DataModelEditor.Head() + 2 + k * SparkData.DataModelEditor.RowHeight()
+                    if (this.selected == "field:" + b.Name + ":" + k) { r.FillRect(x + 1, ry, b.W - 2, SparkData.DataModelEditor.RowHeight(), SparkData.DataModelEditor.Solid(0x4A3F55)) }
+                    r.DrawText(x + 8, ry + 1, b.Rows[k], k < b.Fields || b.Kind == "enum" ? text : dim, undefined, font, size)
+                }
+                var border = SparkData.DataModelEditor.Solid(boxSelected ? 0xFF9142 : 0x6A5A78)
+                r.FillRect(x, y, b.W, 1, border)
+                r.FillRect(x, y + b.H - 1, b.W, 1, border)
+                r.FillRect(x, y, 1, b.H, border)
+                r.FillRect(x + b.W - 1, y, 1, b.H, border)
+                if (boxSelected) {
+                    r.FillRect(x - 1, y - 1, b.W + 2, 1, border)
+                    r.FillRect(x - 1, y + b.H, b.W + 2, 1, border)
+                    r.FillRect(x - 1, y - 1, 1, b.H + 2, border)
+                    r.FillRect(x + b.W, y - 1, 1, b.H + 2, border)
+                }
+            }
+            if (this.relationKind != "") {
+                var hint = this.relationFrom == "" ? SparkData.DataModelEditor.T("relation.first") : SparkData.DataModelEditor.T("relation.second")
+                r.DrawText(12, h - 24, hint, SparkData.DataModelEditor.Solid(0xFF9142), undefined, font, size)
+            }
+        }
+
+        static float Distance(defined int px, defined int py, defined int ax, defined int ay, defined int bx, defined int by) {
+            float dx = bx - ax
+            float dy = by - ay
+            float len = dx * dx + dy * dy
+            float t = 0.0
+            if (len > 0.0) { t = ((px - ax) * dx + (py - ay) * dy) / len }
+            if (t < 0.0) { t = 0.0 }
+            if (t > 1.0) { t = 1.0 }
+            float cx = ax + t * dx - px
+            float cy = ay + t * dy - py
+            // (the square of the distance)
+            return cx * cx + cy * cy
+        }
+
+        // What is at a point of the view: "box:Name", "field:Name:index" (a field row), "rel:index" or "".
+        public string HitTest(defined int px, defined int py) {
+            var x = px - this.ox
+            var y = py - this.oy
+            var boxes = this.Boxes()
+            // (the box drawn last is on top)
+            for (var i = boxes.Count - 1; i >= 0; i = i - 1) {
+                var b = boxes[i]
+                if (x >= b.X && y >= b.Y && x < b.X + b.W && y < b.Y + b.H) {
+                    var row = (y - b.Y - SparkData.DataModelEditor.Head() - 2) / SparkData.DataModelEditor.RowHeight()
+                    if (y >= b.Y + SparkData.DataModelEditor.Head() && row >= 0 && row < b.Fields) { return "field:" + b.Name + ":" + row }
+                    return "box:" + b.Name
+                }
+            }
+            for (var i = 0; i < this.model.Relations.Count; i = i + 1) {
+                var line = this.LineOf(boxes, this.model.Relations[i])
+                if (line.Count == 4 && SparkData.DataModelEditor.Distance(x, y, line[0], line[1], line[2], line[3]) < 36.0) { return "rel:" + i }
+            }
+            return ""
+        }
+
+        // The box a selection belongs to ("" none).
+        public static string BoxOf(string what) {
+            if (what.StartsWith("box:")) { return what.Substring(4) }
+            if (what.StartsWith("field:")) {
+                var rest = what.Substring(6)
+                return rest.Substring(0, rest.LastIndexOf(":"))
+            }
+            return ""
+        }
+
+        static defined int FieldIndexOf(string what) {
+            if (!what.StartsWith("field:")) { return -1 }
+            any i = what.Substring(what.LastIndexOf(":") + 1).TryToInt()
+            return i == undefined ? -1 : i
+        }
+
+        public undefined Down(defined int x, defined int y, defined int button) {
+            if (button != 1) { return }
+            var hit = this.HitTest(x, y)
+            var box = SparkData.DataModelEditor.BoxOf(hit)
+            if (this.relationKind != "") {
+                // a relation: the first entity, then the second
+                if (box == "" || this.model.EntityOf(box) == undefined) { return }
+                if (this.relationFrom == "") {
+                    this.relationFrom = box
+                    this.Repaint()
+                    return
+                }
+                this.Before()
+                this.model.AddRelation(this.relationKind, this.relationFrom, box)
+                this.selected = "rel:" + (this.model.Relations.Count - 1)
+                this.CancelRelation()
+                this.After()
+                return
+            }
+            this.Select(hit)
+            if (box != "") {
+                var p = this.model.DiagramOf(this.diagram).Find(box)
+                var b = this.BoxNamed(this.Boxes(), box)
+                this.dragging = box
+                this.dragX = x - (b != undefined ? b.X : 0)
+                this.dragY = y - (b != undefined ? b.Y : 0)
+            } else {
+                this.dragging = "\u0001"
+                this.dragX = x - this.ox
+                this.dragY = y - this.oy
+            }
+            this.dragStartX = x
+            this.dragStartY = y
+            this.moved = false
+        }
+
+        public undefined Move(defined int x, defined int y) {
+            if (this.dragging == "") { return }
+            if (!this.moved && UI.M.Abs(x - this.dragStartX) + UI.M.Abs(y - this.dragStartY) < 4) { return }
+            if (this.dragging == "\u0001") {
+                // the view
+                this.ox = x - this.dragX
+                this.oy = y - this.dragY
+                this.moved = true
+                this.Repaint()
+                return
+            }
+            if (!this.moved) {
+                this.Before()
+                this.moved = true
+            }
+            var nx = UI.M.Max(0, x - this.dragX)
+            var ny = UI.M.Max(0, y - this.dragY)
+            this.model.Place(this.dragging, nx, ny, this.diagram)
+            this.Repaint()
+        }
+
+        public undefined Up(defined int x, defined int y) {
+            var was = this.dragging
+            var moved = this.moved
+            this.dragging = ""
+            this.moved = false
+            if (moved && was != "\u0001") { this.After() }
+        }
+
+        // ---- selection and the Properties panel ----
+
+        public undefined Select(string what) {
+            this.selected = what
+            this.Repaint()
+            this.UpdateProperties()
+        }
+
+        bool Exists(string what) {
+            if (what == "") { return true }
+            var box = SparkData.DataModelEditor.BoxOf(what)
+            if (what.StartsWith("rel:")) {
+                any i = what.Substring(4).TryToInt()
+                return i != undefined && i < this.model.Relations.Count
+            }
+            if (box == "" || !this.model.Names().Contains(box)) { return false }
+            var k = SparkData.DataModelEditor.FieldIndexOf(what)
+            if (k < 0) { return true }
+            var fields = this.model.FieldsOf(box)
+            return fields != undefined && k < fields.Count
+        }
+
+        // The types a field can have: the scalars, the enums and the types of the model.
+        List<string> FieldTypes() {
+            var out = SparkData.DataModel.FieldTypes()
+            foreach (e in this.model.Enums) { out.Add(e.Name) }
+            foreach (t in this.model.Types) { out.Add(t.Name) }
+            return out
+        }
+
+        Spark.Property Row(Spark.PropertySet set, string name, string kind, string value, string category, string key) {
+            var row = set.Add(name, kind, value, SparkData.DataModelEditor.T(category))
+            row.IsSet = value != ""
+            string what = this.selected
+            string k = key
+            row.OnSet = func (string v) on this => { this.SetProperty((taking what), (taking k), v) }
+            return row
+        }
+
+        Spark.Property Flag(Spark.PropertySet set, string name, bool value, string category, string key) { return this.Row(set, name, "bool", value ? "true" : "false", category, key) }
+
+        Spark.Property Choice(Spark.PropertySet set, string name, string value, List<string> choices, string category, string key) {
+            var row = this.Row(set, name, "choice", value, category, key)
+            foreach (c in choices) { row.Choices.Add(c) }
+            return row
+        }
+
+        public undefined UpdateProperties() {
+            var what = this.selected
+            Spark.PropertySet set = undefined
+            var box = SparkData.DataModelEditor.BoxOf(what)
+            var k = SparkData.DataModelEditor.FieldIndexOf(what)
+            if (what == "") {
+                set = new Spark.PropertySet(SparkData.DataModelEditor.T("props.model"))
+                set.Note = SparkData.DataModelEditor.T("props.hint")
+                this.Row(set, "namespace", "text", this.model.Namespace, "category.model", "namespace")
+                this.Choice(set, "naming.tables", this.model.TableNaming, new List<string>(["name", "plural", "snake", "snake_plural"]), "category.model", "tables")
+                this.Choice(set, "naming.columns", this.model.ColumnNaming, new List<string>(["field", "snake"]), "category.model", "columns")
+            } else if (what.StartsWith("rel:")) {
+                any i = what.Substring(4).TryToInt()
+                var r = this.model.Relations[i]
+                set = new Spark.PropertySet(r.From + " → " + r.To)
+                var entities = new List<string>()
+                foreach (e in this.model.Entities) { entities.Add(e.Name) }
+                this.Choice(set, "kind", r.Kind, SparkData.DataModel.Kinds(), "category.relation", "kind")
+                this.Choice(set, "from", r.From, entities, "category.relation", "from")
+                this.Choice(set, "to", r.To, entities, "category.relation", "to")
+                this.Row(set, "navigation", "text", r.Navigation, "category.relation", "navigation")
+                this.Row(set, "inverse", "text", r.Inverse, "category.relation", "inverse")
+                if (r.Kind == "many-to-many") {
+                    this.Row(set, "joinTable", "text", r.JoinTable, "category.database", "joinTable")
+                    this.Row(set, "fromColumn", "text", r.FromColumn, "category.database", "fromColumn")
+                    this.Row(set, "toColumn", "text", r.ToColumn, "category.database", "toColumn")
+                } else {
+                    this.Row(set, "foreignKey", "text", r.ForeignKey, "category.database", "foreignKey")
+                }
+            } else if (k >= 0) {
+                var f = this.model.FieldsOf(box)[k]
+                set = new Spark.PropertySet(box + "." + f.Name)
+                this.Row(set, "name", "text", f.Name, "category.field", "name")
+                this.Choice(set, "type", f.Type, this.FieldTypes(), "category.field", "type")
+                this.Flag(set, "key", f.Key, "category.field", "key")
+                this.Flag(set, "required", f.Required, "category.field", "required")
+                this.Row(set, "length", "integer", f.Length > 0 ? "" + f.Length : "", "category.field", "length")
+                this.Flag(set, "unique", f.Unique, "category.field", "unique")
+                this.Flag(set, "index", f.Index, "category.field", "index")
+                this.Row(set, "comment", "text", f.Comment, "category.field", "comment")
+                this.Row(set, "column", "text", f.Column, "category.database", "column")
+                if (f.Key) { this.Flag(set, "generated", f.Generated, "category.database", "generated") }
+                this.Flag(set, "version", f.Version, "category.database", "version")
+                this.Flag(set, "json", f.Json, "category.database", "json")
+                this.Row(set, "check", "text", f.Check, "category.database", "check")
+                this.Row(set, "dbType", "text", f.DbType, "category.database", "dbType")
+            } else {
+                var e = this.model.EntityOf(box)
+                var en = this.model.EnumOf(box)
+                var t = this.model.TypeOf(box)
+                set = new Spark.PropertySet(box)
+                this.Row(set, "name", "text", box, "category.box", "boxName")
+                if (e != undefined) {
+                    this.Row(set, "table", "text", e.Table, "category.box", "table")
+                    this.Row(set, "set", "text", e.Set, "category.box", "set")
+                    this.Flag(set, "record", e.Record, "category.box", "record")
+                    this.Row(set, "comment", "text", e.Comment, "category.box", "boxComment")
+                    this.Row(set, "view", "text", e.View, "category.database", "view")
+                    this.Row(set, "checks", "text", "; ".Join(e.Checks), "category.database", "checks")
+                    set.Note = SparkData.DataModelEditor.T("props.fields")
+                } else if (en != undefined) {
+                    this.Row(set, "values", "text", ", ".Join(en.Values), "category.box", "values")
+                    this.Row(set, "comment", "text", en.Comment, "category.box", "boxComment")
+                } else if (t != undefined) {
+                    this.Row(set, "comment", "text", t.Comment, "category.box", "boxComment")
+                    set.Note = SparkData.DataModelEditor.T("props.fields")
+                }
+            }
+            this.sets.Add(take set)
+            if (this.active && this.host != undefined) { this.host.ShowProperties(this.shown) }
+            while (this.sets.Count > 1) { this.sets.RemoveAt(0) }
+        }
+
+        static List<string> SplitList(string text, string separator) {
+            var out = new List<string>()
+            foreach (p in text.Split(separator)) {
+                var t = p.Trim()
+                if (t != "") { out.Add(t) }
+            }
+            return out
+        }
+
+        // A value from the Properties panel: of the model, a box, a field or a relation (as text; one step of the undo).
+        public undefined SetProperty(string what, string key, string value) {
+            if (!this.Exists(what)) { return }
+            var box = SparkData.DataModelEditor.BoxOf(what)
+            var k = SparkData.DataModelEditor.FieldIndexOf(what)
+            var yes = value == "true"
+            this.Before()
+            if (what == "") {
+                if (key == "namespace") { this.model.Namespace = value.Trim() }
+                else if (key == "tables") { this.model.TableNaming = value == "" ? "name" : value }
+                else if (key == "columns") { this.model.ColumnNaming = value == "" ? "field" : value }
+            } else if (what.StartsWith("rel:")) {
+                any i = what.Substring(4).TryToInt()
+                var r = this.model.Relations[i]
+                if (key == "kind" && value != "") { r.Kind = value }
+                else if (key == "from" && value != "") { r.From = value }
+                else if (key == "to" && value != "") { r.To = value }
+                else if (key == "navigation") { r.Navigation = value.Trim() }
+                else if (key == "inverse") { r.Inverse = value.Trim() }
+                else if (key == "foreignKey") { r.ForeignKey = value.Trim() }
+                else if (key == "joinTable") { r.JoinTable = value.Trim() }
+                else if (key == "fromColumn") { r.FromColumn = value.Trim() }
+                else if (key == "toColumn") { r.ToColumn = value.Trim() }
+            } else if (k >= 0) {
+                var f = this.model.FieldsOf(box)[k]
+                if (key == "name" && value.Trim() != "") { f.Name = value.Trim() }
+                else if (key == "type" && value != "") { f.Type = value }
+                else if (key == "key") { f.Key = yes }
+                else if (key == "required") { f.Required = yes }
+                else if (key == "length") {
+                    any n = value.Trim().TryToInt()
+                    f.Length = n == undefined || n < 0 ? 0 : n
+                }
+                else if (key == "unique") { f.Unique = yes }
+                else if (key == "index") { f.Index = yes }
+                else if (key == "comment") { f.Comment = value }
+                else if (key == "column") { f.Column = value.Trim() }
+                else if (key == "generated") { f.Generated = yes }
+                else if (key == "version") { f.Version = yes }
+                else if (key == "json") { f.Json = yes }
+                else if (key == "check") { f.Check = value }
+                else if (key == "dbType") { f.DbType = value }
+                if (key == "name") { this.selected = "field:" + box + ":" + k }
+            } else {
+                var e = this.model.EntityOf(box)
+                var en = this.model.EnumOf(box)
+                var t = this.model.TypeOf(box)
+                if (key == "boxName") {
+                    var name = value.Trim()
+                    if (!this.model.Rename(box, name)) {
+                        this.undo.RemoveAt(this.undo.Count - 1)
+                        if (this.host != undefined) { this.host.Status(I18n.Format("spark.datamodel", "rename.taken", "name", name)) }
+                        this.UpdateProperties()
+                        return
+                    }
+                    this.selected = "box:" + name
+                } else if (key == "boxComment") {
+                    if (e != undefined) { e.Comment = value }
+                    else if (en != undefined) { en.Comment = value }
+                    else if (t != undefined) { t.Comment = value }
+                } else if (e != undefined) {
+                    if (key == "table") { e.Table = value.Trim() }
+                    else if (key == "set") { e.Set = value.Trim() }
+                    else if (key == "record") { e.Record = yes }
+                    else if (key == "view") { e.View = value }
+                    else if (key == "checks") {
+                        e.Checks.Clear()
+                        foreach (c in SparkData.DataModelEditor.SplitList(value, ";")) { e.Checks.Add(c) }
+                    }
+                } else if (en != undefined && key == "values") {
+                    en.Values.Clear()
+                    foreach (v in SparkData.DataModelEditor.SplitList(value, ",")) { en.Values.Add(v) }
+                }
+            }
+            this.UpdateDiagrams()
+            this.After()
+        }
+
+        // ---- the commands of the toolbar ----
+
+        // A free place for a new box: right of the boxes that are there, in the view.
+        List<int> FreePlace() {
+            var out = new List<int>()
+            var x = 40 - this.ox
+            var y = 40 - this.oy
+            foreach (b in this.Boxes()) {
+                if (b.Y < y + 200 && b.Y + b.H > y && b.X + b.W + 40 > x) { x = b.X + b.W + 40 }
+            }
+            out.Add(UI.M.Max(0, x))
+            out.Add(UI.M.Max(0, y))
+            return out
+        }
+
+        public undefined AddBox(string kind) {
+            var p = this.FreePlace()
+            this.Before()
+            var name = ""
+            if (kind == "entity") { name = this.model.AddEntity(p[0], p[1], this.diagram) }
+            else if (kind == "enum") { name = this.model.AddEnum(p[0], p[1], this.diagram) }
+            else { name = this.model.AddType(p[0], p[1], this.diagram) }
+            this.selected = "box:" + name
+            if (this.mode != 0) { this.SetMode(0) }
+            this.After()
+        }
+
+        // A field for the selected entity or type (an enum: a value).
+        public undefined AddField() {
+            var box = SparkData.DataModelEditor.BoxOf(this.selected)
+            if (box == "") { return }
+            var fields = this.model.FieldsOf(box)
+            var en = this.model.EnumOf(box)
+            if (fields == undefined && en == undefined) { return }
+            this.Before()
+            if (fields != undefined) {
+                var at = SparkData.DataModel.AddField(fields)
+                this.selected = "field:" + box + ":" + at
+            } else {
+                var v = "Value"
+                var i = 2
+                while (en.Values.Contains(v)) {
+                    v = "Value" + i
+                    i = i + 1
+                }
+                en.Values.Add(v)
+            }
+            this.After()
+        }
+
+        public undefined MoveSelectedField(defined int by) {
+            var box = SparkData.DataModelEditor.BoxOf(this.selected)
+            var k = SparkData.DataModelEditor.FieldIndexOf(this.selected)
+            if (k < 0) { return }
+            var fields = this.model.FieldsOf(box)
+            if (k + by < 0 || k + by >= fields.Count) { return }
+            this.Before()
+            var target = SparkData.DataModel.MoveField(fields, k, by)
+            this.selected = "field:" + box + ":" + target
+            this.After()
+        }
+
+        // 1: one-to-one, 2: one-to-many, 3: many-to-many - then the two entities are clicked (0: nothing).
+        public undefined StartRelation(defined int i) {
+            var kinds = SparkData.DataModel.Kinds()
+            if (i <= 0 || i > kinds.Count) {
+                this.CancelRelation()
+                return
+            }
+            this.relationKind = kinds[i - 1]
+            this.relationFrom = ""
+            if (this.mode != 0) { this.SetMode(0) }
+            this.Repaint()
+        }
+
+        undefined CancelRelation() {
+            this.relationKind = ""
+            this.relationFrom = ""
+            var sel = this.tools.Find("data.relation")
+            if (sel != undefined && sel.Selected != 0) {
+                sel.Selected = 0
+                this.tools.Changed()
+            }
+            this.Repaint()
+        }
+
+        // Deletes what is selected: a box (an entity with its relations), a field, a relation.
+        public undefined DeleteSelected() {
+            var what = this.selected
+            if (what == "" || !this.Exists(what)) { return }
+            var box = SparkData.DataModelEditor.BoxOf(what)
+            var k = SparkData.DataModelEditor.FieldIndexOf(what)
+            this.Before()
+            if (what.StartsWith("rel:")) {
+                any i = what.Substring(4).TryToInt()
+                this.model.Relations.RemoveAt(i)
+            } else if (k >= 0) {
+                this.model.FieldsOf(box).RemoveAt(k)
+            } else {
+                this.model.Remove(box)
+            }
+            this.selected = ""
+            this.After()
+        }
+
+        // The diagram shown (the last choice: a new diagram).
+        public undefined ShowDiagram(defined int i) {
+            if (i >= this.model.Diagrams.Count) {
+                this.Before()
+                i = this.model.AddDiagram(SparkData.DataModelEditor.T("diagram.name"))
+                // (the selected box goes into it)
+                var box = SparkData.DataModelEditor.BoxOf(this.selected)
+                var p = this.model.Main.Find(box)
+                if (p != undefined) { this.model.Diagrams[i].Put(box, p.X, p.Y) }
+                this.diagram = i
+                this.UpdateDiagrams()
+                this.After()
+                return
+            }
+            this.diagram = i
+            this.Repaint()
+        }
+
+        undefined UpdateDiagrams() {
+            var sel = this.tools.Find("data.diagram")
+            if (sel == undefined) { return }
+            sel.Choices.Clear()
+            foreach (n in this.DiagramNames()) { sel.Choices.Add(n) }
+            sel.Selected = this.diagram
+            this.tools.Changed()
+        }
+
+        // ---- IEditor ----
+
+        public override undefined Activate() {
+            this.active = true
+            if (this.host != undefined) {
+                if (this.shown == undefined) { this.UpdateProperties() }
+                else { this.host.ShowProperties(this.shown) }
+            }
+        }
+
+        public override undefined Deactivate() {
+            this.active = false
+            if (this.host != undefined) { this.host.ShowProperties(undefined) }
+        }
+
+        public override bool Save(Spark.IDocument doc) {
+            doc.SetText(this.Text())
+            return true
+        }
+
+        public override undefined Reload(Spark.IDocument doc) {
+            this.Load(doc.Text())
+            this.undo.Clear()
+            this.redo.Clear()
+            this.selected = ""
+            this.UpdateDiagrams()
+            this.version = this.version + 1
+            this.Refresh()
+            this.Repaint()
+            this.UpdateProperties()
+        }
+
+        public override bool OwnUndo { get { return true } }
+        public override bool CanUndo { get { return this.mode == 1 ? this.text.CanUndo : this.undo.Count > 0 } }
+        public override bool CanRedo { get { return this.mode == 1 ? this.text.CanRedo : this.redo.Count > 0 } }
+
+        public override undefined Undo() {
+            if (this.mode == 1) {
+                this.text.Undo()
+                return
+            }
+            if (this.undo.Count == 0) { return }
+            this.redo.Add(this.model.ToJson())
+            var t = this.undo[this.undo.Count - 1]
+            this.undo.RemoveAt(this.undo.Count - 1)
+            this.Restore(t)
+        }
+
+        public override undefined Redo() {
+            if (this.mode == 1) {
+                this.text.Redo()
+                return
+            }
+            if (this.redo.Count == 0) { return }
+            this.undo.Add(this.model.ToJson())
+            var t = this.redo[this.redo.Count - 1]
+            this.redo.RemoveAt(this.redo.Count - 1)
+            this.Restore(t)
+        }
+
+        public override bool CanEdit(string command) {
+            if (this.mode == 1) { return command == "copy" || command == "selectAll" || command == "find" || command == "findNext" || command == "findPrevious" || ((command == "cut" || command == "paste" || command == "replace" || command == "delete") && !this.text.ReadOnly) }
+            var box = SparkData.DataModelEditor.BoxOf(this.selected)
+            if (command == "copy") { return box != "" }
+            if (command == "cut" || command == "delete") { return this.selected != "" && !this.document.ReadOnly }
+            if (command == "paste") { return !this.document.ReadOnly }
+            return false
+        }
+
+        public override bool Edit(string command) {
+            if (this.mode == 1) {
+                if (command == "cut") { this.text.Cut() }
+                else if (command == "copy") { this.text.Copy() }
+                else if (command == "paste") { this.text.Paste() }
+                else if (command == "selectAll") { this.text.SelectAll() }
+                else if (command == "find") { this.text.OpenFind(false) }
+                else if (command == "replace") { this.text.OpenFind(true) }
+                else if (command == "findNext") { this.text.FindNext() }
+                else if (command == "findPrevious") { this.text.FindPrevious() }
+                else { return false }
+                return true
+            }
+            var box = SparkData.DataModelEditor.BoxOf(this.selected)
+            if (command == "copy" || command == "cut") {
+                if (box == "") { return false }
+                Clipboard.SetText(this.model.CopyText(box))
+                if (command == "cut") { this.DeleteSelected() }
+                return true
+            }
+            if (command == "delete") {
+                this.DeleteSelected()
+                return true
+            }
+            if (command == "paste") { return this.PasteText(Clipboard.GetText()) }
+            return false
+        }
+
+        // Adds the boxes of a copied model at a free place (false: the text is no model).
+        public bool PasteText(string text) {
+            var p = this.FreePlace()
+            var before = this.model.ToJson()
+            var added = this.model.Paste(text, p[0], p[1], this.diagram)
+            if (added.Count == 0) { return false }
+            this.undo.Add(before)
+            this.redo.Clear()
+            this.selected = "box:" + added[0]
+            this.After()
+            return true
+        }
+
+        public override string SelectedText() { return this.mode == 1 ? this.text.SelectedText : "" }
+
+        public override string Position() {
+            if (this.mode == 1) { return I18n.Format("spark.datamodel", "status.position", "line", this.text.CaretLine + 1, "column", this.text.CaretColumn + 1) }
+            return I18n.Format("spark.datamodel", "status.diagram", "entities", this.model.Entities.Count, "relations", this.model.Relations.Count)
+        }
+
+        // A line of the file (a problem): the text at that line.
+        public override undefined GoTo(defined int line, defined int column) {
+            this.SetMode(1)
+            this.text.GoTo(line - 1, UI.M.Max(0, column - 1))
+        }
+
+        public override undefined Dispose() {
+            if (this.active && this.host != undefined) { this.host.ShowProperties(undefined) }
+            this.active = false
+            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.datamodel", new List<Spark.Diagnostic>(Owns.Values)) }
+        }
+    }
+
+    // A command of forge the editor waits for: its lines, what gets them at the end, a file that goes afterwards.
+    class Job {
+        public List<string> lines
+        public lambda<string, string> reply
+        public string remove = ""
+        public defined int Id = 0
+        construct() { this.lines = new List<string>() }
+        public undefined Line(string line) { this.lines.Add(line) }
+    }
+}

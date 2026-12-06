@@ -1,0 +1,251 @@
+// F4 (ROADMAP_IDE "Designer"): spark.datamodel - the model of a .fdata (read, written, changed), the designer with its diagram, properties,
+// problems and preview from forge, and the database through forge data (SQLite in the temporary folder). Headless, against the real forge.
+#import "testing"
+
+class F4Data {
+    // The example of docs/data/designer.md.
+    public static string Shop() {
+        return "{\n" +
+            "  \"format\": 1,\n" +
+            "  \"namespace\": \"Shop\",\n" +
+            "  \"naming\": { \"tables\": \"snake_plural\", \"columns\": \"snake\" },\n" +
+            "  \"enums\": [ { \"name\": \"Level\", \"values\": [\"Low\", \"Mid\", \"High\"], \"comment\": \"How important a customer is\" } ],\n" +
+            "  \"types\": [ { \"name\": \"Address\", \"fields\": [ { \"name\": \"city\", \"type\": \"string\" }, { \"name\": \"zipCode\", \"type\": \"string\" } ] } ],\n" +
+            "  \"entities\": [\n" +
+            "    { \"name\": \"Customer\", \"comment\": \"Someone who buys\",\n" +
+            "      \"fields\": [\n" +
+            "        { \"name\": \"id\", \"type\": \"int\", \"key\": true },\n" +
+            "        { \"name\": \"fullName\", \"type\": \"string\", \"length\": 100, \"required\": true },\n" +
+            "        { \"name\": \"email\", \"type\": \"string\", \"length\": 200, \"unique\": true },\n" +
+            "        { \"name\": \"level\", \"type\": \"Level\" },\n" +
+            "        { \"name\": \"address\", \"type\": \"Address\", \"json\": true }\n" +
+            "      ] },\n" +
+            "    { \"name\": \"Purchase\", \"fields\": [ { \"name\": \"id\", \"type\": \"int\", \"key\": true }, { \"name\": \"total\", \"type\": \"float\", \"required\": true } ] },\n" +
+            "    { \"name\": \"Category\", \"table\": \"categories\", \"fields\": [ { \"name\": \"code\", \"type\": \"string\", \"key\": true, \"length\": 20 }, { \"name\": \"label\", \"type\": \"string\" } ] }\n" +
+            "  ],\n" +
+            "  \"relations\": [\n" +
+            "    { \"kind\": \"one-to-many\", \"from\": \"Customer\", \"to\": \"Purchase\", \"navigation\": \"purchases\", \"inverse\": \"customer\" },\n" +
+            "    { \"kind\": \"many-to-many\", \"from\": \"Purchase\", \"to\": \"Category\", \"navigation\": \"categories\", \"inverse\": \"purchases\", \"joinTable\": \"purchase_category\" }\n" +
+            "  ],\n" +
+            "  \"diagrams\": [ { \"name\": \"Main\", \"shapes\": { \"Customer\": { \"x\": 40, \"y\": 40 }, \"Purchase\": { \"x\": 320, \"y\": 40 } } } ]\n" +
+            "}\n"
+    }
+
+    public static string Folder() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", "f4data")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    public static SparkData.DataModelEditor Open(SparkApp.MainWindow w, string path) {
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.AreEqual("spark.datamodel", w.ActiveDocument.extension, w.loader.Named("spark.datamodel").message + w.output.Text)
+        SparkData.DataModelEditor m = w.ActiveDocument.editor
+        return m
+    }
+
+    // forge answered for the model as it is now (the root updates: the editor's tick asks a moment after a change).
+    public static bool Answered(SparkApp.MainWindow w) {
+        return w.services.RunUntil(func () on w => {
+            UIRoot.Update()
+            SparkData.DataModelEditor e = ActiveDocument.editor
+            return e.due == 0 && e.answered == e.version
+        }, 60000)
+    }
+
+    // A database action of the bar, waited for.
+    public static undefined Database(SparkApp.MainWindow w, SparkData.DataModelEditor m, string action, string url) {
+        m.AskDatabase(action)
+        Testing.Assert.IsTrue(m.dbBar.Visible)
+        m.dbUrl.Text = url
+        m.RunDatabase()
+        Testing.Assert.IsFalse(m.dbBar.Visible)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return dbResult != "" }, 120000), action + " did not end")
+        Testing.Assert.AreEqual("ok", m.dbResult, action + ": " + m.dbOutput)
+    }
+}
+
+class F4DataTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the data model: read and written again the same, a name changed with its relations, a relation with the names of the generator, a box copied and pasted under a free name"]
+    undefined Model() {
+        var m = SparkData.DataModel.Parse(F4Data.Shop())
+        Testing.Assert.AreEqual("Shop", m.Namespace)
+        Testing.Assert.AreEqual("snake_plural", m.TableNaming)
+        Testing.Assert.AreEqual(3, m.Entities.Count)
+        Testing.Assert.AreEqual(1, m.Enums.Count)
+        Testing.Assert.AreEqual(1, m.Types.Count)
+        Testing.Assert.AreEqual(2, m.Relations.Count)
+        Testing.Assert.AreEqual(100, m.EntityOf("Customer").Fields[1].Length)
+        Testing.Assert.IsTrue(m.EntityOf("Customer").Fields[4].Json)
+        var text = m.ToJson()
+        Testing.Assert.AreEqual(text, SparkData.DataModel.Parse(text).ToJson())
+        Testing.Assert.IsTrue(text.Contains("        { \"name\": \"fullName\", \"type\": \"string\", \"required\": true, \"length\": 100 },\n"), text)
+        Testing.Assert.IsTrue(text.Contains("  \"diagrams\": [ { \"name\": \"Main\", \"shapes\": { \"Customer\": { \"x\": 40, \"y\": 40 }, \"Purchase\": { \"x\": 320, \"y\": 40 } } } ]"), text)
+        // a name: the relations and their names go with it
+        Testing.Assert.IsTrue(m.Rename("Customer", "Client"))
+        Testing.Assert.AreEqual("Client", m.Relations[0].From)
+        Testing.Assert.AreEqual("client", m.Relations[0].Inverse)
+        Testing.Assert.IsTrue(m.Main.Has("Client"))
+        Testing.Assert.IsFalse(m.Rename("Client", "Purchase"))
+        Testing.Assert.IsTrue(m.Rename("Level", "Rank"))
+        Testing.Assert.AreEqual("Rank", m.EntityOf("Client").Fields[3].Type)
+        // a relation: the names the generator would choose
+        m.AddRelation("one-to-many", "Category", "Purchase")
+        Testing.Assert.AreEqual("purchases", m.Relations[2].Navigation)
+        Testing.Assert.AreEqual("category", m.Relations[2].Inverse)
+        Testing.Assert.AreEqual("Categories", SparkData.DataModel.Plural("Category"))
+        Testing.Assert.AreEqual("Boxes", SparkData.DataModel.Plural("Box"))
+        // copy and paste: a free name, no table of the other
+        var copied = m.CopyText("Category")
+        Testing.Assert.IsTrue(copied.Contains("\"name\": \"Category\", \"table\": \"categories\""), copied)
+        var added = m.Paste(copied, 500, 300)
+        Testing.Assert.AreEqual("Category2", added[0])
+        Testing.Assert.AreEqual("", m.EntityOf("Category2").Table)
+        m.Remove("Purchase")
+        Testing.Assert.AreEqual(0, m.Relations.Count)
+        Testing.Assert.IsFalse(m.Main.Has("Purchase"))
+        // a text that is no model
+        var failed = false
+        try { SparkData.DataModel.Parse("[1, 2]") } catch (Exception e) { failed = true }
+        Testing.Assert.IsTrue(failed)
+    }
+
+    [Test "a .fdata opens in the data model designer: the boxes of the diagram, the problems and the code from forge, a click selects a box or a field, the Properties panel renames the entity (its relations follow) and changes a field, undo; a new entity, a field, a relation of two clicks, a drag; the DDL of SQLite; the text"]
+    undefined Designer() {
+        var w = Ext.Window("f4datadesigner")
+        var x = w.loader.Named("spark.datamodel")
+        Testing.Assert.IsTrue(x != undefined)
+        Testing.Assert.AreEqual("static", x.kind)
+        var dir = F4Data.Folder()
+        var path = IO.Path.Combine(dir, "Shop.fdata")
+        IO.File.WriteAllText(path, F4Data.Shop())
+        var m = F4Data.Open(w, path)
+        Testing.Assert.AreEqual(0, m.mode)
+        Testing.Assert.AreEqual(3, m.model.Entities.Count)
+        SparkShots.Settle(w)
+        var boxes = m.Boxes()
+        Testing.Assert.AreEqual(5, boxes.Count)
+        Testing.Assert.AreEqual("Customer", boxes[0].Name)
+        Testing.Assert.AreEqual(40, boxes[0].X)
+        Testing.Assert.AreEqual("* id : int", boxes[0].Rows[0])
+        // (the navigation of the relation in its box)
+        Testing.Assert.IsTrue(boxes[0].Rows.Contains("→ purchases : Purchase[]"), ", ".Join(boxes[0].Rows))
+        Testing.Assert.IsTrue(F4Data.Answered(w), "forge did not answer")
+        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
+        Testing.Assert.IsTrue(m.code.Contains("class Customer : Data.Entity"), m.code)
+        Testing.Assert.IsTrue(m.preview.Text.Contains("class Customer"))
+        // a click on the head of Customer: the box and its properties
+        m.Down(boxes[0].X + 10, boxes[0].Y + 6, 1)
+        m.Up(boxes[0].X + 10, boxes[0].Y + 6)
+        Testing.Assert.AreEqual("box:Customer", m.selected)
+        Testing.Assert.IsTrue(w.shownSet != undefined && w.shownSet.Title == "Customer", "the properties of Customer")
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("name"), "Client")
+        Testing.Assert.IsTrue(m.model.EntityOf("Client") != undefined)
+        Testing.Assert.AreEqual("Client", m.model.Relations[0].From)
+        Testing.Assert.AreEqual("box:Client", m.selected)
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        m.Undo()
+        Testing.Assert.IsTrue(m.model.EntityOf("Customer") != undefined)
+        // a field: its row in the box, its type wrong - forge says so
+        m.Down(boxes[0].X + 10, boxes[0].Y + SparkData.DataModelEditor.Head() + 2 + SparkData.DataModelEditor.RowHeight() + 4, 1)
+        m.Up(boxes[0].X + 10, boxes[0].Y + SparkData.DataModelEditor.Head() + 2 + SparkData.DataModelEditor.RowHeight() + 4)
+        Testing.Assert.AreEqual("field:Customer:1", m.selected)
+        Testing.Assert.AreEqual("Customer.fullName", w.shownSet.Title)
+        Testing.Assert.IsTrue(w.shownSet.Find("type").Choices.Contains("Level"))
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("type"), "Lvl")
+        Testing.Assert.AreEqual("Lvl", m.model.EntityOf("Customer").Fields[1].Type)
+        Testing.Assert.IsTrue(F4Data.Answered(w))
+        Testing.Assert.AreEqual(1, m.problems.Count, ", ".Join(m.problems))
+        Testing.Assert.IsTrue(m.problems[0].Contains("Lvl"), m.problems[0])
+        Testing.Assert.AreEqual("", m.code)
+        m.Undo()
+        Testing.Assert.IsTrue(F4Data.Answered(w))
+        Testing.Assert.AreEqual(0, m.problems.Count)
+        // a new entity, a field of it, a relation drawn with two clicks
+        m.Tools().Find("data.entity").Run()
+        Testing.Assert.AreEqual(4, m.model.Entities.Count)
+        Testing.Assert.AreEqual("box:Entity", m.selected)
+        m.Tools().Find("data.field").Run()
+        Testing.Assert.AreEqual("field:Entity:1", m.selected)
+        Testing.Assert.AreEqual("field", m.model.EntityOf("Entity").Fields[1].Name)
+        m.Tools().Find("data.relation").Choose(2)
+        var all = m.Boxes()
+        var purchase = all[1]
+        var entity = all[3]
+        Testing.Assert.AreEqual("Entity", entity.Name)
+        m.Down(purchase.X + 10, purchase.Y + 6, 1)
+        m.Down(entity.X + 10, entity.Y + 6, 1)
+        Testing.Assert.AreEqual(3, m.model.Relations.Count)
+        Testing.Assert.AreEqual("entities", m.model.Relations[2].Navigation)
+        Testing.Assert.AreEqual("rel:2", m.selected)
+        Testing.Assert.AreEqual(0, m.Tools().Find("data.relation").Selected)
+        // a drag moves a box (one step of the undo)
+        var steps = m.undo.Count
+        m.Down(entity.X + 10, entity.Y + 6, 1)
+        m.Move(entity.X + 60, entity.Y + 46)
+        m.Up(entity.X + 60, entity.Y + 46)
+        Testing.Assert.AreEqual(entity.X + 50, m.model.Main.Find("Entity").X)
+        Testing.Assert.AreEqual(steps + 1, m.undo.Count)
+        m.Undo()
+        m.Undo()
+        m.Undo()
+        m.Undo()
+        Testing.Assert.AreEqual(3, m.model.Entities.Count)
+        // the DDL of SQLite (a script forge runs)
+        Testing.Assert.IsTrue(F4Data.Answered(w))
+        m.Tools().Find("data.preview").Choose(1)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return ddl != "" }, 120000), "no DDL")
+        Testing.Assert.IsTrue(m.ddl.Contains("CREATE TABLE \"customers\""), m.ddl)
+        Testing.Assert.IsTrue(m.preview.Text.Contains("CREATE TABLE"))
+        // the text: the model's JSON; saved as it is
+        m.Tools().Find("data.mode").Choose(1)
+        Testing.Assert.IsTrue(m.text.Visible)
+        Testing.Assert.AreEqual(m.model.ToJson(), m.text.Text)
+        w.answer = undefined
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.AreEqual(m.model.ToJson(), IO.File.ReadAllText(path))
+        w.dock.Documents().Close(w.ActiveDocument.tab)
+        Testing.Assert.IsTrue(w.shownSet == undefined)
+    }
+
+    [Test "the database through forge data: the tables of the model made in a SQLite database, the migration a changed model needs written into Migrations, the database imported as the model (undo brings it back)"]
+    undefined Database() {
+        var w = Ext.Window("f4datadb")
+        var dir = F4Data.Folder()
+        var path = IO.Path.Combine(dir, "Shop.fdata")
+        IO.File.WriteAllText(path, F4Data.Shop())
+        var m = F4Data.Open(w, path)
+        Testing.Assert.IsTrue(F4Data.Answered(w))
+        F4Data.Database(w, m, "create", "sqlite:shop.db")
+        Testing.Assert.IsTrue(m.dbOutput.Contains("tables: 4"), m.dbOutput)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "shop.db")))
+        // a field more: the migration
+        m.Select("box:Purchase")
+        m.AddField()
+        Testing.Assert.IsTrue(F4Data.Answered(w))
+        F4Data.Database(w, m, "migration", "sqlite:shop.db")
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "Migrations", "Migration1.fire"), m.written)
+        var migration = IO.File.ReadAllText(m.written)
+        Testing.Assert.IsTrue(migration.Contains("m.AddColumn(\"purchases\", m.Column(\"field\""), migration)
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.Path.EndsWith("Migration1.fire"), "the migration is opened")
+        // the database as the model
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        F4Data.Database(w, m, "import", "sqlite:shop.db")
+        // (the join table is the many-to-many relation again)
+        Testing.Assert.AreEqual(3, m.model.Entities.Count, m.model.ToJson())
+        Testing.Assert.IsTrue(m.model.Relations.Count >= 2, m.model.ToJson())
+        Testing.Assert.IsTrue(m.model.Main.Has("Category"), m.model.ToJson())
+        m.Undo()
+        Testing.Assert.IsFalse(m.model.Main.Has("Category"))
+        Testing.Assert.AreEqual("Someone who buys", m.model.EntityOf("Customer").Comment)
+        // no driver
+        m.AskDatabase("create")
+        m.dbUrl.Text = "oracle://x"
+        m.RunDatabase()
+        Testing.Assert.AreEqual("error", m.dbResult)
+    }
+}

@@ -1,0 +1,702 @@
+#import "json"
+
+// The data model as the designer edits it (`.fdata`, docs/data/designer.md): read from its JSON, changed by the operations below, written back
+// (ToJson) in the form that reads well in a diff - one line per field and per relation. What a build says of it (its problems) and the code it
+// makes come from forge (serve's `generate`), so the designer shows exactly what a build does. A port of src/fire.UI.Markup/DataModelDocument.cs.
+namespace SparkData {
+    class DmField {
+        public string Name = ""
+        public string Type = "string"
+        public string Column = ""
+        public bool Key = false
+        public bool Generated = true
+        public bool Required = false
+        public defined int Length = 0
+        public bool Unique = false
+        public bool Index = false
+        public bool Version = false
+        public bool Json = false
+        public string Comment = ""
+        // a condition of the column (`age >= 0`)
+        public string Check = ""
+        // the type in a database in place of the dialect's: `jsonb` for all, or `postgres: jsonb; mysql: JSON; *: TEXT`
+        public string DbType = ""
+
+        construct(string name = "", string type = "string") {
+            this.Name = name
+            this.Type = type
+        }
+
+        public SparkData.DmField Clone() {
+            var f = new SparkData.DmField(this.Name, this.Type)
+            f.Column = this.Column
+            f.Key = this.Key
+            f.Generated = this.Generated
+            f.Required = this.Required
+            f.Length = this.Length
+            f.Unique = this.Unique
+            f.Index = this.Index
+            f.Version = this.Version
+            f.Json = this.Json
+            f.Comment = this.Comment
+            f.Check = this.Check
+            f.DbType = this.DbType
+            return f
+        }
+    }
+
+    class DmEntity {
+        public string Name = ""
+        public string Table = ""
+        public string Comment = ""
+        public bool Record = false
+        public string Set = ""
+        // the query of a view (the entity is a view of it, read only); "": a table
+        public string View = ""
+        public List<string> Checks
+        public List<SparkData.DmField> Fields
+
+        construct(string name = "") {
+            this.Name = name
+            this.Checks = new List<string>()
+            this.Fields = new List<SparkData.DmField>(Owns.Values)
+        }
+    }
+
+    class DmEnum {
+        public string Name = ""
+        public string Comment = ""
+        public List<string> Values
+        construct(string name = "") {
+            this.Name = name
+            this.Values = new List<string>()
+        }
+    }
+
+    class DmType {
+        public string Name = ""
+        public string Comment = ""
+        public List<SparkData.DmField> Fields
+        construct(string name = "") {
+            this.Name = name
+            this.Fields = new List<SparkData.DmField>(Owns.Values)
+        }
+    }
+
+    // one-to-one (one From has one To; the foreign key is a unique field of To), one-to-many (one From has many To; the foreign key is a field of
+    // To) or many-to-many.
+    class DmRelation {
+        public string Kind = "one-to-many"
+        public string From = ""
+        public string To = ""
+        public string ForeignKey = ""
+        public string Navigation = ""
+        public string Inverse = ""
+        public string JoinTable = ""
+        public string FromColumn = ""
+        public string ToColumn = ""
+        construct() { }
+    }
+
+    // The place of a box in a diagram.
+    class DmPlace {
+        public string Name = ""
+        public defined int X = 0
+        public defined int Y = 0
+        construct(string name, defined int x, defined int y) {
+            this.Name = name
+            this.X = x
+            this.Y = y
+        }
+    }
+
+    // A diagram of the designer: the places of its boxes. The first ("Main") shows every box; the others only those they name.
+    class DmDiagram {
+        public string Name = "Main"
+        public List<SparkData.DmPlace> Shapes
+        construct(string name = "Main") {
+            this.Name = name
+            this.Shapes = new List<SparkData.DmPlace>(Owns.Values)
+        }
+
+        public SparkData.DmPlace Find(string name) {
+            foreach (p in this.Shapes) {
+                if (p.Name == name) { return p }
+            }
+            return undefined
+        }
+
+        public bool Has(string name) { return this.Find(name) != undefined }
+
+        public undefined Put(string name, defined int x, defined int y) {
+            var p = this.Find(name)
+            if (p != undefined) {
+                p.X = x
+                p.Y = y
+            } else {
+                this.Shapes.Add(new SparkData.DmPlace(name, x, y))
+            }
+        }
+
+        public undefined Remove(string name) {
+            for (var i = 0; i < this.Shapes.Count; i = i + 1) {
+                if (this.Shapes[i].Name == name) {
+                    this.Shapes.RemoveAt(i)
+                    return
+                }
+            }
+        }
+    }
+
+    class DataModel {
+        public string Namespace = "Model"
+        public string TableNaming = "name"
+        public string ColumnNaming = "field"
+        public List<SparkData.DmEnum> Enums
+        public List<SparkData.DmType> Types
+        public List<SparkData.DmEntity> Entities
+        public List<SparkData.DmRelation> Relations
+        // the diagrams; the first ("Main") shows every box
+        public List<SparkData.DmDiagram> Diagrams
+
+        construct() {
+            this.Enums = new List<SparkData.DmEnum>(Owns.Values)
+            this.Types = new List<SparkData.DmType>(Owns.Values)
+            this.Entities = new List<SparkData.DmEntity>(Owns.Values)
+            this.Relations = new List<SparkData.DmRelation>(Owns.Values)
+            this.Diagrams = new List<SparkData.DmDiagram>(Owns.Values)
+            this.Diagrams.Add(new SparkData.DmDiagram("Main"))
+        }
+
+        public static List<string> FieldTypes() { return new List<string>(["int", "float", "bool", "string", "char", "bytes", "DateTime"]) }
+        public static List<string> Kinds() { return new List<string>(["one-to-one", "one-to-many", "many-to-many"]) }
+
+        // The main diagram (its places are those of every box).
+        public SparkData.DmDiagram Main { get { return this.Diagrams[0] } }
+
+        // Does the diagram show the box? (the main diagram: every box)
+        public bool Shows(defined int diagram, string name) { return diagram <= 0 || diagram >= this.Diagrams.Count || this.Diagrams[diagram].Has(name) }
+
+        // The places of a diagram (the main one's for an index that is none).
+        public SparkData.DmDiagram DiagramOf(defined int diagram) { return diagram > 0 && diagram < this.Diagrams.Count ? this.Diagrams[diagram] : this.Diagrams[0] }
+
+        // ---- reading and writing ----
+
+        static string Str(JsonNode owner, string name) {
+            var v = owner.Get(name)
+            if (v == undefined || !v.IsString) { return "" }
+            return v.AsString()
+        }
+
+        static bool Flag(JsonNode owner, string name) {
+            var v = owner.Get(name)
+            return v != undefined && v.kind == JsonKind.Bool && v.flag
+        }
+
+        static defined int Number(JsonNode owner, string name) {
+            var v = owner.Get(name)
+            if (v == undefined || !v.IsNumber) { return 0 }
+            if (v.IsWholeNumber()) { return v.AsInt() }
+            // (a place with a fraction: the whole pixels)
+            var t = v.text
+            var dot = t.IndexOf(".")
+            any whole = (dot > 0 ? t.Substring(0, dot) : t).TryToInt()
+            return whole == undefined ? 0 : whole
+        }
+
+        // The objects of an array member.
+        static List<JsonNode> Items(JsonNode owner, string name) {
+            var out = new List<JsonNode>()
+            var a = owner.Get(name)
+            if (a == undefined || !a.IsArray) { return out }
+            for (var i = 0; i < a.Count; i = i + 1) {
+                if (a.At(i).IsObject) { out.Add(a.At(i)) }
+            }
+            return out
+        }
+
+        static List<string> Strings(JsonNode owner, string name) {
+            var out = new List<string>()
+            var a = owner.Get(name)
+            if (a == undefined || !a.IsArray) { return out }
+            for (var i = 0; i < a.Count; i = i + 1) {
+                if (a.At(i).IsString) { out.Add(a.At(i).AsString()) }
+            }
+            return out
+        }
+
+        // The model of the text (an empty one for an empty text); an Exception when it is no JSON object.
+        public static SparkData.DataModel Parse(string text) {
+            var m = new SparkData.DataModel()
+            if (text.Trim() == "") { return m }
+            var options = new JsonReadOptions()
+            options.comments = true
+            options.trailingCommas = true
+            JsonNode root = JsonNode.Parse(text, options)
+            if (!root.IsObject) { throw new Exception("A .fdata file is a JSON object.") }
+            var ns = SparkData.DataModel.Str(root, "namespace")
+            m.Namespace = ns == "" ? "Model" : ns
+            var naming = root.Get("naming")
+            if (naming != undefined && naming.IsObject) {
+                var t = SparkData.DataModel.Str(naming, "tables")
+                var c = SparkData.DataModel.Str(naming, "columns")
+                m.TableNaming = t == "" ? "name" : t
+                m.ColumnNaming = c == "" ? "field" : c
+            }
+            foreach (e in SparkData.DataModel.Items(root, "enums")) {
+                var en = new SparkData.DmEnum(SparkData.DataModel.Str(e, "name"))
+                en.Comment = SparkData.DataModel.Str(e, "comment")
+                foreach (v in SparkData.DataModel.Strings(e, "values")) { en.Values.Add(v) }
+                m.Enums.Add(take en)
+            }
+            foreach (t in SparkData.DataModel.Items(root, "types")) {
+                var ty = new SparkData.DmType(SparkData.DataModel.Str(t, "name"))
+                ty.Comment = SparkData.DataModel.Str(t, "comment")
+                foreach (f in SparkData.DataModel.Items(t, "fields")) { ty.Fields.Add(SparkData.DataModel.ReadField(f)) }
+                m.Types.Add(take ty)
+            }
+            foreach (e in SparkData.DataModel.Items(root, "entities")) {
+                var en = new SparkData.DmEntity(SparkData.DataModel.Str(e, "name"))
+                en.Table = SparkData.DataModel.Str(e, "table")
+                en.Comment = SparkData.DataModel.Str(e, "comment")
+                en.Record = SparkData.DataModel.Flag(e, "record")
+                en.Set = SparkData.DataModel.Str(e, "set")
+                en.View = SparkData.DataModel.Str(e, "view")
+                foreach (c in SparkData.DataModel.Strings(e, "checks")) { en.Checks.Add(c) }
+                foreach (f in SparkData.DataModel.Items(e, "fields")) { en.Fields.Add(SparkData.DataModel.ReadField(f)) }
+                m.Entities.Add(take en)
+            }
+            foreach (r in SparkData.DataModel.Items(root, "relations")) {
+                var rel = new SparkData.DmRelation()
+                var kind = SparkData.DataModel.Str(r, "kind")
+                rel.Kind = kind == "" ? "one-to-many" : kind
+                rel.From = SparkData.DataModel.Str(r, "from")
+                if (rel.From == "") { rel.From = SparkData.DataModel.Str(r, "one") }
+                rel.To = SparkData.DataModel.Str(r, "to")
+                if (rel.To == "") { rel.To = SparkData.DataModel.Str(r, "many") }
+                rel.ForeignKey = SparkData.DataModel.Str(r, "foreignKey")
+                rel.Navigation = SparkData.DataModel.Str(r, "navigation")
+                rel.Inverse = SparkData.DataModel.Str(r, "inverse")
+                rel.JoinTable = SparkData.DataModel.Str(r, "joinTable")
+                rel.FromColumn = SparkData.DataModel.Str(r, "fromColumn")
+                rel.ToColumn = SparkData.DataModel.Str(r, "toColumn")
+                m.Relations.Add(take rel)
+            }
+            var index = 0
+            foreach (d in SparkData.DataModel.Items(root, "diagrams")) {
+                var name = SparkData.DataModel.Str(d, "name")
+                if (name == "") { name = index == 0 ? "Main" : "Diagram " + (index + 1) }
+                if (index > 0) { m.Diagrams.Add(new SparkData.DmDiagram(name)) }
+                var diagram = m.Diagrams[m.Diagrams.Count - 1]
+                diagram.Name = name
+                var shapes = d.Get("shapes")
+                if (shapes != undefined && shapes.IsObject) {
+                    for (var i = 0; i < shapes.Count; i = i + 1) {
+                        var p = shapes.At(i)
+                        if (p.IsObject) { diagram.Put(shapes.KeyAt(i), SparkData.DataModel.Number(p, "x"), SparkData.DataModel.Number(p, "y")) }
+                    }
+                }
+                index = index + 1
+            }
+            return m
+        }
+
+        static SparkData.DmField ReadField(JsonNode f) {
+            var type = SparkData.DataModel.Str(f, "type")
+            var field = new SparkData.DmField(SparkData.DataModel.Str(f, "name"), type == "" ? "string" : type)
+            field.Column = SparkData.DataModel.Str(f, "column")
+            field.Key = SparkData.DataModel.Flag(f, "key")
+            var g = f.Get("generated")
+            field.Generated = !(g != undefined && g.kind == JsonKind.Bool && !g.flag)
+            field.Required = SparkData.DataModel.Flag(f, "required")
+            field.Length = SparkData.DataModel.Number(f, "length")
+            field.Unique = SparkData.DataModel.Flag(f, "unique")
+            field.Index = SparkData.DataModel.Flag(f, "index")
+            field.Version = SparkData.DataModel.Flag(f, "version")
+            field.Json = SparkData.DataModel.Flag(f, "json")
+            field.Comment = SparkData.DataModel.Str(f, "comment")
+            field.Check = SparkData.DataModel.Str(f, "check")
+            // ("dbType": a text, or an object of database and type - read as "postgres: jsonb; *: TEXT")
+            var dt = f.Get("dbType")
+            if (dt != undefined && dt.IsString) { field.DbType = dt.AsString() }
+            else if (dt != undefined && dt.IsObject) {
+                var parts = new List<string>()
+                for (var i = 0; i < dt.Count; i = i + 1) {
+                    if (dt.At(i).IsString) { parts.Add(dt.KeyAt(i) + ": " + dt.At(i).AsString()) }
+                }
+                field.DbType = "; ".Join(parts)
+            }
+            return field
+        }
+
+        public static string Q(string s) { return JsonNode.MakeText(s).ToJson() }
+        static string Opt(string name, string value) { return value == "" ? "" : ", " + SparkData.DataModel.Q(name) + ": " + SparkData.DataModel.Q(value) }
+
+        // (the dbType as JSON: an object when it names databases)
+        static string DbTypeJson(string spec) {
+            if (spec.IndexOf(":") < 0) { return SparkData.DataModel.Q(spec.Trim()) }
+            var parts = new List<string>()
+            foreach (p in spec.Split(";")) {
+                var t = p.Trim()
+                var colon = t.IndexOf(":")
+                if (colon < 0) { continue }
+                parts.Add(SparkData.DataModel.Q(t.Substring(0, colon).Trim()) + ": " + SparkData.DataModel.Q(t.Substring(colon + 1).Trim()))
+            }
+            return "{ " + ", ".Join(parts) + " }"
+        }
+
+        static string Fields(List<SparkData.DmField> fields) {
+            var lines = new List<string>()
+            foreach (f in fields) {
+                var s = "        { \"name\": " + SparkData.DataModel.Q(f.Name) + ", \"type\": " + SparkData.DataModel.Q(f.Type) + SparkData.DataModel.Opt("column", f.Column)
+                if (f.Key) { s = s + ", \"key\": true" }
+                if (f.Key && !f.Generated) { s = s + ", \"generated\": false" }
+                if (f.Required) { s = s + ", \"required\": true" }
+                if (f.Length > 0) { s = s + ", \"length\": " + f.Length }
+                if (f.Unique) { s = s + ", \"unique\": true" }
+                if (f.Index) { s = s + ", \"index\": true" }
+                if (f.Version) { s = s + ", \"version\": true" }
+                if (f.Json) { s = s + ", \"json\": true" }
+                s = s + SparkData.DataModel.Opt("check", f.Check)
+                if (f.DbType.Trim() != "") { s = s + ", \"dbType\": " + SparkData.DataModel.DbTypeJson(f.DbType) }
+                s = s + SparkData.DataModel.Opt("comment", f.Comment) + " }"
+                lines.Add(s)
+            }
+            return ",\n".Join(lines)
+        }
+
+        static string QList(List<string> values) {
+            var parts = new List<string>()
+            foreach (v in values) { parts.Add(SparkData.DataModel.Q(v)) }
+            return ", ".Join(parts)
+        }
+
+        // The model as the text of its file.
+        public string ToJson() {
+            var s = "{\n  \"format\": 1,\n  \"namespace\": " + SparkData.DataModel.Q(this.Namespace)
+            if (this.TableNaming != "name" || this.ColumnNaming != "field") {
+                s = s + ",\n  \"naming\": { \"tables\": " + SparkData.DataModel.Q(this.TableNaming) + ", \"columns\": " + SparkData.DataModel.Q(this.ColumnNaming) + " }"
+            }
+            if (this.Enums.Count > 0) {
+                var parts = new List<string>()
+                foreach (e in this.Enums) { parts.Add("    { \"name\": " + SparkData.DataModel.Q(e.Name) + ", \"values\": [" + SparkData.DataModel.QList(e.Values) + "]" + SparkData.DataModel.Opt("comment", e.Comment) + " }") }
+                s = s + ",\n  \"enums\": [\n" + ",\n".Join(parts) + "\n  ]"
+            }
+            if (this.Types.Count > 0) {
+                var parts = new List<string>()
+                foreach (t in this.Types) { parts.Add("    { \"name\": " + SparkData.DataModel.Q(t.Name) + SparkData.DataModel.Opt("comment", t.Comment) + ",\n      \"fields\": [\n" + SparkData.DataModel.Fields(t.Fields) + "\n      ] }") }
+                s = s + ",\n  \"types\": [\n" + ",\n".Join(parts) + "\n  ]"
+            }
+            var entities = new List<string>()
+            foreach (e in this.Entities) {
+                var head = "    { \"name\": " + SparkData.DataModel.Q(e.Name) + SparkData.DataModel.Opt("table", e.Table)
+                if (e.Record) { head = head + ", \"record\": true" }
+                head = head + SparkData.DataModel.Opt("set", e.Set) + SparkData.DataModel.Opt("comment", e.Comment) + SparkData.DataModel.Opt("view", e.View)
+                if (e.Checks.Count > 0) { head = head + ", \"checks\": [" + SparkData.DataModel.QList(e.Checks) + "]" }
+                entities.Add(head + ",\n      \"fields\": [\n" + SparkData.DataModel.Fields(e.Fields) + "\n      ] }")
+            }
+            s = s + ",\n  \"entities\": [\n" + ",\n".Join(entities) + "\n  ]"
+            if (this.Relations.Count > 0) {
+                var parts = new List<string>()
+                foreach (r in this.Relations) {
+                    parts.Add("    { \"kind\": " + SparkData.DataModel.Q(r.Kind) + ", \"from\": " + SparkData.DataModel.Q(r.From) + ", \"to\": " + SparkData.DataModel.Q(r.To) +
+                        SparkData.DataModel.Opt("foreignKey", r.ForeignKey) + SparkData.DataModel.Opt("navigation", r.Navigation) + SparkData.DataModel.Opt("inverse", r.Inverse) +
+                        SparkData.DataModel.Opt("joinTable", r.JoinTable) + SparkData.DataModel.Opt("fromColumn", r.FromColumn) + SparkData.DataModel.Opt("toColumn", r.ToColumn) + " }")
+                }
+                s = s + ",\n  \"relations\": [\n" + ",\n".Join(parts) + "\n  ]"
+            }
+            if (this.Main.Shapes.Count > 0 || this.Diagrams.Count > 1) {
+                // (the places of the boxes that are there, in the order of the model; one diagram per line)
+                var all = this.Names()
+                var lines = new List<string>()
+                foreach (d in this.Diagrams) {
+                    var shapes = new List<string>()
+                    foreach (n in all) {
+                        var p = d.Find(n)
+                        if (p != undefined) { shapes.Add(SparkData.DataModel.Q(n) + ": { \"x\": " + p.X + ", \"y\": " + p.Y + " }") }
+                    }
+                    lines.Add("{ \"name\": " + SparkData.DataModel.Q(d.Name) + ", \"shapes\": { " + ", ".Join(shapes) + " } }")
+                }
+                if (lines.Count == 1) { s = s + ",\n  \"diagrams\": [ " + lines[0] + " ]" }
+                else { s = s + ",\n  \"diagrams\": [\n    " + ",\n    ".Join(lines) + "\n  ]" }
+            }
+            return s + "\n}\n"
+        }
+
+        // ---- editing ----
+
+        // All names of the model (entities, enums, types).
+        public List<string> Names() {
+            var out = new List<string>()
+            foreach (e in this.Entities) { out.Add(e.Name) }
+            foreach (e in this.Enums) { out.Add(e.Name) }
+            foreach (t in this.Types) { out.Add(t.Name) }
+            return out
+        }
+
+        // A name like `baseName` that the model does not have yet (Entity, Entity2, ...).
+        public string FreeName(string baseName) {
+            var taken = this.Names()
+            if (!taken.Contains(baseName)) { return baseName }
+            var i = 2
+            while (taken.Contains(baseName + i)) { i = i + 1 }
+            return baseName + i
+        }
+
+        public SparkData.DmEntity EntityOf(string name) {
+            foreach (e in this.Entities) {
+                if (e.Name == name) { return e }
+            }
+            return undefined
+        }
+
+        public SparkData.DmEnum EnumOf(string name) {
+            foreach (e in this.Enums) {
+                if (e.Name == name) { return e }
+            }
+            return undefined
+        }
+
+        public SparkData.DmType TypeOf(string name) {
+            foreach (t in this.Types) {
+                if (t.Name == name) { return t }
+            }
+            return undefined
+        }
+
+        // The fields of an entity or a type (undefined: neither).
+        public List<SparkData.DmField> FieldsOf(string name) {
+            var e = this.EntityOf(name)
+            if (e != undefined) { return e.Fields }
+            var t = this.TypeOf(name)
+            if (t != undefined) { return t.Fields }
+            return undefined
+        }
+
+        // A new entity with a key `id` at a place of the diagram (and of the main one).
+        public string AddEntity(defined int x, defined int y, defined int diagram = 0) {
+            var e = new SparkData.DmEntity(this.FreeName("Entity"))
+            var f = new SparkData.DmField("id", "int")
+            f.Key = true
+            e.Fields.Add(take f)
+            var name = e.Name
+            this.Entities.Add(take e)
+            this.Place(name, x, y, diagram)
+            return name
+        }
+
+        public string AddEnum(defined int x, defined int y, defined int diagram = 0) {
+            var e = new SparkData.DmEnum(this.FreeName("Kind"))
+            e.Values.Add("First")
+            e.Values.Add("Second")
+            var name = e.Name
+            this.Enums.Add(take e)
+            this.Place(name, x, y, diagram)
+            return name
+        }
+
+        public string AddType(defined int x, defined int y, defined int diagram = 0) {
+            var t = new SparkData.DmType(this.FreeName("Value"))
+            t.Fields.Add(new SparkData.DmField("text", "string"))
+            var name = t.Name
+            this.Types.Add(take t)
+            this.Place(name, x, y, diagram)
+            return name
+        }
+
+        public undefined Place(string name, defined int x, defined int y, defined int diagram = 0) {
+            this.Main.Put(name, x, y)
+            if (diagram > 0 && diagram < this.Diagrams.Count) { this.Diagrams[diagram].Put(name, x, y) }
+        }
+
+        // Takes an entity, enum or type out - with the relations of an entity.
+        public undefined Remove(string name) {
+            for (var i = this.Entities.Count - 1; i >= 0; i = i - 1) { if (this.Entities[i].Name == name) { this.Entities.RemoveAt(i) } }
+            for (var i = this.Enums.Count - 1; i >= 0; i = i - 1) { if (this.Enums[i].Name == name) { this.Enums.RemoveAt(i) } }
+            for (var i = this.Types.Count - 1; i >= 0; i = i - 1) { if (this.Types[i].Name == name) { this.Types.RemoveAt(i) } }
+            for (var i = this.Relations.Count - 1; i >= 0; i = i - 1) {
+                if (this.Relations[i].From == name || this.Relations[i].To == name) { this.Relations.RemoveAt(i) }
+            }
+            foreach (d in this.Diagrams) { d.Remove(name) }
+        }
+
+        public static string Lower(string s) { return s.Length == 0 ? s : s.Substring(0, 1).ToLower() + s.Substring(1) }
+
+        public static string Plural(string name) {
+            if (name.EndsWith("y") && name.Length > 1 && "aeiou".IndexOf(name.Substring(name.Length - 2, 1)) < 0) { return name.Substring(0, name.Length - 1) + "ies" }
+            if (name.EndsWith("s") || name.EndsWith("x") || name.EndsWith("ch") || name.EndsWith("sh")) { return name + "es" }
+            return name + "s"
+        }
+
+        // Renames an entity, enum or type: its relations, the fields of its type and its places go with it. False when the new name is taken.
+        public bool Rename(string oldName, string newName) {
+            if (oldName == newName) { return true }
+            if (newName.Trim() == "" || this.Names().Contains(newName)) { return false }
+            foreach (e in this.Entities) { if (e.Name == oldName) { e.Name = newName } }
+            foreach (e in this.Enums) { if (e.Name == oldName) { e.Name = newName } }
+            foreach (t in this.Types) { if (t.Name == oldName) { t.Name = newName } }
+            var lowerOld = SparkData.DataModel.Lower(oldName)
+            var lowerNew = SparkData.DataModel.Lower(newName)
+            var pluralOld = SparkData.DataModel.Lower(SparkData.DataModel.Plural(oldName))
+            var pluralNew = SparkData.DataModel.Lower(SparkData.DataModel.Plural(newName))
+            foreach (r in this.Relations) {
+                // (the names AddRelation gave go with the entity; names of one's own stay)
+                if (r.From == oldName) {
+                    r.From = newName
+                    if (r.Inverse == lowerOld) { r.Inverse = lowerNew }
+                    else if (r.Inverse == pluralOld) { r.Inverse = pluralNew }
+                }
+                if (r.To == oldName) {
+                    r.To = newName
+                    if (r.Navigation == pluralOld) { r.Navigation = pluralNew }
+                    else if (r.Kind == "one-to-one" && r.Navigation == lowerOld) { r.Navigation = lowerNew }
+                }
+            }
+            foreach (e in this.Entities) { foreach (f in e.Fields) { if (f.Type == oldName) { f.Type = newName } } }
+            foreach (t in this.Types) { foreach (f in t.Fields) { if (f.Type == oldName) { f.Type = newName } } }
+            foreach (d in this.Diagrams) {
+                var p = d.Find(oldName)
+                if (p != undefined) { p.Name = newName }
+            }
+            return true
+        }
+
+        // A new field of an entity or a type, with a free name; its index.
+        public static defined int AddField(List<SparkData.DmField> fields, string type = "string") {
+            var name = "field"
+            var i = 2
+            while (SparkData.DataModel.FieldIndex(fields, name) >= 0) {
+                name = "field" + i
+                i = i + 1
+            }
+            fields.Add(new SparkData.DmField(name, type))
+            return fields.Count - 1
+        }
+
+        public static defined int FieldIndex(List<SparkData.DmField> fields, string name) {
+            for (var i = 0; i < fields.Count; i = i + 1) {
+                if (fields[i].Name == name) { return i }
+            }
+            return -1
+        }
+
+        // Moves a field one place up (-1) or down (+1): its new index.
+        public static defined int MoveField(List<SparkData.DmField> fields, defined int at, defined int by) {
+            var target = at + by
+            if (at < 0 || at >= fields.Count || target < 0 || target >= fields.Count) { return at }
+            var moving = fields[at].Clone()
+            fields.RemoveAt(at)
+            fields.Insert(target, take moving)
+            return target
+        }
+
+        // A relation of two entities with the names the generator would choose: one-to-many - the list `purchases` in From, the object `customer`
+        // in To; many-to-many - the lists on both sides.
+        public undefined AddRelation(string kind, string first, string second) {
+            var r = new SparkData.DmRelation()
+            r.Kind = kind
+            r.From = first
+            r.To = second
+            r.Navigation = SparkData.DataModel.Lower(SparkData.DataModel.Plural(second))
+            r.Inverse = kind == "many-to-many" ? SparkData.DataModel.Lower(SparkData.DataModel.Plural(first)) : SparkData.DataModel.Lower(first)
+            if (kind == "one-to-one") { r.Navigation = SparkData.DataModel.Lower(second) }
+            if (first == second) {
+                r.Navigation = kind == "one-to-one" ? "next" : SparkData.DataModel.Lower(SparkData.DataModel.Plural(second))
+                r.Inverse = kind == "many-to-many" ? SparkData.DataModel.Lower(SparkData.DataModel.Plural(first)) + "Of" : (kind == "one-to-one" ? "previous" : "parent")
+            }
+            this.Relations.Add(take r)
+        }
+
+        // A new diagram with a free name (empty: boxes are added to it); its index.
+        public defined int AddDiagram(string baseName) {
+            var free = baseName
+            var i = 2
+            var taken = true
+            while (taken) {
+                taken = false
+                foreach (d in this.Diagrams) { if (d.Name == free) { taken = true } }
+                if (taken) {
+                    free = baseName + " " + i
+                    i = i + 1
+                }
+            }
+            this.Diagrams.Add(new SparkData.DmDiagram(free))
+            return this.Diagrams.Count - 1
+        }
+
+        // ---- the clipboard ----
+
+        // A box as text for the clipboard: a model of its own with only the entity, enum or type (its relations stay); "": no such box.
+        public string CopyText(string name) {
+            var part = new SparkData.DataModel()
+            part.Namespace = this.Namespace
+            part.TableNaming = this.TableNaming
+            part.ColumnNaming = this.ColumnNaming
+            var all = SparkData.DataModel.Parse(this.ToJson())
+            var e = all.EntityOf(name)
+            var en = all.EnumOf(name)
+            var t = all.TypeOf(name)
+            if (e != undefined) {
+                for (var i = 0; i < all.Entities.Count; i = i + 1) {
+                    if (all.Entities[i].Name == name) {
+                        part.Entities.Add(all.Entities.TakeAt(i))
+                        break
+                    }
+                }
+            } else if (en != undefined) {
+                for (var i = 0; i < all.Enums.Count; i = i + 1) {
+                    if (all.Enums[i].Name == name) {
+                        part.Enums.Add(all.Enums.TakeAt(i))
+                        break
+                    }
+                }
+            } else if (t != undefined) {
+                for (var i = 0; i < all.Types.Count; i = i + 1) {
+                    if (all.Types[i].Name == name) {
+                        part.Types.Add(all.Types.TakeAt(i))
+                        break
+                    }
+                }
+            } else {
+                return ""
+            }
+            return part.ToJson()
+        }
+
+        // Adds the boxes of a copied text (CopyText, or any model) with names that are free, at a place of the diagram (and of the main one); the
+        // names added - none when the text is no model.
+        public List<string> Paste(string text, defined int x, defined int y, defined int diagram = 0) {
+            var added = new List<string>()
+            SparkData.DataModel part = undefined
+            try { part = SparkData.DataModel.Parse(text) } catch (Exception ex) { return added }
+            while (part.Enums.Count > 0) {
+                var en = part.Enums.TakeAt(0)
+                en.Name = this.FreeName(en.Name)
+                var name = en.Name
+                this.Enums.Add(take en)
+                this.Place(name, x + added.Count * 30, y + added.Count * 30, diagram)
+                added.Add(name)
+            }
+            while (part.Types.Count > 0) {
+                var t = part.Types.TakeAt(0)
+                t.Name = this.FreeName(t.Name)
+                var name = t.Name
+                this.Types.Add(take t)
+                this.Place(name, x + added.Count * 30, y + added.Count * 30, diagram)
+                added.Add(name)
+            }
+            while (part.Entities.Count > 0) {
+                // (a table of its own name: the copy is a table of its own)
+                var e = part.Entities.TakeAt(0)
+                e.Name = this.FreeName(e.Name)
+                e.Table = ""
+                e.Set = ""
+                var name = e.Name
+                this.Entities.Add(take e)
+                this.Place(name, x + added.Count * 30, y + added.Count * 30, diagram)
+                added.Add(name)
+            }
+            return added
+        }
+    }
+}

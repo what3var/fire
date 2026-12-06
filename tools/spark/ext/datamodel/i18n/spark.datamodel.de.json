@@ -1,0 +1,85 @@
+{
+  "title": "Datenmodell",
+  "editor": "Datenmodell-Designer",
+  "tool": {
+    "mode": "Ansicht",
+    "diagram": "Diagramm",
+    "entity": "+ Entität",
+    "entity.tip": "Eine neue Entität mit dem Schlüssel 'id'",
+    "enum": "+ Enum",
+    "enum.tip": "Ein neues Enum",
+    "type": "+ Typ",
+    "type.tip": "Ein neuer Typ (ein Record, als JSON gespeichert)",
+    "field": "+ Feld",
+    "field.tip": "Ein neues Feld der gewählten Entität oder des Typs (ein Wert eines Enums)",
+    "up": "Feld nach oben",
+    "down": "Feld nach unten",
+    "relation": "Beziehung: den Knopf, dann die beiden Entitäten anklicken",
+    "delete": "Löschen",
+    "delete.tip": "Löscht das Gewählte (eine Entität mit ihren Beziehungen)",
+    "preview": "Vorschau",
+    "import": "Importieren",
+    "import.tip": "Die Tabellen einer Datenbank als Modell (Rückgängig holt das Modell zurück)",
+    "create": "Datenbank anlegen",
+    "create.tip": "Legt an, was vom Modell in einer Datenbank fehlt (nichts wird gelöscht)",
+    "migration": "Migration",
+    "migration.tip": "Schreibt die Migration, die einer Datenbank fehlt, in den Ordner Migrations des Projekts"
+  },
+  "mode": {
+    "diagram": "Diagramm",
+    "text": "Text"
+  },
+  "diagram": {
+    "new": "Neues Diagramm...",
+    "name": "Diagramm"
+  },
+  "relation": {
+    "choose": "Beziehung...",
+    "first": "Die erste Entität anklicken (from).",
+    "second": "Die zweite Entität anklicken (to)."
+  },
+  "preview": {
+    "code": "fire-Code",
+    "none": "// Das Modell hat Fehler (siehe Liste): kein Code.",
+    "making": "das DDL wird erzeugt ..."
+  },
+  "problem": {
+    "none": "Keine Fehler: ein Build erzeugt den Code dieses Modells.",
+    "line": "Zeile {line}: {message}"
+  },
+  "props": {
+    "model": "Datenmodell",
+    "hint": "Einen Kasten, ein Feld oder eine Beziehung im Diagramm anklicken.",
+    "fields": "Ein Feld im Kasten anklicken für seine Eigenschaften; + Feld fügt eines hinzu."
+  },
+  "category": {
+    "model": "Modell",
+    "box": "Kasten",
+    "field": "Feld",
+    "database": "Datenbank",
+    "relation": "Beziehung"
+  },
+  "rename": {
+    "taken": "Der Name '{name}' ist vergeben."
+  },
+  "db": {
+    "import": "Aus der Datenbank importieren:",
+    "create": "Die Tabellen in der Datenbank anlegen:",
+    "migration": "Die Migration, die der Datenbank fehlt:",
+    "user": "Benutzer",
+    "password": "Passwort",
+    "run": "Ausführen",
+    "cancel": "Abbrechen",
+    "running": "forge data läuft ...",
+    "problems": "Das Modell hat Fehler: erst beheben.",
+    "driver": "Kein Treiber für die URL '{url}' (sqlite:, mysql://, sqlserver://, postgres://, memory:).",
+    "imported": "Das Modell ist jetzt die Datenbank (Rückgängig holt das alte zurück).",
+    "written": "Die Migration wurde geschrieben: {file}",
+    "failed": "Die Datenbank: {reason}",
+    "exit": "forge endete mit dem Code {code}."
+  },
+  "status": {
+    "position": "Z {line}, Sp {column}",
+    "diagram": "{entities} Entitäten, {relations} Beziehungen"
+  }
+}

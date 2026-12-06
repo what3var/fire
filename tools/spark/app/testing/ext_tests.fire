@@ -63,7 +63,7 @@ class ExtTests {
                 }
             }
         }
-        Testing.Assert.AreEqual(27, checkedFiles)
+        Testing.Assert.AreEqual(30, checkedFiles)
         var w = Ext.Window("exttexts")
         foreach (x in w.loader.all) {
             Testing.Assert.IsFalse(x.Title.StartsWith("@"), x.Name)
@@ -71,10 +71,10 @@ class ExtTests {
         }
     }
 
-    [Test "built in: Markdown, the statistics, the profile, the packets, the pixel editor and the markup designer are known at the start without being loaded; a .md loads Markdown - text and preview, its mode selector, the text into the document"]
+    [Test "built in: Markdown, the statistics, the profile, the packets, the pixel editor, the markup and the data model designer are known at the start without being loaded; a .md loads Markdown - text and preview, its mode selector, the text into the document"]
     undefined Markdown() {
         var w = Ext.Window("extmd")
-        foreach (name in ["spark.markdown", "spark.stats", "spark.profile", "spark.packets", "spark.pixel", "spark.markup"]) {
+        foreach (name in ["spark.markdown", "spark.stats", "spark.profile", "spark.packets", "spark.pixel", "spark.markup", "spark.datamodel"]) {
             var x = w.loader.Named(name)
             Testing.Assert.IsTrue(x != undefined, name)
             Testing.Assert.AreEqual("static", x.kind)
