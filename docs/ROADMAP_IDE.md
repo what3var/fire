@@ -1210,6 +1210,19 @@ Ende-zu-Ende `tests/spark/debugger`):
   wie [spark-mcp.md](tools/spark-mcp.md)), Assistent (baut und startet `packages/assistant` wie heute), Über-Fenster.
 * Größe: 9 000. Tests: Git gegen ein Repository im Temp-Ordner (wie `GitTests`), MCP mit dem Client aus `packages/mcp`, Notizen wie `NotesTests`.
 
+#### Offen: Aussehen und Rahmen von spark-fire (Wünsche des Benutzers, 6.12.2026)
+
+* **Icon**: das Fenster (`MainWindow`) und die ausführbare Datei haben noch kein Icon (das C#-spark: `Assets/ico fire 2.ico`, `fileicons.res`).
+* **Desktop-Programm**: `tools/spark/app/spark.fireproj` ist noch ein Konsolenprogramm (unter Windows ein Konsolenfenster neben spark); es wird
+  ein Desktop-Programm.
+* **Symbole**: die Symbole der Werkzeugleisten werden wie im C#-spark **Material Icons**.
+* **Rahmen**: der Rand eines Containers wird teils vom Inhalt übermalt, z. B. im Markdown-Viewer, wenn der Rand aktiv (hervorgehoben) ist - der
+  Inhalt muss innerhalb des Randes geschnitten werden.
+* **Werkzeugleisten**: etwas mehr Innenabstand, etwa 2 px je Seite.
+* **Acryl**: die Hintergründe der Werkzeugleisten und der Menüs halbtransparent, so dass sie den Acryl-Hintergrund nur abdunkeln statt ihn zu
+  verdecken; der Hintergrund des Bereichs der Werkzeugleisten (`ToolStripPanel`) dann ganz transparent oder ebenfalls halbtransparent - beides
+  ausprobieren und vergleichen, der Benutzer entscheidet nach dem Aussehen.
+
 ### Phase F6 - Ablösung (F-M6: kein .NET mehr)
 
 * Installer (`setup.iss` packt das native spark), Prüfung unter Windows und macOS, die Dokumentation (`docs/tools/spark.md`, die Bilder).
