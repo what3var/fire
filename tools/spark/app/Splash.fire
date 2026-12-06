@@ -1,0 +1,93 @@
+#import "ui"
+#import "i18n"
+
+namespace SparkApp {
+    // The window that is up while spark starts (as the SplashWindow of the C# spark): the picture of spark (Assets/splash.png), what is going on and a
+    // running bar - no frame, no button in the task bar, over the other windows, in the middle of the screen. main.fire opens it before anything else
+    // (the workbench, the extensions, forge serve) and closes it when the main window is ready. Each Status draws it and shows the frame at once, so
+    // that the steps of the start (which do not return to a loop of windows) are seen.
+    class Splash {
+        public static defined int Width = 640
+        public static defined int Height = 384
+        public Framebuffer framebuffer
+        public Window window
+        public UI.Root root
+        public UI.Label status
+        public UI.ProgressBar bar
+        public bool closed = false
+
+        construct() {
+            SparkApp.Texts.Register()
+            this.framebuffer = new Framebuffer(SparkApp.Splash.Width, SparkApp.Splash.Height)
+            this.window = new Window(this.framebuffer, "spark")
+            this.window.Frameless = true
+            this.window.ShowInTaskbar = false
+            this.window.TopMost = true
+            // (Status shows each frame at once: no wait for the monitor)
+            this.window.VSync = false
+            this.window.SetIcon(SparkApp.MainWindow.Icon())
+            this.root = new UI.Root(this.framebuffer, this.window)
+            UI.SparkTheme.Apply(this.root, true, false)
+            var w = this.root.width
+            var h = this.root.height
+            var picture = new UI.Image(Framebuffer.FromResource(new Resource("Assets/splash.png")), 0, 0, w, h)
+            picture.Stretch = UI.Stretch.Fill
+            this.root.Add(picture)
+            this.status = new UI.Label(I18n.Text("spark", "splash.starting"), 20, h - 34)
+            this.status.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.root.Add(this.status)
+            this.bar = new UI.ProgressBar(0.0, 0, h - 3, w, 3)
+            this.bar.IsIndeterminate = true
+            this.bar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xF2479E))
+            this.bar.Background = new SolidBrush(UI.Theme.FromRgb(0x18151C))
+            this.root.Add(this.bar)
+            // (a hairline around it, as the border of the C# splash)
+            var frame = new UI.Rectangle(0, 0, w, h)
+            frame.Stroke = new Pen(UI.Theme.FromRgb(UI.SparkTheme.Border()), 1)
+            this.root.Add(frame)
+            // the first frame opens the window; then the desktop says where its work area is
+            this.Show()
+            this.Center()
+        }
+
+        destruct() { this.Close() }
+
+        // The middle of the work area of the screen (where the desktop says it; Wayland places the window itself).
+        undefined Center() {
+            int area[] = this.window.WorkArea()
+            if (area[2] <= 0 || area[3] <= 0) { return }
+            this.window.SetPosition(area[0] + (area[2] - this.framebuffer.Width()) / 2, area[1] + (area[3] - this.framebuffer.Height()) / 2)
+            this.Show()
+        }
+
+        // Draws the splash and shows it now.
+        undefined Show() {
+            if (this.closed) { return }
+            this.root.cycles = this.root.cycles + 6
+            this.root.Draw()
+            this.window.Tick()
+        }
+
+        // What spark does now ("Loading the extensions..."): the line at the bottom.
+        public undefined Status(string text) {
+            if (this.closed) { return }
+            this.status.Text = text
+            this.Show()
+        }
+
+        // The main window is ready: the splash goes.
+        public undefined Close() {
+            if (this.closed) { return }
+            this.closed = true
+            // (the window of the desktop goes with the object: nobody cycles it any more)
+            delete this.root
+            delete this.window
+        }
+
+        // The splash for a start with a desktop; undefined when there is none (no display, `--picture`, `--play`) - no splash is no reason not to start.
+        public static Splash Open() {
+            try { return new SparkApp.Splash() }
+            catch (Exception e) { return undefined }
+        }
+    }
+}

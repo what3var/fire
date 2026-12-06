@@ -710,5 +710,11 @@
     "head": "{file} von {generator}",
     "resource": "Eine Ressource von {bytes} Bytes.",
     "none": "Noch keine Datei erzeugt: eine Datei öffnen, die ein Generator eines Packages nimmt (forge generators)."
+  },
+  "splash": {
+    "starting": "Startet ...",
+    "workbench": "Lädt die Arbeitsfläche und die Erweiterungen ...",
+    "opening": "Öffnet ...",
+    "ready": "Bereit"
   }
 }

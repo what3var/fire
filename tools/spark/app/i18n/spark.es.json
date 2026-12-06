@@ -710,5 +710,11 @@
     "head": "{file} por {generator}",
     "resource": "Un recurso de {bytes} bytes.",
     "none": "Aún no se ha generado ningún archivo: abra un archivo que tome un generador de un paquete (forge generators)."
+  },
+  "splash": {
+    "starting": "Iniciando...",
+    "workbench": "Cargando el área de trabajo y las extensiones...",
+    "opening": "Abriendo...",
+    "ready": "Listo"
   }
 }

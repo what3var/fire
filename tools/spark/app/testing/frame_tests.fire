@@ -385,6 +385,29 @@ class FrameTests {
         I18n.Culture = "en"
     }
 
+    // The splash screen (main.fire opens it before the workbench): made with its picture, the line of what goes on and the running bar, then closed.
+    // FIRE_SPARK_SHOTS=<folder> writes its picture (spark-splash.png).
+    [Test]
+    undefined SplashMadeAndClosed() {
+        I18n.Culture = "en"
+        var s = SparkApp.Splash.Open()
+        Testing.Assert.IsTrue(s != undefined)
+        Testing.Assert.AreEqual("Starting...", s.status.Text)
+        Testing.Assert.IsTrue(s.bar.IsIndeterminate)
+        s.Status(I18n.Text("spark", "splash.workbench"))
+        Testing.Assert.AreEqual("Loading the workbench and the extensions...", s.status.Text)
+        // the picture is drawn (the dark background of splash.png, not an empty framebuffer)
+        var r = new Renderer(s.root.framebuffer)
+        Testing.Assert.AreEqual(255, (r.GetPixel(10, 10) >> 24) & 255)
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-splash.png"), s.root.framebuffer.ToPng()) }
+        s.Close()
+        Testing.Assert.IsTrue(s.closed)
+        // (after Close it does nothing)
+        s.Status("late")
+        s.Close()
+    }
+
     // The bars over the acrylic (Theme.bar, Theme.barTray) without a desktop: FIRE_SPARK_ACRYLIC=<folder> writes the main window with its alpha
     // (spark-acrylic-<look>.png; the background of the window as the acrylic leaves it, the shell colour at alpha 0x40) - to be laid over a blurred
     // picture. Without the variable it only checks that the bars are translucent while a material is shown and opaque without.

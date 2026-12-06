@@ -710,5 +710,11 @@
     "head": "{file} par {generator}",
     "resource": "Une ressource de {bytes} octets.",
     "none": "Aucun fichier généré : ouvrez un fichier qu’un générateur d’un package prend (forge generators)."
+  },
+  "splash": {
+    "starting": "Démarrage...",
+    "workbench": "Chargement de l'espace de travail et des extensions...",
+    "opening": "Ouverture...",
+    "ready": "Prêt"
   }
 }

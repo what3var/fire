@@ -19,8 +19,15 @@ for (var i = 0; i < args.length; i = i + 1) {
 }
 string files[] = new string[rest.Count]
 for (var k = 0; k < rest.Count; k = k + 1) { files[k] = rest[k] }
+// the splash screen first (not for a picture or a script): it stands while the workbench, the extensions and forge serve are loaded
+SparkApp.Splash splash = undefined
+if (play == "" && picture == "") {
+    splash = SparkApp.Splash.Open()
+    if (splash != undefined) { splash.Status(I18n.Text("spark", "splash.workbench")) }
+}
 var window = new SparkApp.MainWindow()
 if (play != "") { window.askFirstStart = false }
+if (splash != undefined) { splash.Status(I18n.Text("spark", "splash.opening")) }
 window.Begin(files)
 if (play != "") {
     var player = new SparkApp.Player(window)
@@ -36,5 +43,11 @@ if (play != "") {
     IO.File.WriteAllBytes(picture, window.UIRoot.framebuffer.ToPng())
     print("spark: " + (window.IsSmall ? "small" : "full") + " mode, " + window.dock.Documents().Count + " document(s), picture " + picture)
 } else {
+    // (the main window's first frame is up before the splash goes)
+    if (splash != undefined) {
+        splash.Status(I18n.Text("spark", "splash.ready"))
+        window.Cycle()
+        splash.Close()
+    }
     window.Run()
 }
