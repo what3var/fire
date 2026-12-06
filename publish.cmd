@@ -1,0 +1,1 @@
+@dotnet publish src/fire.Editor/fire.Editor.csproj -p:PublishProfile=FolderProfile
