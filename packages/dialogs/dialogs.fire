@@ -52,13 +52,42 @@ namespace Dialogs {
         bool done = false
         // what Escape and closing the window give
         public Dialogs.DialogResult cancelResult = Dialogs.DialogResult.Cancel
+        // The dialogs draw their title bar themselves (true; from now on, for every dialog the program opens): a UI.TitleBar with the title and close -
+        // minimize and maximize off - as high as TitleBarHeight, in TitleBarColor (0xRRGGBB; -1: the surface of a menu bar in the theme). The window keeps
+        // the rest of the desktop's frame (Window.CustomTitleBar) and stays modal (Window.Show(true)). A program with its own title bar (spark) sets it, so
+        // that its dialogs look like its main window.
+        public static bool OwnTitleBar = false
+        public static defined int TitleBarHeight = 32
+        public static defined int TitleBarColor = -1
+        // the title bar (OwnTitleBar) or undefined
+        public UI.TitleBar titleBar
+        // the result so far (None while it is open)
+        public Dialogs.DialogResult Result { get { return this.result } }
+        // the window of the dialog
+        public Window HostWindow { get { return this.window } }
 
-        construct(string title, defined int width, defined int height) {
+        construct(string title, defined int width, defined int contentHeight) {
+            // (the own title bar comes on top of the content's height)
+            defined int height = contentHeight + (Dialogs.DialogWindow.OwnTitleBar ? Dialogs.DialogWindow.TitleBarHeight : 0)
             this.framebuffer = new Framebuffer(width, height)
             this.window = new Window(this.framebuffer, title)
             this.root = new UI.Root(this.framebuffer, this.window)
             this.body = new UI.DockPanel(0, 0, width, height)
             this.root.Add(this.body)
+            if (Dialogs.DialogWindow.OwnTitleBar) {
+                this.titleBar = new UI.TitleBar(0, 0, -1, -1)
+                this.titleBar.KeepDesktopFrame = true
+                this.titleBar.CanMinimize = false
+                this.titleBar.CanMaximize = false
+                this.titleBar.BarHeight = Dialogs.DialogWindow.TitleBarHeight
+                if (Dialogs.DialogWindow.TitleBarColor >= 0) { this.titleBar.Background = new SolidBrush(UI.Theme.FromRgb(Dialogs.DialogWindow.TitleBarColor)) }
+                var caption = new UI.Label(title)
+                caption.Margin = new UI.Thickness(12, 0, 0, 0)
+                caption.VerticalAlign = UI.VAlign.Center
+                this.titleBar.Add(caption)
+                this.titleBar.OnClose = func () on this => { this.Close(this.cancelResult) }
+                this.body.AddDocked(this.titleBar, UI.Dock.Top)
+            }
             this.root.onResize = func (int w, int h) on this => {
                 this.body.Width = w
                 this.body.Height = h

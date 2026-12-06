@@ -34,6 +34,11 @@ A dialog is **modal**: `ShowDialog()` (and `Show`) open a window of their own on
 the user is done; meanwhile the other windows of that manager take no input but go on being shown. It works from a click handler of an interface (`Run()` or `Show()`)
 as well as from a program without any window (the manager then gets its thread). Closing the window with its frame or Escape cancels.
 
+`Dialogs.DialogWindow.OwnTitleBar = true` (static, for all dialogs opened afterwards) gives the dialog windows a title bar of their own instead of the system's:
+a `UI.TitleBar` with the caption and only the close button (minimize and maximize off), `TitleBarHeight` high (default 32) and in `TitleBarColor` (`-1`: the
+colour of the theme's bars), while the window keeps the desktop's frame ([windows](windows.md#keeping-the-desktops-frame-customtitlebar)). The dialog stays a
+real window and modal, as much higher as the bar; its close button cancels like the frame's. spark sets it, so that its dialogs look like its main window.
+
 ## The file dialogs
 
 On top the folder (`Up`, `Home`, the path - type one and press Enter), on the left the places (home and its Desktop, Documents, Downloads, ... folders, the current

@@ -71,3 +71,32 @@ class DialogTextTests {
         }
     }
 }
+
+// OwnTitleBar: the dialog window draws its title bar itself (the title and close), keeps the desktop's frame and is as much higher as the bar.
+class OwnTitleBarTests {
+    [Test]
+    undefined BarWithTitleAndClose() {
+        Dialogs.DialogWindow.OwnTitleBar = true
+        var d = new Dialogs.DialogWindow("Question", 300, 200)
+        Dialogs.DialogWindow.OwnTitleBar = false
+        Testing.Assert.IsTrue(d.titleBar != undefined)
+        Testing.Assert.AreEqual(232, d.root.framebuffer.Height())
+        d.titleBar.ButtonRule = "windows"
+        d.body.Add(new UI.Label("Really?"))
+        d.root.Draw()
+        Testing.Assert.AreEqual(32, d.titleBar.actualHeight)
+        Testing.Assert.AreEqual(1, d.titleBar.Shown(d.root).Count)
+        Testing.Assert.IsTrue(d.HostWindow.CustomTitleBar)
+        Testing.Assert.IsFalse(d.HostWindow.CanMinimize)
+        // close: cancelled
+        d.root.Dispatch([9, 300 - 20, 10])
+        d.root.Dispatch([8, 1, 300 - 20, 10])
+        d.root.Dispatch([11, 1, 300 - 20, 10])
+        Testing.Assert.AreEqual("close", d.titleBar.lastAction)
+        Testing.Assert.IsTrue(d.Result == Dialogs.DialogResult.Cancel)
+        // without: no bar, the height as asked
+        var plain = new Dialogs.DialogWindow("Question", 300, 200)
+        Testing.Assert.IsTrue(plain.titleBar == undefined)
+        Testing.Assert.AreEqual(200, plain.root.framebuffer.Height())
+    }
+}
