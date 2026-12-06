@@ -63155,7 +63155,9 @@ static void gxSparkValidate(FcCtx* c, const FjValue* spark, FcList* problems, Gx
     api = gxStr(spark, "api");
     if (!api) fcListAdd(c, problems, (void*)"spark.api is missing (the main version of spark.api the extension is written against: \"1\").");
     else {
+        /* "1" (the main version) or "1.2" (with the revision it needs - docs/spark/API.md) */
         for (p = api; *p && isdigit((unsigned char)*p); p++) {}
+        if (*p == '.' && p > api && isdigit((unsigned char)p[1])) for (p++; *p && isdigit((unsigned char)*p); p++) {}
         if (!*api || *p) fcListAdd(c, problems, (void*)fcFmt(c, "spark.api is '%s' (a main version: \"1\").", api));
     }
     gxSparkList(c, spark, "editors", editor, "id", problems, gxSparkEditor, exists, state);

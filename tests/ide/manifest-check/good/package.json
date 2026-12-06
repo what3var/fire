@@ -5,7 +5,7 @@
   "imports": [ { "name": "good", "prelude": "good.fire" } ],
   "generators": [ { "files": ["*.good"], "output": "source", "class": "Good.Generator", "options": { "level": 2, "strict": true, "prefix": "G" } } ],
   "spark": {
-    "api": "1",
+    "api": "1.1",
     "editors": [ { "id": "good", "class": "Good.EditorFactory", "files": ["*.good"], "priority": "default", "title": "Good Editor" } ],
     "commands": [ { "id": "good.check", "title": "Check", "menu": "Tools", "keys": "Ctrl+Alt+G", "when": "editor == good" } ],
     "newFiles": [ { "title": "Good file", "template": "templates/new.good", "folderMenu": true } ],

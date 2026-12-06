@@ -944,8 +944,11 @@ class Extensions {
         string api = Extensions.StrOf(spark, "api")
         if (api == undefined) { problems.Add("spark.api is missing (the main version of spark.api the extension is written against: \"1\").") }
         else {
+            // "1" (the main version) or "1.2" (with the revision it needs - docs/spark/API.md)
             bool digits = api.Length > 0
-            for (int i = 0; i < api.Length; i++) { if (api[i] < '0' || api[i] > '9') { digits = false } }
+            var dot = api.IndexOf(".")
+            if (dot == 0 || dot == api.Length - 1) { digits = false }
+            for (int i = 0; i < api.Length; i++) { if ((api[i] < '0' || api[i] > '9') && i != dot) { digits = false } }
             if (!digits) { problems.Add("spark.api is '" + api + "' (a main version: \"1\").") }
         }
         Extensions.CheckList(spark, "editors", ["id", "class"], "id", problems, files)

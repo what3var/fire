@@ -45,6 +45,8 @@ contains "templates/new.good"
 sh unzip -p $OUT/good-out/fire-good-1.2.0.fpk package.json
 contains "\"class\": \"Good.Generator\""
 contains "\"level\": 2,"
+# "api" mit der Revision, die die Erweiterung braucht (docs/spark/API.md: "1.1"), ist richtig
+contains "\"api\": \"1.1\""
 contains "\"strict\": true,"
 contains "\"keys\": \"Ctrl+Alt+G\""
 contains "\"choices\": [\n          \"a\",\n          \"b\"\n        ]"
