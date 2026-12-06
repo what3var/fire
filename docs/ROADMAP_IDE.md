@@ -1222,6 +1222,13 @@ Ende-zu-Ende `tests/spark/debugger`):
 * **Acryl**: die Hintergründe der Werkzeugleisten und der Menüs halbtransparent, so dass sie den Acryl-Hintergrund nur abdunkeln statt ihn zu
   verdecken; der Hintergrund des Bereichs der Werkzeugleisten (`ToolStripPanel`) dann ganz transparent oder ebenfalls halbtransparent - beides
   ausprobieren und vergleichen, der Benutzer entscheidet nach dem Aussehen.
+* **Fortschritt**: während Downloads und Installationen (Toolchains, Packages, Erweiterungen) ein Popup mit Fortschrittsbalken (`UI.ProgressBar`,
+  `packages/ui/58_progress.fire`).
+* **Assistent für den ersten Start und das Upgrade** (`Setup.fire`): deutlich aufgeräumter und über mehrere Seiten (z. B. mehrere Panels, von denen
+  nur eines zu sehen ist - `UI.Element.Visible` gibt es schon), mit Weiter/Zurück. Dort auch die **Einstellungen der Toolchains** und die
+  **Einrichtung des Assistenten** (`docs/ai/assistant.md`).
+* Gesamteindruck (Benutzer, Stand 6d6d1590): die Oberfläche des C#-spark ist das Maß; die neue lässt noch viel zu wünschen übrig - die Punkte
+  dieses Abschnitts sind der Anfang.
 
 ### Phase F6 - Ablösung (F-M6: kein .NET mehr)
 
