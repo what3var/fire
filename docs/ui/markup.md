@@ -320,4 +320,6 @@ In the spark written in fire the editor is the extension `spark.markup` (`tools/
 `forge serve` (`markupCompletion`, `markupModel`), the design view through the host display of `ui.host` (the script of the picture comes from
 `markupModel` with `preview`; the program reports where its elements are, so a click finds the element), the attributes from `markupAttributes`
 as rows of spark's Properties panel (`Spark.PropertySet`), *Text*, *Split* and *Design* (setting `markup.mode`), insert, refresh and the
-generated script in the strip of the document. The design view keeps the size it was started with (it does not follow a resized pane yet).
+generated script in the strip of the document. The design view lays the interface out in the size of its pane (`markupModel` with `width` and
+`height`): a pane of another size draws it again a moment later, as a window of the program is laid out when it is resized; *Fit* off (setting
+`markup.fit`) draws it in the `Width` and `Height` of the markup.

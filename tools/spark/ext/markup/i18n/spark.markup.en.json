@@ -2,11 +2,14 @@
   "title": "Markup",
   "editor": "Markup Designer",
   "setting": {
-    "mode": "How markup files open"
+    "mode": "How markup files open",
+    "fit": "The design view takes the size of its pane"
   },
   "tool": {
     "mode": "View",
     "insert": "Insert element",
+    "fit": "Fit",
+    "fit.tip": "The design view takes the size of its pane (off: the Width and Height of the markup)",
     "refresh": "Refresh",
     "refresh.tip": "Draw the design view again",
     "script": "Script",

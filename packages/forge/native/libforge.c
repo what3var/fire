@@ -87101,7 +87101,8 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
     return result;
 }
 
-/* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view). Result:
+/* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view), width?, height? (the
+ * size of the picture of the design view instead of the markup's Width/Height - the size of the pane that shows it). Result:
  * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd"}]}],
  *  "problems":[{"line","message"}], "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
@@ -87116,8 +87117,11 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcList* lines;
     const char* volatile script = NULL;
     volatile bool other = false;
+    double width = 0, height = 0;
     int i, k;
     if (!path) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    svJNum(params, "width", &width);
+    svJNum(params, "height", &height);
     bytes = svBytesOf(S, path, svJStr(params, "text"), &n);
     if (!bytes) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document");
     fcCtxInit(&t);
@@ -87132,7 +87136,13 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
         else {
             /* (the program's script first: its mistakes are the ones of the file; the preview leaves out what it would not run) */
             fmUiGenerateScript(&t, doc, path);
-            if (wantPreview && wantPreview->kind == FJ_BOOL && wantPreview->b) script = fmUiGeneratePreview(&t, fmParse(&t, u.p, u.len), path, lines);
+            if (wantPreview && wantPreview->kind == FJ_BOOL && wantPreview->b) {
+                FmDocument* shown = fmParse(&t, u.p, u.len);
+                /* (the design view lays the interface out in the size of its pane, as the window of the program is laid out when it is resized) */
+                if (width >= 1 && width <= 16384) shown->width = (int)width;
+                if (height >= 1 && height <= 16384) shown->height = (int)height;
+                script = fmUiGeneratePreview(&t, shown, path, lines);
+            }
         }
     } FC_CATCH(&t) {
         if (t.err.kind != FC_ERR_MARKUP) other = true;

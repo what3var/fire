@@ -2,11 +2,14 @@
   "title": "Balisage",
   "editor": "Concepteur de balisage",
   "setting": {
-    "mode": "Ouverture des fichiers de balisage"
+    "mode": "Ouverture des fichiers de balisage",
+    "fit": "La vue de conception prend la taille de son volet"
   },
   "tool": {
     "mode": "Affichage",
     "insert": "Insérer un élément",
+    "fit": "Ajuster",
+    "fit.tip": "La vue de conception prend la taille de son volet (désactivé : Width et Height du balisage)",
     "refresh": "Actualiser",
     "refresh.tip": "Redessiner la vue de conception",
     "script": "Script",

@@ -1,7 +1,7 @@
 title: forge serve - markupModel (the elements of the text with their places and attributes, the problems, the script of the design view and the line of each element it reports), markupAttributes (the attributes of an element with the editor of their values), markupCompletion of a text that is not open
 env FIRE_DISPLAY=headless
 sh mkdir -p $OUT/mm && printf '<Window Class="Demo" Title="Demo" Width="300" Height="200">\n  <StackPanel Padding="8">\n    <Label Text="Hello &amp; you"/>\n    <Button Name="ok" Text="OK" OnClick="Ok"/>\n  </StackPanel>\n</Window>\n' > $OUT/mm/Demo.fxml
-sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","preview":true}}' '{"id":3,"method":"markupAttributes","params":{"tag":"StackPanel","ancestors":["Grid"]}}' '{"id":4,"method":"markupAttributes","params":{"tag":"Buttn"}}' '{"id":5,"method":"markupCompletion","params":{"path":"$OUT/mm/x.fxml","text":"<Window>\n  <But","offset":15}}' '{"id":6,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","text":"<Window Class=\"D\">\n  <Buttn Text=\"x\"/>\n  <Label Text=\"half"}}' '{"id":7,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml"}}' '{"id":8,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","preview":true}}' '{"id":3,"method":"markupAttributes","params":{"tag":"StackPanel","ancestors":["Grid"]}}' '{"id":4,"method":"markupAttributes","params":{"tag":"Buttn"}}' '{"id":5,"method":"markupCompletion","params":{"path":"$OUT/mm/x.fxml","text":"<Window>\n  <But","offset":15}}' '{"id":6,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","text":"<Window Class=\"D\">\n  <Buttn Text=\"x\"/>\n  <Label Text=\"half"}}' '{"id":7,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml"}}' '{"id":9,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","preview":true,"width":500,"height":120}}' '{"id":8,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
 sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
 save serve
 contains "\"markupCompletion\",\"markupModel\"]"
@@ -22,6 +22,8 @@ contains "\"preview\":null,\"previewLines\":[]}}"
 contains "{\"id\":7,\"result\":{\"elements\":[{\"tag\":\"Window\""
 contains "\"problems\":[],\"preview\":null,\"previewLines\":[]}}"
 contains "{\"id\":8,\"result\":null}"
+sh grep '^{"id":2,' $OUT/serve.out | grep -q 'new Framebuffer(300, 200)'
+sh grep '^{"id":9,' $OUT/serve.out | grep -q 'new Framebuffer(500, 120)'
 sh test ! -s $OUT/serve.err
 sh grep '^{"id":2,' $OUT/serve.out | sed 's/.*"preview":"//; s/","previewLines".*//' | sed 's/\\u000A/\n/g; s/\\"/"/g' > $OUT/mm/preview.fire
 forge run $OUT/mm/preview.fire

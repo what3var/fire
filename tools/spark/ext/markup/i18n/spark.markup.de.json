@@ -2,11 +2,14 @@
   "title": "Markup",
   "editor": "Markup-Designer",
   "setting": {
-    "mode": "Wie Markup-Dateien öffnen"
+    "mode": "Wie Markup-Dateien öffnen",
+    "fit": "Die Entwurfsansicht nimmt die Größe ihres Bereichs an"
   },
   "tool": {
     "mode": "Ansicht",
     "insert": "Element einfügen",
+    "fit": "Einpassen",
+    "fit.tip": "Die Entwurfsansicht nimmt die Größe ihres Bereichs an (aus: Width und Height des Markups)",
     "refresh": "Aktualisieren",
     "refresh.tip": "Die Entwurfsansicht neu zeichnen",
     "script": "Skript",

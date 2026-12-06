@@ -330,8 +330,19 @@ namespace SparkMarkup {
 
         public override string StyleKey() { return "HostView" }
 
-        // (the picture keeps the size the markup gives it: the view does not resize the program's window)
-        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) { }
+        // The size of the view at its last layout, and what follows a new one (the editor draws the picture again in that size).
+        public defined int LaidWidth = 0
+        public defined int LaidHeight = 0
+        public lambda OnResized
+
+        // (the program has ended - its window is not resized; the editor draws a new picture in the new size, OnResized)
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+            if (w == this.LaidWidth && h == this.LaidHeight) { return }
+            this.LaidWidth = w
+            this.LaidHeight = h
+            var f = this.OnResized
+            if (f != undefined) { f() }
+        }
 
         // The places from what the program printed: "@N x y w h".
         public undefined TakePlaces() {
@@ -428,6 +439,10 @@ namespace SparkMarkup {
         public SparkMarkup.DesignView design
         // 0 text, 1 text and design, 2 design
         public defined int mode = 1
+        // the picture of the design view takes the size of its pane (else the markup's Width and Height); the size of the newest picture asked
+        public bool fit = true
+        public defined int askedWidth = 0
+        public defined int askedHeight = 0
         bool loading = false
         bool typed = false
         bool active = false
@@ -441,6 +456,8 @@ namespace SparkMarkup {
         public string pendingScript
         public List<int> pendingLines
         public defined int runs = 0
+        // the runs whose end was taken (their places read)
+        public defined int drawn = 0
         string folder = ""
         // (the name of the script of the design view: one per editor)
         defined int stamp = 0
@@ -486,17 +503,24 @@ namespace SparkMarkup {
             this.design = new SparkMarkup.DesignView()
             this.design.OnPick = func (int line) on this => { this.Pick(line) }
             this.design.OnExited = func (int code) on this => { this.Drawn(code) }
+            this.design.OnResized = func () on this => { this.Resized() }
             this.designSide.Add(this.design)
             this.view.Add(this.designSide)
             if (doc.Path != "") { this.folder = IO.Path.GetDirectoryName(doc.Path) }
             string chosen = "split"
-            if (host != undefined) { chosen = host.Settings("spark.markup").Text("markup.mode", "split") }
+            if (host != undefined) {
+                chosen = host.Settings("spark.markup").Text("markup.mode", "split")
+                this.fit = host.Settings("spark.markup").Bool("markup.fit", true)
+            }
             var m = SparkMarkup.MarkupEditor.Modes().IndexOf(chosen)
             if (m < 0) { m = 1 }
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("markup.mode", SparkMarkup.MarkupEditor.T("tool.mode"), SparkMarkup.MarkupEditor.T("mode.text") + "|" + SparkMarkup.MarkupEditor.T("mode.split") + "|" + SparkMarkup.MarkupEditor.T("mode.design"), m, func (int i) on this => { this.SetMode(i) })
             this.tools.AddSelector("markup.insert", SparkMarkup.MarkupEditor.T("tool.insert"), SparkMarkup.MarkupEditor.SnippetTitles(), 0, func (int i) on this => { this.InsertSnippet(i) })
             this.tools.AddSeparator()
+            var fits = this.tools.AddCommand("markup.fit", SparkMarkup.MarkupEditor.T("tool.fit"), "M 2 6 L 2 2 L 6 2 M 10 2 L 14 2 L 14 6 M 14 10 L 14 14 L 10 14 M 6 14 L 2 14 L 2 10", SparkMarkup.MarkupEditor.T("tool.fit.tip"), func () on this => { this.SetFit(!this.fit) })
+            fits.Checkable = true
+            fits.IsChecked = this.fit
             this.tools.AddCommand("markup.refresh", SparkMarkup.MarkupEditor.T("tool.refresh"), "M 13 8 A 5 5 0 1 1 11 4 M 11 1 L 11 4 L 14 4", SparkMarkup.MarkupEditor.T("tool.refresh.tip"), func () on this => { this.Refresh() })
             this.tools.AddCommand("markup.script", SparkMarkup.MarkupEditor.T("tool.script"), "M 5 3 L 1 8 L 5 13 M 11 3 L 15 8 L 11 13", SparkMarkup.MarkupEditor.T("tool.script.tip"), func () on this => { this.ShowScript() })
             this.SetMode(m)
@@ -591,9 +615,37 @@ namespace SparkMarkup {
             p.Put("path", JsonNode.MakeText(this.PathForServe()))
             p.Put("text", JsonNode.MakeText(this.code.Text))
             p.Put("preview", JsonNode.MakeBool(this.mode != 0))
+            // (the size of the picture: the pane's, while it is laid out and the picture follows it)
+            this.askedWidth = 0
+            this.askedHeight = 0
+            if (this.mode != 0 && this.fit && this.design.LaidWidth >= SparkMarkup.MarkupEditor.Smallest() && this.design.LaidHeight >= SparkMarkup.MarkupEditor.Smallest()) {
+                this.askedWidth = this.design.LaidWidth
+                this.askedHeight = this.design.LaidHeight
+                p.Put("width", JsonNode.MakeInt(this.askedWidth))
+                p.Put("height", JsonNode.MakeInt(this.askedHeight))
+            }
             this.asked = this.textVersion
             defined int version = this.textVersion
             forge.Serve("markupModel", p.ToJson(), func (string result, string error) on this => { this.Answered(result, error, (taking version)) })
+        }
+
+        // (a pane smaller than this keeps the markup's size)
+        static defined int Smallest() { return 48 }
+
+        // The pane of the design view has a new size: a new picture in that size a moment later (a drag of a splitter is many sizes).
+        undefined Resized() {
+            if (!this.fit || this.mode == 0) { return }
+            if (this.design.LaidWidth == this.askedWidth && this.design.LaidHeight == this.askedHeight) { return }
+            if (this.design.LaidWidth < SparkMarkup.MarkupEditor.Smallest() || this.design.LaidHeight < SparkMarkup.MarkupEditor.Smallest()) { return }
+            this.due = SparkMarkup.MarkupEditor.Now() + 300
+        }
+
+        // The picture takes the size of the pane (true) or the markup's Width and Height; remembered for the next editor.
+        public undefined SetFit(bool value) {
+            this.fit = value
+            if (this.host != undefined) { this.host.Settings("spark.markup").Set("markup.fit", value) }
+            this.tools.SetChecked("markup.fit", value)
+            if (this.mode != 0) { this.Refresh() }
         }
 
         // A path for serve: the file's, or one in the temporary folder for a document that was never saved.
@@ -685,6 +737,7 @@ namespace SparkMarkup {
 
         // The program of the design view ended: its places, or why it drew nothing; then the one that waited.
         public undefined Drawn(defined int exitCode) {
+            this.drawn = this.drawn + 1
             this.design.TakePlaces()
             if (exitCode != 0 || !this.design.HasPicture) {
                 var said = new List<string>()

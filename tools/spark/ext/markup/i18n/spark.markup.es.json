@@ -2,11 +2,14 @@
   "title": "Marcado",
   "editor": "Diseñador de marcado",
   "setting": {
-    "mode": "Cómo se abren los archivos de marcado"
+    "mode": "Cómo se abren los archivos de marcado",
+    "fit": "La vista de diseño toma el tamaño de su panel"
   },
   "tool": {
     "mode": "Vista",
     "insert": "Insertar elemento",
+    "fit": "Ajustar",
+    "fit.tip": "La vista de diseño toma el tamaño de su panel (desactivado: Width y Height del marcado)",
     "refresh": "Actualizar",
     "refresh.tip": "Volver a dibujar la vista de diseño",
     "script": "Script",
