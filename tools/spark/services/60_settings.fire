@@ -258,7 +258,7 @@ namespace Spark.Services {
 
         // ---- what spark keeps ----
 
-        /// The language of the user interface ("en", "de", "fr", "es"; undefined: the system's) - "ui.language".
+        /// The language of the user interface ("en", "de", "fr", "es", "pl", "ru"; undefined: the system's) - "ui.language".
         string Language {
             get { return this.GetString("ui.language") }
             set { this.Set("ui.language", value) }

@@ -19,6 +19,8 @@ namespace SparkMesh {
             I18n.Add("spark.mesh", "de", new Resource("i18n/spark.mesh.de.json").Text())
             I18n.Add("spark.mesh", "fr", new Resource("i18n/spark.mesh.fr.json").Text())
             I18n.Add("spark.mesh", "es", new Resource("i18n/spark.mesh.es.json").Text())
+            I18n.Add("spark.mesh", "pl", new Resource("i18n/spark.mesh.pl.json").Text())
+            I18n.Add("spark.mesh", "ru", new Resource("i18n/spark.mesh.ru.json").Text())
         }
 
         public undefined Register(Spark.IRegistry registry) { registry.Editor("mesh", new SparkMesh.Factory()) }

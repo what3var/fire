@@ -1,0 +1,128 @@
+{
+  "title": "Obwód",
+  "editor": "Edytor obwodów",
+  "tool": {
+    "run": "Uruchom",
+    "run.tip": "Uruchom lub wstrzymaj symulację (Spacja na schemacie)",
+    "reset": "Resetuj",
+    "reset.tip": "Zacznij symulację od nowa w chwili 0",
+    "speed": "Szybkość symulacji (zapisywana z obwodem)",
+    "rotate": "Obróć w prawo",
+    "rotateBack": "Obróć w lewo",
+    "mirrorH": "Odbij poziomo",
+    "mirrorV": "Odbij pionowo",
+    "fit": "Dopasuj do widoku",
+    "port": "Wejścia i wyjścia obwodu",
+    "import": "Importuj",
+    "import.tip": "Obwód z symulatora Falstada (plik lub schowek) jako schemat (Cofnij przywraca poprzedni)",
+    "script": "Skrypt",
+    "script.tip": "Problemy i skrypt, które budowanie tworzy z obwodu",
+    "samples": "Wczytaj przykład (zastępuje schemat; Cofnij go przywraca)"
+  },
+  "speed": {
+    "real": "Czas rzeczywisty"
+  },
+  "port": {
+    "choose": "Porty...",
+    "input": "wejście",
+    "output": "wyjście"
+  },
+  "palette": {
+    "filter": "Filtruj elementy"
+  },
+  "find": {
+    "find": "Znajdź",
+    "next": "Następny",
+    "previous": "Poprzedni",
+    "replace": "Zamień na",
+    "all": "Zamień wszystko",
+    "close": "Zamknij",
+    "none": "Nie znaleziono '{text}'.",
+    "replaced": "Zamieniono: {count}."
+  },
+  "category": {
+    "element": "Element",
+    "properties": "Właściwości",
+    "values": "Bieżące wartości",
+    "circuit": "Obwód",
+    "positions": "Położenia",
+    "ports": "Wejścia i wyjścia"
+  },
+  "props": {
+    "circuit": "Obwód",
+    "hint": "Kliknij element na schemacie, aby zobaczyć jego właściwości; element z palety umieszcza się kliknięciem lub przeciągnięciem.",
+    "many": "Elementy: {count}",
+    "manyNote": "Zaznacz jeden element, aby zobaczyć jego właściwości.",
+    "unit": "jednostka: {unit}, domyślnie {default}",
+    "invalid": "'{value}' nie jest poprawną wartością dla {key}.",
+    "taken": "Nazwa '{name}' jest zajęta.",
+    "slider": "Położenie potencjometru (lub jego grupy), 0 .. 1",
+    "button": "Przycisk: zamknięty, dopóki jest przytrzymany"
+  },
+  "problem": {
+    "none": "Brak problemów: budowanie tworzy klasę tego obwodu."
+  },
+  "script": {
+    "none": "// Obwód ma problemy (zobacz listę): brak skryptu."
+  },
+  "import": {
+    "label": "Importuj obwód z symulatora Falstada:",
+    "hint": "plik (pusty: schowek)",
+    "run": "Importuj",
+    "cancel": "Anuluj",
+    "running": "forge falstad działa ...",
+    "empty": "Schowek jest pusty.",
+    "done": "Obwód został zaimportowany (Cofnij przywraca poprzedni).",
+    "failed": "Import: {reason}",
+    "exit": "forge zakończył się kodem {code}."
+  },
+  "status": {
+    "elements": "Elementy: {count}",
+    "selected": "{element} (elementy: {count})"
+  },
+  "samples": {
+    "choose": "Przykłady...",
+    "loaded": "{title}: {about} (Cofnij przywraca poprzedni obwód)."
+  },
+  "sample": {
+    "rc-lowpass": "Filtr dolnoprzepustowy RC",
+    "rc-lowpass.about": "Fala prostokątna przez rezystor do kondensatora",
+    "lc-ringing": "Obwód LC",
+    "lc-ringing.about": "Równoległy obwód rezonansowy dzwoni przy każdym zboczu",
+    "bridge-rectifier": "Prostownik mostkowy",
+    "bridge-rectifier.about": "Cztery diody i kondensator wygładzający",
+    "zener-regulator": "Stabilizator z diodą Zenera",
+    "zener-regulator.about": "Dioda Zenera utrzymuje obciążenie blisko 5,6 V",
+    "transistor-switch": "Klucz tranzystorowy",
+    "transistor-switch.about": "Wejście logiczne włącza diodę LED przez tranzystor NPN",
+    "inverting-amplifier": "Wzmacniacz odwracający",
+    "inverting-amplifier.about": "Wzmacniacz operacyjny o wzmocnieniu -10",
+    "schmitt-oscillator": "Generator z przerzutnikiem Schmitta",
+    "schmitt-oscillator.about": "Generator relaksacyjny, który miga diodą LED",
+    "timer555-blinker": "555 astabilny",
+    "timer555-blinker.about": "Klasyczny timer jako migacz",
+    "counter-display": "Licznik z wyświetlaczem",
+    "counter-display.about": "4-bitowy licznik pokazuje od 0 do F na wyświetlaczu 7-segmentowym",
+    "full-adder": "Sumator pełny",
+    "full-adder.about": "Wejścia logiczne, sumator pełny i wyjścia logiczne"
+  },
+  "replace": {
+    "text": "Narysowany obwód zostanie zastąpiony (Cofnij go przywraca). Zastąpić?",
+    "replace": "Zastąp",
+    "cancel": "Anuluj"
+  },
+  "toolbox": {
+    "title": "Przybornik",
+    "none": "Otwórz obwód (.biscuit): jego elementy umieszcza się stąd."
+  },
+  "ports": {
+    "title": "Wejścia i wyjścia",
+    "about": "Porty obwodu, każdy powiązany z pinem elementu (R1.2: drugi pin R1). Wygenerowana klasa dostaje składową o nazwie portu; pin na rysunku ma kolor portu.",
+    "addInput": "Dodaj wejście",
+    "addOutput": "Dodaj wyjście",
+    "none": "Nie ma jeszcze wejść ani wyjść: dodaj je tutaj albo kliknij pin na rysunku prawym przyciskiem.",
+    "colorTip": "Kolor {name} ({color}): kliknij, aby wybrać inny",
+    "noPin": "(brak pinu)",
+    "remove": "Usuń"
+  }
+}

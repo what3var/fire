@@ -291,7 +291,7 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
 | `spark.mesh` | built in (F4) | `*.fmesh` | the CAD editor: faces chosen in a turned view (click, shift), box/cylinder/sphere/plane added, the faces chosen extruded, moved, scaled, turned (spark's dialogs), mirrored, flipped, coloured, deleted; their middle in the Properties panel; parts and animations, the palette, the preview and the export as in `spark.blocks` (whose `ModelEditor` it shares) |
 | `spark.circuit` | built in (F4) | `*.biscuit` | the circuit editor: the schematic in a `UI.CircuitView` of `circuits.ui` in spark's process, simulated live; the palette with the pictures of the parts in the panel Toolbox (shown while a circuit is the active document: `"when": "editor == circuit"`), the examples (after a question when a circuit is drawn), run/reset/speed, rotate, mirror, inputs and outputs, the element or the circuit (positions, ports) as a `PropertySet`, find and replace, the problems and the script from forge, the import of a circuit of Falstad's simulator ([docs/circuits/README.md](../circuits/README.md)) |
 
-Each brings its toolbar as data and its texts in de, en, fr and es (`ExtTests.TextsComplete` compares the keys).
+Each brings its toolbar as data and its texts in de, en, fr, es, pl and ru (`ExtTests.TextsComplete` compares the keys).
 
 ## A template
 

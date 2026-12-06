@@ -231,6 +231,15 @@ class FrameTests {
         Testing.Assert.AreEqual(0, I18n.Untranslated("spark", "de").length)
         Testing.Assert.AreEqual(0, I18n.Untranslated("spark", "fr").length, "fr: " + ",".Join(I18n.Untranslated("spark", "fr")))
         Testing.Assert.AreEqual(0, I18n.Untranslated("spark", "es").length, "es: " + ",".Join(I18n.Untranslated("spark", "es")))
+        Testing.Assert.AreEqual(0, I18n.Untranslated("spark", "pl").length, "pl: " + ",".Join(I18n.Untranslated("spark", "pl")))
+        Testing.Assert.AreEqual(0, I18n.Untranslated("spark", "ru").length, "ru: " + ",".Join(I18n.Untranslated("spark", "ru")))
+        // Polish and Russian: the menus in their words
+        w.SetCulture("pl")
+        Testing.Assert.AreEqual("Plik", w.menuFile.Label())
+        w.SetCulture("ru")
+        Testing.Assert.AreEqual("Файл", w.menuFile.Label())
+        Testing.Assert.IsTrue(w.menuCultureRu.IsChecked)
+        w.SetCulture("en")
         I18n.Culture = "en"
     }
 

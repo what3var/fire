@@ -21,6 +21,8 @@ namespace SparkMarkdown {
             I18n.Add("spark.markdown", "de", new Resource("i18n/spark.markdown.de.json").Text())
             I18n.Add("spark.markdown", "fr", new Resource("i18n/spark.markdown.fr.json").Text())
             I18n.Add("spark.markdown", "es", new Resource("i18n/spark.markdown.es.json").Text())
+            I18n.Add("spark.markdown", "pl", new Resource("i18n/spark.markdown.pl.json").Text())
+            I18n.Add("spark.markdown", "ru", new Resource("i18n/spark.markdown.ru.json").Text())
         }
 
         public undefined Register(Spark.IRegistry registry) {

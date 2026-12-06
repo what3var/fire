@@ -1,0 +1,37 @@
+{
+  "title": "Statystyki budowania",
+  "editor": "Statystyki budowania",
+  "none": "To nie są statystyki budowania (plik .stats.json, który natywne budowanie z --stats zapisuje obok programu).",
+  "heading": "Statystyki budowania: {target}",
+  "size": "Program ma {bytes} bajtów.",
+  "load": "Załadowanie go zajmuje {bytes} bajtów.",
+  "code": "Kod: {bytes} bajtów",
+  "data": "Dane: {bytes} bajtów",
+  "typing": "Wygenerowane funkcje według modułów",
+  "biggest": "Największe funkcje",
+  "nocabi": "Dlaczego funkcje nie mają interfejsu C",
+  "generated": "Wygenerowane funkcje pomocnicze",
+  "col": {
+    "origin": "Pochodzenie",
+    "bytes": "Bajty",
+    "functions": "Funkcje",
+    "module": "Moduł",
+    "cabi": "Interfejs C",
+    "params": "Parametry C",
+    "locals": "Zmienne lokalne C",
+    "slots": "Cienie slotów",
+    "function": "Funkcja",
+    "what": "Co",
+    "reason": "Powód",
+    "helper": "Funkcja pomocnicza",
+    "count": "Liczba"
+  },
+  "tool": {
+    "reload": "Wczytaj ponownie",
+    "reload.tip": "Wczytaj plik ponownie",
+    "copy": "Kopiuj",
+    "copy.tip": "Skopiuj raport jako tekst"
+  },
+  "copied": "Raport jest w schowku.",
+  "status": "Statystyki budowania (tylko do odczytu)"
+}

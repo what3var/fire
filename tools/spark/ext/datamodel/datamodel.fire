@@ -21,6 +21,8 @@ namespace SparkData {
             I18n.Add("spark.datamodel", "de", new Resource("i18n/spark.datamodel.de.json").Text())
             I18n.Add("spark.datamodel", "fr", new Resource("i18n/spark.datamodel.fr.json").Text())
             I18n.Add("spark.datamodel", "es", new Resource("i18n/spark.datamodel.es.json").Text())
+            I18n.Add("spark.datamodel", "pl", new Resource("i18n/spark.datamodel.pl.json").Text())
+            I18n.Add("spark.datamodel", "ru", new Resource("i18n/spark.datamodel.ru.json").Text())
         }
 
         public undefined Register(Spark.IRegistry registry) { registry.Editor("datamodel", new SparkData.Factory()) }

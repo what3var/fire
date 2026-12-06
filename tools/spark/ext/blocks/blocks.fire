@@ -20,6 +20,8 @@ namespace SparkBlocks {
             I18n.Add("spark.blocks", "de", new Resource("i18n/spark.blocks.de.json").Text())
             I18n.Add("spark.blocks", "fr", new Resource("i18n/spark.blocks.fr.json").Text())
             I18n.Add("spark.blocks", "es", new Resource("i18n/spark.blocks.es.json").Text())
+            I18n.Add("spark.blocks", "pl", new Resource("i18n/spark.blocks.pl.json").Text())
+            I18n.Add("spark.blocks", "ru", new Resource("i18n/spark.blocks.ru.json").Text())
         }
 
         public undefined Register(Spark.IRegistry registry) {

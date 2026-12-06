@@ -339,7 +339,7 @@ class ServicesTests {
         Testing.Assert.AreEqual("Language selection", d.step.Text)
         Testing.Assert.AreEqual("1/6", d.counter.Text)
         // the languages as tiles (the chosen one in the accent colour); a click chooses
-        Testing.Assert.AreEqual(5, d.culture.tiles.Count)
+        Testing.Assert.AreEqual(7, d.culture.tiles.Count)
         d.culture.tiles[2].Click()
         Testing.Assert.AreEqual(2, d.culture.SelectedIndex)
         d.culture.tiles[0].Click()
@@ -461,7 +461,20 @@ class ServicesTests {
             w.ShowWelcome()
             SparkShots.Settle(w)
             IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-light.png"), w.UIRoot.framebuffer.ToPng())
+            // Polish and Russian: the diacritics and the Cyrillic letters in the font (spark-welcome-pl.png, spark-welcome-ru.png)
+            foreach (c in ["pl", "ru"]) {
+                SparkApp.WelcomeDialog open = w.OpenDialog
+                open.Press("cancel")
+                w.SetCulture(c)
+                w.ShowWelcome()
+                SparkShots.Settle(w)
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-" + c + ".png"), w.UIRoot.framebuffer.ToPng())
+            }
+            d = w.OpenDialog
+            d.Press("cancel")
+            w.SetCulture("en")
             w.SetTheme("dark")
+            w.ShowWelcome()
             d = w.OpenDialog
         }
         // a new circuit from its tile

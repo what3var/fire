@@ -1,0 +1,15 @@
+{
+  "title": "Przeglądarka obrazów",
+  "editor": "Przeglądarka obrazów",
+  "tool": {
+    "zoom": "Powiększenie",
+    "actual": "100 %",
+    "actual.tip": "Obraz w rzeczywistym rozmiarze"
+  },
+  "zoom": {
+    "fit": "Dopasuj"
+  },
+  "problem": "Nie można wyświetlić tego obrazu: {reason}",
+  "none": "Brak obrazu",
+  "status": "{width} × {height} pikseli, {bytes} bajtów"
+}

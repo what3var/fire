@@ -1,0 +1,56 @@
+{
+  "title": "Modele siatkowe",
+  "editor": "Edytor CAD",
+  "tool": {
+    "add": "Dodaj...",
+    "add.tip": "Dodaj prostopadłościan, walec, kulę lub płaszczyznę obok modelu",
+    "extrude": "Wyciągnij",
+    "extrude.tip": "Wyciągnij wybrane ściany na zewnątrz (ścianki łączą je z modelem)",
+    "move": "Przesuń",
+    "move.tip": "Przesuń wybrane ściany",
+    "scale": "Skaluj",
+    "scale.tip": "Skaluj wybrane ściany względem ich środka",
+    "rotate": "Obróć",
+    "rotate.tip": "Obróć wybrane ściany wokół ich środka",
+    "mirror": "Lustro",
+    "mirror.tip": "Skopiuj wybrane ściany na drugą stronę x = 0",
+    "flip": "Odwróć",
+    "flip.tip": "Odwróć wybrane ściany (widać drugą stronę)",
+    "delete": "Usuń",
+    "delete.tip": "Usuń wybrane ściany"
+  },
+  "shape": {
+    "box": "Prostopadłościan",
+    "cylinder": "Walec",
+    "sphere": "Kula",
+    "plane": "Płaszczyzna"
+  },
+  "prompt": {
+    "extrude": "Jak daleko (metry; ujemnie: do środka):",
+    "move": "O x y z (metry):",
+    "scale": "Współczynniki x y z:",
+    "rotate": "Oś i stopnie (np. y 90):"
+  },
+  "wrong": {
+    "number": "Liczba, np. 0.25.",
+    "three": "Trzy liczby, np. 0 0.5 0.",
+    "rotate": "Oś (x, y lub z) i stopnie, np. y 90."
+  },
+  "palette": {
+    "title": "Paleta (kliknięcie koloruje wybrane ściany; dwuklik: zmień kolor)"
+  },
+  "status": {
+    "nothing": "Najpierw wybierz ściany (kliknięcie w widoku; Shift: kolejna).",
+    "position": "Ściany: {faces}, wybrane: {selected}"
+  },
+  "props": {
+    "title": "Model siatkowy",
+    "model": "Model",
+    "corners": "Wierzchołki",
+    "faces": "Ściany",
+    "triangles": "Trójkąty",
+    "selection": "Wybrane ściany",
+    "selected": "Wybrane",
+    "center": "Środek"
+  }
+}

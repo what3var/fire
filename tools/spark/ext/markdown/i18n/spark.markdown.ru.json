@@ -1,0 +1,34 @@
+{
+  "title": "Markdown",
+  "editor": "Редактор Markdown",
+  "command": {
+    "help": "Документация"
+  },
+  "setting": {
+    "mode": "Как открываются файлы Markdown"
+  },
+  "help": {
+    "missing": "Документация fire не найдена (FIRE_DOCS или docs/ рядом со spark)."
+  },
+  "tool": {
+    "mode": "Вид",
+    "back": "Назад",
+    "back.tip": "Назад к предыдущей странице (Alt+Влево)",
+    "forward": "Вперёд",
+    "forward.tip": "Вперёд к следующей странице",
+    "help": "Справка",
+    "help.tip": "Документация fire (F1)"
+  },
+  "mode": {
+    "edit": "Текст",
+    "split": "Текст и просмотр",
+    "preview": "Просмотр"
+  },
+  "link": {
+    "missing": "Ссылка никуда не ведёт: {file}"
+  },
+  "status": {
+    "preview": "Просмотр",
+    "position": "Стр {line}, Стлб {column}"
+  }
+}

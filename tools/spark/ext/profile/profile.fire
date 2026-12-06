@@ -20,6 +20,8 @@ namespace SparkProfile {
             I18n.Add("spark.profile", "de", new Resource("i18n/spark.profile.de.json").Text())
             I18n.Add("spark.profile", "fr", new Resource("i18n/spark.profile.fr.json").Text())
             I18n.Add("spark.profile", "es", new Resource("i18n/spark.profile.es.json").Text())
+            I18n.Add("spark.profile", "pl", new Resource("i18n/spark.profile.pl.json").Text())
+            I18n.Add("spark.profile", "ru", new Resource("i18n/spark.profile.ru.json").Text())
         }
 
         public undefined Register(Spark.IRegistry registry) {

@@ -1,0 +1,29 @@
+{
+  "title": "Nagrania pakietów",
+  "editor": "Nagranie pakietów",
+  "col": {
+    "time": "Czas (UTC)",
+    "device": "Urządzenie",
+    "length": "Bajty",
+    "hex": "Hex",
+    "text": "Tekst"
+  },
+  "tool": {
+    "filter": "Kierunek",
+    "copy": "Kopiuj",
+    "copy.tip": "Skopiuj widoczne pakiety jako tekst"
+  },
+  "filter": {
+    "all": "Wszystkie pakiety",
+    "h2d": "Do urządzenia",
+    "d2h": "Z urządzenia"
+  },
+  "copied": "Pakiety ({n}) są w schowku.",
+  "info": "Pakiety: {n}; do urządzenia {h2d}, z urządzenia {d2h}",
+  "status": "Pokazane pakiety: {n}",
+  "problem": {
+    "columns": "Wiersz {line}: oczekiwane są czas, kierunek, urządzenie i bajty, rozdzielone tabulatorami.",
+    "direction": "Wiersz {line}: kierunek '{text}' nie jest ani H2D, ani D2H.",
+    "bytes": "Wiersz {line}: oczekiwane są bajty szesnastkowo ('48 65 6C')."
+  }
+}

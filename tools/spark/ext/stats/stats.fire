@@ -18,6 +18,8 @@ namespace SparkStats {
             I18n.Add("spark.stats", "de", new Resource("i18n/spark.stats.de.json").Text())
             I18n.Add("spark.stats", "fr", new Resource("i18n/spark.stats.fr.json").Text())
             I18n.Add("spark.stats", "es", new Resource("i18n/spark.stats.es.json").Text())
+            I18n.Add("spark.stats", "pl", new Resource("i18n/spark.stats.pl.json").Text())
+            I18n.Add("spark.stats", "ru", new Resource("i18n/spark.stats.ru.json").Text())
         }
 
         public undefined Register(Spark.IRegistry registry) {

@@ -1,0 +1,89 @@
+{
+  "title": "Modele z bloków",
+  "editor": "Edytor bloków",
+  "tool": {
+    "tool": "Narzędzie lewego przycisku myszy (prawy wymazuje)",
+    "pencil": "Ołówek",
+    "paint": "Maluj",
+    "fill": "Wypełnij warstwę",
+    "erase": "Wymaż",
+    "layerDown": "Warstwa niżej",
+    "layerUp": "Warstwa wyżej",
+    "mirror": "Lustro",
+    "mirror.tip": "Rysuj po obu stronach środka osi x",
+    "part": "Część, do której należą nowe bloki",
+    "addPart": "Nowa część",
+    "addColor": "Nowy kolor",
+    "size": "Rozmiar siatki",
+    "animation": "Animacja, której klucze pokazuje panel Właściwości",
+    "addAnimation": "Nowa animacja",
+    "preview": "Podgląd",
+    "preview.tip": "Model taki, jak tworzy go budowanie, rysowany przez scene3d (z animacjami)",
+    "export": "Eksportuj",
+    "export.tip": "Zapisz plik modelu fire (.f3d) obok dokumentu"
+  },
+  "palette": {
+    "title": "Paleta (dwuklik: zmień kolor)"
+  },
+  "layer": {
+    "label": "Warstwa {layer} z {count} - bloki: {blocks}"
+  },
+  "status": {
+    "cell": "x {x}, y {y}, z {z}",
+    "position": "Warstwa {layer}, bloki: {blocks}"
+  },
+  "color": {
+    "add": "Nowy kolor",
+    "edit": "Zmień kolor",
+    "prompt": "Kolor jako #RRGGBB:",
+    "wrong": "Kolor zapisuje się jako #RRGGBB (sześć cyfr szesnastkowych)."
+  },
+  "part": {
+    "add": "Nowa część",
+    "prompt": "Nazwa części (zawieszona na wybranej części):",
+    "empty": "Część musi mieć nazwę.",
+    "taken": "Model ma już część o tej nazwie."
+  },
+  "size": {
+    "title": "Rozmiar siatki",
+    "prompt": "Szerokość, wysokość i głębokość w blokach (od 1 do 256); to, co wystaje poza, znika:",
+    "wrong": "Trzy liczby całkowite od 1 do 256, np. 16 16 16."
+  },
+  "animation": {
+    "none": "(brak animacji)",
+    "add": "Nowa animacja",
+    "prompt": "Nazwa animacji:",
+    "empty": "Animacja musi mieć nazwę.",
+    "taken": "Model ma już animację o tej nazwie."
+  },
+  "props": {
+    "title": "Model z bloków",
+    "model": "Model",
+    "size": "Rozmiar",
+    "block": "Blok (m)",
+    "blocks": "Bloki",
+    "part": "Część",
+    "name": "Nazwa",
+    "parent": "Rodzic",
+    "noParent": "(brak)",
+    "pivot": "Punkt obrotu",
+    "animation": "Animacja",
+    "length": "Długość (s)",
+    "loop": "Pętla",
+    "time": "Czas (s)",
+    "key": "Klucz części",
+    "rotate": "Obrót (stopnie)",
+    "move": "Przesunięcie",
+    "scale": "Skala"
+  },
+  "preview": {
+    "animation": "Animacja",
+    "rest": "(poza spoczynkowa)"
+  },
+  "export": {
+    "title": "Eksport",
+    "unsaved": "Najpierw zapisz model: plik modelu zapisuje się obok niego.",
+    "done": "Zapisano {file}.",
+    "failed": "forge nie mógł zapisać pliku modelu:\n{lines}"
+  }
+}

@@ -619,7 +619,7 @@ namespace SparkApp {
         public List<SettingsDialogPage> pages
         public List<DeclaredSetting> declared
 
-        public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es"]) }
+        public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
         public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
 
         construct(Workbench bench) : base(bench, I18n.Text("spark", "settings.title"), 760, 460) {
@@ -639,7 +639,7 @@ namespace SparkApp {
             // spark's own page
             var general = this.NewPage(I18n.Text("spark", "settings.general"), "")
             general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.culture")))
-            var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español"])
+            var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
             this.culture = SparkDialog.Choice(names, UI.M.Max(0, SettingsDialog.Cultures().IndexOf(s.Get("spark", "culture", ""))))
             general.Add(this.culture)
             general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.theme")))
@@ -959,7 +959,7 @@ namespace SparkApp {
             this.Restyle(band, foot)
             // the language: the languages of spark's texts, each in its own words
             var p = this.Page("language")
-            var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español"])
+            var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
             var globes = new List<string>()
             foreach (n in names) { globes.Add("Translate") }
             this.culture = new TileChoice(this, names, globes, 2, FirstStartDialog.Room, UI.M.Max(0, SettingsDialog.Cultures().IndexOf(bench.settings.Get("spark", "culture", ""))))
@@ -1081,7 +1081,7 @@ namespace SparkApp {
         // The lines of the summary: what Finish does.
         undefined Summarize() {
             this.summary.Clear()
-            var cultures = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español"])
+            var cultures = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
             var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
             this.summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.look", "culture", cultures[UI.M.Max(0, this.culture.SelectedIndex)], "theme", looks[UI.M.Max(0, this.theme.SelectedIndex)]), false))
             this.summary.Add(FirstStartDialog.Text(this.gitState.Text, false))

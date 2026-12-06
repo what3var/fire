@@ -2395,6 +2395,8 @@ namespace SparkApp {
             this.menuCultureDe.IsChecked = chosen == "de"
             this.menuCultureFr.IsChecked = chosen == "fr"
             this.menuCultureEs.IsChecked = chosen == "es"
+            this.menuCulturePl.IsChecked = chosen == "pl"
+            this.menuCultureRu.IsChecked = chosen == "ru"
         }
     }
 

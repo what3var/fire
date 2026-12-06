@@ -281,6 +281,8 @@ namespace SparkApp {
         public override undefined CultureDe(any sender) { this.SetCulture("de") }
         public override undefined CultureFr(any sender) { this.SetCulture("fr") }
         public override undefined CultureEs(any sender) { this.SetCulture("es") }
+        public override undefined CulturePl(any sender) { this.SetCulture("pl") }
+        public override undefined CultureRu(any sender) { this.SetCulture("ru") }
         public override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
         public override undefined FirstStartAssistant(any sender) { this.ShowFirstStart() }
         public override undefined ShowWelcome(any sender) { this.OpenWelcome() }

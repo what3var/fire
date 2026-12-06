@@ -16,6 +16,8 @@ namespace SparkApp {
             I18n.Add("spark", "de", new Resource("i18n/spark.de.json").Text())
             I18n.Add("spark", "fr", new Resource("i18n/spark.fr.json").Text())
             I18n.Add("spark", "es", new Resource("i18n/spark.es.json").Text())
+            I18n.Add("spark", "pl", new Resource("i18n/spark.pl.json").Text())
+            I18n.Add("spark", "ru", new Resource("i18n/spark.ru.json").Text())
             return true
         }
 

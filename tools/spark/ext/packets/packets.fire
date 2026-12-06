@@ -18,6 +18,8 @@ namespace SparkPackets {
             I18n.Add("spark.packets", "de", new Resource("i18n/spark.packets.de.json").Text())
             I18n.Add("spark.packets", "fr", new Resource("i18n/spark.packets.fr.json").Text())
             I18n.Add("spark.packets", "es", new Resource("i18n/spark.packets.es.json").Text())
+            I18n.Add("spark.packets", "pl", new Resource("i18n/spark.packets.pl.json").Text())
+            I18n.Add("spark.packets", "ru", new Resource("i18n/spark.packets.ru.json").Text())
         }
 
         public undefined Register(Spark.IRegistry registry) {

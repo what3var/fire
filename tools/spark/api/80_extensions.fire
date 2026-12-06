@@ -21,7 +21,7 @@ namespace Spark {
         undefined Panel(string id, Spark.IPanel panel)
         undefined SettingsPage(string id, Spark.ISettingsPage page)
         undefined Language(string id, Spark.ILanguage language)
-        // texts of the extension for a culture ("en", "de", "fr", "es"): a JSON object of keys and texts (the i18n domain of the extension's name;
+        // texts of the extension for a culture ("en", "de", "fr", "es", "pl", "ru"): a JSON object of keys and texts (the i18n domain of the extension's name;
         // "@key" in the titles of its description). A plugin's texts are also read by spark from its folder, i18n/<name>.<culture>.json.
         undefined Texts(string culture, string json)
     }

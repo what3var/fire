@@ -1,0 +1,28 @@
+{
+  "title": "Profil",
+  "editor": "Widok profilu",
+  "setting": {
+    "top": "Wiersze na liście najkosztowniejszych"
+  },
+  "none": "To nie jest profil (plik .fireprofile z profilowanego uruchomienia).",
+  "heading": "Profil: {what}",
+  "summary": "{seconds} s, {total}",
+  "coverage": "Wykonano {ran} z {code} wierszy z kodem, {never} nigdy",
+  "top": "Gdzie idzie czas: wiersze, które kosztują najwięcej",
+  "file": "{file}: wykonano {ran} z {code} wierszy z kodem",
+  "never": "Nigdy niewykonane: wiersze {lines}",
+  "col": {
+    "instructions": "Instrukcje",
+    "hits": "Wejścia",
+    "line": "Wiersz",
+    "code": "Kod"
+  },
+  "tool": {
+    "fallow": "Tylko to, co nigdy się nie wykonało",
+    "fallow.tip": "Pokaż tylko wiersze z kodem, które nigdy się nie wykonały",
+    "reload": "Wczytaj ponownie",
+    "reload.tip": "Wczytaj plik ponownie"
+  },
+  "noFile": "To źródło nie ma pliku (niezapisany dokument programu).",
+  "status": "Profil (tylko do odczytu)"
+}

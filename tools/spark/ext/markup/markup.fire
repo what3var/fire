@@ -23,6 +23,8 @@ namespace SparkMarkup {
             I18n.Add("spark.markup", "de", new Resource("i18n/spark.markup.de.json").Text())
             I18n.Add("spark.markup", "fr", new Resource("i18n/spark.markup.fr.json").Text())
             I18n.Add("spark.markup", "es", new Resource("i18n/spark.markup.es.json").Text())
+            I18n.Add("spark.markup", "pl", new Resource("i18n/spark.markup.pl.json").Text())
+            I18n.Add("spark.markup", "ru", new Resource("i18n/spark.markup.ru.json").Text())
         }
 
         public undefined Register(Spark.IRegistry registry) { registry.Editor("markup", new SparkMarkup.Factory()) }

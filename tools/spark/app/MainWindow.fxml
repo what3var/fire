@@ -218,6 +218,8 @@
           <MenuItem Name="menuCultureDe" Header="Deutsch" Checkable="true" OnClick="CultureDe"/>
           <MenuItem Name="menuCultureFr" Header="Français" Checkable="true" OnClick="CultureFr"/>
           <MenuItem Name="menuCultureEs" Header="Español" Checkable="true" OnClick="CultureEs"/>
+          <MenuItem Name="menuCulturePl" Header="Polski" Checkable="true" OnClick="CulturePl"/>
+          <MenuItem Name="menuCultureRu" Header="Русский" Checkable="true" OnClick="CultureRu"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.tools.options}" OnClick="Options"/>
         <MenuSeparator/>

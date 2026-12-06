@@ -42,7 +42,7 @@ class ExtTests {
     [PrepareTesting]
     undefined Headless() { SparkShots.Headless() }
 
-    [Test "the texts of every extension and of spark: de, en, fr and es have the same keys, none is empty; the titles of the descriptions ('@...') are keys of them"]
+    [Test "the texts of every extension and of spark: de, en, fr, es, pl and ru have the same keys, none is empty; the titles of the descriptions ('@...') are keys of them"]
     undefined TextsComplete() {
         var folders = new List<string>()
         foreach (d in IO.Directory.GetDirectories(Ext.Folder())) { folders.Add(IO.Path.Combine(d, "i18n")) }
@@ -54,7 +54,7 @@ class ExtTests {
             Testing.Assert.IsTrue(en.Count > 0, dir)
             foreach (f in en) {
                 var keys = Ext.Keys(IO.File.ReadAllText(f))
-                foreach (c in ["de", "fr", "es"]) {
+                foreach (c in ["de", "fr", "es", "pl", "ru"]) {
                     var other = f.Replace(".en.json", "." + c + ".json")
                     Testing.Assert.IsTrue(IO.File.Exists(other), other)
                     var theirs = Ext.Keys(IO.File.ReadAllText(other))
@@ -63,7 +63,7 @@ class ExtTests {
                 }
             }
         }
-        Testing.Assert.AreEqual(39, checkedFiles)
+        Testing.Assert.AreEqual(65, checkedFiles)
         var w = Ext.Window("exttexts")
         foreach (x in w.loader.all) {
             Testing.Assert.IsFalse(x.Title.StartsWith("@"), x.Name)

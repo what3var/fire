@@ -1,0 +1,20 @@
+{
+  "title": "Edytor pikseli",
+  "editor": "Edytor pikseli",
+  "setting": {
+    "grid": "Pokaż siatkę pikseli",
+    "zoom": "Powiększenie nowego obrazu"
+  },
+  "tool": {
+    "tool": "Narzędzie",
+    "pencil": "Ołówek",
+    "eraser": "Gumka",
+    "fill": "Wypełnienie",
+    "picker": "Pipeta",
+    "color": "Kolor",
+    "zoom": "Powiększenie",
+    "grid": "Siatka",
+    "grid.tip": "Pokaż siatkę pikseli"
+  },
+  "status": "{width} × {height} pikseli, powiększenie {zoom}×"
+}

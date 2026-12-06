@@ -24,6 +24,8 @@ namespace SparkCircuit {
             I18n.Add("spark.circuit", "de", new Resource("i18n/spark.circuit.de.json").Text())
             I18n.Add("spark.circuit", "fr", new Resource("i18n/spark.circuit.fr.json").Text())
             I18n.Add("spark.circuit", "es", new Resource("i18n/spark.circuit.es.json").Text())
+            I18n.Add("spark.circuit", "pl", new Resource("i18n/spark.circuit.pl.json").Text())
+            I18n.Add("spark.circuit", "ru", new Resource("i18n/spark.circuit.ru.json").Text())
         }
 
         // The editor and the Toolbox: the editors place the parts the Toolbox offers (it belongs to spark, the factory knows it).

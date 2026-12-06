@@ -1,0 +1,49 @@
+{
+  "title": "Znaczniki",
+  "editor": "Projektant znaczników",
+  "setting": {
+    "mode": "Jak otwierają się pliki znaczników",
+    "fit": "Widok projektu przyjmuje rozmiar swojego panelu"
+  },
+  "tool": {
+    "mode": "Widok",
+    "insert": "Wstaw element",
+    "fit": "Dopasuj",
+    "fit.tip": "Widok projektu przyjmuje rozmiar swojego panelu (wyłączone: Width i Height ze znaczników)",
+    "refresh": "Odśwież",
+    "refresh.tip": "Narysuj widok projektu ponownie",
+    "script": "Skrypt",
+    "script.tip": "Kod fire, który forge tworzy ze znaczników (tylko do odczytu)"
+  },
+  "mode": {
+    "text": "Tekst",
+    "split": "Tekst i projekt",
+    "design": "Projekt"
+  },
+  "insert": {
+    "choose": "Wstaw..."
+  },
+  "design": {
+    "noForge": "Widok projektu potrzebuje forge (forge serve nie działa).",
+    "failed": "Nie udało się narysować widoku projektu: {reason}",
+    "waiting": "Znaczniki zawierają błędy: widok projektu pokazuje ostatni obraz, który udało się narysować."
+  },
+  "props": {
+    "none": "Brak elementu",
+    "hint": "Umieść kursor w elemencie albo kliknij element w widoku projektu.",
+    "unknown": "'{tag}' nie jest elementem biblioteki ui."
+  },
+  "category": {
+    "element": "Element",
+    "layout": "Układ",
+    "events": "Zdarzenia",
+    "other": "Inne"
+  },
+  "script": {
+    "none": "Znaczniki zawierają błędy: nie ma skryptu."
+  },
+  "status": {
+    "design": "Projekt",
+    "position": "Wrs {line}, Kol {column}"
+  }
+}

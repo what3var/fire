@@ -18,6 +18,8 @@ namespace SparkPixel {
             I18n.Add("spark.pixel", "de", new Resource("i18n/spark.pixel.de.json").Text())
             I18n.Add("spark.pixel", "fr", new Resource("i18n/spark.pixel.fr.json").Text())
             I18n.Add("spark.pixel", "es", new Resource("i18n/spark.pixel.es.json").Text())
+            I18n.Add("spark.pixel", "pl", new Resource("i18n/spark.pixel.pl.json").Text())
+            I18n.Add("spark.pixel", "ru", new Resource("i18n/spark.pixel.ru.json").Text())
         }
 
         public undefined Register(Spark.IRegistry registry) {
