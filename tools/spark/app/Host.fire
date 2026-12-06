@@ -20,5 +20,17 @@ namespace SparkApp {
         public Spark.IForge Forge { get { return this.bench.forge } }
         public Spark.ILanguage LanguageFor(string path) { return this.bench.LanguageFor(path) }
         public undefined ToolsChanged() { this.bench.ToolsChanged() }
+        // (1.3) spark's dialogs for an extension (ExtensionDialog)
+        public undefined Confirm(string title, string text, lambda<bool> reply) { this.bench.ShowDialog(ExtensionDialog.Confirm(this.bench, title, text, take reply, this.Source())) }
+        public undefined Ask(string title, string text, string buttons[], lambda<int> reply) { this.bench.ShowDialog(ExtensionDialog.Ask(this.bench, title, text, buttons, take reply, this.Source())) }
+        public undefined Input(string title, string prompt, string value, lambda<string, bool> reply, lambda<string> check = undefined) {
+            this.bench.ShowDialog(ExtensionDialog.Input(this.bench, title, prompt, value, take reply, take check, this.Source()))
+        }
+        public undefined Message(string title, string text) { this.bench.ShowDialog(ExtensionDialog.Message(this.bench, title, text, this.Source())) }
+        // whose question it is (the extension of the active editor), for the Output when its answer throws
+        string Source() {
+            var a = this.bench.ActiveDocument
+            return a != undefined ? a.extension : "spark"
+        }
     }
 }

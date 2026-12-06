@@ -291,4 +291,59 @@ class F4Tests {
         de.Dispose()
         I18n.Culture = "en"
     }
+
+    [Test "spark.api 1.3: the dialogs of an extension - Confirm, Ask, Input (with its check), Message in spark's own dialog; the answer comes when it closes, also when it was cancelled; what the answer throws goes to the Output"]
+    undefined ExtensionDialogs() {
+        var w = Ext.Window("f4dialogs")
+        Spark.IEditorHost host = w.host
+        var log = new List<string>()
+        host.Confirm("Replace", "Replace the circuit?", func (bool yes) on log => { this.Add("confirm " + (yes ? "yes" : "no")) })
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog)
+        Testing.Assert.AreEqual(0, log.Count, "an answer inside the call")
+        w.OpenDialog.Press("b0")
+        Testing.Assert.AreEqual("confirm yes", log[0])
+        // Enter is No; Escape cancels
+        host.Confirm("Replace", "Again?", func (bool yes) on log => { this.Add("confirm " + (yes ? "yes" : "no")) })
+        w.OpenDialog.PreviewKey(w.UIRoot, UI.Keys.Enter, UI.KeyMods.None)
+        Testing.Assert.AreEqual("confirm no", log[1])
+        var buttons = new string[3]
+        buttons[0] = "Save"
+        buttons[1] = "Discard"
+        buttons[2] = "Cancel"
+        host.Ask("Close", "The model has changes.", buttons, func (int i) on log => { this.Add("ask " + i) })
+        w.OpenDialog.PreviewKey(w.UIRoot, UI.Keys.Enter, UI.KeyMods.None)
+        Testing.Assert.AreEqual("ask 0", log[2])
+        host.Ask("Close", "The model has changes.", buttons, func (int i) on log => { this.Add("ask " + i) })
+        w.OpenDialog.Press("b2")
+        Testing.Assert.AreEqual("ask 2", log[3])
+        // a new question cancels the open one: its answer is -1
+        host.Ask("First", "one", buttons, func (int i) on log => { this.Add("first " + i) })
+        host.Message("Second", "A message that is long enough to break into more than one line of the dialog, as the explanations of the designers are.")
+        Testing.Assert.AreEqual("first -1", log[4])
+        SparkApp.ExtensionDialog message = w.OpenDialog
+        Testing.Assert.AreEqual("message", message.kind)
+        message.Press("ok")
+        // Input: the check keeps the dialog open with its reason; OK with a good text answers it
+        host.Input("Rename", "The name of the part:", "Part 1", func (string text, bool ok) on log => { this.Add("input " + text + " " + (ok ? "ok" : "cancel")) },
+            func (string text) => { return text.Trim() == "" ? "A name is needed." : "" })
+        SparkApp.ExtensionDialog input = w.OpenDialog
+        Testing.Assert.AreEqual("Part 1", input.field.Text)
+        input.field.Text = " "
+        input.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == input, "the check did not keep it open")
+        Testing.Assert.AreEqual("A name is needed.", input.problem.Text)
+        input.field.Text = "Wheel"
+        input.Press("ok")
+        Testing.Assert.AreEqual("input Wheel ok", log[5])
+        host.Input("Rename", "The name:", "x", func (string text, bool ok) on log => { this.Add("input " + text + " " + (ok ? "ok" : "cancel")) })
+        w.OpenDialog.Press("cancel")
+        Testing.Assert.AreEqual("input x cancel", log[6])
+        // an answer that throws: the Output has it, spark goes on
+        var faults = w.handlerFaults
+        host.Confirm("Boom", "?", func (bool yes) => { throw new Exception("boom") })
+        w.OpenDialog.Press("b0")
+        Testing.Assert.AreEqual(faults + 1, w.handlerFaults)
+        Testing.Assert.IsTrue(w.output.Text.Contains("boom"))
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+    }
 }

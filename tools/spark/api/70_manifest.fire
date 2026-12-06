@@ -50,6 +50,10 @@ namespace Spark {
         public string Side = "right"
         public string Group = ""
         public string Icon = ""
+        // (1.3) when spark shows the panel by itself: "" never (the user opens and closes it), "editor == circuit" (also "editor == a || editor == b")
+        // - shown when such an editor becomes the active one, hidden when none is (as the C# spark does with the circuit's Toolbox); closed by the user
+        // while it is shown, it stays closed until the next change
+        public string When = ""
     }
 
     class LanguageInfo {
@@ -219,6 +223,7 @@ namespace Spark {
                 if (side != "") { x.Side = side.ToLower() }
                 x.Group = Spark.Description.Str(e, "group")
                 x.Icon = Spark.Description.Str(e, "icon")
+                x.When = Spark.Description.Str(e, "when")
                 if (x.Id == "" || x.Class == "" || x.Title == "") { d.Problems.Add("spark.panels: a panel needs 'id', 'class' and 'title'.") }
                 d.Panels.Add(x)
             }
@@ -319,6 +324,24 @@ namespace Spark {
                 var s = v.At(i)
                 if (s.IsString) { into.Add(s.AsString()) }
             }
+        }
+
+        // (1.3) Does a "when" hold for the active editor (its id; "" none)? "" holds always; "editor == <id>", several joined with "||", hold when
+        // one of the ids is the editor's; "editor != <id>" when it is not. Anything else holds never.
+        public static bool WhenHolds(string when, string editor) {
+            if (when == undefined || when.Trim() == "") { return true }
+            foreach (part in when.Split("||")) {
+                string c = part
+                c = c.Trim()
+                var eq = c.IndexOf("==")
+                var ne = c.IndexOf("!=")
+                var at = eq >= 0 ? eq : ne
+                if (at < 0 || c.Substring(0, at).Trim() != "editor") { continue }
+                var id = c.Substring(at + 2, c.Length - at - 2).Trim()
+                if (eq >= 0 && id == editor) { return true }
+                if (eq < 0 && id != editor) { return true }
+            }
+            return false
         }
 
         // Patterns of file names: `*` any characters, `?` one; case does not matter (Windows, macOS); the name of the path is compared.

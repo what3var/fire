@@ -14,7 +14,8 @@ namespace SparkCircuit {
             this.view = new UI.DockPanel(0, 0, -1, -1)
             this.note = new UI.Label(SparkCircuit.CircuitEditor.T("toolbox.none"))
             this.note.Dock = UI.Dock.Top
-            this.note.ToolTip = this.note.Text
+            this.note.WordWrap = true
+            this.note.Margin = new UI.Thickness(4)
             this.view.Add(this.note)
             this.filter = new UI.TextBox("", 0, 0, -1, 24)
             this.filter.Dock = UI.Dock.Top
@@ -75,6 +76,15 @@ namespace SparkCircuit {
             if (type == "" || this.editor == undefined) { return }
             this.editor.Place(type)
         }
+
+        // (spark.api 1.3) spark says whether the panel can be seen; it shows itself while a circuit is active ("when" of its description)
+        public bool seen = false
+        public defined int shownCount = 0
+        public override undefined Shown() {
+            this.seen = true
+            this.shownCount = this.shownCount + 1
+        }
+        public override undefined Hidden() { this.seen = false }
 
         public override undefined Dispose() { this.editor = undefined }
     }

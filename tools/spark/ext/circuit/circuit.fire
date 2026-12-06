@@ -61,6 +61,11 @@ namespace SparkCircuit {
         // the palette: the Toolbox of spark, or (without one) its own at the left
         public SparkCircuit.Toolbox toolbox
         public SparkCircuit.Toolbox ownBox
+        // (the question before a sample or an import replaces the circuit: what waits for the answer)
+        public bool asking = false
+        defined int pendingSample = -1
+        string pendingText = ""
+        public UI.Label portsAbout
         // the inputs and outputs of the circuit (the tool "Ports"): a row each - colour, name, input/output, pin, remove -, the colours of the one chosen
         public UI.DockPanel portsBar
         public UI.StackPanel portRows
@@ -183,10 +188,14 @@ namespace SparkCircuit {
             this.portsBar.Visible = false
             var head = new UI.StackPanel(0, 0, -1, -1, false, 6, 6)
             head.Dock = UI.Dock.Top
-            // (what the ports are: the tip of the title)
             var portsTitle = new UI.Label(SparkCircuit.CircuitEditor.T("ports.title"))
-            portsTitle.ToolTip = SparkCircuit.CircuitEditor.T("ports.about")
+            portsTitle.FontSize = 15
             head.Add(portsTitle)
+            // (what the ports are, broken into the lines of the panel)
+            this.portsAbout = new UI.Label(SparkCircuit.CircuitEditor.T("ports.about"))
+            this.portsAbout.WordWrap = true
+            this.portsAbout.Foreground = new SolidBrush(UI.Theme.FromRgb(0x8A8090))
+            head.Add(this.portsAbout)
             var buttons = new UI.StackPanel(0, 0, -1, 34, true, 6, 4)
             var addIn = new UI.Button(SparkCircuit.CircuitEditor.T("ports.addInput"), 0, 0, 110, 24)
             addIn.OnClick = func () on this => { this.AddPort("input") }
@@ -277,14 +286,54 @@ namespace SparkCircuit {
             return out
         }
 
-        // A choice of the tool "Samples" (1 ..: an example) - the choice goes back to the title.
+        // A choice of the tool "Samples" (1 ..: an example) - the choice goes back to the title; a drawn circuit is replaced only after a question.
         undefined ChooseSample(defined int i) {
             var sel = this.tools.Find("circuit.samples")
             if (sel != undefined && sel.Selected != 0) {
                 sel.Selected = 0
                 this.tools.Changed()
             }
-            if (i >= 1) { this.LoadSample(i - 1) }
+            if (i < 1) { return }
+            this.pendingSample = i - 1
+            this.pendingText = ""
+            this.ConfirmReplace(SparkCircuit.CircuitEditor.T("samples.choose"))
+        }
+
+        // (spark.api 1.3) Asks before a sample or an import replaces a drawn circuit (as the C# spark: at once when nothing is drawn; Undo brings the
+        // old one back anyway). The replacement waits in pendingSample / pendingText.
+        undefined ConfirmReplace(string title) {
+            if (this.schematic.Schematic.Elements().Count == 0 || this.host == undefined) {
+                this.Replace(true)
+                return
+            }
+            this.asking = true
+            var buttons = new string[2]
+            buttons[0] = SparkCircuit.CircuitEditor.T("replace.replace")
+            buttons[1] = SparkCircuit.CircuitEditor.T("replace.cancel")
+            this.host.Ask(title, SparkCircuit.CircuitEditor.T("replace.text"), buttons, func (int answer) on this => { this.Replace(answer == 0) })
+        }
+
+        // The answer: the sample or the imported circuit replaces the schematic, or nothing happens.
+        undefined Replace(bool yes) {
+            this.asking = false
+            var sample = this.pendingSample
+            var text = this.pendingText
+            this.pendingSample = -1
+            this.pendingText = ""
+            if (sample >= 0) {
+                if (yes) { this.LoadSample(sample) }
+                return
+            }
+            if (text == "") { return }
+            if (!yes) {
+                this.importResult = "cancelled"
+                return
+            }
+            this.schematic.LoadText(text)
+            this.schematic.FitToView()
+            this.importResult = "ok"
+            this.AskImport(false)
+            if (this.host != undefined) { this.host.Status(SparkCircuit.CircuitEditor.T("import.done")) }
         }
 
         // An example replaces the schematic (Undo brings the old one back), fitted into the view; the status says what it shows.
@@ -648,7 +697,7 @@ namespace SparkCircuit {
             var lines = this.schematic.PortLines()
             if (lines.Count == 0) {
                 var none = new UI.Label(SparkCircuit.CircuitEditor.T("ports.none"))
-                none.ToolTip = none.Text
+                none.WordWrap = true
                 this.portRows.Add(none)
             }
             var pins = this.schematic.PinNames()
@@ -820,18 +869,18 @@ namespace SparkCircuit {
             }
             var text = IO.File.ReadAllText(target)
             try { IO.File.Delete(target) } catch (Exception e) { }
-            this.schematic.LoadText(text)
-            this.schematic.FitToView()
-            this.importResult = "ok"
-            this.AskImport(false)
             // what the package has not got is named in the output
             if (this.host != undefined) {
                 foreach (l in output.Split("\n")) {
                     string line = l
                     if (line.Trim() != "") { this.host.Output(line) }
                 }
-                this.host.Status(SparkCircuit.CircuitEditor.T("import.done"))
             }
+            // the circuit replaces the drawn one after the question ("asking" until it is answered)
+            this.pendingSample = -1
+            this.pendingText = text
+            this.importResult = "asking"
+            this.ConfirmReplace(SparkCircuit.CircuitEditor.T("tool.import"))
         }
 
         // A command of forge: its output; the error is the output when it did not end with 0 (`remove`: a file that goes afterwards).
