@@ -1100,6 +1100,26 @@ Ende-zu-Ende `tests/spark/debugger`):
   (Name, die Eigenschaften seiner Art mit Einheit und Vorgabe, Modelle als Auswahl, seine Werte jetzt) oder ohne Auswahl die Schaltung (Klasse,
   Namensraum, Zeitschritt, Tempo, die **Stellungen** - Schalter, Potis, Wahlschalter, Logikeingänge - und die Pins der Ein- und Ausgänge) sind ein
   `PropertySet`. Undo, Kopieren/Einfügen (das JSON der Datei), Suchen und Ersetzen (eigene Leiste) gehen über die View.
+* **Nachgezogen (zweite Runde F4)** - die offenen Punkte von Markup, Datenmodell und Schaltplan, je ein Commit mit Tests und Texten in de/en/fr/es:
+  * **`spark.api` 1.2**: `IForge.RunWith(arguments, variables, line, done)` (ein Befehl von forge mit eigenen Umgebungsvariablen), die Arten
+    `slider` (mit `Property.Minimum`/`Maximum`) und `button` (gehalten `"true"`, losgelassen `"false"`) einer Zeile des Panels Eigenschaften
+    (`PropertyEditors.fire`: `PropertySlider`, `PropertyHoldButton`); *Ansicht* zeigt die Panels der Beschreibungen (lädt ihre Erweiterung,
+    holt ein geschlossenes zurück; `Workbench.ShowExtensionPanel`).
+  * **Markup**: die Entwurfsansicht folgt ihrem Bereich - `markupModel` nimmt `width`/`height` (das Bild in der Größe des Bereichs statt
+    `Width`/`Height` des Markups, wie ein Fenster beim Ändern der Größe neu ausgelegt wird); ein Bereich anderer Größe zeichnet kurz danach neu.
+    Werkzeug und Einstellung `markup.fit` schalten es ab (Fall `ide/serve-markup-model`, `F4Tests.Resize`).
+  * **Datenmodell**: *Kasten zeigen...*, *Kasten ausblenden*, *Diagramm löschen* (Main bleibt), der Name des Diagramms als Zeile der
+    Eigenschaften des Modells (ein vergebener Name wird abgelehnt), alles mit Undo; die Namen von Tabellen und Spalten, die Wörter von SQL sind
+    (die Liste des C#-Designers), unter den Problemen. Das **Passwort** geht nicht mehr auf die Kommandozeile: spark gibt es `forge data` in
+    `FIRE_DATA_PASSWORD` (`RunWith`), das Skript zum Anlegen liest es mit `Environment.Get`; das Feld ist maskiert (neu
+    `UI.TextBox.PasswordChar`: gezeichnet und gemessen als das Zeichen, kein Kopieren, Ausschneiden oder Ziehen; Test
+    `ClusterCaretTests.Password`). Tests `F4DataTests.Diagrams`, `Database`.
+  * **Schaltplan**: die Palette ist das Panel **Werkzeugkasten** (`circuit.toolbox`, links angedockt, *Ansicht > Werkzeugkasten*; es setzt die
+    Bauteile im aktiven Schaltplan) mit den **Bildchen der Bauteile** (die Pfade von `CircuitIcons.cs`, mit Bögen und Kurven in Linien zerlegt:
+    `icons.fire`); die zehn **Beispiele** des C#-spark (*Beispiele...*, Ressourcen in `samples/`, Undo holt die Schaltung zurück); das Panel der
+    **Ein- und Ausgänge** (*Anschlüsse...*: je Zeile Farbe - ein Klick bietet die Palette und ein Feld für `#RRGGBB` -, Name, Ein/Aus, Pin,
+    Entfernen; *Eingang/Ausgang hinzufügen*); **Potis als Schieberegler** und **Taster, die gehalten werden, solange sie gedrückt sind**, im Panel
+    Eigenschaften (die Zeilen bleiben, während sie bedient werden). Tests `F4CircuitTests.ToolboxSamplesPositions`, `Ports`.
 * **Fehler, gefunden und behoben** (je mit Test):
   * spark: `DocumentClosed` rief `Closing(tab)` aus einem Lambda, das den Tab als **Kopie** gefangen hatte - kein Editor bekam je `Dispose` (jetzt
     an das Dokument gebunden; `F4Tests.Designer` prüft es).
@@ -1109,7 +1129,10 @@ Ende-zu-Ende `tests/spark/debugger`):
     `Up`/`Down` der Migrationen, die `forge data diff` schreibt (`migrate` scheiterte; Fall `ide/data-tools`), `Circuits.PortDefinition.slot`
     (`AddPortDefinition` scheiterte in der VM; Fall `native/3435`) mit `Name`/`Direction`/`Pin`/`Color`/`Error`, und an `UI.CircuitView`
     `Undo`, `Redo`, `CanUndo`, `CanRedo`, `SelectAll`, `OnSelect`, `OnEdit`.
-* **Tests**: spark app 73 (63 + 5 `F4Tests`: Lexer, Attribut ändern, Designer, Fehler, Vervollständigung; + 3 `F4DataTests`: Modell, Designer,
+* **Tests** (zweite Runde): spark app 77 (+1 `F4Tests.Resize`, +1 `F4DataTests.Diagrams`, +2 `F4CircuitTests`), `packages/ui` 37 (+1),
+  `tools/spark/api` 6, `forge conformance ide` 24, `spark` 4; **nativ** (`FIRE_BUILD_JOBS=1 forge test tools/spark/app/spark.fireproj --engine
+  native`) einmal ganz: 77 von 77 (36 Minuten).
+* **Tests** (erste Runde): spark app 73 (63 + 5 `F4Tests`: Lexer, Attribut ändern, Designer, Fehler, Vervollständigung; + 3 `F4DataTests`: Modell, Designer,
   Datenbank über forge data mit SQLite; + 2 `F4CircuitTests`: Editor, Schaltung und Import; `ExtTests` zählt 33 Textdateien; nativ siehe unten), `tools/spark/api` 6
   (+1), `packages/ui` 36, `packages/ui.code` 42, `packages/ui.host` 3 (+1); `forge conformance spark` 4, `ide` 24 (neu `serve-markup-model`,
   `data-tools`), `native` mit Filter circuits/data 62 richtig, 3 nicht gelaufen (Server), `native/3435` in VM und nativ richtig.
@@ -1118,19 +1141,22 @@ Ende-zu-Ende `tests/spark/debugger`):
 
 * **`spark.blocks` und `spark.mesh`** (`.fblocks`, `.fmesh` mit der Vorschau über scene3d) sind nicht begonnen, ebenso **Generatoren Dritter**
   in forge (Tabelle, VM in forge, Cache, Diagnosen) und ihre Nutzung in spark über `IForge.Generate` jenseits der eingebauten Formate.
-* Markup: die Entwurfsansicht behält die Größe, mit der sie gestartet wurde (sie folgt einem geänderten Bereich noch nicht); die Bilder der
-  Tests sind Prüfungen der Stellen, keine Bildvergleiche.
-* Datenmodell: einen Kasten aus einem Diagramm nehmen, Diagramme umbenennen und löschen, die Warnung vor Namen, die Wörter von SQL sind, fehlen;
-  das Passwort geht `forge data` auf der Kommandozeile mit (`--password`) und das Feld ist nicht maskiert.
-* Schaltplan: die Beispiele (*Samples*), die Bildchen der Bauteile in der Palette, die Werkzeugleiste als eigenes Werkzeugfenster (*Toolbox*), der
-  Dialog der Ein- und Ausgänge mit Farben (die Farbe wählt die View), Schieberegler für Potis (ein Zahlenfeld 0..1) und das Halten eines Tasters im
-  Panel (ein An/Aus) fehlen.
+* Markup: die Bilder der Tests sind Prüfungen der Stellen, keine Bildvergleiche.
+* Schaltplan: spark fragt nicht, bevor ein Beispiel oder ein Import die Schaltung ersetzt (die API hat keinen Dialog für Erweiterungen; Undo holt
+  sie zurück); der Werkzeugkasten blendet sich nicht mit dem Dokument ein und aus wie im C#-spark (er bleibt, zeigt ohne Schaltplan einen
+  Hinweis); lange Texte in Labels brechen nicht um (`UI.Label` hat kein `WordWrap`: die Erklärung der Ein- und Ausgänge ist der Tooltip des
+  Titels). `IPanel.Shown()/Hidden()` ruft spark weiterhin nicht.
 * **Nativ**: `forge test tools/spark/app/spark.fireproj --engine native` lief einmal ganz (72 von 73; `F4DataTests.Designer` griff auf einen Kasten
   einer temporären Liste nach ihrer Anweisung zu - nativ zerstört, in der VM nicht; behoben), danach die drei F4-Klassen nativ einzeln: 5, 3 und 2
-  richtig. Ein zweiter ganzer nativer Lauf nach der Korrektur fehlt.
+  richtig. (Der ganze native Lauf nach der zweiten Runde: 77 von 77, siehe oben.)
 * Fragen an die Sprache (nicht geändert): ein Methodenverweis als Wert (`var f = Klasse.Methode`) übersetzt, scheitert aber zur Laufzeit ("no
   static field"); ein Zugriff auf ein privates Feld über einen Wert vom Typ `any` (eine untypisierte `List`) fällt erst zur Laufzeit auf, so blieben
   die privaten Felder der Packages oben unbemerkt; Warnungen in der Ausgabe von `forge bytecode` haben `"file": null`.
+  Zweite Runde: ein Objekt, das ein Lambda fängt, ist eine **tiefe Kopie** zur Zeit des Lambdas (so dokumentiert
+  `docs/language/12-lambdas.md`), SPEC 4.2.1 sagt dagegen "Objects are copied as a reference" - einer der beiden Texte ist falsch; die Zeilen der
+  Ein- und Ausgänge lesen ihre Controls deshalb über Listen. Die Zuweisung an ein Feld, das es nicht gibt (`label.WordWrap = true` an
+  `UI.Label`), übersetzt und scheitert erst zur Laufzeit. Von `UI.ComboBox` sind `Clear`, `SetItems`, `ItemsSource`, `Count` und
+  `DisplayMember` privat, obwohl der Kommentar der Klasse sie nennt (nicht geändert).
 
 ### Phase F5 - Werkzeuge (F-M5: alles, was spark heute kann)
 
