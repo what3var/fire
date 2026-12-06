@@ -1,0 +1,54 @@
+namespace Spark {
+    // One row of a Spark.PropertySet: a value as text with the editor of its kind - "text", "bool", "integer", "number", "color" ("#RRGGBB"),
+    // "choice" (one of Choices) - in a category. OnSet(value) gets what the user chose, as text ("" for an empty text field). (spark.api 1.1)
+    class Property {
+        public string Name = ""
+        public string Category = ""
+        public string Description = ""
+        public string Kind = "text"
+        public List<string> Choices
+        public string Value = ""
+        // the value is given (a markup attribute that is there); false: the row shows the default, Value is ""
+        public bool IsSet = false
+        public bool ReadOnly = false
+        public lambda<string> OnSet
+
+        construct(string name = "", string kind = "text", string value = "", string category = "") {
+            this.Name = name
+            this.Kind = kind
+            this.Value = value
+            this.Category = category
+            this.Choices = new List<string>()
+        }
+    }
+
+    // What the Properties panel shows for an editor whose selection is no object with public fields - the attributes of a markup element, the
+    // values of a part of a circuit: a title, a note (a hint when there is nothing to show, or why), and the rows. `host.ShowProperties(set)` shows
+    // it; an object of another class is shown with its public fields as before. (spark.api 1.1)
+    class PropertySet {
+        public string Title = ""
+        public string Note = ""
+        // a problem of the selection ("'Buttn' is no element"): shown in the colour of an error
+        public string Error = ""
+        public List<Spark.Property> Items
+
+        construct(string title = "") {
+            this.Title = title
+            this.Items = new List<Spark.Property>(Owns.Values)
+        }
+
+        // Adds a row (it belongs to the set) and gives it back.
+        public Spark.Property Add(string name, string kind = "text", string value = "", string category = "") {
+            this.Items.Add(new Spark.Property(name, kind, value, category))
+            return this.Items[this.Items.Count - 1]
+        }
+
+        // The row of a name (undefined: none).
+        public Spark.Property Find(string name) {
+            foreach (p in this.Items) {
+                if (p.Name == name) { return p }
+            }
+            return undefined
+        }
+    }
+}

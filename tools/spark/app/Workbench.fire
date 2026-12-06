@@ -1743,7 +1743,58 @@ namespace SparkApp {
 
         public undefined ShowProperties(any target) {
             this.propertiesHint.Visible = target == undefined
-            if (target == undefined) { this.properties.Clear() } else { this.properties.SetObject(target) }
+            this.propertiesTitle.Visible = false
+            this.propertiesNote.Visible = false
+            this.shownSet = undefined
+            if (target == undefined) { this.properties.Clear() }
+            else if (target is of Spark.PropertySet) { this.ShowPropertySet(target) }
+            else { this.properties.SetObject(target) }
+        }
+
+        // The rows of a Spark.PropertySet (spark.api 1.1): each row reads its value from the set and gives what the user chose to its OnSet, as text.
+        public Spark.PropertySet shownSet
+        undefined ShowPropertySet(Spark.PropertySet set) {
+            this.shownSet = set
+            var grid = this.properties
+            grid.Clear()
+            this.propertiesTitle.Text = set.Title
+            this.propertiesTitle.Visible = set.Title != ""
+            var note = set.Error != "" ? set.Error : set.Note
+            this.propertiesNote.Text = note
+            this.propertiesNote.Color = new SolidBrush(set.Error != "" ? 0xE06C75 : 0xA094A8)
+            this.propertiesNote.Visible = note != ""
+            foreach (p in set.Items) {
+                Spark.Property row = p
+                UI.PropertyItem item
+                if (row.Kind == "bool") {
+                    item = grid.AddBool(row.Category, row.Name, undefined)
+                    item.Getter = func () on row => { return this.Value.ToLower() == "true" }
+                    item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == true ? "true" : "false") }
+                } else if (row.Kind == "choice") {
+                    // (the first choice is the empty one: the attribute is not given)
+                    var choices = new List()
+                    choices.Add("")
+                    foreach (c in row.Choices) { choices.Add(c) }
+                    item = grid.AddEnum(row.Category, row.Name, undefined, choices)
+                    item.Getter = func () on row => { return this.Value }
+                    item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == undefined ? "" : "" + v) }
+                } else {
+                    // (integer, number, color and text as text: an empty field takes the attribute away)
+                    item = grid.AddText(row.Category, row.Name, undefined)
+                    item.Getter = func () on row => { return this.Value }
+                    item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == undefined ? "" : "" + v) }
+                }
+                item.Description = row.Description
+                item.ReadOnly = row.ReadOnly
+            }
+        }
+
+        public static undefined SetProperty(Spark.Property row, string value) {
+            if (value == row.Value) { return }
+            row.Value = value
+            row.IsSet = value != ""
+            var f = row.OnSet
+            if (f != undefined) { f(value) }
         }
 
         // ---- recent files, welcome ----

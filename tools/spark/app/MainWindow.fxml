@@ -338,6 +338,8 @@
             <Button Name="propertiesSorted" Text="{I18n spark:panel.properties.sort}" OnClick="PropertiesSorted"/>
           </StackPanel>
           <FlowPanel Name="propertiesHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.properties.hint}" Color="#A094A8"/></FlowPanel>
+          <Label Name="propertiesTitle" DockPanel.Dock="Top" Margin="10,4" Visible="false"/>
+          <Label Name="propertiesNote" DockPanel.Dock="Top" Margin="10,0,10,6" Visible="false"/>
           <PropertyGrid Name="properties"/>
         </DockPanel>
       </ToolWindow>

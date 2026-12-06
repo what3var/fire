@@ -50,7 +50,7 @@ namespace Spark {
         undefined Output(string text)
         // open a file in its editor (and go to the line when it is > 0); false: it could not be opened
         bool Open(string path, defined int line = 0, defined int column = 0)
-        // the Properties panel shows the object (undefined: empty); the PropertyGrid edits its public fields
+        // the Properties panel shows the object (undefined: empty): a Spark.PropertySet its rows (1.1), any other object its public fields
         undefined ShowProperties(any target)
         // the settings of an extension (its id; "spark" for spark's own)
         Spark.ISettings Settings(string extension)

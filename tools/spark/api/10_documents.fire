@@ -18,7 +18,7 @@ namespace Spark {
     // another version is built again); the interfaces themselves are checked once more by Library.Load (their hashes).
     class Api {
         public static defined int Version() { return 1 }
-        public static defined int Revision() { return 0 }
+        public static defined int Revision() { return 1 }
         // "1.0"
         public static string Text() { return Spark.Api.Version() + "." + Spark.Api.Revision() }
 

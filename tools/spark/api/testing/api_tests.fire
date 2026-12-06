@@ -38,7 +38,8 @@ class ApiTests {
     [Test "spark.api 1: the version, Check of the api of a description (newer, older, a revision, no version), the entry and the version of a project"]
     undefined Versions() {
         Testing.Assert.AreEqual(1, Spark.Api.Version())
-        Testing.Assert.AreEqual("1.0", Spark.Api.Text())
+        Testing.Assert.AreEqual("1.1", Spark.Api.Text())
+        Testing.Assert.AreEqual("", Spark.Api.Check("1.1"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1.0"))
         Testing.Assert.IsTrue(Spark.Api.Check("2").IndexOf("newer") >= 0)
@@ -98,5 +99,22 @@ class ApiTests {
         var all = ""
         foreach (x in log) { all = all + x + "|" }
         Testing.Assert.AreEqual("start|wrap|mode 2|", all)
+    }
+    [Test "spark.api 1.1: a PropertySet - the rows of the Properties panel for what is no object with fields (the attributes of a markup element)"]
+    undefined PropertySetRows() {
+        var log = new List<string>()
+        var set = new Spark.PropertySet("<Button>  ok")
+        var text = set.Add("Text", "text", "OK")
+        text.IsSet = true
+        text.OnSet = func (string v) on log => { this.Add("Text=" + v) }
+        var align = set.Add("HorizontalAlign", "choice", "", "Layout")
+        align.Choices.Add("Left")
+        align.Choices.Add("Right")
+        Testing.Assert.AreEqual(2, set.Items.Count)
+        Testing.Assert.AreEqual("Layout", set.Find("HorizontalAlign").Category)
+        Testing.Assert.IsTrue(set.Find("Nothing") == undefined)
+        var f = set.Find("Text").OnSet
+        f("Cancel")
+        Testing.Assert.AreEqual("Text=Cancel", log[0])
     }
 }
