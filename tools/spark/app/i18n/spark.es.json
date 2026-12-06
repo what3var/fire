@@ -439,8 +439,38 @@
     "install": "Instalar git",
     "installed": "La instalación terminó con el código de salida {code}.",
     "installFailed": "No se pudo instalar git: {reason}",
-    "done": "Listo",
-    "skip": "Omitir"
+    "skip": "Omitir",
+    "step": "Paso {n} de {count}: {page}",
+    "page": {
+      "welcome": "Idioma y aspecto",
+      "git": "Git",
+      "toolchains": "Compiladores para compilar y publicar",
+      "assistant": "El asistente",
+      "summary": "Resumen"
+    },
+    "back": "Atrás",
+    "next": "Siguiente",
+    "finish": "Finalizar",
+    "gitIntro": "spark muestra el estado de un repositorio en el explorador de soluciones y ejecuta git para commits, ramas, pull y push.",
+    "toolchainsIntro": "Las compilaciones nativas (el motor nativo, publicar) necesitan un compilador de C. spark muestra los de esta máquina; uno portátil se puede descargar junto a forge. Todo esto se puede cambiar después en Herramientas > Toolchains.",
+    "assistant": {
+      "intro": "Un pequeño ayudante al borde del editor, con un pequeño modelo de lenguaje que se ejecuta en este ordenador: nada sale de la máquina. Permanece apagado mientras no lo active.",
+      "on": "Activar el asistente",
+      "character": "Personaje:",
+      "model": "Modelo:",
+      "fits": "El adecuado para esta máquina (Qwen3.5 0.8B, 507 MB; el más pequeño en una máquina débil)",
+      "stronger": "Más fuerte con herramientas: LFM3 1.7B (1,05 GB, LFM Open License)",
+      "hint": "La LFM Open License es gratuita para empresas por debajo de 10 millones USD de ingresos al año. El modelo solo se descarga cuando el asistente lo pide y usted acepta; se comprueba con su SHA-256. La elección se guarda en assistant.json, que el asistente lee."
+    },
+    "standard": "Instalar ahora los paquetes estándar para esta máquina (la primera vez tarda un poco)",
+    "summary": {
+      "look": "Idioma: {culture}; aspecto: {theme}",
+      "compilers": "Compiladores: compilar {build}, publicar {publish}",
+      "assistantOn": "Asistente: activado - {character}, {model}",
+      "assistantOff": "Asistente: desactivado",
+      "fits": "el modelo para esta máquina",
+      "stronger": "LFM3 1.7B"
+    }
   },
   "run": {
     "busy": "Todavía se está ejecutando un programa, una compilación o unas pruebas.",

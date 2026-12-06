@@ -48,6 +48,16 @@ namespace SparkApp {
 
         public string SettingsFile() { return IO.Path.Combine(this.folder, "settings.json") }
 
+        // The settings of the assistant (packages/assistant, Assistant.Settings: assistant.json in the folder "fire" of the application data, the
+        // folder above spark's own); beside settings.json when spark's folder is another one (FIRE_SPARK_HOME, the tests).
+        public string AssistantFile() {
+            var own = Environment.Get("FIRE_SPARK_HOME")
+            if (this.folder == SparkApp.Settings.DefaultFolder() && (own == undefined || own == "")) {
+                return IO.Path.Combine(IO.Path.GetDirectoryName(this.folder), "assistant.json")
+            }
+            return IO.Path.Combine(this.folder, "assistant.json")
+        }
+
         // spark's folder (settings.json, the cache of the extensions' builds, extensions/ of the user)
         public string Folder { get { return this.folder } }
 

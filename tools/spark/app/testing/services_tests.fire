@@ -334,6 +334,30 @@ class ServicesTests {
         // git: found, or the plan to install it (only planned here - Install would ask the system for the rights)
         Testing.Assert.IsTrue(d.gitState.Text != "")
         if (d.plan != undefined) { Testing.Assert.IsTrue(Fixture.Has(d.gitState.Text, "git")) }
+        // the pages: one is seen at a time; Next and Back turn them (the dialog stays), Enter is Next up to the summary
+        Testing.Assert.AreEqual(5, d.pages.Count)
+        Testing.Assert.AreEqual("Step 1 of 5: Language and look", d.step.Text)
+        Testing.Assert.IsTrue(d.pages[0].Visible && !d.pages[1].Visible)
+        Testing.Assert.IsFalse(d.back.Visible)
+        Testing.Assert.IsFalse(d.finish.Visible)
+        d.Press("next")
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        Testing.Assert.AreEqual(1, d.page)
+        Testing.Assert.IsTrue(!d.pages[0].Visible && d.pages[1].Visible && d.back.Visible)
+        d.Press("back")
+        Testing.Assert.AreEqual(0, d.page)
+        Testing.Assert.AreEqual("next", d.defaultResult)
+        d.Press(d.defaultResult)
+        d.Press(d.defaultResult)
+        Testing.Assert.AreEqual("toolchains", d.pageNames[d.page])
+        Testing.Assert.IsTrue(d.toolchains.found.Count == 4)
+        d.Press("next")
+        Testing.Assert.AreEqual("assistant", d.pageNames[d.page])
+        Testing.Assert.IsFalse(d.assistantOn.IsChecked)
+        d.Press("next")
+        Testing.Assert.AreEqual("summary", d.pageNames[d.page])
+        Testing.Assert.IsTrue(d.finish.Visible && !d.next.Visible)
+        Testing.Assert.AreEqual("Assistant: off", d.summary.children[3].Text)
         d.Press("ok")
         Testing.Assert.IsTrue(w.settings.Store.Has("setup.stamp"))
         // started again: no assistant
@@ -350,6 +374,44 @@ class ServicesTests {
         var last = new SparkApp.MainWindow(new SparkApp.Settings(home))
         last.Begin(new string[0])
         Testing.Assert.IsTrue(last.OpenDialog == undefined)
+    }
+
+    [Test "the first-start assistant: the assistant switched on - its character and model go into assistant.json (what else it holds stays), the summary says so; the compilers are not written when they were not changed. FIRE_SPARK_SHOTS=<folder> writes its pages (spark-first-<n>.png)"]
+    undefined FirstStartAssistantPage() {
+        var home = SparkShots.Home("first-ai")
+        I18n.Culture = "en"
+        IO.File.WriteAllText(IO.Path.Combine(home, "assistant.json"), "{\n  \"character\": \"wick\",\n  \"muted\": \"f5\"\n}\n")
+        var s =new SparkApp.MainWindow(new SparkApp.Settings(home))
+        s.UIRoot.theme.font = ""
+        s.UIRoot.theme.fontSize = 14
+        s.UIRoot.Transparency = false
+        s.SetTheme("dark")
+        s.Begin(new string[0])
+        SparkApp.FirstStartDialog d = s.OpenDialog
+        Testing.Assert.IsTrue(d != undefined)
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        for (var i = 0; i < d.pages.Count; i = i + 1) {
+            if (d.pageNames[d.page] == "assistant") {
+                // what assistant.json says is chosen
+                Testing.Assert.AreEqual(2, d.character.SelectedIndex)
+                Testing.Assert.AreEqual(0, d.model.SelectedIndex)
+                d.assistantOn.IsChecked = true
+                d.character.SelectedIndex = 1
+                d.model.SelectedIndex = 1
+            }
+            if (folder != undefined && folder != "") {
+                SparkShots.Settle(s)
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-first-" + (i + 1) + ".png"), s.UIRoot.framebuffer.ToPng())
+            }
+            if (i < d.pages.Count - 1) { d.Press("next") }
+        }
+        Testing.Assert.AreEqual("Assistant: on - Flint, LFM3 1.7B", d.summary.children[3].Text)
+        Testing.Assert.IsFalse(d.toolchains.Changed())
+        d.Press("ok")
+        Testing.Assert.IsTrue(s.settings.Get("spark", "assistant", false))
+        var text = IO.File.ReadAllText(IO.Path.Combine(home, "assistant.json"))
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"character\": \"flint\"") && Fixture.Has(text, "\"model\": \"lfm3-1.7b\"") && Fixture.Has(text, "\"muted\": \"f5\""), text)
+        Testing.Assert.AreEqual("flint", SparkApp.FirstStartDialog.ReadAssistant(s)[0])
     }
 
     [Test "the layout of the panels is saved and restored"]

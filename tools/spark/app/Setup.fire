@@ -413,31 +413,38 @@ namespace SparkApp {
         construct() { }
     }
 
-    // Tools > Toolchains: the C compilers of this machine for native builds - which kinds there are (gcc, clang, tcc, msvc: found on the PATH or
-    // next to forge), the machine's choice for Build and Publish (Toolchain/toolchain.json next to forge, as forge reads it: "auto" or a kind), a test of
-    // a kind (forge toolchaintest), a portable toolchain downloaded (forge toolchain-setup tcc|w64devkit|watcom) - the output in the Build Log.
-    class ToolchainDialog : SparkDialog {
+    // The C compilers of this machine for native builds - which kinds there are (gcc, clang, tcc, msvc: found on the PATH or next to forge), the
+    // machine's choice for Build and Publish (Toolchain/toolchain.json next to forge, as forge reads it: "auto" or a kind), a test of a kind (forge
+    // toolchaintest), a portable toolchain downloaded (forge toolchain-setup tcc|w64devkit|watcom; the progress popup shows it) - the output in the
+    // Build Log. Tools > Toolchains (ToolchainDialog) and the page of the compilers in the assistant of the first start show it.
+    class ToolchainPanel : UI.StackPanel {
+        Workbench bench
         public UI.RadioButtons build
         public UI.RadioButtons publish
         public List<string> found
+        // the choice as it was read (Save writes only a changed one)
+        List<string> before
 
         public static List<string> Kinds() { return new List<string>(["auto", "tcc", "gcc", "clang", "msvc"]) }
 
-        construct(Workbench bench) : base(bench, I18n.Text("spark", "toolchains.title"), 640, 470) {
+        construct(Workbench bench) : base(0, 0, -1, -1, false, 8, 0) {
+            this.bench = bench
             this.found = new List<string>()
             foreach (k in ["gcc", "clang", "tcc", "cl"]) {
                 any where = Process.Which(k)
                 var text = where == undefined ? I18n.Format("spark", "toolchains.missing", "kind", k) : I18n.Format("spark", "toolchains.found", "kind", k, "path", where)
                 this.found.Add(text)
-                this.AddLabel(text, where == undefined)
+                var l = new UI.Label(text)
+                if (where == undefined) { l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8)) }
+                this.Add(l)
             }
-            var machine = SetupActions.MachineChoice(bench)
-            this.AddLabel(I18n.Text("spark", "toolchains.build"))
-            this.build = SparkDialog.Choice(ToolchainDialog.Kinds(), UI.M.Max(0, ToolchainDialog.Kinds().IndexOf(machine[0])))
-            this.AddElement(this.build)
-            this.AddLabel(I18n.Text("spark", "toolchains.publish"))
-            this.publish = SparkDialog.Choice(ToolchainDialog.Kinds(), UI.M.Max(0, ToolchainDialog.Kinds().IndexOf(machine[1])))
-            this.AddElement(this.publish)
+            this.before = SetupActions.MachineChoice(bench)
+            this.Add(new UI.Label(I18n.Text("spark", "toolchains.build")))
+            this.build = SparkDialog.Choice(ToolchainPanel.Kinds(), UI.M.Max(0, ToolchainPanel.Kinds().IndexOf(this.before[0])))
+            this.Add(this.build)
+            this.Add(new UI.Label(I18n.Text("spark", "toolchains.publish")))
+            this.publish = SparkDialog.Choice(ToolchainPanel.Kinds(), UI.M.Max(0, ToolchainPanel.Kinds().IndexOf(this.before[1])))
+            this.Add(this.publish)
             var actions = new UI.StackPanel(0, 0, -1, 30, true, 8, 0)
             var test = new UI.Button(I18n.Text("spark", "toolchains.test"), 0, 0, -1, 28)
             test.OnClick = func () on this => { this.Test() }
@@ -448,16 +455,17 @@ namespace SparkApp {
                 b.OnClick = func () on this => { this.bench.setup.ToolchainSetup((taking n)) }
                 actions.Add(b)
             }
-            this.AddElement(actions)
-            this.AddLabel(I18n.Text("spark", "toolchains.hint"), true)
-            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
-            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.Add(actions)
+            var hint = new UI.Label(I18n.Text("spark", "toolchains.hint"))
+            hint.WordWrap = true
+            hint.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Add(hint)
         }
 
-        string Chosen(UI.RadioButtons r) {
+        public string Chosen(UI.RadioButtons r) {
             var i = r.SelectedIndex
             if (i < 0) { return "auto" }
-            return ToolchainDialog.Kinds()[i]
+            return ToolchainPanel.Kinds()[i]
         }
 
         // Test: the kind chosen for Build (auto: gcc)
@@ -467,11 +475,31 @@ namespace SparkApp {
             this.bench.setup.TestToolchain(kind)
         }
 
-        public override undefined Closed(string result) {
-            if (result != "ok") { return }
+        // Whether the choice differs from toolchain.json.
+        public bool Changed() { return this.Chosen(this.build) != this.before[0] || this.Chosen(this.publish) != this.before[1] }
+
+        // Writes the choice (always, or only a changed one); the status bar says how it went.
+        public undefined Save(bool always) {
+            if (!always && !this.Changed()) { return }
             var why = SetupActions.SaveMachineChoice(this.bench, this.Chosen(this.build), this.Chosen(this.publish))
             if (why != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
             else { this.bench.Status(I18n.Text("spark", "toolchains.saved")) }
+        }
+    }
+
+    // Tools > Toolchains: the ToolchainPanel in a dialog; OK saves the choice.
+    class ToolchainDialog : SparkDialog {
+        public ToolchainPanel panel
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "toolchains.title"), 640, 500) {
+            this.panel = new ToolchainPanel(bench)
+            this.AddElement(this.panel)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        public override undefined Closed(string result) {
+            if (result == "ok") { this.panel.Save(true) }
         }
     }
 

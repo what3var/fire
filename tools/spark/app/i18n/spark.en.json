@@ -387,8 +387,38 @@
     "install": "Install git",
     "installed": "The installation ended with exit code {code}.",
     "installFailed": "git could not be installed: {reason}",
-    "done": "Done",
-    "skip": "Skip"
+    "skip": "Skip",
+    "step": "Step {n} of {count}: {page}",
+    "page": {
+      "welcome": "Language and look",
+      "git": "Git",
+      "toolchains": "Compilers for Build and Publish",
+      "assistant": "The assistant",
+      "summary": "Summary"
+    },
+    "back": "Back",
+    "next": "Next",
+    "finish": "Finish",
+    "gitIntro": "spark shows the state of a repository in the Solution Explorer and runs git for commits, branches, pull and push.",
+    "toolchainsIntro": "Native builds (the native engine, Publish) need a C compiler. spark lists those of this machine; a portable one can be downloaded next to forge. Everything here can be changed later in Tools > Toolchains.",
+    "assistant": {
+      "intro": "A small helper at the edge of the editor, backed by a small language model that runs on this computer - nothing leaves the machine. It stays off unless you switch it on.",
+      "on": "Switch the assistant on",
+      "character": "Character:",
+      "model": "Model:",
+      "fits": "The one for this machine (Qwen3.5 0.8B, 507 MB; the smallest on a weak machine)",
+      "stronger": "Stronger with tools: LFM3 1.7B (1.05 GB, LFM Open License)",
+      "hint": "The LFM Open License is free for companies below 10 million USD revenue a year. The model is downloaded only when the assistant asks for it and you agree; it is checked by its SHA-256. The choice is kept in assistant.json, which the assistant reads."
+    },
+    "standard": "Install the standard packages for this machine now (the first time takes a while)",
+    "summary": {
+      "look": "Language: {culture}; look: {theme}",
+      "compilers": "Compilers: Build {build}, Publish {publish}",
+      "assistantOn": "Assistant: on - {character}, {model}",
+      "assistantOff": "Assistant: off",
+      "fits": "the model for this machine",
+      "stronger": "LFM3 1.7B"
+    }
   },
   "run": {
     "busy": "A program, a build or a test run is still running.",

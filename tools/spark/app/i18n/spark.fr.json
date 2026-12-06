@@ -439,8 +439,38 @@
     "install": "Installer git",
     "installed": "L'installation s'est terminée avec le code de sortie {code}.",
     "installFailed": "git n'a pas pu être installé : {reason}",
-    "done": "Terminé",
-    "skip": "Passer"
+    "skip": "Passer",
+    "step": "Étape {n} sur {count} : {page}",
+    "page": {
+      "welcome": "Langue et apparence",
+      "git": "Git",
+      "toolchains": "Compilateurs pour la génération et la publication",
+      "assistant": "L'assistant",
+      "summary": "Résumé"
+    },
+    "back": "Précédent",
+    "next": "Suivant",
+    "finish": "Terminer",
+    "gitIntro": "spark affiche l'état d'un dépôt dans l'explorateur de solutions et lance git pour les commits, les branches, pull et push.",
+    "toolchainsIntro": "Les générations natives (le moteur natif, la publication) demandent un compilateur C. spark affiche ceux de cette machine ; un compilateur portable peut être téléchargé à côté de forge. Tout cela se change plus tard dans Outils > Toolchains.",
+    "assistant": {
+      "intro": "Un petit assistant au bord de l'éditeur, appuyé sur un petit modèle de langage qui tourne sur cet ordinateur - rien ne quitte la machine. Il reste éteint tant que vous ne l'activez pas.",
+      "on": "Activer l'assistant",
+      "character": "Personnage :",
+      "model": "Modèle :",
+      "fits": "Celui qui convient à cette machine (Qwen3.5 0.8B, 507 Mo ; le plus petit sur une machine faible)",
+      "stronger": "Plus fort avec les outils : LFM3 1.7B (1,05 Go, LFM Open License)",
+      "hint": "La LFM Open License est gratuite pour les entreprises sous 10 millions USD de chiffre d'affaires par an. Le modèle n'est téléchargé que lorsque l'assistant le demande et que vous acceptez ; il est vérifié par son SHA-256. Le choix est gardé dans assistant.json, que l'assistant lit."
+    },
+    "standard": "Installer maintenant les paquets standard pour cette machine (la première fois prend un moment)",
+    "summary": {
+      "look": "Langue : {culture} ; apparence : {theme}",
+      "compilers": "Compilateurs : génération {build}, publication {publish}",
+      "assistantOn": "Assistant : activé - {character}, {model}",
+      "assistantOff": "Assistant : désactivé",
+      "fits": "le modèle pour cette machine",
+      "stronger": "LFM3 1.7B"
+    }
   },
   "run": {
     "busy": "Un programme, une génération ou des tests sont encore en cours.",

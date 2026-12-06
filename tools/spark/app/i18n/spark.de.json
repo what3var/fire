@@ -387,8 +387,38 @@
     "install": "git installieren",
     "installed": "Die Installation endete mit Exit-Code {code}.",
     "installFailed": "git konnte nicht installiert werden: {reason}",
-    "done": "Fertig",
-    "skip": "Überspringen"
+    "skip": "Überspringen",
+    "step": "Schritt {n} von {count}: {page}",
+    "page": {
+      "welcome": "Sprache und Aussehen",
+      "git": "Git",
+      "toolchains": "Compiler für Erstellen und Veröffentlichen",
+      "assistant": "Der Assistent",
+      "summary": "Zusammenfassung"
+    },
+    "back": "Zurück",
+    "next": "Weiter",
+    "finish": "Fertigstellen",
+    "gitIntro": "spark zeigt den Zustand eines Repositorys im Projektmappen-Explorer und ruft git für Commits, Zweige, Pull und Push auf.",
+    "toolchainsIntro": "Native Builds (die native Engine, Veröffentlichen) brauchen einen C-Compiler. spark zeigt die dieses Rechners; ein portabler lässt sich neben forge herunterladen. Alles hier lässt sich später unter Extras > Toolchains ändern.",
+    "assistant": {
+      "intro": "Ein kleiner Helfer am Rand des Editors mit einem kleinen Sprachmodell, das auf diesem Rechner läuft - nichts verlässt den Rechner. Er bleibt aus, solange Sie ihn nicht einschalten.",
+      "on": "Den Assistenten einschalten",
+      "character": "Figur:",
+      "model": "Modell:",
+      "fits": "Das passende für diesen Rechner (Qwen3.5 0.8B, 507 MB; auf einem schwachen Rechner das kleinste)",
+      "stronger": "Stärker mit Werkzeugen: LFM3 1.7B (1,05 GB, LFM Open License)",
+      "hint": "Die LFM Open License ist für Firmen unter 10 Millionen USD Umsatz im Jahr frei. Das Modell wird erst geladen, wenn der Assistent danach fragt und Sie zustimmen; es wird über seine SHA-256 geprüft. Die Wahl steht in assistant.json, die der Assistent liest."
+    },
+    "standard": "Die Standardpakete jetzt für diesen Rechner installieren (das erste Mal dauert etwas)",
+    "summary": {
+      "look": "Sprache: {culture}; Aussehen: {theme}",
+      "compilers": "Compiler: Erstellen {build}, Veröffentlichen {publish}",
+      "assistantOn": "Assistent: ein - {character}, {model}",
+      "assistantOff": "Assistent: aus",
+      "fits": "das passende Modell",
+      "stronger": "LFM3 1.7B"
+    }
   },
   "run": {
     "busy": "Ein Programm, ein Build oder ein Testlauf läuft noch.",
