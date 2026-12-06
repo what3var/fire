@@ -141,6 +141,10 @@ Skript -> Lexer -> Parser -> Resolver -> Compiler -> Bytecode (LinkedProgram)
   (nur was dem inneren Scope gehört, wandert). `OwnValue` ist bedingt: `ownValue(objekt, v, &Scope1, &Scope2, ...)` gibt den Wert nur dem Objekt, wenn er niemandem oder
   einem Scope dieser Funktion gehört. `f(g())`: der Rückgabewert von `g` reist in der Argumentliste `AL` des Aufrufs (`reownArg`), nach dem Aufruf zerstört `finishArgs`
   was die aufgerufene Funktion nicht behalten hat. Die VM verhält sich genauso: der Wert gehört dem Aufruf (`Scope.AddArgument`) und stirbt als letztes, nach allem, was die aufgerufene Funktion selbst angelegt hat.
+  Die Argumente zählen zu den Scopes des Aufrufs (SPEC 2.3): gibt der Aufgerufene etwas zurück, das `AL` gehört - direkt oder über Objekte darin, ein Element
+  der Liste aus `BoxNamed(Boxes(), n)`, ein Feld eines Argument-Objekts -, nimmt `finishArgs` es aus `AL` (`scopeListOf(o) == AL`: `ownUnlink`), der Aufrufer
+  übernimmt es (`adopt`) samt dem, was daran hängt und noch `AL` gehört (`fire_carryFromArgs`); erst dann stirbt der Rest. Das `transferTree` des
+  Aufgerufenen sieht `AL` nicht (die Liste liegt beim Aufrufer); die VM hält solche Argumente im Basis-Scope des Aufgerufenen, dort sieht es `vmReturn`.
 * **Handle-Tabelle gegen hängende Referenzen.** Ein zerstörtes Array darf nicht mehr benutzt werden (SPEC 2.5). In den geprüften Modi trägt der `Value` eines
   Arrays/Puffers den Platz seines Kopfs in einer Tabelle von Generationen (`unit` = Platz, `reserved` = Generation); beim Zerstören bekommt der Platz eine neue
   Generation, jeder Zugriff vergleicht (`leafAlive`: eine Ladung und ein Vergleich) und meldet sonst die fangbare `DestroyedException`, bevor freigegebener

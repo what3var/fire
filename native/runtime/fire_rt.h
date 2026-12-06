@@ -8702,9 +8702,13 @@ FIRE_FN void fire_carryFromArgs(Value v, OwnList* al) {
         moveReachable(o, TK_LOCALS, &scopes, NULL);
     }
 }
+/* The arguments are scopes of the call (SPEC 2.3): what the call returned that belongs to `al` - directly or through objects in it (an element of a list
+ * that was passed as `Boxes()`, a field of an argument object) - leaves `al` (the caller's `adopt` takes it), like a local of the callee at its `return`
+ * (the VM keeps such arguments in the callee's base scope, vmReturn's transferTree sees them there). */
 FIRE_FN void finishArgs(Value result, OwnList* al) {
+    Owned* o = ownedOf(result);
     g_argIn = NULL;   /* (`try x.Take...`: a callee that was no fire function did not take it) */
-    transferOut(result, al);
+    if (o && o->owner && (o->owner == al || (al->head && scopeListOf(o) == al))) ownUnlink(o);
     if (al->head) fire_carryFromArgs(result, al);
     if (al->head) destroyList(al);
 }

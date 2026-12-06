@@ -1,0 +1,79 @@
+class Box {
+    public string Name
+    public Box Inner
+    construct(string n) { this.Name = n }
+    destruct() { print("  destruct " + this.Name) }
+}
+class Holder {
+    public Box Item
+    construct(string n) { this.Item = new Box(n) }
+    destruct() { print("  destruct holder") }
+    public List<Box> Items() {
+        var l = new List<Box>()
+        l.Add(this.Item)
+        return l
+    }
+}
+class F {
+    public static List<Box> Boxes(string p) {
+        var out = new List<Box>()
+        out.Add(new Box(p + "1"))
+        out.Add(new Box(p + "2"))
+        return out
+    }
+    public static Box BoxNamed(List<Box> boxes, string name) {
+        foreach (b in boxes) { if (b.Name == name) { return b } }
+        return undefined
+    }
+    public static Box Pick(List<Box> boxes) { return F.BoxNamed(boxes, boxes[1].Name) }
+    public static Box ItemOf(Holder h) { return h.Item }
+    public static Box FromLocal(string p) {
+        var l = F.Boxes(p)
+        return l[0]
+    }
+    public static Holder Make(string n) { return new Holder(n) }
+    public static undefined Show(Box b) { print("  show " + b.Name) }
+    public static List<Box> Linked() {
+        var out = F.Boxes("c")
+        out[0].Inner = new Box("c-inner")
+        return out
+    }
+    public static undefined Chain() {
+        var c = F.BoxNamed(F.Linked(), "c1")
+        print("  got " + c.Name + " -> " + c.Inner.Name)
+    }
+}
+class User {
+    public undefined Run() {
+        var b = F.BoxNamed(F.Boxes("u"), "u2")
+        print("  got " + b.Name)
+    }
+}
+
+print("an element of an argument list")
+var a = F.BoxNamed(F.Boxes("a"), "a2")
+print("  got " + a.Name)
+print("through a function that passes the list on")
+var p = F.Pick(F.Boxes("p"))
+print("  got " + p.Name)
+print("an element of a local list")
+var l = F.FromLocal("l")
+print("  got " + l.Name)
+print("a field of an argument object")
+var h = F.ItemOf(new Holder("h"))
+print("  got " + h.Name)
+print("what hangs on the returned element goes along")
+F.Chain()
+print("statement temporaries: an element of a list of a temporary")
+var m = F.Make("m").Items()[0]
+print("  got " + m.Name)
+print("passed on to another call")
+F.Show(F.BoxNamed(F.Boxes("s"), "s1"))
+print("  after")
+print("a bare call statement")
+F.BoxNamed(F.Boxes("n"), "n1")
+print("  after")
+print("in a method")
+new User().Run()
+print("end")
+//# name: return: an element of an argument list (an argument belongs to the call), of a local list, a field of an argument object, what hangs on it, statement temporaries, passed on, a bare call - it passes to the target of the call expression and lives there (SPEC 2.3; VM and native the same)
