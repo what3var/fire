@@ -716,5 +716,11 @@
     "workbench": "Loading the workbench and the extensions...",
     "opening": "Opening...",
     "ready": "Ready"
+  },
+  "progress": {
+    "hide": "Hide",
+    "close": "Close",
+    "standard": "Installing the standard packages",
+    "toolchain": "Downloading and installing {name}"
   }
 }

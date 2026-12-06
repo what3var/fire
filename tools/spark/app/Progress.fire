@@ -1,0 +1,173 @@
+#import "ui"
+#import "i18n"
+
+namespace SparkApp {
+    // The progress of what forge downloads or installs - a toolchain (Tools > Toolchains), the standard packages, the build of an extension: a panel at
+    // the lower right of the window with a row per work (what it is, the last line of forge and a UI.ProgressBar: with the percentage when forge says
+    // one - "Downloading... 42% (3 MB)" -, else running). It is a popup of the root that stays when the user clicks elsewhere and leaves the window
+    // usable; Hide puts it away while the work goes on (the Build Log has all lines). A work that ended well leaves; one that failed stays with its reason
+    // until Close. Workbench.ProgressBegin/Line/End drive it.
+    class ProgressPopup : UI.Border {
+        public static defined int PopupWidth = 380
+        Workbench bench
+        UI.StackPanel rows
+        public UI.Button hide
+        // the works shown (ProgressRow, in the order they began)
+        public List<ProgressRow> works
+
+        construct(Workbench bench) : base(0, 0, SparkApp.ProgressPopup.PopupWidth, 100) {
+            this.bench = bench
+            this.works = new List<ProgressRow>()
+            this.CornerRadius = 8
+            this.Thickness = 1
+            this.Padding = new UI.Thickness(12)
+            var dark = bench.UIRoot.Dark
+            this.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Panel() : 0xFFFFFF))
+            this.Pen = new Pen(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xD6CFDA), 1)
+            var body = new UI.DockPanel(0, 0, -1, -1)
+            this.hide = new UI.Button(I18n.Text("spark", "progress.hide"), 0, 0, -1, 26)
+            this.hide.MinWidth = 80
+            this.hide.Dock = UI.Dock.Bottom
+            this.hide.HorizontalAlign = UI.HAlign.Right
+            this.hide.Margin = new UI.Thickness(0, 8, 0, 0)
+            this.hide.OnClick = func () on this => { this.bench.ProgressHide() }
+            body.Add(this.hide)
+            this.rows = new UI.StackPanel(0, 0, -1, -1, false, 10, 0)
+            body.Add(this.rows)
+            this.SetChild(body)
+        }
+
+        // (a click elsewhere leaves it open and goes on to the window)
+        public override bool PopupOutside(UI.Root root, defined int px, defined int py) { return false }
+
+        // The row of the work `key` (undefined: none).
+        public ProgressRow Work(string key) {
+            foreach (r in this.works) {
+                if (r.key == key) { return r }
+            }
+            return undefined
+        }
+
+        // Whether a work is still going on (not only failed ones shown).
+        public bool Running() {
+            foreach (r in this.works) {
+                if (!r.ended) { return true }
+            }
+            return false
+        }
+
+        public ProgressRow Begin(string key, string title) {
+            var r = this.Work(key)
+            if (r == undefined) {
+                r = new ProgressRow(key, this.bench.UIRoot.Dark)
+                this.works.Add(r)
+                this.rows.Add(r)
+            }
+            r.Start(title)
+            this.Changed()
+            return r
+        }
+
+        public undefined Line(string key, string line) {
+            var r = this.Work(key)
+            if (r == undefined) { return }
+            r.Line(line)
+            this.Invalidate()
+        }
+
+        // The work ended: it leaves (true) or stays with `text` (false); the popup tells whether it has rows left.
+        public bool End(string key, bool ok, string text) {
+            var r = this.Work(key)
+            if (r != undefined) {
+                if (ok) {
+                    this.works.Remove(r)
+                    this.rows.Remove(r)
+                    delete r
+                } else {
+                    r.Failed(text)
+                }
+            }
+            this.Changed()
+            return this.works.Count > 0
+        }
+
+        // Height and place after the rows (lower right, above the status bar), and the button: Hide while something runs, Close after.
+        public undefined Changed() {
+            this.hide.Text = I18n.Text("spark", this.Running() ? "progress.hide" : "progress.close")
+            // (padding and frame 26, the button and its gap 34; a row 50 and 10 between two)
+            this.Height = 26 + 34 + this.works.Count * 60 - 10
+            var root = this.bench.UIRoot
+            this.Left = UI.M.Max(0, root.width - this.Width - 12)
+            this.Top = UI.M.Max(0, root.height - this.Height - 34)
+            root.Invalidate()
+        }
+
+        // The percentage a line of forge says ("Downloading... 42% (3 MB)": 42), -1 for none.
+        public static defined int PercentOf(string line) {
+            if (line == undefined) { return -1 }
+            var at = line.IndexOf("%")
+            if (at <= 0) { return -1 }
+            var start = at
+            while (start > 0 && line[start - 1].IsDigit()) { start = start - 1 }
+            if (start == at) { return -1 }
+            var n = line.Substring(start, at - start).TryToInt()
+            if (n == undefined || n > 100) { return -1 }
+            return n
+        }
+    }
+
+    // One work of the ProgressPopup: its title, the last line and the bar.
+    class ProgressRow : UI.StackPanel {
+        public string key = ""
+        public UI.Label title
+        public UI.Label detail
+        public UI.ProgressBar bar
+        public bool ended = false
+
+        construct(string key, bool dark) : base(0, 0, -1, -1, false, 4, 0) {
+            this.key = key
+            this.title = new UI.Label("")
+            this.Add(this.title)
+            this.detail = new UI.Label(" ")
+            this.detail.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Add(this.detail)
+            this.bar = new UI.ProgressBar(0.0, 0, 0, -1, 6)
+            this.bar.IsIndeterminate = true
+            // (the track as the lines of the theme: seen on the panel)
+            this.bar.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xE4DEE8))
+            this.Add(this.bar)
+        }
+
+        public undefined Start(string title) {
+            this.title.Text = title
+            this.detail.Text = " "
+            this.ended = false
+            this.bar.IsIndeterminate = true
+            this.bar.Value = 0.0
+            this.bar.Foreground = undefined
+        }
+
+        // A line of forge: shown (the start of a long one); a percentage makes the bar determinate.
+        public undefined Line(string line) {
+            var text = line.Trim()
+            if (text == "") { return }
+            if (text.Length > 64) { text = text.Substring(0, 61) + "..." }
+            this.detail.Text = text
+            var p = SparkApp.ProgressPopup.PercentOf(line)
+            if (p >= 0) {
+                this.bar.IsIndeterminate = false
+                this.bar.Value = p * 1.0
+            }
+            this.Invalidate()
+        }
+
+        public undefined Failed(string text) {
+            this.ended = true
+            this.detail.Text = text
+            this.bar.IsIndeterminate = false
+            this.bar.Value = 100.0
+            this.bar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xE5484D))
+            this.Invalidate()
+        }
+    }
+}

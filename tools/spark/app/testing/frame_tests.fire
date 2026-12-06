@@ -408,6 +408,66 @@ class FrameTests {
         s.Close()
     }
 
+    // The progress popup of downloads and installations (Workbench.ProgressBegin/Line/End; SetupActions and the builds of extensions drive it): a row per
+    // work, running until forge says a percentage, then determinate; a work that went well leaves (the popup with the last), one that failed stays
+    // with its reason until Close; Hide puts it away while it runs, a new work brings it back; a click elsewhere leaves it open.
+    // FIRE_SPARK_SHOTS=<folder> writes its picture (spark-progress.png).
+    [Test]
+    undefined ProgressPopupOfDownloads() {
+        Testing.Assert.AreEqual(42, SparkApp.ProgressPopup.PercentOf("Downloading... 42% (3 MB)"))
+        Testing.Assert.AreEqual(100, SparkApp.ProgressPopup.PercentOf("Downloading... 100% (12 MB)"))
+        Testing.Assert.AreEqual(-1, SparkApp.ProgressPopup.PercentOf("Installing the standard package ui 1.0 from ui..."))
+        Testing.Assert.AreEqual(-1, SparkApp.ProgressPopup.PercentOf("50 %"))
+        var w = SparkShots.Make("progress")
+        w.Begin(new string[0])
+        var root = w.UIRoot
+        Testing.Assert.IsTrue(w.Progress == undefined)
+        w.ProgressBegin("setup", I18n.Format("spark", "progress.toolchain", "name", "tcc"))
+        SparkApp.ProgressPopup p = w.Progress
+        Testing.Assert.IsTrue(p != undefined && root.IsPopup(p))
+        var row = p.Work("setup")
+        Testing.Assert.AreEqual("Downloading and installing tcc", row.title.Text)
+        Testing.Assert.IsTrue(row.bar.IsIndeterminate)
+        w.ProgressLine("setup", "Downloading https://example.org/tcc.zip ...")
+        Testing.Assert.IsTrue(row.bar.IsIndeterminate)
+        w.ProgressLine("setup", "Downloading... 35% (1 MB)")
+        Testing.Assert.IsFalse(row.bar.IsIndeterminate)
+        Testing.Assert.AreEqual(35.0, row.bar.Value)
+        Testing.Assert.AreEqual("Downloading... 35% (1 MB)", row.detail.Text)
+        w.ProgressBegin("ext:demo", I18n.Format("spark", "ext.building", "name", "demo"))
+        Testing.Assert.AreEqual(2, p.works.Count)
+        Testing.Assert.AreEqual("Hide", p.hide.Text)
+        SparkShots.Settle(w)
+        // lower right, above the status bar, drawn over the window
+        Testing.Assert.IsTrue(p.Left + p.Width <= root.width && p.Top + p.Height <= root.height - 20, "" + p.Left + "," + p.Top)
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-progress.png"), root.framebuffer.ToPng()) }
+        // a click elsewhere: it stays
+        root.Dispatch([8, 1, 20, 300])
+        root.Dispatch([11, 1, 20, 300])
+        Testing.Assert.IsTrue(w.Progress != undefined)
+        // the extension is built: its row leaves; the download fails: it stays with its reason, the button closes
+        w.ProgressEnd("ext:demo", true, "")
+        Testing.Assert.AreEqual(1, p.works.Count)
+        w.ProgressEnd("setup", false, "forge toolchain-setup tcc failed (1)")
+        Testing.Assert.IsTrue(w.Progress != undefined)
+        Testing.Assert.AreEqual("forge toolchain-setup tcc failed (1)", row.detail.Text)
+        Testing.Assert.AreEqual("Close", p.hide.Text)
+        p.hide.OnClick()
+        Testing.Assert.IsTrue(w.Progress == undefined)
+        // Hide while it runs; the next work brings it back; a work that went well closes it with its last row
+        w.ProgressBegin("setup", I18n.Text("spark", "progress.standard"))
+        w.ProgressHide()
+        Testing.Assert.IsTrue(w.Progress == undefined)
+        w.ProgressLine("setup", "Installing the standard package ui 1.0 from ui...")
+        w.ProgressEnd("setup", true, "")
+        w.ProgressBegin("setup", I18n.Text("spark", "progress.standard"))
+        Testing.Assert.IsTrue(w.Progress != undefined)
+        w.ProgressEnd("setup", true, "")
+        Testing.Assert.IsTrue(w.Progress == undefined)
+        SparkShots.Settle(w)
+    }
+
     // The bars over the acrylic (Theme.bar, Theme.barTray) without a desktop: FIRE_SPARK_ACRYLIC=<folder> writes the main window with its alpha
     // (spark-acrylic-<look>.png; the background of the window as the acrylic leaves it, the shell colour at alpha 0x40) - to be laid over a blurred
     // picture. Without the variable it only checks that the bars are translucent while a material is shown and opaque without.

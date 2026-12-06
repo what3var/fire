@@ -484,6 +484,8 @@ namespace SparkApp {
         // the exit code of the last command (undefined: none ended yet) and its lines
         public int lastCode = undefined
         public List<string> lines
+        // whether the command is shown in the progress popup (downloads and installations; not the test of a toolchain)
+        bool showsProgress = false
 
         construct(Workbench bench) {
             this.bench = bench
@@ -496,11 +498,12 @@ namespace SparkApp {
 
         public bool IsBusy { get { return this.job != undefined } }
 
-        public undefined InstallStandard() { this.Run("install-standard", ["install-standard"]) }
-        public undefined ToolchainSetup(string name) { this.Run("toolchain-setup " + name, ["toolchain-setup", name]) }
-        public undefined TestToolchain(string kind) { this.Run("toolchaintest " + kind, ["toolchaintest", kind]) }
+        public undefined InstallStandard() { this.Run("install-standard", ["install-standard"], I18n.Text("spark", "progress.standard")) }
+        public undefined ToolchainSetup(string name) { this.Run("toolchain-setup " + name, ["toolchain-setup", name], I18n.Format("spark", "progress.toolchain", "name", name)) }
+        public undefined TestToolchain(string kind) { this.Run("toolchaintest " + kind, ["toolchaintest", kind], "") }
 
-        undefined Run(string what, any args) {
+        // `progress`: the title of the work in the progress popup ("": none)
+        undefined Run(string what, any args, string progress) {
             if (this.job != undefined) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
@@ -521,16 +524,20 @@ namespace SparkApp {
             this.bench.buildState.Text = I18n.Format("spark", "setup.running", "what", what)
             this.bench.panelBuildLog.Show()
             this.bench.panelBuildLog.Activate()
+            this.showsProgress = progress != ""
+            if (this.showsProgress) { this.bench.ProgressBegin("setup", progress) }
             if (!this.job.Start()) {
                 this.Line(this.job.StartError)
                 this.job = undefined
                 this.lastCode = -1
+                if (this.showsProgress) { this.bench.ProgressEnd("setup", false, I18n.Format("spark", "setup.failed", "what", what, "code", -1)) }
             }
         }
 
         undefined Line(string line) {
             this.lines.Add(line)
             this.bench.runner.Log(line)
+            if (this.showsProgress) { this.bench.ProgressLine("setup", line) }
         }
 
         public bool Pump() {
@@ -543,6 +550,7 @@ namespace SparkApp {
                 this.bench.runner.Log(text)
                 this.bench.buildState.Text = text
                 this.bench.Status(text)
+                if (this.showsProgress) { this.bench.ProgressEnd("setup", this.lastCode == 0, text) }
                 busy = true
             }
             return busy

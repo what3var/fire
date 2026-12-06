@@ -92,6 +92,8 @@ namespace SparkApp {
         defined int buildToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root)
         SparkDialog dialog
+        // the progress of downloads and installations (a popup of the root while it is shown; Hide destroys it, the next work makes a new one)
+        ProgressPopup progress
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
         public bool askFirstStart = true
         Spark.Services.FirstStart firstStart
@@ -263,6 +265,50 @@ namespace SparkApp {
             if (root.IsPopup(d)) { root.ClosePopup(d) }
             if (this.dialog == d) { this.dialog = undefined }
             root.Invalidate()
+        }
+
+        // ---- progress of downloads and installations (ProgressPopup) ----
+
+        // A work begins (key: what it is, e.g. "setup", "ext:<name>"): its row in the progress popup, which comes up again if it was hidden.
+        public undefined ProgressBegin(string key, string title) {
+            var p = this.Progress
+            if (p == undefined) {
+                p = new ProgressPopup(this)
+                this.progress = p
+                this.UIRoot.ShowPopup(p, 0, 0, true)
+            }
+            p.Begin(key, title)
+        }
+
+        // A line of forge for the work `key` (its percentage moves the bar).
+        public undefined ProgressLine(string key, string line) {
+            var p = this.Progress
+            if (p != undefined) { p.Line(key, line) }
+        }
+
+        // The work ended: it leaves the popup if it went well (the popup closes with its last row), else it stays with `text`.
+        public undefined ProgressEnd(string key, bool ok, string text) {
+            var p = this.Progress
+            if (p == undefined) { return }
+            if (!p.End(key, ok, text)) { this.ProgressHide() }
+        }
+
+        // Hide (or Close): the popup goes; the works go on.
+        public undefined ProgressHide() {
+            var p = this.Progress
+            if (p == undefined) { return }
+            this.UIRoot.ClosePopup(p)
+            this.progress = undefined
+            this.UIRoot.Invalidate()
+        }
+
+        // The progress popup that is shown (undefined: none, or hidden).
+        public ProgressPopup Progress {
+            get {
+                if (this.progress == undefined) { return undefined }
+                if (!(this.progress is alive) || !this.UIRoot.IsPopup(this.progress)) { return undefined }
+                return this.progress
+            }
         }
 
         // The dialog that is open (undefined: none).

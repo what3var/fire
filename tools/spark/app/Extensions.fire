@@ -554,6 +554,7 @@ namespace SparkApp {
             this.bench.Status(x.message)
             this.bench.Output(x.message)
             this.bench.ExtensionsChanged()
+            this.bench.ProgressBegin("ext:" + x.Name, x.message)
             string name = x.Name
             string k = key
             this.bench.forge.Run(argv, func (string line) on this => { this.BuildLine((taking name), line) }, func (int code) on this => { this.Built((taking name), (taking k), code) })
@@ -562,23 +563,29 @@ namespace SparkApp {
         undefined BuildLine(string name, string line) {
             var x = this.Named(name)
             if (x != undefined) { x.log = x.log + line + "\n" }
+            this.bench.ProgressLine("ext:" + name, line)
         }
 
         undefined Built(string name, string key, defined int code) {
             var i = this.building.IndexOf(name)
             if (i >= 0) { this.building.RemoveAt(i) }
             var x = this.Named(name)
-            if (x == undefined) { return }
+            if (x == undefined) {
+                this.bench.ProgressEnd("ext:" + name, code == 0, "")
+                return
+            }
             try { IO.File.WriteAllText(IO.Path.Combine(this.FolderOf(x), "build.log"), x.log) } catch (Exception e) { }
             if (code != 0 || !IO.File.Exists(this.PluginFile(x))) {
                 var why = SparkApp.Extensions.LastLines(x.log, 4)
                 if (why == "") { why = "forge ended with " + code }
+                this.bench.ProgressEnd("ext:" + name, false, I18n.Format("spark", "ext.buildFailed", "name", x.Title, "reason", why))
                 try { this.WriteStamp(x, key, false, why) } catch (Exception e) { }
                 x.state = "described"
                 this.Failed(x, I18n.Format("spark", "ext.buildFailed", "name", x.Title, "reason", why), true)
                 return
             }
             try { this.WriteStamp(x, key, true, "") } catch (Exception e) { }
+            this.bench.ProgressEnd("ext:" + name, true, "")
             this.bench.Output(I18n.Format("spark", "ext.built", "name", x.Title))
             if (x.linked) {
                 // a rebuild of a plugin that is in the process: its new classes come with the next start

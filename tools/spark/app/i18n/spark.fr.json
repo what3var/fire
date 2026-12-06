@@ -716,5 +716,11 @@
     "workbench": "Chargement de l'espace de travail et des extensions...",
     "opening": "Ouverture...",
     "ready": "Prêt"
+  },
+  "progress": {
+    "hide": "Masquer",
+    "close": "Fermer",
+    "standard": "Installation des paquets standard",
+    "toolchain": "Téléchargement et installation de {name}"
   }
 }

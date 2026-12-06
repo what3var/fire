@@ -716,5 +716,11 @@
     "workbench": "Lädt die Arbeitsfläche und die Erweiterungen ...",
     "opening": "Öffnet ...",
     "ready": "Bereit"
+  },
+  "progress": {
+    "hide": "Ausblenden",
+    "close": "Schließen",
+    "standard": "Installiert die Standardpakete",
+    "toolchain": "Lädt und installiert {name}"
   }
 }
