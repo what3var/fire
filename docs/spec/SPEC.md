@@ -657,9 +657,14 @@ class T {
   no loop-variable trap: `for (...) { fs.Add(() => i) }` captures the current value on each iteration).
 - A declaration of its own with the same name (`var limit = 100`) hides a capture. (The rule that an assignment to a capture is an error was removed:
   see [Lambdas - captured values](../language/12-lambdas.md#captured-values) for `taking`, `handover` and the warning `TC023`.)
-- **Objects** are copied as a reference (the value is the reference): the lambda sees and modifies the same object. It stays owned by its original owner - if the lambda
-  outlives it, the object is destroyed afterwards. A copy of its own is forced with `copy x`/`flat x` in a local variable beforehand.
-- **Global** variables are not copied, they stay alive (`g = 7` is visible in the lambda). This also applies to top-level variables.
+- **Objects and arrays** are copied **deep**, with everything they own, when the lambda is made (`(taking x)`, or no word with the warning `TC023`): the
+  lambda does not see or change the object outside. A copy the body only reads is lent to the calls; otherwise every call starts with a copy of its own.
+  What the lambda gives back of the copy belongs to the copy and dies with it. A copy of an object that keeps a resource by its number (a mesh, a texture)
+  frees that resource when it dies. `(handover x)` moves the object itself into the lambda (`x` is `undefined` outside afterwards, every call gets the
+  same instance); `take x` in the body passes it on. To use an object that stays outside, pass it as a parameter, use a global, or bind it with `on`
+  (details and examples: [12-lambdas.md](../language/12-lambdas.md#captured-values)).
+- **Global** variables are not copied, they stay alive (`g = 7` is visible in the lambda). This also applies to top-level variables. `(taking g)` gives a
+  copy; `handover` of a global is an error.
 - `this` is not captured (use `on this` for that; without `on` a use of `this` or of an instance member is a compile error, 4.2). `fire global { }` captures nothing - only `taking` applies there.
 - Names that are not a local of the enclosing code (class members, natives, classes) are not captured: they resolve as before.
 
