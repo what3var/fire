@@ -5,11 +5,11 @@ env FIRE_SPLIT_UNIT_KB=8
 sh mkdir -p $OUT/bin && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/cl && chmod +x $OUT/bin/cl
 env PATH=$OUT/bin:$PATH
 cd ../cli
-# geteilt (`--split on`): jede Einheit ein Objekt (.obj), optimiert mit FIRE_SPLIT_OPTIMIZE (die static inline Helfer je Einheit), dann ein cl, das nur bindet
+# geteilt (`--split on`): Klasse fuer Klasse, jede Einheit ein Objekt (.obj), optimiert mit FIRE_SPLIT_OPTIMIZE (die static inline Helfer je Einheit), dann ein cl, das nur bindet
 forge buildplan t:windows+tc:msvc+split cli.fire
 contains "toolchain msvc"
 count "/DFIRE_SPLIT_OPTIMIZE /std:c11 /O2 /bigobj /c " >=10
-contains "/Tc\"<build>/fire_program_1.c\" /I\"<build>\" /Fo:\"<build>/fire_program_1.obj\""
+contains "/Tc\"<build>/fire_program_core_List.c\" /I\"<build>\" /Fo:\"<build>/fire_program_core_List.obj\""
 contains "/Tc\"<build>/fire_program.c\" /I\"<build>\" /Fo:\"<build>/fire_program.obj\""
 contains "/Tc\"<build>/fire_natives_hash.c\" /I\"<build>\" /Fo:\"<build>/fire_natives_hash.obj\""
 contains "/std:c11 /O2 /bigobj /nologo /EHsc /utf-8 /D_CRT_SECURE_NO_WARNINGS \"<build>/fire_program.obj\" \"<build>/fire_natives_compression.obj\""
@@ -20,7 +20,7 @@ lacks "-pthread"
 # ein Schnellbuild: geteilt wie mit gcc - das Programm mit /Od (ohne FIRE_SPLIT_OPTIMIZE), die Natives der Packages behalten /O2
 forge buildplan t:windows+tc:msvc+quick cli.fire
 contains "Schnellbuild (/Od, geteilt)"
-contains "/std:c11 /Od /bigobj /c /nologo /EHsc /utf-8 /D_CRT_SECURE_NO_WARNINGS /Tc\"<build>/fire_program_1.c\""
+contains "/std:c11 /Od /bigobj /c /nologo /EHsc /utf-8 /D_CRT_SECURE_NO_WARNINGS /Tc\"<build>/fire_program_core_List.c\""
 contains "/DFIRE_SPLIT_OPTIMIZE /std:c11 /O2 /bigobj /c /nologo /EHsc /utf-8 /D_CRT_SECURE_NO_WARNINGS /Tc\"<build>/fire_natives_hash.c\""
 lacks "/DFIRE_SPLIT_OPTIMIZE /std:c11 /Od"
 # ein Debug-Build: die Einheiten mit /Z7 (die Debug-Informationen im Objekt - nebeneinander schrieben sie sonst alle dieselbe vc*.pdb), gebunden mit /Zi
@@ -31,6 +31,6 @@ contains "/std:c11 /Od /Zi /bigobj /nologo /EHsc /utf-8 /D_CRT_SECURE_NO_WARNING
 # linkage static: die Bibliotheken der Module (lib.exe), das Programm in Einheiten, gebunden mit den Bibliotheken
 forge buildplan t:windows+tc:msvc+static+split cli.fire
 contains "lib.exe /nologo /OUT:"
-contains "/Fo:\"<build>/fire_program_1.obj\""
+contains "/Fo:\"<build>/fire_program_program_Item.obj\""
 contains "fire_mcore.lib\" /I\"<build>\" /Fe:\"<program>\" /link"
 lacks ".o\""

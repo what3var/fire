@@ -385,7 +385,7 @@ static char** nbSplitArguments(const char* s, int* count) {
 #ifndef _WIN32
 extern char** environ;
 #endif
-typedef struct NbRunResult { bool ok; char* text; size_t len; long long ms, cpuMs; } NbRunResult;   /* text: malloc'd, stdout then stderr; ms: wall, cpuMs: the CPU time of the tool (user + system, -1: not known) */
+typedef struct NbRunResult { bool ok; char* text; size_t len; long long ms, cpuMs; bool cached; } NbRunResult;   /* text: malloc'd, stdout then stderr; ms: wall, cpuMs: the CPU time of the tool (user + system, -1: not known) */
 /* the milliseconds of the log (Stopwatch) */
 static long long nbNowMs(void) { struct timeval tv; gettimeofday(&tv, NULL); return (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000; }
 /* FIRE_BUILD_TIMES=1: the time of each phase and each compiler of a build on the error output, `[build-times] what: N ms` (docs/spec/NATIVE_BACKEND.md) */
@@ -856,6 +856,8 @@ static int nbCmpObj(const void* a, const void* b) {
     const char* ny = streq0(y->name, "fire_program.c") ? "" : y->name;
     return strcmp(nx, ny);
 }
+static const char* nbIncludesHash(FcCtx* c, const char* workDir);
+static void nbObjectKeyFor(FcCtx* c, const NbToolchain* t, const FgTarget* target, NbCommand* cmd, const char* source, const char* obj, const char* workDir, const char* includes);
 /* The command that compiles a unit of a split program (or of a library in units) with msvc: FIRE_SPLIT_OPTIMIZE when it optimises (the header's
  * FIRE_SPLIT_INLINE: cl has no __OPTIMIZE__), and the debug information in the object (/Z7 instead of /Zi: the units compiled side by side would all write
  * the same vc*.pdb - C1041 - and an object with its own is one the object cache can keep). Other kinds: as it is. */
@@ -878,6 +880,7 @@ static FcList* nbSplitCommands(FcCtx* c, const NbToolchain* t, const FgTarget* t
     FcList* pairs = fcListNew(c);
     FcList* ordered = fcListNew(c);
     FcList* rest;
+    const char* includes = nbIncludesHash(c, workDir);
     int i;
     for (i = 0; i < units->count; i++) {
         FgSplitUnit* u = (FgSplitUnit*)units->items[i];
@@ -888,6 +891,7 @@ static FcList* nbSplitCommands(FcCtx* c, const NbToolchain* t, const FgTarget* t
         fcListAdd(c, pairs, o);
         /* (a quick build: the natives of the packages with the toolchain's optimisation, the program without) */
         fcListAdd(c, commands, nbUnitCommand(c, nbCompilerCommand(c, ut, target, nbCombine(c, workDir, u->name), workDir, o->obj, false, NULL, gui, "c", true, NULL, header, NULL, false), nbKind(ut)));
+        nbObjectKeyFor(c, ut, target, (NbCommand*)commands->items[commands->count - 1], nbCombine(c, workDir, u->name), o->obj, workDir, includes);
     }
     /* (the objects in the order of the files, not of the compiles: the same program for the same units) */
     if (pairs->count > 1) qsort(pairs->items, (size_t)pairs->count, sizeof(void*), nbCmpObj);   /* (OrderBy is stable; the names differ) */
@@ -1193,6 +1197,152 @@ static void nbProgramCacheStore(FcCtx* c, const FgTarget* target, const char* ke
     for (i = NB_KEPT_PROGRAMS; i < aged->count; i++) nbDeleteTree(c, ((NbAged*)aged->items[i])->path);
 }
 
+/* ---- the object cache (docs/spec/NATIVE_SPLIT.md, phase 2): the object of each unit of a split program and of a library in units, by its content ----
+ * The key is the SHA-256 over the text of the unit, the header next to it (fire_program.h), what every unit of the build folder includes (the runtime, the
+ * platform, the headers of the packages: nbIncludesHash), the command (the folders neutral) and the compiler (ToolchainStamp, ProgramStamp). A unit whose key
+ * is in `objects/` of the native cache is not compiled: its object is copied. Not for a debug build (its debug information names the folders of the build).
+ * FIRE_PROGRAM_CACHE=0 turns it off with the cache of the programs; FIRE_OBJECT_CACHE_MB the size it keeps (default 2048, the oldest go first). */
+static bool nbObjectCacheOn(void) { const char* e = getenv("FIRE_PROGRAM_CACHE"); return !(e && streq0(e, "0")); }
+static const char* nbObjectCacheFolder(FcCtx* c, const FgTarget* target) { return nbCombine(c, nbCombine(c, nbNativeCacheRoot(c), target->name), "objects"); }
+static bool nbObjectSource(const char* name) {
+    return nbEndsWithI(name, ".c") || nbEndsWithI(name, ".cpp") || nbEndsWithI(name, ".o") || nbEndsWithI(name, ".obj") || nbEndsWithI(name, ".rsp") || streq0(name, "fire_program.h");
+}
+/* The hash of what the units of a build folder include: every file in it but the sources (.c, .cpp), the objects and the header of the program. */
+static const char* nbIncludesHash(FcCtx* c, const char* workDir) {
+    FcList* files;
+    FcSha256 h;
+    int i;
+    if (!nbObjectCacheOn()) return NULL;
+    files = nbSortedFiles(c, workDir, true);
+    fcShaInit(&h);
+    for (i = 0; i < files->count; i++) {
+        const char* name = (const char*)files->items[i];
+        size_t n = 0;
+        uint8_t* data;
+        if (nbObjectSource(fcBaseName(name))) continue;
+        data = fbReadFile(nbCombine(c, workDir, name), &n);
+        nbHashStr(c, &h, name);
+        nbHashText(&h, data ? (const char*)data : "", data ? n : 0);
+        free(data);
+    }
+    return fcShaHex(c, &h);
+}
+/* The key of the command that compiles `source` to `obj` (cmd->objKey: the file in the cache, cmd->obj); none when the cache is off or it is a debug build. */
+static void nbObjectKeyFor(FcCtx* c, const NbToolchain* t, const FgTarget* target, NbCommand* cmd, const char* source, const char* obj, const char* workDir, const char* includes) {
+    FcSha256 h;
+    size_t n = 0, hn = 0;
+    uint8_t* text;
+    uint8_t* header;
+    const char* dir = nbDirName(c, source);
+    const char* root = fcFullPath(c, ".", workDir);
+    const char* args = cmd->args;
+    const char* key;
+    if (!includes || !nbObjectCacheOn() || streq0(nbKind(t), "custom") || nbIsWatcom(nbKind(t))) return;
+    if (!(text = fbReadFile(source, &n))) return;
+    header = fbReadFile(nbCombine(c, dir, "fire_program.h"), &hn);
+    if (nbIsDebugProgram(text, n) || (header && nbIsDebugProgram(header, hn))) { free(text); free(header); return; }
+    fcShaInit(&h);
+    nbHashStr(c, &h, "fire object cache 1");
+    nbHashStr(c, &h, target->name);
+    nbHashStr(c, &h, nbToolchainStamp(c, t));
+    nbHashStr(c, &h, nbProgramStamp(c, cmd->exe));
+    /* (the command with the folders neutral: the unit's own - a library's in the cache - and the build's) */
+    args = fgReplace(c, args, dir, "<src>");
+    args = fgReplace(c, fgReplace(c, args, root, "<build>"), workDir, "<build>");
+    nbHashStr(c, &h, args);
+    nbHashStr(c, &h, fcBaseName(source));
+    nbHashText(&h, (const char*)text, n);
+    nbHashText(&h, header ? (const char*)header : "", header ? hn : 0);
+    nbHashStr(c, &h, includes);
+    free(text);
+    free(header);
+    key = fcShaHex(c, &h);
+    cmd->objKey = nbCombine(c, nbCombine(c, nbObjectCacheFolder(c, target), fcStrN(c, key, 2)), fcFmt(c, "%s%s", key, nbEndsWithI(obj, ".obj") ? ".obj" : ".o"));
+    cmd->obj = obj;
+    nbMkdirs(c, nbDirName(c, cmd->objKey));
+}
+/* (a copy of a file without the context: the workers of the compilers run it) */
+static bool nbCopyRaw(const char* from, const char* to) {
+    size_t n = 0;
+    uint8_t* data = fbReadFile(from, &n);
+    FILE* f;
+    bool ok;
+    if (!data) return false;
+    if (!(f = fopen(to, "wb"))) { free(data); return false; }
+    ok = fwrite(data, 1, n, f) == n;
+    if (fclose(f) != 0) ok = false;
+    free(data);
+    if (!ok) remove(to);
+    return ok;
+}
+/* Runs a command; one with a key in the object cache is not run (its object is copied), one that is not there and goes through puts its object there. */
+static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
+    NbRunResult r;
+    if (k->objKey && nbFileExists(k->objKey) && nbCopyRaw(k->objKey, k->obj)) {
+        memset(&r, 0, sizeof r);
+        r.ok = true;
+        r.cached = true;
+        r.text = strdup("(the object from the object cache)\n");
+        r.len = r.text ? strlen(r.text) : 0;
+        utimes(k->objKey, NULL);   /* (the newest stay) */
+        return r;
+    }
+    r = nbRun(k->exe, k->args, workDir);
+    if (k->objKey && r.ok && nbFileExists(k->obj)) {
+        char temp[4200];
+        /* (a name of its own: this process and this command - a worker each) */
+        snprintf(temp, sizeof temp, "%s.%lu.%p.tmp", k->objKey, (unsigned long)getpid(), (const void*)k);
+        if (nbCopyRaw(k->obj, temp) && rename(temp, k->objKey) != 0) remove(temp);
+    }
+    return r;
+}
+typedef struct NbObjAged { char* path; long long t, size; } NbObjAged;
+static int nbCmpObjAged(const void* a, const void* b) {
+    const NbObjAged* x = (const NbObjAged*)a;
+    const NbObjAged* y = (const NbObjAged*)b;
+    return x->t < y->t ? -1 : x->t > y->t;
+}
+/* Keeps the object cache of a target under its size (FIRE_OBJECT_CACHE_MB, default 2048): the objects used last stay. */
+static void nbObjectCacheTrim(FcCtx* c, const FgTarget* target) {
+    const char* folder = nbObjectCacheFolder(c, target);
+    const char* env = getenv("FIRE_OBJECT_CACHE_MB");
+    long long limit = (env && atol(env) > 0 ? atol(env) : 2048) * 1024LL * 1024LL, total = 0;
+    NbObjAged* all = NULL;
+    size_t count = 0, cap = 0, i;
+    DIR* d = opendir(folder);
+    struct dirent* e;
+    if (!d) return;
+    while ((e = readdir(d)) != NULL) {
+        const char* sub;
+        DIR* sd;
+        struct dirent* f;
+        if (e->d_name[0] == '.') continue;
+        sub = nbCombine(c, folder, e->d_name);
+        if (!(sd = opendir(sub))) continue;
+        while ((f = readdir(sd)) != NULL) {
+            struct stat st;
+            char path[4200];
+            if (f->d_name[0] == '.') continue;
+            snprintf(path, sizeof path, "%s/%s", sub, f->d_name);
+            if (stat(path, &st) != 0) continue;
+            if (count == cap) { cap = cap ? cap * 2 : 256; all = (NbObjAged*)realloc(all, cap * sizeof *all); if (!all) fbOutOfMemory(); }
+            all[count].path = strdup(path);
+            all[count].t = nbTicks(&st);
+            all[count].size = (long long)st.st_size;
+            total += all[count].size;
+            count++;
+        }
+        closedir(sd);
+    }
+    closedir(d);
+    if (total > limit && count > 1) qsort(all, count, sizeof *all, nbCmpObjAged);
+    for (i = 0; i < count; i++) {
+        if (total > limit) { remove(all[i].path); total -= all[i].size; }
+        free(all[i].path);
+    }
+    free(all);
+}
+
 /* ---- CompileUnits: the units of a split program side by side ---- */
 typedef struct NbUnitJobs {
     NbCommand** commands;
@@ -1210,7 +1360,7 @@ static void* nbUnitWorker(void* arg) {
         i = j->next++;
         pthread_mutex_unlock(&j->lock);
         if (i >= j->count) return NULL;
-        j->results[i] = nbRun(j->commands[i]->exe, j->commands[i]->args, j->workDir);
+        j->results[i] = nbRunCached(j->commands[i], j->workDir);
     }
 }
 typedef struct NbByName { const char* name; int index; } NbByName;
@@ -1252,14 +1402,17 @@ static bool nbCompileUnits(FcCtx* c, FcList* commands, FcList* units, const char
     for (i = 0; i < commands->count; i++) if (!j.results[i].ok) ok = false;
     if (nbTimes()) {
         long long cpu = 0, longest = 0;
+        int fromCache = 0;
         const char* longestName = "";
         for (i = 0; i < byName->count; i++) {
             int k = ((NbByName*)byName->items[i])->index;
+            if (j.results[k].cached) { nbTimeLine("unit %s: from the object cache", ((NbByName*)byName->items[i])->name); fromCache++; continue; }
             nbTimeLine("unit %s: %lld ms (cpu %lld ms)", ((NbByName*)byName->items[i])->name, j.results[k].ms, j.results[k].cpuMs);
             cpu += j.results[k].cpuMs;
             if (j.results[k].ms > longest) { longest = j.results[k].ms; longestName = ((NbByName*)byName->items[i])->name; }
         }
-        nbTimeLine("units: %d, cpu %lld ms, longest %lld ms (%s), %d at a time", commands->count, cpu, longest, longestName, threads);
+        nbTimeLine("units: %d (%d compiled, %d from the object cache), cpu %lld ms, longest %lld ms (%s), %d at a time", commands->count, commands->count - fromCache, fromCache,
+            cpu, longest, longestName, threads);
     }
     free(j.results);
     free(ts);
@@ -1604,6 +1757,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             FcList* rest = fcListNew(c);
             for (i = 0; i < sourceCommands->count; i++) fcListAdd(c, i < sideBySide ? first : rest, sourceCommands->items[i]);
             ok = nbCompileUnits(c, first, units, workDir, &log);
+            if (nbObjectCacheOn()) nbObjectCacheTrim(c, target);
             sourceCommands = ok ? rest : fcListNew(c);
         }
         for (i = 0; i < sourceCommands->count; i++) {

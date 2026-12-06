@@ -778,7 +778,7 @@ static FgModuleOutput* fgGenerateLibraryApart(FcCtx* c, FgGen* probe, FcLinked* 
             for (i = 0; i < output->splitKeys->count; i++) {
                 const FgFuncKey* k = (const FgFuncKey*)output->splitKeys->items[i];
                 FgFuncKey* copy = (FgFuncKey*)fcAlloc(c, sizeof *copy);
-                copy->module = fcStr(c, k->module); copy->key = fcStr(c, k->key);
+                copy->module = fcStr(c, k->module); copy->key = fcStr(c, k->key); copy->cname = k->cname ? fcStr(c, k->cname) : NULL; copy->fname = k->fname ? fcStr(c, k->fname) : NULL; copy->cls = k->cls ? fcStr(c, k->cls) : NULL;
                 fcListAdd(c, part->splitKeys, copy);
             }
         }
@@ -819,13 +819,12 @@ static bool fgWriteUnitText(FcCtx* c, const char* path, const char* fc8) {
 /* A large library of linkage "static" or "shared" in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
  * stays one file (small, natives in C of its own, no marks). text: the whole file with the marks (cut in place). */
 typedef struct FgLibrarySplit { FgGen* g; char* text; FcList* keys; FcList* units; } FgLibrarySplit;
-/* (a library has at most about FG_LIBRARY_UNITS units - each unit reads the runtime and the header again, which costs more than it gains beyond the cores of
- * a machine; a fixed number, not the cores: the same C for the same key) */
-#define FG_LIBRARY_UNITS 4
+/* (the units of a library: twice the cost of a program's - each unit reads the runtime and the header again; a fixed cost, neither the cores nor the size of
+ * the library: the same C for the same key, and a change in one class changes its unit, not the cuts of all) */
+#define FG_LIBRARY_UNIT_COST 2
 static void fgLibrarySplitOn(FgGen* g, void* arg) {
     FgLibrarySplit* r = (FgLibrarySplit*)arg;
-    int64_t cost = fgSplitUnitCost(), part = (int64_t)fc8Units(r->text) / FG_LIBRARY_UNITS;
-    r->units = fgProgramSplit(g, r->text, r->keys, fcListNew(g->c), part > cost ? part : cost);
+    r->units = fgProgramSplit(g, r->text, r->keys, fcListNew(g->c), FG_LIBRARY_UNIT_COST * fgSplitUnitCost());
 }
 static FcList* fgSplitLibraryFile(FcCtx* c, FgGen* main, FgStaticLibrary* lib, FcBuf* file, FcList* keys) {
     FgLibrarySplit r;

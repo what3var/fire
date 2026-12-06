@@ -44,7 +44,7 @@ static bool PointerCallsOnOf(FgGen* g);
 #define PointerCallsOn PointerCallsOnOf(g)
 static const char* WithoutSplitMarks(FgGen* g, const char* text);
 static FcList* ProgramSplitSplit(FgGen* g, char* programText, FcList* splitKeys);
-typedef struct FgFuncKey { const char* module; const char* key; } FgFuncKey;
+typedef struct FgFuncKey { const char* module; const char* key; const char* cname; const char* fname; const char* cls; int order; } FgFuncKey;   /* (cname, fname: the C and the fire name, gen/split.c psStableNames) */
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f);
 static const char* SplitNativesGroup(FgGen* g, const char* import);
 /* a unit of a split program: its text, or (text NULL) its bytes - UTF-8, as the file has them - in a temporary file (`spill`: the units of a big program are

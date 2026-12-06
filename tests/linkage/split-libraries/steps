@@ -5,12 +5,12 @@ env FIRE_SPLIT=1
 env FIRE_SPLIT_UNIT_KB=16
 sh mkdir -p $OUT/static $OUT/shared
 forge build ../cli/cli.fire --engine native --toolchain gcc --linkage static -o $OUT/static/cli
-contains "fire_mjson_fire_program_1.o"
+contains "fire_mjson_fire_program_pkg_json_"
 contains "module pkg:json: built in"
 lacks "multiple definition"
 run $OUT/static/cli
 expect ../cli/cli.expected
 forge build ../cli/cli.fire --engine native --toolchain gcc --linkage shared -o $OUT/shared/cli
-contains "_fire_program_1.o"
+contains "fire_mjson_fire_program_pkg_json_"
 run $OUT/shared/cli
 expect ../cli/cli.expected

@@ -1,0 +1,23 @@
+title: Der Cache der Objekte (NATIVE_SPLIT.md Phase 2): ein geteiltes Programm, dann eine Zeile in einer Klasse geaendert - die Namen kommen aus dem Inhalt (Modul, Klasse, Member; Strings und Typargumente nach ihrem Text), die Einheiten Klasse fuer Klasse: die anderen Einheiten kommen aus dem Cache, das Programm laeuft wie vorher
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+env FIRE_SPLIT=1
+env FIRE_SPLIT_UNIT_KB=8
+env FIRE_BUILD_TIMES=1
+sh mkdir -p $OUT/p && cp ../cli/cli.fire $OUT/p/cli.fire
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "unit fire_program_program_Item.c"
+contains "unit fire_program_core_List.c"
+contains " compiled, 0 from the object cache)"
+run $OUT/p/cli
+expect ../cli/cli.expected
+# (eine Zeile im Konstruktor von Item, mit einem neuen String: dieselbe Ausgabe)
+sh sed -i 's/this.count = count }/this.count = count; if (name == "-") { this.count = 0 } }/' $OUT/p/cli.fire
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "unit fire_program_program_Item.c: "
+lacks "unit fire_program_program_Item.c: from the object cache"
+contains "unit fire_program_core_List.c: from the object cache"
+contains "unit fire_program_linq_LinqWhereEnumerator.c: from the object cache"
+count "from the object cache" >=20
+run $OUT/p/cli
+expect ../cli/cli.expected

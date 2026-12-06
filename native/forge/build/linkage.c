@@ -144,7 +144,7 @@ static const char* nbObjectsArg(FcCtx* c, const char* obj, const FcList* more) {
 
 /* ---- the compilers side by side: chains of commands (a library's units, its C and its link; the program's C), BuildJobs at a time, the costly ones first ---- */
 /* A chain: its commands one after the other (the first that fails ends it); its log (malloc'd), whether it went through, the command that failed and its time. */
-typedef struct NbChain { FcList* commands; long long cost; FcBuf log; bool ok; int failedAt; long long ms, cpuMs; const char* label; } NbChain;   /* (label: what FIRE_BUILD_TIMES calls it) */
+typedef struct NbChain { FcList* commands; long long cost; FcBuf log; bool ok; int failedAt; long long ms, cpuMs; const char* label; int cached; } NbChain;   /* (cached: its commands the object cache answered) */   /* (label: what FIRE_BUILD_TIMES calls it) */
 typedef struct NbChainJobs { NbChain** chains; int count, next; const char* workDir; pthread_mutex_t lock; } NbChainJobs;
 static NbChain* nbChainNew(FcCtx* c, long long cost) { NbChain* ch = (NbChain*)fcAlloc(c, sizeof *ch); ch->commands = fcListNew(c); ch->cost = cost; ch->failedAt = -1; return ch; }
 static long long nbSizeOf(const char* path) { struct stat st; return path && stat(path, &st) == 0 ? (long long)st.st_size : 0; }
@@ -166,7 +166,8 @@ static void* nbChainWorker(void* arg) {
             NbCommand* cmd = (NbCommand*)ch->commands->items[k];
             NbRunResult run;
             fcBufFmt(&ch->log, "%s %s\n", cmd->exe, cmd->args);
-            run = nbRun(cmd->exe, cmd->args, j->workDir);
+            run = nbRunCached(cmd, j->workDir);
+            if (run.cached) ch->cached++;
             if (run.cpuMs > 0) ch->cpuMs += run.cpuMs;
             nbAppendRun(&ch->log, &run);
             if (!run.ok) { ch->ok = false; ch->failedAt = k; break; }
@@ -202,14 +203,16 @@ static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir) {
     free(ts);
     if (nbTimes()) {
         long long cpu = 0, longest = 0;
+        int fromCache = 0;
         const char* longestName = "";
         for (i = 0; i < chains->count; i++) {
             NbChain* ch = (NbChain*)chains->items[i];
+            if (ch->cached > 0 && ch->cached == ch->commands->count) { nbTimeLine("%s: from the object cache", ch->label ? ch->label : "?"); fromCache++; continue; }
             nbTimeLine("%s: %lld ms (cpu %lld ms)", ch->label ? ch->label : "?", ch->ms, ch->cpuMs);
             cpu += ch->cpuMs;
             if (ch->ms > longest) { longest = ch->ms; longestName = ch->label ? ch->label : "?"; }
         }
-        nbTimeLine("side by side: %d, cpu %lld ms, longest %lld ms (%s), %d at a time", chains->count, cpu, longest, longestName, threads);
+        nbTimeLine("side by side: %d (%d from the object cache), cpu %lld ms, longest %lld ms (%s), %d at a time", chains->count, fromCache, cpu, longest, longestName, threads);
     }
 }
 /* the log of a chain into the log of the build (its buffer goes) */
@@ -267,6 +270,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     const char* statsMap = NULL;
     const char* identity = fgGeneratorIdentity;
     const char* quickLine = NULL;
+    const char* includes;         /* (the object cache: what the units include - nbIncludesHash) */
     bool gui, linkedOk = true, built;
     long long watch = nbNowMs(), compileWatch;
     int i, k;
@@ -304,6 +308,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     nbTimeLine("frontend and generator: %lld ms", nbNowMs() - watch);
     workDir = b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", exe) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
     cFile = nbWriteFiles(c, &store, instImports, workDir, plan->programC, target, "fire_program.c", configDirectory, plan->natives, plan->units);
+    includes = b->dryRun ? NULL : nbIncludesHash(c, workDir);
     nativesFile = plan->natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
     gui = linked->asmInfo && linked->asmInfo->gui;
     ext = dll ? ".dll" : shared ? ".so" : streq0(kind, "msvc") ? ".lib" : ".a";
@@ -370,6 +375,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
                 NbChain* uc = nbChainNew(c, nbSizeOf(unit));
                 uc->label = fcFmt(c, "module %s unit %s (%lld KB)", library->module, fcBaseName(unit), nbSizeOf(unit) / 1024);
                 fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared, NULL, false, "c", true, NULL, NULL, NULL, !shared), kind));
+                nbObjectKeyFor(c, lt, target, (NbCommand*)uc->commands->items[0], unit, unitObj, workDir, includes);
                 fcListAdd(c, splitChains, uc);
                 fcListAdd(c, objs, (void*)unitObj);
             }
@@ -477,6 +483,8 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             /* (`--stats`: the map of the program - the code of the library modules is counted by the library it comes from) */
             if (statsMap) args = k == programCommands->count - 1 ? fcFmt(c, "%s %s", args, nsMapOptions(c, kind, statsMap)) : fcFmt(c, "%s -ffunction-sections", args);
             k2->exe = cmd->exe; k2->args = args;
+            /* (a unit's object in the object cache - not with the map of --stats: other flags) */
+            if (!statsMap) { k2->objKey = cmd->objKey; k2->obj = cmd->obj; }
             programCommands->items[k] = k2;
             if (b->dryRun) fcListAdd(c, commands, k2);
         }
@@ -542,6 +550,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     /* ---- the libraries, the units and the program's C side by side; then, in the order of the plan, each library into the cache and the logs */
     compileWatch = nbNowMs();
     nbRunChains(c, chains, workDir);
+    if (includes) nbObjectCacheTrim(c, target);
     if (chains->count > 0) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, nbBuildJobs() < chains->count ? nbBuildJobs() : chains->count);
     {
         /* (the libraries in units: linked when all their units are there - side by side too) */

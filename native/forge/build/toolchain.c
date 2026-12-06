@@ -295,7 +295,8 @@ static FcList* nbWatcomStartupSources(FcCtx* c, const FgTarget* target, const ch
     if (r->count > 1) qsort(r->items, (size_t)r->count, sizeof(void*), fcCmpOrdinal);
     return r;
 }
-typedef struct NbCommand { const char* exe; const char* args; } NbCommand;
+/* (objKey, obj: a unit whose object the object cache keeps - the file in the cache and the object the command writes; NULL: not cached - builder.c) */
+typedef struct NbCommand { const char* exe; const char* args; const char* objKey; const char* obj; } NbCommand;
 static NbCommand* nbCommand(FcCtx* c, const char* exe, const char* args) { NbCommand* k = (NbCommand*)fcAlloc(c, sizeof *k); k->exe = exe; k->args = args; return k; }
 /* CompileRequest -> the command of owcc */
 static NbCommand* nbWatcomCommand(FcCtx* c, const NbToolchain* t, const FgTarget* target, const char* sourceFile, const char* includeDir, const char* output,
