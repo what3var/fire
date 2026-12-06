@@ -482,7 +482,30 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
             }
         }
     }
-    code = fwRunTimed(exe, arguments, workDir, (const char* const*)env, &out, &err, &r.cpuMs);
+    {
+        /* (Windows ends a command line at 32 767 characters: a long one of msvc's tools - the link of a program in units with its libraries - goes into a response
+         * file, `cl @file`, which they read as their command line) */
+        const char* base = exe;
+        char* rsp = NULL;
+        const char* run = arguments;
+        FcBuf at = {0};
+        for (i = 0; exe[i]; i++) if (exe[i] == '/' || exe[i] == '\\') base = exe + i + 1;
+        if (strlen(arguments) > 30000 && (_stricmp(base, "cl.exe") == 0 || _stricmp(base, "cl") == 0 || _stricmp(base, "link.exe") == 0 || _stricmp(base, "lib.exe") == 0)) {
+            static volatile LONG serial;
+            FILE* f;
+            size_t n = strlen(workDir ? workDir : ".") + 64;
+            rsp = (char*)malloc(n);
+            if (!rsp) fbOutOfMemory();
+            snprintf(rsp, n, "%s/fire_args_%lu_%ld.rsp", workDir ? workDir : ".", (unsigned long)GetCurrentProcessId(), (long)InterlockedIncrement(&serial));
+            if ((f = fopen(rsp, "wb")) != NULL && fwrite(arguments, 1, strlen(arguments), f) == strlen(arguments) && fclose(f) == 0) {
+                fcBufFmt(&at, "@\"%s\"", rsp);
+                run = at.p;
+            } else { if (f) fclose(f); free(rsp); rsp = NULL; }
+        }
+        code = fwRunTimed(exe, run, workDir, (const char* const*)env, &out, &err, &r.cpuMs);
+        if (rsp) { remove(rsp); free(rsp); }
+        fcBufFree(&at);
+    }
     r.ms = nbNowMs() - started;
     if (code == -1 && (found = fwResolveExe(exe)) == NULL) fcBufFmt(&out, "Could not run '%s': No such file or directory\n", exe);
     else if (code == -1) free(found);
@@ -719,8 +742,9 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         if (compileOnly) fcBufStr(&args, "/c ");
         if (t->args) for (i = 0; i < t->args->count; i++) fcBufFmt(&args, "%s ", (const char*)t->args->items[i]);
         for (i = 0; i < target->compileArgCount; i++) fcBufFmt(&args, "%s ", target->compileArgs[i]);
-        /* /Tc marks only the generated file as C: /TC would make cl take every file on its command line for C, also the .obj/.lib inputs and libraries (C1083) */
-        fcBufFmt(&args, isC ? "/Tc\"%s\" " : "\"%s\" ", cppFile);
+        /* /Tc marks only the generated file as C: /TC would make cl take every file on its command line for C, also the .obj/.lib inputs and libraries (C1083);
+         * the link of a split program has an object file there (cl links it as it is) */
+        fcBufFmt(&args, isC && !nbEndsWithI(cppFile, ".obj") && !nbEndsWithI(cppFile, ".o") ? "/Tc\"%s\" " : "\"%s\" ", cppFile);
         for (i = 0; i < extraInputs->count; i++) fcBufFmt(&args, "\"%s\" ", (const char*)extraInputs->items[i]);
         fcBufFmt(&args, "/I\"%s\" ", includeDir);
         for (i = 0; i < includes->count; i++) fcBufFmt(&args, "/I\"%s\" ", (const char*)includes->items[i]);
@@ -729,7 +753,9 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
             found = nbFind(c, t);
             return nbCommand(c, found ? found : nbEffectiveCompiler(t), fcBufDone(c, &args));
         }
-        fcBufFmt(&args, "/Fe:\"%s\" /Fo:\"%s\"", exe, nbCombine(c, includeDir, isC ? "fire_program.obj" : "fire_natives.obj"));
+        /* (the link of a split program: only objects, nothing that /Fo would name) */
+        if (isC && (nbEndsWithI(cppFile, ".obj") || nbEndsWithI(cppFile, ".o"))) fcBufFmt(&args, "/Fe:\"%s\"", exe);
+        else fcBufFmt(&args, "/Fe:\"%s\" /Fo:\"%s\"", exe, nbCombine(c, includeDir, isC ? "fire_program.obj" : "fire_natives.obj"));
         windowsGui = gui && !sharedLibrary && streq0(target->name, "windows");
         /* the libraries go to the linker, after /link (cl itself would take them for inputs to compile) */
         if (libs->count > 0 || (smallMsvc && !sharedLibrary) || windowsGui) fcBufStr(&args, " /link");
@@ -830,6 +856,20 @@ static int nbCmpObj(const void* a, const void* b) {
     const char* ny = streq0(y->name, "fire_program.c") ? "" : y->name;
     return strcmp(nx, ny);
 }
+/* The command that compiles a unit of a split program (or of a library in units) with msvc: FIRE_SPLIT_OPTIMIZE when it optimises (the header's
+ * FIRE_SPLIT_INLINE: cl has no __OPTIMIZE__), and the debug information in the object (/Z7 instead of /Zi: the units compiled side by side would all write
+ * the same vc*.pdb - C1041 - and an object with its own is one the object cache can keep). Other kinds: as it is. */
+static NbCommand* nbUnitCommand(FcCtx* c, NbCommand* cmd, const char* kind) {
+    NbCommand* k;
+    const char* zi;
+    if (!streq0(kind, "msvc")) return cmd;
+    k = (NbCommand*)fcAlloc(c, sizeof *k);
+    k->exe = cmd->exe;
+    k->args = cmd->args;
+    if ((zi = strstr(k->args, "/Od /Zi ")) != NULL) k->args = fcFmt(c, "%.*s/Od /Z7 %s", (int)(zi - k->args), k->args, zi + 8);
+    else if (!strstr(k->args, "/Od ")) k->args = fcFmt(c, "/DFIRE_SPLIT_OPTIMIZE %s", k->args);
+    return k;
+}
 /* The commands of a split program: each unit to an object file (in the order of units), then the command that links them. */
 static FcList* nbSplitCommands(FcCtx* c, const NbToolchain* t, const FgTarget* target, FcList* units, const char* headerName, const char* nativesFile, const char* workDir,
     const char* exe, bool gui, const NbToolchain* nativesToolchain, FcList* extraObjects) {
@@ -844,10 +884,10 @@ static FcList* nbSplitCommands(FcCtx* c, const NbToolchain* t, const FgTarget* t
         NbObj* o = (NbObj*)fcAlloc(c, sizeof *o);
         const NbToolchain* ut = u->kind == SUK_Natives && nativesToolchain ? nativesToolchain : t;
         o->name = u->name;
-        o->obj = nbCombine(c, workDir, nbChangeExtension(c, u->name, ".o"));
+        o->obj = nbCombine(c, workDir, nbChangeExtension(c, u->name, streq0(nbKind(t), "msvc") ? ".obj" : ".o"));
         fcListAdd(c, pairs, o);
         /* (a quick build: the natives of the packages with the toolchain's optimisation, the program without) */
-        fcListAdd(c, commands, nbCompilerCommand(c, ut, target, nbCombine(c, workDir, u->name), workDir, o->obj, false, NULL, gui, "c", true, NULL, header, NULL, false));
+        fcListAdd(c, commands, nbUnitCommand(c, nbCompilerCommand(c, ut, target, nbCombine(c, workDir, u->name), workDir, o->obj, false, NULL, gui, "c", true, NULL, header, NULL, false), nbKind(ut)));
     }
     /* (the objects in the order of the files, not of the compiles: the same program for the same units) */
     if (pairs->count > 1) qsort(pairs->items, (size_t)pairs->count, sizeof(void*), nbCmpObj);   /* (OrderBy is stable; the names differ) */

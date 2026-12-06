@@ -291,8 +291,9 @@ static int fgSplitFromEnvironment(void) {
     if (!v || !*v) return -1;
     return fgSplitModeParse(v) == FG_SPLIT_OFF ? FG_SPLIT_OFF : FG_SPLIT_ON;
 }
-static bool fgSplitToolchainCan(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "tcc") || streq0(kind, "emscripten") || streq0(kind, "files")); }
-static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "emscripten")); }
+/* (msvc: `cl /c` per unit side by side, then cl links the objects - docs/spec/NATIVE_SPLIT.md 3. "Toolchains"; MinGW is the kind gcc) */
+static bool fgSplitToolchainCan(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "tcc") || streq0(kind, "emscripten") || streq0(kind, "files")); }
+static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "emscripten")); }
 
 /* CppGenerator.GenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
  * generator made of each function (FgFuncStat*, NULL otherwise). split: FG_SPLIT_*, -1: null; toolchainKind: NULL: none */

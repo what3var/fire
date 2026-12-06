@@ -902,7 +902,8 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     fcBufStr(&h, "/* a symbol of the program that other units of it use: visible in the program, not exported (also not with -rdynamic) */\n");
     fcBufStr(&h, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wmisleading-indentation\"\n#endif\n");
     fcBufStr(&h, "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__CYGWIN__)\n#define FIRE_PS __attribute__((visibility(\"hidden\")))\n#else\n#define FIRE_PS\n#endif\n");
-    fcBufStr(&h, "#if defined(__OPTIMIZE__) && !defined(FIRE_SPLIT_NO_INLINE)\n#define FIRE_SPLIT_INLINE 1\n#else\n#define FIRE_SPLIT_INLINE 0\n#endif\n");
+    /* (msvc says nothing about its optimisation: the builder defines FIRE_SPLIT_OPTIMIZE for the units of an optimising build) */
+    fcBufStr(&h, "#if (defined(__OPTIMIZE__) || defined(FIRE_SPLIT_OPTIMIZE)) && !defined(FIRE_SPLIT_NO_INLINE)\n#define FIRE_SPLIT_INLINE 1\n#else\n#define FIRE_SPLIT_INLINE 0\n#endif\n");
     fcBufStr(&h, "#ifndef FIRE_NATIVES_UNIT\n");
     if (json) fcBufStr(&h, "#include \"fire_json.h\"\n");
     if (calledNatives->count > 0) {

@@ -38358,7 +38358,8 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     fcBufStr(&h, "/* a symbol of the program that other units of it use: visible in the program, not exported (also not with -rdynamic) */\n");
     fcBufStr(&h, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wmisleading-indentation\"\n#endif\n");
     fcBufStr(&h, "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__CYGWIN__)\n#define FIRE_PS __attribute__((visibility(\"hidden\")))\n#else\n#define FIRE_PS\n#endif\n");
-    fcBufStr(&h, "#if defined(__OPTIMIZE__) && !defined(FIRE_SPLIT_NO_INLINE)\n#define FIRE_SPLIT_INLINE 1\n#else\n#define FIRE_SPLIT_INLINE 0\n#endif\n");
+    /* (msvc says nothing about its optimisation: the builder defines FIRE_SPLIT_OPTIMIZE for the units of an optimising build) */
+    fcBufStr(&h, "#if (defined(__OPTIMIZE__) || defined(FIRE_SPLIT_OPTIMIZE)) && !defined(FIRE_SPLIT_NO_INLINE)\n#define FIRE_SPLIT_INLINE 1\n#else\n#define FIRE_SPLIT_INLINE 0\n#endif\n");
     fcBufStr(&h, "#ifndef FIRE_NATIVES_UNIT\n");
     if (json) fcBufStr(&h, "#include \"fire_json.h\"\n");
     if (calledNatives->count > 0) {
@@ -47702,8 +47703,9 @@ static int fgSplitFromEnvironment(void) {
     if (!v || !*v) return -1;
     return fgSplitModeParse(v) == FG_SPLIT_OFF ? FG_SPLIT_OFF : FG_SPLIT_ON;
 }
-static bool fgSplitToolchainCan(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "tcc") || streq0(kind, "emscripten") || streq0(kind, "files")); }
-static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "emscripten")); }
+/* (msvc: `cl /c` per unit side by side, then cl links the objects - docs/spec/NATIVE_SPLIT.md 3. "Toolchains"; MinGW is the kind gcc) */
+static bool fgSplitToolchainCan(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "tcc") || streq0(kind, "emscripten") || streq0(kind, "files")); }
+static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "emscripten")); }
 
 /* CppGenerator.GenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
  * generator made of each function (FgFuncStat*, NULL otherwise). split: FG_SPLIT_*, -1: null; toolchainKind: NULL: none */
@@ -49270,7 +49272,30 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
             }
         }
     }
-    code = fwRunTimed(exe, arguments, workDir, (const char* const*)env, &out, &err, &r.cpuMs);
+    {
+        /* (Windows ends a command line at 32 767 characters: a long one of msvc's tools - the link of a program in units with its libraries - goes into a response
+         * file, `cl @file`, which they read as their command line) */
+        const char* base = exe;
+        char* rsp = NULL;
+        const char* run = arguments;
+        FcBuf at = {0};
+        for (i = 0; exe[i]; i++) if (exe[i] == '/' || exe[i] == '\\') base = exe + i + 1;
+        if (strlen(arguments) > 30000 && (_stricmp(base, "cl.exe") == 0 || _stricmp(base, "cl") == 0 || _stricmp(base, "link.exe") == 0 || _stricmp(base, "lib.exe") == 0)) {
+            static volatile LONG serial;
+            FILE* f;
+            size_t n = strlen(workDir ? workDir : ".") + 64;
+            rsp = (char*)malloc(n);
+            if (!rsp) fbOutOfMemory();
+            snprintf(rsp, n, "%s/fire_args_%lu_%ld.rsp", workDir ? workDir : ".", (unsigned long)GetCurrentProcessId(), (long)InterlockedIncrement(&serial));
+            if ((f = fopen(rsp, "wb")) != NULL && fwrite(arguments, 1, strlen(arguments), f) == strlen(arguments) && fclose(f) == 0) {
+                fcBufFmt(&at, "@\"%s\"", rsp);
+                run = at.p;
+            } else { if (f) fclose(f); free(rsp); rsp = NULL; }
+        }
+        code = fwRunTimed(exe, run, workDir, (const char* const*)env, &out, &err, &r.cpuMs);
+        if (rsp) { remove(rsp); free(rsp); }
+        fcBufFree(&at);
+    }
     r.ms = nbNowMs() - started;
     if (code == -1 && (found = fwResolveExe(exe)) == NULL) fcBufFmt(&out, "Could not run '%s': No such file or directory\n", exe);
     else if (code == -1) free(found);
@@ -49507,8 +49532,9 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         if (compileOnly) fcBufStr(&args, "/c ");
         if (t->args) for (i = 0; i < t->args->count; i++) fcBufFmt(&args, "%s ", (const char*)t->args->items[i]);
         for (i = 0; i < target->compileArgCount; i++) fcBufFmt(&args, "%s ", target->compileArgs[i]);
-        /* /Tc marks only the generated file as C: /TC would make cl take every file on its command line for C, also the .obj/.lib inputs and libraries (C1083) */
-        fcBufFmt(&args, isC ? "/Tc\"%s\" " : "\"%s\" ", cppFile);
+        /* /Tc marks only the generated file as C: /TC would make cl take every file on its command line for C, also the .obj/.lib inputs and libraries (C1083);
+         * the link of a split program has an object file there (cl links it as it is) */
+        fcBufFmt(&args, isC && !nbEndsWithI(cppFile, ".obj") && !nbEndsWithI(cppFile, ".o") ? "/Tc\"%s\" " : "\"%s\" ", cppFile);
         for (i = 0; i < extraInputs->count; i++) fcBufFmt(&args, "\"%s\" ", (const char*)extraInputs->items[i]);
         fcBufFmt(&args, "/I\"%s\" ", includeDir);
         for (i = 0; i < includes->count; i++) fcBufFmt(&args, "/I\"%s\" ", (const char*)includes->items[i]);
@@ -49517,7 +49543,9 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
             found = nbFind(c, t);
             return nbCommand(c, found ? found : nbEffectiveCompiler(t), fcBufDone(c, &args));
         }
-        fcBufFmt(&args, "/Fe:\"%s\" /Fo:\"%s\"", exe, nbCombine(c, includeDir, isC ? "fire_program.obj" : "fire_natives.obj"));
+        /* (the link of a split program: only objects, nothing that /Fo would name) */
+        if (isC && (nbEndsWithI(cppFile, ".obj") || nbEndsWithI(cppFile, ".o"))) fcBufFmt(&args, "/Fe:\"%s\"", exe);
+        else fcBufFmt(&args, "/Fe:\"%s\" /Fo:\"%s\"", exe, nbCombine(c, includeDir, isC ? "fire_program.obj" : "fire_natives.obj"));
         windowsGui = gui && !sharedLibrary && streq0(target->name, "windows");
         /* the libraries go to the linker, after /link (cl itself would take them for inputs to compile) */
         if (libs->count > 0 || (smallMsvc && !sharedLibrary) || windowsGui) fcBufStr(&args, " /link");
@@ -49618,6 +49646,20 @@ static int nbCmpObj(const void* a, const void* b) {
     const char* ny = streq0(y->name, "fire_program.c") ? "" : y->name;
     return strcmp(nx, ny);
 }
+/* The command that compiles a unit of a split program (or of a library in units) with msvc: FIRE_SPLIT_OPTIMIZE when it optimises (the header's
+ * FIRE_SPLIT_INLINE: cl has no __OPTIMIZE__), and the debug information in the object (/Z7 instead of /Zi: the units compiled side by side would all write
+ * the same vc*.pdb - C1041 - and an object with its own is one the object cache can keep). Other kinds: as it is. */
+static NbCommand* nbUnitCommand(FcCtx* c, NbCommand* cmd, const char* kind) {
+    NbCommand* k;
+    const char* zi;
+    if (!streq0(kind, "msvc")) return cmd;
+    k = (NbCommand*)fcAlloc(c, sizeof *k);
+    k->exe = cmd->exe;
+    k->args = cmd->args;
+    if ((zi = strstr(k->args, "/Od /Zi ")) != NULL) k->args = fcFmt(c, "%.*s/Od /Z7 %s", (int)(zi - k->args), k->args, zi + 8);
+    else if (!strstr(k->args, "/Od ")) k->args = fcFmt(c, "/DFIRE_SPLIT_OPTIMIZE %s", k->args);
+    return k;
+}
 /* The commands of a split program: each unit to an object file (in the order of units), then the command that links them. */
 static FcList* nbSplitCommands(FcCtx* c, const NbToolchain* t, const FgTarget* target, FcList* units, const char* headerName, const char* nativesFile, const char* workDir,
     const char* exe, bool gui, const NbToolchain* nativesToolchain, FcList* extraObjects) {
@@ -49632,10 +49674,10 @@ static FcList* nbSplitCommands(FcCtx* c, const NbToolchain* t, const FgTarget* t
         NbObj* o = (NbObj*)fcAlloc(c, sizeof *o);
         const NbToolchain* ut = u->kind == SUK_Natives && nativesToolchain ? nativesToolchain : t;
         o->name = u->name;
-        o->obj = nbCombine(c, workDir, nbChangeExtension(c, u->name, ".o"));
+        o->obj = nbCombine(c, workDir, nbChangeExtension(c, u->name, streq0(nbKind(t), "msvc") ? ".obj" : ".o"));
         fcListAdd(c, pairs, o);
         /* (a quick build: the natives of the packages with the toolchain's optimisation, the program without) */
-        fcListAdd(c, commands, nbCompilerCommand(c, ut, target, nbCombine(c, workDir, u->name), workDir, o->obj, false, NULL, gui, "c", true, NULL, header, NULL, false));
+        fcListAdd(c, commands, nbUnitCommand(c, nbCompilerCommand(c, ut, target, nbCombine(c, workDir, u->name), workDir, o->obj, false, NULL, gui, "c", true, NULL, header, NULL, false), nbKind(ut)));
     }
     /* (the objects in the order of the files, not of the compiles: the same program for the same units) */
     if (pairs->count > 1) qsort(pairs->items, (size_t)pairs->count, sizeof(void*), nbCmpObj);   /* (OrderBy is stable; the names differ) */
@@ -72127,10 +72169,10 @@ static const char* const tcUsage =
     "        plugin builds the classes of the program as a fire plugin (<output>.so/.dll and <output>.fireplugin for the VM) that a program with linkage shared loads with Library.Load.\n"
     "--host <program>  With --linkage plugin: the program (built with linkage shared) the plugin is for - its switches and libraries (<program>.firehost next to it).\n"
     "--split auto|on|off  The C of the program in several translation units that the compiler builds at the same time (one per core; FIRE_BUILD_JOBS), then linked:\n"
-    "        auto (the default) splits a large program (2 MB of C) built with gcc, clang or Emscripten; on splits whenever the toolchain can; off keeps one file\n"
+    "        auto (the default) splits a large program (2 MB of C) built with gcc, clang, msvc or Emscripten; on splits whenever the toolchain can; off keeps one file\n"
     "        (\"split\" in fire.native.json; FIRE_SPLIT=1/0 goes before both; docs/spec/NATIVE_SPLIT.md).\n"
     "--quick[=0|1]  A quick native build for tests, not for releases (build, publish; spark's hare switch): the C compiler without optimisation (-O0; --quick=1: -O1;\n"
-    "        msvc /Od, /O1) and the program in units built side by side where the toolchain splits (gcc, clang, MinGW, Emscripten - forced on, also for publish).\n"
+    "        msvc /Od, /O1) and the program in units built side by side where the toolchain splits (gcc, clang, MinGW, msvc, Emscripten - forced on, also for publish).\n"
     "        The mode (debug, release, performance) stays; the natives of the packages keep their optimisation. TinyCC, Open Watcom, files and custom build as without it,\n"
     "        so do the linkages static, shared and plugin. Publish marks it: \"Schnellbuild (-O0, geteilt)\".\n"
     "-f      Precision of float in bits: 32 or 64 (default: whatever the script sets with #floatwidth, otherwise 64).\n"
