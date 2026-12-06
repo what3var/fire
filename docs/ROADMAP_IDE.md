@@ -1217,6 +1217,11 @@ Leisten über dem Acryl, ein Fortschritts-Popup bei Downloads und Installationen
 (mit den Toolchains und dem Assistenten aus `docs/ai/assistant.md`) und - dazugekommen - ein Startbildschirm. Gesamteindruck (Benutzer, Stand
 6d6d1590): die Oberfläche des C#-spark ist das Maß; die neue lässt noch viel zu wünschen übrig - die Punkte dieses Abschnitts sind der Anfang.
 
+**Die Richtung der Gestaltung** (Benutzer, nach seinen Entwürfen für den Assistenten und den Willkommen-Dialog): so soll ganz spark-fire werden -
+große, klare Kacheln (Symbol und Beschriftung mittig), ein Kopfband in der Akzentfarbe (bzw. grau beim Willkommen-Dialog) mit großem Titel,
+großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links, Zurück/Weiter rechts). Neue Dialoge und Seiten folgen dem; die
+älteren (Optionen, Projekteigenschaften, Neue Datei, Toolchains, die Paketverwaltung) werden nach und nach darauf umgestellt.
+
 #### Stand: Aussehen und Rahmen (6.12.2026)
 
 * **Icon und Desktop-Programm**: forge-c übernahm die Einstellungen eines Projekts für das Programm bisher nicht (eine Lücke der Portierung gegenüber
@@ -1225,8 +1230,8 @@ Leisten über dem Acryl, ein Fortschritts-Popup bei Downloads und Installationen
   `tools/spark/app/spark.fireproj` ist ein Desktop-Programm (`"subsystem": "gui"`) mit der Flamme des C#-spark (`Assets/spark.ico`); das Fenster
   bekommt sie über `Window.SetIcon` (`Assets/spark-64.png`). Offen: die Symbole der Dateitypen (`fileicons.res`, IDs 101-111 für `setup.iss`) -
   forge schreibt nur eine Icon-Gruppe.
-* **Material Icons**: `Assets/spark-icons.ttf` mit 46 Symbolen der Material Design Icons (Apache 2.0, `Assets/icons/LICENSE-MaterialDesignIcons.txt`),
-  denen des C#-spark, als Glyphen ab U+E000; `Assets/icons/make-icons.py` erzeugt die Schrift aus `@mdi/js` mit fontTools. `UI.Geometry.Glyph(font,
+* **Material Icons**: `Assets/spark-icons.ttf` mit 60 Symbolen der Material Design Icons (Apache 2.0, `Assets/icons/LICENSE-MaterialDesignIcons.txt`),
+  denen des C#-spark und denen der Entwürfe, als Glyphen ab U+E000; `Assets/icons/make-icons.py` erzeugt die Schrift aus `@mdi/js` mit fontTools. `UI.Geometry.Glyph(font,
   text)` ist ein Symbol aus einer Schrift (`Geometry.DrawSymbol`, von `UI.Button` und den Werkzeugleisten benutzt): es skaliert, behält seine Löcher
   und nimmt die Farbe des Textes an - ein Satz für hell und dunkel. `SparkApp.Icons` liefert die Glyphen (die Strichzeichnungen bleiben als Ersatz
   ohne Schrift). Für weiße Bild-Symbole gibt es `UI.InvertLightnessConverter` (Helligkeit umkehren, Farbton und Alpha bleiben; `Framebuffer`,
@@ -1243,15 +1248,27 @@ Leisten über dem Acryl, ein Fortschritts-Popup bei Downloads und Installationen
   (bestimmt, sobald forge Prozent meldet - "Downloading... 42% (3 MB)" -, sonst laufend): Toolchain-Downloads, die Standardpakete, die Builds der
   Erweiterungen (`Workbench.ProgressBegin/Line/End`). Es bleibt bei einem Klick daneben offen, *Ausblenden* lässt die Arbeit weiterlaufen, eine
   gelungene Arbeit verschwindet, eine gescheiterte bleibt mit dem Grund bis *Schließen*.
-* **Erststart- und Upgrade-Assistent**: fünf Seiten, von denen eine zu sehen ist (Sprache und Aussehen; git; die Compiler - `ToolchainPanel`, dasselbe
-  wie *Extras > Toolchains*; der Assistent - aus, bis er eingeschaltet wird, Figur und Modell in `assistant.json`, die `packages/assistant` liest;
-  die Zusammenfassung mit den Standardpaketen), Zurück/Weiter/Fertigstellen/Überspringen. Das Starten des Assistenten selbst kommt mit dem
-  Punkt "Assistent" dieser Phase; spark-fire merkt sich bis dahin nur die Wahl (`spark.assistant`).
+* **Erststart- und Upgrade-Assistent** (nach dem Entwurf des Benutzers): ein Band in der Akzentfarbe mit Titel, Seitenname und "n/6", darunter
+  sechs Seiten, von denen eine zu sehen ist - die Sprache (sieben Kacheln), das Aussehen (System/Dunkel/Hell als Kacheln mit Symbol), git, die
+  Compiler (`ToolchainPanel`, dasselbe wie *Extras > Toolchains*), der Assistent (aus, bis er eingeschaltet wird; Figur als Kachel und Modell in
+  `assistant.json`, die `packages/assistant` liest) und die Zusammenfassung mit den Standardpaketen; unten *Überspringen* links, *Zurück*/*Weiter*/
+  *Fertigstellen* rechts (`SparkDialog.Restyle`, `SparkDialog.Tile`, `TileChoice`; die gewählte Kachel in der Akzentfarbe). Das Starten des
+  Assistenten selbst kommt mit dem Punkt "Assistent" dieser Phase; spark-fire merkt sich bis dahin nur die Wahl (`spark.assistant`).
+* **Willkommen-Dialog** (nach dem Entwurf des Benutzers; `SparkApp.WelcomeDialog`, beim Start im vollen Modus und nach dem Assistenten, *? >
+  Willkommen*): ein graues Band mit "Willkommen" und drei farbigen Kacheln - neues Skript, neues Biscuit (eine `.biscuit`-Schaltung) und neues
+  Projekt -, darunter *Ordner, Projekt oder Projektmappe öffnen...* und die letzten fünf Projektmappen und Dateien, unten *Beim Start zeigen*
+  (`spark.welcomeDialog`) und *Ohne Code fortfahren*. `UI.Button.ContentAlign` legt Symbol und Text der Zeilen nach links. Offen: *Repository
+  klonen* (spark-fire hat noch kein `git clone`).
+* **Polnisch und Russisch**: `spark.pl.json`/`spark.ru.json` und die Texte aller zwölf Erweiterungen, im Sprachmenü, in den Optionen und auf der
+  Sprachseite des Assistenten. Die Schriften: mit einer TrueType-Schrift (die des Systems, im Fenster immer) erscheinen die polnischen Zeichen und
+  Kyrillisch, fehlt eine Glyphe, springt die Ersatzkette von `fire_gfx_text.h` ein (Segoe UI, Noto Sans, DejaVu Sans, ...); die eingebaute
+  Bitmap-Schrift (CP437, nur ohne Schrift: Tests ohne Fenster, Boards) hat weder ą/ę/ł/ś/ź/ż/ć/ń noch Kyrillisch und zeigt `?` - offen.
 * **Startbildschirm**: `SparkApp.Splash` wie das `SplashWindow` des C#-spark (`Assets/splash.png`, ohne Rahmen, über den anderen Fenstern, ohne
   Eintrag in der Taskleiste, mit Statuszeile und laufendem Balken): `main.fire` öffnet ihn vor der Werkbank, den Erweiterungen und `forge serve`
   und schließt ihn, wenn das Hauptfenster steht (Test `FrameTests.SplashMadeAndClosed`).
-* Texte in de/en/fr/es; Tests in `packages/ui` (Rahmen, Konverter), `ui.docking` (Bild der Werkbank), spark (`FrameTests`: Acryl, Splash,
-  Fortschritt; `ServicesTests`: der Assistent; die Referenzbilder mit den neuen Symbolen).
+* Texte in de/en/fr/es/pl/ru; Tests in `packages/ui` (Rahmen, Konverter), `ui.docking` (Bild der Werkbank), spark (`FrameTests`: Acryl, Splash,
+  Fortschritt, Sprachen; `ServicesTests`: der Assistent, der Willkommen-Dialog; `ExtTests`: die Schlüssel aller sechs Sprachen; die Referenzbilder
+  mit den neuen Symbolen).
 
 ### Phase F6 - Ablösung (F-M6: kein .NET mehr)
 
