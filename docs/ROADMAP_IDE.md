@@ -1067,6 +1067,69 @@ Ende-zu-Ende `tests/spark/debugger`):
 * Größe: 9 000 (die Modelle der Block/Mesh-Editoren 1 300 werden aus `fire.Tooling` portiert; Markup und Datenmodell über serve statt eigener Parser).
 * Tests: Modelle gegen dieselben Dateien wie forge (`.fblocks`/`.fmesh` -> `.f3d` gleich), Vorschau gegen ein Programm, Bilder.
 
+#### Stand F4: Markup, Datenmodell, Schaltplan (6.12.2026)
+
+**Erledigt** (jedes mit Tests; spark: `tools/spark/app/testing/f4_tests.fire`, `f4_data_tests.fire`, `f4_circuit_tests.fire`, VM;
+[API.md](spark/API.md) "The Properties panel", "The extensions of spark"):
+
+* **`spark.api` 1.1**: `Spark.PropertySet` und `Spark.Property` - was das Panel Eigenschaften für eine Auswahl zeigt, die kein Objekt mit Feldern
+  ist (Attribute eines Markup-Elements, Werte eines Bauteils, ein Feld eines Datenmodells): Titel, Hinweis oder Fehler, Zeilen mit Art (`text`,
+  `bool`, `integer`, `number`, `color`, `choice`), Wert, `IsSet`, `ReadOnly` und `OnSet(text)`. Die Workbench zeigt einen Satz mit Titel und Hinweis
+  über dem Raster, jedes andere Objekt wie bisher mit seinen öffentlichen Feldern. `Revision()` ist 1; forge (`generators.c`) und ember
+  (`manifest.fire`) nehmen jetzt auch `"api": "1.1"` an (vorher nur eine Hauptversion; Fall `ide/manifest-check`).
+* **`spark.markup`** (`.fxml`, eingebaut): der Text mit den Farben des Markups, Vervollständigung und Fehlern aus forge serve, daneben (Auswahl
+  *Text / Geteilt / Entwurf*, Einstellung `markup.mode`) die **Entwurfsansicht über die Host-Anzeige** (`UI.Host.HostView`): das Skript des Bildes
+  kommt von serve (neu `markupModel` mit `preview`: die Elemente mit Stellen und Attributen, die Fehler von Parser und Generator, das Skript, das je
+  Element meldet, wo es liegt); ein **Klick ins Bild setzt den Cursor** in den Start-Tag des Elements, das Element am Cursor ist umrandet. Die
+  Attribute des Elements am Cursor (neu `markupAttributes`: was das Schema für das Element kennt, mit dem Editor des Werts) sind ein `PropertySet`;
+  eine Änderung ist eine Änderung des Textes (ein Schritt Undo), das Bild folgt. Leiste: Ansicht, Element einfügen, neu zeichnen, das erzeugte
+  Skript. serve ist das Modell des Markups - spark hat keinen eigenen Parser.
+* **`spark.datamodel`** (`.fdata`, eingebaut): das Diagramm (Entitäten, Enums, Typen mit ihren Feldern und den Navigationen der Beziehungen;
+  Kästen ziehen, die Ansicht schieben, Kästen ohne Platz unter den anderen, Beziehungen mit der Auswahl *Beziehung* und zwei Klicks, Diagramme
+  wählen und anlegen), die Eigenschaften von Modell, Kasten, Feld oder Beziehung als `PropertySet` (Umbenennen zieht die Beziehungen mit), eigenes
+  Undo, Kopieren/Einfügen eines Kastens als kleines Modell, die Ansicht *Text* (das JSON; ein Text, der kein Modell ist, bleibt und wird gesagt).
+  Fehler und Code von forge selbst (`generate` von serve), das DDL der fünf Datenbanken über ein Skript, das `forge run` ausführt; die Datenbank wie
+  im C#-Designer über die Kommandozeile: **Import** (`forge data import --format fdata`, Undo holt das Modell zurück), **Datenbank anlegen** (ein Skript mit
+  `Ensure`), **Migration** (`forge data diff <Projekt> --url ... --title designer` nach `Migrations/MigrationN.fire`, geöffnet). Das Modell
+  (`model.fire`) liest und schreibt die Datei im Format des C#-Designers (gleiche Reihenfolge der Schlüssel).
+* **`spark.circuit`** (`.biscuit`, eingebaut): die **CircuitView von `circuits.ui` im Prozess von spark** (E4 (a)): sie simuliert live, solange
+  das Dokument zu sehen ist, und hält an, wenn ein anderes aktiv ist (der Thread des Kerns stoppt). Links die Palette aus
+  `Circuits.Symbols.Catalog()` mit Filter (eine Zeile startet das Setzen), in der Leiste Ausführen/Pause, Zurücksetzen, Tempo (gespeichert, mit
+  Undo), drehen, spiegeln, einpassen, *Anschlüsse...* (Ein- oder Ausgang), *Importieren* (eine Datei von Falstads Simulator oder die Zwischenablage
+  über `forge falstad`) und *Skript* (Fehler und Klasse von serve `generate`, dazu die Fehler der Elemente und Anschlüsse). Das gewählte Element
+  (Name, die Eigenschaften seiner Art mit Einheit und Vorgabe, Modelle als Auswahl, seine Werte jetzt) oder ohne Auswahl die Schaltung (Klasse,
+  Namensraum, Zeitschritt, Tempo, die **Stellungen** - Schalter, Potis, Wahlschalter, Logikeingänge - und die Pins der Ein- und Ausgänge) sind ein
+  `PropertySet`. Undo, Kopieren/Einfügen (das JSON der Datei), Suchen und Ersetzen (eigene Leiste) gehen über die View.
+* **Fehler, gefunden und behoben** (je mit Test):
+  * spark: `DocumentClosed` rief `Closing(tab)` aus einem Lambda, das den Tab als **Kopie** gefangen hatte - kein Editor bekam je `Dispose` (jetzt
+    an das Dokument gebunden; `F4Tests.Designer` prüft es).
+  * Seit Mitglieder ohne Modifizierer privat sind, waren dokumentierte Mitglieder privat: `UI.PropertyItem` (Member, Getter, Setter, Choices,
+    OnChanged, Tag), `UI.Host.HostView` (WorkingDirectory, Executable, HasExited, HasPicture, Start, Restart, Pump; Test `DrawsOnceAndEnds`),
+    `Window.Idle` im Skript der Vorschau (jetzt `Cycle`, wie im C#-Spark), `Data.Tools.Run` (**jedes** `forge data` scheiterte mit TC012) und
+    `Up`/`Down` der Migrationen, die `forge data diff` schreibt (`migrate` scheiterte; Fall `ide/data-tools`), `Circuits.PortDefinition.slot`
+    (`AddPortDefinition` scheiterte in der VM; Fall `native/3435`) mit `Name`/`Direction`/`Pin`/`Color`/`Error`, und an `UI.CircuitView`
+    `Undo`, `Redo`, `CanUndo`, `CanRedo`, `SelectAll`, `OnSelect`, `OnEdit`.
+* **Tests**: spark app 73 (63 + 5 `F4Tests`: Lexer, Attribut ändern, Designer, Fehler, Vervollständigung; + 3 `F4DataTests`: Modell, Designer,
+  Datenbank über forge data mit SQLite; + 2 `F4CircuitTests`: Editor, Schaltung und Import; `ExtTests` zählt 33 Textdateien), `tools/spark/api` 6
+  (+1), `packages/ui` 36, `packages/ui.code` 42, `packages/ui.host` 3 (+1); `forge conformance spark` 4, `ide` 24 (neu `serve-markup-model`,
+  `data-tools`), `native` mit Filter circuits/data 62 richtig, 3 nicht gelaufen (Server), `native/3435` in VM und nativ richtig.
+
+**Was F4 noch fehlt:**
+
+* **`spark.blocks` und `spark.mesh`** (`.fblocks`, `.fmesh` mit der Vorschau über scene3d) sind nicht begonnen, ebenso **Generatoren Dritter**
+  in forge (Tabelle, VM in forge, Cache, Diagnosen) und ihre Nutzung in spark über `IForge.Generate` jenseits der eingebauten Formate.
+* Markup: die Entwurfsansicht behält die Größe, mit der sie gestartet wurde (sie folgt einem geänderten Bereich noch nicht); die Bilder der
+  Tests sind Prüfungen der Stellen, keine Bildvergleiche.
+* Datenmodell: einen Kasten aus einem Diagramm nehmen, Diagramme umbenennen und löschen, die Warnung vor Namen, die Wörter von SQL sind, fehlen;
+  das Passwort geht `forge data` auf der Kommandozeile mit (`--password`) und das Feld ist nicht maskiert.
+* Schaltplan: die Beispiele (*Samples*), die Bildchen der Bauteile in der Palette, die Werkzeugleiste als eigenes Werkzeugfenster (*Toolbox*), der
+  Dialog der Ein- und Ausgänge mit Farben (die Farbe wählt die View), Schieberegler für Potis (ein Zahlenfeld 0..1) und das Halten eines Tasters im
+  Panel (ein An/Aus) fehlen.
+* **Nativ**: die F4-Tests laufen in der VM; `forge test tools/spark/app/spark.fireproj --engine native` siehe unten im Bericht des Laufs.
+* Fragen an die Sprache (nicht geändert): ein Methodenverweis als Wert (`var f = Klasse.Methode`) übersetzt, scheitert aber zur Laufzeit ("no
+  static field"); ein Zugriff auf ein privates Feld über einen Wert vom Typ `any` (eine untypisierte `List`) fällt erst zur Laufzeit auf, so blieben
+  die privaten Felder der Packages oben unbemerkt; Warnungen in der Ausgabe von `forge bytecode` haben `"file": null`.
+
 ### Phase F5 - Werkzeuge (F-M5: alles, was spark heute kann)
 
 * Git (Panel, Zustand im Explorer, Repository-Ansicht, Diff, Zweige, Pull/Push - E9), Notizen und Todo, Package Manager (ember), Geräte (Panel,

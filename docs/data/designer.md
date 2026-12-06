@@ -127,3 +127,11 @@ spark opens a `.fdata` in the designer (File > New > Data Model makes one). The 
 - **Views and checks:** an entity's properties have the query of a view (empty: a table) and the checks of the table (one per line); a field's those of
   the column and its type in the database (`postgres: jsonb; *: TEXT`). A view is drawn in its own colour.
 - Undo/Redo cover every change (also a moved box).
+
+**The designer in the spark written in fire** is the extension `spark.datamodel` (`tools/spark/ext/datamodel`, [spark.api](../spark/API.md)): the same
+file and the same diagram - boxes dragged, the view panned, a relation drawn with the selector `Relation` and two clicks, a diagram chosen or made -,
+the tools as the strip of the document (`+ Entity`, `+ Enum`, `+ Type`, `+ Field`, field up/down, delete, the preview, import, create, migration),
+the properties of the model, a box, a field or a relation in spark's Properties panel (one row per value; a field is selected in its box), the
+problems and the code from forge itself (`generate` of forge serve), the DDL from a script `forge run` runs, and the database through `forge data`
+(`import`, `diff`; the bar above the diagram asks for the URL, user and password). *View: Text* shows and edits the JSON. Not there yet: hiding a box
+from a diagram, renaming or deleting a diagram, the warning about names that are words of SQL, and the password is passed to forge on its command line.

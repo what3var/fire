@@ -873,6 +873,16 @@ listed. Of the 373 example circuits in text form, 336 come over without leaving 
 linked there (`li`) get a common `group`, the scopes look at the first value of their plot.
 `forge falstad circuit.txt -o circuit.biscuit` (or `circuit.xml`) does the same on the command line.
 
+**In the spark written in fire** the editor is the extension `spark.circuit` (`tools/spark/ext/circuit`): the CircuitView runs **in spark's own
+process** (circuits.ui is fire; the kernel of the simulation runs in its thread) and pauses while another document is shown. Left the palette of
+`Circuits.Symbols.Catalog()` with a filter (a row starts placing that part), in the strip of the document run/pause, reset, the speed, rotate both
+ways, mirror both ways, fit, *Ports...* (add an input or an output), *Import* (a Falstad file named in the bar, or the clipboard, through `forge
+falstad`) and *Script* (the problems and the class forge makes of the file, from `generate` of forge serve). The selected element - name, the
+properties of its kind with their unit and default, its values now - or, with nothing selected, the circuit - class, namespace, time step, speed,
+the positions to operate and the pins of the inputs and outputs - are rows of spark's Properties panel (`Spark.PropertySet`). Undo, copy and paste
+(the JSON of the file), find and replace go through the view. Not there yet: the samples, the pictures of the parts in the palette, the dialog of
+the inputs and outputs with colours (the colour is chosen automatically), the toolbox as a tool window of its own.
+
 **Help > Samples > Circuits** has two projects that use a drawn circuit in a program: *RcFilter* (the class of `RcFilter.biscuit` in a circuit of the
 program, driven at its input `In`, read at `Out`, a part changed while it runs) and *AudioFuzz* (tones through a diode clipper with a tone filter,
 `Fuzz.biscuit`: `ProcessAudio` with its `AudioInput` and the port `Out`, played clean and distorted on the sound device).

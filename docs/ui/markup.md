@@ -315,3 +315,9 @@ while there are mistakes). Image files (`<Image Source="logo.png"/>`) are looked
 The tool window **Properties** (View > Properties) lists the attributes the element at the caret can have - its own properties, the ones all elements share, the attached
 properties of the containers and the events - with the ones it has in white. Changing a value writes the attribute into the text (one step of Undo; the rest of the
 file stays as it is), choosing *(default)* or emptying a field removes it. Choices (`HorizontalAlign`, `true`/`false`, enums) are lists, colours show a swatch.
+
+In the spark written in fire the editor is the extension `spark.markup` (`tools/spark/ext/markup`): the text with completion and problems from
+`forge serve` (`markupCompletion`, `markupModel`), the design view through the host display of `ui.host` (the script of the picture comes from
+`markupModel` with `preview`; the program reports where its elements are, so a click finds the element), the attributes from `markupAttributes`
+as rows of spark's Properties panel (`Spark.PropertySet`), *Text*, *Split* and *Design* (setting `markup.mode`), insert, refresh and the
+generated script in the strip of the document. The design view keeps the size it was started with (it does not follow a resized pane yet).

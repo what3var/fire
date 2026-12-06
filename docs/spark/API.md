@@ -1,7 +1,8 @@
 # spark.api - what spark and its extensions say to each other
 
-Status: **version 1.0, frozen** (F3 of [ROADMAP_IDE.md](../ROADMAP_IDE.md); drafted in F1, track 6; decisions E1, E7, E14, the toolbar rule and the small
-mode). What "frozen" means is in [Versions and stability](#versions-and-stability).
+Status: **version 1.1** - 1.0 frozen in F3 of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (drafted in F1, track 6; decisions E1, E7, E14, the toolbar rule and
+the small mode), revision 1 added in F4 (`Spark.PropertySet`, [The Properties panel](#the-properties-panel)). What "frozen" means is in
+[Versions and stability](#versions-and-stability).
 Code: `tools/spark/api` (library project `spark.api.fireproj`, import `spark.api`, namespace `Spark`), tests `tools/spark/api/testing`
 (`forge test tools/spark/api/spark.api.fireproj`). The frame that implements spark's side is `tools/spark/app` ([below](#the-frame)).
 
@@ -41,16 +42,16 @@ class PixelEditor : Spark.EditorBase {
 
 ## Versions and stability
 
-spark.api has a **version**: `Spark.Api.Version()` (the main version, `1`), `Spark.Api.Revision()` (what was added within it, `0`) and
-`Spark.Api.Text()` (`"1.0"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.2"` (it needs
+spark.api has a **version**: `Spark.Api.Version()` (the main version, `1`), `Spark.Api.Revision()` (what was added within it, `1`) and
+`Spark.Api.Text()` (`"1.1"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.2"` (it needs
 revision 2). `Spark.Api.Check(api)` gives the reason an extension does not fit this spark, and spark lists it with that reason instead of loading it:
 
-| `"api"` | spark.api 1.0 says |
+| `"api"` | spark.api 1.1 says |
 |---|---|
-| `"1"`, `"1.0"` | fits |
-| `"1.3"` | `spark.api 1.3 needs revision 3 of spark.api 1; this spark has 1.0.` |
-| `"2"` | `spark.api 2 is newer than this spark (1.0): it needs a newer spark.` |
-| `"0"` | `spark.api 0 is an older main version than this spark's (1.0): the extension has to be ported to spark.api 1.` |
+| `"1"`, `"1.0"`, `"1.1"` | fits |
+| `"1.3"` | `spark.api 1.3 needs revision 3 of spark.api 1; this spark has 1.1.` |
+| `"2"` | `spark.api 2 is newer than this spark (1.1): it needs a newer spark.` |
+| `"0"` | `spark.api 0 is an older main version than this spark's (1.1): the extension has to be ported to spark.api 1.` |
 | missing, `"one"` | `spark.api is missing ...` / `spark.api is 'one' (a main version ...)` |
 
 **The rules of a main version** (what may change without a new main version):
@@ -63,6 +64,10 @@ revision 2). `Spark.Api.Check(api)` gives the reason an extension does not fit t
   a new one goes into the base class, which spark checks for. Interfaces spark implements (`IDocument`, `IUndoStack`, `IEditorHost`, `ISettings`,
   `IForge`, `IRegistry`) may get members.
 * What breaks one of these is a new main version: spark then refuses the older extensions with the message above.
+
+**The revisions of 1:** 1.0 (F3, frozen); **1.1** (F4): `Spark.PropertySet` and `Spark.Property`, which `IEditorHost.ShowProperties` shows as rows
+([The Properties panel](#the-properties-panel)). An extension that uses them says `"api": "1.1"`; forge and ember accept a revision in `"api"`
+(`"1.1"`) since then as well.
 
 **Binary compatibility** is a second, separate check: a plugin is built on the machine from its sources against the spark.api of the running spark
 (see [Loading](#loading-extensions)). `Library.Load` compares the hashes of the interfaces of every module the plugin was built against with the
@@ -78,7 +83,8 @@ spark itself, and the stamp of a built plugin keeps `Spark.Api.Text()` - a plugi
 | `IEditor` (`EditorBase`) | extension | `View()` (the element in the tab), `Tools()` (its toolbar **as data**), `Activate`/`Deactivate`, `Save(doc)` (the model into the document), `Reload(doc)`, `OwnUndo` + `CanUndo`/`CanRedo`/`Undo`/`Redo` (an editor without its own undo uses the document's stack), `CanEdit(cmd)`/`Edit(cmd)` (`cut copy paste delete selectAll find replace findNext findPrevious goToLine toggleComment goToDefinition`), `SelectedText()`, `Position()` (status bar), `GoTo(line, column)`, `Dispose()` |
 | `IDocument` | spark | `Path`, `Title`, `Kind` (`Text`/`Bytes`), `Version`, `IsDirty`, `ReadOnly`, `Text()`, `Bytes()`, `SetText`, `SetBytes`, `MarkChanged()` (an editor with its own model), `Undo` (an `IUndoStack`), `Watch(handler)`/`Unwatch` (`"changed"`, `"dirty"`, `"saved"`, `"path"`, `"disk"`) - **owned by spark**: when an editor dies, the content stays |
 | `IUndoStack`, `IUndoStep` | spark / extension | `Push(step)`, `BeginGroup(title)`/`EndGroup()` (nested groups are one step), `Undo`/`Redo`, `CanUndo`/`CanRedo`, `UndoTitle`/`RedoTitle`, `MarkSaved()`/`AtSaved` (the dirty mark follows it), `Clear`, `Count`; a step has `Title`, `Undo()`, `Redo()` |
-| `IEditorHost` | spark | `Post(work)`, `Publish(path, source, diagnostics)` (error list, squiggles), `Status(text)`, `Output(text)`, `Open(path, line, column)`, `ShowProperties(object)` (the Properties panel), `Settings(extension)` (an `ISettings`), `Forge` (an `IForge`), `LanguageFor(path)`, `ToolsChanged()` |
+| `IEditorHost` | spark | `Post(work)`, `Publish(path, source, diagnostics)` (error list, squiggles), `Status(text)`, `Output(text)`, `Open(path, line, column)`, `ShowProperties(object)` (the Properties panel: a `PropertySet` as its rows, any other object with its public fields; `undefined` empties it), `Settings(extension)` (an `ISettings`), `Forge` (an `IForge`), `LanguageFor(path)`, `ToolsChanged()` |
+| `PropertySet`, `Property` (1.1) | data | what the Properties panel shows for a selection that is no object with fields - [below](#the-properties-panel) |
 | `ISettings` | spark | `Get(key, fallback)`, `Set(key, value)`, `Bool`/`Int`/`Text`, `Watch(key, handler)`/`Unwatch` - JSON in spark's settings, one section per extension |
 | `ICommand` (`LambdaCommand`) | extension | `CanRun(host, editor)`, `Run(host)` - a menu row and a key from the description |
 | `IPanel` (`PanelBase`) | extension | `View()`, `Tools()` (data, shown in the panel's own strip), `Shown`/`Hidden`, `Dispose` |
@@ -107,6 +113,34 @@ steps of the debugger; ids in `Spark.CommandIds`: `Start`, `Restart`, `Stop`, `S
 `Find(id)`, `SetEnabled`, `SetChecked`, `Commands()`, `Selectors()`, and `Version` - call `Changed()` after changing an item; spark shows it anew in its
 next cycle. A `ToolItem` has `Kind`, `Id`, `Text`, `ToolTip`, `Icon` (a name - `Save`, `Play`, `Folder`, ... - or path data), `IconColor` (Start is
 green), `ShowText`, `Enabled`, `Checkable`/`IsChecked`, `Priority`, `OnRun` or `Command`, and for a selector `Choices`, `Selected`, `OnSelect(index)`.
+
+### The Properties panel
+
+`host.ShowProperties(target)` shows a target in spark's Properties panel (the property grid of `ui`, with categories). An object of a class is shown
+with its public fields, as before. What an editor selects is often no such object - the attributes of a markup element, the values of a part of a
+circuit, a field of a data model - so revision 1.1 adds **`Spark.PropertySet`**: a `Title`, a `Note` (a hint when there is nothing to edit) or an
+`Error` (shown in the colour of an error), and `Items`, the rows. `set.Add(name, kind, value, category)` adds a **`Spark.Property`** and gives it back:
+
+| Member | |
+|---|---|
+| `Name`, `Category`, `Description` | the row, its group, the text under the grid when it is selected |
+| `Kind` | the editor of the value: `text`, `bool`, `integer`, `number`, `color` (`#RRGGBB`), `choice` (one of `Choices`) |
+| `Value`, `IsSet` | the value as text; `IsSet` false shows the default in grey (an attribute that is not written) |
+| `ReadOnly` | shown, not edited |
+| `OnSet` | `lambda<string>`: what the user chose, as text (`""` for an emptied field) - the editor applies it to its model (with its own undo) |
+
+The set belongs to the editor; the panel keeps a reference while it shows it. So an editor keeps the set it shows until the panel shows the next one
+(the built-in designers keep them in a `List<Spark.PropertySet>(Owns.Values)` and drop the older ones after `ShowProperties` of the newer), and
+calls `ShowProperties(undefined)` in `Deactivate` and `Dispose`.
+
+```fire
+var set = new Spark.PropertySet("Button ok")
+var row = set.Add("Content", "text", "OK", "Common")
+row.IsSet = true
+row.OnSet = func (string v) on this => { this.SetAttribute("Content", v) }
+this.sets.Add(take set)
+this.host.ShowProperties(this.sets[this.sets.Count - 1])
+```
 
 ## The description of an extension
 
@@ -221,6 +255,9 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
 | `spark.pixel` | built in | `*.png`, `*.bmp`, `*.gif` (option) | pencil, eraser, fill, picker, palette, zoom, grid, its own undo; saved as PNG |
 | `spark.hex` | plugin | binaries (`*.bin`, `*.fbc`, `*.so`, ...); any file (option) | offset, hex, text; a hex digit types over a nibble, undo, find bytes or `"text"`, go to an offset (Go to Line), 8/16/32 a row |
 | `spark.image` | plugin | `*.png`, `*.bmp`, `*.gif` | fitted or zoomed over a checkerboard, its size |
+| `spark.markup` | built in (F4) | `*.fxml` | the markup designer: the text (colours, completion and problems from `forge serve`), next to it or alone the design view - the interface drawn by `ui` in a program of its own through the host display; a click in it puts the caret into the element's tag -, the attributes of the element at the caret as a `PropertySet`; the generated script ([docs/ui/markup.md](../ui/markup.md)) |
+| `spark.datamodel` | built in (F4) | `*.fdata` | the data model designer: the diagram (entities, enums, types, relations; drag, two-click relations, diagrams), the properties of the selection as a `PropertySet`, the problems and the generated code or the DDL of a database from forge, import, create and migration through `forge data`; a text view ([docs/data/designer.md](../data/designer.md)) |
+| `spark.circuit` | built in (F4) | `*.biscuit` | the circuit editor: the schematic in a `UI.CircuitView` of `circuits.ui` in spark's process, simulated live; the palette, run/reset/speed, rotate, mirror, inputs and outputs, the element or the circuit (positions, ports) as a `PropertySet`, find and replace, the problems and the script from forge, the import of a circuit of Falstad's simulator ([docs/circuits/README.md](../circuits/README.md)) |
 
 Each brings its toolbar as data and its texts in de, en, fr and es (`ExtTests.TextsComplete` compares the keys).
 
@@ -275,3 +312,5 @@ solution, it starts in the **full mode** with the welcome page; *View > Small Mo
 * Extensions (F3): `panels` of an extension become tool windows when it is loaded, but they are not in the layout spark saves; `languages`
   with a class are loaded for `LanguageFor`, not yet for the outline and the language services of the frame; `newFiles` are not in the menus;
   `when` of a command is not evaluated (only `CanRun`). A kind C extension (its own process) does not exist yet.
+* Designers (F4): the block and mesh editors (`.fblocks`, `.fmesh`) and generators of third parties in spark are not extensions yet; what the
+  markup, data model and circuit designers lack compared to the C# spark is listed in ROADMAP_IDE.md "Stand F4".
