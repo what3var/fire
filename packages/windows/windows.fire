@@ -55,7 +55,21 @@ class Window {
     public undefined Close() { this.IsClosed = true }
 
     // Does a modal window of its manager block the input of this window? (see Show(true))
-    bool IsBlocked { get { return this.blockedBy > 0 } }
+    public bool IsBlocked { get { return this.blockedBy > 0 } }
+
+    // (for its WindowManager, Show(true): the modal window at `depth` blocks this one - false when another one blocks it already; Unblock(depth) lets it go
+    // again when it was that one)
+    public bool Block(int depth) {
+        if (this.blockedBy != 0) { return false }
+        this.blockedBy = depth
+        __GRPHWinSetBlocked(this.id, true)
+        return true
+    }
+    public undefined Unblock(int depth) {
+        if (this.blockedBy != depth) { return }
+        this.blockedBy = 0
+        __GRPHWinSetBlocked(this.id, false)
+    }
 
     // One cycle of the manager for this window: events in (callbacks, queue), onCycle, frame out. false once the window is closed.
     // (an event handler or onCycle that throws: the frame is still shown, the exception goes on to the caller - SPEC 8.1.4)
@@ -75,7 +89,7 @@ class Window {
 
     // Half a cycle for a window that waits below a modal one: its events (without the input, see IsBlocked) and its last frame, without onCycle - it may be
     // the window whose event opened the modal one, and that is still running.
-    bool Idle() {
+    public bool Idle() {
         if (this.IsClosed) { return false }
         any open = __GRPHWinPump(this.id)
         __GRPHWinPresent(this.id)
@@ -182,7 +196,7 @@ class Window {
     // after a click or a key of the user (the program's handler of a MouseDown/KeyDown is such a moment). No key toggles it by itself (no F11): the program
     // decides. Windows: a popup over the monitor; X11: _NET_WM_STATE_FULLSCREEN (without a window manager: a window over the whole screen); Wayland:
     // xdg_toplevel.set_fullscreen (fire's own title bar goes away meanwhile); macOS: a borderless window over the screen, menu bar and Dock hidden.
-    bool Fullscreen {
+    public bool Fullscreen {
         get { return __GRPHWinGetFullscreen(this.id, false) }
         set { __GRPHWinSetFullscreen(this.id, value) }
     }
@@ -215,7 +229,7 @@ class Window {
     public undefined Restore() { __GRPHWinWindowOp(this.id, 3) }
     // Maximized or minimized now (the display's answer: a window manager answers a little later; Wayland never says minimized).
     public bool IsMaximized { get { return __GRPHWinWindowOp(this.id, 0) == 1 } }
-    bool IsMinimized { get { return __GRPHWinWindowOp(this.id, 0) == 2 } }
+    public bool IsMinimized { get { return __GRPHWinWindowOp(this.id, 0) == 2 } }
     // Like BeginMove, for an edge of a frameless window: the desktop resizes the window with the held button. `edge`: 0 top left, 1 top, 2 top right,
     // 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left. (macOS resizes a borderless window at its edges by itself.)
     public undefined BeginResize(defined int edge) {
@@ -252,7 +266,7 @@ class Window {
     public undefined PresentArea(defined int x, defined int y, defined int width, defined int height) { __GRPHWinPresentArea(this.id, x, y, width, height) }
 
     // Pixels of the screen per logical pixel where the window is (2 on a "Retina" or 200 % screen); EventType.ScaleChanged reports a change.
-    float Scale { get { return __GRPHWinGetScale(this.id) } }
+    public float Scale { get { return __GRPHWinGetScale(this.id) } }
 
     public bool VSync {
         get { return __GRPHWinGetVSync(this.id) }
@@ -304,75 +318,75 @@ class Window {
     public any NextEvent() { return __GRPHWinNextEvent(this.id) }
 
 
-    bool RegisterMouseDown(lambda<int,float,float> fn)
+    public bool RegisterMouseDown(lambda<int,float,float> fn)
     {
         return __GRPHWinRegisterEvent(this.id, EventType.MouseDown!, fn);
     }
 
-    bool RegisterMouseUp(lambda<int,float,float> fn)
+    public bool RegisterMouseUp(lambda<int,float,float> fn)
     {
         return __GRPHWinRegisterEvent(this.id, EventType.MouseUp!, fn);
     }
 
-    bool RegisterMouseMove(lambda<float,float,int> fn)
+    public bool RegisterMouseMove(lambda<float,float,int> fn)
     {
         return __GRPHWinRegisterEvent(this.id, EventType.MouseMove!, fn);
     }
 
-    bool RegisterMouseMoveRelative(lambda<float,float,int> fn)
+    public bool RegisterMouseMoveRelative(lambda<float,float,int> fn)
     {
         return __GRPHWinRegisterEvent(this.id, EventType.MouseMoveRelative!, fn);
     }
 
-    bool RegisterMouseScroll(lambda<float,float,float,float> fn)
+    public bool RegisterMouseScroll(lambda<float,float,float,float> fn)
     {
         return __GRPHWinRegisterEvent(this.id, EventType.MouseScroll!, fn);
     }
 
-    bool RegisterKeyDown(lambda<int,int,int,bool> fn)
+    public bool RegisterKeyDown(lambda<int,int,int,bool> fn)
     {
         return __GRPHWinRegisterEvent(this.id, EventType.KeyDown!, fn);
     }
 
-    bool RegisterKeyUp(lambda<int,int,int,bool> fn)
+    public bool RegisterKeyUp(lambda<int,int,int,bool> fn)
     {
         return __GRPHWinRegisterEvent(this.id, EventType.KeyUp!, fn);
     }
 
     // An input method composes text: (the composition so far, where its cursor is, how many characters after it are marked); "" when it ended.
-    bool RegisterTextEditing(lambda<string,int,int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.TextEditing!, fn); }
-    bool RegisterScaleChanged(lambda<float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.ScaleChanged!, fn); }
-    bool RegisterMouseEnter(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.MouseEnter!, fn); }
-    bool RegisterMouseLeave(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.MouseLeave!, fn); }
-    bool RegisterFocusGained(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.FocusGained!, fn); }
-    bool RegisterFocusLost(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.FocusLost!, fn); }
+    public bool RegisterTextEditing(lambda<string,int,int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.TextEditing!, fn); }
+    public bool RegisterScaleChanged(lambda<float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.ScaleChanged!, fn); }
+    public bool RegisterMouseEnter(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.MouseEnter!, fn); }
+    public bool RegisterMouseLeave(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.MouseLeave!, fn); }
+    public bool RegisterFocusGained(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.FocusGained!, fn); }
+    public bool RegisterFocusLost(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.FocusLost!, fn); }
 
-    bool RegisterResize(lambda<int,int> fn)
+    public bool RegisterResize(lambda<int,int> fn)
     {
         return __GRPHWinRegisterEvent(this.id, EventType.Resize!, fn);
     }
 
     // Touchscreen: (finger, x, y, druck)
-    bool RegisterTouchDown(lambda<int,float,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.TouchDown!, fn); }
-    bool RegisterTouchMove(lambda<int,float,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.TouchMove!, fn); }
-    bool RegisterTouchUp(lambda<int,float,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.TouchUp!, fn); }
+    public bool RegisterTouchDown(lambda<int,float,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.TouchDown!, fn); }
+    public bool RegisterTouchMove(lambda<int,float,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.TouchMove!, fn); }
+    public bool RegisterTouchUp(lambda<int,float,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.TouchUp!, fn); }
 
     // Joystick: (joystick, axis, position), (joystick, button), (joystick, hat, directions), (joystick)
-    bool RegisterJoystickAxis(lambda<int,int,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickAxis!, fn); }
-    bool RegisterJoystickButtonDown(lambda<int,int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickButtonDown!, fn); }
-    bool RegisterJoystickButtonUp(lambda<int,int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickButtonUp!, fn); }
-    bool RegisterJoystickHat(lambda<int,int,int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickHat!, fn); }
-    bool RegisterJoystickAdded(lambda<int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickAdded!, fn); }
-    bool RegisterJoystickRemoved(lambda<int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickRemoved!, fn); }
+    public bool RegisterJoystickAxis(lambda<int,int,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickAxis!, fn); }
+    public bool RegisterJoystickButtonDown(lambda<int,int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickButtonDown!, fn); }
+    public bool RegisterJoystickButtonUp(lambda<int,int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickButtonUp!, fn); }
+    public bool RegisterJoystickHat(lambda<int,int,int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickHat!, fn); }
+    public bool RegisterJoystickAdded(lambda<int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickAdded!, fn); }
+    public bool RegisterJoystickRemoved(lambda<int> fn) { return __GRPHWinRegisterEvent(this.id, EventType.JoystickRemoved!, fn); }
 
     // Files dropped onto the window from another program (a file manager): (paths as string[], x, y in framebuffer pixels).
-    bool RegisterDropFiles(lambda<any,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.DropFiles!, fn); }
+    public bool RegisterDropFiles(lambda<any,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.DropFiles!, fn); }
     // Text dropped onto the window from another program: (text, x, y).
-    bool RegisterDropText(lambda<string,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.DropText!, fn); }
+    public bool RegisterDropText(lambda<string,float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.DropText!, fn); }
     // Something of another program is dragged over the window (what it is comes with the drop): (x, y in framebuffer pixels).
-    bool RegisterDragHover(lambda<float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.DragHover!, fn); }
+    public bool RegisterDragHover(lambda<float,float> fn) { return __GRPHWinRegisterEvent(this.id, EventType.DragHover!, fn); }
     // It left the window without being dropped.
-    bool RegisterDragLeave(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.DragLeave!, fn); }
+    public bool RegisterDragLeave(lambda fn) { return __GRPHWinRegisterEvent(this.id, EventType.DragLeave!, fn); }
 
     // Drags a text and/or files (their paths: a string[] or a List) out of this window into other programs - a file manager, an editor, a browser - while a
     // mouse button is held (call it when the pointer leaves the window during a drag of your own; UI.Root does that by itself). It returns when the user lets
@@ -397,7 +411,7 @@ class Window {
         return __GRPHWinRegisterEvent(this.id, EventType.TextInput!, fn);
     }
 
-    bool RegisterClose(lambda fn)
+    public bool RegisterClose(lambda fn)
     {
         return __GRPHWinRegisterEvent(this.id, EventType.Close!, fn);
     }
@@ -491,13 +505,13 @@ class WindowManager {
     }
 
     // Does a thread of its own show the windows? (see Start)
-    bool IsStarted { get { return this.started } }
+    public bool IsStarted { get { return this.started } }
 
     // Does someone cycle the windows: its thread (Start), a Run, or a modal window (Window.Show(true))?
     public bool IsRunning { get { return this.started || this.runs > 0 || this.modals > 0 || this.ticking } }
 
     // The number of attached windows that are still open
-    int Count { get { return this.windows.Count } }
+    public int Count { get { return this.windows.Count } }
 
     // Attaches a window (taking it from another manager). The window remembers its manager (Window.Manager). Only the first window waits for the screen
     // refresh (VSync), otherwise every cycle would take as many frame periods as there are windows.
@@ -537,7 +551,7 @@ class WindowManager {
     // One cycle of all windows on the calling thread: each gets its events, runs its onCycle and shows its frame. Closed windows are taken out.
     // false when no window is left.
     // (a window's event handler or onCycle that throws: the exception goes on to the caller, the manager is ready for the next cycle - SPEC 8.1.4)
-    bool Tick() {
+    public bool Tick() {
         if (this.ticking) { return this.windows.Count > 0 }
         this.ticking = true
         try {
@@ -586,11 +600,8 @@ class WindowManager {
         this.modals = this.modals + 1
         var depth = this.modals
         for (var i = 0; i < this.windows.Count; i = i + 1) {
-            any other = this.windows[i]
-            if (other != modal && other.blockedBy == 0) {
-                other.blockedBy = depth
-                __GRPHWinSetBlocked(other.id, true)
-            }
+            Window other = this.windows[i]
+            if (other != modal) { other.Block(depth) }
         }
         var wasTicking = this.ticking
         this.ticking = true   // (the cycles the manager's thread asks for run here meanwhile)
@@ -601,7 +612,7 @@ class WindowManager {
                 var i = 0
                 while (i < this.windows.Count) {
                     any window = this.windows[i]
-                    any open = window.blockedBy > 0 ? window.Idle() : window.Cycle()
+                    any open = window.IsBlocked ? window.Idle() : window.Cycle()
                     if (!open) {
                         this.Detach(window)
                         continue
@@ -614,11 +625,8 @@ class WindowManager {
         } finally {
             this.ticking = wasTicking
             for (var i = 0; i < this.windows.Count; i = i + 1) {
-                any other = this.windows[i]
-                if (other.blockedBy == depth) {
-                    other.blockedBy = 0
-                    __GRPHWinSetBlocked(other.id, false)
-                }
+                Window other = this.windows[i]
+                other.Unblock(depth)
             }
             this.modals = this.modals - 1
         }
@@ -684,10 +692,10 @@ class Clipboard {
     public static bool SetText(string text) { return __GRPHWinClipboardSetText(text) }
 
     // Is there text on the clipboard?
-    static bool HasText { get { return __GRPHWinClipboardHasText() } }
+    public static bool HasText { get { return __GRPHWinClipboardHasText() } }
 
     // The picture on the clipboard as a new framebuffer (RGBA, or with the palette of the file), undefined when there is none (or it cannot be read).
-    static Framebuffer GetImage() {
+    public static Framebuffer GetImage() {
         any data = __GRPHWinClipboardGetImage()
         if (data == undefined) { return undefined }
         try { return Framebuffer.FromImage(data) }
@@ -695,19 +703,19 @@ class Clipboard {
     }
 
     // Puts the picture there (as PNG; where the desktop wants it also as BMP); false when the desktop refuses.
-    static bool SetImage(Framebuffer fb) {
+    public static bool SetImage(Framebuffer fb) {
         if (fb == undefined) { return false }
         return __GRPHWinClipboardSetImage(fb.ToPng())
     }
 
     // Is there a picture on the clipboard?
-    static bool HasImage { get { return __GRPHWinClipboardHasImage() } }
+    public static bool HasImage { get { return __GRPHWinClipboardHasImage() } }
 
     // The paths of the files on the clipboard (what a file manager copies), an empty array when there are none.
-    static string[] GetFiles() { return __GRPHWinClipboardGetFiles() }
+    public static string[] GetFiles() { return __GRPHWinClipboardGetFiles() }
 
     // Puts paths there (a string[] or a List of them) - for a file manager to paste; false when the desktop refuses.
-    static bool SetFiles(any paths) {
+    public static bool SetFiles(any paths) {
         if (paths == undefined) { return false }
         var list = new List<string>()
         foreach (p in paths) { list.Add(p) }
@@ -717,5 +725,5 @@ class Clipboard {
     }
 
     // Are there files on the clipboard?
-    static bool HasFiles { get { return __GRPHWinClipboardHasFiles() } }
+    public static bool HasFiles { get { return __GRPHWinClipboardHasFiles() } }
 }
