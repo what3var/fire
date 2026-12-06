@@ -242,6 +242,7 @@
         <MenuItem Header="{I18n spark:menu.view.tests}" OnClick="ViewTests"/>
         <MenuItem Header="{I18n spark:menu.view.references}" OnClick="ViewReferences"/>
         <MenuItem Header="{I18n spark:menu.view.outline}" OnClick="ViewOutline"/>
+        <MenuItem Header="{I18n spark:menu.view.generated}" OnClick="ViewGenerated"/>
         <MenuItem Header="{I18n spark:menu.view.todo}" Checkable="true" OnClick="NotYet"/>
         <MenuItem Name="menuViewProperties" Header="{I18n spark:menu.view.properties}" Checkable="true" IsChecked="true" OnClick="ViewProperties"/>
         <MenuItem Name="menuViewRuntime" Header="{I18n spark:menu.view.runtime}" Checkable="true" IsChecked="true" OnClick="ViewRuntime"/>

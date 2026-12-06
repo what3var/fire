@@ -167,6 +167,7 @@
     "edit.findReferences": "Rechercher les _références",
     "view.references": "_Références",
     "view.outline": "_Plan",
+    "view.generated": "Sortie _générée",
     "edit.rename": "Re_nommer le symbole...",
     "run.pause": "_Tout interrompre",
     "view.watch": "_Espion",
@@ -703,5 +704,11 @@
     "column.kind": "Type",
     "column.state": "État",
     "column.message": "Message"
+  },
+  "generated": {
+    "title": "Généré depuis {file}",
+    "head": "{file} par {generator}",
+    "resource": "Une ressource de {bytes} octets.",
+    "none": "Aucun fichier généré : ouvrez un fichier qu’un générateur d’un package prend (forge generators)."
   }
 }

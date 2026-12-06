@@ -267,6 +267,7 @@ namespace SparkApp {
         public override undefined ViewTests(any sender) { this.ShowPanel(this.panelTests) }
         public override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
         public override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }
+        public override undefined ViewGenerated(any sender) { this.ShowGenerated() }
 
         public override undefined ViewToolbars(any sender) {
             foreach (strip in this.dock.ToolStrips()) { strip.Visible = this.menuViewToolbars.IsChecked && !this.small }

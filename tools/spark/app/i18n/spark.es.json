@@ -167,6 +167,7 @@
     "edit.findReferences": "Buscar _referencias",
     "view.references": "_Referencias",
     "view.outline": "_Esquema",
+    "view.generated": "Salida _generada",
     "edit.rename": "Cambiar el _nombre del símbolo...",
     "run.pause": "_Interrumpir todo",
     "view.watch": "_Inspección",
@@ -703,5 +704,11 @@
     "column.kind": "Tipo",
     "column.state": "Estado",
     "column.message": "Mensaje"
+  },
+  "generated": {
+    "title": "Generado de {file}",
+    "head": "{file} por {generator}",
+    "resource": "Un recurso de {bytes} bytes.",
+    "none": "Aún no se ha generado ningún archivo: abra un archivo que tome un generador de un paquete (forge generators)."
   }
 }
