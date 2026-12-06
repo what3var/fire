@@ -13,19 +13,19 @@ namespace UI {
         public string Description = ""
         public UI.PropertyKind Kind = UI.PropertyKind.Text
         public List targets
-        string Member = ""
-        any lambda Getter
-        lambda<any> Setter
+        public string Member = ""
+        public any lambda Getter
+        public lambda<any> Setter
         // the values of an Enum (a List; SetChoices takes an array such as `UI.HAlign.Values()` as well); shown as their text
-        any Choices
+        public any Choices
         public bool ReadOnly = false
         // the digits after the point a Number shows (-1: as the number has them)
         public defined int Decimals = -1
         // the editor of a Custom property: the element for this item (it belongs to the row); undefined: the grid's EditorFor, else a text field
         public UI.Element lambda<UI.PropertyItem> Editor
-        lambda<UI.PropertyItem> OnChanged
+        public lambda<UI.PropertyItem> OnChanged
         // a value of the program
-        any Tag
+        public any Tag
 
         construct(string name = "", UI.PropertyKind kind = UI.PropertyKind.Text, any target = undefined, string member = "") {
             this.Name = name

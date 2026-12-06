@@ -327,6 +327,12 @@ class Shape {
     public UI.HAlign Align = UI.HAlign.Left
 }
 
+class PropertyBag {
+    public string Text = "hello"
+    public defined int Seen = 0
+    construct() { }
+}
+
 class PropertyGridTests {
     // the text of the editor of a row
     static string Shown(UI.PropertyGrid grid, string name) {
@@ -446,6 +452,31 @@ class PropertyGridTests {
         Testing.Assert.IsTrue(grid.RowOf(grid.Find("Title")).editor is of UI.Label)
         Testing.Assert.AreEqual("custom: box", PropertyGridTests.Shown(grid, "Title"))
         Testing.Assert.IsTrue(grid.RowOf(grid.Find("Width")).editor is of UI.Slider)
+    }
+
+    // Getter/Setter, Member, Choices, OnChanged and Tag of an item are the program's (docs/ui/workbench.md): an item of values that are no member
+    // of an object (the attributes of a markup element in spark's designer).
+    [Test]
+    undefined GetterSetterFromTheProgram() {
+        var root = Shots.Root(260, 120)
+        var grid = new UI.PropertyGrid(0, 0, 260, 120)
+        var values = new PropertyBag()
+        var item = grid.AddText("", "Text", undefined)
+        item.Getter = func () on values => { return this.Text }
+        item.Setter = func (any v) on values => { this.Text = "" + v }
+        item.OnChanged = func (UI.PropertyItem changed) on values => { this.Seen = this.Seen + 1 }
+        item.Tag = 7
+        var choice = grid.AddEnum("", "Align", undefined, ["Left", "Right"])
+        choice.Getter = func () => { return "Right" }
+        root.Add(grid)
+        root.Draw()
+        Testing.Assert.AreEqual("hello", PropertyGridTests.Shown(grid, "Text"))
+        Testing.Assert.AreEqual("Text", item.Member)
+        Testing.Assert.AreEqual(2, choice.ChoiceList().Count)
+        Testing.Assert.AreEqual(7, item.Tag)
+        item.SetValue("world")
+        Testing.Assert.AreEqual("world", values.Text)
+        Testing.Assert.AreEqual(1, values.Seen)
     }
 
     [Test]
