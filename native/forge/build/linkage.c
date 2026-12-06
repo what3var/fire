@@ -24,8 +24,6 @@ static NbResult nbBuildAs(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
     return r;
 }
 static bool nbIsHostTarget(const FgTarget* target) { return streq0(target->name, fgHostTarget()->name); }
-/* the milliseconds of the log (Stopwatch) */
-static long long nbNowMs(void) { struct timeval tv; gettimeofday(&tv, NULL); return (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000; }
 /* a dry run: the line of the fallback of "shared" before the log of the plan (NULL: none) */
 static const char* nbLinkageNote;
 
@@ -146,7 +144,7 @@ static const char* nbObjectsArg(FcCtx* c, const char* obj, const FcList* more) {
 
 /* ---- the compilers side by side: chains of commands (a library's units, its C and its link; the program's C), BuildJobs at a time, the costly ones first ---- */
 /* A chain: its commands one after the other (the first that fails ends it); its log (malloc'd), whether it went through, the command that failed and its time. */
-typedef struct NbChain { FcList* commands; long long cost; FcBuf log; bool ok; int failedAt; long long ms; } NbChain;
+typedef struct NbChain { FcList* commands; long long cost; FcBuf log; bool ok; int failedAt; long long ms, cpuMs; const char* label; } NbChain;   /* (label: what FIRE_BUILD_TIMES calls it) */
 typedef struct NbChainJobs { NbChain** chains; int count, next; const char* workDir; pthread_mutex_t lock; } NbChainJobs;
 static NbChain* nbChainNew(FcCtx* c, long long cost) { NbChain* ch = (NbChain*)fcAlloc(c, sizeof *ch); ch->commands = fcListNew(c); ch->cost = cost; ch->failedAt = -1; return ch; }
 static long long nbSizeOf(const char* path) { struct stat st; return path && stat(path, &st) == 0 ? (long long)st.st_size : 0; }
@@ -169,6 +167,7 @@ static void* nbChainWorker(void* arg) {
             NbRunResult run;
             fcBufFmt(&ch->log, "%s %s\n", cmd->exe, cmd->args);
             run = nbRun(cmd->exe, cmd->args, j->workDir);
+            if (run.cpuMs > 0) ch->cpuMs += run.cpuMs;
             nbAppendRun(&ch->log, &run);
             if (!run.ok) { ch->ok = false; ch->failedAt = k; break; }
         }
@@ -201,6 +200,17 @@ static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir) {
     for (i = 0; i < threads; i++) pthread_join(ts[i], NULL);
     pthread_mutex_destroy(&j.lock);
     free(ts);
+    if (nbTimes()) {
+        long long cpu = 0, longest = 0;
+        const char* longestName = "";
+        for (i = 0; i < chains->count; i++) {
+            NbChain* ch = (NbChain*)chains->items[i];
+            nbTimeLine("%s: %lld ms (cpu %lld ms)", ch->label ? ch->label : "?", ch->ms, ch->cpuMs);
+            cpu += ch->cpuMs;
+            if (ch->ms > longest) { longest = ch->ms; longestName = ch->label ? ch->label : "?"; }
+        }
+        nbTimeLine("side by side: %d, cpu %lld ms, longest %lld ms (%s), %d at a time", chains->count, cpu, longest, longestName, threads);
+    }
 }
 /* the log of a chain into the log of the build (its buffer goes) */
 static void nbChainLogTo(NbChain* ch, FcBuf* log) { if (ch->log.p) fcBufPut(log, ch->log.p, ch->log.len); fcBufFree(&ch->log); }
@@ -267,6 +277,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         toolchain = nbQuickApply(c, toolchain, config->quick);
     }
     linked = nbLinkFor(c, b, config, target, kind, &registry, &o);
+    nbTimeLine("frontend: %lld ms", nbNowMs() - watch);
     memset(&store, 0, sizeof store);
     store.root = b->storeRoot;
     if (b->overlay) b->overlay(c, b, &store);
@@ -290,6 +301,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     if (quickLine) fcBufFmt(&log, "%s\n", quickLine);
     fcOut8(&log, plan->log);
     if (!b->dryRun) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
+    nbTimeLine("frontend and generator: %lld ms", nbNowMs() - watch);
     workDir = b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", exe) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
     cFile = nbWriteFiles(c, &store, instImports, workDir, plan->programC, target, "fire_program.c", configDirectory, plan->natives, plan->units);
     nativesFile = plan->natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
@@ -321,6 +333,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         FcList* libUnitObjects = fcListNew(c);
         NbToolchain* lt = nbWithUnitDefines(c, programToolchain, units);
         NbChain* ch = nbChainNew(c, nbSizeOf(library->cFile));
+        ch->label = fcFmt(c, "module %s (%lld KB of C)", library->module, nbSizeOf(library->cFile) / 1024);
         fcListAdd(c, objects, (void*)obj);
         fcListAdd(c, unitObjects, libUnitObjects);
         fcListAdd(c, libChains, ch);
@@ -352,10 +365,12 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             NbChain* linkChain = nbChainNew(c, 0);
             NbCommand* link;
             NbCommand* k2 = (NbCommand*)fcAlloc(c, sizeof *k2);
+            linkChain->label = fcFmt(c, "module %s link", library->module);
             for (k = 0; k < library->units->count; k++) {
                 const char* unit = (const char*)library->units->items[k];
                 const char* unitObj = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, nbChangeExtension(c, fcBaseName(unit), ".o")));
                 NbChain* uc = nbChainNew(c, nbSizeOf(unit));
+                uc->label = fcFmt(c, "module %s unit %s (%lld KB)", library->module, fcBaseName(unit), nbSizeOf(unit) / 1024);
                 fcListAdd(c, uc->commands, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, true, NULL, false, "c", true, NULL, NULL, NULL, false));
                 fcListAdd(c, splitChains, uc);
                 fcListAdd(c, objs, (void*)unitObj);
@@ -418,6 +433,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             unitObj = nbChangeExtension(c, file, streq0(kind, "msvc") ? ".obj" : ".o");
             if (!nbCopyFile(c, u->file, file)) { r.error = fcFmt(c, "native-config: the unit '%s' of the package '%s' cannot be read.", u->file, u->import); goto failed; }
             ch = nbChainNew(c, nbSizeOf(file));
+            ch->label = fcFmt(c, "package unit %s", u->name);
             fcListAdd(c, ch->commands, nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, gui, "c", true, NULL, NULL, NULL, false));
             fcListAdd(c, libraries, (void*)unitObj);
             if (b->dryRun) { fcListAdd(c, commands, ch->commands->items[0]); continue; }
@@ -464,6 +480,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             /* (each unit a chain of its own, by the size of its file - as the files of the libraries) */
             for (k = 0; k < units->count; k++) {
                 NbChain* ch = nbChainNew(c, nbSizeOf(nbCombine(c, workDir, ((FgSplitUnit*)units->items[k])->name)));
+                ch->label = fcFmt(c, "program unit %s (%lld KB)", ((FgSplitUnit*)units->items[k])->name, ch->cost / 1024);
                 fcListAdd(c, ch->commands, programCommands->items[k]);
                 fcListAdd(c, programChains, ch);
                 fcListAdd(c, chains, ch);
@@ -471,6 +488,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             /* (the natives in C++: compiled with the link) */
         } else if (!b->dryRun && programCommands->count > 1) {
             NbChain* ch = nbChainNew(c, nbSizeOf(cFile));
+            ch->label = fcFmt(c, "program (%lld KB of C)", ch->cost / 1024);
             for (k = 0; k < programCommands->count - 1; k++) fcListAdd(c, ch->commands, programCommands->items[k]);
             fcListAdd(c, programChains, ch);
             fcListAdd(c, chains, ch);
@@ -606,6 +624,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         NbRunResult run;
         fcBufFmt(&log, "%s %s\n", programLink->exe, programLink->args);
         run = nbRun(programLink->exe, programLink->args, workDir);
+        nbTimeLine("link: %lld ms (cpu %lld ms)", run.ms, run.cpuMs);
         nbAppendRun(&log, &run);
         linkedOk = run.ok;
     }

@@ -385,7 +385,21 @@ static char** nbSplitArguments(const char* s, int* count) {
 #ifndef _WIN32
 extern char** environ;
 #endif
-typedef struct NbRunResult { bool ok; char* text; size_t len; } NbRunResult;   /* text: malloc'd, stdout then stderr */
+typedef struct NbRunResult { bool ok; char* text; size_t len; long long ms, cpuMs; } NbRunResult;   /* text: malloc'd, stdout then stderr; ms: wall, cpuMs: the CPU time of the tool (user + system, -1: not known) */
+/* the milliseconds of the log (Stopwatch) */
+static long long nbNowMs(void) { struct timeval tv; gettimeofday(&tv, NULL); return (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000; }
+/* FIRE_BUILD_TIMES=1: the time of each phase and each compiler of a build on the error output, `[build-times] what: N ms` (docs/spec/NATIVE_BACKEND.md) */
+static bool nbTimes(void) { const char* v = getenv("FIRE_BUILD_TIMES"); return v && *v && !streq0(v, "0"); }
+static void nbTimeLine(const char* fmt, ...) {
+    va_list ap;
+    char line[1024];
+    if (!nbTimes()) return;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "[build-times] %s\n", line);
+    fflush(stderr);
+}
 /* the program as Process.Start finds it: a path as it is, a name on the PATH of this process */
 static char* nbResolveExe(const char* exe) {
     const char* path;
@@ -436,7 +450,8 @@ static NbRunResult nbRun(const char* exe, const char* arguments, const char* wor
 #ifdef _WIN32
 /* Windows: CreateProcess with the command line as .NET passes it (fwRun, win32.h); the PATH and Open Watcom's variables as below, with ';' */
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir) {
-    NbRunResult r = { false, NULL, 0 };
+    NbRunResult r = { false, NULL, 0, 0, -1 };
+    long long started = nbNowMs();
     FcBuf out = {0}, err = {0};
     char* env[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
     int n = 0, code, i;
@@ -467,7 +482,8 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
             }
         }
     }
-    code = fwRun(exe, arguments, workDir, (const char* const*)env, &out, &err);
+    code = fwRunTimed(exe, arguments, workDir, (const char* const*)env, &out, &err, &r.cpuMs);
+    r.ms = nbNowMs() - started;
     if (code == -1 && (found = fwResolveExe(exe)) == NULL) fcBufFmt(&out, "Could not run '%s': No such file or directory\n", exe);
     else if (code == -1) free(found);
     r.ok = code == 0;
@@ -480,7 +496,8 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
 }
 #else
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir) {
-    NbRunResult r = { false, NULL, 0 };
+    NbRunResult r = { false, NULL, 0, 0, -1 };
+    long long started = nbNowMs();
     int argc = 0, i, outPipe[2], errPipe[2], status = 0;
     char** args = nbSplitArguments(arguments, &argc);
     char** argv = (char**)calloc((size_t)argc + 2, sizeof(char*));
@@ -576,10 +593,16 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
                 else { close(fds[k].fd); fds[k].fd = -1; open--; }
             }
         }
-        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+        {
+            struct rusage ru;
+            memset(&ru, 0, sizeof ru);
+            while (wait4(pid, &status, 0, &ru) < 0 && errno == EINTR) { }
+            r.cpuMs = (long long)ru.ru_utime.tv_sec * 1000 + ru.ru_utime.tv_usec / 1000 + (long long)ru.ru_stime.tv_sec * 1000 + ru.ru_stime.tv_usec / 1000;
+        }
         r.ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
     }
 done:
+    r.ms = nbNowMs() - started;
     fcBufPut(&out, err.p, err.len);
     r.text = out.p;
     r.len = out.len;
@@ -1165,6 +1188,7 @@ static bool nbCompileUnits(FcCtx* c, FcList* commands, FcList* units, const char
     pthread_t* ts;
     FcList* byName = fcListNew(c);
     bool ok = true;
+    long long started = nbNowMs();
     memset(&j, 0, sizeof j);
     j.commands = (NbCommand**)commands->items;
     j.count = commands->count;
@@ -1177,6 +1201,7 @@ static bool nbCompileUnits(FcCtx* c, FcList* commands, FcList* units, const char
     for (i = 0; i < threads; i++) pthread_create(&ts[i], NULL, nbUnitWorker, &j);
     for (i = 0; i < threads; i++) pthread_join(ts[i], NULL);
     pthread_mutex_destroy(&j.lock);
+    nbTimeLine("units side by side: %lld ms", nbNowMs() - started);
     for (i = 0; i < commands->count; i++) { NbByName* b = (NbByName*)fcAlloc(c, sizeof *b); b->name = ((FgSplitUnit*)units->items[i])->name; b->index = i; fcListAdd(c, byName, b); }
     if (byName->count > 1) qsort(byName->items, (size_t)byName->count, sizeof(void*), nbCmpByName);
     for (i = 0; i < byName->count; i++) {
@@ -1185,6 +1210,17 @@ static bool nbCompileUnits(FcCtx* c, FcList* commands, FcList* units, const char
         nbAppendRun(log, &j.results[k]);
     }
     for (i = 0; i < commands->count; i++) if (!j.results[i].ok) ok = false;
+    if (nbTimes()) {
+        long long cpu = 0, longest = 0;
+        const char* longestName = "";
+        for (i = 0; i < byName->count; i++) {
+            int k = ((NbByName*)byName->items[i])->index;
+            nbTimeLine("unit %s: %lld ms (cpu %lld ms)", ((NbByName*)byName->items[i])->name, j.results[k].ms, j.results[k].cpuMs);
+            cpu += j.results[k].cpuMs;
+            if (j.results[k].ms > longest) { longest = j.results[k].ms; longestName = ((NbByName*)byName->items[i])->name; }
+        }
+        nbTimeLine("units: %d, cpu %lld ms, longest %lld ms (%s), %d at a time", commands->count, cpu, longest, longestName, threads);
+    }
     free(j.results);
     free(ts);
     return ok;
@@ -1353,6 +1389,7 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
 /* NativeBuilder.Build for linkage "source": translate and build. output is the program, or the folder for a toolchain that only writes files. */
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r = { false, output, "", NULL };
+    long long watch = nbNowMs();
     FgOptions o;
     FcLinked* linked;
     FcNatives* registry;
@@ -1380,8 +1417,11 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
     memset(&store, 0, sizeof store);
     store.root = b->storeRoot;
     if (b->overlay) b->overlay(c, b, &store);
+    nbTimeLine("frontend: %lld ms", nbNowMs() - watch);
+    watch = nbNowMs();
     fcMonitorStep(2, "Generating the C of the program", 0, 0);   /* (BuildMonitor.Step of a build that reports, Phase D 4) */
     program = fgGenerateSources(c, linked, registry->names, target, o.stripping, config->stats, nbQuickSplitOf(config, kind), kind, &store);
+    nbTimeLine("generator: %lld ms (%d units)", nbNowMs() - watch, program.units ? program.units->count : 1);
     /* natives in C++, and the machine's compiler is C only (TinyCC): the next compiler builds it, the log says so in one line */
     if (program.natives && (cppToolchain = nbCppFallback(c, toolchain)) != NULL) {
         NbResult inner;
@@ -1533,6 +1573,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             else fcMonitorStep(3, "Compiling the program (C)", i, sourceCommands->count);
             fcBufFmt(&log, "%s %s\n", k->exe, k->args);
             run = nbRun(k->exe, k->args, workDir);
+            nbTimeLine("%s: %lld ms (cpu %lld ms)", i == sourceCommands->count - 1 ? "link" : "compile", run.ms, run.cpuMs);
             nbAppendRun(&log, &run);
             if (!(ok = run.ok)) break;
         }

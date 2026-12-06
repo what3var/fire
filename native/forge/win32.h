@@ -240,7 +240,10 @@ static unsigned __stdcall fwPipeReader(void* p) {
 static SRWLOCK fwEnvLock = SRWLOCK_INIT;
 /* Runs `exe` with the command line `arguments` (as .NET passes ProcessStartInfo.Arguments: behind the quoted program) in workDir (NULL: here); env: NAME=VALUE pairs
  * set for it (NULL-terminated, NULL: none). out/err NULL: the program has this process's streams. The exit code, -1 when it could not be started. */
-static int fwRun(const char* exe, const char* arguments, const char* workDir, const char* const* env, FcBuf* out, FcBuf* err) {
+static int fwRunTimed(const char* exe, const char* arguments, const char* workDir, const char* const* env, FcBuf* out, FcBuf* err, long long* cpuMs);
+static int fwRun(const char* exe, const char* arguments, const char* workDir, const char* const* env, FcBuf* out, FcBuf* err) { return fwRunTimed(exe, arguments, workDir, env, out, err, NULL); }
+/* (cpuMs: the CPU time of the program, user and kernel - FIRE_BUILD_TIMES; NULL: not wanted) */
+static int fwRunTimed(const char* exe, const char* arguments, const char* workDir, const char* const* env, FcBuf* out, FcBuf* err, long long* cpuMs) {
     char* resolved = fwResolveExe(exe);
     FcBuf line = {0};
     STARTUPINFOA si;
@@ -312,6 +315,15 @@ static int fwRun(const char* exe, const char* arguments, const char* workDir, co
     }
     WaitForSingleObject(pi.hProcess, INFINITE);
     GetExitCodeProcess(pi.hProcess, &code);
+    if (cpuMs) {
+        FILETIME created, exited, kernel, user;
+        if (GetProcessTimes(pi.hProcess, &created, &exited, &kernel, &user)) {
+            ULARGE_INTEGER k, u;
+            k.LowPart = kernel.dwLowDateTime; k.HighPart = kernel.dwHighDateTime;
+            u.LowPart = user.dwLowDateTime; u.HighPart = user.dwHighDateTime;
+            *cpuMs = (long long)((k.QuadPart + u.QuadPart) / 10000);
+        }
+    }
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
     return (int)code;

@@ -122,6 +122,7 @@ static bool fcStrictTag(const char* path);
 #include <poll.h>
 #include <pthread.h>
 #include <sys/time.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #endif
 #include "build/toolchain.c"
