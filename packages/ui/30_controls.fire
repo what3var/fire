@@ -3,14 +3,60 @@ namespace UI {
         public string Text
         // Text colour: undefined = `foreground`, then the brush `text` of the theme
         public Brush Color
+        // false: one line (what does not fit is cut off by the container). true: the text breaks at spaces (and at "\n") into the lines that fit the
+        // width the label gets - a label in a stack or a dock grows in height; a word longer than the width keeps a line of its own.
+        public bool WordWrap = false
 
         construct(string text, defined int x = 0, defined int y = 0) : base(x, y, -1, -1) {
             this.Text = text
         }
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            this.cw = this.TextWidth(root, this.Text)
-            this.ch = this.TextHeight(root)
+            if (!this.WordWrap) {
+                this.cw = this.TextWidth(root, this.Text)
+                this.ch = this.TextHeight(root)
+                return
+            }
+            var lines = this.Lines(root, aw)
+            defined int w = 0
+            foreach (l in lines) { w = UI.M.Max(w, this.TextWidth(root, l)) }
+            this.cw = w
+            this.ch = UI.M.Max(1, lines.Count) * this.TextHeight(root)
+        }
+
+        // The lines the label shows in `room` pixels (-1: as wide as it wants - only the "\n" break then): with WordWrap broken at spaces, else the text.
+        public List<string> Lines(Root root, defined int room) {
+            var lines = new List<string>()
+            string text = this.Text
+            if (text == undefined) { text = "" }
+            if (!this.WordWrap) {
+                lines.Add(text)
+                return lines
+            }
+            foreach (p in text.Replace("\r", "").Split("\n")) {
+                string para = p
+                if (room < 0 || this.TextWidth(root, para) <= room) {
+                    lines.Add(para)
+                    continue
+                }
+                string line = ""
+                defined int at = 0
+                while (at < para.Length) {
+                    defined int space = para.IndexOf(" ", at)
+                    if (space < 0) { space = para.Length }
+                    string part = para.Substring(at, space - at)
+                    string tried = line == "" ? part : line + " " + part
+                    if (line != "" && this.TextWidth(root, tried) > room) {
+                        lines.Add(line)
+                        line = part
+                    } else {
+                        line = tried
+                    }
+                    at = space + 1
+                }
+                lines.Add(line)
+            }
+            return lines
         }
 
         public override string StyleKey() { return "Label" }
@@ -22,7 +68,16 @@ namespace UI {
             if (c == undefined) { c = this.Foreground }
             if (c == undefined) { c = root.theme.text }
             if (!this.Enabled) { c = root.theme.textDisabled }
-            this.DrawString(root, ax, ay, this.Text, c)
+            if (!this.WordWrap) {
+                this.DrawString(root, ax, ay, this.Text, c)
+                return
+            }
+            var h = this.TextHeight(root)
+            var y = ay
+            foreach (l in this.Lines(root, this.actualWidth)) {
+                this.DrawString(root, ax, y, l, c)
+                y = y + h
+            }
         }
     }
 

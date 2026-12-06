@@ -59,7 +59,12 @@ A line of text. `Text`, `Color` (the brush of the text; else `Foreground`, else 
 
 ```xml
 <Label Text="Total:" FontSize="18" Color="#C00000"/>
+<Label WordWrap="true" Text="An explanation that is longer than the panel is wide breaks into lines."/>
 ```
+
+`WordWrap` (false): true breaks the text at its spaces and at `\n` into the lines that fit the width the label gets (in a stack, a dock or a
+grid cell: the width of its place), and the label grows in height with them; a word longer than the width keeps a line of its own. `Lines(root, width)`
+gives the lines for a width. Without `WordWrap` a label is one line, and what does not fit is cut off by its container.
 
 ## Button
 

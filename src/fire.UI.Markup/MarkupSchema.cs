@@ -223,11 +223,11 @@ namespace fire.UI.Markup
             Define("ToolBar", true, "new UI.ToolBar(0, 0, -1, -1)", PanelLook),
             Define("Label", false, "new UI.Label(\"\", 0, 0)", new PropertyDef[]
             {
-                new("Text", PropertyKind.Text), new("Color", PropertyKind.Color),
+                new("Text", PropertyKind.Text), new("Color", PropertyKind.Color), new("WordWrap", PropertyKind.Bool),
             }),
             Define("Button", false, "new UI.Button(\"\", 0, 0)", new PropertyDef[]
             {
-                new("Text", PropertyKind.Text), new("Icon", PropertyKind.Geometry), new("Image", PropertyKind.Image), new("IconSize", PropertyKind.Int),
+                new("Text", PropertyKind.Text), new("Icon", PropertyKind.Geometry), new("Image", PropertyKind.Image), new("IconSize", PropertyKind.Int), new("WordWrap", PropertyKind.Bool),
             }, "OnClick"),
             Define("CheckBox", false, "new UI.CheckBox(\"\", 0, 0)", new PropertyDef[]
             {
