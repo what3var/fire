@@ -856,3 +856,40 @@ class FrameTests {
     }
 }
 
+// UI.InvertLightnessConverter: the lightness turns round, hue, saturation and alpha stay - white symbols for a light look.
+class InvertLightnessTests {
+    [Test]
+    undefined ColoursAndPictures() {
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 0), UI.ImageEffects.InvertLightness(UI.Color.Rgb(255, 255, 255)))
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 255, 255), UI.ImageEffects.InvertLightness(UI.Color.Rgb(0, 0, 0)))
+        // (a pure colour keeps its colour; a light one becomes the dark one of the same hue; alpha stays)
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 0, 0), UI.ImageEffects.InvertLightness(UI.Color.Rgb(255, 0, 0)))
+        Testing.Assert.AreEqual(UI.Color.Rgb(127, 0, 0), UI.ImageEffects.InvertLightness(UI.Color.Rgb(255, 128, 128)))
+        Testing.Assert.AreEqual(UI.Color.Rgb(55, 55, 55) - 0x80000000, UI.ImageEffects.InvertLightness(UI.Color.Rgb(200, 200, 200) - 0x80000000))
+        var c = new UI.InvertLightnessConverter()
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 0), c.Convert(UI.Color.Rgb(255, 255, 255)))
+        Testing.Assert.AreEqual(UI.Color.Rgb(10, 20, 30), c.ConvertBack(c.Convert(UI.Color.Rgb(10, 20, 30))))
+        // a picture: a white pixel and a transparent one
+        var white = new Framebuffer(2, 1)
+        byte px[] = new byte[8]
+        for (var i = 0; i < 4; i = i + 1) { px[i] = 255!byte }
+        white.WriteBytes(px)
+        Framebuffer dark = c.Convert(white)
+        var r = new Renderer(dark)
+        Testing.Assert.AreEqual(0, r.GetPixel(0, 0) & 0xFFFFFF)
+        Testing.Assert.AreEqual(255, (r.GetPixel(0, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(0, (r.GetPixel(1, 0) >> 24) & 255)
+        // an Image with the converter only in the light look: black on light, white on dark
+        var root = Shots.Root(20, 10)
+        var image = new UI.Image(white, 0, 0, 2, 1)
+        image.Stretch = UI.Stretch.None
+        image.SourceConverter = new UI.InvertLightnessConverter(true)
+        root.Add(image)
+        root.Draw()
+        var shot = new Renderer(root.framebuffer)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 0) & 0xFFFFFF, shot.GetPixel(0, 0) & 0xFFFFFF)
+        root.Dark = true
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 255, 255) & 0xFFFFFF, shot.GetPixel(0, 0) & 0xFFFFFF)
+    }
+}

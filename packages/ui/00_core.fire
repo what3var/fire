@@ -356,6 +356,9 @@ namespace UI {
     class Converter {
         public any Convert(any value) { return value }
         public any ConvertBack(any value) { return value }
+        // The value for an element of `root` (an element that knows its root asks so - Image.SourceConverter - and a converter may follow its look):
+        // Convert unless it says otherwise.
+        public any ConvertFor(Root root, any value) { return this.Convert(value) }
     }
 
     // A converter gets undefined when the path of its binding is broken (nothing selected, no data context): Not passes it on, so the property gets its default.

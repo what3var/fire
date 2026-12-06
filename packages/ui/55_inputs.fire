@@ -735,9 +735,17 @@ namespace UI {
     }
 
     // Shows a framebuffer (a loaded image: `Framebuffer.FromResource(new Resource("logo.png"))`) with alpha. `stretch` (UI.Stretch): None, Fill, Uniform (default), UniformToFill.
+    // `SourceConverter` (a UI.Converter, e.g. UI.InvertLightnessConverter): the picture is shown as the converter makes it (made once per source and look and
+    // kept) - white symbols on a light background.
     class Image : Element {
         public Framebuffer Source
         public UI.Stretch Stretch = UI.Stretch.Uniform
+        public UI.Converter SourceConverter
+        // the converted picture, and what it was made from
+        Framebuffer shown
+        Framebuffer shownFrom
+        bool shownDark = false
+        UI.Converter shownBy
 
         construct(any source = undefined, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Source = try take source
@@ -755,20 +763,38 @@ namespace UI {
             this.ch = this.Source.Height()
         }
 
+        // The picture to draw: the source, or what SourceConverter made of it.
+        public Framebuffer Shown(Root root) {
+            var c = this.SourceConverter
+            if (c == undefined || this.Source == undefined) { return this.Source }
+            if (this.shown == undefined || this.shownFrom != this.Source || this.shownDark != root.dark || this.shownBy != c) {
+                if (this.shown != undefined && this.shown != this.Source) { delete this.shown }
+                any made = c.ConvertFor(root, this.Source)
+                if (made == undefined) { made = this.Source }
+                if (made != this.Source) { made.TakeTo(this) }
+                this.shown = made
+                this.shownFrom = this.Source
+                this.shownDark = root.dark
+                this.shownBy = c
+            }
+            return this.shown
+        }
+
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.Background != undefined) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, this.Background) }
             if (this.Source == undefined) { return }
-            var sw = this.Source.Width()
-            var sh = this.Source.Height()
+            var picture = this.Shown(root)
+            var sw = picture.Width()
+            var sh = picture.Height()
             var w = this.actualWidth
             var h = this.actualHeight
             if (sw <= 0 || sh <= 0 || w <= 0 || h <= 0) { return }
             root.PushClip(ax, ay, w, h)
             if (this.Stretch == UI.Stretch.None) {
-                root.renderer.BlitScaled(this.Source, 0, 0, sw, sh, ax, ay, sw, sh, 2)
+                root.renderer.BlitScaled(picture, 0, 0, sw, sh, ax, ay, sw, sh, 2)
             } else if (this.Stretch == UI.Stretch.Fill) {
-                root.renderer.BlitScaled(this.Source, 0, 0, sw, sh, ax, ay, w, h, 2)
+                root.renderer.BlitScaled(picture, 0, 0, sw, sh, ax, ay, w, h, 2)
             } else if (this.Stretch == UI.Stretch.Uniform) {
                 // as large as possible, aspect ratio stays, centred
                 var dw = w
@@ -779,7 +805,7 @@ namespace UI {
                 }
                 dw = UI.M.Max(1, dw)
                 dh = UI.M.Max(1, dh)
-                root.renderer.BlitScaled(this.Source, 0, 0, sw, sh, ax + (w - dw) / 2, ay + (h - dh) / 2, dw, dh, 2)
+                root.renderer.BlitScaled(picture, 0, 0, sw, sh, ax + (w - dw) / 2, ay + (h - dh) / 2, dw, dh, 2)
             } else {
                 // fill the area, leave out overhanging parts of the source (centred)
                 var cropW = sw
@@ -790,9 +816,69 @@ namespace UI {
                 }
                 cropW = UI.M.Max(1, cropW)
                 cropH = UI.M.Max(1, cropH)
-                root.renderer.BlitScaled(this.Source, (sw - cropW) / 2, (sh - cropH) / 2, cropW, cropH, ax, ay, w, h, 2)
+                root.renderer.BlitScaled(picture, (sw - cropW) / 2, (sh - cropH) / 2, cropW, cropH, ax, ay, w, h, 2)
             }
             root.PopClip()
+        }
+    }
+
+    // Effects on pictures (Framebuffer) and colours.
+    class ImageEffects {
+        // The colour (as the renderer has it: 0xAABBGGRR) with its lightness turned round (HSL: L -> 1 - L) - white becomes black, black white, light grey
+        // dark grey -, while hue, saturation and alpha stay: a coloured part keeps its colour (pure red stays red), unlike a plain inversion of RGB. Each
+        // channel moves by the same amount (255 - max - min), which keeps the chroma and so the hue and saturation.
+        public static defined int InvertLightness(defined int color) {
+            var r = color & 255
+            var g = (color >> 8) & 255
+            var b = (color >> 16) & 255
+            var a = (color >> 24) & 255
+            var max = UI.M.Max(r, UI.M.Max(g, b))
+            var min = UI.M.Min(r, UI.M.Min(g, b))
+            var shift = 255 - max - min
+            return (r + shift) + (g + shift) * 256 + (b + shift) * 65536 + a * 16777216
+        }
+
+        // A new picture (RGBA) with the lightness of every pixel turned round (InvertLightness): the white symbols of a dark look for a light one.
+        public static Framebuffer InvertLightnessOf(Framebuffer source) {
+            var made = Framebuffer.FromImage(source.ToPng(), 0)
+            byte px[] = made.ReadBytes()
+            for (var i = 0; i + 3 < px.length; i = i + 4) {
+                if (px[i + 3] == 0) { continue }
+                var r = px[i]!int
+                var g = px[i + 1]!int
+                var b = px[i + 2]!int
+                var shift = 255 - UI.M.Max(r, UI.M.Max(g, b)) - UI.M.Min(r, UI.M.Min(g, b))
+                px[i] = (r + shift)!byte
+                px[i + 1] = (g + shift)!byte
+                px[i + 2] = (b + shift)!byte
+            }
+            made.WriteBytes(px)
+            return made
+        }
+    }
+
+    // A converter that turns the lightness of a picture (Framebuffer), a colour (int, 0xAABBGGRR) or a solid brush round and keeps hue, saturation and
+    // alpha (ImageEffects.InvertLightness): one set of white symbols for the dark and the light look. `OnlyInLight` (Image.SourceConverter, which knows the
+    // root): only while the root is light. In the markup: <Converter Key="Inverted" Type="UI.InvertLightnessConverter"/> and
+    // Source="{Binding Logo, Converter=Inverted}". Turning round twice gives the value back (ConvertBack does the same).
+    class InvertLightnessConverter : Converter {
+        public bool OnlyInLight = false
+
+        construct(bool onlyInLight = false) { this.OnlyInLight = onlyInLight }
+
+        public override any Convert(any value) {
+            if (value == undefined) { return undefined }
+            if (value is of Framebuffer) { return UI.ImageEffects.InvertLightnessOf(value) }
+            if (value is of SolidBrush) { return new SolidBrush(UI.ImageEffects.InvertLightness(value.Color)) }
+            if (value is of int) { return UI.ImageEffects.InvertLightness(value) }
+            return value
+        }
+
+        public override any ConvertBack(any value) { return this.Convert(value) }
+
+        public override any ConvertFor(Root root, any value) {
+            if (this.OnlyInLight && root != undefined && root.dark) { return value }
+            return this.Convert(value)
         }
     }
 }
