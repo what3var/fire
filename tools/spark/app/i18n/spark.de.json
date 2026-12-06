@@ -167,6 +167,7 @@
     "edit.findReferences": "_Verweise suchen",
     "view.references": "_Verweise",
     "view.outline": "_Gliederung",
+    "view.generated": "_Erzeugte Ausgabe",
     "edit.rename": "Symbol _umbenennen...",
     "run.pause": "_Alle anhalten",
     "view.watch": "Über_wachung",
@@ -703,5 +704,11 @@
     "column.kind": "Art",
     "column.state": "Zustand",
     "column.message": "Meldung"
+  },
+  "generated": {
+    "title": "Erzeugt aus {file}",
+    "head": "{file} von {generator}",
+    "resource": "Eine Ressource von {bytes} Bytes.",
+    "none": "Noch keine Datei erzeugt: eine Datei öffnen, die ein Generator eines Packages nimmt (forge generators)."
   }
 }

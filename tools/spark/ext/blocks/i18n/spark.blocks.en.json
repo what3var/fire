@@ -1,0 +1,89 @@
+{
+  "title": "Block models",
+  "editor": "Block Editor",
+  "tool": {
+    "tool": "Tool of the left mouse button (the right one erases)",
+    "pencil": "Pencil",
+    "paint": "Paint",
+    "fill": "Fill layer",
+    "erase": "Erase",
+    "layerDown": "Layer down",
+    "layerUp": "Layer up",
+    "mirror": "Mirror",
+    "mirror.tip": "Draw on both sides of the middle of x",
+    "part": "The part new blocks belong to",
+    "addPart": "New part",
+    "addColor": "New colour",
+    "size": "Size of the grid",
+    "animation": "The animation whose keys the Properties panel shows",
+    "addAnimation": "New animation",
+    "preview": "Preview",
+    "preview.tip": "The model as a build makes it, drawn by scene3d (with its animations)",
+    "export": "Export",
+    "export.tip": "Write the model file of fire (.f3d) next to the document"
+  },
+  "palette": {
+    "title": "Palette (double click: change a colour)"
+  },
+  "layer": {
+    "label": "Layer {layer} of {count} - {blocks} blocks"
+  },
+  "status": {
+    "cell": "x {x}, y {y}, z {z}",
+    "position": "Layer {layer}, {blocks} blocks"
+  },
+  "color": {
+    "add": "New colour",
+    "edit": "Change colour",
+    "prompt": "The colour as #RRGGBB:",
+    "wrong": "A colour is written #RRGGBB (six hex digits)."
+  },
+  "part": {
+    "add": "New part",
+    "prompt": "The name of the part (it hangs from the part chosen):",
+    "empty": "A part needs a name.",
+    "taken": "The model has a part of this name."
+  },
+  "size": {
+    "title": "Size of the grid",
+    "prompt": "Width, height and depth in blocks (1 to 256); what lies outside goes:",
+    "wrong": "Three whole numbers from 1 to 256, like 16 16 16."
+  },
+  "animation": {
+    "none": "(no animation)",
+    "add": "New animation",
+    "prompt": "The name of the animation:",
+    "empty": "An animation needs a name.",
+    "taken": "The model has an animation of this name."
+  },
+  "props": {
+    "title": "Block model",
+    "model": "Model",
+    "size": "Size",
+    "block": "Block (m)",
+    "blocks": "Blocks",
+    "part": "Part",
+    "name": "Name",
+    "parent": "Parent",
+    "noParent": "(none)",
+    "pivot": "Pivot",
+    "animation": "Animation",
+    "length": "Length (s)",
+    "loop": "Loop",
+    "time": "Time (s)",
+    "key": "Key of the part",
+    "rotate": "Rotate (degrees)",
+    "move": "Move",
+    "scale": "Scale"
+  },
+  "preview": {
+    "animation": "Animation",
+    "rest": "(rest pose)"
+  },
+  "export": {
+    "title": "Export",
+    "unsaved": "Save the model first: the model file is written next to it.",
+    "done": "{file} written.",
+    "failed": "forge could not write the model file:\n{lines}"
+  }
+}

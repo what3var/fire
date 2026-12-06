@@ -1,0 +1,12 @@
+title: forge serve generate of a file of a project whose library has the generator, without a project message: serve knows the generators of the project of the file (the nearest .fireproj, or the param project) as forge generate does - spark's text editor on a .fsm (tests/ide/fsm)
+env FIRE_GENERATOR_CACHE=$OUT/gcache
+sh cp -r $CASE/../fsm $OUT/fsm && cp -r $CASE/../generator-build/app $OUT/app && mkdir -p $OUT/other && cp $OUT/app/lights.fsm $OUT/other/lights.fsm
+# a .fsm without a project first (no generator takes it), then the one of the project, its unsaved text right and wrong
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"id":2,"method":"generate","params":{"path":"$OUT/other/lights.fsm"}}' '{"id":3,"method":"generate","params":{"path":"$OUT/app/lights.fsm","text":"state Up -> Down\nstate Down -> Up\n"}}' '{"id":4,"method":"generate","params":{"path":"$OUT/app/lights.fsm","text":"state Up -> Down\n  bogus line\n"}}' '{"id":5,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "{\"id\":2,\"result\":{\"path\":\"$OUT/other/lights.fsm\",\"generator\":null,\"output\":\"source\",\"ok\":false"
+contains "no generator takes 'lights.fsm' (forge generators: the table)"
+contains "{\"id\":3,\"result\":{\"path\":\"$OUT/app/lights.fsm\",\"generator\":\"Fsm.Generator (fire-fsm)\",\"output\":\"source\",\"ok\":true"
+contains "class LightsMachine {"
+contains "{\"id\":4,\"result\":{\"path\":\"$OUT/app/lights.fsm\",\"generator\":\"Fsm.Generator (fire-fsm)\",\"output\":\"source\",\"ok\":false"
+contains "\"column\":3,\"severity\":\"error\",\"code\":\"GEN\",\"message\":\"unknown line 'bogus line' (state, start, note)\""

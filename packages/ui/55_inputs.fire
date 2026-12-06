@@ -6,12 +6,12 @@ namespace UI {
     // `selectedIndex`/`selectedItem`, `onChange`/`TakeChanged()`; arrow keys change the choice. `horizontal` places the options side by side, `header` is a heading.
     class RadioButtons : Element {
         List items
-        string DisplayMember = ""
+        public string DisplayMember = ""
         public defined int SelectedIndex = -1
         public bool Horizontal = false
         public defined int Spacing = 6
         public string Header = ""
-        lambda OnChange
+        public lambda OnChange
         bool changed = false
         defined int hotIndex = -1
         // the selected element the watchers of `selectedItem` were told last; `holding`/`selecting` while SelectedChanged tells them
@@ -37,7 +37,7 @@ namespace UI {
         string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
 
         // A probe on it (a binding with ElementName) fires whenever the selection changes - by Select, a click, a key or SelectedIndex (SelectedChanged).
-        any selectedItem {
+        public any selectedItem {
             get {
                 if (this.holding) { return this.seenItem }
                 return this.SelectedRow()
@@ -70,7 +70,7 @@ namespace UI {
             this.seenItem = now
         }
 
-        undefined Select(int index) {
+        public undefined Select(int index) {
             if (index >= this.items.Count) { index = this.items.Count - 1 }
             if (index < -1) { index = -1 }
             if (index == this.SelectedIndex) { return }
@@ -81,7 +81,7 @@ namespace UI {
             if (callback != undefined) { callback() }
         }
 
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.changed
             this.changed = false
             return was
@@ -221,13 +221,13 @@ namespace UI {
     // (`onChosen`/`TakeChosen()`, `chosenItem`), Escape closes.
     class AutoSuggestBox : TextBox {
         List suggestions
-        string DisplayMember = ""
-        lambda<string> provider
-        defined int MaxSuggestions = 6
+        public string DisplayMember = ""
+        public lambda<string> provider
+        public defined int MaxSuggestions = 6
         SuggestList popupList
-        lambda OnChosen
+        public lambda OnChosen
         bool chosen = false
-        any chosenItem
+        public any chosenItem
         bool suppress = false
 
         construct(string text = "", defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 24) : base(text, x, y, width, height) {
@@ -243,7 +243,7 @@ namespace UI {
             return item
         }
 
-        bool TakeChosen() {
+        public bool TakeChosen() {
             var was = this.chosen
             this.chosen = false
             return was
@@ -404,13 +404,13 @@ namespace UI {
     // `selectedIndex`/`selectedItem`/`text`, `onSelect`/`TakeChanged()`. Closed, Up/Down select the previous/next element directly.
     class ComboBox : Element {
         List items
-        string DisplayMember = ""
+        public string DisplayMember = ""
         public defined int SelectedIndex = -1
         defined int seenSelected = -1
         public lambda OnSelect
         bool changed = false
         // at most that many rows are visible at once, more scroll
-        defined int MaxDropDownItems = 8
+        public defined int MaxDropDownItems = 8
         ComboList popupList
         // the selected element the watchers of `selectedItem` were told last; `holding`/`selecting` while SelectedChanged tells them
         any seenItem
@@ -426,7 +426,7 @@ namespace UI {
 
         public override bool Focusable() { return true }
 
-        int Count { get { return this.items.Count } }
+        public int Count { get { return this.items.Count } }
 
         // Appends an element; an object belongs to the box from now on (numbers and text belong to nobody).
         public any Add(any item) {
@@ -436,7 +436,7 @@ namespace UI {
             return item
         }
 
-        undefined Remove(any item) {
+        public undefined Remove(any item) {
             var index = this.items.IndexOf(item)
             if (index < 0) { return }
             this.items.RemoveAt(index)
@@ -448,7 +448,7 @@ namespace UI {
             this.Invalidate()
         }
 
-        undefined Clear() {
+        public undefined Clear() {
             this.CloseDropDown()
             this.items = new List()
             this.Select(-1)
@@ -456,7 +456,7 @@ namespace UI {
         }
 
         // Replaces the elements by `list`; `own`: the list belongs to the box from now on.
-        undefined SetItems(List list, bool own = true) {
+        public undefined SetItems(List list, bool own = true) {
             this.CloseDropDown()
             if (own) { list.TakeTo(this) }
             this.items = list
@@ -466,15 +466,15 @@ namespace UI {
             this.Invalidate()
         }
 
-        List ItemsSource {
+        public List ItemsSource {
             get { return this.items }
             set { this.SetItems(value, false); this.items = value }   // (a new list - no one else has it - belongs to the control: the field claims it, SPEC 2.1)
         }
 
-        string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
+        public string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
 
         // A probe on it (a binding with ElementName) fires whenever the selection changes - by Select, a click, a key or SelectedIndex (SelectedChanged).
-        any selectedItem {
+        public any selectedItem {
             get {
                 if (this.holding) { return this.seenItem }
                 return this.SelectedRow()
@@ -547,7 +547,7 @@ namespace UI {
             return was
         }
 
-        bool IsDropDownOpen() {
+        public bool IsDropDownOpen() {
             var root = this.host
             return root != undefined && root.IsPopup(this.popupList)
         }
@@ -572,7 +572,7 @@ namespace UI {
             this.Invalidate()
         }
 
-        undefined CloseDropDown() {
+        public undefined CloseDropDown() {
             var root = this.host
             if (root != undefined && root.IsPopup(this.popupList)) { root.ClosePopup(this.popupList) }
             this.Invalidate()

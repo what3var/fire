@@ -1,0 +1,89 @@
+{
+  "title": "Modèles en blocs",
+  "editor": "Éditeur de blocs",
+  "tool": {
+    "tool": "Outil du bouton gauche (le droit efface)",
+    "pencil": "Crayon",
+    "paint": "Peindre",
+    "fill": "Remplir la couche",
+    "erase": "Effacer",
+    "layerDown": "Couche en dessous",
+    "layerUp": "Couche au-dessus",
+    "mirror": "Miroir",
+    "mirror.tip": "Dessiner des deux côtés du milieu de x",
+    "part": "La partie des nouveaux blocs",
+    "addPart": "Nouvelle partie",
+    "addColor": "Nouvelle couleur",
+    "size": "Taille de la grille",
+    "animation": "L'animation dont le panneau Propriétés montre les clés",
+    "addAnimation": "Nouvelle animation",
+    "preview": "Aperçu",
+    "preview.tip": "Le modèle tel qu'une compilation le fait, dessiné par scene3d (avec ses animations)",
+    "export": "Exporter",
+    "export.tip": "Écrire le fichier de modèle de fire (.f3d) à côté du document"
+  },
+  "palette": {
+    "title": "Palette (double clic : changer une couleur)"
+  },
+  "layer": {
+    "label": "Couche {layer} sur {count} - {blocks} blocs"
+  },
+  "status": {
+    "cell": "x {x}, y {y}, z {z}",
+    "position": "Couche {layer}, {blocks} blocs"
+  },
+  "color": {
+    "add": "Nouvelle couleur",
+    "edit": "Changer la couleur",
+    "prompt": "La couleur en #RRGGBB :",
+    "wrong": "Une couleur s'écrit #RRGGBB (six chiffres hexadécimaux)."
+  },
+  "part": {
+    "add": "Nouvelle partie",
+    "prompt": "Le nom de la partie (elle dépend de la partie choisie) :",
+    "empty": "Une partie a besoin d’un nom.",
+    "taken": "Le modèle a déjà une partie de ce nom."
+  },
+  "size": {
+    "title": "Taille de la grille",
+    "prompt": "Largeur, hauteur et profondeur en blocs (1 à 256) ; ce qui est en dehors disparaît :",
+    "wrong": "Trois nombres entiers de 1 à 256, comme 16 16 16."
+  },
+  "animation": {
+    "none": "(aucune animation)",
+    "add": "Nouvelle animation",
+    "prompt": "Le nom de l'animation :",
+    "empty": "Une animation a besoin d’un nom.",
+    "taken": "Le modèle a déjà une animation de ce nom."
+  },
+  "props": {
+    "title": "Modèle en blocs",
+    "model": "Modèle",
+    "size": "Taille",
+    "block": "Bloc (m)",
+    "blocks": "Blocs",
+    "part": "Partie",
+    "name": "Nom",
+    "parent": "Parent",
+    "noParent": "(aucun)",
+    "pivot": "Pivot",
+    "animation": "Animation",
+    "length": "Durée (s)",
+    "loop": "Boucle",
+    "time": "Temps (s)",
+    "key": "Clé de la partie",
+    "rotate": "Rotation (degrés)",
+    "move": "Déplacement",
+    "scale": "Échelle"
+  },
+  "preview": {
+    "animation": "Animation",
+    "rest": "(pose de repos)"
+  },
+  "export": {
+    "title": "Exporter",
+    "unsaved": "Enregistrez d'abord le modèle : le fichier de modèle est écrit à côté.",
+    "done": "{file} écrit.",
+    "failed": "forge n'a pas pu écrire le fichier de modèle :\n{lines}"
+  }
+}

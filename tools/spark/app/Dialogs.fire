@@ -267,6 +267,110 @@ namespace SparkApp {
         }
     }
 
+    // (spark.api 1.3) A question of an extension - IEditorHost.Confirm, Ask, Input, Message: its text (broken into lines), its buttons, for Input a
+    // field. The answer goes to the lambda of the extension when the dialog closes, also when it was cancelled; what the lambda throws goes to the
+    // Output panel (spark goes on).
+    class ExtensionDialog : SparkDialog {
+        // "confirm", "ask", "input", "message"
+        public string kind = ""
+        public UI.TextBox field
+        public UI.Label problem
+        public string source = ""
+        lambda<bool> onYes
+        lambda<int> onButton
+        lambda<string, bool> onText
+        lambda<string> check
+
+        construct(Workbench bench, string kind, string title, string text, string source) : base(bench, title, 480, ExtensionDialog.HeightFor(text, kind == "input")) {
+            this.kind = kind
+            this.source = source
+            var l = this.AddLabel(text)
+            l.WordWrap = true
+        }
+
+        // as high as the text needs (about 60 characters a line in 448 pixels), a field more for Input
+        public static defined int HeightFor(string text, bool field) {
+            defined int lines = 0
+            foreach (p in text.Split("\n")) {
+                string para = p
+                lines = lines + 1 + para.Length / 60
+            }
+            return 120 + UI.M.Min(lines, 16) * 20 + (field ? 64 : 0)
+        }
+
+        public static ExtensionDialog Confirm(Workbench bench, string title, string text, lambda<bool> reply, string source) {
+            var d = new ExtensionDialog(bench, "confirm", title, text, source)
+            d.onYes = take reply
+            d.AddButton(I18n.Text("spark", "dialog.yes"), "b0")
+            d.AddButton(I18n.Text("spark", "dialog.no"), "cancel")
+            d.defaultResult = "cancel"
+            return d
+        }
+
+        public static ExtensionDialog Ask(Workbench bench, string title, string text, string buttons[], lambda<int> reply, string source) {
+            var d = new ExtensionDialog(bench, "ask", title, text, source)
+            d.onButton = take reply
+            for (var i = 0; i < buttons.length; i = i + 1) { d.AddButton(buttons[i], "b" + i) }
+            if (buttons.length == 0) { d.AddButton(I18n.Text("spark", "dialog.ok"), "b0") }
+            d.defaultResult = "b0"
+            return d
+        }
+
+        public static ExtensionDialog Input(Workbench bench, string title, string prompt, string value, lambda<string, bool> reply, lambda<string> check, string source) {
+            var d = new ExtensionDialog(bench, "input", title, prompt, source)
+            d.onText = take reply
+            d.check = take check
+            d.field = new UI.TextBox(value, 0, 0, -1, 28)
+            d.AddElement(d.field)
+            d.problem = d.AddLabel("", true)
+            d.problem.WordWrap = true
+            d.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            d.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            return d
+        }
+
+        public static ExtensionDialog Message(Workbench bench, string title, string text, string source) {
+            var d = new ExtensionDialog(bench, "message", title, text, source)
+            d.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            return d
+        }
+
+        // Input: `check` may keep the dialog open (its answer under the field)
+        public override bool Accept(string result) {
+            if (this.kind != "input" || result != "ok") { return true }
+            var f = this.check
+            if (f == undefined) { return true }
+            string why = ""
+            try {
+                any answer = f(this.field.Text)
+                if (answer is of string) { why = answer }
+            } catch (Exception e) {
+                this.bench.HandlerFailed(new Spark.Services.HandlerFault(this.source + ": dialog", e))
+                return true
+            }
+            this.problem.Text = why
+            this.Invalidate()
+            return why == ""
+        }
+
+        public override undefined Closed(string result) {
+            try {
+                if (this.kind == "confirm") {
+                    var f = this.onYes
+                    if (f != undefined) { f(result == "b0") }
+                } else if (this.kind == "ask") {
+                    var g = this.onButton
+                    defined int index = -1
+                    if (result.StartsWith("b")) { index = result.Substring(1, result.Length - 1).ToInt() }
+                    if (g != undefined) { g(index) }
+                } else if (this.kind == "input") {
+                    var h = this.onText
+                    if (h != undefined) { h(this.field.Text, result == "ok") }
+                }
+            } catch (Exception e) { this.bench.HandlerFailed(new Spark.Services.HandlerFault(this.source + ": dialog", e)) }
+        }
+    }
+
     // The file of an open document was deleted by another program: keep the document (unsaved) or close it.
     class DeletedDialog : SparkDialog {
         public string path = ""

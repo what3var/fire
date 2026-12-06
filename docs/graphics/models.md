@@ -92,6 +92,16 @@ The file is text (JSON: `"vertices"` one corner a line, `"faces"` one face a lin
 normal (flat, low poly), a polygon becomes a fan of triangles; each part becomes a part of the model file at its pivot with one part under it for each colour. The
 origin of the model is the origin of the mesh.
 
+## In spark (fire)
+
+The spark written in fire has both editors as the extensions `spark.blocks` and `spark.mesh` ([API.md](../spark/API.md#the-extensions-of-spark);
+*File > New > Block Model / Mesh Model*). They read and write the files as the editors above do (byte for byte), and what they show of the model file is
+forge's own: the **preview** asks forge for the model file of the text as it is now - unsaved changes included (`forge serve`'s `generate`) - and
+`scene3d` draws it in spark's process on a floor, with the animation chosen playing; **Export .f3d** writes the same bytes as `forge model`. Forge's
+problems with the text are in the error list. The colour palette lies under the editor, across its width. What they do not have yet: the block editor
+has no selection (copy, paste, fill box) and no timeline (the keys of an animation are rows of the Properties panel at the time chosen there); the CAD
+editor has one turned view instead of four, chooses faces only (no corners or edges), and has no drawing of faces, merge, weld or split.
+
 ## Playing
 
 | | |

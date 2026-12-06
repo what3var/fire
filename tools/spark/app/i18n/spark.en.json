@@ -167,6 +167,7 @@
     "edit.findReferences": "Find _References",
     "view.references": "_References",
     "view.outline": "O_utline",
+    "view.generated": "Generated _Output",
     "edit.rename": "Re_name Symbol...",
     "run.pause": "_Break All",
     "view.watch": "_Watch",
@@ -703,5 +704,11 @@
     "column.kind": "Kind",
     "column.state": "State",
     "column.message": "Message"
+  },
+  "generated": {
+    "title": "Generated from {file}",
+    "head": "{file} by {generator}",
+    "resource": "A resource of {bytes} bytes.",
+    "none": "No file has been generated yet: open a file that a generator of a package takes (forge generators)."
   }
 }

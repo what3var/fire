@@ -725,3 +725,96 @@ class TreeMenuTests {
         Testing.Assert.IsTrue(tree.NodeAt(root, 20, tree.ay + 1 + 5 * h) == undefined)
     }
 }
+
+// UI.Label with WordWrap: the lines that fit the width it gets, a stack grows with them (F4: the explanations of spark's panels).
+class LabelTests {
+    [Test]
+    undefined WrapsAtSpaces() {
+        var root = Shots.Root(160, 120)
+        var stack = new UI.StackPanel(0, 0, 160, 120, false, 4, 4)
+        var plain = new UI.Label("one line that is far too long for it")
+        var wrapped = new UI.Label("a text that breaks at its spaces into lines\nand at a new line")
+        wrapped.WordWrap = true
+        var after = new UI.Label("after")
+        stack.Add(plain)
+        stack.Add(wrapped)
+        stack.Add(after)
+        root.Add(stack)
+        root.Draw()
+        var h = wrapped.TextHeight(root)
+        Testing.Assert.AreEqual(h, plain.actualHeight)
+        var lines = wrapped.Lines(root, wrapped.actualWidth)
+        Testing.Assert.IsTrue(lines.Count >= 3, "lines: " + lines.Count)
+        Testing.Assert.AreEqual("and at a new line", lines[lines.Count - 1])
+        Testing.Assert.AreEqual(lines.Count * h, wrapped.actualHeight)
+        foreach (l in lines) { Testing.Assert.IsTrue(wrapped.TextWidth(root, l) <= wrapped.actualWidth, "too wide: " + l) }
+        // the next element comes below the last line
+        Testing.Assert.IsTrue(after.ay >= wrapped.ay + wrapped.actualHeight, "overlaps")
+        // without a width (-1) only the new lines break; a word longer than the room keeps a line of its own
+        Testing.Assert.AreEqual(2, wrapped.Lines(root, -1).Count)
+        var longWord = new UI.Label("supercalifragilistic x")
+        longWord.WordWrap = true
+        var ws = longWord.Lines(root, 20)
+        Testing.Assert.AreEqual("supercalifragilistic", ws[0])
+        Testing.Assert.AreEqual("x", ws[1])
+        Shots.Check(root, "label-wrap")
+    }
+}
+
+// The documented members of UI.ComboBox, UI.RadioButtons and UI.AutoSuggestBox are public (members without a modifier are private).
+class ChoiceApiTests {
+    [Test]
+    undefined ComboBoxMembers() {
+        var root = Shots.Root(200, 200)
+        var box = new UI.ComboBox(0, 0, 160, 24)
+        root.Add(box)
+        box.Add("a")
+        box.Add("b")
+        Testing.Assert.AreEqual(2, box.Count)
+        box.Remove("a")
+        Testing.Assert.AreEqual(1, box.Count)
+        box.SetItems(new List(["x", "y", "z"]))
+        Testing.Assert.AreEqual(3, box.Count)
+        box.Select(2)
+        Testing.Assert.AreEqual("z", box.Text)
+        Testing.Assert.AreEqual("z", box.selectedItem)
+        Testing.Assert.AreEqual("y", box.ItemText(box.ItemsSource[1]))
+        box.Clear()
+        Testing.Assert.AreEqual(0, box.Count)
+        Testing.Assert.AreEqual(-1, box.SelectedIndex)
+        var people = new List(Owns.Values)
+        people.Add(new Person("Ada", 36))
+        people.Add(new Person("Alan", 41))
+        box.DisplayMember = "Name"
+        box.ItemsSource = people
+        box.MaxDropDownItems = 4
+        Testing.Assert.IsTrue(box.SelectText("Alan"))
+        Testing.Assert.AreEqual(1, box.SelectedIndex)
+        root.Draw()
+        box.OpenDropDown()
+        Testing.Assert.IsTrue(box.IsDropDownOpen())
+        box.CloseDropDown()
+        Testing.Assert.IsFalse(box.IsDropDownOpen())
+        Testing.Assert.IsTrue(box.TakeChanged())
+    }
+
+    [Test]
+    undefined RadioAndSuggestMembers() {
+        var radio = new UI.RadioButtons(0, 0)
+        var heard = new List<int>()
+        radio.OnChange = func () on heard => { this.Add(1) }
+        radio.DisplayMember = ""
+        radio.Add("one")
+        radio.Add("two")
+        radio.Select(1)
+        Testing.Assert.AreEqual("two", radio.selectedItem)
+        radio.TakeChanged()
+        var suggest = new UI.AutoSuggestBox("A")
+        suggest.DisplayMember = ""
+        suggest.MaxSuggestions = 3
+        suggest.OnChosen = func () => { }
+        suggest.provider = func (string t) => { return new List(["Ada"]) }
+        Testing.Assert.IsFalse(suggest.TakeChosen())
+        Testing.Assert.IsTrue(suggest.chosenItem == undefined)
+    }
+}

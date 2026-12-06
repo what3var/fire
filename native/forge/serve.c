@@ -944,6 +944,7 @@ static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     fcCtxInit(&t);
     bytes = svBytesOf(S, path, svJStr(params, "text"), &n);
     if (!bytes) { fcCtxFree(&t); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document"); }
+    gxKnowProjectOf(path, svJStr(params, "project"));
     gxGenerateAny(&t, path, bytes, n, &r);
     free(bytes);
     fcBufStr(b, "");

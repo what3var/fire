@@ -1,7 +1,8 @@
 # spark.api - what spark and its extensions say to each other
 
-Status: **version 1.1** - 1.0 frozen in F3 of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (drafted in F1, track 6; decisions E1, E7, E14, the toolbar rule and
-the small mode), revision 1 added in F4 (`Spark.PropertySet`, [The Properties panel](#the-properties-panel)). What "frozen" means is in
+Status: **version 1.3** - 1.0 frozen in F3 of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (drafted in F1, track 6; decisions E1, E7, E14, the toolbar rule and
+the small mode), revisions 1 to 3 added in F4 (`Spark.PropertySet`, [The Properties panel](#the-properties-panel); `IForge.RunWith`; the
+[dialogs](#dialogs) and the `when` of a panel). What "frozen" means is in
 [Versions and stability](#versions-and-stability).
 Code: `tools/spark/api` (library project `spark.api.fireproj`, import `spark.api`, namespace `Spark`), tests `tools/spark/api/testing`
 (`forge test tools/spark/api/spark.api.fireproj`). The frame that implements spark's side is `tools/spark/app` ([below](#the-frame)).
@@ -43,15 +44,15 @@ class PixelEditor : Spark.EditorBase {
 ## Versions and stability
 
 spark.api has a **version**: `Spark.Api.Version()` (the main version, `1`), `Spark.Api.Revision()` (what was added within it, `1`) and
-`Spark.Api.Text()` (`"1.2"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.2"` (it needs
-revision 2). `Spark.Api.Check(api)` gives the reason an extension does not fit this spark, and spark lists it with that reason instead of loading it:
+`Spark.Api.Text()` (`"1.3"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.3"` (it needs
+revision 3). `Spark.Api.Check(api)` gives the reason an extension does not fit this spark, and spark lists it with that reason instead of loading it:
 
-| `"api"` | spark.api 1.2 says |
+| `"api"` | spark.api 1.3 says |
 |---|---|
-| `"1"`, `"1.0"`, `"1.1"`, `"1.2"` | fits |
-| `"1.3"` | `spark.api 1.3 needs revision 3 of spark.api 1; this spark has 1.2.` |
-| `"2"` | `spark.api 2 is newer than this spark (1.2): it needs a newer spark.` |
-| `"0"` | `spark.api 0 is an older main version than this spark's (1.2): the extension has to be ported to spark.api 1.` |
+| `"1"`, `"1.0"`, `"1.1"`, `"1.2"`, `"1.3"` | fits |
+| `"1.4"` | `spark.api 1.4 needs revision 4 of spark.api 1; this spark has 1.3.` |
+| `"2"` | `spark.api 2 is newer than this spark (1.3): it needs a newer spark.` |
+| `"0"` | `spark.api 0 is an older main version than this spark's (1.3): the extension has to be ported to spark.api 1.` |
 | missing, `"one"` | `spark.api is missing ...` / `spark.api is 'one' (a main version ...)` |
 
 **The rules of a main version** (what may change without a new main version):
@@ -70,7 +71,10 @@ revision 2). `Spark.Api.Check(api)` gives the reason an extension does not fit t
 (`"1.1"`) since then as well. **1.2** (F4): `IForge.RunWith(arguments, variables, line, done)` - a command of forge with environment variables of its
 own on top of spark's (a password for `forge data` in `FIRE_DATA_PASSWORD` instead of on the command line, where every process of the machine can
 read it) -, the kinds `slider` (with `Property.Minimum` and `Maximum`) and `button` (held while it is pressed: `"true"`, let go: `"false"`) of a
-property row, and View lists the panels of the descriptions (it loads their extension and shows a panel that was closed).
+property row, and View lists the panels of the descriptions (it loads their extension and shows a panel that was closed). **1.3** (F4):
+`IEditorHost.Confirm`, `Ask`, `Input`, `Message` - spark's own dialogs for an extension ([Dialogs](#dialogs)); `"when"` of a panel
+(`"editor == circuit"`: spark shows it while such an editor is the active one and hides it when none is) with `Spark.Description.WhenHolds`;
+and spark now calls `IPanel.Shown()` and `Hidden()` (they were in 1.0, but never called).
 
 **Binary compatibility** is a second, separate check: a plugin is built on the machine from its sources against the spark.api of the running spark
 (see [Loading](#loading-extensions)). `Library.Load` compares the hashes of the interfaces of every module the plugin was built against with the
@@ -86,11 +90,11 @@ spark itself, and the stamp of a built plugin keeps `Spark.Api.Text()` - a plugi
 | `IEditor` (`EditorBase`) | extension | `View()` (the element in the tab), `Tools()` (its toolbar **as data**), `Activate`/`Deactivate`, `Save(doc)` (the model into the document), `Reload(doc)`, `OwnUndo` + `CanUndo`/`CanRedo`/`Undo`/`Redo` (an editor without its own undo uses the document's stack), `CanEdit(cmd)`/`Edit(cmd)` (`cut copy paste delete selectAll find replace findNext findPrevious goToLine toggleComment goToDefinition`), `SelectedText()`, `Position()` (status bar), `GoTo(line, column)`, `Dispose()` |
 | `IDocument` | spark | `Path`, `Title`, `Kind` (`Text`/`Bytes`), `Version`, `IsDirty`, `ReadOnly`, `Text()`, `Bytes()`, `SetText`, `SetBytes`, `MarkChanged()` (an editor with its own model), `Undo` (an `IUndoStack`), `Watch(handler)`/`Unwatch` (`"changed"`, `"dirty"`, `"saved"`, `"path"`, `"disk"`) - **owned by spark**: when an editor dies, the content stays |
 | `IUndoStack`, `IUndoStep` | spark / extension | `Push(step)`, `BeginGroup(title)`/`EndGroup()` (nested groups are one step), `Undo`/`Redo`, `CanUndo`/`CanRedo`, `UndoTitle`/`RedoTitle`, `MarkSaved()`/`AtSaved` (the dirty mark follows it), `Clear`, `Count`; a step has `Title`, `Undo()`, `Redo()` |
-| `IEditorHost` | spark | `Post(work)`, `Publish(path, source, diagnostics)` (error list, squiggles), `Status(text)`, `Output(text)`, `Open(path, line, column)`, `ShowProperties(object)` (the Properties panel: a `PropertySet` as its rows, any other object with its public fields; `undefined` empties it), `Settings(extension)` (an `ISettings`), `Forge` (an `IForge`), `LanguageFor(path)`, `ToolsChanged()` |
+| `IEditorHost` | spark | `Post(work)`, `Publish(path, source, diagnostics)` (error list, squiggles), `Status(text)`, `Output(text)`, `Open(path, line, column)`, `ShowProperties(object)` (the Properties panel: a `PropertySet` as its rows, any other object with its public fields; `undefined` empties it), `Settings(extension)` (an `ISettings`), `Forge` (an `IForge`), `LanguageFor(path)`, `ToolsChanged()`; since 1.3 `Confirm`, `Ask`, `Input`, `Message` ([Dialogs](#dialogs)) |
 | `PropertySet`, `Property` (1.1) | data | what the Properties panel shows for a selection that is no object with fields - [below](#the-properties-panel) |
 | `ISettings` | spark | `Get(key, fallback)`, `Set(key, value)`, `Bool`/`Int`/`Text`, `Watch(key, handler)`/`Unwatch` - JSON in spark's settings, one section per extension |
 | `ICommand` (`LambdaCommand`) | extension | `CanRun(host, editor)`, `Run(host)` - a menu row and a key from the description |
-| `IPanel` (`PanelBase`) | extension | `View()`, `Tools()` (data, shown in the panel's own strip), `Shown`/`Hidden`, `Dispose` |
+| `IPanel` (`PanelBase`) | extension | `View()`, `Tools()` (data, shown in the panel's own strip), `Shown`/`Hidden` (since 1.3 called: `Shown` when the panel can be seen - it is in the layout and the tab of its pane -, `Hidden` when it no longer can; a hidden panel should not work in the background), `Dispose` |
 | `ISettingsPage` | extension | `View(settings)`, `Apply(settings)` (false keeps the dialog open on that page) - only when the declared settings (bool, int, float, string, choice; spark shows them on a page per `page`) are not enough. Until extensions are loaded (F3) the frame registers a page with `Workbench.RegisterSettingsPage(extension, id, page)` |
 | `ILanguage` (`LexerLanguage`) | extension | for the code editor: `Lexer()` (a `UI.Code.ILexer`, line by line, never waits), `Opened`/`Changed`/`Closed`, and asynchronously with a reply lambda: `Complete`, `Hover`, `Signature`, `Definition`, `References`, `Folding`, `Inactive`, `Symbols`; diagnostics come through `host.Publish` |
 | `IForge` | spark | `Available`, `Serve(method, paramsJson, reply)`, `Run(arguments, line, done)` (build, bytecode, test, ... with `--report json`), `RunWith(arguments, variables, line, done)` (1.2: with environment variables, e.g. `FIRE_DATA_PASSWORD`), `Plan(path, reply)`, `Generate(path, text, reply)`, `Cancel(id)` - JSON text in and out (the protocols of FORGE_SERVE.md and PLAN_JSON.md), so an extension never starts forge itself |
@@ -145,6 +149,29 @@ this.sets.Add(take set)
 this.host.ShowProperties(this.sets[this.sets.Count - 1])
 ```
 
+### Dialogs
+
+Revision 1.3 gives an extension spark's own dialogs (the `ui` controls, modal for the window, the same in the small and the full mode and headless):
+
+| `IEditorHost` | the dialog | the answer |
+|---|---|---|
+| `Confirm(title, text, reply)` | Yes / No (Enter: No) | `reply(true)` for Yes, `false` for No, Escape or a cancel |
+| `Ask(title, text, buttons, reply)` | the buttons of the extension (Enter: the first) | `reply(index)`, `-1` when it was cancelled |
+| `Input(title, prompt, value, reply, check)` | a text field, OK / Cancel | `reply(text, true)` for OK, `reply(text, false)` when cancelled; `check(text)` (optional) is asked before OK closes: `""` accepts, any other text is shown under the field and keeps the dialog open |
+| `Message(title, text)` | OK | none |
+
+Each call returns at once; the answer comes later on the user interface thread - when the dialog closes, also when it is cancelled (Escape, a new
+dialog: there is one at a time, a new one cancels the open one). The text breaks into lines (`UI.Label.WordWrap`). What the reply throws goes to the
+Output panel; spark goes on. The circuit editor asks with `Ask` before an example or an import replaces a drawn circuit (as the C# spark does):
+
+```fire
+var buttons = new string[2]
+buttons[0] = "Replace"
+buttons[1] = "Cancel"
+this.host.Ask("Samples", "The circuit that is drawn will be replaced (Undo brings it back). Replace it?", buttons,
+    func (int answer) on this => { this.Replace(answer == 0) })
+```
+
 ## The description of an extension
 
 The entry `spark` of the project file of an extension (and of its `package.json` once it is packed), read **without loading code** - menus, keys, file
@@ -171,7 +198,7 @@ the extension (else its name); the version and the description shown are those o
 |---|---|---|
 | `editors` | `id`, `class` (an `IEditorFactory`), `files` | `priority`: `default` opens the files, `option` only in *Open With...*; `title` |
 | `commands` | `id`, `title` | `class` (an `ICommand`), `menu` (`Edit`, `Image`, `Tools/Extensions`), `keys`, `when` (`editor == <id>`), `icon` |
-| `panels` (new in this draft) | `id`, `class` (an `IPanel`), `title` | `side` (`left right top bottom`), `group` (panels of one group are tabs of one pane), `icon` |
+| `panels` (new in this draft) | `id`, `class` (an `IPanel`), `title` | `side` (`left right top bottom`), `group` (panels of one group are tabs of one pane), `icon`, `when` (1.3: `"editor == <id>"`, several with `\|\|`, or `"editor != <id>"` - spark shows the panel when the condition begins to hold for the active editor and hides it when it stops; closed by the user while it holds, it stays closed until the next change; View shows it at any time) |
 | `languages` (new) | `id`, `class` (an `ILanguage`) or `lexer` | `files`; with only `lexer` (`fire`, `plain`) the language has colours and nothing else |
 | `newFiles` | `title`, `template` | `folderMenu` |
 | `settings` | `id`, `type` (`bool int float string choice`), `title` | `default`, `page`, `choices` |
@@ -260,7 +287,9 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
 | `spark.image` | plugin | `*.png`, `*.bmp`, `*.gif` | fitted or zoomed over a checkerboard, its size |
 | `spark.markup` | built in (F4) | `*.fxml` | the markup designer: the text (colours, completion and problems from `forge serve`), next to it or alone the design view - the interface drawn by `ui` in a program of its own through the host display; a click in it puts the caret into the element's tag -, the attributes of the element at the caret as a `PropertySet`; the generated script ([docs/ui/markup.md](../ui/markup.md)) |
 | `spark.datamodel` | built in (F4) | `*.fdata` | the data model designer: the diagram (entities, enums, types, relations; drag, two-click relations, diagrams), the properties of the selection as a `PropertySet`, the problems and the generated code or the DDL of a database from forge, import, create and migration through `forge data`; a text view ([docs/data/designer.md](../data/designer.md)) |
-| `spark.circuit` | built in (F4) | `*.biscuit` | the circuit editor: the schematic in a `UI.CircuitView` of `circuits.ui` in spark's process, simulated live; the palette with the pictures of the parts in the panel Toolbox, the examples, run/reset/speed, rotate, mirror, inputs and outputs, the element or the circuit (positions, ports) as a `PropertySet`, find and replace, the problems and the script from forge, the import of a circuit of Falstad's simulator ([docs/circuits/README.md](../circuits/README.md)) |
+| `spark.blocks` | built in (F4) | `*.fblocks` | the block editor: the model in 3D (pencil, paint, fill, erase; right click erases, right drag turns) and a layer from above, mirror x, the size, parts (parent, pivot) and animations with their keys in the Properties panel, the colour palette under the editor; the preview - the model file forge makes of the unsaved text (`IForge.Generate`) drawn by `scene3d` in spark's process, an animation playing -, the export of the `.f3d`, the problems of forge in the error list ([docs/graphics/models.md](../graphics/models.md)) |
+| `spark.mesh` | built in (F4) | `*.fmesh` | the CAD editor: faces chosen in a turned view (click, shift), box/cylinder/sphere/plane added, the faces chosen extruded, moved, scaled, turned (spark's dialogs), mirrored, flipped, coloured, deleted; their middle in the Properties panel; parts and animations, the palette, the preview and the export as in `spark.blocks` (whose `ModelEditor` it shares) |
+| `spark.circuit` | built in (F4) | `*.biscuit` | the circuit editor: the schematic in a `UI.CircuitView` of `circuits.ui` in spark's process, simulated live; the palette with the pictures of the parts in the panel Toolbox (shown while a circuit is the active document: `"when": "editor == circuit"`), the examples (after a question when a circuit is drawn), run/reset/speed, rotate, mirror, inputs and outputs, the element or the circuit (positions, ports) as a `PropertySet`, find and replace, the problems and the script from forge, the import of a circuit of Falstad's simulator ([docs/circuits/README.md](../circuits/README.md)) |
 
 Each brings its toolbar as data and its texts in de, en, fr and es (`ExtTests.TextsComplete` compares the keys).
 
@@ -315,5 +344,5 @@ solution, it starts in the **full mode** with the welcome page; *View > Small Mo
 * Extensions (F3): `panels` of an extension become tool windows when it is loaded, but they are not in the layout spark saves; `languages`
   with a class are loaded for `LanguageFor`, not yet for the outline and the language services of the frame; `newFiles` are not in the menus;
   `when` of a command is not evaluated (only `CanRun`). A kind C extension (its own process) does not exist yet.
-* Designers (F4): the block and mesh editors (`.fblocks`, `.fmesh`) and generators of third parties in spark are not extensions yet; what the
-  markup, data model and circuit designers lack compared to the C# spark is listed in ROADMAP_IDE.md "Stand F4".
+* Designers (F4): what the designers lack compared to the C# spark is listed in ROADMAP_IDE.md "Stand F4". Generators of packages are not an
+  extension point of spark: a file one of them takes is generated by forge while it is typed (View > Generated Output; [GENERATORS.md](../spec/GENERATORS.md)).

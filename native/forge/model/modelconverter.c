@@ -928,22 +928,25 @@ static bool mdExtIs(const char* path, const char* ext) {
 /* IsModelSource */
 static bool mdIsModelSource(const char* path) { return mdExtIs(path, ".gltf") || mdExtIs(path, ".glb") || mdExtIs(path, ".fblocks") || mdExtIs(path, ".fmesh"); }
 
-/* ConvertFile: the .f3d of a model file; NULL and the exception (the name of its .NET type, its message) when it cannot be read */
-static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t* size, const char** errType, const char** errMessage) {
+/* ConvertBytes: the .f3d of the content of a model file (`bytes`: NULL reads the file; else the text of an editor - serve's generate with an
+ * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the exception (the name of its .NET type, its message) when it cannot be
+ * read */
+static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, int fps, size_t* size, const char** errType, const char** errMessage) {
     const uint8_t* volatile result = NULL;
     *errType = NULL;
     *errMessage = NULL;
     FC_TRY(c) {
+        MdBytes data;
+        if (bytes) { data.p = bytes; data.n = n; }
+        else data = mdReadAllBytes(c, path);
         if (mdExtIs(path, ".fblocks") || mdExtIs(path, ".fmesh")) {
-            MdBytes b = mdReadAllBytes(c, path);
             FcU16 u = {0};
             const char* text;
-            fcDecodeText(b.p, b.n, &u);   /* File.ReadAllText */
+            fcDecodeText(data.p, data.n, &u);   /* File.ReadAllText */
             text = fc8FromU16(c, u.p, u.len);
             fcU16Free(&u);
             result = mdExtIs(path, ".fblocks") ? mdConvertBlocks(c, text, size) : mdConvertMesh(c, text, size);
         } else {
-            MdBytes data = mdReadAllBytes(c, path);
             result = mdConvert(c, data.p, data.n, fcDirectoryName(c, fcFullPath(c, ".", path)), fps, size);
         }
     } FC_CATCH(c) {
@@ -952,4 +955,8 @@ static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t*
         result = NULL;
     } FC_END_TRY;
     return result;
+}
+/* ConvertFile: the .f3d of a model file */
+static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t* size, const char** errType, const char** errMessage) {
+    return mdConvertBytes(c, path, NULL, 0, fps, size, errType, errMessage);
 }

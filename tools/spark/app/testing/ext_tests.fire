@@ -63,7 +63,7 @@ class ExtTests {
                 }
             }
         }
-        Testing.Assert.AreEqual(33, checkedFiles)
+        Testing.Assert.AreEqual(39, checkedFiles)
         var w = Ext.Window("exttexts")
         foreach (x in w.loader.all) {
             Testing.Assert.IsFalse(x.Title.StartsWith("@"), x.Name)

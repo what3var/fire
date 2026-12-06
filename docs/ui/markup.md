@@ -148,8 +148,8 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `TitleBar` (container: a `DockPanel` - children at `DockPanel.Dock="Left"`/`Right`, the last one fills - with the buttons of the window at its right end; [windows](windows.md#a-title-bar-of-your-own)) | `ShowButtons`, `ShowMinimize`, `ShowMaximize`, `ButtonWidth`, `MakeFrameless`, `ResizeBorder`, `LastChildFill`, `ShowBorder`, `Filled` | `OnClose` (instead of closing the window) |
 | `ScrollViewer` (one child) | `VerticalScrollMode`, `HorizontalScrollMode` (`Disabled Auto Visible`) | |
 | `ToolBar` (container: buttons and `Separator`s) | `ShowBorder`, `Filled` | |
-| `Label` | `Text`, `Color` (the text brush) | |
-| `Button` | `Text`, `Icon` (a symbol of `UI.Icons` such as `Up`, or path data `M 8 1 L 15 8 L 1 8 Z`), `Image` (an image file, embedded), `IconSize` | `OnClick` |
+| `Label` | `Text`, `Color` (the text brush), `WordWrap` | |
+| `Button` | `Text`, `Icon` (a symbol of `UI.Icons` such as `Up`, or path data `M 8 1 L 15 8 L 1 8 Z`), `Image` (an image file, embedded), `IconSize`, `WordWrap` | `OnClick` |
 | `CheckBox` | `Text`, `IsChecked` | `OnChange` |
 | `TextBox` | `Text`, `MaxLength`, `ReadOnly`, `UndoLimit` | `OnChange`, `OnEnter` |
 | `TextArea` (several lines) | `Text`, `MaxLength`, `ReadOnly`, `WordWrap`, `AcceptsReturn`, `AcceptsTab`, `TabSize`, `UndoLimit` | `OnChange` |

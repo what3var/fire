@@ -161,7 +161,16 @@ Grenze und wie man sie ändert (geprüft: tests/ide/generator-sandbox).
 | `forge generate <datei> [--overlay [<datei>=]<text>] [--project <p>] [-o <aus>] [--json]` | ein Generator für eine Datei - auch die eingebauten | `<datei>(<zeile>,<spalte>): error GEN: ...`, Exitcode 1 |
 
 `forge generate --json`: `{"path","generator","output":"source"|"resource","ok","cached","text"|"base64","items":[{"line","column","severity","code":"GEN","message","file"}],"log"}`.
-Ohne `--project` lädt `generate` das Projekt der Datei (die nächste `.fireproj` darüber), damit die Generatoren seiner Bibliotheken bekannt sind.
+Ohne `--project` lädt `generate` das Projekt der Datei (die nächste `.fireproj` darüber), damit die Generatoren seiner Bibliotheken bekannt sind -
+`generate` von serve ebenso (F4, einmal je Projektdatei; Parameter `project` wie `--project`): ein Client, der nur eine Datei eines Projekts
+geöffnet hat, ohne `project`-Nachricht, bekommt, was ihr Generator macht (vorher: "no generator takes"). Das Overlay (`--overlay`, der `text` von
+serve) gilt auch für die Modelle (`.fblocks`, `.fmesh`, `.gltf`): der Text des Editors wird umgewandelt, nicht die Datei auf der Platte (vorher
+die Datei).
+
+**In spark** (`tools/spark/app/Generators.fire`): eine Datei, die ein Generator eines Packages nimmt (die Tabelle von `forge generators --json
+<projekt der datei>`), offen im Texteditor, erzeugt forge, während getippt wird (`IForge.Generate` mit dem ungespeicherten Text, 400 ms nach der
+letzten Änderung); seine Fehler und Warnungen stehen mit Zeile und Spalte in der Fehlerliste (Quelle `generator`, Code `GEN`), *Ansicht > Erzeugte
+Ausgabe* zeigt, was er macht (schreibgeschützt; bei einer Ressource ihre Größe). spark erzeugt nichts selbst.
 
 ## Prüfung
 
@@ -170,7 +179,8 @@ Plan, Build, zweiter Build aus dem Cache, geänderte Eingabe, `generate` mit Ove
 `generate`, `FIRE_GENERATORS=off`), `generator-installed` (gepackt, mit ember installiert, `#include`, Ressource, ein Fehler der Eingabe beim `#include`,
 die Vorlagen des Packages, serve: `diagnose` mit `#include`, `generate`), `generator-sandbox` (`Library.Load`, eine Schleife ohne Ende, `new Resource`,
 `io`, eine Ausnahme, der gemerkte Fehler), `manifest-check` (ember und forge: dieselben Meldungen für `generators` und `spark`, ein richtiges Package),
-`serve-check` (`checkProject`).
+`serve-check` (`checkProject`), `serve-generate-project` (serve `generate` einer Datei eines Projekts ohne `project`-Nachricht), `generate-model-overlay`
+(`generate --overlay` eines Modells: das Modell des Textes).
 
 ## Offen
 

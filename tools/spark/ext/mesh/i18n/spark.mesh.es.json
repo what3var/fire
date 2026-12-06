@@ -1,0 +1,56 @@
+{
+  "title": "Modelos de malla",
+  "editor": "Editor CAD",
+  "tool": {
+    "add": "Añadir...",
+    "add.tip": "Añadir una caja, un cilindro, una esfera o un plano junto al modelo",
+    "extrude": "Extruir",
+    "extrude.tip": "Sacar las caras elegidas hacia fuera (paredes las unen al modelo)",
+    "move": "Mover",
+    "move.tip": "Mover las caras elegidas",
+    "scale": "Escalar",
+    "scale.tip": "Escalar las caras elegidas alrededor de su centro",
+    "rotate": "Girar",
+    "rotate.tip": "Girar las caras elegidas alrededor de su centro",
+    "mirror": "Espejo",
+    "mirror.tip": "Copiar las caras elegidas al otro lado de x = 0",
+    "flip": "Voltear",
+    "flip.tip": "Voltear las caras elegidas (se ve el otro lado)",
+    "delete": "Borrar",
+    "delete.tip": "Borrar las caras elegidas"
+  },
+  "shape": {
+    "box": "Caja",
+    "cylinder": "Cilindro",
+    "sphere": "Esfera",
+    "plane": "Plano"
+  },
+  "prompt": {
+    "extrude": "Cuánto (metros; negativo: hacia dentro):",
+    "move": "En x y z (metros):",
+    "scale": "Factores x y z:",
+    "rotate": "Eje y grados (como y 90):"
+  },
+  "wrong": {
+    "number": "Un número, como 0.25.",
+    "three": "Tres números, como 0 0.5 0.",
+    "rotate": "Un eje (x, y o z) y los grados, como y 90."
+  },
+  "palette": {
+    "title": "Paleta (un clic colorea las caras elegidas; doble clic: cambiar un color)"
+  },
+  "status": {
+    "nothing": "Elija primero caras (un clic en la vista; Mayús: una más).",
+    "position": "{faces} caras, {selected} elegidas"
+  },
+  "props": {
+    "title": "Modelo de malla",
+    "model": "Modelo",
+    "corners": "Vértices",
+    "faces": "Caras",
+    "triangles": "Triángulos",
+    "selection": "Caras elegidas",
+    "selected": "Elegidas",
+    "center": "Centro"
+  }
+}

@@ -13,6 +13,9 @@ namespace SparkApp {
         // ---- File ----
         public override undefined NewScript(any sender) { this.NewDocument(".fire") }
         public override undefined NewMarkdown(any sender) { this.NewDocument(".md") }
+        // a model of blocks / a mesh model in its editor (spark.blocks, spark.mesh: an empty text is the model of a new file)
+        public override undefined NewBlocks(any sender) { this.NewDocument(".fblocks") }
+        public override undefined NewMesh(any sender) { this.NewDocument(".fmesh") }
 
         public override undefined OpenFile(any sender) {
             string path = this.answer is of string ? this.answer : Dialogs.OpenFileDialog.Show("fire|*.fire;*.fi;*.fxml|Markdown|*.md|*|*.*")
@@ -259,6 +262,7 @@ namespace SparkApp {
         public override undefined ViewTests(any sender) { this.ShowPanel(this.panelTests) }
         public override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
         public override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }
+        public override undefined ViewGenerated(any sender) { this.ShowGenerated() }
 
         public override undefined ViewToolbars(any sender) {
             foreach (strip in this.dock.ToolStrips()) { strip.Visible = this.menuViewToolbars.IsChecked && !this.small }

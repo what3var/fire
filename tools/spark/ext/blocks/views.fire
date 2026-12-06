@@ -1,0 +1,463 @@
+#import "spark.api"
+#import "ui"
+#import "graphics"
+
+// The views of the block editor: the model in 3D (turned with the right mouse button dragged, the wheel zooms; the faces of the model drawn back to
+// front with their colour shaded by their side - the same faces the model file gets), the layer from above, and the palette.
+namespace SparkBlocks {
+    // The brushes of the views, by colour (made once: a brush is a handle of the renderer).
+    class Brushes {
+        Dictionary<int, any> brushes
+        construct() { this.brushes = new Dictionary<int, any>() }
+        public Brush Of(defined int rgb) {
+            if (!this.brushes.ContainsKey(rgb)) { this.brushes[rgb] = new SolidBrush(UI.Theme.FromRgb(rgb)) }
+            Brush b = this.brushes[rgb]
+            return b
+        }
+        // a colour made darker (k 0 .. 1)
+        public static defined int Shade(defined int rgb, defined float k) {
+            defined int r = UI.M.Clamp((((rgb >> 16) & 255) * k)!int, 0, 255)
+            defined int g = UI.M.Clamp((((rgb >> 8) & 255) * k)!int, 0, 255)
+            defined int b = UI.M.Clamp(((rgb & 255) * k)!int, 0, 255)
+            return (r << 16) | (g << 8) | b
+        }
+    }
+
+    // What a view does to the model: the editor decides (tool, colour, part, mirror, undo).
+    interface IBlockTarget {
+        SparkBlocks.BlockModel Model { get; }
+        defined int Layer { get; }
+        // a press (button 1: the tool, 3: erase) on a cell; a stroke ends with EndStroke
+        undefined Apply(defined int x, defined int y, defined int z, defined int face, bool erase)
+        undefined EndStroke()
+        undefined Hovered(defined int x, defined int y, defined int z)
+    }
+
+    // The model in 3D: an orthographic view, turned around the middle of the grid.
+    class BlockView : UI.Element {
+        public SparkBlocks.IBlockTarget target
+        public defined float Yaw = 35.0
+        public defined float Pitch = 30.0
+        public defined float Zoom = 1.0
+        public bool ShowGrid = true
+        // the faces drawn in the last picture (for the tests)
+        public defined int Drawn = 0
+        SparkBlocks.Brushes brushes
+        Pen gridPen
+        Pen layerPen
+        defined int downX = 0
+        defined int downY = 0
+        defined int button = 0
+        bool turning = false
+        bool stroking = false
+
+        construct(SparkBlocks.IBlockTarget target) : base(0, 0, -1, -1) {
+            this.target = target
+            this.brushes = new SparkBlocks.Brushes()
+            this.gridPen = new Pen(UI.Theme.FromRgb(0x4A4452), 1)
+            this.layerPen = new Pen(UI.Theme.FromRgb(0xC09040), 1)
+        }
+
+        public override bool Focusable() { return true }
+
+        // the scale (pixels a cell) that fits the grid into the view
+        defined float Scale() {
+            var m = this.target.Model
+            defined float span = Math.Sqrt(m.SizeX * m.SizeX + m.SizeY * m.SizeY + m.SizeZ * m.SizeZ)
+            defined float side = Math.Min(this.actualWidth, this.actualHeight)
+            return Math.Max(1.0, side / Math.Max(1.0, span) * 0.95 * this.Zoom)
+        }
+
+        // A point of the grid (cells) in the view: x, y on the screen (relative to the view), depth (larger: nearer).
+        public float[] Project(defined float x, defined float y, defined float z) {
+            var m = this.target.Model
+            defined float yaw = this.Yaw * Math.PI / 180.0
+            defined float pitch = this.Pitch * Math.PI / 180.0
+            defined float qx = x - m.SizeX / 2.0
+            defined float qy = y - m.SizeY / 2.0
+            defined float qz = z - m.SizeZ / 2.0
+            defined float x1 = qx * Math.Cos(yaw) - qz * Math.Sin(yaw)
+            defined float z1 = qx * Math.Sin(yaw) + qz * Math.Cos(yaw)
+            defined float y2 = qy * Math.Cos(pitch) - z1 * Math.Sin(pitch)
+            defined float z2 = qy * Math.Sin(pitch) + z1 * Math.Cos(pitch)
+            var s = this.Scale()
+            var r = new float[3]
+            r[0] = this.actualWidth / 2.0 + x1 * s
+            r[1] = this.actualHeight / 2.0 - y2 * s
+            r[2] = z2
+            return r
+        }
+
+        // A point of the view (x, y view-space, z2 depth) back in the grid; `vector`: a direction (no middle added).
+        float[] Unproject(defined float x1, defined float y2, defined float z2, bool vector) {
+            var m = this.target.Model
+            defined float yaw = this.Yaw * Math.PI / 180.0
+            defined float pitch = this.Pitch * Math.PI / 180.0
+            defined float y = y2 * Math.Cos(pitch) + z2 * Math.Sin(pitch)
+            defined float z1 = -y2 * Math.Sin(pitch) + z2 * Math.Cos(pitch)
+            var r = new float[3]
+            r[0] = x1 * Math.Cos(yaw) + z1 * Math.Sin(yaw)
+            r[1] = y
+            r[2] = -x1 * Math.Sin(yaw) + z1 * Math.Cos(yaw)
+            if (!vector) {
+                r[0] = r[0] + m.SizeX / 2.0
+                r[1] = r[1] + m.SizeY / 2.0
+                r[2] = r[2] + m.SizeZ / 2.0
+            }
+            return r
+        }
+
+        // The block (or the floor) under a point of the view (relative to the view); undefined: none.
+        public SparkBlocks.Hit Pick(defined int lx, defined int ly) {
+            var s = this.Scale()
+            defined float x1 = (lx - this.actualWidth / 2.0) / s
+            defined float y2 = (this.actualHeight / 2.0 - ly) / s
+            var o = this.Unproject(x1, y2, 1000.0, false)
+            var d = this.Unproject(0.0, 0.0, -1.0, true)
+            return this.target.Model.Raycast(o, d)
+        }
+
+        // the side a face looks to, seen from the viewer (> 0: towards it)
+        defined float Facing(defined int dir) {
+            defined float yaw = this.Yaw * Math.PI / 180.0
+            defined float pitch = this.Pitch * Math.PI / 180.0
+            defined float nx = SparkBlocks.BlockModel.DirX(dir)
+            defined float ny = SparkBlocks.BlockModel.DirY(dir)
+            defined float nz = SparkBlocks.BlockModel.DirZ(dir)
+            return ny * Math.Sin(pitch) + (nx * Math.Sin(yaw) + nz * Math.Cos(yaw)) * Math.Cos(pitch)
+        }
+
+        static defined float Light(defined int dir) {
+            if (dir == 2) { return 1.0 }
+            if (dir == 3) { return 0.5 }
+            if (dir == 0 || dir == 1) { return 0.78 }
+            return 0.64
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            root.Box(ax, ay, this.actualWidth, this.actualHeight, this.brushes.Of(0x1E1B22), undefined)
+            var m = this.target.Model
+            if (this.ShowGrid) {
+                for (var x = 0; x <= m.SizeX; x = x + 1) { this.Line(root, ax, ay, x, 0.0, 0.0, x, 0.0, m.SizeZ, this.gridPen) }
+                for (var z = 0; z <= m.SizeZ; z = z + 1) { this.Line(root, ax, ay, 0.0, 0.0, z, m.SizeX, 0.0, z, this.gridPen) }
+                // the layer being drawn on
+                defined float ly = this.target.Layer
+                this.Line(root, ax, ay, 0.0, ly, 0.0, m.SizeX, ly, 0.0, this.layerPen)
+                this.Line(root, ax, ay, m.SizeX, ly, 0.0, m.SizeX, ly, m.SizeZ, this.layerPen)
+                this.Line(root, ax, ay, m.SizeX, ly, m.SizeZ, 0.0, ly, m.SizeZ, this.layerPen)
+                this.Line(root, ax, ay, 0.0, ly, m.SizeZ, 0.0, ly, 0.0, this.layerPen)
+            }
+            // the faces seen, far ones first
+            var quads = m.Quads()
+            var depth = new List<float>()
+            var order = new List<int>()
+            for (var i = 0; i < quads.Count; i = i + 1) {
+                var q = quads[i]
+                if (this.Facing(q.Dir) <= 0.0) { continue }
+                defined float d = 0.0
+                for (var k = 0; k < 4; k = k + 1) { d = d + this.Project(q.P[k * 3], q.P[k * 3 + 1], q.P[k * 3 + 2])[2] }
+                depth.Add(d)
+                order.Add(i)
+            }
+            // (an insertion sort by depth: the faces of a model are a few thousand at most)
+            var n = order.Count
+            var keys = new float[n]
+            var idx = new int[n]
+            for (var i = 0; i < n; i = i + 1) {
+                keys[i] = depth[i]
+                idx[i] = order[i]
+            }
+            SparkBlocks.BlockView.SortBy(keys, idx)
+            this.Drawn = 0
+            for (var j = 0; j < n; j = j + 1) {
+                var q = quads[idx[j]]
+                var pts = new float[8]
+                for (var k = 0; k < 4; k = k + 1) {
+                    var p = this.Project(q.P[k * 3], q.P[k * 3 + 1], q.P[k * 3 + 2])
+                    pts[k * 2] = ax + p[0]
+                    pts[k * 2 + 1] = ay + p[1]
+                }
+                defined int rgb = q.Color >= 0 && q.Color < m.Palette.Count ? m.Palette[q.Color] : 0xFF00FF
+                root.renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, SparkBlocks.BlockView.Light(q.Dir))))
+                this.Drawn = this.Drawn + 1
+            }
+        }
+
+        // a heap sort of the faces by depth, ascending (far first)
+        static undefined SortBy(defined float keys[], defined int idx[]) {
+            var n = keys.length
+            for (var start = n / 2 - 1; start >= 0; start = start - 1) { SparkBlocks.BlockView.Sift(keys, idx, start, n) }
+            for (var end = n - 1; end > 0; end = end - 1) {
+                SparkBlocks.BlockView.Swap(keys, idx, 0, end)
+                SparkBlocks.BlockView.Sift(keys, idx, 0, end)
+            }
+        }
+        static undefined Sift(defined float keys[], defined int idx[], defined int start, defined int n) {
+            var root = start
+            while (root * 2 + 1 < n) {
+                var child = root * 2 + 1
+                if (child + 1 < n && keys[child + 1] > keys[child]) { child = child + 1 }
+                if (keys[root] >= keys[child]) { return }
+                SparkBlocks.BlockView.Swap(keys, idx, root, child)
+                root = child
+            }
+        }
+        static undefined Swap(defined float keys[], defined int idx[], defined int a, defined int b) {
+            var k = keys[a]
+            keys[a] = keys[b]
+            keys[b] = k
+            var i = idx[a]
+            idx[a] = idx[b]
+            idx[b] = i
+        }
+
+        undefined Line(UI.Root root, defined int ax, defined int ay, defined float x0, defined float y0, defined float z0, defined float x1, defined float y1, defined float z1, Pen pen) {
+            var a = this.Project(x0, y0, z0)
+            var b = this.Project(x1, y1, z1)
+            root.renderer.DrawLine(ax + a[0]!int, ay + a[1]!int, ax + b[0]!int, ay + b[1]!int, pen)
+        }
+
+        // ---- the mouse: the left button the tool, the right one erases (a click) or turns the view (dragged) ----
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            root.SetFocus(this)
+            this.downX = px
+            this.downY = py
+            this.button = button
+            this.turning = false
+            if (button == 1) {
+                this.stroking = true
+                this.ApplyAt(px, py, false)
+            }
+        }
+
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            if (this.button == 3 || this.button == 2) {
+                if (this.turning || Math.Abs(px - this.downX) + Math.Abs(py - this.downY) > 3) {
+                    this.turning = true
+                    this.Turn((px - this.downX) * 0.5, (py - this.downY) * 0.5)
+                    this.downX = px
+                    this.downY = py
+                }
+                return
+            }
+            var hit = this.Pick(px - this.ax, py - this.ay)
+            if (hit != undefined) { this.target.Hovered(hit.X, hit.Y, hit.Z) }
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 3 && !this.turning) {
+                this.ApplyAt(px, py, true)
+                this.target.EndStroke()
+            }
+            if (button == 1 && this.stroking) { this.target.EndStroke() }
+            this.stroking = false
+            this.turning = false
+            this.button = 0
+        }
+
+        undefined ApplyAt(defined int px, defined int py, bool erase) {
+            var hit = this.Pick(px - this.ax, py - this.ay)
+            if (hit == undefined) { return }
+            this.target.Apply(hit.X, hit.Y, hit.Z, hit.Face, erase)
+            this.Invalidate()
+        }
+
+        // Turns the view (degrees; the pitch stays between -89 and 89).
+        public undefined Turn(defined float dyaw, defined float dpitch) {
+            this.Yaw = this.Yaw + dyaw
+            while (this.Yaw >= 360.0) { this.Yaw = this.Yaw - 360.0 }
+            while (this.Yaw < 0.0) { this.Yaw = this.Yaw + 360.0 }
+            this.Pitch = Math.Max(-89.0, Math.Min(89.0, this.Pitch + dpitch))
+            this.Invalidate()
+        }
+
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            if (dy == 0) { return false }
+            this.Zoom = Math.Max(0.25, Math.Min(8.0, dy > 0 ? this.Zoom * 1.2 : this.Zoom / 1.2))
+            this.Invalidate()
+            return true
+        }
+
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Left) { this.Turn(-15.0, 0.0) }
+            else if (key == UI.Keys.Right) { this.Turn(15.0, 0.0) }
+            else if (key == UI.Keys.Up) { this.Turn(0.0, 10.0) }
+            else if (key == UI.Keys.Down) { this.Turn(0.0, -10.0) }
+        }
+        public override bool WantsKey(UI.Keys key) { return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Up || key == UI.Keys.Down }
+    }
+
+    // One layer of the model from above (x to the right, z down): the blocks of the layer, the ones of the layer below faint.
+    class LayerView : UI.Element {
+        public SparkBlocks.IBlockTarget target
+        SparkBlocks.Brushes brushes
+        Pen gridPen
+        bool stroking = false
+        defined int button = 0
+        defined int lastX = -1
+        defined int lastZ = -1
+
+        construct(SparkBlocks.IBlockTarget target) : base(0, 0, -1, -1) {
+            this.target = target
+            this.brushes = new SparkBlocks.Brushes()
+            this.gridPen = new Pen(UI.Theme.FromRgb(0x3A3442), 1)
+        }
+
+        public override bool Focusable() { return true }
+
+        // the pixels of a cell, and where the grid starts in the view
+        public defined int Cell() {
+            var m = this.target.Model
+            return UI.M.Max(2, UI.M.Min((this.actualWidth - 8) / UI.M.Max(1, m.SizeX), (this.actualHeight - 8) / UI.M.Max(1, m.SizeZ)))
+        }
+        public defined int Left() { return (this.actualWidth - this.Cell() * this.target.Model.SizeX) / 2 }
+        public defined int Top() { return (this.actualHeight - this.Cell() * this.target.Model.SizeZ) / 2 }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            root.Box(ax, ay, this.actualWidth, this.actualHeight, this.brushes.Of(0x18161C), undefined)
+            var m = this.target.Model
+            var c = this.Cell()
+            var x0 = ax + this.Left()
+            var y0 = ay + this.Top()
+            var layer = this.target.Layer
+            root.Box(x0, y0, c * m.SizeX, c * m.SizeZ, this.brushes.Of(0x24212A), undefined)
+            for (var z = 0; z < m.SizeZ; z = z + 1) {
+                for (var x = 0; x < m.SizeX; x = x + 1) {
+                    var color = m.ColorAt(x, layer, z)
+                    if (color >= 0) {
+                        root.Box(x0 + x * c, y0 + z * c, c, c, this.brushes.Of(m.Palette[color]), undefined)
+                    } else if (layer > 0) {
+                        var below = m.ColorAt(x, layer - 1, z)
+                        if (below >= 0) { root.Box(x0 + x * c + c / 4, y0 + z * c + c / 4, c / 2, c / 2, this.brushes.Of(SparkBlocks.Brushes.Shade(m.Palette[below], 0.4)), undefined) }
+                    }
+                }
+            }
+            if (c >= 5) {
+                for (var x = 0; x <= m.SizeX; x = x + 1) { root.renderer.DrawLine(x0 + x * c, y0, x0 + x * c, y0 + c * m.SizeZ, this.gridPen) }
+                for (var z = 0; z <= m.SizeZ; z = z + 1) { root.renderer.DrawLine(x0, y0 + z * c, x0 + c * m.SizeX, y0 + z * c, this.gridPen) }
+            }
+        }
+
+        // the cell under a point of the window (x, z; -1 outside)
+        public int[] CellAt(defined int px, defined int py) {
+            var r = new int[2]
+            var c = this.Cell()
+            var lx = px - this.ax - this.Left()
+            var lz = py - this.ay - this.Top()
+            var m = this.target.Model
+            r[0] = lx < 0 ? -1 : lx / c
+            r[1] = lz < 0 ? -1 : lz / c
+            if (r[0] >= m.SizeX || r[1] >= m.SizeZ) {
+                r[0] = -1
+                r[1] = -1
+            }
+            return r
+        }
+
+        undefined ApplyAt(defined int px, defined int py) {
+            var cell = this.CellAt(px, py)
+            if (cell[0] < 0 || cell[1] < 0 || (cell[0] == this.lastX && cell[1] == this.lastZ)) { return }
+            this.lastX = cell[0]
+            this.lastZ = cell[1]
+            // (face -1: the cell itself, not the one next to it)
+            this.target.Apply(cell[0], this.target.Layer, cell[1], -1, this.button == 3)
+            this.Invalidate()
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            root.SetFocus(this)
+            this.button = button
+            this.stroking = true
+            this.lastX = -1
+            this.lastZ = -1
+            this.ApplyAt(px, py)
+        }
+
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            if (this.stroking) {
+                this.ApplyAt(px, py)
+                return
+            }
+            var cell = this.CellAt(px, py)
+            if (cell[0] >= 0) { this.target.Hovered(cell[0], this.target.Layer, cell[1]) }
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            if (this.stroking) { this.target.EndStroke() }
+            this.stroking = false
+            this.button = 0
+        }
+    }
+
+    // The palette: a swatch a colour, the chosen one framed; a click chooses, a double click (or the tool) changes it.
+    class PaletteView : UI.Element {
+        // the model whose palette it shows (the editor sets it again when it has another model object)
+        public SparkBlocks.ModelData model
+        public defined int Chosen = 0
+        // the colours shown (set when the palette changes: a field that changes measures the view again)
+        public defined int Colors = 0
+        public lambda<int> OnChoose
+        public lambda<int> OnEdit
+        SparkBlocks.Brushes brushes
+        Pen framePen
+        defined int size = 22
+
+        construct(SparkBlocks.ModelData model) : base(0, 0, -1, -1) {
+            this.model = model
+            this.brushes = new SparkBlocks.Brushes()
+            this.framePen = new Pen(UI.Theme.FromRgb(0xFFFFFF), 2)
+        }
+
+        defined int PerRow() { return UI.M.Max(1, (this.actualWidth - 4) / (this.size + 4)) }
+
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            var per = UI.M.Max(1, ((aw > 0 ? aw : 200) - 4) / (this.size + 4))
+            var rows = (this.model.Palette.Count + per - 1) / per
+            this.cw = aw > 0 ? aw : 200
+            this.ch = rows * (this.size + 4) + 4
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var pal = this.model.Palette
+            var per = this.PerRow()
+            for (var i = 0; i < pal.Count; i = i + 1) {
+                var x = ax + 4 + (i % per) * (this.size + 4)
+                var y = ay + 4 + (i / per) * (this.size + 4)
+                root.Box(x, y, this.size, this.size, this.brushes.Of(pal[i]), undefined)
+                if (i == this.Chosen) { root.renderer.DrawRect(x - 1, y - 1, this.size + 2, this.size + 2, this.framePen) }
+            }
+        }
+
+        public defined int IndexAt(defined int px, defined int py) {
+            var lx = px - this.ax - 4
+            var ly = py - this.ay - 4
+            if (lx < 0 || ly < 0) { return -1 }
+            var col = lx / (this.size + 4)
+            var row = ly / (this.size + 4)
+            if (col >= this.PerRow()) { return -1 }
+            var i = row * this.PerRow() + col
+            return i < this.model.Palette.Count ? i : -1
+        }
+
+        defined int lastClick = 0
+        defined int lastIndex = -1
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            var i = this.IndexAt(px, py)
+            if (i < 0) { return }
+            var now = (DateTime.UtcNow.Ticks / 10000)!int
+            var twice = i == this.lastIndex && now - this.lastClick < 400
+            this.lastClick = now
+            this.lastIndex = i
+            var choose = this.OnChoose
+            if (choose != undefined) { choose(i) }
+            var edit = this.OnEdit
+            if (twice && edit != undefined) { edit(i) }
+            this.Invalidate()
+        }
+    }
+}

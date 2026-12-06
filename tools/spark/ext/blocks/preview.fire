@@ -1,0 +1,193 @@
+#import "graphics"
+#import "scene3d"
+#import "json"
+
+// The preview of the model editors (the block editor, the CAD editor): scene3d itself draws the model - from fire's model file (.f3d) that forge
+// makes of the text (serve's `generate` with the unsaved text: the same converter as a build) - on a floor, lit by the sun, with an animation
+// playing, in spark's own process (BlockPreview.cs and BlockPreviewWindow of the C# spark ran a script in a VM of its own and showed its PNGs).
+namespace SparkBlocks {
+    class PreviewView : UI.Element {
+        Scene scene
+        Camera camera
+        Framebuffer frame
+        Object shown
+        // the size of the model in meters (for the camera) and the side it is seen from (degrees)
+        public defined float SizeW = 1.6
+        public defined float SizeH = 1.6
+        public defined float SizeD = 1.6
+        public defined float Yaw = 35.0
+        // the animation playing ("" the rest pose) and whether it plays
+        public string Animation = ""
+        public bool Playing = true
+        // what went wrong ("" nothing), how many pictures it drew, the parts and clips of the model shown
+        public string Problem = ""
+        public defined int Frames = 0
+        public defined int Parts = 0
+        public List<string> Clips
+        bool dirty = true
+        defined int lastW = 0
+        defined int lastH = 0
+
+        construct() : base(0, 0, -1, -1) { this.Clips = new List<string>() }
+
+        public bool HasModel { get { return this.shown != undefined } }
+
+        // The bytes of an .f3d: the model to show (an exception of scene3d: the Problem).
+        public undefined Show(byte data[]) {
+            this.Problem = ""
+            this.Clips.Clear()
+            try {
+                var model = Model.FromBytes(data)
+                this.Parts = model.Parts
+                foreach (name in model.Animations) { this.Clips.Add(name) }
+                this.Build(model)
+            } catch (Exception e) {
+                this.Problem = e.message
+                this.shown = undefined
+            }
+            this.dirty = true
+            this.Invalidate()
+        }
+
+        // The answer of forge generate (JSON with "base64"): the model shown, or the problem.
+        public undefined ShowGenerated(string result, string error) {
+            if (error != "") {
+                this.Problem = error
+                this.Invalidate()
+                return
+            }
+            var root = JsonNode.Parse(result)
+            var b64 = root.Get("base64")
+            if (root.Get("ok") == undefined || !root.Get("ok").AsBool() || b64 == undefined || !b64.IsString) {
+                var why = "forge made no model file"
+                var items = root.Get("items")
+                if (items != undefined && items.IsArray && items.Count > 0) { why = items.At(0).Get("message").AsString() }
+                this.Problem = why
+                this.Invalidate()
+                return
+            }
+            this.Show(SparkBlocks.Base64.Decode(b64.AsString()))
+        }
+
+        undefined Build(Model model) {
+            defined float span = Math.Max(this.SizeW, Math.Max(this.SizeH, this.SizeD)) * 2.0
+            this.scene = new Scene()
+            this.scene.Renderer = RenderMode.Fast
+            this.scene.Add(SparkBlocks.Stage.Floor(span))
+            var obj = new Object(model)
+            obj.AnchorY = 0.0
+            // (the scene keeps the object; the view refers to it)
+            this.shown = this.scene.Add(take obj)
+            this.scene.Add(Light.Directional(-0.5, -1.0, -0.35))
+            this.camera = undefined
+            this.lastW = 0
+            if (this.Animation != "") { obj.Play(this.Animation) }
+        }
+
+        // Plays an animation ("" the rest pose) from its start.
+        public undefined Play(string name) {
+            this.Animation = name
+            if (this.shown != undefined) { this.shown.Play(name) }
+            this.dirty = true
+            this.Invalidate()
+        }
+
+        // The camera for the size of the element (a new picture when it changed).
+        undefined EnsureCamera(defined int w, defined int h) {
+            if (this.camera != undefined && w == this.lastW && h == this.lastH) { return }
+            this.lastW = w
+            this.lastH = h
+            this.frame = new Framebuffer(UI.M.Max(16, w), UI.M.Max(16, h))
+            var cam = new Camera(this.frame)
+            cam.Background = S3D.Rgb(30, 27, 34)
+            this.camera = this.scene.Add(take cam)
+            this.Place()
+        }
+
+        // the camera on the side chosen, looking at the middle of the model
+        public undefined Place() {
+            if (this.camera == undefined) { return }
+            defined float size = Math.Max(this.SizeW, Math.Max(this.SizeH, this.SizeD))
+            defined float yaw = this.Yaw * Math.PI / 180.0
+            // (far enough that the whole model and a bit of the floor are seen)
+            defined float dist = size * 2.6 + 0.3
+            this.camera.SetPosition((Math.Sin(yaw) * dist) * 1m, (this.SizeH * 0.5 + size * 1.1) * 1m, (Math.Cos(yaw) * dist) * 1m)
+            this.camera.LookAt(0m, (this.SizeH * 0.45) * 1m, 0m)
+            this.dirty = true
+        }
+
+        // A frame of the animation (1/30 s) - the tests and the tick of the editor.
+        public undefined Step() {
+            if (this.shown == undefined || !this.Playing || this.Animation == "") { return }
+            this.shown.Advance(0.0333333s)
+            this.dirty = true
+            this.Invalidate()
+        }
+
+        // Draws a picture now (the size of the element); false: there is nothing to draw.
+        public bool Render() {
+            if (this.shown == undefined || this.actualWidth < 16 || this.actualHeight < 16) { return false }
+            this.EnsureCamera(this.actualWidth, this.actualHeight)
+            this.camera.Render()
+            this.Frames = this.Frames + 1
+            this.dirty = false
+            return true
+        }
+
+        public Framebuffer Picture() { return this.frame }
+
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            this.Step()
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(UI.Theme.FromRgb(0x1E1B22)), undefined)
+            if (this.shown != undefined && (this.dirty || this.frame == undefined || this.lastW != this.actualWidth || this.lastH != this.actualHeight)) { this.Render() }
+            if (this.shown != undefined && this.frame != undefined) { root.renderer.Blit(this.frame, ax, ay) }
+            if (this.Problem != "") { this.DrawString(root, ax + 8, ay + 8, this.Problem, new SolidBrush(UI.Theme.FromRgb(0xFF8080))) }
+        }
+    }
+
+    // The floor of the preview (outside the element: there `Template` is the element's own field, not scene3d's enum).
+    class Stage {
+        public static Object Floor(defined float span) {
+            var floor = new Object(Template.Plane, 0m, 0m, 0m, span * 1m, 0m, span * 1m)
+            floor.Texture = Texture.Checker(32, 8, S3D.Rgb(70, 70, 78), S3D.Rgb(58, 58, 66))
+            return floor
+        }
+    }
+
+    // Base64 (forge generate gives the bytes of a model file so).
+    class Base64 {
+        public static byte[] Decode(string text) {
+            var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+            var values = new int[128]
+            for (var i = 0; i < 128; i = i + 1) { values[i] = -1 }
+            for (var i = 0; i < 64; i = i + 1) { values[alphabet.CharAt(i).ToInt()] = i }
+            var n = 0
+            for (var i = 0; i < text.Length; i = i + 1) {
+                var c = text.CharAt(i).ToInt()
+                if (c < 128 && values[c] >= 0) { n = n + 1 }
+            }
+            var out = new byte[n * 3 / 4]
+            var bits = 0
+            var count = 0
+            var at = 0
+            for (var i = 0; i < text.Length; i = i + 1) {
+                var c = text.CharAt(i).ToInt()
+                if (c >= 128 || values[c] < 0) { continue }
+                bits = (bits << 6) | values[c]
+                count = count + 6
+                if (count >= 8) {
+                    count = count - 8
+                    if (at < out.length) { out[at] = (bits >> count) & 255 }
+                    at = at + 1
+                    bits = bits & ((1 << count) - 1)
+                }
+            }
+            return out
+        }
+    }
+}

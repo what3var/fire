@@ -1,0 +1,56 @@
+{
+  "title": "Netzmodelle",
+  "editor": "CAD-Editor",
+  "tool": {
+    "add": "Hinzufügen...",
+    "add.tip": "Einen Quader, Zylinder, eine Kugel oder Ebene neben das Modell setzen",
+    "extrude": "Extrudieren",
+    "extrude.tip": "Die gewählten Flächen herausziehen (Wände verbinden sie mit dem Modell)",
+    "move": "Verschieben",
+    "move.tip": "Die gewählten Flächen verschieben",
+    "scale": "Skalieren",
+    "scale.tip": "Die gewählten Flächen um ihre Mitte skalieren",
+    "rotate": "Drehen",
+    "rotate.tip": "Die gewählten Flächen um ihre Mitte drehen",
+    "mirror": "Spiegeln",
+    "mirror.tip": "Die gewählten Flächen auf die andere Seite von x = 0 kopieren",
+    "flip": "Umdrehen",
+    "flip.tip": "Die gewählten Flächen umdrehen (die andere Seite wird gesehen)",
+    "delete": "Löschen",
+    "delete.tip": "Die gewählten Flächen löschen"
+  },
+  "shape": {
+    "box": "Quader",
+    "cylinder": "Zylinder",
+    "sphere": "Kugel",
+    "plane": "Ebene"
+  },
+  "prompt": {
+    "extrude": "Wie weit (Meter; negativ: nach innen):",
+    "move": "Um x y z (Meter):",
+    "scale": "Faktoren x y z:",
+    "rotate": "Achse und Grad (etwa y 90):"
+  },
+  "wrong": {
+    "number": "Eine Zahl, etwa 0.25.",
+    "three": "Drei Zahlen, etwa 0 0.5 0.",
+    "rotate": "Eine Achse (x, y oder z) und die Grad, etwa y 90."
+  },
+  "palette": {
+    "title": "Palette (ein Klick färbt die gewählten Flächen; Doppelklick: Farbe ändern)"
+  },
+  "status": {
+    "nothing": "Erst Flächen wählen (ein Klick in die Ansicht; Umschalt: eine mehr).",
+    "position": "{faces} Flächen, {selected} gewählt"
+  },
+  "props": {
+    "title": "Netzmodell",
+    "model": "Modell",
+    "corners": "Ecken",
+    "faces": "Flächen",
+    "triangles": "Dreiecke",
+    "selection": "Gewählte Flächen",
+    "selected": "Gewählt",
+    "center": "Mitte"
+  }
+}

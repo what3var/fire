@@ -1,0 +1,579 @@
+#import "json"
+#import "spark.blocks"
+
+// The mesh model (.fmesh, docs/graphics/models.md): corners, faces (loops of corners with a colour and a part), the palette, the parts and their
+// animations - read and written as src/fire.Tooling/MeshModel.cs does (the text the C# editor writes, a corner a line, a face a line), with the
+// operations of the CAD editor: the primitives, move, scale, rotate, extrude, mirror, flip, delete, and the ray that picks a face.
+namespace SparkMesh {
+    class Face {
+        public List<int> V
+        public defined int Color = 0
+        public defined int Part = 0
+        construct(defined int color = 0, defined int part = 0) {
+            this.V = new List<int>()
+            this.Color = color
+            this.Part = part
+        }
+        public SparkMesh.Face Clone() {
+            var f = new SparkMesh.Face(this.Color, this.Part)
+            foreach (v in this.V) { f.V.Add(v) }
+            return f
+        }
+    }
+
+    class MeshModel : SparkBlocks.ModelData {
+        // the corners: x, y, z one after the other
+        public List<float> Verts
+        public List<SparkMesh.Face> Faces
+
+        construct() : base() {
+            this.Verts = new List<float>()
+            this.Faces = new List<SparkMesh.Face>(Owns.Values)
+        }
+
+        public static defined float Eps() { return 0.000001 }
+
+        // A new model: a box of a meter on the floor (its bottom in the middle of the origin) of the first bright colour.
+        public static SparkMesh.MeshModel CreateDefault() {
+            var m = SparkMesh.MeshModel.CreateEmpty()
+            m.AddBox(SparkMesh.MeshModel.P(-0.5, 0.0, -0.5), SparkMesh.MeshModel.P(0.5, 1.0, 0.5), 9, 0)
+            return m
+        }
+
+        public static SparkMesh.MeshModel CreateEmpty() {
+            var m = new SparkMesh.MeshModel()
+            foreach (c in SparkBlocks.ModelData.DefaultPalette()) { m.Palette.Add(c) }
+            m.Parts.Add(new SparkBlocks.Part("body", -1, 0.0, 0.0, 0.0))
+            return m
+        }
+
+        public static float[] P(defined float x, defined float y, defined float z) {
+            var p = new float[3]
+            p[0] = x
+            p[1] = y
+            p[2] = z
+            return p
+        }
+
+        public defined int VertexCount { get { return this.Verts.Count / 3 } }
+
+        public float[] Vertex(defined int v) { return SparkMesh.MeshModel.P(this.Verts[v * 3], this.Verts[v * 3 + 1], this.Verts[v * 3 + 2]) }
+
+        public undefined SetVertex(defined int v, defined float x, defined float y, defined float z) {
+            this.Verts[v * 3] = x
+            this.Verts[v * 3 + 1] = y
+            this.Verts[v * 3 + 2] = z
+        }
+
+        // ---- vectors ----
+        public static float[] Sub(defined float a[], defined float b[]) { return SparkMesh.MeshModel.P(a[0] - b[0], a[1] - b[1], a[2] - b[2]) }
+        public static float[] Add(defined float a[], defined float b[]) { return SparkMesh.MeshModel.P(a[0] + b[0], a[1] + b[1], a[2] + b[2]) }
+        public static float[] Scaled(defined float a[], defined float s) { return SparkMesh.MeshModel.P(a[0] * s, a[1] * s, a[2] * s) }
+        public static defined float Dot(defined float a[], defined float b[]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+        public static float[] Cross(defined float a[], defined float b[]) { return SparkMesh.MeshModel.P(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) }
+        public static float[] Normalize(defined float a[]) {
+            defined float l = Math.Sqrt(SparkMesh.MeshModel.Dot(a, a))
+            return l > 0.000000000001 ? SparkMesh.MeshModel.Scaled(a, 1.0 / l) : SparkMesh.MeshModel.P(0.0, 0.0, 0.0)
+        }
+
+        // ---- faces ----
+
+        // The normal of a loop of corners (unit length; Newell's).
+        public float[] NormalOf(List<int> loop) {
+            var n = SparkMesh.MeshModel.P(0.0, 0.0, 0.0)
+            for (var i = 0; i < loop.Count; i = i + 1) {
+                var a = this.Vertex(loop[i])
+                var b = this.Vertex(loop[(i + 1) % loop.Count])
+                n[0] = n[0] + (a[1] - b[1]) * (a[2] + b[2])
+                n[1] = n[1] + (a[2] - b[2]) * (a[0] + b[0])
+                n[2] = n[2] + (a[0] - b[0]) * (a[1] + b[1])
+            }
+            return SparkMesh.MeshModel.Normalize(n)
+        }
+        public float[] Normal(defined int face) { return this.NormalOf(this.Faces[face].V) }
+
+        public float[] CenterOf(List<int> vertices) {
+            var c = SparkMesh.MeshModel.P(0.0, 0.0, 0.0)
+            foreach (v in vertices) {
+                for (var a = 0; a < 3; a = a + 1) { c[a] = c[a] + this.Verts[v * 3 + a] }
+            }
+            return vertices.Count > 0 ? SparkMesh.MeshModel.Scaled(c, 1.0 / vertices.Count) : c
+        }
+        public float[] Center(defined int face) { return this.CenterOf(this.Faces[face].V) }
+
+        // The corners of faces (each once, in order).
+        public List<int> VerticesOf(List<int> faces) {
+            var seen = new Dictionary<int, bool>()
+            var out = new List<int>()
+            foreach (f in faces) {
+                foreach (v in this.Faces[f].V) {
+                    if (!seen.ContainsKey(v)) {
+                        seen[v] = true
+                        out.Add(v)
+                    }
+                }
+            }
+            out.Sort()
+            return out
+        }
+
+        public defined int TriangleCount() {
+            var n = 0
+            foreach (f in this.Faces) { n = n + UI.M.Max(0, f.V.Count - 2) }
+            return n
+        }
+
+        // The smallest and the largest corner (six numbers: min x y z, max x y z).
+        public float[] Bounds() {
+            var b = new float[6]
+            for (var i = 0; i < 6; i = i + 1) { b[i] = 0.0 }
+            if (this.VertexCount == 0) { return b }
+            for (var a = 0; a < 3; a = a + 1) {
+                b[a] = 1000000000000.0
+                b[3 + a] = -1000000000000.0
+            }
+            for (var v = 0; v < this.VertexCount; v = v + 1) {
+                for (var a = 0; a < 3; a = a + 1) {
+                    b[a] = Math.Min(b[a], this.Verts[v * 3 + a])
+                    b[3 + a] = Math.Max(b[3 + a], this.Verts[v * 3 + a])
+                }
+            }
+            return b
+        }
+
+        // ---- building ----
+
+        public defined int AddVertex(defined float x, defined float y, defined float z) {
+            this.Verts.Add(x)
+            this.Verts.Add(y)
+            this.Verts.Add(z)
+            return this.VertexCount - 1
+        }
+
+        public defined int AddFace(List<int> loop, defined int color, defined int part) {
+            var seen = new Dictionary<int, bool>()
+            foreach (v in loop) {
+                if (v < 0 || v >= this.VertexCount || seen.ContainsKey(v)) { throw new Exception("A face has three or more different corners.") }
+                seen[v] = true
+            }
+            if (loop.Count < 3) { throw new Exception("A face has three or more different corners.") }
+            var f = new SparkMesh.Face(color, part)
+            foreach (v in loop) { f.V.Add(v) }
+            this.Faces.Add(f)
+            return this.Faces.Count - 1
+        }
+
+        static List<int> Loop(defined int b, defined int i0, defined int i1, defined int i2, defined int i3) {
+            var l = new List<int>()
+            l.Add(b + i0)
+            l.Add(b + i1)
+            l.Add(b + i2)
+            l.Add(b + i3)
+            return l
+        }
+
+        // A box between two corners; its faces.
+        public List<int> AddBox(defined float min[], defined float max[], defined int color, defined int part) {
+            var b = this.VertexCount
+            for (var i = 0; i < 8; i = i + 1) { this.AddVertex((i & 1) != 0 ? max[0] : min[0], (i & 2) != 0 ? max[1] : min[1], (i & 4) != 0 ? max[2] : min[2]) }
+            // corner i: x = bit 0, y = bit 1, z = bit 2; each face counter clockwise seen from outside
+            var faces = new List<int>()
+            faces.Add(this.AddFace(SparkMesh.MeshModel.Loop(b, 1, 3, 7, 5), color, part))
+            faces.Add(this.AddFace(SparkMesh.MeshModel.Loop(b, 0, 4, 6, 2), color, part))
+            faces.Add(this.AddFace(SparkMesh.MeshModel.Loop(b, 2, 6, 7, 3), color, part))
+            faces.Add(this.AddFace(SparkMesh.MeshModel.Loop(b, 0, 1, 5, 4), color, part))
+            faces.Add(this.AddFace(SparkMesh.MeshModel.Loop(b, 4, 5, 7, 6), color, part))
+            faces.Add(this.AddFace(SparkMesh.MeshModel.Loop(b, 0, 2, 3, 1), color, part))
+            return faces
+        }
+
+        // A flat rectangle on y = center[1] (seen from above); its face.
+        public List<int> AddPlane(defined float center[], defined float width, defined float depth, defined int color, defined int part) {
+            defined float x0 = center[0] - width / 2.0
+            defined float x1 = center[0] + width / 2.0
+            defined float z0 = center[2] - depth / 2.0
+            defined float z1 = center[2] + depth / 2.0
+            var a = this.AddVertex(x0, center[1], z0)
+            this.AddVertex(x0, center[1], z1)
+            this.AddVertex(x1, center[1], z1)
+            this.AddVertex(x1, center[1], z0)
+            var faces = new List<int>()
+            faces.Add(this.AddFace(SparkMesh.MeshModel.Loop(a, 0, 1, 2, 3), color, part))
+            return faces
+        }
+
+        // A cylinder standing on `bottom` (the middle of its bottom); `segments` sides; its faces.
+        public List<int> AddCylinder(defined float bottom[], defined float radius, defined float height, defined int segments, defined int color, defined int part) {
+            var n = UI.M.Clamp(segments, 3, 128)
+            var b = this.VertexCount
+            for (var i = 0; i < n; i = i + 1) {
+                defined float a = 2.0 * Math.PI * i / n
+                defined float x = bottom[0] + Math.Cos(a) * radius
+                defined float z = bottom[2] - Math.Sin(a) * radius
+                this.AddVertex(x, bottom[1], z)
+                this.AddVertex(x, bottom[1] + height, z)
+            }
+            var faces = new List<int>()
+            for (var i = 0; i < n; i = i + 1) {
+                var j = (i + 1) % n
+                faces.Add(this.AddFace(SparkMesh.MeshModel.Loop(b, 2 * i, 2 * j, 2 * j + 1, 2 * i + 1), color, part))
+            }
+            var topLoop = new List<int>()
+            for (var i = 0; i < n; i = i + 1) { topLoop.Add(b + 2 * i + 1) }
+            faces.Add(this.AddFace(topLoop, color, part))
+            var bottomLoop = new List<int>()
+            for (var i = n - 1; i >= 0; i = i - 1) { bottomLoop.Add(b + 2 * i) }
+            faces.Add(this.AddFace(bottomLoop, color, part))
+            return faces
+        }
+
+        // A sphere (rings of quads, triangles at the poles) around `center`; its faces.
+        public List<int> AddSphere(defined float center[], defined float radius, defined int segments, defined int rings, defined int color, defined int part) {
+            var sn = UI.M.Clamp(segments, 3, 128)
+            var rn = UI.M.Clamp(rings, 2, 64)
+            var top = this.AddVertex(center[0], center[1] + radius, center[2])
+            var first = this.VertexCount
+            for (var r = 1; r < rn; r = r + 1) {
+                defined float phi = Math.PI * r / rn
+                for (var i = 0; i < sn; i = i + 1) {
+                    defined float a = 2.0 * Math.PI * i / sn
+                    this.AddVertex(center[0] + Math.Sin(phi) * Math.Cos(a) * radius, center[1] + Math.Cos(phi) * radius, center[2] - Math.Sin(phi) * Math.Sin(a) * radius)
+                }
+            }
+            var bottom = this.AddVertex(center[0], center[1] - radius, center[2])
+            var faces = new List<int>()
+            for (var i = 0; i < sn; i = i + 1) {
+                var l = new List<int>()
+                l.Add(top)
+                l.Add(first + (i % sn))
+                l.Add(first + ((i + 1) % sn))
+                faces.Add(this.AddFace(l, color, part))
+            }
+            for (var r = 1; r + 1 < rn; r = r + 1) {
+                for (var i = 0; i < sn; i = i + 1) {
+                    var l = new List<int>()
+                    l.Add(first + (r - 1) * sn + (i % sn))
+                    l.Add(first + r * sn + (i % sn))
+                    l.Add(first + r * sn + ((i + 1) % sn))
+                    l.Add(first + (r - 1) * sn + ((i + 1) % sn))
+                    faces.Add(this.AddFace(l, color, part))
+                }
+            }
+            for (var i = 0; i < sn; i = i + 1) {
+                var l = new List<int>()
+                l.Add(bottom)
+                l.Add(first + (rn - 2) * sn + ((i + 1) % sn))
+                l.Add(first + (rn - 2) * sn + (i % sn))
+                faces.Add(this.AddFace(l, color, part))
+            }
+            return faces
+        }
+
+        // ---- changing ----
+
+        public undefined Move(List<int> vertices, defined float by[]) {
+            foreach (v in vertices) {
+                for (var a = 0; a < 3; a = a + 1) { this.Verts[v * 3 + a] = this.Verts[v * 3 + a] + by[a] }
+            }
+        }
+
+        public undefined Scale(List<int> vertices, defined float center[], defined float factors[]) {
+            foreach (v in vertices) {
+                for (var a = 0; a < 3; a = a + 1) { this.Verts[v * 3 + a] = center[a] + (this.Verts[v * 3 + a] - center[a]) * factors[a] }
+            }
+        }
+
+        // Turns corners around an axis (0 x, 1 y, 2 z) through `center` by degrees (counter clockwise looking down the axis).
+        public undefined Rotate(List<int> vertices, defined float center[], defined int axis, defined float degrees) {
+            defined float a = degrees * Math.PI / 180.0
+            defined float c = Math.Cos(a)
+            defined float s = Math.Sin(a)
+            var i = (axis + 1) % 3
+            var j = (axis + 2) % 3
+            foreach (v in vertices) {
+                defined float di = this.Verts[v * 3 + i] - center[i]
+                defined float dj = this.Verts[v * 3 + j] - center[j]
+                this.Verts[v * 3 + i] = center[i] + di * c - dj * s
+                this.Verts[v * 3 + j] = center[j] + di * s + dj * c
+            }
+        }
+
+        static defined int EdgeKey(defined int a, defined int b) { return a * 1048576 + b }
+
+        // Extrudes faces (MeshModel.Extrude): their corners are copied and moved `distance` out along the faces, walls join the old border to the
+        // new one; a region with a free border keeps a twin of itself turned round as its bottom. The faces of the region (the same indices), then the
+        // new ones.
+        public List<int> Extrude(List<int> faces, defined float distance) {
+            var sel = new List<int>()
+            foreach (f in faces) { if (f >= 0 && f < this.Faces.Count && sel.IndexOf(f) < 0) { sel.Add(f) } }
+            sel.Sort()
+            var result = new List<int>()
+            if (sel.Count == 0) { return result }
+            var inSel = new Dictionary<int, bool>()
+            foreach (f in sel) { inSel[f] = true }
+            var directed = new Dictionary<int, bool>()
+            foreach (f in sel) {
+                var l = this.Faces[f].V
+                for (var i = 0; i < l.Count; i = i + 1) { directed[SparkMesh.MeshModel.EdgeKey(l[i], l[(i + 1) % l.Count])] = true }
+            }
+            // the border: an edge whose reverse is not in the region (a, b, face)
+            var border = new List<int>()
+            foreach (f in sel) {
+                var l = this.Faces[f].V
+                for (var i = 0; i < l.Count; i = i + 1) {
+                    var a = l[i]
+                    var b = l[(i + 1) % l.Count]
+                    if (!directed.ContainsKey(SparkMesh.MeshModel.EdgeKey(b, a))) {
+                        border.Add(a)
+                        border.Add(b)
+                        border.Add(f)
+                    }
+                }
+            }
+            var other = new Dictionary<int, bool>()
+            for (var f = 0; f < this.Faces.Count; f = f + 1) {
+                if (inSel.ContainsKey(f)) { continue }
+                var l = this.Faces[f].V
+                for (var i = 0; i < l.Count; i = i + 1) {
+                    var a = l[i]
+                    var b = l[(i + 1) % l.Count]
+                    other[SparkMesh.MeshModel.EdgeKey(UI.M.Min(a, b), UI.M.Max(a, b))] = true
+                }
+            }
+            // (a closed body chosen whole has no border: no bottom - the C# editor gave it one, inside it)
+            var free = border.Count > 0
+            for (var k = 0; k < border.Count; k = k + 3) {
+                if (other.ContainsKey(SparkMesh.MeshModel.EdgeKey(UI.M.Min(border[k], border[k + 1]), UI.M.Max(border[k], border[k + 1])))) { free = false }
+            }
+            var bottom = new List<SparkMesh.Face>(Owns.Values)
+            if (free) { foreach (f in sel) { bottom.Add(this.Faces[f].Clone()) } }
+            // where each corner goes: d * a / |a|^2 with a the mean of the normals of its faces
+            var sumX = new Dictionary<int, float>()
+            var sumY = new Dictionary<int, float>()
+            var sumZ = new Dictionary<int, float>()
+            var count = new Dictionary<int, int>()
+            foreach (f in sel) {
+                var n = this.Normal(f)
+                foreach (v in this.Faces[f].V) {
+                    if (!count.ContainsKey(v)) {
+                        sumX[v] = 0.0
+                        sumY[v] = 0.0
+                        sumZ[v] = 0.0
+                        count[v] = 0
+                    }
+                    sumX[v] = sumX[v] + n[0]
+                    sumY[v] = sumY[v] + n[1]
+                    sumZ[v] = sumZ[v] + n[2]
+                    count[v] = count[v] + 1
+                }
+            }
+            var corners = new List<int>()
+            foreach (pair in count) { corners.Add(pair.Key) }
+            corners.Sort()
+            var twin = new Dictionary<int, int>()
+            foreach (v in corners) {
+                defined float k = 1.0 / count[v]
+                var a = SparkMesh.MeshModel.P(sumX[v] * k, sumY[v] * k, sumZ[v] * k)
+                var aa = SparkMesh.MeshModel.Dot(a, a)
+                var offset = aa > 0.2 ? SparkMesh.MeshModel.Scaled(a, distance / aa) : SparkMesh.MeshModel.Scaled(SparkMesh.MeshModel.Normalize(a), distance)
+                var p = this.Vertex(v)
+                twin[v] = this.AddVertex(p[0] + offset[0], p[1] + offset[1], p[2] + offset[2])
+            }
+            foreach (f in sel) {
+                var l = this.Faces[f].V
+                for (var i = 0; i < l.Count; i = i + 1) { l[i] = twin[l[i]] }
+                result.Add(f)
+            }
+            for (var k = 0; k < border.Count; k = k + 3) {
+                var a = border[k]
+                var b = border[k + 1]
+                var face = this.Faces[border[k + 2]]
+                result.Add(this.AddFace(SparkMesh.MeshModel.Loop(0, a, b, twin[b], twin[a]), face.Color, face.Part))
+            }
+            foreach (face in bottom) {
+                var f = face.Clone()
+                SparkMesh.MeshModel.Turn(f.V)
+                this.Faces.Add(f)
+                result.Add(this.Faces.Count - 1)
+            }
+            return result
+        }
+
+        // Mirrors faces at the plane `axis` = `plane` as copies that share the corners on the plane (a face in the plane is not copied); the copies.
+        public List<int> Mirror(List<int> faces, defined int axis, defined float plane) {
+            var result = new List<int>()
+            var map = new Dictionary<int, int>()
+            var sel = new List<int>()
+            foreach (f in faces) { if (f >= 0 && f < this.Faces.Count && sel.IndexOf(f) < 0) { sel.Add(f) } }
+            sel.Sort()
+            foreach (f in sel) {
+                var face = this.Faces[f]
+                var inPlane = true
+                foreach (v in face.V) { if (Math.Abs(this.Verts[v * 3 + axis] - plane) >= SparkMesh.MeshModel.Eps()) { inPlane = false } }
+                if (inPlane) { continue }
+                var twin = new SparkMesh.Face(face.Color, face.Part)
+                for (var i = face.V.Count - 1; i >= 0; i = i - 1) {
+                    var v = face.V[i]
+                    if (!map.ContainsKey(v)) {
+                        if (Math.Abs(this.Verts[v * 3 + axis] - plane) < SparkMesh.MeshModel.Eps()) { map[v] = v }
+                        else {
+                            var p = this.Vertex(v)
+                            p[axis] = 2.0 * plane - p[axis]
+                            map[v] = this.AddVertex(p[0], p[1], p[2])
+                        }
+                    }
+                    twin.V.Add(map[v])
+                }
+                this.Faces.Add(twin)
+                result.Add(this.Faces.Count - 1)
+            }
+            return result
+        }
+
+        // Turns faces round (the other side is seen).
+        public undefined Flip(List<int> faces) { foreach (f in faces) { SparkMesh.MeshModel.Turn(this.Faces[f].V) } }
+
+        // the corners of a face the other way round (in place)
+        static undefined Turn(List<int> v) {
+            for (var i = 0; i < v.Count / 2; i = i + 1) {
+                var j = v.Count - 1 - i
+                var t = v[i]
+                v[i] = v[j]
+                v[j] = t
+            }
+        }
+
+        // Takes faces away, and the corners no face uses any more.
+        public undefined DeleteFaces(List<int> faces) {
+            var gone = new List<int>()
+            foreach (f in faces) { gone.Add(f) }
+            gone.Sort()
+            for (var i = gone.Count - 1; i >= 0; i = i - 1) {
+                if (gone[i] >= 0 && gone[i] < this.Faces.Count && (i == gone.Count - 1 || gone[i] != gone[i + 1])) { this.Faces.RemoveAt(gone[i]) }
+            }
+            this.RemoveUnused()
+        }
+
+        // Takes away the corners no face uses.
+        public undefined RemoveUnused() {
+            var n = this.VertexCount
+            var used = new bool[n]
+            for (var v = 0; v < n; v = v + 1) { used[v] = false }
+            foreach (f in this.Faces) { foreach (v in f.V) { used[v] = true } }
+            var map = new int[n]
+            var keep = new List<float>()
+            for (var v = 0; v < n; v = v + 1) {
+                map[v] = used[v] ? keep.Count / 3 : -1
+                if (used[v]) {
+                    keep.Add(this.Verts[v * 3])
+                    keep.Add(this.Verts[v * 3 + 1])
+                    keep.Add(this.Verts[v * 3 + 2])
+                }
+            }
+            this.Verts = take keep
+            foreach (f in this.Faces) {
+                for (var i = 0; i < f.V.Count; i = i + 1) { f.V[i] = map[f.V[i]] }
+            }
+        }
+
+        // The nearest face a ray hits (either side; the faces as fans of triangles): its index (-1 none).
+        public defined int Raycast(defined float o[], defined float d[]) {
+            var best = -1
+            defined float bestT = 1000000000000.0
+            for (var f = 0; f < this.Faces.Count; f = f + 1) {
+                var l = this.Faces[f].V
+                for (var i = 1; i + 1 < l.Count; i = i + 1) {
+                    var t = SparkMesh.MeshModel.RayTriangle(o, d, this.Vertex(l[0]), this.Vertex(l[i]), this.Vertex(l[i + 1]))
+                    if (t > 0.0 && t < bestT) {
+                        bestT = t
+                        best = f
+                    }
+                }
+            }
+            return best
+        }
+
+        // the distance along the ray to a triangle (-1: it misses)
+        static defined float RayTriangle(defined float o[], defined float d[], defined float a[], defined float b[], defined float c[]) {
+            var e1 = SparkMesh.MeshModel.Sub(b, a)
+            var e2 = SparkMesh.MeshModel.Sub(c, a)
+            var p = SparkMesh.MeshModel.Cross(d, e2)
+            var det = SparkMesh.MeshModel.Dot(e1, p)
+            if (Math.Abs(det) < 0.000000000001) { return -1.0 }
+            var s = SparkMesh.MeshModel.Sub(o, a)
+            defined float u = SparkMesh.MeshModel.Dot(s, p) / det
+            if (u < 0.0 || u > 1.0) { return -1.0 }
+            var q = SparkMesh.MeshModel.Cross(s, e1)
+            defined float v = SparkMesh.MeshModel.Dot(d, q) / det
+            if (v < 0.0 || u + v > 1.0) { return -1.0 }
+            defined float t = SparkMesh.MeshModel.Dot(e2, q) / det
+            return t > 0.000000001 ? t : -1.0
+        }
+
+        // ---- text ----
+
+        public static SparkMesh.MeshModel Parse(string text) {
+            if (text == undefined || text.Trim() == "") { return SparkMesh.MeshModel.CreateDefault() }
+            var root = SparkBlocks.ModelData.Root(text, "fmesh")
+            var m = new SparkMesh.MeshModel()
+            m.ReadPalette(root)
+            m.ReadParts(root)
+            if (m.Parts.Count == 0) { m.Parts.Add(new SparkBlocks.Part("body", -1, 0.0, 0.0, 0.0)) }
+            m.ReadAnimations(root)
+            var verts = root.Get("vertices")
+            if (verts != undefined && verts.IsArray) {
+                for (var i = 0; i < verts.Count; i = i + 1) {
+                    var p = verts.At(i)
+                    if (!p.IsArray || p.Count != 3) { throw new Exception("A corner is [x, y, z].") }
+                    m.AddVertex(SparkBlocks.ModelData.Num(p.At(0)), SparkBlocks.ModelData.Num(p.At(1)), SparkBlocks.ModelData.Num(p.At(2)))
+                }
+            }
+            var faces = root.Get("faces")
+            if (faces != undefined && faces.IsArray) {
+                for (var i = 0; i < faces.Count; i = i + 1) {
+                    var f = faces.At(i)
+                    if (!f.IsArray || f.Count < 5) { throw new Exception("A face is [colour, part, v0, v1, v2, ...].") }
+                    var face = new SparkMesh.Face(UI.M.Clamp(SparkBlocks.ModelData.Int(f.At(0)), 0, m.Palette.Count - 1), UI.M.Clamp(SparkBlocks.ModelData.Int(f.At(1)), 0, m.Parts.Count - 1))
+                    for (var k = 2; k < f.Count; k = k + 1) {
+                        var v = SparkBlocks.ModelData.Int(f.At(k))
+                        if (v < 0 || v >= m.VertexCount) { throw new Exception("A face names a corner that is not there.") }
+                        face.V.Add(v)
+                    }
+                    m.Faces.Add(face)
+                }
+            }
+            return m
+        }
+
+        // a number rounded to a micrometer, as the C# editor writes it
+        public static string R(defined float x) {
+            defined float r = Math.Round(x * 1000000.0) / 1000000.0
+            if (r == 0.0) { return "0" }
+            return SparkBlocks.ModelData.N(r)
+        }
+
+        // The text of the model: a corner a line, a face a line (numbers rounded to a micrometer) - small diffs in git.
+        public string ToJson() {
+            var sb = new List<string>()
+            sb.Add("{\n  \"fmesh\": 1,\n")
+            sb.Add(this.PaletteJson())
+            sb.Add(this.PartsJson())
+            sb.Add(",\n  \"vertices\": [")
+            for (var i = 0; i < this.VertexCount; i = i + 1) {
+                sb.Add((i == 0 ? "\n    " : ",\n    ") + "[" + SparkMesh.MeshModel.R(this.Verts[i * 3]) + ", " + SparkMesh.MeshModel.R(this.Verts[i * 3 + 1]) + ", " + SparkMesh.MeshModel.R(this.Verts[i * 3 + 2]) + "]")
+            }
+            sb.Add(this.VertexCount > 0 ? "\n  ]" : "]")
+            sb.Add(",\n  \"faces\": [")
+            for (var i = 0; i < this.Faces.Count; i = i + 1) {
+                var f = this.Faces[i]
+                var line = "[" + f.Color + ", " + f.Part
+                foreach (v in f.V) { line = line + ", " + v }
+                sb.Add((i == 0 ? "\n    " : ",\n    ") + line + "]")
+            }
+            sb.Add(this.Faces.Count > 0 ? "\n  ]" : "]")
+            sb.Add(this.AnimationsJson())
+            sb.Add("\n}\n")
+            return "".Join(sb)
+        }
+    }
+}
