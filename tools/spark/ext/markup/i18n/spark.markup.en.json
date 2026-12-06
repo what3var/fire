@@ -1,0 +1,46 @@
+{
+  "title": "Markup",
+  "editor": "Markup Designer",
+  "setting": {
+    "mode": "How markup files open"
+  },
+  "tool": {
+    "mode": "View",
+    "insert": "Insert element",
+    "refresh": "Refresh",
+    "refresh.tip": "Draw the design view again",
+    "script": "Script",
+    "script.tip": "The fire code forge makes of the markup (read only)"
+  },
+  "mode": {
+    "text": "Text",
+    "split": "Text and Design",
+    "design": "Design"
+  },
+  "insert": {
+    "choose": "Insert..."
+  },
+  "design": {
+    "noForge": "The design view needs forge (forge serve is not running).",
+    "failed": "The design view could not be drawn: {reason}",
+    "waiting": "The markup has problems: the design view shows the last picture that could be drawn."
+  },
+  "props": {
+    "none": "No element",
+    "hint": "Put the caret into an element, or click one in the design view.",
+    "unknown": "'{tag}' is no element of the library ui."
+  },
+  "category": {
+    "element": "Element",
+    "layout": "Layout",
+    "events": "Events",
+    "other": "Other"
+  },
+  "script": {
+    "none": "The markup has problems: there is no script."
+  },
+  "status": {
+    "design": "Design",
+    "position": "Ln {line}, Col {column}"
+  }
+}

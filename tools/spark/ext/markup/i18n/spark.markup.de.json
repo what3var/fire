@@ -1,0 +1,46 @@
+{
+  "title": "Markup",
+  "editor": "Markup-Designer",
+  "setting": {
+    "mode": "Wie Markup-Dateien öffnen"
+  },
+  "tool": {
+    "mode": "Ansicht",
+    "insert": "Element einfügen",
+    "refresh": "Aktualisieren",
+    "refresh.tip": "Die Entwurfsansicht neu zeichnen",
+    "script": "Skript",
+    "script.tip": "Der fire-Code, den forge aus dem Markup macht (schreibgeschützt)"
+  },
+  "mode": {
+    "text": "Text",
+    "split": "Text und Entwurf",
+    "design": "Entwurf"
+  },
+  "insert": {
+    "choose": "Einfügen..."
+  },
+  "design": {
+    "noForge": "Die Entwurfsansicht braucht forge (forge serve läuft nicht).",
+    "failed": "Die Entwurfsansicht konnte nicht gezeichnet werden: {reason}",
+    "waiting": "Das Markup hat Fehler: die Entwurfsansicht zeigt das letzte Bild, das gezeichnet werden konnte."
+  },
+  "props": {
+    "none": "Kein Element",
+    "hint": "Setze den Cursor in ein Element oder klicke eines in der Entwurfsansicht an.",
+    "unknown": "'{tag}' ist kein Element der Bibliothek ui."
+  },
+  "category": {
+    "element": "Element",
+    "layout": "Layout",
+    "events": "Ereignisse",
+    "other": "Sonstige"
+  },
+  "script": {
+    "none": "Das Markup hat Fehler: es gibt kein Skript."
+  },
+  "status": {
+    "design": "Entwurf",
+    "position": "Z {line}, Sp {column}"
+  }
+}

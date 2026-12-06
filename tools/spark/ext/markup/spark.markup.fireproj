@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "spark.markup",
+  "type": "library",
+  "import": "spark.markup",
+  "references": [ { "project": "../../api/spark.api.fireproj" } ],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The markup designer of spark (.fxml): the text with colours, completion and the problems of the markup, the design view - the interface drawn by the library ui itself in a program of its own, shown through the host display - and the attributes of the element at the caret in the Properties panel. A click on an element in the design view puts the caret into its markup."
+  },
+  "spark": {
+    "api": "1.1",
+    "entry": "SparkMarkup.Extension",
+    "title": "@title",
+    "editors": [ { "id": "markup", "class": "SparkMarkup.Factory", "files": ["*.fxml"], "title": "@editor" } ],
+    "settings": [ { "id": "markup.mode", "type": "choice", "default": "split", "choices": ["text", "split", "design"], "title": "@setting.mode", "page": "Editors/Markup" } ]
+  }
+}

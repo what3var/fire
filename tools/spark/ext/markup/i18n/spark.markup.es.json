@@ -1,0 +1,46 @@
+{
+  "title": "Marcado",
+  "editor": "Diseñador de marcado",
+  "setting": {
+    "mode": "Cómo se abren los archivos de marcado"
+  },
+  "tool": {
+    "mode": "Vista",
+    "insert": "Insertar elemento",
+    "refresh": "Actualizar",
+    "refresh.tip": "Volver a dibujar la vista de diseño",
+    "script": "Script",
+    "script.tip": "El código fire que forge genera a partir del marcado (solo lectura)"
+  },
+  "mode": {
+    "text": "Texto",
+    "split": "Texto y diseño",
+    "design": "Diseño"
+  },
+  "insert": {
+    "choose": "Insertar..."
+  },
+  "design": {
+    "noForge": "La vista de diseño necesita forge (forge serve no está en marcha).",
+    "failed": "No se pudo dibujar la vista de diseño: {reason}",
+    "waiting": "El marcado tiene errores: la vista de diseño muestra la última imagen que se pudo dibujar."
+  },
+  "props": {
+    "none": "Ningún elemento",
+    "hint": "Coloque el cursor en un elemento o haga clic en uno en la vista de diseño.",
+    "unknown": "'{tag}' no es un elemento de la biblioteca ui."
+  },
+  "category": {
+    "element": "Elemento",
+    "layout": "Disposición",
+    "events": "Eventos",
+    "other": "Otros"
+  },
+  "script": {
+    "none": "El marcado tiene errores: no hay script."
+  },
+  "status": {
+    "design": "Diseño",
+    "position": "Lín {line}, Col {column}"
+  }
+}

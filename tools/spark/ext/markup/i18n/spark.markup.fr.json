@@ -1,0 +1,46 @@
+{
+  "title": "Balisage",
+  "editor": "Concepteur de balisage",
+  "setting": {
+    "mode": "Ouverture des fichiers de balisage"
+  },
+  "tool": {
+    "mode": "Affichage",
+    "insert": "Insérer un élément",
+    "refresh": "Actualiser",
+    "refresh.tip": "Redessiner la vue de conception",
+    "script": "Script",
+    "script.tip": "Le code fire que forge produit à partir du balisage (lecture seule)"
+  },
+  "mode": {
+    "text": "Texte",
+    "split": "Texte et conception",
+    "design": "Conception"
+  },
+  "insert": {
+    "choose": "Insérer..."
+  },
+  "design": {
+    "noForge": "La vue de conception a besoin de forge (forge serve ne tourne pas).",
+    "failed": "La vue de conception n'a pas pu être dessinée : {reason}",
+    "waiting": "Le balisage contient des erreurs : la vue de conception montre la dernière image dessinée."
+  },
+  "props": {
+    "none": "Aucun élément",
+    "hint": "Placez le curseur dans un élément ou cliquez-en un dans la vue de conception.",
+    "unknown": "'{tag}' n'est pas un élément de la bibliothèque ui."
+  },
+  "category": {
+    "element": "Élément",
+    "layout": "Disposition",
+    "events": "Événements",
+    "other": "Autres"
+  },
+  "script": {
+    "none": "Le balisage contient des erreurs : il n'y a pas de script."
+  },
+  "status": {
+    "design": "Conception",
+    "position": "Li {line}, Col {column}"
+  }
+}
