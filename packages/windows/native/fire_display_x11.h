@@ -1070,6 +1070,12 @@ static int fire_dx11_makeImage(FireDx11Window* w, int width, int height) {
 static void fire_dx11_applyStyle(FireDx11Window* w, int mapped) {
     FireXlib* x = w->x;
     long hints[5] = { 2 /* MWM_HINTS_DECORATIONS */, 0, (w->style & FIRE_STYLE_FRAMELESS) ? 0 : 1, 0, 0 };
+    /* the buttons the window does not offer (Window.CanMinimize/CanMaximize/CanClose): the functions the window manager leaves out - its frame shows no
+     * button for them (MWM_HINTS_FUNCTIONS; MWM_FUNC_ALL with MINIMIZE 8, MAXIMIZE 16, CLOSE 32 taken away) */
+    if (w->style & (FIRE_STYLE_NOMINIMIZE | FIRE_STYLE_NOMAXIMIZE | FIRE_STYLE_NOCLOSE)) {
+        hints[0] |= 1;
+        hints[1] = 1 | ((w->style & FIRE_STYLE_NOMINIMIZE) ? 8 : 0) | ((w->style & FIRE_STYLE_NOMAXIMIZE) ? 16 : 0) | ((w->style & FIRE_STYLE_NOCLOSE) ? 32 : 0);
+    }
     x->ChangeProperty(w->d, w->win, w->a.motifHints, w->a.motifHints, 32, 0 /* PropModeReplace */, (const unsigned char*)hints, 5);
     if (!mapped) {
         long states[4];
@@ -1457,7 +1463,7 @@ static int fire_dx11_windowOp(FireDx11Window* w, int op) {
     if (op == FIRE_WINOP_MINIMIZE) fire_dx11_wmMessage(w, w->a.wmChangeState, 3 /* IconicState */, 0, 0, 0, 0);
     else if (op == FIRE_WINOP_RESTORE && w->winState == 2) { w->x->MapWindow(w->d, w->win); w->x->Flush(w->d); }
     else if (op == FIRE_WINOP_MAXIMIZE && w->fullscreen) {}   /* (in full screen already) */
-    else if (op == FIRE_WINOP_MAXIMIZE && (w->style & FIRE_STYLE_FRAMELESS)) fire_dx11_maximizeFull(w);
+    else if (op == FIRE_WINOP_MAXIMIZE && FIRE_STYLE_MAXFULL(w->style)) fire_dx11_maximizeFull(w);
     else if (op == FIRE_WINOP_RESTORE && w->maxFull != 0) fire_dx11_restoreFull(w);
     else if (op == FIRE_WINOP_MAXIMIZE || op == FIRE_WINOP_RESTORE)
         fire_dx11_wmMessage(w, w->a.netWmState, op == FIRE_WINOP_MAXIMIZE ? 1 : 0, (long)w->a.netWmStateMaxVert, (long)w->a.netWmStateMaxHorz, 1, 0);
@@ -1538,12 +1544,12 @@ static int fire_dx11_setStyle(FireDx11Window* w, int flags) {
     was = w->style;
     w->style = flags;
     fire_dx11_applyStyle(w, 1);
-    /* a maximized window that gets or loses its frame: maximized the other way (the work area / the whole monitor) */
-    if ((was ^ flags) & FIRE_STYLE_FRAMELESS) {
-        if (!(flags & FIRE_STYLE_FRAMELESS) && w->maxFull != 0 && w->maxFull != FIRE_DX11_MAX_LEAVING) {
+    /* a maximized window that gets or loses its frame: maximized the other way (the work area / the whole monitor; a title bar of its own: the work area) */
+    if (FIRE_STYLE_MAXFULL(was) != FIRE_STYLE_MAXFULL(flags)) {
+        if (!FIRE_STYLE_MAXFULL(flags) && w->maxFull != 0 && w->maxFull != FIRE_DX11_MAX_LEAVING) {
             fire_dx11_restoreFull(w);
             fire_dx11_wmMessage(w, w->a.netWmState, 1, (long)w->a.netWmStateMaxVert, (long)w->a.netWmStateMaxHorz, 1, 0);
-        } else if ((flags & FIRE_STYLE_FRAMELESS) && w->winState == 1 && w->maxFull == 0 && !w->fullscreen) fire_dx11_maximizeFull(w);
+        } else if (FIRE_STYLE_MAXFULL(flags) && w->winState == 1 && w->maxFull == 0 && !w->fullscreen) fire_dx11_maximizeFull(w);
         fire_dx11_noteState(w);
     }
     w->x->Flush(w->d);

@@ -177,7 +177,72 @@ class Window {
             this.ApplyStyle()
         }
     }
-    undefined ApplyStyle() { __GRPHWinSetStyle(this.id, (this.frameless ? 1 : 0) + (this.topMost ? 2 : 0) + (this.showInTaskbar ? 0 : 4)) }
+    // A title bar the program draws itself (UI.TitleBar with KeepDesktopFrame), but the window stays a window of the desktop: it is resized at its edges,
+    // snapped to the sides of the screen, keeps its shadow and is maximized into the work area (not over the task bar as a Frameless one). The bar can be as
+    // high as the program likes, also maximized, and hold anything (the menu, a search box). SetTitleBarAreas tells the desktop which parts move the window
+    // and where its buttons are.
+    // Windows: the usual frame with its caption given to the client area (WM_NCCALCSIZE), the hit test from the areas (WM_NCHITTEST - Aero Snap, the snap
+    // layouts of Windows 11 over the maximize button, the window menu on a right click); X11, Wayland and macOS: without the desktop's frame like a Frameless
+    // window (the program moves it with BeginMove and resizes it at its edges, UI.Root.ResizeBorder), but maximized into the work area. docs/ui/windows.md.
+    bool customTitleBar = false
+    public bool CustomTitleBar {
+        get { return this.customTitleBar }
+        set {
+            this.customTitleBar = value
+            this.ApplyStyle()
+        }
+    }
+    // Does the program resize the window at its edges itself (BeginResize from UI.Root.ResizeBorder)? A Frameless window, and one with its own title bar
+    // except on Windows - there the desktop keeps the edges of its frame.
+    public bool ResizedByProgram { get { return this.frameless || (this.customTitleBar && Environment.Platform != "windows") } }
+
+    // The buttons of the title bar the window offers (true, default) or not: minimize, maximize/restore, close. For the desktop's frame, its shortcuts (Win+Up,
+    // Alt+F4) and its menu of the window: Windows takes the box away (both off: neither shown; one off: shown greyed; close off: greyed, Alt+F4 does nothing);
+    // X11 asks the window manager to leave the function out (its frame shows no button for it); macOS greys the traffic light; Wayland: the compositor decides.
+    // UI.TitleBar draws its own buttons by the same rules (TitleBar.ButtonRule). Closing by the program (Close) always works.
+    bool canMinimize = true
+    bool canMaximize = true
+    bool canClose = true
+    public bool CanMinimize {
+        get { return this.canMinimize }
+        set {
+            this.canMinimize = value
+            this.ApplyStyle()
+        }
+    }
+    public bool CanMaximize {
+        get { return this.canMaximize }
+        set {
+            this.canMaximize = value
+            this.ApplyStyle()
+        }
+    }
+    public bool CanClose {
+        get { return this.canClose }
+        set {
+            this.canClose = value
+            this.ApplyStyle()
+        }
+    }
+
+    undefined ApplyStyle() {
+        var bits = (this.frameless || this.customTitleBar ? 1 : 0) + (this.topMost ? 2 : 0) + (this.showInTaskbar ? 0 : 4) + (this.customTitleBar ? 8 : 0)
+        bits = bits + (this.canMinimize ? 0 : 16) + (this.canMaximize ? 0 : 32) + (this.canClose ? 0 : 64)
+        __GRPHWinSetStyle(this.id, bits)
+    }
+
+    // The parts of the program's own title bar (CustomTitleBar) for the desktop, in framebuffer pixels: groups of five - the kind (TitleBarArea), x, y, width,
+    // height; where they overlap the later one counts, the rest of the window is the program's. UI.TitleBar gives them by itself whenever its layout changes:
+    // the bar is Drag, its elements that take the mouse (a menu, a text field) are Client, its buttons Minimize, Maximize, Close. Only Windows uses them (its
+    // hit test: moving and snapping by the desktop, the snap layouts over Maximize); elsewhere they are kept by nobody.
+    public undefined SetTitleBarAreas(int areas[]) {
+        var text = ""
+        for (var i = 0; i < areas.length; i++) {
+            if (i > 0) { text = text + (i % 5 == 0 ? ";" : ",") }
+            text = text + areas[i]
+        }
+        __GRPHWinSetCaption(this.id, text)
+    }
 
     // false (default): the whole window takes the mouse; true: clicks and the pointer go through its transparent pixels (alpha 0) to the windows below - a
     // character on the desktop with Backdrop.Transparent. The shape follows every frame. (macOS does it by itself for a window that is not opaque.)
@@ -726,4 +791,15 @@ class Clipboard {
 
     // Are there files on the clipboard?
     public static bool HasFiles { get { return __GRPHWinClipboardHasFiles() } }
+}
+
+// What a part of a title bar the program draws itself is for the desktop (Window.SetTitleBarAreas): the program's (Client), where a press moves the window
+// (Drag), its buttons.
+enum TitleBarArea
+{
+    Client = 0,
+    Drag = 1,
+    Minimize = 2,
+    Maximize = 3,
+    Close = 4
 }

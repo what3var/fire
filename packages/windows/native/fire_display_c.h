@@ -46,6 +46,9 @@
  *   int  fire_display_fullscreen(w)                         [FIRE_DISPLAY_FULLSCREEN] the state now - a window manager, the browser (Esc) or the user may change it
  *   void fire_display_setTitle(w, title (UTF-8))            [FIRE_DISPLAY_TITLE] Window.Title after the window was opened: the text of its title bar, task bar entry and
  *                                                             Alt+Tab (the browser: the page's title). Without it the bridge only keeps the text (a window opened later takes it)
+ *   void fire_display_setCaption(w, areas, count)          [FIRE_DISPLAY_CAPTION] the title bar of a window with FIRE_STYLE_CUSTOMCAPTION: `count` areas of five ints
+ *                                                             (FIRE_CAPTION_* kind, x, y, width, height; framebuffer pixels; a later one wins where they overlap)
+ *                                                             - where the desktop moves the window, and its buttons (Windows: the hit test, snap layouts on maximize)
  *   int  fire_display_presentPath(w)                        [FIRE_DISPLAY_PRESENT_PATH] how the window shows its frames: 2 through DirectComposition (Windows),
  *                                                             1 the display's usual way (Window.PresentPath)
  * fire's own displays (fire_display_win32.h, _x11.h, _wayland.h, _cocoa.h, _web.h, _headless.h) share fire_display_common.h: the keys (fire_display_keys.h), the queue of a
@@ -93,8 +96,17 @@ enum { FIRE_EV_UNKNOWN = 0, FIRE_EV_CLOSE = 1, FIRE_EV_CLOSE_REQUEST = 2, FIRE_E
  * alpha (TRANSPARENT), or the desktop also blurs what lies behind it (BLUR), as acrylic (ACRYLIC: blurred, tinted, with grain) or as Mica (MICA, Windows 11: the wallpaper,
  * blurred). A display that cannot give what is asked gives the next thing it can (MICA -> ACRYLIC -> BLUR -> TRANSPARENT -> NONE) and says which. */
 enum { FIRE_BACKDROP_NONE = 0, FIRE_BACKDROP_TRANSPARENT = 1, FIRE_BACKDROP_BLUR = 2, FIRE_BACKDROP_ACRYLIC = 3, FIRE_BACKDROP_MICA = 4 };
-/* Window.Frameless, Window.TopMost, not Window.ShowInTaskbar (fire_display_setStyle) */
-enum { FIRE_STYLE_FRAMELESS = 1, FIRE_STYLE_TOPMOST = 2, FIRE_STYLE_NOTASKBAR = 4 };
+/* Window.Frameless, Window.TopMost, not Window.ShowInTaskbar (fire_display_setStyle); Window.CustomTitleBar (CUSTOMCAPTION: the program draws the title bar,
+ * the window keeps what the desktop does with its frame - resizing at the edges, snapping, its shadow, maximized into the work area; sent together with
+ * FRAMELESS, so that a display that does not know it takes the window as frameless) and the buttons of the title bar the window does not offer
+ * (Window.CanMinimize/CanMaximize/CanClose false: NOMINIMIZE, NOMAXIMIZE, NOCLOSE - for the desktop's own frame, its shortcuts and its menu of the window). */
+enum { FIRE_STYLE_FRAMELESS = 1, FIRE_STYLE_TOPMOST = 2, FIRE_STYLE_NOTASKBAR = 4, FIRE_STYLE_CUSTOMCAPTION = 8, FIRE_STYLE_NOMINIMIZE = 16,
+       FIRE_STYLE_NOMAXIMIZE = 32, FIRE_STYLE_NOCLOSE = 64 };
+/* Maximized over the whole monitor (a frameless window, not one with its own title bar - that one gets the work area like a window with a frame). */
+#define FIRE_STYLE_MAXFULL(s) (((s) & FIRE_STYLE_FRAMELESS) && !((s) & FIRE_STYLE_CUSTOMCAPTION))
+/* The parts of the title bar a program draws itself (fire_display_setCaption; Window.SetTitleBarAreas): what a point of it is for the desktop. */
+enum { FIRE_CAPTION_CLIENT = 0, FIRE_CAPTION_DRAG = 1, FIRE_CAPTION_MINIMIZE = 2, FIRE_CAPTION_MAXIMIZE = 3, FIRE_CAPTION_CLOSE = 4 };
+#define FIRE_CAPTION_MAX 64
 
 /* One event; which fields count depends on `type` (positions are in framebuffer pixels: the window may be scaled). */
 typedef struct FireDisplayEvent {

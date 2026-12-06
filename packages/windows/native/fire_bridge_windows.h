@@ -62,6 +62,7 @@ typedef struct FireWinShared {
     int backdropReq;              /* what the desktop should show behind the window (FIRE_BACKDROP_*; -1: nothing new) */
     int backdrop;                 /* what it shows (the answer of the display) */
     int styleReq, style;          /* Window.Frameless / TopMost (FIRE_STYLE_* bits; -1: nothing new), and what the display gave */
+    int caption[FIRE_CAPTION_MAX * 5], captionCount, captionReq;   /* Window.SetTitleBarAreas: kind, x, y, w, h each (captionReq: new for the thread) */
     int fullscreenReq;            /* Window.Fullscreen for the thread (0/1; -1: nothing new) */
     int fullscreenWant, fullscreen;   /* what the program asked for last (it follows the display when that changes by itself), and the display's state */
     int moveReq, moveX, moveY;    /* Window.SetPosition for the thread (screen pixels) */
@@ -502,6 +503,9 @@ static void fire_winb_applyRequests(FireWinShared* s) {
 #ifdef FIRE_DISPLAY_PLACEMENT
     /* (the style first: a frame that goes or comes changes what the desktop composes - the backdrop is asked for the window as it will be) */
     if (s->styleReq >= 0) { s->style = fire_display_setStyle(&s->display, s->styleReq); s->styleReq = -1; }
+#ifdef FIRE_DISPLAY_CAPTION
+    if (s->captionReq) { fire_display_setCaption(&s->display, s->caption, s->captionCount); s->captionReq = 0; }
+#endif
 #endif
 #ifdef FIRE_DISPLAY_FULLSCREEN
     /* (Window.Fullscreen; then the state - a window manager answers later, the user may leave full screen in the browser with Esc: what the program asked
@@ -1536,7 +1540,7 @@ static Value fire_win_WinSetStyle(Value id, Value flags) {
     FireWinShared* s = w->sh;
     int threaded = fire_winb_threaded(w);
     if (threaded) fire_winb_lock(&s->m);
-    s->styleReq = (int)flags.i & 7;
+    s->styleReq = (int)flags.i & 127;
     if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();
@@ -1639,6 +1643,34 @@ static Value fire_win_WinSetTitle(Value id, Value title) {
     free(s->title);
     s->title = text;
     s->titleReq = 1;
+    if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    if (threaded) fire_winb_unlock(&s->m);
+    return Undef();
+}
+/* Window.SetTitleBarAreas: the parts of a title bar the program draws itself (Window.CustomTitleBar), as text - "kind,x,y,w,h;kind,x,y,w,h;..." (FIRE_CAPTION_*
+ * kinds, framebuffer pixels; at most FIRE_CAPTION_MAX) - for the hit test of the desktop (Windows: moving, snapping, the snap layouts of the maximize button). */
+static Value fire_win_WinSetCaption(Value id, Value areas) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w), n = 0, k = 0, v[FIRE_CAPTION_MAX * 5];
+    char* text;
+    const char* c;
+    if (areas.kind != K_String) return Undef();
+    text = fire_winb_toUtf8(areas);
+    if (text == NULL) return Undef();
+    for (c = text; *c != 0 && n < FIRE_CAPTION_MAX; ) {
+        long x = strtol(c, (char**)&c, 10);
+        v[n * 5 + k] = (int)x;
+        k++;
+        if (k == 5) { k = 0; n++; }
+        while (*c == ',' || *c == ';' || *c == ' ') c++;
+        if (*c != 0 && *c != '-' && (*c < '0' || *c > '9')) break;
+    }
+    free(text);
+    if (threaded) fire_winb_lock(&s->m);
+    memcpy(s->caption, v, sizeof(int) * 5 * (size_t)n);
+    s->captionCount = n;
+    s->captionReq = 1;
     if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();

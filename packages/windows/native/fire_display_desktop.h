@@ -65,6 +65,7 @@
 #define FIRE_DISPLAY_PRESENT_AREA 1
 #define FIRE_DISPLAY_START_DRAG 1
 #define FIRE_DISPLAY_CAN_START_DRAG 1
+#define FIRE_DISPLAY_CAPTION 1
 
 enum { FIRE_DD_NONE = 0, FIRE_DD_HEADLESS = 1, FIRE_DD_KIND_X11 = 2, FIRE_DD_KIND_WAYLAND = 3, FIRE_DD_KIND_WIN32 = 4, FIRE_DD_KIND_COCOA = 5, FIRE_DD_KIND_WEB = 6 };
 
@@ -285,6 +286,14 @@ static void fire_display_setTitle(FireDisplayWindow* w, const char* title) {
 #define FIRE_DD_B(m, p) fire_##p##_setTitle(&w->u.m, title); return;
     FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
 #undef FIRE_DD_B
+}
+/* The parts of a title bar the program draws itself (FIRE_STYLE_CUSTOMCAPTION): only Windows asks for them (its hit test); X11, Wayland and macOS take such
+ * a window as frameless - the program moves and resizes it (Window.BeginMove, BeginResize) - and keep nothing of them. */
+static void fire_display_setCaption(FireDisplayWindow* w, const int* areas, int count) {
+#ifdef FIRE_DD_WIN32
+    if (w->kind == FIRE_DD_KIND_WIN32) { fire_dw32_setCaption(&w->u.w32, areas, count); return; }
+#endif
+    (void)w; (void)areas; (void)count;
 }
 /* Where the window takes clicks: rectangles x, y, w, h in framebuffer pixels (count -1: everywhere). */
 static void fire_display_setInputShape(FireDisplayWindow* w, const int* rects, int count, int fbW, int fbH) {
