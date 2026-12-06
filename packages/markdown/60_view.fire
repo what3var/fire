@@ -768,7 +768,8 @@ namespace Markdown {
             r.FillRect(ax, ay, this.actualWidth, this.actualHeight, st.back)
             var pen = st.borderPen
             if (this.Focused) { pen = root.theme.borderFocus }
-            r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, pen)
+            // (over the blocks and the bar: drawn when the view is done)
+            root.Frame(ax, ay, this.actualWidth, this.actualHeight, pen, 0)
             root.PushClip(ax + 1, ay + 1, st.viewW, st.viewH)
             var offset = this.vbar.offset
             var selA = this.SelectionStart

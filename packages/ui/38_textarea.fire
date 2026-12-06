@@ -886,7 +886,7 @@ namespace UI {
             var border = theme.border
             if (this.Pen != undefined) { border = this.Pen }
             if (this.Focused) { border = theme.borderFocus }
-            r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, border)
+            root.Frame(ax, ay, this.actualWidth, this.actualHeight, border, 0)
         }
 
         // One row at (left, y): the part that can be seen, the selection on its own background (a selected line break as a small box behind the text).

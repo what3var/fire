@@ -41,6 +41,10 @@ namespace UI {
         // Clipping rectangles (Rect), nested: the topmost applies (see PushClip)
         List clips
         defined int clipDepth = 0
+        // the frames (borders) of the elements being drawn: Frame keeps them, DrawChild draws them when the element is done (frameCount: those in use)
+        List frames
+        defined int frameCount = 0
+        defined int drawDepth = 0
         // Floating elements above the interface (menus, suggestion lists): the last one is on top (see ShowPopup)
         public List popups
         // Closed floating elements that go with the next cycle - not at once: a menu closes in its own click, and the row that was chosen runs after that
@@ -310,6 +314,7 @@ namespace UI {
             this.theme = new Theme()
             this.resources = new ResourceDictionary()
             this.clips = new List()
+            this.frames = new List()
             this.popups = new List()
             this.attached = new List()
             this.shortcutBars = new List()
@@ -559,6 +564,8 @@ namespace UI {
         undefined Paint() {
             this.renderer.ResetClip()
             this.clipDepth = 0
+            this.frameCount = 0
+            this.drawDepth = 0
             // the text options of the theme: LCD only on an opaque window
             var subpixel = this.theme.textSubpixel
             if (this.BackdropShown()) { subpixel = 0 }
@@ -734,13 +741,56 @@ namespace UI {
         // Draws an element at (x, y) inside its own rectangle (Element.ClipToBounds, on by default) - and inside the clip that is set already
         // (that of its parent): what a container draws its children with.
         public undefined DrawChild(Element e, defined int x, defined int y) {
+            var mark = this.frameCount
+            this.drawDepth = this.drawDepth + 1
             if (!e.ClipToBounds) {
                 e.Draw(this, x, y)
+                this.DrawFrames(mark)
+                this.drawDepth = this.drawDepth - 1
                 return
             }
             this.PushClip(x, y, e.actualWidth, e.actualHeight)
             e.Draw(this, x, y)
+            this.DrawFrames(mark)
             this.PopClip()
+            this.drawDepth = this.drawDepth - 1
+        }
+
+        // The border of an element (`pen`, with the corners of the theme for `radius` -1, or `radius`): drawn over its content - when the element is
+        // done (Root.DrawChild), so that what it draws inside (its children, a view that reaches the edge, a frame of focus 2 pixels wide) never covers
+        // it. Outside DrawChild it is drawn at once.
+        public undefined Frame(defined int x, defined int y, defined int w, defined int h, Pen pen, defined int radius = -1) {
+            if (pen == undefined) { return }
+            if (this.drawDepth == 0) {
+                this.Box(x, y, w, h, undefined, pen, radius)
+                return
+            }
+            PendingFrame f = undefined
+            if (this.frameCount < this.frames.Count) { f = this.frames[this.frameCount] }
+            else {
+                f = new PendingFrame()
+                f.TakeTo(this)
+                this.frames.Add(f)
+            }
+            f.x = x
+            f.y = y
+            f.w = w
+            f.h = h
+            f.radius = radius
+            f.pen = pen
+            this.frameCount = this.frameCount + 1
+        }
+
+        // The frames kept since `mark`, in the order they were given.
+        undefined DrawFrames(defined int mark) {
+            var i = mark
+            while (i < this.frameCount) {
+                any f = this.frames[i]
+                this.Box(f.x, f.y, f.w, f.h, undefined, f.pen, f.radius)
+                f.pen = undefined
+                i = i + 1
+            }
+            this.frameCount = mark
         }
 
         // The clips nest: each one is cut with the one before. (The rectangles stay in `clips` and are used again: clipDepth counts those in use.)

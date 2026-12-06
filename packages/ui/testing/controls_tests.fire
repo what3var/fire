@@ -818,3 +818,41 @@ class ChoiceApiTests {
         Testing.Assert.IsTrue(suggest.chosenItem == undefined)
     }
 }
+
+// The frames of containers and controls lie over their content (Root.Frame): a child that fills its container, a view that reaches the edge or a frame of
+// focus 2 pixels wide never covers them.
+class FrameTests {
+    [Test]
+    undefined FramesLieOverTheContent() {
+        var root = Shots.Root(120, 80)
+        var red = new SolidBrush(UI.Color.Rgb(255, 0, 0))
+        // a panel with a frame and a child over all of it
+        var panel = new UI.Panel(0, 0, 60, 40)
+        panel.ShowBorder = true
+        panel.Pen = new Pen(UI.Color.Rgb(0, 0, 255), 1)
+        var fill = new UI.Rectangle(0, 0, 60, 40)
+        fill.Fill = red
+        panel.Add(fill)
+        root.Add(panel)
+        // a border with a frame 2 pixels wide (as the focus) and a child that reaches into it
+        var border = new UI.Border(60, 0, 60, 40)
+        border.Pen = new Pen(UI.Color.Rgb(0, 160, 0), 2)
+        var inner = new UI.Rectangle(0, 0, 60, 40)
+        inner.Fill = red
+        border.SetChild(inner)
+        root.Add(border)
+        root.Draw()
+        var r = new Renderer(root.framebuffer)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 255) & 0xFFFFFF, r.GetPixel(0, 20) & 0xFFFFFF)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 255) & 0xFFFFFF, r.GetPixel(30, 0) & 0xFFFFFF)
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 0, 0) & 0xFFFFFF, r.GetPixel(30, 20) & 0xFFFFFF)
+        // (both pixels of the wide frame)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 160, 0) & 0xFFFFFF, r.GetPixel(90, 0) & 0xFFFFFF)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 160, 0) & 0xFFFFFF, r.GetPixel(90, 1) & 0xFFFFFF)
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 0, 0) & 0xFFFFFF, r.GetPixel(90, 20) & 0xFFFFFF)
+        // outside DrawChild a frame is drawn at once
+        root.Frame(0, 60, 10, 10, panel.Pen, 0)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 255) & 0xFFFFFF, r.GetPixel(0, 65) & 0xFFFFFF)
+    }
+}
+

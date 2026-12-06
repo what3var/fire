@@ -191,7 +191,7 @@ namespace UI {
             var border = theme.border
             if (this.Pen != undefined) { border = this.Pen }
             if (this.Focused) { border = theme.borderFocus }
-            r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, border)
+            root.Frame(ax, ay, this.actualWidth, this.actualHeight, border, 0)
         }
 
         // The box with plus (collapsed) or minus (expanded).

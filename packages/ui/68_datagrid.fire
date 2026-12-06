@@ -416,7 +416,7 @@ namespace UI {
                 var pen = this.Pen
                 if (pen == undefined) { pen = theme.border }
                 if (this.Focused) { pen = theme.borderFocus }
-                r.DrawRect(ax, ay, w, h, pen)
+                root.Frame(ax, ay, w, h, pen, 0)
             }
             var e = this.editor
             if (e != undefined && e.Visible) {

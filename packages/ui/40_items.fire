@@ -477,7 +477,7 @@ namespace UI {
             var border = theme.border
             if (this.Pen != undefined) { border = this.Pen }
             if (this.Focused) { border = theme.borderFocus }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, undefined, border)
+            root.Frame(ax, ay, this.actualWidth, this.actualHeight, border)
         }
 
         // The index of the row at the screen position, -1 outside the rows.

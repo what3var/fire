@@ -48,6 +48,16 @@ namespace UI {
         defined int Vertical() { return this.top + this.bottom }
     }
 
+    // A frame that Root.Frame keeps until the element that drew it is done (its border, drawn over its content).
+    class PendingFrame {
+        public defined int x = 0
+        public defined int y = 0
+        public defined int w = 0
+        public defined int h = 0
+        public defined int radius = 0
+        public Pen pen
+    }
+
     // A rectangle (for clipping).
     class Rect {
         public defined int x

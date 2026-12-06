@@ -445,7 +445,7 @@ namespace UI.Docking {
                         x = x + tw
                     }
                 }
-                r.DrawRect(ax, ay, w, h, theme.border)
+                root.Frame(ax, ay, w, h, theme.border, 0)
             }
             if (win != undefined && win.Visible) { root.DrawChild(win, ax + win.rx, ay + win.ry) }
         }
@@ -662,7 +662,7 @@ namespace UI.Docking {
                     if (this.closeHot) { cross = theme.text }
                     UI.Docking.Paint.Cross(root, close + title / 2, ay + 1 + title / 2, cross)
                 }
-                r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
+                root.Frame(ax, ay, this.actualWidth, this.actualHeight, theme.border, 0)
             }
             var b = this.body
             if (b != undefined && b.Visible) { root.DrawChild(b, ax + b.rx, ay + b.ry) }

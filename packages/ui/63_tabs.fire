@@ -451,7 +451,7 @@ namespace UI {
                     x = x + tw
                 }
                 if (this.overflow) { this.DrawOverflow(root, ax + w - this.OverflowWidth(), ay, header) }
-                if (this.ShowBorder) { r.DrawRect(ax, ay + header, w, h - header, theme.border) }
+                if (this.ShowBorder) { root.Frame(ax, ay + header, w, h - header, theme.border, 0) }
             }
             var tab = this.SelectedTab
             if (tab != undefined && tab.Content != undefined && tab.Content.Visible) { root.DrawChild(tab.Content, ax + tab.Content.rx, ay + tab.Content.ry) }

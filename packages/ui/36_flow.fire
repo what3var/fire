@@ -174,7 +174,7 @@ namespace UI {
             if (this.ShowBorder) {
                 var pen = this.Pen
                 if (pen == undefined) { pen = root.theme.border }
-                root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, pen)
+                root.Frame(ax, ay, this.actualWidth, this.actualHeight, pen, 0)
             }
             for (var i = 0; i < this.pieces.Count; i = i + 1) {
                 UI.FlowPiece p = this.pieces[i]

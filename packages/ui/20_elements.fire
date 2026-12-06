@@ -656,7 +656,8 @@ namespace UI {
                 if (this.ShowBorder) {
                     var pen = this.Pen
                     if (pen == undefined) { pen = root.theme.border }
-                    root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, pen)
+                    // (over the children: they never cover it)
+                    root.Frame(ax, ay, this.actualWidth, this.actualHeight, pen, 0)
                 }
             }
             this.DrawChildren(root, ax, ay)
@@ -1309,13 +1310,15 @@ namespace UI {
                     frame = this.Pen
                     if (frame == undefined) { frame = root.theme.border }
                 }
-                root.Box(ax, ay, this.actualWidth, this.actualHeight, this.Background, frame, this.CornerRadius)
+                root.Box(ax, ay, this.actualWidth, this.actualHeight, this.Background, undefined, this.CornerRadius)
+                // (the frame over the child: it never covers it)
+                root.Frame(ax, ay, this.actualWidth, this.actualHeight, frame, this.CornerRadius)
             } else if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
                 if (this.Background != undefined) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, this.Background) }
                 if (this.Thickness > 0) {
                     var pen = this.Pen
                     if (pen == undefined) { pen = root.theme.border }
-                    root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, pen)
+                    root.Frame(ax, ay, this.actualWidth, this.actualHeight, pen, 0)
                 }
             }
             if (this.child != undefined && this.child.Visible) { root.DrawChild(this.child, ax + this.child.rx, ay + this.child.ry) }
