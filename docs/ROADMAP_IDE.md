@@ -1067,7 +1067,7 @@ Ende-zu-Ende `tests/spark/debugger`):
 * Größe: 9 000 (die Modelle der Block/Mesh-Editoren 1 300 werden aus `fire.Tooling` portiert; Markup und Datenmodell über serve statt eigener Parser).
 * Tests: Modelle gegen dieselben Dateien wie forge (`.fblocks`/`.fmesh` -> `.f3d` gleich), Vorschau gegen ein Programm, Bilder.
 
-#### Stand F4: Markup, Datenmodell, Schaltplan (6.12.2026)
+#### Stand F4: Markup, Datenmodell, Schaltplan, Block- und Mesh-Editor (6.12.2026)
 
 **Erledigt** (jedes mit Tests; spark: `tools/spark/app/testing/f4_tests.fire`, `f4_data_tests.fire`, `f4_circuit_tests.fire`, VM;
 [API.md](spark/API.md) "The Properties panel", "The extensions of spark"):
@@ -1137,15 +1137,54 @@ Ende-zu-Ende `tests/spark/debugger`):
   (+1), `packages/ui` 36, `packages/ui.code` 42, `packages/ui.host` 3 (+1); `forge conformance spark` 4, `ide` 24 (neu `serve-markup-model`,
   `data-tools`), `native` mit Filter circuits/data 62 richtig, 3 nicht gelaufen (Server), `native/3435` in VM und nativ richtig.
 
+* **Dritte Runde F4** - die Lücken der ersten beiden, `spark.blocks`, `spark.mesh` und die Generatoren der Packages in spark, je ein Commit mit Tests
+  und Texten in de/en/fr/es:
+  * **`spark.api` 1.3** (additiv, Revision 3): **Dialoge für Erweiterungen** - `IEditorHost.Confirm(title, text, buttons, done)`, `Ask`,
+    `Input(title, text, value, check, done)` (eine Prüfung sagt den Fehler unter dem Feld, der Dialog bleibt offen) und `Message`; spark zeigt sie
+    als seine eigenen Dialoge (`ExtensionDialog`, auch headless). **`IPanel.Shown()/Hidden()`** werden gerufen, wenn ein Panel zu sehen ist bzw.
+    nicht mehr; ein Panel einer Beschreibung kann `"when": "editor == <id>"` (auch `!=`, mehrere mit `||`) haben. Der Schaltplan fragt jetzt,
+    bevor ein **Beispiel oder ein Import** die Schaltung ersetzt, und sein **Werkzeugkasten** blendet sich mit dem Schaltplan ein und aus. In `ui`:
+    **`UI.Label.WordWrap`** (die Erklärung der Ein- und Ausgänge bricht jetzt um) und die dokumentierten Mitglieder von `UI.ComboBox`,
+    `RadioButtons` und `AutoSuggestBox` sind öffentlich.
+  * **`spark.blocks`** (`.fblocks`, eingebaut): das Modell (`model.fire`, portiert aus `fire.Tooling/BlockModel.cs`: Lesen und Schreiben Byte für
+    Byte wie der C#-Editor, Teile, Animationen mit Schlüsseln, Raycast, Füllen), die 3D-Ansicht (Stift, Malen, Füllen, Radieren; rechte Taste
+    radiert, rechts ziehen dreht), die Schicht von oben, Spiegeln x, Größe, Teile (Eltern, Drehpunkt) und die Schlüssel der Animation zur
+    gewählten Zeit im Panel Eigenschaften, eigenes Undo. Die **Vorschau**: forge macht die Modelldatei aus dem **ungespeicherten** Text (serve
+    `generate`), `scene3d` zeichnet sie im Prozess von spark auf einem Boden, die gewählte Animation läuft; **Export .f3d** schreibt dieselben Bytes
+    wie `forge model`; die Probleme von forge in der Fehlerliste. Auf Wunsch des Benutzers liegt die **Farbpalette unter dem Editor** (ein
+    äußeres `StackPanel`, vertikal: oben Ansicht und Vorschau, darunter die Palette über die ganze Breite) statt daneben wie im C#-spark.
+  * **`spark.mesh`** (`.fmesh`, eingebaut): das Modell (portiert aus `MeshModel.cs`: Quader, Zylinder, Kugel, Ebene, Extrudieren, Verschieben,
+    Skalieren, Drehen, Spiegeln, Umdrehen, Löschen, Raycast), Flächen in einer gedrehten Ansicht wählen (Klick, Shift), die Werkzeuge über die
+    Dialoge von spark, die Mitte der gewählten Flächen im Panel Eigenschaften; Teile, Animationen, Palette, Vorschau und Export teilt es mit
+    `spark.blocks` (`SparkBlocks.ModelEditor`).
+  * **Generatoren der Packages in spark** (`Generators.fire`): eine Datei, die ein Generator eines Packages nimmt (die Tabelle von `forge generators
+    --json` des Projekts der Datei), offen im Texteditor, erzeugt forge, während getippt wird (`IForge.Generate` mit dem ungespeicherten Text);
+    Fehler und Warnungen des Generators mit Zeile und Spalte in der Fehlerliste (Quelle `generator`), *Ansicht > Erzeugte Ausgabe* zeigt die
+    Klasse (schreibgeschützt). Dafür in forge: serve `generate` lädt das Projekt der Datei wie `forge generate` (vorher kannte serve die Generatoren
+    einer Bibliothek nur nach einer `project`-Nachricht: "no generator takes"; Fall `ide/serve-generate-project`).
+* **Fehler, gefunden und behoben** (dritte Runde, je mit Test):
+  * forge: **jede Farbe einer eigenen Palette** in `.fblocks`/`.fmesh` wurde **0 (schwarz)** - gcc 13 mit `-O2` ließ die Schleife der Ziffern in
+    `bmParseColor` weg (mit `-O0`, UBSan oder einem `fprintf` darin richtig; als Programm für sich nicht nachzustellen); die Funktion geht jetzt in
+    einem Durchgang über die sechs Zeichen (Fall `ide/model-palette-colors`). Die Modelle der Beispiele waren in jedem Programm schwarz.
+  * forge: `generate --overlay` und serve `generate` mit `text` wandelten bei **Modellen** die Datei auf der Platte um, nicht den Text
+    (`mdConvertBytes`; Fall `ide/generate-model-overlay`) - die Vorschau eines geänderten Modells zeigte das alte.
+  * `scene3d`: 74 dokumentierte Mitglieder waren privat (`Model.FromBytes`, `Parts`, `Animations`, `Object.Play`, `Advance`, ...; seit Mitglieder
+    ohne Modifizierer privat sind) - jetzt `public`.
+  * Port: `MeshModel.Extrude` gab einem ganz gewählten geschlossenen Körper (kein Rand) eine umgedrehte Kopie als Boden **in** ihm (C#: `All` über
+    eine leere Folge ist `true`); jetzt nur bei einem Rand.
+* **Tests** (dritte Runde): spark app 85 (+3 `F4BlocksTests`, +3 `F4MeshTests`, +1 `F4GeneratorTests`, +1 `F4Tests.ExtensionDialogs`), `packages/ui` 40, `ui.code` 42, `tools/spark/api` 7, `forge conformance ide` 27 (+3:
+  `generate-model-overlay`, `serve-generate-project`, `model-palette-colors`), `spark` 4, `linkage` 21 richtig, 1 falsch (`tls-engine`, bekannt), 2 nicht gelaufen; **nativ** 85 von 85 (37 Minuten, `FIRE_BUILD_JOBS=1 forge test tools/spark/app/spark.fireproj --engine native`).
+
 **Was F4 noch fehlt:**
 
-* **`spark.blocks` und `spark.mesh`** (`.fblocks`, `.fmesh` mit der Vorschau über scene3d) sind nicht begonnen, ebenso **Generatoren Dritter**
-  in forge (Tabelle, VM in forge, Cache, Diagnosen) und ihre Nutzung in spark über `IForge.Generate` jenseits der eingebauten Formate.
+* **`spark.blocks`** hat keine Auswahl (Kopieren, Einfügen, Kasten füllen) und keine Zeitleiste (die Schlüssel einer Animation sind Zeilen des
+  Panels Eigenschaften zur dort gewählten Zeit), kein Schalter für den Renderer der Vorschau; **`spark.mesh`** hat eine gedrehte Ansicht statt vier
+  (oben, vorn, Seite, 3D), wählt nur Flächen (keine Ecken, Kanten), kein Zeichnen von Flächen, Zusammenführen, Verschweißen, Teilen, Kopieren.
+  Die 3D-Ansicht von `spark.blocks` zeichnet kleine Modelle klein (sie passt das ganze Gitter ein).
+* Generatoren: spark nutzt sie im Texteditor; eine eigene Vorschau neben dem Text (wie Markup) gibt es nicht, nur *Ansicht > Erzeugte Ausgabe*.
 * Markup: die Bilder der Tests sind Prüfungen der Stellen, keine Bildvergleiche.
-* Schaltplan: spark fragt nicht, bevor ein Beispiel oder ein Import die Schaltung ersetzt (die API hat keinen Dialog für Erweiterungen; Undo holt
-  sie zurück); der Werkzeugkasten blendet sich nicht mit dem Dokument ein und aus wie im C#-spark (er bleibt, zeigt ohne Schaltplan einen
-  Hinweis); lange Texte in Labels brechen nicht um (`UI.Label` hat kein `WordWrap`: die Erklärung der Ein- und Ausgänge ist der Tooltip des
-  Titels). `IPanel.Shown()/Hidden()` ruft spark weiterhin nicht.
+* Schaltplan: (dritte Runde erledigt: Rückfrage vor Beispiel und Import, Werkzeugkasten mit dem Schaltplan, Umbruch der Erklärung,
+  `Shown()/Hidden()`.)
 * **Nativ**: `forge test tools/spark/app/spark.fireproj --engine native` lief einmal ganz (72 von 73; `F4DataTests.Designer` griff auf einen Kasten
   einer temporären Liste nach ihrer Anweisung zu - nativ zerstört, in der VM nicht; behoben), danach die drei F4-Klassen nativ einzeln: 5, 3 und 2
   richtig. (Der ganze native Lauf nach der zweiten Runde: 77 von 77, siehe oben.)
@@ -1156,7 +1195,12 @@ Ende-zu-Ende `tests/spark/debugger`):
   `docs/language/12-lambdas.md`), SPEC 4.2.1 sagt dagegen "Objects are copied as a reference" - einer der beiden Texte ist falsch; die Zeilen der
   Ein- und Ausgänge lesen ihre Controls deshalb über Listen. Die Zuweisung an ein Feld, das es nicht gibt (`label.WordWrap = true` an
   `UI.Label`), übersetzt und scheitert erst zur Laufzeit. Von `UI.ComboBox` sind `Clear`, `SetItems`, `ItemsSource`, `Count` und
-  `DisplayMember` privat, obwohl der Kommentar der Klasse sie nennt (nicht geändert).
+  `DisplayMember` privat, obwohl der Kommentar der Klasse sie nennt (nicht geändert; dritte Runde: jetzt öffentlich).
+  Dritte Runde: ein Aufruf einer Methode, eines Konstruktors mit falscher Zahl von Argumenten oder ein Feld, das es an einem **typisierten**
+  Empfänger nicht gibt (`List.Reverse`, `Animation(a, b, c)`, `ComboBox.OnChange`), übersetzt und scheitert erst zur Laufzeit. Ein Name in einer
+  Klasse, die von `UI.Element` erbt, findet zuerst ein geerbtes Mitglied, dann einen Typ (`Template` war ein Feld, nicht das Enum von scene3d) -
+  ist das so gewollt? `new float[3]` hat `undefined` in den Elementen, nicht 0 (erst eine Rechnung damit scheitert). `on`, `flat`, `copy`, `word`
+  sind Schlüsselwörter, keine Namen.
 
 ### Phase F5 - Werkzeuge (F-M5: alles, was spark heute kann)
 
