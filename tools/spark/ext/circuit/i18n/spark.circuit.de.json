@@ -16,7 +16,8 @@
     "import": "Importieren",
     "import.tip": "Eine Schaltung aus Falstads Simulator (Datei oder Zwischenablage) als Schaltplan (Rückgängig holt den alten zurück)",
     "script": "Skript",
-    "script.tip": "Die Fehler und das Skript, das ein Build aus der Schaltung macht"
+    "script.tip": "Die Fehler und das Skript, das ein Build aus der Schaltung macht",
+    "samples": "Ein Beispiel laden (es ersetzt den Schaltplan; Rückgängig holt ihn zurück)"
   },
   "speed": {
     "real": "Echtzeit"
@@ -54,7 +55,9 @@
     "manyNote": "Ein einzelnes Element wählen, um seine Eigenschaften zu sehen.",
     "unit": "Einheit: {unit}, Vorgabe {default}",
     "invalid": "'{value}' ist kein gültiger Wert für {key}.",
-    "taken": "Der Name '{name}' ist vergeben."
+    "taken": "Der Name '{name}' ist vergeben.",
+    "slider": "Die Stellung des Potentiometers (oder seiner Gruppe), 0 .. 1",
+    "button": "Ein Taster: geschlossen, solange er gehalten wird"
   },
   "problem": {
     "none": "Keine Fehler: ein Build erzeugt die Klasse dieser Schaltung."
@@ -76,5 +79,45 @@
   "status": {
     "elements": "{count} Elemente",
     "selected": "{element} ({count} Elemente)"
+  },
+  "samples": {
+    "choose": "Beispiele...",
+    "loaded": "{title}: {about} (Rückgängig holt die alte Schaltung zurück)."
+  },
+  "sample": {
+    "rc-lowpass": "RC-Tiefpass",
+    "rc-lowpass.about": "Eine Rechteckspannung über einen Widerstand in einen Kondensator",
+    "lc-ringing": "LC-Schwingkreis",
+    "lc-ringing.about": "Ein Parallelschwingkreis schwingt bei jeder Flanke",
+    "bridge-rectifier": "Brückengleichrichter",
+    "bridge-rectifier.about": "Vier Dioden und ein Glättungskondensator",
+    "zener-regulator": "Zener-Regler",
+    "zener-regulator.about": "Eine Zenerdiode hält die Last bei etwa 5,6 V",
+    "transistor-switch": "Transistorschalter",
+    "transistor-switch.about": "Ein Logikeingang schaltet eine LED über einen NPN-Transistor",
+    "inverting-amplifier": "Invertierender Verstärker",
+    "inverting-amplifier.about": "Ein Operationsverstärker mit der Verstärkung -10",
+    "schmitt-oscillator": "Schmitt-Trigger-Oszillator",
+    "schmitt-oscillator.about": "Ein Kippschwinger, der eine LED blinken lässt",
+    "timer555-blinker": "555 astabil",
+    "timer555-blinker.about": "Der klassische Timer als Blinker",
+    "counter-display": "Zähler mit Anzeige",
+    "counter-display.about": "Ein 4-Bit-Zähler zeigt 0 bis F auf einer 7-Segment-Anzeige",
+    "full-adder": "Volladdierer",
+    "full-adder.about": "Logikeingänge, ein Volladdierer und Logikausgänge"
+  },
+  "toolbox": {
+    "title": "Werkzeugkasten",
+    "none": "Eine Schaltung (.biscuit) öffnen: ihre Bauteile werden von hier gesetzt."
+  },
+  "ports": {
+    "title": "Ein- und Ausgänge",
+    "about": "Die Anschlüsse der Schaltung, jeder an einen Pin eines Elements gebunden (R1.2: der zweite Pin von R1). Die erzeugte Klasse bekommt ein Mitglied mit dem Namen des Anschlusses; der Pin in der Zeichnung zeigt seine Farbe.",
+    "addInput": "Eingang hinzufügen",
+    "addOutput": "Ausgang hinzufügen",
+    "none": "Noch keine Ein- oder Ausgänge: hier einen hinzufügen oder mit der rechten Maustaste auf einen Pin der Zeichnung.",
+    "colorTip": "Die Farbe von {name} ({color}): klicken, um eine andere zu wählen",
+    "noPin": "(kein Pin)",
+    "remove": "Entfernen"
   }
 }

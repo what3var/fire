@@ -314,7 +314,8 @@
     "profile": "Perfil",
     "runtime.program": "{engine}, proceso {pid}",
     "breakpoints": "Puntos de interrupción",
-    "extensions": "Extensiones"
+    "extensions": "Extensiones",
+    "properties.press": "Pulsar"
   },
   "status": {
     "deletedKept": "{file} ya no está en el disco: Guardar vuelve a escribir el archivo.",

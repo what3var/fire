@@ -1,0 +1,312 @@
+// The small pictures of the parts in the Toolbox (src/fire.Editor/Editors/CircuitIcons.cs): the symbols of the CircuitView as paths in a box of
+// 32 x 20 (the leads run along y = 10 from x = 0 to x = 32), drawn scaled into the row of a part. A path is SVG's notation with M L Q T A Z (lower case
+// relative); it is broken into lines here, since UI.Geometry knows whole numbers and no arcs.
+namespace SparkCircuit {
+    class Icons {
+        public static string Circle() { return "M9,10 A7,7 0 1 1 23,10 A7,7 0 1 1 9,10" }
+        public static string Chip() { return "M6,1 L26,1 L26,19 L6,19 Z M0,5 L6,5 M0,15 L6,15 M26,5 L32,5 M26,15 L32,15" }
+        static string OrBody() { return "M4,2 Q14,2 24,10 Q14,18 4,18 Q9,10 4,2 Z M0,6 L6,6 M0,14 L6,14" }
+        static string AndBody() { return "M4,2 L15,2 A8,8 0 0 1 15,18 L4,18 Z M0,6 L4,6 M0,14 L4,14" }
+        static string Bubble() { return " M23,10 A2,2 0 1 1 27,10 A2,2 0 1 1 23,10 M27,10 L32,10" }
+
+        // The paths of the kinds of parts (a kind without one of its own is drawn as a chip).
+        public static Dictionary<string, string> Paths() {
+            var c = SparkCircuit.Icons.Circle()
+            var chip = SparkCircuit.Icons.Chip()
+            var p = new Dictionary<string, string>()
+            p["Pointer"] = "M12,1 L12,17 L16,13.5 L18.5,19 L21,18 L18.5,12.5 L23,12.5 Z"
+            p["Wire"] = "M0,10 L32,10"
+            p["Ground"] = "M16,1 L16,10 M7,10 L25,10 M10,14 L22,14 M13,18 L19,18"
+            p["Resistor"] = "M0,10 L8,10 L10,6 L13,14 L16,6 L19,14 L22,6 L24,10 L32,10"
+            p["Capacitor"] = "M0,10 L14,10 M14,3 L14,17 M18,3 L18,17 M18,10 L32,10"
+            p["Inductor"] = "M0,10 L5,10 A3,3 0 0 1 11,10 A3,3 0 0 1 17,10 A3,3 0 0 1 23,10 A3,3 0 0 1 29,10 L32,10"
+            p["Switch"] = "M0,10 L9,10 L23,3 M23,10 L32,10 M8,10 A1,1 0 1 1 10,10 M22,10 A1,1 0 1 1 24,10"
+            p["Source"] = "M0,10 L9,10 M23,10 L32,10 " + c + " M16,5 L16,9 M14,7 L18,7 M14,13 L18,13"
+            p["Rail"] = "M0,10 L22,10 M22,10 A4,4 0 1 1 30,10 A4,4 0 1 1 22,10 M26,8 L26,12 M24,10 L28,10"
+            p["CurrentSource"] = "M0,10 L9,10 M23,10 L32,10 " + c + " M12,10 L20,10 M17,7 L20,10 L17,13"
+            p["AudioInput"] = "M0,10 L9,10 M23,10 L32,10 " + c + " M11,10 Q13.5,4 16,10 Q18.5,16 21,10"
+            p["LogicInput"] = "M0,10 L18,10 M18,4 L30,4 L30,16 L18,16 Z M22,7 L22,13 L26,13"
+            p["Diode"] = "M0,10 L11,10 M11,4 L11,16 L21,10 Z M21,4 L21,16 M21,10 L32,10"
+            p["Zener"] = "M0,10 L11,10 M11,4 L11,16 L21,10 Z M19,2 L21,4 L21,16 L23,18 M21,10 L32,10"
+            p["Led"] = "M0,10 L11,10 M11,5 L11,15 L19,10 Z M19,5 L19,15 M19,10 L32,10 M18,4 L23,0 M21,0 L23,0 L23,2 M22,6 L27,2 M25,2 L27,2 L27,4"
+            p["Transistor"] = "M0,10 L12,10 M12,3 L12,17 M12,7 L22,1 L22,0 M12,13 L22,19 L22,20 M17,18 L21,19 L19,15"
+            p["Mosfet"] = "M0,10 L9,10 M9,4 L9,16 M12,3 L12,7 M12,8 L12,12 M12,13 L12,17 M12,5 L22,5 L22,0 M12,15 L22,15 L22,20 M12,10 L22,10 L22,15"
+            p["Formula"] = "M0,10 L8,10 M8,5 L24,5 L24,15 L8,15 Z M24,10 L32,10 M12,12 L15,7 L18,12"
+            p["OpAmp"] = "M6,1 L6,19 L27,10 Z M0,5 L6,5 M0,15 L6,15 M27,10 L32,10 M8,5 L11,5 M8,15 L11,15 M9.5,13.5 L9.5,16.5"
+            p["Comparator"] = "M6,1 L6,19 L27,10 Z M0,5 L6,5 M0,15 L6,15 M27,10 L32,10 M13,13 L15,13 L15,7 L18,7"
+            p["And"] = SparkCircuit.Icons.AndBody() + " M23,10 L32,10"
+            p["Nand"] = SparkCircuit.Icons.AndBody() + SparkCircuit.Icons.Bubble()
+            p["Or"] = SparkCircuit.Icons.OrBody() + " M24,10 L32,10"
+            p["Nor"] = SparkCircuit.Icons.OrBody() + SparkCircuit.Icons.Bubble()
+            p["Xor"] = SparkCircuit.Icons.OrBody() + " M1,2 Q6,10 1,18 M24,10 L32,10"
+            p["Xnor"] = SparkCircuit.Icons.OrBody() + " M1,2 Q6,10 1,18" + SparkCircuit.Icons.Bubble()
+            p["Not"] = "M0,10 L6,10 M6,2 L6,18 L22,10 Z M22,10 A2,2 0 1 1 26,10 A2,2 0 1 1 22,10 M26,10 L32,10"
+            p["Buffer"] = "M0,10 L6,10 M6,2 L6,18 L23,10 Z M23,10 L32,10"
+            p["LogicOutput"] = "M0,10 L18,10 M18,10 A6,6 0 1 1 30,10 A6,6 0 1 1 18,10"
+            p["Probe"] = "M0,10 L32,10 M11,5 L21,5 L21,15 L11,15 Z"
+            p["AudioOutput"] = "M0,10 L12,10 M21,10 L32,10 M12,7 L15,7 L15,13 L12,13 Z M15,7 L20,3 L20,17 L15,13"
+            p["Scope"] = "M2,2 L30,2 L30,18 L2,18 Z M4,12 L8,6 L12,14 L16,6 L20,14 L24,8 L28,12"
+            p["Label"] = "M0,10 L6,10 M6,5 L23,5 L28,10 L23,15 L6,15 Z"
+            p["Pin"] = "M0,10 L18,10 M18,6 L26,6 L26,14 L18,14 Z"
+            p["Text"] = "M8,3 L24,3 M16,3 L16,18 M12,18 L20,18"
+            p["GpioLine"] = "M0,10 L16,10 M16,3 L30,3 L30,17 L16,17 Z M19,13 L19,7 L27,7 M23,7 L23,13"
+            p["Potentiometer"] = "M0,14 L8,14 L10,10 L13,18 L16,10 L19,18 L22,10 L24,14 L32,14 M16,1 L16,9 M13,6 L16,9 L19,6"
+            p["Transformer"] = "M0,2 L4,2 A2.25,2.25 0 0 1 4,6.5 A2.25,2.25 0 0 1 4,11 A2.25,2.25 0 0 1 4,15.5 A2.25,2.25 0 0 1 4,20 L0,20 M14,1 L14,19 M18,1 L18,19 M32,2 L28,2 A2.25,2.25 0 0 0 28,6.5 A2.25,2.25 0 0 0 28,11 A2.25,2.25 0 0 0 28,15.5 A2.25,2.25 0 0 0 28,20 L32,20"
+            p["Relay"] = "M0,6 L8,6 L24,1 M24,6 L32,6 M24,1 L32,1 M2,17 L7,17 A2.5,2.5 0 0 1 12,17 A2.5,2.5 0 0 1 17,17 A2.5,2.5 0 0 1 22,17 A2.5,2.5 0 0 1 27,17 L30,17 M16,14 L16,4"
+            p["JKFlipFlop"] = chip + " M10,7 L13,7 L13,12 Q13,14 11,14 M19,7 L19,13 M23,7 L19,10 L23,13"
+            p["SchmittTrigger"] = "M0,10 L6,10 M6,2 L6,18 L23,10 Z M23,10 L32,10 M9,13 L14,13 L14,7 L17,7 M11,13 L11,7 L16,7"
+            p["Switch2"] = "M0,10 L10,10 L24,4 M24,4 L32,4 M24,16 L32,16 M10,10 A1,1 0 1 1 10.01,10"
+            p["Lamp"] = "M0,10 L9,10 M23,10 L32,10 " + c + " M11,5 L21,15 M11,15 L21,5"
+            p["Fuse"] = "M0,10 L8,10 M8,7 L24,7 L24,13 L8,13 Z M8,10 L24,10 M24,10 L32,10"
+            p["Crystal"] = "M0,10 L11,10 M11,4 L11,16 M21,4 L21,16 M21,10 L32,10 M14,5 L18,5 L18,15 L14,15 Z"
+            p["LightResistor"] = "M0,12 L8,12 M8,9 L24,9 L24,15 L8,15 Z M24,12 L32,12 M9,1 L14,6 M14,6 L14,4 M15,1 L20,6 M20,6 L20,4"
+            p["Thermistor"] = "M0,10 L8,10 M8,7 L24,7 L24,13 L8,13 Z M24,10 L32,10 M6,17 L24,3 L28,3"
+            p["Memristor"] = "M0,10 L8,10 M8,7 L24,7 L24,13 L8,13 Z M24,10 L32,10 M20,7 L20,13 M22,7 L22,13"
+            p["SparkGap"] = "M0,10 L14,10 M10,6 L14,10 L10,14 M18,10 L32,10 M22,6 L18,10 L22,14"
+            p["TransmissionLine"] = "M0,6 L32,6 M0,14 L32,14 M4,6 L4,14 M28,6 L28,14"
+            p["AnalogSwitch"] = "M0,10 L10,10 L22,5 M22,10 L32,10 M16,18 L16,8"
+            p["AnalogSwitch2"] = "M0,10 L10,10 L24,4 M24,4 L32,4 M24,16 L32,16 M16,18 L16,8"
+            p["Sweep"] = "M0,10 L18,10 M18,10 A6,6 0 1 1 30,10 A6,6 0 1 1 18,10 M19,10 Q20,6 21,10 Q22,14 23,10 Q23.7,7 24.4,10 Q25,13 25.6,10 Q26,8 26.4,10 Q26.8,12 27.2,10"
+            p["RelayCoil"] = "M0,10 L10,10 M22,10 L32,10 M10,4 L22,4 L22,16 L10,16 Z M10,16 L22,4"
+            p["RelayContact"] = "M0,12 L9,12 L23,5 M23,12 L32,12 M8,12 A1,1 0 1 1 10,12 M22,12 A1,1 0 1 1 24,12 M14,2 L18,2"
+            p["Jfet"] = "M0,10 L12,10 M12,3 L12,17 M12,6 L22,6 L22,0 M12,14 L22,14 L22,20 M9,8 L12,10 L9,12"
+            p["Darlington"] = "M0,10 L10,10 M10,3 L10,17 M13,4 L13,16 M13,7 L22,1 L22,0 M13,13 L22,19 L22,20 M17,18 L21,19 L19,15"
+            p["Thyristor"] = "M0,10 L11,10 M11,4 L11,16 L21,10 Z M21,4 L21,16 M21,10 L32,10 M21,13 L26,18 L26,20"
+            p["Triac"] = "M0,10 L11,10 M11,3 L11,17 M21,3 L21,17 M11,3 L21,7 L11,10 M21,10 L11,13 L21,17 M21,10 L32,10 M21,15 L26,19 L26,20"
+            p["Diac"] = "M0,10 L11,10 M11,3 L11,17 M21,3 L21,17 M11,3 L21,7 L11,10 M21,10 L11,13 L21,17 M21,10 L32,10"
+            p["Varactor"] = "M0,10 L11,10 M11,4 L11,16 L19,10 Z M19,4 L19,16 M22,4 L22,16 M22,10 L32,10"
+            p["TunnelDiode"] = "M0,10 L11,10 M11,4 L11,16 L21,10 Z M18,4 L21,4 L21,16 L18,16 M21,10 L32,10"
+            p["Triode"] = "M8,10 A8,8 0 1 1 24,10 A8,8 0 1 1 8,10 M0,10 L10,10 M12,10 L14,10 M16,10 L18,10 M20,10 L22,10 M16,0 L16,5 M12,5 L20,5 M12,15 L20,15 M12,15 L11,20"
+            p["Pentode"] = "M8,10 A8,8 0 1 1 24,10 A8,8 0 1 1 8,10 M0,11 L10,11 M12,11 L14,11 M16,11 L18,11 M20,11 L22,11 M12,8 L14,8 M16,8 L18,8 M20,8 L32,8 M12,5.5 L14,5.5 M16,5.5 L18,5.5 M16,0 L16,3.5 M12,3.5 L20,3.5 M12,14.5 L20,14.5 M12,14.5 L11,20"
+            p["VacuumDiode"] = "M9,10 A7,7 0 1 1 23,10 A7,7 0 1 1 9,10 M0,10 L13,10 M13,6 L13,14 M19,6 L19,14 M19,10 L32,10"
+            p["VCVS"] = chip + " M12,7 L16,13 L20,7 Z"
+            p["VCCS"] = chip + " M16,6 L16,14 M13,11 L16,14 L19,11"
+            p["CCCS"] = chip + " M16,6 L16,14 M13,11 L16,14 L19,11 M10,6 L10,8"
+            p["CCVS"] = chip + " M12,7 L16,13 L20,7 Z M10,6 L10,8"
+            p["CurrentConveyor"] = chip + " M10,8 L14,8 M10,12 L14,12 M18,10 L22,10"
+            p["Unijunction"] = "M0,14 L12,14 L19,9 M16,10 L19,9 L18,12 M20,4 L20,16 M20,6 L28,6 L28,0 M20,14 L28,14 L28,20"
+            p["Ota"] = "M6,1 L6,19 L24,10 Z M0,5 L6,5 M0,15 L6,15 M24,10 L32,10 M18,13 L18,20 M20,10 A2,2 0 1 1 20.01,10"
+            p["TFlipFlop"] = chip + " M11,8 L19,8 M15,8 L15,14"
+            p["Latch"] = chip + " M11,7 L11,13 L18,13"
+            p["RingCounter"] = chip + " M15,10 m-4,0 a4,3 0 1,0 8,0 a4,3 0 1,0 -8,0"
+            p["Multiplexer"] = "M8,2 L24,6 L24,14 L8,18 Z M2,6 L8,6 M2,14 L8,14 M24,10 L30,10"
+            p["Demultiplexer"] = "M8,6 L24,2 L24,18 L8,14 Z M2,10 L8,10 M24,6 L30,6 M24,14 L30,14"
+            p["HalfAdder"] = chip + " M15,6 L15,14 M11,10 L19,10"
+            p["FullAdder"] = chip + " M15,6 L15,14 M11,10 L19,10 M20,6 L22,6"
+            p["SipoShift"] = chip + " M10,10 L20,10 M17,7 L20,10 L17,13"
+            p["PisoShift"] = chip + " M10,10 L20,10 M13,7 L10,10 L13,13"
+            p["Adc"] = chip + " M10,13 Q13,6 15,10 T20,8 M18,14 L18,12 L20,12 L20,14"
+            p["Dac"] = chip + " M10,14 L10,12 L12,12 L12,14 M14,12 L14,10 L16,10 L16,8 L18,8 L18,6"
+            p["SevenSegmentDecoder"] = chip + " M12,5 L18,5 L18,15 L12,15 M12,10 L18,10"
+            p["SevenSegment"] = "M9,1 L23,1 L23,19 L9,19 Z M12,4 L20,4 M20,4 L20,10 M20,10 L20,16 M12,16 L20,16 M12,10 L12,16 M12,4 L12,10 M12,10 L20,10"
+            p["Monostable"] = chip + " M10,13 L13,13 L13,7 L17,7 L17,13 L20,13"
+            p["PhaseComparator"] = chip + " M11,8 L13,8 L13,12 M17,8 L19,8 L19,12"
+            p["Vco"] = chip + " M10,13 L12,13 L12,7 L14,7 L14,13 L16,13 L16,7 L17,7 L17,13 L18,13 L18,7 L19,7 L19,13 L20,13"
+            p["TriState"] = "M0,10 L10,10 M10,4 L10,16 L22,10 Z M22,10 L32,10 M16,2 L16,7"
+            p["Optocoupler"] = chip + " M10,6 L10,14 M8,8 L12,8 L10,12 Z M14,9 L17,9 M15,11 L18,11 M20,6 L20,14 M20,9 L23,6 M20,11 L23,14"
+            p["Counter"] = chip + " M11,7 L11,13 M14,7 L18,7 L18,10 L14,10 L14,13 L18,13 M21,7 L21,13"
+            return p
+        }
+
+        // The path of a kind of part (a chip for a kind without a picture of its own).
+        public static string PathOf(Dictionary<string, string> paths, string type) {
+            if (paths.ContainsKey(type)) { return paths[type] }
+            return SparkCircuit.Icons.Chip()
+        }
+
+        // Draws a path at (x, y), its box of 32 x 20 scaled by `scale`, in the colour of the brush.
+        public static undefined Draw(UI.Root root, string data, defined int x, defined int y, defined float scale, Brush brush) {
+            defined int color = 0xC0C0C0
+            if (brush is of SolidBrush) {
+                SolidBrush b = brush
+                color = b.Color
+            }
+            var pen = new Pen(color, 1)
+            foreach (f in SparkCircuit.Icons.Figures(data)) {
+                SparkCircuit.Figure fig = f
+                var n = fig.Points.Count
+                if (n < 4) { continue }
+                var pts = new float[n]
+                for (var k = 0; k < n; k = k + 2) {
+                    pts[k] = x + fig.Points[k] * scale
+                    pts[k + 1] = y + fig.Points[k + 1] * scale
+                }
+                root.renderer.DrawPath(pts, pen, false)
+            }
+        }
+
+        // A path as lines: each figure the points [x0, y0, x1, y1, ...] in the box of 32 x 20 (curves and arcs broken into short lines).
+        public static List<SparkCircuit.Figure> Figures(string data) {
+            var out = new List<SparkCircuit.Figure>(Owns.Values)
+            var tokens = SparkCircuit.Icons.Tokens(data)
+            string command = "M"
+            defined float x = 0.0
+            defined float y = 0.0
+            defined float sx = 0.0
+            defined float sy = 0.0
+            // the control point of the last Q (for T)
+            defined float qx = 0.0
+            defined float qy = 0.0
+            bool lastQ = false
+            var i = 0
+            while (i < tokens.Count) {
+                string t = tokens[i]
+                if (SparkCircuit.Icons.IsCommand(t)) {
+                    command = t
+                    i = i + 1
+                    if (t == "Z" || t == "z") {
+                        if (out.Count > 0) { out[out.Count - 1].Add(sx, sy) }
+                        x = sx
+                        y = sy
+                        lastQ = false
+                    }
+                    continue
+                }
+                var upper = command.ToUpper()
+                var rel = command != upper
+                defined float ox = rel ? x : 0.0
+                defined float oy = rel ? y : 0.0
+                var n = upper == "M" || upper == "L" || upper == "T" ? 2 : (upper == "Q" ? 4 : (upper == "A" ? 7 : 0))
+                if (n == 0 || i + n > tokens.Count) { break }
+                var a = new List<float>()
+                for (var k = 0; k < n; k = k + 1) { a.Add(SparkCircuit.Icons.Number(tokens[i + k])) }
+                i = i + n
+                if (upper == "M") {
+                    x = ox + a[0]
+                    y = oy + a[1]
+                    sx = x
+                    sy = y
+                    var f = new SparkCircuit.Figure()
+                    f.Add(x, y)
+                    out.Add(take f)
+                    // (more pairs after M are lines)
+                    command = rel ? "l" : "L"
+                    lastQ = false
+                    continue
+                }
+                if (out.Count == 0) {
+                    var f0 = new SparkCircuit.Figure()
+                    f0.Add(x, y)
+                    out.Add(take f0)
+                }
+                var fig = out[out.Count - 1]
+                if (upper == "L") {
+                    x = ox + a[0]
+                    y = oy + a[1]
+                    fig.Add(x, y)
+                    lastQ = false
+                } else if (upper == "Q" || upper == "T") {
+                    defined float cx = 0.0
+                    defined float cy = 0.0
+                    defined float ex = 0.0
+                    defined float ey = 0.0
+                    if (upper == "Q") {
+                        cx = ox + a[0]
+                        cy = oy + a[1]
+                        ex = ox + a[2]
+                        ey = oy + a[3]
+                    } else {
+                        cx = lastQ ? 2.0 * x - qx : x
+                        cy = lastQ ? 2.0 * y - qy : y
+                        ex = ox + a[0]
+                        ey = oy + a[1]
+                    }
+                    for (var s = 1; s <= 8; s = s + 1) {
+                        defined float u = s / 8.0
+                        defined float v = 1.0 - u
+                        fig.Add(v * v * x + 2.0 * v * u * cx + u * u * ex, v * v * y + 2.0 * v * u * cy + u * u * ey)
+                    }
+                    qx = cx
+                    qy = cy
+                    x = ex
+                    y = ey
+                    lastQ = true
+                } else {
+                    // an arc of an ellipse whose axes are those of the box (the rotation of the icons is always 0), SVG's endpoint form
+                    defined float ex = ox + a[5]
+                    defined float ey = oy + a[6]
+                    SparkCircuit.Icons.Arc(fig, x, y, Math.Abs(a[0]), Math.Abs(a[1]), a[3] != 0.0, a[4] != 0.0, ex, ey)
+                    x = ex
+                    y = ey
+                    lastQ = false
+                }
+            }
+            return out
+        }
+
+        static undefined Arc(SparkCircuit.Figure fig, defined float x1, defined float y1, defined float rx, defined float ry, bool large, bool sweep, defined float x2, defined float y2) {
+            if (rx < 0.001 || ry < 0.001 || (Math.Abs(x1 - x2) < 0.0001 && Math.Abs(y1 - y2) < 0.0001)) {
+                fig.Add(x2, y2)
+                return
+            }
+            defined float dx = (x1 - x2) / 2.0
+            defined float dy = (y1 - y2) / 2.0
+            defined float l = dx * dx / (rx * rx) + dy * dy / (ry * ry)
+            if (l > 1.0) {
+                rx = rx * Math.Sqrt(l)
+                ry = ry * Math.Sqrt(l)
+            }
+            defined float num = rx * rx * ry * ry - rx * rx * dy * dy - ry * ry * dx * dx
+            defined float den = rx * rx * dy * dy + ry * ry * dx * dx
+            defined float coef = 0.0
+            if (den > 0.0 && num > 0.0) { coef = Math.Sqrt(num / den) }
+            if (large == sweep) { coef = -coef }
+            defined float cxp = coef * rx * dy / ry
+            defined float cyp = -coef * ry * dx / rx
+            defined float cx = cxp + (x1 + x2) / 2.0
+            defined float cy = cyp + (y1 + y2) / 2.0
+            defined float a1 = Math.Atan2((dy - cyp) / ry, (dx - cxp) / rx)
+            defined float a2 = Math.Atan2((-dy - cyp) / ry, (-dx - cxp) / rx)
+            defined float delta = a2 - a1
+            if (sweep && delta < 0.0) { delta = delta + 2.0 * Math.PI }
+            if (!sweep && delta > 0.0) { delta = delta - 2.0 * Math.PI }
+            var steps = UI.M.Max(4, Math.Round(Math.Abs(delta) * 6.0)!int)
+            for (var s = 1; s <= steps; s = s + 1) {
+                defined float t = a1 + delta * s / steps
+                fig.Add(cx + rx * Math.Cos(t), cy + ry * Math.Sin(t))
+            }
+        }
+
+        static bool IsCommand(string t) { return t.Length == 1 && "MmLlQqTtAaZz".IndexOf(t) >= 0 }
+
+        static defined float Number(string t) {
+            any v = t.TryToFloat()
+            if (v == undefined) { return 0.0 }
+            return v
+        }
+
+        // The commands and numbers of a path ("M9,10 A7,7 0 1 1" -> M 9 10 A 7 7 0 1 1; "m-4,0" -> m -4 0; "1.5.5" is not written by the table).
+        static List<string> Tokens(string data) {
+            var out = new List<string>()
+            var current = ""
+            for (var i = 0; i < data.Length; i = i + 1) {
+                var ch = data.Substring(i, 1)
+                if (SparkCircuit.Icons.IsCommand(ch)) {
+                    if (current != "") { out.Add(current) }
+                    current = ""
+                    out.Add(ch)
+                } else if (ch == " " || ch == ",") {
+                    if (current != "") { out.Add(current) }
+                    current = ""
+                } else if (ch == "-" && current != "") {
+                    out.Add(current)
+                    current = "-"
+                } else {
+                    current = current + ch
+                }
+            }
+            if (current != "") { out.Add(current) }
+            return out
+        }
+    }
+
+    // A figure of an icon: its points in the box of 32 x 20.
+    class Figure {
+        public List<float> Points
+        construct() { this.Points = new List<float>() }
+        public undefined Add(defined float x, defined float y) {
+            this.Points.Add(x)
+            this.Points.Add(y)
+        }
+    }
+}

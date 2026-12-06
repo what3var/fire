@@ -43,15 +43,15 @@ class PixelEditor : Spark.EditorBase {
 ## Versions and stability
 
 spark.api has a **version**: `Spark.Api.Version()` (the main version, `1`), `Spark.Api.Revision()` (what was added within it, `1`) and
-`Spark.Api.Text()` (`"1.1"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.2"` (it needs
+`Spark.Api.Text()` (`"1.2"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.2"` (it needs
 revision 2). `Spark.Api.Check(api)` gives the reason an extension does not fit this spark, and spark lists it with that reason instead of loading it:
 
-| `"api"` | spark.api 1.1 says |
+| `"api"` | spark.api 1.2 says |
 |---|---|
-| `"1"`, `"1.0"`, `"1.1"` | fits |
-| `"1.3"` | `spark.api 1.3 needs revision 3 of spark.api 1; this spark has 1.1.` |
-| `"2"` | `spark.api 2 is newer than this spark (1.1): it needs a newer spark.` |
-| `"0"` | `spark.api 0 is an older main version than this spark's (1.1): the extension has to be ported to spark.api 1.` |
+| `"1"`, `"1.0"`, `"1.1"`, `"1.2"` | fits |
+| `"1.3"` | `spark.api 1.3 needs revision 3 of spark.api 1; this spark has 1.2.` |
+| `"2"` | `spark.api 2 is newer than this spark (1.2): it needs a newer spark.` |
+| `"0"` | `spark.api 0 is an older main version than this spark's (1.2): the extension has to be ported to spark.api 1.` |
 | missing, `"one"` | `spark.api is missing ...` / `spark.api is 'one' (a main version ...)` |
 
 **The rules of a main version** (what may change without a new main version):
@@ -67,7 +67,10 @@ revision 2). `Spark.Api.Check(api)` gives the reason an extension does not fit t
 
 **The revisions of 1:** 1.0 (F3, frozen); **1.1** (F4): `Spark.PropertySet` and `Spark.Property`, which `IEditorHost.ShowProperties` shows as rows
 ([The Properties panel](#the-properties-panel)). An extension that uses them says `"api": "1.1"`; forge and ember accept a revision in `"api"`
-(`"1.1"`) since then as well.
+(`"1.1"`) since then as well. **1.2** (F4): `IForge.RunWith(arguments, variables, line, done)` - a command of forge with environment variables of its
+own on top of spark's (a password for `forge data` in `FIRE_DATA_PASSWORD` instead of on the command line, where every process of the machine can
+read it) -, the kinds `slider` (with `Property.Minimum` and `Maximum`) and `button` (held while it is pressed: `"true"`, let go: `"false"`) of a
+property row, and View lists the panels of the descriptions (it loads their extension and shows a panel that was closed).
 
 **Binary compatibility** is a second, separate check: a plugin is built on the machine from its sources against the spark.api of the running spark
 (see [Loading](#loading-extensions)). `Library.Load` compares the hashes of the interfaces of every module the plugin was built against with the
@@ -90,7 +93,7 @@ spark itself, and the stamp of a built plugin keeps `Spark.Api.Text()` - a plugi
 | `IPanel` (`PanelBase`) | extension | `View()`, `Tools()` (data, shown in the panel's own strip), `Shown`/`Hidden`, `Dispose` |
 | `ISettingsPage` | extension | `View(settings)`, `Apply(settings)` (false keeps the dialog open on that page) - only when the declared settings (bool, int, float, string, choice; spark shows them on a page per `page`) are not enough. Until extensions are loaded (F3) the frame registers a page with `Workbench.RegisterSettingsPage(extension, id, page)` |
 | `ILanguage` (`LexerLanguage`) | extension | for the code editor: `Lexer()` (a `UI.Code.ILexer`, line by line, never waits), `Opened`/`Changed`/`Closed`, and asynchronously with a reply lambda: `Complete`, `Hover`, `Signature`, `Definition`, `References`, `Folding`, `Inactive`, `Symbols`; diagnostics come through `host.Publish` |
-| `IForge` | spark | `Available`, `Serve(method, paramsJson, reply)`, `Run(arguments, line, done)` (build, bytecode, test, ... with `--report json`), `Plan(path, reply)`, `Generate(path, text, reply)`, `Cancel(id)` - JSON text in and out (the protocols of FORGE_SERVE.md and PLAN_JSON.md), so an extension never starts forge itself |
+| `IForge` | spark | `Available`, `Serve(method, paramsJson, reply)`, `Run(arguments, line, done)` (build, bytecode, test, ... with `--report json`), `RunWith(arguments, variables, line, done)` (1.2: with environment variables, e.g. `FIRE_DATA_PASSWORD`), `Plan(path, reply)`, `Generate(path, text, reply)`, `Cancel(id)` - JSON text in and out (the protocols of FORGE_SERVE.md and PLAN_JSON.md), so an extension never starts forge itself |
 | `IExtension` (`ExtensionBase`), `IRegistry` | extension / spark | [Registration](#registration): `Register(registry)`; the registry takes `Editor(id, factory)`, `Command(id, command)`, `Panel(id, panel)`, `SettingsPage(id, page)`, `Language(id, language)`, `Texts(culture, json)` and gives `Extension` (the name), `Host`, `Folder` |
 | `Api` | data | `Version()`, `Revision()`, `Text()`, `Check(api)` - [Versions and stability](#versions-and-stability) |
 | `Diagnostic`, `Location`, `Symbol` | data | lines and columns from 1 |
@@ -124,7 +127,7 @@ circuit, a field of a data model - so revision 1.1 adds **`Spark.PropertySet`**:
 | Member | |
 |---|---|
 | `Name`, `Category`, `Description` | the row, its group, the text under the grid when it is selected |
-| `Kind` | the editor of the value: `text`, `bool`, `integer`, `number`, `color` (`#RRGGBB`), `choice` (one of `Choices`) |
+| `Kind` | the editor of the value: `text`, `bool`, `integer`, `number`, `color` (`#RRGGBB`), `choice` (one of `Choices`); since 1.2 `slider` (a number between `Minimum` and `Maximum`, every move a value) and `button` (`"true"` while it is held, `"false"` when it is let go; the circuit's push buttons) |
 | `Value`, `IsSet` | the value as text; `IsSet` false shows the default in grey (an attribute that is not written) |
 | `ReadOnly` | shown, not edited |
 | `OnSet` | `lambda<string>`: what the user chose, as text (`""` for an emptied field) - the editor applies it to its model (with its own undo) |
@@ -257,7 +260,7 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
 | `spark.image` | plugin | `*.png`, `*.bmp`, `*.gif` | fitted or zoomed over a checkerboard, its size |
 | `spark.markup` | built in (F4) | `*.fxml` | the markup designer: the text (colours, completion and problems from `forge serve`), next to it or alone the design view - the interface drawn by `ui` in a program of its own through the host display; a click in it puts the caret into the element's tag -, the attributes of the element at the caret as a `PropertySet`; the generated script ([docs/ui/markup.md](../ui/markup.md)) |
 | `spark.datamodel` | built in (F4) | `*.fdata` | the data model designer: the diagram (entities, enums, types, relations; drag, two-click relations, diagrams), the properties of the selection as a `PropertySet`, the problems and the generated code or the DDL of a database from forge, import, create and migration through `forge data`; a text view ([docs/data/designer.md](../data/designer.md)) |
-| `spark.circuit` | built in (F4) | `*.biscuit` | the circuit editor: the schematic in a `UI.CircuitView` of `circuits.ui` in spark's process, simulated live; the palette, run/reset/speed, rotate, mirror, inputs and outputs, the element or the circuit (positions, ports) as a `PropertySet`, find and replace, the problems and the script from forge, the import of a circuit of Falstad's simulator ([docs/circuits/README.md](../circuits/README.md)) |
+| `spark.circuit` | built in (F4) | `*.biscuit` | the circuit editor: the schematic in a `UI.CircuitView` of `circuits.ui` in spark's process, simulated live; the palette with the pictures of the parts in the panel Toolbox, the examples, run/reset/speed, rotate, mirror, inputs and outputs, the element or the circuit (positions, ports) as a `PropertySet`, find and replace, the problems and the script from forge, the import of a circuit of Falstad's simulator ([docs/circuits/README.md](../circuits/README.md)) |
 
 Each brings its toolbar as data and its texts in de, en, fr and es (`ExtTests.TextsComplete` compares the keys).
 

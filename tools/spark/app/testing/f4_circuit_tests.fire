@@ -113,12 +113,13 @@ class F4CircuitTests {
         Testing.Assert.AreEqual(8, m.schematic.Schematic.Elements().Count)
         m.Edit("delete")
         Testing.Assert.AreEqual(7, m.schematic.Schematic.Elements().Count)
-        // the palette: filtered, a row starts placing that part
-        m.filter.Text = "resis"
-        m.filter.OnChange()
-        Testing.Assert.IsTrue(m.types.Contains("Resistor"))
-        Testing.Assert.IsFalse(m.types.Contains("Capacitor"))
-        m.palette.Select(m.types.IndexOf("Resistor"))
+        // the palette (in spark's Toolbox): filtered, a row starts placing that part
+        var box = m.toolbox
+        box.filter.Text = "resis"
+        box.filter.OnChange()
+        Testing.Assert.IsTrue(box.palette.types.Contains("Resistor"))
+        Testing.Assert.IsFalse(box.palette.types.Contains("Capacitor"))
+        box.palette.Select(box.palette.types.IndexOf("Resistor"))
         Testing.Assert.IsTrue(m.schematic.status.Contains("Resistor"), m.schematic.status)
         m.Place("")
         // the speed (saved with the circuit, with undo)
@@ -161,10 +162,9 @@ class F4CircuitTests {
         Testing.Assert.AreEqual("bool", s1.Kind)
         SparkApp.Workbench.SetProperty(s1, "true")
         Testing.Assert.IsTrue(m.schematic.Schematic.Find("s1").Flag("closed"))
-        Testing.Assert.AreEqual("number", w.shownSet.Find("p1").Kind)
+        Testing.Assert.AreEqual("slider", w.shownSet.Find("p1").Kind)
         // an input of the circuit, bound to the first pin of r1
-        m.Tools().Find("circuit.port").Choose(1)
-        Testing.Assert.AreEqual(0, m.Tools().Find("circuit.port").Selected)
+        m.AddPort("input")
         Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
         var port = w.shownSet.Find("In1 (input)")
         Testing.Assert.IsTrue(port != undefined, m.schematic.PortLines()[0])
@@ -193,5 +193,213 @@ class F4CircuitTests {
         m.RunImport()
         Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return importResult != "" }, 120000))
         Testing.Assert.AreEqual("error", m.importResult)
+    }
+
+    [Test "the circuit editor: the Toolbox is a panel of spark (View shows it again) - the palette with the pictures of the parts places them in the active editor -, the examples load (Undo brings the circuit back), a potentiometer is a slider and a push button is held in the Properties panel, which keeps its rows while they are operated"]
+    undefined ToolboxSamplesPositions() {
+        var w = Ext.Window("f4circuit3")
+        var c = new Circuits.Circuit("ops")
+        var sc = c.Schematic
+        sc.Add("Source", 0, 8, 0, 0, "voltage=5V", "v1")
+        sc.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "r1")
+        sc.Add("Switch", 8, 0, 16, 0, "momentary=true", "s2")
+        sc.Add("Potentiometer", 16, 0, 16, 8, "", "p1")
+        sc.Add("Wire", 0, 8, 16, 8)
+        sc.Add("Ground", 0, 8, 0, 12)
+        var path = IO.Path.Combine(F4Circuit.Folder(), "Ops.biscuit")
+        IO.File.WriteAllText(path, sc.ToText())
+        var m = F4Circuit.Open(w, path)
+        SparkShots.Settle(w)
+        // the Toolbox: a tool window of spark, the palette places in the active editor
+        Testing.Assert.IsTrue(w.panels.ContainsKey("circuit.toolbox"))
+        SparkCircuit.Toolbox box = w.panels.Get("circuit.toolbox")
+        Testing.Assert.IsTrue(m.toolbox == box)
+        Testing.Assert.IsTrue(m.ownBox == undefined)
+        Testing.Assert.IsTrue(box.editor == m)
+        Testing.Assert.IsFalse(box.note.Visible)
+        UI.Docking.ToolWindow tool = w.panelWindows.Get("circuit.toolbox")
+        Testing.Assert.IsFalse(tool.isHidden)
+        box.palette.Select(box.palette.types.IndexOf("Capacitor"))
+        Testing.Assert.IsTrue(m.schematic.status.Contains("Capacitor"), m.schematic.status)
+        m.Place("")
+        // closed, View shows it again (the menu has a row for it)
+        tool.Hide()
+        Testing.Assert.IsTrue(tool.isHidden)
+        var inMenu = false
+        foreach (i in w.menuView.items) {
+            UI.MenuItem item = i
+            if (item.Header == "Toolbox") { inMenu = true }
+        }
+        Testing.Assert.IsTrue(inMenu, "no row for the Toolbox in View")
+        Testing.Assert.IsTrue(w.ShowExtensionPanel("circuit.toolbox"))
+        Testing.Assert.IsFalse(tool.isHidden)
+        // another document: the Toolbox places nowhere; back: in this editor again
+        var other = SparkShots.Sample("other3.md", "# Other\n")
+        Testing.Assert.IsTrue(w.OpenPath(other))
+        Testing.Assert.IsTrue(box.editor == undefined)
+        Testing.Assert.IsTrue(box.note.Visible)
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.IsTrue(box.editor == m)
+        // the pictures: every part has lines in the box of 32 x 20 (curves and arcs as lines); the rows draw them
+        var own = 0
+        var paths = SparkCircuit.Icons.Paths()
+        foreach (line in Circuits.Symbols.Catalog()) {
+            string entry = line
+            string type = entry.Split("|")[1]
+            if (paths.ContainsKey(type)) { own = own + 1 }
+            var figures = SparkCircuit.Icons.Figures(SparkCircuit.Icons.PathOf(paths, type))
+            Testing.Assert.IsTrue(figures.Count > 0, type)
+            foreach (f in figures) {
+                SparkCircuit.Figure fig = f
+                for (var k = 0; k < fig.Points.Count; k = k + 2) {
+                    Testing.Assert.IsTrue(fig.Points[k] >= -2.0 && fig.Points[k] <= 34.0 && fig.Points[k + 1] >= -2.0 && fig.Points[k + 1] <= 22.0, type + " leaves its box")
+                }
+            }
+        }
+        Testing.Assert.IsTrue(own >= 80, "parts with a picture of their own: " + own)
+        // (a resistor: one figure of nine points; a circle: two arcs that end where they began, the first at the right)
+        var resistor = SparkCircuit.Icons.Figures(paths["Resistor"])
+        Testing.Assert.AreEqual(1, resistor.Count)
+        Testing.Assert.AreEqual(18, resistor[0].Points.Count)
+        var circle = SparkCircuit.Icons.Figures(SparkCircuit.Icons.Circle())
+        var round = circle[0].Points
+        Testing.Assert.IsTrue(round.Count > 16)
+        Testing.Assert.IsTrue(Math.Abs(round[round.Count - 2] - 9.0) < 0.01 && Math.Abs(round[round.Count - 1] - 10.0) < 0.01)
+        Testing.Assert.IsTrue(Math.Abs(round[round.Count / 2 - 1] - 23.0) < 0.01, "the half arc ends at the right: " + round[round.Count / 2 - 1])
+        Testing.Assert.AreEqual(24, box.palette.RowHeight(w.UIRoot))
+        SparkShots.Settle(w)
+        // the positions: the potentiometer a slider (0 .. 1), the push button held
+        Testing.Assert.AreEqual("Circuit", w.shownSet.Title)
+        var set = w.shownSet
+        var p1 = set.Find("p1")
+        Testing.Assert.AreEqual("slider", p1.Kind)
+        Testing.Assert.IsTrue(p1.Minimum == 0.0 && p1.Maximum == 1.0)
+        var item = w.properties.Find("p1")
+        Testing.Assert.IsTrue(item != undefined && item.Kind == UI.PropertyKind.Custom)
+        any editor = item.Editor(item)
+        Testing.Assert.IsTrue(editor is of SparkApp.PropertySlider)
+        SparkApp.PropertySlider slider = editor
+        slider.SetValue(0.75)
+        Testing.Assert.AreEqual("0.75", m.schematic.Schematic.Find("p1").Get("position"))
+        Testing.Assert.IsTrue(w.shownSet == set, "the rows were made anew while the slider moved")
+        Testing.Assert.AreEqual("0.75", p1.Value)
+        Testing.Assert.AreEqual("0.3333", SparkApp.PropertySlider.Text(1.0 / 3.0))
+        Testing.Assert.AreEqual("1", SparkApp.PropertySlider.Text(1.0))
+        var s2 = set.Find("s2")
+        Testing.Assert.AreEqual("button", s2.Kind)
+        Testing.Assert.AreEqual("false", s2.Value)
+        var holdItem = w.properties.Find("s2")
+        any made = holdItem.Editor(holdItem)
+        Testing.Assert.IsTrue(made is of SparkApp.PropertyHoldButton)
+        SparkApp.PropertyHoldButton hold = made
+        hold.Hold(true)
+        Testing.Assert.IsTrue(m.schematic.Schematic.Find("s2").Flag("closed"))
+        Testing.Assert.IsTrue(w.shownSet == set, "the rows were made anew while the button was held")
+        hold.Hold(false)
+        Testing.Assert.IsFalse(m.schematic.Schematic.Find("s2").Flag("closed"))
+        // a change of the circuit itself makes the rows anew
+        Testing.Assert.IsTrue(m.schematic.FindNext("r1", false))
+        Testing.Assert.IsTrue(w.shownSet != set)
+        // the examples: each loads without a problem of its elements; the tool goes back to its title, Undo brings the circuit back
+        Testing.Assert.AreEqual(11, m.Tools().Find("circuit.samples").Choices.Count)
+        m.Tools().Find("circuit.samples").Choose(1)
+        Testing.Assert.AreEqual(0, m.Tools().Find("circuit.samples").Selected)
+        Testing.Assert.IsTrue(m.schematic.Schematic.Find("R1") != undefined)
+        Testing.Assert.IsTrue(m.schematic.Schematic.Find("p1") == undefined)
+        m.Undo()
+        Testing.Assert.IsTrue(m.schematic.Schematic.Find("p1") != undefined)
+        for (var n = 0; n < SparkCircuit.Samples.Ids().Count; n = n + 1) {
+            Testing.Assert.IsTrue(m.LoadSample(n))
+            var els = m.schematic.Schematic.Elements()
+            Testing.Assert.IsTrue(els.Count > 3, SparkCircuit.Samples.Ids()[n])
+            foreach (e in els) {
+                Circuits.Element el = e
+                Testing.Assert.AreEqual("", el.error, SparkCircuit.Samples.Ids()[n] + ": " + el.type)
+            }
+        }
+        Testing.Assert.IsTrue(F4Circuit.Answered(w))
+        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
+        Testing.Assert.IsTrue(m.code.Contains("class Ops"), m.code)
+    }
+
+    [Test "the circuit editor: the panel of the inputs and outputs - a row each with its colour (the palette of the colours or #RRGGBB, with undo), its name, input or output, its pin, remove"]
+    undefined Ports() {
+        var w = Ext.Window("f4circuit4")
+        var path = IO.Path.Combine(F4Circuit.Folder(), "Rc.biscuit")
+        IO.File.WriteAllText(path, F4Circuit.Rc())
+        var m = F4Circuit.Open(w, path)
+        SparkShots.Settle(w)
+        m.Tools().Find("circuit.ports").Run()
+        Testing.Assert.IsTrue(m.portsBar.Visible)
+        Testing.Assert.IsTrue(m.Tools().Find("circuit.ports").IsChecked)
+        // none yet: a line says how to add one
+        Testing.Assert.AreEqual(1, m.portRows.children.Count)
+        m.AddPort("input")
+        m.Tick()
+        Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
+        UI.StackPanel row = m.portRows.children[0]
+        Testing.Assert.AreEqual(5, row.children.Count)
+        SparkCircuit.Swatch swatch = row.children[0]
+        var first = swatch.Color
+        Testing.Assert.AreEqual("#E03030", first)
+        // (bound to no pin: its row says so below it)
+        var plain = m.portRows.children.Count
+        Testing.Assert.AreEqual(2, plain)
+        // the colours: a click on the swatch shows the palette under the row, a colour of it is taken (with undo)
+        swatch.OnClick()
+        m.Tick()
+        Testing.Assert.AreEqual(0, m.choosing)
+        Testing.Assert.AreEqual(plain + 1, m.portRows.children.Count)
+        UI.StackPanel colors = m.portRows.children[plain]
+        Testing.Assert.AreEqual(9, colors.children.Count)
+        SparkCircuit.Swatch red = colors.children[0]
+        SparkCircuit.Swatch green = colors.children[4]
+        Testing.Assert.IsTrue(red.Marked)
+        Testing.Assert.IsFalse(green.Marked)
+        green.OnClick()
+        m.Tick()
+        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|#20A050|"), m.schematic.PortLines()[0])
+        Testing.Assert.AreEqual(-1, m.choosing)
+        Testing.Assert.AreEqual(plain, m.portRows.children.Count)
+        m.Undo()
+        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|" + first + "|"))
+        Testing.Assert.IsTrue(m.SetPortColor(0, "#123abc"))
+        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|#123ABC|"))
+        Testing.Assert.IsFalse(m.SetPortColor(0, "green"))
+        Testing.Assert.AreEqual(0x123ABC, SparkCircuit.Swatch.Parse("#123abc"))
+        Testing.Assert.AreEqual(-1, SparkCircuit.Swatch.Parse("#12"))
+        m.Tick()
+        // the name, the direction, the pin
+        row = m.portRows.children[0]
+        UI.TextBox name = row.children[1]
+        name.Text = "Vin"
+        name.OnEnter()
+        m.Tick()
+        Testing.Assert.IsTrue(m.schematic.PortLines()[0].StartsWith("0|Vin|input|"), m.schematic.PortLines()[0])
+        row = m.portRows.children[0]
+        UI.ComboBox pin = row.children[3]
+        pin.Select(m.schematic.PinNames().IndexOf("r1.1") + 1)
+        m.Tick()
+        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|r1.1|"), m.schematic.PortLines()[0])
+        row = m.portRows.children[0]
+        UI.ComboBox direction = row.children[2]
+        direction.Select(1)
+        m.Tick()
+        Testing.Assert.IsTrue(m.schematic.PortLines()[0].StartsWith("0|Vin|output|"), m.schematic.PortLines()[0])
+        Testing.Assert.IsTrue(F4Circuit.Answered(w))
+        Testing.Assert.IsTrue(m.code.Contains("Vin"), m.code)
+        // a second one; remove takes the first away
+        m.AddPort("output")
+        m.Tick()
+        Testing.Assert.AreEqual(2, m.schematic.PortLines().Count)
+        row = m.portRows.children[0]
+        UI.Button remove = row.children[4]
+        remove.OnClick()
+        m.Tick()
+        Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
+        Testing.Assert.IsFalse(m.schematic.PortLines()[0].Contains("Vin"))
+        m.ShowPorts(false)
+        Testing.Assert.IsFalse(m.portsBar.Visible)
+        Testing.Assert.IsFalse(m.Tools().Find("circuit.ports").IsChecked)
     }
 }

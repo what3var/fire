@@ -16,7 +16,8 @@
     "import": "Import",
     "import.tip": "A circuit of Falstad's simulator (a file or the clipboard) as the schematic (Undo brings the old one back)",
     "script": "Script",
-    "script.tip": "The problems and the script a build makes of the circuit"
+    "script.tip": "The problems and the script a build makes of the circuit",
+    "samples": "Load an example (it replaces the schematic; Undo brings it back)"
   },
   "speed": {
     "real": "Real time"
@@ -54,7 +55,9 @@
     "manyNote": "Select one element to see its properties.",
     "unit": "unit: {unit}, default {default}",
     "invalid": "'{value}' is no valid value for {key}.",
-    "taken": "The name '{name}' is taken."
+    "taken": "The name '{name}' is taken.",
+    "slider": "The position of the potentiometer (or of its group), 0 .. 1",
+    "button": "A push button: closed while it is held"
   },
   "problem": {
     "none": "No problems: a build makes the class of this circuit."
@@ -76,5 +79,45 @@
   "status": {
     "elements": "{count} elements",
     "selected": "{element} ({count} elements)"
+  },
+  "samples": {
+    "choose": "Samples...",
+    "loaded": "{title}: {about} (Undo brings the old circuit back)."
+  },
+  "sample": {
+    "rc-lowpass": "RC low-pass",
+    "rc-lowpass.about": "A square wave through a resistor into a capacitor",
+    "lc-ringing": "LC tank",
+    "lc-ringing.about": "A parallel resonant circuit rings at every edge",
+    "bridge-rectifier": "Bridge rectifier",
+    "bridge-rectifier.about": "Four diodes and a smoothing capacitor",
+    "zener-regulator": "Zener regulator",
+    "zener-regulator.about": "A Zener diode holds the load near 5.6 V",
+    "transistor-switch": "Transistor switch",
+    "transistor-switch.about": "A logic input switches an LED through an NPN transistor",
+    "inverting-amplifier": "Inverting amplifier",
+    "inverting-amplifier.about": "An op amp with a gain of -10",
+    "schmitt-oscillator": "Schmitt trigger oscillator",
+    "schmitt-oscillator.about": "A relaxation oscillator that blinks an LED",
+    "timer555-blinker": "555 astable",
+    "timer555-blinker.about": "The classic timer as a blinker",
+    "counter-display": "Counter with display",
+    "counter-display.about": "A 4-bit counter shows 0 to F on a 7-segment display",
+    "full-adder": "Full adder",
+    "full-adder.about": "Logic inputs, a full adder and logic outputs"
+  },
+  "toolbox": {
+    "title": "Toolbox",
+    "none": "Open a circuit (.biscuit): its parts are placed from here."
+  },
+  "ports": {
+    "title": "Inputs and outputs",
+    "about": "The ports of the circuit, each bound to a pin of an element (R1.2: the second pin of R1). The generated class gets a member of the port's name; the pin in the drawing shows the port's colour.",
+    "addInput": "Add input",
+    "addOutput": "Add output",
+    "none": "No inputs or outputs yet: add one here, or right-click a pin in the drawing.",
+    "colorTip": "The colour of {name} ({color}): click to choose another one",
+    "noPin": "(no pin)",
+    "remove": "Remove"
   }
 }

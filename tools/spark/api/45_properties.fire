@@ -1,6 +1,7 @@
 namespace Spark {
     // One row of a Spark.PropertySet: a value as text with the editor of its kind - "text", "bool", "integer", "number", "color" ("#RRGGBB"),
-    // "choice" (one of Choices) - in a category. OnSet(value) gets what the user chose, as text ("" for an empty text field). (spark.api 1.1)
+    // "choice" (one of Choices), since 1.2 also "slider" (a number between Minimum and Maximum) and "button" (held while it is pressed: "true",
+    // let go: "false") - in a category. OnSet(value) gets what the user chose, as text ("" for an empty text field). (spark.api 1.1)
     class Property {
         public string Name = ""
         public string Category = ""
@@ -11,6 +12,9 @@ namespace Spark {
         // the value is given (a markup attribute that is there); false: the row shows the default, Value is ""
         public bool IsSet = false
         public bool ReadOnly = false
+        // (1.2) the range of a "slider" (the position of a potentiometer: 0 .. 1)
+        public defined float Minimum = 0.0
+        public defined float Maximum = 1.0
         public lambda<string> OnSet
 
         construct(string name = "", string kind = "text", string value = "", string category = "") {

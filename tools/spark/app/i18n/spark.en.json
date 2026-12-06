@@ -276,7 +276,8 @@
     "profile": "Profile",
     "runtime.program": "{engine}, process {pid}",
     "breakpoints": "Breakpoints",
-    "extensions": "Extensions"
+    "extensions": "Extensions",
+    "properties.press": "Press"
   },
   "status": {
     "ready": "Ready.",

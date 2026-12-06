@@ -16,7 +16,8 @@
     "import": "Importar",
     "import.tip": "Un circuito del simulador de Falstad (un archivo o el portapapeles) como esquema (Deshacer recupera el anterior)",
     "script": "Script",
-    "script.tip": "Los errores y el script que una compilación genera del circuito"
+    "script.tip": "Los errores y el script que una compilación genera del circuito",
+    "samples": "Cargar un ejemplo (sustituye el esquema; Deshacer lo recupera)"
   },
   "speed": {
     "real": "Tiempo real"
@@ -54,7 +55,9 @@
     "manyNote": "Seleccione un solo elemento para ver sus propiedades.",
     "unit": "unidad: {unit}, por defecto {default}",
     "invalid": "'{value}' no es un valor válido para {key}.",
-    "taken": "El nombre '{name}' ya existe."
+    "taken": "El nombre '{name}' ya existe.",
+    "slider": "La posición del potenciómetro (o de su grupo), 0 .. 1",
+    "button": "Un pulsador: cerrado mientras se mantiene pulsado"
   },
   "problem": {
     "none": "Sin errores: una compilación genera la clase de este circuito."
@@ -76,5 +79,45 @@
   "status": {
     "elements": "{count} elementos",
     "selected": "{element} ({count} elementos)"
+  },
+  "samples": {
+    "choose": "Ejemplos...",
+    "loaded": "{title}: {about} (Deshacer recupera el circuito anterior)."
+  },
+  "sample": {
+    "rc-lowpass": "Paso bajo RC",
+    "rc-lowpass.about": "Una onda cuadrada a través de una resistencia hacia un condensador",
+    "lc-ringing": "Circuito LC",
+    "lc-ringing.about": "Un circuito resonante en paralelo oscila en cada flanco",
+    "bridge-rectifier": "Puente rectificador",
+    "bridge-rectifier.about": "Cuatro diodos y un condensador de filtrado",
+    "zener-regulator": "Regulador Zener",
+    "zener-regulator.about": "Un diodo Zener mantiene la carga cerca de 5,6 V",
+    "transistor-switch": "Transistor como interruptor",
+    "transistor-switch.about": "Una entrada lógica enciende un LED mediante un transistor NPN",
+    "inverting-amplifier": "Amplificador inversor",
+    "inverting-amplifier.about": "Un amplificador operacional con una ganancia de -10",
+    "schmitt-oscillator": "Oscilador con disparador Schmitt",
+    "schmitt-oscillator.about": "Un oscilador de relajación que hace parpadear un LED",
+    "timer555-blinker": "555 astable",
+    "timer555-blinker.about": "El temporizador clásico como intermitente",
+    "counter-display": "Contador con display",
+    "counter-display.about": "Un contador de 4 bits muestra de 0 a F en un display de 7 segmentos",
+    "full-adder": "Sumador completo",
+    "full-adder.about": "Entradas lógicas, un sumador completo y salidas lógicas"
+  },
+  "toolbox": {
+    "title": "Cuadro de herramientas",
+    "none": "Abra un circuito (.biscuit): sus componentes se colocan desde aquí."
+  },
+  "ports": {
+    "title": "Entradas y salidas",
+    "about": "Los puertos del circuito, cada uno unido a un pin de un elemento (R1.2: el segundo pin de R1). La clase generada recibe un miembro con el nombre del puerto; el pin en el dibujo muestra su color.",
+    "addInput": "Añadir entrada",
+    "addOutput": "Añadir salida",
+    "none": "Aún no hay entradas ni salidas: añada una aquí, o haga clic derecho en un pin del dibujo.",
+    "colorTip": "El color de {name} ({color}): haga clic para elegir otro",
+    "noPin": "(sin pin)",
+    "remove": "Quitar"
   }
 }

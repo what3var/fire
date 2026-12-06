@@ -1,0 +1,173 @@
+// The Toolbox of spark.circuit (the tool window "Toolbox" of the C# spark, CircuitEditorControl.Toolbox): the palette of the parts with their
+// pictures and a filter, in a panel of its own (spark.api: "panels"); it places the parts in the circuit editor that is active. Besides: the swatch of
+// a colour (the inputs and outputs) and the examples of src/fire.UI.Markup/CircuitSamples.
+namespace SparkCircuit {
+    class Toolbox : Spark.PanelBase {
+        public UI.DockPanel view
+        public UI.Label note
+        public UI.TextBox filter
+        public SparkCircuit.PartList palette
+        // the editor whose parts it places (undefined: no circuit is active)
+        public SparkCircuit.CircuitEditor editor
+
+        construct() : base(undefined) {
+            this.view = new UI.DockPanel(0, 0, -1, -1)
+            this.note = new UI.Label(SparkCircuit.CircuitEditor.T("toolbox.none"))
+            this.note.Dock = UI.Dock.Top
+            this.note.ToolTip = this.note.Text
+            this.view.Add(this.note)
+            this.filter = new UI.TextBox("", 0, 0, -1, 24)
+            this.filter.Dock = UI.Dock.Top
+            this.filter.Hint = SparkCircuit.CircuitEditor.T("palette.filter")
+            this.filter.OnChange = func () on this => { this.Fill() }
+            this.view.Add(this.filter)
+            this.palette = new SparkCircuit.PartList()
+            this.palette.OnSelect = func () on this => { this.Chosen() }
+            this.view.Add(this.palette)
+            this.Fill()
+            this.Attach(undefined)
+        }
+
+        public override UI.Element View() { return this.view }
+
+        // The editor that is active now (undefined: none - the palette waits).
+        public undefined Attach(SparkCircuit.CircuitEditor e) {
+            this.editor = e
+            this.note.Visible = e == undefined
+            this.palette.Enabled = e != undefined && !e.schematic.readOnly
+            this.view.Invalidate()
+        }
+
+        // An editor that is left or closed: it is no longer the one the parts go to.
+        public undefined Detach(SparkCircuit.CircuitEditor e) {
+            if (this.editor == e) { this.Attach(undefined) }
+        }
+
+        // The rows: a category as a header, then its parts (with the filter: the parts whose name holds it).
+        public undefined Fill() {
+            var f = this.filter.Text.Trim().ToLower()
+            var rows = new List()
+            var types = this.palette.types
+            types.Clear()
+            var category = ""
+            foreach (line in Circuits.Symbols.Catalog()) {
+                string entry = line
+                var parts = entry.Split("|")
+                string c = parts[0]
+                string t = parts[1]
+                if (f != "" && t.ToLower().IndexOf(f) < 0) { continue }
+                if (c != category) {
+                    category = c
+                    rows.Add(c)
+                    types.Add("")
+                }
+                rows.Add(t)
+                types.Add(t)
+            }
+            this.palette.SetItems(rows)
+        }
+
+        // A part: the next press on the schematic of the active editor places it (the selection of the row goes, so the same part can be chosen again).
+        undefined Chosen() {
+            var i = this.palette.SelectedIndex
+            if (i < 0 || i >= this.palette.types.Count) { return }
+            var type = this.palette.types[i]
+            if (type == "" || this.editor == undefined) { return }
+            this.editor.Place(type)
+        }
+
+        public override undefined Dispose() { this.editor = undefined }
+    }
+
+    // The rows of the palette: a part with its picture (SparkCircuit.Icons) and its name, a category as a dim header.
+    class PartList : UI.ListBox {
+        // the part of each row ("" for a header)
+        public List<string> types
+        Dictionary<string, string> paths
+
+        construct() : base(0, 0, -1, -1) {
+            this.types = new List<string>()
+            this.paths = SparkCircuit.Icons.Paths()
+        }
+
+        public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 24) }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            string type = index >= 0 && index < this.types.Count ? this.types[index] : ""
+            var ty = y + (h - this.TextHeight(root)) / 2
+            if (type == "") {
+                this.DrawString(root, x + 4, ty, this.ItemText(item), root.theme.textDisabled)
+                return
+            }
+            defined float scale = (h - 6) / 20.0
+            SparkCircuit.Icons.Draw(root, SparkCircuit.Icons.PathOf(this.paths, type), x + 8, y + 3, scale, textColor)
+            this.DrawString(root, x + 16 + (32.0 * scale)!int, ty, type, textColor)
+        }
+    }
+
+    // A colour as a small box ("#RRGGBB"); a click calls OnClick. `Marked`: the colour that is chosen now.
+    class Swatch : UI.Element {
+        public string Color = ""
+        public bool Marked = false
+        public lambda OnClick
+
+        construct(string color, defined int size = 20) : base(0, 0, size, size) { this.Color = color }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var fill = new SolidBrush(SparkCircuit.Swatch.Rgb(this.Color))
+            root.Box(ax, ay, this.actualWidth, this.actualHeight, fill, this.Marked ? root.theme.borderFocus : root.theme.border, 3)
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button != 1) { return }
+            var f = this.OnClick
+            if (f != undefined) { f() }
+        }
+
+        // "#RRGGBB" as a number (-1: no colour).
+        public static defined int Parse(string color) {
+            var t = color.Trim()
+            if (t.Length != 7 || !t.StartsWith("#")) { return -1 }
+            var v = 0
+            for (var i = 1; i < 7; i = i + 1) {
+                var d = "0123456789abcdef".IndexOf(t.Substring(i, 1).ToLower())
+                if (d < 0) { return -1 }
+                v = v * 16 + d
+            }
+            return v
+        }
+
+        // the colour to draw (grey for a text that is no colour)
+        public static defined int Rgb(string color) {
+            var v = SparkCircuit.Swatch.Parse(color)
+            return v < 0 ? 0x808080 : v
+        }
+
+        // The colours offered for an input or output (the schematic gives a new one the first that is free; CircuitDialog.Palette of the C# spark).
+        public static List<string> Palette() { return new List<string>(["#E03030", "#9040E0", "#E08020", "#3070E0", "#20A050", "#D030A0", "#B09010", "#10A0B0"]) }
+    }
+
+    // The examples (src/fire.UI.Markup/CircuitSamples): their names (the keys of their titles, "sample.<id>", and lines, "sample.<id>.about") and texts.
+    class Samples {
+        public static List<string> Ids() {
+            return new List<string>(["rc-lowpass", "lc-ringing", "bridge-rectifier", "zener-regulator", "transistor-switch", "inverting-amplifier",
+                "schmitt-oscillator", "timer555-blinker", "counter-display", "full-adder"])
+        }
+
+        // The schematic of example `index` ("" for none).
+        public static string Text(defined int index) {
+            if (index == 0) { return new Resource("samples/rc-lowpass.biscuit").Text() }
+            if (index == 1) { return new Resource("samples/lc-ringing.biscuit").Text() }
+            if (index == 2) { return new Resource("samples/bridge-rectifier.biscuit").Text() }
+            if (index == 3) { return new Resource("samples/zener-regulator.biscuit").Text() }
+            if (index == 4) { return new Resource("samples/transistor-switch.biscuit").Text() }
+            if (index == 5) { return new Resource("samples/inverting-amplifier.biscuit").Text() }
+            if (index == 6) { return new Resource("samples/schmitt-oscillator.biscuit").Text() }
+            if (index == 7) { return new Resource("samples/timer555-blinker.biscuit").Text() }
+            if (index == 8) { return new Resource("samples/counter-display.biscuit").Text() }
+            if (index == 9) { return new Resource("samples/full-adder.biscuit").Text() }
+            return ""
+        }
+    }
+}

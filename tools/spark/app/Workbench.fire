@@ -32,7 +32,7 @@ namespace SparkApp {
         public Dictionary<string, any> panels
         public Dictionary<string, any> languages
         // the tool windows of the extensions' panels, by id
-        Dictionary<string, any> panelWindows
+        public Dictionary<string, any> panelWindows
         // the Extensions panel (its rows, its strip as data) and the editor of a document whose extension is still being built
         public List<Extension> extensionRows
         public Spark.Toolbar extensionTools
@@ -1774,6 +1774,14 @@ namespace SparkApp {
                     item = grid.AddEnum(row.Category, row.Name, undefined, choices)
                     item.Getter = func () on row => { return this.Value }
                     item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == undefined ? "" : "" + v) }
+                } else if (row.Kind == "slider") {
+                    // (1.2: a value between Minimum and Maximum - the position of a potentiometer)
+                    item = grid.AddCustom(row.Category, row.Name, undefined, func (UI.PropertyItem it) on row => { return new SparkApp.PropertySlider(this) })
+                    item.Getter = func () on row => { return this.Value }
+                } else if (row.Kind == "button") {
+                    // (1.2: held while it is pressed - "true" when pressed, "false" when let go: a push button of a circuit)
+                    item = grid.AddCustom(row.Category, row.Name, undefined, func (UI.PropertyItem it) on row => { return new SparkApp.PropertyHoldButton(this) })
+                    item.Getter = func () on row => { return this.Value }
                 } else {
                     // (integer, number, color and text as text: an empty field takes the attribute away)
                     item = grid.AddText(row.Category, row.Name, undefined)
@@ -2057,8 +2065,32 @@ namespace SparkApp {
                     else if (m.StartsWith("help")) { this.menuHelp.Add(row) }
                     else { this.menuTools.Add(row) }
                 }
+                // the panels: View shows them (and loads their extension)
+                foreach (p in x.description.Panels) {
+                    string pid = p.Id
+                    this.menuView.Add(new UI.MenuItem(SettingsDialog.TitleOf(p.Title, x.Name), func () on this => { this.ShowExtensionPanel((taking pid)) }))
+                }
             }
             this.FillExtensionRows()
+        }
+
+        // The panel of an extension (View): its extension is loaded first; a panel that was closed is shown again.
+        public bool ShowExtensionPanel(string id) {
+            foreach (x in this.loader.all) {
+                foreach (p in x.description.Panels) {
+                    if (p.Id != id) { continue }
+                    if (!this.loader.Usable(x)) {
+                        this.Status(I18n.Format("spark", "ext.notUsable", "name", x.Title))
+                        return false
+                    }
+                    if (!this.loader.EnsureNow(x) || !this.panelWindows.ContainsKey(id)) { return false }
+                    UI.Docking.ToolWindow w = this.panelWindows.Get(id)
+                    if (w.isHidden) { w.Show() }
+                    w.Activate()
+                    return true
+                }
+            }
+            return false
         }
 
         // More folders of extensions (an extension's folder or a folder of them): their descriptions are read, their commands get their menus.

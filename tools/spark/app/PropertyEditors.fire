@@ -1,0 +1,84 @@
+#import "spark.api"
+#import "i18n"
+
+namespace SparkApp {
+    // The editors of the rows of a Spark.PropertySet that are no text (spark.api 1.2): a slider for a value between Minimum and Maximum (the position
+    // of a potentiometer) and a button that is held while it is pressed (a push button of a circuit). Both give their value to the row's OnSet
+    // (Workbench.SetProperty) as text, as every row does.
+
+    // "slider": every move of the thumb (or a key) is a value; a value the row gets from elsewhere moves the thumb.
+    class PropertySlider : UI.Slider {
+        public Spark.Property row
+        bool setting = false
+
+        construct(Spark.Property row) : base(row.Minimum, row.Maximum, SparkApp.PropertySlider.Number(row.Value, row.Minimum), 0, 0, -1, -1) {
+            this.row = row
+            // (no grid: a pot goes smoothly; a key moves a hundredth)
+            this.Step = 0.0
+            this.ShowValue = true
+            this.OnChange = func () on this => { this.Moved() }
+        }
+
+        public static defined float Number(string text, defined float fallback) {
+            any v = text.TryToFloat()
+            if (v == undefined) { return fallback }
+            return v
+        }
+
+        // the value as text: at most four digits after the point
+        public static string Text(defined float v) {
+            defined int n = Math.Round(Math.Abs(v) * 10000.0)!int
+            string sign = v < 0.0 && n != 0 ? "-" : ""
+            var whole = n / 10000
+            var frac = "" + (n % 10000)
+            while (frac.Length < 4) { frac = "0" + frac }
+            while (frac.EndsWith("0")) { frac = frac.Substring(0, frac.Length - 1) }
+            return frac == "" ? sign + whole : sign + whole + "." + frac
+        }
+
+        undefined Moved() {
+            if (this.setting) { return }
+            SparkApp.Workbench.SetProperty(this.row, SparkApp.PropertySlider.Text(this.Value))
+        }
+
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            defined float v = SparkApp.PropertySlider.Number(this.row.Value, this.Value)
+            if (Math.Abs(v - this.Value) > 0.00001) {
+                this.setting = true
+                this.SetValue(v)
+                this.setting = false
+            }
+        }
+    }
+
+    // "button": pressed with the mouse the row is "true", let go "false" - the circuit sees the push button closed exactly as long as
+    // it is held.
+    class PropertyHoldButton : UI.Button {
+        public Spark.Property row
+        public bool held = false
+
+        construct(Spark.Property row) : base(I18n.Text("spark", "panel.properties.press"), 0, 0, -1, -1) { this.row = row }
+
+        public undefined Hold(bool down) {
+            if (down == this.held) { return }
+            this.held = down
+            this.Pressed = down
+            SparkApp.Workbench.SetProperty(this.row, down ? "true" : "false")
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 1 && !this.row.ReadOnly) { this.Hold(true) }
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 1) { this.Hold(false) }
+        }
+
+        // (a key gives no hold: there is no key up for an element)
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) { }
+
+        // (the mouse button goes up outside: the press ends all the same)
+        public override bool KeepsMouseDrag() { return true }
+    }
+}

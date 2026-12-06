@@ -16,7 +16,8 @@
     "import": "Importer",
     "import.tip": "Un circuit du simulateur de Falstad (un fichier ou le presse-papiers) comme schéma (Annuler rétablit l'ancien)",
     "script": "Script",
-    "script.tip": "Les erreurs et le script qu'une compilation produit du circuit"
+    "script.tip": "Les erreurs et le script qu'une compilation produit du circuit",
+    "samples": "Charger un exemple (il remplace le schéma ; Annuler le rétablit)"
   },
   "speed": {
     "real": "Temps réel"
@@ -54,7 +55,9 @@
     "manyNote": "Sélectionnez un seul élément pour voir ses propriétés.",
     "unit": "unité : {unit}, par défaut {default}",
     "invalid": "'{value}' n'est pas une valeur valide pour {key}.",
-    "taken": "Le nom '{name}' est déjà pris."
+    "taken": "Le nom '{name}' est déjà pris.",
+    "slider": "La position du potentiomètre (ou de son groupe), 0 .. 1",
+    "button": "Un bouton-poussoir : fermé tant qu'il est maintenu"
   },
   "problem": {
     "none": "Aucune erreur : une compilation produit la classe de ce circuit."
@@ -76,5 +79,45 @@
   "status": {
     "elements": "{count} éléments",
     "selected": "{element} ({count} éléments)"
+  },
+  "samples": {
+    "choose": "Exemples...",
+    "loaded": "{title} : {about} (Annuler rétablit l'ancien circuit)."
+  },
+  "sample": {
+    "rc-lowpass": "Passe-bas RC",
+    "rc-lowpass.about": "Un signal carré à travers une résistance dans un condensateur",
+    "lc-ringing": "Circuit LC",
+    "lc-ringing.about": "Un circuit résonant parallèle oscille à chaque front",
+    "bridge-rectifier": "Pont redresseur",
+    "bridge-rectifier.about": "Quatre diodes et un condensateur de lissage",
+    "zener-regulator": "Régulateur Zener",
+    "zener-regulator.about": "Une diode Zener maintient la charge vers 5,6 V",
+    "transistor-switch": "Transistor en commutation",
+    "transistor-switch.about": "Une entrée logique commute une LED par un transistor NPN",
+    "inverting-amplifier": "Amplificateur inverseur",
+    "inverting-amplifier.about": "Un amplificateur opérationnel avec un gain de -10",
+    "schmitt-oscillator": "Oscillateur à trigger de Schmitt",
+    "schmitt-oscillator.about": "Un oscillateur à relaxation qui fait clignoter une LED",
+    "timer555-blinker": "555 astable",
+    "timer555-blinker.about": "Le temporisateur classique en clignotant",
+    "counter-display": "Compteur avec afficheur",
+    "counter-display.about": "Un compteur 4 bits affiche 0 à F sur un afficheur 7 segments",
+    "full-adder": "Additionneur complet",
+    "full-adder.about": "Des entrées logiques, un additionneur complet et des sorties logiques"
+  },
+  "toolbox": {
+    "title": "Boîte à outils",
+    "none": "Ouvrez un circuit (.biscuit) : ses composants se placent d'ici."
+  },
+  "ports": {
+    "title": "Entrées et sorties",
+    "about": "Les ports du circuit, chacun lié à une broche d'un élément (R1.2 : la deuxième broche de R1). La classe générée reçoit un membre du nom du port ; la broche dans le dessin montre sa couleur.",
+    "addInput": "Ajouter une entrée",
+    "addOutput": "Ajouter une sortie",
+    "none": "Pas encore d'entrées ni de sorties : ajoutez-en une ici, ou cliquez du bouton droit sur une broche du dessin.",
+    "colorTip": "La couleur de {name} ({color}) : cliquez pour en choisir une autre",
+    "noPin": "(aucune broche)",
+    "remove": "Supprimer"
   }
 }

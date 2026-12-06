@@ -314,7 +314,8 @@
     "profile": "Profil",
     "runtime.program": "{engine}, processus {pid}",
     "breakpoints": "Points d'arrêt",
-    "extensions": "Extensions"
+    "extensions": "Extensions",
+    "properties.press": "Appuyer"
   },
   "status": {
     "deletedKept": "{file} n'est plus sur le disque - Enregistrer réécrit le fichier.",
