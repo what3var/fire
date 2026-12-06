@@ -30,7 +30,7 @@ namespace fire.Tooling
     /// <summary>The design view of the editor (docs/ui/markup.md): draws the interface of a markup document with the library `ui` itself - the same code that runs in the program - into a framebuffer behind a
     /// window that shows nothing, and reports where the elements are. No handlers run and no code of the program (see <see cref="FireUiGenerator.GeneratePreview"/>).
     /// The script runs in `fire` (the VM in C, <see cref="CVmScript"/>; docs/spec/VM_C.md, "spark auf der C-VM"): its window is the host's display file
-    /// (FIRE_DISPLAY_SHM), one cycle of the window without its handlers (`Window.Idle`) after the dump hands the picture over, the places of the elements come as `print`.
+    /// (FIRE_DISPLAY_SHM), one cycle of the window (`Window.Cycle`; the preview sets no onCycle) after the dump hands the picture over, the places of the elements come as `print`.
     /// Without a `fire` (no C compiler on this machine) there is no picture: the result says why.</summary>
     public static class UiPreview
     {
@@ -60,7 +60,7 @@ namespace fire.Tooling
             return rects;
         }
 
-        /// <summary>In `fire`: the picture is what the window of the script showed on the display file - half a cycle of its window (`Window.Idle`: its events - there are
+        /// <summary>In `fire`: the picture is what the window of the script showed on the display file - a cycle of its window (`Window.Cycle`: its events - there are
         /// none -, its frame; no onCycle) after `FxDump`, so the library's own way of showing a frame hands it over: no capture of a framebuffer by its number
         /// (the plan of VM_C.md) is needed.</summary>
         private static UiPreviewResult RenderInFire(string script, string? basePath)
@@ -68,7 +68,7 @@ namespace fire.Tooling
             try
             {
                 using var display = HostDisplayFile.Create();
-                var run = CVmScript.Run(script + "fxP.window.Idle()\n", basePath, display, timeoutMs: 20000);
+                var run = CVmScript.Run(script + "fxP.window.Cycle()\n", basePath, display, timeoutMs: 20000);
                 if (run.Failure is { } failure) return new UiPreviewResult { Error = failure, Engine = "c", CompileMs = run.CompileMs, RunMs = run.RunMs };
                 var pixels = Array.Empty<uint>();
                 if (display.TryCopyFrame(ref pixels, out int width, out int height, out _) == null)

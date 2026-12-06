@@ -58050,6 +58050,7 @@ typedef struct FmTemplatePartBinding { const char* part; const char* partPropert
 typedef struct FmGen {
     FcCtx* c;
     bool preview;               /* s_preview */
+    FcList* previewLines;       /* (the design view of spark) the line of each element of fxAll, in its order (int as pointer); NULL: not wanted */
     FcList* errors;             /* FmDiag* */
     FcList* infoKeys;           /* Dictionary<MarkupElement, Info>: keys and values in insertion order */
     FcList* infoValues;
@@ -58304,7 +58305,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
     }
 
     fmLineF(g, "var %s = %s", local, info->def->create);
-    if (g->preview && !partBindings && !fmIsPart(info->def)) fmLineF(g, "this.fxAll.Add(%s)", local);
+    if (g->preview && !partBindings && !fmIsPart(info->def)) {
+        fmLineF(g, "this.fxAll.Add(%s)", local);
+        if (g->previewLines) fcListAdd(c, g->previewLines, (void*)(intptr_t)element->line);
+    }
 
     if (partBindings) {
         bool bound = false;
@@ -58737,8 +58741,8 @@ static const char* fmConverterField(FcCtx* c, FmConvUse* conv, const char* key) 
     return fcFmt(c, "fxConv_%s", key);
 }
 
-/* Generate(document, sourceName, preview) */
-static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sourceName, bool preview) {
+/* Generate(document, sourceName, preview); `previewLines` (preview only, may be NULL) gets the line of every element the design view reports with `@N` */
+static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char* sourceName, bool preview, FcList* previewLines) {
     FmGen gen, *g = &gen;
     int counter = 0, i, k;
     FcList* all = fmAllElements(c, document);
@@ -58756,6 +58760,7 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
     memset(g, 0, sizeof *g);
     g->c = c;
     g->preview = preview;
+    g->previewLines = previewLines;
     g->errors = fcListCopy(c, document->diagnostics);
     g->infoKeys = fcListNew(c);
     g->infoValues = fcListNew(c);
@@ -59002,7 +59007,7 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
         fmLine(g, "public undefined FxDump() {");
         fmLine(g, "    print(\"@fb \" + this.framebuffer.id)");
         fmLine(g, "    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
-        fmLine(g, "        var e = this.fxAll[i]");
+        fmLine(g, "        any e = this.fxAll[i]");
         fmLine(g, "        print(\"@\" + i + \" \" + e.ax + \" \" + e.ay + \" \" + e.actualWidth + \" \" + e.actualHeight)");
         fmLine(g, "    }");
         fmLine(g, "}");
@@ -59046,12 +59051,14 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
     return fcBufDone(c, &g->text);
 }
 
+static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sourceName, bool preview) { return fmUiGenerateLines(c, document, sourceName, preview, NULL); }
+
 /* FireUiGenerator.Generate */
 static const char* fmUiGenerateScript(FcCtx* c, FmDocument* document, const char* sourceName) { return fmUiGenerate(c, document, sourceName, false); }
 
 /* GeneratePreview: a script that only draws the interface, for the design view of the editor */
-static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName) {
-    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\n", fmUiGenerate(c, document, sourceName, true));
+static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines) {
+    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.window.Cycle()\n", fmUiGenerateLines(c, document, sourceName, true, previewLines));
 }
 /* ---- (native/forge/fireuigenerator.c ends: native/forge/forge.c) ---- */
 /* the generators of packages (tools/generate.c, docs/spec/GENERATORS.md): where the built-in generators run, they run too */
@@ -84330,7 +84337,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 static void svCapabilities(FcBuf* b) {
     fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\"");
 #ifdef SV_HAVE_MARKUP
-    fcBufStr(b, ",\"markupCompletion\"");
+    fcBufStr(b, ",\"markupCompletion\",\"markupModel\"");
 #endif
     fcBufChar(b, ']');
 }
@@ -84340,6 +84347,9 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
 static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
+static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b);
+static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
+static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static bool svIsNewName(const char* s);
 
 /* `tests` (M3, the test explorer of spark - TestDiscovery.InFile of the C# forge): the methods with [Test] of the classes of one file, found by parsing only - its
@@ -84903,7 +84913,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "inactive", "markupCompletion", "generate", "tests", "rename", NULL };
+            "folding", "inactive", "markupCompletion", "generate", "tests", "rename", "markupModel", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -85065,6 +85075,21 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svLock(&S->mu);
             svFreeJob(j);
             svUnlock(&S->mu);
+#ifdef SV_HAVE_MARKUP
+        } else if (strcmp(method, "markupCompletion") == 0 && params && svJStr(params, "text") && !svFindDoc(S, path)) {
+            /* (markupCompletion of a text that is not open: `text` - the designer of spark asks without opening the document) */
+            FcBuf b = {0};
+            FcU16 u = {0};
+            const char* text = svJStr(params, "text");
+            double at = 0;
+            fcDecodeText((const uint8_t*)text, strlen(text), &u);
+            if (svJNum(params, "offset", &at) && !(at >= 0 && at <= (double)u.len && at == (double)(int)at)) { fcU16Free(&u); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
+            fcBufStr(&b, "");
+            svMarkupCompletionIn(S, u.p, u.len, (int)at, &b);
+            fcU16Free(&u);
+            svReply(S, id, b.p);
+            fcBufFree(&b);
+#endif
         } else if (strcmp(method, "completion") == 0 || strcmp(method, "hover") == 0 || strcmp(method, "signature") == 0 || strcmp(method, "definition") == 0
                    || strcmp(method, "references") == 0 || strcmp(method, "symbols") == 0 || strcmp(method, "folding") == 0 || strcmp(method, "inactive") == 0
                    || strcmp(method, "markupCompletion") == 0 || strcmp(method, "rename") == 0) {
@@ -85105,6 +85130,14 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svGenerateResult(S, params, &b, &mc);
             svReply(S, id, b.p);
             fcBufFree(&b);
+#ifdef SV_HAVE_MARKUP
+        } else if (strcmp(method, "markupModel") == 0 || strcmp(method, "markupAttributes") == 0) {
+            FcBuf b = {0};
+            fcBufStr(&b, "");
+            if (strcmp(method, "markupModel") == 0) svMarkupModel(S, params, &b, &mc); else svMarkupAttributes(S, params, &b, &mc);
+            svReply(S, id, b.p);
+            fcBufFree(&b);
+#endif
         } else if (strcmp(method, "tests") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "");
@@ -86913,14 +86946,14 @@ static SmResult smSuggest(SmCtx* m, int offset) {
     }
 }
 
-static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
+static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b) {
     SmCtx m;
     SmResult r;
     int i;
     m.t = S->lang.tmp;
     m.sc = &S->lang.pctx;
-    m.s = d->text->p;
-    m.n = d->text->len;
+    m.s = text;
+    m.n = n;
     r = smSuggest(&m, offset);
     fcBufFmt(b, "{\"replaceStart\":%d,\"items\":[", r.replaceStart);
     for (i = 0; i < r.items->count; i++) {
@@ -86935,6 +86968,284 @@ static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
     }
     fcBufStr(b, "]}");
 }
+
+/* ---- the model of the designer (spark.markup, ROADMAP_IDE F4): `markupModel` and `markupAttributes` ---- */
+
+/* MarkupText (src/fire.UI.Markup/MarkupText.cs): the elements read straight from the text, also while it is half typed (it never fails) - for an
+ * editor that changes attributes in place without rewriting the file. Offsets in UTF-16 units. */
+typedef struct SmTAttr { const char* name; const char* value; int nameStart, valueStart, valueEnd; } SmTAttr;
+typedef struct SmTElem { const char* tag; int start, startTagEnd, end, insertAt, parent, line; bool selfClosing; FcList* attrs; } SmTElem;
+
+static bool smTNameStart(uint16_t c) { return fcIsLetter(c) || c == '_'; }
+static int smTSkip(const uint16_t* s, int n, int from, const char* end) {
+    int k, i;
+    for (k = from; k < n; k++) {
+        for (i = 0; end[i] && k + i < n && s[k + i] == (uint16_t)end[i]; i++) { }
+        if (!end[i]) return k + i;
+    }
+    return n;
+}
+static bool smTStarts(const uint16_t* s, int n, int at, const char* w) { int i; for (i = 0; w[i]; i++) if (at + i >= n || s[at + i] != (uint16_t)w[i]) return false; return true; }
+/* the value of an attribute without its entities (&quot; &apos; &lt; &gt; &#10; &amp;) */
+static const char* smTUnescape(FcCtx* t, const uint16_t* s, int from, int to) {
+    static const char* const ents[] = { "&quot;", "\"", "&apos;", "'", "&lt;", "<", "&gt;", ">", "&#10;", "\n", "&amp;", "&", NULL };
+    FcBuf b = {0};
+    int i = from, k;
+    fcBufStr(&b, "");
+    while (i < to) {
+        bool done = false;
+        if (s[i] == '&') {
+            for (k = 0; ents[k]; k += 2) {
+                int len = (int)strlen(ents[k]);
+                if (i + len <= to && smTStarts(s, to, i, ents[k])) { fcBufStr(&b, ents[k + 1]); i += len; done = true; break; }
+            }
+        }
+        if (!done) { fcBufUnit(&b, s[i]); i++; }
+    }
+    return fcBufDone(t, &b);
+}
+static int smTLine(const uint16_t* s, int at) { int line = 1, i; for (i = 0; i < at; i++) if (s[i] == '\n') line++; return line; }
+
+/* MarkupText.Elements */
+static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
+    FcList* result = fcListNew(t);
+    FcList* open = fcListNew(t);   /* indexes into result (as pointers) */
+    int i = 0, k, m;
+    while (i < n) {
+        int lt = -1, q, tagStart, end = -1, lastContent, startTagEnd;
+        bool selfClosing = false;
+        SmTElem* e;
+        for (k = i; k < n; k++) if (s[k] == '<') { lt = k; break; }
+        if (lt < 0) break;
+        if (smTStarts(s, n, lt, "<!--")) { i = smTSkip(s, n, lt + 4, "-->"); continue; }
+        if (smTStarts(s, n, lt, "<![CDATA[")) { i = smTSkip(s, n, lt + 9, "]]>"); continue; }
+        if (smTStarts(s, n, lt, "<?")) { i = smTSkip(s, n, lt + 2, "?>"); continue; }
+        if (smTStarts(s, n, lt, "<!")) { i = smTSkip(s, n, lt + 2, ">"); continue; }
+        if (smTStarts(s, n, lt, "</")) {
+            int p = lt + 2, nameStart = p, gt = -1, after;
+            const char* name;
+            while (p < n && smNameChar(s[p])) p++;
+            name = fc8FromU16(t, s + nameStart, p - nameStart);
+            for (k = p; k < n; k++) if (s[k] == '>') { gt = k; break; }
+            after = gt < 0 ? n : gt + 1;
+            /* the innermost open element of this name is closed (and all inside it that were left open) */
+            for (k = open->count - 1; k >= 0; k--) {
+                SmTElem* o = (SmTElem*)result->items[(intptr_t)open->items[k]];
+                if (strcmp(o->tag, name) != 0) continue;
+                for (m = open->count - 1; m >= k; m--) ((SmTElem*)result->items[(intptr_t)open->items[m]])->end = m == k ? after : lt;
+                open->count = k;
+                break;
+            }
+            i = after;
+            continue;
+        }
+        q = lt + 1;
+        if (q >= n || !smTNameStart(s[q])) { i = lt + 1; continue; }
+        tagStart = q;
+        while (q < n && smNameChar(s[q])) q++;
+        e = (SmTElem*)fcAlloc(t, sizeof *e);
+        e->tag = fc8FromU16(t, s + tagStart, q - tagStart);
+        e->attrs = fcListNew(t);
+        e->start = lt;
+        e->line = smTLine(s, lt);
+        e->parent = open->count > 0 ? (int)(intptr_t)open->items[open->count - 1] : -1;
+        lastContent = q;
+        while (q < n) {
+            uint16_t c = s[q];
+            if (c == '>') { end = q + 1; break; }
+            if (c == '/' && q + 1 < n && s[q + 1] == '>') { end = q + 2; selfClosing = true; break; }
+            if (c == '<') break;   /* a tag that was not finished: the next one starts here */
+            if (smTNameStart(c)) {
+                int ns = q, r;
+                const char* attr;
+                while (q < n && smNameChar(s[q])) q++;
+                attr = fc8FromU16(t, s + ns, q - ns);
+                lastContent = q;
+                r = q;
+                while (r < n && fcIsWhiteSpace(s[r])) r++;
+                if (r < n && s[r] == '=') {
+                    r++;
+                    while (r < n && fcIsWhiteSpace(s[r])) r++;
+                    if (r < n && (s[r] == '"' || s[r] == '\'')) {
+                        uint16_t quote = s[r];
+                        int close = -1, valueEnd;
+                        SmTAttr* a;
+                        for (k = r + 1; k < n; k++) if (s[k] == quote) { close = k; break; }
+                        valueEnd = close < 0 ? n : close + 1;
+                        a = (SmTAttr*)fcAlloc(t, sizeof *a);
+                        a->name = attr;
+                        a->value = smTUnescape(t, s, r + 1, close < 0 ? n : close);
+                        a->nameStart = ns; a->valueStart = r; a->valueEnd = valueEnd;
+                        fcListAdd(t, e->attrs, a);
+                        q = valueEnd;
+                        lastContent = q;
+                        continue;
+                    }
+                }
+                continue;
+            }
+            q++;
+        }
+        startTagEnd = end < 0 ? q : end;
+        e->startTagEnd = startTagEnd;
+        e->end = n;
+        e->selfClosing = selfClosing;
+        e->insertAt = lastContent;
+        fcListAdd(t, result, e);
+        if (!selfClosing) fcListAdd(t, open, (void*)(intptr_t)(result->count - 1));
+        else e->end = startTagEnd;
+        i = startTagEnd > lt ? startTagEnd : lt + 1;
+    }
+    return result;
+}
+
+/* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view). Result:
+ * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd"}]}],
+ *  "problems":[{"line","message"}], "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
+static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+    FcCtx t;
+    const char* path = params ? svJStr(params, "path") : NULL;
+    FcJson* wantPreview = params ? fcJsonGet(params, "preview") : NULL;
+    uint8_t* bytes;
+    size_t n = 0;
+    FcU16 u = {0};
+    FcList* elements;
+    FcList* volatile problems;
+    FcList* lines;
+    const char* volatile script = NULL;
+    volatile bool other = false;
+    int i, k;
+    if (!path) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    bytes = svBytesOf(S, path, svJStr(params, "text"), &n);
+    if (!bytes) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document");
+    fcCtxInit(&t);
+    fcDecodeText(bytes, n, &u);
+    free(bytes);
+    elements = smTElements(&t, u.p, u.len);
+    problems = fcListNew(&t);
+    lines = fcListNew(&t);
+    FC_TRY(&t) {
+        FmDocument* doc = fmParse(&t, u.p, u.len);
+        if (doc->diagnostics->count > 0) problems = doc->diagnostics;
+        else {
+            /* (the program's script first: its mistakes are the ones of the file; the preview leaves out what it would not run) */
+            fmUiGenerateScript(&t, doc, path);
+            if (wantPreview && wantPreview->kind == FJ_BOOL && wantPreview->b) script = fmUiGeneratePreview(&t, fmParse(&t, u.p, u.len), path, lines);
+        }
+    } FC_CATCH(&t) {
+        if (t.err.kind != FC_ERR_MARKUP) other = true;
+        else problems = t.err.list ? t.err.list : fcListNew(&t);
+        script = NULL;
+    } FC_END_TRY;
+    if (other) {
+        fcU16Free(&u);
+        fcCtxFree(&t);
+        fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "internal");
+    }
+    fcBufStr(b, "{\"elements\":[");
+    for (i = 0; i < elements->count; i++) {
+        const SmTElem* e = (const SmTElem*)elements->items[i];
+        if (i) fcBufChar(b, ',');
+        fcBufStr(b, "{\"tag\":");
+        svJsonEsc(b, e->tag);
+        fcBufFmt(b, ",\"line\":%d,\"start\":%d,\"startTagEnd\":%d,\"end\":%d,\"insertAt\":%d,\"selfClosing\":%s,\"parent\":%d,\"attributes\":[",
+                 e->line, e->start, e->startTagEnd, e->end, e->insertAt, e->selfClosing ? "true" : "false", e->parent);
+        for (k = 0; k < e->attrs->count; k++) {
+            const SmTAttr* a = (const SmTAttr*)e->attrs->items[k];
+            if (k) fcBufChar(b, ',');
+            fcBufStr(b, "{\"name\":");
+            svJsonEsc(b, a->name);
+            fcBufStr(b, ",\"value\":");
+            svJsonEsc(b, a->value);
+            fcBufFmt(b, ",\"nameStart\":%d,\"valueStart\":%d,\"valueEnd\":%d}", a->nameStart, a->valueStart, a->valueEnd);
+        }
+        fcBufStr(b, "]}");
+    }
+    fcBufStr(b, "],\"problems\":[");
+    for (i = 0; i < problems->count; i++) {
+        const FmDiag* d = (const FmDiag*)problems->items[i];
+        if (i) fcBufChar(b, ',');
+        fcBufFmt(b, "{\"line\":%d,\"message\":", d->line);
+        svJsonEsc(b, d->message);
+        fcBufChar(b, '}');
+    }
+    fcBufStr(b, "],\"preview\":");
+    if (script) svJsonEsc(b, script); else fcBufStr(b, "null");
+    fcBufStr(b, ",\"previewLines\":[");
+    for (i = 0; script && i < lines->count; i++) fcBufFmt(b, "%s%d", i ? "," : "", (int)(intptr_t)lines->items[i]);
+    fcBufStr(b, "]}");
+    fcU16Free(&u);
+    fcCtxFree(&t);
+}
+
+/* the editor of an attribute in the designer's property grid: its kind and choices from the schema */
+static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
+    int i;
+    if (event) { fcBufStr(b, ",\"kind\":\"event\""); return; }
+    if (!p) { fcBufStr(b, ",\"kind\":\"text\""); return; }
+    switch (p->kind) {
+        case PK_Bool: fcBufStr(b, ",\"kind\":\"bool\""); return;
+        case PK_Int: fcBufStr(b, ",\"kind\":\"integer\""); return;
+        case PK_Number: fcBufStr(b, ",\"kind\":\"number\""); return;
+        case PK_Color: fcBufStr(b, ",\"kind\":\"color\""); return;
+        case PK_Orientation: fcBufStr(b, ",\"kind\":\"choice\",\"choices\":[\"Horizontal\",\"Vertical\"]"); return;
+        case PK_Enum:
+            fcBufStr(b, ",\"kind\":\"choice\",\"choices\":[");
+            for (i = 0; p->choices && p->choices[i]; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, p->choices[i]); }
+            fcBufChar(b, ']');
+            return;
+        default: fcBufStr(b, ",\"kind\":\"text\""); return;
+    }
+}
+
+/* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category"}]}:
+ * what the schema has for the element (MarkupCompletion.AttributesFor), with the editor of each value - the properties of spark's designer.
+ * category: "" (its own), "layout" (Grid.Row, DockPanel.Dock: the container's), "events". `known` false: no element of the markup. */
+static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+    SmCtx m;
+    const char* tag = params ? svJStr(params, "tag") : NULL;
+    FcJson* anc = params ? fcJsonGet(params, "ancestors") : NULL;
+    FcList* stack;
+    FcList* infos;
+    const FmElementDef* def;
+    bool root, window, known;
+    int i;
+    if (!tag) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    m.t = S->lang.tmp;
+    m.sc = &S->lang.pctx;
+    m.s = NULL;
+    m.n = 0;
+    stack = fcListNew(m.t);
+    if (anc && anc->kind == FJ_ARR)
+        for (i = 0; i < anc->items->count; i++) {
+            FcJson* a = (FcJson*)anc->items->items[i];
+            SmOpen* o;
+            if (a->kind != FJ_STR) continue;
+            o = smOpenNew(m.t);
+            o->tag = a->s;
+            fcListAdd(m.t, stack, o);
+        }
+    infos = smAttributesFor(&m, tag, stack);
+    window = fmIEq(tag, "Window");
+    root = window || fmIEq(tag, "View");
+    def = root ? NULL : fmIEq(tag, "CollectionView") ? fmSchema(m.sc)->collectionView : fmFindDef(m.sc, tag);
+    known = infos->count > 0 || def != NULL || fmIEq(tag, "Resources");
+    fcBufFmt(b, "{\"known\":%s,\"attributes\":[", known ? "true" : "false");
+    for (i = 0; i < infos->count; i++) {
+        const SmAttrInfo* a = (const SmAttrInfo*)infos->items[i];
+        const FmPropDef* p = def ? fmProperty(def, a->name) : window ? fmRootProperty(a->name) : NULL;
+        bool event = def && !p && fmEvent(def, a->name) != NULL;
+        if (i) fcBufChar(b, ',');
+        fcBufStr(b, "{\"name\":");
+        svJsonEsc(b, a->name);
+        smAttrKind(b, p, event);
+        if (a->detail) { fcBufStr(b, ",\"detail\":"); svJsonEsc(b, a->detail); }
+        fcBufFmt(b, ",\"category\":\"%s\"}", event ? "events" : strchr(a->name, '.') ? "layout" : "");
+    }
+    fcBufStr(b, "]}");
+}
+
+static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) { svMarkupCompletionIn(S, d->text->p, d->text->len, offset, b); }
 /* ---- (native/forge/serve_markup.c ends: native/forge/serve.c) ---- */
 #endif
 /* ---- (native/forge/serve.c ends: native/forge/forge.c) ---- */

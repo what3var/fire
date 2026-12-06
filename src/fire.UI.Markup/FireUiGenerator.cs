@@ -258,7 +258,7 @@ namespace fire.UI.Markup
                 code.Line("public undefined FxDump() {");
                 code.Line("    print(\"@fb \" + this.framebuffer.id)");
                 code.Line("    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
-                code.Line("        var e = this.fxAll[i]");
+                code.Line("        any e = this.fxAll[i]");
                 code.Line("        print(\"@\" + i + \" \" + e.ax + \" \" + e.ay + \" \" + e.actualWidth + \" \" + e.actualHeight)");
                 code.Line("    }");
                 code.Line("}");

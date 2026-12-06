@@ -785,7 +785,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 static void svCapabilities(FcBuf* b) {
     fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\"");
 #ifdef SV_HAVE_MARKUP
-    fcBufStr(b, ",\"markupCompletion\"");
+    fcBufStr(b, ",\"markupCompletion\",\"markupModel\"");
 #endif
     fcBufChar(b, ']');
 }
@@ -795,6 +795,9 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
 static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
+static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b);
+static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
+static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static bool svIsNewName(const char* s);
 
 /* `tests` (M3, the test explorer of spark - TestDiscovery.InFile of the C# forge): the methods with [Test] of the classes of one file, found by parsing only - its
@@ -1358,7 +1361,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "inactive", "markupCompletion", "generate", "tests", "rename", NULL };
+            "folding", "inactive", "markupCompletion", "generate", "tests", "rename", "markupModel", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -1520,6 +1523,21 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svLock(&S->mu);
             svFreeJob(j);
             svUnlock(&S->mu);
+#ifdef SV_HAVE_MARKUP
+        } else if (strcmp(method, "markupCompletion") == 0 && params && svJStr(params, "text") && !svFindDoc(S, path)) {
+            /* (markupCompletion of a text that is not open: `text` - the designer of spark asks without opening the document) */
+            FcBuf b = {0};
+            FcU16 u = {0};
+            const char* text = svJStr(params, "text");
+            double at = 0;
+            fcDecodeText((const uint8_t*)text, strlen(text), &u);
+            if (svJNum(params, "offset", &at) && !(at >= 0 && at <= (double)u.len && at == (double)(int)at)) { fcU16Free(&u); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
+            fcBufStr(&b, "");
+            svMarkupCompletionIn(S, u.p, u.len, (int)at, &b);
+            fcU16Free(&u);
+            svReply(S, id, b.p);
+            fcBufFree(&b);
+#endif
         } else if (strcmp(method, "completion") == 0 || strcmp(method, "hover") == 0 || strcmp(method, "signature") == 0 || strcmp(method, "definition") == 0
                    || strcmp(method, "references") == 0 || strcmp(method, "symbols") == 0 || strcmp(method, "folding") == 0 || strcmp(method, "inactive") == 0
                    || strcmp(method, "markupCompletion") == 0 || strcmp(method, "rename") == 0) {
@@ -1560,6 +1578,14 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svGenerateResult(S, params, &b, &mc);
             svReply(S, id, b.p);
             fcBufFree(&b);
+#ifdef SV_HAVE_MARKUP
+        } else if (strcmp(method, "markupModel") == 0 || strcmp(method, "markupAttributes") == 0) {
+            FcBuf b = {0};
+            fcBufStr(&b, "");
+            if (strcmp(method, "markupModel") == 0) svMarkupModel(S, params, &b, &mc); else svMarkupAttributes(S, params, &b, &mc);
+            svReply(S, id, b.p);
+            fcBufFree(&b);
+#endif
         } else if (strcmp(method, "tests") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "");

@@ -135,6 +135,7 @@ typedef struct FmTemplatePartBinding { const char* part; const char* partPropert
 typedef struct FmGen {
     FcCtx* c;
     bool preview;               /* s_preview */
+    FcList* previewLines;       /* (the design view of spark) the line of each element of fxAll, in its order (int as pointer); NULL: not wanted */
     FcList* errors;             /* FmDiag* */
     FcList* infoKeys;           /* Dictionary<MarkupElement, Info>: keys and values in insertion order */
     FcList* infoValues;
@@ -389,7 +390,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
     }
 
     fmLineF(g, "var %s = %s", local, info->def->create);
-    if (g->preview && !partBindings && !fmIsPart(info->def)) fmLineF(g, "this.fxAll.Add(%s)", local);
+    if (g->preview && !partBindings && !fmIsPart(info->def)) {
+        fmLineF(g, "this.fxAll.Add(%s)", local);
+        if (g->previewLines) fcListAdd(c, g->previewLines, (void*)(intptr_t)element->line);
+    }
 
     if (partBindings) {
         bool bound = false;
@@ -822,8 +826,8 @@ static const char* fmConverterField(FcCtx* c, FmConvUse* conv, const char* key) 
     return fcFmt(c, "fxConv_%s", key);
 }
 
-/* Generate(document, sourceName, preview) */
-static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sourceName, bool preview) {
+/* Generate(document, sourceName, preview); `previewLines` (preview only, may be NULL) gets the line of every element the design view reports with `@N` */
+static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char* sourceName, bool preview, FcList* previewLines) {
     FmGen gen, *g = &gen;
     int counter = 0, i, k;
     FcList* all = fmAllElements(c, document);
@@ -841,6 +845,7 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
     memset(g, 0, sizeof *g);
     g->c = c;
     g->preview = preview;
+    g->previewLines = previewLines;
     g->errors = fcListCopy(c, document->diagnostics);
     g->infoKeys = fcListNew(c);
     g->infoValues = fcListNew(c);
@@ -1087,7 +1092,7 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
         fmLine(g, "public undefined FxDump() {");
         fmLine(g, "    print(\"@fb \" + this.framebuffer.id)");
         fmLine(g, "    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
-        fmLine(g, "        var e = this.fxAll[i]");
+        fmLine(g, "        any e = this.fxAll[i]");
         fmLine(g, "        print(\"@\" + i + \" \" + e.ax + \" \" + e.ay + \" \" + e.actualWidth + \" \" + e.actualHeight)");
         fmLine(g, "    }");
         fmLine(g, "}");
@@ -1131,10 +1136,12 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
     return fcBufDone(c, &g->text);
 }
 
+static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sourceName, bool preview) { return fmUiGenerateLines(c, document, sourceName, preview, NULL); }
+
 /* FireUiGenerator.Generate */
 static const char* fmUiGenerateScript(FcCtx* c, FmDocument* document, const char* sourceName) { return fmUiGenerate(c, document, sourceName, false); }
 
 /* GeneratePreview: a script that only draws the interface, for the design view of the editor */
-static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName) {
-    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\n", fmUiGenerate(c, document, sourceName, true));
+static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines) {
+    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.window.Cycle()\n", fmUiGenerateLines(c, document, sourceName, true, previewLines));
 }
