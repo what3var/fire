@@ -3655,9 +3655,9 @@ namespace Data {
             if (up.Count == 0) { return "" }
             var t = "// Made by forge data diff: what the database lacks of the mapping of the [Table] classes.\n"
             for (var i = 0; i < notes.Count; i++) { t = t + notes[i] + "\n" }
-            t = t + "[Migration " + version + ", " + Data.Differ.Text(title) + "]\nclass Migration" + version + " {\n    undefined Up(Data.Migrator m) {\n"
+            t = t + "[Migration " + version + ", " + Data.Differ.Text(title) + "]\nclass Migration" + version + " {\n    public undefined Up(Data.Migrator m) {\n"
             for (var i = 0; i < up.Count; i++) { t = t + "        " + up[i] + "\n" }
-            t = t + "    }\n    undefined Down(Data.Migrator m) {\n"
+            t = t + "    }\n    public undefined Down(Data.Migrator m) {\n"
             for (var i = down.Count - 1; i >= 0; i--) { t = t + "        " + down[i] + "\n" }
             return t + "    }\n}\n"
         }
@@ -3880,7 +3880,7 @@ namespace Data {
 
     /// <summary>What `forge data` runs in the program (the VM, with the classes and migrations of the project).</summary>
     class Tools {
-        static string Run(string command, string url, string user, string password, string arg, string arg2) {
+        public static string Run(string command, string url, string user, string password, string arg, string arg2) {
             Data.Credentials credentials = undefined
             if (user != undefined && user != "") { credentials = new Data.Credentials(user, password) }
             var db = new Data.Connection(url, credentials)

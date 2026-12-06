@@ -493,12 +493,12 @@ have not run on the database, in the order of their numbers, each in a transacti
 ```fire
 [Migration 2, "email"]
 class AddEmail {
-    undefined Up(Data.Migrator m) {
+    public undefined Up(Data.Migrator m) {
         m.AddColumn("people", m.Column("email", "string", 200))
         m.CreateIndex("ix_people_email", "people", "email", true)
         m.Sql("update people set email = ? where email is null", [""])
     }
-    undefined Down(Data.Migrator m) {
+    public undefined Down(Data.Migrator m) {
         m.DropIndex("ix_people_email", "people")
         m.DropColumn("people", "email")
     }

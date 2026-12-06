@@ -10,13 +10,13 @@ down to 0: 1 tables 0
 // Made by forge data diff: what the database lacks of the mapping of the [Table] classes.
 [Migration 4, "the rest"]
 class Migration4 {
-    undefined Up(Data.Migrator m) {
+    public undefined Up(Data.Migrator m) {
         m.AddColumn("people", m.Column("city", "string"))
         m.AddColumn("people", m.Column("active", "bool"))
         m.CreateIndex("ix_people_city", "people", "city")
         m.CreateTable("pets", [m.Key("id"), m.Column("name", "string"), m.Column("personId", "int")])
     }
-    undefined Down(Data.Migrator m) {
+    public undefined Down(Data.Migrator m) {
         m.DropTable("pets")
         m.DropIndex("ix_people_city", "people")
         m.DropColumn("people", "active")
@@ -53,13 +53,13 @@ down to 0: 1 tables 0
 // Made by forge data diff: what the database lacks of the mapping of the [Table] classes.
 [Migration 4, "the rest"]
 class Migration4 {
-    undefined Up(Data.Migrator m) {
+    public undefined Up(Data.Migrator m) {
         m.AddColumn("people", m.Column("city", "string"))
         m.AddColumn("people", m.Column("active", "bool"))
         m.CreateIndex("ix_people_city", "people", "city")
         m.CreateTable("pets", [m.Key("id"), m.Column("name", "string"), m.Column("personId", "int")])
     }
-    undefined Down(Data.Migrator m) {
+    public undefined Down(Data.Migrator m) {
         m.DropTable("pets")
         m.DropIndex("ix_people_city", "people")
         m.DropColumn("people", "active")

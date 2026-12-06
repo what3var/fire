@@ -1,0 +1,30 @@
+title: forge data - import (als Klassen und als Datenmodell .fdata), diff schreibt eine Migration, die migrate laufen lassen kann (ihr Up und Down sind public), status - was der Designer von spark (spark.datamodel) ruft
+sh mkdir -p $OUT/d && printf '{ "format": 1, "namespace": "Shop", "entities": [ { "name": "Customer", "fields": [ { "name": "id", "type": "int", "key": true } ] } ] }\n' > $OUT/d/Shop.fdata
+cd $OUT/d
+forge fdata Shop.fdata -o Shop.fire
+sh printf '#import "data.sqlite"\n#include "Shop.fire"\nvar db = new Data.Connection("sqlite:shop.db", undefined)\nnew Shop.Context(db).Ensure()\nprint("tables: " + db.Schema().Count)\ndb.Close()\n' > make.fire
+forge run make.fire
+contains "tables: 1"
+# die Datenbank als Datenmodell und als Klassen
+forge data import --url sqlite:shop.db --format fdata --namespace Shop
+contains "\"namespace\": \"Shop\""
+contains "{ \"name\": \"id\", \"type\": \"int\", \"key\": true }"
+contains "\"diagrams\": [ { \"name\": \"Main\""
+forge data import --url sqlite:shop.db --namespace Shop
+contains "[Table \"Customer\"]"
+# ein Feld mehr im Modell: diff schreibt die Migration, migrate laesst sie laufen
+sh printf '{ "format": 1, "namespace": "Shop", "entities": [ { "name": "Customer", "fields": [ { "name": "id", "type": "int", "key": true }, { "name": "email", "type": "string", "length": 200 } ] } ] }\n' > Shop.fdata
+forge fdata Shop.fdata -o Shop.fire
+forge data diff Shop.fire --url sqlite:shop.db --title email -o M1.fire
+contains "written: M1.fire"
+sh cat M1.fire
+contains "[Migration 1, \"email\"]"
+contains "    public undefined Up(Data.Migrator m) {"
+contains "m.AddColumn(\"Customer\", m.Column(\"email\", \"string\", 200))"
+contains "    public undefined Down(Data.Migrator m) {"
+forge data migrate Shop.fire M1.fire --url sqlite:shop.db
+contains "migrations run: 1, the database is at 1"
+forge data status Shop.fire M1.fire --url sqlite:shop.db
+contains "applied  email"
+forge data diff Shop.fire M1.fire --url sqlite:shop.db
+contains "The database has everything"
