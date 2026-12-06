@@ -892,9 +892,7 @@ namespace SparkData {
             }
             this.Select(hit)
             if (box != "") {
-                // (the boxes in a local: a box of a temporary list is gone after the statement)
-                var boxes = this.Boxes()
-                var b = this.BoxNamed(boxes, box)
+                var b = this.BoxNamed(this.Boxes(), box)
                 this.dragging = box
                 this.dragX = x - (b != undefined ? b.X : 0)
                 this.dragY = y - (b != undefined ? b.Y : 0)
