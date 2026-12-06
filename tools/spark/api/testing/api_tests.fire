@@ -38,7 +38,8 @@ class ApiTests {
     [Test "spark.api 1: the version, Check of the api of a description (newer, older, a revision, no version), the entry and the version of a project"]
     undefined Versions() {
         Testing.Assert.AreEqual(1, Spark.Api.Version())
-        Testing.Assert.AreEqual("1.1", Spark.Api.Text())
+        Testing.Assert.AreEqual("1.2", Spark.Api.Text())
+        Testing.Assert.AreEqual("", Spark.Api.Check("1.2"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1.1"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1.0"))

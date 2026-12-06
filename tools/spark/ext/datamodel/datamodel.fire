@@ -106,6 +106,9 @@ namespace SparkData {
         public UI.TextBox dbUser
         public UI.TextBox dbPassword
         public string dbAction = ""
+        // the command line of the newest command of forge and the newest script that makes the tables (neither has the password)
+        public string lastArguments = ""
+        public string lastScript = ""
         public SparkData.DataModel model
         // the text of a file that is no model (shown in the Text view until it is one)
         public string broken = ""
@@ -122,6 +125,8 @@ namespace SparkData {
         public List<string> redo
         // the problems of the newest answer of forge, the generated code ("": none), the preview kind (0 the code, then the dialects)
         public List<string> problems
+        // names of tables and columns that are words of SQL (after the problems in the list; no error)
+        public List<string> notes
         public string code = ""
         public defined int previewKind = 0
         public defined int version = 0
@@ -156,6 +161,7 @@ namespace SparkData {
             this.undo = new List<string>()
             this.redo = new List<string>()
             this.problems = new List<string>()
+            this.notes = new List<string>()
             this.sets = new List<Spark.PropertySet>(Owns.Values)
             this.jobs = new List<SparkData.Job>(Owns.Values)
             this.stamp = SparkData.DataModelEditor.Now() % 1000000000
@@ -176,6 +182,7 @@ namespace SparkData {
             row.Add(this.dbUser)
             this.dbPassword = new UI.TextBox("", 0, 0, 110, 24)
             this.dbPassword.Hint = SparkData.DataModelEditor.T("db.password")
+            this.dbPassword.PasswordChar = "*"
             row.Add(this.dbPassword)
             var go = new UI.Button(SparkData.DataModelEditor.T("db.run"), 0, 0, 90, 24)
             go.OnClick = func () on this => { this.RunDatabase() }
@@ -213,6 +220,9 @@ namespace SparkData {
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("data.mode", SparkData.DataModelEditor.T("tool.mode"), SparkData.DataModelEditor.T("mode.diagram") + "|" + SparkData.DataModelEditor.T("mode.text"), 0, func (int i) on this => { this.SetMode(i) })
             this.tools.AddSelector("data.diagram", SparkData.DataModelEditor.T("tool.diagram"), this.DiagramNames(), 0, func (int i) on this => { this.ShowDiagram(i) })
+            this.tools.AddSelector("data.show", SparkData.DataModelEditor.T("tool.show"), this.ShowChoices(), 0, func (int i) on this => { this.ShowBox(i) })
+            this.tools.AddCommand("data.hide", SparkData.DataModelEditor.T("tool.hide"), "M 2 8 A 7 5 0 0 1 14 8 A 7 5 0 0 1 2 8 M 3 13 L 13 3", SparkData.DataModelEditor.T("tool.hide.tip"), func () on this => { this.HideSelected() })
+            this.tools.AddCommand("data.deleteDiagram", SparkData.DataModelEditor.T("tool.deleteDiagram"), "M 2 3 L 14 3 L 14 13 L 2 13 Z M 5 6 L 11 11 M 11 6 L 5 11", SparkData.DataModelEditor.T("tool.deleteDiagram.tip"), func () on this => { this.DeleteDiagram() })
             this.tools.AddSeparator()
             this.tools.AddCommand("data.entity", SparkData.DataModelEditor.T("tool.entity"), "M 2 3 L 14 3 L 14 13 L 2 13 Z M 2 6 L 14 6", SparkData.DataModelEditor.T("tool.entity.tip"), func () on this => { this.AddBox("entity") })
             this.tools.AddCommand("data.enum", SparkData.DataModelEditor.T("tool.enum"), "M 3 4 L 13 4 M 3 8 L 13 8 M 3 12 L 13 12", SparkData.DataModelEditor.T("tool.enum.tip"), func () on this => { this.AddBox("enum") })
@@ -231,6 +241,7 @@ namespace SparkData {
             this.tools.AddCommand("data.import", SparkData.DataModelEditor.T("tool.import"), "M 8 2 L 8 11 M 4 7 L 8 11 L 12 7 M 2 14 L 14 14", SparkData.DataModelEditor.T("tool.import.tip"), func () on this => { this.AskDatabase("import") })
             this.tools.AddCommand("data.create", SparkData.DataModelEditor.T("tool.create"), "M 3 4 A 5 2 0 1 0 13 4 A 5 2 0 1 0 3 4 M 3 4 L 3 12 A 5 2 0 0 0 13 12 L 13 4", SparkData.DataModelEditor.T("tool.create.tip"), func () on this => { this.AskDatabase("create") })
             this.tools.AddCommand("data.migration", SparkData.DataModelEditor.T("tool.migration"), "M 2 8 L 12 8 M 9 4 L 13 8 L 9 12", SparkData.DataModelEditor.T("tool.migration.tip"), func () on this => { this.AskDatabase("migration") })
+            this.UpdateDiagrams()
             if (this.broken != "") { this.SetMode(1) }
             this.Refresh()
         }
@@ -327,6 +338,7 @@ namespace SparkData {
             this.version = this.version + 1
             this.document.MarkChanged()
             this.due = SparkData.DataModelEditor.Now() + 400
+            this.UpdateDiagrams()
             this.Repaint()
             this.UpdateProperties()
         }
@@ -384,8 +396,15 @@ namespace SparkData {
                 var text = root.Get("text")
                 if (root.Get("ok").AsBool() && text != undefined && text.IsString) { this.code = text.AsString() }
             }
+            // (names that are words of SQL: notes after the problems, as in the C# designer)
+            this.notes.Clear()
+            var words = this.model.SqlNames()
+            for (var i = 0; i + 2 < words.Count; i = i + 3) {
+                this.notes.Add(I18n.Format("spark.datamodel", "sql." + words[i], "name", words[i + 1], "entity", words[i + 2]))
+            }
             var shown = new List()
             foreach (p in this.problems) { shown.Add(p) }
+            foreach (n in this.notes) { shown.Add(n) }
             if (shown.Count == 0) { shown.Add(SparkData.DataModelEditor.T("problem.none")) }
             this.problemList.SetItems(shown)
             if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.datamodel", diagnostics) }
@@ -422,7 +441,7 @@ namespace SparkData {
         }
 
         // Runs a fire script with `forge run` (a file in the temporary folder): reply(output, error - "" when it ended well).
-        undefined RunScript(string script, lambda<string, string> reply) {
+        undefined RunScript(string script, lambda<string, string> reply, string password = "") {
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-datamodel")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
             var file = IO.Path.Combine(dir, "script-" + this.stamp + "-" + SparkData.DataModelEditor.Now() % 100000 + ".fire")
@@ -430,11 +449,15 @@ namespace SparkData {
             var args = new string[2]
             args[0] = "run"
             args[1] = file
-            this.RunForge(args, reply, file)
+            this.RunForge(args, reply, file, password)
         }
 
         // A command of forge: its output; the error is the output when it did not end with 0 (`remove`: a file that goes afterwards).
-        undefined RunForge(string args[], lambda<string, string> reply, string remove = "") {
+        // The password of a database goes to forge in its environment (FIRE_DATA_PASSWORD), never on its command line.
+        undefined RunForge(string args[], lambda<string, string> reply, string remove = "", string password = "") {
+            var line = ""
+            foreach (a in args) { line = line == "" ? a : line + " " + a }
+            this.lastArguments = line
             var job = new SparkData.Job()
             job.reply = take reply
             job.remove = remove
@@ -443,8 +466,17 @@ namespace SparkData {
             defined int id = job.Id
             this.jobs.Add(take job)
             var j = this.jobs[this.jobs.Count - 1]
-            this.host.Forge.Run(args, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
+            if (password == "") {
+                this.host.Forge.Run(args, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
+                return
+            }
+            var variables = new Dictionary<string, string>()
+            variables[SparkData.DataModelEditor.PasswordVariable()] = password
+            this.host.Forge.RunWith(args, variables, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
         }
+
+        // (what `forge data` reads the password from - and the script that makes the tables)
+        public static string PasswordVariable() { return "FIRE_DATA_PASSWORD" }
 
         public List<SparkData.Job> jobs
         defined int nextJob = 0
@@ -511,11 +543,7 @@ namespace SparkData {
                     args.Add("--user")
                     args.Add(user)
                 }
-                if (password != "") {
-                    args.Add("--password")
-                    args.Add(password)
-                }
-                this.RunForge(SparkData.DataModelEditor.Array(args), func (string output, string error) on this => { this.Imported(output, error) })
+                this.RunForge(SparkData.DataModelEditor.Array(args), func (string output, string error) on this => { this.Imported(output, error) }, "", password)
                 return
             }
             if (this.code == "") {
@@ -528,10 +556,13 @@ namespace SparkData {
                     this.DatabaseDone("", I18n.Format("spark.datamodel", "db.driver", "url", url))
                     return
                 }
-                var cred = user == "" ? "undefined" : "new Data.Credentials(" + SparkData.DataModelEditor.Lit(user) + ", " + SparkData.DataModelEditor.Lit(password) + ")"
+                // (the script, a file in the temporary folder, reads the password from its environment)
+                var secret = password == "" ? "\"\"" : "Environment.Get(" + SparkData.DataModelEditor.Lit(SparkData.DataModelEditor.PasswordVariable()) + ")"
+                var cred = user == "" ? "undefined" : "new Data.Credentials(" + SparkData.DataModelEditor.Lit(user) + ", " + secret + ")"
                 var script = "#import \"" + package + "\"\n" + this.code + "\nvar db = new Data.Connection(" + SparkData.DataModelEditor.Lit(url) + ", " + cred + ")\nvar ctx = new " +
                     this.model.Namespace + ".Context(db)\nctx.Ensure()\nprint(\"tables: \" + db.Schema().Count)\ndb.Close()\n"
-                this.RunScript(script, func (string output, string error) on this => { this.DatabaseDone(output, error) })
+                this.lastScript = script
+                this.RunScript(script, func (string output, string error) on this => { this.DatabaseDone(output, error) }, password)
                 return
             }
             // the migration the database lacks: of the project of the model (the nearest .fireproj), or of the model alone
@@ -549,12 +580,8 @@ namespace SparkData {
                 args.Add("--user")
                 args.Add(user)
             }
-            if (password != "") {
-                args.Add("--password")
-                args.Add(password)
-            }
             string folder = IO.Path.Combine(IO.Path.GetDirectoryName(project != "" ? project : program), "Migrations")
-            this.RunForge(SparkData.DataModelEditor.Array(args), func (string output, string error) on this => { this.Diffed(output, error, (taking folder)) }, remove)
+            this.RunForge(SparkData.DataModelEditor.Array(args), func (string output, string error) on this => { this.Diffed(output, error, (taking folder)) }, remove, password)
         }
 
         static string[] Array(List<string> list) {
@@ -995,6 +1022,8 @@ namespace SparkData {
                 this.Row(set, "namespace", "text", this.model.Namespace, "category.model", "namespace")
                 this.Choice(set, "naming.tables", this.model.TableNaming, new List<string>(["name", "plural", "snake", "snake_plural"]), "category.model", "tables")
                 this.Choice(set, "naming.columns", this.model.ColumnNaming, new List<string>(["field", "snake"]), "category.model", "columns")
+                // the diagram shown: its name (renamed here)
+                this.Row(set, "diagram", "text", this.model.DiagramOf(this.diagram).Name, "category.diagram", "diagram")
             } else if (what.StartsWith("rel:")) {
                 any i = what.Substring(4).TryToInt()
                 var r = this.model.Relations[i]
@@ -1069,6 +1098,10 @@ namespace SparkData {
         // A value from the Properties panel: of the model, a box, a field or a relation (as text; one step of the undo).
         public undefined SetProperty(string what, string key, string value) {
             if (!this.Exists(what)) { return }
+            if (what == "" && key == "diagram") {
+                this.RenameDiagram(value)
+                return
+            }
             var box = SparkData.DataModelEditor.BoxOf(what)
             var k = SparkData.DataModelEditor.FieldIndexOf(what)
             var yes = value == "true"
@@ -1264,16 +1297,91 @@ namespace SparkData {
                 return
             }
             this.diagram = i
+            this.UpdateDiagrams()
             this.Repaint()
+            // (the properties of the model name the diagram shown)
+            if (this.selected == "") { this.UpdateProperties() }
         }
 
+        // The choices of the diagrams and of the boxes to show, what the commands of the diagram can do now.
         undefined UpdateDiagrams() {
             var sel = this.tools.Find("data.diagram")
             if (sel == undefined) { return }
             sel.Choices.Clear()
             foreach (n in this.DiagramNames()) { sel.Choices.Add(n) }
             sel.Selected = this.diagram
+            var show = this.tools.Find("data.show")
+            show.Choices.Clear()
+            foreach (n in this.ShowChoices()) { show.Choices.Add(n) }
+            show.Selected = 0
+            show.Enabled = show.Choices.Count > 1
+            this.tools.Find("data.hide").Enabled = this.diagram > 0
+            this.tools.Find("data.deleteDiagram").Enabled = this.diagram > 0
             this.tools.Changed()
+        }
+
+        // The first choice is the title of the selector, then the boxes of the model this diagram does not show (the main one shows every box).
+        List<string> ShowChoices() {
+            var out = new List<string>()
+            out.Add(SparkData.DataModelEditor.T("show.choose"))
+            if (this.diagram > 0) { foreach (n in this.model.HiddenIn(this.diagram)) { out.Add(n) } }
+            return out
+        }
+
+        // Shows a box of the model in this diagram (the choice `i` of ShowChoices), at its place in the main diagram, selected.
+        public undefined ShowBox(defined int i) {
+            var hidden = this.diagram > 0 ? this.model.HiddenIn(this.diagram) : new List<string>()
+            if (i <= 0 || i > hidden.Count) { return }
+            var name = hidden[i - 1]
+            this.Before()
+            var p = this.model.Main.Find(name)
+            if (p != undefined) { this.model.Diagrams[this.diagram].Put(name, p.X, p.Y) }
+            else {
+                var free = this.FreePlace()
+                this.model.Diagrams[this.diagram].Put(name, free[0], free[1])
+            }
+            this.selected = "box:" + name
+            this.After()
+        }
+
+        // Takes the selected box out of this diagram; it stays in the model and in the other diagrams. The main diagram shows every box.
+        public undefined HideSelected() {
+            var box = SparkData.DataModelEditor.BoxOf(this.selected)
+            if (box == "") { return }
+            if (this.diagram <= 0) {
+                if (this.host != undefined) { this.host.Status(SparkData.DataModelEditor.T("hide.main")) }
+                return
+            }
+            if (!this.model.Diagrams[this.diagram].Has(box)) { return }
+            this.Before()
+            this.model.Diagrams[this.diagram].Remove(box)
+            this.selected = ""
+            this.After()
+        }
+
+        // Deletes the diagram shown (not the main one); its boxes stay in the model. The main diagram is shown then.
+        public undefined DeleteDiagram() {
+            if (this.diagram <= 0) {
+                if (this.host != undefined) { this.host.Status(SparkData.DataModelEditor.T("diagram.mainStays")) }
+                return
+            }
+            this.Before()
+            this.model.RemoveDiagram(this.diagram)
+            this.diagram = 0
+            this.After()
+        }
+
+        // Renames the diagram shown (the Properties panel of the model); a name that is empty or taken is said and not taken.
+        public bool RenameDiagram(string name) {
+            this.Before()
+            if (!this.model.RenameDiagram(this.diagram, name)) {
+                this.undo.RemoveAt(this.undo.Count - 1)
+                if (this.host != undefined) { this.host.Status(I18n.Format("spark.datamodel", "diagram.taken", "name", name.Trim())) }
+                this.UpdateProperties()
+                return false
+            }
+            this.After()
+            return true
         }
 
         // ---- IEditor ----

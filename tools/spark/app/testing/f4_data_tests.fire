@@ -220,8 +220,31 @@ class F4DataTests {
         IO.File.WriteAllText(path, F4Data.Shop())
         var m = F4Data.Open(w, path)
         Testing.Assert.IsTrue(F4Data.Answered(w))
+        // a user and a password: the field masks it, and it is on no command line and in no file - forge gets it in its environment
+        Testing.Assert.AreEqual("*", m.dbPassword.PasswordChar)
+        m.dbUser.Text = "app"
+        m.dbPassword.Text = "s3cret"
         F4Data.Database(w, m, "create", "sqlite:shop.db")
         Testing.Assert.IsTrue(m.dbOutput.Contains("tables: 4"), m.dbOutput)
+        Testing.Assert.IsFalse(m.lastArguments.Contains("s3cret"), m.lastArguments)
+        Testing.Assert.IsFalse(m.lastScript.Contains("s3cret"), m.lastScript)
+        Testing.Assert.IsTrue(m.lastScript.Contains("new Data.Credentials(\"app\", Environment.Get(\"FIRE_DATA_PASSWORD\"))"), m.lastScript)
+        // (IForge.RunWith: the variable reaches the program forge runs)
+        var probeFile = IO.Path.Combine(dir, "probe.fire")
+        IO.File.WriteAllText(probeFile, "print(\"password=\" + Environment.Get(\"FIRE_DATA_PASSWORD\"))\n")
+        var variables = new Dictionary<string, string>()
+        variables["FIRE_DATA_PASSWORD"] = "s3cret"
+        m.dbOutput = ""
+        m.dbResult = ""
+        var args = new string[2]
+        args[0] = "run"
+        args[1] = probeFile
+        w.forge.RunWith(args, variables, func (string line) on m => { dbOutput = dbOutput + line + "\n" }, func (int code) on m => { dbResult = "exit " + code })
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return dbResult != "" }, 120000), "forge run did not end")
+        Testing.Assert.AreEqual("exit 0", m.dbResult, m.dbOutput)
+        Testing.Assert.IsTrue(m.dbOutput.Contains("password=s3cret"), m.dbOutput)
+        m.dbUser.Text = ""
+        m.dbPassword.Text = ""
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "shop.db")))
         // a field more: the migration
         m.Select("box:Purchase")
@@ -247,5 +270,90 @@ class F4DataTests {
         m.dbUrl.Text = "oracle://x"
         m.RunDatabase()
         Testing.Assert.AreEqual("error", m.dbResult)
+    }
+
+    [Test "the diagrams of a model: a new one with the selected box, a box of the model shown there and hidden again (it stays in the model), renamed in the properties of the model (a taken name is refused), deleted (not the main one; undo brings it back); names of tables and columns that are words of SQL are noted under the problems"]
+    undefined Diagrams() {
+        var w = Ext.Window("f4datadiagrams")
+        var dir = F4Data.Folder()
+        var path = IO.Path.Combine(dir, "Shop.fdata")
+        IO.File.WriteAllText(path, F4Data.Shop())
+        var m = F4Data.Open(w, path)
+        SparkShots.Settle(w)
+        // the main diagram shows every box: nothing to show, to hide or to delete there
+        Testing.Assert.IsFalse(m.Tools().Find("data.show").Enabled)
+        Testing.Assert.IsFalse(m.Tools().Find("data.hide").Enabled)
+        Testing.Assert.IsFalse(m.Tools().Find("data.deleteDiagram").Enabled)
+        m.Select("box:Customer")
+        m.HideSelected()
+        Testing.Assert.AreEqual(0, m.undo.Count)
+        Testing.Assert.AreEqual(5, m.Boxes().Count)
+        // a new diagram: the selected box is in it
+        m.Tools().Find("data.diagram").Choose(1)
+        Testing.Assert.AreEqual(2, m.model.Diagrams.Count)
+        Testing.Assert.AreEqual(1, m.diagram)
+        Testing.Assert.AreEqual("Diagram", m.model.Diagrams[1].Name)
+        Testing.Assert.AreEqual(1, m.Boxes().Count)
+        Testing.Assert.IsTrue(m.Tools().Find("data.hide").Enabled && m.Tools().Find("data.deleteDiagram").Enabled)
+        // a box of the model shown in it: at its place of the main diagram, selected
+        var show = m.Tools().Find("data.show")
+        Testing.Assert.IsTrue(show.Enabled)
+        Testing.Assert.AreEqual("Show box...", show.Choices[0])
+        Testing.Assert.AreEqual(5, show.Choices.Count, ", ".Join(show.Choices))
+        show.Choose(show.Choices.IndexOf("Purchase"))
+        Testing.Assert.AreEqual(2, m.Boxes().Count)
+        Testing.Assert.AreEqual("box:Purchase", m.selected)
+        Testing.Assert.AreEqual(320, m.model.Diagrams[1].Find("Purchase").X)
+        Testing.Assert.AreEqual(0, m.Tools().Find("data.show").Selected)
+        Testing.Assert.AreEqual(4, m.Tools().Find("data.show").Choices.Count)
+        // hidden again: out of the diagram, still in the model
+        m.Tools().Find("data.hide").Run()
+        Testing.Assert.AreEqual(1, m.Boxes().Count)
+        Testing.Assert.IsTrue(m.model.EntityOf("Purchase") != undefined)
+        Testing.Assert.IsTrue(m.model.Main.Has("Purchase"))
+        m.Undo()
+        Testing.Assert.AreEqual(2, m.Boxes().Count)
+        // renamed in the properties of the model; a name that is taken is refused
+        m.Select("")
+        var row = w.shownSet.Find("diagram")
+        Testing.Assert.IsTrue(row != undefined, "a row for the name of the diagram")
+        Testing.Assert.AreEqual("Diagram", row.Value)
+        SparkApp.Workbench.SetProperty(row, "Orders")
+        Testing.Assert.AreEqual("Orders", m.model.Diagrams[1].Name)
+        Testing.Assert.AreEqual("Orders", m.Tools().Find("data.diagram").Choices[1])
+        Testing.Assert.IsTrue(m.Text().Contains("\"Orders\""), m.Text())
+        var steps = m.undo.Count
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("diagram"), "Main")
+        Testing.Assert.AreEqual("Orders", m.model.Diagrams[1].Name)
+        Testing.Assert.AreEqual(steps, m.undo.Count)
+        Testing.Assert.AreEqual("Orders", w.shownSet.Find("diagram").Value)
+        // deleted: the main diagram is shown, the boxes stay
+        m.Tools().Find("data.deleteDiagram").Run()
+        Testing.Assert.AreEqual(1, m.model.Diagrams.Count)
+        Testing.Assert.AreEqual(0, m.diagram)
+        Testing.Assert.AreEqual(5, m.Boxes().Count)
+        Testing.Assert.AreEqual(2, m.Tools().Find("data.diagram").Choices.Count)
+        m.Undo()
+        Testing.Assert.AreEqual(2, m.model.Diagrams.Count)
+        // the main one stays
+        m.ShowDiagram(0)
+        m.DeleteDiagram()
+        Testing.Assert.AreEqual(2, m.model.Diagrams.Count)
+        // a word of SQL: the column "level" of Customer (the columns in snake case) - a note under the problems, no problem
+        Testing.Assert.IsTrue(F4Data.Answered(w))
+        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
+        Testing.Assert.AreEqual(1, m.notes.Count, ", ".Join(m.notes))
+        Testing.Assert.IsTrue(m.notes[0].Contains("'level'") && m.notes[0].Contains("'Customer'"), m.notes[0])
+        Testing.Assert.AreEqual(1, m.problemList.items.Count)
+        m.Select("box:Purchase")
+        SparkApp.Workbench.SetProperty(w.shownSet.Find("table"), "Order")
+        Testing.Assert.IsTrue(F4Data.Answered(w))
+        Testing.Assert.AreEqual(2, m.notes.Count, ", ".Join(m.notes))
+        Testing.Assert.IsTrue(m.notes[1].Contains("table 'Order'"), m.notes[1])
+        // (the model: the names after the naming of the tables and columns)
+        Testing.Assert.AreEqual("zip_code", SparkData.DataModel.Snake("zipCode"))
+        Testing.Assert.AreEqual("order_line", SparkData.DataModel.Snake("OrderLine"))
+        Testing.Assert.IsTrue(SparkData.DataModel.IsSqlWord("SELECT"))
+        Testing.Assert.IsFalse(SparkData.DataModel.IsSqlWord("customer"))
     }
 }

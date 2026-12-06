@@ -23,7 +23,12 @@
     "create": "Crear base de datos",
     "create.tip": "Crea lo que falta del modelo en una base de datos (no se borra nada)",
     "migration": "Migración",
-    "migration.tip": "Escribe la migración que le falta a una base en la carpeta Migrations del proyecto"
+    "migration.tip": "Escribe la migración que le falta a una base en la carpeta Migrations del proyecto",
+    "show": "Mostrar una caja del modelo en este diagrama",
+    "hide": "Ocultar caja",
+    "hide.tip": "Quita la caja seleccionada de este diagrama (sigue en el modelo)",
+    "deleteDiagram": "Eliminar diagrama",
+    "deleteDiagram.tip": "Elimina este diagrama (no el principal; las cajas siguen en el modelo)"
   },
   "mode": {
     "diagram": "Diagrama",
@@ -31,7 +36,9 @@
   },
   "diagram": {
     "new": "Nuevo diagrama...",
-    "name": "Diagrama"
+    "name": "Diagrama",
+    "mainStays": "El diagrama principal se queda.",
+    "taken": "Ya hay un diagrama «{name}» (o el nombre está vacío)."
   },
   "relation": {
     "choose": "Relación...",
@@ -57,7 +64,8 @@
     "box": "Caja",
     "field": "Campo",
     "database": "Base de datos",
-    "relation": "Relación"
+    "relation": "Relación",
+    "diagram": "Diagrama"
   },
   "rename": {
     "taken": "El nombre '{name}' ya existe."
@@ -81,5 +89,15 @@
   "status": {
     "position": "Lín {line}, Col {column}",
     "diagram": "{entities} entidades, {relations} relaciones"
+  },
+  "show": {
+    "choose": "Mostrar caja..."
+  },
+  "hide": {
+    "main": "El diagrama principal muestra todas las cajas: elimine la caja u ocúltela en otro diagrama."
+  },
+  "sql": {
+    "table": "nota: la tabla «{name}» de «{entity}» es una palabra de SQL; se pone entre comillas, pero el SQL escrito a mano también debe hacerlo.",
+    "column": "nota: la columna «{name}» de «{entity}» es una palabra de SQL; se pone entre comillas, pero el SQL escrito a mano también debe hacerlo."
   }
 }

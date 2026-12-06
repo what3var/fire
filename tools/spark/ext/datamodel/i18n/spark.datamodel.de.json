@@ -23,7 +23,12 @@
     "create": "Datenbank anlegen",
     "create.tip": "Legt an, was vom Modell in einer Datenbank fehlt (nichts wird gelöscht)",
     "migration": "Migration",
-    "migration.tip": "Schreibt die Migration, die einer Datenbank fehlt, in den Ordner Migrations des Projekts"
+    "migration.tip": "Schreibt die Migration, die einer Datenbank fehlt, in den Ordner Migrations des Projekts",
+    "show": "Einen Kasten des Modells in diesem Diagramm zeigen",
+    "hide": "Kasten ausblenden",
+    "hide.tip": "Nimmt den gewählten Kasten aus diesem Diagramm (er bleibt im Modell)",
+    "deleteDiagram": "Diagramm löschen",
+    "deleteDiagram.tip": "Löscht dieses Diagramm (nicht das Hauptdiagramm; die Kästen bleiben im Modell)"
   },
   "mode": {
     "diagram": "Diagramm",
@@ -31,7 +36,9 @@
   },
   "diagram": {
     "new": "Neues Diagramm...",
-    "name": "Diagramm"
+    "name": "Diagramm",
+    "mainStays": "Das Hauptdiagramm bleibt.",
+    "taken": "Es gibt schon ein Diagramm '{name}' (oder der Name ist leer)."
   },
   "relation": {
     "choose": "Beziehung...",
@@ -57,7 +64,8 @@
     "box": "Kasten",
     "field": "Feld",
     "database": "Datenbank",
-    "relation": "Beziehung"
+    "relation": "Beziehung",
+    "diagram": "Diagramm"
   },
   "rename": {
     "taken": "Der Name '{name}' ist vergeben."
@@ -81,5 +89,15 @@
   "status": {
     "position": "Z {line}, Sp {column}",
     "diagram": "{entities} Entitäten, {relations} Beziehungen"
+  },
+  "show": {
+    "choose": "Kasten zeigen..."
+  },
+  "hide": {
+    "main": "Das Hauptdiagramm zeigt jeden Kasten - den Kasten löschen oder in einem anderen Diagramm ausblenden."
+  },
+  "sql": {
+    "table": "Hinweis: die Tabelle '{name}' von '{entity}' ist ein Wort von SQL - sie wird in Anführungszeichen gesetzt, handgeschriebenes SQL muss das auch tun.",
+    "column": "Hinweis: die Spalte '{name}' von '{entity}' ist ein Wort von SQL - sie wird in Anführungszeichen gesetzt, handgeschriebenes SQL muss das auch tun."
   }
 }

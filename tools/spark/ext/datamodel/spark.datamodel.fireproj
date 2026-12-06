@@ -11,7 +11,7 @@
     "description": "The data model designer of spark (.fdata, docs/data/designer.md): the diagram of the entities, enums and types with their relations, their properties in the Properties panel, the problems and the preview (the generated code or the DDL of a database) from forge, and the database through forge data (import, create the tables, the migration a database lacks)."
   },
   "spark": {
-    "api": "1.1",
+    "api": "1.2",
     "entry": "SparkData.Extension",
     "title": "@title",
     "editors": [ { "id": "datamodel", "class": "SparkData.Factory", "files": ["*.fdata"], "title": "@editor" } ]

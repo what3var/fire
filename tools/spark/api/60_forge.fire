@@ -11,6 +11,9 @@ namespace Spark {
         // a command of forge ("build", "bytecode", "test", "plan", "generate", ...) with its arguments, run in a process: line(string text) for every line
         // of its output (the report when `--report json` is among them), done(int exitCode) at the end
         defined int Run(string arguments[], lambda<string> line, lambda<int> done)
+        // (1.2) as Run, with variables set for the process on top of the environment of spark - what must not be on a command line, which every
+        // other program can read (the password of a database for `forge data`: FIRE_DATA_PASSWORD)
+        defined int RunWith(string arguments[], Dictionary<string, string> variables, lambda<string> line, lambda<int> done)
         // the plan of a solution or project (forge plan --json): reply(string planJson, string error)
         defined int Plan(string path, lambda<string, string> reply)
         // a generator on a text (forge generate, overlays the unsaved text): reply(string outputJson, string error)

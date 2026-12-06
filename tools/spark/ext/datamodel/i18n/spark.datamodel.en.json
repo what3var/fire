@@ -23,7 +23,12 @@
     "create": "Create database",
     "create.tip": "Make what is missing of the model in a database (nothing is dropped)",
     "migration": "Migration",
-    "migration.tip": "Write the migration a database lacks into the folder Migrations of the project"
+    "migration.tip": "Write the migration a database lacks into the folder Migrations of the project",
+    "show": "Show a box of the model in this diagram",
+    "hide": "Hide box",
+    "hide.tip": "Take the selected box out of this diagram (it stays in the model)",
+    "deleteDiagram": "Delete diagram",
+    "deleteDiagram.tip": "Delete this diagram (not the main one; the boxes stay in the model)"
   },
   "mode": {
     "diagram": "Diagram",
@@ -31,7 +36,9 @@
   },
   "diagram": {
     "new": "New diagram...",
-    "name": "Diagram"
+    "name": "Diagram",
+    "mainStays": "The main diagram stays.",
+    "taken": "There is a diagram named '{name}' (or the name is empty)."
   },
   "relation": {
     "choose": "Relation...",
@@ -57,7 +64,8 @@
     "box": "Box",
     "field": "Field",
     "database": "Database",
-    "relation": "Relation"
+    "relation": "Relation",
+    "diagram": "Diagram"
   },
   "rename": {
     "taken": "The name '{name}' is taken."
@@ -81,5 +89,15 @@
   "status": {
     "position": "Ln {line}, Col {column}",
     "diagram": "{entities} entities, {relations} relations"
+  },
+  "show": {
+    "choose": "Show box..."
+  },
+  "hide": {
+    "main": "The main diagram shows every box - delete the box, or hide it in another diagram."
+  },
+  "sql": {
+    "table": "note: the table '{name}' of '{entity}' is a word of SQL - it is quoted, but hand-written SQL must quote it too.",
+    "column": "note: the column '{name}' of '{entity}' is a word of SQL - it is quoted, but hand-written SQL must quote it too."
   }
 }

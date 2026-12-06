@@ -23,7 +23,12 @@
     "create": "Créer la base",
     "create.tip": "Crée ce qui manque du modèle dans une base de données (rien n'est supprimé)",
     "migration": "Migration",
-    "migration.tip": "Écrit la migration qui manque à une base dans le dossier Migrations du projet"
+    "migration.tip": "Écrit la migration qui manque à une base dans le dossier Migrations du projet",
+    "show": "Afficher une boîte du modèle dans ce diagramme",
+    "hide": "Masquer la boîte",
+    "hide.tip": "Retire la boîte sélectionnée de ce diagramme (elle reste dans le modèle)",
+    "deleteDiagram": "Supprimer le diagramme",
+    "deleteDiagram.tip": "Supprime ce diagramme (pas le principal ; les boîtes restent dans le modèle)"
   },
   "mode": {
     "diagram": "Diagramme",
@@ -31,7 +36,9 @@
   },
   "diagram": {
     "new": "Nouveau diagramme...",
-    "name": "Diagramme"
+    "name": "Diagramme",
+    "mainStays": "Le diagramme principal reste.",
+    "taken": "Il existe déjà un diagramme « {name} » (ou le nom est vide)."
   },
   "relation": {
     "choose": "Relation...",
@@ -57,7 +64,8 @@
     "box": "Boîte",
     "field": "Champ",
     "database": "Base de données",
-    "relation": "Relation"
+    "relation": "Relation",
+    "diagram": "Diagramme"
   },
   "rename": {
     "taken": "Le nom '{name}' est déjà pris."
@@ -81,5 +89,15 @@
   "status": {
     "position": "Li {line}, Col {column}",
     "diagram": "{entities} entités, {relations} relations"
+  },
+  "show": {
+    "choose": "Afficher une boîte..."
+  },
+  "hide": {
+    "main": "Le diagramme principal montre toutes les boîtes - supprimez la boîte ou masquez-la dans un autre diagramme."
+  },
+  "sql": {
+    "table": "remarque : la table « {name} » de « {entity} » est un mot de SQL - elle est mise entre guillemets, mais le SQL écrit à la main doit le faire aussi.",
+    "column": "remarque : la colonne « {name} » de « {entity} » est un mot de SQL - elle est mise entre guillemets, mais le SQL écrit à la main doit le faire aussi."
   }
 }

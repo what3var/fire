@@ -123,6 +123,39 @@ class ClusterCaretTests {
         Testing.Assert.AreEqual(62, editor.TextWidth(ui, "fi"))
         Testing.Assert.IsTrue(ui.renderer.TextLigatures, "the renderer's setting is back")
     }
+
+    [Test "TextBox with PasswordChar: the field shows the character for each one of its text (measured as such), the text is not copied or cut; the program reads the text itself"]
+    undefined Password() {
+        var ui = TtfShots.Root(300, 60)
+        var box = new UI.TextBox("abc", 0, 0, 140, 26)
+        box.PasswordChar = "*"
+        var plain = new UI.TextBox("***", 150, 0, 140, 26)
+        ui.Add(box)
+        ui.Add(plain)
+        ui.Draw()
+        var fb = new Renderer(ui.framebuffer)
+        var differ = 0
+        for (var y = 0; y < 26; y = y + 1) {
+            for (var x = 0; x < 140; x = x + 1) {
+                if ((fb.GetPixel(x, y) & 0xFFFFFF) != (fb.GetPixel(x + 150, y) & 0xFFFFFF)) { differ = differ + 1 }
+            }
+        }
+        Testing.Assert.AreEqual(0, differ, "the password field does not look like '***'")
+        // typed: the text is the program's
+        ui.SetFocus(box)
+        box.Select(3, 0)
+        ui.Dispatch([3, "d"])
+        ui.Update()
+        Testing.Assert.AreEqual("abcd", box.Text)
+        // not copied, not cut
+        Clipboard.SetText("before")
+        box.SelectAll()
+        TtfShots.Key(ui, UI.Keys.C, UI.KeyMods.LeftCtrl)
+        TtfShots.Key(ui, UI.Keys.X, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("abcd", box.Text)
+        Testing.Assert.IsTrue(Clipboard.GetText() != "abcd")
+        Testing.Assert.IsTrue(box.DragStart(ui, 4, 4) == undefined)
+    }
 }
 
 class TtfPictureTests {

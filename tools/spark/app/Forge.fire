@@ -81,6 +81,21 @@ namespace SparkApp {
             return id
         }
 
+        public defined int RunWith(string arguments[], Dictionary<string, string> variables, lambda<string> line, lambda<int> done) {
+            var id = this.next
+            this.next = this.next + 1
+            var list = new List<string>()
+            foreach (a in arguments) { list.Add(a) }
+            var forge = this.bench.services.forgePath
+            var j = new ForgeJob(id, forge == undefined ? "forge" : forge, list)
+            if (variables != undefined) { foreach (pair in variables) { j.job.Variables[pair.Key] = pair.Value } }
+            j.line = take line
+            j.done = take done
+            j.job.KeepOutput = false
+            this.Start(j)
+            return id
+        }
+
         public defined int Plan(string path, lambda<string, string> reply) {
             var id = this.next
             this.next = this.next + 1

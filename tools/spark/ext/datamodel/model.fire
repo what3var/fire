@@ -624,6 +624,94 @@ namespace SparkData {
             return this.Diagrams.Count - 1
         }
 
+        // Renames a diagram: false when the name is empty or another diagram has it.
+        public bool RenameDiagram(defined int diagram, string name) {
+            var n = name.Trim()
+            if (n == "" || diagram < 0 || diagram >= this.Diagrams.Count) { return false }
+            for (var i = 0; i < this.Diagrams.Count; i = i + 1) {
+                if (i != diagram && this.Diagrams[i].Name == n) { return false }
+            }
+            this.Diagrams[diagram].Name = n
+            return true
+        }
+
+        // Deletes a diagram (not the main one: false); its boxes stay in the model.
+        public bool RemoveDiagram(defined int diagram) {
+            if (diagram <= 0 || diagram >= this.Diagrams.Count) { return false }
+            this.Diagrams.RemoveAt(diagram)
+            return true
+        }
+
+        // The boxes of the model a diagram does not show (the main one shows every box).
+        public List<string> HiddenIn(defined int diagram) {
+            var out = new List<string>()
+            foreach (n in this.Names()) { if (!this.Shows(diagram, n)) { out.Add(n) } }
+            return out
+        }
+
+        // ---- names that are words of SQL (src/fire.Editor DataModelEditorControl.SqlWords) ----
+
+        public static string Snake(string name) {
+            var sb = new StringBuilder()
+            for (var i = 0; i < name.Length; i = i + 1) {
+                var c = name.Substring(i, 1)
+                var upper = c != c.ToLower()
+                if (upper && i > 0) {
+                    var p = name.Substring(i - 1, 1)
+                    if (p != p.ToUpper() || "0123456789".IndexOf(p) >= 0) { sb.Append("_") }
+                }
+                sb.Append(c.ToLower())
+            }
+            return sb.ToString()
+        }
+
+        // The table of an entity: its own name for it, else its name after the naming of the tables.
+        public string TableOf(SparkData.DmEntity e) {
+            if (e.Table != "") { return e.Table }
+            if (this.TableNaming == "plural") { return SparkData.DataModel.Plural(e.Name) }
+            if (this.TableNaming == "snake") { return SparkData.DataModel.Snake(e.Name) }
+            if (this.TableNaming == "snake_plural") { return SparkData.DataModel.Snake(SparkData.DataModel.Plural(e.Name)) }
+            return e.Name
+        }
+
+        // The column of a field: its own name for it, else its name after the naming of the columns.
+        public string ColumnOf(SparkData.DmField f) {
+            if (f.Column != "") { return f.Column }
+            if (this.ColumnNaming == "snake") { return SparkData.DataModel.Snake(f.Name) }
+            return f.Name
+        }
+
+        public static List<string> SqlWords() {
+            return new List<string>(["order", "user", "group", "select", "table", "index", "key", "from", "where", "join", "check", "column", "default",
+                "primary", "references", "values", "date", "time", "timestamp", "limit", "offset", "desc", "asc", "by", "case", "end", "level", "plan",
+                "rows", "session", "range", "option"])
+        }
+
+        public static bool IsSqlWord(string name) { return SparkData.DataModel.SqlWords().Contains(name.ToLower()) }
+
+        // The tables and columns of the model whose names are words of SQL (legal - the dialects quote them -, but hand-written SQL must quote them
+        // too): "table" or "column", the name, the entity; three strings each.
+        public List<string> SqlNames() {
+            var out = new List<string>()
+            foreach (e in this.Entities) {
+                var table = this.TableOf(e)
+                if (SparkData.DataModel.IsSqlWord(table)) {
+                    out.Add("table")
+                    out.Add(table)
+                    out.Add(e.Name)
+                }
+                foreach (f in e.Fields) {
+                    var column = this.ColumnOf(f)
+                    if (SparkData.DataModel.IsSqlWord(column)) {
+                        out.Add("column")
+                        out.Add(column)
+                        out.Add(e.Name)
+                    }
+                }
+            }
+            return out
+        }
+
         // ---- the clipboard ----
 
         // A box as text for the clipboard: a model of its own with only the entity, enum or type (its relations stay); "": no such box.

@@ -133,5 +133,9 @@ file and the same diagram - boxes dragged, the view panned, a relation drawn wit
 the tools as the strip of the document (`+ Entity`, `+ Enum`, `+ Type`, `+ Field`, field up/down, delete, the preview, import, create, migration),
 the properties of the model, a box, a field or a relation in spark's Properties panel (one row per value; a field is selected in its box), the
 problems and the code from forge itself (`generate` of forge serve), the DDL from a script `forge run` runs, and the database through `forge data`
-(`import`, `diff`; the bar above the diagram asks for the URL, user and password). *View: Text* shows and edits the JSON. Not there yet: hiding a box
-from a diagram, renaming or deleting a diagram, the warning about names that are words of SQL, and the password is passed to forge on its command line.
+(`import`, `diff`; the bar above the diagram asks for the URL, user and password - the password field shows `*`). *View: Text* shows and edits the
+JSON. A diagram other than `Main`: *Show box...* puts a box of the model into it, *Hide box* takes the selected one out, *Delete diagram* removes it
+(with undo); its name is a row of the model's properties (a name that is taken is refused). Below the problems the names of tables and columns that
+are words of SQL are listed, as in the C# designer. **The password never goes on forge's command line**: spark gives it to forge in the environment
+variable `FIRE_DATA_PASSWORD` (`IForge.RunWith`, spark.api 1.2), which `forge data` reads when `--password` is not given; the script that creates
+the database reads it with `Environment.Get("FIRE_DATA_PASSWORD")`. The same works on the command line: `FIRE_DATA_PASSWORD=... forge data diff ...`.

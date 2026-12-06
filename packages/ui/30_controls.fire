@@ -446,6 +446,8 @@ namespace UI {
         public string Text
         // A hint shown in grey while the box is empty ("Search...", "Ask me..."); it is not part of the text.
         public string Hint = ""
+        // A password: the field shows this character for each one of the text ("": the text itself); its text cannot be copied, cut or dragged out.
+        public string PasswordChar = ""
         defined int caret = 0
         // the other end of the selection (-1 or equal to caret: nothing is selected); the selection is the text between it and the caret
         defined int anchor = -1
@@ -628,9 +630,9 @@ namespace UI {
         }
 
         // The clipboard: Copy and Cut put the selection there, Paste puts its text in (line breaks become spaces: the field has one line).
-        undefined Copy() { if (this.HasSelection()) { Clipboard.SetText(this.SelectedText) } }
+        undefined Copy() { if (this.HasSelection() && this.PasswordChar == "") { Clipboard.SetText(this.SelectedText) } }
         undefined Cut() {
-            if (!this.HasSelection()) { return }
+            if (!this.HasSelection() || this.PasswordChar != "") { return }
             Clipboard.SetText(this.SelectedText)
             if (!this.ReadOnly) { this.ReplaceSelection("") }
         }
@@ -643,12 +645,20 @@ namespace UI {
         static string OneLine(string text) { return text.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ") }
 
         // The right click: Undo, Redo, Cut, Copy, Paste, Select all (UI.Texts.EditMenu).
-        public override List BuiltInMenu(Root root) { return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection(), this.CanUndo, this.CanRedo)) }
+        public override List BuiltInMenu(Root root) { return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection() && this.PasswordChar == "", this.CanUndo, this.CanRedo)) }
+
+        // What the field shows of `count` characters from `start`: the text, or for a password as many PasswordChar.
+        string Shown(defined int start, defined int count) {
+            if (this.PasswordChar == "") { return this.Text.Substring(start, count) }
+            var sb = new StringBuilder()
+            for (var i = 0; i < count; i = i + 1) { sb.Append(this.PasswordChar) }
+            return sb.ToString()
+        }
 
         // The width of the text between two character positions (`start` and `count` characters) in the font of the field.
         defined int Span(Root root, defined int start, defined int count) {
             if (count <= 0) { return 0 }
-            return this.TextWidth(root, this.Text.Substring(start, count))
+            return this.TextWidth(root, this.Shown(start, count))
         }
 
         // Is the field in the font of the renderer (monospaced, so that columns can be counted instead of measured)?
@@ -701,11 +711,11 @@ namespace UI {
                 var x0 = ax + 4 + this.Span(root, this.scroll, s0 - this.scroll)
                 var x1 = ax + 4 + this.Span(root, this.scroll, s1 - this.scroll)
                 root.renderer.FillRect(x0, ay + 3, x1 - x0, this.actualHeight - 6, theme.selection)
-                if (s0 > this.scroll) { this.DrawString(root, ax + 4, ty, this.Text.Substring(this.scroll, s0 - this.scroll), color) }
-                this.DrawString(root, x0, ty, this.Text.Substring(s0, s1 - s0), theme.selectionText)
-                if (this.scroll + count > s1) { this.DrawString(root, x1, ty, this.Text.Substring(s1, this.scroll + count - s1), color) }
+                if (s0 > this.scroll) { this.DrawString(root, ax + 4, ty, this.Shown(this.scroll, s0 - this.scroll), color) }
+                this.DrawString(root, x0, ty, this.Shown(s0, s1 - s0), theme.selectionText)
+                if (this.scroll + count > s1) { this.DrawString(root, x1, ty, this.Shown(s1, this.scroll + count - s1), color) }
             } else if (count > 0) {
-                this.DrawString(root, ax + 4, ty, this.Text.Substring(this.scroll, count), color)
+                this.DrawString(root, ax + 4, ty, this.Shown(this.scroll, count), color)
             } else if (this.Text.Length == 0 && this.Hint != "") {
                 var hint = this.Hint
                 var fitHint = hint.Length
@@ -765,12 +775,12 @@ namespace UI {
         public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
             var clicks = root.clickCount
-            if (clicks >= 3) {
+            if (clicks >= 3 || (clicks == 2 && this.PasswordChar != "")) {
                 this.selectMode = 3
                 this.SelectAll()
                 return
             }
-            if (clicks == 2 && this.Text.Length > 0) {
+            if (clicks == 2 && this.Text.Length > 0 && this.PasswordChar == "") {
                 var at = this.CharIndexAt(root, px)
                 this.selectMode = 2
                 this.wordStart = UI.Words.RunStart(this.Text, at)
@@ -909,7 +919,7 @@ namespace UI {
         // window into another program, which may move it: then it is deleted here). OnDragStart of the program decides first. ----
         public override UI.DragData DragStart(Root root, defined int px, defined int py) {
             if (this.OnDragStart != undefined) { return base.DragStart(root, px, py) }
-            if (!this.pressInSelection || !this.HasSelection()) { return undefined }
+            if (!this.pressInSelection || !this.HasSelection() || this.PasswordChar != "") { return undefined }
             this.pressInSelection = false
             this.selectMode = 1
             this.dragOwn = true
