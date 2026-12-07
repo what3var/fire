@@ -1,0 +1,26 @@
+// SPEC 4.1.1 "Color Color": a property StartupPosition of the enum type StartupPosition - in the instance code of the class `StartupPosition.Default` is the
+// value of the enum (Default is a member of the type), `StartupPosition` alone and `StartupPosition == ...` the property; both in one expression.
+enum StartupPosition { Default, ParentCenter, ScreenCenter }
+
+class Window {
+    StartupPosition startupPosition = StartupPosition.Default
+    public StartupPosition StartupPosition {
+        get { return this.startupPosition }
+        set { this.startupPosition = value }
+    }
+    public StartupPosition Kept = StartupPosition.ScreenCenter
+
+    public string Place() {
+        if (StartupPosition == StartupPosition.Default) { StartupPosition = StartupPosition.ParentCenter }
+        return StartupPosition.Name(StartupPosition)
+    }
+    public bool Centred() { return StartupPosition != StartupPosition.Default && this.StartupPosition == StartupPosition.ParentCenter }
+}
+
+var w = new Window()
+print(w.StartupPosition == StartupPosition.Default)
+print(w.Place())
+print(w.Centred())
+print(StartupPosition.Name(w.Kept))
+//# modes: Release
+//# name: types: Color Color - an enum and a property of that type with its name: the value of the enum and the property in one class

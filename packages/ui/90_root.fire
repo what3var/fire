@@ -223,8 +223,7 @@ namespace UI {
             }
         }
 
-        // (0: Default - inside Root the name StartupPosition is the property)
-        StartupPosition startupPosition = 0!StartupPosition
+        StartupPosition startupPosition = StartupPosition.Default
 
         // How the window comes onto the screen when it is first shown (Window.StartupPosition): Default (the desktop decides), ParentCenter (centred on
         // window.Owner), ScreenCenter (centred in the work area of the monitor), Minimized, Maximized. Set before the window is shown; a root without a window

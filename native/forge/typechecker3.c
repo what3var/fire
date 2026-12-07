@@ -56,6 +56,12 @@ static const char* InterfaceMissingText(FcTC* t, const FcST* receiver, const cha
     return TF(t, "'%s' has no %s '%s' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName')", S_(t, receiver), what, name);
 }
 
+/* The root of `E.I` that the resolver read as the type E although a variable or member E of that type is in scope (the rule of "Color Color",
+ * SPEC 4.1.1): no value is read - the access is static, as for a type name */
+static bool IsColorColorRoot(FcTC* t, FcExpr* e) {
+    return e->kind == EK_IdentifierExpr && t->rr != NULL && t->rr->colorColor != NULL && fcDictHas(t->rr->colorColor, e);
+}
+
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     FcResolvedRef* resolvedRef = (FcResolvedRef*)fcDictGet(t->refs, m);
     const FcST* target;
@@ -69,7 +75,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         const char* qualified = StaticClassRef(t, (FcExpr*)m);
         if (qualified != NULL && strchr(qualified, '.') != NULL && !streq0(qualified, m->name)) return ST_DYNAMIC;
     }
-    target = Infer(t, m->target);
+    target = IsColorColorRoot(t, m->target) ? ST_DYNAMIC : Infer(t, m->target);
     if (streq0(m->name, "Bits") && use == MU_Read && stIsValueKind(target) && target->kind != STK_Array) {
         const char* baseName = target->kind == STK_Int ? (target->raw ? "byte" : "int") : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Char ? "char" : "word";
         int declaredBits = target->bits != 0 ? target->bits : target->wide != 0 ? target->wide : FC_NULL_INT;
@@ -927,7 +933,7 @@ static const char* StaticClassRef(FcTC* t, FcExpr* target) {
     while (root->kind == EK_MemberExpr) root = ((FcMemberExpr*)root)->target;
     if (root->kind != EK_IdentifierExpr) return NULL;
     first = (FcIdentifierExpr*)root;
-    if (IsLocal(t, first->name) || (t->cls != NULL && FindMember(t, ThisClass(t), first->name) != NULL)) return NULL;
+    if ((IsLocal(t, first->name) || (t->cls != NULL && FindMember(t, ThisClass(t), first->name) != NULL)) && !IsColorColorRoot(t, (FcExpr*)first)) return NULL;
     name = target->kind == EK_MemberExpr ? ((FcMemberExpr*)target)->name : ((FcIdentifierExpr*)target)->name;
     dotted = fcDottedName(t, target);
     if (dotted && !streq0(dotted, name) && fcDictHas(t->classes, dotted)) return dotted;
@@ -1131,7 +1137,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     }
     if (c->callee->kind == EK_MemberExpr) {
         FcMemberExpr* m = (FcMemberExpr*)c->callee;
-        const FcST* target = Infer(t, m->target);
+        const FcST* target = IsColorColorRoot(t, m->target) ? ST_DYNAMIC : Infer(t, m->target);
         bool staticCall = false;
         const char* staticClass;
         const char* baseClass;

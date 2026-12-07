@@ -872,6 +872,13 @@ static SvType svFindGlobal(SvIndex* x, const char* name, int offset, int depth, 
     return svScanDeclarations(x, name, 0, INT32_MAX, offset, depth, x->usings, found, svUnknown, false, true);
 }
 
+/* "Color Color" (SPEC 4.1.1): a variable or member E of the class named E reaches the static members of the class as well (the compiler reads `E.I` as the
+ * type when I is one of them) - the completion lists both, as after `this.` */
+static SvType svColorColor(SvIndex* x, const char* name, SvType t) {
+    const char* k;
+    if (t.kind == TK_INSTANCE && t.name && (k = svDictKey(&x->classes, name)) != NULL && strcmp(k, t.name) == 0) t.viaThis = true;
+    return t;
+}
 static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth) {
     bool found;
     SvType local, global;
@@ -879,11 +886,11 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
     const char* k;
     if (depth > SV_MAX_DEPTH) return svUnknown;
     local = svFindLocal(x, name, offset, depth, &found);
-    if (found) return local;
+    if (found) return svColorColor(x, name, local);
     enclosing = svEnclosingClassAt(x, offset);
     if (enclosing) {
         SvMember* m = svFindMember(x, enclosing, name, 1);
-        if (m) return svTypeOfMember(x, m, depth);
+        if (m) return svColorColor(x, name, svTypeOfMember(x, m, depth));
     }
     global = svFindGlobal(x, name, offset, depth, &found);
     if (found) return global;

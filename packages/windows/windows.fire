@@ -116,8 +116,7 @@ class Window {
 
     // ---- where the window opens (StartupPosition) ----
 
-    // (0: Default - inside the class the name StartupPosition is the property, so its instance code names no member of the enum: Place is static)
-    StartupPosition startupPosition = 0!StartupPosition
+    StartupPosition startupPosition = StartupPosition.Default
     // (Place ran: the window was shown once)
     bool placed = false
 
@@ -250,23 +249,22 @@ class Window {
 
     // The first show: StartupPosition - the place from the owner and the monitors (StartupPlacement), handed to the display before the window opens
     // (SetPosition; Minimize/Maximize - the display opens it so where it can).
-    undefined Place() { Window.PlaceFirst(this) }
-
-    static undefined PlaceFirst(Window w) {
-        w.placed = true
-        var mode = w.startupPosition
+    // (StartupPosition.Default in here: the enum - the property StartupPosition has that type, so a value of the enum names the type, SPEC 4.1.1)
+    undefined Place() {
+        this.placed = true
+        var mode = this.startupPosition
         if (mode == StartupPosition.Default) { return }
         if (mode == StartupPosition.Minimized) {
-            w.Minimize()
+            this.Minimize()
             return
         }
         if (mode == StartupPosition.Maximized) {
-            w.Maximize()
+            this.Maximize()
             return
         }
         any ownerRect = undefined
         any work = undefined
-        var o = w.Owner
+        var o = this.Owner
         if (o != undefined && o is alive && !o.IsClosed) {
             if (mode == StartupPosition.ParentCenter) {
                 var at = o.Position()
@@ -277,12 +275,12 @@ class Window {
             if (area[2] > 0 && area[3] > 0) { work = area }
         }
         if (work == undefined) {
-            var pointer = w.PointerWorkArea()
+            var pointer = this.PointerWorkArea()
             if (pointer[2] > 0 && pointer[3] > 0) { work = pointer }
         }
-        var own = w.Size()
+        var own = this.Size()
         any to = Window.StartupPlacement(mode, own[0], own[1], ownerRect, work)
-        if (to != undefined) { w.SetPosition(to[0], to[1]) }
+        if (to != undefined) { this.SetPosition(to[0], to[1]) }
     }
 
     string title = ""

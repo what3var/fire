@@ -1,0 +1,38 @@
+// SPEC 4.1.1 "Color Color" in a native build: the generated C reads `E.I` as the bytecode does - the value of the enum, the static member of the type, the
+// member of the object, the static method in a static method, a parameter of the type's name.
+enum StartupPosition { Default, ParentCenter, ScreenCenter }
+
+class Color {
+    public int value = 0
+    construct(int v) { this.value = v }
+    public static Color Red = new Color(1)
+    public static int made = 0
+    public static int Count() { return 3 }
+    public int Twice() { return this.value * 2 }
+}
+
+class Window {
+    StartupPosition startupPosition = StartupPosition.Default
+    public StartupPosition StartupPosition {
+        get { return this.startupPosition }
+        set { this.startupPosition = value }
+    }
+    public Color Color = new Color(7)
+
+    public string Place() {
+        if (StartupPosition == StartupPosition.Default) { StartupPosition = StartupPosition.ScreenCenter }
+        return StartupPosition.Name(StartupPosition)
+    }
+    public int Paint() {
+        Color.made = Color.made + 1
+        return Color.Twice() + Color.Count() + Color.Red.value + Color.made
+    }
+    public static int Mix(Color Color) { return Color.value + Color.Count() }
+}
+
+var w = new Window()
+print(w.Place())
+print(w.StartupPosition == StartupPosition.ScreenCenter)
+print(w.Paint())
+print(Window.Mix(new Color(5)))
+//# name: Color Color in a native build: an enum and a class with members of their names - the type where a member of the type follows, else the member

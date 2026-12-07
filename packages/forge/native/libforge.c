@@ -9537,6 +9537,7 @@ typedef struct FcResolveResult {
     FcDict* staticInitDeps;        /* "Class\x01Field" -> FcList* of "Class\x01Field" */
     FcDict* provenMembers;         /* AstNames.ProveMember: ConditionalAccessExpr* */
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
+    FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
 } FcResolveResult;
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
 typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; } FcLocalGuard;
@@ -9826,6 +9827,7 @@ typedef struct FcResolverScope {
     FcDict refNames;
     FcDict captureNames;
     FcDict knownClasses;     /* name -> fc8 */
+    FcDict declTypes;        /* name -> FcTypeRef*: the type written for a local or parameter (no array, not 'var'): the rule of "Color Color" */
 } FcResolverScope;
 typedef struct FcArrayDecl { FcTypeRef* type; int rank; } FcArrayDecl;
 
@@ -9874,6 +9876,9 @@ typedef struct FcResolver {
     FcDict staticInitDeps;       /* "C\x01F" -> FcList* of "C\x01F" */
     FcDict codeUnits;            /* member -> FcCodeUnit* */
     FcDict unitFacts;            /* FcCodeUnit* -> FcUnitFacts* */
+    /* the rule of "Color Color" (SPEC 4.1.1): the root of `E.I` that is a variable/field/property of the type named E and is read as that type */
+    FcDict colorColor;           /* IdentifierExpr* (set) */
+    bool colorColorHit;          /* InNamespaces read the root of the chain as the type although it is a variable or member (ColorColorRoot) */
 } FcResolver;
 
 #define R_ (r->c)
@@ -9890,6 +9895,7 @@ static FcResolverScope* fcScopeNew(FcResolver* r, FcResolverScope* parent, bool 
     fcDictInit(R_, &s->refNames, FC_KEY_STR);
     fcDictInit(R_, &s->captureNames, FC_KEY_STR);
     fcDictInit(R_, &s->knownClasses, FC_KEY_STR);
+    fcDictInit(R_, &s->declTypes, FC_KEY_STR);
     return s;
 }
 
@@ -9996,6 +10002,7 @@ static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, FcDict* tryable,
     fcDictInit(c, &r->staticInitDeps, FC_KEY_STR);
     fcDictInit(c, &r->codeUnits, FC_KEY_PTR);
     fcDictInit(c, &r->unitFacts, FC_KEY_PTR);
+    fcDictInit(c, &r->colorColor, FC_KEY_PTR);
     return r;
 }
 
@@ -10040,6 +10047,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->externs = fcDictCopy(c, &r->externs);
     res->noShadowGlobals = r->noShadowGlobals;
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);
+    res->colorColor = fcDictCopy(c, &r->colorColor);
     res->unitChecks = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);
@@ -10823,14 +10831,30 @@ static const char* TryResolveStaticMemberAccess(FcResolver* r, FcMemberExpr* me)
 
 static bool IsChainRoot(FcResolver* r, const char* name);
 static bool IsVariableName(FcResolver* r, const char* name);
+static bool ColorColorRoot(FcResolver* r, const char* root, int line);
+static const char* InNamespacesFrom(FcResolver* r, const char* dotted, FcKnown known, int line);
 static const char* InNamespaces(FcResolver* r, const char* dotted, FcKnown known, int line) {
     const char* dot;
     const char* root;
-    const char* ns;
     if (fcStartsWith(dotted, "global.") && !IsVariableName(r, "global")) return fcKnows(known, dotted + 7) ? dotted + 7 : NULL;
     dot = strchr(dotted, '.');
     root = dot ? fcStrN(R_, dotted, (size_t)(dot - dotted)) : dotted;
-    if (IsChainRoot(r, root)) return NULL;
+    if (IsChainRoot(r, root)) {
+        const char* found;
+        /* "Color Color" (SPEC 4.1.1): a variable, field or property E of the type named E leaves the chain to the type - the caller keeps it only
+         * when what follows is a member of the type (ColorColorKeeps) */
+        if (!ColorColorRoot(r, root, line) || (found = InNamespacesFrom(r, dotted, known, line)) == NULL) return NULL;
+        r->colorColorHit = true;
+        return found;
+    }
+    return InNamespacesFrom(r, dotted, known, line);
+}
+static const char* InNamespacesFrom(FcResolver* r, const char* dotted, FcKnown known, int line) {
+    const char* dot;
+    const char* root;
+    const char* ns;
+    dot = strchr(dotted, '.');
+    root = dot ? fcStrN(R_, dotted, (size_t)(dot - dotted)) : dotted;
     for (ns = NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL); ns && ns[0]; ns = NamespaceOf(r, ns)) {
         const char* cand = fcFmt(R_, "%s.%s", ns, dotted);
         if (fcKnows(known, cand)) return cand;
@@ -10870,6 +10894,66 @@ static bool IsChainRoot(FcResolver* r, const char* name) {
             if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) return ((FcPropertyDecl*)m)->isStatic || !r->inStaticMethod;
         }
     return false;
+}
+/* The type a chain root has (IsChainRoot: the local or parameter, else the field or property of the class) as it is written, resolved to its full
+ * name - NULL: none to compare (`var`, an array, a generic, a pointer, a lambda, no type written). */
+static const char* ChainRootTypeName(FcResolver* r, const char* name) {
+    FcResolverScope* s;
+    FcDict* visited = fcDictNew(R_, FC_KEY_PTR);
+    FcClassDecl* cd;
+    FcTypeRef* tr = NULL;
+    bool found = false;
+    int i;
+    for (s = r->current; s != NULL && !found; s = s->parent)
+        if (!s->isGlobal && fcDictHas(&s->slots, name)) { tr = (FcTypeRef*)fcDictGet(&s->declTypes, name); found = true; }
+    for (cd = r->currentClass; cd != NULL && !found && fcSetAdd(visited, cd); cd = GetBaseClassDecl(r, cd))
+        for (i = 0; i < cd->members->count && !found; i++) {
+            FcStmt* m = (FcStmt*)cd->members->items[i];
+            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name)) {
+                FcFieldDecl* fd = (FcFieldDecl*)m;
+                tr = fd->arrayRanks && fd->arrayRanks->count > 0 ? NULL : fd->type;
+                found = true;
+            }
+            if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) { tr = ((FcPropertyDecl*)m)->type; found = true; }
+        }
+    if (tr == NULL || tr->baseName == NULL || streq0(tr->baseName, FC_INFERRED_MARKER) || tr->arrayRank > 0 || tr->pointerDepth > 0 || tr->lambdaSignature != NULL
+        || tr->typeArgCount > 0 || (tr->typeArgs && tr->typeArgs->count > 0)) return NULL;
+    return fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName));
+}
+/* The rule of "Color Color" (C# 12.8.7.2, SPEC 4.1.1): `E.I` where E is a variable, parameter, field or property AND the name of a type, and E's type IS
+ * that type - then both meanings stand, and what follows decides (ColorColorKeeps): a member of the type (a static member, a value of the enum, a type
+ * inside) reads E as the type, anything else as the variable. */
+static bool ColorColorRoot(FcResolver* r, const char* root, int line) {
+    const char* declared = ChainRootTypeName(r, root);
+    const char* type;
+    if (declared == NULL) return false;
+    type = InNamespacesFrom(r, root, K(r, kKnownTypeName), line);
+    return type != NULL && streq0(type, declared);
+}
+static FcIdentifierExpr* ChainRootIdentifier(FcExpr* target) {
+    while (target->kind == EK_MemberExpr) target = ((FcMemberExpr*)target)->target;
+    return target->kind == EK_IdentifierExpr ? (FcIdentifierExpr*)target : NULL;
+}
+/* `E.I` read as the type E (r->colorColorHit): kept when I is a member of the type - else NULL, E is the variable. A longer chain `E.T.I` found a type
+ * `E.T` (a type inside E's): kept. The kept root is noted for the type checker (FcResolveResult.colorColor). */
+static const char* ColorColorKeeps(FcResolver* r, FcMemberExpr* me, const char* typeName, bool isEnum) {
+    FcIdentifierExpr* root;
+    if (typeName == NULL || !r->colorColorHit) return typeName;
+    r->colorColorHit = false;
+    if (me->target->kind == EK_IdentifierExpr) {
+        if (isEnum) {
+            FcDict* members = (FcDict*)fcDictGet(&r->enums, typeName);
+            if (!(members && fcDictHas(members, me->name)) && !streq0(me->name, "Name") && !streq0(me->name, "Parse") && !streq0(me->name, "IsDefined")
+                && !streq0(me->name, "Values")) return NULL;
+        } else {
+            FcClassDecl* cd = (FcClassDecl*)fcDictGet(&r->classes, typeName);
+            const char* cls;
+            bool st = false;
+            if (cd == NULL || !FindMemberInClassChain(r, cd, me->name, &cls, &st) || !st) return NULL;
+        }
+    }
+    if ((root = ChainRootIdentifier(me->target)) != NULL) fcSetAdd(&r->colorColor, root);
+    return typeName;
 }
 static bool IsVariableName(FcResolver* r, const char* name) {
     FcResolverScope* s;
@@ -11090,8 +11174,10 @@ static void Define(FcResolver* r, const char* name, int line, bool isReadonly, c
         fcDictRemove(&cur->refNames, name);
         fcDictRemove(&cur->widths, name);
         fcDictRemove(&cur->arrayDecls, name);
+        fcDictRemove(&cur->declTypes, name);
     }
     fcDictPut(&cur->slots, name, FC_IVAL(fcDictCount(&cur->slots)));
+    if (arrayElem != NULL && arrayRank == 0) fcDictPut(&cur->declTypes, name, arrayElem);
     if (isRef) fcSetAdd(&cur->refNames, name);
     if (isReadonly) fcSetAdd(&cur->readonlySlots, name);
     if (requiredUnit != NULL) fcDictPut(&cur->requiredUnits, name, (void*)requiredUnit);
@@ -11741,10 +11827,13 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_MemberExpr: {
             FcMemberExpr* me = (FcMemberExpr*)expr;
             const char* enumWritten = DottedName(r, me->target);
-            const char* enumName = enumWritten ? InNamespaces(r, enumWritten, K(r, kIsEnum), me->h.line) : NULL;
+            const char* enumName;
             FcDict* enumMembers;
             const char* staticClassName;
             const char* receiverClass;
+            r->colorColorHit = false;
+            enumName = enumWritten ? InNamespaces(r, enumWritten, K(r, kIsEnum), me->h.line) : NULL;
+            enumName = ColorColorKeeps(r, me, enumName, true);
             if (enumName != NULL && (enumMembers = (FcDict*)fcDictGet(&r->enums, enumName)) != NULL) {
                 int64_t* enumValue;
                 FcResolvedRef* ref;
@@ -11765,7 +11854,8 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
                 fcDictPut(&r->refs, me, ref);
                 break;
             }
-            staticClassName = TryResolveStaticMemberAccess(r, me);
+            r->colorColorHit = false;
+            staticClassName = ColorColorKeeps(r, me, TryResolveStaticMemberAccess(r, me), false);
             if (staticClassName != NULL) {
                 FcResolvedRef* ref;
                 CheckStaticMemberExists(r, staticClassName, me);
@@ -11912,7 +12002,8 @@ static void ResolveAssignTarget(FcResolver* r, FcExpr* target) {
             const char* staticAssignClassName;
             if (me->target->kind == EK_ThisExpr && r->currentClass != NULL && IsReadonlyField(r->currentClass, me->name) && !r->inConstructor)
                 RERR(me->h.line, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of the declaring class", r->currentClass->name, me->name);
-            staticAssignClassName = TryResolveStaticMemberAccess(r, me);
+            r->colorColorHit = false;
+            staticAssignClassName = ColorColorKeeps(r, me, TryResolveStaticMemberAccess(r, me), false);
             if (staticAssignClassName != NULL) {
                 FcResolvedRef* ref;
                 CheckStaticMemberExists(r, staticAssignClassName, me);
@@ -12219,6 +12310,7 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
         ValidateNonNull(r, p->type, p->arrayRanks->count, lambda->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
         Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, false, 0, NULL, 0);
+        if (p->type && p->arrayRanks->count == 0) fcDictPut(&r->current->declTypes, p->name, p->type);
     }
     if (lambda->autoCapture) DefineCaptures(r, lambda, enclosing);
     savedLoopDepth = r->loopDepth; savedTryDepth = r->tryDepth;
@@ -15559,6 +15651,12 @@ static const char* InterfaceMissingText(FcTC* t, const FcST* receiver, const cha
     return TF(t, "'%s' has no %s '%s' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName')", S_(t, receiver), what, name);
 }
 
+/* The root of `E.I` that the resolver read as the type E although a variable or member E of that type is in scope (the rule of "Color Color",
+ * SPEC 4.1.1): no value is read - the access is static, as for a type name */
+static bool IsColorColorRoot(FcTC* t, FcExpr* e) {
+    return e->kind == EK_IdentifierExpr && t->rr != NULL && t->rr->colorColor != NULL && fcDictHas(t->rr->colorColor, e);
+}
+
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     FcResolvedRef* resolvedRef = (FcResolvedRef*)fcDictGet(t->refs, m);
     const FcST* target;
@@ -15572,7 +15670,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         const char* qualified = StaticClassRef(t, (FcExpr*)m);
         if (qualified != NULL && strchr(qualified, '.') != NULL && !streq0(qualified, m->name)) return ST_DYNAMIC;
     }
-    target = Infer(t, m->target);
+    target = IsColorColorRoot(t, m->target) ? ST_DYNAMIC : Infer(t, m->target);
     if (streq0(m->name, "Bits") && use == MU_Read && stIsValueKind(target) && target->kind != STK_Array) {
         const char* baseName = target->kind == STK_Int ? (target->raw ? "byte" : "int") : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Char ? "char" : "word";
         int declaredBits = target->bits != 0 ? target->bits : target->wide != 0 ? target->wide : FC_NULL_INT;
@@ -16430,7 +16528,7 @@ static const char* StaticClassRef(FcTC* t, FcExpr* target) {
     while (root->kind == EK_MemberExpr) root = ((FcMemberExpr*)root)->target;
     if (root->kind != EK_IdentifierExpr) return NULL;
     first = (FcIdentifierExpr*)root;
-    if (IsLocal(t, first->name) || (t->cls != NULL && FindMember(t, ThisClass(t), first->name) != NULL)) return NULL;
+    if ((IsLocal(t, first->name) || (t->cls != NULL && FindMember(t, ThisClass(t), first->name) != NULL)) && !IsColorColorRoot(t, (FcExpr*)first)) return NULL;
     name = target->kind == EK_MemberExpr ? ((FcMemberExpr*)target)->name : ((FcIdentifierExpr*)target)->name;
     dotted = fcDottedName(t, target);
     if (dotted && !streq0(dotted, name) && fcDictHas(t->classes, dotted)) return dotted;
@@ -16634,7 +16732,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     }
     if (c->callee->kind == EK_MemberExpr) {
         FcMemberExpr* m = (FcMemberExpr*)c->callee;
-        const FcST* target = Infer(t, m->target);
+        const FcST* target = IsColorColorRoot(t, m->target) ? ST_DYNAMIC : Infer(t, m->target);
         bool staticCall = false;
         const char* staticClass;
         const char* baseClass;
@@ -84533,6 +84631,13 @@ static SvType svFindGlobal(SvIndex* x, const char* name, int offset, int depth, 
     return svScanDeclarations(x, name, 0, INT32_MAX, offset, depth, x->usings, found, svUnknown, false, true);
 }
 
+/* "Color Color" (SPEC 4.1.1): a variable or member E of the class named E reaches the static members of the class as well (the compiler reads `E.I` as the
+ * type when I is one of them) - the completion lists both, as after `this.` */
+static SvType svColorColor(SvIndex* x, const char* name, SvType t) {
+    const char* k;
+    if (t.kind == TK_INSTANCE && t.name && (k = svDictKey(&x->classes, name)) != NULL && strcmp(k, t.name) == 0) t.viaThis = true;
+    return t;
+}
 static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth) {
     bool found;
     SvType local, global;
@@ -84540,11 +84645,11 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
     const char* k;
     if (depth > SV_MAX_DEPTH) return svUnknown;
     local = svFindLocal(x, name, offset, depth, &found);
-    if (found) return local;
+    if (found) return svColorColor(x, name, local);
     enclosing = svEnclosingClassAt(x, offset);
     if (enclosing) {
         SvMember* m = svFindMember(x, enclosing, name, 1);
-        if (m) return svTypeOfMember(x, m, depth);
+        if (m) return svColorColor(x, name, svTypeOfMember(x, m, depth));
     }
     global = svFindGlobal(x, name, offset, depth, &found);
     if (found) return global;
