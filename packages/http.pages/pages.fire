@@ -689,7 +689,7 @@ namespace Http {
                     // (the list owns the lambda - Call took it -, and a list destroys what it owns when the place is overwritten: called first, then dropped)
                     any callback = this.callbacks[call]
                     if (callback != undefined) {
-                        callback(o.Get("v"))
+                        if (Handler.Alive(callback)) { callback(o.Get("v")) }   // (its `on` target destroyed: skipped, and dropped all the same)
                         this.callbacks[call] = undefined
                     }
                 }

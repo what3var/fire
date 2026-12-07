@@ -17,7 +17,7 @@ Reihenfolge, im Kopf jeder Datei die C#-Datei und der Commit, dem sie entspricht
 `FcCtx`, Fehler kommen als Ausnahme auf dem Kontext beim Aufrufer an.
 
 ```
-cc -O2 native/forge/forge.c -o forge-c -lm          (gcc 13, clang; -Wall -Wextra ohne Warnung; eine Datei, die alles einbindet)
+cc -O2 -fwrapv native/forge/forge.c -o forge-c -lm -lpthread   (gcc 13, clang; -Wall -Wextra ohne Warnung; eine Datei, die alles einbindet)
 forge-c tokens x.fire                                (die Token der vorverarbeiteten Quelle, dann die Diagnosen)
 forge-c ast x.fire                                   (der Syntaxbaum, dann die Diagnosen)
 forge-c diagnostics x.fire                           (was `forge run` beim Übersetzen auf stderr schreibt, bis einschließlich der Typprüfung)
@@ -1064,9 +1064,15 @@ die Ausgabe und die Fehler über zwei Pipes, die Umgebung - `PATH` mit dem Ordne
 (`__attribute__` hat überall einen Ersatz), damit MSVC es auch übersetzt:
 
 ```
-x86_64-w64-mingw32-gcc -O2 native/forge/forge.c -o forge-c.exe -static      (WinHTTP für Schritt 5 wird zur Laufzeit geladen: keine Bibliothek zu linken)
+x86_64-w64-mingw32-gcc -O2 -fwrapv native/forge/forge.c -o forge-c.exe -static      (WinHTTP für Schritt 5 wird zur Laufzeit geladen: keine Bibliothek zu linken)
 cl /nologo /O2 /std:c11 /utf-8 native\forge\forge.c /Fe:forge-c.exe      (src/forge-c in fire.sln; nur statisch geprüft, siehe unten)
 ```
+
+**`-fwrapv`** (07.12.2026) gehört zu jedem Bau von forge.c mit gcc, clang und MinGW: das C von forge (die Hashes, manche Rechnung) verlässt sich darauf,
+dass ein Überlauf mit Vorzeichen umläuft. Alle Stellen, die forge.c bauen, geben es mit - `native/forge/package-dist.sh`, `src/forge-c/forge-c.csproj`
+(`src/ForgeDist.targets`, MSBuild), `src/fire.Tooling/Forge.cs`, `tools/setup-retro.sh`, `tests/wine/forge-exe/steps`, `build/embedlib.c` (libforge
+als geteilte Bibliothek) und die Units der Pakete (`native.units`, libforge.c: `build/builder.c` `nbUnitWrapv`, `build/pkglib.c`). MSVC hat keinen
+solchen Schalter und braucht keinen: es optimiert nicht auf der Annahme, ein Überlauf mit Vorzeichen komme nicht vor, wie gcc und clang es bei -O2 tun.
 
 **MSVC** (24.11.2026, [BUILDING.md](../BUILDING.md)): `fire.sln` baut forge-c zuerst (`src/forge-c`: MSVC über `vswhere` und `vcvars64.bat`, sonst gcc/clang,
 sonst w64devkit/MSYS2 - ohne Compiler bricht der Bau mit einer Meldung ab), dann die Distribution und ember (`src/ember`), dann spark. Den Toolchain `msvc` findet

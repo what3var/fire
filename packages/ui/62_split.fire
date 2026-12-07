@@ -283,7 +283,7 @@ namespace UI {
 
         undefined Moved() {
             this.Invalidate()
-            var callback = this.OnSplitterMoved
+            var callback = Handler.Live(this.OnSplitterMoved)
             if (callback != undefined) { callback() }
         }
 

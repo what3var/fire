@@ -265,7 +265,9 @@ builds the VM of its own sources (`forge-c build-vm`). On 23.11.2026: 1173 of 11
 the sanitizer), `env:NAME` (a variable is set - a database server of the machine: `FIRE_TEST_MYSQL`, `FIRE_TEST_SQLSERVER`, `FIRE_TEST_POSTGRES`), `file:PATH`,
 any other word a program on the PATH. `//# windows: <why>` - the output differs on Windows by the nature of the system (`--wine` counts the case apart when
 it differs); `//# windows: not run - <why>`: it cannot end there (it waits for `/bin/sh`), `--wine` leaves it out. The files a case reads with
-`new Resource("resources/...")` (and the fonts of "the system", `FIRE_FONT_DIRS`) are in `tests/cases/native/resources/`.
+`new Resource("resources/...")` (and the fonts of "the system", `FIRE_FONT_DIRS`) are in `tests/cases/native/resources/`. `//# build: <options>` - what the
+native build of the case gets after its own options (`--stack-guard off`, `-m performance`); `//# engine: native` - a case of the native build only, the VM
+does not run it (a property of the generated code, such as the native stack guard).
 
 **The generated C of a case:** `<case>.cgen-contains` next to a case of the group native holds patterns the C that `forge native` writes for it must hold
 (the checks of the generator that were code in `Program.cs`): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match

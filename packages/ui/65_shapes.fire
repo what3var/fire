@@ -423,7 +423,7 @@ namespace UI {
             this.Ensure(this.actualWidth, this.actualHeight)
             this.dirty = false
             root.painting = false
-            var paint = this.OnPaint
+            var paint = Handler.Live(this.OnPaint)
             if (paint != undefined) { paint(this) }
             base.Invalidate()
         }
@@ -474,22 +474,22 @@ namespace UI {
         }
 
         public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
-            var callback = this.OnMouseDown
+            var callback = Handler.Live(this.OnMouseDown)
             if (callback != undefined) { callback(px - this.ax, py - this.ay, button) }
         }
 
         public override undefined MouseMove(Root root, defined int px, defined int py) {
-            var callback = this.OnMouseMove
+            var callback = Handler.Live(this.OnMouseMove)
             if (callback != undefined) { callback(px - this.ax, py - this.ay) }
         }
 
         public override undefined Hover(Root root, defined int px, defined int py) {
-            var callback = this.OnMouseMove
+            var callback = Handler.Live(this.OnMouseMove)
             if (callback != undefined) { callback(px - this.ax, py - this.ay) }
         }
 
         public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
-            var callback = this.OnMouseUp
+            var callback = Handler.Live(this.OnMouseUp)
             if (callback != undefined) { callback(px - this.ax, py - this.ay, button) }
         }
     }

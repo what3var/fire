@@ -65,7 +65,7 @@ namespace UI {
                     if (UI.M.PathHas(this.targets[i], this.Member)) { UI.M.PathSet(this.targets[i], this.Member, value) }
                 }
             }
-            var callback = this.OnChanged
+            var callback = Handler.Live(this.OnChanged)
             if (callback != undefined) { callback(this) }
         }
 
@@ -585,7 +585,7 @@ namespace UI {
 
         // An edit went through: the grid's hook, and every row shows its value anew (one property can change others).
         public undefined Changed(UI.PropertyItem item) {
-            var callback = this.OnChanged
+            var callback = Handler.Live(this.OnChanged)
             if (callback != undefined) { callback(item) }
             this.Invalidate()
         }

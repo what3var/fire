@@ -566,7 +566,8 @@ namespace AI {
                 AI.AgentTool t = this.tools[i]
                 if (t.Name == call.Name) { tool = t }
             }
-            if (this.OnToolCall != undefined) { this.OnToolCall(call.Name, call.Arguments) }
+            var onToolCall = Handler.Live(this.OnToolCall)
+            if (onToolCall != undefined) { onToolCall(call.Name, call.Arguments) }
             string result = ""
             if (tool == undefined) { result = "Error: there is no tool '" + call.Name + "'." }
             else {

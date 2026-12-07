@@ -1,5 +1,5 @@
-copy other: An already destroyed object cannot be copied.
-flat other: An already destroyed object cannot be copied.
+copy: An object that was handed over to a thread ('fire handover') cannot be copied.
+flat: An object that was handed over to a thread ('fire handover') cannot be copied.
 throw: Access to an object that was handed over to a thread ('fire handover').
 take: Access to an object that was handed over to a thread ('fire handover').
 foreach: Access to an array that was handed over to a thread ('fire handover').

@@ -1,0 +1,16 @@
+class R {
+    public static int Deep(int n) {
+        return R.Deep(n + 1) + 1
+    }
+}
+print("before")
+try {
+    R.Deep(0)
+} catch (StackOverflowException e) {
+    print("not caught without the guard: " + e.message)
+}
+print("not reached")
+//# build: --stack-guard off
+//# engine: native
+//# needs: linux nosanitize
+//# name: Absturz: without the native stack guard (--stack-guard off; auto in performance) a stack overflow is a crash - 'Fatal error: Stack overflow', the fire stack trace, exit code 70 (docs/spec/STACKTRACE.md section 14)

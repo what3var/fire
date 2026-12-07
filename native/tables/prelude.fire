@@ -1821,6 +1821,36 @@ class Environment {
     public static int ProcessMemory { get { return __EnvCall(8, 3) } }
 }
 
+/// The handlers a class keeps to call later - an event, a callback, a listener (`button.OnClick`, `watcher.OnEvent`, a list of them): a lambda whose `on`
+/// target is destroyed is skipped silently, as the runtime skips the callbacks it calls itself (SPEC 4.2), and removed from where it was kept, so it is
+/// not looked at again. `var h = Handler.Live(ref this.OnClick); if (h != undefined) { h() }`.
+class Handler {
+    /// Can the handler be called: false for undefined and for a lambda whose `on` target is destroyed.
+    public static bool Alive(any handler) { return __EnvCall(13, handler) }
+    /// The handler kept in `slot` (a field, a variable), ready to call - or undefined when there is none or its `on` target is destroyed; then the slot
+    /// is cleared (set to undefined).
+    public static T Live<T>(ref T slot) {
+        if (slot == undefined) { return undefined }
+        if (!__EnvCall(13, slot)) {
+            slot = undefined
+            return undefined
+        }
+        return slot
+    }
+    /// Removes the handlers whose `on` target is destroyed from a list (an array or anything else is left as it is); the number removed.
+    public static int Prune(any handlers) {
+        if (!(handlers is of List)) { return 0 }
+        int removed = 0
+        for (int i = handlers.Count - 1; i >= 0; i--) {
+            if (handlers[i] != undefined && !__EnvCall(13, handlers[i])) {
+                handlers.RemoveAt(i)
+                removed++
+            }
+        }
+        return removed
+    }
+}
+
 /// A native library that cannot be loaded, a function it does not have, a signature that is not one (`Library.Load`, `Get`).
 class LibraryException : Exception {
     construct(string message) { this.message = message }

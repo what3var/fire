@@ -310,6 +310,7 @@ static FcLinked* LibraryView(FcCtx* c, const FcLinked* program, const FgModuleSp
     view->sourceFiles = program->sourceFiles; view->sourceHashes = program->sourceHashes; view->sourceModules = program->sourceModules;
     view->moduleDeps = program->moduleDeps; view->sourceTextHashes = program->sourceTextHashes;
     view->stackTrace = program->stackTrace; view->traceFiles = program->traceFiles;   /* (the frames of the functions of the module, docs/spec/STACKTRACE.md) */
+    view->noStackGuard = program->noStackGuard;   /* (the check of the stack at their entry, section 14) */
     view->asmInfo = program->asmInfo;
     return view;
 }

@@ -1528,10 +1528,8 @@ namespace Http {
         }
 
         undefined Report() {
-            if (this.progress != undefined) {
-                var p = this.progress
-                p(this)
-            }
+            var p = Handler.Live(this.progress)
+            if (p != undefined) { p(this) }
         }
 
         undefined Finish() {
@@ -1702,7 +1700,7 @@ namespace Http {
         Http.Response Dispatch(Http.Request request) {
             any result = undefined
             try {
-                var handler = this.fallback
+                var handler = Handler.Live(this.fallback)
                 for (var i = 0; i < this.routes.Count; i++) {
                     any route = this.routes[i]
                     if (route.Matches(request.method, request.path)) {
@@ -1713,7 +1711,7 @@ namespace Http {
                 if (handler == undefined) { return Http.Response.Error(404) }
                 result = handler(request)
             } catch (e) {
-                var report = this.onError
+                var report = Handler.Live(this.onError)
                 if (report != undefined) { report(e) }
                 return Http.Response.Error(500)
             }

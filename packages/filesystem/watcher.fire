@@ -317,12 +317,12 @@ namespace IO {
 
         undefined Raise(IO.FileSystemEvent e) {
             lambda<IO.FileSystemEvent> h = undefined
-            if (e.Change == IO.WatcherChange.Created) { h = this.OnCreated }
-            else if (e.Change == IO.WatcherChange.Changed) { h = this.OnChanged }
-            else if (e.Change == IO.WatcherChange.Deleted) { h = this.OnDeleted }
-            else { h = this.OnRenamed }
+            if (e.Change == IO.WatcherChange.Created) { h = Handler.Live(this.OnCreated) }
+            else if (e.Change == IO.WatcherChange.Changed) { h = Handler.Live(this.OnChanged) }
+            else if (e.Change == IO.WatcherChange.Deleted) { h = Handler.Live(this.OnDeleted) }
+            else { h = Handler.Live(this.OnRenamed) }
             if (h != undefined) { h(e) }
-            var all = this.OnEvent
+            var all = Handler.Live(this.OnEvent)
             if (all != undefined) { all(e) }
         }
     }

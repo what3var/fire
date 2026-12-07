@@ -104,8 +104,8 @@
     <PropertyGroup>
       <_ForgeCBuilt>$(_ForgeCObj)forge-c$(FireExeSuffix)</_ForgeCBuilt>
       <_CCArgs Condition="'$(_CCKind)' == 'msvc'">/nologo /O2 /MT /std:c11 /utf-8 /W1 /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_WARNINGS &quot;$(FireRepo)\native\forge\forge.c&quot; /Fe:&quot;$(_ForgeCBuilt)&quot; /Fo:&quot;$(_ForgeCObj)forge-c.obj&quot;</_CCArgs>
-      <_CCArgs Condition="'$(_CCKind)' != 'msvc' And '$(OS)' == 'Windows_NT'">-O2 &quot;$(FireRepo)/native/forge/forge.c&quot; -o &quot;$(_ForgeCBuilt)&quot; -static</_CCArgs>
-      <_CCArgs Condition="'$(_CCKind)' != 'msvc' And '$(OS)' != 'Windows_NT'">-O2 &quot;$(FireRepo)/native/forge/forge.c&quot; -o &quot;$(_ForgeCBuilt)&quot; -lm -lpthread</_CCArgs>
+      <_CCArgs Condition="'$(_CCKind)' != 'msvc' And '$(OS)' == 'Windows_NT'">-O2 -fwrapv &quot;$(FireRepo)/native/forge/forge.c&quot; -o &quot;$(_ForgeCBuilt)&quot; -static</_CCArgs>
+      <_CCArgs Condition="'$(_CCKind)' != 'msvc' And '$(OS)' != 'Windows_NT'">-O2 -fwrapv &quot;$(FireRepo)/native/forge/forge.c&quot; -o &quot;$(_ForgeCBuilt)&quot; -lm -lpthread</_CCArgs>
     </PropertyGroup>
     <Message Importance="high" Text="forge-c: compiling native/forge/forge.c with $(_CC) ($(_CCKind))" />
     <MakeDir Directories="$(_ForgeCObj);$([System.IO.Path]::GetDirectoryName('$(ForgeCExe)'))" />

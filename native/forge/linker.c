@@ -689,6 +689,35 @@ static void fcLinkIncludedModules(FcCtx* c, FcList* modules) {
     }
 }
 
+/* ---- the native stack guard (docs/spec/STACKTRACE.md section 14, docs/spec/NATIVE_BACKEND.md): the check of the stack pointer at the entry of every fire
+ * function of a native build that turns running out of stack into the StackOverflowException. `--stack-guard on|off|auto` (process-wide), the project's
+ * "stackGuard"; without either `auto`. Without the guard a stack overflow is a crash (the last-resort handler: "Fatal error: Stack overflow ...", exit
+ * code 70). The VM counts its frames whatever this says. ---- */
+enum { FC_GUARD_OFF = 0, FC_GUARD_ON = 1, FC_GUARD_AUTO = 2 };
+/* THE rule of `auto` - the one place that decides it (flip it here): off in Performance mode, on in Debug and Release. */
+static bool fcStackGuardAuto(int mode) { return mode != 2; }
+/* `--stack-guard` (process-wide): -1 none, else FC_GUARD_* */
+static int fcProcessStackGuard = -1;
+/* "on", "off", "auto" (trimmed, any case) - FC_GUARD_*, -1: none of them */
+static int fcStackGuardParse(const char* text) {
+    char low[16];
+    size_t k, n;
+    if (!text) return -1;
+    while (*text == ' ' || *text == '\t') text++;
+    n = strlen(text);
+    while (n > 0 && (text[n - 1] == ' ' || text[n - 1] == '\t')) n--;
+    if (n >= sizeof low) return -1;
+    for (k = 0; k < n; k++) low[k] = (char)(text[k] >= 'A' && text[k] <= 'Z' ? text[k] - 'A' + 'a' : text[k]);
+    low[n] = 0;
+    return streq(low, "off") ? FC_GUARD_OFF : streq(low, "on") ? FC_GUARD_ON : streq(low, "auto") ? FC_GUARD_AUTO : -1;
+}
+/* FcLinked.noStackGuard (after linked->mode): the command line, else the project's setting, else auto. */
+static void fcLinkStackGuard(FcLinked* linked, const char* projectSetting) {
+    int setting = fcProcessStackGuard >= 0 ? fcProcessStackGuard : fcStackGuardParse(projectSetting);
+    bool on = setting == FC_GUARD_ON || (setting != FC_GUARD_OFF && fcStackGuardAuto(linked->mode));
+    linked->noStackGuard = on ? 0 : 1;
+}
+
 /* LinkedProgram.StackTrace and TraceFiles: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
  * (Performance off, else lines) - StackTraceModes.Effective; the names of the sources (the program's `userCount` from `firstUser`). */
 static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const FcList* processed, const char* projectSetting, int configured, int firstUser, int userCount) {

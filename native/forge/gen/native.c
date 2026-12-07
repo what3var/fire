@@ -191,6 +191,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     }
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
     fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, user, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
+    fcLinkStackGuard(linked, NULL);   /* (the check of the stack at the entry of a function: section 14) */
     linked->optimize = o->optimize >= 0 ? o->optimize : t->optimize;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;

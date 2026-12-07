@@ -322,7 +322,7 @@ namespace UI {
 
         undefined Close(Root root) {
             this.lastAction = "close"
-            var handler = this.OnClose
+            var handler = Handler.Live(this.OnClose)
             if (handler != undefined) {
                 handler()
                 return

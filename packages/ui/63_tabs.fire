@@ -154,21 +154,21 @@ namespace UI {
 
         // The hooks as methods (a container of tab controls overrides them): they call OnSelect, OnReorder, OnClosing, OnClosed.
         public undefined Selected() {
-            var callback = this.OnSelect
+            var callback = Handler.Live(this.OnSelect)
             if (callback != undefined) { callback() }
         }
         public undefined Reordered(defined int from, defined int to) {
-            var callback = this.OnReorder
+            var callback = Handler.Live(this.OnReorder)
             if (callback != undefined) { callback(from, to) }
         }
         public bool Closing(UI.TabItem tab) {
-            var closing = this.OnClosing
+            var closing = Handler.Live(this.OnClosing)
             if (closing == undefined) { return true }
             any allowed = closing(tab)
             return allowed != false
         }
         public undefined Closed(UI.TabItem tab) {
-            var closed = this.OnClosed
+            var closed = Handler.Live(this.OnClosed)
             if (closed != undefined) { closed(tab) }
         }
 

@@ -1552,6 +1552,12 @@ static FcList* nbModuleUnits(FcCtx* c, FcStore* store, FcDict* instImports, cons
     }
     return r;
 }
+/* -fwrapv for the units of packages: libforge.c (packages/forge) is forge.c, whose C counts on signed overflow wrapping around - every build of forge.c has the
+ * switch (forge.c). msvc has none and needs none (it does not optimise on signed overflow the way gcc and clang do), tcc does not optimise on it. */
+static void nbUnitWrapv(FcCtx* c, NbToolchain* ut) {
+    const char* kind = nbKind(ut);
+    if ((streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "emscripten")) && !fcListHasStr(ut->args, "-fwrapv")) fcListAdd(c, ut->args, (void*)"-fwrapv");
+}
 /* the toolchain that compiles units: the options of the build without warnings (the package's code); for a shared library position-independent and with
  * hidden symbols where the compiler has them (as pkglib.c builds them into the library of the package for the VM) */
 static NbToolchain* nbUnitToolchain(FcCtx* c, const NbToolchain* t, bool shared) {
@@ -1562,6 +1568,7 @@ static NbToolchain* nbUnitToolchain(FcCtx* c, const NbToolchain* t, bool shared)
     if (!fcListHasStr(ut->args, streq0(kind, "msvc") ? "/w" : "-w")) fcListAdd(c, ut->args, (void*)(streq0(kind, "msvc") ? "/w" : "-w"));
     if (shared && !streq0(kind, "msvc")) fcListAdd(c, ut->args, (void*)"-fPIC");
     if (shared && !streq0(kind, "msvc") && !streq0(kind, "tcc")) fcListAdd(c, ut->args, (void*)"-fvisibility=hidden");
+    nbUnitWrapv(c, ut);
     return ut;
 }
 /* the toolchain with the defines FIRE_PKG_UNITS_<IMPORT> of the units (a copy) */
@@ -1873,6 +1880,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             *ut = nativesToolchain ? *nativesToolchain : *toolchain;
             ut->args = ut->args ? fcListCopy(c, ut->args) : fcListNew(c);
             fcListAdd(c, ut->args, (void*)(streq0(kind, "msvc") ? "/w" : "-w"));
+            nbUnitWrapv(c, ut);
             unitObjects = fcListNew(c);
             unitCommands = fcListNew(c);
             if (nbIsWatcom(kind) || streq0(kind, "custom")) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: the package '%s' has a unit of its own (`native.units`), which the toolchain '%s' does not build.", ((NbPkgUnit*)pkgUnits->items[0])->import, kind));

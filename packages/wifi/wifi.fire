@@ -241,7 +241,7 @@ namespace WiFi {
             var s = this.State
             if (s != this.lastState) {
                 this.lastState = s
-                var handler = this.onState
+                var handler = Handler.Live(this.onState)
                 if (handler != undefined) { handler(s) }
             }
         }

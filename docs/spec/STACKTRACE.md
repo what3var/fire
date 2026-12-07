@@ -577,8 +577,11 @@ der C-VM und im nativen Build gleich (fire_rt.h, Abschnitt "The guards"; die C-V
   **angemeldet** (`g_guard |= FIRE_GUARD_OOM`, `g_stackLimit = UINTPTR_MAX`, `g_tick = 0`) und wird am nächsten Eintritt einer fire-Funktion (die Prüfung
   des Stacks unten schlägt sofort an) oder am nächsten sicheren Punkt (`pollSignals`/`pollLoop`) geworfen - nicht mitten in der Runtime, die ihr NULL
   noch selbst behandelt. Wo der Fehlschlag eine Größe des Programms ist (`new int[n]`, `new byte[n]`, `new T[n][m]`, ein typisiertes Array), wirft die
-  Runtime sofort (`allocArrOr`, `allocBufOr`, `fire_oomThrow`). Mehr als 2147483647 Elemente sind ebenfalls die `OutOfMemoryException` ("An array of N
-  elements is larger than one can be (at most 2147483647).", `sizeTooLarge`), ein zusammengefügter Text über 2 GB auch. Wenn ein `catch` endet
+  Runtime sofort (`allocArrOr`, `allocBufOr`, `fire_oomThrow`). Jede Größe über 2147483647 ist ebenfalls die `OutOfMemoryException`, nie mehr ein
+  Abbruch oder ein übergelaufener `uint32`: ein Array oder Puffer ("An array of N elements is larger than one can be (at most 2147483647).",
+  `sizeTooLarge`; `ToUnicode(n)` eines Strings), ein String (`allocStrOr`/`strTooLong`: "A string of N characters is longer than one can be (at most
+  2147483647)." - die Verkettung `concat`, `Replace`, `PadLeft`/`PadRight`, `Join`; die Länge wird in 64 Bit gerechnet; ein String dieser Größe, für den
+  der Speicher fehlt, ebenso, "Out of memory."), der Puffer eines `StringBuilder` über 2147483647 Bytes (vorher eine `ArgumentException`). Wenn ein `catch` endet
   (`throwValueR` nach `h->fn`, `fire_guardCaught`), wird die Reserve wieder genommen. Reicht auch die Reserve nicht, ist es ein Absturz (unten).
 * **`StackOverflowException`** ("Stack overflow: the calls are nested too deeply."): nativ prüft jede fire-Funktion (nicht die oberste Ebene) beim
   Eintritt `FIRE_STACK_LOW()` - `__builtin_frame_address(0) < g_stackLimit`, ein Vergleich mit einer Variablen des Strangs. Die Grenzen je Strang
@@ -590,6 +593,16 @@ der C-VM und im nativen Build gleich (fire_rt.h, Abschnitt "The guards"; die C-V
   auf der Wurfstelle läuft, noch Raum für seine Aufrufe hat; endet er, gilt wieder die weiche. Wird die harte Grenze erreicht, während eine
   `StackOverflowException` behandelt wird, ist es ein Absturz ("Stack overflow: the stack ran out while a StackOverflowException was being handled.").
   Der Trace der Ausnahme beginnt in beiden bei der Funktion, deren Aufruf überlief (die C-VM lässt den eben angelegten Frame aus: `traceSkip`).
+* **Der Schalter des Stack-Wächters** (07.12.2026): die Prüfung am Eintritt erzeugt der Generator nur, wenn der Wächter an ist
+  (`FcLinked.noStackGuard`, cppgenerator3.c). `--stack-guard on|off|auto` (prozessweit, vor allem anderen), die Einstellung `"stackGuard"` des Projekts
+  (`auto`, `on`, `off`), sonst `auto`. Die Regel von `auto` steht an **einer** Stelle, `fcStackGuardAuto` in linker.c: aus in `performance`, an in
+  `debug` und `release` - sie umzudrehen ist eine Zeile. Ohne den Wächter ist ein Stack-Überlauf ein Absturz: der Handler auf seinem eigenen Stack
+  (`sigaltstack`; Windows: der VEH mit `EXCEPTION_STACK_OVERFLOW` und `SetThreadStackGuarantee`, die Schutzseite) schreibt "Fatal error: Stack overflow:
+  the calls are nested too deeply (SIGSEGV on the stack)" ohne Adresse (sie wäre bei jedem Lauf eine andere) und den Trace, Exit-Code 70. Eine
+  angemeldete `OutOfMemoryException` wartet dann auf den nächsten sicheren Punkt (mit Threads der Rücksprung einer Schleife); ohne einen fällt das
+  Programm, wenn auch die Reserve nicht reicht, wie oben als Absturz. Eine Bibliothek der Linkage static/shared mit anderem Schalter ist eine eigene
+  Variante (`stackguard off` im Schlüssel, staticlinkage.c). Die C-VM zählt ihre Frames unabhängig davon. Gemessen (gcc -O2, Release, `fib(38)`, das
+  Beste von acht Läufen auf einer geteilten Maschine): mit dem Wächter 158 ms, ohne 141 ms (+12 %).
 * **Kosten**: der Vergleich am Eintritt (der Stapelzeiger - `rsp`/`esp`/`sp` über `asm`, nicht `__builtin_frame_address`, das jede Funktion einen
   Frame-Zeiger anlegen ließe -, ein Laden aus dem TLS bzw. Strang-Zustand, ein Vergleich, ein nicht genommener Sprung); der Allokator: ein inline-Test auf
   NULL. Die Prüfung zählt für die Traces nicht als Wurf (`TraceCannotThrow`): eine Funktion ohne Frame bleibt ohne. Gemessen (gcc 13 -O2, Release,
@@ -612,8 +625,9 @@ Fatal error: Segmentation fault (SIGSEGV) at address 0x10
 
 * die Ausgabe des Programms davor zuerst (`fflush(stdout)`, nur wenn `ftrylockfile` ihn bekommt - der Fehler kann in stdio liegen);
 * die Zeile `Fatal error: <was>` - "Segmentation fault (SIGSEGV)", "Bus error (SIGBUS)", "Arithmetic error (SIGFPE)", "Illegal instruction (SIGILL)",
-  "Stack overflow (SIGSEGV on the stack)" (die Adresse liegt im letzten Teil des Stacks, unter der weichen Grenze), die Texte von `fire_crash`; bei
-  SIGSEGV/SIGBUS und einer Zugriffsverletzung die Adresse;
+  "Stack overflow: the calls are nested too deeply (SIGSEGV on the stack)" (die Adresse liegt im letzten Teil des Stacks, unter der weichen Grenze;
+  Windows: "... (EXCEPTION_STACK_OVERFLOW)"), die Texte von `fire_crash`; bei SIGSEGV/SIGBUS und einer Zugriffsverletzung die Adresse, nicht bei einem
+  Stack-Überlauf;
 * den Trace der fire-Frames im Format von [2](#2-was-der-benutzer-sieht) - nativ die Kette `g_traceTop` (nur mit Trace, also nicht in `off`), die C-VM
   ihre Frames (`fire_vmCrashTrace`, die Zeile, die der Frame zuletzt synchronisierte); höchstens die 48 innersten und 16 äußersten, dazwischen
   `   ... N more frames ...` (die Zahl ist in der VM und nativ verschieden). Ohne fire-Frames die rohen Adressen: `backtrace_symbols_fd` (glibc, macOS),
@@ -623,6 +637,10 @@ Fatal error: Segmentation fault (SIGSEGV) at address 0x10
 * dann `_exit(70)` / `TerminateProcess(70)`: **Exit-Code 70** (`FIRE_CRASH_EXIT`, wie EX_SOFTWARE von sysexits.h). Ein Debugger hört von `fire_crash` das
   Ende (`fire_dbgExited`), aus einem Signal nicht (sein Lock kann das sein, was abstürzte) - er sieht das Ende am Schließen der Verbindung mit dem
   Exit-Code des Prozesses.
+
+**Der Vertrag**: ein Absturz ist die Zeile `Fatal error: ...` auf stderr **und** der Exit-Code 70 - beides zusammen; daran erkennen spark
+(`CrashReport`), `forge conformance` (`cfIsCrash`) und jedes andere Werkzeug einen Absturz. Die Texte nach `Fatal error:` können sich ändern, die
+Zeile und der Code nicht.
 
 `FIRE_NO_CRASH_HANDLER=1` lässt die Signale dem System (gdb, ein Core-Dump); unter AddressSanitizer und ThreadSanitizer installiert die Runtime keinen
 Handler (sie haben ihre eigenen). Die C-VM beendet bei einem Absturz den ganzen Prozess, nicht nur das Skript (ein `fatal` beendet weiter nur das
@@ -641,6 +659,8 @@ einer Kopie, die nicht nimmt, das Laden einer Bibliothek der VM, die Fehler von 
 **Tests**: `native/4921` (die `StackOverflowException` dreimal, im `catch` weitere Aufrufe, als `Exception`), `native/4922` (mehr als 2^31-1
 Elemente), `native/4923` (Linux: `setrlimit(RLIMIT_AS)` auf 1 GB, eine Liste läuft voll, zweimal), `native/4924` (Absturz: ein Überlauf während der
 Behandlung), `native/4925` (Linux: SIGSEGV in `memset` der C-Bibliothek), `native/4926` (ein Überlauf in einem `fire`-Thread, nativ ein Task auf seiner
-Coroutine), `native/4927` (Linux: SIGSEGV in einem `fire`-Thread, `<fire>` als äußerster Frame). Ein Fall, dessen `.unhandled` mit `Fatal error:` beginnt, erwartet den
+Coroutine), `native/4927` (Linux: SIGSEGV in einem `fire`-Thread, `<fire>` als äußerster Frame), `native/4928` (Strings über 2147483647 Zeichen),
+`native/4932` (nur nativ, `//# build: --stack-guard off`: der Überlauf ist ein Absturz), `native/4933` (`-m performance --stack-guard on`: die
+`StackOverflowException`). Ein Fall, dessen `.unhandled` mit `Fatal error:` beginnt, erwartet den
 Exit-Code 70 und vergleicht stderr ohne die Zeile `   ... N more frames ...` (`conformance.c` `cfIsCrash`); `//# needs: nosanitize` lässt einen Fall
 unter `--sanitize` aus. spark: `RunTests.Crash` (services).

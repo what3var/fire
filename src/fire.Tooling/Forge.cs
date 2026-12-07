@@ -108,7 +108,7 @@ namespace fire.Tooling
                 {
                     var info = new ProcessStartInfo(cc) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
                     string temp = exe + "." + System.Environment.ProcessId + ".tmp";
-                    foreach (var a in new[] { "-O2", source, "-o", temp, "-lm" }) info.ArgumentList.Add(a);
+                    foreach (var a in new[] { "-O2", "-fwrapv", source, "-o", temp, "-lm" }) info.ArgumentList.Add(a);
                     if (!OperatingSystem.IsWindows()) info.ArgumentList.Add("-lpthread");
                     else info.ArgumentList.Add("-static");
                     using var p = Process.Start(info);

@@ -128,13 +128,13 @@ The runtime reports its errors as exceptions of the standard library:
 |---|---|
 | `IndexOutOfBoundsException` | an index outside an array, list, buffer or string |
 | `DivideByZeroException` | `int` division or `%` by zero (floats give infinity/NaN) |
-| `ArgumentException` | wrong number of arguments, a value that cannot be converted (`"42"!int`), a condition that is not a `bool`, a value that does not fit its declaration (`Parameter 'a' is an int, not String.`, `undefined` where `defined` is declared); through `any` a value of the wrong kind: an index or an array size that is not an int, `*p` of something that is no pointer, the target of `TakeTo` that is no object, a member of something that is no object; a violation of the ownership rules: `TakeUpwards` with no scope above, a `TakeTo` or `take` that would make a value an owner of itself, a mode that is no `Takes` value (see [Ownership](13-ownership.md#a-reference-does-not-keep-anything-alive)) |
+| `ArgumentException` | wrong number of arguments, a value that cannot be converted (`"42"!int`), a condition that is not a `bool`, a value that does not fit its declaration (`Parameter 'a' is an int, not String.`, `undefined` where `defined` is declared); a format specifier that is not one (`$"{x:Q9}"`, `{x:X4Z}`: the message names the part that is wrong); through `any` a value of the wrong kind: an index or an array size that is not an int, `*p` of something that is no pointer, the target of `TakeTo` that is no object, a member of something that is no object; a violation of the ownership rules: `TakeUpwards` with no scope above, a `TakeTo` or `take` that would make a value an owner of itself, a mode that is no `Takes` value (see [Ownership](13-ownership.md#a-reference-does-not-keep-anything-alive)) |
 | `MissingMemberException` | a method or field that the object does not have - reading or writing it (the fields of a class are fixed) |
 | `AccessDeniedException` | a `private`/`protected` member used from outside |
-| `DestroyedException` | using (also printing) an object, array, buffer or lambda that was destroyed, or one that was handed over to a thread; `Take...` of a destroyed one |
+| `DestroyedException` | using (also printing) an object, array, buffer or lambda that was destroyed, or one that was handed over to a thread; `Take...`, `copy` and `flat` of a destroyed one |
 | `UnitMismatchException` | units of different dimensions (`5mm + 2kg`) |
 | `OverflowException` | a converted number does not fit into its declared unit |
-| `OutOfMemoryException` | the memory ran out (an array, a string, a list that grows); an array or a byte buffer of more than 2147483647 elements, a joined text longer than a string can be - see [Memory and stack](#running-out-of-memory-or-stack) |
+| `OutOfMemoryException` | the memory ran out (an array, a string, a list that grows); a size above 2147483647: an array or a byte buffer of more elements, a string of more characters (a concatenation, `Replace`, `PadLeft`, `Join`), a `StringBuilder` whose buffer would pass 2147483647 bytes - see [Memory and stack](#running-out-of-memory-or-stack) |
 | `StackOverflowException` | the calls are nested too deeply (a recursion without end) - see [Memory and stack](#running-out-of-memory-or-stack) |
 | `CancelledException`, `TimeoutException` | a cancelled task at its next wait; a time limit ran out (`until 2s`, `Wait(limit)`; a `TimeoutException` is a `CancelledException`) - see [Threads and actors](15-threads-and-actors.md#cancellation-until) |
 | `Assertion` | a check of a test did not hold (`Testing.Assert`, Testing: forge test (`docs/tools/testing.md`)) - thrown by tests, never by the runtime |
@@ -233,12 +233,18 @@ try {
 
 - **`OutOfMemoryException`** ("Out of memory."): the runtime keeps a reserve of memory (1 MB). When an allocation fails, it gives the reserve back
   and tries once more, so that the program can still throw, catch and handle the exception; once a `catch` block has ended, the reserve is taken again.
-  An allocation of the program's own size (`new int[n]`, a buffer) throws at once; memory that runs out somewhere else in the runtime throws at the
-  next call of a function or the next safe point (the jump back of a loop). When even the reserve does not suffice, the program ends like a crash (below).
+  An allocation of the program's own size (`new int[n]`, a buffer, a string of `n` characters) throws at once, and so does every size above 2147483647
+  (`"ab".PadLeft(3000000000)`: "A string of 3000000000 characters is longer than one can be (at most 2147483647)."); memory that runs out somewhere else
+  in the runtime throws at the next call of a function or the next safe point (the jump back of a loop). When even the reserve does not suffice, the
+  program ends like a crash (below).
 - **`StackOverflowException`**: the VM counts its frames and its operand stack; a native program checks at the entry of each function whether the
   stack of its thread is nearly used up (the last eighth, at least 32 KB, at most 256 KB). Its trace shows the 48 innermost and the 16 outermost frames.
   The `catch` block runs on top of the deep stack - with a smaller reserve for its own calls; once it has ended, the full limit is back. A stack that
   runs out while a `StackOverflowException` is being handled ends the program like a crash.
+  The check of a native program is the **stack guard**: it costs a little at every call (fib(38) 158 instead of 141 ms), so a native build can leave it
+  out - `--stack-guard on|off|auto`, the project's `"stackGuard"`; `auto`, the default, is off in `performance` and on in `debug` and `release`. Without
+  it, a stack that runs out is a crash ("Fatal error: Stack overflow: the calls are nested too deeply (SIGSEGV on the stack)", exit code 70), not an
+  exception. The VM always counts its frames.
 - Both are `Exception`s: `catch (Exception e)` catches them too. A program that wants to go on after one should not do much in the `catch` block itself.
 
 ## Crashes
@@ -257,7 +263,8 @@ Fatal error: Segmentation fault (SIGSEGV) at address 0x10
 
 The output the program wrote before goes out first. The exit code 70 is the same in the VM and in a native program (Linux, macOS, the BSDs, Windows);
 spark reports such an end as a crash with its reason and the innermost frame. A crash cannot be caught. `terminate(70)` ends a program with the same
-code, but without the line `Fatal error:`. The environment variable `FIRE_NO_CRASH_HANDLER=1` leaves the faults to the system (for a debugger of C or a
+code, but without the line `Fatal error:`. **The line `Fatal error:` on the error output and the exit code 70 together are the contract** by which
+a tool (spark, a test runner, a script) recognises a crash - neither alone. The environment variable `FIRE_NO_CRASH_HANDLER=1` leaves the faults to the system (for a debugger of C or a
 core dump). Details: docs/spec/STACKTRACE.md ("Die Wächter").
 
 ## Exceptions and ownership

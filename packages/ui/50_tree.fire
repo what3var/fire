@@ -218,7 +218,7 @@ namespace UI {
             if (node == this.selected) { return }
             this.selected = node
             this.changed = true
-            var callback = this.OnSelect
+            var callback = Handler.Live(this.OnSelect)
             if (callback != undefined) { callback() }
         }
 
@@ -238,7 +238,7 @@ namespace UI {
         // Reports the selected node as activated (OnActivate).
         public undefined Activate() {
             this.activated = true
-            var callback = this.OnActivate
+            var callback = Handler.Live(this.OnActivate)
             if (callback != undefined) { callback() }
         }
 
@@ -253,7 +253,7 @@ namespace UI {
         }
 
         public override List BuiltInMenu(Root root) {
-            var callback = this.OnContextMenu
+            var callback = Handler.Live(this.OnContextMenu)
             if (callback == undefined) { return undefined }
             var node = this.NodeAt(root, root.mouseX, root.mouseY)
             if (node != undefined) { this.SelectNode(node) }

@@ -142,6 +142,10 @@ static int nbBuildMain(int argc, char** argv, const char* prelude, const char* s
             if (v && fcAsciiIEq(v, "speed")) optimize = 0; else if (v && fcAsciiIEq(v, "size")) optimize = 1;
             else { fprintf(stderr, "--optimize must be followed by speed or size.\n"); return 2; }
         }
+        else if (streq0(a, "--stack-guard")) {   /* (process-wide, linker.c fcLinkStackGuard: docs/spec/STACKTRACE.md section 14) */
+            const char* v = NB_VALUE();
+            if (!v || (fcProcessStackGuard = fcStackGuardParse(v)) < 0) { fprintf(stderr, "--stack-guard must be followed by on, off or auto.\n"); return 2; }
+        }
         else if (streq0(a, "--keep-all")) keepAll = true;
         else if (streq0(a, "--keep")) keep = true;
         else if (streq0(a, "--stats")) stats = true;

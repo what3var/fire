@@ -538,31 +538,31 @@ namespace UI {
 
         // The methods behind them; a control overrides them (a TextBox takes text).
         public UI.DragData DragStart(Root root, defined int px, defined int py) {
-            var callback = this.OnDragStart
+            var callback = Handler.Live(this.OnDragStart)
             if (callback == undefined) { return undefined }
             return callback(px, py)
         }
         public bool AcceptsDrops() { return this.AllowDrop }
         public UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
-            var callback = this.OnDragOver
+            var callback = Handler.Live(this.OnDragOver)
             if (callback == undefined) { return UI.DropEffect.Copy }
             any effect = callback(data, px, py)
             if (effect == undefined) { return UI.DropEffect.Copy }
             return effect
         }
         public UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
-            var callback = this.OnDrop
+            var callback = Handler.Live(this.OnDrop)
             if (callback == undefined) { return UI.DropEffect.None }
             any effect = callback(data, px, py)
             if (effect == undefined) { return UI.DropEffect.Copy }
             return effect
         }
         public undefined DragLeave(Root root) {
-            var callback = this.OnDragLeave
+            var callback = Handler.Live(this.OnDragLeave)
             if (callback != undefined) { callback() }
         }
         public undefined DragDone(Root root, UI.DragData data, UI.DropEffect effect) {
-            var callback = this.OnDragDone
+            var callback = Handler.Live(this.OnDragDone)
             if (callback != undefined) { callback(data, effect) }
         }
         // Does the element use a held mouse button itself (a text field selects with it)? Then no drag starts from the elements around it.

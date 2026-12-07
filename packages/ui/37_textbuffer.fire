@@ -106,7 +106,7 @@ namespace UI {
             this.tabs = UI.TextBuffer.Count(text, "\t")
             this.BuildLines(text)
             this.Version = this.Version + 1
-            var callback = this.OnLines
+            var callback = Handler.Live(this.OnLines)
             if (callback != undefined) { callback(0, oldLines, this.lineCount) }
         }
 
@@ -378,7 +378,7 @@ namespace UI {
             if (k == 0) { lens[k] = lens[k] + pre }
             this.ReplaceLines(l0, l1, lens, breaks + 1)
             this.Version = this.Version + 1
-            var callback = this.OnLines
+            var callback = Handler.Live(this.OnLines)
             if (callback != undefined) { callback(l0, l1 - l0 + 1, breaks + 1) }
             return removed
         }

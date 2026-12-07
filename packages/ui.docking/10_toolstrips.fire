@@ -116,7 +116,7 @@ namespace UI.Docking {
             if (this.Checkable) { this.IsChecked = !this.IsChecked }
             this.clicked = true
             UI.Docking.ToolStrip.ItemDone(this)
-            var callback = this.OnClick
+            var callback = Handler.Live(this.OnClick)
             if (callback != undefined) { callback() }
         }
 

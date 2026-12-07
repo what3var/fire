@@ -23,4 +23,4 @@ try { foreach (var x in keepArr) { print(x) } } catch (DestroyedException e) { p
 try { print(keep!Item) } catch (DestroyedException e) { print("cast: " + e.message) }
 step = 2
 print("end")
-//# name: Threads: fire handover - ein toter Verweis von vorher bei copy/flat (ArgumentException), throw, take, foreach, x!Klasse
+//# name: Threads: fire handover - ein toter Verweis von vorher bei copy/flat (DestroyedException), throw, take, foreach, x!Klasse

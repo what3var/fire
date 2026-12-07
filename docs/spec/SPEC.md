@@ -418,8 +418,8 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
   the original) reaches one or when case C of the full sync would write the fields of one into another instance (`'sync' reaches ...`), `sync flat` only
   in case A (its case C keeps the reference). `fire with a` and the global variables (read directly, written in a section) share, they never copy.
 - An **actor** as an operand is an error; an actor inside a copy remains a shared reference (actor references are meant to be
-  passed around). Likewise an already destroyed object inside remains a shared reference; as an operand it is an error (an `ArgumentException`
-  "An already destroyed object cannot be copied.").
+  passed around). Likewise an already destroyed object inside remains a shared reference; as an operand it is the `DestroyedException`
+  "An already destroyed object cannot be copied." (like every other use of a destroyed object; VM and native the same).
 - Lambdas and pointers are shared in both cases, not copied.
 - Operands without content (number, text, `true`, `undefined`) simply yield themselves. An **array** as an operand: `flat` creates a new
   array with the same elements, `copy` also copies the elements; a **buffer** (`byte[]`) is copied byte by byte in both cases.
@@ -635,6 +635,11 @@ float:m Width() { ... }         // returns meters (a value in cm is converted)
   not called at all, no exception is thrown, and the caller gets `undefined` as its result (a skipped `changing` handler cancels nothing). The jobs of `await`
   and calls routed to a target in another thread are calls of the language, not callbacks. (Outlook: a report of such skipped callbacks, e.g. a warning in
   debug builds, may come later.)
+  The handlers a class keeps itself - an event field (`button.OnClick`, `watcher.OnEvent`), a list of listeners - follow the same rule through the
+  prelude's `Handler`: `var h = Handler.Live(this.OnClick); if (h != undefined) { h() }` gives the handler, or `undefined` when its `on` target is
+  destroyed - and then clears the field (a `ref` parameter), so a dead handler is dropped the first time it is met; `Handler.Prune(list)` removes such
+  handlers from a list (the number removed); `Handler.Alive(f)` only asks (false for `undefined`). The packages dispatch their handlers so (ui, ui.code,
+  ui.docking, circuits.ui, markdown, filesystem, process, http, http.pages, i18n, gpio, wifi, windows, ui.host, mcp, ai.agent).
 - `obj.name(args)`: when no class declares a method `name` but a field or property `name` that can hold a lambda (`lambda`, `any` or untyped), the lambda in it is called (also `name(args)` inside the class; likewise `Class.name(args)` for a static field or property of the class that holds a lambda, `I18n.Loader(domain, culture)`). When some class does declare a method `name`, the call is a method call, and at run time an object whose class has no method `name` but a field `name` that holds a lambda calls that lambda (`a.Done(3)` with `any Done` in `A` beside `undefined Done()` in `B`; a field without a lambda: `MissingMemberException`, as before; VM and native).
 - Member variables of the bound `this` object are visible unqualified in the lambda body: for a lambda with `on target` (`func (x) on win => { n = n + x; Hello() }`) unknown names are members of the target - reading, writing, `++` and method calls act as if `this.` were in front (the class is only known at run time, an unknown name there is a run-time error). Local variables, parameters and captures take precedence. A lambda without `on` knows no members (an unknown name is a compile error).
 - A lambda without `on` has no `this`: `this` (`E4082`), `base` (`E4083`) and a member of the class around used without `this.` - a field, a property, a method (`E4084`, "'n' is an instance member - a lambda without 'on' has no 'this' ...") - are resolver errors, in a method, a constructor, a field initializer and in a lambda nested in one with `on` (the nested lambda does not see the binding around it; it is bound with its own `func (...) on this`). The only later binding is `a on obj` (a new lambda): a lambda literal written directly before it (`(() => n++) on counter`) counts as bound and may use them; a lambda value rebound later must have been written with `on` (`func () on this => ...`) - so no lambda reaches a `this` at run time that it does not have. Static members, locals, parameters and captures are unaffected. Only a lambda bound to `undefined` (`func () on undefined => ...`, `f on undefined`) has none at run time: `this` and a member in it throw the catchable `ArgumentException` "'this' is not bound at this point." (VM and native the same).
@@ -2417,7 +2422,10 @@ number format strings (among other things, this is why an optional width/
 decimals specification directly on the letter also works: `X4`, `F2`, `D5`, ...); `B`
 (binary) is built by hand, since .NET has no native binary format. A
 format specifier on a value of the wrong type (e.g. `X` on a
-`float`) or an unknown specifier is a clear run-time error.
+`float`) is the catchable `ArgumentException` "Format specifier 'D3' expects Int/Word, not Float."; a specifier that is not one - an unknown letter
+(`{x:Q9}`), anything but digits after the letter (`{x:X4Z}`, `{f:F2x}`), a width or a number of decimals above 99 - is the `ArgumentException` that
+names the part that is wrong: "Invalid format specifier 'X4Z': 'Z' is not a width or a number of decimals (only digits may follow the letter) (known:
+...)." (VM and native the same, `formatValue` of the runtime).
 
 **Implementation**: `$"..."` is split by the lexer into text/expression segments
 (`Lexing.InterpolationSegment`), parsed into an `InterpolatedStringExpr`

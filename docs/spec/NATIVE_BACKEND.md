@@ -430,6 +430,15 @@ Bekannte Abweichungen zur VM:
 * `resume` nach einer `UnitMismatchException` setzt hinter dem `CheckUnit` fort; die VM schiebt dort einen zusätzlichen Wert auf den Stack.
 * Eine Ausnahme, die ein Destruktor wirft, wird beim Abrollen ignoriert.
 
+### Der Stack-Wächter (`--stack-guard`)
+
+Jede fire-Funktion außer der obersten Ebene prüft an ihrem Eintritt den Stapelzeiger (`if (FIRE_STACK_LOW()) { fire_guardTrip(); return ...; }`,
+cppgenerator3.c) - daraus wird die `StackOverflowException` (STACKTRACE.md Abschnitt 14). Der Schalter: `--stack-guard on|off|auto`, im Projekt
+`"stackGuard"`; `auto` (Vorgabe) ist aus in `performance` und an sonst - die Regel steht an einer Stelle (`fcStackGuardAuto`, linker.c). Aus erzeugt der
+Generator die Zeile nicht (`FcLinked.noStackGuard`); ein Stack, der ausgeht, ist dann ein Absturz ("Fatal error: Stack overflow: the calls are nested too
+deeply (SIGSEGV on the stack)", Exit-Code 70 - der Handler läuft auf seinem `sigaltstack`, unter Windows im VEH dank `SetThreadStackGuarantee`). Kosten
+des Wächters: `fib(38)` 158 statt 141 ms (+12 %, gcc -O2).
+
 ## Zeilen des Programms im C (`#line`)
 
 Jede Instruktion steht im erzeugten C hinter einer `#line`-Direktive mit ihrer fire-Zeile (`#line 12 "/pfad/main.fire" // 41: Add`; eine Quelle ohne Datei heißt
@@ -748,6 +757,12 @@ ohne formatierte Zeilen.
   übersprungen (`lamTargetGone`): kein Aufruf, keine Ausnahme, das Ergebnis `undefined` (ein übersprungener `changing`-Handler bricht nichts ab); die VM
   geht durch dieselben Funktionen. Die Jobs von `await` und eines Ziels in einem anderen Thread (`callLam`) sind Aufrufe der Sprache und bleiben, wie sie
   sind. (Ausblick: eine Meldung solcher übersprungener Rückrufe kann später kommen.)
+  Dasselbe gilt für die Handler, die eine Klasse in fire selbst hält und aufruft (ein Feld `OnClick`, eine Liste von Zuhörern): der Prälude hat dafür
+  `Handler` - `Handler.Live(this.OnClick)` (ein `ref`-Parameter) gibt den Handler zurück oder `undefined`, wenn sein `on`-Ziel zerstört ist, und leert
+  dann das Feld; `Handler.Prune(liste)` nimmt solche aus einer Liste; `Handler.Alive(f)` fragt nur (`__EnvCall(13)` -> `lamTargetGone`). Die Pakete
+  rufen ihre Handler so auf (ui und ui.code, ui.docking, circuits.ui, markdown, filesystem `IO.FileWatcher`, process, http, gpio, wifi, windows,
+  ui.host, mcp, ai.agent, i18n, http.pages): ein toter Handler wird übersprungen und beim ersten Mal entfernt, nicht jedes Mal wieder geprüft.
+  Was ein Native in C hält (die Rückrufe von windows `Register...`, `IO.FileWatcher` intern), überspringt `fire_cbLam`, entfernt es aber nicht.
 
 * **Ausnahmen** (SPEC 7): `throw` (auch als Ausdruck), `try`/`catch` (nach Typ, `catch (e)`, mehrere Klauseln, `catch` ohne `try`), `finally` auf
   jedem Weg (normal, `break`, `continue`, `return`, Ausnahme, aus dem `catch` heraus), Weiterwerfen, `e.resume(wert)` an der Wurfstelle, auch aus

@@ -1,0 +1,13 @@
+int n = 3000000000
+string piece = "a".PadLeft(1048576, 'a')
+string wide = "b".PadLeft(2048, 'b')
+try { print("ab".PadLeft(n).Length) } catch (OutOfMemoryException e) { print("PadLeft: " + e.message) }
+try { print("ab".PadRight(n).Length) } catch (OutOfMemoryException e) { print("PadRight: " + e.message) }
+// (1048576 times 2048 characters: 2^31 - one more than a string can hold; nothing that large is made)
+try { print(piece.Replace("a", wide).Length) } catch (OutOfMemoryException e) { print("Replace: " + e.message) }
+var parts = new string[2049]
+for (int i = 0; i < parts.length; i++) { parts[i] = piece }
+try { print(wide.Join(parts).Length) } catch (OutOfMemoryException e) { print("Join: " + e.message) }
+try { print("ab".PadLeft(n).Length) } catch (Exception e) { print("as an Exception: " + e.message) }
+print("after: " + piece.Replace("a", "bb").Length)
+//# name: a string of more than 2147483647 characters (PadLeft, PadRight, Replace, Join, a concatenation) is the catchable OutOfMemoryException (docs/language/14-exceptions.md; VM and native the same)

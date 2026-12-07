@@ -1,0 +1,61 @@
+#import "filesystem"
+// The handlers a class keeps (an event, a callback, a list of listeners): Handler.Live(this.Field) gives the one to call, or undefined when its `on`
+// target is destroyed - then the field is cleared; Handler.Prune drops such ones from a list; Handler.Alive asks. The packages dispatch their handlers
+// so (IO.FileWatcher below, the controls of ui, Process, ...).
+class Button {
+    public lambda OnClick
+    public lambda<int, int> OnMove
+    public List<lambda> listeners = new List<lambda>()
+    public undefined Click() {
+        var h = Handler.Live(this.OnClick)
+        if (h != undefined) { h() }
+        var m = Handler.Live(this.OnMove)
+        if (m != undefined) { m(3, 4) }
+        print("  pruned: " + Handler.Prune(this.listeners))
+        foreach (l in this.listeners) { l() }
+    }
+}
+class Window {
+    public string name
+    construct(string name) { this.name = name }
+    public undefined Clicked() { print("  clicked in " + this.name) }
+    public undefined Moved(int x, int y) { print("  moved in " + this.name + " to " + x + "," + y) }
+}
+var b = new Button()
+{
+    var w = new Window("first")
+    b.OnClick = func () on w => { Clicked() }
+    b.OnMove = func (x, y) on w => { Moved(x, y) }
+    b.listeners.Add(func () on w => { print("  listener of " + name) })
+    b.listeners.Add(() => print("  a listener without a target"))
+    print("while the window lives:")
+    b.Click()
+}
+print("the window destroyed - kept: " + (b.OnClick != undefined) + ", alive: " + Handler.Alive(b.OnClick))
+b.Click()
+print("cleared: " + (b.OnClick == undefined) + " " + (b.OnMove == undefined) + ", listeners: " + b.listeners.Count)
+var keep = new Window("kept")
+b.OnClick = func () on keep => { Clicked() }
+b.Click()
+print("still there: " + (b.OnClick != undefined) + " " + Handler.Alive(b.OnClick) + ", undefined: " + Handler.Alive(undefined))
+
+// a handler of a package: IO.FileWatcher's OnEvent whose target is gone is skipped (no DestroyedException out of Poll) and dropped
+class Seen {
+    public int n = 0
+    public undefined Count() { this.n = this.n + 1 }
+}
+var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire-handlergone-" + DateTime.UtcNow.Ticks)
+IO.Directory.CreateDirectory(dir)
+var watcher = new IO.FileWatcher(dir, "*.txt", false)
+{
+    var seen = new Seen()
+    watcher.OnEvent = func (IO.FileSystemEvent e) on seen => { Count() }
+}
+var changes = watcher.Poll(true)
+IO.File.WriteAllText(IO.Path.Combine(dir, "a.txt"), "x")
+try {
+    changes = watcher.Poll(true)
+    print("the watcher: no exception, the handler cleared: " + (watcher.OnEvent == undefined))
+} catch (DestroyedException e) { print("the watcher threw: " + e.message) }
+IO.Directory.Delete(dir, true)
+//# name: a handler a class keeps (Handler.Live, Handler.Prune; IO.FileWatcher.OnEvent) whose 'on' target is destroyed is skipped silently and removed from its field or list (SPEC 4.2; VM and native the same)

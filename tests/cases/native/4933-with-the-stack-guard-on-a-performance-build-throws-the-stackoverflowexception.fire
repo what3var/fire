@@ -1,0 +1,15 @@
+class R {
+    public static int Deep(int n) {
+        return R.Deep(n + 1) + 1
+    }
+}
+for (int round = 0; round < 2; round++) {
+    try {
+        print(R.Deep(0))
+    } catch (StackOverflowException e) {
+        print("round " + round + ": " + e.message)
+    }
+}
+print("end")
+//# build: -m performance --stack-guard on
+//# name: --stack-guard on in performance (where auto is off): a stack overflow is the catchable StackOverflowException (docs/spec/STACKTRACE.md section 14; the VM always counts its frames)

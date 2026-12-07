@@ -697,7 +697,7 @@ namespace Markdown {
 
         // A link: OnLink(url), else an anchor in this document.
         public undefined FollowLink(string url) {
-            var handler = this.OnLink
+            var handler = Handler.Live(this.OnLink)
             if (handler != undefined) {
                 handler(url)
                 return

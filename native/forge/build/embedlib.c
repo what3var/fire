@@ -84,7 +84,7 @@ static bool neBuildOne(FcCtx* c, int which, const char* folder, const char* key,
     t = (NbToolchain*)fcAlloc(c, sizeof *t);
     *t = *found;
     t->args = t->args ? fcListCopy(c, t->args) : fcListNew(c);
-    if (!streq0(nbKind(t), "msvc") && !streq0(nbKind(t), "tcc")) { t->cstd = "gnu11"; fcListAdd(c, t->args, (void*)"-fvisibility=hidden"); }
+    if (!streq0(nbKind(t), "msvc") && !streq0(nbKind(t), "tcc")) { t->cstd = "gnu11"; fcListAdd(c, t->args, (void*)"-fvisibility=hidden"); fcListAdd(c, t->args, (void*)"-fwrapv"); }   /* (-fwrapv: as every build of forge.c, forge.c) */
     work = fcFmt(c, "%sfire-embedbuild-%s", nbTempPath(c), nbGuid(c));
     nbMkdirs(c, work);
     if (log) fcBufFmt(log, "Building %s for %s with %s...\n", neLibName(c, which), nlRid(), nbKind(t));

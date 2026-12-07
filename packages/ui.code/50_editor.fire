@@ -630,7 +630,7 @@ namespace UI.Code {
             this.SelectionMoved()
             this.UpdateCompletion()
             this.UpdateSignature()
-            var callback = this.OnCaret
+            var callback = Handler.Live(this.OnCaret)
             if (callback != undefined) { callback() }
         }
 
@@ -640,7 +640,7 @@ namespace UI.Code {
             this.st.changed = true
             // (the places of the symbol were for the text before)
             if (this.symbolMarks.Count > 0) { this.symbolMarks.Clear() }
-            var callback = this.OnChange
+            var callback = Handler.Live(this.OnChange)
             if (callback != undefined) { callback() }
         }
 
@@ -1221,7 +1221,7 @@ namespace UI.Code {
             this.st.reveal = true
             this.history.Seal()
             this.Invalidate()
-            var callback = this.OnCaret
+            var callback = Handler.Live(this.OnCaret)
             if (callback != undefined) { callback() }
         }
 
@@ -1277,7 +1277,7 @@ namespace UI.Code {
             this.CaretsOutOfFolds()
             this.st.reveal = true
             this.Invalidate()
-            var callback = this.OnFold
+            var callback = Handler.Live(this.OnFold)
             if (callback != undefined) { callback(line, this.folding.IsCollapsed(line)) }
         }
         // The innermost region around the line (that starts on it or before it); -1: none.
@@ -1341,7 +1341,7 @@ namespace UI.Code {
             if (enabled) { this.markers.Set(line, UI.Code.MarkerKind.Breakpoint, true) }
             else { this.markers.Set(line, UI.Code.MarkerKind.AnyBreakpoint, false) }
             this.Invalidate()
-            var callback = this.OnMarker
+            var callback = Handler.Live(this.OnMarker)
             if (callback != undefined) { callback(line, UI.Code.MarkerKind.Breakpoint, enabled) }
             return enabled
         }
@@ -1648,7 +1648,7 @@ namespace UI.Code {
 
         // Asks the program for completion items at the caret (Ctrl+Space, or by itself when `automatic`).
         public undefined RequestCompletion() {
-            var callback = this.OnCompletion
+            var callback = Handler.Live(this.OnCompletion)
             if (callback == undefined || this.carets.Count > 1) { return }
             this.WordAt(this.Caret)
             this.completionStart = this.st.wordStart
@@ -1694,7 +1694,7 @@ namespace UI.Code {
             this.st.hoverOffset = offset
             var line = this.buffer.LineOf(offset)
             var column = offset - this.buffer.LineStart(line)
-            var callback = this.OnHover
+            var callback = Handler.Live(this.OnHover)
             if (callback != undefined) {
                 callback(offset, line, column)
                 return
@@ -1755,7 +1755,7 @@ namespace UI.Code {
 
         // Asks the program for the signature at the caret (a typed '(' or ',', Ctrl+Shift+Space; while the box is open after every change).
         undefined RequestSignature() {
-            var callback = this.OnSignatureHelp
+            var callback = Handler.Live(this.OnSignatureHelp)
             if (callback == undefined || this.carets.Count > 1) { return }
             callback(this.Caret)
         }
@@ -2525,7 +2525,7 @@ namespace UI.Code {
             }
             if (UI.Keyboard.Shortcut(mod) && !UI.Keyboard.Shift(mod) && clicks < 2 && this.OnCtrlClick != undefined) {
                 this.SetCaret(position)
-                var go = this.OnCtrlClick
+                var go = Handler.Live(this.OnCtrlClick)
                 go(position)
                 return
             }
@@ -2752,7 +2752,7 @@ namespace UI.Code {
             var caret = this.Caret
             if (c == 46) {
                 this.completionStart = caret
-                var callback = this.OnCompletion
+                var callback = Handler.Live(this.OnCompletion)
                 if (callback != undefined) { callback(caret) }
             } else if (UI.Code.Search.IsWordChar(c) && !(c >= 48 && c <= 57)) {
                 var before = caret - 2
@@ -2778,7 +2778,7 @@ namespace UI.Code {
         // The right click: Undo, Redo, Cut, Copy, Paste, Select all in the culture (UI.Texts.EditMenu).
         // In the gutter: the rows OnGutterMenu adds for the line (the breakpoints of a debugger; none: no menu).
         public override List BuiltInMenu(UI.Root root) {
-            var gutter = this.OnGutterMenu
+            var gutter = Handler.Live(this.OnGutterMenu)
             if (gutter != undefined && this.InGutter(root.mouseX, root.mouseY)) {
                 var holder = new UI.MenuItem("")
                 gutter(this.LineAtPoint(root.mouseY), holder)
