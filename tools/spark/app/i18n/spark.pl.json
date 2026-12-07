@@ -434,7 +434,8 @@
     "noInput": "Nie działa żaden program, który mógłby przyjąć dane wejściowe.",
     "failed": "Program nie uruchomił się: {reason}",
     "stopped": "Program został zatrzymany.",
-    "ended": "Program zakończył się kodem wyjścia {code}."
+    "ended": "Program zakończył się kodem wyjścia {code}.",
+    "crashed": "Program uległ awarii (kod wyjścia {code}): {reason}"
   },
   "build": {
     "starting": "Kompilowanie {file} ...",
