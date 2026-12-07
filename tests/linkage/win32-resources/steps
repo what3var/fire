@@ -98,6 +98,16 @@ sh grep -q 'VALUE "CompanyName", "Fire Test Company"' $OUT/set/res.rc
 sh grep -q 'VALUE "InternalName", "SetInternal"' $OUT/set/res.rc
 sh grep -q 'VALUE "Comments", "SetComment"' $OUT/set/res.rc
 sh grep -q 'VALUE "FileVersion", "2.5.0.1"' $OUT/set/res.rc
+# eine Version mit drei Zahlen (wie die eines Pakets): die Versionsinfo hat vier, die vierte 0 (1.2.3 -> 1.2.3.0, linker.c fcVersionSet)
+sh mkdir -p $OUT/short && cp $CASE/settings/main.fire $CASE/settings/app.ico $OUT/short/ && sed -e 's/"version": "2.5.7.9", "fileVersion": "2.5.0.1"/"version": "3.1.4"/' $CASE/settings/settings.fireproj > $OUT/short/settings.fireproj
+cd $OUT/short
+forge build settings.fireproj --engine native -t windows --config $CASE/mingw-c.json --toolchain mingw-c -o $OUT/short/setapp.exe
+sh x86_64-w64-mingw32-windres -i $OUT/short/setapp.exe -O rc > $OUT/short/res.rc
+sh grep -q 'FILEVERSION 3, 1, 4, 0' $OUT/short/res.rc
+sh grep -q 'PRODUCTVERSION 3, 1, 4, 0' $OUT/short/res.rc
+sh grep -q 'VALUE "ProductVersion", "3.1.4.0"' $OUT/short/res.rc
+sh grep -q 'VALUE "FileVersion", "3.1.4.0"' $OUT/short/res.rc
+cd $CASE/settings
 # linkage shared ebenso
 forge build settings.fireproj --engine native -t windows --config $CASE/mingw-c.json --toolchain mingw-c --linkage shared -o $OUT/sets/setapp.exe
 sh x86_64-w64-mingw32-windres -i $OUT/sets/setapp.exe -O rc | grep -q 'VALUE "CompanyName", "Fire Test Company"'

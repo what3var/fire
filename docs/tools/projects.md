@@ -80,8 +80,8 @@ file that holds them.
 ### The version
 
 `settings.version` is `major.minor.patch` or `major.minor.patch.build`. A package takes the first three (`Name-1.2.3.fpk`, the version ember compares), the version
-information of a program for Windows (`FILEVERSION`/`PRODUCTVERSION`, the `.rc` of a native build) all four - it is written only when the version has four numbers
-(`fileVersion`, when it is set, for the file version). The standard packages are all `1.0.0`; what tells an installed one from a newer one is the content of its sources
+information of a program for Windows (`FILEVERSION`/`PRODUCTVERSION`, the `.rc` of a native build) all four - a shorter version gets zeros for the missing numbers (`1.2.3` is
+`1.2.3.0` there; `fileVersion`, when it is set, for the file version). The standard packages are all `1.0.0`; what tells an installed one from a newer one is the content of its sources
 (`forge install-standard`, [forge](forge.md)), not the number.
 
 **`"versionAutoIncrement"`** raises a number of the version by itself:
