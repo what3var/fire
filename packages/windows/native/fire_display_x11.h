@@ -1183,7 +1183,7 @@ static int fire_dx11_makeWindow(FireDx11Window* w, int argb) {
     if (w->title) x->ChangeProperty(w->d, w->win, w->a.netWmName, w->a.utf8, 8, 0, (const unsigned char*)w->title, (int)strlen(w->title));
     {
         FireXClassHint hint;
-        hint.res_name = (char*)"fire"; hint.res_class = (char*)"fire";
+        hint.res_name = (char*)fire_display_appId(); hint.res_class = (char*)fire_display_appId();   /* (the program's name: StartupWMClass of its desktop entry) */
         x->SetClassHint(w->d, w->win, &hint);
     }
     protocols[0] = w->a.wmDelete;

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "ownapp",
+  "type": "exe",
+  "entry": "main.fire",
+  // own resources with version info and the icon 1 (a name resource.h defines as 1): they win - forge generates nothing for the settings
+  "buildActions": { "own.rc": "win32Resource" },
+  "settings": { "icon": "file.ico", "version": "9.9.9.9", "name": "NotThisName" }
+}

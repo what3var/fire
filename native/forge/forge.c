@@ -175,6 +175,7 @@ static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the g
 #include "project/linkplan.c"
 #include "project/fpk.c"
 #include "project/command.c"
+#include "build/desktop.c"   /* the desktop entry, icons and file types of a program with a window for Linux (after project/fpk.c: its deflater) */
 #include "project/publisher.c"
 #include "project/cli.c"
 #include "project/plan.c"   /* `plan --json` (docs/spec/PLAN_JSON.md) */

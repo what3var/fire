@@ -1275,11 +1275,44 @@ Binden mit (`build/builder.c`: `nbResourcesFor`, `nbRunResources`, `nbLinkArgsWi
 
 Die Ressourcen werden nacheinander vor dem Binden übersetzt (`rc`/`windres` brauchen Millisekunden) - bei linkage `source` vor dem Schlüssel des
 Programm-Caches, der so ihre Ausgaben im Bauordner mit hasht; der Objekt-Cache der Einheiten sieht sie nicht (`.res` und `.o` zählen in `nbObjectSource` nicht
-zu dem, was die Einheiten einbinden). Danach schreibt `nbApplyPeMetadata` (`build/peres.c`, nur unter Windows) wie bisher Versionsinfo und Symbol des
-Projekts - mit eigenen Ressourcen aber ohne etwas davon zu ersetzen: `RT_VERSION` nur, wenn die Ressourcen keine haben; das Symbol des Projekts als Gruppe 1
-mit Bildern hinter dem höchsten `RT_ICON` der Ressourcen, außer die Ressourcen haben selbst eine Gruppe 1; die übrigen Gruppen (`101` ... der Dateitypen
-von spark) bleiben. Ohne eigene Ressourcen bleibt alles wie zuvor. Geprüft: `tests/linkage/win32-resources` (die Pläne für msvc, MinGW und clang, ein Bau mit
-MinGW, Linux lässt sie weg); **auf Windows von Hand**: ein Bau mit msvc (rc.exe), das Symbol des Programms und der Dateitypen von spark.exe im Explorer.
+zu dem, was die Einheiten einbinden).
+
+**Symbol und Versionsinfo der Einstellungen als erzeugte `.rc`.** Für jedes Programm für Windows (ein Projekt oder eine Datei: `icon`, `version`,
+`fileVersion`, `name`, `codename`, `description`, `author`, `comments` bzw. `#icon`, `#version`, ...) schreibt `nbResourcesFor` mit `nbPeProjectRc`
+(`build/peres.c`) `fire_project.rc` in den Bauordner und übersetzt sie mit demselben Ressourcen-Compiler, als letzte der Ressourcen (`fire_project.res` bzw.
+`fire_project.o`) - so bekommt auch ein unter Linux mit MinGW oder clang gebautes Programm Symbol und Versionsinfo. Die Werte sind die von
+`nbPeVersionInfoOf` (dieselben, die `UpdateResource` schrieb): `1 VERSIONINFO` mit FILEVERSION/PRODUCTVERSION (je 0-65535), FILEOS 4, FILETYPE 1, FILESUBTYPE das
+Subsystem, ein `StringFileInfo` `040904B0` (CompanyName, FileDescription, FileVersion, InternalName, LegalCopyright, OriginalFilename, ProductName,
+ProductVersion, Comments nur wenn gesetzt) und `Translation 0x409, 1200`; `#pragma code_page(65001)` und `LANGUAGE 0, 0` (neutral wie zuvor); in Zeichenketten
+werden `\` und `"` maskiert (`\\`, `""`), Steuerzeichen werden Leerzeichen. Das Symbol: die Bilder der `.ico` als rohe `RT_ICON` (`32001 3 "fire_project_icon1.bin"`
+...) und die Gruppe 1 als rohe `RT_GROUP_ICON` (`1 14 "fire_project_icon.bin"`, ihr Verzeichnis nennt die IDs ab 32001) - ein `ICON`-Befehl ginge nicht, weil
+jeder Ressourcen-Compiler die Bilder einer `.rc` ab 1 zählt und das eigene `.rc` (die Symbole der Dateitypen) dieselben IDs hätte. Die Dateien liegen im
+Bauordner und sind mit relativen Namen genannt (keine Pfade zu maskieren); der Programm-Cache hasht sie (die erzeugte `.rc` gehört zum Schlüssel), der
+Objekt-Cache nicht (`fire_project*` in `nbObjectSource`).
+
+**Was die eigenen Ressourcen sagen, gewinnt** (wie in cf1757af vereinbart): `nbPeOwnResources` liest sie vor dem Übersetzen - eine `.res` ihre Kopfzeilen
+(Typ 16 `RT_VERSION`, Typ 14 Name 1), eine `.rc` leicht, ohne Präprozessor: das Wort `VERSIONINFO` und ein `ICON`-Befehl (ID am Zeilenanfang, dann `ICON`),
+dessen ID 1 ist - die Zahl oder ein Name, den ein `#define` der `.rc` oder einer mit Anführungszeichen eingebundenen Datei (`resource.h` neben ihr) zu 1
+macht; Kommentare und Zeichenketten zählen nicht, eine `.rc` in UTF-16 (mit BOM) wird auch gelesen. Haben sie Versionsinfo, schreibt die erzeugte `.rc` keine;
+haben sie eine Gruppe 1, kein Symbol (je eine Zeile im Log). Nur wo kein Ressourcen-Compiler gefunden wird (tcc, Open Watcom, MinGW ohne windres, msvc ohne
+rc.exe - msvc sucht `rc` unter Windows auf dem PATH, anderswo nur neben `cl`, denn ein `rc` auf dem PATH von Linux ist ein anderes Programm) schreibt `nbApplyPeMetadata` (`build/peres.c`, nur unter Windows, Zeile im Log: "No resource compiler ...") nach dem Binden wie bisher - mit eigenen
+Ressourcen ohne etwas davon zu ersetzen (`RT_VERSION` nur, wenn sie keine haben; das Symbol als Gruppe 1 hinter dem höchsten `RT_ICON`, außer sie haben
+selbst eine Gruppe 1). Ein Trockenlauf plant die erzeugte `.rc` nur mit einem gefundenen Ressourcen-Compiler (oder mit dem Namen, den die eigenen Ressourcen
+ohnehin brauchen). Geprüft: `tests/linkage/win32-resources` (die Pläne für msvc, MinGW und clang mit `fire_project.rc`, Bauten mit MinGW: Gruppe 1, die
+Zeichenketten der Versionsinfo, das Projekt mit eigener `VERSIONINFO` und `ICON 1`); **auf Windows von Hand**: ein Bau mit msvc (rc.exe), das Symbol des
+Programms und der Dateitypen von spark.exe im Explorer, die Versionsinfo in den Eigenschaften der Datei.
+
+### Desktop-Eintrag und Dateitypen (Linux)
+
+Ein Programm mit Fenster (`"subsystem": "gui"`) eines Projekts, gebaut für ein Linux-Ziel, bekommt neben sich, was ein Linux-Desktop zum Zeigen und Starten
+braucht (`build/desktop.c`, nach dem Binden, auch aus dem Programm-Cache; `docs/tools/projects.md` "Desktop entry and file types (Linux)"): `<name>.desktop`,
+das Symbol als PNG (`<name>.png` und `icons/hicolor/<b>x<h>/apps/<name>.png`; aus einer `.ico` jedes Bild - PNG-Bilder wie sie sind, BMP-Bilder mit 1-32 Bit
+dekodiert und mit dem Deflater von `packages/compression` als PNG geschrieben), die Symbole der Dateitypen (`icons/hicolor/<b>x<h>/mimetypes/<typ>.png`) und
+`<name>-mime.xml` (shared-mime-info) aus der Projekteinstellung `fileTypes`. Exec, TryExec und Icon nennen absolute Pfade des Bauorts (ein Desktop-Eintrag kennt
+keine relativen); wer das Programm anderswohin installiert, schreibt sie neu - spark tut das für seine Dateitypen. StartupWMClass ist `<name>`: Fensterklasse
+(X11 `WM_CLASS`) und `app_id` (Wayland) der Fenster von fire sind seitdem der Dateiname des Programms (`fire_display_appId`, `packages/windows/native/
+fire_display_common.h`; vorher fest "fire"). `"desktopEntry": false` schaltet es ab; Konsolenprogramme, andere Ziele und einzelne Dateien bekommen nichts.
+Geprüft: `tests/linkage/desktop-entry`.
 
 ### Ausführen und Debuggen aus spark (ROADMAP 8.7)
 

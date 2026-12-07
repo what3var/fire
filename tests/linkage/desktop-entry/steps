@@ -1,0 +1,70 @@
+title: Desktop-Eintrag eines Programms mit Fenster fuer Linux: <name>.desktop (Name, Comment, Exec/TryExec/Icon des Bauorts, Categories, StartupWMClass, MimeType), das Symbol als PNGs (aus einer .ico mit 8 Bit, 24 Bit und PNG), die Dateitypen als shared-mime-info; Konsolenprogramme, "desktopEntry": false und Windows bekommen nichts
+# (docs/tools/projects.md "Desktop entry and file types (Linux)", native/forge/build/desktop.c; desktop-file-validate und xmllint nur, wo sie da sind)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+cd app
+# die Dateitypen im Plan des Projekts (die Erweiterung ohne Punkt bekommt ihn)
+forge projectplan deskapp.fireproj
+contains "fileType application/x-fire-deskapp .fdesk,.fdesk2 type.png"
+contains "fileType text/plain .txt openWithOnly"
+forge build deskapp.fireproj --engine native -o $OUT/bin/deskapp
+contains "Desktop entry: deskapp.desktop, the icon, deskapp-mime.xml (1 file types) next to the program."
+run $OUT/bin/deskapp
+expect-text "desktop entry\n"
+sh grep -qx '\[Desktop Entry\]' $OUT/bin/deskapp.desktop
+sh grep -qx 'Type=Application' $OUT/bin/deskapp.desktop
+sh grep -qx 'Name=Desk App' $OUT/bin/deskapp.desktop
+sh grep -qx 'Comment=A program\\twith a window' $OUT/bin/deskapp.desktop
+sh grep -qxF "Exec=$OUT/bin/deskapp %f" $OUT/bin/deskapp.desktop
+sh grep -qxF "TryExec=$OUT/bin/deskapp" $OUT/bin/deskapp.desktop
+sh grep -qxF "Icon=$OUT/bin/deskapp.png" $OUT/bin/deskapp.desktop
+sh grep -qx 'Terminal=false' $OUT/bin/deskapp.desktop
+sh grep -qx 'Categories=Development;IDE;' $OUT/bin/deskapp.desktop
+sh grep -qx 'StartupWMClass=deskapp' $OUT/bin/deskapp.desktop
+sh grep -qx 'MimeType=application/x-fire-deskapp;text/plain;' $OUT/bin/deskapp.desktop
+# die MIME-Typen: nur der eigene (text/plain kennt das System - openWithOnly), Kommentar maskiert, die Muster, die Oberklasse, das Symbol
+sh grep -q '<mime-type type="application/x-fire-deskapp">' $OUT/bin/deskapp-mime.xml
+sh grep -q '<comment>Desk &lt;App&gt; &amp; document</comment>' $OUT/bin/deskapp-mime.xml
+sh grep -q '<glob pattern="\*.fdesk"/>' $OUT/bin/deskapp-mime.xml
+sh grep -q '<glob pattern="\*.fdesk2"/>' $OUT/bin/deskapp-mime.xml
+sh grep -q '<sub-class-of type="text/plain"/>' $OUT/bin/deskapp-mime.xml
+sh grep -q '<icon name="application-x-fire-deskapp"/>' $OUT/bin/deskapp-mime.xml
+sh ! grep -q 'type="text/plain">' $OUT/bin/deskapp-mime.xml
+sh ! test -e $OUT/bin/icons/hicolor/32x32/mimetypes/text-plain.png
+# das Symbol: jedes Bild der .ico als PNG unter icons/hicolor, das groesste als deskapp.png
+sh test -f $OUT/bin/icons/hicolor/16x16/apps/deskapp.png && test -f $OUT/bin/icons/hicolor/24x24/apps/deskapp.png && test -f $OUT/bin/icons/hicolor/48x48/apps/deskapp.png
+sh test -f $OUT/bin/icons/hicolor/32x32/mimetypes/application-x-fire-deskapp.png
+sh cmp -s $OUT/bin/deskapp.png $OUT/bin/icons/hicolor/48x48/apps/deskapp.png
+# ein zweiter Bau (aus dem Programm-Cache) schreibt sie ebenso
+sh rm -f $OUT/bin/deskapp.desktop
+forge build deskapp.fireproj --engine native -o $OUT/bin/deskapp
+sh grep -qx 'StartupWMClass=deskapp' $OUT/bin/deskapp.desktop
+# ein Programm ohne Fenster, eines mit "desktopEntry": false: nichts
+cd ../console
+forge build console.fireproj --engine native -o $OUT/console/deskconsole
+lacks "Desktop entry"
+sh ! test -e $OUT/console/deskconsole.desktop && ! test -e $OUT/console/icons
+cd ../off
+forge build off.fireproj --engine native -o $OUT/off/deskoff
+lacks "Desktop entry"
+sh ! test -e $OUT/off/deskoff.desktop && ! test -e $OUT/off/deskoff.png
+cd ../app
+when python3
+# die PNGs: gueltig (CRC, zlib), die Pixel der BMP-Bilder richtig dekodiert (Palette, AND-Maske, 24 Bit)
+sh python3 -I $CASE/checkpng.py $OUT/bin
+end
+when xmllint
+sh xmllint --noout $OUT/bin/deskapp-mime.xml
+end
+when update-mime-database
+sh mkdir -p $OUT/share/mime/packages && cp $OUT/bin/deskapp-mime.xml $OUT/share/mime/packages/ && update-mime-database $OUT/share/mime 2>/dev/null && grep -q 'application/x-fire-deskapp:\*.fdesk' $OUT/share/mime/globs2
+end
+when desktop-file-validate
+sh desktop-file-validate $OUT/bin/deskapp.desktop
+end
+when x86_64-w64-mingw32-gcc
+# fuer Windows: kein Desktop-Eintrag
+forge build deskapp.fireproj --engine native -t windows --config $CASE/../win32-resources/mingw-c.json --toolchain mingw-c -o $OUT/w/deskapp.exe
+lacks "Desktop entry"
+sh ! test -e $OUT/w/deskapp.desktop
+end

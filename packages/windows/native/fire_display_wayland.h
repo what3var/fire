@@ -1279,7 +1279,7 @@ static int fire_dwl_open(FireDwlWindow* w, const char* title, int width, int hei
     w->toplevel = fire_dwl_new(l, w->xdgSurface, 1, &fire_wlXdgToplevel);
     l->addListener(w->toplevel, (FireWlVoid*)(void*)&fire_dwlToplevelListener, w);
     FIRE_WL_REQ(l, w->toplevel, 2, w->title);
-    FIRE_WL_REQ(l, w->toplevel, 3, "fire");
+    FIRE_WL_REQ(l, w->toplevel, 3, fire_display_appId());   /* set_app_id: the program's name (its desktop entry <name>.desktop) */
     w->csd = fire_dwl_ownTitleBar() && !w->frameless;
     if (w->decoMgr != NULL) {
         w->deco = fire_dwl_new1(l, w->decoMgr, 1, &fire_wlDeco, w->toplevel);
