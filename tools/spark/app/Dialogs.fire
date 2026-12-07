@@ -716,6 +716,8 @@ namespace SparkApp {
     class SettingsDialog : SparkDialog {
         public UI.RadioButtons culture
         UI.RadioButtons theme
+        // the material behind the main window (spark.backdrop; only Windows has one - elsewhere shown, but not to be chosen)
+        public UI.RadioButtons backdrop
         public UI.Slider fontSize
         public UI.Slider tabSize
         // Windows and Linux: fire's file types opened with spark, a box per type (FileTypes; undefined elsewhere), and the ones registered when the dialog opened
@@ -729,6 +731,7 @@ namespace SparkApp {
 
         public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
         public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
+        public static List<string> Backdrops() { return new List<string>(["mica", "acrylic", "none"]) }
 
         construct(Workbench bench) : base(bench, I18n.Text("spark", "settings.title"), 760, 460) {
             var s = bench.settings
@@ -754,6 +757,14 @@ namespace SparkApp {
             var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
             this.theme = SparkDialog.Choice(looks, UI.M.Max(0, SettingsDialog.Themes().IndexOf(s.Get("spark", "theme", "system"))))
             general.Add(this.theme)
+            general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.backdrop")))
+            var materials = new List<string>([I18n.Text("spark", "settings.backdropMica"), I18n.Text("spark", "settings.backdropAcrylic"), I18n.Text("spark", "settings.backdropNone")])
+            this.backdrop = SparkDialog.Choice(materials, UI.M.Max(0, SettingsDialog.Backdrops().IndexOf(bench.backdropChoice)))
+            general.Add(this.backdrop)
+            if (Environment.Platform != "windows") {
+                this.backdrop.Enabled = false
+                general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.backdropOnlyWindows")))
+            }
             general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.fontSize")))
             this.fontSize = new UI.Slider(8.0, 32.0, 0.0 + bench.EditorFontSize(), 0, 0, -1, 24)
             this.fontSize.ShowValue = true
@@ -956,6 +967,8 @@ namespace SparkApp {
                 }
             }
             if (t != b.themeChoice) { b.SetTheme(t) }
+            string m = SettingsDialog.Backdrops()[UI.M.Max(0, this.backdrop.SelectedIndex)]
+            if (this.backdrop.Enabled && m != b.backdropChoice) { b.SetBackdrop(m) }
             if (c != b.settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             b.ApplyEditorSettings()
         }

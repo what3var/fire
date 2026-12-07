@@ -119,6 +119,8 @@ namespace SparkApp {
         public any answer
         public List<string> said
         public string themeChoice = "system"
+        // the material behind the main window (the setting spark.backdrop: "mica", the default, "acrylic" or "none" - Tools > Options)
+        public string backdropChoice = "mica"
         defined int cycle = 0
 
         construct(Settings settings = undefined) : base() {
@@ -167,6 +169,7 @@ namespace SparkApp {
             string culture = this.settings.Get("spark", "culture", "")
             if (culture != "") { I18n.Culture = culture }
             this.themeChoice = this.settings.Get("spark", "theme", "system")
+            this.backdropChoice = this.settings.Get("spark", "backdrop", "mica")
             this.ApplyTheme()
             var root = this.UIRoot
             root.onResize = func (int w, int h) on this => { this.Resized(w, h) }
@@ -420,15 +423,34 @@ namespace SparkApp {
 
         // ---- look ----
 
-        // spark's colours on Mica (E5; Windows 11 - Windows 10 gives acrylic, Linux and macOS an opaque window): dark or light after the system, or as
-        // the user chose (View > Theme). The windows of the dialogs keep acrylic (DialogHost), menus and popups their acrylic surfaces.
+        // The material of a choice of spark.backdrop: "acrylic", "none" (opaque), else Mica.
+        public static Backdrop BackdropOf(string choice) {
+            if (choice == "acrylic") { return Backdrop.Acrylic }
+            if (choice == "none") { return Backdrop.None }
+            return Backdrop.Mica
+        }
+
+        // spark's colours on the material the user chose (spark.backdrop, Tools > Options; Mica by default - Windows 11; Windows 10 gives acrylic, Linux
+        // and macOS an opaque window): dark or light after the system, or as the user chose (View > Theme). The bars follow the material
+        // (UI.SparkTheme.ApplyMaterial); the panels in windows of their own take it too, the windows of the dialogs keep acrylic (DialogHost), menus and
+        // popups their acrylic surfaces.
         undefined ApplyTheme() {
             var dark = SystemTheme.Current().dark
             if (this.themeChoice == "dark") { dark = true }
             if (this.themeChoice == "light") { dark = false }
             var root = this.UIRoot
             if (!dark) { root.Dark = false }
-            UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Mica)
+            var material = Workbench.BackdropOf(this.backdropChoice)
+            UI.SparkTheme.ApplyMaterial(root, dark, material)
+            if (this.dock != undefined) {
+                foreach (h in this.dock.hosts) {
+                    UI.Docking.FloatHost hosted = h
+                    if (hosted.root != undefined && hosted.root.window != undefined) {
+                        hosted.root.WindowBackdrop = material
+                        hosted.root.Invalidate()
+                    }
+                }
+            }
             defined int shell = dark ? UI.SparkTheme.Shell() : 0xEDE8EF
             defined int face = dark ? UI.SparkTheme.Panel() : 0xFFFFFF
             defined int line = dark ? UI.SparkTheme.Border() : 0xD6CFDA
@@ -473,6 +495,13 @@ namespace SparkApp {
         public undefined SetTheme(string choice) {
             this.themeChoice = choice
             this.settings.Set("spark", "theme", choice)
+            this.ApplyTheme()
+        }
+
+        // The material behind the main window: "mica", "acrylic" or "none" - kept in spark.backdrop, shown at once.
+        public undefined SetBackdrop(string choice) {
+            this.backdropChoice = choice
+            this.settings.Set("spark", "backdrop", choice)
             this.ApplyTheme()
         }
 
@@ -1697,6 +1726,13 @@ namespace SparkApp {
                 string theme = this.settings.Get("spark", "theme", "system")
                 if (theme != this.themeChoice) {
                     this.themeChoice = theme
+                    this.ApplyTheme()
+                }
+            }
+            if (key == "" || key == "backdrop") {
+                string backdrop = this.settings.Get("spark", "backdrop", "mica")
+                if (backdrop != this.backdropChoice) {
+                    this.backdropChoice = backdrop
                     this.ApplyTheme()
                 }
             }

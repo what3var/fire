@@ -259,6 +259,49 @@ class FrameTests {
     }
 
     [Test]
+    undefined BackdropChoice() {
+        // the material behind the main window (Tools > Options, spark.backdrop): Mica by default; Acrylic and None change the window's backdrop and the
+        // bars over it (UI.SparkTheme.ApplyMaterial); kept for the next start
+        var home = SparkShots.Home("backdrop")
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w.askFirstStart = false
+        SparkShots.BeginFull(w)
+        var root = w.UIRoot
+        Testing.Assert.AreEqual("mica", w.backdropChoice)
+        Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Mica)
+        w.SetBackdrop("acrylic")
+        Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Acrylic)
+        // (the bars: the tint of the acrylic with BarAlpha - where the desktop gave acrylic or nothing; Mica given instead would be its own alphas)
+        var given = w.window.Backdrop
+        if (given != Backdrop.Mica) {
+            Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(root.theme.bar, 0) >> 24) & 255)
+            Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.theme.barTray, 0) >> 24) & 255)
+        }
+        w.SetBackdrop("none")
+        Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.None)
+        Testing.Assert.IsTrue(root.theme.bar == undefined && root.theme.barTray == undefined, "opaque bars without a material")
+        Testing.Assert.AreEqual("none", w.settings.Get("spark", "backdrop", "mica"))
+        w.SetBackdrop("mica")
+        Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Mica)
+        Testing.Assert.IsTrue(root.theme.bar != undefined)
+        // the dialog: the choice is there (only Windows lets it be chosen); OK takes it
+        w.Options(w)
+        SparkApp.SettingsDialog d = w.OpenDialog
+        Testing.Assert.AreEqual(0, d.backdrop.SelectedIndex)
+        Testing.Assert.AreEqual(Environment.Platform == "windows", d.backdrop.Enabled)
+        d.backdrop.SelectedIndex = 1
+        d.Press("ok")
+        if (Environment.Platform == "windows") { Testing.Assert.AreEqual("acrylic", w.backdropChoice) }
+        else { Testing.Assert.AreEqual("mica", w.backdropChoice) }
+        // the next start takes it
+        w.SetBackdrop("acrylic")
+        w.settings.Save()
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        Testing.Assert.AreEqual("acrylic", again.backdropChoice)
+        Testing.Assert.IsTrue(again.UIRoot.WindowBackdrop == Backdrop.Acrylic)
+    }
+
+    [Test]
     undefined MenusByKeyboard() {
         var w = SparkShots.Make("keys")
         SparkShots.BeginFull(w)
