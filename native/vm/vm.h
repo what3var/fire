@@ -302,6 +302,12 @@ typedef struct VmFinally { uint8_t kind; uint32_t label; Value value; int32_t fr
 
 #define VM_STACK 65536u
 #define VM_FRAMES 8192
+/* The guards of the VM (VM_C.md "Die Wächter"): a call that would go past the soft limits of the frames or the operand stack throws the
+ * StackOverflowException; while one is being handled the limits are the hard ones (the room for its catch block), past them the program ends (fire_crash). */
+#define VM_FRAMES_SOFT (VM_FRAMES - 512)
+#define VM_FRAMES_HARD (VM_FRAMES - 16)
+#define VM_SP_SOFT (VM_STACK - 8192u)
+#define VM_SP_HARD (VM_STACK - 1024u)
 #define VM_FINALLY 256
 
 typedef struct Vm {
@@ -329,6 +335,9 @@ typedef struct Vm {
     bool initNext;          /* InitNext (`with`): the store that follows writes a record that is being made */ /* ArgNames: the names of the next call's arguments */
     VmHandlerRec* dead;     /* handlers whose catch block was left by another exception (the runtime may still read them until its throwValue returns) */
     jmp_buf* exitJump;      /* the runtime's exitNow (FIRE_VM): back to the runner of the script */
+    int32_t frameLimit;     /* the guards: VM_FRAMES_SOFT, VM_FRAMES_HARD while a StackOverflowException is being handled (vmGuardTrip) */
+    uint32_t spLimit;       /* ... VM_SP_SOFT, VM_SP_HARD */
+    uint8_t traceSkip;      /* ... the frame of the call that tripped them is not part of the trace (a native build throws before the callee's frame) */
     VmFinally fin[VM_FINALLY];
     uint32_t nfin;
     /* the class descriptors and catch types this program registered */

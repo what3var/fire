@@ -247,6 +247,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     vm->stack = (Value*)malloc(VM_STACK * sizeof(Value));
     vm->frames = (VmFrame*)calloc(VM_FRAMES, sizeof(VmFrame));
     if (!vm->stack || !vm->frames) outOfMemory();
+    vm->frameLimit = VM_FRAMES_SOFT; vm->spLimit = VM_SP_SOFT;
     g_vmCur = vm;
     vmInstallUnits(vm);
     vm->savedEnums = g_enums; vm->savedEnumCount = g_enumCount;
@@ -711,6 +712,7 @@ int main(int argc, char** argv) {
     uint32_t nentries;
     int packed;
     vmEndWithParent();
+    fire_guardInit();   /* (the stack limit of the main thread, the memory reserve, the crash handler - fire_rt.h "The guards") */
     /* FIRE_STDOUT_LINES=1: stdout is written line by line also into a pipe (spark's Output panel shows a running program's lines as they come; the C runtime
      * of Windows has no line buffering - _IOLBF is full buffering there - so stdout is not buffered at all) */
     { const char* lines = getenv("FIRE_STDOUT_LINES"); if (lines != NULL && *lines == '1') {

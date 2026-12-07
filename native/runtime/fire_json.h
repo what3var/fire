@@ -56,11 +56,11 @@ typedef struct JsCtx {
 } JsCtx;
 
 static void* jsAlloc(JsCtx* J, size_t n) {
-    void* p = malloc(n ? n : 1);
+    void* p = fire_malloc(n ? n : 1);
     if (FIRE_UNLIKELY(!p)) allocFailed();
     if (J->nblocks == J->capBlocks) {
         size_t cap = J->capBlocks ? J->capBlocks * 2 : 64;
-        void** grown = (void**)realloc(J->blocks, cap * sizeof(void*));
+        void** grown = (void**)fire_realloc(J->blocks, cap * sizeof(void*));
         if (FIRE_UNLIKELY(!grown)) allocFailed();
         J->blocks = grown;
         J->capBlocks = cap;

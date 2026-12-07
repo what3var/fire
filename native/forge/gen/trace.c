@@ -161,7 +161,10 @@ static void TraceStripLines(FcBuf* code) {
 
 /* The function cannot throw: what its code calls is a C keyword, a constructor of a scalar Value, itself, or functions without frames. */
 static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
-    static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY" };
+    /* (the guard at the entry - FIRE_STACK_LOW, fire_guardTrip - throws before the frame would be pushed: the function that trips is not in the trace,
+     * as in the VM (vm->traceSkip); it does not make a frame) */
+    static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY",
+        "FIRE_STACK_LOW", "fire_guardTrip" };
     size_t i = 0, n = strlen(code), k;
     if (!g->traceCallees || g->traceCalleesCount != g->funcs->count) {
         /* (the functions are only ever appended: the ones added since the last time join the table - the same table as made anew, without making it

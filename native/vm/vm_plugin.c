@@ -63,7 +63,7 @@ static void vmPlGarbage(void* p) {
     if (!p) return;
     if (g_vmPl.ngarbage == g_vmPl.capGarbage) {
         g_vmPl.capGarbage = g_vmPl.capGarbage ? g_vmPl.capGarbage * 2 : 32;
-        g_vmPl.garbage = (void**)realloc(g_vmPl.garbage, g_vmPl.capGarbage * sizeof(void*));
+        g_vmPl.garbage = (void**)fire_realloc(g_vmPl.garbage, g_vmPl.capGarbage * sizeof(void*));
         if (!g_vmPl.garbage) outOfMemory();
     }
     g_vmPl.garbage[g_vmPl.ngarbage++] = p;
@@ -211,7 +211,7 @@ static bool vmPlHeader(VmPluginFile* f, const char* text, size_t n) {
     return !j.bad && vjIs(&j, '}');
 }
 
-static char* vmPlDup(const char* s) { size_t n = strlen(s); char* d = (char*)malloc(n + 1); if (!d) outOfMemory(); memcpy(d, s, n + 1); return d; }
+static char* vmPlDup(const char* s) { size_t n = strlen(s); char* d = (char*)fire_malloc(n + 1); if (!d) outOfMemory(); memcpy(d, s, n + 1); return d; }
 static char* vmPlFmt(const char* fmt, const char* a) { char t[1400]; snprintf(t, sizeof t, fmt, a); return vmPlDup(t); }
 static bool vmPlEndsWith(const char* s, const char* tail) {
     size_t n = strlen(s), m = strlen(tail), i;
@@ -230,7 +230,7 @@ static char* vmPluginFileFor(const char* path) {
     for (i = 0; i < 3; i++)
         if (vmPlEndsWith(path, exts[i])) {
             size_t m = strlen(exts[i]);
-            char* bc = (char*)malloc(n - m + 12);
+            char* bc = (char*)fire_malloc(n - m + 12);
             if (!bc) outOfMemory();
             memcpy(bc, path, n - m);
             memcpy(bc + n - m, ".fireplugin", 12);
@@ -245,7 +245,7 @@ static int64_t vmPluginLoad(const char* path) {
     char* file = vmPluginFileFor(path);
     VmPluginFile* f;
     if (!file) return 0;
-    f = (VmPluginFile*)calloc(1, sizeof(VmPluginFile));
+    f = (VmPluginFile*)fire_calloc(1, sizeof(VmPluginFile));
     if (!f) outOfMemory();
     f->path = vmPlDup(path);
     {
@@ -254,7 +254,7 @@ static int64_t vmPluginLoad(const char* path) {
         const char* back = strrchr(file, '\\');
         if (back && (!slash || back > slash)) slash = back;
 #endif
-        f->dir = slash ? (char*)malloc((size_t)(slash - file) + 1) : vmPlDup(".");
+        f->dir = slash ? (char*)fire_malloc((size_t)(slash - file) + 1) : vmPlDup(".");
         if (!f->dir) outOfMemory();
         if (slash) { memcpy(f->dir, file, (size_t)(slash - file)); f->dir[slash - file] = 0; }
     }
@@ -344,7 +344,7 @@ static bool vmPlSeen(VmPlVisit* v, VmChunk* c) {
     for (i = 0; i < v->nseen; i++) if (v->seen[i] == c) return true;
     if (v->nseen == v->capSeen) {
         v->capSeen = v->capSeen ? v->capSeen * 2 : 256;
-        v->seen = (VmChunk**)realloc(v->seen, v->capSeen * sizeof(VmChunk*));
+        v->seen = (VmChunk**)fire_realloc(v->seen, v->capSeen * sizeof(VmChunk*));
         if (!v->seen) outOfMemory();
     }
     v->seen[v->nseen++] = c;
@@ -418,8 +418,8 @@ static Value vmPlMapValue(Value v, const uint32_t* units, uint32_t nunits, const
 static const char* vmPlUnitsAndEnums(Vm* top, VmProgram* pp, const VmPluginFile* f) {
     VmProgram* hp = top->prog;
     int32_t place[FIRE_NDIMS];
-    uint32_t* rows = (uint32_t*)calloc(pp->unitRows + 1, sizeof(uint32_t));
-    uint16_t* emap = (uint16_t*)calloc(pp->nenums + 1, sizeof(uint16_t));
+    uint32_t* rows = (uint32_t*)fire_calloc(pp->unitRows + 1, sizeof(uint32_t));
+    uint16_t* emap = (uint16_t*)fire_calloc(pp->nenums + 1, sizeof(uint16_t));
     uint32_t r, i, k;
     if (!rows || !emap) outOfMemory();
     if (pp->ndims > FIRE_NDIMS || !vmPlDims(pp, place, false)) { free(rows); free(emap); return "its units need more dimensions than this VM has room for (16 in all)."; }
@@ -454,7 +454,7 @@ static const char* vmPlUnitsAndEnums(Vm* top, VmProgram* pp, const VmPluginFile*
         uint32_t e;
         for (e = 0; e < hp->nenums && strcmp(hp->enums[e].name, pp->enums[i].name) != 0; e++) { }
         if (e == hp->nenums) {
-            FireEnum* grown = (FireEnum*)malloc((hp->nenums + 1) * sizeof(FireEnum));
+            FireEnum* grown = (FireEnum*)fire_malloc((hp->nenums + 1) * sizeof(FireEnum));
             if (!grown) outOfMemory();
             if (hp->nenums) memcpy(grown, hp->enums, hp->nenums * sizeof(FireEnum));
             grown[hp->nenums] = pp->enums[i];
@@ -477,7 +477,7 @@ static const char* vmPlUnitsAndEnums(Vm* top, VmProgram* pp, const VmPluginFile*
     /* the units a text may name (`"7in".ToFloat()`): those of the plugin the program does not know by that symbol */
     if (pp->ncustomUnits) {
         uint32_t nt = g_textUnitCount;
-        TextUnit* text = (TextUnit*)malloc((nt + 2 * pp->ncustomUnits + 1) * sizeof(TextUnit));
+        TextUnit* text = (TextUnit*)fire_malloc((nt + 2 * pp->ncustomUnits + 1) * sizeof(TextUnit));
         if (!text) outOfMemory();
         if (nt) memcpy(text, g_textUnits, nt * sizeof(TextUnit));
         for (k = 0; k < pp->ncustomUnits; k++) {
@@ -570,7 +570,7 @@ static const char* vmPlStatics(Vm* vm, VmProgram* pp, VmClass** own, uint32_t no
     uint32_t n = 0, i, k;
     for (i = 0; i < nown; i++) for (k = 0; k < own[i]->nstatic; k++) if (own[i]->sinit[k]) n++;
     if (!n) return NULL;
-    inits = (VmPlInit*)malloc(n * sizeof(VmPlInit));
+    inits = (VmPlInit*)fire_malloc(n * sizeof(VmPlInit));
     if (!inits) outOfMemory();
     n = 0;
     for (i = 0; i < nown; i++)
@@ -713,8 +713,8 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     pp = vmLoadWith(f->bytes + f->body, f->len - f->body, hp, error, sizeof error);
     if (!pp) { snprintf(t, sizeof t, "The plugin '%s' cannot be read: %s", f->path, error); return vmPlText(t, list); }
     nown = f->classes.n;
-    own = (VmClass**)calloc(nown + 1, sizeof(VmClass*));
-    reg = (VmClass**)calloc(nown + 17, sizeof(VmClass*));
+    own = (VmClass**)fire_calloc(nown + 1, sizeof(VmClass*));
+    reg = (VmClass**)fire_calloc(nown + 17, sizeof(VmClass*));
     if (!own || !reg) outOfMemory();
     for (i = 0; i < nown; i++) {
         own[i] = f->classes.s[i] ? (VmClass*)fbMapGet(&pp->classByName, f->classes.s[i]) : NULL;
@@ -747,7 +747,7 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     for (i = 0; i < nown && !visit.problem; i++) vmPlVisitClass(&visit, own[i]);
     /* what its `class extends` adds to classes of the program, of libraries and of base types (no fields: the build refuses them) */
     if (f->exts.n >= 3) {
-        const char** groups = (const char**)calloc(f->exts.n / 3 + 1, sizeof(char*));
+        const char** groups = (const char**)fire_calloc(f->exts.n / 3 + 1, sizeof(char*));
         uint32_t ng = 0, g;
         if (!groups) outOfMemory();
         for (i = 0; i + 2 < f->exts.n; i += 3) {
@@ -760,15 +760,15 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
             groups[g] = cn;
             ng++;
         }
-        exts = (struct VmPlExt*)calloc(ng + 1, sizeof *exts);
+        exts = (struct VmPlExt*)fire_calloc(ng + 1, sizeof *exts);
         if (!exts) outOfMemory();
         for (g = 0; g < ng; g++) {
             VmClass* rc;
             VmClass* target;
             struct VmPlExt* x = &exts[nexts];
             if (vmPlHasClass(f, groups[g]) || !(rc = (VmClass*)fbMapGet(&pp->classByName, groups[g]))) continue;
-            x->protos = (VmProto**)calloc(f->exts.n / 3 + 1, sizeof(VmProto*));
-            x->names = (const char**)calloc(f->exts.n / 3 + 1, sizeof(char*));
+            x->protos = (VmProto**)fire_calloc(f->exts.n / 3 + 1, sizeof(VmProto*));
+            x->names = (const char**)fire_calloc(f->exts.n / 3 + 1, sizeof(char*));
             if (!x->protos || !x->names) outOfMemory();
             for (i = 0; i + 2 < f->exts.n; i += 3) {
                 uint32_t m, o;
@@ -817,9 +817,9 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     if (hp->nsources > 0 && f->sources.n >= 3) {
         uint32_t nsrc = 0;
         int32_t first;
-        const char** files = (const char**)calloc(f->sources.n / 3 + 1, sizeof(char*));
-        const char** hashes = (const char**)calloc(f->sources.n / 3 + 1, sizeof(char*));
-        int32_t* from = (int32_t*)calloc(f->sources.n / 3 + 1, sizeof(int32_t));
+        const char** files = (const char**)fire_calloc(f->sources.n / 3 + 1, sizeof(char*));
+        const char** hashes = (const char**)fire_calloc(f->sources.n / 3 + 1, sizeof(char*));
+        int32_t* from = (int32_t*)fire_calloc(f->sources.n / 3 + 1, sizeof(int32_t));
         if (!files || !hashes || !from) outOfMemory();
         for (i = 0; i + 2 < f->sources.n; i += 3) {
             if (!f->sources.s[i]) continue;
@@ -880,7 +880,7 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     }
     if (nexts > 0) vmPlForget(hp);
     vmRegisterMore(top, reg, nreg);
-    l = (VmLinked*)calloc(1, sizeof(VmLinked));
+    l = (VmLinked*)fire_calloc(1, sizeof(VmLinked));
     if (!l) outOfMemory();
     l->file = f; l->prog = pp; l->own = own; l->nown = nown;
     ownListInit(&l->scope, 0, NULL);
@@ -951,7 +951,7 @@ static void vmPluginsReleaseStatics(void) {
     VmLinked** order;
     for (l = g_vmPl.linked; l; l = l->next) n++;
     if (!n) return;
-    order = (VmLinked**)malloc(n * sizeof(VmLinked*));
+    order = (VmLinked**)fire_malloc(n * sizeof(VmLinked*));
     if (!order) outOfMemory();
     for (l = g_vmPl.linked, i = n; l; l = l->next) order[--i] = l;
     for (i = 0; i < n; i++) if (!order[i]->unloaded) { order[i]->unloaded = true; vmPlScopeEnd(order[i]); }

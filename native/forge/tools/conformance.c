@@ -124,6 +124,15 @@ static void cfDropLines(const char* text, size_t n, const char* const* prefixes,
         i = e + 1;
     }
 }
+/* The report of a crash (the last-resort handler, `.unhandled` "Fatal error: ..."): without the line "   ... N more frames ..." of a long trace (the VM
+ * and a native build count the frames left out differently) and the line ends at its end. */
+static bool cfIsCrash(const char* unhandled) { return unhandled && strncmp(unhandled, "Fatal error:", 12) == 0; }
+static void cfCrashText(const char* text, size_t n, FcBuf* out) {
+    static const char* const skipped[] = { "   ... ", NULL };
+    cfDropLines(text, n, skipped, NULL, out);
+    while (out->len > 0 && (out->p[out->len - 1] == '\n' || out->p[out->len - 1] == '\r')) out->len--;
+    out->p[out->len] = 0;
+}
 static bool cfSame(const char* a, size_t an, const char* b, size_t bn) { return an == bn && (an == 0 || memcmp(a, b, an) == 0); }
 /* TestCases.Difference: the first line where two texts differ */
 static void cfDifference(FcBuf* detail, const char* what, const char* expected, size_t en, const char* actual, size_t an) {
@@ -544,7 +553,15 @@ static void cfVmCase(CfRunner* R, CfJob* j) {
             fcBufPut(&actual, out, outLen);
             if (code != 0 && errBuf.len > 0) {
                 if (strcmp(k->group, "native") == 0) {
-                    if (!(k->unhandled && strcmp(errBuf.p, k->unhandled) == 0)) {
+                    /* (a crash - `.unhandled` "Fatal error: ...": the last-resort handler's exit code 70, docs/spec/STACKTRACE.md) */
+                    if (cfIsCrash(k->unhandled)) {
+                        FcBuf crash;
+                        cfBufInit(&crash);
+                        cfCrashText(errBuf.p, errBuf.len, &crash);
+                        if (code != 70) { cfAddBad(j, mode, "(exit code)"); fcBufFmt(&j->detail, "    %s: a crash ends with exit code 70, the program ended with %d\n", mode, code); }
+                        else if (strcmp(crash.p, k->unhandled) != 0) { cfAddBad(j, mode, "(end)"); cfDifference(&j->detail, "the crash (.unhandled)", k->unhandled, strlen(k->unhandled), crash.p, crash.len); }
+                        fcBufFree(&crash);
+                    } else if (!(k->unhandled && strcmp(errBuf.p, k->unhandled) == 0)) {
                         cfAddBad(j, mode, "(end)");
                         cfDifference(&j->detail, "the end (.unhandled)", k->unhandled ? k->unhandled : "", k->unhandled ? strlen(k->unhandled) : 0, errBuf.p, errBuf.len);
                     }
@@ -625,6 +642,7 @@ static bool cfProbe(const char* cache, const char* flags, int* state) {
  *   mingw                             x86_64-w64-mingw32-gcc and -g++ (the toolchain of Windows on Linux)
  *   wine                              wine (with mingw: programs for Windows run here)
  *   asan, tsan                        gcc builds and runs a program with AddressSanitizer / ThreadSanitizer
+ *   nosanitize                        the run has no --sanitize (a crash, a limit of the memory: a sanitizer takes the signals and the allocator itself)
  *   watcom                            Open Watcom (owcc), found as a build finds it: the PATH, WATCOM, the folder Toolchain/watcom, /opt/watcom (C:\WATCOM)
  *   env:NAME                          the environment variable NAME is set (not empty) - a server of the machine, a folder
  *   file:PATH                         the file or folder exists
@@ -669,6 +687,7 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
         else if (streq0(word, "watcom")) met = cfHasWatcom();
         else if (streq0(word, "asan")) met = cfProbe(R->cache, "-fsanitize=address,undefined", &cfProbeAsan);
         else if (streq0(word, "tsan")) met = cfProbe(R->cache, "-fsanitize=thread", &cfProbeTsan);
+        else if (streq0(word, "nosanitize")) met = R->sanitize == NULL;
         else if (strncmp(word, "env:", 4) == 0) { const char* v = getenv(word + 4); met = v && *v; }
         else if (strncmp(word, "file:", 5) == 0) { struct stat st; met = stat(word + 5, &st) == 0; }
         else met = cfHasProgram(word);
@@ -676,6 +695,7 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
             if (strncmp(word, "env:", 4) == 0) fcBufFmt(why, "needs %s (not set)", word + 4);
             else if (strncmp(word, "file:", 5) == 0) fcBufFmt(why, "needs %s (not there)", word + 5);
             else if (streq0(word, "asan") || streq0(word, "tsan")) fcBufFmt(why, "needs %s (gcc cannot build or run a program with it here)", word);
+            else if (streq0(word, "nosanitize")) fcBufFmt(why, "needs a run without --sanitize");
             else if (streq0(word, "linux") || streq0(word, "windows") || streq0(word, "macos") || streq0(word, "posix")) fcBufFmt(why, "needs %s (not this system)", word);
             else fcBufFmt(why, "needs %s (not on this machine)", streq0(word, "mingw") ? "MinGW (x86_64-w64-mingw32-gcc, -g++)"
                 : streq0(word, "watcom") ? "Open Watcom (owcc; tools/setup-retro.sh, or forge toolchain-setup watcom)" : word);
@@ -927,7 +947,18 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
         remove(fbc);
         free(fbc);
     } else fcBufPut(&expected, k->expected, k->expectedLen);
-    if (strncmp(k->title, "Abbruch:", 8) == 0) {
+    if (cfIsCrash(k->unhandled)) {
+        /* a crash the last-resort handler reports: exit code 70 after the output so far, its message and the stack trace on stderr */
+        fcBufStr(&expected, "stderr: ");
+        fcBufStr(&expected, k->unhandled);
+        if (run.code == 70) {
+            FcBuf crash;
+            cfBufInit(&crash);
+            cfCrashText(run.err.p, run.err.len, &crash);
+            fcBufPut(&actual, run.out.p, run.out.len); fcBufStr(&actual, "stderr: "); fcBufPut(&actual, crash.p, crash.len);
+            fcBufFree(&crash);
+        } else { fcBufFmt(&actual, "Exitcode %d: ", run.code); fcBufPut(&actual, run.out.p, run.out.len); fcBufPut(&actual, run.err.p, run.err.len); }
+    } else if (strncmp(k->title, "Abbruch:", 8) == 0) {
         /* an exception nothing catches: exit code 1 after the output so far, the line of the command line runner (with its stack trace) on stderr */
         fcBufStr(&expected, "stderr: ");
         fcBufStr(&expected, k->unhandled ? k->unhandled : "(the VM did not stop with an exception)");

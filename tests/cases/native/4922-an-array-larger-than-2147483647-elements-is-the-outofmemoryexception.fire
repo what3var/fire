@@ -1,0 +1,9 @@
+int n = 3000000000
+try { var a = new int[n]; print(a.length) } catch (OutOfMemoryException e) { print("int[]: " + e.message) }
+try { var a = new string[n]; print(a.length) } catch (OutOfMemoryException e) { print("string[]: " + e.message) }
+try { var b = new byte[n]; print(b.length) } catch (OutOfMemoryException e) { print("byte[]: " + e.message) }
+try { var j = new int[2][n]; print(j.length) } catch (OutOfMemoryException e) { print("int[][]: " + e.message) }
+try { var a = new int[n] } catch (Exception e) { print("as an Exception: " + e.message) }
+var after = new int[3]
+print("after: " + after.length)
+//# name: an array or a byte buffer of more than 2147483647 elements is the catchable OutOfMemoryException (docs/language/14-exceptions.md; VM and native the same)

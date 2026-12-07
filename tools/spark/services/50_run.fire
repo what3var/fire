@@ -293,6 +293,50 @@ namespace Spark.Services {
         }
     }
 
+    /// <summary>A crash of the program: the last-resort handler of the VM and of a native program (docs/spec/STACKTRACE.md, "Die Wächter") writes
+    /// "Fatal error: <what>" and the stack trace ("   at Function (file:line)", or raw addresses) on stderr and ends the process with exit code 70.
+    /// `Feed` takes the lines of stderr; `Crashed(code)` says whether the end was such a crash.</summary>
+    class CrashReport {
+        /// The exit code of a crash (FIRE_CRASH_EXIT of fire_rt.h).
+        public static int ExitCode = 70
+        /// The line "Fatal error: ..." (undefined: none came).
+        public string Line = undefined
+        /// The lines of its stack trace, innermost first.
+        public List<string> Trace
+        construct() { this.Trace = new List<string>() }
+        public undefined Clear() {
+            this.Line = undefined
+            this.Trace.Clear()
+        }
+        /// A line of the program's stderr.
+        public undefined Feed(string line) {
+            if (this.Line == undefined) {
+                if (line.StartsWith("Fatal error: ")) { this.Line = line.Trim() }
+                return
+            }
+            if (line.StartsWith("   ") && this.Trace.Count < 200) { this.Trace.Add(line) }
+        }
+        /// Whether the program ended with exit code `code` in a crash (exit code 70 after the line "Fatal error: ...").
+        public bool Crashed(int code) { return code == CrashReport.ExitCode && this.Line != undefined }
+        /// What happened, without "Fatal error: " ("Segmentation fault (SIGSEGV) at address 0x10"); undefined: no crash.
+        public string Reason {
+            get {
+                if (this.Line == undefined) { return undefined }
+                return this.Line.Substring(13)
+            }
+        }
+        /// The innermost frame of fire code of the trace ("at Crash.Now (main.fire:7)"); undefined: none.
+        public string Where {
+            get {
+                foreach (t in this.Trace) {
+                    var s = t.Trim()
+                    if (s.StartsWith("at ")) { return s }
+                }
+                return undefined
+            }
+        }
+    }
+
     /// <summary>Runs a program in the VM as spark's Run does (the C# CVmLaunch): `forge bytecode <target> -o <file.fbc> --report json`, then the VM forge
     /// names (output "vm": the `fire` of the program's widths) with `run <file.fbc> -- <arguments>`, FIRE_STDOUT_LINES=1 (its lines as they come) and
     /// FIRE_PKG_PATH with the folders of the libraries of its packages.
@@ -342,6 +386,7 @@ namespace Spark.Services {
         private List<string> args
         private string target = undefined
         private string unhandled = undefined
+        private CrashReport crash
         private bool stopped = false
         private List<Diagnostic> diagnostics
         private string ownFile = undefined
@@ -350,6 +395,7 @@ namespace Spark.Services {
             this.BuildArguments = new List<string>()
             this.Variables = new Dictionary<string, string>()
             this.args = new List<string>()
+            this.crash = new CrashReport()
             this.diagnostics = new List<Diagnostic>(Owns.Values)
             this.build = new BuildClient()
             this.build.OnEvent = func (ForgeEvent e) on this => { BuildEvent(e) }
@@ -376,6 +422,10 @@ namespace Spark.Services {
         public int ExitCode { get { return this.exitCode } }
         /// The line of an exception nobody caught ("Unhandled exception of type 'X': message"), undefined: none.
         public string Unhandled { get { return this.unhandled } }
+        /// The crash the program ended with (`Crash.Crashed(ExitCode)`: exit code 70 after "Fatal error: ..." - its reason and stack trace).
+        public CrashReport Crash { get { return this.crash } }
+        /// Whether the program ended in a crash (the last-resort handler: exit code 70, "Fatal error: ..." on stderr).
+        public bool Crashed { get { return this.exitCode != undefined && this.crash.Crashed(this.exitCode) } }
         /// The diagnostics of the last build.
         public List<Diagnostic> Diagnostics { get { return this.diagnostics } }
         public bool IsBusy { get { return this.state == "building" || this.state == "running" } }
@@ -394,6 +444,7 @@ namespace Spark.Services {
             this.failure = ""
             this.exitCode = undefined
             this.unhandled = undefined
+            this.crash.Clear()
             this.stopped = false
             this.diagnostics.Clear()
             var file = this.ProgramFile
@@ -431,6 +482,7 @@ namespace Spark.Services {
             this.failure = ""
             this.exitCode = undefined
             this.unhandled = undefined
+            this.crash.Clear()
             this.stopped = false
             this.target = IO.Path.GetFullPath(fbc)
             return this.Launch(this.target, vm, new List<string>())
@@ -509,6 +561,7 @@ namespace Spark.Services {
 
         private undefined Err(string line) {
             if (this.unhandled == undefined && line.Contains("Unhandled exception of type ")) { this.unhandled = line.Substring(line.IndexOf("Unhandled exception of type ")) }
+            this.crash.Feed(line)
             if (this.OnError != undefined) { this.OnError(line) }
         }
 

@@ -26,7 +26,8 @@ namespace SparkApp {
 
     // Run, build and test (ROADMAP_IDE F1 "Ausführen in der VM"): Start (F5) builds the active script, or the startup project of the open solution, to
     // bytecode and runs it in the VM (RunClient) - or with the engine Native builds it natively and runs the program; its lines go to the Output panel,
-    // the input line of the panel to its stdin, Stop (Shift+F5) ends it, restart stops and starts again; the end says the exit code. Build is a native
+    // the input line of the panel to its stdin, Stop (Shift+F5) ends it, restart stops and starts again; the end says the exit code - a crash (exit code
+    // 70 after "Fatal error: ...", the last-resort handler of the VM and of native programs) says so with its reason and innermost frame. Build is a native
     // build (BuildClient) with its progress in the status bar, its log in the Build Log and its errors in the Error List; Test is `forge test` (TestClient)
     // with its results in the Tests panel.
     class Runner : Spark.Services.IPumped {
@@ -53,11 +54,14 @@ namespace SparkApp {
         defined int sampledAt = 0
         // the node of the Test Explorer that was selected (its value): it stays selected when the tree is made anew
         string testChosen = ""
+        // "Fatal error: ..." and the stack trace on the program's stderr (VM, native, debugger): the end with exit code 70 is a crash
+        Spark.Services.CrashReport crash
 
         construct(Workbench bench) {
             this.bench = bench
             this.testRows = new List<TestRow>(Owns.Values)
             this.stats = new Spark.Services.ProcessStats()
+            this.crash = new Spark.Services.CrashReport()
             this.overlayFiles = new List<string>()
             this.lastArguments = new List<string>()
             this.buildTools = this.MakeBuildTools()
@@ -212,11 +216,14 @@ namespace SparkApp {
                 this.bench.Output(I18n.Text("spark", "run.stopped"))
                 this.bench.Status(I18n.Text("spark", "run.stopped"))
                 this.StateChanged("ended")
+            } else if (this.crash.Crashed(code)) {
+                this.Crashed(code)
             } else {
                 this.bench.Output(I18n.Format("spark", "run.ended", "code", code))
                 this.bench.Status(I18n.Format("spark", "run.ended", "code", code))
                 this.StateChanged("ended")
             }
+            this.crash.Clear()
             if (this.restartPending) {
                 this.restartPending = false
                 this.bench.Post(func () on this => { this.Start() })
@@ -740,6 +747,18 @@ namespace SparkApp {
         public undefined ProgramLine(string line, bool error) {
             this.bench.Output(line)
             if (error && line.Contains("Unhandled exception of type ")) { this.bench.Status(line.Trim()) }
+            if (error) { this.crash.Feed(line) }
+        }
+
+        // The program crashed (exit code 70 after "Fatal error: ..."): the Output panel and the status bar say so, with the reason and the innermost frame
+        // of fire code (the whole trace stands above it in the output).
+        undefined Crashed(int code) {
+            var where = this.crash.Where
+            var text = I18n.Format("spark", "run.crashed", "code", code, "reason", this.crash.Reason)
+            if (where != undefined) { text = text + " " + where }
+            this.bench.Output(text)
+            this.bench.Status(text)
+            this.StateChanged("ended")
         }
 
         public undefined ProgramEnded(int code) {
@@ -755,11 +774,14 @@ namespace SparkApp {
                 this.bench.Output(I18n.Text("spark", "run.stopped"))
                 this.bench.Status(I18n.Text("spark", "run.stopped"))
                 this.StateChanged("ended")
+            } else if (this.crash.Crashed(code)) {
+                this.Crashed(code)
             } else {
                 this.bench.Output(I18n.Format("spark", "run.ended", "code", code))
                 this.bench.Status(I18n.Format("spark", "run.ended", "code", code))
                 this.StateChanged("ended")
             }
+            this.crash.Clear()
             if (this.restartPending) {
                 this.restartPending = false
                 this.bench.Post(func () on this => { this.Start() })

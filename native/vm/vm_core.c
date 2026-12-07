@@ -39,7 +39,7 @@ static VmScope* scNew(Vm* vm, VmScope* parent) {
     VmScope* s = vm->freeScopes;
     if (s) vm->freeScopes = s->nextFree;
     else {
-        s = (VmScope*)calloc(1, sizeof(VmScope));
+        s = (VmScope*)fire_calloc(1, sizeof(VmScope));
         if (!s) outOfMemory();
     }
     s->parent = parent;
@@ -59,7 +59,7 @@ static void scReserve(VmScope* s, uint32_t n) {
     {
         uint32_t cap = s->cap ? s->cap * 2 : 8;
         while (cap < n) cap *= 2;
-        s->slots = (Value*)realloc(s->slots, cap * sizeof(Value));
+        s->slots = (Value*)fire_realloc(s->slots, cap * sizeof(Value));
         if (!s->slots) outOfMemory();
         s->cap = cap;
     }
@@ -82,7 +82,7 @@ static void scLeave(Vm* vm, VmScope* s) {
     leave(&s->own);
     if (FIRE_UNLIKELY(s->pinned)) {
         /* (a pointer to one of its slots may outlive it, `&x` returned: the slots stay where they are, with their values, until the program ends) */
-        struct VmPinned* k = (struct VmPinned*)malloc(sizeof *k);
+        struct VmPinned* k = (struct VmPinned*)fire_malloc(sizeof *k);
         if (!k) outOfMemory();
         k->slots = s->slots; k->hi = s->hi; k->next = vm->pinned; vm->pinned = k;
         s->slots = NULL; s->cap = 0; s->pinned = 0;
@@ -523,6 +523,45 @@ static bool vmNamedArgs(VmProto* p, VmScope* s, int argc, const char* names, uin
     return true;
 }
 
+/* The guards of the VM (vm.h VM_FRAMES_SOFT, fire_rt.h "The guards"): a pending OutOfMemoryException, the C stack in its reserve (the runtime's
+ * fire_guardTrip), the frames or the operand stack past their soft limits - the StackOverflowException (the limits are the hard ones until a catch block
+ * ends: fire_vmGuardCaught); past the hard ones the program ends. The result of the throw (undefined with the unwinding started, or what `resume` gave). */
+static Value vmGuardTrip(Vm* vm) {
+    if ((g_guard & FIRE_GUARD_OOM) || FIRE_STACK_LOW()) return fire_guardTrip();
+    if (vm->nframes < vm->frameLimit && vm->sp < vm->spLimit) return Undef();
+    if (g_guard & FIRE_GUARD_FRAMES) fire_crash("Stack overflow: the stack ran out while a StackOverflowException was being handled.");
+    g_guard |= FIRE_GUARD_FRAMES;
+    vm->frameLimit = VM_FRAMES_HARD;
+    vm->spLimit = VM_SP_HARD;
+    return fireError("StackOverflowException", "Stack overflow: the calls are nested too deeply.");
+}
+void fire_vmGuardCaught(void) {
+    Vm* vm = g_vmCur;
+    if (vm) { vm->frameLimit = VM_FRAMES_SOFT; vm->spLimit = VM_SP_SOFT; }
+}
+/* A run of fire code from C needs `argc` places on the operand stack and some C stack: true when it has them, else the StackOverflowException is thrown. */
+static bool vmRoom(Vm* vm, int argc) {
+    if (FIRE_LIKELY(vm->sp + (uint32_t)argc + 64 <= vm->spLimit) && !FIRE_STACK_LOW()) return true;
+    if (vm->sp + (uint32_t)argc + 64 > VM_STACK) {   /* (no room at all, not even for the exception: a hard limit) */
+        if (g_guard & FIRE_GUARD_FRAMES) fire_crash("Stack overflow: the operand stack of the VM ran out while a StackOverflowException was being handled.");
+        g_guard |= FIRE_GUARD_FRAMES;
+        vm->frameLimit = VM_FRAMES_HARD;
+        vm->spLimit = VM_SP_HARD;
+        fireError("StackOverflowException", "Stack overflow: the calls are nested too deeply.");
+        return false;
+    }
+    if (vm->sp + (uint32_t)argc + 64 > vm->spLimit) {
+        if (g_guard & FIRE_GUARD_FRAMES) return true;   /* (handling one already: the hard limit above decides) */
+        g_guard |= FIRE_GUARD_FRAMES;
+        vm->frameLimit = VM_FRAMES_HARD;
+        vm->spLimit = VM_SP_HARD;
+        fireError("StackOverflowException", "Stack overflow: the calls are nested too deeply.");
+        return !g_unwind.active;
+    }
+    fire_guardTrip();
+    return !g_unwind.active;
+}
+
 static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8_t kind) {
     VmFrame* f;
     VmScope* s;
@@ -534,7 +573,9 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     if (FIRE_UNLIKELY(p->nspecs != 0) && self.kind == K_Class) p = vmSpecializationFor(vm, p, self, vm->stack + vm->sp - argc, argc);
     n = argc > p->nparams ? argc : p->nparams;
     VmScope* from = vm->nframes > 0 ? vm->frames[vm->nframes - 1].scope : NULL;
-    if (FIRE_UNLIKELY(vm->nframes >= VM_FRAMES)) fatal("Stack overflow: too many nested calls.");
+    /* the guards (vmGuardTrip): the frames, the operand stack, the C stack, a pending OutOfMemoryException - thrown once the frame is there */
+    bool trip = vm->nframes >= vm->frameLimit || vm->sp + (uint32_t)n >= vm->spLimit || FIRE_STACK_LOW();
+    if (FIRE_UNLIKELY(vm->nframes >= VM_FRAMES)) fire_crash("Stack overflow: the VM ran out of frames.");
     s = scNew(vm, vm->global);
     scReserve(s, (uint32_t)n + 4);
     for (i = 0; i < argc; i++) { Value a = vm->stack[vm->sp - (uint32_t)argc + (uint32_t)i]; retain(a); s->slots[i] = a; }
@@ -572,6 +613,12 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     f->nheld = nheld;
     f->accBase = g_acc.top;
     for (i = 0; i < nheld; i++) f->held[i] = held[i];
+    if (FIRE_UNLIKELY(trip)) {
+        vm->traceSkip = 1;
+        vmGuardTrip(vm);
+        vm->traceSkip = 0;
+        if (g_unwind.active) { f->ip = g_vmUnwindStub; return; }
+    }
     if (FIRE_UNLIKELY(named)) {
         if (bad) { f->ip = g_vmUnwindStub; return; }
         /* (the parameters a named call left out: their default values) */
@@ -705,7 +752,7 @@ static bool vmReturn(Vm* vm, Value r, int32_t base) {
 static Value vmCallNested(Vm* vm, VmProto* p, int argc, const Value* args, Value self, uint8_t kind) {
     int i;
     int32_t base;
-    if (vm->sp + (uint32_t)argc + 64 > VM_STACK) fatal("Stack overflow: the operand stack is full.");
+    if (!vmRoom(vm, argc)) return Undef();
     for (i = 0; i < argc; i++) vm->stack[vm->sp++] = args[i];
     vmPushCall(vm, p, argc, 0, self, kind);
     base = vm->nframes - 1;
@@ -853,7 +900,7 @@ static void vmCatchFn(void* ctx, uint32_t ci, Value e) {
     VmFrame* f;
     VmScope* s;
     int32_t base;
-    if (vm->nframes >= VM_FRAMES) fatal("Stack overflow: too many nested calls.");
+    if (vm->nframes >= VM_FRAMES) fire_crash("Stack overflow: the VM ran out of frames for a catch block.");
     rec->token = g_pending ? g_pending->token : 0;
     rec->inCatch = true;
     rec->deferred = NULL;
@@ -931,7 +978,7 @@ static uint32_t vmIfaceIndex(Vm* vm, const char* name) {
     if (vm->top) vm = vm->top;
     for (i = 0; i < vm->nifaces; i++) if (!strcmp(vm->ifaces[i], name)) return i;
     if ((vm->nifaces & 15) == 0) {
-        vm->ifaces = (const char**)realloc((void*)vm->ifaces, (vm->nifaces + 16) * sizeof(char*));
+        vm->ifaces = (const char**)fire_realloc((void*)vm->ifaces, (vm->nifaces + 16) * sizeof(char*));
         if (!vm->ifaces) outOfMemory();
     }
     vm->ifaces[vm->nifaces] = name;
@@ -969,7 +1016,7 @@ static void vmDescribeClass(Vm* vm, VmClass* c, FireClassDesc* d) {
         uint32_t ni = 0, j;
         int32_t* types;
         for (k = c; k; k = k->base) ni += k->ninterfaces;
-        types = (int32_t*)malloc((depth + ni + 1) * sizeof(int32_t));
+        types = (int32_t*)fire_malloc((depth + ni + 1) * sizeof(int32_t));
         if (!types) outOfMemory();
         for (k = c; k; k = k->base) types[t++] = (int32_t)k->id + 1;
         /* (`catch (IBase e)`: an interface of the chain - its own catch type) */
@@ -987,13 +1034,13 @@ static void vmDescribeClass(Vm* vm, VmClass* c, FireClassDesc* d) {
 static void vmRegisterClasses(Vm* vm) {
     VmProgram* p = vm->prog;
     uint32_t base = g_classDescCount, i, n = p->nclasses;
-    FireClassDesc* rows = (FireClassDesc*)calloc(base + n + 1, sizeof(FireClassDesc));
+    FireClassDesc* rows = (FireClassDesc*)fire_calloc(base + n + 1, sizeof(FireClassDesc));
     if (!rows) outOfMemory();
     if (base) memcpy(rows, g_classDescs, base * sizeof(FireClassDesc));
     vm->firstId = base;
     vm->nids = n;
-    vm->byId = (VmClass**)calloc(n + 1, sizeof(VmClass*));
-    vm->excTypes = (int32_t**)calloc(n + 1, sizeof(int32_t*));
+    vm->byId = (VmClass**)fire_calloc(n + 1, sizeof(VmClass*));
+    vm->excTypes = (int32_t**)fire_calloc(n + 1, sizeof(int32_t*));
     if (!vm->byId || !vm->excTypes) outOfMemory();
     for (i = 0; i < n; i++) { p->classes[i]->id = base + i; vm->byId[i] = p->classes[i]; }
     for (i = 0; i < n; i++) vmDescribeClass(vm, p->classes[i], &rows[base + i]);
@@ -1011,9 +1058,9 @@ static void vmRegisterMore(Vm* vm, VmClass** cls, uint32_t n) {
     VmClass** byId;
     int32_t** exc;
     if (!n) return;
-    rows = (FireClassDesc*)calloc(base + n + 1, sizeof(FireClassDesc));
-    byId = (VmClass**)calloc(total + 1, sizeof(VmClass*));
-    exc = (int32_t**)calloc(total + 1, sizeof(int32_t*));
+    rows = (FireClassDesc*)fire_calloc(base + n + 1, sizeof(FireClassDesc));
+    byId = (VmClass**)fire_calloc(total + 1, sizeof(VmClass*));
+    exc = (int32_t**)fire_calloc(total + 1, sizeof(int32_t*));
     if (!rows || !byId || !exc) outOfMemory();
     memcpy(rows, g_classDescs, base * sizeof(FireClassDesc));
     memcpy(byId, vm->byId, vm->nids * sizeof(VmClass*));
@@ -1035,7 +1082,7 @@ static void vmUnregisterClasses(Vm* vm) {
     if (vm->firstId == 0) g_classDescs = NULL;
     else {
         /* (the rows before belong to whoever registered them before: they stay as they were) */
-        FireClassDesc* keep = (FireClassDesc*)malloc(vm->firstId * sizeof(FireClassDesc));
+        FireClassDesc* keep = (FireClassDesc*)fire_malloc(vm->firstId * sizeof(FireClassDesc));
         if (!keep) outOfMemory();
         memcpy(keep, vm->descs, vm->firstId * sizeof(FireClassDesc));
         g_classDescs = keep;
@@ -1097,7 +1144,7 @@ static void vmUnitsLent(uint32_t from) {
     uint32_t i;
     if (g_udCount > g_vmUnitLentCap) {
         uint32_t cap = g_udCount + 64;
-        uint8_t* grown = (uint8_t*)realloc(g_vmUnitLent, cap);
+        uint8_t* grown = (uint8_t*)fire_realloc(g_vmUnitLent, cap);
         if (!grown) outOfMemory();
         memset(grown + g_vmUnitLentCap, 0, cap - g_vmUnitLentCap);
         g_vmUnitLent = grown; g_vmUnitLentCap = cap;
@@ -1114,7 +1161,7 @@ static void vmInstallUnits(Vm* vm) {
     uint32_t i, rows = p->unitRows, nt = 0;
     for (i = 0; i < FIRE_NDIMS; i++) g_dimNames[i] = i < p->ndims ? p->dimNames[i] : "";
     unitsInit(p->unitInit, rows, g_vmUnitTo, g_vmUnitFrom);
-    g_vmTextUnits = (TextUnit*)calloc(16, sizeof(TextUnit));
+    g_vmTextUnits = (TextUnit*)fire_calloc(16, sizeof(TextUnit));
     for (i = 0; i < 9; i++) {
         int32_t dims[FIRE_NDIMS];
         uint32_t d;
@@ -1130,7 +1177,7 @@ static void vmInstallUnits(Vm* vm) {
     }
     {   /* the units of the program (`unit in = 2.54cm`): by their symbol and their name */
         uint32_t k;
-        TextUnit* more = (TextUnit*)realloc(g_vmTextUnits, (nt + 2 * p->ncustomUnits + 1) * sizeof(TextUnit));
+        TextUnit* more = (TextUnit*)fire_realloc(g_vmTextUnits, (nt + 2 * p->ncustomUnits + 1) * sizeof(TextUnit));
         if (!more) outOfMemory();
         g_vmTextUnits = more;
         for (k = 0; k < p->ncustomUnits; k++) {

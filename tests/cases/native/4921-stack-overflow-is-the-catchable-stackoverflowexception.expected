@@ -1,0 +1,8 @@
+round 0: Stack overflow: the calls are nested too deeply. /    at R.Deep (4921-stack-overflow-is-the-catchable-stackoverflowexception.fire:5) / True
+round 1: Stack overflow: the calls are nested too deeply. /    at R.Deep (4921-stack-overflow-is-the-catchable-stackoverflowexception.fire:5) / True
+round 2: Stack overflow: the calls are nested too deeply. /    at R.Deep (4921-stack-overflow-is-the-catchable-stackoverflowexception.fire:5) / True
+caught at depth True: Stack overflow: the calls are nested too deeply.
+the handler can call: 10
+-1
+as an Exception: Stack overflow: the calls are nested too deeply.
+end

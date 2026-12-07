@@ -172,7 +172,7 @@ static void vmJsonTables(Vm* vm) {
     free(g_vmJson);
     g_vmJsonCount = vm->nids;
     g_vmJsonFirst = vm->firstId;
-    g_vmJson = (JsonClassInfo*)calloc(g_vmJsonCount + 1, sizeof(JsonClassInfo));
+    g_vmJson = (JsonClassInfo*)fire_calloc(g_vmJsonCount + 1, sizeof(JsonClassInfo));
     if (!g_vmJson) outOfMemory();
     g_vmJsonSpecial.listCls = g_vmJsonSpecial.listItems = g_vmJsonSpecial.listCount = -1;
     g_vmJsonSpecial.objCls = g_vmJsonSpecial.objKeys = g_vmJsonSpecial.objValues = g_vmJsonSpecial.objCount = -1;

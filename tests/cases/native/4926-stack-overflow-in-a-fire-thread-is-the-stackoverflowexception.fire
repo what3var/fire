@@ -1,0 +1,8 @@
+class R {
+    public static int Deep(int n) { return R.Deep(n + 1) + 1 }
+}
+fire {
+    try { R.Deep(0) } catch (StackOverflowException e) { print("thread: " + e.message) }
+    try { R.Deep(0) } catch (StackOverflowException e) { print("thread again: " + e.message) }
+}
+//# name: a stack overflow in a fire thread is the StackOverflowException of that thread (native: the guard of the stack of its task), twice (VM and native the same)

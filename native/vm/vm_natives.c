@@ -199,7 +199,7 @@ static void vmNativesBind(Vm* vm) {
     if (windows) cap += (uint32_t)(sizeof g_vmBridgeWindows / sizeof g_vmBridgeWindows[0]);
     if (reflection) cap += (uint32_t)(sizeof g_vmBridgeReflection / sizeof g_vmBridgeReflection[0]);
     cap += 256;   /* (the natives fire plugins bring) */
-    g_vmNat = (VmNative*)calloc(cap, sizeof(VmNative));
+    g_vmNat = (VmNative*)fire_calloc(cap, sizeof(VmNative));
     if (!g_vmNat) outOfMemory();
     g_vmNatCap = cap;
     vmCoreBind();
@@ -275,7 +275,7 @@ static Value vmPrintRecord(Value v, OwnList* list) {
     uint32_t i;
     pieceOf(v, &p, list);
     if (FIRE_UNLIKELY(g_unwind.active)) return Undef();   /* ToString() threw */
-    buf = p.n <= 256 ? small : (fire_char16*)malloc((size_t)p.n * sizeof(fire_char16));
+    buf = p.n <= 256 ? small : (fire_char16*)fire_malloc((size_t)p.n * sizeof(fire_char16));
     if (!buf) outOfMemory();
     for (i = 0; i < p.n; i++) buf[i] = p.p[i] == '\n' ? (fire_char16)0x1F : p.p[i];
     writeUtf16(buf, p.n, stdout);

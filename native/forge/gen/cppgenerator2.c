@@ -584,6 +584,7 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, PluginHostCode(g));
     fcBufStr(&sb, "static void fire_init(void) {\n");
     fcBufStr(&sb, SharedLibraryCheckCalls(g));   /* (linkage "shared": the libraries first) */
+    if (!LibraryRole) fcBufStr(&sb, "    fire_guardInit();   // the stack limit, the memory reserve, the crash handler (docs/spec/STACKTRACE.md section 14)\n");
     if (g->usesThreads) fcBufStr(&sb, "    fire_threadsInit();   // the locks of the threads, before anything else\n");
     fcBufPut(&sb, g->initCode.p ? g->initCode.p : "", g->initCode.len);
     fcBufStr(&sb, "}\n");
@@ -755,7 +756,7 @@ static void RegisterTargets(FgGen* g) {
         }
     }
     if (g->usesExceptions && fcDictHas(g->program->program->classes, "IndexOutOfBoundsException")) {
-        static const char* const extraErrors[] = { "ArgumentException", "OverflowException", "MissingMemberException" };
+        static const char* const extraErrors[] = { "ArgumentException", "OverflowException", "MissingMemberException", "OutOfMemoryException", "StackOverflowException" };
         FgClassInfo* c;
         FcProto* ctor;
         size_t x;

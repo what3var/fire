@@ -83,13 +83,13 @@ static void vmDbgLocation(const VmChunk* c, uint32_t off, int32_t* src, int32_t*
 static VmDbg* vmDbgOf(Vm* vm) {
     VmDbg* d = vm->dbg;
     if (d) return d;
-    d = (VmDbg*)calloc(1, sizeof(VmDbg));
+    d = (VmDbg*)fire_calloc(1, sizeof(VmDbg));
     if (!d) outOfMemory();
-    d->hidden = (uint8_t*)calloc(VM_FRAMES, 1);
-    d->opAt = (uint16_t*)calloc(VM_FRAMES, sizeof(uint16_t));
-    d->keyProto = (const void**)calloc(VM_FRAMES, sizeof(void*));
-    d->keyBase = (const void**)calloc(VM_FRAMES, sizeof(void*));
-    d->keyKind = (uint8_t*)calloc(VM_FRAMES, 1);
+    d->hidden = (uint8_t*)fire_calloc(VM_FRAMES, 1);
+    d->opAt = (uint16_t*)fire_calloc(VM_FRAMES, sizeof(uint16_t));
+    d->keyProto = (const void**)fire_calloc(VM_FRAMES, sizeof(void*));
+    d->keyBase = (const void**)fire_calloc(VM_FRAMES, sizeof(void*));
+    d->keyKind = (uint8_t*)fire_calloc(VM_FRAMES, 1);
     if (!d->hidden || !d->opAt || !d->keyProto || !d->keyBase || !d->keyKind) outOfMemory();
     d->chainN = -1;
     d->cur.lv = -1;
@@ -189,7 +189,7 @@ static DbgFrame* vmDbgMaterialize(Vm* vm, VmDbg* d) {
     if (count > d->capFrames) {
         uint32_t cap = d->capFrames ? d->capFrames : 16;
         while (cap < count) cap *= 2;
-        d->frames = (VmDbgFrame*)realloc(d->frames, cap * sizeof(VmDbgFrame));
+        d->frames = (VmDbgFrame*)fire_realloc(d->frames, cap * sizeof(VmDbgFrame));
         if (!d->frames) outOfMemory();
         memset(d->frames + d->capFrames, 0, (cap - d->capFrames) * sizeof(VmDbgFrame));
         d->capFrames = cap;
@@ -232,15 +232,15 @@ static void vmDbgFrameRoom(VmDbgFrame* x, uint32_t levels, uint32_t vars) {
     if (levels > x->capLevels) {
         uint32_t cap = x->capLevels ? x->capLevels : 4;
         while (cap < levels) cap *= 2;
-        x->levels = (DbgLevel*)realloc(x->levels, cap * sizeof(DbgLevel));
+        x->levels = (DbgLevel*)fire_realloc(x->levels, cap * sizeof(DbgLevel));
         if (!x->levels) outOfMemory();
         x->capLevels = cap;
     }
     if (vars > x->capVars) {
         uint32_t cap = x->capVars ? x->capVars : 8;
         while (cap < vars) cap *= 2;
-        x->vars = (DbgVar*)realloc(x->vars, cap * sizeof(DbgVar));
-        x->slots = (Value**)realloc(x->slots, cap * sizeof(Value*));
+        x->vars = (DbgVar*)fire_realloc(x->vars, cap * sizeof(DbgVar));
+        x->slots = (Value**)fire_realloc(x->slots, cap * sizeof(Value*));
         if (!x->vars || !x->slots) outOfMemory();
         x->capVars = cap;
     }
@@ -318,7 +318,7 @@ static void vmDbgGlobals(void) {
     if (g->n > g_vmDbgGlobalsCap) {
         uint32_t cap = g_vmDbgGlobalsCap ? g_vmDbgGlobalsCap : 64;
         while (cap < g->n) cap *= 2;
-        g_vmDbgGlobals = (DbgGlobal*)realloc(g_vmDbgGlobals, cap * sizeof(DbgGlobal));
+        g_vmDbgGlobals = (DbgGlobal*)fire_realloc(g_vmDbgGlobals, cap * sizeof(DbgGlobal));
         if (!g_vmDbgGlobals) outOfMemory();
         g_vmDbgGlobalsCap = cap;
     }
@@ -335,7 +335,7 @@ static void vmDbgGlobals(void) {
         uint32_t n = 0, k;
         for (i = 0; i < p->nclasses; i++) n += p->classes[i]->nstatic;
         free(g_vmDbgStatics);
-        g_vmDbgStatics = (DbgGlobal*)calloc(n + 1, sizeof(DbgGlobal));
+        g_vmDbgStatics = (DbgGlobal*)fire_calloc(n + 1, sizeof(DbgGlobal));
         if (!g_vmDbgStatics) outOfMemory();
         n = 0;
         for (i = 0; i < p->nclasses; i++) {
@@ -426,7 +426,7 @@ static FIRE_COLD void vmDbgStep(Vm* vm) {
             if (d->declSlot >= s->capNames) {
                 uint32_t cap = s->capNames ? s->capNames * 2 : 8;
                 while (cap <= d->declSlot) cap *= 2;
-                s->names = (const char**)realloc(s->names, cap * sizeof(char*));
+                s->names = (const char**)fire_realloc(s->names, cap * sizeof(char*));
                 if (!s->names) outOfMemory();
                 s->capNames = cap;
             }
@@ -536,7 +536,7 @@ const DbgClass* fire_dbgClass(uint32_t cls) {
     if (!vm || cls < vm->firstId || cls - vm->firstId >= vm->nids) return NULL;
     if (!g_vmDbgClasses || g_vmDbgClassCount < vm->nids) {
         /* (more classes than before: a fire plugin was linked - vm_plugin.c; the rows so far are kept, the agent may hold them) */
-        DbgClass* grown = (DbgClass*)calloc(vm->nids + 1, sizeof(DbgClass));
+        DbgClass* grown = (DbgClass*)fire_calloc(vm->nids + 1, sizeof(DbgClass));
         if (!grown) return NULL;
         if (g_vmDbgClasses) { memcpy(grown, g_vmDbgClasses, g_vmDbgClassCount * sizeof(DbgClass)); vmPlGarbage(g_vmDbgClasses); }
         g_vmDbgClasses = grown;
@@ -553,7 +553,7 @@ const DbgClass* fire_dbgClass(uint32_t cls) {
             uint32_t n = 0, k;
             const char** isa;
             for (b = c; b; b = b->base) n += 1 + b->ninterfaces;
-            isa = (const char**)calloc(n + 1, sizeof(char*));
+            isa = (const char**)fire_calloc(n + 1, sizeof(char*));
             if (isa) {
                 n = 0;
                 for (b = c; b; b = b->base) isa[n++] = b->name;
@@ -603,7 +603,7 @@ static void vmDbgBegin(Vm* vm) {
     g_vmDbgMain = vm;
     /* the lines with code (the profiler reports those that never ran too) */
     for (i = 0; i < p->nchunks; i++) n += p->chunks[i]->nlines;
-    g_vmDbgLines = (int32_t*)malloc((2 * (size_t)n + 2) * sizeof(int32_t));
+    g_vmDbgLines = (int32_t*)fire_malloc((2 * (size_t)n + 2) * sizeof(int32_t));
     if (!g_vmDbgLines) outOfMemory();
     n = 0;
     for (i = 0; i < p->nchunks; i++)
@@ -622,7 +622,7 @@ static void vmDbgBegin(Vm* vm) {
     g_vmDbgProg.nlines = (int32_t)k;
     /* the sources: those the file names (a debug build), else as many as the lines name, without files */
     nsources = p->nsources ? p->nsources : (uint32_t)maxSrc + 1;
-    g_vmDbgSources = (DbgSource*)calloc(nsources + 1, sizeof(DbgSource));
+    g_vmDbgSources = (DbgSource*)fire_calloc(nsources + 1, sizeof(DbgSource));
     if (!g_vmDbgSources) outOfMemory();
     for (i = 0; i < p->nsources; i++) { g_vmDbgSources[i].file = p->sourceFiles[i]; g_vmDbgSources[i].hash = p->sourceHashes[i]; }
     g_vmDbgProg.sources = g_vmDbgSources;

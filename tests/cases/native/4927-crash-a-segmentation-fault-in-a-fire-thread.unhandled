@@ -1,0 +1,4 @@
+Fatal error: Segmentation fault (SIGSEGV) at address 0x10
+   at Crash.Now (4927-crash-a-segmentation-fault-in-a-fire-thread.fire:7)
+   at Crash.Via (4927-crash-a-segmentation-fault-in-a-fire-thread.fire:10)
+   at <fire> (4927-crash-a-segmentation-fault-in-a-fire-thread.fire:13)

@@ -94,6 +94,33 @@ class RunTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "a crash: exit code 70 after 'Fatal error: ...', its reason and stack trace (the last-resort handler, docs/spec/STACKTRACE.md)"]
+    undefined Crash() {
+        var dir = FakeServe.Folder()
+        // (a stack overflow while a StackOverflowException is handled ends the program like a crash, on every system)
+        var file = RunTests.Write(dir, "crash.fire", "class R {\n    public static int Deep(int n) { return R.Deep(n + 1) + 1 }\n}\ntry { R.Deep(0) } catch (StackOverflowException e) {\n    print(\"caught\")\n    R.Deep(0)\n}\n")
+        var run = new Spark.Services.RunClient()
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add(line) }
+        Testing.Assert.IsTrue(run.Start(file))
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual("ended", run.State, run.Failure)
+        Testing.Assert.AreEqual(70, run.ExitCode)
+        Testing.Assert.IsTrue(run.Crashed)
+        Testing.Assert.AreEqual("caught", "|".Join(got.log))
+        Testing.Assert.AreEqual("Stack overflow: the stack ran out while a StackOverflowException was being handled.", run.Crash.Reason)
+        Testing.Assert.AreEqual("at R.Deep (crash.fire:2)", run.Crash.Where)
+        Testing.Assert.IsTrue(run.Crash.Trace.Count > 10, "" + run.Crash.Trace.Count)
+        Testing.Assert.IsTrue(run.Unhandled == undefined)
+        // a plain end with the same code is no crash
+        var plain = RunTests.Write(dir, "plain.fire", "terminate(70)\n")
+        Testing.Assert.IsTrue(run.Start(plain))
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual(70, run.ExitCode)
+        Testing.Assert.IsTrue(!run.Crashed)
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "a project of a solution runs (its startup project)"]
     undefined Solution() {
         var dir = PlanTests.MakeSolution()

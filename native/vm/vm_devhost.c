@@ -55,7 +55,7 @@ static int32_t vmDevCallLocked(int op, int32_t a, const void* payload, uint32_t 
     if (n < 4 || n > (64u << 20)) goto broken;
     g_vmDevAnswerLen = n - 4;
     if (g_vmDevAnswerLen > g_vmDevAnswerCap) {
-        unsigned char* grown = (unsigned char*)realloc(g_vmDevAnswer, g_vmDevAnswerLen);
+        unsigned char* grown = (unsigned char*)fire_realloc(g_vmDevAnswer, g_vmDevAnswerLen);
         if (!grown) goto broken;
         g_vmDevAnswer = grown;
         g_vmDevAnswerCap = g_vmDevAnswerLen;
