@@ -1784,4 +1784,95 @@ static Value fire_win_WinSystemTheme(OwnList* list) {
 /* The program runs the cycle the manager's thread asked for: the next one may be asked for (also when that cycle does nothing, see RunModal). */
 static Value fire_win_WinMgrServed(Value mgrId) { fire_atomic_store(&fire_winb_mgrOf(mgrId)->pending, 0); return Undef(); }
 
+/* ---- UserRegistry: the registry of the user on Windows (HKEY_CURRENT_USER only - nothing that needs the rights of an administrator), what a program
+ * needs to register its file types (Software\Classes) and to take them out again. `op`: 0 the value (REG_SZ / REG_EXPAND_SZ as written; undefined: not
+ * there), 1 set a REG_SZ value (the key made), 2 delete a value, 3 delete a key with all below it, 4 does the key exist, 5 tell the shell that file
+ * associations changed (SHChangeNotify SHCNE_ASSOCCHANGED), 6 is there a registry (Windows). `name` "" is the default value of the key. Elsewhere every
+ * op is false (0: undefined) - a no-op. */
+#ifdef _WIN32
+#ifdef _MSC_VER
+#pragma comment(lib, "advapi32.lib")
+#endif
+/* a string argument as a UTF-16 string with its 0 (malloc; NULL: not a string) */
+static wchar_t* fire_winb_wide(Value v) {
+    const Str* s;
+    wchar_t* w;
+    if (v.kind != K_String) return NULL;
+    s = strOf(v);
+    w = (wchar_t*)malloc(sizeof(wchar_t) * ((fire_gfx_size)s->length + 1));
+    if (w == NULL) fatal("Out of memory.");
+    if (s->length) memcpy(w, s->data, sizeof(wchar_t) * s->length);
+    w[s->length] = 0;
+    return w;
+}
+static Value fire_winb_regGet(const wchar_t* key, const wchar_t* name, OwnList* list) {
+    HKEY h;
+    DWORD type = 0, size = 0;
+    wchar_t* data;
+    Str* s;
+    uint32_t n;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, key, 0, KEY_QUERY_VALUE, &h) != ERROR_SUCCESS) return Undef();
+    if (RegQueryValueExW(h, name, NULL, &type, NULL, &size) != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || size > 0x100000) { RegCloseKey(h); return Undef(); }
+    data = (wchar_t*)calloc(size / sizeof(wchar_t) + 1, sizeof(wchar_t));
+    if (data == NULL) fatal("Out of memory.");
+    if (RegQueryValueExW(h, name, NULL, &type, (BYTE*)data, &size) != ERROR_SUCCESS) { free(data); RegCloseKey(h); return Undef(); }
+    RegCloseKey(h);
+    n = (uint32_t)(size / sizeof(wchar_t));
+    while (n > 0 && data[n - 1] == 0) n--;
+    s = allocStr(n, list);
+    if (n) memcpy(strChars(s), data, n * sizeof(fire_char16));
+    free(data);
+    return StrV(s);
+}
+static Value fire_win_WinUserRegistry(Value op, Value key, Value name, Value value, OwnList* list) {
+    int o = op.kind == K_Int ? (int)op.i : -1;
+    wchar_t* k;
+    wchar_t* n;
+    wchar_t* v;
+    Value r = Bool(false);
+    HKEY h;
+    if (o == 6) return Bool(true);
+    if (o == 5) {
+        typedef void (WINAPI *ShChangeNotify)(LONG, UINT, LPCVOID, LPCVOID);
+        HMODULE shell = LoadLibraryA("shell32.dll");
+        ShChangeNotify notify = shell ? (ShChangeNotify)(void*)GetProcAddress(shell, "SHChangeNotify") : NULL;
+        if (notify) notify(0x08000000L /* SHCNE_ASSOCCHANGED */, 0x0000 /* SHCNF_IDLIST */, NULL, NULL);
+        return Bool(notify != NULL);
+    }
+    k = fire_winb_wide(key);
+    n = fire_winb_wide(name);
+    if (k == NULL || *k == 0) { free(k); free(n); return o == 0 ? Undef() : Bool(false); }   /* (never the root of HKEY_CURRENT_USER itself) */
+    switch (o) {
+        case 0: r = fire_winb_regGet(k, n && *n ? n : NULL, list); break;
+        case 1:
+            v = fire_winb_wide(value);
+            if (v && RegCreateKeyExW(HKEY_CURRENT_USER, k, 0, NULL, 0, KEY_SET_VALUE, NULL, &h, NULL) == ERROR_SUCCESS) {
+                r = Bool(RegSetValueExW(h, n && *n ? n : NULL, 0, REG_SZ, (const BYTE*)v, (DWORD)((wcslen(v) + 1) * sizeof(wchar_t))) == ERROR_SUCCESS);
+                RegCloseKey(h);
+            }
+            free(v);
+            break;
+        case 2:
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, k, 0, KEY_SET_VALUE, &h) == ERROR_SUCCESS) {
+                r = Bool(RegDeleteValueW(h, n && *n ? n : NULL) == ERROR_SUCCESS);
+                RegCloseKey(h);
+            }
+            break;
+        case 3: r = Bool(RegDeleteTreeW(HKEY_CURRENT_USER, k) == ERROR_SUCCESS && RegDeleteKeyW(HKEY_CURRENT_USER, k) == ERROR_SUCCESS); break;
+        case 4:
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, k, 0, KEY_READ, &h) == ERROR_SUCCESS) { RegCloseKey(h); r = Bool(true); }
+            break;
+        default: break;
+    }
+    free(k);
+    free(n);
+    return r;
+}
+#else
+static Value fire_win_WinUserRegistry(Value op, Value key, Value name, Value value, OwnList* list) {
+    (void)key; (void)name; (void)value; (void)list;
+    return op.kind == K_Int && op.i == 0 ? Undef() : Bool(false);
+}
+#endif
+
 #endif

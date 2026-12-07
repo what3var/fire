@@ -793,6 +793,33 @@ class Clipboard {
     public static bool HasFiles { get { return __GRPHWinClipboardHasFiles() } }
 }
 
+// The registry of the user on Windows: HKEY_CURRENT_USER and nothing else (no rights of an administrator needed) - what a program needs to register its
+// file types for the user (keys below "Software\Classes") and to take them out again. A key is a path below HKEY_CURRENT_USER with backslashes
+// ("Software\\Classes\\.fire"); the name "" is the default value of a key. Values are strings (REG_SZ). Elsewhere (Linux, macOS, ...) there is no registry:
+// Available is false, GetValue undefined, every change false.
+class UserRegistry {
+    // Is there a registry (Windows)?
+    public static bool Available { get { return __GRPHWinUserRegistry(6, "", "", "") } }
+
+    // The value `name` of the key as text, undefined when the key or the value is not there (or it is no text).
+    public static string GetValue(string key, string name = "") { return __GRPHWinUserRegistry(0, key, name, "") }
+
+    // Sets the value `name` of the key (the key and those above it are made); false when it could not be written.
+    public static bool SetValue(string key, string name, string value) { return __GRPHWinUserRegistry(1, key, name, value) }
+
+    // Deletes the value `name` of the key; false when it was not there.
+    public static bool DeleteValue(string key, string name = "") { return __GRPHWinUserRegistry(2, key, name, "") }
+
+    // Deletes the key with everything below it; false when it was not there.
+    public static bool DeleteKey(string key) { return __GRPHWinUserRegistry(3, key, "", "") }
+
+    // Is the key there?
+    public static bool KeyExists(string key) { return __GRPHWinUserRegistry(4, key, "", "") }
+
+    // Tells the desktop that file types changed (their icons and programs are read again); false where there is none.
+    public static bool NotifyAssociationsChanged() { return __GRPHWinUserRegistry(5, "", "", "") }
+}
+
 // What a part of a title bar the program draws itself is for the desktop (Window.SetTitleBarAreas): the program's (Client), where a press moves the window
 // (Drag), its buttons.
 enum TitleBarArea
