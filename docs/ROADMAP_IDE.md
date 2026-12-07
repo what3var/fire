@@ -1229,7 +1229,12 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
   `icon`, `version` und `fileversion` an den Linker, `build/peres.c` nimmt auch ein `.fireproj`/`.firesln` (Test `tests/ide/project-pe-resources`).
   `tools/spark/app/spark.fireproj` ist ein Desktop-Programm (`"subsystem": "gui"`) mit der Flamme des C#-spark (`Assets/spark.ico`); das Fenster
   bekommt sie über `Window.SetIcon` (`Assets/spark-64.png`). Die Symbole der Dateitypen (IDs 101-111) bringt `Assets/filetypes/fileicons.rc` als Win32-Resource mit;
-  peres schreibt das Projekt-Icon dazu als Gruppe 1.
+  das Projekt-Icon kommt dazu als Gruppe 1 - seit der erzeugten `fire_project.rc` beim Binden (rc.exe, windres, llvm-rc; auch beim Cross-Build von Linux),
+  `build/peres.c` schreibt es nur noch ohne Ressourcen-Compiler nach dem Binden. Unter Linux schreibt forge neben spark `spark.desktop`, die Symbole und
+  `spark-mime.xml` (die `fileTypes` von spark.fireproj); die Dateitypen richtet spark dort für den Benutzer in `~/.local/share` ein (Assistent, Extras > Optionen).
+  Die Dateitypen wählt man einzeln (unter Windows und Linux): ein Häkchen je Typ, in Gruppen (Code, Projekte, Modelle & Dokumente, Markdown nur "Öffnen
+  mit" und anfangs nicht angehakt); registriert wird, was angehakt ist, der Rest, den spark geschrieben hat, kommt heraus; die Wahl steht in den
+  Einstellungen (`spark.fileTypes`, `FileTypes.fire`).
 * **Material Icons**: `Assets/spark-icons.ttf` mit 60 Symbolen der Material Design Icons (Apache 2.0, `Assets/icons/LICENSE-MaterialDesignIcons.txt`),
   denen des C#-spark und denen der Entwürfe, als Glyphen ab U+E000; `Assets/icons/make-icons.py` erzeugt die Schrift aus `@mdi/js` mit fontTools. `UI.Geometry.Glyph(font,
   text)` ist ein Symbol aus einer Schrift (`Geometry.DrawSymbol`, von `UI.Button` und den Werkzeugleisten benutzt): es skaliert, behält seine Löcher

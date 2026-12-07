@@ -362,9 +362,9 @@
     "notLoaded": "Die Erweiterung {name} ist nicht geladen: ihre Seite kann nicht gezeigt werden.",
     "notNumber": "{name}: eine Zahl eingeben.",
     "pageSaysNo": "Die Seite {page} hat ihre Werte nicht übernommen.",
-    "fileTypes": "Die Dateitypen von fire mit spark öffnen (für diesen Benutzer)",
-    "fileTypesRegistered": "Die Dateitypen von fire werden jetzt mit spark geöffnet.",
-    "fileTypesRemoved": "Die Dateitypen von spark wurden aus der Registry entfernt.",
+    "fileTypes": "Diese Dateitypen mit spark öffnen (für diesen Benutzer):",
+    "fileTypesRegistered": "Die angehakten Dateitypen werden jetzt mit spark geöffnet.",
+    "fileTypesRemoved": "Die Dateitypen von spark wurden wieder entfernt.",
     "fileTypesFailed": "Die Dateitypen konnten nicht geändert werden: {reason}"
   },
   "explorer": {
@@ -430,12 +430,13 @@
       "assistantOff": "Assistent: aus",
       "fits": "das passende Modell",
       "stronger": "LFM3 1.7B",
-      "fileTypesOn": "Dateitypen: werden mit spark geöffnet",
+      "fileTypesOn": "Mit spark geöffnete Dateitypen: {types}",
       "fileTypesOff": "Dateitypen: bleiben, wie sie sind"
     },
     "filetypes": {
       "intro": "spark kann die Dateien von fire per Doppelklick öffnen und ihre Symbole im Explorer zeigen: Skripte (.fire, .script), Oberflächen (.fxml), Projektmappen und Projekte, Schaltungen, Canvas, Block- und Mesh-Modelle; bei Markdown (.md) erscheint spark nur unter \"Öffnen mit\". Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das wird nur für Sie eingetragen (ohne Administratorrechte) und lässt sich unter Extras > Optionen rückgängig machen.",
-      "on": "Die Dateitypen von fire mit spark öffnen"
+      "introLinux": "spark kann die Dateien von fire per Doppelklick öffnen und ihre Symbole im Dateimanager zeigen: Skripte (.fire, .script), Oberflächen (.fxml), Projektmappen und Projekte, Schaltungen, Canvas, Block- und Mesh-Modelle; bei Markdown (.md) erscheint spark nur unter \"Öffnen mit\". Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Desktop-Eintrag, Symbole und Dateitypen werden nur für Sie eingerichtet (in ~/.local/share, ohne Administratorrechte) und lassen sich unter Extras > Optionen wieder entfernen.",
+      "on": "Die Typen anhaken, die spark öffnen soll:"
     }
   },
   "run": {
@@ -786,8 +787,16 @@
     "blocks": "fire-Blockmodell",
     "mesh": "fire-Mesh-Modell",
     "markdown": "Markdown-Dokument",
-    "notWindows": "Dateitypen werden nur unter Windows eingetragen.",
-    "noProgram": "spark läuft hier nicht als spark.exe, daher können die Dateitypen nicht darauf zeigen.",
-    "notWritten": "die Registry hat nicht jeden Wert übernommen."
+    "notAvailable": "Dateitypen werden nur unter Windows und Linux eingetragen.",
+    "noProgram": "spark läuft hier nicht als eigenes Programm (spark.exe, unter Linux spark), daher können die Dateitypen nicht darauf zeigen.",
+    "noDesktopFile": "Neben dem Programm liegt keine spark.desktop (spark wurde ohne seinen Desktop-Eintrag gebaut), daher können die Dateitypen nicht eingerichtet werden.",
+    "notCopied": "nicht jede Datei konnte nach ~/.local/share geschrieben werden.",
+    "notWritten": "die Registry hat nicht jeden Wert übernommen.",
+    "group": {
+      "code": "Code",
+      "projects": "Projekte",
+      "models": "Modelle & Dokumente",
+      "documents": "Nur unter \"Öffnen mit\""
+    }
   }
 }

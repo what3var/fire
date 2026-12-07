@@ -338,7 +338,7 @@ class ServicesTests {
         // the pages: one is seen at a time; Next and Back turn them (the dialog stays), Enter is Next up to the summary (on Windows a page more: the file types)
         var count = SparkApp.FileTypes.Available ? 7 : 6
         Testing.Assert.AreEqual(count, d.pages.Count)
-        Testing.Assert.AreEqual(SparkApp.FileTypes.Available, d.fileTypesOn != undefined)
+        Testing.Assert.AreEqual(SparkApp.FileTypes.Available, d.fileTypeChoice != undefined)
         Testing.Assert.AreEqual("Language selection", d.step.Text)
         Testing.Assert.AreEqual("1/" + count, d.counter.Text)
         // the languages as tiles (the chosen one in the accent colour); a click chooses
@@ -368,8 +368,10 @@ class ServicesTests {
         d.Press("next")
         if (SparkApp.FileTypes.Available) {
             Testing.Assert.AreEqual("filetypes", d.pageNames[d.page])
-            // (not written by the test: the registry of the user stays as it is)
-            d.fileTypesOn.IsChecked = false
+            // a box per type (spark runs as a script here: none ticked, none to tick); not written by the test - the registry or ~/.local/share stays
+            Testing.Assert.AreEqual(9, d.fileTypeChoice.Boxes.Count)
+            Testing.Assert.AreEqual(0, d.fileTypeChoice.Selected().Count)
+            d.fileTypeChoice.SetAll(false)
             d.Press("next")
         }
         Testing.Assert.AreEqual("summary", d.pageNames[d.page])
@@ -398,7 +400,7 @@ class ServicesTests {
         Testing.Assert.IsFalse(last.OpenDialog is of SparkApp.FirstStartDialog)
     }
 
-    [Test "the file types spark registers on Windows: each extension once, the icon IDs of Assets/filetypes/fileicons.rc (kept stable: spark.exe,-<ID>), Markdown only in Open with; elsewhere nothing is written and the assistant and the settings do not offer it"]
+    [Test "the file types spark registers on Windows: each extension once, the icon IDs of Assets/filetypes/fileicons.rc (kept stable: spark.exe,-<ID>), Markdown only in Open with; spark.fireproj declares the same extensions (Linux); on macOS nothing is written and the assistant and the settings do not offer it"]
     undefined FileTypesTable() {
         var all = SparkApp.FileTypes.All()
         var seen = new List<string>()
@@ -411,17 +413,41 @@ class ServicesTests {
         }
         Testing.Assert.AreEqual(10, all.Count)
         Testing.Assert.AreEqual(104, all[0].IconId)
+        // the choice: a key per type (.fire and .script are one), each in one group; ticked at first all but Markdown; kept as "a,b" ("-": none)
+        var keys = SparkApp.FileTypes.Keys()
+        Testing.Assert.AreEqual(9, keys.Count)
+        var grouped = new List<string>()
+        foreach (g in SparkApp.FileTypes.Groups()) {
+            Testing.Assert.IsTrue(I18n.Text("spark", "filetypes.group." + g) != "", g)
+            foreach (k in SparkApp.FileTypes.KeysOf(g)) { Testing.Assert.IsFalse(grouped.Contains(k), k); grouped.Add(k) }
+        }
+        Testing.Assert.AreEqual(keys.Count, grouped.Count)
+        foreach (k in keys) { Testing.Assert.IsTrue(grouped.Contains(k), k) }
+        Testing.Assert.AreEqual(".fire, .script", SparkApp.FileTypes.Extensions("script"))
+        var first = SparkApp.FileTypes.DefaultChoice()
+        Testing.Assert.AreEqual(8, first.Count)
+        Testing.Assert.IsFalse(first.Contains("markdown"))
+        Testing.Assert.AreEqual("script,fxml,solution,project,circuit,canvas,blocks,mesh", SparkApp.FileTypes.ChoiceText(first))
+        Testing.Assert.AreEqual("-", SparkApp.FileTypes.ChoiceText(new List<string>()))
+        Testing.Assert.AreEqual(0, SparkApp.FileTypes.ParseChoice("-").Count)
+        Testing.Assert.IsTrue(SparkApp.FileTypes.ParseChoice("") == undefined)
+        List<string> parsed = SparkApp.FileTypes.ParseChoice("mesh, markdown,unknown,mesh")
+        Testing.Assert.AreEqual("mesh,markdown", SparkApp.FileTypes.ChoiceText(parsed))
         var app = IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "tools/spark/app")
         if (!IO.Directory.Exists(app)) { app = IO.Directory.GetCurrentDirectory() }
         var rc = IO.File.ReadAllText(IO.Path.Combine(app, "Assets/filetypes/fileicons.rc"))
         foreach (t in all) { Testing.Assert.IsTrue(Fixture.Has(rc, " " + t.IconId + "\n") || Fixture.Has(rc, " " + t.IconId + "\r"), "" + t.IconId) }
-        if (Environment.Platform != "windows") {
+        // (spark.fireproj declares the same extensions for Linux: forge writes spark.desktop and spark-mime.xml from them)
+        var proj = IO.File.ReadAllText(IO.Path.Combine(app, "spark.fireproj"))
+        foreach (t in all) {
+            Testing.Assert.IsTrue(Fixture.Has(proj, "\"" + t.Extension + "\""), t.Extension)
+            Testing.Assert.IsTrue(Fixture.Has(proj, "\"" + t.MimeType + "\""), t.MimeType)
+        }
+        if (Environment.Platform != "windows" && Environment.Platform != "linux") {
             Testing.Assert.IsFalse(SparkApp.FileTypes.Available)
             Testing.Assert.IsFalse(SparkApp.FileTypes.IsRegistered())
             Testing.Assert.IsTrue(SparkApp.FileTypes.Register("/opt/spark/spark.exe") != "")
             Testing.Assert.IsTrue(SparkApp.FileTypes.Unregister() != "")
-            Testing.Assert.IsFalse(UserRegistry.Available)
-            Testing.Assert.IsTrue(UserRegistry.GetValue("Software\\Classes\\.fire", "") == undefined)
             var w = SparkShots.Make("filetypes")
             w.Begin(new string[0])
             w.ShowDialog(new SparkApp.SettingsDialog(w))
@@ -429,6 +455,100 @@ class ServicesTests {
             Testing.Assert.IsTrue(s.fileTypes == undefined)
             s.Press("cancel")
         }
+        if (Environment.Platform != "windows") {
+            Testing.Assert.IsFalse(UserRegistry.Available)
+            Testing.Assert.IsTrue(UserRegistry.GetValue("Software\\Classes\\.fire", "") == undefined)
+        }
+    }
+
+    [Test "the file types on Linux: what forge wrote next to spark (spark.desktop, the icons, spark-mime.xml) goes into the data folder of the user - Exec the spark that runs, Icon the name of the installed icon -, noted, and Unregister takes out exactly that and spark's defaults in mimeapps.list"]
+    undefined FileTypesLinux() {
+        if (Environment.Platform != "linux") { return }
+        var root = IO.Path.Combine(IO.Path.GetTempPath(), "spark-filetypes-test")
+        if (IO.Directory.Exists(root)) { IO.Directory.Delete(root, true) }
+        var app = IO.Path.Combine(root, "my app")
+        var share = IO.Path.Combine(root, "share")
+        var config = IO.Path.Combine(root, "config")
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "icons/hicolor/32x32/apps"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "icons/hicolor/512x512/mimetypes"))
+        IO.Directory.CreateDirectory(config)
+        IO.File.WriteAllText(IO.Path.Combine(app, "spark.desktop"), "[Desktop Entry]\nType=Application\nName=spark\nExec=/build/spark %f\nTryExec=/build/spark\nIcon=/build/spark.png\nTerminal=false\nMimeType=text/x-fire;application/x-fire-fxml;text/markdown;\n")
+        IO.File.WriteAllText(IO.Path.Combine(app, "icons/hicolor/32x32/apps/spark.png"), "png")
+        IO.File.WriteAllText(IO.Path.Combine(app, "icons/hicolor/512x512/mimetypes/text-x-fire.png"), "png")
+        IO.File.WriteAllText(IO.Path.Combine(app, "icons/hicolor/512x512/mimetypes/application-x-fire-fxml.png"), "png")
+        IO.File.WriteAllText(IO.Path.Combine(app, "spark-mime.xml"), "<?xml version=\"1.0\"?>\n<mime-info>\n  <mime-type type=\"text/x-fire\">\n    <glob pattern=\"*.fire\"/>\n  </mime-type>\n  <mime-type type=\"application/x-fire-fxml\">\n    <glob pattern=\"*.fxml\"/>\n  </mime-type>\n</mime-info>\n")
+        // (another program's default stays; spark's own goes when it is taken out)
+        IO.File.WriteAllText(IO.Path.Combine(config, "mimeapps.list"), "[Default Applications]\ntext/x-fire=spark.desktop;\ntext/plain=gedit.desktop\n")
+        SparkApp.FileTypes.DataHomeOverride = share
+        SparkApp.FileTypes.ConfigHomeOverride = config
+        SparkApp.FileTypes.RunTools = false
+        Testing.Assert.IsTrue(SparkApp.FileTypes.Available)
+        Testing.Assert.IsFalse(SparkApp.FileTypes.IsRegistered())
+        Testing.Assert.IsTrue(SparkApp.FileTypes.Register(IO.Path.Combine(root, "elsewhere/spark")) != "", "no spark.desktop there")
+        var exe = IO.Path.Combine(app, "spark")
+        // per type: only .fxml - its MIME type, its icon, its part of the XML
+        var only = new List<string>()
+        only.Add("fxml")
+        Testing.Assert.AreEqual("", SparkApp.FileTypes.Apply(exe, only))
+        Testing.Assert.AreEqual("fxml", SparkApp.FileTypes.ChoiceText(SparkApp.FileTypes.RegisteredKeys()))
+        var part = IO.File.ReadAllText(IO.Path.Combine(share, "applications/spark.desktop"))
+        Testing.Assert.IsTrue(Fixture.Has(part, "MimeType=application/x-fire-fxml;\n"), part)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(share, "icons/hicolor/512x512/mimetypes/application-x-fire-fxml.png")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(share, "icons/hicolor/512x512/mimetypes/text-x-fire.png")))
+        var xml = IO.File.ReadAllText(IO.Path.Combine(share, "mime/packages/spark-mime.xml"))
+        Testing.Assert.IsTrue(Fixture.Has(xml, "<mime-type type=\"application/x-fire-fxml\">"), xml)
+        Testing.Assert.IsFalse(Fixture.Has(xml, "text/x-fire"), xml)
+        Testing.Assert.IsTrue(Fixture.Has(xml, "<?xml version=\"1.0\"?>\n<mime-info>\n  <mime-type") && Fixture.Has(xml, "</mime-type>\n</mime-info>\n"), xml)
+        // the choice changed: scripts and Markdown (only "Open with": no XML of its own) - .fxml goes
+        var other = new List<string>()
+        other.Add("script")
+        other.Add("markdown")
+        Testing.Assert.AreEqual("", SparkApp.FileTypes.Apply(exe, other))
+        Testing.Assert.AreEqual("script,markdown", SparkApp.FileTypes.ChoiceText(SparkApp.FileTypes.RegisteredKeys()))
+        part = IO.File.ReadAllText(IO.Path.Combine(share, "applications/spark.desktop"))
+        Testing.Assert.IsTrue(Fixture.Has(part, "MimeType=text/x-fire;text/markdown;\n"), part)
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(share, "icons/hicolor/512x512/mimetypes/application-x-fire-fxml.png")))
+        xml = IO.File.ReadAllText(IO.Path.Combine(share, "mime/packages/spark-mime.xml"))
+        Testing.Assert.IsFalse(Fixture.Has(xml, "fxml"), xml)
+        // none: everything out
+        Testing.Assert.AreEqual("", SparkApp.FileTypes.Apply(exe, new List<string>()))
+        Testing.Assert.IsFalse(SparkApp.FileTypes.IsRegistered())
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(share, "applications/spark.desktop")))
+        // all but Markdown (Register)
+        Testing.Assert.AreEqual("", SparkApp.FileTypes.Register(exe))
+        Testing.Assert.IsTrue(SparkApp.FileTypes.IsRegistered())
+        var entry = IO.File.ReadAllText(IO.Path.Combine(share, "applications/spark.desktop"))
+        Testing.Assert.IsTrue(Fixture.Has(entry, "MimeType=text/x-fire;application/x-fire-fxml;\n"), entry)
+        Testing.Assert.IsTrue(Fixture.Has(entry, "Exec=" + SparkApp.FileTypes.ExecArg(exe) + " %f\n"), entry)
+        Testing.Assert.IsTrue(Fixture.Has(entry, "\"" + root), entry)
+        Testing.Assert.IsTrue(Fixture.Has(entry, "TryExec=" + exe + "\n"), entry)
+        Testing.Assert.IsTrue(Fixture.Has(entry, "Icon=spark\n"), entry)
+        Testing.Assert.IsTrue(Fixture.Has(entry, "X-Fire-RegisteredBy=spark\n"), entry)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(share, "icons/hicolor/32x32/apps/spark.png")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(share, "icons/hicolor/512x512/mimetypes/text-x-fire.png")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(share, "mime/packages/spark-mime.xml")))
+        Testing.Assert.AreEqual(2, SparkApp.FileTypes.DeclaredTypes(IO.File.ReadAllText(IO.Path.Combine(app, "spark-mime.xml"))).Count)
+        // (the tools did not run: nothing was made spark's default - a note of one is taken out as below)
+        IO.File.WriteAllText(SparkApp.FileTypes.Manifest(), IO.File.ReadAllText(SparkApp.FileTypes.Manifest()) + "default text/x-fire\n")
+        // a file of the user's own in the same folders stays
+        IO.File.WriteAllText(IO.Path.Combine(share, "applications/other.desktop"), "[Desktop Entry]\n")
+        Testing.Assert.AreEqual("", SparkApp.FileTypes.Unregister())
+        Testing.Assert.IsFalse(SparkApp.FileTypes.IsRegistered())
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(share, "applications/spark.desktop")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(share, "icons/hicolor/32x32/apps/spark.png")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(share, "mime/packages/spark-mime.xml")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(share, "applications/other.desktop")))
+        var list = IO.File.ReadAllText(IO.Path.Combine(config, "mimeapps.list"))
+        Testing.Assert.IsFalse(Fixture.Has(list, "text/x-fire="), list)
+        Testing.Assert.IsTrue(Fixture.Has(list, "text/plain=gedit.desktop"), list)
+        // Exec: a path with blanks quoted, " $ ` \ escaped inside, % doubled, then \ doubled for the string
+        Testing.Assert.AreEqual("/opt/spark/spark", SparkApp.FileTypes.ExecArg("/opt/spark/spark"))
+        Testing.Assert.AreEqual("\"/opt/my spark/spark\"", SparkApp.FileTypes.ExecArg("/opt/my spark/spark"))
+        Testing.Assert.AreEqual("\"/opt/a\\\\$b/100%%\"", SparkApp.FileTypes.ExecArg("/opt/a$b/100%"))
+        SparkApp.FileTypes.DataHomeOverride = ""
+        SparkApp.FileTypes.ConfigHomeOverride = ""
+        SparkApp.FileTypes.RunTools = true
+        IO.Directory.Delete(root, true)
     }
 
     [Test "the first-start assistant: the assistant switched on - its character and model go into assistant.json (what else it holds stays), the summary says so; the compilers are not written when they were not changed. FIRE_SPARK_SHOTS=<folder> writes its pages (spark-first-<n>.png)"]
