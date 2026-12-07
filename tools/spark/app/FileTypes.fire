@@ -1,0 +1,107 @@
+#import "windows"
+#import "i18n"
+#import "filesystem"
+
+namespace SparkApp {
+    // One file type spark opens: its extension, the ProgID that describes it (the names the installer of the C# spark used), the text of its type (i18n
+    // spark:filetypes.<key>), the ID of its icon in spark.exe (Assets/filetypes/fileicons.rc) and whether spark only goes into its "Open with" list.
+    class FileType {
+        public string Extension = ""
+        public string ProgId = ""
+        public string TextKey = ""
+        public defined int IconId = 0
+        public bool OpenWithOnly = false
+        construct(string extension, string progId, string textKey, defined int iconId, bool openWithOnly) {
+            this.Extension = extension
+            this.ProgId = progId
+            this.TextKey = textKey
+            this.IconId = iconId
+            this.OpenWithOnly = openWithOnly
+        }
+    }
+
+    // fire's file types opened with spark (Windows only; the assistant of the first start and Tools > Options - not the installer). Everything goes into
+    // the registry of the user (HKEY_CURRENT_USER\Software\Classes: no rights of an administrator, the packages/windows UserRegistry): per type a ProgID
+    // with the text of the type, "RegisteredBy" = "spark" (what Unregister takes out again), DefaultIcon "spark.exe,-<ID>" and shell\open\command
+    // "spark.exe" "%1"; the extension gets the ProgID in OpenWithProgids and - only when it has no program of its own yet, never for Markdown - as its
+    // default. Afterwards the desktop is told (SHChangeNotify). Unregister takes out only what spark wrote: the ProgIDs that say "RegisteredBy" = "spark",
+    // their values in OpenWithProgids, the default of an extension where it is spark's ProgID.
+    class FileTypes {
+        // the value of a ProgID that says spark wrote it
+        public static string OwnerValue() { return "RegisteredBy" }
+        public static string Owner() { return "spark" }
+
+        public static List<FileType> All() {
+            var t = new List<FileType>()
+            t.Add(new FileType(".fire", "firescript.fire", "script", 104, false))
+            t.Add(new FileType(".script", "firescript.fire", "script", 104, false))
+            t.Add(new FileType(".fxml", "firexml.fxml", "fxml", 106, false))
+            t.Add(new FileType(".firesln", "sparksolution.firesln", "solution", 105, false))
+            t.Add(new FileType(".fireproj", "sparkproject.fireproj", "project", 103, false))
+            t.Add(new FileType(".biscuit", "firecircuit.biscuit", "circuit", 107, false))
+            t.Add(new FileType(".xmd", "firecanvas.xmd", "canvas", 109, false))
+            t.Add(new FileType(".fblocks", "fireblockmodel.fblocks", "blocks", 110, false))
+            t.Add(new FileType(".fmesh", "firemeshmodel.fmesh", "mesh", 111, false))
+            t.Add(new FileType(".md", "firemarkdown.md", "markdown", 108, true))
+            return t
+        }
+
+        // Is there a registry to write the file types into (Windows)?
+        public static bool Available { get { return Environment.Platform == "windows" && UserRegistry.Available } }
+
+        // spark.exe that runs (undefined: spark does not run as its own program here - as a script of the VM, a test -, the file types could not point at it).
+        public static string Program() {
+            any p = Environment.ProgramPath
+            if (p == undefined || p == "") { return undefined }
+            var name = IO.Path.GetFileName(p).ToLower()
+            if (!name.StartsWith("spark") || !name.EndsWith(".exe")) { return undefined }
+            return p
+        }
+
+        static string Classes(string sub) { return "Software\\Classes\\" + sub }
+
+        // Whether spark's file types are registered for the user (the ProgID of the scripts says spark wrote it).
+        public static bool IsRegistered() {
+            if (!FileTypes.Available) { return false }
+            return UserRegistry.GetValue(FileTypes.Classes("firescript.fire"), FileTypes.OwnerValue()) == FileTypes.Owner()
+        }
+
+        // Registers the file types for spark.exe at `exe` ("" when it worked, else why not).
+        public static string Register(string exe) {
+            if (!FileTypes.Available) { return I18n.Text("spark", "filetypes.notWindows") }
+            if (exe == undefined || exe == "") { return I18n.Text("spark", "filetypes.noProgram") }
+            var ok = true
+            foreach (t in FileTypes.All()) {
+                var key = FileTypes.Classes(t.ProgId)
+                ok = UserRegistry.SetValue(key, "", I18n.Text("spark", "filetypes." + t.TextKey)) && ok
+                ok = UserRegistry.SetValue(key, FileTypes.OwnerValue(), FileTypes.Owner()) && ok
+                ok = UserRegistry.SetValue(key + "\\DefaultIcon", "", exe + ",-" + t.IconId) && ok
+                ok = UserRegistry.SetValue(key + "\\shell\\open\\command", "", "\"" + exe + "\" \"%1\"") && ok
+                var ext = FileTypes.Classes(t.Extension)
+                ok = UserRegistry.SetValue(ext + "\\OpenWithProgids", t.ProgId, "") && ok
+                if (!t.OpenWithOnly) {
+                    // (the default only where no other program has the type: spark does not take it over)
+                    any now = UserRegistry.GetValue(ext, "")
+                    if (now == undefined || now == "" || now == t.ProgId) { ok = UserRegistry.SetValue(ext, "", t.ProgId) && ok }
+                }
+            }
+            UserRegistry.NotifyAssociationsChanged()
+            return ok ? "" : I18n.Text("spark", "filetypes.notWritten")
+        }
+
+        // Takes out what Register wrote ("" when it worked).
+        public static string Unregister() {
+            if (!FileTypes.Available) { return I18n.Text("spark", "filetypes.notWindows") }
+            foreach (t in FileTypes.All()) {
+                var key = FileTypes.Classes(t.ProgId)
+                var ext = FileTypes.Classes(t.Extension)
+                if (UserRegistry.GetValue(key, FileTypes.OwnerValue()) == FileTypes.Owner()) { UserRegistry.DeleteKey(key) }
+                UserRegistry.DeleteValue(ext + "\\OpenWithProgids", t.ProgId)
+                if (UserRegistry.GetValue(ext, "") == t.ProgId) { UserRegistry.DeleteValue(ext, "") }
+            }
+            UserRegistry.NotifyAssociationsChanged()
+            if (FileTypes.IsRegistered()) { return I18n.Text("spark", "filetypes.notWritten") }
+            return ""
+        }
+    }
+}

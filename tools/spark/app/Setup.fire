@@ -42,7 +42,8 @@ namespace SparkApp {
     }
 
     // Project > Properties: the settings of the project of the active document (or the startup project) on pages - General, Build, Native &
-    // Toolchain, Run, Icon, References, Publish, Folders, Notes, the Solution (when the project is in one: its settings for all projects) and the
+    // Toolchain, Run, Icon, References, Publish, Folders, Build actions (`buildActions` as JSON: pattern -> build, ignore, copy, copyAlways,
+    // Win32-Resource), Notes, the Solution (when the project is in one: its settings for all projects) and the
     // Toolchains (the targets and tool definitions of fire.native.json) - as the C# spark's dialog had them. Each file is read and written back in
     // place (comments, order and spaces stay - Spark.Services.JsonText); a value that is empty or "default" is taken out of the file (forge's default,
     // the solution's or the source's applies). A fire.native.json that is not there is made only when a value for it is given.
@@ -97,6 +98,8 @@ namespace SparkApp {
             t.Add(new ProjectSetting("excludedDirectories", "folders", "list", "", "excludedDirectories"))
             t.Add(new ProjectSetting("exclude", "folders", "list", "", "exclude"))
             t.Add(new ProjectSetting("syncGitignore", "folders", "choice", "|true|false", "syncGitignore"))
+            // the build actions of files (pattern -> build, ignore, copy, copyAlways, win32Resource - "Win32-Resource")
+            t.Add(new ProjectSetting("buildActions", "buildActions", "json", "", "buildActions"))
             // the notes
             t.Add(new ProjectSetting("notes", "notes", "text", "", "notes"))
             // the solution: its settings for all projects, its start project, its notes
@@ -153,6 +156,10 @@ namespace SparkApp {
                     view.Add(s.field)
                 }
             }
+            // what the build actions are (their names as forge reads them; Win32-Resource: a .rc or .res linked into the program for Windows)
+            var actions = new UI.Label(I18n.Format("spark", "project.buildActionsHint", "actions", ProjectSettingsDialog.BuildActionNames()))
+            actions.WordWrap = true
+            this.PageOf("buildActions").Add(actions)
             // where the native configuration is (it may not be there yet)
             UI.StackPanel tools = this.PageOf("toolchains")
             tools.Add(new UI.Label(I18n.Format("spark", "project.nativeFile", "file", this.nativePath)))
@@ -160,6 +167,13 @@ namespace SparkApp {
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
             this.pageList.SelectedIndex = 0
             this.ShowPage(0)
+        }
+
+        // The build actions of a project file as forge reads them, each with the name spark shows ("win32Resource (Win32-Resource)").
+        public static string BuildActionNames() {
+            var names = new List<string>(["build", "ignore", "copy", "copyAlways"])
+            names.Add("win32Resource (" + I18n.Text("spark", "project.action.win32Resource") + ")")
+            return ", ".Join(names)
         }
 
         // The fire.native.json that applies to a project: the nearest one from its folder up (as forge looks for it), else the one its folder would get.

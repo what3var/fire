@@ -716,6 +716,9 @@ namespace SparkApp {
         UI.RadioButtons theme
         public UI.Slider fontSize
         public UI.Slider tabSize
+        // Windows: fire's file types opened with spark (FileTypes; undefined elsewhere) and whether they were when the dialog opened
+        public UI.CheckBox fileTypes
+        bool fileTypesBefore = false
         UI.ListBox pageList
         UI.StackPanel pageHost
         public UI.Label problem
@@ -757,6 +760,12 @@ namespace SparkApp {
             this.tabSize = new UI.Slider(1.0, 8.0, 0.0 + bench.EditorTabSize(), 0, 0, -1, 24)
             this.tabSize.ShowValue = true
             general.Add(this.tabSize)
+            if (FileTypes.Available) {
+                this.fileTypesBefore = FileTypes.IsRegistered()
+                this.fileTypes = new UI.CheckBox(I18n.Text("spark", "settings.fileTypes"), 0, 0, this.fileTypesBefore)
+                this.fileTypes.Enabled = FileTypes.Program() != undefined || this.fileTypesBefore
+                general.Add(this.fileTypes)
+            }
             this.AddDeclared()
             this.AddExtensionPages()
             this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
@@ -933,6 +942,13 @@ namespace SparkApp {
             string t = SettingsDialog.Themes()[UI.M.Max(0, this.theme.SelectedIndex)]
             b.settings.Set("editor", "fontSize", Math.Round(this.fontSize.Value)!int)
             b.settings.Set("editor", "tabSize", Math.Round(this.tabSize.Value)!int)
+            // (the file types only when the box changed: registered for this spark.exe, or what spark wrote taken out)
+            if (this.fileTypes != undefined && this.fileTypes.IsChecked != this.fileTypesBefore) {
+                var register = this.fileTypes.IsChecked
+                var failed = register ? FileTypes.Register(FileTypes.Program()) : FileTypes.Unregister()
+                if (failed != "") { b.Status(I18n.Format("spark", "settings.fileTypesFailed", "reason", failed)) }
+                else { b.Status(I18n.Text("spark", register ? "settings.fileTypesRegistered" : "settings.fileTypesRemoved")) }
+            }
             if (t != b.themeChoice) { b.SetTheme(t) }
             if (c != b.settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             b.ApplyEditorSettings()
@@ -987,7 +1003,8 @@ namespace SparkApp {
     // the plan to install it (Setup.Tools.InstallPlan) with a button that runs it elevated (Setup.Tools.Install; the system asks); the compilers
     // (ToolchainPanel, as Tools > Toolchains: the choice for Build and Publish, a test, a portable toolchain to download); the assistant of
     // docs/ai/assistant.md (off unless switched on; its character and model go into assistant.json, which packages/assistant reads - the model itself
-    // only after asking, when the assistant is poked); the summary, with the standard packages to install now. Finish applies everything, Skip
+    // only after asking, when the assistant is poked); on Windows the file types (fire's files opened with spark.exe, their icons - FileTypes: the
+    // registry of the user; the installer does not do it); the summary, with the standard packages to install now. Finish applies everything, Skip
     // nothing; both keep the stamp.
     class FirstStartDialog : SparkDialog {
         // the pages in their order and the one that is shown
@@ -1011,6 +1028,8 @@ namespace SparkApp {
         public UI.RadioButtons model
         public UI.StackPanel summary
         public UI.CheckBox standard
+        // the file types (Windows only: undefined elsewhere)
+        public UI.CheckBox fileTypesOn
 
         // the characters of the assistant (Assistant.Settings.Character) and the models of the page (ai.models: the one for the machine - "", the
         // assistant picks it -, or the stronger one)
@@ -1118,6 +1137,16 @@ namespace SparkApp {
             this.model.SelectedIndex = UI.M.Max(0, FirstStartDialog.Models().IndexOf(chosen[1]))
             p.Add(this.model)
             p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.hint"), true))
+            // the file types (Windows: in the registry of the user - spark.exe,-<ID> are the icons of Assets/filetypes/fileicons.rc)
+            if (FileTypes.Available) {
+                p = this.Page("filetypes")
+                p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.filetypes.intro"), true))
+                var program = FileTypes.Program()
+                this.fileTypesOn = new UI.CheckBox(I18n.Text("spark", "first.filetypes.on"), 0, 0, program != undefined)
+                this.fileTypesOn.Enabled = program != undefined
+                p.Add(this.fileTypesOn)
+                if (program == undefined) { p.Add(FirstStartDialog.Text(I18n.Text("spark", "filetypes.noProgram"), true)) }
+            }
             // the summary
             p = this.Page("summary")
             this.summary = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
@@ -1167,7 +1196,7 @@ namespace SparkApp {
             this.Invalidate()
         }
 
-        // The page of the given name (language, look, git, toolchains, assistant, summary).
+        // The page of the given name (language, look, git, toolchains, assistant, filetypes - Windows only -, summary).
         public UI.StackPanel PageNamed(string name) { return this.pages[this.pageNames.IndexOf(name)] }
 
         // Back and Next turn the pages (the dialog stays); Finish and Skip close it.
@@ -1199,6 +1228,9 @@ namespace SparkApp {
                 this.summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.assistantOn", "character", names[UI.M.Max(0, this.character.SelectedIndex)], "model", m), false))
             } else {
                 this.summary.Add(FirstStartDialog.Text(I18n.Text("spark", "first.summary.assistantOff"), false))
+            }
+            if (this.fileTypesOn != undefined) {
+                this.summary.Add(FirstStartDialog.Text(I18n.Text("spark", this.fileTypesOn.IsChecked ? "first.summary.fileTypesOn" : "first.summary.fileTypesOff"), false))
             }
         }
 
@@ -1256,6 +1288,10 @@ namespace SparkApp {
                     if (why != "") { b.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
                 }
                 if (this.standard.IsChecked) { b.setup.InstallStandard() }
+                if (this.fileTypesOn != undefined && this.fileTypesOn.IsChecked) {
+                    var failed = FileTypes.Register(FileTypes.Program())
+                    if (failed != "") { b.Status(I18n.Format("spark", "settings.fileTypesFailed", "reason", failed)) }
+                }
                 if (t != b.themeChoice) { b.SetTheme(t) }
                 if (c != b.settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             }

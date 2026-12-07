@@ -5,6 +5,7 @@
 #import "testing"
 #import "filesystem"
 #import "process"
+#import "windows"
 
 class Fixture {
     // A solution S with the program App: main.fire uses the class Greeter of greeter.fire.
@@ -334,10 +335,12 @@ class ServicesTests {
         // git: found, or the plan to install it (only planned here - Install would ask the system for the rights)
         Testing.Assert.IsTrue(d.gitState.Text != "")
         if (d.plan != undefined) { Testing.Assert.IsTrue(Fixture.Has(d.gitState.Text, "git")) }
-        // the pages: one is seen at a time; Next and Back turn them (the dialog stays), Enter is Next up to the summary
-        Testing.Assert.AreEqual(6, d.pages.Count)
+        // the pages: one is seen at a time; Next and Back turn them (the dialog stays), Enter is Next up to the summary (on Windows a page more: the file types)
+        var count = SparkApp.FileTypes.Available ? 7 : 6
+        Testing.Assert.AreEqual(count, d.pages.Count)
+        Testing.Assert.AreEqual(SparkApp.FileTypes.Available, d.fileTypesOn != undefined)
         Testing.Assert.AreEqual("Language selection", d.step.Text)
-        Testing.Assert.AreEqual("1/6", d.counter.Text)
+        Testing.Assert.AreEqual("1/" + count, d.counter.Text)
         // the languages as tiles (the chosen one in the accent colour); a click chooses
         Testing.Assert.AreEqual(7, d.culture.tiles.Count)
         d.culture.tiles[2].Click()
@@ -356,13 +359,19 @@ class ServicesTests {
         d.Press(d.defaultResult)
         d.Press(d.defaultResult)
         d.Press(d.defaultResult)
-        Testing.Assert.AreEqual("4/6", d.counter.Text)
+        Testing.Assert.AreEqual("4/" + count, d.counter.Text)
         Testing.Assert.AreEqual("toolchains", d.pageNames[d.page])
         Testing.Assert.IsTrue(d.toolchains.found.Count == 4)
         d.Press("next")
         Testing.Assert.AreEqual("assistant", d.pageNames[d.page])
         Testing.Assert.IsFalse(d.assistantOn.IsChecked)
         d.Press("next")
+        if (SparkApp.FileTypes.Available) {
+            Testing.Assert.AreEqual("filetypes", d.pageNames[d.page])
+            // (not written by the test: the registry of the user stays as it is)
+            d.fileTypesOn.IsChecked = false
+            d.Press("next")
+        }
         Testing.Assert.AreEqual("summary", d.pageNames[d.page])
         Testing.Assert.IsTrue(d.finish.Visible && !d.next.Visible)
         Testing.Assert.AreEqual("Assistant: off", d.summary.children[3].Text)
@@ -387,6 +396,39 @@ class ServicesTests {
         var last = new SparkApp.MainWindow(new SparkApp.Settings(home))
         last.Begin(new string[0])
         Testing.Assert.IsFalse(last.OpenDialog is of SparkApp.FirstStartDialog)
+    }
+
+    [Test "the file types spark registers on Windows: each extension once, the icon IDs of Assets/filetypes/fileicons.rc (kept stable: spark.exe,-<ID>), Markdown only in Open with; elsewhere nothing is written and the assistant and the settings do not offer it"]
+    undefined FileTypesTable() {
+        var all = SparkApp.FileTypes.All()
+        var seen = new List<string>()
+        foreach (t in all) {
+            Testing.Assert.IsFalse(seen.Contains(t.Extension), t.Extension)
+            seen.Add(t.Extension)
+            Testing.Assert.IsTrue(t.IconId >= 101 && t.IconId <= 111, t.Extension)
+            Testing.Assert.IsTrue(I18n.Text("spark", "filetypes." + t.TextKey) != "", t.TextKey)
+            Testing.Assert.AreEqual(t.Extension == ".md", t.OpenWithOnly)
+        }
+        Testing.Assert.AreEqual(10, all.Count)
+        Testing.Assert.AreEqual(104, all[0].IconId)
+        var app = IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "tools/spark/app")
+        if (!IO.Directory.Exists(app)) { app = IO.Directory.GetCurrentDirectory() }
+        var rc = IO.File.ReadAllText(IO.Path.Combine(app, "Assets/filetypes/fileicons.rc"))
+        foreach (t in all) { Testing.Assert.IsTrue(Fixture.Has(rc, " " + t.IconId + "\n") || Fixture.Has(rc, " " + t.IconId + "\r"), "" + t.IconId) }
+        if (Environment.Platform != "windows") {
+            Testing.Assert.IsFalse(SparkApp.FileTypes.Available)
+            Testing.Assert.IsFalse(SparkApp.FileTypes.IsRegistered())
+            Testing.Assert.IsTrue(SparkApp.FileTypes.Register("/opt/spark/spark.exe") != "")
+            Testing.Assert.IsTrue(SparkApp.FileTypes.Unregister() != "")
+            Testing.Assert.IsFalse(UserRegistry.Available)
+            Testing.Assert.IsTrue(UserRegistry.GetValue("Software\\Classes\\.fire", "") == undefined)
+            var w = SparkShots.Make("filetypes")
+            w.Begin(new string[0])
+            w.ShowDialog(new SparkApp.SettingsDialog(w))
+            SparkApp.SettingsDialog s = w.OpenDialog
+            Testing.Assert.IsTrue(s.fileTypes == undefined)
+            s.Press("cancel")
+        }
     }
 
     [Test "the first-start assistant: the assistant switched on - its character and model go into assistant.json (what else it holds stays), the summary says so; the compilers are not written when they were not changed. FIRE_SPARK_SHOTS=<folder> writes its pages (spark-first-<n>.png)"]

@@ -361,7 +361,11 @@
     "general": "Allgemein",
     "notLoaded": "Die Erweiterung {name} ist nicht geladen: ihre Seite kann nicht gezeigt werden.",
     "notNumber": "{name}: eine Zahl eingeben.",
-    "pageSaysNo": "Die Seite {page} hat ihre Werte nicht übernommen."
+    "pageSaysNo": "Die Seite {page} hat ihre Werte nicht übernommen.",
+    "fileTypes": "Die Dateitypen von fire mit spark öffnen (für diesen Benutzer)",
+    "fileTypesRegistered": "Die Dateitypen von fire werden jetzt mit spark geöffnet.",
+    "fileTypesRemoved": "Die Dateitypen von spark wurden aus der Registry entfernt.",
+    "fileTypesFailed": "Die Dateitypen konnten nicht geändert werden: {reason}"
   },
   "explorer": {
     "solution": "Solution '{name}' ({count} Projekt(e))",
@@ -401,7 +405,8 @@
       "assistant": "Der Assistent",
       "summary": "Zusammenfassung",
       "language": "Sprachauswahl",
-      "look": "Aussehen"
+      "look": "Aussehen",
+      "filetypes": "Dateitypen"
     },
     "back": "Zurück",
     "next": "Weiter",
@@ -424,7 +429,13 @@
       "assistantOn": "Assistent: ein - {character}, {model}",
       "assistantOff": "Assistent: aus",
       "fits": "das passende Modell",
-      "stronger": "LFM3 1.7B"
+      "stronger": "LFM3 1.7B",
+      "fileTypesOn": "Dateitypen: werden mit spark geöffnet",
+      "fileTypesOff": "Dateitypen: bleiben, wie sie sind"
+    },
+    "filetypes": {
+      "intro": "spark kann die Dateien von fire per Doppelklick öffnen und ihre Symbole im Explorer zeigen: Skripte (.fire, .script), Oberflächen (.fxml), Projektmappen und Projekte, Schaltungen, Canvas, Block- und Mesh-Modelle; bei Markdown (.md) erscheint spark nur unter \"Öffnen mit\". Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das wird nur für Sie eingetragen (ohne Administratorrechte) und lässt sich unter Extras > Optionen rückgängig machen.",
+      "on": "Die Dateitypen von fire mit spark öffnen"
     }
   },
   "run": {
@@ -675,7 +686,11 @@
     "key.native.targets": "Eigene Ziele (\"targets\": ein Objekt, JSON)",
     "notJson": "{name}: bitte ein JSON-Objekt ({ ... }).",
     "badReference": "Ein Verweis ist project <pfad> oder package <name> [<version>]: {line}",
-    "nativeFile": "Datei: {file} (wird angelegt, wenn ein Wert angegeben ist)"
+    "nativeFile": "Datei: {file} (wird angelegt, wenn ein Wert angegeben ist)",
+    "page.buildActions": "Build-Aktionen",
+    "key.buildActions": "Build-Aktionen von Dateien (\"buildActions\": Muster -> Aktion, ein JSON-Objekt)",
+    "buildActionsHint": "Aktionen: {actions}. Win32-Resource: eine .rc (mit dem Ressourcen-Compiler der Toolchain übersetzt) oder eine .res, in das Programm für Windows gebunden - andere Ziele lassen sie weg.",
+    "action.win32Resource": "Win32-Resource"
   },
   "toolchains": {
     "title": "Toolchains",
@@ -760,5 +775,19 @@
     "close": "Schließen",
     "standard": "Installiert die Standardpakete",
     "toolchain": "Lädt und installiert {name}"
+  },
+  "filetypes": {
+    "script": "fire-Skript",
+    "fxml": "fire-Oberfläche",
+    "solution": "spark-Projektmappe",
+    "project": "spark-Projekt",
+    "circuit": "fire-Schaltung",
+    "canvas": "fire-Canvas",
+    "blocks": "fire-Blockmodell",
+    "mesh": "fire-Mesh-Modell",
+    "markdown": "Markdown-Dokument",
+    "notWindows": "Dateitypen werden nur unter Windows eingetragen.",
+    "noProgram": "spark läuft hier nicht als spark.exe, daher können die Dateitypen nicht darauf zeigen.",
+    "notWritten": "die Registry hat nicht jeden Wert übernommen."
   }
 }

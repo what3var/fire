@@ -361,7 +361,11 @@
     "general": "Ogólne",
     "notLoaded": "Rozszerzenie {name} nie jest wczytane: nie można pokazać jego strony.",
     "notNumber": "{name}: wpisz liczbę.",
-    "pageSaysNo": "Strona {page} nie przyjęła swoich wartości."
+    "pageSaysNo": "Strona {page} nie przyjęła swoich wartości.",
+    "fileTypes": "Otwieraj typy plików fire w spark (dla tego użytkownika)",
+    "fileTypesRegistered": "Typy plików fire są teraz otwierane w spark.",
+    "fileTypesRemoved": "Typy plików spark zostały usunięte z rejestru.",
+    "fileTypesFailed": "Nie udało się zmienić typów plików: {reason}"
   },
   "explorer": {
     "solution": "Rozwiązanie '{name}' (projekty: {count})",
@@ -401,7 +405,8 @@
       "assistant": "Asystent",
       "summary": "Podsumowanie",
       "language": "Wybór języka",
-      "look": "Wygląd"
+      "look": "Wygląd",
+      "filetypes": "Typy plików"
     },
     "back": "Wstecz",
     "next": "Dalej",
@@ -424,7 +429,13 @@
       "assistantOn": "Asystent: włączony - {character}, {model}",
       "assistantOff": "Asystent: wyłączony",
       "fits": "model dla tego komputera",
-      "stronger": "LFM3 1.7B"
+      "stronger": "LFM3 1.7B",
+      "fileTypesOn": "Typy plików: otwierane w spark",
+      "fileTypesOff": "Typy plików: bez zmian"
+    },
+    "filetypes": {
+      "intro": "spark może otwierać pliki fire podwójnym kliknięciem i pokazywać ich ikony w Eksploratorze: skrypty (.fire, .script), interfejsy (.fxml), rozwiązania i projekty, układy, płótna, modele blokowe i siatkowe; dla Markdown (.md) spark pojawia się tylko w „Otwórz za pomocą”. Typ, który otwiera już inny program, zostaje przy nim. Wpis dotyczy tylko Ciebie (bez uprawnień administratora) i można go cofnąć w Narzędzia > Opcje.",
+      "on": "Otwieraj typy plików fire w spark"
     }
   },
   "run": {
@@ -675,7 +686,11 @@
     "key.native.targets": "Własne cele (\"targets\": obiekt, JSON)",
     "notJson": "{name}: wymagany obiekt JSON ({ ... }).",
     "badReference": "Odwołanie to project <ścieżka> lub package <nazwa> [<wersja>]: {line}",
-    "nativeFile": "Plik: {file} (tworzony po podaniu wartości)"
+    "nativeFile": "Plik: {file} (tworzony po podaniu wartości)",
+    "page.buildActions": "Akcje kompilacji",
+    "key.buildActions": "Akcje kompilacji plików („buildActions”: wzorzec -> akcja, obiekt JSON)",
+    "buildActionsHint": "Akcje: {actions}. Win32-Resource: plik .rc (kompilowany kompilatorem zasobów zestawu narzędzi) lub .res, dołączany do programu dla Windows - inne cele go pomijają.",
+    "action.win32Resource": "Win32-Resource"
   },
   "toolchains": {
     "title": "Narzędzia kompilacji",
@@ -760,5 +775,19 @@
     "close": "Zamknij",
     "standard": "Instalowanie pakietów standardowych",
     "toolchain": "Pobieranie i instalowanie {name}"
+  },
+  "filetypes": {
+    "script": "skrypt fire",
+    "fxml": "interfejs fire",
+    "solution": "rozwiązanie spark",
+    "project": "projekt spark",
+    "circuit": "układ fire",
+    "canvas": "płótno fire",
+    "blocks": "model blokowy fire",
+    "mesh": "model siatkowy fire",
+    "markdown": "dokument Markdown",
+    "notWindows": "Typy plików są rejestrowane tylko w systemie Windows.",
+    "noProgram": "spark nie działa tutaj jako spark.exe, więc typy plików nie mogą na niego wskazywać.",
+    "notWritten": "rejestr nie przyjął wszystkich wartości."
   }
 }

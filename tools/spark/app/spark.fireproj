@@ -11,5 +11,7 @@
     { "project": "../ext/circuit/spark.circuit.fireproj" },
     { "project": "../ext/blocks/spark.blocks.fireproj" },
     { "project": "../ext/mesh/spark.mesh.fireproj" } ],
+  // the icons of fire's file types in spark.exe (spark.exe,-101 ... -111, which FileTypes.fire registers for the user): Windows only
+  "buildActions": { "Assets/filetypes/fileicons.rc": "win32Resource" },
   "settings": { "subsystem": "gui", "icon": "Assets/spark.ico", "linkage": "shared", "name": "spark", "description": "spark, the development environment of fire (F1 preview)" }
 }

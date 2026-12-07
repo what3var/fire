@@ -241,7 +241,11 @@
     "general": "General",
     "notLoaded": "La extensión {name} no está cargada: su página no se puede mostrar.",
     "notNumber": "{name}: escriba un número.",
-    "pageSaysNo": "La página {page} no aceptó sus valores."
+    "pageSaysNo": "La página {page} no aceptó sus valores.",
+    "fileTypes": "Abrir los tipos de archivo de fire con spark (para este usuario)",
+    "fileTypesRegistered": "Los tipos de archivo de fire se abren ahora con spark.",
+    "fileTypesRemoved": "Los tipos de archivo de spark se quitaron del registro.",
+    "fileTypesFailed": "No se pudieron cambiar los tipos de archivo: {reason}"
   },
   "dialog": {
     "ok": "Aceptar",
@@ -453,7 +457,8 @@
       "assistant": "El asistente",
       "summary": "Resumen",
       "language": "Selección de idioma",
-      "look": "Aspecto"
+      "look": "Aspecto",
+      "filetypes": "Tipos de archivo"
     },
     "back": "Anterior",
     "next": "Siguiente",
@@ -476,7 +481,13 @@
       "assistantOn": "Asistente: activado - {character}, {model}",
       "assistantOff": "Asistente: desactivado",
       "fits": "el modelo para esta máquina",
-      "stronger": "LFM3 1.7B"
+      "stronger": "LFM3 1.7B",
+      "fileTypesOn": "Tipos de archivo: se abren con spark",
+      "fileTypesOff": "Tipos de archivo: se quedan como están"
+    },
+    "filetypes": {
+      "intro": "spark puede abrir los archivos de fire con un doble clic y mostrar sus iconos en el Explorador: scripts (.fire, .script), interfaces (.fxml), soluciones y proyectos, circuitos, lienzos, modelos de bloques y de malla; para Markdown (.md) spark solo aparece en «Abrir con». Un tipo que otro programa ya abre se queda con él. Se registra solo para usted (sin derechos de administrador) y se puede deshacer en Herramientas > Opciones.",
+      "on": "Abrir los tipos de archivo de fire con spark"
     }
   },
   "run": {
@@ -675,7 +686,11 @@
     "key.native.targets": "Destinos propios (\"targets\": un objeto, JSON)",
     "notJson": "{name}: un objeto JSON, por favor ({ ... }).",
     "badReference": "Una referencia es project <ruta> o package <nombre> [<versión>]: {line}",
-    "nativeFile": "Archivo: {file} (se crea cuando se da un valor)"
+    "nativeFile": "Archivo: {file} (se crea cuando se da un valor)",
+    "page.buildActions": "Acciones de compilación",
+    "key.buildActions": "Acciones de compilación de archivos («buildActions»: patrón -> acción, un objeto JSON)",
+    "buildActionsHint": "Acciones: {actions}. Win32-Resource: un .rc (compilado con el compilador de recursos de la cadena de herramientas) o un .res, enlazado en el programa para Windows; los demás destinos lo omiten.",
+    "action.win32Resource": "Win32-Resource"
   },
   "toolchains": {
     "title": "Cadenas de herramientas",
@@ -760,5 +775,19 @@
     "close": "Cerrar",
     "standard": "Instalando los paquetes estándar",
     "toolchain": "Descargando e instalando {name}"
+  },
+  "filetypes": {
+    "script": "script de fire",
+    "fxml": "interfaz de fire",
+    "solution": "solución de spark",
+    "project": "proyecto de spark",
+    "circuit": "circuito de fire",
+    "canvas": "lienzo de fire",
+    "blocks": "modelo de bloques de fire",
+    "mesh": "modelo de malla de fire",
+    "markdown": "documento Markdown",
+    "notWindows": "Los tipos de archivo solo se registran en Windows.",
+    "noProgram": "spark no se ejecuta aquí como spark.exe, así que los tipos de archivo no pueden apuntar a él.",
+    "notWritten": "el registro no aceptó todos los valores."
   }
 }
