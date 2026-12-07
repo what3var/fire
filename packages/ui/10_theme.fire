@@ -111,6 +111,9 @@ namespace UI {
             return 0x000000
         }
 
+        // A colour of the renderer (r + g*256 + b*65536 + a*16777216, UI.Color.Rgb) as 0xRRGGBB - for Mix, Luminance, ForegroundOn.
+        public static defined int RgbOf(defined int color) { return ((color & 255) << 16) | (color & 0xFF00) | ((color >> 16) & 255) }
+
         // The colour of a brush (a solid one; another kind: `fallback`).
         public static defined int ColorOf(Brush brush, defined int fallback) {
             if (brush is of SolidBrush) {

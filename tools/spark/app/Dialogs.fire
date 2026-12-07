@@ -11,6 +11,8 @@ namespace SparkApp {
     // works the same in the small mode, the full mode and headless; the tests press its buttons with `Press(result)`.
     // A dialog of spark: it floats over the window (Root.ShowPopup) with a title bar of its own - the same UI.TitleBar as the window's (the title, close;
     // minimize and maximize off), in the colour of the window's title bar - by which it is moved inside the window; its content and its row of buttons below.
+    // With OwnWindow (the welcome dialog, the assistant of the first start) it is a window of the desktop instead (DialogHost): the desktop's usual frame and
+    // title bar - only spark's main window draws its own -, modal over the main window.
     class SparkDialog : UI.Border {
         public Workbench bench
         UI.DockPanel body
@@ -24,6 +26,9 @@ namespace SparkApp {
         string result = ""
         public string defaultResult = "ok"
         bool closed = false
+        // a window of its own (set by the dialog's constructor; Workbench.ShowDialog makes it) and the window that holds it then
+        public bool OwnWindow = false
+        public DialogHost windowHost
 
         construct(Workbench bench, string title, defined int width, defined int height) : base(0, 0, width, height) {
             this.bench = bench
@@ -89,7 +94,8 @@ namespace SparkApp {
             this.inner.Remove(this.content)
             this.body.Remove(this.inner)
             if (header.Background != undefined) {
-                defined int band = UI.Theme.ColorOf(header.Background, 0) & 0xFFFFFF
+                // (0xRRGGBB of the band's colour - a colour of the renderer has its red in the low byte)
+                defined int band = UI.Theme.RgbOf(UI.Theme.ColorOf(header.Background, 0))
                 this.titleBar.Background = new SolidBrush(UI.Theme.FromRgb(band))
                 // (white symbols on a dark band)
                 var r = (band >> 16) & 255
@@ -159,6 +165,9 @@ namespace SparkApp {
         public bool Accept(string result) { return true }
         public undefined Closed(string result) { }
 
+        // Was a button pressed that closed it (or was it cancelled)?
+        public bool IsClosed { get { return this.closed } }
+
         public override bool PopupOutside(UI.Root root, defined int px, defined int py) { return true }
 
         public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
@@ -181,6 +190,71 @@ namespace SparkApp {
             r.SelectedIndex = selected
             return r
         }
+    }
+
+    // The window of a dialog with a window of its own (SparkDialog.OwnWindow): the desktop's usual frame and title bar (the dialog's title; no minimize and
+    // maximize), spark's look (dark or light, the font, the acrylic of spark's windows behind it), the dialog fills it - without its own title bar and
+    // border. Escape and Enter as in the main window; closing it with the frame cancels. Run shows it modal (Window.Show(true): the main window takes no
+    // input meanwhile) in the middle of the main window; until then - the tests, a script - it only exists, and the dialog is pressed as any other.
+    class DialogHost {
+        public Framebuffer framebuffer
+        public Window window
+        public UI.Root root
+        // the dialog (it belongs to the root)
+        public SparkDialog dialog
+        // Run was called / its modal loop runs
+        public bool shown = false
+        public bool running = false
+        Workbench bench
+
+        construct(Workbench bench, SparkDialog d) {
+            this.bench = bench
+            this.dialog = d
+            d.windowHost = this
+            d.titleBar.Visible = false
+            d.Thickness = 0
+            defined int w = d.Width
+            defined int h = UI.M.Max(80, d.Height - SparkDialog.BarHeight)
+            d.Height = h
+            d.Left = 0
+            d.Top = 0
+            this.framebuffer = new Framebuffer(w, h)
+            this.window = new Window(this.framebuffer, d.caption.Text)
+            this.window.CanMinimize = false
+            this.window.CanMaximize = false
+            this.window.SetIcon(SparkApp.MainWindow.Icon())
+            this.root = new UI.Root(this.framebuffer, this.window)
+            var from = bench.UIRoot
+            this.root.theme.font = from.theme.font
+            this.root.theme.fontSize = from.theme.fontSize
+            UI.SparkTheme.Apply(this.root, from.Dark, true)
+            this.root.Transparency = from.Transparency
+            this.root.Add(d)
+            this.root.onResize = func (int rw, int rh) on this => {
+                this.dialog.Width = rw
+                this.dialog.Height = rh
+            }
+            this.root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.dialog.PreviewKey(this.root, key, mod) }
+            // in the middle of the main window (a third from its top), where the desktop says where that is
+            var at = bench.window.Position()
+            if (at[0] != -1 || at[1] != -1) {
+                var main = from.framebuffer
+                var x = at[0] + (main.Width() - this.framebuffer.Width()) / 2
+                var y = at[1] + UI.M.Max(0, (main.Height() - this.framebuffer.Height()) / 3)
+                this.window.SetPosition(x, y)
+            }
+        }
+
+        // Shows the window modal until the dialog is closed (a button) or the window (its frame: cancelled).
+        public undefined Run() {
+            this.shown = true
+            this.running = true
+            try { this.window.Show(true) } finally { this.running = false }
+            if (!this.dialog.IsClosed) { this.dialog.Press("cancel") }
+        }
+
+        // The dialog was closed: the window closes (a modal loop that runs ends).
+        public undefined Close() { this.window.Close() }
     }
 
     // A button that closes its dialog with a result.
@@ -946,6 +1020,8 @@ namespace SparkApp {
         static defined int Room = 680
 
         construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 720, 652) {
+            // (a window of its own, with the desktop's frame: DialogHost)
+            this.OwnWindow = true
             this.pages = new List<UI.StackPanel>()
             this.pageNames = new List<string>()
             // the band and the row of buttons
@@ -1199,6 +1275,8 @@ namespace SparkApp {
         static defined int Room = 680
 
         construct(Workbench bench) : base(bench, I18n.Text("spark", "welcome.title"), 720, 612) {
+            // (a window of its own, with the desktop's frame: DialogHost)
+            this.OwnWindow = true
             this.tiles = new List<UI.Button>()
             this.rows = new List<UI.Button>()
             this.recent = new List<string>()

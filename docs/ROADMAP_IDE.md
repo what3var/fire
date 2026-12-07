@@ -1277,11 +1277,34 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
   Menüleiste), beliebiger Inhalt (Menü, Suchfeld - was die Maus nimmt, bleibt des Programms) außer den Knöpfen; `CanMinimize`/`CanMaximize`/
   `CanClose` je Knopf mit den Regeln des Systems (`ButtonRule`; Windows: einer von Min/Max aus grau, beide aus ausgeblendet, Schließen grau; macOS:
   grau; Linux: ausgeblendet; Doku [ui/windows.md](ui/windows.md)). spark: die Leiste mit Flamme und Titel (`captionBar`, 34 px) über der Menüleiste,
-  in ihrer Farbe - eine Fläche. Nur X11 und ohne Fenster geprüft; Win32 mit MinGW übersetzt, Cocoa nicht übersetzt - offen.
-* **Titelleisten der Dialoge**: `SparkDialog` (Optionen, Assistent, Willkommen, die Dialoge der Erweiterungen) hat dieselbe `UI.TitleBar` mit Titel
-  und Schließen (Minimieren/Maximieren aus), in der Farbe der Fensterleiste, verschiebt den Dialog im Fenster; Schließen bricht ab. Die Entwürfe
-  (Assistent, Willkommen) geben der Leiste die Farbe ihres Bandes. Die echten Fenster des Pakets `dialogs` (Öffnen, Speichern, Meldungen; modal mit
-  `Show(true)`) bekommen mit `Dialogs.DialogWindow.OwnTitleBar` dieselbe Leiste.
+  in ihrer Farbe - eine Fläche. Nur X11 und ohne Fenster geprüft; Win32 mit MinGW übersetzt, unter Windows 11 vom Benutzer getestet (die drei
+  Fehler unten behoben, erneuter Test offen), Cocoa nicht übersetzt - offen.
+* **Titelleisten der Dialoge**: `SparkDialog` (Optionen, die Dialoge der Erweiterungen, Eingaben, ...) hat dieselbe `UI.TitleBar` mit Titel
+  und Schließen (Minimieren/Maximieren aus), in der Farbe der Fensterleiste, verschiebt den Dialog im Fenster; Schließen bricht ab. Das Paket
+  `dialogs` kann seinen Fenstern mit `Dialogs.DialogWindow.OwnTitleBar` dieselbe Leiste geben (Voreinstellung aus).
+* **Nur das Hauptfenster hat die eigene Titelleiste** (Entscheidung des Benutzers nach dem Test unter Windows 11): die Dialogfenster haben den Rahmen
+  und die Titelleiste des Systems, ohne eigene Farbe - spark lässt `Dialogs.DialogWindow.OwnTitleBar` aus (Öffnen, Speichern, Meldungen), und
+  **Willkommen** und der **Assistent des ersten Starts** sind echte modale Fenster (`SparkDialog.OwnWindow`, `SparkApp.DialogHost`: eigener
+  Framebuffer, `Window`, `UI.Root` im Aussehen von spark mit Acryl, der Dialog füllt es ohne seine Leiste; zur Mitte des Hauptfensters;
+  `Window.Show(true)` am Ende eines Zyklus, sobald der Manager des Hauptfensters läuft - `Begin` zeigt den Dialog vor `Run`; Tests und Skripte
+  laufen diese Schleife nicht und drücken den Dialog wie bisher mit `Press(result)`; ein geschlossenes Fenster geht im nächsten Zyklus). Die
+  übrigen `SparkDialog`s bleiben schwebend im Fenster (eine Umstellung wäre einfach - `OwnWindow = true` -, ändert aber den Ablauf der vielen
+  Dialoge, die im Fenster gedrückt und getestet werden). Behoben nach dem Test unter Windows 11:
+  * *Schließen leuchtete blau statt rot*: das Literal `0xFFC42B1C` war für den Renderer (r + g·256 + b·65536) blau (R 0x1C, B 0xC4) - auf jeder
+    Plattform, kein Fehler der Wege von Windows (GDI, DirectComposition, Vormultiplizieren sind richtig); jetzt `UI.Color.Rgb(0xC4, 0x2B, 0x1C)`.
+    Dieselbe Vertauschung in `SparkDialog.Restyle` (die Farbe des Bandes für die Leiste: der Assistent bekam eine blaue statt der magentafarbenen
+    Leiste) - `UI.Theme.RgbOf`.
+  * *Die Knöpfe von Windows schienen durch*: mit Acryl/Mica ist der Rahmen in die ganze Fläche erweitert, DWM zeichnet dort seine Knöpfe unter
+    der durchscheinenden Leiste. Ein Fenster mit eigener Leiste und Hintergrund hat kein `WS_SYSMENU` mehr (DWM zeichnet die Knöpfe nur damit;
+    so macht es Firefox über Mica), das Fenstermenü kommt vom Programm (Alt+Leertaste, Rechtsklick auf die Leiste, Taskleiste:
+    `GetSystemMenu` + `TrackPopupMenu`, der Befehl als `WM_SYSCOMMAND`); `CanClose = false` verweigert `SC_CLOSE` selbst.
+  * *Hover nur mit Fokus*: Knöpfe mit eigenem `Background` (die flachen Knöpfe der Leiste im kleinen Modus, die Kacheln von Willkommen und
+    Assistent) zeigten keinen Hover - nur der fokussierte den Rahmen des Fokus; jetzt heller (dunkle Fläche) bzw. dunkler (helle), gedrückt
+    mehr (`Button.Tinted`). Dazu: die Bereiche der Leiste für `WM_NCHITTEST` waren logische Pixel statt Pixel des Framebuffers (bei 125/150 %
+    lagen die Knöpfe für Windows woanders, rechts war alles "Client", ein Druck dort lief über `BeginMove` und ließ das Element gedrückt -
+    danach kam kein Hover mehr bis zum nächsten Klick); `Root.ReleasePress` nach `BeginMove`; `Root` nimmt `MouseLeave` (der Hover geht);
+    Win32 verfolgt Client und Leiste als eine Fläche (`TrackMouseEvent` mit/ohne `TME_NONCLIENT`, ein `MouseEnter`/`MouseLeave`) und fängt
+    die Maus beim Druck auf einen eigenen Knopf (`SetCapture`: das Loslassen kommt immer an).
 * Texte in de/en/fr/es/pl/ru; Tests in `packages/ui` (Rahmen, Konverter, `TitleBarTests`), `ui.docking` (Bild der Werkbank), spark (`SparkTitleBarTests`, `FrameTests`: Acryl, Splash,
   Fortschritt, Sprachen; `ServicesTests`: der Assistent, der Willkommen-Dialog; `ExtTests`: die Schlüssel aller sechs Sprachen; die Referenzbilder
   mit den neuen Symbolen).

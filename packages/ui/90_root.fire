@@ -1152,7 +1152,29 @@ namespace UI {
             else if (type == 40 || type == 41) { this.ExternalDrop(e) }
             else if (type == 42) { this.ExternalHover(this.ToLogical(e[1]), this.ToLogical(e[2])) }
             else if (type == 43) { this.ExternalLeave() }
+            else if (type == 14) { this.PointerLeft() }
             else if (type == 1) { this.closed = true }
+        }
+
+        // The pointer left the window (EventType.MouseLeave): nothing of the interface is under it any more - the element it was over loses its hover (a
+        // button of the title bar its light), a tooltip that waited does not come. Not while a button is held or something is dragged: the press keeps
+        // its element, the window system brings the release.
+        undefined PointerLeft() {
+            if (this.pressedElement != undefined || this.dragging) { return }
+            var old = this.hoverElement
+            if (old != undefined) {
+                old.Hover = false
+                this.hoverElement = undefined
+            }
+            this.HideToolTip()
+            this.tipElement = undefined
+        }
+
+        // The desktop took the press over (Window.BeginMove: it moves the window and keeps the release for itself): no element holds the button any more -
+        // else the moves after it would all go to that element and none would light up what is under the pointer.
+        public undefined ReleasePress() {
+            this.pressedElement = undefined
+            this.dragFrom = undefined
         }
 
         // Runs until the windows are closed: the window's manager (WindowManager.Default if it has none) runs on this thread (Window.Run). With `other`

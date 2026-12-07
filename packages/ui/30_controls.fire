@@ -95,9 +95,23 @@ namespace UI {
         public bool WordWrap = false
         // where the symbol and the text sit: in the middle (Center, the default) or from the left edge (Left: a row of a list, 12 px in)
         public UI.HAlign ContentAlign = UI.HAlign.Center
+        // (the face of its own Background under the pointer, see Tinted)
+        SolidBrush tinted
 
         construct(string text, defined int x = 0, defined int y = 0, defined int width = 90, defined int height = 26) : base(x, y, width, height) {
             this.Text = text
+        }
+
+        // The Background under the pointer: `amount` (0 to 1) of the way to white on a dark face, to black on a light one; a brush that is not solid stays.
+        Brush Tinted(Brush back, defined float amount) {
+            if (!(back is of SolidBrush)) { return back }
+            defined int c = UI.Theme.ColorOf(back, 0)
+            defined int rgb = UI.Theme.RgbOf(c)
+            defined int toward = UI.Theme.Luminance(rgb) < 0.4 ? 0xFFFFFF : 0x000000
+            defined int mixed = (UI.Theme.Mix(rgb, toward, amount) & 0xFFFFFF) | (c & 0xFF000000)
+            if (this.tinted == undefined) { this.tinted = new SolidBrush(mixed) }
+            else { this.tinted.Color = mixed }
+            return this.tinted
         }
 
         public override bool Focusable() { return true }
@@ -205,7 +219,11 @@ namespace UI {
             var theme = root.theme
             var face = theme.face
             if (!this.Enabled) { face = theme.faceDisabled }
-            else if (this.Background != undefined) { face = this.Background }
+            else if (this.Background != undefined) {
+                face = this.Background
+                // (a face of its own answers the pointer as well: lighter on a dark one, darker on a light one - a flat button in a title bar, a tile)
+                if (this.Hover) { face = this.Tinted(face, this.Pressed ? 0.22 : 0.12) }
+            }
             else if (this.Pressed && this.Hover) { face = theme.facePressed }
             else if (this.Hover) { face = theme.faceHover }
             var border = theme.border

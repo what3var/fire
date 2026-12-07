@@ -128,7 +128,8 @@ typedef struct FireDw32Window {
     int mods;
     int textX, textY, textW, textH, composing;
     WCHAR highSurrogate;
-    int tracking;          /* TrackMouseEvent is on: a leave will come */
+    int tracking;          /* TrackMouseEvent is on - 1 for the client area, 2 for the non-client part (the own title bar): its leave will come */
+    int inside;            /* the pointer is over the program's part of the window (MOUSE_ENTER was said, MOUSE_LEAVE not yet) */
     int touchMouseFinger;  /* (pointer id + 1 of the finger that Windows makes the mouse of) */
     FireW32DropTarget drop;
     int oleDrop;
@@ -143,12 +144,21 @@ typedef struct FireDw32Window {
     WINDOWPLACEMENT fsPlace;   /* where it was before (length 0: not known) */
     int fsSizeW, fsSizeH;  /* a size the program asked for in full screen (0: none) - given afterwards */
     int caption[FIRE_CAPTION_MAX * 5], captionCount;   /* Window.SetTitleBarAreas (FIRE_STYLE_CUSTOMCAPTION): kind, x, y, w, h in framebuffer pixels */
-    int ncTracking;        /* TrackMouseEvent for the non-client part is on (the buttons of the own title bar) */
+    int fbW, fbH;          /* the size of the last frame (the framebuffer: the areas of the title bar are in its pixels) */
 } FireDw32Window;
 
 /* The window style for w->style: a popup without frame and title bar, or the usual window - also for a title bar of the program's own (CUSTOMCAPTION: the
  * frame stays, WM_NCCALCSIZE gives its caption to the client area); without the boxes of the buttons the window does not offer (they also rule Win+Up,
  * the double click on the caption and the snap layouts). */
+static int fire_dw32_custom(const FireDw32Window* w) { return (w->style & FIRE_STYLE_CUSTOMCAPTION) && !w->fullscreen; }
+/* An own title bar over what the desktop shows behind the window (a backdrop: the frame is extended into the whole client area, or the client area is
+ * translucent): DWM would draw its caption buttons - minimize, maximize, close - at the top right under the program's bar, and they shine through it.
+ * DWM draws them only for a window with a window menu (WS_SYSMENU: the buttons go with the system menu - The Old New Thing, 2026-09-11), so such a window
+ * has none; the style keeps everything else (snapping, the snap layouts over HTMAXBUTTON, the animations, the shadow) - what Firefox does for its own
+ * title bar over Mica (Mozilla bug 1934040). The window menu is then the program's: fire_dw32_windowMenu on Alt+Space, a right click on the caption and
+ * the task bar's request. (SetWindowThemeAttribute with WTNCA_NOSYSMENU was not taken: it is documented only for the menu of the icon, not for DWM's
+ * buttons over an extended frame; an opaque strip under the buttons would cover the material.) */
+static int fire_dw32_noSysMenu(const FireDw32Window* w) { return fire_dw32_custom(w) && w->askedBackdrop > FIRE_BACKDROP_NONE; }
 static DWORD fire_dw32_styleBits(const FireDw32Window* w) {
     DWORD bits;
     if (w->fullscreen) return WS_POPUP;   /* (full screen: no frame, over the monitor) */
@@ -156,9 +166,9 @@ static DWORD fire_dw32_styleBits(const FireDw32Window* w) {
     else bits = (w->style & FIRE_STYLE_FRAMELESS) ? (WS_POPUP | WS_MINIMIZEBOX) : WS_OVERLAPPEDWINDOW;
     if (w->style & FIRE_STYLE_NOMINIMIZE) bits &= ~(DWORD)WS_MINIMIZEBOX;
     if (w->style & FIRE_STYLE_NOMAXIMIZE) bits &= ~(DWORD)WS_MAXIMIZEBOX;
+    if (fire_dw32_noSysMenu(w)) bits &= ~(DWORD)WS_SYSMENU;
     return bits;
 }
-static int fire_dw32_custom(const FireDw32Window* w) { return (w->style & FIRE_STYLE_CUSTOMCAPTION) && !w->fullscreen; }
 
 static ULONG STDMETHODCALLTYPE fire_dw32_dropAddRef(FireW32DropTarget* t) { return (ULONG)InterlockedIncrement(&t->refs); }
 static ULONG STDMETHODCALLTYPE fire_dw32_dropRelease(FireW32DropTarget* t) { return (ULONG)InterlockedDecrement(&t->refs); }   /* (it lives in the window) */
@@ -372,7 +382,7 @@ static int fire_dw32_frameY(FireDw32Window* w) {
 /* What the point (client pixels) of the own title bar is: HTCAPTION, HTMINBUTTON, HTMAXBUTTON, HTCLOSE or HTCLIENT (the last area that holds it). */
 static LRESULT fire_dw32_captionHit(FireDw32Window* w, int cx, int cy) {
     static const LRESULT codes[5] = { HTCLIENT, HTCAPTION, HTMINBUTTON, HTMAXBUTTON, HTCLOSE };
-    int fbW = w->bmi.bmiHeader.biWidth, fbH = -w->bmi.bmiHeader.biHeight, i;
+    int fbW = w->fbW, fbH = w->fbH, i;
     int x = cx, y = cy;
     if (fbW > 0 && fbH > 0 && w->winW > 0 && w->winH > 0) { x = MulDiv(cx, fbW, w->winW); y = MulDiv(cy, fbH, w->winH); }
     for (i = w->captionCount - 1; i >= 0; i--) {
@@ -382,6 +392,51 @@ static LRESULT fire_dw32_captionHit(FireDw32Window* w, int cx, int cy) {
     return HTCLIENT;
 }
 static int fire_dw32_isCaptionButton(WPARAM ht) { return ht == HTMINBUTTON || ht == HTMAXBUTTON || ht == HTCLOSE; }
+
+/* The pointer and the program: Windows tracks the client area and the non-client part apart (TrackMouseEvent, TME_NONCLIENT), one at a time - a move from
+ * the client area onto the own title bar ends the tracking of the client area (WM_MOUSELEAVE) and the other way round (WM_NCMOUSELEAVE). The program hears
+ * MOUSE_ENTER once when the pointer comes and MOUSE_LEAVE once when it leaves its part of the window (the client area and the own title bar together),
+ * not at each change between the two. */
+static void fire_dw32_track(FireDw32Window* w, int nonClient) {
+    int want = nonClient ? 2 : 1;
+    if (w->tracking != want) {
+        TRACKMOUSEEVENT t;
+        t.cbSize = sizeof t; t.dwFlags = TME_LEAVE | (nonClient ? 0x10u /* TME_NONCLIENT */ : 0u); t.hwndTrack = w->hwnd; t.dwHoverTime = 0;
+        if (TrackMouseEvent(&t)) w->tracking = want;
+    }
+    if (!w->inside) { w->inside = 1; fire_display_queueSimple(&w->queue, FIRE_EV_MOUSE_ENTER); }
+}
+/* A tracking ended (WM_MOUSELEAVE, WM_NCMOUSELEAVE): a leave for the program, unless the pointer only went over to the other part of an own title bar's
+ * window (its next move tracks that part). */
+static void fire_dw32_left(FireDw32Window* w) {
+    POINT p;
+    if (!w->inside) return;
+    if (fire_dw32_custom(w) && GetCursorPos(&p) && WindowFromPoint(p) == w->hwnd) {
+        LRESULT ht = SendMessageW(w->hwnd, WM_NCHITTEST, 0, MAKELPARAM((WORD)p.x, (WORD)p.y));
+        if (ht == HTCLIENT || ht == HTCAPTION || fire_dw32_isCaptionButton((WPARAM)ht)) return;
+    }
+    w->inside = 0;
+    fire_display_queueSimple(&w->queue, FIRE_EV_MOUSE_LEAVE);
+}
+
+/* The window menu of a window without WS_SYSMENU (fire_dw32_noSysMenu) at (x, y) on the screen: Windows' own menu of the window, its entries greyed as
+ * Windows greys them; the chosen command goes to the window as if the menu were Windows' (WM_SYSCOMMAND). */
+static void fire_dw32_windowMenu(FireDw32Window* w, int x, int y) {
+    HMENU m = GetSystemMenu(w->hwnd, FALSE);
+    LONG_PTR style = GetWindowLongPtrW(w->hwnd, GWL_STYLE);
+    int zoomed = IsZoomed(w->hwnd) != 0, iconic = IsIconic(w->hwnd) != 0;
+    UINT cmd;
+    if (m == NULL) return;
+    EnableMenuItem(m, SC_RESTORE, MF_BYCOMMAND | ((zoomed || iconic) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m, SC_MOVE, MF_BYCOMMAND | ((!zoomed && !iconic) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m, SC_SIZE, MF_BYCOMMAND | ((!zoomed && !iconic && (style & WS_THICKFRAME)) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m, SC_MINIMIZE, MF_BYCOMMAND | ((!iconic && (style & WS_MINIMIZEBOX)) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m, SC_MAXIMIZE, MF_BYCOMMAND | ((!zoomed && (style & WS_MAXIMIZEBOX)) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m, SC_CLOSE, MF_BYCOMMAND | ((w->style & FIRE_STYLE_NOCLOSE) ? MF_GRAYED : MF_ENABLED));
+    SetMenuDefaultItem(m, SC_CLOSE, FALSE);
+    cmd = (UINT)TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, x, y, 0, w->hwnd, NULL);
+    if (cmd != 0) PostMessageW(w->hwnd, WM_SYSCOMMAND, (WPARAM)cmd, 0);
+}
 
 static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     FireDw32Window* w = (FireDw32Window*)(LONG_PTR)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
@@ -487,11 +542,7 @@ static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             /* (a mouse message Windows made of a finger: only with TouchMouse) */
             if (!w->touchMouse && ((DWORD)GetMessageExtraInfo() & 0xFFFFFF80u) == 0xFF515780u) return 0;
             if (msg == WM_MOUSEMOVE) {
-                if (!w->tracking) {
-                    TRACKMOUSEEVENT t;
-                    t.cbSize = sizeof t; t.dwFlags = TME_LEAVE; t.hwndTrack = hwnd; t.dwHoverTime = 0;
-                    if (TrackMouseEvent(&t)) { w->tracking = 1; fire_display_queueSimple(&w->queue, FIRE_EV_MOUSE_ENTER); }
-                }
+                fire_dw32_track(w, 0);
                 fire_display_queueMotion(&w->queue, x, y);
             } else {
                 int b = (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_LBUTTONDBLCLK) ? FIRE_BUTTON_LEFT
@@ -504,7 +555,7 @@ static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             }
             return (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP) ? TRUE : 0;
         }
-        case WM_MOUSELEAVE: w->tracking = 0; fire_display_queueSimple(&w->queue, FIRE_EV_MOUSE_LEAVE); return 0;
+        case WM_MOUSELEAVE: if (w->tracking == 1) w->tracking = 0; fire_dw32_left(w); return 0;
         case WM_NCCALCSIZE:
             if (wp && fire_dw32_custom(w)) {
                 /* the frame at the sides and below as Windows makes it; the caption and the top edge are the client's (maximized: the part beyond the
@@ -538,24 +589,46 @@ static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             break;
         case WM_NCMOUSEMOVE: case WM_NCLBUTTONDOWN: case WM_NCLBUTTONUP: case WM_NCLBUTTONDBLCLK:
             /* the program's own buttons in the title bar: the moves and the left button go to the program, as over its client area; Windows does nothing with
-             * them (it would draw its old buttons). Over the caption only the moves (the program's buttons lose their light), the rest is Windows' own. */
+             * them (it would draw its old buttons). Over the caption only the moves (the program's buttons lose their light), the rest is Windows' own. A press
+             * on a button captures the mouse: the release comes wherever it is let go (WM_LBUTTONUP), the program's press never stays held. */
+            if (fire_dw32_custom(w) && msg == WM_NCMOUSEMOVE) fire_dw32_track(w, 1);   /* (also over the edges: the leave comes when the pointer goes) */
             if (fire_dw32_custom(w) && (fire_dw32_isCaptionButton(wp) || (msg == WM_NCMOUSEMOVE && wp == HTCAPTION))) {
                 POINT p;
                 p.x = (short)LOWORD(lp); p.y = (short)HIWORD(lp);
                 ScreenToClient(hwnd, &p);
-                if (!w->ncTracking) {
-                    TRACKMOUSEEVENT t;
-                    t.cbSize = sizeof t; t.dwFlags = TME_LEAVE | 0x10 /* TME_NONCLIENT */; t.hwndTrack = hwnd; t.dwHoverTime = 0;
-                    if (TrackMouseEvent(&t)) w->ncTracking = 1;
-                }
                 if (msg == WM_NCMOUSEMOVE) fire_display_queueMotion(&w->queue, (float)p.x, (float)p.y);
-                else fire_display_queueButton(&w->queue, msg != WM_NCLBUTTONUP, FIRE_BUTTON_LEFT, (float)p.x, (float)p.y);
+                else {
+                    int down = msg != WM_NCLBUTTONUP;
+                    fire_display_queueButton(&w->queue, down, FIRE_BUTTON_LEFT, (float)p.x, (float)p.y);
+                    if (down) SetCapture(hwnd); else if (w->queue.buttons == 0) ReleaseCapture();
+                }
                 if (msg == WM_NCMOUSEMOVE && wp == HTCAPTION) break;
                 return 0;
             }
             break;
+        case WM_NCRBUTTONDOWN: case WM_NCRBUTTONUP:
+            /* the own buttons: nothing of Windows (no old button drawn); the caption: the window menu - the program's when the window has no WS_SYSMENU */
+            if (fire_dw32_custom(w) && fire_dw32_isCaptionButton(wp)) return 0;
+            if (msg == WM_NCRBUTTONUP && wp == HTCAPTION && fire_dw32_noSysMenu(w)) { fire_dw32_windowMenu(w, (short)LOWORD(lp), (short)HIWORD(lp)); return 0; }
+            break;
+        case 0x0313:   /* (the task bar asks for the window menu - Shift and a right click on the window's button, its thumbnail; undocumented) */
+            if (fire_dw32_noSysMenu(w)) { fire_dw32_windowMenu(w, (short)LOWORD(lp), (short)HIWORD(lp)); return 0; }
+            break;
+        case WM_SYSCOMMAND:
+            /* CanClose false: neither Alt+F4 nor the task bar closes the window (also without a window menu whose Close is greyed) */
+            if ((wp & 0xFFF0) == SC_CLOSE && (w->style & FIRE_STYLE_NOCLOSE)) return 0;
+            if ((wp & 0xFFF0) == SC_KEYMENU && lp == ' ' && fire_dw32_noSysMenu(w)) {
+                /* Alt+Space: the window menu at the top left of the window */
+                POINT p;
+                p.x = 0; p.y = 0;
+                ClientToScreen(hwnd, &p);
+                fire_dw32_windowMenu(w, p.x, p.y);
+                return 0;
+            }
+            break;
         case 0x02A2:   /* WM_NCMOUSELEAVE */
-            if (w->ncTracking) { w->ncTracking = 0; if (!w->tracking) fire_display_queueSimple(&w->queue, FIRE_EV_MOUSE_LEAVE); }
+            if (w->tracking == 2) w->tracking = 0;
+            fire_dw32_left(w);
             break;
         case WM_MOUSEWHEEL: case 0x020E /* WM_MOUSEHWHEEL */: {
             POINT p;
@@ -776,6 +849,15 @@ static int fire_dw32_setBackdrop(FireDw32Window* w, int kind) {
     int got = FIRE_BACKDROP_NONE, type;
     w->askedBackdrop = kind;
     w->dc.full = 1;   /* (the next frame goes in whole - premultiplied or not) */
+    if (w->hwnd != NULL) {
+        /* an own title bar: the window menu goes or comes with the backdrop (fire_dw32_noSysMenu) - before DWM is asked: a frame that changed forgets it */
+        LONG_PTR now = GetWindowLongPtrW(w->hwnd, GWL_STYLE);
+        LONG_PTR want = (now & ~(LONG_PTR)WS_SYSMENU) | (LONG_PTR)(fire_dw32_styleBits(w) & WS_SYSMENU);
+        if (want != now) {
+            SetWindowLongPtrW(w->hwnd, GWL_STYLE, want);
+            SetWindowPos(w->hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+    }
     if (w->hwnd == NULL || (lib->DwmEnableBlurBehindWindow == NULL && !w->dc.on)) { w->backdrop = FIRE_BACKDROP_NONE; return w->backdrop; }
     /* back to plain first */
     if (lib->SetWindowCompositionAttribute != NULL) { FireW32Accent a = { 0, 0, 0, 0 }; FireW32CompAttrib c; c.attrib = 19; c.data = &a; c.size = sizeof a; lib->SetWindowCompositionAttribute(w->hwnd, &c); }
@@ -1031,6 +1113,7 @@ static void fire_dw32_presentArea(FireDw32Window* w, const uint32_t* rgba, int w
     int row, col, c0 = 0, c1 = width, r0 = 0, r1 = height;
     HDC dc;
     if (w->hwnd == NULL || w->direct || rgba == NULL || width <= 0 || height <= 0) return;
+    w->fbW = width; w->fbH = height;
     if (w->dc.on) {
         /* DirectComposition: the area into the window's picture, presented (Present waits for the screen with VSync) */
         w->dc.premultiplied = w->backdrop != FIRE_BACKDROP_NONE;
