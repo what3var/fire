@@ -152,7 +152,7 @@ in the settings of a project, `--stripping` on the command line; a number or a n
 
 | level | what stays |
 |---|---|
-| `0` `none` | everything, as in the VM (`--keep-all`; a debug build always) |
+| `0` `none` | everything, as in the VM (`--keep-all`; a debug build strips like a release build unless it says so) |
 | `1` `protected` | every class and every public member; a private or protected member only when the program uses it |
 | `2` `methods` | every class with its constructors, fields and properties (getters and setters); a method only when the program uses it |
 | `3` `all` (the default) | only what the program reaches: also a class the program never makes or uses is left out |

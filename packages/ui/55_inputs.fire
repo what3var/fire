@@ -77,7 +77,7 @@ namespace UI {
             this.SelectedIndex = index
             this.SelectedChanged()
             this.changed = true
-            var callback = this.OnChange
+            var callback = Handler.Live(this.OnChange)
             if (callback != undefined) { callback() }
         }
 
@@ -314,7 +314,7 @@ namespace UI {
             this.CloseList()
             this.chosenItem = item
             this.chosen = true
-            var callback = this.OnChosen
+            var callback = Handler.Live(this.OnChosen)
             if (callback != undefined) { callback() }
             this.Changed()
             this.suppress = false
@@ -526,7 +526,7 @@ namespace UI {
             this.SelectedChanged()
             this.changed = true
             this.Invalidate()
-            var callback = this.OnSelect
+            var callback = Handler.Live(this.OnSelect)
             if (callback != undefined) { callback() }
         }
 

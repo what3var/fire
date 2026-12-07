@@ -1,0 +1,12 @@
+int x = 255
+float f = 3.25
+try { print($"{x:Q9}") } catch (ArgumentException e) { print("Q9: " + e.message) }
+try { print($"{x:X4Z}") } catch (ArgumentException e) { print("X4Z: " + e.message) }
+try { print($"{f:F2x}") } catch (ArgumentException e) { print("F2x: " + e.message) }
+try { print($"{f:Fx}") } catch (ArgumentException e) { print("Fx: " + e.message) }
+try { print($"{x:D 3}") } catch (ArgumentException e) { print("D 3: " + e.message) }
+try { print($"{f:F100}") } catch (ArgumentException e) { print("F100: " + e.message) }
+try { print($"{f:D3}") } catch (ArgumentException e) { print("D3 on a float: " + e.message) }
+print($"{x:X} {x:x4} {5:D3} {5:B} {f:F2} {f:F} {f:E2} {x:D99}".Length)
+print($"{x:X} {x:x4} {5:D3} {5:B} {f:F2} {f:E2}")
+//# name: an invalid format specifier ({x:Q9}, {x:X4Z}, a width above 99) is the catchable ArgumentException naming the part that is wrong (docs/language/06-strings.md; VM and native the same)

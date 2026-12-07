@@ -99,7 +99,7 @@ namespace UI.Docking {
 
         // Closes the window like its close button: onClose, then hidden.
         public undefined Close() {
-            var callback = this.onClose
+            var callback = Handler.Live(this.onClose)
             if (callback != undefined) { callback() }
             this.Hide()
         }

@@ -357,7 +357,7 @@ namespace UI {
             if (this.view != undefined) { this.view.current = index }
             this.SelectedChanged()
             this.changed = true
-            var callback = this.OnSelect
+            var callback = Handler.Live(this.OnSelect)
             if (callback != undefined) { callback() }
         }
 
@@ -375,7 +375,7 @@ namespace UI {
 
         undefined Activate() {
             this.activated = true
-            var callback = this.OnActivate
+            var callback = Handler.Live(this.OnActivate)
             if (callback != undefined) { callback() }
         }
 

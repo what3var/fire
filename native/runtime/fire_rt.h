@@ -4006,10 +4006,11 @@ FIRE_FN void registerTemp(Ref* r, OwnList* list) {
     (void)list;
 }
 
-FIRE_FN Str* allocStr(uint32_t length, OwnList* list) {
+/* A string of `length` characters: NULL when its block cannot be had (allocStr ends the program then, allocStrOr leaves it to the caller). */
+FIRE_FN Str* allocStrRaw(uint32_t length, OwnList* list) {
     Str* s = (Str*)fire_malloc(blockSize(sizeof(Str), length + 1, sizeof(fire_char16)));
     fire_char16* d;
-    if (FIRE_UNLIKELY(!s)) allocFailed();
+    if (FIRE_UNLIKELY(!s)) return NULL;
     s->h.type = R_Str;
     s->length = length;
     d = (fire_char16*)(s + 1);
@@ -4020,6 +4021,23 @@ FIRE_FN Str* allocStr(uint32_t length, OwnList* list) {
     fire_atomic_add(&g_heapStrs, 1); fire_atomic_add(&g_heapStrUnits, length);
 #endif
     return s;
+}
+FIRE_FN Str* allocStr(uint32_t length, OwnList* list) {
+    Str* s = allocStrRaw(length, list);
+    if (FIRE_UNLIKELY(!s)) allocFailed();
+    return s;
+}
+/* A string whose length the program decides (a concatenation, Replace, PadLeft, Join - computed wide): NULL when it is longer than a string can be
+ * (2147483647 characters) or its memory cannot be had; the caller returns strTooLong(length) - the OutOfMemoryException (docs/language/14-exceptions.md). */
+FIRE_FN Str* allocStrOr(uint64_t length, OwnList* list) {
+    if (FIRE_UNLIKELY(length > 0x7FFFFFFFu)) return NULL;
+    return allocStrRaw((uint32_t)length, list);
+}
+FIRE_COLD FIRE_FN Value strTooLong(uint64_t length) {
+    char text[120];
+    if (length <= 0x7FFFFFFFu) return fire_oomThrow();
+    snprintf(text, sizeof text, "A string of %llu characters is longer than one can be (at most 2147483647).", (unsigned long long)length);
+    return fireError("OutOfMemoryException", text);
 }
 FIRE_FN fire_char16* strChars(Str* s) { return (fire_char16*)s->data; }
 /* What a string becomes when it goes to another thread (FIRE_STR_CROSS, see struct Ref): a copy that no scope holds yet (count 0 - the place it goes to
@@ -4674,7 +4692,8 @@ FIRE_FN Value concat(Value a, Value b, OwnList* list) {
     fire_char16* d;
     pieceOf(a, &pa, list);
     pieceOf(b, &pb, list);
-    r = allocStr(pa.n + pb.n, list);
+    r = allocStrOr((uint64_t)pa.n + pb.n, list);
+    if (FIRE_UNLIKELY(!r)) return strTooLong((uint64_t)pa.n + pb.n);
     d = strChars(r);
     memcpy(d, pa.p, pa.n * sizeof(fire_char16));
     memcpy(d + pa.n, pb.p, pb.n * sizeof(fire_char16));
@@ -4856,7 +4875,12 @@ FIRE_FN Value sbCall(int64_t op, Value data, Value value, OwnList* list) {
             need = (uint64_t)FIRE_SB_HEAD + ((uint64_t)len + n) * sizeof(fire_char16);
             if (FIRE_UNLIKELY(need > cap)) {
                 uint64_t twice = (uint64_t)cap * 2u;
-                if (need > 0x7FFFFFF0u) return fireError("ArgumentException", "The text of a StringBuilder is too long.");
+                if (need > 0x7FFFFFF0u) {   /* (a buffer above 2147483647 bytes: the OutOfMemoryException, as `new byte[n]`) */
+                    char text[140];
+                    snprintf(text, sizeof text, "The text of a StringBuilder of %llu characters is longer than its buffer can hold (at most 2147483647 bytes).",
+                        (unsigned long long)((uint64_t)len + n));
+                    return fireError("OutOfMemoryException", text);
+                }
                 if (twice > 0x7FFFFFF0u) twice = 0x7FFFFFF0u;
                 return Int((FireInt)(need > twice ? need : twice), 0);
             }
@@ -5038,7 +5062,11 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
             if (o.n == 0) return text;
             for (i = findFrom(s, len, charsPtr(&o), o.n, 0); i >= 0; i = findFrom(s, len, charsPtr(&o), o.n, (uint32_t)i + o.n)) count++;
             if (count == 0) return text;
-            r = allocStr(len - count * o.n + count * w.n, list);
+            {
+                uint64_t total = (uint64_t)len - (uint64_t)count * o.n + (uint64_t)count * w.n;
+                r = allocStrOr(total, list);
+                if (FIRE_UNLIKELY(!r)) return strTooLong(total);
+            }
             d = strChars(r);
             for (i = findFrom(s, len, charsPtr(&o), o.n, 0); i >= 0; i = findFrom(s, len, charsPtr(&o), o.n, from)) {
                 memcpy(d, s + from, (uint32_t)(i - from) * sizeof(fire_char16)); d += (uint32_t)i - from;
@@ -5073,10 +5101,11 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
             Str* r;
             fire_char16* d;
             uint32_t pad, i;
-            if (width < 0 || width > 0x7FFFFFFF) return indexError("String index", width, len);
+            if (width < 0) return indexError("String index", width, len);
             if (argc == 2) { Chars f = charsOf(a1); if (f.n > 0) fill = charsPtr(&f)[0]; }
             if (width <= (int64_t)len) return text;
-            r = allocStr((uint32_t)width, list);
+            r = allocStrOr((uint64_t)width, list);   /* (a width above 2147483647: the OutOfMemoryException) */
+            if (FIRE_UNLIKELY(!r)) return strTooLong((uint64_t)width);
             d = strChars(r);
             pad = (uint32_t)width - len;
             if (method == 15) { for (i = 0; i < pad; i++) d[i] = fill; memcpy(d + pad, s, len * sizeof(fire_char16)); }
@@ -5110,8 +5139,8 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
             if (a0.kind != K_Array) return fireError("ArgumentException", "Join expects a List or an array.");
             items = arrOf(a0);
             for (i = 0; i < items->length; i++) total += strOf(arrItems(items)[i])->length + (i > 0 ? len : 0);
-            if (total > 0x7FFFFFFF) return fireError("OutOfMemoryException", "The joined text is longer than a string can be.");
-            r = allocStr((uint32_t)total, list);
+            r = allocStrOr(total, list);
+            if (FIRE_UNLIKELY(!r)) return strTooLong(total);
             d = strChars(r);
             for (i = 0; i < items->length; i++) {
                 const Str* part;
@@ -5306,6 +5335,9 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
             return Undef();
         case 12:   /* the prelude's containers: is `a` usable - not a destroyed object (SPEC 2.3: `is of` a class would throw) */
             return Bool(a.kind != K_Class || leafAlive(a));
+        case 13:   /* Handler.Alive(f) (the prelude): can a handler a class keeps be called - false for undefined and a lambda whose `on` target is
+                    * destroyed, which is skipped like the callbacks the runtime calls itself (lamTargetGone, SPEC 4.2) */
+            return Bool(a.kind != K_Undefined && !lamTargetGone(a));
         case 10:   /* e.Frames: b -1 the number of frames, else frame b / 4, part b % 4 */
             if (b.kind != K_Int || b.i < 0) return fire_exc_frames(a, Int(-1), Int(0), list);
             return fire_exc_frames(a, Int(b.i / 4), Int(b.i % 4), list);
@@ -5414,6 +5446,18 @@ FIRE_COLD FIRE_FN Value formatKindError(Value specV, const char* allowed, uint8_
     snprintf(text, sizeof text, "Format specifier '%s' expects %s, not %s.", name, allowed, coerceKindName(kind));
     return fireError("ArgumentException", text);
 }
+/* (a format specifier that is not one, `{x:Q9}`, `{x:X4Z}`: the ArgumentException naming the part that is wrong - `count` characters from `at`) */
+FIRE_COLD FIRE_FN Value formatSpecError(Value specV, uint32_t at, uint32_t count, const char* why) {
+    char name[64], part[64], text[400];
+    Str piece = *strOf(specV);   /* (a view of the part: only read here) */
+    strToUtf8(specV, name, sizeof name);
+    piece.data += at;
+    piece.length = count;
+    strToUtf8(StrV(&piece), part, sizeof part);
+    snprintf(text, sizeof text, "Invalid format specifier '%s': '%s' %s (known: X/x, B, D, F, E, each with an optional width or number of decimals "
+        "from 0 to 99, like 'F2', 'X4', 'D5').", name, part, why);
+    return fireError("ArgumentException", text);
+}
 FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
     const Str* spec = strOf(specV);
     char text[400];
@@ -5423,19 +5467,20 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
     bool hasNumber = false;
     if (spec->length == 0) return toStringValue(v, list);
     first = spec->data[0];
+    letter = toUpperC(first);
+    if (letter != 'X' && letter != 'D' && letter != 'B' && letter != 'F' && letter != 'E') return formatSpecError(specV, 0, 1, "is not a format letter");
     {
+        /* (after the letter only digits: the width or the decimals, 0 to 99 - anything else names the part that is wrong) */
         int64_t acc = 0;
-        bool ok = spec->length > 1;
         uint32_t i;
         for (i = 1; i < spec->length; i++) {
             uint32_t d = spec->data[i];
-            if (d < '0' || d > '9') { ok = false; break; }
+            if (d < '0' || d > '9') return formatSpecError(specV, i, spec->length - i, "is not a width or a number of decimals (only digits may follow the letter)");
             acc = acc * 10 + (d - '0');
-            if (acc > 99) break;
+            if (acc > 99) return formatSpecError(specV, 1, spec->length - 1, "is more than 99 (the width or the number of decimals)");
         }
-        if (ok) { hasNumber = true; number = acc; }
+        if (spec->length > 1) { hasNumber = true; number = acc; }
     }
-    letter = toUpperC(first);
     if (letter == 'X' || letter == 'D' || letter == 'B') {
         uint64_t u;
         char digits[80];
@@ -5469,8 +5514,7 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
         uint32_t wn;
         if (v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) return formatKindError(specV, "Int/Float/Word", v.kind);
         d = v.kind == K_Word ? (double)wordReal(v) : (double)toR(v);
-        prec = hasNumber ? (int)number : (spec->length == 1 ? 2 : -1);
-        if (prec < 0) return fireError("ArgumentException", "Unknown format specifier.");
+        prec = hasNumber ? (int)number : 2;
         if (isnan(d)) n = snprintf(text, sizeof text, "NaN");
         else if (isinf(d)) n = snprintf(text, sizeof text, "%s", d < 0 ? "-Infinity" : "Infinity");
         else n = snprintf(text, sizeof text, "%.*f", prec, FIRE_CC_FIXED(d, prec));
@@ -5486,8 +5530,7 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
         uint32_t wn;
         if (v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) return formatKindError(specV, "Int/Float/Word", v.kind);
         d = v.kind == K_Word ? (double)wordReal(v) : (double)toR(v);
-        prec = hasNumber ? (int)number : (spec->length == 1 ? 6 : -1);
-        if (prec < 0) return fireError("ArgumentException", "Unknown format specifier.");
+        prec = hasNumber ? (int)number : 6;
         if (isnan(d)) n = snprintf(text, sizeof text, "NaN");
         else if (isinf(d)) n = snprintf(text, sizeof text, "%s", d < 0 ? "-Infinity" : "Infinity");
         else {
@@ -5509,12 +5552,7 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
         wn = widenAscii(text, (uint32_t)n, wide);
         return newStrFrom(wide, wn, list);
     }
-    {
-        char name[64], text[220];
-        strToUtf8(specV, name, sizeof name);
-        snprintf(text, sizeof text, "Unknown format specifier '%s' (known: X/x, B, D, F, E, each with an optional decimals/width suffix like 'F2'/'X4'/'D5').", name);
-        return fireError("ArgumentException", text);
-    }
+    return formatSpecError(specV, 0, 1, "is not a format letter");
 }
 
 #ifdef FIRE_REFLECTION
@@ -8110,6 +8148,7 @@ FIRE_FN Value strToUnicode(Value text, Value width, OwnList* list) {
     uint32_t i;
     if (!checkCharWidth(width)) return Undef();
     s = strOf(text);
+    if (FIRE_UNLIKELY((uint64_t)s->length * (uint64_t)width.i > 0x7FFFFFFFu)) return sizeTooLarge((int64_t)s->length * width.i, true);
     b = allocBuf(s->length * (uint32_t)width.i, list);
     for (i = 0; i < s->length; i++) writeCodeUnit(b->data + i * (uint32_t)width.i, s->data[i], (int)width.i, b->little);
     return BufV(b);
@@ -9090,8 +9129,22 @@ FIRE_COLD FIRE_FN Value noCopyErrorOp(uint32_t cls, bool nested, const char* op)
     return fireError("ArgumentException", text);
 }
 FIRE_COLD FIRE_FN Value noCopyError(uint32_t cls, bool nested) { return noCopyErrorOp(cls, nested, NULL); }
-/* The operand of flat/copy is a destroyed object (its memory is freed: nothing of it can be read). */
-FIRE_COLD FIRE_FN Value copyDestroyedError(void) { return fireError("ArgumentException", "An already destroyed object cannot be copied."); }
+/* The operand of flat/copy is a destroyed object (its memory is freed: nothing of it can be read): the DestroyedException, like every other use of it
+ * (docs/language/13-ownership.md; VM and native the same). */
+FIRE_COLD FIRE_FN Value copyDestroyedError(Value v) {
+    const char* text = "An already destroyed object cannot be copied.";
+#ifdef FIRE_THREADS
+    if (handedOverRef(v)) text = "An object that was handed over to a thread ('fire handover') cannot be copied.";
+#else
+    (void)v;
+#endif
+#ifdef FIRE_EXCEPTIONS
+    return throwValue(makeDestroyedError(fire_asciiMessage(text)));
+#else
+    fatalException("DestroyedException", text);
+    FIRE_NOT_REACHED(Undef())
+#endif
+}
 
 FIRE_FN Value flatCopy(Value v, OwnList* owner) {
     uint32_t i;
@@ -9100,7 +9153,7 @@ FIRE_FN Value flatCopy(Value v, OwnList* owner) {
             Obj* src;
             Value c;
             Obj* dst;
-            if (FIRE_UNLIKELY(!leafAlive(v))) return copyDestroyedError();
+            if (FIRE_UNLIKELY(!leafAlive(v))) return copyDestroyedError(v);
             src = asObj(v);
             if (FIRE_UNLIKELY(classNoCopy(src->cls))) return noCopyError(src->cls, false);
             c = newObjectR(src->cls, src->nfields, src->nraw, owner);
@@ -9371,7 +9424,7 @@ FIRE_FN Value copierRun(DeepCopier* c, Value root) {
 
 /* `copy x`: the copy of everything reachable from x, once each (cycles included); what belonged to a copied object belongs to its copy. */
 FIRE_FN Value deepCopy(Value v, OwnList* owner) {
-    if (v.kind == K_Class && FIRE_UNLIKELY(!leafAlive(v))) return copyDestroyedError();
+    if (v.kind == K_Class && FIRE_UNLIKELY(!leafAlive(v))) return copyDestroyedError(v);
     if (v.kind == K_Class || ((v.kind == K_Array || v.kind == K_Buffer) && ownedOf(v))) {
         DeepCopier c;
         Value r;
@@ -15736,6 +15789,9 @@ static bool fire_crashEnter(void) {
     fire_crashEnd(false);
     return false;
 }
+/* The report of a stack overflow the entry checks did not see - the stack guard is off (`--stack-guard off`, Performance), or the overflow lies in C - without
+ * an address (it would differ from run to run): "Fatal error: Stack overflow: the calls are nested too deeply (SIGSEGV on the stack)". */
+#define FIRE_CRASH_STACK "Stack overflow: the calls are nested too deeply"
 /* Does the fault lie in the last part of the stack of this strand (below the soft limit, within a megabyte): a stack overflow the entry checks did not see
  * (deep recursion in the runtime or in C, a frame larger than the reserve). */
 static bool fire_crashOnStack(uintptr_t at) {
@@ -15748,12 +15804,14 @@ static LONG WINAPI fire_crashVeh(EXCEPTION_POINTERS* e) {
     char num[24];
     DWORD code = e->ExceptionRecord->ExceptionCode;
     uintptr_t at = 0;
+    bool onStack = false;
     switch (code) {
         case EXCEPTION_ACCESS_VIOLATION:
             at = e->ExceptionRecord->NumberParameters >= 2 ? (uintptr_t)e->ExceptionRecord->ExceptionInformation[1] : 0;
-            what = fire_crashOnStack(at) ? "Stack overflow (EXCEPTION_ACCESS_VIOLATION on the stack)" : "Access violation (EXCEPTION_ACCESS_VIOLATION)";
+            onStack = fire_crashOnStack(at);
+            what = onStack ? FIRE_CRASH_STACK " (EXCEPTION_ACCESS_VIOLATION on the stack)" : "Access violation (EXCEPTION_ACCESS_VIOLATION)";
             break;
-        case EXCEPTION_STACK_OVERFLOW: what = "Stack overflow (EXCEPTION_STACK_OVERFLOW)"; break;
+        case EXCEPTION_STACK_OVERFLOW: what = FIRE_CRASH_STACK " (EXCEPTION_STACK_OVERFLOW)"; break;
         case EXCEPTION_IN_PAGE_ERROR: what = "Bus error (EXCEPTION_IN_PAGE_ERROR)"; break;
         case EXCEPTION_DATATYPE_MISALIGNMENT: what = "Bus error (EXCEPTION_DATATYPE_MISALIGNMENT)"; break;
         case EXCEPTION_ILLEGAL_INSTRUCTION: what = "Illegal instruction (EXCEPTION_ILLEGAL_INSTRUCTION)"; break;
@@ -15767,7 +15825,7 @@ static LONG WINAPI fire_crashVeh(EXCEPTION_POINTERS* e) {
     fire_crashFlush();
     fire_crashPut("Fatal error: ");
     fire_crashPut(what);
-    if (code == EXCEPTION_ACCESS_VIOLATION) { fire_crashNum(num, (uint64_t)at, 16, 1); fire_crashPut(" at address 0x"); fire_crashPut(num); }
+    if (code == EXCEPTION_ACCESS_VIOLATION && !onStack) { fire_crashNum(num, (uint64_t)at, 16, 1); fire_crashPut(" at address 0x"); fire_crashPut(num); }
     fire_crashPut("\n");
     fire_crashTrace();
     fire_crashEnd(false);
@@ -15784,11 +15842,12 @@ static void fire_crashSignal(int sig, siginfo_t* info, void* context) {
     const char* what;
     char num[24];
     uintptr_t at = info ? (uintptr_t)info->si_addr : 0;
+    bool onStack = (sig == SIGSEGV || sig == SIGBUS) && fire_crashOnStack(at);
     (void)context;
     if (!fire_crashEnter()) return;
     switch (sig) {
-        case SIGSEGV: what = fire_crashOnStack(at) ? "Stack overflow (SIGSEGV on the stack)" : "Segmentation fault (SIGSEGV)"; break;
-        case SIGBUS: what = fire_crashOnStack(at) ? "Stack overflow (SIGBUS on the stack)" : "Bus error (SIGBUS)"; break;
+        case SIGSEGV: what = onStack ? FIRE_CRASH_STACK " (SIGSEGV on the stack)" : "Segmentation fault (SIGSEGV)"; break;
+        case SIGBUS: what = onStack ? FIRE_CRASH_STACK " (SIGBUS on the stack)" : "Bus error (SIGBUS)"; break;
         case SIGFPE: what = "Arithmetic error (SIGFPE)"; break;
         case SIGILL: what = "Illegal instruction (SIGILL)"; break;
         default: what = "Signal"; break;
@@ -15796,7 +15855,7 @@ static void fire_crashSignal(int sig, siginfo_t* info, void* context) {
     fire_crashFlush();
     fire_crashPut("Fatal error: ");
     fire_crashPut(what);
-    if (sig == SIGSEGV || sig == SIGBUS) { fire_crashNum(num, (uint64_t)at, 16, 1); fire_crashPut(" at address 0x"); fire_crashPut(num); }
+    if ((sig == SIGSEGV || sig == SIGBUS) && !onStack) { fire_crashNum(num, (uint64_t)at, 16, 1); fire_crashPut(" at address 0x"); fire_crashPut(num); }
     fire_crashPut("\n");
     fire_crashTrace();
     fire_crashEnd(false);

@@ -35,6 +35,9 @@ typedef struct CfCase {
     char* unhandled;         /* `.unhandled`, the same */
     const char* needs;       /* `//# needs: ...`: what the machine must have (cfUnmet; NULL: nothing) */
     const char* windows;     /* `//# windows: <why>`: the output differs on Windows by the nature of the system (--wine counts it apart) */
+    char* build[8];          /* `//# build: <options>`: what the native build gets after its own options (`--stack-guard off`), split at the spaces */
+    int buildCount;
+    bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */
 } CfCase;
@@ -356,6 +359,18 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
         else if (strncmp(line, "//# types: ", 11) == 0) k->types = cfDup(line + 11);
         else if (strncmp(line, "//# needs: ", 11) == 0) k->needs = cfDup(line + 11);
         else if (strncmp(line, "//# windows: ", 13) == 0) k->windows = cfDup(line + 13);
+        else if (strcmp(line, "//# engine: native") == 0) k->nativeOnly = true;
+        else if (strncmp(line, "//# build: ", 11) == 0) {
+            char* p = line + 11;
+            while (*p && k->buildCount < 8) {
+                char* w;
+                while (*p == ' ') p++;
+                if (!*p) break;
+                w = p;
+                while (*p && *p != ' ') p++;
+                k->build[k->buildCount++] = cfPrintf("%.*s", (int)(p - w), w);
+            }
+        }
         else if (strncmp(line, "//# modes: ", 11) == 0) {
             char* p = line + 11;
             while (*p && k->modeCount < 4) {
@@ -857,7 +872,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     CfCase* k = j->kase;
     char* name = cfPrintf("%s.fire", k->id);
     char* exe = cfPrintf("%s/native-bin/%s%s", R->cache, k->id, R->wine ? ".exe" : NV_EXTENSION);
-    char* argv[20];
+    char* argv[32];
     CfRun build, run;
     FcBuf expected, actual;
     int a = 0;
@@ -868,6 +883,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     if (R->config) { argv[a++] = "--config"; argv[a++] = (char*)R->config; argv[a++] = "--toolchain"; argv[a++] = "conformance"; }
     else if (R->toolchain) { argv[a++] = "--toolchain"; argv[a++] = (char*)R->toolchain; }
     if (R->wine) { argv[a++] = "-t"; argv[a++] = "windows"; }
+    { int b; for (b = 0; b < k->buildCount; b++) argv[a++] = k->build[b]; }   /* (`//# build: ...`) */
     argv[a] = NULL;
     remove(exe);
     cfSpawn(R->self, argv, k->dir, R->buildTimeout, &build);
@@ -1134,7 +1150,7 @@ static const char* const cfUsage =
     "<case>.expected (.diagnostics, .error, .unhandled); --engine native builds the cases of the group native as native programs with the C compiler\n"
     "of this machine and runs them (all: both). The groups are the folders of tests/cases (default: all); <group>/<case>: the cases whose name starts so.\n"
     "A case with <case>.cgen-contains also has the C forge generates for it checked against the patterns there; `//# needs: ...` names what the machine\n"
-    "must have (else the case is not run, with the reason).\n"
+    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there.\n"
     "The suites are the folders next to tests/cases whose cases are folders with a file `steps` (tests/linkage, tests/wine, ...): projects, linkages, plugins,\n"
     "Windows under Wine - run only when named.\n"
     "--filter  only the cases whose title or name contains the text (several separated by |, case does not matter)\n"
@@ -1389,7 +1405,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             if (!take || !(k = cfLoadCase(group, dir, files[f])) || !cfSelected(k, filter)) continue;
             /* (ThreadSanitizer: the cases of threads - "Threads:", "[NoCopy] Threads:" - only) */
             if (R.sanitize && streq0(R.sanitize, "thread") && !(strncmp(k->title, "Threads:", 8) == 0 || strncmp(k->title, "[NoCopy] Threads:", 17) == 0)) continue;
-            if (vm) fcListAdd(c, jobs, cfNewJob(k, CF_VM));
+            if (vm && !k->nativeOnly) fcListAdd(c, jobs, cfNewJob(k, CF_VM));
             if (native && streq0(group, "native")) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
             if (k->cgen && !R.sanitize && !R.werror && !wine) fcListAdd(c, jobs, cfNewJob(k, CF_CGEN));
         }

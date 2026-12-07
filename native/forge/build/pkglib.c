@@ -639,6 +639,7 @@ static NlResult nlEnsure(FcCtx* c, FcDict* cache, FcStore* store, const FgInstIm
             fcListAdd(c, ut->args, (void*)(streq0(nbKind(ut), "msvc") ? "/w" : "-w"));   /* (the package's code: without its warnings) */
             if (!streq0(nbKind(ut), "msvc")) fcListAdd(c, ut->args, (void*)"-fPIC");
             if (!streq0(nbKind(ut), "msvc") && !streq0(nbKind(ut), "tcc")) fcListAdd(c, ut->args, (void*)"-fvisibility=hidden");
+            nbUnitWrapv(c, ut);
             objects = fcListNew(c);
             for (i = 0; i < units->count; i++) {
                 const NbPkgUnit* u = (const NbPkgUnit*)units->items[i];

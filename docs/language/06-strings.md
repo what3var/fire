@@ -76,6 +76,10 @@ print($"{(d:m)}")                                            // 2000m
 | `Fn` | fixed point with `n` decimals | `int`, `float` | `{3.14159:F2}` → `3.14` |
 | `En` | scientific | `int`, `float` | `{1234.5:E2}` → `1.23E+003` |
 
+After the letter only digits may follow - the width or the number of decimals, 0 to 99. Anything else is an `ArgumentException` that names the part that
+is wrong (`{x:Q9}`: "'Q' is not a format letter", `{x:X4Z}`: "'Z' is not a width or a number of decimals"), as is a letter on a value of the wrong kind
+(`{3.5:X}`).
+
 Inside the braces any expression is allowed. A `:` at the top level starts the format - a unit conversion needs parentheses: `{(d:m)}`.
 `{{` and `}}` write a single brace.
 

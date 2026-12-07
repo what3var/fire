@@ -289,6 +289,7 @@ moved when it is caught:
 | Call | Exception |
 |---|---|
 | `x.Take...()` of a destroyed object, array, buffer or lambda | `DestroyedException` `A destroyed object cannot change its owner.` (`array`, `buffer`, `lambda`); `try x.Take...()` is `False` |
+| `copy x` / `flat x` of a destroyed object | `DestroyedException` `An already destroyed object cannot be copied.` (one handed over to a thread: `An object that was handed over to a thread ('fire handover') cannot be copied.`); of a destroyed array or buffer `Access to a destroyed array.` (`buffer`); a destroyed object *inside* the copied value stays a reference to it |
 | `x.TakeUpwards()` when x belongs to the global scope | `ArgumentException` `TakeUpwards: the current scope has no parent scope (already global).` |
 | `x.TakeUpwards()` when x belongs to an object | `ArgumentException` `TakeUpwards is only valid if the current owner is a scope.` |
 | `a.TakeTo(b)` when b belongs to a (directly or further down), or `a.TakeTo(a)` | `ArgumentException` `TakeTo: cycle detected - the target object is already owned (directly or transitively) by this object.` (an array: `by this array.`) |

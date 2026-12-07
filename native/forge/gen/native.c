@@ -66,7 +66,7 @@ typedef struct FgOptions {
     const FgTarget* target;
     int mode;              /* -1: the source decides */
     int intWidth, floatWidth;   /* 0: none */
-    int stripping;         /* -1: none (level 3; a debug build 0) */
+    int stripping;         /* -1: none (level 3, a debug build too) */
     int optimize;          /* -1: the target's */
     bool split;
     int globalJobs;        /* `"globalJobs"` of fire.native.json (the builder): 0 none, else the GlobalJobsMode + 1 */
@@ -191,6 +191,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     }
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
     fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, user, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
+    fcLinkStackGuard(linked, NULL);   /* (the check of the stack at the entry of a function: section 14) */
     linked->optimize = o->optimize >= 0 ? o->optimize : t->optimize;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
@@ -327,8 +328,7 @@ static FgSources fgGenerateSources(FcCtx* c, FcLinked* program, FcList* natives,
         if (done) return m;
     }
     g = fgGenNew(c, program, natives, target);
-    /* EffectiveStripping: a debug build keeps everything, otherwise what is asked for, by default level 3 */
-    g->strip = program->mode == 0 ? 0 : stripping >= 0 ? stripping : 3;
+    g->strip = fgEffectiveStripping(program, stripping);
     g->collectStats = stats;
     /* (the units, docs/spec/NATIVE_SPLIT.md) */
     g->splitMode = fgSplitModeOf(split, stats, toolchainKind);

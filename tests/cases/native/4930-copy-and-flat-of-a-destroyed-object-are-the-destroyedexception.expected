@@ -1,0 +1,6 @@
+copy: An already destroyed object cannot be copied.
+flat: An already destroyed object cannot be copied.
+as an Exception: An already destroyed object cannot be copied.
+inside: Access to a destroyed object.
+array: Access to a destroyed array.
+end

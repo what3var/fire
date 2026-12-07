@@ -1,0 +1,31 @@
+#import "reflection"
+// A native debug build strips like a release build (level 3 unless asked otherwise, docs/spec/NATIVE_BACKEND.md "Größe des Programms"): what the program
+// reaches is there - also by a literal name given to reflection -, what it never reaches is left out with the clear error of reflection, a class or a
+// member marked [Keep] stays. (--keep-all or "stripping": "none" keep everything: 4935.)
+class Dog {
+    public string name
+    construct(string name) { this.name = name }
+    public string Bark() { return this.name + ": wuff" }
+    public string Wag() { return this.name + ": wag" }
+    [Keep]
+    public string Sit() { return this.name + ": sits" }
+}
+class Ghost {
+    public int b
+    construct() { this.b = 2 }
+}
+[Keep]
+class Kept {
+    public string Hidden() { return "hidden" }
+}
+class N { public static string Of(string a, string b) { return a + b } }
+var d = new Dog("rex")
+print(d.Bark())
+print(Reflect.Call(d, "Bark", []))
+try { print(Reflect.Call(d, N.Of("Wa", "g"), [])) } catch (ReflectionException e) { print("call: " + e.message) }
+print(Reflect.Call(d, N.Of("Si", "t"), []))
+try { any g = Reflect.New(N.Of("Gho", "st"), []); print("ghost " + g.b) } catch (ReflectionException e) { print("new: " + e.message) }
+any k = Reflect.New(N.Of("Ke", "pt"), [])
+print("kept: " + Reflect.Call(k, N.Of("Hid", "den"), []))
+//# engine: native
+//# build: -m debug

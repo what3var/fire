@@ -416,6 +416,12 @@ Strang der VM bekommt die Grenzen seines Stacks in `threadEntry`/`taskEntry`. Di
   bleibt in der VM ein `fatal` (beendet das Skript, wie L6), nativ ist es ein Absturz.
 * **Absturz**: der Handler schreibt die Frames der VM dieses Threads (`fire_vmCrashTrace` in `vm_trace.c`, ohne Allokator, die Zeile, die jeder Frame
   zuletzt synchronisiert hat) und beendet den Prozess mit Exit-Code 70 - anders als ein `fatal` nicht nur das Skript.
+* **Der Schalter `--stack-guard`** (die Prüfung am Eintritt jeder Funktion des nativen Builds, STACKTRACE.md Abschnitt 14) gilt nur nativ: die VM zählt
+  ihre Frames immer, auch in `performance` (das Zählen kostet in `vmPushCall` nichts Messbares).
+* **Größen, Formate, Kopien** gehen durch dieselbe Runtime wie nativ, und damit gleich: ein String über 2147483647 Zeichen ist die
+  `OutOfMemoryException` (`allocStrOr`), ein Formatbezeichner, der keiner ist (`OP_FormatValue` -> `formatValue`), die `ArgumentException` mit dem
+  falschen Teil, `copy`/`flat` eines zerstörten Objekts (`OP_CopyValue` -> `copyValue`) die `DestroyedException`; `Handler.Alive`/`Live`/`Prune` des
+  Präludes fragen `__EnvCall(13)` (`lamTargetGone`).
 
 ### Rückrufe ohne Kontext (VM_SPIKE, Punkt 1)
 

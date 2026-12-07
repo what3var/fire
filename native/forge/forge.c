@@ -1,8 +1,12 @@
 /* native/forge/forge.c - the program forge-c: one file that includes the whole frontend in C (docs/spec/FORGE_C.md).
  *
- *   cc -O2 native/forge/forge.c -o forge-c -lm      (gcc, clang; -Wall -Wextra without warnings; libm: Math.Pow of a unit conversion)
- *   x86_64-w64-mingw32-gcc -O2 native/forge/forge.c -o forge-c.exe -static   (Windows as the host: win32.h)
+ *   cc -O2 -fwrapv native/forge/forge.c -o forge-c -lm -lpthread   (gcc, clang; -Wall -Wextra without warnings; libm: Math.Pow of a unit conversion)
+ *   x86_64-w64-mingw32-gcc -O2 -fwrapv native/forge/forge.c -o forge-c.exe -static   (Windows as the host: win32.h)
  *   cl /nologo /O2 /std:c11 /utf-8 native\forge\forge.c /Fe:forge-c.exe     (MSVC - src/forge-c of fire.sln finds it with vswhere; docs/BUILDING.md)
+ * -fwrapv in every build with gcc, clang or MinGW: the hashes and some arithmetic count on signed overflow wrapping around (the entry points: package-dist.sh,
+ * src/forge-c/forge-c.csproj, src/fire.Tooling/Forge.cs, tools/setup-retro.sh, tests/wine/forge-exe/steps, build/embedlib.c, the units of packages -
+ * libforge.c - in build/builder.c and build/pkglib.c). MSVC has no such switch and none is needed: it does not optimise on the assumption that signed
+ * overflow cannot happen the way gcc and clang do.
  *
  *   forge-c tokens <file.fire>                      the tokens of the preprocessed source (and the diagnostics)
  *   forge-c ast <file.fire>                         the syntax tree (and the diagnostics)

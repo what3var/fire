@@ -128,7 +128,7 @@ namespace UI.Host {
 
         undefined Message(string line) {
             this.st.messages.Add(line)
-            var h = this.OnMessage
+            var h = Handler.Live(this.OnMessage)
             if (h != undefined) { h(line) }
         }
 
@@ -163,7 +163,7 @@ namespace UI.Host {
             p.Close()
             st.display.Close()
             this.Invalidate()
-            var h = this.OnExited
+            var h = Handler.Live(this.OnExited)
             if (h != undefined) { h(st.exitCode) }
         }
 

@@ -202,7 +202,7 @@ namespace UI {
             this.sortColumn = columnIndex
             this.sorted = true
             any selected = this.SelectedItem
-            var hook = this.OnSort
+            var hook = Handler.Live(this.OnSort)
             if (hook != undefined) {
                 hook(column, this.SortDescending)
                 this.seenCount = -1
@@ -499,7 +499,7 @@ namespace UI {
             any value = UI.DataGrid.ParseFor(column, old, text)
             if (value == undefined) { return }
             if (UI.M.Text(old) == UI.M.Text(value) && (old is of string) == (value is of string)) { return }
-            var check = this.OnCommit
+            var check = Handler.Live(this.OnCommit)
             if (check != undefined) {
                 any allowed = check(item, column, value)
                 if (allowed == false) { return }
@@ -511,7 +511,7 @@ namespace UI {
                 this.SortOrder()
                 this.SelectedIndex = this.DisplayOf(index)
             }
-            var done = this.OnCellEdited
+            var done = Handler.Live(this.OnCellEdited)
             if (done != undefined) { done(item, column) }
             this.Invalidate()
         }
@@ -560,13 +560,13 @@ namespace UI {
             if (column == undefined || item == undefined || column.ReadOnly) { return }
             any value = this.CellValue(item, column)
             if (!(value is of bool)) { return }
-            var check = this.OnCommit
+            var check = Handler.Live(this.OnCommit)
             if (check != undefined) {
                 any allowed = check(item, column, !value)
                 if (allowed == false) { return }
             }
             UI.M.PathSet(item, column.Member, !value)
-            var done = this.OnCellEdited
+            var done = Handler.Live(this.OnCellEdited)
             if (done != undefined) { done(item, column) }
             this.Invalidate()
         }
@@ -579,7 +579,7 @@ namespace UI {
             if (row == this.SelectedIndex) { return }
             this.SelectedIndex = row
             this.Invalidate()
-            var callback = this.OnSelect
+            var callback = Handler.Live(this.OnSelect)
             if (callback != undefined) { callback() }
         }
 

@@ -94,6 +94,8 @@ class I18n {
             for (int i = 0; i < ids.Count; i++) {
                 any h = I18n.handlers.Get(ids[i], undefined)
                 if (h == undefined) { continue }
+                // (a handler whose `on` target is destroyed is skipped and dropped, Handler.Alive - as one whose body meets a destroyed object)
+                if (!Handler.Alive(h)) { dead.Add(ids[i]); continue }
                 try { h() } catch (DestroyedException e) { dead.Add(ids[i]) }
             }
             for (int k = 0; k < dead.Count; k++) { I18n.handlers.Remove(dead[k]) }

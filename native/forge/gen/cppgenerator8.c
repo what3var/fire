@@ -847,7 +847,7 @@ static FgStep StepCore4(FgSC* x) {
             const char* spec;
             Need(1);
             spec = Str(ins->a[0]);
-            if (*spec && !strchr("XDBFExdbfe", spec[0])) FG_NOTSUP("format specifier '%s' (supported: X, D, B, F, E)", spec);
+            (void)spec;   /* (a specifier that is not one is the ArgumentException of formatValue at run time, as in the VM) */
             {
                 const char* s = S(d - 1);
                 const char* c = Constant(g, fgConst(x->chunk, ins->a[0]));

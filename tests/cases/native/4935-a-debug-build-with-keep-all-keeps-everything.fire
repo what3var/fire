@@ -1,0 +1,20 @@
+#import "reflection"
+// A native debug build with --keep-all ("stripping": "none") keeps everything, like the VM and like every debug build before 12/2026: a member and a
+// class the program never reaches are there by a name made at run time (4934: the same program strips them by default).
+class Dog {
+    public string name
+    construct(string name) { this.name = name }
+    public string Bark() { return this.name + ": wuff" }
+    public string Wag() { return this.name + ": wag" }
+}
+class Ghost {
+    public int b
+    construct() { this.b = 2 }
+}
+class N { public static string Of(string a, string b) { return a + b } }
+var d = new Dog("rex")
+print(d.Bark())
+print(Reflect.Call(d, N.Of("Wa", "g"), []))
+any g = Reflect.New(N.Of("Gho", "st"), [])
+print("ghost " + g.b)
+//# build: -m debug --keep-all

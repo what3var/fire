@@ -183,7 +183,7 @@ namespace UI {
 
         undefined SelectionChanged() {
             this.selectionChanged = true
-            var f = this.OnSelect
+            var f = Handler.Live(this.OnSelect)
             if (f != undefined) { f(this) }
             this.Invalidate()
         }
@@ -211,7 +211,7 @@ namespace UI {
         undefined Changed() {
             this.changed = true
             this.graphVersion = -1
-            var f = this.OnChange
+            var f = Handler.Live(this.OnChange)
             if (f != undefined) { f(this) }
             this.Invalidate()
         }
@@ -3748,7 +3748,7 @@ namespace UI {
 
         undefined Edit(Circuits.Element e) {
             if (this.readOnly) { return }
-            var f = this.OnEdit
+            var f = Handler.Live(this.OnEdit)
             if (f != undefined) {
                 f(e)
                 return

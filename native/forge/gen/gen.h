@@ -224,6 +224,13 @@ typedef struct FgModuleDep { FgModuleSpec* spec; const char* module; const char*
 typedef struct FgProtoKey { FgModuleSpec* module; const char* key; } FgProtoKey;
 enum { FG_ROLE_SINGLE = 0, FG_ROLE_LIBRARY = 1, FG_ROLE_PROGRAM = 2 };   /* ModuleRole */
 
+/* Linkage "static": what the whole program reaches at its stripping level (2 or 3) - a library module keeps only that, built for this program
+ * (docs/spec/NATIVE_BACKEND.md "Größe des Programms"). protos: FcProto* (pointer keys), classes: the names of the classes the program has; more: what
+ * a round of the modules found missing (malloc'd - a round lives in a region of its own), merged into the sets after it. */
+typedef struct FgDemand {
+    FcDict* protos; FcDict* classes; int strip;
+    const void** more; bool* moreIsClass; int nMore, capMore;
+} FgDemand;
 typedef struct FgGen FgGen;
 struct FgGen {
     FcCtx* c;
@@ -258,6 +265,7 @@ struct FgGen {
     int version;
     bool usesExceptions, usesThreads, needsTimeObj, usesGraphics, usesWindows;
     int strip;                  /* StrippingLevel */
+    FgDemand* demand;           /* a library module built for one program (linkage static, stripping 2-3): what it keeps; NULL: its whole interface */
     bool usesTakeEnumerate;
     bool usesActors;
     FgFunc* cur;

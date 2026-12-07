@@ -487,4 +487,5 @@ typedef struct FcLinked {
     FcAsmInfo* asmInfo;       /* (the directives of the version info; NULL: none - set by the linkers of linker.c and gen/native.c) */
     int stackTrace;           /* LinkedProgram.StackTrace (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
     FcList* traceFiles;       /* LinkedProgram.TraceFiles: the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
+    int noStackGuard;         /* a native build without the check of the stack at the entry of every function (fcLinkStackGuard; 0: with it) */
 } FcLinked;

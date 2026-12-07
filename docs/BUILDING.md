@@ -79,7 +79,13 @@ Pass them on the command line (`dotnet build fire.sln -p:BuildForgeDist=false`),
 `native/forge/package-dist.sh <folder>` makes the folder of step 2 with `cc` (or `CC=...`); forge-c alone is one command:
 
 ```
-cc -O2 native/forge/forge.c -o forge-c -lm -lpthread                       (Linux, macOS)
-x86_64-w64-mingw32-gcc -O2 native/forge/forge.c -o forge-c.exe -static     (MinGW, w64devkit)
+cc -O2 -fwrapv native/forge/forge.c -o forge-c -lm -lpthread               (Linux, macOS)
+x86_64-w64-mingw32-gcc -O2 -fwrapv native/forge/forge.c -o forge-c.exe -static   (MinGW, w64devkit)
 cl /nologo /O2 /std:c11 /utf-8 native\forge\forge.c /Fe:forge-c.exe        (MSVC, in a developer prompt)
 ```
+
+`-fwrapv` belongs to every build of forge.c with gcc, clang or MinGW: forge's C (its hashes, some arithmetic) counts on signed overflow wrapping around.
+Every place that builds it passes it - `native/forge/package-dist.sh`, `src/forge-c/forge-c.csproj` (the build of `fire.sln`, `src/ForgeDist.targets`),
+`src/fire.Tooling/Forge.cs`, `tools/setup-retro.sh`, `tests/wine/forge-exe/steps`, `forge build-embed` (libforge as a shared library, `build/embedlib.c`)
+and the units of packages (`native.units` - libforge.c of the package forge - in `build/builder.c` and `build/pkglib.c`). MSVC has no such switch and
+needs none: it does not optimise on the assumption that signed overflow cannot happen, the way gcc and clang do at -O2.

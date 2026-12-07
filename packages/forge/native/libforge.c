@@ -12,9 +12,13 @@
 #endif
 /* native/forge/forge.c - the program forge-c: one file that includes the whole frontend in C (docs/spec/FORGE_C.md).
  *
- *   cc -O2 native/forge/forge.c -o forge-c -lm      (gcc, clang; -Wall -Wextra without warnings; libm: Math.Pow of a unit conversion)
- *   x86_64-w64-mingw32-gcc -O2 native/forge/forge.c -o forge-c.exe -static   (Windows as the host: win32.h)
+ *   cc -O2 -fwrapv native/forge/forge.c -o forge-c -lm -lpthread   (gcc, clang; -Wall -Wextra without warnings; libm: Math.Pow of a unit conversion)
+ *   x86_64-w64-mingw32-gcc -O2 -fwrapv native/forge/forge.c -o forge-c.exe -static   (Windows as the host: win32.h)
  *   cl /nologo /O2 /std:c11 /utf-8 native\forge\forge.c /Fe:forge-c.exe     (MSVC - src/forge-c of fire.sln finds it with vswhere; docs/BUILDING.md)
+ * -fwrapv in every build with gcc, clang or MinGW: the hashes and some arithmetic count on signed overflow wrapping around (the entry points: package-dist.sh,
+ * src/forge-c/forge-c.csproj, src/fire.Tooling/Forge.cs, tools/setup-retro.sh, tests/wine/forge-exe/steps, build/embedlib.c, the units of packages -
+ * libforge.c - in build/builder.c and build/pkglib.c). MSVC has no such switch and none is needed: it does not optimise on the assumption that signed
+ * overflow cannot happen the way gcc and clang do.
  *
  *   forge-c tokens <file.fire>                      the tokens of the preprocessed source (and the diagnostics)
  *   forge-c ast <file.fire>                         the syntax tree (and the diagnostics)
@@ -19718,6 +19722,7 @@ typedef struct FcLinked {
     FcAsmInfo* asmInfo;       /* (the directives of the version info; NULL: none - set by the linkers of linker.c and gen/native.c) */
     int stackTrace;           /* LinkedProgram.StackTrace (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
     FcList* traceFiles;       /* LinkedProgram.TraceFiles: the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
+    int noStackGuard;         /* a native build without the check of the stack at the entry of every function (fcLinkStackGuard; 0: with it) */
 } FcLinked;
 /* ---- (native/forge/bytecode.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/compiler.c ---- */
@@ -25950,6 +25955,35 @@ static void fcLinkIncludedModules(FcCtx* c, FcList* modules) {
     }
 }
 
+/* ---- the native stack guard (docs/spec/STACKTRACE.md section 14, docs/spec/NATIVE_BACKEND.md): the check of the stack pointer at the entry of every fire
+ * function of a native build that turns running out of stack into the StackOverflowException. `--stack-guard on|off|auto` (process-wide), the project's
+ * "stackGuard"; without either `auto`. Without the guard a stack overflow is a crash (the last-resort handler: "Fatal error: Stack overflow ...", exit
+ * code 70). The VM counts its frames whatever this says. ---- */
+enum { FC_GUARD_OFF = 0, FC_GUARD_ON = 1, FC_GUARD_AUTO = 2 };
+/* THE rule of `auto` - the one place that decides it (flip it here): off in Performance mode, on in Debug and Release. */
+static bool fcStackGuardAuto(int mode) { return mode != 2; }
+/* `--stack-guard` (process-wide): -1 none, else FC_GUARD_* */
+static int fcProcessStackGuard = -1;
+/* "on", "off", "auto" (trimmed, any case) - FC_GUARD_*, -1: none of them */
+static int fcStackGuardParse(const char* text) {
+    char low[16];
+    size_t k, n;
+    if (!text) return -1;
+    while (*text == ' ' || *text == '\t') text++;
+    n = strlen(text);
+    while (n > 0 && (text[n - 1] == ' ' || text[n - 1] == '\t')) n--;
+    if (n >= sizeof low) return -1;
+    for (k = 0; k < n; k++) low[k] = (char)(text[k] >= 'A' && text[k] <= 'Z' ? text[k] - 'A' + 'a' : text[k]);
+    low[n] = 0;
+    return streq(low, "off") ? FC_GUARD_OFF : streq(low, "on") ? FC_GUARD_ON : streq(low, "auto") ? FC_GUARD_AUTO : -1;
+}
+/* FcLinked.noStackGuard (after linked->mode): the command line, else the project's setting, else auto. */
+static void fcLinkStackGuard(FcLinked* linked, const char* projectSetting) {
+    int setting = fcProcessStackGuard >= 0 ? fcProcessStackGuard : fcStackGuardParse(projectSetting);
+    bool on = setting == FC_GUARD_ON || (setting != FC_GUARD_OFF && fcStackGuardAuto(linked->mode));
+    linked->noStackGuard = on ? 0 : 1;
+}
+
 /* LinkedProgram.StackTrace and TraceFiles: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
  * (Performance off, else lines) - StackTraceModes.Effective; the names of the sources (the program's `userCount` from `firstUser`). */
 static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const FcList* processed, const char* projectSetting, int configured, int firstUser, int userCount) {
@@ -26284,6 +26318,13 @@ typedef struct FgModuleDep { FgModuleSpec* spec; const char* module; const char*
 typedef struct FgProtoKey { FgModuleSpec* module; const char* key; } FgProtoKey;
 enum { FG_ROLE_SINGLE = 0, FG_ROLE_LIBRARY = 1, FG_ROLE_PROGRAM = 2 };   /* ModuleRole */
 
+/* Linkage "static": what the whole program reaches at its stripping level (2 or 3) - a library module keeps only that, built for this program
+ * (docs/spec/NATIVE_BACKEND.md "Größe des Programms"). protos: FcProto* (pointer keys), classes: the names of the classes the program has; more: what
+ * a round of the modules found missing (malloc'd - a round lives in a region of its own), merged into the sets after it. */
+typedef struct FgDemand {
+    FcDict* protos; FcDict* classes; int strip;
+    const void** more; bool* moreIsClass; int nMore, capMore;
+} FgDemand;
 typedef struct FgGen FgGen;
 struct FgGen {
     FcCtx* c;
@@ -26318,6 +26359,7 @@ struct FgGen {
     int version;
     bool usesExceptions, usesThreads, needsTimeObj, usesGraphics, usesWindows;
     int strip;                  /* StrippingLevel */
+    FgDemand* demand;           /* a library module built for one program (linkage static, stripping 2-3): what it keeps; NULL: its whole interface */
     bool usesTakeEnumerate;
     bool usesActors;
     FgFunc* cur;
@@ -32880,8 +32922,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         if (framed) fgMemberAdd(g, members, "uint32_t", "ACCB", "g_acc.top"); else fcBufStr(&decl, "    uint32_t const ACCB = g_acc.top;\n");
     }
     if (f->kind == FK_FireBody) fcBufStr(&pre, "    (void)args;\n");
-    /* the guards at the entry (docs/spec/STACKTRACE.md section 14): the stack in its reserve (StackOverflowException) or an OutOfMemoryException pending */
-    if (!fgIsTop(f)) fcBufFmt(&pre, "    if (FIRE_STACK_LOW()) { fire_guardTrip(); return %s; }\n", UndefReturnOf(f->cabi));
+    /* the guards at the entry (docs/spec/STACKTRACE.md section 14): the stack in its reserve (StackOverflowException) or an OutOfMemoryException pending -
+     * not without the stack guard (`--stack-guard off`, Performance: FcLinked.noStackGuard - a pending OutOfMemoryException waits for a safe point then) */
+    if (!fgIsTop(f) && !g->program->noStackGuard) fcBufFmt(&pre, "    if (FIRE_STACK_LOW()) { fire_guardTrip(); return %s; }\n", UndefReturnOf(f->cabi));
     if (!fgIsTop(f) && g->usesThreads) fcBufFmt(&pre, "    if (FIRE_UNLIKELY(pollSignals())) return %s;\n", UndefReturnOf(f->cabi));
     if (!fgIsTop(f) && g->usesThreads && fgHasSelf(f) && f->kind == FK_Method) fcBufFmt(&pre, "    if (FIRE_SELF_LOST(self)) { destroyedError(self); return %s; }\n", UndefReturnOf(f->cabi));
     if (f->kind == FK_Lambda) {
@@ -35933,7 +35976,7 @@ static void RegisterKeptTargets(FgGen* g) {
 static int StrippedMethod(FgGen* g, const FcRtClass* rc, const FcMemberMeta* m) {
     FcList* protos;
     int i, mine = 0;
-    if (g->strip == 0 || LibraryRole || !streq0(m->kind, "method") || !(protos = (FcList*)fcDictGet(rc->methods, m->name))) return -1;
+    if (g->strip == 0 || (LibraryRole && !g->demand) || !streq0(m->kind, "method") || !(protos = (FcList*)fcDictGet(rc->methods, m->name))) return -1;
     for (i = 0; i < protos->count; i++) {
         FcProto* p = (FcProto*)protos->items[i];
         if (p->paramCount != m->paramNames->count || p->isStatic != m->isStatic || (Modular && !OwnsProto(g, p))) continue;
@@ -37007,7 +37050,7 @@ static const char* DebugProgramTables(FgGen* g) {
     FcList* files = g->program->sourceFiles;
     FcList* hashes = g->program->sourceHashes;
     int nfiles = files ? files->count : 0, nhashes = hashes ? hashes->count : 0;
-    int nsources = nfiles > nhashes ? nfiles : nhashes, nglobals = 0, nstatics = 0, i, k, n;
+    int nsources = nfiles > nhashes ? nfiles : nhashes, nglobals = 0, nstatics = 0, nstripped = 0, i, k, n;
     int* globals;
     FcList* setters;
     FcList* lines;
@@ -37137,9 +37180,33 @@ static const char* DebugProgramTables(FgGen* g) {
         nstatics = items->count;
         if (nstatics > 0) fcBufFmt(&sb, "static const DbgGlobal kDbgStatics[] = {%s};\n", fgJoin(g->c, items, ", "));
     }
-    fcBufFmt(&sb, "static const DbgProgram kDbgProgram = {%s, %d, %d, %s, %d, %d, %d, %s, %s, %d, %s, %d};\n", nsources > 0 ? "kDbgSources" : "NULL", nsources, g->program->firstUserSource,
+    {
+        /* what stripping left out - the classes the program never reaches ("Class") and static fields ("Class.field"): `evaluate` says "... is not in the
+         * program (stripped) - build with --keep-all" instead of "unknown name" */
+        FcList* names = fcListNew(g->c);
+        FcList* texts = fcListNew(g->c);
+        if (g->strip != 0) {
+            FcList* reached = ReachedClasses(g);
+            FcDict* there = fcDictNew(g->c, FC_KEY_PTR);
+            for (i = 0; i < reached->count; i++) fcSetAdd(there, reached->items[i]);
+            FC_DICT_EACH(g->program->program->classes, e) {
+                FcRtClass* rc = (FcRtClass*)e->value;
+                if (Modular && !IsOwnClass(g, rc)) continue;   /* (a library keeps the static fields of its classes) */
+                if (!fcDictHas(there, rc)) { fcListAdd(g->c, names, (void*)rc->name); continue; }
+                for (k = 0; k < rc->staticFieldNames->count; k++) {
+                    const char* field = (const char*)rc->staticFieldNames->items[k];
+                    if (!fcDictHas(g->staticFields, fcFmt(g->c, "%s\x01%s", rc->name, field))) fcListAdd(g->c, names, (void*)fcFmt(g->c, "%s.%s", rc->name, field));
+                }
+            }
+            if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fgCmpOrdinal);
+        }
+        for (i = 0; i < names->count; i++) fcListAdd(g->c, texts, (void*)CString(g, (const char*)names->items[i]));
+        if (texts->count > 0) fcBufFmt(&sb, "static const char* const kDbgStripped[] = {%s};\n", fgJoin(g->c, texts, ", "));
+        nstripped = texts->count;
+    }
+    fcBufFmt(&sb, "static const DbgProgram kDbgProgram = {%s, %d, %d, %s, %d, %d, %d, %s, %s, %d, %s, %d, %s, %d};\n", nsources > 0 ? "kDbgSources" : "NULL", nsources, g->program->firstUserSource,
         nglobals > 0 ? "kDbgGlobals" : "NULL", nglobals, entrySrc, entryLine, CString(g, g->target->name), lines->count > 0 ? "kDbgLines" : "NULL", lines->count,
-        nstatics > 0 ? "kDbgStatics" : "NULL", nstatics);
+        nstatics > 0 ? "kDbgStatics" : "NULL", nstatics, nstripped > 0 ? "kDbgStripped" : "NULL", nstripped);
     return fcBufDone(g->c, &sb);
 }
 /* ---- (native/forge/gen/debug.c ends: native/forge/forge.c) ---- */
@@ -43414,7 +43481,7 @@ static FgStep StepCore4(FgSC* x) {
             const char* spec;
             Need(1);
             spec = Str(ins->a[0]);
-            if (*spec && !strchr("XDBFExdbfe", spec[0])) FG_NOTSUP("format specifier '%s' (supported: X, D, B, F, E)", spec);
+            (void)spec;   /* (a specifier that is not one is the ArgumentException of formatValue at run time, as in the VM) */
             {
                 const char* s = S(d - 1);
                 const char* c = Constant(g, fgConst(x->chunk, ins->a[0]));
@@ -44163,13 +44230,16 @@ static FcLinked* LibraryView(FcCtx* c, const FcLinked* program, const FgModuleSp
     view->sourceFiles = program->sourceFiles; view->sourceHashes = program->sourceHashes; view->sourceModules = program->sourceModules;
     view->moduleDeps = program->moduleDeps; view->sourceTextHashes = program->sourceTextHashes;
     view->stackTrace = program->stackTrace; view->traceFiles = program->traceFiles;   /* (the frames of the functions of the module, docs/spec/STACKTRACE.md) */
+    view->noStackGuard = program->noStackGuard;   /* (the check of the stack at their entry, section 14) */
     view->asmInfo = program->asmInfo;
     return view;
 }
 
 /* a generator with the packages of the store (the constructor of CppGenerator and the start of Run: CollectPackages) */
 static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target);
-static int fgEffectiveStripping(const FcLinked* program, int stripping) { return program->mode == 0 ? 0 : stripping >= 0 ? stripping : 3; }
+/* EffectiveStripping: what is asked for, by default level 3 - a debug build too (`--keep-all`, "stripping": "none" keep everything; the debugger says
+ * "<member> is not in the program (stripped)" for what is left out, docs/spec/NATIVE_BACKEND.md "Größe des Programms") */
+static int fgEffectiveStripping(const FcLinked* program, int stripping) { (void)program; return stripping >= 0 ? stripping : 3; }
 /* LibraryStripping: the level a library is built with - 0 keeps everything, every other level is 1 (Protected) */
 static int fgLibraryStripping(const FcLinked* program, int stripping) { return fgEffectiveStripping(program, stripping) == 0 ? 0 : 1; }
 
@@ -44222,6 +44292,51 @@ static const char* LibraryLinkC(FgGen* g);
 /* A generator that is done: its scratch for the temporaries of a chunk (FG_TMP) goes - its blocks would stay until the context goes. */
 static void fgGenDone(FgGen* g) { if (g && g->tmp.scratch) { fcScratchReleaseOwned(g->c, g->tmp.scratch); g->tmp.scratch = NULL; } }
 /* Generates one library module (its view of the program, its own classes kept). plugin: FgModuleDep* (module, abi), NULL: no plugin. */
+/* GenerateStatic (linkage "static"): what the program reaches - a library module keeps only that (NULL: its interface, stripping 1) */
+static FgDemand* fgLibraryDemand = NULL;
+static bool fgDemandsProto(const FgGen* g, const FcProto* p) { return !g->demand || fcDictHas(g->demand->protos, p); }
+static bool fgDemandsClass(const FgGen* g, const char* name) { return !g->demand || fcDictHas(g->demand->classes, name); }
+/* (a round found something missing: the next round keeps it - malloc'd, the round's region goes) */
+static void fgDemandMore(FgDemand* d, const void* item, bool isClass) {
+    if (d->nMore == d->capMore) {
+        int cap = d->capMore ? d->capMore * 2 : 64;
+        const void** more = (const void**)realloc((void*)d->more, sizeof(void*) * (size_t)cap);
+        bool* tags = (bool*)realloc(d->moreIsClass, sizeof(bool) * (size_t)cap);
+        if (!more || !tags) { free(more ? (void*)more : (void*)d->more); free(tags ? tags : d->moreIsClass); fprintf(stderr, "out of memory\n"); exit(70); }
+        d->more = more; d->moreIsClass = tags; d->capMore = cap;
+    }
+    d->more[d->nMore] = item; d->moreIsClass[d->nMore] = isClass; d->nMore++;
+}
+/* The next round keeps what the last one found missing; the number of new things (0: the modules have all they need). */
+static int fgDemandMerge(FgDemand* d) {
+    int i, added = 0;
+    for (i = 0; i < d->nMore; i++) if (d->moreIsClass[i] ? fcSetAdd(d->classes, d->more[i]) : fcSetAdd(d->protos, d->more[i])) added++;
+    d->nMore = 0;
+    return added;
+}
+static void fgDemandDone(void) {
+    if (!fgLibraryDemand) return;
+    free((void*)fgLibraryDemand->more); free(fgLibraryDemand->moreIsClass);
+    fgLibraryDemand = NULL;
+}
+/* What this generator (a library or the program) needs of the library modules that they do not keep: their functions it calls, their classes it has. */
+static void fgDemandCheck(FgGen* g, FgDemand* d) {
+    int i;
+    for (i = 0; i < g->funcs->count; i++) {
+        FgFunc* f = (FgFunc*)g->funcs->items[i];
+        if (f->external && f->proto && !fcDictHas(d->protos, f->proto)) fgDemandMore(d, f->proto, false);
+    }
+    for (i = 0; i < g->classList->count; i++) {
+        FgClassInfo* info = (FgClassInfo*)g->classList->items[i];
+        FgModuleSpec* m = ModuleOf(g, info->rc);
+        if (m && m != g->self && !fcDictHas(d->classes, info->rc->name)) fgDemandMore(d, info->rc->name, true);
+    }
+    FC_DICT_EACH(g->demandedClasses, e) {
+        FcRtClass* rc = fgClassOf(g, (const char*)e->key);
+        FgModuleSpec* m = rc ? ModuleOf(g, rc) : NULL;
+        if (m && m != g->self && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+    }
+}
 static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* all, const FgTarget* target, int stripping,
     bool hasFlags, uint32_t flags, bool separate, bool dll, FcList* plugin, FcStore* store) {
     FcLinked* view = LibraryView(c, program, spec);
@@ -44233,6 +44348,8 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     if (plugin) view->program->customUnits = program->program->customUnits;
     generator = fgGenNew(c, view, natives, target);
     generator->strip = fgLibraryStripping(program, stripping);
+    /* (linkage static: built for this program - its level, only what the program reaches) */
+    if (fgLibraryDemand && !plugin && !dll) { generator->demand = fgLibraryDemand; generator->strip = fgLibraryDemand->strip; }
     generator->role = FG_ROLE_LIBRARY; generator->hasForced = hasFlags; generator->forced = flags; generator->self = spec; generator->separate = separate; generator->dll = dll;
     if (separate && !dll && !plugin) generator->splitMode = fgSplitLibraries;
     generator->store = store; CollectPackages(generator, store);
@@ -44241,6 +44358,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     FC_TRY(c) {
         SetModules(generator, all, spec);
         body = Run(generator);
+        if (generator->demand) fgDemandCheck(generator, generator->demand);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_NATIVE && !fcStartsWith(c->err.message, "module '"))
             fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': %s", spec->name, c->err.message));
@@ -44330,7 +44448,7 @@ static void ReachLibraryClasses(FgGen* g) {
         for (k = 0; k < names->count; k++) fcSetAdd(made, names->items[k]);
         if (!n->madeBy || fcDictHas(n->reflectionNatives, "__refl_new")) all = true;
     }
-    if (g->openWorld || g->usesJson || DebugBuild || g->strip < 3 || all) {
+    if (g->openWorld || g->usesJson || g->strip < 3 || all) {
         FC_DICT_EACH(made, e) if (fcDictHas(g->fixedIds, e->key)) RegisterClass(g, (const char*)e->key);
         return;
     }
@@ -44590,6 +44708,7 @@ static void fgKeepMethodsOf(FgGen* g, FcRtClass* rc, bool own) {
             bool keyed = ProtoKey(g, m, &owner, NULL);
             bool mine = own ? (!keyed || owner == g->self) : (keyed && owner == g->self);
             if (!mine || !(fgAccessOf(m) != ACC_Private || m->access < 0 || KeepsPrivate(g, rc, name))) continue;
+            if (!fgDemandsProto(g, m)) continue;   /* (built for one program: what it reaches) */
             GetFunc(g, m, m->isStatic ? FK_Static : FK_Method, 0);
             for (d = 0; d < m->paramDefaults->count; d++) if (m->paramDefaults->items[d]) GetFunc(g, (FcProto*)m->paramDefaults->items[d], FK_Init, 0);
         }
@@ -44604,9 +44723,11 @@ static void KeepOwnMembers(FgGen* g) {
         FcRtClass* rc = cls->rc;
         FcList* fields;
         if (!IsOwnClass(g, rc)) continue;
-        KeepConstructors(g, rc);
+        if (fgDemandsClass(g, rc->name)) {
+            KeepConstructors(g, rc);
+            if (rc->destructor) GetFunc(g, rc->destructor, FK_Dtor, 0);
+        }
         fgKeepMethodsOf(g, rc, true);
-        if (rc->destructor) GetFunc(g, rc->destructor, FK_Dtor, 0);
         /* (its static fields live here: the program's top level sets them, every module reads them) */
         fields = fgSortedKeys(g->c, rc->ownFieldInfo, true);
         for (k = 0; k < fields->count; k++) if (((FcFieldInfo*)fcDictGet(rc->ownFieldInfo, fields->items[k]))->isStatic) StaticFieldVar(g, rc->name, (const char*)fields->items[k]);
@@ -44768,7 +44889,7 @@ static FcList* Served(FgGen* g) {
     int i;
     if (!Modular) return g->classList;
     l = fcListNew(g->c);
-    for (i = 0; i < g->classList->count; i++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[i]; if (IsOwnClass(g, c->rc)) fcListAdd(g->c, l, c); }
+    for (i = 0; i < g->classList->count; i++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[i]; if (IsOwnClass(g, c->rc) && fgDemandsClass(g, c->rc->name)) fcListAdd(g->c, l, c); }
     ext = ExtServed(g);
     for (i = 0; i < ext->count; i++) fcListAdd(g->c, l, ext->items[i]);
     return l;
@@ -44910,7 +45031,8 @@ static FcList* TableMethodsOf(FgGen* g, const FgClassInfo* cls) {
         /* (a private method only when the module's own code calls it by that name: on an object of a class derived from its class in another module) */
         for (i = 0; i < protos->count; i++) {
             FcProto* p = (FcProto*)protos->items[i];
-            if (!p->isStatic && OwnsProto(g, p) && (p->access != ACC_Private || !LibraryRole || KeepsPrivate(g, rc, name) || fgAnyDispatcherNamed(g, g->dispatchers, name))) fcListAdd(g->c, mine, p);
+            if (!p->isStatic && OwnsProto(g, p) && (p->access != ACC_Private || !LibraryRole || KeepsPrivate(g, rc, name) || fgAnyDispatcherNamed(g, g->dispatchers, name))
+                && fgDemandsProto(g, p)) fcListAdd(g->c, mine, p);
         }
         if (mine->count == 0) continue;
         counts = fgArgCounts(g, mine);
@@ -46217,6 +46339,23 @@ static const char* fgNativeTargetJson(FcCtx* c, const FgTarget* t) {
 }
 
 static const char* const fgModeNames[] = { "Debug", "Release", "Performance" };
+/* What a library module built for one program keeps (linkage static, stripping 2-3): the program's level, the classes of the module the program has and the
+ * members of the module it reaches - the text its key hashes (a program that reaches other members gets a library of its own). */
+static const char* fgDemandText(FgGen* g, const FgModuleSpec* spec, const FgDemand* d) {
+    FcBuf sb = {0};
+    FcList* keys = fcListNew(g->c);
+    int i;
+    fcBufFmt(&sb, "stripping %d (for the program)\n", d->strip);
+    for (i = 0; i < spec->classes->count; i++) if (fcDictHas(d->classes, spec->classes->items[i])) fcBufFmt(&sb, " class %s\n", (const char*)spec->classes->items[i]);
+    FC_DICT_EACH(d->protos, e) {
+        FgModuleSpec* owner;
+        const char* key;
+        if (ProtoKey(g, (const FcProto*)e->key, &owner, &key) && owner == spec) fcListAdd(g->c, keys, (void*)key);
+    }
+    if (keys->count > 1) qsort(keys->items, (size_t)keys->count, sizeof(void*), fgCmpOrdinal);
+    for (i = 0; i < keys->count; i++) fcBufFmt(&sb, " member %s\n", (const char*)keys->items[i]);
+    return fcBufDone(g->c, &sb);
+}
 /* The key of a module's library in the cache: the generator, the toolchain, the target and the mode, the module's sources, the interfaces of the modules it needs
  * and the switches it is built with (a variant per set; hasFlags false - the module's own switches, only its interface is kept). abi: FgModuleSpec* -> hash. */
 static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleSpec* spec, FcDict* abi, const FgTarget* target, const char* toolchainStamp, bool hasFlags, uint32_t flags, int stripping) {
@@ -46239,8 +46378,11 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "natives-here %s\n", NativesStandAlone(g, spec->name) ? "True" : "False");
     fcBufFmt(&sb, "flags %s\n", hasFlags ? fgFlagsText(g->c, flags) : "own");
     fcBufFmt(&sb, "stacktrace %s\n", program->stackTrace == STM_Off ? "off" : program->stackTrace == STM_Calls ? "calls" : "lines");   /* (the frames of its functions, docs/spec/STACKTRACE.md) */
+    if (program->noStackGuard) fcBufStr(&sb, "stackguard off\n");   /* (no check of the stack at the entry of its functions: a variant of its own) */
     /* (a library keeps everything with stripping 0, else its API: two variants - see LibraryStripping) */
     if (stripping == 0) fcBufStr(&sb, "stripping 0\n");
+    /* (built for one program: what it keeps - linkage static, stripping 2-3) */
+    if (fgLibraryDemand) fcBufStr(&sb, fgDemandText(g, spec, fgLibraryDemand));
     return fcStrN(g->c, fcSha256OfText(g->c, fcBufDone(g->c, &sb)), 40);
 }
 
@@ -46674,6 +46816,38 @@ static FcList* fgSplitLibraryFile(FcCtx* c, FgGen* main, FgStaticLibrary* lib, F
     }
     return names;
 }
+/* What the whole program reaches at its stripping level (one generation of it as one file, in a region of its own): the functions and the classes. The probe
+ * learns the modules (ProtoKey: the module of a member). */
+static FgDemand* fgDemandOfProgram(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, int strip, FcStore* store, FgGen* probe, FcList* specs) {
+    FcScratch* volatile region;
+    FgDemand* d = (FgDemand*)fcAlloc(c, sizeof *d);
+    int i;
+    memset(d, 0, sizeof *d);
+    d->protos = fcDictNew(c, FC_KEY_PTR); d->classes = fcDictNew(c, FC_KEY_STR); d->strip = strip;
+    probe->moduleOfSource = fcDictNew(c, FC_KEY_STR);
+    for (i = 0; i < specs->count; i++) {
+        FgModuleSpec* m = (FgModuleSpec*)specs->items[i];
+        int n, k, *items = fgISetItems(c, m->sources, false, &n);
+        for (k = 0; k < n; k++) fgIMapPut(c, probe->moduleOfSource, items[k], m);
+    }
+    region = fcRegionBegin(c);
+    FC_TRY(c) {
+        FgGen* w = fgGenNew(c, program, natives, target);
+        w->strip = strip; w->store = store;
+        CollectPackages(w, store);
+        Run(w);
+        for (i = 0; i < w->funcs->count; i++) { FgFunc* f = (FgFunc*)w->funcs->items[i]; if (f->proto) fgDemandMore(d, f->proto, false); }
+        for (i = 0; i < w->classList->count; i++) fgDemandMore(d, ((FgClassInfo*)w->classList->items[i])->rc->name, true);
+        fgGenDone(w);
+    } FC_CATCH(c) {
+        fcRegionEnd(c, region, true);
+        free((void*)d->more); free(d->moreIsClass);
+        fcRethrow(c);
+    } FC_END_TRY;
+    fcRegionEnd(c, region, false);
+    fgDemandMerge(d);
+    return d;
+}
 /* Linkage "static" (ROADMAP 9): the program's C and, per library module, its static library in the cache - looked up by its key, or its C file written next to
  * where the library goes (the caller compiles it and puts the library there). shared: linkage "shared" (the libraries are shared libraries). cacheRoot: the
  * root of the cache (NativeLibraryCache.Root). splitMode: the program's (fgSplitModeOf; -1: one file) - the units in plan->units. Memory: each library module is generated in a region of its own and each round of the program in one - only
@@ -46698,6 +46872,9 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     probe = fgGenNew(c, program, natives, target);   /* (a generator for the questions of the static functions: the store, the classes) */
     probe->store = store;
     CollectPackages(probe, store);
+    /* (linkage static at stripping 2-3: the libraries are built for this program - what the whole program reaches at its level, docs/spec/NATIVE_BACKEND.md
+     * "Größe des Programms"; shared libraries keep their whole interface, other programs and plugins use them) */
+    fgLibraryDemand = !shared && fgEffectiveStripping(program, stripping) >= 2 ? fgDemandOfProgram(c, program, natives, target, fgEffectiveStripping(program, stripping), store, probe, specs) : NULL;
     for (i = 0; i < specs->count; i++) fcDictPut(abi, specs->items[i], (void*)AbiHash(probe, program, (FgModuleSpec*)specs->items[i]));
     root = fcFmt(c, "%s/%s", cacheRoot, target->name);
     fcBufStr(&log, "");
@@ -46723,12 +46900,12 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                 bool same = classes->count == spec->classes->count;
                 int k;
                 for (k = 0; same && k < classes->count; k++) if (!streq0((const char*)classes->items[k], (const char*)spec->classes->items[k])) same = false;
-                if (!same) { fgFreshFree(fresh); fgSplitLibraries = -1; fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': the program declares classes of the module anew", spec->name)); }
+                if (!same) { fgFreshFree(fresh); fgSplitLibraries = -1; fgDemandDone(); fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': the program declares classes of the module anew", spec->name)); }
                 output = OutputOf(c, program, known, spec);
             } else {
                 FgFreshModule* part = (FgFreshModule*)fcAlloc(c, sizeof *part);
                 FC_TRY(c) { output = fgGenerateLibraryApart(c, probe, program, natives, spec, specs, target, stripping, hasFlags, flags, dll, store, key, (const char*)fcDictGet(abi, spec), part); }
-                FC_CATCH(c) { fgFreshFree(fresh); fgSplitLibraries = -1; fcRethrow(c); } FC_END_TRY;
+                FC_CATCH(c) { fgFreshFree(fresh); fgSplitLibraries = -1; fgDemandDone(); fcRethrow(c); } FC_END_TRY;
                 fcDictPut(fresh, spec, part);
                 if (!hasFlags) fgWriteAtomically(c, iface, part->json);   /* (the module's own switches: only its interface is kept) */
             }
@@ -46756,7 +46933,9 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
             SetModules(main, specs, NULL);
             text = Run(main);
             u |= CurrentFlags(main);
-            if (hasFlags && flags == u) {
+            if (fgLibraryDemand) fgDemandCheck(main, fgLibraryDemand);
+            /* (built for this program: a module that lacks something the program or another module needs is built again with it, next round) */
+            if (hasFlags && flags == u && !(fgLibraryDemand && fgLibraryDemand->nMore > 0)) {
                 FgStaticPlan* p = (FgStaticPlan*)fcAlloc(c, sizeof *p);
                 FcList* libraries = fcListNew(c);
                 const char* rtKey = dll ? main->runtimeKey : NULL;
@@ -46838,14 +47017,20 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
         } FC_CATCH(c) {
             fgFreshFree(fresh);
             fgSplitLibraries = -1;
+            fgDemandDone();
             fcRegionEnd(c, region, true);   /* (the message of the exception may be there) */
             fcRethrow(c);
         } FC_END_TRY;
         fgFreshFree(fresh);
         fgGenDone(main);
-        if (plan) { fcRegionEnd(c, region, true); fgGenDone(probe); fgSplitLibraries = -1; return plan; }
+        if (plan) { fcRegionEnd(c, region, true); fgGenDone(probe); fgSplitLibraries = -1; fgDemandDone(); return plan; }
         fcRegionEnd(c, region, false);
-        if (round > 4) { fgSplitLibraries = -1; fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, "the modules do not agree on the switches of the program"); }
+        {
+            /* (what was missing joins what the modules keep: their keys change, the next round builds them again) */
+            int grew = fgLibraryDemand ? fgDemandMerge(fgLibraryDemand) : 0;
+            if (grew > 0 && round < 16) { flags = u; hasFlags = true; continue; }
+        }
+        if (round > 4) { fgSplitLibraries = -1; fgDemandDone(); fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, "the modules do not agree on the switches of the program"); }
         flags = u; hasFlags = true;
     }
 }
@@ -47881,7 +48066,7 @@ typedef struct FgOptions {
     const FgTarget* target;
     int mode;              /* -1: the source decides */
     int intWidth, floatWidth;   /* 0: none */
-    int stripping;         /* -1: none (level 3; a debug build 0) */
+    int stripping;         /* -1: none (level 3, a debug build too) */
     int optimize;          /* -1: the target's */
     bool split;
     int globalJobs;        /* `"globalJobs"` of fire.native.json (the builder): 0 none, else the GlobalJobsMode + 1 */
@@ -48047,6 +48232,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     }
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
     fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, user, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
+    fcLinkStackGuard(linked, NULL);   /* (the check of the stack at the entry of a function: section 14) */
     linked->optimize = o->optimize >= 0 ? o->optimize : t->optimize;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
@@ -48183,8 +48369,7 @@ static FgSources fgGenerateSources(FcCtx* c, FcLinked* program, FcList* natives,
         if (done) return m;
     }
     g = fgGenNew(c, program, natives, target);
-    /* EffectiveStripping: a debug build keeps everything, otherwise what is asked for, by default level 3 */
-    g->strip = program->mode == 0 ? 0 : stripping >= 0 ? stripping : 3;
+    g->strip = fgEffectiveStripping(program, stripping);
     g->collectStats = stats;
     /* (the units, docs/spec/NATIVE_SPLIT.md) */
     g->splitMode = fgSplitModeOf(split, stats, toolchainKind);
@@ -50822,6 +51007,12 @@ static FcList* nbModuleUnits(FcCtx* c, FcStore* store, FcDict* instImports, cons
     }
     return r;
 }
+/* -fwrapv for the units of packages: libforge.c (packages/forge) is forge.c, whose C counts on signed overflow wrapping around - every build of forge.c has the
+ * switch (forge.c). msvc has none and needs none (it does not optimise on signed overflow the way gcc and clang do), tcc does not optimise on it. */
+static void nbUnitWrapv(FcCtx* c, NbToolchain* ut) {
+    const char* kind = nbKind(ut);
+    if ((streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "emscripten")) && !fcListHasStr(ut->args, "-fwrapv")) fcListAdd(c, ut->args, (void*)"-fwrapv");
+}
 /* the toolchain that compiles units: the options of the build without warnings (the package's code); for a shared library position-independent and with
  * hidden symbols where the compiler has them (as pkglib.c builds them into the library of the package for the VM) */
 static NbToolchain* nbUnitToolchain(FcCtx* c, const NbToolchain* t, bool shared) {
@@ -50832,6 +51023,7 @@ static NbToolchain* nbUnitToolchain(FcCtx* c, const NbToolchain* t, bool shared)
     if (!fcListHasStr(ut->args, streq0(kind, "msvc") ? "/w" : "-w")) fcListAdd(c, ut->args, (void*)(streq0(kind, "msvc") ? "/w" : "-w"));
     if (shared && !streq0(kind, "msvc")) fcListAdd(c, ut->args, (void*)"-fPIC");
     if (shared && !streq0(kind, "msvc") && !streq0(kind, "tcc")) fcListAdd(c, ut->args, (void*)"-fvisibility=hidden");
+    nbUnitWrapv(c, ut);
     return ut;
 }
 /* the toolchain with the defines FIRE_PKG_UNITS_<IMPORT> of the units (a copy) */
@@ -51143,6 +51335,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             *ut = nativesToolchain ? *nativesToolchain : *toolchain;
             ut->args = ut->args ? fcListCopy(c, ut->args) : fcListNew(c);
             fcListAdd(c, ut->args, (void*)(streq0(kind, "msvc") ? "/w" : "-w"));
+            nbUnitWrapv(c, ut);
             unitObjects = fcListNew(c);
             unitCommands = fcListNew(c);
             if (nbIsWatcom(kind) || streq0(kind, "custom")) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: the package '%s' has a unit of its own (`native.units`), which the toolchain '%s' does not build.", ((NbPkgUnit*)pkgUnits->items[0])->import, kind));
@@ -52835,6 +53028,10 @@ static int nbBuildMain(int argc, char** argv, const char* prelude, const char* s
             if (v && fcAsciiIEq(v, "speed")) optimize = 0; else if (v && fcAsciiIEq(v, "size")) optimize = 1;
             else { fprintf(stderr, "--optimize must be followed by speed or size.\n"); return 2; }
         }
+        else if (streq0(a, "--stack-guard")) {   /* (process-wide, linker.c fcLinkStackGuard: docs/spec/STACKTRACE.md section 14) */
+            const char* v = NB_VALUE();
+            if (!v || (fcProcessStackGuard = fcStackGuardParse(v)) < 0) { fprintf(stderr, "--stack-guard must be followed by on, off or auto.\n"); return 2; }
+        }
         else if (streq0(a, "--keep-all")) keepAll = true;
         else if (streq0(a, "--keep")) keep = true;
         else if (streq0(a, "--stats")) stats = true;
@@ -53590,6 +53787,7 @@ static NlResult nlEnsure(FcCtx* c, FcDict* cache, FcStore* store, const FgInstIm
             fcListAdd(c, ut->args, (void*)(streq0(nbKind(ut), "msvc") ? "/w" : "-w"));   /* (the package's code: without its warnings) */
             if (!streq0(nbKind(ut), "msvc")) fcListAdd(c, ut->args, (void*)"-fPIC");
             if (!streq0(nbKind(ut), "msvc") && !streq0(nbKind(ut), "tcc")) fcListAdd(c, ut->args, (void*)"-fvisibility=hidden");
+            nbUnitWrapv(c, ut);
             objects = fcListNew(c);
             for (i = 0; i < units->count; i++) {
                 const NbPkgUnit* u = (const NbPkgUnit*)units->items[i];
@@ -55782,7 +55980,7 @@ static bool neBuildOne(FcCtx* c, int which, const char* folder, const char* key,
     t = (NbToolchain*)fcAlloc(c, sizeof *t);
     *t = *found;
     t->args = t->args ? fcListCopy(c, t->args) : fcListNew(c);
-    if (!streq0(nbKind(t), "msvc") && !streq0(nbKind(t), "tcc")) { t->cstd = "gnu11"; fcListAdd(c, t->args, (void*)"-fvisibility=hidden"); }
+    if (!streq0(nbKind(t), "msvc") && !streq0(nbKind(t), "tcc")) { t->cstd = "gnu11"; fcListAdd(c, t->args, (void*)"-fvisibility=hidden"); fcListAdd(c, t->args, (void*)"-fwrapv"); }   /* (-fwrapv: as every build of forge.c, forge.c) */
     work = fcFmt(c, "%sfire-embedbuild-%s", nbTempPath(c), nbGuid(c));
     nbMkdirs(c, work);
     if (log) fcBufFmt(log, "Building %s for %s with %s...\n", neLibName(c, which), nlRid(), nbKind(t));
@@ -64496,6 +64694,7 @@ typedef struct PjSettings {
     FcList* defines;               /* NULL: not set */
     const char* engine; const char* target; const char* toolchain; const char* linkage; const char* stripping; const char* optimize; const char* output;
     const char* typeChecking; const char* globalJobs; const char* stackTrace;
+    const char* stackGuard;        /* "auto", "on", "off": the native stack guard (linker.c fcLinkStackGuard) */
     FcList* arguments;             /* NULL: not set */
     const char* port; int baud;
     const char* windowClass;       /* "shared" (the default: the program's name) or "instance" (the name and two random numbers) - Window.DefaultClass */
@@ -64861,6 +65060,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->typeChecking = pjStr(j, v, "typeChecking", path);
     s->globalJobs = pjStr(j, v, "globalJobs", path);
     s->stackTrace = pjStr(j, v, "stackTrace", path);
+    s->stackGuard = pjStr(j, v, "stackGuard", path);
     s->arguments = pjStrList(j, v, "arguments", path);
     s->port = pjStr(j, v, "port", path);
     s->baud = pjInt(j, v, "baud", path, FC_NULL_INT);
@@ -64870,7 +65070,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
         && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
-        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass;
+        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass;
 }
 
 /* ProjectSettings.Merge(high, low) */
@@ -64882,7 +65082,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     int k, i;
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
-    PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
+    PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
     PJ_PICK(windowClass);
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
@@ -64905,6 +65105,7 @@ static const char* const pjModes[] = { "debug", "release", "performance" };
 static const char* const pjEngines[] = { "vm", "native" };
 static const char* const pjGlobalJobsModes[] = { "safepoints", "sleep", "sync" };
 static const char* const pjStackTraceModes[] = { "off", "calls", "lines" };
+static const char* const pjStackGuardModes[] = { "auto", "on", "off" };
 static const char* const pjOptimizations[] = { "speed", "size" };
 static const char* const pjStrippings[] = { "none", "protected", "methods", "all" };
 static bool pjIn(const char* const* names, int n, const char* s) { int i; for (i = 0; i < n; i++) if (streq0(names[i], s)) return true; return false; }
@@ -64919,6 +65120,7 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->typeChecking && !streq0(s->typeChecking, "lax") && !streq0(s->typeChecking, "strict")) fcListAdd(c, problems, (void*)"settings.typeChecking must be lax or strict.");
     if (s->globalJobs && !pjIn(pjGlobalJobsModes, 3, pjLower(c, s->globalJobs))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.globalJobs '%s' is not one of: %s.", s->globalJobs, pjNames(c, pjGlobalJobsModes, 3)));
     if (s->stackTrace && !pjIn(pjStackTraceModes, 3, pjLower(c, s->stackTrace))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.stackTrace '%s' is not one of: %s.", s->stackTrace, pjNames(c, pjStackTraceModes, 3)));
+    if (s->stackGuard && !pjIn(pjStackGuardModes, 3, pjLower(c, s->stackGuard))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.stackGuard '%s' is not one of: %s.", s->stackGuard, pjNames(c, pjStackGuardModes, 3)));
     if (s->engine && !pjIn(pjEngines, 2, s->engine)) fcListAdd(c, problems, (void*)fcFmt(c, "settings.engine '%s' is not one of: %s.", s->engine, pjNames(c, pjEngines, 2)));
     if (s->stripping && !(strlen(s->stripping) == 1 && s->stripping[0] >= '0' && s->stripping[0] <= '3') && !pjIn(pjStrippings, 4, pjLower(c, s->stripping)))
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.stripping '%s' is not one of: 0, 1, 2, 3, %s.", s->stripping, pjNames(c, pjStrippings, 4)));
@@ -67966,6 +68168,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     }
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
     fcLinkTrace(c, linked, program, processed, plan->settings->stackTrace, t ? t->stackTrace - 1 : -1, firstUserSource, plan->sources->count);
+    fcLinkStackGuard(linked, plan->settings->stackGuard);
     linked->optimize = in->o ? (in->o->optimize >= 0 ? in->o->optimize : t->optimize) : 0;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
@@ -70595,7 +70798,7 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
     else if (strlen(s->stripping) == 1 && isdigit((unsigned char)s->stripping[0])) fcBufFmt(&b, "%d", s->stripping[0] - '0');
     else fjEscape(&b, s->stripping, false);
     fcBufChar(&b, ',');
-    PJS("Optimize", s->optimize); PJS("Output", s->output); PJS("TypeChecking", s->typeChecking); PJS("GlobalJobs", s->globalJobs); PJS("StackTrace", s->stackTrace); PJL("Arguments", s->arguments); PJS("Port", s->port);
+    PJS("Optimize", s->optimize); PJS("Output", s->output); PJS("TypeChecking", s->typeChecking); PJS("GlobalJobs", s->globalJobs); PJS("StackTrace", s->stackTrace); PJS("StackGuard", s->stackGuard); PJL("Arguments", s->arguments); PJS("Port", s->port);
     fcBufStr(&b, "\"Baud\":");
     if (s->baud != FC_NULL_INT) fcBufFmt(&b, "%d", s->baud); else fcBufStr(&b, "null");
     fcBufStr(&b, "}");
@@ -71073,6 +71276,10 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
             if (v && fcAsciiIEq(v, "speed")) a->optimize = 0; else if (v && fcAsciiIEq(v, "size")) a->optimize = 1;
             else { fprintf(stderr, "--optimize must be followed by speed or size.\n"); return 2; }
         }
+        else if (streq0(s, "--stack-guard")) {   /* (process-wide, linker.c fcLinkStackGuard: docs/spec/STACKTRACE.md section 14) */
+            const char* v = PJ_VALUE();
+            if (!v || (fcProcessStackGuard = fcStackGuardParse(v)) < 0) { fprintf(stderr, "--stack-guard must be followed by on, off or auto.\n"); return 2; }
+        }
         else if (streq0(s, "--keep-all")) a->keepAll = true;
         else if (streq0(s, "--keep")) a->keep = true;
         else if (streq0(s, "--stats")) a->stats = true;
@@ -71178,7 +71385,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->defines) for (i = 0; i < s->defines->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "define=%s", (const char*)s->defines->items[i]));
     PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
-    PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace);
+    PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
     PJD("port", s->port); PJDI("baud", s->baud);
 #undef PJD
@@ -71480,7 +71687,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
-    PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace);
+    PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace); PN_S("stackGuard", s->stackGuard);
     if (s->arguments) pnStrs(o, "arguments", s->arguments);
     PN_S("port", s->port); PN_I("baud", s->baud);
 #undef PN_S
@@ -73898,6 +74105,9 @@ static const char* const tcUsage =
     "--stacktrace off|calls|lines  What an exception shows of its stack: the functions with their lines (lines, the default in release), without lines (calls) or\n"
     "        nothing (off, the default in performance); debug always shows lines. Goes before #stacktrace in the source, the project's stackTrace and \"stackTrace\"\n"
     "        of the target in fire.native.json (docs/spec/STACKTRACE.md).\n"
+    "--stack-guard on|off|auto  A native build checks the stack at the entry of every function and throws the StackOverflowException (on), or does not (off:\n"
+    "        faster calls; running out of stack is a crash - \"Fatal error: Stack overflow ...\", exit code 70). auto, the default: off in performance, on\n"
+    "        otherwise. Goes before the project's stackGuard; the VM always counts its frames (docs/spec/STACKTRACE.md section 14).\n"
     "--report json  build and publish write a report for tools instead of the text: one JSON object per line on stdout (progress, log, errors and warnings with\n"
     "        file, line and column, what was written, the end) - what spark reads (docs/tools/forge.md). The line \"cancel\" on the input (or SIGTERM) cancels the build.\n"
     "--overlay <source>=<file>  The text of the source file is read from <file> (an editor's unsaved text); repeatable.\n"
@@ -74110,6 +74320,10 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             const char* v = TC_NEXT(inl);
             fcProcessStackTrace = v ? fcStackTraceParse(tcUnquote(c, v)) : -1;   /* (Linker.ProcessStackTrace: process-wide) */
             if (fcProcessStackTrace < 0) TC_FAIL("--stacktrace must be followed by off, calls or lines.");
+        } else if (tcTryOption(arg, "--stack-guard", "--stack-guard", &inl)) {
+            const char* v = TC_NEXT(inl);
+            fcProcessStackGuard = v ? fcStackGuardParse(tcUnquote(c, v)) : -1;   /* (process-wide, like --stacktrace: docs/spec/STACKTRACE.md section 14) */
+            if (fcProcessStackGuard < 0) TC_FAIL("--stack-guard must be followed by on, off or auto.");
         } else if (tcTryOption(arg, "-f", "--float", &inl)) {
             const char* v = TC_NEXT(inl);
             if (!v) TC_FAIL("-f must be followed by the float precision (32 or 64).");
@@ -77681,6 +77895,9 @@ typedef struct CfCase {
     char* unhandled;         /* `.unhandled`, the same */
     const char* needs;       /* `//# needs: ...`: what the machine must have (cfUnmet; NULL: nothing) */
     const char* windows;     /* `//# windows: <why>`: the output differs on Windows by the nature of the system (--wine counts it apart) */
+    char* build[8];          /* `//# build: <options>`: what the native build gets after its own options (`--stack-guard off`), split at the spaces */
+    int buildCount;
+    bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */
 } CfCase;
@@ -78002,6 +78219,18 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
         else if (strncmp(line, "//# types: ", 11) == 0) k->types = cfDup(line + 11);
         else if (strncmp(line, "//# needs: ", 11) == 0) k->needs = cfDup(line + 11);
         else if (strncmp(line, "//# windows: ", 13) == 0) k->windows = cfDup(line + 13);
+        else if (strcmp(line, "//# engine: native") == 0) k->nativeOnly = true;
+        else if (strncmp(line, "//# build: ", 11) == 0) {
+            char* p = line + 11;
+            while (*p && k->buildCount < 8) {
+                char* w;
+                while (*p == ' ') p++;
+                if (!*p) break;
+                w = p;
+                while (*p && *p != ' ') p++;
+                k->build[k->buildCount++] = cfPrintf("%.*s", (int)(p - w), w);
+            }
+        }
         else if (strncmp(line, "//# modes: ", 11) == 0) {
             char* p = line + 11;
             while (*p && k->modeCount < 4) {
@@ -78503,7 +78732,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     CfCase* k = j->kase;
     char* name = cfPrintf("%s.fire", k->id);
     char* exe = cfPrintf("%s/native-bin/%s%s", R->cache, k->id, R->wine ? ".exe" : NV_EXTENSION);
-    char* argv[20];
+    char* argv[32];
     CfRun build, run;
     FcBuf expected, actual;
     int a = 0;
@@ -78514,6 +78743,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     if (R->config) { argv[a++] = "--config"; argv[a++] = (char*)R->config; argv[a++] = "--toolchain"; argv[a++] = "conformance"; }
     else if (R->toolchain) { argv[a++] = "--toolchain"; argv[a++] = (char*)R->toolchain; }
     if (R->wine) { argv[a++] = "-t"; argv[a++] = "windows"; }
+    { int b; for (b = 0; b < k->buildCount; b++) argv[a++] = k->build[b]; }   /* (`//# build: ...`) */
     argv[a] = NULL;
     remove(exe);
     cfSpawn(R->self, argv, k->dir, R->buildTimeout, &build);
@@ -79498,7 +79728,7 @@ static const char* const cfUsage =
     "<case>.expected (.diagnostics, .error, .unhandled); --engine native builds the cases of the group native as native programs with the C compiler\n"
     "of this machine and runs them (all: both). The groups are the folders of tests/cases (default: all); <group>/<case>: the cases whose name starts so.\n"
     "A case with <case>.cgen-contains also has the C forge generates for it checked against the patterns there; `//# needs: ...` names what the machine\n"
-    "must have (else the case is not run, with the reason).\n"
+    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there.\n"
     "The suites are the folders next to tests/cases whose cases are folders with a file `steps` (tests/linkage, tests/wine, ...): projects, linkages, plugins,\n"
     "Windows under Wine - run only when named.\n"
     "--filter  only the cases whose title or name contains the text (several separated by |, case does not matter)\n"
@@ -79753,7 +79983,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             if (!take || !(k = cfLoadCase(group, dir, files[f])) || !cfSelected(k, filter)) continue;
             /* (ThreadSanitizer: the cases of threads - "Threads:", "[NoCopy] Threads:" - only) */
             if (R.sanitize && streq0(R.sanitize, "thread") && !(strncmp(k->title, "Threads:", 8) == 0 || strncmp(k->title, "[NoCopy] Threads:", 17) == 0)) continue;
-            if (vm) fcListAdd(c, jobs, cfNewJob(k, CF_VM));
+            if (vm && !k->nativeOnly) fcListAdd(c, jobs, cfNewJob(k, CF_VM));
             if (native && streq0(group, "native")) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
             if (k->cgen && !R.sanitize && !R.werror && !wine) fcListAdd(c, jobs, cfNewJob(k, CF_CGEN));
         }

@@ -18,6 +18,7 @@ case "$(uname -s)" in
 esac
 echo "building forge-c with ${CC:-cc}..."
 # shellcheck disable=SC2086
-${CC:-cc} -O2 "$root/native/forge/forge.c" -o "$tmp/forge-c$exe" $libs
+# (-fwrapv: forge's C counts on signed overflow wrapping around - every build of forge.c has it, docs/spec/FORGE_C.md)
+${CC:-cc} -O2 -fwrapv "$root/native/forge/forge.c" -o "$tmp/forge-c$exe" $libs
 # (the forge-c of the temporary folder reads the tables and the runtime of this repository; package-dist copies it and lets the copy build the rest)
 FIRE_TABLES="$root/native/tables" FIRE_NATIVE_ROOT="$root/native" FIRE_PACKAGES="$tmp/Packages" "$tmp/forge-c$exe" package-dist "$@"

@@ -285,7 +285,7 @@ static const char* DebugProgramTables(FgGen* g) {
     FcList* files = g->program->sourceFiles;
     FcList* hashes = g->program->sourceHashes;
     int nfiles = files ? files->count : 0, nhashes = hashes ? hashes->count : 0;
-    int nsources = nfiles > nhashes ? nfiles : nhashes, nglobals = 0, nstatics = 0, i, k, n;
+    int nsources = nfiles > nhashes ? nfiles : nhashes, nglobals = 0, nstatics = 0, nstripped = 0, i, k, n;
     int* globals;
     FcList* setters;
     FcList* lines;
@@ -415,8 +415,32 @@ static const char* DebugProgramTables(FgGen* g) {
         nstatics = items->count;
         if (nstatics > 0) fcBufFmt(&sb, "static const DbgGlobal kDbgStatics[] = {%s};\n", fgJoin(g->c, items, ", "));
     }
-    fcBufFmt(&sb, "static const DbgProgram kDbgProgram = {%s, %d, %d, %s, %d, %d, %d, %s, %s, %d, %s, %d};\n", nsources > 0 ? "kDbgSources" : "NULL", nsources, g->program->firstUserSource,
+    {
+        /* what stripping left out - the classes the program never reaches ("Class") and static fields ("Class.field"): `evaluate` says "... is not in the
+         * program (stripped) - build with --keep-all" instead of "unknown name" */
+        FcList* names = fcListNew(g->c);
+        FcList* texts = fcListNew(g->c);
+        if (g->strip != 0) {
+            FcList* reached = ReachedClasses(g);
+            FcDict* there = fcDictNew(g->c, FC_KEY_PTR);
+            for (i = 0; i < reached->count; i++) fcSetAdd(there, reached->items[i]);
+            FC_DICT_EACH(g->program->program->classes, e) {
+                FcRtClass* rc = (FcRtClass*)e->value;
+                if (Modular && !IsOwnClass(g, rc)) continue;   /* (a library keeps the static fields of its classes) */
+                if (!fcDictHas(there, rc)) { fcListAdd(g->c, names, (void*)rc->name); continue; }
+                for (k = 0; k < rc->staticFieldNames->count; k++) {
+                    const char* field = (const char*)rc->staticFieldNames->items[k];
+                    if (!fcDictHas(g->staticFields, fcFmt(g->c, "%s\x01%s", rc->name, field))) fcListAdd(g->c, names, (void*)fcFmt(g->c, "%s.%s", rc->name, field));
+                }
+            }
+            if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fgCmpOrdinal);
+        }
+        for (i = 0; i < names->count; i++) fcListAdd(g->c, texts, (void*)CString(g, (const char*)names->items[i]));
+        if (texts->count > 0) fcBufFmt(&sb, "static const char* const kDbgStripped[] = {%s};\n", fgJoin(g->c, texts, ", "));
+        nstripped = texts->count;
+    }
+    fcBufFmt(&sb, "static const DbgProgram kDbgProgram = {%s, %d, %d, %s, %d, %d, %d, %s, %s, %d, %s, %d, %s, %d};\n", nsources > 0 ? "kDbgSources" : "NULL", nsources, g->program->firstUserSource,
         nglobals > 0 ? "kDbgGlobals" : "NULL", nglobals, entrySrc, entryLine, CString(g, g->target->name), lines->count > 0 ? "kDbgLines" : "NULL", lines->count,
-        nstatics > 0 ? "kDbgStatics" : "NULL", nstatics);
+        nstatics > 0 ? "kDbgStatics" : "NULL", nstatics, nstripped > 0 ? "kDbgStripped" : "NULL", nstripped);
     return fcBufDone(g->c, &sb);
 }

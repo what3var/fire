@@ -385,6 +385,23 @@ static const char* fgNativeTargetJson(FcCtx* c, const FgTarget* t) {
 }
 
 static const char* const fgModeNames[] = { "Debug", "Release", "Performance" };
+/* What a library module built for one program keeps (linkage static, stripping 2-3): the program's level, the classes of the module the program has and the
+ * members of the module it reaches - the text its key hashes (a program that reaches other members gets a library of its own). */
+static const char* fgDemandText(FgGen* g, const FgModuleSpec* spec, const FgDemand* d) {
+    FcBuf sb = {0};
+    FcList* keys = fcListNew(g->c);
+    int i;
+    fcBufFmt(&sb, "stripping %d (for the program)\n", d->strip);
+    for (i = 0; i < spec->classes->count; i++) if (fcDictHas(d->classes, spec->classes->items[i])) fcBufFmt(&sb, " class %s\n", (const char*)spec->classes->items[i]);
+    FC_DICT_EACH(d->protos, e) {
+        FgModuleSpec* owner;
+        const char* key;
+        if (ProtoKey(g, (const FcProto*)e->key, &owner, &key) && owner == spec) fcListAdd(g->c, keys, (void*)key);
+    }
+    if (keys->count > 1) qsort(keys->items, (size_t)keys->count, sizeof(void*), fgCmpOrdinal);
+    for (i = 0; i < keys->count; i++) fcBufFmt(&sb, " member %s\n", (const char*)keys->items[i]);
+    return fcBufDone(g->c, &sb);
+}
 /* The key of a module's library in the cache: the generator, the toolchain, the target and the mode, the module's sources, the interfaces of the modules it needs
  * and the switches it is built with (a variant per set; hasFlags false - the module's own switches, only its interface is kept). abi: FgModuleSpec* -> hash. */
 static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleSpec* spec, FcDict* abi, const FgTarget* target, const char* toolchainStamp, bool hasFlags, uint32_t flags, int stripping) {
@@ -407,8 +424,11 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "natives-here %s\n", NativesStandAlone(g, spec->name) ? "True" : "False");
     fcBufFmt(&sb, "flags %s\n", hasFlags ? fgFlagsText(g->c, flags) : "own");
     fcBufFmt(&sb, "stacktrace %s\n", program->stackTrace == STM_Off ? "off" : program->stackTrace == STM_Calls ? "calls" : "lines");   /* (the frames of its functions, docs/spec/STACKTRACE.md) */
+    if (program->noStackGuard) fcBufStr(&sb, "stackguard off\n");   /* (no check of the stack at the entry of its functions: a variant of its own) */
     /* (a library keeps everything with stripping 0, else its API: two variants - see LibraryStripping) */
     if (stripping == 0) fcBufStr(&sb, "stripping 0\n");
+    /* (built for one program: what it keeps - linkage static, stripping 2-3) */
+    if (fgLibraryDemand) fcBufStr(&sb, fgDemandText(g, spec, fgLibraryDemand));
     return fcStrN(g->c, fcSha256OfText(g->c, fcBufDone(g->c, &sb)), 40);
 }
 
@@ -842,6 +862,38 @@ static FcList* fgSplitLibraryFile(FcCtx* c, FgGen* main, FgStaticLibrary* lib, F
     }
     return names;
 }
+/* What the whole program reaches at its stripping level (one generation of it as one file, in a region of its own): the functions and the classes. The probe
+ * learns the modules (ProtoKey: the module of a member). */
+static FgDemand* fgDemandOfProgram(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, int strip, FcStore* store, FgGen* probe, FcList* specs) {
+    FcScratch* volatile region;
+    FgDemand* d = (FgDemand*)fcAlloc(c, sizeof *d);
+    int i;
+    memset(d, 0, sizeof *d);
+    d->protos = fcDictNew(c, FC_KEY_PTR); d->classes = fcDictNew(c, FC_KEY_STR); d->strip = strip;
+    probe->moduleOfSource = fcDictNew(c, FC_KEY_STR);
+    for (i = 0; i < specs->count; i++) {
+        FgModuleSpec* m = (FgModuleSpec*)specs->items[i];
+        int n, k, *items = fgISetItems(c, m->sources, false, &n);
+        for (k = 0; k < n; k++) fgIMapPut(c, probe->moduleOfSource, items[k], m);
+    }
+    region = fcRegionBegin(c);
+    FC_TRY(c) {
+        FgGen* w = fgGenNew(c, program, natives, target);
+        w->strip = strip; w->store = store;
+        CollectPackages(w, store);
+        Run(w);
+        for (i = 0; i < w->funcs->count; i++) { FgFunc* f = (FgFunc*)w->funcs->items[i]; if (f->proto) fgDemandMore(d, f->proto, false); }
+        for (i = 0; i < w->classList->count; i++) fgDemandMore(d, ((FgClassInfo*)w->classList->items[i])->rc->name, true);
+        fgGenDone(w);
+    } FC_CATCH(c) {
+        fcRegionEnd(c, region, true);
+        free((void*)d->more); free(d->moreIsClass);
+        fcRethrow(c);
+    } FC_END_TRY;
+    fcRegionEnd(c, region, false);
+    fgDemandMerge(d);
+    return d;
+}
 /* Linkage "static" (ROADMAP 9): the program's C and, per library module, its static library in the cache - looked up by its key, or its C file written next to
  * where the library goes (the caller compiles it and puts the library there). shared: linkage "shared" (the libraries are shared libraries). cacheRoot: the
  * root of the cache (NativeLibraryCache.Root). splitMode: the program's (fgSplitModeOf; -1: one file) - the units in plan->units. Memory: each library module is generated in a region of its own and each round of the program in one - only
@@ -866,6 +918,9 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     probe = fgGenNew(c, program, natives, target);   /* (a generator for the questions of the static functions: the store, the classes) */
     probe->store = store;
     CollectPackages(probe, store);
+    /* (linkage static at stripping 2-3: the libraries are built for this program - what the whole program reaches at its level, docs/spec/NATIVE_BACKEND.md
+     * "Größe des Programms"; shared libraries keep their whole interface, other programs and plugins use them) */
+    fgLibraryDemand = !shared && fgEffectiveStripping(program, stripping) >= 2 ? fgDemandOfProgram(c, program, natives, target, fgEffectiveStripping(program, stripping), store, probe, specs) : NULL;
     for (i = 0; i < specs->count; i++) fcDictPut(abi, specs->items[i], (void*)AbiHash(probe, program, (FgModuleSpec*)specs->items[i]));
     root = fcFmt(c, "%s/%s", cacheRoot, target->name);
     fcBufStr(&log, "");
@@ -891,12 +946,12 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                 bool same = classes->count == spec->classes->count;
                 int k;
                 for (k = 0; same && k < classes->count; k++) if (!streq0((const char*)classes->items[k], (const char*)spec->classes->items[k])) same = false;
-                if (!same) { fgFreshFree(fresh); fgSplitLibraries = -1; fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': the program declares classes of the module anew", spec->name)); }
+                if (!same) { fgFreshFree(fresh); fgSplitLibraries = -1; fgDemandDone(); fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': the program declares classes of the module anew", spec->name)); }
                 output = OutputOf(c, program, known, spec);
             } else {
                 FgFreshModule* part = (FgFreshModule*)fcAlloc(c, sizeof *part);
                 FC_TRY(c) { output = fgGenerateLibraryApart(c, probe, program, natives, spec, specs, target, stripping, hasFlags, flags, dll, store, key, (const char*)fcDictGet(abi, spec), part); }
-                FC_CATCH(c) { fgFreshFree(fresh); fgSplitLibraries = -1; fcRethrow(c); } FC_END_TRY;
+                FC_CATCH(c) { fgFreshFree(fresh); fgSplitLibraries = -1; fgDemandDone(); fcRethrow(c); } FC_END_TRY;
                 fcDictPut(fresh, spec, part);
                 if (!hasFlags) fgWriteAtomically(c, iface, part->json);   /* (the module's own switches: only its interface is kept) */
             }
@@ -924,7 +979,9 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
             SetModules(main, specs, NULL);
             text = Run(main);
             u |= CurrentFlags(main);
-            if (hasFlags && flags == u) {
+            if (fgLibraryDemand) fgDemandCheck(main, fgLibraryDemand);
+            /* (built for this program: a module that lacks something the program or another module needs is built again with it, next round) */
+            if (hasFlags && flags == u && !(fgLibraryDemand && fgLibraryDemand->nMore > 0)) {
                 FgStaticPlan* p = (FgStaticPlan*)fcAlloc(c, sizeof *p);
                 FcList* libraries = fcListNew(c);
                 const char* rtKey = dll ? main->runtimeKey : NULL;
@@ -1006,14 +1063,20 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
         } FC_CATCH(c) {
             fgFreshFree(fresh);
             fgSplitLibraries = -1;
+            fgDemandDone();
             fcRegionEnd(c, region, true);   /* (the message of the exception may be there) */
             fcRethrow(c);
         } FC_END_TRY;
         fgFreshFree(fresh);
         fgGenDone(main);
-        if (plan) { fcRegionEnd(c, region, true); fgGenDone(probe); fgSplitLibraries = -1; return plan; }
+        if (plan) { fcRegionEnd(c, region, true); fgGenDone(probe); fgSplitLibraries = -1; fgDemandDone(); return plan; }
         fcRegionEnd(c, region, false);
-        if (round > 4) { fgSplitLibraries = -1; fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, "the modules do not agree on the switches of the program"); }
+        {
+            /* (what was missing joins what the modules keep: their keys change, the next round builds them again) */
+            int grew = fgLibraryDemand ? fgDemandMerge(fgLibraryDemand) : 0;
+            if (grew > 0 && round < 16) { flags = u; hasFlags = true; continue; }
+        }
+        if (round > 4) { fgSplitLibraries = -1; fgDemandDone(); fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, "the modules do not agree on the switches of the program"); }
         flags = u; hasFlags = true;
     }
 }

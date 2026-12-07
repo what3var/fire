@@ -247,7 +247,9 @@ Number  := Int | Float
   der VM; die Einheit nach ihrem Zeichen, eine, die das Programm nicht kennt, ist ein Fehler. `x is from y`, `x is under y` (additiv): die Besitzkette, wie
   sie ist (`isFrom` der Runtime; `y` muss ein Objekt sein, sonst ein Fehler).
 * **Abgelehnt** (ein Fehler mit diesem Text): ein Aufruf - "calls are not evaluated" -, eine Zuweisung (`=`, `+=`, ...), `++`/`--`, `new`, ein Lambda (`func`,
-  `=>`); eine Property mit Code, ein Indexer mit Code, eine Einheit mit Umrechnungsfunktion. Weitere Fehler: ein unbekannter Name ("unknown name 'x'"), ein Feld, das es nicht gibt, die falsche Art, ein Index außerhalb
+  `=>`); eine Property mit Code, ein Indexer mit Code, eine Einheit mit Umrechnungsfunktion. Etwas, das der Build weggelassen hat (ein Debug-Build strippt wie
+  ein Release-Build, NATIVE_BACKEND.md "Größe des Programms"): "Phantom.y is not in the program (stripped) - build with --keep-all" (eine Klasse, die das
+  Programm nie erreicht, ein statisches Feld; `DbgProgram.stripped`). Weitere Fehler: ein unbekannter Name ("unknown name 'x'"), ein Feld, das es nicht gibt, die falsche Art, ein Index außerhalb
   ("index 7 out of range (length 3)"), ein Schlüssel, der fehlt, ein zerstörtes Objekt, ein Syntaxfehler ("unexpected ')'"). Höchstens 6 Ebenen von Klammern,
   Indizes und einstelligen Operatoren; höchstens 512 UTF-16-Einheiten Strings je Ausdruck.
 * Das Ergebnis ist ein V wie die der anderen Befehle (`kind`, `display`, `class`, `expandable`), mit `ref`, wenn der Wert einen Pfad hat (eine Variable, ein Feld,

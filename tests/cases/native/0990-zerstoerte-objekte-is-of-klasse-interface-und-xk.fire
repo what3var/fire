@@ -31,8 +31,8 @@ var c = copy b
 print(c.item == inner)
 var fb = flat b
 print(fb.item == inner)
-try { var z = copy inner } catch (ArgumentException e) { print("copy dead: " + e.message) }
-try { var z = flat inner } catch (ArgumentException e) { print("flat dead: " + e.message) }
+try { var z = copy inner } catch (DestroyedException e) { print("copy dead: " + e.message) }
+try { var z = flat inner } catch (DestroyedException e) { print("flat dead: " + e.message) }
 var owner = new Box()
 owner.item = new Dog()
 var child = owner.item

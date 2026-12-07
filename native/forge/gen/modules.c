@@ -310,13 +310,16 @@ static FcLinked* LibraryView(FcCtx* c, const FcLinked* program, const FgModuleSp
     view->sourceFiles = program->sourceFiles; view->sourceHashes = program->sourceHashes; view->sourceModules = program->sourceModules;
     view->moduleDeps = program->moduleDeps; view->sourceTextHashes = program->sourceTextHashes;
     view->stackTrace = program->stackTrace; view->traceFiles = program->traceFiles;   /* (the frames of the functions of the module, docs/spec/STACKTRACE.md) */
+    view->noStackGuard = program->noStackGuard;   /* (the check of the stack at their entry, section 14) */
     view->asmInfo = program->asmInfo;
     return view;
 }
 
 /* a generator with the packages of the store (the constructor of CppGenerator and the start of Run: CollectPackages) */
 static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target);
-static int fgEffectiveStripping(const FcLinked* program, int stripping) { return program->mode == 0 ? 0 : stripping >= 0 ? stripping : 3; }
+/* EffectiveStripping: what is asked for, by default level 3 - a debug build too (`--keep-all`, "stripping": "none" keep everything; the debugger says
+ * "<member> is not in the program (stripped)" for what is left out, docs/spec/NATIVE_BACKEND.md "Größe des Programms") */
+static int fgEffectiveStripping(const FcLinked* program, int stripping) { (void)program; return stripping >= 0 ? stripping : 3; }
 /* LibraryStripping: the level a library is built with - 0 keeps everything, every other level is 1 (Protected) */
 static int fgLibraryStripping(const FcLinked* program, int stripping) { return fgEffectiveStripping(program, stripping) == 0 ? 0 : 1; }
 
@@ -369,6 +372,51 @@ static const char* LibraryLinkC(FgGen* g);
 /* A generator that is done: its scratch for the temporaries of a chunk (FG_TMP) goes - its blocks would stay until the context goes. */
 static void fgGenDone(FgGen* g) { if (g && g->tmp.scratch) { fcScratchReleaseOwned(g->c, g->tmp.scratch); g->tmp.scratch = NULL; } }
 /* Generates one library module (its view of the program, its own classes kept). plugin: FgModuleDep* (module, abi), NULL: no plugin. */
+/* GenerateStatic (linkage "static"): what the program reaches - a library module keeps only that (NULL: its interface, stripping 1) */
+static FgDemand* fgLibraryDemand = NULL;
+static bool fgDemandsProto(const FgGen* g, const FcProto* p) { return !g->demand || fcDictHas(g->demand->protos, p); }
+static bool fgDemandsClass(const FgGen* g, const char* name) { return !g->demand || fcDictHas(g->demand->classes, name); }
+/* (a round found something missing: the next round keeps it - malloc'd, the round's region goes) */
+static void fgDemandMore(FgDemand* d, const void* item, bool isClass) {
+    if (d->nMore == d->capMore) {
+        int cap = d->capMore ? d->capMore * 2 : 64;
+        const void** more = (const void**)realloc((void*)d->more, sizeof(void*) * (size_t)cap);
+        bool* tags = (bool*)realloc(d->moreIsClass, sizeof(bool) * (size_t)cap);
+        if (!more || !tags) { free(more ? (void*)more : (void*)d->more); free(tags ? tags : d->moreIsClass); fprintf(stderr, "out of memory\n"); exit(70); }
+        d->more = more; d->moreIsClass = tags; d->capMore = cap;
+    }
+    d->more[d->nMore] = item; d->moreIsClass[d->nMore] = isClass; d->nMore++;
+}
+/* The next round keeps what the last one found missing; the number of new things (0: the modules have all they need). */
+static int fgDemandMerge(FgDemand* d) {
+    int i, added = 0;
+    for (i = 0; i < d->nMore; i++) if (d->moreIsClass[i] ? fcSetAdd(d->classes, d->more[i]) : fcSetAdd(d->protos, d->more[i])) added++;
+    d->nMore = 0;
+    return added;
+}
+static void fgDemandDone(void) {
+    if (!fgLibraryDemand) return;
+    free((void*)fgLibraryDemand->more); free(fgLibraryDemand->moreIsClass);
+    fgLibraryDemand = NULL;
+}
+/* What this generator (a library or the program) needs of the library modules that they do not keep: their functions it calls, their classes it has. */
+static void fgDemandCheck(FgGen* g, FgDemand* d) {
+    int i;
+    for (i = 0; i < g->funcs->count; i++) {
+        FgFunc* f = (FgFunc*)g->funcs->items[i];
+        if (f->external && f->proto && !fcDictHas(d->protos, f->proto)) fgDemandMore(d, f->proto, false);
+    }
+    for (i = 0; i < g->classList->count; i++) {
+        FgClassInfo* info = (FgClassInfo*)g->classList->items[i];
+        FgModuleSpec* m = ModuleOf(g, info->rc);
+        if (m && m != g->self && !fcDictHas(d->classes, info->rc->name)) fgDemandMore(d, info->rc->name, true);
+    }
+    FC_DICT_EACH(g->demandedClasses, e) {
+        FcRtClass* rc = fgClassOf(g, (const char*)e->key);
+        FgModuleSpec* m = rc ? ModuleOf(g, rc) : NULL;
+        if (m && m != g->self && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+    }
+}
 static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* all, const FgTarget* target, int stripping,
     bool hasFlags, uint32_t flags, bool separate, bool dll, FcList* plugin, FcStore* store) {
     FcLinked* view = LibraryView(c, program, spec);
@@ -380,6 +428,8 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     if (plugin) view->program->customUnits = program->program->customUnits;
     generator = fgGenNew(c, view, natives, target);
     generator->strip = fgLibraryStripping(program, stripping);
+    /* (linkage static: built for this program - its level, only what the program reaches) */
+    if (fgLibraryDemand && !plugin && !dll) { generator->demand = fgLibraryDemand; generator->strip = fgLibraryDemand->strip; }
     generator->role = FG_ROLE_LIBRARY; generator->hasForced = hasFlags; generator->forced = flags; generator->self = spec; generator->separate = separate; generator->dll = dll;
     if (separate && !dll && !plugin) generator->splitMode = fgSplitLibraries;
     generator->store = store; CollectPackages(generator, store);
@@ -388,6 +438,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     FC_TRY(c) {
         SetModules(generator, all, spec);
         body = Run(generator);
+        if (generator->demand) fgDemandCheck(generator, generator->demand);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_NATIVE && !fcStartsWith(c->err.message, "module '"))
             fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': %s", spec->name, c->err.message));
@@ -477,7 +528,7 @@ static void ReachLibraryClasses(FgGen* g) {
         for (k = 0; k < names->count; k++) fcSetAdd(made, names->items[k]);
         if (!n->madeBy || fcDictHas(n->reflectionNatives, "__refl_new")) all = true;
     }
-    if (g->openWorld || g->usesJson || DebugBuild || g->strip < 3 || all) {
+    if (g->openWorld || g->usesJson || g->strip < 3 || all) {
         FC_DICT_EACH(made, e) if (fcDictHas(g->fixedIds, e->key)) RegisterClass(g, (const char*)e->key);
         return;
     }
@@ -737,6 +788,7 @@ static void fgKeepMethodsOf(FgGen* g, FcRtClass* rc, bool own) {
             bool keyed = ProtoKey(g, m, &owner, NULL);
             bool mine = own ? (!keyed || owner == g->self) : (keyed && owner == g->self);
             if (!mine || !(fgAccessOf(m) != ACC_Private || m->access < 0 || KeepsPrivate(g, rc, name))) continue;
+            if (!fgDemandsProto(g, m)) continue;   /* (built for one program: what it reaches) */
             GetFunc(g, m, m->isStatic ? FK_Static : FK_Method, 0);
             for (d = 0; d < m->paramDefaults->count; d++) if (m->paramDefaults->items[d]) GetFunc(g, (FcProto*)m->paramDefaults->items[d], FK_Init, 0);
         }
@@ -751,9 +803,11 @@ static void KeepOwnMembers(FgGen* g) {
         FcRtClass* rc = cls->rc;
         FcList* fields;
         if (!IsOwnClass(g, rc)) continue;
-        KeepConstructors(g, rc);
+        if (fgDemandsClass(g, rc->name)) {
+            KeepConstructors(g, rc);
+            if (rc->destructor) GetFunc(g, rc->destructor, FK_Dtor, 0);
+        }
         fgKeepMethodsOf(g, rc, true);
-        if (rc->destructor) GetFunc(g, rc->destructor, FK_Dtor, 0);
         /* (its static fields live here: the program's top level sets them, every module reads them) */
         fields = fgSortedKeys(g->c, rc->ownFieldInfo, true);
         for (k = 0; k < fields->count; k++) if (((FcFieldInfo*)fcDictGet(rc->ownFieldInfo, fields->items[k]))->isStatic) StaticFieldVar(g, rc->name, (const char*)fields->items[k]);

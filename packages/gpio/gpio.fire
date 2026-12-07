@@ -220,7 +220,7 @@ namespace Gpio {
                 var e = this.TakeEdge()
                 if (e == 0) { return n }
                 n = n + 1
-                var handler = this.onEdge
+                var handler = Handler.Live(this.onEdge)
                 if (handler != undefined) { handler(e, this.EdgeTime) }
             }
         }

@@ -475,7 +475,8 @@ namespace Mcp {
             var n = new Mcp.Notification()
             n.Method = method
             if (m.Has("params")) { n.Params = Mcp.Rpc.Text(m.Get("params")) }
-            if (this.OnNotification != undefined) { this.OnNotification(n.Method, n.Params) }
+            var onNotification = Handler.Live(this.OnNotification)
+            if (onNotification != undefined) { onNotification(n.Method, n.Params) }
             else { this.notifications.Add(take n) }
         }
 

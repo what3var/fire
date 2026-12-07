@@ -1,0 +1,9 @@
+Q9: Invalid format specifier 'Q9': 'Q' is not a format letter (known: X/x, B, D, F, E, each with an optional width or number of decimals from 0 to 99, like 'F2', 'X4', 'D5').
+X4Z: Invalid format specifier 'X4Z': 'Z' is not a width or a number of decimals (only digits may follow the letter) (known: X/x, B, D, F, E, each with an optional width or number of decimals from 0 to 99, like 'F2', 'X4', 'D5').
+F2x: Invalid format specifier 'F2x': 'x' is not a width or a number of decimals (only digits may follow the letter) (known: X/x, B, D, F, E, each with an optional width or number of decimals from 0 to 99, like 'F2', 'X4', 'D5').
+Fx: Invalid format specifier 'Fx': 'x' is not a width or a number of decimals (only digits may follow the letter) (known: X/x, B, D, F, E, each with an optional width or number of decimals from 0 to 99, like 'F2', 'X4', 'D5').
+D 3: Invalid format specifier 'D 3': ' 3' is not a width or a number of decimals (only digits may follow the letter) (known: X/x, B, D, F, E, each with an optional width or number of decimals from 0 to 99, like 'F2', 'X4', 'D5').
+F100: Invalid format specifier 'F100': '100' is more than 99 (the width or the number of decimals) (known: X/x, B, D, F, E, each with an optional width or number of decimals from 0 to 99, like 'F2', 'X4', 'D5').
+D3 on a float: Format specifier 'D3' expects Int/Word, not Float.
+135
+FF 00ff 005 101 3.25 3.25E+000

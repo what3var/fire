@@ -129,7 +129,7 @@ namespace UI.Code {
                 else if (!this.floating) { this.Visible = false }
                 if (root != undefined) { root.SetFocus(t) }
             }
-            var callback = this.OnClose
+            var callback = Handler.Live(this.OnClose)
             if (callback != undefined) { callback() }
         }
 

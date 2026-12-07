@@ -104,7 +104,7 @@ namespace UI {
         // Executes the action (toggle the check mark, call the lambda).
         public undefined Activate() {
             if (this.Checkable) { this.IsChecked = !this.IsChecked }
-            var callback = this.OnClick
+            var callback = Handler.Live(this.OnClick)
             if (callback != undefined) { callback() }
         }
     }

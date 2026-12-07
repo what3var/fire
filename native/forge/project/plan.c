@@ -39,7 +39,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
-    PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace);
+    PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace); PN_S("stackGuard", s->stackGuard);
     if (s->arguments) pnStrs(o, "arguments", s->arguments);
     PN_S("port", s->port); PN_I("baud", s->baud);
 #undef PN_S

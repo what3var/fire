@@ -395,17 +395,17 @@ namespace UI.Docking {
         public undefined GroupSelected(UI.Docking.DocumentGroup g) {
             this.activeGroup = g
             this.Used(g.SelectedTab)
-            var callback = this.OnSelect
+            var callback = Handler.Live(this.OnSelect)
             if (callback != undefined) { callback() }
         }
 
         public undefined GroupReordered(UI.Docking.DocumentGroup g, defined int from, defined int to) {
-            var callback = this.OnReorder
+            var callback = Handler.Live(this.OnReorder)
             if (callback != undefined) { callback(from, to) }
         }
 
         public bool DocumentClosing(UI.TabItem document) {
-            var closing = this.OnClosing
+            var closing = Handler.Live(this.OnClosing)
             if (closing == undefined) { return true }
             any allowed = closing(document)
             return allowed != false
@@ -414,7 +414,7 @@ namespace UI.Docking {
         public undefined DocumentClosed(UI.Docking.DocumentGroup g, UI.TabItem document) {
             var at = this.mru.IndexOf(document)
             if (at >= 0) { this.mru.RemoveAt(at) }
-            var callback = this.OnClosed
+            var callback = Handler.Live(this.OnClosed)
             if (callback != undefined) { callback(document) }
             // (an emptied group goes - after the group has taken the document out)
             this.dropEmpty = true

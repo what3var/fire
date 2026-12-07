@@ -83,7 +83,7 @@ class Window {
         any open = true
         try {
             open = __GRPHWinPump(this.id)
-            var hook = this.onCycle
+            var hook = Handler.Live(this.onCycle)
             if (hook != undefined) { hook() }
         } finally {
             __GRPHWinPresent(this.id)

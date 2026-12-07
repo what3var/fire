@@ -2,7 +2,7 @@ title: forge-c.exe (MinGW) unter Wine: tokens, bytecode byte-gleich mit forge-c 
 # (the smoke checks of forge-c.exe of FORGE_C.md: forge-c.exe reads the tables, the packages and the natives of this checkout as Windows paths)
 needs: wine mingw
 timeout 900
-sh $MINGW -O2 -w $FIRE_NATIVE_ROOT/forge/forge.c -o $OUT/forge-c.exe -lws2_32
+sh $MINGW -O2 -fwrapv -w $FIRE_NATIVE_ROOT/forge/forge.c -o $OUT/forge-c.exe -lws2_32
 winenv FIRE_TABLES=win:$FIRE_TABLES
 winenv FIRE_PACKAGES=win:$FIRE_PACKAGES
 winenv FIRE_NATIVE_ROOT=win:$FIRE_NATIVE_ROOT

@@ -489,13 +489,13 @@ class Process {
         if (this.lines) {
             if (this.output != undefined && !this.outEnded) {
                 if (this.pendingOut == undefined) { this.pendingOut = new IO.MemoryStream() }
-                var r = this.Drain(this.output, this.pendingOut, this.OnOutput)
+                var r = this.Drain(this.output, this.pendingOut, Handler.Live(this.OnOutput))
                 if (r > 0) { delivered = true }
                 if (r == 2) { this.outEnded = true }
             } else { this.outEnded = true }
             if (this.error != undefined && !this.errEnded) {
                 if (this.pendingErr == undefined) { this.pendingErr = new IO.MemoryStream() }
-                var e = this.Drain(this.error, this.pendingErr, this.OnError)
+                var e = this.Drain(this.error, this.pendingErr, Handler.Live(this.OnError))
                 if (e > 0) { delivered = true }
                 if (e == 2) { this.errEnded = true }
             } else { this.errEnded = true }
@@ -511,7 +511,8 @@ class Process {
         // OnExit once: after the end of the process and of the lines it wrote
         if (this.endedRead && !this.exitReported && (!this.lines || (this.outEnded && this.errEnded))) {
             this.exitReported = true
-            if (this.OnExit != undefined) { this.OnExit(this.ExitCode) }
+            var onExit = Handler.Live(this.OnExit)
+            if (onExit != undefined) { onExit(this.ExitCode) }
         }
         return delivered
     }

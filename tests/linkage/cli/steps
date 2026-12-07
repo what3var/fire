@@ -2,7 +2,7 @@ title: Linkage: das CLI-Programm (json, linq, hash, compression) mit source, sta
 # (was LinkageTests.RunIn pruefte: jedes Modul eine Bibliothek im Cache des Benutzers - hier einem eigenen, FIRE_NATIVE_CACHE)
 needs: gcc
 env FIRE_NATIVE_CACHE=$OUT/cache
-sh mkdir -p $OUT/source $OUT/static1 $OUT/static2 $OUT/other $OUT/shared
+sh mkdir -p $OUT/source $OUT/static1 $OUT/static2 $OUT/other $OUT/static3 $OUT/other1 $OUT/shared
 forge bytecode cli.fire -o $OUT/cli.fbc
 vm $OUT/cli.fbc
 expect cli.expected
@@ -26,12 +26,22 @@ count ": new (" =0
 count ": from the cache (" >=5
 run $OUT/static2/cli
 expect cli.expected
-# ein anderes Programm mit denselben Packages nimmt alle Bibliotheken aus dem Cache (der Text eines Moduls haengt nicht vom Programm ab)
+# ein anderes Programm, das in den Packages dasselbe erreicht (nur sein eigener Code ist anders): die Bibliotheken werden fuer ein Programm gestrippt, ihr
+# Schluessel nennt, was sie behalten - es nimmt sie aus dem Cache (ein Programm, das anderes erreicht, baut eigene: tests/linkage/strip)
 forge build other.fire --engine native --toolchain gcc --linkage static -o $OUT/other/other
 count ": new (" =0
 contains "module core: from the cache"
-contains "module pkg:json: from the cache"
 run $OUT/other/other
+expect other.expected
+# mit --stripping 1 behaelt jede Bibliothek ihre Schnittstelle (der Text eines Moduls haengt nicht vom Programm ab): ein anderes Programm nimmt sie aus dem Cache
+forge build cli.fire --engine native --toolchain gcc --linkage static --stripping 1 -o $OUT/static3/cli
+run $OUT/static3/cli
+expect cli.expected
+forge build other.fire --engine native --toolchain gcc --linkage static --stripping 1 -o $OUT/other1/other
+count ": new (" =0
+contains "module core: from the cache"
+contains "module pkg:json: from the cache"
+run $OUT/other1/other
 expect other.expected
 # shared: die Bibliotheken als Shared Libraries neben dem Programm
 forge build cli.fire --engine native --toolchain gcc --linkage shared -o $OUT/shared/cli

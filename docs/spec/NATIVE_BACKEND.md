@@ -430,6 +430,15 @@ Bekannte Abweichungen zur VM:
 * `resume` nach einer `UnitMismatchException` setzt hinter dem `CheckUnit` fort; die VM schiebt dort einen zusätzlichen Wert auf den Stack.
 * Eine Ausnahme, die ein Destruktor wirft, wird beim Abrollen ignoriert.
 
+### Der Stack-Wächter (`--stack-guard`)
+
+Jede fire-Funktion außer der obersten Ebene prüft an ihrem Eintritt den Stapelzeiger (`if (FIRE_STACK_LOW()) { fire_guardTrip(); return ...; }`,
+cppgenerator3.c) - daraus wird die `StackOverflowException` (STACKTRACE.md Abschnitt 14). Der Schalter: `--stack-guard on|off|auto`, im Projekt
+`"stackGuard"`; `auto` (Vorgabe) ist aus in `performance` und an sonst - die Regel steht an einer Stelle (`fcStackGuardAuto`, linker.c). Aus erzeugt der
+Generator die Zeile nicht (`FcLinked.noStackGuard`); ein Stack, der ausgeht, ist dann ein Absturz ("Fatal error: Stack overflow: the calls are nested too
+deeply (SIGSEGV on the stack)", Exit-Code 70 - der Handler läuft auf seinem `sigaltstack`, unter Windows im VEH dank `SetThreadStackGuarantee`). Kosten
+des Wächters: `fib(38)` 158 statt 141 ms (+12 %, gcc -O2).
+
 ## Zeilen des Programms im C (`#line`)
 
 Jede Instruktion steht im erzeugten C hinter einer `#line`-Direktive mit ihrer fire-Zeile (`#line 12 "/pfad/main.fire" // 41: Add`; eine Quelle ohne Datei heißt
@@ -442,7 +451,8 @@ Absturzberichte fire-Zeilen: `gdb -ex "break main.fire:7"` hält an der Zeile, `
 
 Im Modus `debug` (`#debug`, `-m DEBUG`) wird das Programm für den Debugger von spark gebaut (ROADMAP §8, Protokoll: [NATIVE_DEBUG_PROTOCOL.md](NATIVE_DEBUG_PROTOCOL.md)):
 
-* **Übersetzt** mit `-O0 -g` (msvc `/Od /Zi`) und nicht gestrippt; Release und Performance sind nicht über spark debugbar. `NativeBuilder` erkennt den Debug-Build an
+* **Übersetzt** mit `-O0 -g` (msvc `/Od /Zi`) und nicht gestrippt (die Symbole); der Generator lässt aber weg, was das Programm nie erreicht, wie im
+  Release-Build (Stufe 3, "Größe des Programms"; `--keep-all` behält alles). Release und Performance sind nicht über spark debugbar. `NativeBuilder` erkennt den Debug-Build an
   `#define FIRE_DEBUG 1` am Anfang des Programms.
 * **Schatten-Stack**: jede fire-Funktion hat einen Wrapper (`fN` ruft `fN_b`), der einen Frame (`DbgFrame`, `fire_debug.h`) auf den Stack des Threads legt und
   beim Verlassen wieder abnimmt. Der Frame kennt die Funktion, die Adressen ihrer Variablen (`dv_[]`, auch die der Catch-Blöcke: eine Funktion mit `try`
@@ -748,6 +758,12 @@ ohne formatierte Zeilen.
   übersprungen (`lamTargetGone`): kein Aufruf, keine Ausnahme, das Ergebnis `undefined` (ein übersprungener `changing`-Handler bricht nichts ab); die VM
   geht durch dieselben Funktionen. Die Jobs von `await` und eines Ziels in einem anderen Thread (`callLam`) sind Aufrufe der Sprache und bleiben, wie sie
   sind. (Ausblick: eine Meldung solcher übersprungener Rückrufe kann später kommen.)
+  Dasselbe gilt für die Handler, die eine Klasse in fire selbst hält und aufruft (ein Feld `OnClick`, eine Liste von Zuhörern): der Prälude hat dafür
+  `Handler` - `Handler.Live(this.OnClick)` (ein `ref`-Parameter) gibt den Handler zurück oder `undefined`, wenn sein `on`-Ziel zerstört ist, und leert
+  dann das Feld; `Handler.Prune(liste)` nimmt solche aus einer Liste; `Handler.Alive(f)` fragt nur (`__EnvCall(13)` -> `lamTargetGone`). Die Pakete
+  rufen ihre Handler so auf (ui und ui.code, ui.docking, circuits.ui, markdown, filesystem `IO.FileWatcher`, process, http, gpio, wifi, windows,
+  ui.host, mcp, ai.agent, i18n, http.pages): ein toter Handler wird übersprungen und beim ersten Mal entfernt, nicht jedes Mal wieder geprüft.
+  Was ein Native in C hält (die Rückrufe von windows `Register...`, `IO.FileWatcher` intern), überspringt `fire_cbLam`, entfernt es aber nicht.
 
 * **Ausnahmen** (SPEC 7): `throw` (auch als Ausdruck), `try`/`catch` (nach Typ, `catch (e)`, mehrere Klauseln, `catch` ohne `try`), `finally` auf
   jedem Weg (normal, `break`, `continue`, `return`, Ausnahme, aus dem `catch` heraus), Weiterwerfen, `e.resume(wert)` an der Wurfstelle, auch aus
@@ -1183,7 +1199,7 @@ eine Zahl oder ein Name; die Befehlszeile geht vor das Projekt, das Projekt vor 
 
 | `"stripping"` | was bleibt |
 |---|---|
-| `0` `"none"` | alles: jede Klasse mit allen Konstruktoren, Methoden (auch statischen) und Feldern - wie die VM. `--keep-all` sagt dasselbe; ein **Debug-Build** (`#debug`, `-m DEBUG`) hat immer Stufe 0 (der Debugger, ROADMAP Abschnitt 8). |
+| `0` `"none"` | alles: jede Klasse mit allen Konstruktoren, Methoden (auch statischen) und Feldern - wie die VM. `--keep-all` sagt dasselbe. |
 | `1` `"protected"` | jede Klasse und jeder öffentliche Member (Methoden, auch statische, Properties, Konstruktoren); ein privater oder geschützter Member nur, wenn das Programm ihn erreicht (ein geschützter, den eine Unterklasse benutzt, ist erreicht). Das ist die Regel einer vorgebauten Library (ihre Schnittstelle und was sie erreicht). |
 | `2` `"methods"` | jede Klasse mit ihren Konstruktoren (`Reflect.New` macht jede), Feldern und Properties (Getter und Setter: Proben, `Reflect.Get/Set/Has` und JSON arbeiten an allem); eine Methode nur, wenn das Programm sie benutzt - die Reflection-Tabellen beschreiben sie dann auch nicht. |
 | `3` `"all"` (Standard) | was das Programm erreicht: auch eine Klasse, die es nie macht oder benutzt, fehlt (das frühere `"reached"`). |
@@ -1206,13 +1222,40 @@ Wird zur Laufzeit etwas gesucht, das weggelassen ist, ist das ein klarer Fehler 
 `Type.Names()` listet die Klassen, die da sind, `Type.Of(o).Methods()` die Methoden, die da sind; `Reflect.Has(o, name)` ist für eine weggelassene Methode `false`.
 Die VM behält alles - der Fehler kommt nur in einem nativen Build vor, dieselbe Meldung gibt es in der VM nicht.
 `"trim"` (der frühere Schalter) bleibt als Alias: `"all"` ist 0, `"reflection"` (jede Klasse, sobald eine per Name gesucht wird) ist 1, `"reached"` ist 3; steht beides da,
-gilt `"stripping"`. Mit `linkage` `"static"`/`"shared"` behält eine Library in jeder Stufe außer 0 ihre Schnittstelle (Stufe 1, siehe "Getrennte Übersetzung"); ein Member
-einer Library per Name ist dann auch in Stufe 2 und 3 da.
+gilt `"stripping"`; `native/4934` (ein Debug-Build strippt), `native/4935` (`-m debug --keep-all` behält alles).
+
+**Bibliotheken.** Mit `linkage` `"source"` ist das Programm ein Ganzes: die Packages und der Prelude werden mit der Stufe des Programms gestrippt. Mit `"static"`
+werden die Bibliotheken (`core`, jedes Package, jede Library des Projekts) **für das Programm** gebaut (seit 12/2026): in Stufe 2 und 3 behält jede Bibliothek
+nur, was das ganze Programm auf seiner Stufe erreicht (`FgDemand`: einmal das Programm als ein Ganzes erzeugt, ohne es zu übersetzen - seine Funktionen und
+Klassen; die Bibliothek bedient nur die Klassen, die es gibt, und erzeugt nur die erreichten Member, ihre Tabellen nennen die weggelassenen für den klaren
+Fehler der Reflection). Fehlt einer Bibliothek etwas, das das Programm oder eine andere Bibliothek doch braucht (ein Aufruf eines exportierten Members, eine
+Klasse), wird sie in der nächsten Runde damit gebaut (`fgDemandCheck`, staticlinkage.c). Der **Schlüssel** im Cache nennt die Stufe, die Klassen und die
+Member, die sie behält: dasselbe Programm nimmt seine Bibliotheken beim nächsten Bau aus dem Cache, ein Programm, das anderes erreicht, bekommt eigene; in
+Stufe 1 sind sie wie bisher für alle Programme dieselben (ihre Schnittstelle), in Stufe 0 alles. Mit `"shared"` und `"plugin"` behält eine Bibliothek in jeder
+Stufe außer 0 ihre ganze Schnittstelle (Stufe 1): eine Shared Library liegt neben mehreren Programmen und wird von Plugins benutzt, die erst zur Laufzeit
+kommen - was sie brauchen, weiß beim Bau keiner; ein Member einer Library per Name ist dort auch in Stufe 2 und 3 da. Gemessen an `tools/ember`
+(Release, `static`, ein leerer Cache, gcc 13, `FIRE_BUILD_JOBS=1`): die C-Dateien der zwölf Bibliotheken 11,2 MB -> 5,1 MB, ihr Bau 205 s -> 110 s
+(`core` 26,4 -> 14,6 s, `http` 37,8 -> 16,0 s), das Programm 28 s wie vorher, die Datei 10,8 -> 8,8 MB; dafür kostet das Erzeugen eine Runde mehr (das Ganze).
+Getestet in `tests/linkage/strip` (static wie source, ein anderes Programm baut eigene, derselbe Bau aus dem Cache, shared behält die Schnittstelle) und
+`tests/linkage/cli` (mit `--stripping 1` teilen zwei Programme die Bibliotheken).
 
 **VM und nativ.** Die VM hat jede Klasse des gelinkten Programms; ob das Programm eine Klasse erreicht, weiß sie nicht (dafür bräuchte sie dieselbe Analyse, die der Generator
 nebenbei beim Übersetzen macht - und die hängt an seinem Verteiler nach Namen; ein Weglassen in der VM ist Abschnitt 11.6 der Roadmap, offen). Im Standard unterscheiden sich
 deshalb genau die Suchen mit einem Namen, der erst zur Laufzeit entsteht, nach etwas, das das Programm sonst nie erreicht (und JSON-`"$type"` außerhalb der deklarierten
 Typen); alles, was an einem vorhandenen Objekt arbeitet, ist gleich. `[Keep]` oder eine kleinere Stufe machen die Ausgabe wieder gleich.
+**Ein Debug-Build strippt wie ein Release-Build** (seit 12/2026; vorher hatte er immer Stufe 0): Standard Stufe 3, `--stripping`, `"stripping"` und
+`--keep-all` wie sonst - `--keep-all` bzw. `"stripping": "none"` ist der alte volle Build. Weggelassen wird nur, was das Programm nie erreicht: es läuft nie, ein
+Haltepunkt darin hält nie, ein Schritt kommt nie hinein. Reflection, `UI.M.Member` und die Bindungen von FXML arbeiten wie im Release-Build (Literale, `[Keep]`).
+Braucht eine Auswertung des Debuggers etwas Weggelassenes, sagt sie es: `Phantom.y is not in the program (stripped) - build with --keep-all` (`evaluate`,
+die Bedingung eines Haltepunkts; die Namen der weggelassenen Klassen und statischen Felder stehen dafür in `kDbgStripped`, `DbgProgram.stripped`). Gemessen an
+`tools/ember` (gcc 13, `FIRE_BUILD_TIMES=1`, `FIRE_PROGRAM_CACHE=0`, `FIRE_BUILD_JOBS=1`, ohne ccache, ein geteilter Rechner):
+
+| `tools/ember` | C des Programms | Einheiten | gcc (CPU) | Programm |
+|---|---:|---:|---:|---:|
+| Debug vorher (Stufe 0) | 16,6 MB | 22 (+ 7 Natives) | 75,6 s | 28,1 MB |
+| Debug nachher (Stufe 3) | 9,4 MB | 12 (+ 7) | 47,6 s | 16,5 MB |
+| Release (Stufe 3, unverändert) | 8,0 MB | 10 (+ 7) | 145-157 s | 6,8 MB |
+
 Getestet in `fire.Testing` ("Weglassen (stripping): ..." in allen vier Stufen gegen die VM - Literale, Laufzeitnamen, privat, `[Keep]`, Proben in 2 und 3, JSON, die
 Aliase; `[Keep]` und JSON als Fälle "Native == VM"; mit `static` in `FIRE_TESTS_ONLY=linkage`).
 
@@ -1638,9 +1681,9 @@ Referenzen einer Library). Ein Modul gehört zu der Quelle, in der sein Code ste
 
 * Eine **Library** wird von einem Generator erzeugt, der nur ihre Klassen und die der Module sieht, die sie braucht (`LibraryView`). Sie behält, was andere Module
   benutzen können - die öffentlichen und geschützten Member ihrer Klassen (ihre Schnittstelle ist die Wurzel dessen, was bleibt - §11; `protected` zählt dazu, eine
-  Klasse eines anderen Moduls kann davon erben) -, ein privater Member bleibt nur, wenn ihr eigener Code ihn erreicht (mit Stufe 0, in Debug-Builds und mit
-  `[Keep]` alle). Das ist Stufe 1 des Weglassens, in jeder Stufe außer 0: eine Library wird einmal für alle Programme gebaut (ihr Schlüssel im Cache unterscheidet nur 0
-  und den Rest); das Programm selbst lässt weg wie mit `source`. Sie nummeriert ihre Klassen selbst (nach Namen sortiert) und schreibt ihre Ids als `fire_mb_<modul> + k`. Member anderer Module ruft sie über
+  Klasse eines anderen Moduls kann davon erben) -, ein privater Member bleibt nur, wenn ihr eigener Code ihn erreicht (mit Stufe 0 und mit `[Keep]` alle). Das
+  ist Stufe 1 des Weglassens: so wird eine Library für `shared` und `plugin` gebaut, und für `static` in Stufe 1; in Stufe 2 und 3 baut `static` sie für das
+  Programm (nur was es erreicht, "Größe des Programms", Absatz "Bibliotheken"; ihr Schlüssel im Cache nennt das); das Programm selbst lässt weg wie mit `source`. Sie nummeriert ihre Klassen selbst (nach Namen sortiert) und schreibt ihre Ids als `fire_mb_<modul> + k`. Member anderer Module ruft sie über
   **exportierte Namen** (`fx_<modul>_<Klasse>__<Member>_<i>`, aus dem Namen des Members abgeleitet - jedes Modul kommt auf denselben Namen). Statische Felder
   heißen `SFx_<modul>_<Klasse>_<Feld>`; das Modul der Klasse definiert sie.
 * **Jedes Modul bedient seine eigenen Klassen** (Phase B2): seine Verteiler (`<modul>_call_X_n`), Feld-Helfer (`gf_x`/`sf_x`/`fp_x`), `is of` (`isof_X`), Operatoren,

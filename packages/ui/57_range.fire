@@ -54,7 +54,7 @@ namespace UI {
             if (now == this.Value) { return }
             this.Value = now
             this.changed = true
-            var callback = this.OnChange
+            var callback = Handler.Live(this.OnChange)
             if (callback != undefined) { callback() }
         }
 
@@ -285,7 +285,7 @@ namespace UI {
             if (index == this.SelectedIndex) { return }
             this.SelectedIndex = index
             this.changed = true
-            var callback = this.OnChange
+            var callback = Handler.Live(this.OnChange)
             if (callback != undefined) { callback() }
         }
 

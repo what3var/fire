@@ -515,7 +515,7 @@ namespace UI {
         public undefined Draw() {
             this.fullRedraw = true
             this.dirty = true
-            var f = this.OnFault
+            var f = Handler.Live(this.OnFault)
             if (f == undefined) {
                 this.Update()
                 return
@@ -573,7 +573,7 @@ namespace UI {
             this.content.Width = w
             this.content.Height = h
             this.Invalidate()
-            var callback = this.onResize
+            var callback = Handler.Live(this.onResize)
             if (callback != undefined) { callback(w, h) }
             return true
         }
@@ -1000,7 +1000,7 @@ namespace UI {
             this.JoyRepeat()
             this.ToolTipTick()
             this.UpdateAndSay()
-            var callback = this.onTick
+            var callback = Handler.Live(this.onTick)
             if (callback != undefined) { callback() }
         }
 
@@ -1052,7 +1052,7 @@ namespace UI {
 
         // Update - and when nothing was painted, the window hands over nothing of the next frame (an idle interface costs no copies to the window system).
         undefined UpdateAndSay() {
-            var f = this.OnFault
+            var f = Handler.Live(this.OnFault)
             if (f != undefined) {
                 try {
                     if (!this.Update() && this.PartialPresent && this.window != undefined) { this.window.PresentArea(0, 0, 0, 0) }
@@ -1069,14 +1069,14 @@ namespace UI {
             this.ToolTipTick()
             this.UpdateAndSay()
             if (this.window == undefined) {
-                var tick = this.onTick
+                var tick = Handler.Live(this.onTick)
                 if (tick != undefined) { tick() }
                 return !this.closed
             }
             var open = this.window.Tick()
             this.DispatchEvents()
             if (!open) { this.closed = true }
-            var callback = this.onTick
+            var callback = Handler.Live(this.onTick)
             if (callback != undefined) { callback() }
             return open
         }
@@ -1145,7 +1145,7 @@ namespace UI {
 
         // An event through OnFault (when there is one).
         undefined Guarded(any e) {
-            var f = this.OnFault
+            var f = Handler.Live(this.OnFault)
             if (f == undefined) {
                 this.DispatchCore(e)
                 return
@@ -1156,7 +1156,7 @@ namespace UI {
         undefined Faulted(Exception x) {
             this.painting = false
             while (this.clipDepth > 0) { this.PopClip() }
-            var f = this.OnFault
+            var f = Handler.Live(this.OnFault)
             if (f != undefined) { f(x) }
         }
 
@@ -2021,7 +2021,7 @@ namespace UI {
                 this.Invalidate()
                 return
             }
-            var fallback = this.onDrop
+            var fallback = Handler.Live(this.onDrop)
             if (fallback != undefined) { fallback(data, px, py) }
             this.Invalidate()
         }
@@ -2058,7 +2058,7 @@ namespace UI {
             var c = this.CursorFor(px, py)
             if (c == this.shownCursor) { return }
             this.shownCursor = c
-            var callback = this.OnCursor
+            var callback = Handler.Live(this.OnCursor)
             if (callback != undefined) { callback(c!int) }
             else if (this.window != undefined) { this.window.Cursor = c!int }
         }
@@ -2079,7 +2079,7 @@ namespace UI {
                 }
                 return
             }
-            var preview = this.onKeyPreview
+            var preview = Handler.Live(this.onKeyPreview)
             if (preview != undefined && preview(key, mod) == true) { return }
             // the elements around the focus may take a short key first (Ctrl+Tab of a tab control) - not while a menu has the keys
             Element around = this.focusElement

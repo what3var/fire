@@ -6,11 +6,11 @@ Status: **umgesetzt** (23.11.2026) für [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md
 libforge als eine C-Datei im Package `forge`, gelinkt statt geladen; `fire_forge_main` mit eigenen Strömen; `tools/forge.fire`.
 
 ```
-cc -O2 -DFIRE_FORGE_LIBRARY -c native/forge/forge.c -o libforge.o -lm -lpthread     libforge (statisch: ar rcs libforge.a libforge.o)
+cc -O2 -fwrapv -DFIRE_FORGE_LIBRARY -c native/forge/forge.c -o libforge.o -lm -lpthread     libforge (statisch: ar rcs libforge.a libforge.o)
 cc -O2 -DFIRE_VM_LIBRARY -c native/vm/fire.c -o libfirevm.o                           libfirevm (dazu -lm -lpthread -ldl)
 forge-c build-embed <ordner>          beide als Shared Libraries (libfireforge.so, libfirevm.so; Windows fireforge.dll, firevm.dll; macOS .dylib) mit -fvisibility=hidden
 forge-c amalgamate <datei.c> [--check] libforge als eine C-Datei (packages/forge/native/libforge.c, Schritt 8)
-cc -O2 native/forge/forge.c -o forge-c -lm -lpthread   und   cc -O2 native/vm/fire.c -o fire -lm -lpthread -ldl   (die Programme wie bisher)
+cc -O2 -fwrapv native/forge/forge.c -o forge-c -lm -lpthread   und   cc -O2 native/vm/fire.c -o fire -lm -lpthread -ldl   (die Programme wie bisher)
 ```
 
 Die Programme sind dünn über den Bibliotheken: `forge-c` ist `main` (die Ordner aus dem eigenen Pfad, `FIRE_TABLES`, `FIRE_PACKAGES`,

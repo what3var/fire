@@ -1,0 +1,6 @@
+PadLeft: A string of 3000000000 characters is longer than one can be (at most 2147483647).
+PadRight: A string of 3000000000 characters is longer than one can be (at most 2147483647).
+Replace: A string of 2147483648 characters is longer than one can be (at most 2147483647).
+Join: A string of 2152726528 characters is longer than one can be (at most 2147483647).
+as an Exception: A string of 3000000000 characters is longer than one can be (at most 2147483647).
+after: 2097152
