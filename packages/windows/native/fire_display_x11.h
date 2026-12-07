@@ -858,6 +858,7 @@ typedef struct FireDx11Window {
     int dndVersion;
     float dndX, dndY;
     FireDisplayQueue queue;
+    char cls[256];          /* Window.WindowClass: WM_CLASS (res_name and res_class; "": the program's name, fire_display_appId) */
 } FireDx11Window;
 
 static void fire_dx11_threadDone(void) {}
@@ -1186,7 +1187,8 @@ static int fire_dx11_makeWindow(FireDx11Window* w, int argb) {
     if (w->title) x->ChangeProperty(w->d, w->win, w->a.netWmName, w->a.utf8, 8, 0, (const unsigned char*)w->title, (int)strlen(w->title));
     {
         FireXClassHint hint;
-        hint.res_name = (char*)fire_display_appId(); hint.res_class = (char*)fire_display_appId();   /* (the program's name: StartupWMClass of its desktop entry) */
+        /* (Window.WindowClass - by default the program's name: StartupWMClass of its desktop entry) */
+        hint.res_name = (char*)(w->cls[0] ? w->cls : fire_display_appId()); hint.res_class = hint.res_name;
         x->SetClassHint(w->d, w->win, &hint);
     }
     protocols[0] = w->a.wmDelete;
@@ -1278,6 +1280,19 @@ static void fire_dx11_close(FireDx11Window* w) {
 }
 
 /* Window.Title: WM_NAME and _NET_WM_NAME (UTF-8: what the window managers show), kept for a window made anew. */
+/* Window.WindowClass: WM_CLASS anew (the window manager reads it again - the group of the task bar may change while the window is open). Before the window
+ * is mapped it is only kept: the window is made with it. */
+static void fire_dx11_setClass(FireDx11Window* w, const char* cls) {
+    FireXClassHint hint;
+    snprintf(w->cls, sizeof w->cls, "%s", cls ? cls : "");
+    if (w->d == NULL || w->win == 0) return;
+    hint.res_name = (char*)(w->cls[0] ? w->cls : fire_display_appId()); hint.res_class = hint.res_name;
+    w->x->SetClassHint(w->d, w->win, &hint);
+    w->x->Flush(w->d);
+}
+/* Window.WindowHandle: the Window (XID) of the X server; 0 before it is made. */
+static long long fire_dx11_handle(FireDx11Window* w) { return w->win != 0 ? (long long)w->win : 0; }
+
 static void fire_dx11_setTitle(FireDx11Window* w, const char* title) {
     size_t n = strlen(title ? title : "");
     char* copy = (char*)malloc(n + 1);

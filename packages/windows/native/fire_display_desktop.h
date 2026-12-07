@@ -66,6 +66,7 @@
 #define FIRE_DISPLAY_START_DRAG 1
 #define FIRE_DISPLAY_CAN_START_DRAG 1
 #define FIRE_DISPLAY_CAPTION 1
+#define FIRE_DISPLAY_CLASS 1
 
 enum { FIRE_DD_NONE = 0, FIRE_DD_HEADLESS = 1, FIRE_DD_KIND_X11 = 2, FIRE_DD_KIND_WAYLAND = 3, FIRE_DD_KIND_WIN32 = 4, FIRE_DD_KIND_COCOA = 5, FIRE_DD_KIND_WEB = 6 };
 
@@ -342,6 +343,29 @@ static int fire_display_prepare(FireDisplayWindow* w, int hasPos, int x, int y, 
         FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_prepare(&w->u.w32, hasPos, x, y, state);)
         FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_prepare(&w->u.ns, hasPos, x, y, state);)
         default: (void)hasPos; (void)x; (void)y; (void)state; return 0;
+    }
+}
+/* Window.WindowClass (UTF-8; "": the default of the display - the program's name): X11 WM_CLASS, Wayland app_id, Windows the AppUserModelID of the window; macOS
+ * and the browser have no such thing. Before the window opens it is kept and the window is made with it. */
+static void fire_display_setClass(FireDisplayWindow* w, const char* cls) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: fire_dhl_setClass(&w->u.hl, cls); return;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: fire_dx11_setClass(&w->u.x11, cls); return;)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: fire_dwl_setClass(&w->u.wl, cls); return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_setClass(&w->u.w32, cls); return;)
+        default: (void)cls; return;
+    }
+}
+/* Window.WindowHandle: the system's handle of the window - HWND, the XID of X11, the NSWindow, Wayland's wl_surface (opaque), headless its number; 0 before it
+ * is open and in the browser. */
+static long long fire_display_handle(FireDisplayWindow* w) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: return fire_dhl_handle(&w->u.hl);
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_handle(&w->u.x11);)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: return fire_dwl_handle(&w->u.wl);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_handle(&w->u.w32);)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_handle(&w->u.ns);)
+        default: return 0;
     }
 }
 /* The work area (x, y, w, h in screen pixels, without the task bar and panels) of the monitor the mouse is on - without a window (Window.StartupPosition asks it

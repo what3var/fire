@@ -272,6 +272,46 @@ Alt+Tab follow (a frameless window still sets it: the task bar shows it). spark 
 | Browser | `document.title` (the window of the page's canvas) |
 | headless, DOS | kept (a window opened later takes it) |
 
+## The class and the handle of a window
+
+`window.WindowHandle` is the handle of the window in the window system - for native code of the program (an API of the system that takes a window):
+
+| Display | `WindowHandle` |
+| --- | --- |
+| Windows | the `HWND` |
+| X11 | the `Window` (XID) |
+| Wayland | Wayland has no number for a window: the address of the window's `wl_surface` proxy - **opaque**, only for native code of the same process (each window of fire has its own connection) |
+| macOS | the address of the `NSWindow` (what AppKit takes; `windowNumber` is a message to it) |
+| headless | the window's number in the process (from 1) |
+| Browser, DOS | 0 |
+
+It is 0 before the native window exists - it opens when the window is first shown - and after `Close()`; it can change when the window is made anew
+(it moves to the thread of a manager; on Windows when DirectComposition goes away).
+
+`window.WindowClass` is what the desktop groups windows by and finds the program's entry with. It can be set at any time, also while the window is open:
+
+| Display | `WindowClass` |
+| --- | --- |
+| X11 | `WM_CLASS` (`res_name` and `res_class` both); set again while the window is open |
+| Wayland | `xdg_toplevel.set_app_id` (again while it is open: the compositor may regroup the window) |
+| Windows | the **AppUserModelID of the window** (its property store, `PKEY_AppUserModel_ID`) - the task bar groups windows by it. The class of the Win32 window (`RegisterClass`) is internal and stays fire's. With the shared default the window gets no AppUserModelID of its own and keeps the identity of the program (pinned shortcuts and jump lists stay with it); a class that is set - also the program's name - becomes the window's AppUserModelID |
+| macOS | nothing: the Dock groups the windows by the program (its bundle) |
+| headless, Browser, DOS | kept |
+
+Without it a window takes **`Window.DefaultClass`**, made once per process: the program's name (`Window.ProgramName`, the file name of the program
+without `.exe` - `fire` in the VM under `forge run`), which is what forge writes as `StartupWMClass` into the desktop entry of a program for Linux
+([projects](../tools/projects.md#desktop-entry-and-file-types-linux)). The project setting **`"windowClass": "instance"`** makes it the name and two
+random numbers (`spark-48213-90127`): every running instance of the program has its own class, so the desktop does not group the windows of two
+instances together - without any agreement between the processes. The default is `"shared"`. forge passes it as the symbol `windowclass_instance`
+(`#if windowclass_instance`), in the VM and in a native build.
+
+The price of `"instance"`: on Linux the desktop can no longer match the windows to the program's desktop entry (`StartupWMClass`, the `app_id`), so they
+get no icon from it - the program sets its icon itself (`window.SetIcon`; spark does that for its main window, its dialogs and the splash screen). On
+Windows the windows leave the group of the pinned shortcut of the program.
+
+A `UI.Root` forwards both (`root.WindowHandle`, `root.WindowClass`; a root without a window keeps the class and has the handle 0). The floating panels
+of a dock manager in windows of their own take the class of the main window when that was given one.
+
 ## Full screen
 
 `window.Fullscreen = true` puts the window over the whole screen it is on, without a frame or title bar (a game); `false` brings back the size, place

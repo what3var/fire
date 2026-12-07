@@ -1,0 +1,63 @@
+// The window for the system: Window.WindowHandle (0 until the native window exists) and Window.WindowClass (Window.DefaultClass unless it is set; the
+// shape of DefaultClass for "windowClass": shared - this project - is the program's name; "instance": tests/linkage/window-class), UI.Root forwards both.
+#import "testing"
+
+class WindowClassTests {
+    [Test]
+    undefined DefaultClassIsTheProgramsName() {
+        var name = Window.ProgramName
+        Testing.Assert.IsTrue(name != undefined && name != "")
+        Testing.Assert.IsFalse(name.ToLower().EndsWith(".exe"))
+        Testing.Assert.IsTrue(name.IndexOf("/") < 0 && name.IndexOf("\\") < 0, name)
+        // made once: the same text every time
+        Testing.Assert.AreEqual(Window.DefaultClass, Window.DefaultClass)
+#if windowclass_instance
+        Testing.Assert.IsTrue(Window.DefaultClass.StartsWith(name + "-"), Window.DefaultClass)
+#else
+        Testing.Assert.AreEqual(name, Window.DefaultClass)
+#endif
+    }
+
+    [Test]
+    undefined ClassOfAWindow() {
+        var w = new Window(new Framebuffer(120, 80), "classes")
+        Testing.Assert.AreEqual(Window.DefaultClass, w.WindowClass)
+        w.WindowClass = "fire-tests-one"
+        Testing.Assert.AreEqual("fire-tests-one", w.WindowClass)
+        // undefined: the default again
+        w.WindowClass = undefined
+        Testing.Assert.AreEqual(Window.DefaultClass, w.WindowClass)
+        // another window keeps the default
+        w.WindowClass = "fire-tests-two"
+        var other = new Window(new Framebuffer(50, 50), "other")
+        Testing.Assert.AreEqual(Window.DefaultClass, other.WindowClass)
+        // the root forwards it; a root without a window keeps it
+        var root = new UI.Root(new Framebuffer(120, 80), w, false)
+        Testing.Assert.AreEqual("fire-tests-two", root.WindowClass)
+        root.WindowClass = "fire-tests-three"
+        Testing.Assert.AreEqual("fire-tests-three", w.WindowClass)
+        var alone = new UI.Root(new Framebuffer(50, 50), systemScale: false)
+        Testing.Assert.AreEqual(Window.DefaultClass, alone.WindowClass)
+        alone.WindowClass = "kept"
+        Testing.Assert.AreEqual("kept", alone.WindowClass)
+        Testing.Assert.AreEqual(0, alone.WindowHandle)
+    }
+
+    [Test]
+    undefined HandleWhenOpen() {
+        // (with FIRE_DISPLAY=headless every window opens: the handle is its number; elsewhere only where a display opens it)
+        var w = new Window(new Framebuffer(100, 60), "handle")
+        w.WindowClass = "fire-tests-handle"
+        Testing.Assert.AreEqual(0, w.WindowHandle)
+        var opened = w.Tick()
+        if (opened) {
+            Testing.Assert.IsTrue(w.WindowHandle != 0, "no handle of an open window")
+            // the class can be changed while it is open
+            w.WindowClass = "fire-tests-handle-2"
+            Testing.Assert.AreEqual("fire-tests-handle-2", w.WindowClass)
+            Testing.Assert.IsTrue(w.Tick())
+        }
+        w.Close()
+        Testing.Assert.AreEqual(0, w.WindowHandle)
+    }
+}

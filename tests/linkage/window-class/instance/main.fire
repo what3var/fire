@@ -1,0 +1,18 @@
+// Window.DefaultClass of the project setting "windowClass": shared - the program's name; instance - the name and two random numbers (made once).
+#import "windows"
+var name = Window.ProgramName
+var d = Window.DefaultClass
+if (d == name) {
+    print("shared")
+} else {
+    var rest = d.Substring(name.Length)
+    var parts = rest.Split("-")
+    var ok = d.StartsWith(name + "-") && parts.length == 3 && parts[0] == "" && parts[1] != "" && parts[2] != "" && d == Window.DefaultClass
+    for (var i = 1; i < parts.length; i++) {
+        for (var k = 0; k < parts[i].Length; k++) {
+            var c = parts[i].Substring(k, 1)
+            if ("0123456789".IndexOf(c) < 0) { ok = false }
+        }
+    }
+    print(ok ? "instance ok" : "instance wrong: " + d)
+}

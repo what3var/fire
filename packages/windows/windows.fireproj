@@ -121,7 +121,8 @@
       { "name": "__GRPHWinWindowOp", "arguments": 2, "c": "fire_win_WinWindowOp" },
       { "name": "__GRPHWinSetTitle", "arguments": 2, "c": "fire_win_WinSetTitle" },
       { "name": "__GRPHWinSetCaption", "arguments": 2, "c": "fire_win_WinSetCaption" },
-      { "name": "__GRPHWinUserRegistry", "arguments": 4, "c": "fire_win_WinUserRegistry", "needsList": true }
+      { "name": "__GRPHWinUserRegistry", "arguments": 4, "c": "fire_win_WinUserRegistry", "needsList": true },
+      { "name": "__GRPHWinClass", "arguments": 3, "c": "fire_win_WinClass" }
     ]
   }
 }

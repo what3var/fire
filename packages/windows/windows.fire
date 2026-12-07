@@ -22,6 +22,8 @@ class Window {
         if (this.id == -1) {
             throw new HandleUnavailableException("The window could not be created.")
         }
+        // (the class of the program's instance: "windowClass": "instance" - the shared one is what the display gives by itself)
+        if (Window.DefaultClass != Window.ProgramName) { __GRPHWinClass(this.id, 0, Window.DefaultClass) }
         if (manager != undefined) { manager.Attach(this) }
     }
 
@@ -132,6 +134,69 @@ class Window {
     /// <summary>The window this one belongs to - the main window of a dialog: StartupPosition.ParentCenter centres on it (the window is only looked at,
     /// it is not kept open or closed by this one).</summary>
     public Window Owner
+
+    // ---- the window for the system (WindowHandle, WindowClass) ----
+
+    // (undefined: Window.DefaultClass)
+    string windowClass = undefined
+    static string defaultClass = undefined
+    static string programName = undefined
+
+    /// <summary>The handle of the window in the window system: Windows the HWND, X11 the Window (XID), macOS the address of the NSWindow, Wayland - which has
+    /// no number for a window - the address of the window's wl_surface proxy (opaque: only for native code of this process); the headless display its number.
+    /// 0 before the native window exists (it opens when it is first shown) and after it closed; it can change when the window is made anew (it moves to
+    /// another thread; Windows without DirectComposition any more).</summary>
+    public int WindowHandle { get { return this.IsClosed ? 0 : __GRPHWinClass(this.id, 1, "") } }
+
+    /// <summary>The class of the window - what the desktop groups windows by and finds the program's entry with: X11 WM_CLASS (res_name and res_class),
+    /// Wayland the app_id of the toplevel, Windows the AppUserModelID of the window (the task bar groups by it); macOS has none (the Dock groups by the
+    /// program). By default Window.DefaultClass. It can be changed while the window is open (X11, Wayland and Windows take it at once). On Windows the
+    /// shared default leaves the window with the identity of the program (no AppUserModelID of its own: pinned shortcuts and jump lists stay with it); a
+    /// class that is set - also the program's name - becomes the AppUserModelID of the window.</summary>
+    public string WindowClass {
+        get { return this.windowClass != undefined ? this.windowClass : Window.DefaultClass }
+        set {
+            this.windowClass = value
+            __GRPHWinClass(this.id, 0, value != undefined ? value : (Window.DefaultClass != Window.ProgramName ? Window.DefaultClass : ""))
+        }
+    }
+
+    /// <summary>The class every window takes unless WindowClass is set (made once, when it is first asked for): the program's name - the file name of the
+    /// program without .exe, what forge writes as StartupWMClass into its desktop entry - or, with the project setting "windowClass": "instance", the name
+    /// and two random numbers (`spark-48213-90127`): the windows of two running instances are not grouped together (docs/ui/windows.md).</summary>
+    public static string DefaultClass {
+        get {
+            if (Window.defaultClass == undefined) {
+                var name = Window.ProgramName
+#if windowclass_instance
+                name = name + "-" + (__GRPHWinClass(-1, 2, "") % 100000) + "-" + (__GRPHWinClass(-1, 2, "") % 100000)
+#endif
+                Window.defaultClass = name
+            }
+            return Window.defaultClass
+        }
+    }
+
+    /// <summary>The program's name for the desktop: the file name of Environment.ProgramPath without .exe ("fire" when the program runs in the VM under
+    /// forge run).</summary>
+    public static string ProgramName {
+        get {
+            if (Window.programName == undefined) {
+                string path = Environment.ProgramPath
+                var name = "fire"
+                if (path != undefined && path != "") {
+                    var cut = path.LastIndexOf("/")
+                    var back = path.LastIndexOf("\\")
+                    if (back > cut) { cut = back }
+                    name = path.Substring(cut + 1)
+                    if (name.ToLower().EndsWith(".exe")) { name = name.Substring(0, name.Length - 4) }
+                    if (name == "") { name = "fire" }
+                }
+                Window.programName = name
+            }
+            return Window.programName
+        }
+    }
 
     /// <summary>The size of the window on the screen [width, height] in screen pixels: with the frame of the desktop where it says it (Windows, macOS; X11
     /// the content), before the window opens the size it opens with; [-1, -1] while it is not known (a window on a manager's thread answers after its next

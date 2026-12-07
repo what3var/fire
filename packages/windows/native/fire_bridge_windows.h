@@ -13,6 +13,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__))
+#  include <unistd.h>   /* (getpid: Window.DefaultClass of "windowClass": "instance") */
+#endif
 #include "fire_display_c.h"   /* (and before this file the display of the platform: platformSources of windows.fireproj) */
 
 typedef struct FireWinCallback { int type; Value lam; } FireWinCallback;
@@ -45,6 +49,9 @@ typedef struct FireWinShared {
     FireDisplayWindow display;
     char* title;                  /* (UTF-8; Window.Title replaces it under m: a window opened later - also afresh on another thread - takes it) */
     int titleReq;                 /* Window.Title changed: for the thread */
+    char* cls;                    /* Window.WindowClass (UTF-8; NULL: the display's default) - kept as the title */
+    int clsReq;                   /* changed: for the thread */
+    long long handle;             /* Window.WindowHandle as the thread saw it last (0: not open) */
     int width, height;            /* the size it opens with */
     int opened, failed;
     const char* idleHome;         /* opened by the main program, whose waits pump it (fire_winb_idlePump): the token of its thread (NULL: none) */
@@ -218,9 +225,16 @@ static void fire_winb_sharedDelete(FireWinShared* s) {
     free(s->front);
     free(s->shown);
     free(s->title);
+    free(s->cls);
     free(s->iconReq);
     free(s->shape);
     free(s);
+}
+/* A window that starts afresh (on another thread): its title and its class go with it. */
+static FireWinShared* fire_winb_sharedFresh(const FireWinShared* old, int width, int height) {
+    FireWinShared* s = fire_winb_sharedNew(old->title, width, height);
+    if (old->cls != NULL) s->cls = fire_gfx_strdup(old->cls);
+    return s;
 }
 
 struct FireWinMgr;
@@ -498,6 +512,12 @@ static void fire_winb_applyRequests(FireWinShared* s) {
 #else
     s->titleReq = 0;   /* (a display without it: the text is only kept) */
 #endif
+#ifdef FIRE_DISPLAY_CLASS
+    if (s->clsReq) { fire_display_setClass(&s->display, s->cls != NULL ? s->cls : ""); s->clsReq = 0; }
+    s->handle = fire_display_handle(&s->display);
+#else
+    s->clsReq = 0;
+#endif
 #ifdef FIRE_DISPLAY_TEXT_INPUT_RECT
     if (s->textRectReq) { fire_display_setTextInputRect(&s->display, s->textRect[0], s->textRect[1], s->textRect[2], s->textRect[3]); s->textRectReq = 0; }
 #endif
@@ -576,6 +596,10 @@ static int fire_winb_ensureOpen(FireWinShared* s, int vsync) {
         if (took & 1) s->moveReq = 0;
         if (took & 2) s->winOpReq = -1;
     }
+#endif
+#ifdef FIRE_DISPLAY_CLASS
+    /* (the class it is made with: X11 and Wayland tell the desktop before the window shows - its entry, its group) */
+    if (s->cls != NULL) { fire_display_setClass(&s->display, s->cls); s->clsReq = 0; }
 #endif
     if (!fire_display_open(&s->display, s->title, s->width, s->height, vsync)) { s->failed = 1; fire_winb_reportOpenFailure(s); }
     else fire_winb_applyRequests(s);
@@ -917,7 +941,7 @@ static void fire_winb_detachFrom(FireWinState* w) {
 #endif
     } else {
         /* the OS window belongs to the manager's thread: it closes it there; the window starts afresh (unopened) on whatever cycles it next */
-        FireWinShared* fresh = fire_winb_sharedNew(w->sh->title, w->fb->width, w->fb->height);
+        FireWinShared* fresh = fire_winb_sharedFresh(w->sh, w->fb->width, w->fb->height);
         fire_winb_lock(&w->sh->m);
         w->sh->release = 1;
         fire_winb_unlock(&w->sh->m);
@@ -988,7 +1012,7 @@ static Value fire_win_WinMgrStart(Value mgrId, Value service) {
             FireWinState* w = m->attached[i];
             /* a window that this thread opened already cannot move to the manager's thread: it starts afresh there */
             if (w->sh->opened) {
-                FireWinShared* fresh = fire_winb_sharedNew(w->sh->title, w->fb->width, w->fb->height);
+                FireWinShared* fresh = fire_winb_sharedFresh(w->sh, w->fb->width, w->fb->height);
                 fire_winb_sharedDelete(w->sh);
                 w->sh = fresh;
             }
@@ -1660,6 +1684,47 @@ static Value fire_win_WinSetTitle(Value id, Value title) {
     if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();
+}
+/* Window.WindowClass, Window.WindowHandle, Window.DefaultClass: op 0 sets the class of the window (`text`, UTF-8; "" the display's default - kept for a window
+ * that opens later or afresh), op 1 is its handle (0 before it is open), op 2 a random number (0 .. 2^31 - 1, `id` not used) for the DefaultClass of a program
+ * whose instances have classes of their own ("windowClass": "instance"). */
+static Value fire_win_WinClass(Value id, Value op, Value text) {
+    FireWinState* w;
+    FireWinShared* s;
+    int threaded;
+    long long handle = 0;
+    if (op.i == 2) {
+        static unsigned long long seed;
+        if (seed == 0) {
+            seed = (unsigned long long)time(NULL) * 6364136223846793005ULL ^ (unsigned long long)(uintptr_t)&seed ^ ((unsigned long long)clock() << 21);
+#if defined(_WIN32)
+            seed ^= (unsigned long long)GetCurrentProcessId() << 32;
+#elif defined(__unix__) || defined(__APPLE__)
+            seed ^= (unsigned long long)getpid() << 32;
+#endif
+            if (seed == 0) seed = 88172645463325252ULL;
+        }
+        seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+        return Int((int64_t)(seed >> 33));
+    }
+    w = fire_winb_windowOf(id);
+    s = w->sh;
+    threaded = fire_winb_threaded(w);
+    if (threaded) fire_winb_lock(&s->m);
+    if (op.i == 0 && text.kind == K_String) {
+        char* utf8 = fire_winb_toUtf8(text);
+        free(s->cls);
+        s->cls = utf8;
+        s->clsReq = 1;
+        if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    } else if (op.i == 1) {
+#ifdef FIRE_DISPLAY_CLASS
+        if (!threaded && s->opened && !s->failed) s->handle = fire_display_handle(&s->display);
+#endif
+        handle = s->opened && !s->failed && !s->closed ? s->handle : 0;
+    }
+    if (threaded) fire_winb_unlock(&s->m);
+    return op.i == 1 ? Int((int64_t)handle) : Undef();
 }
 /* Window.SetTitleBarAreas: the parts of a title bar the program draws itself (Window.CustomTitleBar), as text - "kind,x,y,w,h;kind,x,y,w,h;..." (FIRE_CAPTION_*
  * kinds, framebuffer pixels; at most FIRE_CAPTION_MAX) - for the hit test of the desktop (Windows: moving, snapping, the snap layouts of the maximize button). */

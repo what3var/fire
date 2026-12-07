@@ -111,6 +111,9 @@ typedef struct FireDnsWindow {
     int startPos, startX, startY;   /* before it opens (Window.StartupPosition): its top left corner (fire's screen pixels; startPos 0: centred, as before) */
     FireDisplayQueue queue;
 } FireDnsWindow;
+/* Window.WindowHandle: the NSWindow (its address - what the APIs of AppKit take; windowNumber is a message to it); 0 before it is made. Window.WindowClass has
+ * no meaning on macOS: the Dock groups the windows of a program by the program (its bundle). */
+static long long fire_dns_handle(FireDnsWindow* w) { return (long long)(intptr_t)w->window; }
 static double fire_dns_primaryHeight(void);
 static int g_fireDnsMaxFull = 0;   /* how many windows are maximized that way (the presentation options are the program's, not a window's) */
 

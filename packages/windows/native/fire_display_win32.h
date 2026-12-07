@@ -146,6 +146,7 @@ typedef struct FireDw32Window {
     int caption[FIRE_CAPTION_MAX * 5], captionCount;   /* Window.SetTitleBarAreas (FIRE_STYLE_CUSTOMCAPTION): kind, x, y, w, h in framebuffer pixels */
     int fbW, fbH;          /* the size of the last frame (the framebuffer: the areas of the title bar are in its pixels) */
     int startPos, startX, startY, startState;   /* before it opens (Window.StartupPosition): where its frame goes (startPos 0: where Windows puts it) and how it shows */
+    WCHAR* cls;            /* Window.WindowClass as the AppUserModelID of the window (NULL: none - the program's own identity); given again to a window made anew */
 } FireDw32Window;
 
 /* The window style for w->style: a popup without frame and title bar, or the usual window - also for a title bar of the program's own (CUSTOMCAPTION: the
@@ -713,6 +714,51 @@ static void fire_dw32_darkTitle(FireDw32Window* w) {
     if (lib->DwmSetWindowAttribute(w->hwnd, 20, &dark, sizeof dark) != S_OK) lib->DwmSetWindowAttribute(w->hwnd, 19, &dark, sizeof dark);
 }
 
+/* ---- Window.WindowClass: the AppUserModelID of the window (the task bar groups windows by it) - the property store of the window (shell32
+ *      SHGetPropertyStoreForWindow, PKEY_AppUserModel_ID), in C without the headers of the shell (TinyCC has none) ---- */
+typedef struct FireW32PropKey { FireOleGuid fmtid; DWORD pid; } FireW32PropKey;
+typedef struct FireW32PropVariant {
+    unsigned short vt, r1, r2, r3;
+    union { WCHAR* pwszVal; struct { ULONG n; void* p; } ca; double d; long long ll; } v;
+} FireW32PropVariant;
+typedef struct FireW32PropStore FireW32PropStore;
+typedef struct FireW32PropStoreVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(FireW32PropStore*, const FireOleGuid*, void**);
+    ULONG (STDMETHODCALLTYPE *AddRef)(FireW32PropStore*);
+    ULONG (STDMETHODCALLTYPE *Release)(FireW32PropStore*);
+    HRESULT (STDMETHODCALLTYPE *GetCount)(FireW32PropStore*, DWORD*);
+    HRESULT (STDMETHODCALLTYPE *GetAt)(FireW32PropStore*, DWORD, FireW32PropKey*);
+    HRESULT (STDMETHODCALLTYPE *GetValue)(FireW32PropStore*, const FireW32PropKey*, FireW32PropVariant*);
+    HRESULT (STDMETHODCALLTYPE *SetValue)(FireW32PropStore*, const FireW32PropKey*, const FireW32PropVariant*);
+    HRESULT (STDMETHODCALLTYPE *Commit)(FireW32PropStore*);
+} FireW32PropStoreVtbl;
+struct FireW32PropStore { const FireW32PropStoreVtbl* vtbl; };
+/* (the window's own AppUserModelID; without one - cls NULL - it is taken away: the window has the identity of the program again) */
+static void fire_dw32_applyClass(FireDw32Window* w) {
+    static HRESULT (WINAPI *getStore)(HWND, const FireOleGuid*, void**);
+    static int tried;
+    static const FireOleGuid iidStore = { 0x886d8eeb, 0x8cf2, 0x4446, { 0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99 } };
+    static const FireW32PropKey keyId = { { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 5 };
+    FireW32PropStore* store = NULL;
+    FireW32PropVariant v;
+    if (!tried) { tried = 1; fire_dw32_proc(LoadLibraryW(L"shell32.dll"), "SHGetPropertyStoreForWindow", &getStore); }
+    if (getStore == NULL || w->hwnd == NULL) return;
+    if (getStore(w->hwnd, &iidStore, (void**)&store) != S_OK || store == NULL) return;
+    memset(&v, 0, sizeof v);
+    if (w->cls != NULL && w->cls[0]) { v.vt = 31 /* VT_LPWSTR */; v.v.pwszVal = w->cls; }
+    store->vtbl->SetValue(store, &keyId, &v);
+    store->vtbl->Commit(store);
+    store->vtbl->Release(store);
+}
+/* Window.WindowClass (UTF-8; "" or NULL: none). */
+static void fire_dw32_setClass(FireDw32Window* w, const char* cls) {
+    free(w->cls);
+    w->cls = cls != NULL && cls[0] ? fire_dw32_wide(cls) : NULL;
+    if (w->hwnd != NULL) fire_dw32_applyClass(w);
+}
+/* Window.WindowHandle: the HWND; 0 before it is made (a window made anew - DirectComposition gone - gets another one). */
+static long long fire_dw32_handle(FireDw32Window* w) { return (long long)(intptr_t)w->hwnd; }
+
 /* Makes the OS window (`ex`: WS_EX_NOREDIRECTIONBITMAP for DirectComposition) with its outer size at (x, y) - CW_USEDEFAULT: where Windows puts it - and what belongs
  * to it: the dark title bar, what other programs drop. 0: it failed. */
 static void fire_dw32_applyInputShape(FireDw32Window* w);
@@ -724,6 +770,7 @@ static int fire_dw32_create(FireDw32Window* w, DWORD ex, int x, int y, int ow, i
     if (w->hwnd == NULL) return 0;
     if (w->icon != NULL) { SendMessageW(w->hwnd, WM_SETICON, ICON_BIG, (LPARAM)w->icon); SendMessageW(w->hwnd, WM_SETICON, ICON_SMALL, (LPARAM)w->icon); }
     if (w->inputRects != NULL) fire_dw32_applyInputShape(w);
+    if (w->cls != NULL) fire_dw32_applyClass(w);
     fire_dw32_darkTitle(w);
     /* what other programs drop: OLE (positions while it is dragged, files and text) on this thread */
     w->oleDrop = 0;

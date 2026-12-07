@@ -69,7 +69,10 @@ library (a project without `files` then also takes the files of their patterns, 
 
 **Settings** (all optional): `subsystem` (`console`/`gui`), `mode` (`debug`/`release`/`performance`), `floatWidth` (32/64), `intWidth` (16/32/64, default 64; the width of `word` is not a setting of the project - it is the target's, `wordWidth` of a target in `fire.native.json`, SPEC 8.10a), `name`, `codename`, `description`, `author`, `license`
 (a library that is packed), `comments`, `icon`, `version`, `fileVersion` (the assembly information), `defines` (symbols for `#if`), `engine` (`vm`/`native`), `target`, `toolchain`, `linkage` (`source`, the default, `static`: every library and package of a native build becomes a static library in the user-wide cache and is built only once, or `shared` on Linux, macOS and Windows (MinGW): the same as shared libraries (DLLs) next to the program - such a program can load fire plugins -, or `plugin`: the project's own classes become a fire plugin that a program with `shared` loads with `Library.Load` (`<output>.so`/`.dll` and `<output>.fireplugin` for the VM; `--host <program>` names the program it is built for) - docs/spec/NATIVE_BACKEND.md "Getrennte Übersetzung" and "Plugins"; `--linkage` on the command line wins), `stripping` (how much a native build leaves out of what the program does not reach: `0`-`3` or `none`, `protected`, `methods`, `all` - the default 3; a number or a name, docs/spec/NATIVE_BACKEND.md "Größe des Programms"; `--stripping` and `--keep-all` on the command line win, the project wins over `fire.native.json`), `optimize` (`speed` or `size`: the direction of a native build - the flags of the C compiler and what the runtime embeds; default the target's, size for the Open Watcom targets; `--optimize` on the command line wins, the project wins over `fire.native.json`), `globalJobs` (when the main program runs the `fire global` jobs and lets in the sections of its threads by itself: `safepoints`, the default, `sleep` or `sync` - docs/spec/THREADING_DESIGN.md section 7, the same in the VM and a native build; `--global-jobs` on the command line wins, the project wins over `#globaljobs`/`#nosync` in the source and over `"globalJobs"` in `fire.native.json`), `output`, `arguments` (what a run of the program gets as
-`Environment.Args`, e.g. `["input.txt", "--verbose"]`; `forge run app.fireproj -- a b` replaces them), `port` and `baud` (the serial port of a board and the baud rate of its
+`Environment.Args`, e.g. `["input.txt", "--verbose"]`; `forge run app.fireproj -- a b` replaces them), `windowClass` (`shared`, the default, or
+`instance`: the class of the program's windows - `Window.DefaultClass` - is the program's name, or the name and two random numbers so that the windows of
+two running instances are not grouped; with `instance` the desktop of Linux no longer matches the windows to the desktop entry and its icon - the
+program sets its icon itself; [windows](../ui/windows.md#the-class-and-the-handle-of-a-window)), `port` and `baud` (the serial port of a board and the baud rate of its
 console: Run and Debug on an ESP32 in spark, see [Natives Backend (AOT): fire -> C](../spec/NATIVE_BACKEND.md); default: the only USB serial port, 115200; in spark: *Project properties > Native & Toolchain > Board
 (ESP32)*, a list of the serial ports of the machine and of the usual baud rates, "auto"/empty writes no key). Paths are relative to the
 file that holds them.
@@ -232,7 +235,8 @@ Whatever installs the program elsewhere writes these three keys anew: `Exec`/`Tr
 `icons/hicolor` folder is copied into `~/.local/share/icons` (or `/usr/share/icons`), and the `-mime.xml` goes to `mime/packages/` followed by
 `update-mime-database`. spark does exactly this for itself (*Tools > Options*, the assistant of the first start; [spark](spark.md)).
 `StartupWMClass` is `<name>` because the window class (X11 `WM_CLASS`) and the `app_id` (Wayland) of fire's windows are the file name of the program: the
-desktop matches a running window to its entry and shows the right icon.
+desktop matches a running window to its entry and shows the right icon. (Not with the setting `"windowClass": "instance"` or a `Window.WindowClass` the
+program sets: then the windows have a class of their own.)
 
 **`fileTypes`** (top level of the project) declares the file types of the program:
 
