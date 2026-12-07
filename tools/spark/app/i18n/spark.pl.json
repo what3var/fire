@@ -362,9 +362,9 @@
     "notLoaded": "Rozszerzenie {name} nie jest wczytane: nie można pokazać jego strony.",
     "notNumber": "{name}: wpisz liczbę.",
     "pageSaysNo": "Strona {page} nie przyjęła swoich wartości.",
-    "fileTypes": "Otwieraj typy plików fire w spark (dla tego użytkownika)",
-    "fileTypesRegistered": "Typy plików fire są teraz otwierane w spark.",
-    "fileTypesRemoved": "Typy plików spark zostały usunięte z rejestru.",
+    "fileTypes": "Otwieraj te typy plików w spark (dla tego użytkownika):",
+    "fileTypesRegistered": "Zaznaczone typy plików są teraz otwierane w spark.",
+    "fileTypesRemoved": "Typy plików spark zostały ponownie usunięte.",
     "fileTypesFailed": "Nie udało się zmienić typów plików: {reason}"
   },
   "explorer": {
@@ -433,12 +433,13 @@
       "assistantOff": "Asystent: wyłączony",
       "fits": "model dla tego komputera",
       "stronger": "LFM3 1.7B",
-      "fileTypesOn": "Typy plików: otwierane w spark",
+      "fileTypesOn": "Typy plików otwierane w spark: {types}",
       "fileTypesOff": "Typy plików: bez zmian"
     },
     "filetypes": {
       "intro": "spark może otwierać pliki fire podwójnym kliknięciem i pokazywać ich ikony w Eksploratorze: skrypty (.fire, .script), interfejsy (.fxml), rozwiązania i projekty, układy, płótna, modele blokowe i siatkowe; dla Markdown (.md) spark pojawia się tylko w „Otwórz za pomocą”. Typ, który otwiera już inny program, zostaje przy nim. Wpis dotyczy tylko Ciebie (bez uprawnień administratora) i można go cofnąć w Narzędzia > Opcje.",
-      "on": "Otwieraj typy plików fire w spark"
+      "introLinux": "spark może otwierać pliki fire podwójnym kliknięciem i pokazywać ich ikony w menedżerze plików: skrypty (.fire, .script), interfejsy (.fxml), rozwiązania i projekty, układy, płótna, modele blokowe i siatkowe; dla Markdown (.md) spark pojawia się tylko w „Otwórz za pomocą”. Typ, który otwiera już inny program, zostaje przy nim. Wpis pulpitu, ikony i typy plików są instalowane tylko dla Ciebie (w ~/.local/share, bez uprawnień administratora) i można je usunąć w Narzędzia > Opcje.",
+      "on": "Zaznacz typy, które ma otwierać spark:"
     }
   },
   "run": {
@@ -904,8 +905,16 @@
     "blocks": "model blokowy fire",
     "mesh": "model siatkowy fire",
     "markdown": "dokument Markdown",
-    "notWindows": "Typy plików są rejestrowane tylko w systemie Windows.",
-    "noProgram": "spark nie działa tutaj jako spark.exe, więc typy plików nie mogą na niego wskazywać.",
-    "notWritten": "rejestr nie przyjął wszystkich wartości."
+    "notAvailable": "Typy plików są rejestrowane tylko w systemach Windows i Linux.",
+    "noProgram": "spark nie działa tutaj jako własny program (spark.exe, w Linuksie spark), więc typy plików nie mogą na niego wskazywać.",
+    "noDesktopFile": "Obok programu nie ma pliku spark.desktop (spark zbudowano bez jego wpisu pulpitu), więc typów plików nie można zainstalować.",
+    "notCopied": "nie każdy plik udało się zapisać w ~/.local/share.",
+    "notWritten": "rejestr nie przyjął wszystkich wartości.",
+    "group": {
+      "code": "Kod",
+      "projects": "Projekty",
+      "models": "Modele i dokumenty",
+      "documents": "Tylko w \"Otwórz za pomocą\""
+    }
   }
 }

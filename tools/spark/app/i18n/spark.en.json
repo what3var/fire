@@ -362,9 +362,9 @@
     "notLoaded": "The extension {name} is not loaded: its page cannot be shown.",
     "notNumber": "{name}: enter a number.",
     "pageSaysNo": "The page {page} did not take its values.",
-    "fileTypes": "Open fire's file types with spark (for this user)",
-    "fileTypesRegistered": "fire's file types are opened with spark now.",
-    "fileTypesRemoved": "spark's file types were taken out of the registry.",
+    "fileTypes": "Open these file types with spark (for this user):",
+    "fileTypesRegistered": "The ticked file types are opened with spark now.",
+    "fileTypesRemoved": "spark's file types were taken out again.",
     "fileTypesFailed": "The file types could not be changed: {reason}"
   },
   "explorer": {
@@ -433,12 +433,13 @@
       "assistantOff": "Assistant: off",
       "fits": "the model for this machine",
       "stronger": "LFM3 1.7B",
-      "fileTypesOn": "File types: opened with spark",
+      "fileTypesOn": "File types opened with spark: {types}",
       "fileTypesOff": "File types: left as they are"
     },
     "filetypes": {
       "intro": "spark can open fire's files with a double click and show their icons in Explorer: scripts (.fire, .script), user interfaces (.fxml), solutions and projects, circuits, canvases, block and mesh models; for Markdown (.md) spark only goes into \"Open with\". A type another program already opens keeps it. This is written for you alone (no administrator rights needed) and can be undone in Tools > Options.",
-      "on": "Open fire's file types with spark"
+      "introLinux": "spark can open fire's files with a double click and show their icons in the file manager: scripts (.fire, .script), user interfaces (.fxml), solutions and projects, circuits, canvases, block and mesh models; for Markdown (.md) spark only goes into \"Open with\". A type another program already opens keeps it. The desktop entry, the icons and the file types are installed for you alone (into ~/.local/share, no administrator rights needed) and can be taken out again in Tools > Options.",
+      "on": "Tick the types spark should open:"
     }
   },
   "run": {
@@ -904,8 +905,16 @@
     "blocks": "fire block model",
     "mesh": "fire mesh model",
     "markdown": "Markdown document",
-    "notWindows": "File types are registered only on Windows.",
-    "noProgram": "spark does not run as spark.exe here, so the file types cannot point at it.",
-    "notWritten": "the registry did not take every value."
+    "notAvailable": "File types are registered only on Windows and Linux.",
+    "noProgram": "spark does not run as its own program here (spark.exe, on Linux spark), so the file types cannot point at it.",
+    "noDesktopFile": "There is no spark.desktop next to the program (spark was built without its desktop entry), so the file types cannot be installed.",
+    "notCopied": "not every file could be written into ~/.local/share.",
+    "notWritten": "the registry did not take every value.",
+    "group": {
+      "code": "Code",
+      "projects": "Projects",
+      "models": "Models & documents",
+      "documents": "Only in \"Open with\""
+    }
   }
 }

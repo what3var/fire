@@ -30,12 +30,20 @@ typedef struct PjNative {
 
 typedef struct PjPublish { bool enabled; FcList* targets; const char* engine; const char* mode; const char* target; const char* toolchain; int clean /* -1 */; } PjPublish;
 
+/* a file type of the program (`fileTypes`, docs/tools/projects.md "Desktop entry and file types (Linux)"): its extensions (with the dot), its MIME type,
+ * its name, its icon (a .png or .ico, a full path; NULL: none), the type it is a kind of (sub-class-of; NULL: none) and whether the program is only offered
+ * for it (`openWithOnly`: a type the system knows already - not declared, not made the program's default) */
+typedef struct PjFileType { FcList* extensions; const char* mimeType; const char* name; const char* icon; const char* subClassOf; bool openWithOnly; } PjFileType;
+
 typedef struct PjProject {
     int format; const char* name; int type /* 0 exe, 1 library */; const char* import; FcList* files; FcList* exclude; const char* entry; FcList* references /* PjReference* */;
     PjSettings* settings; PjNative* native; bool standard; FcList* drivers; const char* notes; int serializable /* -1 */;
     FcList* buildActionKeys; FcList* buildActionValues;   /* NULL: none (a Dictionary<string, string> in the order of the file) */
     PjPublish* publish; FcList* includedDirectories; FcList* excludedDirectories; int syncGitignore /* -1 */;
     const FjValue* generators; const FjValue* spark;   /* (`generators` and `spark` as they were read: project/generators.c; NULL: none) */
+    FcList* fileTypes;             /* PjFileType* (`fileTypes`; NULL: none) */
+    int desktopEntry;              /* `desktopEntry`: 0 off (false), 1 on, -1 not set (on) - build/desktop.c */
+    FcList* desktopCategories;     /* `desktopEntry.categories` (NULL: the default, Utility) */
     const char* filePath; const char* directory;
 } PjProject;
 
@@ -613,6 +621,41 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->syncGitignore = pjBool(&j, root, "syncGitignore", "$", -1);
     if ((v = pjProp(root, "generators")) != NULL && v->kind != FJK_NULL) p->generators = v;
     if ((v = pjProp(root, "spark")) != NULL && v->kind != FJK_NULL) p->spark = v;
+    /* desktopEntry: false, true or { "categories": [ ... ] } */
+    p->desktopEntry = -1;
+    if ((v = pjProp(root, "desktopEntry")) != NULL && v->kind != FJK_NULL) {
+        if (v->kind == FJK_OBJECT) { p->desktopEntry = 1; p->desktopCategories = pjStrList(&j, v, "categories", "$.desktopEntry"); }
+        else p->desktopEntry = pjBool(&j, root, "desktopEntry", "$", -1);
+    }
+    if ((v = pjProp(root, "fileTypes")) != NULL && v->kind != FJK_NULL) {
+        if (v->kind != FJK_ARRAY) pjThrow(c, fcFmt(c, "The %s file is not valid: 'fileTypes' is a list of { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }.", j.what));
+        p->fileTypes = fcListNew(c);
+        for (i = 0; i < v->items->count; i++) {
+            FjValue* e = (FjValue*)v->items->items[i];
+            PjFileType* t = (PjFileType*)fcAlloc(c, sizeof *t);
+            const char* at = fcFmt(c, "$.fileTypes[%d]", i);
+            const char* one;
+            FcList* more;
+            int k;
+            if (e->kind != FJK_OBJECT) pjThrow(c, fcFmt(c, "The %s file is not valid: an entry of 'fileTypes' is { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }.", j.what));
+            t->extensions = fcListNew(c);
+            one = pjStr(&j, e, "extension", at);
+            more = pjStrList(&j, e, "extensions", at);
+            if (one) fcListAdd(c, t->extensions, (void*)one);
+            for (k = 0; more && k < more->count; k++) fcListAdd(c, t->extensions, more->items[k]);
+            for (k = 0; k < t->extensions->count; k++) {
+                const char* x = (const char*)t->extensions->items[k];
+                if (x && *x && x[0] != '.') t->extensions->items[k] = (void*)fcFmt(c, ".%s", x);
+            }
+            t->mimeType = pjStr(&j, e, "mimeType", at);
+            t->name = pjStr(&j, e, "name", at);
+            t->icon = pjStr(&j, e, "icon", at);
+            if (t->icon && *t->icon) t->icon = pjFull(c, t->icon, fcDirectoryName(c, full));
+            t->subClassOf = pjStr(&j, e, "subClassOf", at);
+            t->openWithOnly = pjBool(&j, e, "openWithOnly", at, 0) == 1;
+            fcListAdd(c, p->fileTypes, t);
+        }
+    }
     (void)full;
     return p;
 }
@@ -705,6 +748,21 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
                 fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", p->buildActionValues->items[i] ? (const char*)p->buildActionValues->items[i] : "",
                     (const char*)p->buildActionKeys->items[i], pjNames(c, pjActionNames, 5)));
     if (p->publish) pjPublishValidate(c, p->publish, problems);
+    if (p->fileTypes)
+        for (i = 0; i < p->fileTypes->count; i++) {
+            const PjFileType* t = (const PjFileType*)p->fileTypes->items[i];
+            int k;
+            if (!t->mimeType || !strchr(t->mimeType, '/') || strpbrk(t->mimeType, " ;\"<>&"))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: 'mimeType' is a MIME type, e.g. \"text/x-fire\".", i));
+            if (t->extensions->count == 0) fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: 'extension' (or 'extensions') is missing.", i));
+            for (k = 0; k < t->extensions->count; k++) {
+                const char* x = (const char*)t->extensions->items[k];
+                if (!x || strlen(x) < 2 || strpbrk(x + 1, "/\\*?[]. ;\"<>&"))
+                    fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: '%s' is not an extension (\".fire\").", i, x ? x : ""));
+            }
+            if (t->icon && *t->icon && !nbEndsWithI(t->icon, ".png") && !nbEndsWithI(t->icon, ".ico"))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the icon '%s' is no .png or .ico.", i, t->icon));
+        }
     if (p->type == PJ_LIBRARY) {
         const char* import = pjImportName(c, p);
         if (!pjIsImportName(import)) fcListAdd(c, problems, (void*)fcFmt(c, "The import name '%s' is not a name (letters, digits and '_', starting with a letter; parts may be joined by dots).", import));

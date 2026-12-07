@@ -456,7 +456,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     for (i = plan->libraries->count - 1; i >= 0; i--) fcListAdd(c, libraries, (void*)fgLibraryFile(c, (FgStaticLibrary*)plan->libraries->items[i], ext));
     if (config->stats && !shared && nsMapOptions(c, kind, "x")) statsMap = nsMapFileOf(c, exe);
-    resources = nbResourcesFor(c, b, releaseToolchain, target, workDir);
+    resources = nbResourcesFor(c, b, releaseToolchain, target, workDir, linked->asmInfo);
     fcOut8(&log, fcBufDone(c, &resources.log));
     if (resources.error) { r.error = resources.error; goto failed; }
     if (b->dryRun) for (i = 0; i < resources.commands->count; i++) fcListAdd(c, commands, resources.commands->items[i]);
@@ -652,7 +652,8 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
     built = linkedOk && nbFileExists(exe);
-    if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+    if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+    if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
     if (built && config->stats) {
         if (shared) fcBufStr(&log, "--stats: not with linkage \"shared\" (the libraries are not in the program) - use static or source.\n");
         else nbWriteStats(c, target, exe, workDir, cFile, statsMap, plan->funcs, &log);

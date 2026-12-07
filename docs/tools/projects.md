@@ -192,12 +192,65 @@ resources of the project that is the program are linked, not those of the librar
 with a line in the log (`Win32 resources (1): not for the target 'linux' - left out.`), no error; so do toolchains that cannot link them (tcc, Open Watcom,
 `custom`).
 
-The icon and version info of the project's settings (`icon`, `version`, `fileVersion`, ...; written into the program after the link on Windows) and the
-program's own resources go together: **what the `.rc` says wins**. Version info is written only when the resources have none; the project's `icon` becomes
-the icon group 1 (the icon of the program: Explorer shows the group with the lowest ID, the window class loads 1) with its images behind those of the
-resources, unless the resources have a group 1 of their own - then that one stays and the log says so. The other icons of the resources (`101`, `102`, ...)
-stay as they are. spark itself works this way: `tools/spark/app/Assets/filetypes/fileicons.rc` brings the icons of fire's file types (`spark.exe,-101` ...
-`-111`), `Assets/spark.ico` (the setting `icon`) the icon of the program.
+**The icon and version info of the settings** (`icon`, `version`, `fileVersion`, `name`, `codename`, `description`, `author`, `comments` - or `#icon`,
+`#version`, ... of a single file) go the same way: for every program for Windows forge writes them as `fire_project.rc` into the build folder - the icon as
+group 1 (the icon of the program: Explorer shows the group with the lowest ID, the window class loads 1), a `VERSIONINFO` with the same values as before
+(CompanyName from `author`, FileDescription from `description`, InternalName from `codename`, ProductName from `name`, FileVersion/ProductVersion, Comments) - and
+compiles it with the same resource compiler, after the files of the project (`fire_project.res` after `/link` for msvc, `fire_project.o` for MinGW, a `.res`
+for clang; `forge buildplan` shows the command). So a program cross-built on Linux with MinGW or clang has its icon and version info too. Strings are
+escaped for the resource compiler (`\` as `\\`, `"` as `""`; UTF-8 with `#pragma code_page(65001)`, llvm-rc with `/C 65001`); the images of the icon
+are files next to the `.rc` in the build folder (raw `RT_ICON` resources with the IDs 32001 and up - a resource compiler numbers the images of each `.rc` from 1,
+so a `.rc` of the project with icons of its own would collide with an `ICON` statement). The generated `.rc` and its images are part of the key of the program
+cache (a changed icon or version builds the program again).
+
+**What the project's own `.rc`/`.res` say wins.** forge looks at them before it compiles anything: a `.res` by its resource headers, a `.rc` lightly (not
+preprocessed) - the word `VERSIONINFO`, and an `ICON` statement whose ID is `1` (the number, or a name that a `#define` in the `.rc` or in a file it
+`#include`s with quotes, like `resource.h`, makes 1; comments and strings do not count). If they have version info, the generated `.rc` has none; if they
+have an icon group 1, it has no icon (a line in the log for each); the other icons of the resources (`101`, `102`, ...) stay as they are. spark itself
+works this way: `tools/spark/app/Assets/filetypes/fileicons.rc` brings the icons of fire's file types (`spark.exe,-101` ... `-111`), `Assets/spark.ico`
+(the setting `icon`) the icon of the program.
+
+Only when no resource compiler is there (msvc without `rc.exe`, MinGW without `windres`, clang without `llvm-rc`/`windres`, tcc, Open Watcom) the log says
+`No resource compiler for '<toolchain>' ...` and the icon and version info are written into the program after the link with the resource API of Windows
+(`UpdateResource`, `build/peres.c`) - on Windows only, as before, with the same rules for the program's own resources.
+
+### Desktop entry and file types (Linux)
+
+A program with a window (`"subsystem": "gui"`) built for a Linux target gets next to it what a Linux desktop needs to show it in its menus and to open
+files with it (`<name>` is the file name of the program):
+
+| file | what |
+|---|---|
+| `<name>.desktop` | the freedesktop desktop entry: `Type=Application`, `Name` (the setting `name`, else `<name>`), `Comment` (`description`), `Exec` and `TryExec` (the program), `Icon`, `Terminal=false`, `Categories`, `StartupWMClass=<name>`, `MimeType` (the declared file types) |
+| `<name>.png`, `icons/hicolor/<w>x<h>/apps/<name>.png` | the icon of the setting `icon`: a `.png` as it is; of an `.ico` every image as a PNG (PNG images as they are, BMP images converted), the largest as `<name>.png` |
+| `icons/hicolor/<w>x<h>/mimetypes/<type>.png` | the icon of each declared file type, named after its MIME type (`text/x-fire`: `text-x-fire.png`) |
+| `<name>-mime.xml` | the shared-mime-info description of the declared file types: their name, their glob patterns (`*.fire`), `sub-class-of`, the icon |
+
+**Exec, TryExec and Icon are absolute paths of where the program was built** (a desktop entry has no relative paths; `Exec` is quoted and escaped as the
+specification says, `%f` behind it when there are file types). The output can be copied as it is to try it (`cp app.desktop ~/.local/share/applications/`).
+Whatever installs the program elsewhere writes these three keys anew: `Exec`/`TryExec` the installed program, `Icon` the bare name `<name>` once the
+`icons/hicolor` folder is copied into `~/.local/share/icons` (or `/usr/share/icons`), and the `-mime.xml` goes to `mime/packages/` followed by
+`update-mime-database`. spark does exactly this for itself (*Tools > Options*, the assistant of the first start; [spark](spark.md)).
+`StartupWMClass` is `<name>` because the window class (X11 `WM_CLASS`) and the `app_id` (Wayland) of fire's windows are the file name of the program: the
+desktop matches a running window to its entry and shows the right icon.
+
+**`fileTypes`** (top level of the project) declares the file types of the program:
+
+```json
+"fileTypes": [
+  { "extensions": [ ".fire", ".script" ], "mimeType": "text/x-fire", "name": "fire script", "subClassOf": "text/plain", "icon": "Assets/filetypes/firescript.png" },
+  { "extension": ".md", "mimeType": "text/markdown", "openWithOnly": true }
+]
+```
+
+`extension` (or a list `extensions`, the dot may be left out), `mimeType` (required), `name` (the description of the type), `icon` (a `.png` or `.ico`,
+relative to the project file), `subClassOf` (the MIME type it is a kind of: `text/plain` lets text editors open it), `openWithOnly` (a type the system
+already knows: the program is only listed for it in `MimeType=`, the type is not declared in the `-mime.xml`, gets no icon and is not made the program's
+default). For now only the Linux output uses the declaration; Windows takes its file associations from the program (spark: `FileTypes.fire` and the icons
+of `fileicons.rc`).
+
+**`desktopEntry`** (top level): `false` writes nothing; `{ "categories": [ "Development", "IDE" ] }` sets `Categories` (default `Utility`). Console
+programs, single files (no project), other targets and dry runs write nothing.
 
 ### Publish
 

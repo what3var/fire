@@ -1,107 +1,445 @@
 #import "windows"
 #import "i18n"
 #import "filesystem"
+#import "process"
+#import "ui"
 
 namespace SparkApp {
     // One file type spark opens: its extension, the ProgID that describes it (the names the installer of the C# spark used), the text of its type (i18n
-    // spark:filetypes.<key>), the ID of its icon in spark.exe (Assets/filetypes/fileicons.rc) and whether spark only goes into its "Open with" list.
+    // spark:filetypes.<key> - also the key of the choice: .fire and .script are one), the ID of its icon in spark.exe (Assets/filetypes/fileicons.rc),
+    // whether spark only goes into its "Open with" list, and its MIME type (Linux: the `fileTypes` of spark.fireproj).
     class FileType {
         public string Extension = ""
         public string ProgId = ""
         public string TextKey = ""
         public defined int IconId = 0
         public bool OpenWithOnly = false
-        construct(string extension, string progId, string textKey, defined int iconId, bool openWithOnly) {
+        public string MimeType = ""
+        construct(string extension, string progId, string textKey, defined int iconId, bool openWithOnly, string mimeType) {
             this.Extension = extension
             this.ProgId = progId
             this.TextKey = textKey
             this.IconId = iconId
             this.OpenWithOnly = openWithOnly
+            this.MimeType = mimeType
         }
     }
 
-    // fire's file types opened with spark (Windows only; the assistant of the first start and Tools > Options - not the installer). Everything goes into
-    // the registry of the user (HKEY_CURRENT_USER\Software\Classes: no rights of an administrator, the packages/windows UserRegistry): per type a ProgID
-    // with the text of the type, "RegisteredBy" = "spark" (what Unregister takes out again), DefaultIcon "spark.exe,-<ID>" and shell\open\command
-    // "spark.exe" "%1"; the extension gets the ProgID in OpenWithProgids and - only when it has no program of its own yet, never for Markdown - as its
-    // default. Afterwards the desktop is told (SHChangeNotify). Unregister takes out only what spark wrote: the ProgIDs that say "RegisteredBy" = "spark",
-    // their values in OpenWithProgids, the default of an extension where it is spark's ProgID.
+    // fire's file types opened with spark, for the user (the assistant of the first start and Tools > Options - not the installer); Windows and Linux.
+    // Each type is chosen on its own (FileTypeChoice: a box per type, in groups); Apply registers the chosen ones and takes out the others.
+    //
+    // Windows: everything goes into the registry of the user (HKEY_CURRENT_USER\Software\Classes: no rights of an administrator, the packages/windows
+    // UserRegistry): per type a ProgID with the text of the type, "RegisteredBy" = "spark" (what is taken out again), DefaultIcon "spark.exe,-<ID>" and
+    // shell\open\command "spark.exe" "%1"; the extension gets the ProgID in OpenWithProgids and - only when it has no program of its own yet, never for
+    // Markdown - as its default. Afterwards the desktop is told (SHChangeNotify). Taken out is only what spark wrote: the ProgIDs that say "RegisteredBy" =
+    // "spark", their values in OpenWithProgids, the default of an extension where it is spark's ProgID.
+    //
+    // Linux: what forge wrote next to the program (the file types of spark.fireproj, docs/tools/projects.md "Desktop entry and file types (Linux)") is
+    // installed into the XDG data folder of the user ($XDG_DATA_HOME, else ~/.local/share), with the chosen types only: spark.desktop into applications/
+    // (Exec and TryExec the spark that runs, Icon the name of its icon, MimeType the chosen types), the icons into icons/hicolor/, the chosen types of
+    // spark-mime.xml into mime/packages/; then update-mime-database, update-desktop-database and gtk-update-icon-cache run where they are there, and
+    // `xdg-mime default spark.desktop <type>` makes spark the program of each chosen type it declares - only where no other program has it (Markdown is a
+    // type of the system: spark is only offered). What was installed is noted in fire/spark-filetypes.txt of that folder; taking out removes exactly that
+    // (and spark's defaults from mimeapps.list).
     class FileTypes {
         // the value of a ProgID that says spark wrote it
         public static string OwnerValue() { return "RegisteredBy" }
         public static string Owner() { return "spark" }
+        // (the tests: another data folder and config folder - "": the user's -, and no programs run - the desktop of the machine stays as it is)
+        public static string DataHomeOverride = ""
+        public static string ConfigHomeOverride = ""
+        public static bool RunTools = true
 
         public static List<FileType> All() {
             var t = new List<FileType>()
-            t.Add(new FileType(".fire", "firescript.fire", "script", 104, false))
-            t.Add(new FileType(".script", "firescript.fire", "script", 104, false))
-            t.Add(new FileType(".fxml", "firexml.fxml", "fxml", 106, false))
-            t.Add(new FileType(".firesln", "sparksolution.firesln", "solution", 105, false))
-            t.Add(new FileType(".fireproj", "sparkproject.fireproj", "project", 103, false))
-            t.Add(new FileType(".biscuit", "firecircuit.biscuit", "circuit", 107, false))
-            t.Add(new FileType(".xmd", "firecanvas.xmd", "canvas", 109, false))
-            t.Add(new FileType(".fblocks", "fireblockmodel.fblocks", "blocks", 110, false))
-            t.Add(new FileType(".fmesh", "firemeshmodel.fmesh", "mesh", 111, false))
-            t.Add(new FileType(".md", "firemarkdown.md", "markdown", 108, true))
+            t.Add(new FileType(".fire", "firescript.fire", "script", 104, false, "text/x-fire"))
+            t.Add(new FileType(".script", "firescript.fire", "script", 104, false, "text/x-fire"))
+            t.Add(new FileType(".fxml", "firexml.fxml", "fxml", 106, false, "application/x-fire-fxml"))
+            t.Add(new FileType(".firesln", "sparksolution.firesln", "solution", 105, false, "application/x-fire-solution"))
+            t.Add(new FileType(".fireproj", "sparkproject.fireproj", "project", 103, false, "application/x-fire-project"))
+            t.Add(new FileType(".biscuit", "firecircuit.biscuit", "circuit", 107, false, "application/x-fire-circuit"))
+            t.Add(new FileType(".xmd", "firecanvas.xmd", "canvas", 109, false, "application/x-fire-canvas"))
+            t.Add(new FileType(".fblocks", "fireblockmodel.fblocks", "blocks", 110, false, "application/x-fire-blocks"))
+            t.Add(new FileType(".fmesh", "firemeshmodel.fmesh", "mesh", 111, false, "application/x-fire-mesh"))
+            t.Add(new FileType(".md", "firemarkdown.md", "markdown", 108, true, "text/markdown"))
             return t
         }
 
-        // Is there a registry to write the file types into (Windows)?
-        public static bool Available { get { return Environment.Platform == "windows" && UserRegistry.Available } }
+        // The groups of the choice (i18n spark:filetypes.group.<name>) and the keys in each.
+        public static List<string> Groups() {
+            var g = new List<string>()
+            g.Add("code")
+            g.Add("projects")
+            g.Add("models")
+            g.Add("documents")
+            return g
+        }
+        public static List<string> KeysOf(string group) {
+            var k = new List<string>()
+            if (group == "code") { k.Add("script"); k.Add("fxml") }
+            else if (group == "projects") { k.Add("solution"); k.Add("project") }
+            else if (group == "models") { k.Add("circuit"); k.Add("canvas"); k.Add("blocks"); k.Add("mesh") }
+            else if (group == "documents") { k.Add("markdown") }
+            return k
+        }
+        // every key once, in the order of All()
+        public static List<string> Keys() {
+            var k = new List<string>()
+            foreach (t in FileTypes.All()) { if (!k.Contains(t.TextKey)) { k.Add(t.TextKey) } }
+            return k
+        }
+        // what is ticked when nothing was chosen yet: all but those only in "Open with" (Markdown)
+        public static List<string> DefaultChoice() {
+            var k = new List<string>()
+            foreach (t in FileTypes.All()) { if (!t.OpenWithOnly && !k.Contains(t.TextKey)) { k.Add(t.TextKey) } }
+            return k
+        }
+        // ".fire, .script" of a key
+        public static string Extensions(string key) {
+            var r = ""
+            foreach (t in FileTypes.All()) { if (t.TextKey == key) { r = r == "" ? t.Extension : r + ", " + t.Extension } }
+            return r
+        }
+        public static string MimeOf(string key) {
+            foreach (t in FileTypes.All()) { if (t.TextKey == key) { return t.MimeType } }
+            return ""
+        }
+        // the choice as the settings keep it ("script,fxml"; "-": none) and back (undefined: none saved)
+        public static string ChoiceText(List<string> keys) {
+            var r = ""
+            foreach (k in keys) { r = r == "" ? k : r + "," + k }
+            return r == "" ? "-" : r
+        }
+        public static List<string> ParseChoice(any text) {
+            if (text == undefined || text == "") { return undefined }
+            var r = new List<string>()
+            var known = FileTypes.Keys()
+            foreach (k in ("" + text).Split(",")) { if (known.Contains(k.Trim()) && !r.Contains(k.Trim())) { r.Add(k.Trim()) } }
+            return r
+        }
 
-        // spark.exe that runs (undefined: spark does not run as its own program here - as a script of the VM, a test -, the file types could not point at it).
+        static bool IsLinux() { return Environment.Platform == "linux" }
+
+        // Can the file types be registered here (Windows: a registry; Linux: the XDG folders of the user)?
+        public static bool Available { get { return (Environment.Platform == "windows" && UserRegistry.Available) || FileTypes.IsLinux() } }
+
+        // spark's program that runs (undefined: spark does not run as its own program here - as a script of the VM, a test -, the file types could not point
+        // at it): spark.exe on Windows, spark (no extension) on Linux.
         public static string Program() {
             any p = Environment.ProgramPath
             if (p == undefined || p == "") { return undefined }
             var name = IO.Path.GetFileName(p).ToLower()
-            if (!name.StartsWith("spark") || !name.EndsWith(".exe")) { return undefined }
+            if (!name.StartsWith("spark")) { return undefined }
+            if (FileTypes.IsLinux()) { return IO.Path.GetExtension(name) == "" ? p : undefined }
+            if (!name.EndsWith(".exe")) { return undefined }
             return p
         }
 
         static string Classes(string sub) { return "Software\\Classes\\" + sub }
 
-        // Whether spark's file types are registered for the user (the ProgID of the scripts says spark wrote it).
-        public static bool IsRegistered() {
-            if (!FileTypes.Available) { return false }
-            return UserRegistry.GetValue(FileTypes.Classes("firescript.fire"), FileTypes.OwnerValue()) == FileTypes.Owner()
+        // The keys of the types spark has registered for the user (Windows: their ProgID says spark wrote it; Linux: spark's note of what it installed).
+        public static List<string> RegisteredKeys() {
+            var r = new List<string>()
+            if (!FileTypes.Available) { return r }
+            if (FileTypes.IsLinux()) {
+                if (!IO.File.Exists(FileTypes.Manifest())) { return r }
+                foreach (line in IO.File.ReadAllText(FileTypes.Manifest()).Replace("\r\n", "\n").Split("\n")) {
+                    if (line.StartsWith("type ") && !r.Contains(line.Substring(5))) { r.Add(line.Substring(5)) }
+                }
+                return r
+            }
+            foreach (t in FileTypes.All()) {
+                if (!r.Contains(t.TextKey) && UserRegistry.GetValue(FileTypes.Classes(t.ProgId), FileTypes.OwnerValue()) == FileTypes.Owner()) { r.Add(t.TextKey) }
+            }
+            return r
         }
+        // Whether any of spark's file types is registered for the user.
+        public static bool IsRegistered() { return FileTypes.RegisteredKeys().Count > 0 }
 
-        // Registers the file types for spark.exe at `exe` ("" when it worked, else why not).
-        public static string Register(string exe) {
-            if (!FileTypes.Available) { return I18n.Text("spark", "filetypes.notWindows") }
-            if (exe == undefined || exe == "") { return I18n.Text("spark", "filetypes.noProgram") }
+        // Registers the types `keys` for spark's program at `exe` and takes out the others ("" when it worked, else why not; no keys: only takes out).
+        public static string Apply(string exe, List<string> keys) {
+            if (!FileTypes.Available) { return I18n.Text("spark", "filetypes.notAvailable") }
+            if (keys.Count > 0 && (exe == undefined || exe == "")) { return I18n.Text("spark", "filetypes.noProgram") }
+            if (FileTypes.IsLinux()) {
+                var gone = FileTypes.UnregisterLinux()
+                if (keys.Count == 0) { return gone }
+                var made = FileTypes.RegisterLinux(exe, keys)
+                return made != "" ? made : gone
+            }
             var ok = true
             foreach (t in FileTypes.All()) {
                 var key = FileTypes.Classes(t.ProgId)
-                ok = UserRegistry.SetValue(key, "", I18n.Text("spark", "filetypes." + t.TextKey)) && ok
-                ok = UserRegistry.SetValue(key, FileTypes.OwnerValue(), FileTypes.Owner()) && ok
-                ok = UserRegistry.SetValue(key + "\\DefaultIcon", "", exe + ",-" + t.IconId) && ok
-                ok = UserRegistry.SetValue(key + "\\shell\\open\\command", "", "\"" + exe + "\" \"%1\"") && ok
                 var ext = FileTypes.Classes(t.Extension)
-                ok = UserRegistry.SetValue(ext + "\\OpenWithProgids", t.ProgId, "") && ok
-                if (!t.OpenWithOnly) {
-                    // (the default only where no other program has the type: spark does not take it over)
-                    any now = UserRegistry.GetValue(ext, "")
-                    if (now == undefined || now == "" || now == t.ProgId) { ok = UserRegistry.SetValue(ext, "", t.ProgId) && ok }
+                if (keys.Contains(t.TextKey)) {
+                    ok = UserRegistry.SetValue(key, "", I18n.Text("spark", "filetypes." + t.TextKey)) && ok
+                    ok = UserRegistry.SetValue(key, FileTypes.OwnerValue(), FileTypes.Owner()) && ok
+                    ok = UserRegistry.SetValue(key + "\\DefaultIcon", "", exe + ",-" + t.IconId) && ok
+                    ok = UserRegistry.SetValue(key + "\\shell\\open\\command", "", "\"" + exe + "\" \"%1\"") && ok
+                    ok = UserRegistry.SetValue(ext + "\\OpenWithProgids", t.ProgId, "") && ok
+                    if (!t.OpenWithOnly) {
+                        // (the default only where no other program has the type: spark does not take it over)
+                        any now = UserRegistry.GetValue(ext, "")
+                        if (now == undefined || now == "" || now == t.ProgId) { ok = UserRegistry.SetValue(ext, "", t.ProgId) && ok }
+                    }
+                } else {
+                    // (only what spark wrote)
+                    if (UserRegistry.GetValue(key, FileTypes.OwnerValue()) == FileTypes.Owner()) { UserRegistry.DeleteKey(key) }
+                    UserRegistry.DeleteValue(ext + "\\OpenWithProgids", t.ProgId)
+                    if (UserRegistry.GetValue(ext, "") == t.ProgId) { UserRegistry.DeleteValue(ext, "") }
                 }
             }
             UserRegistry.NotifyAssociationsChanged()
             return ok ? "" : I18n.Text("spark", "filetypes.notWritten")
         }
 
-        // Takes out what Register wrote ("" when it worked).
-        public static string Unregister() {
-            if (!FileTypes.Available) { return I18n.Text("spark", "filetypes.notWindows") }
-            foreach (t in FileTypes.All()) {
-                var key = FileTypes.Classes(t.ProgId)
-                var ext = FileTypes.Classes(t.Extension)
-                if (UserRegistry.GetValue(key, FileTypes.OwnerValue()) == FileTypes.Owner()) { UserRegistry.DeleteKey(key) }
-                UserRegistry.DeleteValue(ext + "\\OpenWithProgids", t.ProgId)
-                if (UserRegistry.GetValue(ext, "") == t.ProgId) { UserRegistry.DeleteValue(ext, "") }
-            }
-            UserRegistry.NotifyAssociationsChanged()
-            if (FileTypes.IsRegistered()) { return I18n.Text("spark", "filetypes.notWritten") }
-            return ""
+        // All but Markdown (the choice when nothing else was chosen) / everything spark wrote taken out.
+        public static string Register(string exe) { return FileTypes.Apply(exe, FileTypes.DefaultChoice()) }
+        public static string Unregister() { return FileTypes.Apply("", new List<string>()) }
+
+        // ---- Linux ----
+
+        // $XDG_DATA_HOME, else ~/.local/share
+        public static string DataHome() {
+            if (FileTypes.DataHomeOverride != "") { return FileTypes.DataHomeOverride }
+            any xdg = Environment.Get("XDG_DATA_HOME")
+            if (xdg != undefined && xdg != "") { return xdg }
+            return IO.Path.Combine(IO.Path.Combine(IO.Directory.GetHomeDirectory(), ".local"), "share")
         }
+        // $XDG_CONFIG_HOME, else ~/.config (mimeapps.list)
+        static string ConfigHome() {
+            if (FileTypes.ConfigHomeOverride != "") { return FileTypes.ConfigHomeOverride }
+            any xdg = Environment.Get("XDG_CONFIG_HOME")
+            if (xdg != undefined && xdg != "") { return xdg }
+            return IO.Path.Combine(IO.Directory.GetHomeDirectory(), ".config")
+        }
+        // spark's note of what it installed: a line per file ("file <path>"), per type it made spark's ("default <MIME type>") and per chosen type ("type <key>")
+        public static string Manifest() { return IO.Path.Combine(IO.Path.Combine(FileTypes.DataHome(), "fire"), "spark-filetypes.txt") }
+
+        // an argument of Exec in a desktop entry: quoted when it has a reserved character (inside: " ` $ \ escaped), % doubled; then \ doubled for the string
+        public static string ExecArg(string arg) {
+            var quote = false
+            var reserved = " \t\n\"'\\><~|&;$*?#()`="
+            for (var i = 0; i < arg.Length; i++) { if (reserved.IndexOf(arg.Substring(i, 1)) >= 0) { quote = true } }
+            var r = ""
+            for (var k = 0; k < arg.Length; k++) {
+                var ch = arg.Substring(k, 1)
+                if (quote && "\"`$\\".IndexOf(ch) >= 0) { r = r + "\\" }
+                if (ch == "%") { r = r + "%" }
+                r = r + ch
+            }
+            if (quote) { r = "\"" + r + "\"" }
+            return r.Replace("\\", "\\\\")
+        }
+
+        // The desktop entry forge wrote, for the spark at `exe`: Exec/TryExec that spark, Icon the name of its icon (installed into hicolor), MimeType the
+        // chosen types of it, a mark that spark installed it.
+        public static string DesktopFor(string text, string exe, string iconName, List<string> mimeTypes) {
+            var result = ""
+            var types = ""
+            foreach (line in text.Replace("\r\n", "\n").Split("\n")) {
+                if (line.StartsWith("MimeType=")) {
+                    foreach (m in line.Substring(9).Split(";")) { if (m != "" && mimeTypes.Contains(m)) { types = types + m + ";" } }
+                }
+            }
+            foreach (line in text.Replace("\r\n", "\n").Split("\n")) {
+                var l = line
+                if (l == "" || l.StartsWith("X-Fire-RegisteredBy=")) { continue }
+                if (l.StartsWith("Exec=")) { l = "Exec=" + FileTypes.ExecArg(exe) + (types != "" ? " %f" : "") }
+                else if (l.StartsWith("TryExec=")) { l = "TryExec=" + exe.Replace("\\", "\\\\") }
+                else if (l.StartsWith("Icon=") && iconName != "") { l = "Icon=" + iconName }
+                else if (l.StartsWith("MimeType=")) {
+                    if (types == "") { continue }
+                    l = "MimeType=" + types
+                }
+                result = result + l + "\n"
+            }
+            return result + "X-Fire-RegisteredBy=" + FileTypes.Owner() + "\n"
+        }
+
+        // the MIME types spark-mime.xml declares (<mime-type type="...">): the ones spark may become the program of
+        public static List<string> DeclaredTypes(string xml) {
+            var r = new List<string>()
+            var at = xml.IndexOf("<mime-type type=\"")
+            while (at >= 0) {
+                var from = at + 17
+                var end = xml.IndexOf("\"", from)
+                if (end < 0) { break }
+                r.Add(xml.Substring(from, end - from))
+                at = xml.IndexOf("<mime-type type=\"", end)
+            }
+            return r
+        }
+        // spark-mime.xml with only the <mime-type> elements of `mimeTypes`
+        public static string XmlFor(string xml, List<string> mimeTypes) {
+            var r = ""
+            var at = 0
+            var start = xml.IndexOf("<mime-type type=\"")
+            while (start >= 0) {
+                var close = xml.IndexOf("</mime-type>", start)
+                if (close < 0) { break }
+                close = close + 12
+                var from = start + 17
+                var mt = xml.Substring(from, xml.IndexOf("\"", from) - from)
+                // (the line the element starts on: from the line break before it)
+                var lineStart = start
+                while (lineStart > at && xml.Substring(lineStart - 1, 1) != "\n") { lineStart = lineStart - 1 }
+                r = r + xml.Substring(at, lineStart - at)
+                if (mimeTypes.Contains(mt)) { r = r + xml.Substring(lineStart, close - lineStart) }
+                at = close
+                if (at < xml.Length && xml.Substring(at, 1) == "\n" && !mimeTypes.Contains(mt)) { at = at + 1 }
+                start = xml.IndexOf("<mime-type type=\"", at)
+            }
+            return r + xml.Substring(at)
+        }
+
+        static bool WriteFile(string to, any bytes, any text, List<string> installed) {
+            try {
+                var dir = IO.Path.GetDirectoryName(to)
+                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                if (text != undefined) { IO.File.WriteAllText(to, text) } else { IO.File.WriteAllBytes(to, bytes) }
+                installed.Add("file " + to)
+                return true
+            } catch (Exception e) { return false }
+        }
+
+        static undefined Tool(string program, string args[]) {
+            if (!FileTypes.RunTools || Process.Which(program) == undefined) { return }
+            try { Process.Run(program, args) } catch (Exception e) { }
+        }
+
+        static string RegisterLinux(string exe, List<string> keys) {
+            var dir = IO.Path.GetDirectoryName(exe)
+            var name = IO.Path.GetFileNameWithoutExtension(exe)
+            var desktop = IO.Path.Combine(dir, name + ".desktop")
+            if (!IO.File.Exists(desktop)) { return I18n.Text("spark", "filetypes.noDesktopFile") }
+            var data = FileTypes.DataHome()
+            var installed = new List<string>()
+            var mimes = new List<string>()
+            var icons = new List<string>()
+            foreach (k in keys) {
+                var m = FileTypes.MimeOf(k)
+                if (m != "") { mimes.Add(m); icons.Add(m.Replace("/", "-") + ".png") }
+                installed.Add("type " + k)
+            }
+            var ok = true
+            // the icons: icons/hicolor/<size>/apps/<name>.png, and of the chosen types icons/hicolor/<size>/mimetypes/<type>.png
+            var iconDir = IO.Path.Combine(dir, "icons")
+            var iconName = ""
+            if (IO.Directory.Exists(iconDir)) {
+                foreach (f in IO.Directory.GetFiles(iconDir, "*.png", IO.SearchOption.AllDirectories)) {
+                    var rel = IO.Path.GetRelativePath(iconDir, f)
+                    var app = rel.Replace("\\", "/").IndexOf("/apps/") >= 0
+                    if (!app && !icons.Contains(IO.Path.GetFileName(f))) { continue }
+                    ok = FileTypes.WriteFile(IO.Path.Combine(IO.Path.Combine(data, "icons"), rel), IO.File.ReadAllBytes(f), undefined, installed) && ok
+                    if (app && IO.Path.GetFileName(f) == name + ".png") { iconName = name }
+                }
+            }
+            // the chosen types spark declares
+            var xmlFile = IO.Path.Combine(dir, name + "-mime.xml")
+            var types = new List<string>()
+            if (IO.File.Exists(xmlFile)) {
+                var xml = FileTypes.XmlFor(IO.File.ReadAllText(xmlFile), mimes)
+                types = FileTypes.DeclaredTypes(xml)
+                if (types.Count > 0) { ok = FileTypes.WriteFile(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(data, "mime"), "packages"), name + "-mime.xml"), undefined, xml, installed) && ok }
+            }
+            // the entry
+            var apps = IO.Path.Combine(data, "applications")
+            ok = FileTypes.WriteFile(IO.Path.Combine(apps, name + ".desktop"), undefined, FileTypes.DesktopFor(IO.File.ReadAllText(desktop), exe, iconName, mimes), installed) && ok
+            FileTypes.Tool("update-mime-database", [IO.Path.Combine(data, "mime")])
+            FileTypes.Tool("update-desktop-database", [apps])
+            FileTypes.Tool("gtk-update-icon-cache", ["-f", "-t", "-q", IO.Path.Combine(IO.Path.Combine(data, "icons"), "hicolor")])
+            // spark the program of its own chosen types - where no other program has them
+            if (FileTypes.RunTools && Process.Which("xdg-mime") != undefined) {
+                foreach (t in types) {
+                    try {
+                        var now = Process.Run("xdg-mime", ["query", "default", t]).Output.Trim()
+                        if (now == "" || now == name + ".desktop") {
+                            Process.Run("xdg-mime", ["default", name + ".desktop", t])
+                            installed.Add("default " + t)
+                        }
+                    } catch (Exception e) { }
+                }
+            }
+            // the note of what was installed
+            var note = ""
+            foreach (l in installed) { note = note + l + "\n" }
+            try {
+                var folder = IO.Path.GetDirectoryName(FileTypes.Manifest())
+                if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+                IO.File.WriteAllText(FileTypes.Manifest(), "# the files and file types spark installed for its file types (Tools > Options takes them out again)\n" + note)
+            } catch (Exception e) { ok = false }
+            return ok ? "" : I18n.Text("spark", "filetypes.notCopied")
+        }
+
+        static string UnregisterLinux() {
+            var manifest = FileTypes.Manifest()
+            if (!IO.File.Exists(manifest)) { return "" }
+            var data = FileTypes.DataHome()
+            var defaults = new List<string>()
+            var ok = true
+            var owner = ""
+            foreach (line in IO.File.ReadAllText(manifest).Replace("\r\n", "\n").Split("\n")) {
+                if (line.StartsWith("file ")) {
+                    var f = line.Substring(5)
+                    if (f.EndsWith(".desktop")) { owner = IO.Path.GetFileName(f) }
+                    try { if (IO.File.Exists(f)) { IO.File.Delete(f) } } catch (Exception e) { ok = false }
+                } else if (line.StartsWith("default ")) { defaults.Add(line.Substring(8)) }
+            }
+            // (spark's defaults out of mimeapps.list: xdg-mime has no command for that)
+            var list = IO.Path.Combine(FileTypes.ConfigHome(), "mimeapps.list")
+            if (defaults.Count > 0 && owner != "" && IO.File.Exists(list)) {
+                var text = ""
+                foreach (line in IO.File.ReadAllText(list).Replace("\r\n", "\n").Split("\n")) {
+                    var l = line
+                    var eq = l.IndexOf("=")
+                    if (eq > 0 && defaults.Contains(l.Substring(0, eq))) {
+                        var rest = ""
+                        foreach (app in l.Substring(eq + 1).Split(";")) { if (app != "" && app != owner) { rest = rest + app + ";" } }
+                        if (rest == "") { continue }
+                        l = l.Substring(0, eq + 1) + rest
+                    }
+                    if (l != "") { text = text + l + "\n" }
+                }
+                try { IO.File.WriteAllText(list, text) } catch (Exception e) { ok = false }
+            }
+            try { IO.File.Delete(manifest) } catch (Exception e) { ok = false }
+            FileTypes.Tool("update-mime-database", [IO.Path.Combine(data, "mime")])
+            FileTypes.Tool("update-desktop-database", [IO.Path.Combine(data, "applications")])
+            FileTypes.Tool("gtk-update-icon-cache", ["-f", "-t", "-q", IO.Path.Combine(IO.Path.Combine(data, "icons"), "hicolor")])
+            return ok ? "" : I18n.Text("spark", "filetypes.notCopied")
+        }
+    }
+
+    // The choice of the file types: a box per type ("fire script (.fire, .script)"), under the caption of its group (Code, Projects, Models & documents,
+    // Markdown apart: only "Open with"). The first-start assistant and Tools > Options show it; Selected() is what is ticked.
+    class FileTypeChoice {
+        public UI.StackPanel Panel
+        public List<UI.CheckBox> Boxes = new List<UI.CheckBox>()
+        public List<string> Keys = new List<string>()
+        construct(List<string> ticked, bool enabled) {
+            this.Panel = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
+            foreach (g in FileTypes.Groups()) {
+                var caption = new UI.Label(I18n.Text("spark", "filetypes.group." + g))
+                this.Panel.Add(caption)
+                foreach (k in FileTypes.KeysOf(g)) {
+                    var box = new UI.CheckBox(I18n.Text("spark", "filetypes." + k) + " (" + FileTypes.Extensions(k) + ")", 0, 0, ticked.Contains(k))
+                    box.Enabled = enabled
+                    this.Boxes.Add(box)
+                    this.Keys.Add(k)
+                    this.Panel.Add(box)
+                }
+            }
+        }
+        // the keys that are ticked, in the order of the boxes
+        public List<string> Selected() {
+            var r = new List<string>()
+            for (var i = 0; i < this.Boxes.Count; i = i + 1) { if (this.Boxes[i].IsChecked) { r.Add(this.Keys[i]) } }
+            return r
+        }
+        public UI.CheckBox BoxOf(string key) {
+            var i = this.Keys.IndexOf(key)
+            return i >= 0 ? this.Boxes[i] : undefined
+        }
+        public undefined SetAll(bool ticked) { foreach (b in this.Boxes) { b.IsChecked = ticked } }
     }
 }

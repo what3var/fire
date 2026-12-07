@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "setapp",
+  "type": "exe",
+  "entry": "main.fire",
+  // the icon and version info of the settings: forge generates fire_project.rc (icon group 1, VERSIONINFO) and compiles it with the resource compiler
+  "settings": { "icon": "app.ico", "version": "2.5.7.9", "fileVersion": "2.5.0.1", "name": "Set \"App\" Name", "codename": "SetInternal",
+    "description": "Settings C:\\test description", "author": "Fire Test Company", "comments": "SetComment" }
+}

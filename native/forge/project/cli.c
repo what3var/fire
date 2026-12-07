@@ -229,6 +229,12 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
     }
     for (i = 0; i < p->ignoredFiles->count; i++) pjDumpLine(d, "  ", "ignored", pjDumpPath(d, (const char*)p->ignoredFiles->items[i]));
     for (i = 0; i < p->win32Resources->count; i++) pjDumpLine(d, "  ", "win32Resource", pjDumpPath(d, (const char*)p->win32Resources->items[i]));
+    if (p->project->desktopEntry == 0) pjDumpLine(d, "  ", "desktopEntry", "off");
+    for (i = 0; p->project->fileTypes && i < p->project->fileTypes->count; i++) {
+        const PjFileType* t = (const PjFileType*)p->project->fileTypes->items[i];
+        pjDumpLine(d, "  ", "fileType", fcFmt(c, "%s %s%s%s", t->mimeType ? t->mimeType : "-", fgJoin(c, t->extensions, ","), t->openWithOnly ? " openWithOnly" : "",
+            t->icon && *t->icon ? fcFmt(c, " %s", pjDumpPath(d, t->icon)) : ""));
+    }
     {
         FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL);
         const PjPublish* pub = p->project->publish;

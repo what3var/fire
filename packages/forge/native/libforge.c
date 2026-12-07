@@ -50429,7 +50429,7 @@ static bool nbObjectCacheOn(void) { const char* e = getenv("FIRE_PROGRAM_CACHE")
 static const char* nbObjectCacheFolder(FcCtx* c, const FgTarget* target) { return nbCombine(c, nbCombine(c, nbNativeCacheRoot(c), target->name), "objects"); }
 static bool nbObjectSource(const char* name) {
     return nbEndsWithI(name, ".c") || nbEndsWithI(name, ".cpp") || nbEndsWithI(name, ".o") || nbEndsWithI(name, ".obj") || nbEndsWithI(name, ".rsp") || nbEndsWithI(name, ".res")
-        || streq0(name, "fire_program.h");   /* (.res: the Win32 resources of the program - nbResourcesFor) */
+        || streq0(name, "fire_program.h") || fcStartsWith(name, "fire_project");   /* (.res, fire_project.rc and its icon: the Win32 resources of the program - nbResourcesFor) */
 }
 /* The hash of what the units of a build folder include: every file in it but the sources (.c, .cpp), the objects and the header of the program. */
 static const char* nbIncludesHash(FcCtx* c, const char* workDir) {
@@ -50807,11 +50807,19 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
  * A program for Windows gets them linked in: a .rc compiled by the resource compiler of the toolchain - msvc: rc.exe (to a .res, which cl hands to the linker),
  * gcc (MinGW): windres next to the C compiler with its prefix (x86_64-w64-mingw32-windres; to a COFF object), clang: llvm-rc next to clang (a .res for
  * lld-link), else windres -, a .res linked as it is (gcc: through windres to a COFF object). The outputs are in the build folder (fire_res<i>_<name>.res /
- * .res.o: the key of the program cache covers them; the object cache does not look at them - nbObjectSource). The program's own resources and the icon and
- * version info of the project's settings: nbApplyPeMetadata (build/peres.c). Another target, or a toolchain that cannot link them (tcc, watcom, custom):
- * a line in the log, no error. */
-typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; } NbResources;
+ * .res.o: the key of the program cache covers them; the object cache does not look at them - nbObjectSource). Another target, or a toolchain that cannot
+ * link them (tcc, watcom, custom): a line in the log, no error.
+ * The icon and the version info of the program's settings (`icon`, `version`, `name`, ... - #icon, #version, ... of a file) go the same way: forge writes
+ * them as fire_project.rc into the build folder (build/peres.c nbPeProjectRc) and compiles it with the same resource compiler, last of the resources -
+ * what the program's own resources define wins (nbPeOwnResources: their version info, their icon group 1; the generated .rc then leaves that out). Only
+ * where no resource compiler is found (or the toolchain has none) are they written after the link, with UpdateResource on Windows (nbApplyPeMetadata). */
+typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */ } NbResources;
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
+/* (build/peres.c) */
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, const char* workDir, FcBuf* log);
+static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1);
+/* (build/desktop.c: the desktop entry of a program with a window for Linux) */
+static void nbDesktopEntry(FcCtx* c, const NbBuild* b, const char* exe, const FcAsmInfo* info, const FgTarget* target, FcBuf* log);
 /* A tool of the toolchain: next to the compiler, with the compiler's prefix when it has one (x86_64-w64-mingw32-gcc: x86_64-w64-mingw32-windres), else on the
  * PATH (NULL: not found) */
 static const char* nbToolBeside(FcCtx* c, const char* compiler, const char* tool) {
@@ -50835,35 +50843,51 @@ static const char* nbWindresFor(FcCtx* c, const NbToolchain* t) {
     const char* cc = nbFindC(c, t);
     return nbToolBeside(c, cc ? cc : nbEffectiveCCompiler(c, t), "windres");
 }
-/* The resources of the build: the commands that compile them (to run before the link) and the files the link gets. */
-static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain* t, const FgTarget* target, const char* workDir) {
+/* The resources of the build: the commands that compile them (to run before the link) and the files the link gets. info: the program's settings (the
+ * generated .rc; NULL: none). */
+static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain* t, const FgTarget* target, const char* workDir, const FcAsmInfo* info) {
     NbResources r;
     FcList* files = pjNbWin32Resources(c, b);
+    int count = files ? files->count : 0;
     const char* kind = nbKind(t);
     const char* rc = NULL;          /* the resource compiler (NULL: not found) */
     const char* rcKind = NULL;      /* "rc" (rc.exe, llvm-rc: a .res) or "windres" (a COFF object) */
+    bool found;                     /* the resource compiler is there (not the name a dry run plans with) */
     int i;
     memset(&r, 0, sizeof r);
     r.commands = fcListNew(c);
     r.objects = fcListNew(c);
     fcBufStr(&r.log, "");
-    if (!files || files->count == 0) return r;
     if (!streq0(target->platform, "windows")) {
-        fcBufFmt(&r.log, "Win32 resources (%d): not for the target '%s' - left out.\n", files->count, target->name);
+        if (count > 0) fcBufFmt(&r.log, "Win32 resources (%d): not for the target '%s' - left out.\n", count, target->name);
         return r;
     }
-    if (streq0(kind, "msvc")) { rcKind = "rc"; rc = nbFindProgram(c, "rc"); if (!rc && b->dryRun) rc = "rc"; }
+    if (streq0(kind, "msvc")) {
+        rcKind = "rc";
+#ifdef _WIN32
+        rc = nbFindProgram(c, "rc");
+#else
+        /* (not on Windows - msvc through wrappers: only the rc beside cl; an "rc" on the PATH here is another program - the shell of Plan 9, an npm tool) */
+        {
+            const char* cl = nbFindC(c, t);
+            const char* dir = cl ? nbDirName(c, cl) : "";
+            rc = *dir && nbFileExists(nbCombine(c, dir, "rc")) ? nbCombine(c, dir, "rc") : NULL;
+        }
+#endif
+    }
     else if (streq0(kind, "clang")) {
         const char* cc = nbFindC(c, t);
         if ((rc = nbToolBeside(c, cc ? cc : nbEffectiveCCompiler(c, t), "llvm-rc")) != NULL) rcKind = "rc";
         else if ((rc = nbWindresFor(c, t)) != NULL) rcKind = "windres";
-        else if (b->dryRun) { rc = "llvm-rc"; rcKind = "rc"; }
-    } else if (streq0(kind, "gcc")) { rcKind = "windres"; rc = nbWindresFor(c, t); if (!rc && b->dryRun) rc = "windres"; }
+        else rcKind = "rc";
+    } else if (streq0(kind, "gcc")) { rcKind = "windres"; rc = nbWindresFor(c, t); }
     else {
-        fcBufFmt(&r.log, "Win32 resources (%d): the toolchain '%s' does not link them - left out (build with msvc, MinGW or clang).\n", files->count, kind);
+        if (count > 0) fcBufFmt(&r.log, "Win32 resources (%d): the toolchain '%s' does not link them - left out (build with msvc, MinGW or clang).\n", count, kind);
         return r;
     }
-    for (i = 0; i < files->count; i++) {
+    found = rc != NULL;
+    if (!rc && b->dryRun) rc = streq0(kind, "msvc") ? "rc" : streq0(kind, "clang") ? "llvm-rc" : "windres";
+    for (i = 0; i < count; i++) {
         const char* file = (const char*)files->items[i];
         const char* name = fcBaseName(file);
         const char* stem = fcFmt(c, "fire_res%d_%s", i + 1, nbChangeExtension(c, name, ""));
@@ -50887,6 +50911,29 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
         fcListAdd(c, r.objects, (void*)out);
     }
     if (r.objects->count > 0) fcBufFmt(&r.log, "Win32 resources: %d linked into the program.\n", r.objects->count);
+    /* the icon and the version info of the settings: a generated .rc, what the own resources define left out (a dry run plans it with the name of the
+     * resource compiler only when the own resources need one too) */
+    if (info) {
+        bool ownVersion = false, ownIcon = false;
+        const char* generated;
+        if (!found && !(rc && r.objects->count > 0)) {
+            fcBufFmt(&r.log, "No resource compiler for '%s' (%s): the icon and version info of the program are written after the link (Windows only).\n", kind,
+                streq0(kind, "msvc") ? "rc.exe" : streq0(kind, "clang") ? "llvm-rc or windres" : "windres");
+            return r;
+        }
+        nbPeOwnResources(c, files, &ownVersion, &ownIcon);
+        if (ownVersion) fcBufStr(&r.log, "The Win32 resources of the program have version info: the project's is not written.\n");
+        if (ownIcon && info->iconPath && *info->iconPath) fcBufStr(&r.log, "The Win32 resources of the program have the icon 1: the project's icon is not written.\n");
+        r.project = true;
+        if ((generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, workDir, &r.log)) != NULL) {
+            const char* out = nbCombine(c, workDir, streq0(rcKind, "rc") ? "fire_project.res" : "fire_project.o");
+            /* (llvm-rc does not take the #pragma code_page of the file: UTF-8 by /C 65001) */
+            if (streq0(rcKind, "rc")) fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "%s/I \"%s\" /FO \"%s\" \"%s\"", streq0(kind, "msvc") ? "/nologo " : "/C 65001 ", workDir, out, generated)));
+            else fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "--input-format=rc --output-format=coff -I \"%s\" -i \"%s\" -o \"%s\"", workDir, generated, out)));
+            fcListAdd(c, r.objects, (void*)out);
+            fcBufStr(&r.log, "The icon and version info of the program: fire_project.rc, compiled with the resources.\n");
+        }
+    }
     return r;
 }
 /* Runs the commands of the resources (one after the other: a resource compiler is quick); false: one failed (r->error says so). */
@@ -51079,7 +51126,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             sourceCommands->items[sourceCommands->count - 1] = with;
         }
         /* (the Win32 resources of a project: compiled first - the key below covers what they became -, linked with the program) */
-        resources = nbResourcesFor(c, b, toolchain, target, workDir);
+        resources = nbResourcesFor(c, b, toolchain, target, workDir, linked->asmInfo);
         fcOut8(&log, fcBufDone(c, &resources.log));
         if (resources.objects->count > 0 && sourceCommands->count > 0) {
             NbCommand* last = (NbCommand*)sourceCommands->items[sourceCommands->count - 1];
@@ -51130,7 +51177,8 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         }
         built = ok && nbFileExists(exe);
         if (built && compiled && cacheKey) nbProgramCacheStore(c, target, cacheKey, exe);
-        if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+        if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+        if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
         if (built && config->stats) nbWriteStats(c, target, exe, workDir, cppFile, mapFile, program.funcs, &log);
         if (built) { const char* after = nbAfterLink(c, toolchain, target, exe); if (after) fcBufFmt(&log, "%s\n", after); }   /* (a target without an operating system: its disk image) */
         if (!b->keepSources) nbDeleteTree(c, workDir);
@@ -51603,7 +51651,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     for (i = plan->libraries->count - 1; i >= 0; i--) fcListAdd(c, libraries, (void*)fgLibraryFile(c, (FgStaticLibrary*)plan->libraries->items[i], ext));
     if (config->stats && !shared && nsMapOptions(c, kind, "x")) statsMap = nsMapFileOf(c, exe);
-    resources = nbResourcesFor(c, b, releaseToolchain, target, workDir);
+    resources = nbResourcesFor(c, b, releaseToolchain, target, workDir, linked->asmInfo);
     fcOut8(&log, fcBufDone(c, &resources.log));
     if (resources.error) { r.error = resources.error; goto failed; }
     if (b->dryRun) for (i = 0; i < resources.commands->count; i++) fcListAdd(c, commands, resources.commands->items[i]);
@@ -51799,7 +51847,8 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
     built = linkedOk && nbFileExists(exe);
-    if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+    if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+    if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
     if (built && config->stats) {
         if (shared) fcBufStr(&log, "--stats: not with linkage \"shared\" (the libraries are not in the program) - use static or source.\n");
         else nbWriteStats(c, target, exe, workDir, cFile, statsMap, plan->funcs, &log);
@@ -54006,6 +54055,229 @@ static size_t nbPeBuildGroupIcon(FcList* images, int first, uint8_t** out) {
     }
     *out = w.p;
     return w.len;
+}
+/* ---- the icon and the version info as a generated .rc (a Windows target with a resource compiler: build/builder.c nbResourcesFor) ----
+ * forge writes fire_project.rc into the build folder and compiles it with the resource compiler of the toolchain, like the files of the build action
+ * win32Resource: the program gets them at the link, on any machine - a program cross-built from Linux (MinGW, clang) too. The values are those of
+ * nbPeVersionInfoOf (what UpdateResource writes after the link on Windows when there is no resource compiler, nbApplyPeMetadata). The icon's images go
+ * in as raw RT_ICON resources (`<id> 3 "file"`) with the IDs NB_PE_RC_ICON_BASE..: a resource compiler numbers the images of the ICON statements of a .rc
+ * from 1 in each .rc it compiles, so the project's icon - compiled on its own - would collide with those of the program's own .rc (the icons of file
+ * types); its group is the raw RT_GROUP_ICON 1 (`1 14 "file"`) that names these IDs. */
+#define NB_PE_RC_ICON_BASE 32001
+/* a string of a .rc: \ and " escaped (\\, ""), control characters as blanks, the rest as it is (UTF-8: #pragma code_page(65001)) */
+static void nbPeRcString(FcBuf* out, const char* fc8) {
+    const char* p;
+    fcBufChar(out, '"');
+    for (p = fc8 ? fc8 : ""; *p; p++) {
+        if (*p == '\\') fcBufStr(out, "\\\\");
+        else if (*p == '"') fcBufStr(out, "\"\"");
+        else if ((unsigned char)*p < 0x20) fcBufChar(out, ' ');
+        else fcBufChar(out, *p);
+    }
+    fcBufChar(out, '"');
+}
+static int nbPeClip16(int v) { return v < 0 ? 0 : v > 65535 ? 65535 : v; }
+/* Writes <workDir>/fire_project.rc (and the images of the icon beside it) with what is asked for: `version` the VERSIONINFO, `icon` the icon of the
+ * settings. Returns the path of the .rc, NULL when there is nothing to write (the log says why when the icon cannot be read). */
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, const char* workDir, FcBuf* log) {
+    NbPeVersionInfo v;
+    FcList* images = NULL;
+    FcBuf rc = {0};
+    const char* path = nbCombine(c, workDir, "fire_project.rc");
+    int i;
+    if (!info) return NULL;
+    v = nbPeVersionInfoOf(info);
+    if (icon && info->iconPath && *info->iconPath) {
+        const char* error = NULL;
+        if (!nbFileExists(info->iconPath)) fcBufFmt(log, "Icon '%s' not found: the program keeps the default icon.\n", info->iconPath);
+        else if (!(images = nbPeReadIconImages(c, info->iconPath, &error))) fcBufFmt(log, "Could not write the icon into the program: %s\n", error);
+        else if (images->count == 0) images = NULL;
+    }
+    if (!version && !images) return NULL;
+    fcBufStr(&rc, "// Generated by forge: the icon and the version info of the program's settings (docs/tools/projects.md \"Win32 resources\").\n"
+        "#pragma code_page(65001)\nLANGUAGE 0, 0\n");
+    if (images) {
+        uint8_t* data;
+        size_t n;
+        fcBufFmt(&rc, "\n// the icon (%d images): RT_ICON %d.. and its group 1 (RT_GROUP_ICON)\n", images->count, NB_PE_RC_ICON_BASE);
+        for (i = 0; i < images->count; i++) {
+            const NbPeIcon* image = (const NbPeIcon*)images->items[i];
+            const char* name = fcFmt(c, "fire_project_icon%d.bin", i + 1);
+            nbWriteBytes(c, nbCombine(c, workDir, name), image->data, image->size);
+            fcBufFmt(&rc, "%d 3 \"%s\"\n", NB_PE_RC_ICON_BASE + i, name);
+        }
+        n = nbPeBuildGroupIcon(images, NB_PE_RC_ICON_BASE, &data);
+        nbWriteBytes(c, nbCombine(c, workDir, "fire_project_icon.bin"), data, n);
+        free(data);
+        fcBufStr(&rc, "1 14 \"fire_project_icon.bin\"\n");
+    }
+    if (version) {
+        const char* keys[9];
+        const char* values[9];
+        int n = 0;
+        fcBufFmt(&rc, "\n1 VERSIONINFO\nFILEVERSION %d,%d,%d,%d\nPRODUCTVERSION %d,%d,%d,%d\n", nbPeClip16(v.fileVersion[0]), nbPeClip16(v.fileVersion[1]),
+            nbPeClip16(v.fileVersion[2]), nbPeClip16(v.fileVersion[3]), nbPeClip16(v.productVersion[0]), nbPeClip16(v.productVersion[1]),
+            nbPeClip16(v.productVersion[2]), nbPeClip16(v.productVersion[3]));
+        fcBufFmt(&rc, "FILEFLAGSMASK 0x0L\nFILEFLAGS 0x0L\nFILEOS 0x4L\nFILETYPE 0x1L\nFILESUBTYPE 0x%xL\nBEGIN\n    BLOCK \"StringFileInfo\"\n    BEGIN\n"
+            "        BLOCK \"040904B0\"\n        BEGIN\n", (unsigned)v.subsystem);
+        keys[n] = "CompanyName"; values[n++] = v.companyName;
+        keys[n] = "FileDescription"; values[n++] = v.fileDescription;
+        keys[n] = "FileVersion"; values[n++] = nbPeVersionText(c, v.fileVersion);
+        keys[n] = "InternalName"; values[n++] = v.internalName;
+        keys[n] = "LegalCopyright"; values[n++] = v.legalCopyright;
+        keys[n] = "OriginalFilename"; values[n++] = v.originalFilename;
+        keys[n] = "ProductName"; values[n++] = v.productName;
+        keys[n] = "ProductVersion"; values[n++] = nbPeVersionText(c, v.productVersion);
+        if (v.comments && *v.comments) { keys[n] = "Comments"; values[n++] = v.comments; }
+        for (i = 0; i < n; i++) {
+            fcBufFmt(&rc, "            VALUE \"%s\", ", keys[i]);
+            nbPeRcString(&rc, values[i]);
+            fcBufChar(&rc, '\n');
+        }
+        fcBufStr(&rc, "        END\n    END\n    BLOCK \"VarFileInfo\"\n    BEGIN\n        VALUE \"Translation\", 0x409, 1200\n    END\nEND\n");
+    }
+    nbWriteText(c, path, fcBufDone(c, &rc));
+    return path;
+}
+
+/* What the program's own resources define of what the settings would add: version info (RT_VERSION) and the icon group 1 - read from the files before
+ * anything is compiled. A .res is read as it is (its resource headers). A .rc is read lightly, not preprocessed: the word VERSIONINFO, and an ICON
+ * statement (an ID at the start of a line, then ICON) whose ID is 1 - the number, or a name that a #define of the .rc or of a file it #includes with
+ * quotes (resource.h, found next to the including file) makes 1. Comments and strings are skipped; a .rc in UTF-16 (with its BOM) is read as well. */
+typedef struct NbRcScan { FcCtx* c; FcDict* defines; bool version, icon1; int depth; } NbRcScan;
+static bool nbRcIdent(int ch) { return isalnum(ch) || ch == '_'; }
+static long nbRcNumber(const char* t, bool* ok) {
+    char* end;
+    long v;
+    *ok = false;
+    if (!isdigit((unsigned char)t[0])) return 0;
+    v = strtol(t, &end, 0);
+    while (*end == 'L' || *end == 'l' || *end == 'U' || *end == 'u') end++;
+    *ok = *end == 0;
+    return v;
+}
+static void nbRcScanFile(NbRcScan* s, const char* path);
+static void nbRcScanText(NbRcScan* s, const char* text, const char* dir) {
+    const char* p = text;
+    const char* lineFirst = NULL;   /* the first word of the line */
+    int wordsOnLine = 0;
+    while (*p) {
+        if (*p == '\n') { lineFirst = NULL; wordsOnLine = 0; p++; continue; }
+        if (p[0] == '/' && p[1] == '/') { while (*p && *p != '\n') p++; continue; }
+        if (p[0] == '/' && p[1] == '*') { p += 2; while (*p && !(p[0] == '*' && p[1] == '/')) p++; if (*p) p += 2; continue; }
+        if (*p == '"') { p++; while (*p && *p != '"' && *p != '\n') { if (*p == '\\' && p[1]) p++; p++; } if (*p == '"') p++; wordsOnLine++; continue; }
+        if (*p == '#' && wordsOnLine == 0) {
+            /* a directive: #define NAME VALUE, #include "file" (the rest is skipped, with its continued lines) */
+            const char* q = p + 1;
+            const char* e;
+            while (*q == ' ' || *q == '\t') q++;
+            if (strncmp(q, "define", 6) == 0 && (q[6] == ' ' || q[6] == '\t')) {
+                const char* name;
+                q += 6;
+                while (*q == ' ' || *q == '\t') q++;
+                for (e = q; nbRcIdent((unsigned char)*e); e++) {}
+                name = fcStrN(s->c, q, (size_t)(e - q));
+                q = e;
+                while (*q == ' ' || *q == '\t') q++;
+                for (e = q; *e && *e != '\n' && *e != '\r' && *e != ' ' && *e != '\t' && !(e[0] == '/' && (e[1] == '/' || e[1] == '*')); e++) {}
+                if (*name && e > q) fcDictPut(s->defines, name, (void*)fcStrN(s->c, q, (size_t)(e - q)));
+            } else if (strncmp(q, "include", 7) == 0) {
+                q += 7;
+                while (*q == ' ' || *q == '\t') q++;
+                if (*q == '"' && (e = strchr(q + 1, '"')) != NULL && s->depth < 8) {
+                    const char* file = fgReplace(s->c, fcStrN(s->c, q + 1, (size_t)(e - q - 1)), "\\", "/");
+                    const char* full = file[0] == '/' ? file : nbCombine(s->c, dir, file);
+                    if (nbFileExists(full)) nbRcScanFile(s, full);
+                }
+            }
+            while (*p && *p != '\n') { if (p[0] == '\\' && p[1] == '\r' && p[2] == '\n') p += 2; else if (p[0] == '\\' && p[1] == '\n') p++; p++; }
+            continue;
+        }
+        if (nbRcIdent((unsigned char)*p)) {
+            const char* e = p;
+            const char* word;
+            while (nbRcIdent((unsigned char)*e)) e++;
+            word = fcStrN(s->c, p, (size_t)(e - p));
+            p = e;
+            wordsOnLine++;
+            if (fcAsciiIEq(word, "VERSIONINFO")) s->version = true;
+            else if (fcAsciiIEq(word, "ICON") && wordsOnLine == 2 && lineFirst) {
+                /* (the ID: a number, or a name #defined as one - through a few names) */
+                const char* id = lineFirst;
+                bool ok = false;
+                long n = 0;
+                int hops;
+                for (hops = 0; hops < 8; hops++) {
+                    const char* to;
+                    n = nbRcNumber(id, &ok);
+                    if (ok || !(to = (const char*)fcDictGet(s->defines, id))) break;
+                    while (*to == '(') to++;
+                    id = fcStrN(s->c, to, strcspn(to, ")"));
+                }
+                if (ok && n == 1) s->icon1 = true;
+            }
+            if (wordsOnLine == 1) lineFirst = word;
+            continue;
+        }
+        if (*p != ' ' && *p != '\t' && *p != '\r') wordsOnLine++;
+        p++;
+    }
+}
+static void nbRcScanFile(NbRcScan* s, const char* path) {
+    size_t n = 0, i;
+    uint8_t* data = fbReadFile(path, &n);
+    char* text;
+    if (!data) return;
+    text = (char*)fcAlloc(s->c, n + 1);
+    if (n >= 2 && data[0] == 0xFF && data[1] == 0xFE) {
+        /* (UTF-16 LE: the low bytes - what is looked for is ASCII) */
+        size_t k = 0;
+        for (i = 2; i + 1 < n; i += 2) text[k++] = data[i + 1] ? '?' : (char)data[i];
+        text[k] = 0;
+    } else {
+        memcpy(text, data, n);
+        text[n] = 0;
+        for (i = 0; i < n; i++) if (!text[i]) text[i] = ' ';
+    }
+    free(data);
+    s->depth++;
+    nbRcScanText(s, text, nbDirName(s->c, path));
+    s->depth--;
+}
+/* a .res: its resources one after the other (each header: DataSize, HeaderSize, TYPE, NAME - 0xFFFF and a number, or a text -, ...; the data DWORD-aligned) */
+static void nbResScanFile(NbRcScan* s, const char* path) {
+    size_t n = 0, at = 0;
+    uint8_t* d = fbReadFile(path, &n);
+    if (!d) return;
+    while (at + 16 <= n) {
+        uint32_t dataSize = (uint32_t)d[at] | ((uint32_t)d[at + 1] << 8) | ((uint32_t)d[at + 2] << 16) | ((uint32_t)d[at + 3] << 24);
+        uint32_t headerSize = (uint32_t)d[at + 4] | ((uint32_t)d[at + 5] << 8) | ((uint32_t)d[at + 6] << 16) | ((uint32_t)d[at + 7] << 24);
+        size_t q = at + 8, end = at + headerSize;
+        int type = -1, name = -1;
+        if (headerSize < 16 || end > n) break;
+        if (d[q] == 0xFF && d[q + 1] == 0xFF) { type = d[q + 2] | (d[q + 3] << 8); q += 4; }
+        else { while (q + 1 < end && (d[q] || d[q + 1])) q += 2; q += 2; }
+        if (q + 4 <= end && d[q] == 0xFF && d[q + 1] == 0xFF) name = d[q + 2] | (d[q + 3] << 8);
+        if (type == 16) s->version = true;
+        if (type == 14 && name == 1) s->icon1 = true;
+        at = (end + dataSize + 3) & ~(size_t)3;
+    }
+    free(d);
+}
+/* the program's own resources (the files of the build action win32Resource): *version / *icon1 when they define them */
+static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1) {
+    NbRcScan s;
+    int i;
+    memset(&s, 0, sizeof s);
+    s.c = c;
+    for (i = 0; files && i < files->count; i++) {
+        const char* file = (const char*)files->items[i];
+        s.defines = fcDictNew(c, FC_KEY_STR);   /* (each .rc is compiled on its own) */
+        if (nbEndsWithI(file, ".res")) nbResScanFile(&s, file);
+        else if (nbEndsWithI(file, ".rc")) nbRcScanFile(&s, file);
+    }
+    *version = s.version;
+    *icon1 = s.icon1;
 }
 /* SetSubsystem: the field Subsystem of the optional header (offset 68 in PE32 and PE32+) - plain bytes, any OS; a file that is no PE file is left alone */
 static void nbPeSetSubsystem(const char* exePath, int subsystem) {
@@ -64123,12 +64395,20 @@ typedef struct PjNative {
 
 typedef struct PjPublish { bool enabled; FcList* targets; const char* engine; const char* mode; const char* target; const char* toolchain; int clean /* -1 */; } PjPublish;
 
+/* a file type of the program (`fileTypes`, docs/tools/projects.md "Desktop entry and file types (Linux)"): its extensions (with the dot), its MIME type,
+ * its name, its icon (a .png or .ico, a full path; NULL: none), the type it is a kind of (sub-class-of; NULL: none) and whether the program is only offered
+ * for it (`openWithOnly`: a type the system knows already - not declared, not made the program's default) */
+typedef struct PjFileType { FcList* extensions; const char* mimeType; const char* name; const char* icon; const char* subClassOf; bool openWithOnly; } PjFileType;
+
 typedef struct PjProject {
     int format; const char* name; int type /* 0 exe, 1 library */; const char* import; FcList* files; FcList* exclude; const char* entry; FcList* references /* PjReference* */;
     PjSettings* settings; PjNative* native; bool standard; FcList* drivers; const char* notes; int serializable /* -1 */;
     FcList* buildActionKeys; FcList* buildActionValues;   /* NULL: none (a Dictionary<string, string> in the order of the file) */
     PjPublish* publish; FcList* includedDirectories; FcList* excludedDirectories; int syncGitignore /* -1 */;
     const FjValue* generators; const FjValue* spark;   /* (`generators` and `spark` as they were read: project/generators.c; NULL: none) */
+    FcList* fileTypes;             /* PjFileType* (`fileTypes`; NULL: none) */
+    int desktopEntry;              /* `desktopEntry`: 0 off (false), 1 on, -1 not set (on) - build/desktop.c */
+    FcList* desktopCategories;     /* `desktopEntry.categories` (NULL: the default, Utility) */
     const char* filePath; const char* directory;
 } PjProject;
 
@@ -64706,6 +64986,41 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->syncGitignore = pjBool(&j, root, "syncGitignore", "$", -1);
     if ((v = pjProp(root, "generators")) != NULL && v->kind != FJK_NULL) p->generators = v;
     if ((v = pjProp(root, "spark")) != NULL && v->kind != FJK_NULL) p->spark = v;
+    /* desktopEntry: false, true or { "categories": [ ... ] } */
+    p->desktopEntry = -1;
+    if ((v = pjProp(root, "desktopEntry")) != NULL && v->kind != FJK_NULL) {
+        if (v->kind == FJK_OBJECT) { p->desktopEntry = 1; p->desktopCategories = pjStrList(&j, v, "categories", "$.desktopEntry"); }
+        else p->desktopEntry = pjBool(&j, root, "desktopEntry", "$", -1);
+    }
+    if ((v = pjProp(root, "fileTypes")) != NULL && v->kind != FJK_NULL) {
+        if (v->kind != FJK_ARRAY) pjThrow(c, fcFmt(c, "The %s file is not valid: 'fileTypes' is a list of { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }.", j.what));
+        p->fileTypes = fcListNew(c);
+        for (i = 0; i < v->items->count; i++) {
+            FjValue* e = (FjValue*)v->items->items[i];
+            PjFileType* t = (PjFileType*)fcAlloc(c, sizeof *t);
+            const char* at = fcFmt(c, "$.fileTypes[%d]", i);
+            const char* one;
+            FcList* more;
+            int k;
+            if (e->kind != FJK_OBJECT) pjThrow(c, fcFmt(c, "The %s file is not valid: an entry of 'fileTypes' is { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }.", j.what));
+            t->extensions = fcListNew(c);
+            one = pjStr(&j, e, "extension", at);
+            more = pjStrList(&j, e, "extensions", at);
+            if (one) fcListAdd(c, t->extensions, (void*)one);
+            for (k = 0; more && k < more->count; k++) fcListAdd(c, t->extensions, more->items[k]);
+            for (k = 0; k < t->extensions->count; k++) {
+                const char* x = (const char*)t->extensions->items[k];
+                if (x && *x && x[0] != '.') t->extensions->items[k] = (void*)fcFmt(c, ".%s", x);
+            }
+            t->mimeType = pjStr(&j, e, "mimeType", at);
+            t->name = pjStr(&j, e, "name", at);
+            t->icon = pjStr(&j, e, "icon", at);
+            if (t->icon && *t->icon) t->icon = pjFull(c, t->icon, fcDirectoryName(c, full));
+            t->subClassOf = pjStr(&j, e, "subClassOf", at);
+            t->openWithOnly = pjBool(&j, e, "openWithOnly", at, 0) == 1;
+            fcListAdd(c, p->fileTypes, t);
+        }
+    }
     (void)full;
     return p;
 }
@@ -64798,6 +65113,21 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
                 fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", p->buildActionValues->items[i] ? (const char*)p->buildActionValues->items[i] : "",
                     (const char*)p->buildActionKeys->items[i], pjNames(c, pjActionNames, 5)));
     if (p->publish) pjPublishValidate(c, p->publish, problems);
+    if (p->fileTypes)
+        for (i = 0; i < p->fileTypes->count; i++) {
+            const PjFileType* t = (const PjFileType*)p->fileTypes->items[i];
+            int k;
+            if (!t->mimeType || !strchr(t->mimeType, '/') || strpbrk(t->mimeType, " ;\"<>&"))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: 'mimeType' is a MIME type, e.g. \"text/x-fire\".", i));
+            if (t->extensions->count == 0) fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: 'extension' (or 'extensions') is missing.", i));
+            for (k = 0; k < t->extensions->count; k++) {
+                const char* x = (const char*)t->extensions->items[k];
+                if (!x || strlen(x) < 2 || strpbrk(x + 1, "/\\*?[]. ;\"<>&"))
+                    fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: '%s' is not an extension (\".fire\").", i, x ? x : ""));
+            }
+            if (t->icon && *t->icon && !nbEndsWithI(t->icon, ".png") && !nbEndsWithI(t->icon, ".ico"))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the icon '%s' is no .png or .ico.", i, t->icon));
+        }
     if (p->type == PJ_LIBRARY) {
         const char* import = pjImportName(c, p);
         if (!pjIsImportName(import)) fcListAdd(c, problems, (void*)fcFmt(c, "The import name '%s' is not a name (letters, digits and '_', starting with a letter; parts may be joined by dots).", import));
@@ -68967,6 +69297,12 @@ static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b) {
     if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
     return plan->project->win32Resources;
 }
+/* the project the program is (its desktop entry and file types, build/desktop.c); NULL: no project */
+static const PjProject* pjNbProject(const NbBuild* b) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
+    return plan->project->project;
+}
 /* the plan linked for the VM (a plugin's bytecode, build/plugin.c): with its store (the natives of its projects) */
 static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, FcStore** store) {
     PjLinkIn in;
@@ -69569,6 +69905,321 @@ static int pjBuildMain(PjBuildArgs* a, const char* prelude, const char* storeRoo
     return result;
 }
 /* ---- (native/forge/project/command.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/build/desktop.c ---- */
+/* native/forge/build/desktop.c - a program with a window (subsystem gui) built for Linux gets what a Linux desktop needs to show and start it, written next
+ * to the program (docs/tools/projects.md "Desktop entry and file types (Linux)"):
+ *   <name>.desktop                              the freedesktop Desktop Entry: Name, Comment, Exec, TryExec, Icon, Categories, StartupWMClass, MimeType
+ *   <name>.png, icons/hicolor/<w>x<h>/apps/     the icon of the settings (`icon`): a .png as it is; of an .ico every image as a PNG (PNG images as they are,
+ *                                               the others - BMP - decoded and written as PNG), the largest as <name>.png
+ *   icons/hicolor/<w>x<h>/mimetypes/            the icon of each file type the project declares (`fileTypes`), named after its MIME type (text-x-fire.png)
+ *   <name>-mime.xml                             the shared-mime-info description of those types (not of the types marked `openWithOnly`)
+ * <name> is the file name of the program. Exec, TryExec and Icon name the program and the icon where they were built (absolute paths: a desktop entry has
+ * no relative paths) - what installs the program elsewhere writes them anew (spark's file association does: Exec the running spark, Icon the name of
+ * the icon it installs into ~/.local/share/icons). StartupWMClass is <name>: the window class (X11) and app_id (Wayland) of fire's windows are the file
+ * name of the program (packages/windows/native/fire_display_common.h fire_display_appId), so the desktop finds the entry of a running window.
+ * Only for a project (`"desktopEntry": false` turns it off); another target or a console program: nothing is written. */
+
+/* ---- PNG: the size of one, and one written from RGBA ---- */
+static bool nbPngSize(const uint8_t* p, size_t n, int* w, int* h) {
+    static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+    if (n < 24 || memcmp(p, sig, 8) != 0 || memcmp(p + 12, "IHDR", 4) != 0) return false;
+    *w = (int)(((uint32_t)p[16] << 24) | ((uint32_t)p[17] << 16) | ((uint32_t)p[18] << 8) | p[19]);
+    *h = (int)(((uint32_t)p[20] << 24) | ((uint32_t)p[21] << 16) | ((uint32_t)p[22] << 8) | p[23]);
+    return *w > 0 && *h > 0;
+}
+static void nbPngPut32(FcBuf* b, uint32_t v) { fcBufChar(b, (char)(v >> 24)); fcBufChar(b, (char)(v >> 16)); fcBufChar(b, (char)(v >> 8)); fcBufChar(b, (char)v); }
+static void nbPngChunk(FcBuf* b, const char* type, const uint8_t* data, size_t n) {
+    uint32_t crc;
+    nbPngPut32(b, (uint32_t)n);
+    fcBufPut(b, type, 4);
+    if (n) fcBufPut(b, (const char*)data, n);
+    crc = fire_cmp_crc(0, (const uint8_t*)type, 4);
+    crc = fire_cmp_crc(crc, data, n);
+    nbPngPut32(b, crc);
+}
+/* rgba: w*h pixels, top row first; a PNG (8 bit RGBA, filter none, zlib of the deflater of packages/compression) - malloc'd in *out */
+static bool nbPngEncode(const uint8_t* rgba, int w, int h, uint8_t** out, size_t* outLen) {
+    FcBuf b = {0};
+    uint8_t ihdr[13];
+    uint8_t* raw;
+    uint8_t* packed = NULL;
+    size_t rawLen = (size_t)h * ((size_t)w * 4 + 1), packedLen = 0, cap = 0, got;
+    uint8_t buf[65536];
+    FireDeflate* d;
+    int y;
+    if (!(d = fire_def_new(FIRE_CMP_ZLIB, 6))) return false;
+    raw = (uint8_t*)malloc(rawLen);
+    for (y = 0; y < h; y++) {
+        raw[(size_t)y * ((size_t)w * 4 + 1)] = 0;
+        memcpy(raw + (size_t)y * ((size_t)w * 4 + 1) + 1, rgba + (size_t)y * w * 4, (size_t)w * 4);
+    }
+    fire_def_write(d, raw, rawLen);
+    fire_def_flush(d, 1);
+    while ((got = fire_def_read(d, buf, sizeof buf)) > 0) {
+        if (packedLen + got > cap) { cap = (packedLen + got) * 2; packed = (uint8_t*)realloc(packed, cap); }
+        memcpy(packed + packedLen, buf, got);
+        packedLen += got;
+    }
+    fire_def_free(d);
+    free(raw);
+    fcBufPut(&b, "\x89PNG\r\n\x1A\n", 8);
+    ihdr[0] = (uint8_t)(w >> 24); ihdr[1] = (uint8_t)(w >> 16); ihdr[2] = (uint8_t)(w >> 8); ihdr[3] = (uint8_t)w;
+    ihdr[4] = (uint8_t)(h >> 24); ihdr[5] = (uint8_t)(h >> 16); ihdr[6] = (uint8_t)(h >> 8); ihdr[7] = (uint8_t)h;
+    ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+    nbPngChunk(&b, "IHDR", ihdr, 13);
+    nbPngChunk(&b, "IDAT", packed, packedLen);
+    nbPngChunk(&b, "IEND", NULL, 0);
+    free(packed);
+    *out = (uint8_t*)b.p;
+    *outLen = b.len;
+    return true;
+}
+/* An image of an .ico that is a DIB (BITMAPINFOHEADER, the colours, the XOR rows and the AND mask, bottom row first; 1, 4, 8, 24 or 32 bits) as RGBA
+ * (malloc'd; NULL: not one this reads). */
+static uint8_t* nbDibToRgba(const uint8_t* p, size_t n, int* width, int* height) {
+    uint32_t hs, comp, colors;
+    int32_t w, h2;
+    int bits, h, x, y;
+    size_t pal, stride, maskStride, xorAt, andAt;
+    uint8_t* rgba;
+    bool anyAlpha = false;
+    if (n < 40) return NULL;
+    hs = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    w = (int32_t)((uint32_t)p[4] | ((uint32_t)p[5] << 8) | ((uint32_t)p[6] << 16) | ((uint32_t)p[7] << 24));
+    h2 = (int32_t)((uint32_t)p[8] | ((uint32_t)p[9] << 8) | ((uint32_t)p[10] << 16) | ((uint32_t)p[11] << 24));
+    bits = p[14] | (p[15] << 8);
+    comp = (uint32_t)p[16] | ((uint32_t)p[17] << 8) | ((uint32_t)p[18] << 16) | ((uint32_t)p[19] << 24);
+    colors = (uint32_t)p[32] | ((uint32_t)p[33] << 8) | ((uint32_t)p[34] << 16) | ((uint32_t)p[35] << 24);
+    h = h2 / 2;
+    if (hs < 40 || hs > n || w <= 0 || w > 1024 || h <= 0 || h > 1024 || comp != 0 || !(bits == 1 || bits == 4 || bits == 8 || bits == 24 || bits == 32)) return NULL;
+    if (bits <= 8 && colors == 0) colors = 1u << bits;
+    pal = bits <= 8 ? (size_t)colors * 4 : 0;
+    stride = (((size_t)w * bits + 31) / 32) * 4;
+    maskStride = (((size_t)w + 31) / 32) * 4;
+    xorAt = hs + pal;
+    andAt = xorAt + stride * h;
+    if (andAt > n) return NULL;
+    rgba = (uint8_t*)malloc((size_t)w * h * 4);
+    for (y = 0; y < h; y++) {
+        const uint8_t* row = p + xorAt + stride * (size_t)(h - 1 - y);
+        for (x = 0; x < w; x++) {
+            uint8_t* o = rgba + ((size_t)y * w + x) * 4;
+            if (bits == 32) { o[0] = row[x * 4 + 2]; o[1] = row[x * 4 + 1]; o[2] = row[x * 4]; o[3] = row[x * 4 + 3]; if (o[3]) anyAlpha = true; }
+            else if (bits == 24) { o[0] = row[x * 3 + 2]; o[1] = row[x * 3 + 1]; o[2] = row[x * 3]; o[3] = 255; }
+            else {
+                int index = bits == 8 ? row[x] : bits == 4 ? (row[x / 2] >> (x % 2 ? 0 : 4)) & 15 : (row[x / 8] >> (7 - x % 8)) & 1;
+                const uint8_t* c = p + hs + (size_t)index * 4;
+                if ((uint32_t)index >= colors) c = p + hs;
+                o[0] = c[2]; o[1] = c[1]; o[2] = c[0]; o[3] = 255;
+            }
+        }
+    }
+    /* (without alpha of its own: the AND mask says what is transparent) */
+    if (!anyAlpha && andAt + maskStride * h <= n)
+        for (y = 0; y < h; y++) {
+            const uint8_t* row = p + andAt + maskStride * (size_t)(h - 1 - y);
+            for (x = 0; x < w; x++) if ((row[x / 8] >> (7 - x % 8)) & 1) rgba[((size_t)y * w + x) * 4 + 3] = 0;
+        }
+    *width = w;
+    *height = h;
+    return rgba;
+}
+/* the images of an icon as PNG: a .png as it is, an .ico each of its images (per size the one with the most bits); NULL: none (*error: why) */
+typedef struct NbPngImage { int w, h, bits; uint8_t* data; size_t n; } NbPngImage;
+static FcList* nbIconPngs(FcCtx* c, const char* path, const char** error) {
+    FcList* out = fcListNew(c);
+    *error = NULL;
+    if (!nbFileExists(path)) { *error = fcFmt(c, "the icon '%s' was not found", path); return NULL; }
+    if (nbEndsWithI(path, ".png")) {
+        NbPngImage* x = (NbPngImage*)fcAlloc(c, sizeof *x);
+        x->data = fbReadFile(path, &x->n);
+        if (!x->data || !nbPngSize(x->data, x->n, &x->w, &x->h)) { free(x->data); *error = fcFmt(c, "'%s' is not a PNG file", path); return NULL; }
+        x->bits = 32;
+        fcListAdd(c, out, x);
+        return out;
+    }
+    if (nbEndsWithI(path, ".ico")) {
+        FcList* images = nbPeReadIconImages(c, path, error);
+        int i, k;
+        if (!images) return NULL;
+        for (i = 0; i < images->count; i++) {
+            const NbPeIcon* icon = (const NbPeIcon*)images->items[i];
+            NbPngImage x;
+            memset(&x, 0, sizeof x);
+            if (nbPngSize(icon->data, icon->size, &x.w, &x.h)) {
+                x.data = (uint8_t*)malloc(icon->size);
+                memcpy(x.data, icon->data, icon->size);
+                x.n = icon->size;
+                x.bits = 32;
+            } else {
+                uint8_t* rgba = nbDibToRgba(icon->data, icon->size, &x.w, &x.h);
+                bool ok;
+                if (!rgba) continue;
+                x.bits = icon->data[14] | (icon->data[15] << 8);
+                ok = nbPngEncode(rgba, x.w, x.h, &x.data, &x.n);
+                free(rgba);
+                if (!ok) continue;
+            }
+            for (k = 0; k < out->count; k++) if (((NbPngImage*)out->items[k])->w == x.w && ((NbPngImage*)out->items[k])->h == x.h) break;
+            if (k < out->count) {
+                NbPngImage* had = (NbPngImage*)out->items[k];
+                if (had->bits >= x.bits) { free(x.data); continue; }
+                free(had->data);
+                *had = x;
+            } else {
+                NbPngImage* y = (NbPngImage*)fcAlloc(c, sizeof *y);
+                *y = x;
+                fcListAdd(c, out, y);
+            }
+        }
+        if (out->count == 0) { *error = fcFmt(c, "'%s' has no image this reads (PNG, or BMP with 1, 4, 8, 24 or 32 bits)", path); return NULL; }
+        return out;
+    }
+    *error = fcFmt(c, "the icon '%s' is no .png or .ico", path);
+    return NULL;
+}
+static void nbIconPngsFree(FcList* l) { int i; for (i = 0; l && i < l->count; i++) free(((NbPngImage*)l->items[i])->data); }
+
+/* ---- the texts of a desktop entry and of the XML ---- */
+/* a value of type string/localestring: \ \n \t \r escaped */
+static void nbDeskString(FcBuf* out, const char* fc8) {
+    const char* p;
+    for (p = fc8 ? fc8 : ""; *p; p++) {
+        if (*p == '\\') fcBufStr(out, "\\\\");
+        else if (*p == '\n') fcBufStr(out, "\\n");
+        else if (*p == '\t') fcBufStr(out, "\\t");
+        else if (*p == '\r') fcBufStr(out, "\\r");
+        else fcBufChar(out, *p);
+    }
+}
+/* an argument of Exec: quoted when it has a reserved character (inside the quotes " ` $ \ with a \), % as %% - then as a string (\ doubled again) */
+static const char* nbDeskExecArg(FcCtx* c, const char* arg) {
+    FcBuf q = {0};
+    const char* p;
+    bool quote = false;
+    for (p = arg; *p; p++) if (strchr(" \t\n\"'\\><~|&;$*?#()`=", *p)) quote = true;
+    fcBufStr(&q, "");
+    if (quote) fcBufChar(&q, '"');
+    for (p = arg; *p; p++) {
+        if (quote && strchr("\"`$\\", *p)) fcBufChar(&q, '\\');
+        if (*p == '%') fcBufChar(&q, '%');
+        fcBufChar(&q, *p);
+    }
+    if (quote) fcBufChar(&q, '"');
+    return fcBufDone(c, &q);
+}
+static void nbXmlText(FcBuf* out, const char* fc8) {
+    const char* p;
+    for (p = fc8 ? fc8 : ""; *p; p++) {
+        if (*p == '&') fcBufStr(out, "&amp;");
+        else if (*p == '<') fcBufStr(out, "&lt;");
+        else if (*p == '>') fcBufStr(out, "&gt;");
+        else if (*p == '"') fcBufStr(out, "&quot;");
+        else if ((unsigned char)*p < 0x20 && *p != '\t' && *p != '\n') fcBufChar(out, ' ');
+        else fcBufChar(out, *p);
+    }
+}
+/* the name of the icon of a MIME type (the default of shared-mime-info: text/x-fire is text-x-fire) */
+static const char* nbMimeIconName(FcCtx* c, const char* mime) { return pjReplaceChar(c, mime, '/', '-'); }
+static bool nbTargetIsLinux(const FgTarget* target) {
+    int i;
+    if (streq0(target->name, "linux")) return true;
+    for (i = 0; i < target->symbolCount; i++) if (streq0(target->symbols[i], "linux")) return true;
+    return false;
+}
+static const PjProject* pjNbProject(const NbBuild* b);   /* (project/command.c: the project the program is; NULL: none) */
+/* the images as icons/hicolor/<w>x<h>/<context>/<name>.png below dir; the largest one's path */
+static const char* nbWriteHicolor(FcCtx* c, const char* dir, const char* context, const char* name, FcList* pngs) {
+    const char* largest = NULL;
+    int i, best = 0;
+    for (i = 0; i < pngs->count; i++) {
+        const NbPngImage* x = (const NbPngImage*)pngs->items[i];
+        const char* file = nbCombine(c, dir, fcFmt(c, "icons/hicolor/%dx%d/%s/%s.png", x->w, x->h, context, name));
+        nbWriteBytes(c, file, x->data, x->n);
+        if (x->w * x->h > best) { best = x->w * x->h; largest = file; }
+    }
+    return largest;
+}
+
+/* Writes the desktop entry, icons and MIME types of a program with a window built for Linux (see the head of the file); a line of the log says so. */
+static void nbDesktopEntry(FcCtx* c, const NbBuild* b, const char* exe, const FcAsmInfo* info, const FgTarget* target, FcBuf* log) {
+    const PjProject* p = pjNbProject(b);
+    const char* dir = nbDirName(c, exe);
+    const char* name = fcBaseName(exe);
+    const char* desktop;
+    const char* iconFile = NULL;
+    FcList* types = p && p->fileTypes ? p->fileTypes : fcListNew(c);
+    FcBuf d = {0};
+    FcBuf mimeList = {0};
+    FcBuf xml = {0};
+    int i, k, declared = 0;
+    if (!p || !info || !info->gui || !nbTargetIsLinux(target) || p->desktopEntry == 0 || b->dryRun) return;
+    if (nbEndsWithI(name, ".exe")) name = fcStrN(c, name, strlen(name) - 4);
+    desktop = nbCombine(c, dir, fcFmt(c, "%s.desktop", name));
+    /* the icon of the program */
+    if (info->iconPath && *info->iconPath) {
+        const char* error = NULL;
+        FcList* pngs = nbIconPngs(c, info->iconPath, &error);
+        if (!pngs) fcBufFmt(log, "Desktop entry: %s - written without an icon.\n", error);
+        else {
+            const char* largest = nbWriteHicolor(c, dir, "apps", name, pngs);
+            iconFile = nbCombine(c, dir, fcFmt(c, "%s.png", name));
+            nbCopyFile(c, largest, iconFile);
+            nbIconPngsFree(pngs);
+        }
+    }
+    /* the file types: their icons, the MIME description */
+    fcBufStr(&mimeList, "");
+    fcBufStr(&xml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generated by forge: the file types of the project (docs/tools/projects.md \"Desktop entry and file types (Linux)\"). -->\n"
+        "<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n");
+    for (i = 0; i < types->count; i++) {
+        const PjFileType* t = (const PjFileType*)types->items[i];
+        nbDeskString(&mimeList, t->mimeType);
+        fcBufChar(&mimeList, ';');
+        if (t->openWithOnly) continue;   /* (a type of the system: its icon and description stay the system's) */
+        if (t->icon && *t->icon) {
+            const char* error = NULL;
+            FcList* pngs = nbIconPngs(c, t->icon, &error);
+            if (!pngs) fcBufFmt(log, "Desktop entry: the file type %s: %s - no icon.\n", t->mimeType, error);
+            else { nbWriteHicolor(c, dir, "mimetypes", nbMimeIconName(c, t->mimeType), pngs); nbIconPngsFree(pngs); }
+        }
+        declared++;
+        fcBufStr(&xml, "  <mime-type type=\"");
+        nbXmlText(&xml, t->mimeType);
+        fcBufStr(&xml, "\">\n");
+        if (t->name && *t->name) { fcBufStr(&xml, "    <comment>"); nbXmlText(&xml, t->name); fcBufStr(&xml, "</comment>\n"); }
+        if (t->subClassOf && *t->subClassOf) { fcBufStr(&xml, "    <sub-class-of type=\""); nbXmlText(&xml, t->subClassOf); fcBufStr(&xml, "\"/>\n"); }
+        if (t->icon && *t->icon) { fcBufStr(&xml, "    <icon name=\""); nbXmlText(&xml, nbMimeIconName(c, t->mimeType)); fcBufStr(&xml, "\"/>\n"); }
+        for (k = 0; k < t->extensions->count; k++) { fcBufStr(&xml, "    <glob pattern=\"*"); nbXmlText(&xml, (const char*)t->extensions->items[k]); fcBufStr(&xml, "\"/>\n"); }
+        fcBufStr(&xml, "  </mime-type>\n");
+    }
+    fcBufStr(&xml, "</mime-info>\n");
+    if (declared > 0) nbWriteText(c, nbCombine(c, dir, fcFmt(c, "%s-mime.xml", name)), fcBufDone(c, &xml));
+    else { fcBufFree(&xml); remove(nbCombine(c, dir, fcFmt(c, "%s-mime.xml", name))); }
+    /* the entry */
+    fcBufStr(&d, "[Desktop Entry]\nType=Application\nVersion=1.5\nName=");
+    nbDeskString(&d, info->productName && *info->productName ? info->productName : name);
+    fcBufChar(&d, '\n');
+    if (info->fileDescription && *info->fileDescription) { fcBufStr(&d, "Comment="); nbDeskString(&d, info->fileDescription); fcBufChar(&d, '\n'); }
+    fcBufStr(&d, "Exec=");
+    nbDeskString(&d, fcFmt(c, "%s%s", nbDeskExecArg(c, exe), types->count > 0 ? " %f" : ""));
+    fcBufStr(&d, "\nTryExec=");
+    nbDeskString(&d, exe);
+    fcBufChar(&d, '\n');
+    if (iconFile) { fcBufStr(&d, "Icon="); nbDeskString(&d, iconFile); fcBufChar(&d, '\n'); }
+    fcBufStr(&d, "Terminal=false\nCategories=");
+    if (p->desktopCategories && p->desktopCategories->count > 0)
+        for (i = 0; i < p->desktopCategories->count; i++) { nbDeskString(&d, (const char*)p->desktopCategories->items[i]); fcBufChar(&d, ';'); }
+    else fcBufStr(&d, "Utility;");
+    fcBufStr(&d, "\nStartupWMClass=");
+    nbDeskString(&d, name);
+    fcBufChar(&d, '\n');
+    if (types->count > 0) { fcBufStr(&d, "MimeType="); fcBufStr(&d, fcBufDone(c, &mimeList)); fcBufChar(&d, '\n'); }
+    else fcBufFree(&mimeList);
+    nbWriteText(c, desktop, fcBufDone(c, &d));
+    fcBufFmt(log, "Desktop entry: %s.desktop%s%s next to the program.\n", name, iconFile ? ", the icon" : "", declared > 0 ? fcFmt(c, ", %s-mime.xml (%d file types)", name, declared) : "");
+}
+/* ---- (native/forge/build/desktop.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/publisher.c ---- */
 /* native/forge/project/publisher.c - Publish (Phase D 3, commit de45e7e4): src/fire.Compiler/ProjectPublisher.cs (Publish, PublishOne, Companions, the stamps
  * of what was built - StampKey, IsUpToDate, WriteStamp -, CleanProblem, EmptyFolder; PublishResult.Summary) and CommandLine.Publish. The engines `native`
@@ -70334,6 +70985,12 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
     }
     for (i = 0; i < p->ignoredFiles->count; i++) pjDumpLine(d, "  ", "ignored", pjDumpPath(d, (const char*)p->ignoredFiles->items[i]));
     for (i = 0; i < p->win32Resources->count; i++) pjDumpLine(d, "  ", "win32Resource", pjDumpPath(d, (const char*)p->win32Resources->items[i]));
+    if (p->project->desktopEntry == 0) pjDumpLine(d, "  ", "desktopEntry", "off");
+    for (i = 0; p->project->fileTypes && i < p->project->fileTypes->count; i++) {
+        const PjFileType* t = (const PjFileType*)p->project->fileTypes->items[i];
+        pjDumpLine(d, "  ", "fileType", fcFmt(c, "%s %s%s%s", t->mimeType ? t->mimeType : "-", fgJoin(c, t->extensions, ","), t->openWithOnly ? " openWithOnly" : "",
+            t->icon && *t->icon ? fcFmt(c, " %s", pjDumpPath(d, t->icon)) : ""));
+    }
     {
         FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL);
         const PjPublish* pub = p->project->publish;

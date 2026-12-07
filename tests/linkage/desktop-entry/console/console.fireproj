@@ -1,0 +1,6 @@
+{
+  "format": 1, "name": "deskconsole", "type": "exe", "entry": "main.fire",
+  // a console program: no desktop entry, whatever it declares
+  "fileTypes": [ { "extension": ".fcon", "mimeType": "application/x-fire-console" } ],
+  "settings": { "icon": "../app/deskapp.ico" }
+}

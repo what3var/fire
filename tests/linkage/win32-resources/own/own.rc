@@ -1,0 +1,29 @@
+// The program's own icon 1 and version info: forge leaves out what its settings would add (the word VERSIONINFO in a comment does not count, nor "1 ICON" in a string).
+#include "resource.h"
+
+IDI_OWN   ICON "file.ico"
+IDI_OTHER ICON "file.ico"
+
+STRINGTABLE
+BEGIN
+    1 "1 ICON"
+END
+
+1 VERSIONINFO
+FILEVERSION 3,1,4,1
+PRODUCTVERSION 3,1,4,1
+FILEOS 0x4L
+FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "ProductName", "OwnVersionCheck"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

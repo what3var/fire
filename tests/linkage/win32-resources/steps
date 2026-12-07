@@ -1,8 +1,9 @@
-title: Build-Aktion win32Resource: .rc und .res eines Programms fuer Windows - geplant fuer msvc (rc /FO, die .res hinter /link; linkage static auch), MinGW (windres zu COFF), clang (llvm-rc oder windres); Linux laesst sie weg; mit MinGW gebaut liegen Symbol, Zeichenketten und Versionsinfo in .rsrc
+title: Build-Aktion win32Resource: .rc und .res eines Programms fuer Windows - geplant fuer msvc (rc /FO, die .res hinter /link; linkage static auch), MinGW (windres zu COFF), clang (llvm-rc oder windres); Linux laesst sie weg; mit MinGW gebaut liegen Symbol, Zeichenketten und Versionsinfo in .rsrc; Symbol und Versionsinfo der Einstellungen als erzeugte fire_project.rc (eigene Ressourcen gewinnen)
 # (docs/tools/projects.md "Win32 resources", docs/spec/NATIVE_BACKEND.md "Win32-Ressourcen"; msvc nur geplant - rc.exe und cl laufen hier nicht, auf Windows von Hand zu pruefen)
 needs: gcc
 env FIRE_NATIVE_CACHE=$OUT/cache
-sh mkdir -p $OUT/bin && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/cl && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/rc && chmod +x $OUT/bin/cl $OUT/bin/rc
+# (ein windres, das nichts tut: die Pläne fuer gcc mit der erzeugten fire_project.rc - ohne Ressourcen-Compiler schriebe sie peres.c nach dem Binden)
+sh mkdir -p $OUT/bin && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/cl && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/rc && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/windres && chmod +x $OUT/bin/cl $OUT/bin/rc $OUT/bin/windres
 env PATH=$OUT/bin:$PATH
 cd app
 # die Build-Aktion im Plan des Projekts (auch geschrieben als Win32-Resource)
@@ -41,6 +42,32 @@ forge build app.fireproj --engine native -o $OUT/linux/resapp
 contains "not for the target 'linux' - left out"
 run $OUT/linux/resapp
 expect-text "resources linked\n"
+# die eigene version.res hat RT_VERSION: keine erzeugte Versionsinfo (und kein Symbol in den Einstellungen - also keine fire_project.rc)
+forge buildplan t:windows+tc:msvc app.fireproj
+contains "The Win32 resources of the program have version info: the project's is not written."
+lacks "fire_project"
+# Symbol und Versionsinfo der Einstellungen: fire_project.rc im Bauordner, mit dem Ressourcen-Compiler der Toolchain, als letzte Ressource gebunden
+cd ../settings
+forge buildplan t:windows+tc:msvc settings.fireproj
+contains "The icon and version info of the program: fire_project.rc, compiled with the resources."
+contains "/rc /nologo /I \"<build>\" /FO \"<build>/fire_project.res\" \"<build>/fire_project.rc\""
+contains "/link \"<build>/fire_project.res\" advapi32.lib"
+forge buildplan t:windows+tc:msvc+static settings.fireproj
+contains "/link \"<build>/fire_project.res\" advapi32.lib"
+forge buildplan t:windows+tc:gcc settings.fireproj
+contains "--input-format=rc --output-format=coff -I \"<build>\" -i \"<build>/fire_project.rc\" -o \"<build>/fire_project.o\""
+forge buildplan t:windows+tc:clang settings.fireproj
+contains "fire_project.rc"
+# Linux: keine
+forge buildplan t:linux+tc:gcc settings.fireproj
+lacks "fire_project"
+# eigene Ressourcen mit VERSIONINFO und dem Symbol 1 (IDI_OWN, 1 in resource.h): sie gewinnen, nichts wird erzeugt
+cd ../own
+forge buildplan t:windows+tc:msvc own.fireproj
+contains "The Win32 resources of the program have version info: the project's is not written."
+contains "The Win32 resources of the program have the icon 1: the project's icon is not written."
+lacks "fire_project"
+cd ../app
 when x86_64-w64-mingw32-gcc x86_64-w64-mingw32-windres x86_64-w64-mingw32-objdump strings
 # ein Bau mit MinGW (windres neben x86_64-w64-mingw32-gcc): .rsrc mit dem Symbol 101, der Zeichenkette der .rc und der Versionsinfo der .res
 # (mingw-c.json: nur der C-Compiler - das Programm hat keine Natives in C++, so reicht MinGW ohne g++)
@@ -55,4 +82,31 @@ sh x86_64-w64-mingw32-windres -i $OUT/w/resapp.exe -O rc | grep -q '^101 14 '
 forge build app.fireproj --engine native -t windows --config $CASE/mingw-c.json --toolchain mingw-c --linkage shared -o $OUT/ws/resapp.exe
 contains "Win32 resources: 2 linked into the program."
 sh strings -el $OUT/ws/resapp.exe | grep -q FireResourceCheck
+# Symbol und Versionsinfo der Einstellungen in einem Bau mit MinGW unter Linux (vorher schrieb sie nur UpdateResource unter Windows): die Gruppe 1 mit den
+# Bildern ab 32001, VERSIONINFO mit den Zahlen und Zeichenketten der .fireproj
+cd ../settings
+forge build settings.fireproj --engine native -t windows --config $CASE/mingw-c.json --toolchain mingw-c -o $OUT/set/setapp.exe
+contains "fire_project.rc, compiled with the resources."
+sh x86_64-w64-mingw32-windres -i $OUT/set/setapp.exe -O rc > $OUT/set/res.rc
+sh grep -q '^1 14 ' $OUT/set/res.rc
+sh grep -q ' 32001' $OUT/set/res.rc
+sh grep -q 'FILEVERSION 2, 5, 0, 1' $OUT/set/res.rc
+sh grep -q 'PRODUCTVERSION 2, 5, 7, 9' $OUT/set/res.rc
+sh grep -q 'VALUE "ProductName", "Set ""App"" Name"' $OUT/set/res.rc
+sh grep -q 'VALUE "FileDescription", "Settings C:\\\\test description"' $OUT/set/res.rc
+sh grep -q 'VALUE "CompanyName", "Fire Test Company"' $OUT/set/res.rc
+sh grep -q 'VALUE "InternalName", "SetInternal"' $OUT/set/res.rc
+sh grep -q 'VALUE "Comments", "SetComment"' $OUT/set/res.rc
+sh grep -q 'VALUE "FileVersion", "2.5.0.1"' $OUT/set/res.rc
+# linkage shared ebenso
+forge build settings.fireproj --engine native -t windows --config $CASE/mingw-c.json --toolchain mingw-c --linkage shared -o $OUT/sets/setapp.exe
+sh x86_64-w64-mingw32-windres -i $OUT/sets/setapp.exe -O rc | grep -q 'VALUE "CompanyName", "Fire Test Company"'
+# eigene Ressourcen gewinnen: ihre Versionsinfo, ihr Symbol 1
+cd ../own
+forge build own.fireproj --engine native -t windows --config $CASE/mingw-c.json --toolchain mingw-c -o $OUT/own/ownapp.exe
+lacks "fire_project"
+sh x86_64-w64-mingw32-windres -i $OUT/own/ownapp.exe -O rc > $OUT/own/res.rc
+sh grep -q 'OwnVersionCheck' $OUT/own/res.rc
+sh ! grep -q 'NotThisName' $OUT/own/res.rc
+sh ! grep -q '32001' $OUT/own/res.rc
 end

@@ -57,6 +57,12 @@ static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b) {
     if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
     return plan->project->win32Resources;
 }
+/* the project the program is (its desktop entry and file types, build/desktop.c); NULL: no project */
+static const PjProject* pjNbProject(const NbBuild* b) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
+    return plan->project->project;
+}
 /* the plan linked for the VM (a plugin's bytecode, build/plugin.c): with its store (the natives of its projects) */
 static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, FcStore** store) {
     PjLinkIn in;

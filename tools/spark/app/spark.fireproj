@@ -13,5 +13,19 @@
     { "project": "../ext/mesh/spark.mesh.fireproj" } ],
   // the icons of fire's file types in spark.exe (spark.exe,-101 ... -111, which FileTypes.fire registers for the user): Windows only
   "buildActions": { "Assets/filetypes/fileicons.rc": "win32Resource" },
+  // Linux: forge writes spark.desktop, the icons and spark-mime.xml with these types next to spark; FileTypes.fire installs them for the user
+  // (Windows still takes its list from FileTypes.All() and the icons of fileicons.rc)
+  "desktopEntry": { "categories": [ "Development", "IDE" ] },
+  "fileTypes": [
+    { "extensions": [ ".fire", ".script" ], "mimeType": "text/x-fire", "name": "fire script", "subClassOf": "text/plain", "icon": "Assets/filetypes/firescript.png" },
+    { "extension": ".fxml", "mimeType": "application/x-fire-fxml", "name": "fire user interface", "subClassOf": "application/xml", "icon": "Assets/filetypes/firexml.png" },
+    { "extension": ".firesln", "mimeType": "application/x-fire-solution", "name": "spark solution", "subClassOf": "text/plain", "icon": "Assets/filetypes/firesln.png" },
+    { "extension": ".fireproj", "mimeType": "application/x-fire-project", "name": "spark project", "subClassOf": "text/plain", "icon": "Assets/filetypes/fireproj.png" },
+    { "extension": ".biscuit", "mimeType": "application/x-fire-circuit", "name": "fire circuit", "icon": "Assets/filetypes/biscuit.png" },
+    { "extension": ".xmd", "mimeType": "application/x-fire-canvas", "name": "fire canvas", "icon": "Assets/filetypes/xmd.png" },
+    { "extension": ".fblocks", "mimeType": "application/x-fire-blocks", "name": "fire block model", "icon": "Assets/filetypes/blocks.png" },
+    { "extension": ".fmesh", "mimeType": "application/x-fire-mesh", "name": "fire mesh model", "icon": "Assets/filetypes/mesh.png" },
+    { "extension": ".md", "mimeType": "text/markdown", "openWithOnly": true }
+  ],
   "settings": { "subsystem": "gui", "icon": "Assets/spark.ico", "linkage": "shared", "name": "spark", "description": "spark, the development environment of fire (F1 preview)" }
 }

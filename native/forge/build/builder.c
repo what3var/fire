@@ -1206,7 +1206,7 @@ static bool nbObjectCacheOn(void) { const char* e = getenv("FIRE_PROGRAM_CACHE")
 static const char* nbObjectCacheFolder(FcCtx* c, const FgTarget* target) { return nbCombine(c, nbCombine(c, nbNativeCacheRoot(c), target->name), "objects"); }
 static bool nbObjectSource(const char* name) {
     return nbEndsWithI(name, ".c") || nbEndsWithI(name, ".cpp") || nbEndsWithI(name, ".o") || nbEndsWithI(name, ".obj") || nbEndsWithI(name, ".rsp") || nbEndsWithI(name, ".res")
-        || streq0(name, "fire_program.h");   /* (.res: the Win32 resources of the program - nbResourcesFor) */
+        || streq0(name, "fire_program.h") || fcStartsWith(name, "fire_project");   /* (.res, fire_project.rc and its icon: the Win32 resources of the program - nbResourcesFor) */
 }
 /* The hash of what the units of a build folder include: every file in it but the sources (.c, .cpp), the objects and the header of the program. */
 static const char* nbIncludesHash(FcCtx* c, const char* workDir) {
@@ -1584,11 +1584,19 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
  * A program for Windows gets them linked in: a .rc compiled by the resource compiler of the toolchain - msvc: rc.exe (to a .res, which cl hands to the linker),
  * gcc (MinGW): windres next to the C compiler with its prefix (x86_64-w64-mingw32-windres; to a COFF object), clang: llvm-rc next to clang (a .res for
  * lld-link), else windres -, a .res linked as it is (gcc: through windres to a COFF object). The outputs are in the build folder (fire_res<i>_<name>.res /
- * .res.o: the key of the program cache covers them; the object cache does not look at them - nbObjectSource). The program's own resources and the icon and
- * version info of the project's settings: nbApplyPeMetadata (build/peres.c). Another target, or a toolchain that cannot link them (tcc, watcom, custom):
- * a line in the log, no error. */
-typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; } NbResources;
+ * .res.o: the key of the program cache covers them; the object cache does not look at them - nbObjectSource). Another target, or a toolchain that cannot
+ * link them (tcc, watcom, custom): a line in the log, no error.
+ * The icon and the version info of the program's settings (`icon`, `version`, `name`, ... - #icon, #version, ... of a file) go the same way: forge writes
+ * them as fire_project.rc into the build folder (build/peres.c nbPeProjectRc) and compiles it with the same resource compiler, last of the resources -
+ * what the program's own resources define wins (nbPeOwnResources: their version info, their icon group 1; the generated .rc then leaves that out). Only
+ * where no resource compiler is found (or the toolchain has none) are they written after the link, with UpdateResource on Windows (nbApplyPeMetadata). */
+typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */ } NbResources;
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
+/* (build/peres.c) */
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, const char* workDir, FcBuf* log);
+static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1);
+/* (build/desktop.c: the desktop entry of a program with a window for Linux) */
+static void nbDesktopEntry(FcCtx* c, const NbBuild* b, const char* exe, const FcAsmInfo* info, const FgTarget* target, FcBuf* log);
 /* A tool of the toolchain: next to the compiler, with the compiler's prefix when it has one (x86_64-w64-mingw32-gcc: x86_64-w64-mingw32-windres), else on the
  * PATH (NULL: not found) */
 static const char* nbToolBeside(FcCtx* c, const char* compiler, const char* tool) {
@@ -1612,35 +1620,51 @@ static const char* nbWindresFor(FcCtx* c, const NbToolchain* t) {
     const char* cc = nbFindC(c, t);
     return nbToolBeside(c, cc ? cc : nbEffectiveCCompiler(c, t), "windres");
 }
-/* The resources of the build: the commands that compile them (to run before the link) and the files the link gets. */
-static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain* t, const FgTarget* target, const char* workDir) {
+/* The resources of the build: the commands that compile them (to run before the link) and the files the link gets. info: the program's settings (the
+ * generated .rc; NULL: none). */
+static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain* t, const FgTarget* target, const char* workDir, const FcAsmInfo* info) {
     NbResources r;
     FcList* files = pjNbWin32Resources(c, b);
+    int count = files ? files->count : 0;
     const char* kind = nbKind(t);
     const char* rc = NULL;          /* the resource compiler (NULL: not found) */
     const char* rcKind = NULL;      /* "rc" (rc.exe, llvm-rc: a .res) or "windres" (a COFF object) */
+    bool found;                     /* the resource compiler is there (not the name a dry run plans with) */
     int i;
     memset(&r, 0, sizeof r);
     r.commands = fcListNew(c);
     r.objects = fcListNew(c);
     fcBufStr(&r.log, "");
-    if (!files || files->count == 0) return r;
     if (!streq0(target->platform, "windows")) {
-        fcBufFmt(&r.log, "Win32 resources (%d): not for the target '%s' - left out.\n", files->count, target->name);
+        if (count > 0) fcBufFmt(&r.log, "Win32 resources (%d): not for the target '%s' - left out.\n", count, target->name);
         return r;
     }
-    if (streq0(kind, "msvc")) { rcKind = "rc"; rc = nbFindProgram(c, "rc"); if (!rc && b->dryRun) rc = "rc"; }
+    if (streq0(kind, "msvc")) {
+        rcKind = "rc";
+#ifdef _WIN32
+        rc = nbFindProgram(c, "rc");
+#else
+        /* (not on Windows - msvc through wrappers: only the rc beside cl; an "rc" on the PATH here is another program - the shell of Plan 9, an npm tool) */
+        {
+            const char* cl = nbFindC(c, t);
+            const char* dir = cl ? nbDirName(c, cl) : "";
+            rc = *dir && nbFileExists(nbCombine(c, dir, "rc")) ? nbCombine(c, dir, "rc") : NULL;
+        }
+#endif
+    }
     else if (streq0(kind, "clang")) {
         const char* cc = nbFindC(c, t);
         if ((rc = nbToolBeside(c, cc ? cc : nbEffectiveCCompiler(c, t), "llvm-rc")) != NULL) rcKind = "rc";
         else if ((rc = nbWindresFor(c, t)) != NULL) rcKind = "windres";
-        else if (b->dryRun) { rc = "llvm-rc"; rcKind = "rc"; }
-    } else if (streq0(kind, "gcc")) { rcKind = "windres"; rc = nbWindresFor(c, t); if (!rc && b->dryRun) rc = "windres"; }
+        else rcKind = "rc";
+    } else if (streq0(kind, "gcc")) { rcKind = "windres"; rc = nbWindresFor(c, t); }
     else {
-        fcBufFmt(&r.log, "Win32 resources (%d): the toolchain '%s' does not link them - left out (build with msvc, MinGW or clang).\n", files->count, kind);
+        if (count > 0) fcBufFmt(&r.log, "Win32 resources (%d): the toolchain '%s' does not link them - left out (build with msvc, MinGW or clang).\n", count, kind);
         return r;
     }
-    for (i = 0; i < files->count; i++) {
+    found = rc != NULL;
+    if (!rc && b->dryRun) rc = streq0(kind, "msvc") ? "rc" : streq0(kind, "clang") ? "llvm-rc" : "windres";
+    for (i = 0; i < count; i++) {
         const char* file = (const char*)files->items[i];
         const char* name = fcBaseName(file);
         const char* stem = fcFmt(c, "fire_res%d_%s", i + 1, nbChangeExtension(c, name, ""));
@@ -1664,6 +1688,29 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
         fcListAdd(c, r.objects, (void*)out);
     }
     if (r.objects->count > 0) fcBufFmt(&r.log, "Win32 resources: %d linked into the program.\n", r.objects->count);
+    /* the icon and the version info of the settings: a generated .rc, what the own resources define left out (a dry run plans it with the name of the
+     * resource compiler only when the own resources need one too) */
+    if (info) {
+        bool ownVersion = false, ownIcon = false;
+        const char* generated;
+        if (!found && !(rc && r.objects->count > 0)) {
+            fcBufFmt(&r.log, "No resource compiler for '%s' (%s): the icon and version info of the program are written after the link (Windows only).\n", kind,
+                streq0(kind, "msvc") ? "rc.exe" : streq0(kind, "clang") ? "llvm-rc or windres" : "windres");
+            return r;
+        }
+        nbPeOwnResources(c, files, &ownVersion, &ownIcon);
+        if (ownVersion) fcBufStr(&r.log, "The Win32 resources of the program have version info: the project's is not written.\n");
+        if (ownIcon && info->iconPath && *info->iconPath) fcBufStr(&r.log, "The Win32 resources of the program have the icon 1: the project's icon is not written.\n");
+        r.project = true;
+        if ((generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, workDir, &r.log)) != NULL) {
+            const char* out = nbCombine(c, workDir, streq0(rcKind, "rc") ? "fire_project.res" : "fire_project.o");
+            /* (llvm-rc does not take the #pragma code_page of the file: UTF-8 by /C 65001) */
+            if (streq0(rcKind, "rc")) fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "%s/I \"%s\" /FO \"%s\" \"%s\"", streq0(kind, "msvc") ? "/nologo " : "/C 65001 ", workDir, out, generated)));
+            else fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "--input-format=rc --output-format=coff -I \"%s\" -i \"%s\" -o \"%s\"", workDir, generated, out)));
+            fcListAdd(c, r.objects, (void*)out);
+            fcBufStr(&r.log, "The icon and version info of the program: fire_project.rc, compiled with the resources.\n");
+        }
+    }
     return r;
 }
 /* Runs the commands of the resources (one after the other: a resource compiler is quick); false: one failed (r->error says so). */
@@ -1856,7 +1903,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             sourceCommands->items[sourceCommands->count - 1] = with;
         }
         /* (the Win32 resources of a project: compiled first - the key below covers what they became -, linked with the program) */
-        resources = nbResourcesFor(c, b, toolchain, target, workDir);
+        resources = nbResourcesFor(c, b, toolchain, target, workDir, linked->asmInfo);
         fcOut8(&log, fcBufDone(c, &resources.log));
         if (resources.objects->count > 0 && sourceCommands->count > 0) {
             NbCommand* last = (NbCommand*)sourceCommands->items[sourceCommands->count - 1];
@@ -1907,7 +1954,8 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         }
         built = ok && nbFileExists(exe);
         if (built && compiled && cacheKey) nbProgramCacheStore(c, target, cacheKey, exe);
-        if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+        if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+        if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
         if (built && config->stats) nbWriteStats(c, target, exe, workDir, cppFile, mapFile, program.funcs, &log);
         if (built) { const char* after = nbAfterLink(c, toolchain, target, exe); if (after) fcBufFmt(&log, "%s\n", after); }   /* (a target without an operating system: its disk image) */
         if (!b->keepSources) nbDeleteTree(c, workDir);

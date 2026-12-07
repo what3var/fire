@@ -1,0 +1,6 @@
+{
+  "format": 1, "name": "deskoff", "type": "exe", "entry": "main.fire",
+  // a program with a window, its desktop entry switched off
+  "desktopEntry": false,
+  "settings": { "subsystem": "gui", "icon": "../app/deskapp.ico" }
+}

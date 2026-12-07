@@ -242,9 +242,9 @@
     "notLoaded": "La extensión {name} no está cargada: su página no se puede mostrar.",
     "notNumber": "{name}: escriba un número.",
     "pageSaysNo": "La página {page} no aceptó sus valores.",
-    "fileTypes": "Abrir los tipos de archivo de fire con spark (para este usuario)",
-    "fileTypesRegistered": "Los tipos de archivo de fire se abren ahora con spark.",
-    "fileTypesRemoved": "Los tipos de archivo de spark se quitaron del registro.",
+    "fileTypes": "Abrir estos tipos de archivo con spark (para este usuario):",
+    "fileTypesRegistered": "Los tipos de archivo marcados se abren ahora con spark.",
+    "fileTypesRemoved": "Los tipos de archivo de spark se quitaron de nuevo.",
     "fileTypesFailed": "No se pudieron cambiar los tipos de archivo: {reason}"
   },
   "dialog": {
@@ -485,12 +485,13 @@
       "assistantOff": "Asistente: desactivado",
       "fits": "el modelo para esta máquina",
       "stronger": "LFM3 1.7B",
-      "fileTypesOn": "Tipos de archivo: se abren con spark",
+      "fileTypesOn": "Tipos de archivo abiertos con spark: {types}",
       "fileTypesOff": "Tipos de archivo: se quedan como están"
     },
     "filetypes": {
       "intro": "spark puede abrir los archivos de fire con un doble clic y mostrar sus iconos en el Explorador: scripts (.fire, .script), interfaces (.fxml), soluciones y proyectos, circuitos, lienzos, modelos de bloques y de malla; para Markdown (.md) spark solo aparece en «Abrir con». Un tipo que otro programa ya abre se queda con él. Se registra solo para usted (sin derechos de administrador) y se puede deshacer en Herramientas > Opciones.",
-      "on": "Abrir los tipos de archivo de fire con spark"
+      "introLinux": "spark puede abrir los archivos de fire con un doble clic y mostrar sus iconos en el gestor de archivos: scripts (.fire, .script), interfaces (.fxml), soluciones y proyectos, circuitos, lienzos, modelos de bloques y de malla; para Markdown (.md) spark solo aparece en «Abrir con». Un tipo que otro programa ya abre se queda con él. La entrada de escritorio, los iconos y los tipos de archivo se instalan solo para usted (en ~/.local/share, sin derechos de administrador) y se pueden quitar en Herramientas > Opciones.",
+      "on": "Marca los tipos que spark debe abrir:"
     }
   },
   "run": {
@@ -904,8 +905,16 @@
     "blocks": "modelo de bloques de fire",
     "mesh": "modelo de malla de fire",
     "markdown": "documento Markdown",
-    "notWindows": "Los tipos de archivo solo se registran en Windows.",
-    "noProgram": "spark no se ejecuta aquí como spark.exe, así que los tipos de archivo no pueden apuntar a él.",
-    "notWritten": "el registro no aceptó todos los valores."
+    "notAvailable": "Los tipos de archivo solo se registran en Windows y Linux.",
+    "noProgram": "spark no se ejecuta aquí como programa propio (spark.exe, en Linux spark), así que los tipos de archivo no pueden apuntar a él.",
+    "noDesktopFile": "Junto al programa no hay ningún spark.desktop (spark se compiló sin su entrada de escritorio), así que los tipos de archivo no se pueden instalar.",
+    "notCopied": "no se pudo escribir cada archivo en ~/.local/share.",
+    "notWritten": "el registro no aceptó todos los valores.",
+    "group": {
+      "code": "Código",
+      "projects": "Proyectos",
+      "models": "Modelos y documentos",
+      "documents": "Solo en \"Abrir con\""
+    }
   }
 }
