@@ -302,13 +302,15 @@ class DebugTests {
     [Test "a native debug build under the debugger: the same session"]
     undefined Native() { DebugTests.Session("native", "tcp") }
 
-    [Test "Debug of a console program on Windows: inside `fire exec --pause-at-exit` (framed over stdio and tcp), the session, the output and the exit code; Stop ends it"]
+    [Test "Debug of a console program in a console window of its own (Windows): inside `fire exec --pause-at-exit --report`, always over tcp; the session, the output and the exit code; Stop ends it; in the Output panel stdio stays"]
     undefined ConsolePause() {
         var dir = FakeServe.Folder()
         var file = DebugTests.Write(dir, "calc.fire", "print(\"one\")\nvar x = 2\nprint(\"two\")\nterminate(5)\n")
         foreach (transport in ["stdio", "tcp"]) {
             var run = new Spark.Services.DebugRun()
             run.Platform = "windows"
+            run.OwnWindow = true
+            run.ConsoleToPipes = true
             run.Transport = transport
             var got = new Got()
             run.OnOutput = func (string line) on got => { log.Add(line) }
@@ -319,6 +321,7 @@ class DebugTests {
             Testing.Assert.AreEqual(3, run.Client.Main.Line)
             Testing.Assert.IsTrue(run.LastProgram.Pauses)
             Testing.Assert.AreEqual("exec", run.LastProgram.CommandLine()[1])
+            Testing.Assert.AreEqual("tcp", run.UsedTransport, "the console's stdout is no channel for the frames")
             run.Client.Continue()
             Testing.Assert.IsTrue(run.Wait(60000), "the end: " + run.State)
             Testing.Assert.AreEqual("ended", run.State, run.Failure)
@@ -329,6 +332,8 @@ class DebugTests {
         var loop = DebugTests.Write(dir, "loop.fire", "#import \"time\"\nprint(\"started\")\nwhile (true) { Sleep(10) }\n")
         var r2 = new Spark.Services.DebugRun()
         r2.Platform = "windows"
+        r2.OwnWindow = true
+        r2.ConsoleToPipes = true
         var got2 = new Got()
         r2.OnOutput = func (string line) on got2 => { log.Add(line) }
         Testing.Assert.IsTrue(r2.Start(loop))
@@ -337,6 +342,18 @@ class DebugTests {
         Testing.Assert.IsTrue(r2.Wait(20000), "stop")
         Testing.Assert.AreEqual("ended", r2.State)
         Testing.Assert.IsTrue(r2.Stopped)
+        // the Output panel: framed over stdio as asked, no window
+        var r3 = new Spark.Services.DebugRun()
+        r3.Platform = "windows"
+        r3.Transport = "stdio"
+        var got3 = new Got()
+        r3.OnOutput = func (string line) on got3 => { log.Add(line) }
+        Testing.Assert.IsTrue(r3.Start(file))
+        Testing.Assert.IsTrue(r3.Wait(120000), "the end: " + r3.State)
+        Testing.Assert.AreEqual(5, r3.ExitCode)
+        Testing.Assert.AreEqual("stdio", r3.UsedTransport)
+        Testing.Assert.AreEqual("panel", r3.LastProgram.ConsoleMode)
+        Testing.Assert.AreEqual("one|two", "|".Join(got3.log))
         IO.Directory.Delete(dir, true)
     }
 

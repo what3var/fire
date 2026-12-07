@@ -37,6 +37,8 @@ class SparkShots {
         I18n.Culture = culture
         var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home(name)))
         w.askFirstStart = false
+        // (the user's console programs write into the Output panel: no console window or terminal pops up in the tests, on any system)
+        w.runner.consoleWindows = false
         var root = w.UIRoot
         root.theme.font = ""
         root.theme.fontSize = 14
