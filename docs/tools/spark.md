@@ -101,7 +101,9 @@ syntax colours.
   recommended compiler when it is there, else the best one there: for Build **TinyCC** (fast, barely optimised, C only), for Publish **GCC** (slow, proven,
   optimised; on Windows w64devkit, without it Visual C++ when that is found). *Download missing toolchains (TCC/GCC)* (on by default, only where fire can
   download one: Windows - the TinyCC zip, checked by its SHA-256, and w64devkit) makes *Apply* download the chosen ones that are not there, in the progress
-  window of the setup. The choice is kept in `Toolchain/toolchain.json` next to spark (`"build"`, `"publish"`: `tcc`, `gcc`, `clang`, `msvc` or `auto`).
+  window of the setup, into `Toolchains/` next to forge (shared by the users of the machine; when the folder cannot be written the page says so in red above
+  the table and offers no download). The choice is kept in the user's own `toolchain.json` (`%APPDATA%\fire`, `~/.config/fire`; `"build"`, `"publish"`:
+  `tcc`, `gcc`, `clang`, `msvc` or `auto`) - forge reads it first, then a `toolchain.json` in `Toolchains/` (or the old `Toolchain/`) next to forge.
   A project's own toolchain goes first (*Project Properties > Native & Toolchain*, `toolchain` in `fire.native.json`, a target that names one, `--toolchain`);
   both dialogs say so. Debug, Release and Performance stay the build *modes* - the compiler no longer depends on them. TinyCC compiles only C: when a
   program has natives in C++ and Build is TinyCC (chosen or automatic), the build hands it to the next compiler (GCC, else Clang or MSVC) and the build log

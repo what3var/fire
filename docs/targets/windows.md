@@ -7,8 +7,8 @@ The VM (spark, `forge`) and native programs (`-t windows`, the default on Window
 spark needs nothing but itself (it is built self-contained). A native build - and the natives of packages in the VM - need a C compiler:
 
 - **spark installs one for you:** at the first native build without a compiler it offers to download **w64devkit** (GCC for Windows) into
-  `Toolchain\w64devkit\` next to the program - portable, nothing is installed system-wide. *Tools > Toolchain Settings* shows what is used.
-- Otherwise the compiler is looked for in `Toolchain\`, well-known places and the `PATH`: GCC (MinGW), clang, or `cl` (msvc, from a Developer
+  `Toolchains\w64devkit\` next to the program - portable, nothing is installed system-wide. *Tools > Toolchain Settings* shows what is used.
+- Otherwise the compiler is looked for in `Toolchains\` (and the `Toolchain\` of older versions), well-known places and the `PATH`: GCC (MinGW), clang, or `cl` (msvc, from a Developer
   Command Prompt).
 
 ## First program

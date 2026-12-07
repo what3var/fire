@@ -757,12 +757,13 @@
     "test": "Tester",
     "testTip": "Compile et lance un petit programme avec lui (forge toolchaintest)",
     "get": "Télécharger",
-    "getTip": "Le télécharge à côté de forge (Toolchain/, environ {size} Mo) - rien n'est installé dans le système",
+    "getTip": "Le télécharge à côté de forge (Toolchains/, environ {size} Mo) - rien n'est installé dans le système",
+    "notWritable": "Le dossier des chaînes ne peut pas être écrit : {folder}. Rien ne peut être téléchargé. Donnez aux utilisateurs le droit d'y écrire (l'installation de fire le fait) ou installez fire dans un dossier où vous pouvez écrire.",
     "testing": "test en cours ...",
     "testOk": "fonctionne",
     "testFailed": "le test a échoué : {reason}",
     "downloadMissing": "Télécharger les chaînes choisies qui manquent",
-    "downloadMissingTip": "Elles sont téléchargées à côté de forge (Toolchain/) - rien n'est installé dans le système",
+    "downloadMissingTip": "Elles sont téléchargées à côté de forge (Toolchains/) - rien n'est installé dans le système",
     "summary": {
       "line": "{purpose} : {name} ({why})",
       "none": "{purpose} : aucun compilateur - installez-en un (voir les lignes)"
@@ -783,8 +784,8 @@
     "customRemove": "Retirer",
     "customMissing": "Le fichier {path} n'existe pas.",
     "customUnknown": "{name} n'est aucun des compilateurs que forge connaît (gcc, clang, cl, tcc, owcc).",
-    "hint": "La chaîne propre d'un projet passe d'abord (Projet > Propriétés > Natif & chaîne, « toolchain » dans fire.native.json, forge --toolchain), puis ce choix. TinyCC ne compile que du C : un programme avec des natives en C++ passe au compilateur suivant. Le choix est gardé dans Toolchain/toolchain.json à côté de forge.",
-    "saved": "Le choix des compilateurs est enregistré (Toolchain/toolchain.json)."
+    "hint": "La chaîne propre d'un projet passe d'abord (Projet > Propriétés > Natif & chaîne, « toolchain » dans fire.native.json, forge --toolchain), puis ce choix. TinyCC ne compile que du C : un programme avec des natives en C++ passe au compilateur suivant. Le choix est gardé dans votre propre toolchain.json (le dossier fire de vos réglages).",
+    "saved": "Le choix des compilateurs est enregistré ({file})."
   },
   "prepare": {
     "title": "Préparation de spark",

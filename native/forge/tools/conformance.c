@@ -643,7 +643,7 @@ static bool cfProbe(const char* cache, const char* flags, int* state) {
  *   wine                              wine (with mingw: programs for Windows run here)
  *   asan, tsan                        gcc builds and runs a program with AddressSanitizer / ThreadSanitizer
  *   nosanitize                        the run has no --sanitize (a crash, a limit of the memory: a sanitizer takes the signals and the allocator itself)
- *   watcom                            Open Watcom (owcc), found as a build finds it: the PATH, WATCOM, the folder Toolchain/watcom, /opt/watcom (C:\WATCOM)
+ *   watcom                            Open Watcom (owcc), found as a build finds it: the PATH, WATCOM, the folder Toolchains/watcom (or the old Toolchain/watcom), /opt/watcom (C:\WATCOM)
  *   env:NAME                          the environment variable NAME is set (not empty) - a server of the machine, a folder
  *   file:PATH                         the file or folder exists
  *   <program>                         any other word: a program on the PATH (gcc, tcc, clang, Xvfb, qemu-system-i386, ...) */

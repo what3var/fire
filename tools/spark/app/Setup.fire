@@ -445,7 +445,7 @@ namespace SparkApp {
         public defined int testsVersion = 0
         // the run of steps (undefined: none yet; the last one stays to be looked at)
         public SetupRun run
-        // toolchain.json (undefined: Toolchain/toolchain.json next to forge - the tests set another one)
+        // toolchain.json (undefined: the user's, in the folder "fire" of the configuration - the tests set another one)
         public string machineFile
 
         construct(Workbench bench) {
@@ -563,18 +563,42 @@ namespace SparkApp {
             this.testsVersion = this.testsVersion + 1
         }
 
-        // the file of the machine's choice of compilers: Toolchain/toolchain.json next to forge
+        // The folder "fire" of the user's configuration (spark's settings are in its spark/, the assistant's beside): APPDATA/fire on Windows, else
+        // $XDG_CONFIG_HOME/fire or ~/.config/fire - where forge looks for toolchain.json first (build/toolchain.c, nbUserConfigDir).
+        public static string UserFireFolder() {
+            var appData = Environment.Get("APPDATA")
+            if (appData != undefined && appData != "") { return IO.Path.Combine(appData, "fire") }
+            var xdg = Environment.Get("XDG_CONFIG_HOME")
+            if (xdg == undefined || xdg == "") { xdg = IO.Path.Combine(IO.Directory.GetHomeDirectory(), ".config") }
+            return IO.Path.Combine(xdg, "fire")
+        }
+
+        // The file of the choice of compilers that spark writes: toolchain.json of the user (forge reads it first; the machine's next to forge - Toolchains/,
+        // the old Toolchain/ - only when the user has none). Beside settings.json when spark was given a folder of settings of its own (the tests; not
+        // FIRE_SPARK_HOME - forge would not see the choice), as the assistant's file.
         public static string MachineFile(Workbench bench) {
             if (bench.setup != undefined && bench.setup.machineFile != undefined) { return bench.setup.machineFile }
-            var forge = bench.services.forgePath
-            if (forge == undefined) { return undefined }
-            return IO.Path.Combine(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchain"), "toolchain.json")
+            var mine = IO.Path.GetDirectoryName(bench.settings.SettingsFile())
+            var own = Environment.Get("FIRE_SPARK_HOME")
+            if (mine != IO.Path.Combine(SetupActions.UserFireFolder(), "spark") && mine != own) { return IO.Path.Combine(mine, "toolchain.json") }
+            return IO.Path.Combine(SetupActions.UserFireFolder(), "toolchain.json")
+        }
+
+        // The file the choice is read from: the user's, else the machine's next to forge (Toolchains/toolchain.json, the old Toolchain/toolchain.json).
+        public static string ChoiceFile(Workbench bench) {
+            var user = SetupActions.MachineFile(bench)
+            if (IO.File.Exists(user) || (bench.setup != undefined && bench.setup.machineFile != undefined)) { return user }
+            foreach (root in ToolchainScan.Roots(bench)) {
+                var shared = IO.Path.Combine(root, "toolchain.json")
+                if (IO.File.Exists(shared)) { return shared }
+            }
+            return user
         }
 
         // [build, publish] of toolchain.json ("auto" when it says nothing)
         public static List<string> MachineChoice(Workbench bench) {
             var r = new List<string>(["auto", "auto"])
-            var file = SetupActions.MachineFile(bench)
+            var file = SetupActions.ChoiceFile(bench)
             if (file == undefined || !IO.File.Exists(file)) { return r }
             try {
                 any o = Json.Parse(IO.File.ReadAllText(file))
@@ -589,7 +613,7 @@ namespace SparkApp {
         // [kind, compiler] of the own compiler in toolchain.json (forge takes it for that kind: "kind" and "compiler"); ["", ""]: none
         public static List<string> CustomCompiler(Workbench bench) {
             var r = new List<string>(["", ""])
-            var file = SetupActions.MachineFile(bench)
+            var file = SetupActions.ChoiceFile(bench)
             if (file == undefined || !IO.File.Exists(file)) { return r }
             try {
                 any o = Json.Parse(IO.File.ReadAllText(file))
@@ -606,9 +630,10 @@ namespace SparkApp {
         // Writes the choice into toolchain.json (what else it holds stays); with `kind` the own compiler too ("" or no `compiler`: taken out). "" when it worked.
         public static string SaveMachineChoice(Workbench bench, string build, string publish, string kind = undefined, string compiler = undefined) {
             var file = SetupActions.MachineFile(bench)
-            if (file == undefined) { return I18n.Text("spark", "build.noForge") }
+            // (what else the choice held stays: the machine's file is the start of the user's own)
+            var from = SetupActions.ChoiceFile(bench)
             try {
-                var text = IO.File.Exists(file) ? IO.File.ReadAllText(file) : "{\n}\n"
+                var text = IO.File.Exists(from) ? IO.File.ReadAllText(from) : "{\n}\n"
                 var t = new Spark.Services.JsonText(text)
                 t.SetMember("build", Spark.Services.JsonWriter.Quote(build))
                 t.SetMember("publish", Spark.Services.JsonWriter.Quote(publish))

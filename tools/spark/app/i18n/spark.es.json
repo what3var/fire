@@ -757,12 +757,13 @@
     "test": "Probar",
     "testTip": "Compila y ejecuta un pequeño programa con él (forge toolchaintest)",
     "get": "Descargar",
-    "getTip": "Lo descarga junto a forge (Toolchain/, unos {size} MB) - no se instala nada en el sistema",
+    "getTip": "Lo descarga junto a forge (Toolchains/, unos {size} MB) - no se instala nada en el sistema",
+    "notWritable": "No se puede escribir en la carpeta de las cadenas: {folder}. No se puede descargar nada. Dé a los usuarios permiso de escritura (la instalación de fire lo hace) o instale fire en una carpeta en la que pueda escribir.",
     "testing": "probando ...",
     "testOk": "funciona",
     "testFailed": "la prueba falló: {reason}",
     "downloadMissing": "Descargar las cadenas elegidas que faltan",
-    "downloadMissingTip": "Se descargan junto a forge (Toolchain/) - no se instala nada en el sistema",
+    "downloadMissingTip": "Se descargan junto a forge (Toolchains/) - no se instala nada en el sistema",
     "summary": {
       "line": "{purpose}: {name} ({why})",
       "none": "{purpose}: ningún compilador - instale uno (vea las filas)"
@@ -783,8 +784,8 @@
     "customRemove": "Quitar",
     "customMissing": "No existe el archivo {path}.",
     "customUnknown": "{name} no es ninguno de los compiladores que forge conoce (gcc, clang, cl, tcc, owcc).",
-    "hint": "La cadena propia de un proyecto va primero (Proyecto > Propiedades > Nativo y cadena, \"toolchain\" en fire.native.json, forge --toolchain); luego esta elección. TinyCC solo compila C: un programa con nativos en C++ pasa al siguiente compilador. La elección se guarda en Toolchain/toolchain.json junto a forge.",
-    "saved": "La elección de los compiladores está guardada (Toolchain/toolchain.json)."
+    "hint": "La cadena propia de un proyecto va primero (Proyecto > Propiedades > Nativo y cadena, \"toolchain\" en fire.native.json, forge --toolchain); luego esta elección. TinyCC solo compila C: un programa con nativos en C++ pasa al siguiente compilador. La elección se guarda en su propio toolchain.json (la carpeta fire de su configuración).",
+    "saved": "La elección de los compiladores está guardada ({file})."
   },
   "prepare": {
     "title": "Preparando spark",

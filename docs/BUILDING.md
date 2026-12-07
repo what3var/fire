@@ -51,6 +51,11 @@ Without any of them the build of `src/forge-c` **fails** with a message that say
 the same way when it builds the VM, the libraries of the packages and native programs (`vswhere`, then the environment of `vcvars64.bat` for the compilers it
 runs), so the whole folder of step 2 is built with MSVC on a machine that has only Visual Studio.
 
+The compilers that forge (or spark's setup) downloads for the users of an installed fire go to `Toolchains/` next to forge - shared by all users of the
+machine; both setups (`setup-fire.iss`, `setup-sharp.iss`) give users write access to `{app}\Toolchains`. The downloaded archives go to a per-user cache
+(`%LOCALAPPDATA%\fire\downloads`, `~/.cache/fire/downloads`, `~/Library/Caches/fire/downloads`), the choice of the compilers to each user's
+`toolchain.json` (`%APPDATA%\fire`, `~/.config/fire`). The `Toolchain/` of older versions is still read.
+
 On Linux and macOS the same solution builds with `dotnet build fire.sln`: forge-c with `cc`, `gcc` or `clang` (the first one on the `PATH`).
 
 ## Properties

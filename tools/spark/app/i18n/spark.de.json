@@ -757,12 +757,13 @@
     "test": "Testen",
     "testTip": "Übersetzt und startet damit ein kleines Programm (forge toolchaintest)",
     "get": "Herunterladen",
-    "getTip": "Lädt ihn neben forge herunter (Toolchain/, etwa {size} MB) - im System wird nichts installiert",
+    "getTip": "Lädt ihn neben forge herunter (Toolchains/, etwa {size} MB) - im System wird nichts installiert",
+    "notWritable": "In den Ordner der Toolchains kann nicht geschrieben werden: {folder}. Es kann nichts heruntergeladen werden. Geben Sie den Benutzern Schreibrechte darauf (das Setup von fire tut das) oder installieren Sie fire in einen Ordner, in den Sie schreiben können.",
     "testing": "wird getestet ...",
     "testOk": "funktioniert",
     "testFailed": "der Test schlug fehl: {reason}",
     "downloadMissing": "Die gewählten Toolchains, die fehlen, herunterladen",
-    "downloadMissingTip": "Sie kommen neben forge (Toolchain/) - im System wird nichts installiert",
+    "downloadMissingTip": "Sie kommen neben forge (Toolchains/) - im System wird nichts installiert",
     "summary": {
       "line": "{purpose}: {name} ({why})",
       "none": "{purpose}: kein Compiler - bitte einen installieren (siehe die Zeilen)"
@@ -783,8 +784,8 @@
     "customRemove": "Entfernen",
     "customMissing": "Die Datei {path} gibt es nicht.",
     "customUnknown": "{name} ist keiner der Compiler, die forge kennt (gcc, clang, cl, tcc, owcc).",
-    "hint": "Die eigene Toolchain eines Projekts geht vor (Projekt > Eigenschaften > Nativ & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain), dann diese Wahl. TinyCC übersetzt nur C: ein Programm mit Natives in C++ geht an den nächsten Compiler. Die Wahl steht in Toolchain/toolchain.json neben forge.",
-    "saved": "Die Wahl der Compiler ist gespeichert (Toolchain/toolchain.json)."
+    "hint": "Die eigene Toolchain eines Projekts geht vor (Projekt > Eigenschaften > Nativ & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain), dann diese Wahl. TinyCC übersetzt nur C: ein Programm mit Natives in C++ geht an den nächsten Compiler. Die Wahl steht in Ihrer eigenen toolchain.json (im Ordner fire Ihrer Einstellungen).",
+    "saved": "Die Wahl der Compiler ist gespeichert ({file})."
   },
   "prepare": {
     "title": "spark wird vorbereitet",

@@ -757,12 +757,13 @@
     "test": "Test",
     "testTip": "Compiles and runs a small program with it (forge toolchaintest)",
     "get": "Download",
-    "getTip": "Downloads it next to forge (Toolchain/, about {size} MB) - nothing is installed on the system",
+    "getTip": "Downloads it next to forge (Toolchains/, about {size} MB) - nothing is installed on the system",
+    "notWritable": "The folder of the toolchains cannot be written: {folder}. Nothing can be downloaded. Give users write access to it (the setup of fire does that) or install fire to a folder you can write.",
     "testing": "testing ...",
     "testOk": "works",
     "testFailed": "the test failed: {reason}",
     "downloadMissing": "Download the chosen toolchains that are missing",
-    "downloadMissingTip": "They are downloaded next to forge (Toolchain/) - nothing is installed on the system",
+    "downloadMissingTip": "They are downloaded next to forge (Toolchains/) - nothing is installed on the system",
     "summary": {
       "line": "{purpose}: {name} ({why})",
       "none": "{purpose}: no compiler - install one (see the rows)"
@@ -783,8 +784,8 @@
     "customRemove": "Remove",
     "customMissing": "There is no file {path}.",
     "customUnknown": "{name} is none of the compilers forge knows (gcc, clang, cl, tcc, owcc).",
-    "hint": "A project's own toolchain goes first (Project > Properties > Native & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain); then this choice. TinyCC compiles only C: a program with natives in C++ is handed to the next compiler. The choice is kept in Toolchain/toolchain.json next to forge.",
-    "saved": "The choice of the compilers is saved (Toolchain/toolchain.json)."
+    "hint": "A project's own toolchain goes first (Project > Properties > Native & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain); then this choice. TinyCC compiles only C: a program with natives in C++ is handed to the next compiler. The choice is kept in your own toolchain.json (the folder fire of your settings).",
+    "saved": "The choice of the compilers is saved ({file})."
   },
   "prepare": {
     "title": "Preparing spark",

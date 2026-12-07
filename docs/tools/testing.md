@@ -354,7 +354,7 @@ of Linux, dump, run, build, test), the linkages, `Library.Load`, the plugins and
 DOS in DOSBox-X, Windows 3.x under Wine (its 32-bit part) in Xvfb, a PC without an operating system booted from its floppy in QEMU (the output over COM1, the end
 through `isa-debug-exit`), the long mode under FreeDOS in QEMU. The small scripts in `tests/retro/tools` start them (`dosbox.sh`, `win16.sh`, `qemu-bios.sh`,
 `freedos.sh`) and print what the program wrote; the case compares it with its `prog.expected`. `needs: watcom` is Open Watcom where a build finds it (the
-PATH, `WATCOM`, `Toolchain/watcom` next to forge, `/opt/watcom`). **`tools/setup-retro.sh`** installs and sets up all of it on Ubuntu 24.04 or Debian
+PATH, `WATCOM`, `Toolchains/watcom` (or the old `Toolchain/watcom`) next to forge, `/opt/watcom`). **`tools/setup-retro.sh`** installs and sets up all of it on Ubuntu 24.04 or Debian
 (packages, the snapshot of Open Watcom v2 into `/opt/watcom`, the prefix of Wine in `~/.cache/fire/retro-wine`; `--check` only reports, `--freedos` also loads
 the image of FreeDOS 1.4 - the two cases under FreeDOS run when `FIRE_FREEDOS_IMAGE` names it):
 

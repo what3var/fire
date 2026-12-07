@@ -82,7 +82,7 @@ it, and the mode chosen in the editor's toolbar is a setting of the run (you nee
 effective values and writes into the project (for a file of a project) or - as before - as tags into the file (for a single file).
 
 **The compiler of a native build:** `--toolchain` on the command line, then the project's `toolchain` (the solution's), the toolchain of the target, `"toolchain"` in
-`fire.native.json` - and only when none of them names one, the compiler chosen for this machine in spark's *Tools > Options > Compilers* (`Toolchain/toolchain.json`): the
+`fire.native.json` - and only when none of them names one, the compiler chosen for this machine in spark's *Tools > Options > Compilers* (the user's `toolchain.json`): the
 **Build** one for Build, Run, Debug, Build Solution, `forge build` and `forge test`, the **Publish** one for Publish and `forge publish` (there `publish.toolchain` goes
 before the project's). *Automatic* is TinyCC for Build and GCC for Publish when they are there, else the best compiler there. The build mode (Debug, Release,
 Performance) does not choose the compiler. *Project Properties > Native & Toolchain* shows what an unset toolchain comes to on this machine ([spark](spark.md)).

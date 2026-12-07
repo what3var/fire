@@ -35,7 +35,14 @@ spark as `forge`) is the forge.
 | `forge generators [<project \| solution>] [--json]` | the table of the generators: the built-in ones, the installed packages', and those of the libraries of the workspace |
 
 forge runs on Linux, macOS and Windows. When a build needs a C compiler and there is none, it offers to download one on the command line (w64devkit on
-Windows, Open Watcom for its targets; `Toolchain/` next to forge); `forge toolchain-setup w64devkit|watcom|tcc` does it directly - spark's setup runs that.
+Windows, Open Watcom for its targets; `Toolchains/` next to forge); `forge toolchain-setup w64devkit|watcom|tcc` does it directly - spark's setup runs that.
+The toolchains in `Toolchains/` are shared by the users of the machine (the setup of fire lets users write there; when the folder cannot be written,
+`toolchain-setup` stops with a message that says so - nothing goes anywhere else). The archives are downloaded to the user's cache
+(`%LOCALAPPDATA%\fire\downloads`; `~/Library/Caches/fire/downloads`; `$XDG_CACHE_HOME/fire/downloads` or `~/.cache/fire/downloads`). The choice of the
+compilers (`toolchain.json`: `"build"`, `"publish"`, the custom ones) is the user's: `%APPDATA%\fire\toolchain.json`, else
+`$XDG_CONFIG_HOME/fire/toolchain.json` or `~/.config/fire/toolchain.json`; forge reads it from there first, then `Toolchains/toolchain.json` next to forge
+(a choice for every user of the machine, written by hand). `Toolchain/` - the folder of older versions - is still read: its toolchains and its
+`toolchain.json` count after those of `Toolchains/`.
 `forge serve` is the protocol of the language services ([FORGE_SERVE.md](../spec/FORGE_SERVE.md); `checkProject`: the diagnostics of all files of a
 project in one request, `generate`: a generator's preview); `forge toolchaintest <name>` compiles and runs a
 small program with a toolchain of fire.native.json (spark's "Test" of a toolchain).
@@ -80,7 +87,7 @@ forge test All.firesln --filter MathTests
 | `-m DEBUG\|RELEASE\|PERFORMANCE` | execution mode (default: what the source says with `#debug`/`#performance`, else release) |
 | `--engine vm\|native` | what `build` makes (default: `fire.native.json`, the project, else `vm`) |
 | `-t <target>` | target of a native build: `windows`, `linux`, `macos`, `esp32`, `freertos`, `wasm` or one of `fire.native.json` ([targets](../targets/README.md)) |
-| `--toolchain <name>` | the C compiler (`gcc`, `clang`, `msvc`, `tcc`, ...); also for `publish`. Without it: the project's, else the machine's Build compiler (`build`, `test`) or Publish compiler (`publish`) - spark's *Tools > Options > Compilers*, `Toolchain/toolchain.json` |
+| `--toolchain <name>` | the C compiler (`gcc`, `clang`, `msvc`, `tcc`, ...); also for `publish`. Without it: the project's, else the machine's Build compiler (`build`, `test`) or Publish compiler (`publish`) - spark's *Tools > Options > Compilers*, the user's `toolchain.json` |
 | `--config <file>` | the native configuration (default: the nearest `fire.native.json`) |
 | `-f 32\|64`, `-i 32\|64` | width of `float` / `int` (default: `#floatwidth` / `#intwidth` in the source, else 64) |
 | `--types lax\|strict` | type conflicts are warnings (lax, default) or errors ([types](../language/02-types.md#the-type-checker-lax-and-strict)) |

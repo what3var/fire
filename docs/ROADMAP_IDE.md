@@ -872,7 +872,7 @@ Ende-zu-Ende `tests/spark/debugger`):
   Toolchain, Ausführen: version, author, description, license, mode, floatWidth, intWidth, defines, output, engine, target, toolchain, linkage,
   optimize, port, baud, subsystem, globalJobs, arguments), an Ort und Stelle zurückgeschrieben (`JsonText`, neu `RemoveMember`: ein leerer Wert
   geht samt Komma und Zeile, Kommentare bleiben). **Toolchains** (Extras > Toolchains): die C-Compiler der Maschine, die Wahl für Build und
-  Veröffentlichen (`Toolchain/toolchain.json` neben forge), *Testen* (`forge toolchaintest`), eine portable Toolchain holen (`forge toolchain-setup
+  Veröffentlichen (`toolchain.json` des Benutzers; die portablen Toolchains in `Toolchains/` neben forge), *Testen* (`forge toolchaintest`), eine portable Toolchain holen (`forge toolchain-setup
   tcc|w64devkit|watcom`); **Extras > Standardpakete** (`forge install-standard`); die Ausgabe im Build-Log.
 * **`ui.code`**: `OnMarker`, `DebugLine`, `Markers.LinesWith`/`Clear` öffentlich (die Sichtbarkeit seit der Sprachänderung); `spark.api`: alle
   `CommandIds` öffentlich, neu `Continue`.
