@@ -41,6 +41,8 @@ namespace SparkApp {
         public bool linked = false
         // the build is newer than what is loaded
         public bool rebuilt = false
+        // load it when its build is done (false: only built ahead - the end of the assistant of the first start; it is loaded when it is needed)
+        public bool loadAfterBuild = true
         public defined int failures = 0
         // the ids it registered (Spark.IRegistry): editors, commands, panels, settings pages, languages
         public List<string> editors
@@ -518,6 +520,12 @@ namespace SparkApp {
             IO.File.WriteAllText(IO.Path.Combine(this.FolderOf(x), "stamp.json"), w.ToString())
         }
 
+        // Is the build in the cache the one of the extension as it is now (and did it work)? Then Ensure loads it without building.
+        public bool IsCurrent(Extension x) {
+            var stamp = this.ReadStamp(x)
+            return stamp != undefined && stamp.ok && stamp.key == this.KeyOf(x) && stamp.api == Spark.Api.Text()
+        }
+
         public undefined DeleteStamp(Extension x) {
             var file = IO.Path.Combine(this.FolderOf(x), "stamp.json")
             if (IO.File.Exists(file)) { IO.File.Delete(file) }
@@ -532,9 +540,11 @@ namespace SparkApp {
         // ---- building ----
 
         // `forge build <project> --engine native --linkage plugin [--host <spark>] -o <cache>/<name>/<name>`: a shared library for a native spark and
-        // the bytecode for the VM, both of one build. The log goes to the Build Log and to build.log in the cache.
-        public undefined Build(Extension x, string key) {
+        // the bytecode for the VM, both of one build. The log goes to the Build Log and to build.log in the cache. `load` false: only built (its stamp
+        // written), not loaded.
+        public undefined Build(Extension x, string key, bool load = true) {
             if (x.state == "building") { return }
+            x.loadAfterBuild = load
             var dir = this.FolderOf(x)
             try { IO.Directory.CreateDirectory(dir) } catch (Exception e) { }
             var args = new List<string>(["build", x.description.ProjectFile, "--engine", "native", "--linkage", "plugin"])
@@ -587,6 +597,14 @@ namespace SparkApp {
             try { this.WriteStamp(x, key, true, "") } catch (Exception e) { }
             this.bench.ProgressEnd("ext:" + name, true, "")
             this.bench.Output(I18n.Format("spark", "ext.built", "name", x.Title))
+            if (!x.loadAfterBuild) {
+                // (built ahead: loaded when it is first needed)
+                x.loadAfterBuild = true
+                if (x.state == "building") { x.state = x.library != undefined ? "loaded" : "described" }
+                x.message = ""
+                this.bench.ExtensionsChanged()
+                return
+            }
             if (x.linked) {
                 // a rebuild of a plugin that is in the process: its new classes come with the next start
                 x.rebuilt = true

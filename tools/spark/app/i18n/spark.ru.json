@@ -422,8 +422,11 @@
       "stronger": "Сильнее, с инструментами: LFM3 1.7B (1,05 ГБ, LFM Open License)",
       "hint": "LFM Open License бесплатна для компаний с выручкой менее 10 миллионов долларов США в год. Модель скачивается, только когда ассистент попросит и вы согласитесь; она проверяется по SHA-256. Выбор сохраняется в assistant.json, который читает ассистент."
     },
-    "standard": "Установить стандартные пакеты для этого компьютера сейчас (в первый раз это займёт время)",
+    "standard": "Подготовить spark для этого компьютера сейчас: стандартные пакеты, их нативные библиотеки и расширения для сборки (рекомендуется; иначе это произойдёт при первой необходимости)",
     "summary": {
+      "noCompiler": "нет",
+      "prepare": "Готово затем выполнит: {steps}",
+      "nothingToPrepare": "Готово нечего будет подготовить.",
       "look": "Язык: {culture}; внешний вид: {theme}",
       "compilers": "Компиляторы: сборка {build}, публикация {publish}",
       "assistantOn": "Ассистент: включён - {character}, {model}",
@@ -693,15 +696,130 @@
     "action.win32Resource": "Win32-Resource"
   },
   "toolchains": {
-    "title": "Инструменты сборки",
-    "missing": "{kind}: не найден",
-    "found": "{kind}: {path}",
-    "build": "Компилятор для сборки (и тестов):",
-    "publish": "Компилятор для публикации:",
+    "title": "Наборы инструментов",
+    "column": {
+      "toolchain": "НАБОР",
+      "build": "Сборка",
+      "publish": "Публикация",
+      "buildTip": "Сборка, Запуск, Отладка, тесты и Сборка решения используют этот компилятор",
+      "publishTip": "Публикация и forge publish используют этот компилятор"
+    },
+    "auto": "Автоматически",
+    "trait": {
+      "auto": "рекомендуемый, если он есть, иначе лучший из имеющихся",
+      "tcc": "быстрый, почти без оптимизации - только C",
+      "gcc": "медленный, проверенный, оптимизирующий - C и C++",
+      "clang": "оптимизирующий - C и C++",
+      "msvc": "оптимизирующий - C и C++, только Windows",
+      "watcom": "16-битные цели (DOS, BIOS) - не для сборки и публикации"
+    },
+    "badge": {
+      "build": "Рекомендуется для сборки",
+      "publish": "Рекомендуется для публикации",
+      "custom": "свой путь",
+      "targets": "16-битные цели"
+    },
+    "state": {
+      "download": "не установлен - forge может его загрузить (около {size} МБ)",
+      "willDownload": "не установлен - будет загружен по Готово (около {size} МБ)",
+      "missing": "не установлен - {hint}"
+    },
+    "howTo": {
+      "tcc": {
+        "windows": "поместите tcc.exe в PATH",
+        "macos": "brew install tcc",
+        "linux": "напр. sudo apt install tcc"
+      },
+      "gcc": {
+        "windows": "w64devkit, MSYS2 или MinGW",
+        "macos": "xcode-select --install (clang)",
+        "linux": "напр. sudo apt install g++ (dnf install gcc-c++, pacman -S gcc)"
+      },
+      "clang": {
+        "windows": "установщик LLVM или clang из Visual Studio",
+        "macos": "xcode-select --install",
+        "linux": "напр. sudo apt install clang"
+      },
+      "msvc": {
+        "windows": "Visual Studio или Build Tools с «Разработка классических приложений на C++»",
+        "macos": "недоступен",
+        "linux": "недоступен"
+      },
+      "watcom": {
+        "windows": "forge может его загрузить",
+        "macos": "недоступен",
+        "linux": "forge может его загрузить (x64)"
+      }
+    },
+    "chooseBuild": "Сборка, Запуск, Отладка и тесты используют {name}",
+    "choosePublish": "Публикация использует {name}",
     "test": "Проверить",
-    "download": "Скачать {name}",
-    "hint": "«Авто» берёт первый найденный компилятор (сборка: tcc, gcc, clang; публикация: gcc, clang). Переносимые инструменты кладутся рядом с forge (Toolchain/); вывод - в журнале сборки.",
+    "testTip": "Компилирует и запускает им небольшую программу (forge toolchaintest)",
+    "get": "Загрузить",
+    "getTip": "Загружает его рядом с forge (Toolchain/, около {size} МБ) - в системе ничего не устанавливается",
+    "testing": "проверка ...",
+    "testOk": "работает",
+    "testFailed": "проверка не прошла: {reason}",
+    "downloadMissing": "Загрузить выбранные наборы, которых нет",
+    "downloadMissingTip": "Они загружаются рядом с forge (Toolchain/) - в системе ничего не устанавливается",
+    "summary": {
+      "line": "{purpose}: {name} ({why})",
+      "none": "{purpose}: нет компилятора - установите какой-нибудь (см. строки)"
+    },
+    "why": {
+      "recommended": "автоматически, рекомендуется",
+      "chosen": "выбран",
+      "auto": "автоматически",
+      "notThere": "автоматически: {kind} нет",
+      "downloaded": "сначала загружается"
+    },
+    "refresh": "Обновить",
+    "refreshTip": "Снова ищет компиляторы (установленный тем временем, завершённая загрузка)",
+    "custom": "Свой компилятор ...",
+    "customTip": "Компилятор, который не находится сам: его путь записывается в toolchain.json, forge берёт его для его вида",
+    "customPrompt": "Путь к компилятору (g++, clang++, cl.exe, tcc или owcc):",
+    "customUse": "Применить",
+    "customRemove": "Убрать",
+    "customMissing": "Файла {path} нет.",
+    "customUnknown": "{name} - не один из компиляторов, известных forge (gcc, clang, cl, tcc, owcc).",
+    "hint": "Собственный набор проекта идёт первым (Проект > Свойства > Нативное и набор, \"toolchain\" в fire.native.json, forge --toolchain), затем этот выбор. TinyCC компилирует только C: программа с нативными частями на C++ передаётся следующему компилятору. Выбор хранится в Toolchain/toolchain.json рядом с forge.",
     "saved": "Выбор компиляторов сохранён (Toolchain/toolchain.json)."
+  },
+  "prepare": {
+    "title": "Подготовка spark",
+    "step": {
+      "download": "Загрузить {name}",
+      "standard": "Установить стандартные пакеты",
+      "libraries": "Нативные библиотеки пакетов для этого компьютера",
+      "plugin": "Собрать расширение {name}"
+    },
+    "noExtension": "Расширения {name} нет (или оно выключено).",
+    "upToDate": "Уже собрано.",
+    "exitCode": "forge завершился с кодом {code}",
+    "stepFailed": "{step}: ошибка - {reason}",
+    "cancelled": "Отменено.",
+    "state": {
+      "waiting": "ожидает",
+      "running": "выполняется ...",
+      "done": "готово",
+      "failed": "ошибка",
+      "cancelled": "отменено",
+      "skipped": "пропущено"
+    },
+    "showDetails": "Показать подробности",
+    "hideDetails": "Скрыть подробности",
+    "headline": {
+      "running": "{step} ({n} из {count})",
+      "failed": "{step}: ошибка",
+      "cancelled": "Подготовка отменена - остальное будет сделано при первой необходимости.",
+      "done": "spark готов.",
+      "doneWithErrors": "Готово - шагов с ошибкой: {n}; это будет повторено при первой необходимости.",
+      "waiting": "Запуск ..."
+    },
+    "cancel": "Отмена",
+    "continue": "Продолжить",
+    "skipStep": "Всё равно продолжить",
+    "retry": "Повторить"
   },
   "setup": {
     "running": "forge {what} ...",

@@ -347,7 +347,8 @@ class F2Tests {
         w.Toolchains(w)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ToolchainDialog, "no toolchain dialog")
         SparkApp.ToolchainDialog td = w.OpenDialog
-        Testing.Assert.IsTrue(Fixture.Has(td.panel.found[0], "gcc: /"), td.panel.found[0])
+        var gccRow = td.panel.choice.Row("gcc")
+        Testing.Assert.IsTrue(gccRow != undefined && gccRow.Installed && gccRow.Path.StartsWith("/"), "gcc not found")
         td.Press("cancel")
         w.setup.TestToolchain("gcc")
         // (a test of a toolchain is no download: no progress popup)

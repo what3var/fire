@@ -361,7 +361,10 @@ class ServicesTests {
         d.Press(d.defaultResult)
         Testing.Assert.AreEqual("4/" + count, d.counter.Text)
         Testing.Assert.AreEqual("toolchains", d.pageNames[d.page])
-        Testing.Assert.IsTrue(d.toolchains.found.Count == 4)
+        // the toolchains: the same panel as Tools > Toolchains (Automatic, TinyCC, GCC, Clang - MSVC only on Windows), Automatic chosen
+        Testing.Assert.IsTrue(d.toolchains.choice.rows.Count >= 4)
+        Testing.Assert.AreEqual("auto", d.toolchains.Chosen(true))
+        Testing.Assert.AreEqual("auto", d.toolchains.Chosen(false))
         d.Press("next")
         Testing.Assert.AreEqual("assistant", d.pageNames[d.page])
         Testing.Assert.IsFalse(d.assistantOn.IsChecked)
@@ -375,7 +378,11 @@ class ServicesTests {
         Testing.Assert.AreEqual("summary", d.pageNames[d.page])
         Testing.Assert.IsTrue(d.finish.Visible && !d.next.Visible)
         Testing.Assert.AreEqual("Assistant: off", d.summary.children[3].Text)
+        // (the preparation has its own test: nothing to prepare here, Finish closes at once)
+        d.standard.IsChecked = false
+        d.toolchains.choice.download = false
         d.Press("ok")
+        Testing.Assert.IsTrue(d.IsClosed)
         Testing.Assert.IsTrue(w.settings.Store.Has("setup.stamp"))
         // then the welcome dialog
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.WelcomeDialog, "no welcome dialog after the assistant")
@@ -463,6 +470,8 @@ class ServicesTests {
         }
         Testing.Assert.AreEqual("Assistant: on - Flint, LFM3 1.7B", d.summary.children[3].Text)
         Testing.Assert.IsFalse(d.toolchains.Changed())
+        d.standard.IsChecked = false
+        d.toolchains.choice.download = false
         d.Press("ok")
         Testing.Assert.IsTrue(s.settings.Get("spark", "assistant", false))
         var text = IO.File.ReadAllText(IO.Path.Combine(home, "assistant.json"))

@@ -422,8 +422,11 @@
       "stronger": "Stronger with tools: LFM3 1.7B (1.05 GB, LFM Open License)",
       "hint": "The LFM Open License is free for companies below 10 million USD revenue a year. The model is downloaded only when the assistant asks for it and you agree; it is checked by its SHA-256. The choice is kept in assistant.json, which the assistant reads."
     },
-    "standard": "Install the standard packages for this machine now (the first time takes a while)",
+    "standard": "Prepare spark for this machine now: the standard packages, their native libraries and the extensions to build (recommended; otherwise it happens when they are first needed)",
     "summary": {
+      "noCompiler": "none",
+      "prepare": "Finish then does: {steps}",
+      "nothingToPrepare": "Finish then has nothing to prepare.",
       "look": "Language: {culture}; look: {theme}",
       "compilers": "Compilers: Build {build}, Publish {publish}",
       "assistantOn": "Assistant: on - {character}, {model}",
@@ -694,14 +697,129 @@
   },
   "toolchains": {
     "title": "Toolchains",
-    "missing": "{kind}: not found",
-    "found": "{kind}: {path}",
-    "build": "The compiler of Build (and of the tests):",
-    "publish": "The compiler of Publish:",
+    "column": {
+      "toolchain": "TOOLCHAIN",
+      "build": "Build",
+      "publish": "Publish",
+      "buildTip": "Build, Run, Debug, the tests and Build Solution use this compiler",
+      "publishTip": "Publish and forge publish use this compiler"
+    },
+    "auto": "Automatic",
+    "trait": {
+      "auto": "the recommended one when it is there, else the best one there",
+      "tcc": "fast, barely optimised - C only",
+      "gcc": "slow, proven, optimised - C and C++",
+      "clang": "optimised - C and C++",
+      "msvc": "optimised - C and C++, Windows only",
+      "watcom": "16-bit targets (DOS, BIOS) - not for Build and Publish"
+    },
+    "badge": {
+      "build": "Recommended for Build",
+      "publish": "Recommended for Publish",
+      "custom": "own path",
+      "targets": "16-bit targets"
+    },
+    "state": {
+      "download": "not installed - forge can download it (about {size} MB)",
+      "willDownload": "not installed - downloaded at Finish (about {size} MB)",
+      "missing": "not installed - {hint}"
+    },
+    "howTo": {
+      "tcc": {
+        "windows": "put tcc.exe on the PATH",
+        "macos": "brew install tcc",
+        "linux": "e.g. sudo apt install tcc"
+      },
+      "gcc": {
+        "windows": "w64devkit, MSYS2 or MinGW",
+        "macos": "xcode-select --install (clang)",
+        "linux": "e.g. sudo apt install g++ (dnf install gcc-c++, pacman -S gcc)"
+      },
+      "clang": {
+        "windows": "the LLVM installer or Visual Studio's clang",
+        "macos": "xcode-select --install",
+        "linux": "e.g. sudo apt install clang"
+      },
+      "msvc": {
+        "windows": "Visual Studio or the Build Tools with \"Desktop development with C++\"",
+        "macos": "not available",
+        "linux": "not available"
+      },
+      "watcom": {
+        "windows": "forge can download it",
+        "macos": "not available",
+        "linux": "forge can download it (x64)"
+      }
+    },
+    "chooseBuild": "Build, Run, Debug and the tests use {name}",
+    "choosePublish": "Publish uses {name}",
     "test": "Test",
-    "download": "Get {name}",
-    "hint": "Auto takes the first compiler found (Build: tcc, gcc, clang; Publish: gcc, clang). A portable toolchain goes next to forge (Toolchain/); the output is in the Build Log.",
+    "testTip": "Compiles and runs a small program with it (forge toolchaintest)",
+    "get": "Download",
+    "getTip": "Downloads it next to forge (Toolchain/, about {size} MB) - nothing is installed on the system",
+    "testing": "testing ...",
+    "testOk": "works",
+    "testFailed": "the test failed: {reason}",
+    "downloadMissing": "Download the chosen toolchains that are missing",
+    "downloadMissingTip": "They are downloaded next to forge (Toolchain/) - nothing is installed on the system",
+    "summary": {
+      "line": "{purpose}: {name} ({why})",
+      "none": "{purpose}: no compiler - install one (see the rows)"
+    },
+    "why": {
+      "recommended": "automatic, recommended",
+      "chosen": "chosen",
+      "auto": "automatic",
+      "notThere": "automatic: {kind} is not there",
+      "downloaded": "downloaded first"
+    },
+    "refresh": "Refresh",
+    "refreshTip": "Looks for the compilers again (one installed meanwhile, a download that ended)",
+    "custom": "Own compiler ...",
+    "customTip": "A compiler that is not found by itself: its path goes into toolchain.json, forge takes it for its kind",
+    "customPrompt": "The path of the compiler (g++, clang++, cl.exe, tcc or owcc):",
+    "customUse": "Use",
+    "customRemove": "Remove",
+    "customMissing": "There is no file {path}.",
+    "customUnknown": "{name} is none of the compilers forge knows (gcc, clang, cl, tcc, owcc).",
+    "hint": "A project's own toolchain goes first (Project > Properties > Native & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain); then this choice. TinyCC compiles only C: a program with natives in C++ is handed to the next compiler. The choice is kept in Toolchain/toolchain.json next to forge.",
     "saved": "The choice of the compilers is saved (Toolchain/toolchain.json)."
+  },
+  "prepare": {
+    "title": "Preparing spark",
+    "step": {
+      "download": "Download {name}",
+      "standard": "Install the standard packages",
+      "libraries": "Native libraries of the packages for this machine",
+      "plugin": "Build the extension {name}"
+    },
+    "noExtension": "The extension {name} is not there (or switched off).",
+    "upToDate": "Already built.",
+    "exitCode": "forge ended with exit code {code}",
+    "stepFailed": "{step} failed: {reason}",
+    "cancelled": "Cancelled.",
+    "state": {
+      "waiting": "waiting",
+      "running": "running ...",
+      "done": "done",
+      "failed": "failed",
+      "cancelled": "cancelled",
+      "skipped": "left out"
+    },
+    "showDetails": "Show details",
+    "hideDetails": "Hide details",
+    "headline": {
+      "running": "{step} ({n} of {count})",
+      "failed": "{step} failed",
+      "cancelled": "The preparation was cancelled - the rest is done when it is first needed.",
+      "done": "spark is ready.",
+      "doneWithErrors": "Done - {n} step(s) failed; that part is done again when it is first needed.",
+      "waiting": "Starting ..."
+    },
+    "cancel": "Cancel",
+    "continue": "Continue",
+    "skipStep": "Continue anyway",
+    "retry": "Retry"
   },
   "setup": {
     "running": "forge {what} ...",

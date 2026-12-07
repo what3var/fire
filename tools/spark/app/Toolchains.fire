@@ -1,0 +1,814 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+#import "json"
+#import "process"
+#import "setup"
+
+namespace SparkApp {
+    // A C compiler of this machine as the compilers page shows it (after the C# spark's CompilerRow): its kind - what toolchain.json keeps (tcc, gcc,
+    // clang, msvc; watcom only for the 16-bit targets) -, its name, where it is, its version and the machine it builds for; or, when it is not there,
+    // the portable toolchain forge can download for it (forge toolchain-setup: tcc and w64devkit on Windows, Open Watcom on Windows and Linux x64)
+    // and otherwise how to get it.
+    class ToolchainInfo {
+        public string Kind = ""
+        public string Name = ""
+        // the key of its traits ("toolchains.trait.<Kind>")
+        public string Traits = ""
+        // the compiler that was found (undefined: none)
+        public string Path
+        public string Version
+        public string Arch
+        // the download of forge toolchain-setup that brings it on this machine ("": none) and about how many MB it is
+        public string DownloadId = ""
+        public defined int DownloadMb = 0
+        // the compiler is the own one of toolchain.json ("compiler" of the kind)
+        public bool Custom = false
+        // can it be chosen for Build and Publish (watcom: only the 16-bit targets name it)
+        public bool Machine = true
+
+        construct(string kind, string name) {
+            this.Kind = kind
+            this.Name = name
+            this.Traits = "toolchains.trait." + kind
+        }
+
+        public bool Installed { get { return this.Path != undefined } }
+        public bool Installable { get { return !this.Installed && this.DownloadId != "" } }
+        // there, or forge can bring it
+        public bool CanChoose { get { return this.Installed || this.Installable } }
+
+        // The line below the name: version, machine and path; "not installed - download (about 80 MB)"; or how to get it.
+        public string StateText() {
+            if (this.Installed) {
+                var parts = new List<string>()
+                if (this.Version != undefined && this.Version != "") { parts.Add(this.Version) }
+                if (this.Arch != undefined && this.Arch != "") { parts.Add(this.Arch) }
+                parts.Add(this.Path)
+                return " · ".Join(parts)
+            }
+            if (this.Installable) { return I18n.Format("spark", "toolchains.state.download", "size", this.DownloadMb) }
+            return I18n.Format("spark", "toolchains.state.missing", "hint", I18n.Text("spark", "toolchains.howTo." + this.Kind + "." + ToolchainScan.PlatformKey()))
+        }
+    }
+
+    // Finds the compilers as forge does (build/toolchain.c): first the portable toolchains next to forge (Toolchain/w64devkit/bin, Toolchain/<name>/bin,
+    // Toolchain/tcc, Toolchain/watcom), on Windows the usual places of MinGW, MSYS2 and LLVM, then the PATH; MSVC also through vswhere (forge loads the
+    // environment of the newest Visual Studio). An own compiler in toolchain.json ("kind" and "compiler") goes first for its kind. Each one found is asked
+    // for its version and its machine (gcc/clang -dumpmachine, tcc -v, cl's banner).
+    class ToolchainScan {
+        public static bool IsWindows { get { return Environment.Platform == "windows" } }
+
+        // "windows", "macos" or "linux" (the keys of the hints)
+        public static string PlatformKey() {
+            if (Environment.Platform == "windows") { return "windows" }
+            if (Environment.Platform == "macos") { return "macos" }
+            return "linux"
+        }
+
+        // Toolchain/ next to forge (undefined: forge was not found)
+        public static string Root(Workbench bench) {
+            var forge = bench.services.forgePath
+            if (forge == undefined) { return undefined }
+            return IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchain")
+        }
+
+        // The rows of the page, in its order: TinyCC, GCC, Clang, MSVC (Windows, or when it is there), Open Watcom (when it is there or can be
+        // downloaded; not with `machineOnly`). `custom`: [kind, path] of an own compiler (undefined: the one of toolchain.json).
+        public static List<ToolchainInfo> Detect(Workbench bench, List<string> custom = undefined, bool machineOnly = false) {
+            var rows = new List<ToolchainInfo>(Owns.Values)
+            var root = ToolchainScan.Root(bench)
+            if (custom == undefined) { custom = SetupActions.CustomCompiler(bench) }
+            var windows = ToolchainScan.IsWindows
+            var x64 = ToolchainScan.IsX64()
+            var tcc = new ToolchainInfo("tcc", "TinyCC")
+            if (windows) {
+                tcc.DownloadId = "tcc"
+                tcc.DownloadMb = 1
+            }
+            rows.Add(tcc)
+            var gcc = new ToolchainInfo("gcc", windows ? "GCC (w64devkit)" : "GCC")
+            if (windows && x64) {
+                gcc.DownloadId = "w64devkit"
+                gcc.DownloadMb = 80
+            }
+            rows.Add(gcc)
+            rows.Add(new ToolchainInfo("clang", "Clang"))
+            rows.Add(new ToolchainInfo("msvc", "Visual C++ (MSVC)"))
+            if (!machineOnly) {
+                var watcom = new ToolchainInfo("watcom", "Open Watcom")
+                watcom.Machine = false
+                if (x64 && (windows || Environment.Platform == "linux")) {
+                    watcom.DownloadId = "watcom"
+                    watcom.DownloadMb = 150
+                }
+                rows.Add(watcom)
+            }
+            foreach (r in rows) {
+                if (custom[0] == r.Kind && custom[1] != "" && IO.File.Exists(custom[1])) {
+                    r.Path = custom[1]
+                    r.Custom = true
+                } else {
+                    r.Path = ToolchainScan.Find(r.Kind, root)
+                }
+                if (r.Installed) { ToolchainScan.Ask(r) }
+            }
+            // (MSVC and Open Watcom only where they are there or can come)
+            var i = rows.Count - 1
+            while (i >= 0) {
+                var r = rows[i]
+                if ((r.Kind == "msvc" && !windows && !r.Installed) || (r.Kind == "watcom" && !r.CanChoose)) { rows.RemoveAt(i) }
+                i = i - 1
+            }
+            return rows
+        }
+
+        public static bool IsX64() {
+            var p = Environment.Get("PROCESSOR_ARCHITECTURE")
+            if (p != undefined && p != "") { return p.ToUpper() == "AMD64" || p.ToUpper() == "ARM64" }
+            try {
+                var r = Process.Run("uname", ["-m"], undefined, 3000)
+                var m = r.Output.Trim()
+                return m == "x86_64" || m == "aarch64" || m == "arm64" || m == "amd64"
+            } catch (Exception e) { }
+            return true
+        }
+
+        // the program forge runs for a kind
+        public static string ProgramOf(string kind) {
+            if (kind == "tcc") { return "tcc" }
+            if (kind == "clang") { return "clang++" }
+            if (kind == "msvc") { return "cl" }
+            if (kind == "watcom") { return "owcc" }
+            return "g++"
+        }
+
+        // The kind of an own compiler by its file name (g++, x86_64-w64-mingw32-gcc, clang, cl.exe, tcc, owcc); "" when it is none of them.
+        public static string KindOfProgram(string path) {
+            var name = IO.Path.GetFileNameWithoutExtension(path).ToLower()
+            if (name == "cl") { return "msvc" }
+            if (name.IndexOf("clang") >= 0) { return "clang" }
+            if (name == "tcc" || name.EndsWith("-tcc")) { return "tcc" }
+            if (name == "owcc" || name == "wcl386" || name == "wcc386") { return "watcom" }
+            if (name.IndexOf("gcc") >= 0 || name.IndexOf("g++") >= 0 || name == "c++" || name == "cc") { return "gcc" }
+            return ""
+        }
+
+        // The folders forge looks in before the PATH (nbSearchDirectories).
+        public static List<string> Folders(string root) {
+            var dirs = new List<string>()
+            if (root != undefined && IO.Directory.Exists(root)) {
+                var w64 = IO.Path.Combine(IO.Path.Combine(root, "w64devkit"), "bin")
+                if (IO.Directory.Exists(w64)) { dirs.Add(w64) }
+                var names = new List<string>()
+                try { foreach (d in IO.Directory.GetDirectories(root)) { names.Add("" + d) } } catch (Exception e) { }
+                names.Sort()
+                foreach (d in names) {
+                    var leaf = IO.Path.GetFileName(d)
+                    if (leaf == "w64devkit") { continue }
+                    if (leaf == "watcom") {
+                        foreach (b in ToolchainScan.IsWindows ? ["binnt64", "binnt"] : ["binl64", "binl"]) {
+                            var ow = IO.Path.Combine(d, b)
+                            if (IO.Directory.Exists(ow)) { dirs.Add(ow) }
+                        }
+                        continue
+                    }
+                    if (leaf == "tcc") {
+                        dirs.Add(d)
+                        continue
+                    }
+                    var bin = IO.Path.Combine(d, "bin")
+                    if (IO.Directory.Exists(bin)) { dirs.Add(bin) }
+                }
+            }
+            if (ToolchainScan.IsWindows) {
+                var known = new List<string>(["C:/w64devkit/bin"])
+                var home = Environment.Get("USERPROFILE")
+                if (home != undefined && home != "") { known.Add(IO.Path.Combine(IO.Path.Combine(home, "w64devkit"), "bin")) }
+                foreach (k in ["C:/msys64/ucrt64/bin", "C:/msys64/mingw64/bin", "C:/mingw64/bin", "C:/MinGW/bin", "C:/Program Files/LLVM/bin"]) { known.Add(k) }
+                foreach (k in known) { if (IO.Directory.Exists(k)) { dirs.Add(k) } }
+            }
+            return dirs
+        }
+
+        // The compiler of a kind: the folders of forge, the PATH; MSVC through vswhere; Open Watcom also in WATCOM and its usual place.
+        public static string Find(string kind, string root) {
+            var program = ToolchainScan.ProgramOf(kind)
+            var exe = ToolchainScan.IsWindows ? program + ".exe" : program
+            foreach (d in ToolchainScan.Folders(root)) {
+                var f = IO.Path.Combine(d, exe)
+                if (IO.File.Exists(f)) { return f }
+            }
+            any onPath = Process.Which(program)
+            if (onPath != undefined) { return onPath }
+            if (kind == "msvc" && ToolchainScan.IsWindows) { return ToolchainScan.FindMsvc() }
+            if (kind == "watcom") {
+                var places = new List<string>()
+                var env = Environment.Get("WATCOM")
+                if (env != undefined && env != "") { places.Add(env) }
+                places.Add(ToolchainScan.IsWindows ? "C:/WATCOM" : "/opt/watcom")
+                foreach (p in places) {
+                    foreach (b in ToolchainScan.IsWindows ? ["binnt64", "binnt"] : ["binl64", "binl"]) {
+                        var f = IO.Path.Combine(IO.Path.Combine(p, b), exe)
+                        if (IO.File.Exists(f)) { return f }
+                    }
+                }
+            }
+            return undefined
+        }
+
+        // cl.exe of the newest Visual Studio with the C++ tools (vswhere; the newest MSVC folder, the host and target of this machine).
+        static string FindMsvc() {
+            var x86 = Environment.Get("ProgramFiles(x86)")
+            if (x86 == undefined || x86 == "") { return undefined }
+            var vswhere = IO.Path.Combine(x86, "Microsoft Visual Studio\\Installer\\vswhere.exe")
+            if (!IO.File.Exists(vswhere)) { return undefined }
+            try {
+                var r = Process.Run(vswhere, ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"], undefined, 10000)
+                var install = r.Output.Trim()
+                if (install == "") { return undefined }
+                var tools = IO.Path.Combine(install, "VC\\Tools\\MSVC")
+                if (!IO.Directory.Exists(tools)) { return undefined }
+                var versions = new List<string>()
+                foreach (d in IO.Directory.GetDirectories(tools)) { versions.Add("" + d) }
+                versions.Sort()
+                var i = versions.Count - 1
+                while (i >= 0) {
+                    var cl = IO.Path.Combine(versions[i], "bin\\Hostx64\\x64\\cl.exe")
+                    if (IO.File.Exists(cl)) { return cl }
+                    i = i - 1
+                }
+            } catch (Exception e) { }
+            return undefined
+        }
+
+        // Asks the compiler for its version and the machine it builds for (each question at most 5 s; a compiler that does not answer keeps only its path).
+        public static undefined Ask(ToolchainInfo r) {
+            try {
+                if (r.Kind == "gcc" || r.Kind == "clang") {
+                    var v = Process.Run(r.Path, ["--version"], undefined, 5000)
+                    r.Version = Setup.Tools.VersionIn(ToolchainScan.FirstLine(v.Output + v.Error))
+                    var m = Process.Run(r.Path, ["-dumpmachine"], undefined, 5000)
+                    var triple = m.Output.Trim()
+                    if (triple != "") { r.Arch = triple.Split("-")[0] }
+                } else if (r.Kind == "tcc") {
+                    var v = Process.Run(r.Path, ["-v"], undefined, 5000)
+                    var line = ToolchainScan.FirstLine(v.Output + v.Error)
+                    r.Version = Setup.Tools.VersionIn(line)
+                    var open = line.IndexOf("(")
+                    var close = line.IndexOf(")")
+                    if (open >= 0 && close > open) { r.Arch = line.Substring(open + 1, close - open - 1).Split(" ")[0] }
+                } else if (r.Kind == "msvc") {
+                    var v = Process.Run(r.Path, [], undefined, 5000)
+                    var line = ToolchainScan.FirstLine(v.Error + "\n" + v.Output)
+                    r.Version = Setup.Tools.VersionIn(line)
+                    var at = line.LastIndexOf(" for ")
+                    if (at >= 0) { r.Arch = line.Substring(at + 5).Trim() }
+                }
+            } catch (Exception e) { }
+        }
+
+        // the first line that is not empty
+        static string FirstLine(string text) {
+            foreach (l in text.Split("\n")) {
+                var t = l.Trim()
+                if (t != "") { return t }
+            }
+            return ""
+        }
+    }
+
+    // The choice of the compilers for Build (Build, Run, Debug, the tests) and Publish, after the C# spark's CompilerChoiceModel and forge's
+    // MachineToolchains: "auto" or a kind for each; the recommended one (TinyCC for Build - fast, barely optimised -; GCC for Publish - optimised -, on
+    // Windows MSVC when there is no GCC to get) and what a column comes to: the chosen one when it is there (or downloaded first), else the first of
+    // forge's order that is.
+    class ToolchainChoice {
+        public List<ToolchainInfo> rows
+        public string build = "auto"
+        public string publish = "auto"
+        // the chosen ones that are missing are downloaded (forge toolchain-setup) - where forge can
+        public bool download = true
+
+        construct(List<ToolchainInfo> rows) { this.rows = take rows }
+
+        public ToolchainInfo Row(string kind) {
+            foreach (r in this.rows) { if (r.Kind == kind) { return r } }
+            return undefined
+        }
+
+        public string Choice(bool forBuild) { return forBuild ? this.build : this.publish }
+
+        // forge's automatic order (build/toolchain.c: Windows takes cl before clang)
+        public static List<string> Order(bool forBuild) {
+            if (ToolchainScan.IsWindows) { return new List<string>(forBuild ? ["tcc", "gcc", "msvc", "clang"] : ["gcc", "msvc", "clang", "tcc"]) }
+            return new List<string>(forBuild ? ["tcc", "gcc", "clang", "msvc"] : ["gcc", "clang", "msvc", "tcc"])
+        }
+
+        public string Recommended(bool forBuild) {
+            if (forBuild) { return "tcc" }
+            var g = this.Row("gcc")
+            if (g != undefined && g.CanChoose) { return "gcc" }
+            var m = this.Row("msvc")
+            if (ToolchainScan.IsWindows && m != undefined && m.Installed) { return "msvc" }
+            return "gcc"
+        }
+
+        // there after Finish/OK: installed, or downloaded then
+        public bool Available(string kind) {
+            var r = this.Row(kind)
+            if (r == undefined || !r.Machine) { return false }
+            return r.Installed || (this.download && r.Installable)
+        }
+
+        // [the kind a column comes to ("" none), the key of why]
+        public List<string> Effective(bool forBuild) {
+            var choice = this.Choice(forBuild)
+            var rec = this.Recommended(forBuild)
+            if (choice == "auto" && this.Available(rec)) { return new List<string>([rec, "recommended"]) }
+            if (choice != "auto" && this.Available(choice)) { return new List<string>([choice, "chosen"]) }
+            foreach (k in ToolchainChoice.Order(forBuild)) {
+                if (this.Available(k)) { return new List<string>([k, choice == "auto" ? "auto" : "notThere"]) }
+            }
+            return new List<string>(["", "none"])
+        }
+
+        // "Build: TinyCC (automatic, recommended)", "Publish: GCC (w64devkit) (chosen, downloaded first)", "Build: no compiler - ..."
+        public string Summary(bool forBuild) {
+            var label = I18n.Text("spark", forBuild ? "toolchains.column.build" : "toolchains.column.publish")
+            var e = this.Effective(forBuild)
+            if (e[0] == "") { return I18n.Format("spark", "toolchains.summary.none", "purpose", label) }
+            var r = this.Row(e[0])
+            var why = I18n.Format("spark", "toolchains.why." + e[1], "kind", this.Choice(forBuild))
+            if (!r.Installed) { why = why + ", " + I18n.Text("spark", "toolchains.why.downloaded") }
+            return I18n.Format("spark", "toolchains.summary.line", "purpose", label, "name", r.Name, "why", why)
+        }
+
+        // The downloads (forge toolchain-setup <id>) the choice needs: the effective compilers of the two columns that are not there.
+        public List<string> Downloads() {
+            var ids = new List<string>()
+            if (!this.download) { return ids }
+            foreach (b in [true, false]) {
+                var k = this.Effective(b)[0]
+                var r = this.Row(k)
+                if (r != undefined && r.Installable && !ids.Contains(r.DownloadId)) { ids.Add(r.DownloadId) }
+            }
+            return ids
+        }
+    }
+
+    // The compilers of this machine (Tools > Toolchains, and the compilers page of the assistant of the first start) after the C# spark's CompilerGrid:
+    // a table with a row per toolchain - its symbol and state (there: version, machine, path; to download; missing: how to get it), its name, the
+    // badges of the recommended ones, what it is like - and two columns of choices, Build and Publish ("Automatic" on top), a Test for those that are
+    // there (forge toolchaintest; the result in the row) and in the dialog a Download for those forge can bring now. Below: "Download the chosen ones
+    // that are missing", what the choice comes to, Refresh and an own compiler (its path into toolchain.json: "kind" and "compiler", which forge takes
+    // for that kind). Save writes the choice into Toolchain/toolchain.json next to forge.
+    class ToolchainPanel : UI.StackPanel {
+        Workbench bench
+        public ToolchainChoice choice
+        // the assistant: the downloads come at Finish (no Download buttons in the rows)
+        public bool assistant = false
+        // the choice as it was read: [build, publish, own kind, own compiler] (Save writes only a changed one)
+        List<string> before
+        // the own compiler that is entered: [kind, path] ("" none)
+        public List<string> custom
+        // the table and what is below it
+        UI.Border frame
+        public UI.Grid table
+        public List<UI.RadioButtons> buildRadios
+        public List<UI.RadioButtons> publishRadios
+        // the kinds of the radios ("auto" first) and the lines of the state of the rows (in the order of choice.rows), their symbols, their buttons
+        List<string> radioKinds
+        public List<UI.Label> states
+        List<UI.Button> marks
+        public List<UI.Button> actions
+        public UI.CheckBox downloadBox
+        public UI.Label buildSummary
+        public UI.Label publishSummary
+        UI.StackPanel customRow
+        public UI.TextBox customField
+        public UI.Label customProblem
+        // the state of the tests and downloads as shown (Poll redraws the rows when SetupActions has something new)
+        defined int seenTests = -1
+        bool wasBusy = false
+        // what the panel found the last time (the tests: Refresh)
+        public defined int scans = 0
+
+        public static List<string> Kinds() { return new List<string>(["auto", "tcc", "gcc", "clang", "msvc"]) }
+
+        construct(Workbench bench, bool assistant = false) : base(0, 0, -1, -1, false, 10, 0) {
+            this.bench = bench
+            this.assistant = assistant
+            this.before = SetupActions.MachineChoice(bench)
+            var own = SetupActions.CustomCompiler(bench)
+            this.before.Add(own[0])
+            this.before.Add(own[1])
+            this.custom = new List<string>([own[0], own[1]])
+            this.Build()
+        }
+
+        bool Dark { get { return this.bench.UIRoot.Dark } }
+
+        // the colours of the panel (0xRRGGBB) for the dark and the light look
+        public defined int Tone(string what) {
+            var dark = this.Dark
+            if (what == "dim") { return dark ? 0xA094A8 : 0x6E6475 }
+            if (what == "ok") { return dark ? 0x7FC99A : 0x2E7D4F }
+            if (what == "get") { return dark ? 0xF9CB5C : 0x9A6700 }
+            if (what == "bad") { return dark ? 0xE5566F : 0xC0293F }
+            if (what == "line") { return dark ? UI.SparkTheme.Border() : 0xD6CFDA }
+            if (what == "head") { return dark ? 0xFF479A : 0xB70052 }
+            if (what == "build") { return dark ? 0xF2479E : 0xB70052 }
+            if (what == "publish") { return dark ? 0xC06ADE : 0x7B1FA2 }
+            if (what == "tint") { return dark ? 0x3A2533 : 0xF6E3EC }
+            return dark ? 0xF4F0F2 : 0x1B181E
+        }
+
+        static UI.Label Text(string text, defined int rgb, defined int size = 0) {
+            var l = new UI.Label(text)
+            l.Color = new SolidBrush(UI.Theme.FromRgb(rgb))
+            if (size > 0) { l.FontSize = size }
+            return l
+        }
+
+        // (re)builds everything from a new scan of the machine; the choice made so far stays
+        undefined Build() {
+            this.Clear()
+            this.scans = this.scans + 1
+            var keepBuild = this.choice != undefined ? this.choice.build : this.before[0]
+            var keepPublish = this.choice != undefined ? this.choice.publish : this.before[1]
+            var keepDownload = this.choice != undefined ? this.choice.download : true
+            replace this.choice = new ToolchainChoice(ToolchainScan.Detect(this.bench, this.custom))
+            this.choice.download = keepDownload
+            // (a choice of a compiler that is not a row - e.g. uninstalled since: automatic until it is there again)
+            this.choice.build = this.Known(keepBuild)
+            this.choice.publish = this.Known(keepPublish)
+            replace this.buildRadios = new List<UI.RadioButtons>()
+            replace this.publishRadios = new List<UI.RadioButtons>()
+            replace this.radioKinds = new List<string>()
+            replace this.states = new List<UI.Label>()
+            replace this.marks = new List<UI.Button>()
+            replace this.actions = new List<UI.Button>()
+            this.table = new UI.Grid(0, 0, -1, -1)
+            this.table.SetColumns("*, 76, 76, 96")
+            var heads = new List<string>(["", I18n.Text("spark", "toolchains.column.build"), I18n.Text("spark", "toolchains.column.publish"), ""])
+            var rowsSpec = "auto"
+            var n = 1
+            var head = ToolchainPanel.Text(I18n.Text("spark", "toolchains.column.toolchain"), this.Tone("head"), 11)
+            head.Margin = new UI.Thickness(0, 0, 0, 6)
+            this.table.AddAt(head, 0, 0)
+            for (var c = 1; c < 3; c = c + 1) {
+                var h = ToolchainPanel.Text(heads[c], this.Tone("head"), 11)
+                h.HorizontalAlign = UI.HAlign.Center
+                h.ToolTip = I18n.Text("spark", c == 1 ? "toolchains.column.buildTip" : "toolchains.column.publishTip")
+                this.table.AddAt(h, 0, c)
+            }
+            // Automatic, then a row per toolchain
+            this.AddRow(n, undefined)
+            n = n + 1
+            foreach (r in this.choice.rows) {
+                this.AddRow(n, r)
+                n = n + 1
+            }
+            for (var k = 1; k < n; k = k + 1) { rowsSpec = rowsSpec + ", auto" }
+            this.table.SetRows(rowsSpec)
+            this.frame = new UI.Border(0, 0, -1, -1)
+            this.frame.CornerRadius = 8
+            this.frame.Thickness = 1
+            this.frame.Pen = new Pen(UI.Theme.FromRgb(this.Tone("line")), 1)
+            this.frame.Padding = new UI.Thickness(12, 8, 12, 4)
+            this.frame.SetChild(this.table)
+            this.Add(this.frame)
+            // the downloads (where forge can bring one)
+            var offers = false
+            // (only the compilers of Build and Publish: the 16-bit one is never chosen here)
+            foreach (r in this.choice.rows) { if (r.Machine && r.Installable && ToolchainPanel.Kinds().Contains(r.Kind)) { offers = true } }
+            this.downloadBox = new UI.CheckBox(I18n.Text("spark", "toolchains.downloadMissing"), 0, 0, this.choice.download)
+            this.downloadBox.ToolTip = I18n.Text("spark", "toolchains.downloadMissingTip")
+            this.downloadBox.OnChange = func () on this => {
+                this.choice.download = this.downloadBox.IsChecked
+                this.ShowChoice()
+            }
+            this.downloadBox.Visible = offers
+            this.Add(this.downloadBox)
+            // what the choice comes to
+            var box = new UI.Border(0, 0, -1, -1)
+            box.CornerRadius = 6
+            box.Thickness = 0
+            box.Background = new SolidBrush(UI.Theme.FromRgb(this.Tone("tint")))
+            box.Padding = new UI.Thickness(12, 7, 12, 7)
+            var lines = new UI.StackPanel(0, 0, -1, -1, false, 2, 0)
+            this.buildSummary = ToolchainPanel.Text("", this.Tone("text"))
+            this.publishSummary = ToolchainPanel.Text("", this.Tone("text"))
+            lines.Add(this.buildSummary)
+            lines.Add(this.publishSummary)
+            box.SetChild(lines)
+            this.Add(box)
+            // Refresh and an own compiler
+            var bar = new UI.StackPanel(0, 0, -1, 30, true, 8, 0)
+            var refresh = new UI.Button(I18n.Text("spark", "toolchains.refresh"), 0, 0, -1, 28)
+            SparkDialog.SetIcon(refresh, "Refresh")
+            refresh.MinWidth = 110
+            refresh.ToolTip = I18n.Text("spark", "toolchains.refreshTip")
+            refresh.OnClick = func () on this => { this.Refresh() }
+            bar.Add(refresh)
+            var addOwn = new UI.Button(I18n.Text("spark", "toolchains.custom"), 0, 0, -1, 28)
+            SparkDialog.SetIcon(addOwn, "Add")
+            addOwn.MinWidth = 150
+            addOwn.ToolTip = I18n.Text("spark", "toolchains.customTip")
+            addOwn.OnClick = func () on this => {
+                this.customRow.Visible = !this.customRow.Visible
+                this.Invalidate()
+            }
+            bar.Add(addOwn)
+            this.Add(bar)
+            this.customRow = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
+            var fieldRow = new UI.DockPanel(0, 0, -1, -1)
+            var use = new UI.Button(I18n.Text("spark", "toolchains.customUse"), 0, 0, -1, 26)
+            use.MinWidth = 80
+            use.Dock = UI.Dock.Right
+            use.Margin = new UI.Thickness(8, 0, 0, 0)
+            use.OnClick = func () on this => { this.UseCustom(this.customField.Text) }
+            fieldRow.Add(use)
+            var remove = new UI.Button(I18n.Text("spark", "toolchains.customRemove"), 0, 0, -1, 26)
+            remove.MinWidth = 80
+            remove.Dock = UI.Dock.Right
+            remove.Margin = new UI.Thickness(8, 0, 0, 0)
+            remove.Enabled = this.custom[1] != ""
+            remove.OnClick = func () on this => { this.UseCustom("") }
+            fieldRow.Add(remove)
+            this.customField = new UI.TextBox(this.custom[1], 0, 0, -1, 26)
+            fieldRow.Add(this.customField)
+            this.customRow.Add(ToolchainPanel.Text(I18n.Text("spark", "toolchains.customPrompt"), this.Tone("dim")))
+            this.customRow.Add(fieldRow)
+            this.customProblem = ToolchainPanel.Text("", this.Tone("bad"))
+            this.customRow.Add(this.customProblem)
+            this.customRow.Visible = this.custom[1] != ""
+            this.Add(this.customRow)
+            if (!this.assistant) {
+                var hint = ToolchainPanel.Text(I18n.Text("spark", "toolchains.hint"), this.Tone("dim"))
+                hint.WordWrap = true
+                this.Add(hint)
+            }
+            this.ShowChoice()
+        }
+
+        string Known(string kind) {
+            if (kind == "auto") { return "auto" }
+            var r = this.choice.Row(kind)
+            if (r == undefined || !r.Machine || !r.CanChoose) { return "auto" }
+            return kind
+        }
+
+        // A row of the table (`r` undefined: Automatic) with a line above it.
+        undefined AddRow(defined int at, ToolchainInfo r) {
+            var line = new UI.Border(0, 0, -1, 1)
+            line.Thickness = 0
+            line.Background = new SolidBrush(UI.Theme.FromRgb(this.Tone("line")))
+            line.VerticalAlign = UI.VAlign.Top
+            if (at > 1) { this.table.AddAt(line, at, 0, 1, 4) }
+            var cell = new UI.DockPanel(0, 0, -1, -1)
+            cell.Margin = new UI.Thickness(0, 7, 8, 7)
+            // the symbol of its state
+            var mark = new UI.Button("", 0, 0, 26, 26)
+            SparkDialog.Paint(mark, -1, -1)
+            mark.Dock = UI.Dock.Left
+            mark.VerticalAlign = UI.VAlign.Top
+            mark.Margin = new UI.Thickness(0, 0, 8, 0)
+            mark.IconSize = 18
+            cell.Add(mark)
+            var text = new UI.StackPanel(0, 0, -1, -1, false, 1, 0)
+            var top = new UI.StackPanel(0, 0, -1, -1, true, 6, 0)
+            var name = ToolchainPanel.Text(r == undefined ? I18n.Text("spark", "toolchains.auto") : r.Name, this.Tone("text"), 15)
+            top.Add(name)
+            var enabled = r == undefined || r.CanChoose
+            if (r != undefined) {
+                if (r.Machine && this.choice.Recommended(true) == r.Kind) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.build"), this.Tone("build"))) }
+                if (r.Machine && this.choice.Recommended(false) == r.Kind) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.publish"), this.Tone("publish"))) }
+                if (r.Custom) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.custom"), this.Tone("dim"))) }
+                if (!r.Machine) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.targets"), this.Tone("dim"))) }
+            }
+            text.Add(top)
+            var traits = ToolchainPanel.Text(I18n.Text("spark", r == undefined ? "toolchains.trait.auto" : r.Traits), this.Tone("dim"), 12)
+            traits.WordWrap = true
+            text.Add(traits)
+            if (r != undefined) {
+                var state = ToolchainPanel.Text("", this.Tone("dim"), 12)
+                state.WordWrap = true
+                state.ToolTip = r.Path != undefined ? r.Path : ""
+                text.Add(state)
+                this.states.Add(state)
+                this.marks.Add(mark)
+            } else {
+                SparkDialog.SetIcon(mark, "Settings")
+                mark.Foreground = new SolidBrush(UI.Theme.FromRgb(this.Tone("dim")))
+            }
+            cell.Add(text)
+            this.table.AddAt(cell, at, 0)
+            // the two choices
+            var kind = r == undefined ? "auto" : r.Kind
+            this.radioKinds.Add(kind)
+            for (var c = 1; c < 3; c = c + 1) {
+                var radio = new UI.RadioButtons(0, 0)
+                radio.Add("")
+                radio.HorizontalAlign = UI.HAlign.Center
+                radio.VerticalAlign = UI.VAlign.Center
+                var forBuild = c == 1
+                radio.SelectedIndex = this.choice.Choice(forBuild) == kind ? 0 : -1
+                radio.Enabled = enabled && (r == undefined || r.Machine)
+                radio.Visible = r == undefined || r.Machine
+                radio.ToolTip = I18n.Format("spark", forBuild ? "toolchains.chooseBuild" : "toolchains.choosePublish", "name", r == undefined ? I18n.Text("spark", "toolchains.auto") : r.Name)
+                string k = kind
+                if (forBuild) {
+                    radio.OnChange = func () on this => { this.Choose(true, (taking k)) }
+                    this.buildRadios.Add(radio)
+                } else {
+                    radio.OnChange = func () on this => { this.Choose(false, (taking k)) }
+                    this.publishRadios.Add(radio)
+                }
+                this.table.AddAt(radio, at, c)
+            }
+            // Test (there) or Download (the dialog: forge can bring it now)
+            if (r != undefined) {
+                var b = new UI.Button("", 0, 0, 92, 26)
+                b.VerticalAlign = UI.VAlign.Center
+                b.HorizontalAlign = UI.HAlign.Right
+                string kk = r.Kind
+                if (r.Installed) {
+                    b.Text = I18n.Text("spark", "toolchains.test")
+                    b.ToolTip = I18n.Text("spark", "toolchains.testTip")
+                    b.OnClick = func () on this => { this.Test((taking kk)) }
+                } else if (r.Installable && !this.assistant) {
+                    b.Text = I18n.Text("spark", "toolchains.get")
+                    SparkDialog.SetIcon(b, "Download")
+                    b.ToolTip = I18n.Format("spark", "toolchains.getTip", "size", r.DownloadMb)
+                    string id = r.DownloadId
+                    b.OnClick = func () on this => { this.bench.setup.ToolchainSetup((taking id)) }
+                } else {
+                    b.Visible = false
+                }
+                this.actions.Add(b)
+                this.table.AddAt(b, at, 3)
+            }
+        }
+
+        UI.Border Badge(string text, defined int rgb) {
+            var b = new UI.Border(0, 0, -1, -1)
+            b.CornerRadius = 3
+            b.Thickness = 1
+            b.Pen = new Pen(UI.Theme.FromRgb(rgb), 1)
+            b.Padding = new UI.Thickness(5, 0, 5, 1)
+            b.VerticalAlign = UI.VAlign.Center
+            b.SetChild(ToolchainPanel.Text(text, rgb, 11))
+            return b
+        }
+
+        // A column's choice (the other radios of the column let go).
+        public undefined Choose(bool forBuild, string kind) {
+            var radios = forBuild ? this.buildRadios : this.publishRadios
+            var chosen = this.radioKinds.IndexOf(kind)
+            if (chosen < 0 || radios[chosen].SelectedIndex != 0) { return }
+            for (var i = 0; i < radios.Count; i = i + 1) {
+                if (i != chosen && radios[i].SelectedIndex != -1) { radios[i].SelectedIndex = -1 }
+            }
+            if (forBuild) { this.choice.build = kind } else { this.choice.publish = kind }
+            this.ShowChoice()
+        }
+
+        // The choice from the program (the tests): as a click on the radio.
+        public undefined Pick(bool forBuild, string kind) {
+            var i = this.radioKinds.IndexOf(kind)
+            if (i < 0) { return }
+            var radios = forBuild ? this.buildRadios : this.publishRadios
+            radios[i].Select(0)
+        }
+
+        // the summary and the state of the rows anew
+        undefined ShowChoice() {
+            this.buildSummary.Text = this.choice.Summary(true)
+            this.publishSummary.Text = this.choice.Summary(false)
+            this.ShowStates()
+            this.Invalidate()
+        }
+
+        // The state line and symbol of each row: what the scan found, a test that runs or ended, a download that comes.
+        public undefined ShowStates() {
+            var tests = this.bench.setup.tests
+            for (var i = 0; i < this.choice.rows.Count; i = i + 1) {
+                var r = this.choice.rows[i]
+                var text = r.StateText()
+                var tone = r.Installed ? "ok" : (r.Installable ? "get" : "bad")
+                var icon = r.Installed ? "Check" : (r.Installable ? "Download" : "Warning")
+                if (r.Installed && tests.ContainsKey(r.Kind)) {
+                    string t = tests.Get(r.Kind)
+                    if (t == "running") { text = I18n.Text("spark", "toolchains.testing") + " · " + text }
+                    else if (t == "ok") { text = I18n.Text("spark", "toolchains.testOk") + " · " + text }
+                    else {
+                        text = I18n.Format("spark", "toolchains.testFailed", "reason", t.StartsWith("failed:") ? t.Substring(7) : t)
+                        tone = "bad"
+                        icon = "Error"
+                    }
+                }
+                if (!r.Installed && r.Installable && this.assistant && this.choice.Downloads().Contains(r.DownloadId)) {
+                    text = I18n.Format("spark", "toolchains.state.willDownload", "size", r.DownloadMb)
+                }
+                var state = this.states[i]
+                state.Text = text
+                state.Color = new SolidBrush(UI.Theme.FromRgb(this.Tone(tone)))
+                var mark = this.marks[i]
+                SparkDialog.SetIcon(mark, icon)
+                mark.Foreground = new SolidBrush(UI.Theme.FromRgb(this.Tone(tone)))
+            }
+        }
+
+        // Test: forge toolchaintest <kind> (the result comes into the row).
+        public undefined Test(string kind) {
+            this.bench.setup.TestToolchain(kind)
+            this.ShowStates()
+            this.Invalidate()
+        }
+
+        // Refresh: the machine is looked at again (a compiler installed meanwhile, a download that ended).
+        public undefined Refresh() {
+            this.Build()
+            this.Invalidate()
+        }
+
+        // The own compiler: its kind by its name (g++, clang, cl, tcc, owcc); "" takes it out. The row of its kind shows it at once; Save writes it.
+        public undefined UseCustom(string path) {
+            var p = path.Trim()
+            if (p.StartsWith("\"") && p.EndsWith("\"") && p.Length >= 2) { p = p.Substring(1, p.Length - 2) }
+            if (p == "") {
+                this.custom[0] = ""
+                this.custom[1] = ""
+                this.Refresh()
+                return
+            }
+            var kind = ToolchainScan.KindOfProgram(p)
+            if (!IO.File.Exists(p)) {
+                this.customProblem.Text = I18n.Format("spark", "toolchains.customMissing", "path", p)
+                return
+            }
+            if (kind == "") {
+                this.customProblem.Text = I18n.Format("spark", "toolchains.customUnknown", "name", IO.Path.GetFileName(p))
+                return
+            }
+            this.custom[0] = kind
+            this.custom[1] = IO.Path.GetFullPath(p)
+            this.Refresh()
+        }
+
+        // Something new from SetupActions (a test ended, a download ended): the rows again - after a download the machine is looked at again.
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            var setup = this.bench.setup
+            if (setup.testsVersion != this.seenTests) {
+                this.seenTests = setup.testsVersion
+                this.ShowStates()
+                this.Invalidate()
+            }
+            var busy = setup.IsBusy
+            var downloaded = this.wasBusy && !busy && setup.what.StartsWith("toolchain-setup")
+            this.wasBusy = busy
+            if (downloaded) { this.Refresh() }
+        }
+
+        // Whether the choice differs from toolchain.json.
+        public bool Changed() {
+            return this.choice.build != this.before[0] || this.choice.publish != this.before[1] || this.custom[0] != this.before[2] || this.custom[1] != this.before[3]
+        }
+
+        // The kind Test and the summary of the assistant take for a column ("" none).
+        public string Chosen(bool forBuild) { return this.choice.Choice(forBuild) }
+
+        // Writes the choice (always, or only a changed one); the status bar says how it went.
+        public undefined Save(bool always) {
+            if (!always && !this.Changed()) { return }
+            var why = SetupActions.SaveMachineChoice(this.bench, this.choice.build, this.choice.publish, this.custom[0], this.custom[1])
+            if (why != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
+            else { this.bench.Status(I18n.Text("spark", "toolchains.saved")) }
+        }
+    }
+
+    // Tools > Toolchains: the ToolchainPanel in a dialog; OK saves the choice and starts the downloads it needs (the progress popup shows them).
+    class ToolchainDialog : SparkDialog {
+        public ToolchainPanel panel
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "toolchains.title"), 780, 640) {
+            this.panel = new ToolchainPanel(bench)
+            this.AddElement(this.panel)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            this.panel.Save(true)
+            var downloads = this.panel.choice.Downloads()
+            if (downloads.Count == 0) { return }
+            var run = this.bench.setup.NewRun(true)
+            foreach (id in downloads) { run.Add(SetupRun.Download(id)) }
+            run.Start()
+        }
+    }
+}

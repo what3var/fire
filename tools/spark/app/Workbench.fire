@@ -94,8 +94,10 @@ namespace SparkApp {
         defined int buildToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root; or the content of a window of its own, SparkDialog.OwnWindow)
         SparkDialog dialog
-        // the windows of the dialogs with a window of their own (one is open at a time; a closed one goes at the next cycle)
+        // the windows of the dialogs with a window of their own (one is open at a time; a closed one goes as soon as its modal loop returned)
         List<DialogHost> dialogHosts
+        // shows a dialog window instead of its modal loop (the tests: they answer the dialog in it); undefined: DialogHost.Run
+        public lambda<DialogHost> dialogWindowHook
         // the progress of downloads and installations (a popup of the root while it is shown; Hide destroys it, the next work makes a new one)
         ProgressPopup progress
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
@@ -298,17 +300,31 @@ namespace SparkApp {
         }
 
         // The dialog windows that wait, each modal (Window.Show(true), DialogHost.Run) - only while the main window's manager runs: the program's loop,
-        // not the tests, a script or the cycles before it (their dialogs stay open until they are pressed). At the end of the cycle; a dialog that the
-        // Closed of another opens (the welcome dialog after the assistant) follows right after it.
+        // not the tests, a script or the cycles before it (their dialogs stay open until they are pressed). At the end of the cycle, one per cycle: when
+        // its modal loop returns, its window goes at once (the DialogHost is dropped: the window leaves the desktop) - a dialog that its Closed opened
+        // (the welcome dialog after the assistant) comes at the next cycle, as a window of its own after the first one is gone, not inside the first one's
+        // loop (where the first window stayed on the screen, unanswered, until the second was closed).
         undefined RunDialogWindows() {
+            var hook = this.dialogWindowHook
             var manager = this.window.Manager
-            if (manager == undefined || !manager.IsRunning) { return }
+            if (hook == undefined && (manager == undefined || !manager.IsRunning)) { return }
             for (var i = 0; i < this.dialogHosts.Count; i = i + 1) {
                 DialogHost h = this.dialogHosts[i]
                 if (h.shown || h.window.IsClosed) { continue }
-                h.Run()
+                if (hook != undefined) {
+                    h.shown = true
+                    hook(h)
+                    if (!h.dialog.IsClosed) { h.dialog.Press("cancel") }
+                } else {
+                    h.Run()
+                }
+                break
             }
+            this.DropDialogHosts()
         }
+
+        // The windows of dialogs that are there (shown or waiting for the next cycle; the tests).
+        public defined int DialogWindowCount { get { return this.dialogHosts.Count } }
 
         // The windows of the dialogs that closed go (not one whose modal loop still runs: its Show(true) returns first).
         undefined DropDialogHosts() {

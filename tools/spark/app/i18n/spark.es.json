@@ -474,8 +474,11 @@
       "stronger": "Más fuerte con herramientas: LFM3 1.7B (1,05 GB, LFM Open License)",
       "hint": "La LFM Open License es gratuita para empresas por debajo de 10 millones USD de ingresos al año. El modelo solo se descarga cuando el asistente lo pide y usted acepta; se comprueba con su SHA-256. La elección se guarda en assistant.json, que el asistente lee."
     },
-    "standard": "Instalar ahora los paquetes estándar para esta máquina (la primera vez tarda un poco)",
+    "standard": "Preparar spark para esta máquina ahora: los paquetes estándar, sus bibliotecas nativas y las extensiones que compilar (recomendado; si no, se hace cuando se necesiten por primera vez)",
     "summary": {
+      "noCompiler": "ninguno",
+      "prepare": "Terminar hará luego: {steps}",
+      "nothingToPrepare": "Terminar no tendrá nada que preparar.",
       "look": "Idioma: {culture}; aspecto: {theme}",
       "compilers": "Compiladores: compilar {build}, publicar {publish}",
       "assistantOn": "Asistente: activado - {character}, {model}",
@@ -694,14 +697,129 @@
   },
   "toolchains": {
     "title": "Cadenas de herramientas",
-    "missing": "{kind}: no encontrado",
-    "found": "{kind}: {path}",
-    "build": "El compilador de Compilar (y de las pruebas):",
-    "publish": "El compilador de Publicar:",
+    "column": {
+      "toolchain": "CADENA",
+      "build": "Compilar",
+      "publish": "Publicar",
+      "buildTip": "Compilar, Ejecutar, Depurar, las pruebas y Compilar solución usan este compilador",
+      "publishTip": "Publicar y forge publish usan este compilador"
+    },
+    "auto": "Automático",
+    "trait": {
+      "auto": "el recomendado si está, si no el mejor que haya",
+      "tcc": "rápido, apenas optimizado - solo C",
+      "gcc": "lento, probado, optimizado - C y C++",
+      "clang": "optimizado - C y C++",
+      "msvc": "optimizado - C y C++, solo Windows",
+      "watcom": "destinos de 16 bits (DOS, BIOS) - no para Compilar ni Publicar"
+    },
+    "badge": {
+      "build": "Recomendado para Compilar",
+      "publish": "Recomendado para Publicar",
+      "custom": "ruta propia",
+      "targets": "destinos de 16 bits"
+    },
+    "state": {
+      "download": "no instalado - forge puede descargarlo (unos {size} MB)",
+      "willDownload": "no instalado - se descarga al terminar (unos {size} MB)",
+      "missing": "no instalado - {hint}"
+    },
+    "howTo": {
+      "tcc": {
+        "windows": "poner tcc.exe en el PATH",
+        "macos": "brew install tcc",
+        "linux": "p. ej. sudo apt install tcc"
+      },
+      "gcc": {
+        "windows": "w64devkit, MSYS2 o MinGW",
+        "macos": "xcode-select --install (clang)",
+        "linux": "p. ej. sudo apt install g++ (dnf install gcc-c++, pacman -S gcc)"
+      },
+      "clang": {
+        "windows": "el instalador de LLVM o el clang de Visual Studio",
+        "macos": "xcode-select --install",
+        "linux": "p. ej. sudo apt install clang"
+      },
+      "msvc": {
+        "windows": "Visual Studio o las Build Tools con \"Desarrollo de escritorio con C++\"",
+        "macos": "no disponible",
+        "linux": "no disponible"
+      },
+      "watcom": {
+        "windows": "forge puede descargarlo",
+        "macos": "no disponible",
+        "linux": "forge puede descargarlo (x64)"
+      }
+    },
+    "chooseBuild": "Compilar, Ejecutar, Depurar y las pruebas usan {name}",
+    "choosePublish": "Publicar usa {name}",
     "test": "Probar",
-    "download": "Obtener {name}",
-    "hint": "Auto toma el primer compilador encontrado (Compilar: tcc, gcc, clang; Publicar: gcc, clang). Una cadena portátil va junto a forge (Toolchain/); la salida está en el registro de compilación.",
+    "testTip": "Compila y ejecuta un pequeño programa con él (forge toolchaintest)",
+    "get": "Descargar",
+    "getTip": "Lo descarga junto a forge (Toolchain/, unos {size} MB) - no se instala nada en el sistema",
+    "testing": "probando ...",
+    "testOk": "funciona",
+    "testFailed": "la prueba falló: {reason}",
+    "downloadMissing": "Descargar las cadenas elegidas que faltan",
+    "downloadMissingTip": "Se descargan junto a forge (Toolchain/) - no se instala nada en el sistema",
+    "summary": {
+      "line": "{purpose}: {name} ({why})",
+      "none": "{purpose}: ningún compilador - instale uno (vea las filas)"
+    },
+    "why": {
+      "recommended": "automático, recomendado",
+      "chosen": "elegido",
+      "auto": "automático",
+      "notThere": "automático: {kind} no está",
+      "downloaded": "se descarga primero"
+    },
+    "refresh": "Actualizar",
+    "refreshTip": "Busca de nuevo los compiladores (uno instalado entretanto, una descarga terminada)",
+    "custom": "Compilador propio ...",
+    "customTip": "Un compilador que no se encuentra solo: su ruta va a toolchain.json, forge lo toma para su tipo",
+    "customPrompt": "La ruta del compilador (g++, clang++, cl.exe, tcc u owcc):",
+    "customUse": "Usar",
+    "customRemove": "Quitar",
+    "customMissing": "No existe el archivo {path}.",
+    "customUnknown": "{name} no es ninguno de los compiladores que forge conoce (gcc, clang, cl, tcc, owcc).",
+    "hint": "La cadena propia de un proyecto va primero (Proyecto > Propiedades > Nativo y cadena, \"toolchain\" en fire.native.json, forge --toolchain); luego esta elección. TinyCC solo compila C: un programa con nativos en C++ pasa al siguiente compilador. La elección se guarda en Toolchain/toolchain.json junto a forge.",
     "saved": "La elección de los compiladores está guardada (Toolchain/toolchain.json)."
+  },
+  "prepare": {
+    "title": "Preparando spark",
+    "step": {
+      "download": "Descargar {name}",
+      "standard": "Instalar los paquetes estándar",
+      "libraries": "Bibliotecas nativas de los paquetes para esta máquina",
+      "plugin": "Compilar la extensión {name}"
+    },
+    "noExtension": "La extensión {name} no está (o está desactivada).",
+    "upToDate": "Ya compilada.",
+    "exitCode": "forge terminó con el código {code}",
+    "stepFailed": "{step} falló: {reason}",
+    "cancelled": "Cancelado.",
+    "state": {
+      "waiting": "en espera",
+      "running": "en curso ...",
+      "done": "hecho",
+      "failed": "falló",
+      "cancelled": "cancelado",
+      "skipped": "omitido"
+    },
+    "showDetails": "Mostrar detalles",
+    "hideDetails": "Ocultar detalles",
+    "headline": {
+      "running": "{step} ({n} de {count})",
+      "failed": "{step} falló",
+      "cancelled": "La preparación se canceló - el resto se hace cuando se necesite por primera vez.",
+      "done": "spark está listo.",
+      "doneWithErrors": "Hecho - {n} paso(s) fallaron; eso se repite cuando se necesite por primera vez.",
+      "waiting": "Comenzando ..."
+    },
+    "cancel": "Cancelar",
+    "continue": "Continuar",
+    "skipStep": "Continuar de todos modos",
+    "retry": "Reintentar"
   },
   "setup": {
     "running": "forge {what} ...",

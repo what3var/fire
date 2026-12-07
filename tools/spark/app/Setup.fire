@@ -427,98 +427,10 @@ namespace SparkApp {
         construct() { }
     }
 
-    // The C compilers of this machine for native builds - which kinds there are (gcc, clang, tcc, msvc: found on the PATH or next to forge), the
-    // machine's choice for Build and Publish (Toolchain/toolchain.json next to forge, as forge reads it: "auto" or a kind), a test of a kind (forge
-    // toolchaintest), a portable toolchain downloaded (forge toolchain-setup tcc|w64devkit|watcom; the progress popup shows it) - the output in the
-    // Build Log. Tools > Toolchains (ToolchainDialog) and the page of the compilers in the assistant of the first start show it.
-    class ToolchainPanel : UI.StackPanel {
-        Workbench bench
-        public UI.RadioButtons build
-        public UI.RadioButtons publish
-        public List<string> found
-        // the choice as it was read (Save writes only a changed one)
-        List<string> before
-
-        public static List<string> Kinds() { return new List<string>(["auto", "tcc", "gcc", "clang", "msvc"]) }
-
-        construct(Workbench bench) : base(0, 0, -1, -1, false, 8, 0) {
-            this.bench = bench
-            this.found = new List<string>()
-            foreach (k in ["gcc", "clang", "tcc", "cl"]) {
-                any where = Process.Which(k)
-                var text = where == undefined ? I18n.Format("spark", "toolchains.missing", "kind", k) : I18n.Format("spark", "toolchains.found", "kind", k, "path", where)
-                this.found.Add(text)
-                var l = new UI.Label(text)
-                if (where == undefined) { l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8)) }
-                this.Add(l)
-            }
-            this.before = SetupActions.MachineChoice(bench)
-            this.Add(new UI.Label(I18n.Text("spark", "toolchains.build")))
-            this.build = SparkDialog.Choice(ToolchainPanel.Kinds(), UI.M.Max(0, ToolchainPanel.Kinds().IndexOf(this.before[0])))
-            this.Add(this.build)
-            this.Add(new UI.Label(I18n.Text("spark", "toolchains.publish")))
-            this.publish = SparkDialog.Choice(ToolchainPanel.Kinds(), UI.M.Max(0, ToolchainPanel.Kinds().IndexOf(this.before[1])))
-            this.Add(this.publish)
-            var actions = new UI.StackPanel(0, 0, -1, 30, true, 8, 0)
-            var test = new UI.Button(I18n.Text("spark", "toolchains.test"), 0, 0, -1, 28)
-            test.OnClick = func () on this => { this.Test() }
-            actions.Add(test)
-            foreach (name in ["tcc", "w64devkit", "watcom"]) {
-                string n = name
-                var b = new UI.Button(I18n.Format("spark", "toolchains.download", "name", n), 0, 0, -1, 28)
-                b.OnClick = func () on this => { this.bench.setup.ToolchainSetup((taking n)) }
-                actions.Add(b)
-            }
-            this.Add(actions)
-            var hint = new UI.Label(I18n.Text("spark", "toolchains.hint"))
-            hint.WordWrap = true
-            hint.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
-            this.Add(hint)
-        }
-
-        public string Chosen(UI.RadioButtons r) {
-            var i = r.SelectedIndex
-            if (i < 0) { return "auto" }
-            return ToolchainPanel.Kinds()[i]
-        }
-
-        // Test: the kind chosen for Build (auto: gcc)
-        undefined Test() {
-            var kind = this.Chosen(this.build)
-            if (kind == "auto") { kind = "gcc" }
-            this.bench.setup.TestToolchain(kind)
-        }
-
-        // Whether the choice differs from toolchain.json.
-        public bool Changed() { return this.Chosen(this.build) != this.before[0] || this.Chosen(this.publish) != this.before[1] }
-
-        // Writes the choice (always, or only a changed one); the status bar says how it went.
-        public undefined Save(bool always) {
-            if (!always && !this.Changed()) { return }
-            var why = SetupActions.SaveMachineChoice(this.bench, this.Chosen(this.build), this.Chosen(this.publish))
-            if (why != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
-            else { this.bench.Status(I18n.Text("spark", "toolchains.saved")) }
-        }
-    }
-
-    // Tools > Toolchains: the ToolchainPanel in a dialog; OK saves the choice.
-    class ToolchainDialog : SparkDialog {
-        public ToolchainPanel panel
-
-        construct(Workbench bench) : base(bench, I18n.Text("spark", "toolchains.title"), 640, 500) {
-            this.panel = new ToolchainPanel(bench)
-            this.AddElement(this.panel)
-            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
-            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
-        }
-
-        public override undefined Closed(string result) {
-            if (result == "ok") { this.panel.Save(true) }
-        }
-    }
-
     // The setup commands of forge (Tools): the standard packages installed (forge install-standard), a portable toolchain downloaded (forge
-    // toolchain-setup), a toolchain tested (forge toolchaintest). One at a time, pumped by the dispatcher; the lines go to the Build Log.
+    // toolchain-setup), a toolchain tested (forge toolchaintest - its result is kept per kind for the compilers page: `tests`). One at a time, pumped by
+    // the dispatcher; the lines go to the Build Log. Besides them the run of several steps (SetupRun: the end of the assistant of the first start, the
+    // downloads of Tools > Toolchains), pumped here as well.
     class SetupActions : Spark.Services.IPumped {
         Workbench bench
         public Spark.Services.Job job
@@ -528,10 +440,18 @@ namespace SparkApp {
         public List<string> lines
         // whether the command is shown in the progress popup (downloads and installations; not the test of a toolchain)
         bool showsProgress = false
+        // the results of forge toolchaintest by kind: "running", "ok", "failed:<why>"; `testsVersion` counts the changes (the pages redraw)
+        public Dictionary<string, string> tests
+        public defined int testsVersion = 0
+        // the run of steps (undefined: none yet; the last one stays to be looked at)
+        public SetupRun run
+        // toolchain.json (undefined: Toolchain/toolchain.json next to forge - the tests set another one)
+        public string machineFile
 
         construct(Workbench bench) {
             this.bench = bench
             this.lines = new List<string>()
+            this.tests = new Dictionary<string, string>()
         }
 
         destruct() {
@@ -542,10 +462,25 @@ namespace SparkApp {
 
         public undefined InstallStandard() { this.Run("install-standard", ["install-standard"], I18n.Text("spark", "progress.standard")) }
         public undefined ToolchainSetup(string name) { this.Run("toolchain-setup " + name, ["toolchain-setup", name], I18n.Format("spark", "progress.toolchain", "name", name)) }
-        public undefined TestToolchain(string kind) { this.Run("toolchaintest " + kind, ["toolchaintest", kind], "") }
+        public undefined TestToolchain(string kind) {
+            if (this.job != undefined) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            this.tests[kind] = "running"
+            this.testsVersion = this.testsVersion + 1
+            this.Run("toolchaintest " + kind, ["toolchaintest", kind], "", false)
+        }
 
-        // `progress`: the title of the work in the progress popup ("": none)
-        undefined Run(string what, any args, string progress) {
+        // A new run of steps (one that still runs is cancelled); `popup`: its steps in the progress popup of the main window.
+        public SetupRun NewRun(bool popup) {
+            if (this.run != undefined && this.run.Running) { this.run.Cancel() }
+            replace this.run = new SetupRun(this.bench, popup)
+            return this.run
+        }
+
+        // `progress`: the title of the work in the progress popup ("": none); `showLog`: the Build Log comes to the front
+        undefined Run(string what, any args, string progress, bool showLog = true) {
             if (this.job != undefined) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
@@ -553,6 +488,8 @@ namespace SparkApp {
             var forge = this.bench.services.forgePath
             if (forge == undefined) {
                 this.bench.Status(I18n.Text("spark", "build.noForge"))
+                this.lines.Clear()
+                this.Ended(what, -1)
                 return
             }
             this.what = what
@@ -564,8 +501,10 @@ namespace SparkApp {
             this.job.OnOutput = func (string line) on this => { this.Line(line) }
             this.bench.runner.Log("> forge " + what)
             this.bench.buildState.Text = I18n.Format("spark", "setup.running", "what", what)
-            this.bench.panelBuildLog.Show()
-            this.bench.panelBuildLog.Activate()
+            if (showLog) {
+                this.bench.panelBuildLog.Show()
+                this.bench.panelBuildLog.Activate()
+            }
             this.showsProgress = progress != ""
             if (this.showsProgress) { this.bench.ProgressBegin("setup", progress) }
             if (!this.job.Start()) {
@@ -573,6 +512,7 @@ namespace SparkApp {
                 this.job = undefined
                 this.lastCode = -1
                 if (this.showsProgress) { this.bench.ProgressEnd("setup", false, I18n.Format("spark", "setup.failed", "what", what, "code", -1)) }
+                this.Ended(what, -1)
             }
         }
 
@@ -583,8 +523,10 @@ namespace SparkApp {
         }
 
         public bool Pump() {
-            if (this.job == undefined) { return false }
-            var busy = this.job.Pump()
+            var busy = false
+            if (this.run != undefined && this.run.Pump()) { busy = true }
+            if (this.job == undefined) { return busy }
+            if (this.job.Pump()) { busy = true }
             if (this.job.Finished) {
                 this.lastCode = this.job.ExitCode == undefined ? -1 : this.job.ExitCode
                 this.job = undefined
@@ -593,13 +535,37 @@ namespace SparkApp {
                 this.bench.buildState.Text = text
                 this.bench.Status(text)
                 if (this.showsProgress) { this.bench.ProgressEnd("setup", this.lastCode == 0, text) }
+                this.Ended(this.what, this.lastCode)
                 busy = true
             }
             return busy
         }
 
+        // A test of a toolchain ended: its result for the compilers page (forge toolchaintest writes "ok" or "failed", then the log of the test).
+        undefined Ended(string what, defined int code) {
+            if (!what.StartsWith("toolchaintest ")) { return }
+            var kind = what.Substring(14)
+            var first = ""
+            var why = new List<string>()
+            foreach (l in this.lines) {
+                var t = l.Trim()
+                if (t == "") { continue }
+                if (first == "") { first = t } else { why.Add(t) }
+            }
+            if (code == 0 && first == "ok") { this.tests[kind] = "ok" }
+            else {
+                var last = new List<string>()
+                for (var i = UI.M.Max(0, why.Count - 2); i < why.Count; i = i + 1) { last.Add(why[i]) }
+                var reason = " ".Join(last)
+                if (reason == "") { reason = I18n.Format("spark", "setup.failed", "what", what, "code", code) }
+                this.tests[kind] = "failed:" + reason
+            }
+            this.testsVersion = this.testsVersion + 1
+        }
+
         // the file of the machine's choice of compilers: Toolchain/toolchain.json next to forge
         public static string MachineFile(Workbench bench) {
+            if (bench.setup != undefined && bench.setup.machineFile != undefined) { return bench.setup.machineFile }
             var forge = bench.services.forgePath
             if (forge == undefined) { return undefined }
             return IO.Path.Combine(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchain"), "toolchain.json")
@@ -620,8 +586,25 @@ namespace SparkApp {
             return r
         }
 
-        // writes the choice into toolchain.json (what else it holds stays); "" when it worked
-        public static string SaveMachineChoice(Workbench bench, string build, string publish) {
+        // [kind, compiler] of the own compiler in toolchain.json (forge takes it for that kind: "kind" and "compiler"); ["", ""]: none
+        public static List<string> CustomCompiler(Workbench bench) {
+            var r = new List<string>(["", ""])
+            var file = SetupActions.MachineFile(bench)
+            if (file == undefined || !IO.File.Exists(file)) { return r }
+            try {
+                any o = Json.Parse(IO.File.ReadAllText(file))
+                var k = Spark.Services.J.Str(o, "kind")
+                var c = Spark.Services.J.Str(o, "compiler")
+                if (k != undefined && c != undefined) {
+                    r[0] = k
+                    r[1] = c
+                }
+            } catch (Exception e) { }
+            return r
+        }
+
+        // Writes the choice into toolchain.json (what else it holds stays); with `kind` the own compiler too ("" or no `compiler`: taken out). "" when it worked.
+        public static string SaveMachineChoice(Workbench bench, string build, string publish, string kind = undefined, string compiler = undefined) {
             var file = SetupActions.MachineFile(bench)
             if (file == undefined) { return I18n.Text("spark", "build.noForge") }
             try {
@@ -629,6 +612,15 @@ namespace SparkApp {
                 var t = new Spark.Services.JsonText(text)
                 t.SetMember("build", Spark.Services.JsonWriter.Quote(build))
                 t.SetMember("publish", Spark.Services.JsonWriter.Quote(publish))
+                if (kind != undefined) {
+                    if (kind == "" || compiler == undefined || compiler == "") {
+                        t.RemoveMember("kind")
+                        t.RemoveMember("compiler")
+                    } else {
+                        t.SetMember("kind", Spark.Services.JsonWriter.Quote(kind))
+                        t.SetMember("compiler", Spark.Services.JsonWriter.Quote(compiler))
+                    }
+                }
                 var dir = IO.Path.GetDirectoryName(file)
                 if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
                 IO.File.WriteAllText(file, t.Text)

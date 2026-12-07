@@ -422,8 +422,11 @@
       "stronger": "Stärker mit Werkzeugen: LFM3 1.7B (1,05 GB, LFM Open License)",
       "hint": "Die LFM Open License ist für Firmen unter 10 Millionen USD Umsatz im Jahr frei. Das Modell wird erst geladen, wenn der Assistent danach fragt und Sie zustimmen; es wird über seine SHA-256 geprüft. Die Wahl steht in assistant.json, die der Assistent liest."
     },
-    "standard": "Die Standardpakete jetzt für diesen Rechner installieren (das erste Mal dauert etwas)",
+    "standard": "spark jetzt für diesen Rechner vorbereiten: die Standardpakete, ihre nativen Bibliotheken und die zu bauenden Erweiterungen (empfohlen; sonst geschieht es, wenn sie zuerst gebraucht werden)",
     "summary": {
+      "noCompiler": "keiner",
+      "prepare": "Fertigstellen erledigt dann: {steps}",
+      "nothingToPrepare": "Fertigstellen hat dann nichts vorzubereiten.",
       "look": "Sprache: {culture}; Aussehen: {theme}",
       "compilers": "Compiler: Erstellen {build}, Veröffentlichen {publish}",
       "assistantOn": "Assistent: ein - {character}, {model}",
@@ -694,14 +697,129 @@
   },
   "toolchains": {
     "title": "Toolchains",
-    "missing": "{kind}: nicht gefunden",
-    "found": "{kind}: {path}",
-    "build": "Der Compiler von Build (und der Tests):",
-    "publish": "Der Compiler von Veröffentlichen:",
+    "column": {
+      "toolchain": "TOOLCHAIN",
+      "build": "Build",
+      "publish": "Veröffentlichen",
+      "buildTip": "Build, Ausführen, Debuggen, die Tests und Projektmappe erstellen nehmen diesen Compiler",
+      "publishTip": "Veröffentlichen und forge publish nehmen diesen Compiler"
+    },
+    "auto": "Automatisch",
+    "trait": {
+      "auto": "der empfohlene, wenn er da ist, sonst der beste vorhandene",
+      "tcc": "schnell, kaum optimiert - nur C",
+      "gcc": "langsam, bewährt, optimiert - C und C++",
+      "clang": "optimiert - C und C++",
+      "msvc": "optimiert - C und C++, nur Windows",
+      "watcom": "16-Bit-Ziele (DOS, BIOS) - nicht für Build und Veröffentlichen"
+    },
+    "badge": {
+      "build": "Empfohlen für Build",
+      "publish": "Empfohlen für Veröffentlichen",
+      "custom": "eigener Pfad",
+      "targets": "16-Bit-Ziele"
+    },
+    "state": {
+      "download": "nicht installiert - forge kann ihn herunterladen (etwa {size} MB)",
+      "willDownload": "nicht installiert - wird bei Fertigstellen heruntergeladen (etwa {size} MB)",
+      "missing": "nicht installiert - {hint}"
+    },
+    "howTo": {
+      "tcc": {
+        "windows": "tcc.exe in den PATH legen",
+        "macos": "brew install tcc",
+        "linux": "z. B. sudo apt install tcc"
+      },
+      "gcc": {
+        "windows": "w64devkit, MSYS2 oder MinGW",
+        "macos": "xcode-select --install (clang)",
+        "linux": "z. B. sudo apt install g++ (dnf install gcc-c++, pacman -S gcc)"
+      },
+      "clang": {
+        "windows": "der LLVM-Installer oder das clang von Visual Studio",
+        "macos": "xcode-select --install",
+        "linux": "z. B. sudo apt install clang"
+      },
+      "msvc": {
+        "windows": "Visual Studio oder die Build Tools mit \"Desktopentwicklung mit C++\"",
+        "macos": "nicht verfügbar",
+        "linux": "nicht verfügbar"
+      },
+      "watcom": {
+        "windows": "forge kann es herunterladen",
+        "macos": "nicht verfügbar",
+        "linux": "forge kann es herunterladen (x64)"
+      }
+    },
+    "chooseBuild": "Build, Ausführen, Debuggen und die Tests nehmen {name}",
+    "choosePublish": "Veröffentlichen nimmt {name}",
     "test": "Testen",
-    "download": "{name} holen",
-    "hint": "Auto nimmt den ersten gefundenen Compiler (Build: tcc, gcc, clang; Veröffentlichen: gcc, clang). Eine portable Toolchain kommt neben forge (Toolchain/); die Ausgabe steht im Build-Log.",
+    "testTip": "Übersetzt und startet damit ein kleines Programm (forge toolchaintest)",
+    "get": "Herunterladen",
+    "getTip": "Lädt ihn neben forge herunter (Toolchain/, etwa {size} MB) - im System wird nichts installiert",
+    "testing": "wird getestet ...",
+    "testOk": "funktioniert",
+    "testFailed": "der Test schlug fehl: {reason}",
+    "downloadMissing": "Die gewählten Toolchains, die fehlen, herunterladen",
+    "downloadMissingTip": "Sie kommen neben forge (Toolchain/) - im System wird nichts installiert",
+    "summary": {
+      "line": "{purpose}: {name} ({why})",
+      "none": "{purpose}: kein Compiler - bitte einen installieren (siehe die Zeilen)"
+    },
+    "why": {
+      "recommended": "automatisch, empfohlen",
+      "chosen": "gewählt",
+      "auto": "automatisch",
+      "notThere": "automatisch: {kind} ist nicht da",
+      "downloaded": "wird zuerst heruntergeladen"
+    },
+    "refresh": "Aktualisieren",
+    "refreshTip": "Sucht die Compiler erneut (ein inzwischen installierter, ein beendeter Download)",
+    "custom": "Eigener Compiler ...",
+    "customTip": "Ein Compiler, der nicht von selbst gefunden wird: sein Pfad kommt in toolchain.json, forge nimmt ihn für seine Art",
+    "customPrompt": "Der Pfad des Compilers (g++, clang++, cl.exe, tcc oder owcc):",
+    "customUse": "Übernehmen",
+    "customRemove": "Entfernen",
+    "customMissing": "Die Datei {path} gibt es nicht.",
+    "customUnknown": "{name} ist keiner der Compiler, die forge kennt (gcc, clang, cl, tcc, owcc).",
+    "hint": "Die eigene Toolchain eines Projekts geht vor (Projekt > Eigenschaften > Nativ & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain), dann diese Wahl. TinyCC übersetzt nur C: ein Programm mit Natives in C++ geht an den nächsten Compiler. Die Wahl steht in Toolchain/toolchain.json neben forge.",
     "saved": "Die Wahl der Compiler ist gespeichert (Toolchain/toolchain.json)."
+  },
+  "prepare": {
+    "title": "spark wird vorbereitet",
+    "step": {
+      "download": "{name} herunterladen",
+      "standard": "Die Standardpakete installieren",
+      "libraries": "Native Bibliotheken der Pakete für diesen Rechner",
+      "plugin": "Die Erweiterung {name} bauen"
+    },
+    "noExtension": "Die Erweiterung {name} ist nicht da (oder ausgeschaltet).",
+    "upToDate": "Schon gebaut.",
+    "exitCode": "forge endete mit dem Exit-Code {code}",
+    "stepFailed": "{step} schlug fehl: {reason}",
+    "cancelled": "Abgebrochen.",
+    "state": {
+      "waiting": "wartet",
+      "running": "läuft ...",
+      "done": "fertig",
+      "failed": "fehlgeschlagen",
+      "cancelled": "abgebrochen",
+      "skipped": "ausgelassen"
+    },
+    "showDetails": "Details zeigen",
+    "hideDetails": "Details ausblenden",
+    "headline": {
+      "running": "{step} ({n} von {count})",
+      "failed": "{step} schlug fehl",
+      "cancelled": "Die Vorbereitung wurde abgebrochen - der Rest geschieht, wenn er zuerst gebraucht wird.",
+      "done": "spark ist bereit.",
+      "doneWithErrors": "Fertig - {n} Schritt(e) schlugen fehl; das geschieht erneut, wenn es zuerst gebraucht wird.",
+      "waiting": "Beginnt ..."
+    },
+    "cancel": "Abbrechen",
+    "continue": "Weiter",
+    "skipStep": "Trotzdem weiter",
+    "retry": "Wiederholen"
   },
   "setup": {
     "running": "forge {what} ...",
