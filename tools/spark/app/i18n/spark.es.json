@@ -632,6 +632,7 @@
   "project": {
     "title": "Propiedades de {project}",
     "default": "predeterminado",
+    "noIncrement": "ninguno",
     "notNumber": "{name}: un número entero, por favor.",
     "saved": "{file} guardado.",
     "needsProject": "Las propiedades del proyecto necesitan un proyecto o una solución abierta.",
@@ -640,6 +641,7 @@
     "page.native": "Nativo y cadena de herramientas",
     "page.run": "Ejecución",
     "key.version": "Versión",
+    "key.versionAutoIncrement": "Aumentar la versión al publicar y empaquetar (build: 1.2.3.4 -> 1.2.3.5, patch: 1.2.3 -> 1.2.4)",
     "key.author": "Autor",
     "key.description": "Descripción",
     "key.license": "Licencia (una biblioteca empaquetada)",

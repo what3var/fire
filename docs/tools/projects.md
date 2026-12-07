@@ -100,6 +100,7 @@ information of a program for Windows (`FILEVERSION`/`PRODUCTVERSION`, the `.rc` 
 - **Why in the project file:** the version of a published program or package is then part of the committed source - the release commit carries it, and a build of that
   commit gives the same number. A counter in `obj/` would be lost with *Clean* and differ between machines; a number from the date or from git would not be what the
   project says. The price is a change of the project file per release (not per build), which is what a release changes anyway.
+- **In spark:** *Project > Properties*, page *General*, under the version: *none* (the setting is taken out of the file), *build* or *patch*.
 
 ```json
 "settings": { "version": "1.4.0.17", "versionAutoIncrement": "build" }

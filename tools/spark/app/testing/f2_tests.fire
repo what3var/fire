@@ -378,6 +378,45 @@ class F2Tests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "Project > Properties: versionAutoIncrement on the General page - none (the empty choice: taken out of the file), build or patch, read and written back in place"]
+    undefined ProjectVersionAutoIncrement() {
+        var w = SparkShots.Make("project-version-increment")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-f2-version")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        var proj = IO.Path.Combine(dir, "Lib", "Lib.fireproj")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"Lib\",\n  \"type\": \"library\",\n  \"settings\": {\n    \"version\": \"1.2.3\",\n    \"versionAutoIncrement\": \"build\" // every pack\n  }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "namespace Lib { class A { public static int One() { return 1 } } }\n")
+        w.explorer.Open(proj)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan != undefined && explorer.Plan.Projects.Count == 1 }, 30000), "plan")
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog
+        var inc = d.Setting("versionAutoIncrement")
+        Testing.Assert.AreEqual("general", inc.Page)
+        Testing.Assert.AreEqual("noIncrement", inc.EmptyText)
+        Testing.Assert.AreEqual(",build,patch", ",".Join(inc.Choices))
+        Testing.Assert.AreEqual(1, inc.choice.SelectedIndex)
+        // patch: written in place, the comment stays
+        inc.choice.SelectedIndex = 2
+        d.Press("ok")
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"versionAutoIncrement\": \"patch\" // every pack"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"version\": \"1.2.3\""), text)
+        // none: the setting goes out of the file
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog
+        Testing.Assert.AreEqual(2, e.Setting("versionAutoIncrement").choice.SelectedIndex)
+        e.Setting("versionAutoIncrement").choice.SelectedIndex = 0
+        e.Press("ok")
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsFalse(Fixture.Has(text, "versionAutoIncrement"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"version\": \"1.2.3\""), text)
+        // the texts (the six languages have the same keys: ExtTests.TextsComplete)
+        Testing.Assert.IsTrue(I18n.Has("spark", "project.noIncrement") && I18n.Has("spark", "project.key.versionAutoIncrement"))
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "Run with Profiler: the program runs under the debugger and counts its lines; the Profile panel shows the lines of its file by their time"]
     undefined Profile() {
         var w = SparkShots.Make("profile")

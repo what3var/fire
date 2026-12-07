@@ -632,6 +632,7 @@
   "project": {
     "title": "Properties of {project}",
     "default": "default",
+    "noIncrement": "none",
     "notNumber": "{name}: a whole number, please.",
     "saved": "{file} saved.",
     "needsProject": "Project properties need an open project or solution.",
@@ -640,6 +641,7 @@
     "page.native": "Native & Toolchain",
     "page.run": "Run",
     "key.version": "Version",
+    "key.versionAutoIncrement": "Raise the version on publish and pack (build: 1.2.3.4 -> 1.2.3.5, patch: 1.2.3 -> 1.2.4)",
     "key.author": "Author",
     "key.description": "Description",
     "key.license": "License (a packed library)",
