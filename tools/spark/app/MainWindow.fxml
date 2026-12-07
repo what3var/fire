@@ -23,6 +23,8 @@
         <Button Name="titleSave" Icon="{Expr SparkApp.Icons.Save()}" Width="34" Height="30" ToolTip="{I18n spark:tool.save}" OnClick="Save"/>
         <Button Name="titleUndo" Icon="{Expr SparkApp.Icons.Undo()}" Width="34" Height="30" ToolTip="{I18n spark:tool.undo}" OnClick="Undo"/>
         <Button Name="titleRedo" Icon="{Expr SparkApp.Icons.Redo()}" Width="34" Height="30" ToolTip="{I18n spark:tool.redo}" OnClick="Redo"/>
+        <!-- the console of the program: the Output panel (pressed) or a console window of its own (Runner.SyncConsole) -->
+        <Button Name="titleConsole" Icon="{Expr SparkApp.Icons.Console()}" Width="34" Height="30" ToolTip="{I18n spark:tool.console.tip}" OnClick="ToggleConsole"/>
       </StackPanel>
       <!-- the tools of the active document (Spark.Toolbar of its editor), filled from the code: a tool strip with an overflow menu -->
       <StackPanel Name="titleTools" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlign="Center" Margin="8,0,8,0"/>
@@ -305,6 +307,8 @@
         <ToolStripButton Text="{I18n spark:tool.stepInto}" Icon="{Expr SparkApp.Icons.StepInto()}" ShowText="false" ToolTip="{I18n spark:tool.stepInto}" OnClick="StepInto"/>
         <ToolStripButton Text="{I18n spark:tool.stepOut}" Icon="{Expr SparkApp.Icons.StepOut()}" ShowText="false" ToolTip="{I18n spark:tool.stepOut}" OnClick="StepOut"/>
         <ToolStripButton Text="{I18n spark:tool.breakpoint}" Icon="{Expr SparkApp.Icons.Breakpoint()}" ShowText="false" ToolTip="{I18n spark:tool.breakpoint}" OnClick="ToggleBreakpoint"/>
+        <ToolStripSeparator/>
+        <ToolStripButton Name="toolConsole" Text="{I18n spark:tool.console}" Icon="{Expr SparkApp.Icons.Console()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.console.tip}" OnClick="ToggleConsole"/>
       </ToolStrip>
       <ToolStrip Name="stripBuild" Text="{I18n spark:tool.build}" Side="Top" Row="0">
         <ToolStripButton Text="{I18n spark:tool.build}" Icon="{Expr SparkApp.Icons.Build()}" ToolTip="{I18n spark:tool.buildNative}" OnClick="Build"/>

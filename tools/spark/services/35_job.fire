@@ -12,7 +12,11 @@ namespace Spark.Services {
     ///     job.Start()
     ///     ... job.Pump() (or a Dispatcher)
     ///
-    /// `Cancel()` ends it: with a CancelLine (forge's "cancel") the program is asked first and killed only after CancelGrace ms.</summary>
+    /// `Cancel()` ends it: with a CancelLine (forge's "cancel") the program is asked first and killed only after CancelGrace ms.
+    ///
+    /// The user's program (Run and Debug) is made so with ConsoleProgram: in a console window of its own (ConsoleMode "window", "terminal") its
+    /// stdout, stderr and stdin are the console's, and the end, the exit code, the process ids and a copy of stderr come through the files of
+    /// `fire exec --report <base>` (native/vm/vm_exec.c) instead.</summary>
     class Job : IPumped {
         /// The program and its arguments.
         public string Program = ""
@@ -26,7 +30,7 @@ namespace Spark.Services {
         /// Keep everything it wrote (Output, Error); off for a program that writes much (the lines still reach the handlers).
         public bool KeepOutput = true
         /// Started without a window (ProcessOptions.Hidden): a helper - forge, the VM as a tool, git, a compiler - never opens a console window, also
-        /// on Windows where spark has none to share. Off for the user's program (ConsoleProgram).
+        /// on Windows where spark has none to share. Off for the user's program in a console window (ConsoleProgram).
         public bool Hidden = true
         /// A console window of its own (ProcessOptions.NewConsole; Windows) - the user's console program (ConsoleProgram).
         public bool NewConsole = false
@@ -36,7 +40,7 @@ namespace Spark.Services {
 
         /// A line of its stdout (without the line break).
         public lambda<string> OnOutput
-        /// A line of its stderr.
+        /// A line of its stderr (in a console window: the copy `fire exec` writes to <base>.err).
         public lambda<string> OnError
         /// It ended: the exit code (after its last line).
         public lambda<int> OnExit
@@ -51,8 +55,33 @@ namespace Spark.Services {
         private StringBuilder output
         private StringBuilder error
         private string startError = ""
-        // ConsoleProgram with the pause: `fire exec` reports the end of the program on stdout (ExitMark) and waits for the key on its own
-        private bool reportsExit = false
+
+        // ConsoleProgram: "helper" (not the user's program), "gui", "panel", "window" (Windows: a console of its own), "terminal" (POSIX: a terminal
+        // emulator); the files of `fire exec --report` (reportBase; undefined: none) and what was read of them
+        private string mode = "helper"
+        private bool fellBack = false
+        private string reportBase = undefined
+        private List<string> terminal = undefined
+        private string programName = ""
+        private int wrapperPid = undefined
+        private int programPid = undefined
+        private int errRead = 0
+        private IO.MemoryStream errPending
+        private int startedAt = 0
+        private int polledAt = 0
+        private bool childEnded = false
+        private int childCode = undefined
+        private bool killed = false
+        // the end came from <base>.exit: the process that was started (the wrapper, the terminal) is left to itself (the pause)
+        private bool released = false
+
+        /// How long a terminal emulator may take until `fire exec` in it reports its process ids (ms).
+        public int TerminalTimeout = 15000
+        /// Tests: the console of a console window ("window") is pipes instead - its stdout comes to OnOutput, its input is closed at once (the pause
+        /// of `fire exec` ends), stderr still comes from <base>.err.
+        public bool ConsoleToPipes = false
+        // (ConsoleToPipes: after the end of the program the text of the pause is dropped)
+        private bool pauseText = false
 
         construct(string program = "", any arguments = undefined) {
             this.Program = program
@@ -61,13 +90,15 @@ namespace Spark.Services {
             this.Variables = new Dictionary<string, string>()
             this.output = new StringBuilder()
             this.error = new StringBuilder()
+            this.errPending = new IO.MemoryStream()
         }
 
         destruct() {
             if (this.child != undefined) {
-                try { if (this.running) { this.child.Kill() } } catch (Exception e) { }
+                try { if (this.running) { this.Kill() } } catch (Exception e) { }
                 this.child.Close()
             }
+            this.DropReport()
         }
 
         bool IsRunning { get { return this.running } }
@@ -82,62 +113,211 @@ namespace Spark.Services {
         public string Error { get { return this.error.ToString() } }
         /// Why it did not start ("" when it did).
         public string StartError { get { return this.startError } }
-        /// The process id of the operating system while it runs (undefined otherwise) - for ProcessStats.
+
+        /// The process of the program itself while it runs (undefined otherwise) - for ProcessStats: in a console window the one `fire exec` started
+        /// (from <base>.pid; undefined until it is there), else the process that was started.
         public int ProcessId {
             get {
-                if (this.child == undefined || !this.running) { return undefined }
+                if (!this.running) { return undefined }
+                if (this.reportBase != undefined) { return this.programPid }
+                return this.StartedId
+            }
+        }
+
+        /// The process around the program while it runs (undefined: none) - the wrapper `fire exec` of a console window (its share is the base of the
+        /// runtime panel).
+        public int BaseProcessId {
+            get {
+                if (!this.running || this.reportBase == undefined) { return undefined }
+                if (this.mode == "terminal") { return this.wrapperPid }
+                return this.StartedId
+            }
+        }
+
+        private int StartedId {
+            get {
+                if (this.child == undefined || this.childEnded) { return undefined }
                 try { return this.child.Id } catch (Exception e) { return undefined }
             }
         }
 
-        /// The line of `fire exec --report-exit` on stdout: the program has ended with the code behind it (native/vm/vm_exec.c).
-        public static string ExitMark { get { return 30.ToChar().ToString() + "fire-exec-exit " } }
-
-        /// Whether the pause of ConsoleProgram is used: `fire exec --pause-at-exit` waits for a key in the console window (OnExit comes at the end of
+        /// How the user's program runs (ConsoleProgram): "helper" (no user's program: a tool), "gui" (a program with a window: no console),
+        /// "panel" (its lines in spark's Output panel), "window" (a console window of its own, Windows), "terminal" (a terminal emulator, Linux and
+        /// macOS).
+        public string ConsoleMode { get { return this.mode } }
+        /// A console window was asked for but there is no terminal emulator: the lines go to the Output panel ("panel").
+        public bool FellBack { get { return this.fellBack } }
+        /// The pause of `fire exec --pause-at-exit` is used: the console window waits for a key at the end of the program (OnExit comes at the end of
         /// the program, not at the key).
-        public bool Pauses { get { return this.reportsExit } }
+        public bool Pauses { get { return this.reportBase != undefined } }
+        /// The base of the files of `fire exec --report` (undefined: none).
+        public string ReportBase { get { return this.reportBase } }
 
-        private bool released = false
-
-        /// Makes this job the user's program (Run and Debug): `gui` - a program with a window (subsystem gui): no console window at all (Hidden; the VM
-        /// fire.exe is a console program); else a console window of its own (NewConsole) - and on Windows (`platform`) with `wrapper` (the VM fire, which
-        /// has `fire exec`) the program runs inside `fire exec --pause-at-exit --report-exit --name <name>` so that the window shows "<name> exited
-        /// with code N. Press any key to close this window . . ." at its end and stays (as Visual Studio does). The exit code, the output and a crash
-        /// ("Fatal error", 70) reach spark unchanged; OnExit comes when the program ends. Elsewhere the program's lines are in the Output panel and there is
-        /// no window to keep open: no pause. true when the pause is used.
-        public bool ConsoleProgram(bool gui, string platform, string wrapper, string name) {
-            if (gui) {
+        /// Makes this job the user's program (Run and Debug):
+        ///
+        /// - `gui` (a program with a window, subsystem gui): no console at all (Hidden; its lines in the Output panel).
+        /// - not `ownWindow`: the Output panel - stdout, stderr and stdin redirected to spark, no window (Hidden), no pause.
+        /// - `ownWindow` on Windows (`platform`): a console window of its own (NewConsole) with nothing redirected; with `wrapper` (the VM fire, which
+        ///   has `fire exec`) the program runs inside `fire exec --pause-at-exit --report <base> --name <name>`, the window shows "<name> exited with
+        ///   code N. Press any key to close this window . . ." at its end and stays (as Visual Studio does); the exit code, the process ids and a copy
+        ///   of stderr (a crash: "Fatal error", 70) come back through the files of --report.
+        /// - `ownWindow` elsewhere: the same inside a terminal emulator (`terminal`: its command line before the program, undefined: Job.Terminal();
+        ///   macOS: Terminal through a .command script). No terminal emulator (or no wrapper): the Output panel, FellBack.
+        ///
+        /// The mode it got (ConsoleMode).
+        public string ConsoleProgram(bool gui, bool ownWindow, string platform, string wrapper, string name, List<string> terminal = undefined) {
+            this.programName = name
+            if (gui || !ownWindow) {
+                this.mode = gui ? "gui" : "panel"
                 this.Hidden = true
                 this.NewConsole = false
-                return false
+                return this.mode
             }
+            var hasWrapper = wrapper != undefined && wrapper != ""
+            if (platform == "windows") {
+                this.mode = "window"
+                this.Hidden = false
+                this.NewConsole = true
+                if (!hasWrapper) { return this.mode }
+                this.reportBase = Job.NewReportBase()
+                var a = new List<string>(["exec", "--pause-at-exit", "--report", this.reportBase, "--name", name, "--", this.Program])
+                foreach (x in this.Arguments) { a.Add(x) }
+                this.Program = wrapper
+                this.Arguments = take a
+                return this.mode
+            }
+            if (terminal == undefined) { terminal = Job.Terminal(platform) }
+            if (terminal == undefined || terminal.Count == 0 || !hasWrapper) {
+                this.mode = "panel"
+                this.fellBack = true
+                this.Hidden = true
+                this.NewConsole = false
+                return this.mode
+            }
+            this.mode = "terminal"
             this.Hidden = false
-            this.NewConsole = true
-            if (platform != "windows" || wrapper == undefined || wrapper == "") { return false }
-            var a = new List<string>(["exec", "--pause-at-exit", "--report-exit", "--name", name, "--", this.Program])
-            foreach (x in this.Arguments) { a.Add(x) }
-            this.Program = wrapper
-            this.Arguments = take a
-            this.reportsExit = true
-            return true
+            this.NewConsole = false
+            this.terminal = new List<string>()
+            foreach (t in terminal) { this.terminal.Add(t) }
+            this.reportBase = Job.NewReportBase()
+            // (the command line of the terminal is made at Start: the folder and the variables are passed to `fire exec`, a terminal that is a
+            // server - gnome-terminal - has neither of the one that asked)
+            var w = new List<string>(["exec", "--pause-at-exit", "--report", this.reportBase, "--name", name, "--", this.Program])
+            foreach (x in this.Arguments) { w.Add(x) }
+            w.Insert(0, wrapper)
+            this.Program = ""
+            this.Arguments = take w
+            return this.mode
         }
 
-        /// The program and its arguments as they will be started (for the tests and the log).
+        /// The default of spark's console toggle: the Output panel for a single file in the small window (`small` and no project or solution open,
+        /// `workspace`), else a console window of its own.
+        public static bool InPanelByDefault(bool small, bool workspace) { return small && !workspace }
+
+        /// The terminal emulator for a console window on `platform` from this environment ($TERMINAL, DISPLAY/WAYLAND_DISPLAY, PATH); undefined: none.
+        public static List<string> Terminal(string platform) {
+            any term = Environment.Get("TERMINAL")
+            any x11 = Environment.Get("DISPLAY")
+            any wayland = Environment.Get("WAYLAND_DISPLAY")
+            var display = (x11 != undefined && x11 != "") || (wayland != undefined && wayland != "")
+            return Job.FindTerminal(platform, term, display, undefined)
+        }
+
+        /// The command line of a terminal emulator that runs the program after it: macOS ["open", "-a", "Terminal"] (with a .command script); else the
+        /// first one there is of `terminalVar` ($TERMINAL), x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm - looked up in `path`
+        /// (undefined: PATH) - and the argument after which it takes the program ("--", "-e", "-x"). undefined: none (or no `display`).
+        public static List<string> FindTerminal(string platform, string terminalVar, bool display, string path) {
+            if (platform == "windows") { return undefined }
+            if (platform == "macos") { return new List<string>(["open", "-a", "Terminal"]) }
+            if (!display) { return undefined }
+            var names = new List<string>()
+            if (terminalVar != undefined && terminalVar.Trim() != "") { names.Add(terminalVar.Trim()) }
+            foreach (n in ["x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "xterm"]) { names.Add(n) }
+            foreach (n in names) {
+                var found = Process.Which(n, path)
+                if (found != undefined && found != "") { return new List<string>([found, Job.TerminalFlag(IO.Path.GetFileName(n))]) }
+            }
+            return undefined
+        }
+
+        /// The argument after which a terminal emulator takes the command it runs: gnome-terminal "--", xfce4-terminal "-x", the others "-e".
+        public static string TerminalFlag(string name) {
+            if (name == "gnome-terminal") { return "--" }
+            if (name == "xfce4-terminal") { return "-x" }
+            return "-e"
+        }
+
+        // a base for the files of `fire exec --report` in the temporary folder (spark-run); the files a run left there more than a day ago go
+        // (a job that was dropped before its `fire exec` wrote <base>.exit)
+        private static string NewReportBase() {
+            var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-run")
+            try {
+                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                var old = DateTime.UtcNow.Ticks - 864000000000
+                foreach (f in IO.Directory.GetFiles(dir, "console-*")) {
+                    if (IO.File.GetLastWriteTimeUtc(f).Ticks < old) { IO.File.Delete(f) }
+                }
+            } catch (Exception e) { }
+            return IO.Path.Combine(dir, "console-" + DateTime.UtcNow.Ticks)
+        }
+
+        /// The program and its arguments as they will be started (for the tests and the log; a terminal: its command line comes at Start).
         public List<string> CommandLine() {
             var l = new List<string>()
+            if (this.mode == "terminal") {
+                foreach (x in this.TerminalCommand()) { l.Add(x) }
+                return l
+            }
             l.Add(this.Program)
             foreach (x in this.Arguments) { l.Add(x) }
             return l
+        }
+
+        // `fire exec` with the folder and the variables, and the program
+        private List<string> ExecCommand() {
+            var w = new List<string>()
+            w.Add(this.Arguments[0])
+            w.Add("exec")
+            if (this.WorkingDirectory != undefined) {
+                w.Add("--cwd")
+                w.Add(this.WorkingDirectory)
+            }
+            foreach (pair in this.Variables) {
+                w.Add("--env")
+                w.Add(pair.Key + "=" + pair.Value)
+            }
+            for (var i = 2; i < this.Arguments.Count; i++) { w.Add(this.Arguments[i]) }
+            return w
+        }
+
+        // the command line of the terminal: the terminal and ExecCommand (macOS: the .command script that runs it)
+        private List<string> TerminalCommand() {
+            var l = new List<string>()
+            foreach (t in this.terminal) { l.Add(t) }
+            if (this.terminal.Count > 0 && this.terminal[0] == "open") {
+                // macOS: Terminal opens a .command script
+                l.Add(this.reportBase + ".command")
+                return l
+            }
+            foreach (x in this.ExecCommand()) { l.Add(x) }
+            return l
+        }
+
+        /// A word for a POSIX shell, in single quotes.
+        public static string ShellQuote(string text) {
+            return "'" + text.Replace("'", "'\\''") + "'"
         }
 
         /// Starts it. false when it cannot be started (StartError); then OnExit is not called.
         public bool Start() {
             if (this.running) { return true }
             var options = new ProcessOptions()
-            options.RedirectInput = true
-            options.RedirectOutput = true
-            options.RedirectError = !this.MergeError
-            options.MergeError = this.MergeError
+            var console = (this.mode == "window" || this.mode == "terminal") && !(this.ConsoleToPipes && this.mode == "window")
+            var piped = this.ConsoleToPipes && this.mode == "window"
+            options.RedirectInput = !console
+            options.RedirectOutput = !console
+            options.RedirectError = !console && (piped || !this.MergeError)
+            options.MergeError = !console && !piped && this.MergeError
             options.WorkingDirectory = this.WorkingDirectory
             options.NewConsole = this.NewConsole
             options.Hidden = this.Hidden && !this.NewConsole
@@ -147,34 +327,75 @@ namespace Spark.Services {
                 foreach (pair in this.Variables) { env[pair.Key] = pair.Value }
                 options.Environment = take env
             }
+            var file = this.Program
+            var args = this.Arguments
+            List<string> command = undefined
+            if (this.mode == "terminal") {
+                command = this.TerminalCommand()
+                file = command[0]
+                command.RemoveAt(0)
+                args = command
+                if (this.terminal[0] == "open") {
+                    try {
+                        var script = new List<string>()
+                        script.Add("#!/bin/sh")
+                        var words = new List<string>()
+                        foreach (x in this.ExecCommand()) { words.Add(Job.ShellQuote(x)) }
+                        script.Add("exec " + " ".Join(words))
+                        IO.File.WriteAllText(this.reportBase + ".command", "\n".Join(script) + "\n")
+                        Process.Run("chmod", ["+x", this.reportBase + ".command"])
+                    } catch (Exception e) {
+                        this.startError = e.message
+                        this.finished = true
+                        return false
+                    }
+                }
+            }
+            this.DropReport()
             try {
-                this.child = Process.Start(this.Program, this.Arguments, options)
+                this.child = Process.Start(file, args, options)
             } catch (ProcessException e) {
                 this.startError = e.message
                 this.finished = true
                 return false
             }
-            this.child.OnOutput = func (string line) on this => { Out(line) }
-            if (!this.MergeError) { this.child.OnError = func (string line) on this => { Err(line) } }
+            if (!console) {
+                this.child.OnOutput = func (string line) on this => { Out(line) }
+                if (piped) { this.child.OnError = func (string line) on this => { } }
+                else if (!this.MergeError) { this.child.OnError = func (string line) on this => { Err(line) } }
+            }
             this.child.OnExit = func (int code) on this => { Ended(code) }
             this.running = true
+            this.startedAt = Clock.Ticks()
+            if (piped) { this.CloseInput() }
             return true
         }
 
         private undefined Out(string line) {
-            if (this.released) { return }   // (after the end of the program: the text of the pause of `fire exec`)
-            if (this.reportsExit) {
-                var at = line.IndexOf(Job.ExitMark)
-                if (at >= 0) {
-                    // (the program has ended - its last line may lack its line break: the text before the mark; `fire exec` waits for the key in its
-                    // console window on its own, the run is over)
-                    if (at > 0) { this.Out(line.Substring(0, at)) }
-                    this.exitCode = line.Substring(at + Job.ExitMark.Length).Trim().ToInt()
-                    this.exitedFlag = true
-                    this.released = true
+            if (this.ConsoleToPipes && this.reportBase != undefined) {
+                // (the console as pipes: what the program wrote, not the pause of `fire exec` after it - an empty line, then "<name> exited ...";
+                // an empty line waits for the next one)
+                if (this.pauseText) { return }
+                if (line.StartsWith(this.programName + " exited with code ")) {
+                    this.pauseText = true
+                    this.heldEmpty = false
                     return
                 }
+                if (line == "" && !this.heldEmpty) {
+                    this.heldEmpty = true
+                    return
+                }
+                if (this.heldEmpty && line != "") {
+                    this.heldEmpty = false
+                    this.Line("")
+                }
             }
+            this.Line(line)
+        }
+
+        private bool heldEmpty = false
+
+        private undefined Line(string line) {
             if (this.KeepOutput) {
                 this.output.Append(line)
                 this.output.Append("\n")
@@ -191,13 +412,108 @@ namespace Spark.Services {
         }
 
         private undefined Ended(int code) {
-            this.exitedFlag = true
-            this.exitCode = code
+            this.childEnded = true
+            this.childCode = code
+            if (this.reportBase == undefined) {
+                this.exitedFlag = true
+                this.exitCode = code
+            }
         }
 
-        /// A line for its standard input. false when it has ended or its input is closed.
+        // ---- the files of `fire exec --report <base>`: .pid ("<fire exec> <program>"), .err (a copy of stderr), .exit (the exit code) ----
+
+        // what is new in them: the process ids, the lines of stderr, the end. true when something came.
+        private bool PollReport() {
+            var busy = false
+            if (this.programPid == undefined) {
+                var pids = this.ReadReport(".pid")
+                if (pids != undefined) {
+                    var parts = pids.Trim().Split(" ")
+                    if (parts.length >= 2) {
+                        this.wrapperPid = parts[0].ToInt()
+                        this.programPid = parts[1].ToInt()
+                        busy = true
+                    }
+                }
+            }
+            if (this.ReadErr(false)) { busy = true }
+            var code = this.ReadReport(".exit")
+            if (code != undefined && code.Trim() != "") {
+                this.ReadErr(true)
+                this.exitCode = code.Trim().ToInt()
+                this.exitedFlag = true
+                this.released = true
+                busy = true
+            }
+            return busy
+        }
+
+        private string ReadReport(string ext) {
+            var path = this.reportBase + ext
+            try {
+                if (!IO.File.Exists(path)) { return undefined }
+                return IO.File.ReadAllText(path)
+            } catch (Exception e) { return undefined }
+        }
+
+        // the lines of <base>.err after what was read (`last`: the rest without its line break too)
+        private bool ReadErr(bool last) {
+            var path = this.reportBase + ".err"
+            var got = false
+            try {
+                if (IO.File.Exists(path)) {
+                    var size = IO.File.Size(path)
+                    if (size > this.errRead) {
+                        var f = IO.File.OpenRead(path)
+                        try {
+                            f.Seek(this.errRead)
+                            var chunk = new byte[4096]
+                            while (true) {
+                                var n = f.Read(chunk, 0, 4096)
+                                if (n <= 0) { break }
+                                this.errRead = this.errRead + n
+                                for (var i = 0; i < n; i++) {
+                                    if (chunk[i] == 10) {
+                                        this.Err(this.PendingLine())
+                                        got = true
+                                    } else { this.errPending.WriteByte(chunk[i]) }
+                                }
+                            }
+                        } finally { f.Close() }
+                    }
+                }
+            } catch (Exception e) { }
+            if (last && this.errPending.Length > 0) {
+                this.Err(this.PendingLine())
+                got = true
+            }
+            return got
+        }
+
+        private string PendingLine() {
+            var bytes = this.errPending.ToBuffer()
+            this.errPending.Length = 0
+            this.errPending.Position = 0
+            var n = bytes.length
+            if (n > 0 && bytes[n - 1] == 13) { n = n - 1 }
+            if (n == 0) { return "" }
+            return IO.Utf8.GetString(bytes, 0, n)
+        }
+
+        // the files of the last run go (the .command script of macOS stays until the end of the job: Terminal reads it after `open` ended)
+        private undefined DropReport() {
+            if (this.reportBase == undefined) { return }
+            foreach (ext in [".pid", ".err", ".exit", ".pid.tmp", ".exit.tmp"]) {
+                try { if (IO.File.Exists(this.reportBase + ext)) { IO.File.Delete(this.reportBase + ext) } } catch (Exception e) { }
+            }
+            if (this.finished) {
+                try { if (IO.File.Exists(this.reportBase + ".command")) { IO.File.Delete(this.reportBase + ".command") } } catch (Exception e) { }
+            }
+        }
+
+        /// A line for its standard input. false when it has ended or its input is closed (or not redirected: a console window of its own).
         public bool WriteLine(string line) {
-            if (!this.running || this.child == undefined) { return false }
+            if (!this.running || this.child == undefined || this.child.StandardInput == undefined) { return false }
             try {
                 var bytes = IO.Utf8.GetBytes(line + "\n")
                 this.child.StandardInput.Write(bytes, 0, bytes.length)
@@ -223,9 +539,20 @@ namespace Spark.Services {
             this.Kill()
         }
 
-        /// Kills it at once.
+        /// Kills it at once - in a console window the window goes too (Windows: `fire exec` and its job object; a terminal: `fire exec` and the
+        /// program, SIGTERM).
         public undefined Kill() {
             if (!this.running || this.child == undefined) { return }
+            this.killed = true
+            if (this.mode == "terminal") {
+                var pids = new List<string>(["-TERM"])
+                if (this.programPid != undefined) { pids.Add("" + this.programPid) }
+                if (this.wrapperPid != undefined) { pids.Add("" + this.wrapperPid) }
+                if (pids.Count > 1) { try { Process.Run("kill", pids, undefined, 5000) } catch (ProcessException e) { } }
+                if (!this.childEnded) { try { this.child.Kill() } catch (ProcessException e) { } }
+                return
+            }
+            if (this.childEnded) { return }
             try { this.child.Kill() } catch (ProcessException e) { }
         }
 
@@ -234,9 +561,17 @@ namespace Spark.Services {
             if (this.child == undefined || this.finished) { return false }
             var busy = false
             try {
-                if (this.child.Pump()) { busy = true }
+                if (!this.childEnded && this.child.Pump()) { busy = true }
             } catch (ProcessException e) {
-                this.exitedFlag = true
+                this.Ended(-1)
+            }
+            if (this.reportBase != undefined && !this.exitedFlag) {
+                var now = Clock.Ticks()
+                if (now - this.polledAt >= 50 || this.childEnded) {
+                    this.polledAt = now
+                    if (this.PollReport()) { busy = true }
+                }
+                if (!this.exitedFlag) { this.CheckGone(now) }
             }
             if (this.killAt > 0 && Clock.Ticks() >= this.killAt && !this.exitedFlag) {
                 this.killAt = 0
@@ -245,15 +580,59 @@ namespace Spark.Services {
             if (this.exitedFlag) {
                 this.running = false
                 this.finished = true
-                if (this.released) {
-                    // (its last lines: what is still in the pipes)
+                if (this.released && this.ConsoleToPipes && !this.childEnded) {
+                    // (its last lines in the pipe)
                     try { this.child.Pump() } catch (ProcessException e) { }
                 }
+                // (the console window waits for its key on its own: the handle goes, the process stays)
                 this.child.Close()
+                this.DropReport()
                 if (this.OnExit != undefined) { this.OnExit(this.exitCode) }
                 busy = true
             }
             return busy
+        }
+
+        // a console window without the report of its end: closed, killed, or a terminal that never ran `fire exec`
+        private undefined CheckGone(int now) {
+            if (this.mode == "window") {
+                if (this.childEnded) {
+                    // (the window was closed or Stop killed it: `fire exec` ended without .exit)
+                    this.ReadErr(true)
+                    this.exitCode = this.childCode
+                    this.exitedFlag = true
+                }
+                return
+            }
+            // a terminal: the terminal itself may end at once (a server such as gnome-terminal) - `fire exec` in it is what counts
+            if (this.wrapperPid != undefined) {
+                if (Process.CpuTimeOf(this.wrapperPid) < 0) {
+                    this.PollReport()
+                    if (!this.exitedFlag) {
+                        this.ReadErr(true)
+                        this.exitCode = this.killed ? 143 : -1
+                        this.exitedFlag = true
+                    }
+                }
+                return
+            }
+            if (this.killed && this.childEnded) {
+                this.exitCode = 143
+                this.exitedFlag = true
+                return
+            }
+            if (this.childEnded && this.childCode != 0) {
+                this.Err("The terminal '" + IO.Path.GetFileName(this.terminal[0]) + "' ended with exit code " + this.childCode + " before the program started.")
+                this.exitCode = -1
+                this.exitedFlag = true
+                return
+            }
+            if (now - this.startedAt > this.TerminalTimeout) {
+                this.Err("The program did not start in the terminal '" + IO.Path.GetFileName(this.terminal[0]) + "' in time.")
+                if (!this.childEnded) { try { this.child.Kill() } catch (ProcessException e) { } }
+                this.exitCode = -1
+                this.exitedFlag = true
+            }
         }
 
         /// Pumps until it has ended (at most `timeoutMs`). true when it ended.

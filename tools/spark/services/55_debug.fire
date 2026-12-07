@@ -1011,7 +1011,7 @@ namespace Spark.Services {
     /// <summary>A program under the debugger, from the source to the connection (the C# NativeLaunch/CVmLaunch): builds it for the debugger -
     /// Engine "vm": `forge bytecode <target> -m DEBUG -o x.fbc --report json`, then `fire run x.fbc -- args` (the VM forge names); "native": `forge
     /// build <target> --engine native -m DEBUG --debug-info -o prog --report json`, then the program - and starts it with FIRE_DEBUG (Transport "tcp",
-    /// or "stdio": framed over its stdout/stdin). `Client` is the connection (breakpoints, steps, values); the program's lines come to OnOutput/OnError
+    /// or "stdio": framed over its stdout/stdin; a program in a console window of its own always uses tcp - its stdout is the console's). `Client` is the connection (breakpoints, steps, values); the program's lines come to OnOutput/OnError
     /// (stdio: the console between the frames), its stdin is WriteLine.
     ///
     ///     var run = new Spark.Services.DebugRun()
@@ -1025,6 +1025,12 @@ namespace Spark.Services {
         /// The platform the program runs on (Environment.Platform; the tests set "windows"). The program is the user's: Job.ConsoleProgram (a console
         /// window of its own, on Windows with the pause of `fire exec` at its end; a program with a window gets none).
         public string Platform = Environment.Platform
+        /// A console program in a console window of its own (Job.ConsoleProgram; the connection then goes over tcp); false: the Output panel.
+        public bool OwnWindow = false
+        /// Tests: a console window's console is pipes (Job.ConsoleToPipes).
+        public bool ConsoleToPipes = false
+        /// The terminal emulator for OwnWindow on Linux and macOS (undefined: Job.Terminal()).
+        public List<string> Terminal = undefined
         /// "vm" or "native".
         public string Engine = "vm"
         /// "tcp" or "stdio".
@@ -1097,6 +1103,16 @@ namespace Spark.Services {
                 return this.program.ProcessId
             }
         }
+        /// The process around it (`fire exec` of a console window; undefined: none) - the base of ProcessStats.
+        public int BaseProcessId {
+            get {
+                if (this.program == undefined) { return undefined }
+                return this.program.BaseProcessId
+            }
+        }
+        /// The transport the last run used ("tcp" when its console was a window of its own).
+        public string UsedTransport { get { return this.usedTransport } }
+        private string usedTransport = "tcp"
         /// The file the build wrote (the .fbc, the program).
         public string Output { get { return this.outputFile } }
         /// The job of the last program that was started (for the tests); undefined: none yet.
@@ -1220,11 +1236,15 @@ namespace Spark.Services {
             if (before != undefined && before != "") { folders.Add(before) }
             if (folders.Count > 0) { this.program.Variables["FIRE_PKG_PATH"] = (Environment.Platform == "windows" ? ";" : ":").Join(folders) }
             foreach (pair in this.Variables) { this.program.Variables[pair.Key] = pair.Value }
+            var mode = this.program.ConsoleProgram(gui, this.OwnWindow, this.Platform, wrapper, IO.Path.GetFileNameWithoutExtension(this.target), this.Terminal)
+            // (in a console window of its own stdout and stdin are the console's: the frames cannot go there)
+            this.usedTransport = this.Transport
+            if (mode == "window" || mode == "terminal") { this.usedTransport = "tcp" }
             var spec = ""
-            if (this.Transport == "stdio") { spec = this.Client.UseFramed(func (string line) on this => { this.SendFrame(line) }) }
+            if (this.usedTransport == "stdio") { spec = this.Client.UseFramed(func (string line) on this => { this.SendFrame(line) }) }
             else { spec = this.Client.Listen() }
             this.program.Variables["FIRE_DEBUG"] = spec
-            this.program.ConsoleProgram(gui, this.Platform, wrapper, IO.Path.GetFileNameWithoutExtension(this.target))
+            this.program.ConsoleToPipes = this.ConsoleToPipes
             this.lastProgram = this.program
             this.program.OnOutput = func (string line) on this => { this.Out(line) }
             this.program.OnError = func (string line) on this => { this.Err(line) }

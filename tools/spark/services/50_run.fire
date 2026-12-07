@@ -352,13 +352,20 @@ namespace Spark.Services {
     ///
     /// `State`: "idle", "building", "running", "ended" (the program ended: ExitCode), "failed" (it did not build or start: Failure).
     ///
-    /// The program is the user's (Job.ConsoleProgram): a console program gets a console window of its own - on Windows inside `fire exec
-    /// --pause-at-exit`, which keeps the window open at its end ("... exited with code N. Press any key ...") - and one with a window (the output
-    /// "subsystem" of the build: gui) none at all.</summary>
+    /// The program is the user's (Job.ConsoleProgram): with OwnWindow a console program gets a console window of its own - inside `fire exec
+    /// --pause-at-exit --report`, which keeps the window open at its end ("... exited with code N. Press any key ...") and reports the end, the
+    /// process ids and stderr through files; on Linux and macOS in a terminal emulator - else (and when there is no terminal) its lines come to
+    /// OnOutput/OnError (the Output panel). One with a window (the output "subsystem" of the build: gui) gets no console at all.</summary>
     class RunClient : IPumped {
         public string ForgePath = undefined
         /// The platform the program runs on (Environment.Platform; the tests set "windows" to see the start there).
         public string Platform = Environment.Platform
+        /// A console program in a console window of its own (Job.ConsoleProgram); false: its lines in the Output panel (OnOutput, OnError, WriteLine).
+        public bool OwnWindow = false
+        /// Tests: a console window's console is pipes (Job.ConsoleToPipes).
+        public bool ConsoleToPipes = false
+        /// The terminal emulator for OwnWindow on Linux and macOS (undefined: Job.Terminal(); the tests give one).
+        public List<string> Terminal = undefined
         /// The VM when forge does not name one (undefined: Tools.Vm()).
         string VmPath = undefined
         /// A project of a solution (`-p`); undefined: its startup project.
@@ -424,6 +431,13 @@ namespace Spark.Services {
             get {
                 if (this.program == undefined) { return undefined }
                 return this.program.ProcessId
+            }
+        }
+        /// The process around it (`fire exec` of a console window; undefined: none) - the base of ProcessStats.
+        public int BaseProcessId {
+            get {
+                if (this.program == undefined) { return undefined }
+                return this.program.BaseProcessId
             }
         }
         /// Why it failed ("" otherwise).
@@ -554,7 +568,8 @@ namespace Spark.Services {
             if (Environment.Platform == "windows") { separator = ";" }
             if (folders.Count > 0) { this.program.Variables["FIRE_PKG_PATH"] = separator.Join(folders) }
             foreach (pair in this.Variables) { this.program.Variables[pair.Key] = pair.Value }
-            this.program.ConsoleProgram(this.subsystem == "gui", this.Platform, vm, IO.Path.GetFileNameWithoutExtension(this.target))
+            this.program.ConsoleProgram(this.subsystem == "gui", this.OwnWindow, this.Platform, vm, IO.Path.GetFileNameWithoutExtension(this.target), this.Terminal)
+            this.program.ConsoleToPipes = this.ConsoleToPipes
             this.lastProgram = this.program
             this.program.OnOutput = func (string line) on this => { Out(line) }
             this.program.OnError = func (string line) on this => { Err(line) }
@@ -611,7 +626,7 @@ namespace Spark.Services {
         /// Whether Stop ended the last run.
         public bool Stopped { get { return this.stopped } }
 
-        /// The job of the last program that was started (its command line, Hidden, NewConsole, Pauses - for the tests); undefined: none yet.
+        /// The job of the last program that was started (its command line, ConsoleMode, Hidden, NewConsole, Pauses, FellBack); undefined: none yet.
         public Job LastProgram { get { return this.lastProgram } }
 
         public bool Pump() {
@@ -847,119 +862,160 @@ namespace Spark.Services {
         }
     }
 
-    /// <summary>How busy a process is and how much memory it holds, sampled now and then (the runtime panel of spark): CPU in percent of one core
+    /// <summary>How busy a run is and how much memory it holds, sampled now and then (the runtime panel of spark): CPU in percent of one core
     /// since the sample before, the resident memory in bytes. Read from /proc on Linux; on Windows and macOS from `Process.CpuTimeOf`/`MemoryOf`
-    /// (GetProcessTimes/GetProcessMemoryInfo, proc_pidinfo); where neither tells, `Available` is false (no numbers).</summary>
+    /// (GetProcessTimes/GetProcessMemoryInfo, proc_pidinfo); where neither tells, `Available` is false (no numbers).
+    ///
+    /// A run is two shares stacked (SampleRun): the base - the process around the program (`fire exec` of a console window) and, for a run in
+    /// the VM (VmBaseline), the memory the VM held at the first sample of the program - and the program's own share on top. Cpu and Memory are the
+    /// sums, ProgramCpu and ProgramMemory the program's share, the Base histories the base under each sum.</summary>
     class ProcessStats {
-        /// The last values: CPU (percent of one core, 0 at the first sample), memory (bytes), and whether there are numbers at all.
+        /// The last values: CPU (percent of one core, 0 at the first sample) and memory (bytes) - the sum of base and program - the program's share
+        /// of them, and whether there are numbers at all.
         public float Cpu = 0.0
         public int Memory = 0
+        public float ProgramCpu = 0.0
+        public int ProgramMemory = 0
         public bool Available = false
-        /// The samples so far, oldest first (at most Keep of them).
+        /// The samples so far, oldest first (at most Keep of them): the sums, and the base under them (sum - base: the program).
         public List<float> CpuHistory
         public List<int> MemoryHistory
+        public List<float> BaseCpuHistory
+        public List<int> BaseMemoryHistory
+        /// A run in the VM: the memory of the program's process at its first sample is the VM's own (the base), only what comes on top the program's.
+        public bool VmBaseline = false
         int Keep = 120
         /// The clock ticks of /proc (USER_HZ: 100 on every Linux there is) and the size of a page.
         int TicksPerSecond = 100
 
-        private int lastPid = undefined
-        private int lastTicks = 0
-        private int lastAt = 0
+        private ProcessCpu programCpu
+        private ProcessCpu baseCpu
+        private int baseline = undefined
+        private bool natives = false
+        // the last reading (Read)
+        private int readTicks = 0
+        private int readMemory = 0
 
         construct() {
             this.CpuHistory = new List<float>()
             this.MemoryHistory = new List<int>()
+            this.BaseCpuHistory = new List<float>()
+            this.BaseMemoryHistory = new List<int>()
+            this.programCpu = new ProcessCpu()
+            this.baseCpu = new ProcessCpu()
+            this.natives = Environment.Platform == "windows" || Environment.Platform == "macos"
         }
 
         /// Forgets the history (a new program).
         public undefined Reset() {
             this.CpuHistory.Clear()
             this.MemoryHistory.Clear()
-            this.lastPid = undefined
+            this.BaseCpuHistory.Clear()
+            this.BaseMemoryHistory.Clear()
+            this.programCpu.Reset()
+            this.baseCpu.Reset()
+            this.baseline = undefined
             this.Cpu = 0.0
             this.Memory = 0
+            this.ProgramCpu = 0.0
+            this.ProgramMemory = 0
         }
 
-        /// One sample of `pid` (undefined: nothing runs - nothing is added). true when it gave numbers.
+        /// The VM's own memory of this run (VmBaseline: the first sample of the program; undefined: not yet, or no VM run).
+        public int Baseline { get { return this.baseline } }
+
+        /// One sample of `pid` alone (undefined: nothing runs - nothing is added). true when it gave numbers.
         public bool Sample(int pid) {
-            if (pid == undefined) { return false }
-            if (Environment.Platform == "windows" || Environment.Platform == "macos") { return this.SampleNative(pid) }
-            var stat = "/proc/" + pid + "/stat"
-            var status = "/proc/" + pid + "/status"
-            if (!IO.File.Exists(stat)) {
-                this.Available = false
-                return false
-            }
-            int ticks = 0
-            int memory = 0
-            try {
-                // the fields after the name in brackets (which may hold spaces): utime and stime are the 14th and 15th field of the line
-                var line = IO.File.ReadAllText(stat)
-                var close = line.LastIndexOf(")")
-                var fields = line.Substring(close + 2).Split(" ")
-                ticks = fields[11].ToInt() + fields[12].ToInt()
-                foreach (row in IO.File.ReadAllText(status).Split("\n")) {
-                    if (row.StartsWith("VmRSS:")) { memory = row.Substring(6).Trim().Split(" ")[0].ToInt() * 1024 }
-                }
-            } catch (Exception e) {
-                this.Available = false
-                return false
-            }
-            var now = Clock.Ticks()
-            float cpu = 0.0
-            if (this.lastPid == pid && now > this.lastAt) {
-                cpu = 100.0 * (ticks - this.lastTicks) / this.TicksPerSecond / ((now - this.lastAt) / 1000.0)
-                if (cpu < 0.0) { cpu = 0.0 }
-            }
-            this.lastPid = pid
-            this.lastTicks = ticks
-            this.lastAt = now
-            this.Cpu = cpu
-            this.Memory = memory
-            this.Available = true
-            this.CpuHistory.Add(cpu)
-            this.MemoryHistory.Add(memory)
-            while (this.CpuHistory.Count > this.Keep) { this.CpuHistory.RemoveAt(0) }
-            while (this.MemoryHistory.Count > this.Keep) { this.MemoryHistory.RemoveAt(0) }
-            return true
+            return this.SampleRun(undefined, pid)
         }
 
-        // Windows and macOS: the natives of `process` (the CPU time in ms; compiled and checked on Linux, where the same natives read /proc - the Linux
-        // path above stays the one spark uses there).
-        private bool SampleNative(int pid) {
-            var ms = Process.CpuTimeOf(pid)
-            var memory = Process.MemoryOf(pid)
-            if (ms < 0 || memory < 0) {
+        /// One sample of a run: `basePid` the process around the program (undefined: none), `programPid` the program (undefined: not known yet - all
+        /// of it is base). true when it gave numbers.
+        public bool SampleRun(int basePid, int programPid) {
+            if (basePid == undefined && programPid == undefined) { return false }
+            var now = Clock.Ticks()
+            float pc = 0.0
+            int pm = 0
+            float bc = 0.0
+            int bm = 0
+            var got = false
+            if (programPid != undefined && this.Read(programPid)) {
+                pc = this.programCpu.Of(programPid, this.readTicks, now, this.TicksPerSecond)
+                pm = this.readMemory
+                got = true
+            }
+            if (basePid != undefined && this.Read(basePid)) {
+                bc = this.baseCpu.Of(basePid, this.readTicks, now, this.TicksPerSecond)
+                bm = this.readMemory
+                got = true
+            }
+            if (!got) {
                 this.Available = false
                 return false
             }
-            return this.Add(pid, ms * this.TicksPerSecond / 1000, memory)
+            this.AddStacked(bc, bm, pc, pm)
+            return true
         }
 
         /// One sample of the native way (tests: on any platform) - what Sample does on Windows and macOS.
         public bool SampleWithNatives(int pid) {
             if (pid == undefined) { return false }
-            return this.SampleNative(pid)
+            var was = this.natives
+            this.natives = true
+            var ok = this.SampleRun(undefined, pid)
+            this.natives = was
+            return ok
         }
 
-        // a sample with the CPU ticks (TicksPerSecond) and the memory so far
-        private bool Add(int pid, int ticks, int memory) {
-            var now = Clock.Ticks()
-            float cpu = 0.0
-            if (this.lastPid == pid && now > this.lastAt) {
-                cpu = 100.0 * (ticks - this.lastTicks) / this.TicksPerSecond / ((now - this.lastAt) / 1000.0)
-                if (cpu < 0.0) { cpu = 0.0 }
+        /// Adds one sample of the two shares (what SampleRun read; the tests give their own): the base (the process around the program) and the
+        /// program - with VmBaseline the program's memory at its first sample moves to the base (as long as it holds that much).
+        public undefined AddStacked(float baseCpu, int baseMemory, float programCpu, int programMemory) {
+            if (this.VmBaseline && programMemory > 0) {
+                if (this.baseline == undefined) { this.baseline = programMemory }
+                var vm = this.baseline
+                if (vm > programMemory) { vm = programMemory }
+                baseMemory = baseMemory + vm
+                programMemory = programMemory - vm
             }
-            this.lastPid = pid
-            this.lastTicks = ticks
-            this.lastAt = now
-            this.Cpu = cpu
-            this.Memory = memory
+            this.Cpu = baseCpu + programCpu
+            this.Memory = baseMemory + programMemory
+            this.ProgramCpu = programCpu
+            this.ProgramMemory = programMemory
             this.Available = true
-            this.CpuHistory.Add(cpu)
-            this.MemoryHistory.Add(memory)
+            this.CpuHistory.Add(this.Cpu)
+            this.MemoryHistory.Add(this.Memory)
+            this.BaseCpuHistory.Add(baseCpu)
+            this.BaseMemoryHistory.Add(baseMemory)
             while (this.CpuHistory.Count > this.Keep) { this.CpuHistory.RemoveAt(0) }
             while (this.MemoryHistory.Count > this.Keep) { this.MemoryHistory.RemoveAt(0) }
+            while (this.BaseCpuHistory.Count > this.Keep) { this.BaseCpuHistory.RemoveAt(0) }
+            while (this.BaseMemoryHistory.Count > this.Keep) { this.BaseMemoryHistory.RemoveAt(0) }
+        }
+
+        // the CPU ticks (TicksPerSecond) and the memory of `pid` now (readTicks, readMemory); false: not known
+        private bool Read(int pid) {
+            if (this.natives) {
+                var ms = Process.CpuTimeOf(pid)
+                var memory = Process.MemoryOf(pid)
+                if (ms < 0 || memory < 0) { return false }
+                this.readTicks = ms * this.TicksPerSecond / 1000
+                this.readMemory = memory
+                return true
+            }
+            var stat = "/proc/" + pid + "/stat"
+            var status = "/proc/" + pid + "/status"
+            if (!IO.File.Exists(stat)) { return false }
+            try {
+                // the fields after the name in brackets (which may hold spaces): utime and stime are the 14th and 15th field of the line
+                var line = IO.File.ReadAllText(stat)
+                var close = line.LastIndexOf(")")
+                var fields = line.Substring(close + 2).Split(" ")
+                this.readTicks = fields[11].ToInt() + fields[12].ToInt()
+                this.readMemory = 0
+                foreach (row in IO.File.ReadAllText(status).Split("\n")) {
+                    if (row.StartsWith("VmRSS:")) { this.readMemory = row.Substring(6).Trim().Split(" ")[0].ToInt() * 1024 }
+                }
+            } catch (Exception e) { return false }
             return true
         }
 
@@ -968,6 +1024,30 @@ namespace Spark.Services {
             if (n < 1024 * 1024) { return "" + (n / 1024) + " KB" }
             if (n < 1024 * 1024 * 1024) { return "" + Math.Round(n / 1048576.0 * 10.0) / 10.0 + " MB" }
             return "" + Math.Round(n / 1073741824.0 * 10.0) / 10.0 + " GB"
+        }
+    }
+
+    /// <summary>The CPU of one process between two samples (ProcessStats).</summary>
+    class ProcessCpu {
+        private int pid = undefined
+        private int ticks = 0
+        private int at = 0
+
+        construct() { }
+
+        public undefined Reset() { this.pid = undefined }
+
+        /// Percent of one core since the sample before (0 at the first one of `pid`).
+        public float Of(int pid, int ticks, int now, int perSecond) {
+            float cpu = 0.0
+            if (this.pid == pid && now > this.at) {
+                cpu = 100.0 * (ticks - this.ticks) / perSecond / ((now - this.at) / 1000.0)
+                if (cpu < 0.0) { cpu = 0.0 }
+            }
+            this.pid = pid
+            this.ticks = ticks
+            this.at = now
+            return cpu
         }
     }
 }

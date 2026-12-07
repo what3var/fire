@@ -80,6 +80,8 @@ ICONS = [
     ("Flame", "mdiFire"),
     ("Candle", "mdiCandle"),
     ("Stone", "mdiCircleHalfFull"),
+    # the output of a program: its own console window or the Output panel (the toggle of the Run strip)
+    ("Console", "mdiConsole"),
 ]
 
 UPM = 1200          # units per em; an icon's 24 units are one em

@@ -53,17 +53,20 @@ dem 23.11.2026 entfernt ([ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md), M1); was dav
 ```
 fire run [--stats] [--time] [--debug <spec>] <programm.fbc> [--] [<argumente>]   ein Programm; was ihm folgt, ist Environment.Args
 fire [--stats] [--time] [--debug <spec>] a.fbc [b.fbc ...] [-- <argumente>]      Programme nacheinander in einem Prozess
-fire exec [--pause-at-exit] [--report-exit] [--name <text>] [--] <programm> [<argumente>]
+fire exec [--pause-at-exit] [--report <basis>] [--name <text>] [--cwd <ordner>] [--env NAME=WERT]... [--] <programm> [<argumente>]
 fire help | fire version
 ```
 
 * `fire exec` (7.12.2026, `vm_exec.c`): startet ein anderes Programm in dieser Konsole (dieselben Streams) und endet mit seinem Exitcode (126/127,
   wenn es nicht startet). `--pause-at-exit`: danach `<name> exited with code N.` und `Press any key to close this window . . .` - Windows ins
-  Konsolenfenster (CONOUT$/CONIN$, eine Taste, kein Modifier allein; ohne Konsolenfenster keine Pause), POSIX auf stdout und eine Zeile von stdin.
-  `--report-exit`: vorher die Zeile `\x1E fire-exec-exit <code>` auf stdout (nach allem, was das Programm dorthin schrieb), Windows schließt dann seine Pipes - spark (`Job.ConsoleProgram`) beendet
-  den Lauf dort und lässt das Fenster allein warten. Das Kind liegt unter Windows in einem Job-Objekt (KILL_ON_JOB_CLOSE), unter Linux mit
-  PR_SET_PDEATHSIG: wer `fire exec` beendet, beendet das Programm mit. So hält spark das Konsolenfenster eines Konsolenprogramms unter Debug und Run
-  offen (docs/tools/spark.md).
+  Konsolenfenster (CONOUT$/CONIN$, eine Taste, kein Modifier allein; ohne Konsolenfenster keine Pause), POSIX auf stdout und an einem Terminal eine Taste (roh), sonst eine Zeile von stdin (`Press Enter to close this window . . .`).
+  `--report <basis>`: der Seitenkanal für eine IDE, stdout und stdin bleiben der Konsole - `<basis>.pid` (`<pid von fire exec> <pid des Programms>`
+  nach dem Start), `<basis>.err` (eine Kopie von allem, was das Programm auf stderr schreibt - es geht durch eine Pipe von `fire exec`, das es in die
+  Konsole und in die Datei schreibt; Windows: UTF-8 über WriteConsoleW), `<basis>.exit` (der Exitcode, vor der Pause; .pid und .exit über eine
+  .tmp-Datei und Umbenennen, also nie halb). `--cwd`/`--env`: Ordner und Variablen des Programms (ein Terminal-Emulator wie gnome-terminal reicht
+  die seines Aufrufers nicht weiter). Das Kind liegt unter Windows in einem Job-Objekt (KILL_ON_JOB_CLOSE), unter Linux mit PR_SET_PDEATHSIG: wer
+  `fire exec` beendet, beendet das Programm mit. So startet spark ein Konsolenprogramm in einem Konsolenfenster (Windows) oder Terminal (Linux,
+  macOS) und hält es unter Debug und Run offen (`Job.ConsoleProgram`, docs/tools/spark.md).
 
 * **Exitcode**: 0; 1 für eine Ausnahme, die niemand fängt, oder einen Fehler der Runtime (L6); der Code von `terminate(code)`; 2, wenn ein Programm
   nicht gelesen oder geladen werden kann oder die Befehlszeile falsch ist (eine unbekannte Option, `--debug` ohne Transport, kein Programm). Mehrere

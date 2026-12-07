@@ -220,7 +220,9 @@
     "more": "Więcej narzędzi",
     "wrap": "Zawijanie wierszy",
     "continue": "Kontynuuj",
-    "continue.tip": "Kontynuuj do następnego punktu przerwania (F5)"
+    "continue.tip": "Kontynuuj do następnego punktu przerwania (F5)",
+    "console": "Wyjście w spark",
+    "console.tip": "Programy konsolowe piszą do panelu Wyjście (włączone) lub do własnego okna konsoli (wyłączone)"
   },
   "selector": {
     "debug": "Debug",
@@ -278,7 +280,9 @@
     "runtime.program": "{engine}, proces {pid}",
     "breakpoints": "Punkty przerwania",
     "extensions": "Rozszerzenia",
-    "properties.press": "Naciśnij"
+    "properties.press": "Naciśnij",
+    "runtime.cpuSplit": "CPU {value} % (program {program} %)",
+    "runtime.memorySplit": "Pamięć {value} (program {program})"
   },
   "status": {
     "ready": "Gotowe.",
@@ -455,7 +459,10 @@
     "failed": "Program nie uruchomił się: {reason}",
     "stopped": "Program został zatrzymany.",
     "ended": "Program zakończył się kodem wyjścia {code}.",
-    "crashed": "Program uległ awarii (kod wyjścia {code}): {reason}"
+    "crashed": "Program uległ awarii (kod wyjścia {code}): {reason}",
+    "console.panel": "Programy konsolowe {target} piszą teraz do panelu Wyjście.",
+    "console.window": "Programy konsolowe {target} działają teraz we własnym oknie konsoli.",
+    "console.noTerminal": "Nie znaleziono emulatora terminala ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm): wyjście trafia do panelu Wyjście."
   },
   "build": {
     "starting": "Kompilowanie {file} ...",

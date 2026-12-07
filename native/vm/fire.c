@@ -3,7 +3,8 @@
  *   cc -O2 native/vm/fire.c -o fire -lm -lpthread -ldl   (gcc, clang, tcc; Windows: -lws2_32; one file that includes everything - no build system)
  *   fire run [--stats] [--debug <spec>] <program.fbc> [--] [<arguments>]   runs a program (written by `forge bytecode`); what follows it is the program's
  *   fire [--stats] [--debug <spec>] a.fbc [b.fbc ...] [-- <arguments>]      runs the programs one after the other in this process
- *   fire exec [--pause-at-exit] [--report-exit] [--name <text>] [--] <program> [<arguments>]   another program in this console, a pause at its end (vm_exec.c)
+ *   fire exec [--pause-at-exit] [--report <base>] [--name <text>] [--cwd <dir>] [--env N=V]... [--] <program> [<arguments>]   another program in this
+ *        console, a pause at its end, a side channel for an IDE (vm_exec.c)
  *   fire help | fire version
  *   (with FIRE_VM_LIBRARY: libfirevm, no main - native/abi/fire_embed.h, implemented in vm_embed.c, docs/spec/EMBED.md)
  *
@@ -369,9 +370,6 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
 #include "vm_embed.c"
 
 #ifndef FIRE_VM_LIBRARY
-/* `fire exec`: another program in this console, with a pause at its end (spark's Debug of a console program) */
-#include "vm_exec.c"
-
 /* ---- the payload of a packed program (`forge build --engine vm`, written by src/fire.Compiler/CVmPacker.cs) ----
  *
  *   [this executable] [entry 0] [entry 1] ... [index] [footer]
@@ -585,10 +583,10 @@ static void vmUsage(FILE* to) {
           "\n"
           "  fire run [<options>] <program.fbc> [--] [<arguments>]   runs a program; the arguments after it are the program's (Environment.Args)\n"
           "  fire [<options>] <program.fbc>... [-- <arguments>]      runs the programs one after the other in this process\n"
-          "  fire exec [--pause-at-exit] [--report-exit] [--name <text>] [--] <program> [<arguments>]\n"
+          "  fire exec [--pause-at-exit] [--report <base>] [--name <text>] [--cwd <folder>] [--env NAME=VALUE]... [--] <program> [<arguments>]\n"
           "                   runs another program in this console and ends with its exit code; --pause-at-exit: at its end\n"
-          "                   '<name> exited with code N.' and the console waits for a key (POSIX: a line of stdin);\n"
-          "                   --report-exit: first the line \\x1E'fire-exec-exit <code>' on stdout (for an IDE)\n"
+          "                   '<name> exited with code N.' and the console waits for a key; --report: <base>.pid (the pids),\n"
+          "                   <base>.err (a copy of its stderr) and <base>.exit (its exit code) for an IDE\n"
           "  fire help | fire version\n"
           "\n"
           "options:\n"
@@ -711,6 +709,9 @@ static char** vmWinArgv(int* argc, const char* self) {
     return l.v;
 }
 #endif
+
+/* `fire exec`: another program in this console, with a pause at its end and a side channel for the IDE (spark's Run and Debug of a console program) */
+#include "vm_exec.c"
 
 int main(int argc, char** argv) {
     char self[4096], why[300];

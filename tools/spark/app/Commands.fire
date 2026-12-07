@@ -137,6 +137,8 @@ namespace SparkApp {
         public override undefined PublishSolution(any sender) { this.runner.Publish(true) }
         public override undefined Pack(any sender) { this.runner.Pack() }
         public override undefined QuickBuild(any sender) { this.runner.quick = this.menuQuickBuild.IsChecked }
+        // the console of the program: the Output panel or a console window of its own (per target, Runner.ToggleConsole)
+        public override undefined ToggleConsole(any sender) { this.runner.ToggleConsole() }
         public override undefined CancelBuild(any sender) { this.runner.CancelBuild() }
 
         // ---- the panels of the debugger ----
@@ -301,26 +303,42 @@ namespace SparkApp {
         public override undefined PropertiesCategorized(any sender) { this.properties.Categorized = true }
         public override undefined PropertiesSorted(any sender) { this.properties.Categorized = false }
 
-        // the graphs of the runtime panel: empty until a program runs (the run client of spark.services)
+        // the graphs of the runtime panel: empty until a program runs (the run client of spark.services) - the sum of each sample stacked: the base
+        // (`fire exec` of a console window, the VM at the start of the program) under the program's own share (ProcessStats)
         public override undefined PaintCpu(any sender, UI.DrawingCanvas canvas) {
-            var values = new List<float>()
-            foreach (v in this.runner.stats.CpuHistory) { values.Add(v) }
-            this.PaintGraph(canvas, values, 100.0, 0x3FB950)
+            var totals = new List<float>()
+            var bases = new List<float>()
+            foreach (v in this.runner.stats.CpuHistory) { totals.Add(v) }
+            foreach (v in this.runner.stats.BaseCpuHistory) { bases.Add(v) }
+            float most = 100.0
+            foreach (v in totals) { if (v > most) { most = v } }
+            this.PaintGraph(canvas, totals, bases, most)
         }
 
         public override undefined PaintMemory(any sender, UI.DrawingCanvas canvas) {
-            var values = new List<float>()
+            var totals = new List<float>()
+            var bases = new List<float>()
             float most = 1.0
             foreach (v in this.runner.stats.MemoryHistory) {
                 float x = v
-                values.Add(x)
+                totals.Add(x)
                 if (x > most) { most = x }
             }
-            this.PaintGraph(canvas, values, most * 1.25, 0x58A6FF)
+            foreach (v in this.runner.stats.BaseMemoryHistory) {
+                float x = v
+                bases.Add(x)
+            }
+            this.PaintGraph(canvas, totals, bases, most * 1.25)
         }
 
-        // A graph of the runtime panel: the grid, then the samples from the right edge leftwards (newest right), 0 .. `top`.
-        undefined PaintGraph(UI.DrawingCanvas canvas, List<float> values, float top, defined int color) {
+        // The colours of the two shares of the graphs (spark's palette, UI.SparkTheme): the base in the grey of the comments (light: the dim text),
+        // the program in the magenta of the fire (light: the accent).
+        public defined int GraphBaseColor() { return this.UIRoot.Dark ? 0x8B7F93 : 0xA094A8 }
+        public defined int GraphProgramColor() { return this.UIRoot.Dark ? 0xF2479E : 0xB70052 }
+
+        // A graph of the runtime panel: the grid, then the samples from the right edge leftwards (newest right), 0 .. `top`: each a column of the
+        // base and the program's share on it (`totals` the sums, `bases` the base under each).
+        undefined PaintGraph(UI.DrawingCanvas canvas, List<float> totals, List<float> bases, float top) {
             var r = canvas.renderer
             if (r == undefined) { return }
             var w = canvas.framebuffer.Width()
@@ -329,17 +347,23 @@ namespace SparkApp {
             r.FillRect(0, 0, w, h, new SolidBrush(UI.Theme.FromRgb(dark ? 0x1E1A22 : 0xF4F1F6)))
             var grid = new Pen(UI.Theme.FromRgb(dark ? 0x2E2935 : 0xE2DCE6), 1)
             for (var y = h / 4; y < h; y = y + h / 4) { r.DrawLine(0, y, w - 1, y, grid) }
-            if (values.Count < 2 || top <= 0.0) { return }
-            var pen = new Pen(UI.Theme.FromRgb(color), 2)
+            if (totals.Count < 1 || top <= 0.0) { return }
+            var baseBrush = new SolidBrush(UI.Theme.FromRgb(this.GraphBaseColor()))
+            var programBrush = new SolidBrush(UI.Theme.FromRgb(this.GraphProgramColor()))
             defined int step = 3
-            var n = values.Count
-            for (var i = 1; i < n; i = i + 1) {
-                var x0 = w - 1 - (n - i) * step
-                var x1 = x0 + step
-                if (x1 < 0) { continue }
-                var y0 = h - 2 - Math.Round(values[i - 1] / top * (h - 4))!int
-                var y1 = h - 2 - Math.Round(values[i] / top * (h - 4))!int
-                r.DrawLine(x0, y0, x1, y1, pen)
+            var n = totals.Count
+            for (var i = 0; i < n; i = i + 1) {
+                var x = w - (n - i) * step
+                if (x + step <= 0) { continue }
+                float b = 0.0
+                if (i < bases.Count) { b = bases[i] }
+                if (b > totals[i]) { b = totals[i] }
+                defined int full = Math.Round(totals[i] / top * (h - 2))!int
+                defined int under = Math.Round(b / top * (h - 2))!int
+                if (full > h - 2) { full = h - 2 }
+                if (under > full) { under = full }
+                if (under > 0) { r.FillRect(x, h - 1 - under, step - 1, under, baseBrush) }
+                if (full > under) { r.FillRect(x, h - 1 - full, step - 1, full - under, programBrush) }
             }
         }
 

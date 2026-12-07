@@ -149,16 +149,75 @@ class F2Tests {
         Testing.Assert.IsFalse(w.runner.debugging)
         Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "b 2"), w.output.Text)
         Testing.Assert.AreEqual(2, w.debugger.stops)
-        // the windows of the launches: the user's program (Run and Debug) a console of its own - on Windows inside `fire exec --pause-at-exit` -
-        // forge and the other helpers none
-        Testing.Assert.IsTrue(w.services.run.LastProgram.NewConsole)
-        Testing.Assert.IsFalse(w.services.run.LastProgram.Hidden)
-        Testing.Assert.AreEqual(Environment.Platform == "windows", w.services.run.LastProgram.Pauses)
-        Testing.Assert.IsTrue(w.debugger.run.LastProgram.NewConsole)
-        Testing.Assert.IsFalse(w.debugger.run.LastProgram.Hidden)
-        Testing.Assert.AreEqual(Environment.Platform == "windows", w.debugger.run.LastProgram.Pauses)
+        // the windows of the launches: a single file in the small window writes into the Output panel (the default of the console toggle) -
+        // redirected, no window, no pause (Run and Debug); forge and the other helpers no window either
+        Testing.Assert.IsTrue(w.runner.ConsoleInPanel)
+        Testing.Assert.IsTrue(w.toolConsole.IsChecked)
+        Testing.Assert.AreEqual("panel", w.services.run.LastProgram.ConsoleMode)
+        Testing.Assert.IsTrue(w.services.run.LastProgram.Hidden)
+        Testing.Assert.IsFalse(w.services.run.LastProgram.Pauses)
+        Testing.Assert.AreEqual("panel", w.debugger.run.LastProgram.ConsoleMode)
+        Testing.Assert.IsFalse(w.debugger.run.LastProgram.Pauses)
         var helper = new Spark.Services.Job("forge")
         Testing.Assert.IsTrue(helper.Hidden)
+    }
+
+    [Test "the console toggle: the Output panel for a single file in the small window, a console window of its own in the full window and for a project; a click is remembered per target; the launch follows it"]
+    undefined ConsoleToggle() {
+        var w = SparkShots.Make("console")
+        var path = SparkShots.Sample("hello.fire", "print(\"hello\")\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        w.SetSmallMode(true)
+        w.runner.Pump()
+        Testing.Assert.IsTrue(w.runner.ConsoleInPanel, "a single file in the small window")
+        Testing.Assert.IsTrue(w.toolConsole.IsChecked)
+        Testing.Assert.IsTrue(w.titleConsole.Background != w.titleRedo.Background, "the title bar's button shows it pressed")
+        // the full window: a console window of its own (the toggle follows the context)
+        w.SetSmallMode(false)
+        w.runner.Pump()
+        Testing.Assert.IsFalse(w.runner.ConsoleInPanel, "the full window")
+        Testing.Assert.IsFalse(w.toolConsole.IsChecked)
+        // a click: the Output panel for this file, remembered in the settings (spark.runConsole), also back in the small window
+        w.ToggleConsole(w)
+        Testing.Assert.IsTrue(w.runner.ConsoleInPanel)
+        Testing.Assert.IsTrue(w.toolConsole.IsChecked)
+        Testing.Assert.IsTrue(Fixture.Has(w.settings.Json("spark.runConsole"), "\"panel\""), w.settings.Json("spark.runConsole"))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Output panel"), w.statusText.Text)
+        w.ToggleConsole(w)
+        Testing.Assert.IsFalse(w.runner.ConsoleInPanel)
+        w.SetSmallMode(true)
+        w.runner.Pump()
+        Testing.Assert.IsFalse(w.runner.ConsoleInPanel, "the click is remembered for the file")
+        Testing.Assert.IsFalse(w.toolConsole.IsChecked)
+        // another file has the default of the context again
+        var other = SparkShots.Sample("other.fire", "print(\"other\")\n")
+        Testing.Assert.IsTrue(w.runner.InPanelFor(other))
+        // a project: a console window of its own, also in the small window
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-console-toggle")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
+        var proj = IO.Path.Combine(dir, "P.fireproj")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"P\",\n  \"entry\": \"main.fire\"\n}\n")
+        w.explorer.Open(proj)
+        w.runner.Pump()
+        Testing.Assert.IsFalse(w.runner.ConsoleInPanel, "a project")
+        // the launch follows the toggle (consoleWindows: off in the tests - no window pops up; the toggle's choice reaches the run client)
+        w.runner.consoleWindows = true
+        w.explorer.Close()
+        w.runner.Pump()
+        w.ToggleConsole(w)
+        Testing.Assert.IsTrue(w.runner.ConsoleInPanel)
+        w.output.SetText("")
+        w.runner.Start(false)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 60000), "Run: " + w.runner.state)
+        Testing.Assert.IsFalse(w.services.run.OwnWindow)
+        Testing.Assert.AreEqual("panel", w.services.run.LastProgram.ConsoleMode)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "hello"), w.output.Text)
+        IO.Directory.Delete(dir, true)
     }
 
     [Test "an unhandled exception stops the program in the debugger (the Exceptions panel has it); ignored, the throw gives undefined and the program ends; with Break on unhandled off it ends at once"]

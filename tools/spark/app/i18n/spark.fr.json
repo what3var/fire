@@ -220,7 +220,9 @@
     "more": "Plus d’outils",
     "wrap": "Retour à la ligne",
     "continue": "Continuer",
-    "continue.tip": "Continuer jusqu'au prochain point d'arrêt (F5)"
+    "continue.tip": "Continuer jusqu'au prochain point d'arrêt (F5)",
+    "console": "Sortie dans spark",
+    "console.tip": "Les programmes console écrivent dans le panneau Sortie (activé) ou dans leur propre fenêtre de console (désactivé)"
   },
   "selector": {
     "vm": "VM",
@@ -325,7 +327,9 @@
     "runtime.program": "{engine}, processus {pid}",
     "breakpoints": "Points d'arrêt",
     "extensions": "Extensions",
-    "properties.press": "Appuyer"
+    "properties.press": "Appuyer",
+    "runtime.cpuSplit": "CPU {value} % (programme {program} %)",
+    "runtime.memorySplit": "Mémoire {value} (programme {program})"
   },
   "status": {
     "deletedKept": "{file} n'est plus sur le disque - Enregistrer réécrit le fichier.",
@@ -507,7 +511,10 @@
     "failed": "Le programme n'a pas démarré : {reason}",
     "stopped": "Le programme a été arrêté.",
     "ended": "Le programme s'est terminé avec le code de sortie {code}.",
-    "crashed": "Le programme a planté (code de sortie {code}) : {reason}"
+    "crashed": "Le programme a planté (code de sortie {code}) : {reason}",
+    "console.panel": "Les programmes console de {target} écrivent désormais dans le panneau Sortie.",
+    "console.window": "Les programmes console de {target} s’exécutent désormais dans leur propre fenêtre de console.",
+    "console.noTerminal": "Aucun émulateur de terminal trouvé ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm) : la sortie va dans le panneau Sortie."
   },
   "build": {
     "starting": "Génération de {file} ...",

@@ -34,16 +34,35 @@ syntax colours.
   output in the *Output* panel, the line below it is its input, *Stop* ends it - and debugs it like a native program; a crash of the program does not take
   spark with it. **Console windows (Windows):** every helper spark starts - forge (build, plan, test, serve, templates), the VM as a tool, git,
   the toolchain tests, the builds of extensions and of Setup/Prepare, `idf.py` - runs hidden (`ProcessOptions.Hidden`; `Process.Run` has no window
-  either, `Process.WindowMode`), and forge without a console window starts its compilers and linkers without one too. Only the user's program gets a
-  window: a **console program** a console window of its own (`ProcessOptions.NewConsole`), a program with a window (`#noconsole`, `subsystem: gui` -
-  the output `subsystem` of `forge bytecode`, the PE header of a native program) none at all, also when the VM runs it. Its output and input stay in the
-  *Output* panel. At the end of a console program - under **Debug and under Run (Ctrl+F5)** alike - the window stays open as in Visual Studio:
-  `<program> exited with code N.` / `Press any key to close this window . . .`; spark starts the program inside `fire exec --pause-at-exit
-  --report-exit` ([VM_C.md](../spec/VM_C.md#das-programm-fire-schritt-7)), which runs the VM or the native program, passes its exit code (also 70 after
-  `Fatal error: ...`) and its streams through and reports the end on stdout - spark ends the run there, the window waits for the key on its own (a key,
-  not a modifier alone; *Stop* while the program runs closes the window with it). The text is English (it comes from `fire exec`, not from spark).
-  While the program runs, the CPU and memory of the runtime panel are those of `fire exec`, not of the program. **Linux and macOS:** spark opens no
-  terminal window - the program's lines are in the *Output* panel, so there is nothing to keep open and no pause. (The C# VM, inside spark and as the project `fire.Runtime` with its graphics `fire.Terminal`, is gone with milestone M1,
+  either, `Process.WindowMode`), and forge without a console window starts its compilers and linkers without one too. Only the user's console program can get
+  a window (below); a program with a window (`#noconsole`, `subsystem: gui` - the output `subsystem` of `forge bytecode`, the PE header of a native
+  program) gets no console at all, also when the VM runs it (its lines go to the *Output* panel).
+- **Console programs: a console window of its own or the Output panel.** The toggle *Output in spark* (the console symbol, in the *Run* tool strip of
+  the full window and next to *Redo* in the title bar of the small window) chooses where a console program runs, under **Debug and under Run
+  (Ctrl+F5)** alike:
+  - **Off - a console window of its own** (as Visual Studio): a real console - stdout, stderr and stdin are the console's, not redirected to spark, so
+    the `console` package (colours, the cursor, keys) works. spark starts the program inside `fire exec --pause-at-exit --report <base>`
+    ([VM_C.md](../spec/VM_C.md#das-programm-fire-schritt-7)), which runs the VM or the native program in that console and, at its end, writes
+    `<program> exited with code N.` / `Press any key to close this window . . .` and waits for a key (not a modifier alone) - the window stays open, the
+    run in spark is over at the end of the program. The text is English (it comes from `fire exec`, not from spark). *Stop* closes the window with
+    the program. The exit code (also 70 after `Fatal error: ...`), a crash and an unhandled exception still reach spark - not through stdout, but
+    through the side channel of `fire exec`: `<base>.pid` (the ids of `fire exec` and of the program), `<base>.err` (a copy of everything the program
+    writes to stderr - the crash report and the status bar read it), `<base>.exit` (its exit code), in the temporary folder (`spark-run/console-*`),
+    deleted at the end of the run. The debugger talks to the program over **tcp** then (`FIRE_DEBUG`; stdout belongs to the console), the *Output*
+    panel's input line has nothing to write to. **Windows:** `CREATE_NEW_CONSOLE`. **Linux:** a terminal emulator - `$TERMINAL`, then
+    `x-terminal-emulator`, `gnome-terminal` (`--`), `konsole`, `xfce4-terminal` (`-x`), `xterm` (`-e`), the first one found in `PATH`, only with
+    `DISPLAY` or `WAYLAND_DISPLAY`; the folder and the variables of the run go to `fire exec` as `--cwd`/`--env` (a terminal such as gnome-terminal
+    is a server that has neither of spark's). **macOS:** Terminal (`open -a Terminal` with a `<base>.command` script). Without a terminal emulator
+    the program runs in the *Output* panel and the Output and the status bar say so.
+  - **On - the Output panel:** the program's output and its errors come into the *Output* panel, the line below it is its input (stdin redirected), no
+    window, no pause; the debugger uses the transport it is set to.
+  - **The defaults:** a single script in the **small window** (opened with *Open* or *New*): the Output panel; the **full window**, or a project or
+    a solution open (also in the small window): a console window of its own. Opening another file inside an open project changes nothing (*Start* runs
+    the project). The toggle follows these defaults when the context changes (the small or the full window, another target, a project opened or
+    closed) - unless it was clicked: a click switches the **current target** (the script, the project or the solution *Start* runs) the other way and
+    is **remembered per target** in spark's settings (`spark.runConsole`: target path -> `"panel"` or `"window"`, like the program arguments in
+    `spark.runArguments`), for this and later sessions, in the small and in the full window.
+  (The C# VM, inside spark and as the project `fire.Runtime` with its graphics `fire.Terminal`, is gone with milestone M1,
   [VM_C.md](../spec/VM_C.md#spark-auf-der-c-vm-schritt-9).)
 - **The start project:** *Start* runs the **start project** of the solution from every file that belongs to the solution - a file of any of its projects
   (also of a library), a project file, the solution file, the notes; without a solution the project itself. Only a script that belongs to no project runs
@@ -97,8 +116,12 @@ syntax colours.
   functions are C numbers, the biggest functions. A `.stats.json` next to a program opens in the same viewer.
 - **Runtime panel:** docked on the right, it shows itself while a program runs and hides again a few seconds after it ended (unless it was open
   before): CPU and memory of the last minute as curves, CPU now and on average, memory now and at its peak, threads, lines of output, for the VM the
-  collections of the .NET heap, and the events of the run (start, pauses, errors, new threads, the end with exit code and duration). A native program is
-  measured as its own process; the VM runs inside spark, so its numbers are those of spark's process.
+  collections of the .NET heap, and the events of the run (start, pauses, errors, new threads, the end with exit code and duration). spark samples
+  the processes of the run (`ProcessStats.SampleRun`) and shows the **sum**, stacked in two colours of spark's palette: at the bottom the **base** -
+  `fire exec` around the program in a console window of its own (its id comes from `<base>.pid`) and, for a run in the VM, the memory the VM held at
+  the first sample of the program (the VM's own baseline; its CPU counts to the program) - in grey (the comments' `#8B7F93`, light `#A094A8`), on top
+  the **program's own share** in magenta (`#F2479E`, light the accent `#B70052`). The numbers read `CPU 12 % (program 11 %)` / `Memory 9.5 MB (program
+  4 MB)` - the sum and the program's part; without a base (a native program in the Output panel) only the sum.
 - **Profiler:** the *Profile* switch of the run tool strip profiles runs in the VM and native debug runs: when the program has ended, the *Profile* tab
   shows where the time went (in the VM the lines with the most instructions, natively the lines that took the longest in microseconds, and how often each
   was entered) and every own file with the counts beside each line - hot lines in
