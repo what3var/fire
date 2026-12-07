@@ -201,17 +201,18 @@ group 1 (the icon of the program: Explorer shows the group with the lowest ID, t
 (CompanyName from `author`, FileDescription from `description`, InternalName from `codename`, ProductName from `name`, FileVersion/ProductVersion, Comments) - and
 compiles it with the same resource compiler, after the files of the project (`fire_project.res` after `/link` for msvc, `fire_project.o` for MinGW, a `.res`
 for clang; `forge buildplan` shows the command). So a program cross-built on Linux with MinGW or clang has its icon and version info too. Strings are
-escaped for the resource compiler (`\` as `\\`, `"` as `""`; UTF-8 with `#pragma code_page(65001)`, llvm-rc with `/C 65001`); the images of the icon
-are files next to the `.rc` in the build folder (raw `RT_ICON` resources with the IDs 32001 and up - a resource compiler numbers the images of each `.rc` from 1,
-so a `.rc` of the project with icons of its own would collide with an `ICON` statement). The generated `.rc` and its images are part of the key of the program
-cache (a changed icon or version builds the program again).
+escaped for the resource compiler (`\` as `\\`, `"` as `""`; UTF-8 with `#pragma code_page(65001)`, llvm-rc with `/C 65001`). The icons are not in the `.rc`:
+forge writes them itself as `fire_project_icons.res` (the images as `RT_ICON` resources with the IDs 32001 and up - a resource compiler numbers the images of
+each `.rc` from 1, so a `.rc` of the project with icons of its own would collide with an `ICON` statement - and their groups; rc.exe does not take such raw
+icon resources from a `.rc`, error RC2169). link.exe and lld take the `.res` as it is, MinGW's windres turns it into COFF (`fire_project_icons.o`). The
+generated files are part of the key of the program cache (a changed icon or version builds the program again).
 
 **What the project's own `.rc`/`.res` say wins.** forge looks at them before it compiles anything: a `.res` by its resource headers, a `.rc` lightly (not
 preprocessed) - the word `VERSIONINFO`, and an `ICON` statement whose ID is `1` (the number, or a name that a `#define` in the `.rc` or in a file it
 `#include`s with quotes, like `resource.h`, makes 1; comments and strings do not count). If they have version info, the generated `.rc` has none; if they
 have an icon group 1, it has no icon (a line in the log for each); the other icons of the resources (`101`, `102`, ...) stay as they are.
 
-**The icons of the file types** the project declares ([File types](#file-types), below) go into the same `fire_project.rc`: each type with an icon becomes
+**The icons of the file types** the project declares ([File types](#file-types), below) go into the same `fire_project_icons.res`: each type with an icon becomes
 an icon group with the ID of the type (`iconId`, else 101 + its index in `fileTypes`) - what the registry names as `program.exe,-<ID>`. Of the type's icons
 Windows takes the `.ico` (all its images), else the `.png`, wrapped as the one image of an icon group (an ICO may hold PNG images; 256 pixels and more are
 written as 0 in the directory, as Windows expects). Their images follow those of the program's icon (RT_ICON 32001 and up). An ID that the project's own

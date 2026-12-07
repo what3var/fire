@@ -46,16 +46,19 @@ expect-text "resources linked\n"
 forge buildplan t:windows+tc:msvc app.fireproj
 contains "The Win32 resources of the program have version info: the project's is not written."
 lacks "fire_project"
-# Symbol und Versionsinfo der Einstellungen: fire_project.rc im Bauordner, mit dem Ressourcen-Compiler der Toolchain, als letzte Ressource gebunden
+# Versionsinfo der Einstellungen: fire_project.rc im Bauordner, mit dem Ressourcen-Compiler der Toolchain; das Symbol als fire_project_icons.res, die forge
+# selbst schreibt (rc.exe nimmt rohe RT_ICON-Ressourcen aus einer .rc nicht: RC2169) - link.exe nimmt sie so, windres macht COFF daraus
 cd ../settings
 forge buildplan t:windows+tc:msvc settings.fireproj
-contains "The icon and version info of the program: fire_project.rc, compiled with the resources."
+contains "The version info of the program: fire_project.rc, compiled with the resources."
+contains "The icons of the program: fire_project_icons.res, linked with the resources."
 contains "/rc /nologo /I \"<build>\" /FO \"<build>/fire_project.res\" \"<build>/fire_project.rc\""
-contains "/link \"<build>/fire_project.res\" advapi32.lib"
+contains "/link \"<build>/fire_project.res\" \"<build>/fire_project_icons.res\" advapi32.lib"
 forge buildplan t:windows+tc:msvc+static settings.fireproj
-contains "/link \"<build>/fire_project.res\" advapi32.lib"
+contains "/link \"<build>/fire_project.res\" \"<build>/fire_project_icons.res\" advapi32.lib"
 forge buildplan t:windows+tc:gcc settings.fireproj
 contains "--input-format=rc --output-format=coff -I \"<build>\" -i \"<build>/fire_project.rc\" -o \"<build>/fire_project.o\""
+contains "--input-format=res --output-format=coff -i \"<build>/fire_project_icons.res\" -o \"<build>/fire_project_icons.o\""
 forge buildplan t:windows+tc:clang settings.fireproj
 contains "fire_project.rc"
 # Linux: keine

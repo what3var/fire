@@ -1284,9 +1284,12 @@ zu dem, was die Einheiten einbinden).
 `nbPeVersionInfoOf` (dieselben, die `UpdateResource` schrieb): `1 VERSIONINFO` mit FILEVERSION/PRODUCTVERSION (je 0-65535), FILEOS 4, FILETYPE 1, FILESUBTYPE das
 Subsystem, ein `StringFileInfo` `040904B0` (CompanyName, FileDescription, FileVersion, InternalName, LegalCopyright, OriginalFilename, ProductName,
 ProductVersion, Comments nur wenn gesetzt) und `Translation 0x409, 1200`; `#pragma code_page(65001)` und `LANGUAGE 0, 0` (neutral wie zuvor); in Zeichenketten
-werden `\` und `"` maskiert (`\\`, `""`), Steuerzeichen werden Leerzeichen. Das Symbol: die Bilder der `.ico` als rohe `RT_ICON` (`32001 3 "fire_project_icon1.bin"`
-...) und die Gruppe 1 als rohe `RT_GROUP_ICON` (`1 14 "fire_project_icon.bin"`, ihr Verzeichnis nennt die IDs ab 32001) - ein `ICON`-Befehl ginge nicht, weil
-jeder Ressourcen-Compiler die Bilder einer `.rc` ab 1 zählt und das eigene `.rc` (die Symbole der Dateitypen) dieselben IDs hätte. Die Dateien liegen im
+werden `\` und `"` maskiert (`\\`, `""`), Steuerzeichen werden Leerzeichen. Das Symbol steht nicht in der `.rc`: `nbPeProjectRc` schreibt die Bilder der `.ico` als `RT_ICON` (IDs ab 32001) und die Gruppe 1 als `RT_GROUP_ICON` (ihr
+Verzeichnis nennt die IDs ab 32001) selbst in `fire_project_icons.res` (`nbResEntry`: ein leerer erster Eintrag, dann je Ressource ein Kopf von 32 Bytes und
+die Daten, auf 4 Bytes aufgefüllt). Ein `ICON`-Befehl ginge nicht, weil jeder Ressourcen-Compiler die Bilder einer `.rc` ab 1 zählt und das eigene `.rc` (die
+Symbole der Dateitypen) dieselben IDs hätte; rohe Ressourcen in der `.rc` (`32001 3 "datei.bin"`) nimmt rc.exe nicht (RC2169 "not in 2.03 format", nur windres
+nimmt sie). link.exe und lld binden die `.res` wie sie ist (hinter `/link` bzw. unter den Eingaben), windres macht COFF daraus (`--input-format=res`,
+`fire_project_icons.o`). Die Dateien liegen im
 Bauordner und sind mit relativen Namen genannt (keine Pfade zu maskieren); der Programm-Cache hasht sie (die erzeugte `.rc` gehört zum Schlüssel), der
 Objekt-Cache nicht (`fire_project*` in `nbObjectSource`).
 
@@ -1302,10 +1305,10 @@ ohnehin brauchen). Geprüft: `tests/linkage/win32-resources` (die Pläne für ms
 Zeichenketten der Versionsinfo, das Projekt mit eigener `VERSIONINFO` und `ICON 1`); **auf Windows von Hand**: ein Bau mit msvc (rc.exe), das Symbol des
 Programms und der Dateitypen von spark.exe im Explorer, die Versionsinfo in den Eigenschaften der Datei.
 
-**Die Symbole der Dateitypen** (`fileTypes` des Projekts, `docs/tools/projects.md` "File types") kommen in dieselbe `fire_project.rc`: `nbTypeIconsFor`
+**Die Symbole der Dateitypen** (`fileTypes` des Projekts, `docs/tools/projects.md` "File types") kommen in dieselbe `fire_project_icons.res`: `nbTypeIconsFor`
 (`build/desktop.c`) nimmt von jedem Typ mit einem Symbol für Windows (`PjFileType.winIcon`: aus `icon` - einer Datei oder einer Liste - die erste `.ico`, sonst
-die erste `.png`) die ID seiner Gruppe (`pjFileTypeIconId`: `iconId`, sonst 101 + sein Index); `nbPeProjectRc` schreibt je Typ die Bilder als rohe `RT_ICON`
-hinter denen des Programmsymbols (32001 + n ...) und die Gruppe mit der ID des Typs (`104 14 "fire_project_type104_.bin"`). Eine `.png` wird als einziges Bild
+die erste `.png`) die ID seiner Gruppe (`pjFileTypeIconId`: `iconId`, sonst 101 + sein Index); `nbPeProjectRc` schreibt je Typ die Bilder als `RT_ICON`
+hinter denen des Programmsymbols (32001 + n ...) und die Gruppe mit der ID des Typs (104, ...) in die `.res`. Eine `.png` wird als einziges Bild
 einer Gruppe eingepackt (`nbPeTypeIconImages`: eine ICO darf PNG-Bilder halten; 256 Pixel und mehr stehen im Verzeichnis als 0). Eine ID, der die eigenen
 Ressourcen ein `ICON` geben (`nbPeOwnResources` sammelt jetzt alle numerischen IDs ihrer Gruppen, auch über `#define`-Namen und aus einer `.res`), behält
 deren Symbol - der Typ wird ausgelassen, mit einer Zeile im Log. Ohne Ressourcen-Compiler schreibt `nbApplyPeMetadata` sie nicht (nur Symbol und
