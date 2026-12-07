@@ -180,6 +180,73 @@ static void nsUsePrebuilt(FcCtx* c, const char* root, const char* packageName) {
     }
 }
 
+/* ---- the libraries the store keeps (Packages/<package>/lib/<rid>/): never older than the sources and the runtime of this forge ----
+ * forge itself takes a library only when it fits (nlLocate: not older than the C of its package, built for this runtime - the key in `.runtime`), but the
+ * VM looks for a library by its file name, Packages/ before Prebuilt/ (native/vm/vm_pkg.c). A library left in the store by an earlier forge - built for
+ * an older runtime, or for the older C of another package (the library of graphics and windows lies in fire-graphics and holds the C of fire-windows
+ * too) - would then be loaded instead of the fitting one of Prebuilt/, without the natives that came since ("does not export the native function").
+ * So the store remembers the runtime it was checked with (`.runtime-stamp`: the fingerprint of the runtime for this machine, nlFingerprint); when forge
+ * brings another one, or a package was installed, every library of the store is checked like nlLocate checks it, and one that does not fit is removed
+ * (with its `.runtime`) and replaced from Prebuilt/ where that one fits; the others are built again when a program needs them (pkglib, forge run). */
+static void nsLog(FILE* log, void (*logHook)(const char*), const char* fc8);
+static const char* nsStampFile(FcCtx* c, const char* root) { return nbCombine(c, root, ".runtime-stamp"); }
+/* the library at `path` fits: not older than `newest` (the sources) and built for `key` */
+static bool nsFits(FcCtx* c, const char* path, long long newest, const char* key) { return nlWriteTicks(path) >= newest && nlSameRuntime(c, path, key); }
+static void nsDropLibrary(FcCtx* c, const char* path, const char* package, FILE* log, void (*logHook)(const char*)) {
+    remove(path);
+    remove(nlKeyFile(c, path));
+    nsLog(log, logHook, fcFmt(c, "Removed the outdated library %s of %s: it was built for other sources or another runtime than this forge's.", nbFileName(path), package));
+}
+/* the check of every library of the store; the number removed */
+static int nsDropStaleLibraries(FcCtx* c, const char* root, bool usePrebuilt, FILE* log, void (*logHook)(const char*)) {
+    FcStore store;
+    FcDict* cache = fcDictNew(c, FC_KEY_PTR);
+    FgInstImport* graphics = NULL;
+    FgInstImport* windows = NULL;
+    FcList* refill = fcListNew(c);
+    int i, dropped = 0;
+    memset(&store, 0, sizeof store);
+    store.root = root;
+    fcStoreLoad(c, &store);
+    for (i = 0; i < store.imports->count; i++) {
+        FcPkgImport* pi = (FcPkgImport*)store.imports->items[i];
+        FgInstImport* imp = fgInstalledImport(c, cache, pi);
+        const char* path;
+        const char* brought;
+        if (streq0(imp->name, "graphics")) graphics = imp;
+        if (streq0(imp->name, "windows")) windows = imp;
+        if (!imp->native || imp->buildDirectory) continue;
+        path = nbCombine(c, nbCombine(c, nbCombine(c, imp->dir, "lib"), nlRid()), nlFileNameFor(c, imp));
+        if (!nbFileExists(path)) continue;
+        if ((brought = nlPrebuilt(c, imp)) != NULL && streq0(fcFullPath(c, ".", brought), fcFullPath(c, ".", path))) continue;   /* (the package's own) */
+        if (nsFits(c, path, nlNewestSource(c, imp), nlRuntimeKeyOf(c, nlWrapperOf(c, cache, &store, imp)))) continue;
+        nsDropLibrary(c, path, imp->pkgName, log, logHook);
+        dropped++;
+        if (pi->packageName && !fcListHasStr(refill, pi->packageName)) fcListAdd(c, refill, (void*)pi->packageName);
+    }
+    /* the library of graphics and windows (EnsureGraphics) */
+    if (graphics && windows) {
+        const char* path = nbCombine(c, nbCombine(c, nbCombine(c, graphics->dir, "lib"), nlRid()), NL_GRAPHICS_FILE);
+        if (nbFileExists(path)) {
+            long long newest = nlNewestSource(c, graphics), w = nlNewestSource(c, windows);
+            const char* key = nlRuntimeKeyOf(c, nlGenerateGraphicsWrapper(c, cache, &store, graphics, windows, fgHostTarget()));
+            if (w > newest) newest = w;
+            if (!nsFits(c, path, newest, key)) {
+                const char* prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), "fire-gfx"), nlRid()), NL_GRAPHICS_FILE);
+                const char* hash;
+                nsDropLibrary(c, path, graphics->pkgName, log, logHook);
+                dropped++;
+                /* (the one of Prebuilt/ in its place when it fits - the VM finds it there anyway; forge takes it where it is) */
+                if (usePrebuilt && nbFileExists(prebuilt) && (hash = nlReadTrimmed(c, fcFmt(c, "%s.hash", prebuilt))) != NULL
+                    && streq0(hash, nlGraphicsSourceHash(c, cache, &store, graphics, windows)) && nlSameRuntime(c, prebuilt, key)
+                    && nbCopyFile(c, prebuilt, path)) nbWriteText(c, nlKeyFile(c, path), key);
+            }
+        }
+    }
+    if (usePrebuilt) for (i = 0; i < refill->count; i++) nsUsePrebuilt(c, root, (const char*)refill->items[i]);
+    return dropped;
+}
+
 /* CompileErrors.Describe: every error of a resolver, compiler or type check with " (line)" (a type check: when it has one), else the Message of the exception - of a lexer and a
  * parser error with its position "(line:column)", of a parser error behind the file */
 static const char* nsDescribe(FcCtx* c) {
@@ -287,6 +354,15 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
             installed++;
             nsSaveStamps(c, storeRoot, &stamps);
             fcBgEnd(background);
+        }
+        {
+            /* the libraries of the store, when this forge brings another runtime than the one they were checked with, or a package came (above) */
+            const char* runtime = nlFingerprint(c, fgHostTarget()->platform);
+            const char* had = nlReadTrimmed(c, nsStampFile(c, storeRoot));
+            if (installed > 0 || !had || !streq0(had, runtime)) {
+                nsDropStaleLibraries(c, storeRoot, usePrebuilt, log, logHook);
+                nbWriteText(c, nsStampFile(c, storeRoot), runtime);
+            }
         }
     } FC_CATCH(c) {
         nsLog(log, logHook, fcFmt(c, "The standard packages could not be checked: %s", c->err.message ? c->err.message : "?"));
