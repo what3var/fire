@@ -12,7 +12,7 @@ class Ext {
 
     public static SparkApp.MainWindow Window(string name) {
         var w = SparkShots.Make(name)
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         return w
     }
 

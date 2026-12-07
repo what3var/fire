@@ -103,6 +103,10 @@ namespace SparkApp {
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
         public bool askFirstStart = true
         Spark.Services.FirstStart firstStart
+        // the welcome dialog comes at the start (after the assistant when that came): spark started without a file - nothing, a project or a solution
+        bool welcomeAtStart = false
+        // the full mode was prepared once (its floating windows, the saved layout - PrepareFull)
+        bool fullPrepared = false
         // the layout as it was saved last (it is saved when it changed, every few cycles)
         string savedLayout = ""
         public OpenDocument active
@@ -218,7 +222,9 @@ namespace SparkApp {
             } catch (Exception e) { }
         }
 
-        // The start (E4): one file - the small mode with only that file; a project or a solution, or nothing - the full mode (the welcome page).
+        // The start (E4): one file - the small mode with only that file; a project or a solution - the full mode (the welcome page); nothing - the small
+        // mode without a document and the welcome dialog over it (modal, centred on the main window): what is chosen there decides - a project or a
+        // solution (new, opened, recent) switches to the full mode (Explorer.Open), a file (new, opened, recent) or closing it stays small.
         public undefined Begin(string args[]) {
             string first = ""
             for (var i = 0; i < args.length; i = i + 1) {
@@ -234,13 +240,27 @@ namespace SparkApp {
                 this.OpenPath(first)
                 return
             }
+            this.welcomeAtStart = true
+            if (first == "") {
+                this.SetSmallMode(true)
+                this.CheckFirstStart()
+                return
+            }
             this.SetSmallMode(false)
-            // floating panels in windows of their own (the setting spark.separateWindows; the default: frames in the main window)
+            this.OpenWelcome()
+            this.explorer.Open(first)
+            this.CheckFirstStart()
+        }
+
+        // The first time the full mode comes (at the start with a project, or later from the small mode: a project opened, Full Mode): the floating panels in
+        // windows of their own (the setting spark.separateWindows; the default: frames in the main window), the layout that was saved and the welcome page.
+        undefined PrepareFull() {
+            if (this.fullPrepared) { return }
+            this.fullPrepared = true
             this.dock.SeparateWindows = this.settings.Get("spark", "separateWindows", false)
             this.RestoreLayout()
-            this.OpenWelcome()
-            if (first != "") { this.explorer.Open(first) }
-            this.CheckFirstStart()
+            // (the welcome page, when nothing is open yet - a project opened from the welcome dialog shows it beside its explorer, as a start with one)
+            if (this.open.Count == 0) { this.OpenWelcome() }
         }
 
         // ---- the first start (E9: again after every update) ----
@@ -267,7 +287,7 @@ namespace SparkApp {
         // The assistant ended or was skipped: the stamp is kept (it comes again after the next update).
         public undefined FirstStartDone() {
             if (this.firstStart != undefined) { this.firstStart.Done() }
-            if (this.askFirstStart && !this.small) { this.ShowWelcomeAtStart() }
+            if (this.askFirstStart && this.welcomeAtStart) { this.ShowWelcomeAtStart() }
         }
 
         // ---- dialogs ----
@@ -537,8 +557,9 @@ namespace SparkApp {
                 this.panelSolution.Hide()
                 this.panelOutline.Hide()
             } else {
-                this.panelOutline.Show()
+                // (in this order: hidden in the small mode, they come back as tabs in the order of the start - Solution Explorer, Outline)
                 this.panelSolution.Show()
+                this.panelOutline.Show()
                 this.panelSolution.Activate()
             }
             this.panelErrors.Show()
@@ -551,6 +572,7 @@ namespace SparkApp {
                 w.CustomTitleBar = true
                 this.UIRoot.ResizeBorder = 5
             }
+            if (!small) { this.PrepareFull() }
             foreach (d in this.open) { d.shownVersion = -1 }
             this.titleVersion = -1
             this.titleShown = undefined

@@ -111,6 +111,14 @@ syntax colours.
   -O0 or -O1.
 - **Setup wizard** (at the first start, *? > Setup Wizard*): its page *Compilers* is the same grid with the same checkbox (and, on Windows, Open Watcom for
   the old PC targets); Start saves the choice and downloads what it lists.
+- **The start** (the spark written in fire, `tools/spark`): `spark <file>` opens the file in the **small mode** (one document: spark's own title bar
+  with the ☰ menu, the editor, output and runtime - no menus, strips or solution explorer). `spark <project | solution | folder>` starts in the **full
+  mode** with its solution explorer and the welcome page. `spark` alone starts **small, without a document**, and shows the **welcome dialog** over it -
+  modal, in a window of its own in the middle of the main window: a project or a solution chosen there (*New project*, *Open...*, a recent one) switches
+  to the full mode; a file (*New script*, *New biscuit*, a recent file) or closing the dialog stays in the small mode (☰ > *Full Mode* switches by hand).
+  At the first start (and after an update) the setup wizard comes first, then the welcome dialog (*Options > General* switches the welcome dialog off).
+  The dialogs of spark that have a window of their own open in the middle of the main window (`StartupPosition.ParentCenter`,
+  [windows](../ui/windows.md#where-a-window-opens); on Wayland the compositor places them).
 - **Panels:** Output, Build log, Error list, Solution Explorer, Test Explorer ([testing](testing.md)), Todo ([notes](notes.md)), Devices
   ([devices](../devices/README.md)), Properties, Runtime. All of them dock, float or auto-hide; *View > Reset Layout* brings the start layout back.
 

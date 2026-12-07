@@ -1448,7 +1448,11 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
 * **E3** `ui.code` als allgemeines Package. Zusätzlich: das normale `UI.TextArea` bekommt den besseren Puffer (Piece Table, Zeilenindex), und das
   **Textrendering von `ui` wird allgemein verbessert** (Hinting, Shaping/Kerning, Rückfallschriften, Subpixel/Gamma) - eine eigene Spur in F0.
 * **E4** Reihenfolge wie F3/F4. Neu: ein **Single-Document-Modus** - mit einer einzelnen Datei gestartet lädt spark nur das Nötigste an Leisten und
-  Panels (Editor, Ausgabe, Ausführen); sobald ein Projekt oder eine Solution geladen wird, kommt der Rest nach (F1).
+  Panels (Editor, Ausgabe, Ausführen); sobald ein Projekt oder eine Solution geladen wird, kommt der Rest nach (F1). **Ohne Argumente** (7.12.2026)
+  startet spark ebenfalls klein, ohne Dokument, und zeigt den Willkommensdialog modal in der Mitte des Hauptfensters (`Window.StartupPosition`,
+  `ParentCenter` für alle Dialoge mit eigenem Fenster; Wayland: der Compositor entscheidet): ein Projekt oder eine Solution dort (neu, öffnen, zuletzt)
+  schaltet in den vollen Modus (Layout, Willkommensseite beim ersten Wechsel: `Workbench.PrepareFull`), eine Datei oder Schließen bleibt klein. Mit
+  Projekt/Solution als Argument voll, mit einer Datei klein wie bisher; der Assistent des ersten Starts kommt weiter vor dem Willkommensdialog.
 * **E5** gleiche Anordnung und Tasten; Menüs und Symbolleisten werden vielleicht neu gegliedert (der Benutzer legt das noch fest). Die **Designfarben
   von spark werden übernommen**; der Hintergrund ist **Acryl** (Material `Backdrop.Acrylic` von `ui`), nicht die alte Hintergrundfarbe.
 * **E6** Linux, dann Windows, dann macOS.

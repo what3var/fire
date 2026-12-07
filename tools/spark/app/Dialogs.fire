@@ -1549,16 +1549,22 @@ namespace SparkApp {
             if (result == "script") { b.NewScript(b) }
             else if (result == "circuit") { b.NewDocument(".biscuit") }
             else if (result == "project") { b.NewProject(b) }
-            else if (result == "open") { b.OpenWorkspace(b) }
+            else if (result == "open") {
+                string path = b.answer is of string ? b.answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
+                if (path != undefined) { WelcomeDialog.OpenChosen(b, path) }
+            }
             else if (result.StartsWith("recent:")) {
                 var i = result.Substring(7).ToInt()
-                if (i >= 0 && i < this.recent.Count) {
-                    string path = this.recent[i]
-                    var ext = IO.Path.GetExtension(path).ToLower()
-                    if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(path)) { b.explorer.Open(path) }
-                    else { b.OpenPath(path) }
-                }
+                if (i >= 0 && i < this.recent.Count) { WelcomeDialog.OpenChosen(b, this.recent[i]) }
             }
+        }
+
+        // What was chosen (Open..., a recent row): a solution, a project or a folder - the full mode (Explorer.Open); a file - its editor, the mode stays
+        // (the small one at a start without a file).
+        public static undefined OpenChosen(Workbench b, string path) {
+            var ext = IO.Path.GetExtension(path).ToLower()
+            if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(path)) { b.explorer.Open(path) }
+            else { b.OpenPath(path) }
         }
     }
 }
