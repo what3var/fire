@@ -51,11 +51,17 @@ var watcher = new IO.FileWatcher(dir, "*.txt", false)
     var seen = new Seen()
     watcher.OnEvent = func (IO.FileSystemEvent e) on seen => { Count() }
 }
-var changes = watcher.Poll(true)
+watcher.Start()
 IO.File.WriteAllText(IO.Path.Combine(dir, "a.txt"), "x")
 try {
-    changes = watcher.Poll(true)
+    var tries = 0
+    while (watcher.OnEvent != undefined && tries < 300) {
+        Sleep(10)
+        if (!watcher.Listening) { watcher.Poll(true) }
+        tries = tries + 1
+    }
     print("the watcher: no exception, the handler cleared: " + (watcher.OnEvent == undefined))
 } catch (DestroyedException e) { print("the watcher threw: " + e.message) }
+watcher.Stop()
 IO.Directory.Delete(dir, true)
 //# name: a handler a class keeps (Handler.Live, Handler.Prune; IO.FileWatcher.OnEvent) whose 'on' target is destroyed is skipped silently and removed from its field or list (SPEC 4.2; VM and native the same)

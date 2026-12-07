@@ -1,0 +1,15 @@
+while the window lives:
+  clicked in first
+  moved in first to 3,4
+  pruned: 0
+  listener of first
+  a listener without a target
+the window destroyed - kept: True, alive: False
+  pruned: 1
+  a listener without a target
+cleared: True True, listeners: 1
+  clicked in kept
+  pruned: 0
+  a listener without a target
+still there: True True, undefined: False
+the watcher: no exception, the handler cleared: True
