@@ -29,6 +29,8 @@ namespace SparkApp {
         // a window of its own (set by the dialog's constructor; Workbench.ShowDialog makes it) and the window that holds it then
         public bool OwnWindow = false
         public DialogHost windowHost
+        // where that window opens (Window.StartupPosition): centred on the main window
+        public StartupPosition WindowStartup = StartupPosition.ParentCenter
 
         construct(Workbench bench, string title, defined int width, defined int height) : base(0, 0, width, height) {
             this.bench = bench
@@ -197,7 +199,7 @@ namespace SparkApp {
     // The window of a dialog with a window of its own (SparkDialog.OwnWindow): the desktop's usual frame and title bar (the dialog's title; no minimize and
     // maximize), spark's look (dark or light, the font, the acrylic of spark's windows behind it), the dialog fills it - without its own title bar and
     // border. Escape and Enter as in the main window; closing it with the frame cancels. Run shows it modal (Window.Show(true): the main window takes no
-    // input meanwhile) in the middle of the main window; until then - the tests, a script - it only exists, and the dialog is pressed as any other. The
+    // input meanwhile) in the middle of the main window (SparkDialog.WindowStartup: StartupPosition.ParentCenter); until then - the tests, a script - it only exists, and the dialog is pressed as any other. The
     // window leaves the desktop when the DialogHost goes (Workbench.RunDialogWindows drops it right after Run, before the next dialog's window comes).
     class DialogHost {
         public Framebuffer framebuffer
@@ -239,14 +241,10 @@ namespace SparkApp {
             }
             this.root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.dialog.PreviewKey(this.root, key, mod) }
             this.root.onTick = func () on this => { if (!this.dialog.IsClosed) { this.dialog.Tick() } }
-            // in the middle of the main window (a third from its top), where the desktop says where that is
-            var at = bench.window.Position()
-            if (at[0] != -1 || at[1] != -1) {
-                var main = from.framebuffer
-                var x = at[0] + (main.Width() - this.framebuffer.Width()) / 2
-                var y = at[1] + UI.M.Max(0, (main.Height() - this.framebuffer.Height()) / 3)
-                this.window.SetPosition(x, y)
-            }
+            // where it opens when it is shown: in the middle of the main window (ParentCenter - on the screen where the desktop does not say where the
+            // main window is; Wayland: where the compositor puts it)
+            this.window.Owner = bench.window
+            this.window.StartupPosition = d.WindowStartup
         }
 
         // Shows the window modal until the dialog is closed (a button) or the window (its frame: cancelled).
@@ -718,6 +716,8 @@ namespace SparkApp {
     class SettingsDialog : SparkDialog {
         public UI.RadioButtons culture
         UI.RadioButtons theme
+        // the material behind the main window (spark.backdrop; only Windows has one - elsewhere shown, but not to be chosen)
+        public UI.RadioButtons backdrop
         public UI.Slider fontSize
         public UI.Slider tabSize
         // Windows and Linux: fire's file types opened with spark, a box per type (FileTypes; undefined elsewhere), and the ones registered when the dialog opened
@@ -731,6 +731,7 @@ namespace SparkApp {
 
         public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
         public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
+        public static List<string> Backdrops() { return new List<string>(["mica", "acrylic", "none"]) }
 
         construct(Workbench bench) : base(bench, I18n.Text("spark", "settings.title"), 760, 460) {
             var s = bench.settings
@@ -756,6 +757,14 @@ namespace SparkApp {
             var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
             this.theme = SparkDialog.Choice(looks, UI.M.Max(0, SettingsDialog.Themes().IndexOf(s.Get("spark", "theme", "system"))))
             general.Add(this.theme)
+            general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.backdrop")))
+            var materials = new List<string>([I18n.Text("spark", "settings.backdropMica"), I18n.Text("spark", "settings.backdropAcrylic"), I18n.Text("spark", "settings.backdropNone")])
+            this.backdrop = SparkDialog.Choice(materials, UI.M.Max(0, SettingsDialog.Backdrops().IndexOf(bench.backdropChoice)))
+            general.Add(this.backdrop)
+            if (Environment.Platform != "windows") {
+                this.backdrop.Enabled = false
+                general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.backdropOnlyWindows")))
+            }
             general.Add(SettingsDialog.Caption(I18n.Text("spark", "settings.fontSize")))
             this.fontSize = new UI.Slider(8.0, 32.0, 0.0 + bench.EditorFontSize(), 0, 0, -1, 24)
             this.fontSize.ShowValue = true
@@ -958,6 +967,8 @@ namespace SparkApp {
                 }
             }
             if (t != b.themeChoice) { b.SetTheme(t) }
+            string m = SettingsDialog.Backdrops()[UI.M.Max(0, this.backdrop.SelectedIndex)]
+            if (this.backdrop.Enabled && m != b.backdropChoice) { b.SetBackdrop(m) }
             if (c != b.settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             b.ApplyEditorSettings()
         }
@@ -1551,16 +1562,22 @@ namespace SparkApp {
             if (result == "script") { b.NewScript(b) }
             else if (result == "circuit") { b.NewDocument(".biscuit") }
             else if (result == "project") { b.NewProject(b) }
-            else if (result == "open") { b.OpenWorkspace(b) }
+            else if (result == "open") {
+                string path = b.answer is of string ? b.answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
+                if (path != undefined) { WelcomeDialog.OpenChosen(b, path) }
+            }
             else if (result.StartsWith("recent:")) {
                 var i = result.Substring(7).ToInt()
-                if (i >= 0 && i < this.recent.Count) {
-                    string path = this.recent[i]
-                    var ext = IO.Path.GetExtension(path).ToLower()
-                    if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(path)) { b.explorer.Open(path) }
-                    else { b.OpenPath(path) }
-                }
+                if (i >= 0 && i < this.recent.Count) { WelcomeDialog.OpenChosen(b, this.recent[i]) }
             }
+        }
+
+        // What was chosen (Open..., a recent row): a solution, a project or a folder - the full mode (Explorer.Open); a file - its editor, the mode stays
+        // (the small one at a start without a file).
+        public static undefined OpenChosen(Workbench b, string path) {
+            var ext = IO.Path.GetExtension(path).ToLower()
+            if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(path)) { b.explorer.Open(path) }
+            else { b.OpenPath(path) }
         }
     }
 }

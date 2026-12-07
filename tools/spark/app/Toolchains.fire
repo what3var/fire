@@ -53,8 +53,8 @@ namespace SparkApp {
         }
     }
 
-    // Finds the compilers as forge does (build/toolchain.c): first the portable toolchains next to forge (Toolchain/w64devkit/bin, Toolchain/<name>/bin,
-    // Toolchain/tcc, Toolchain/watcom), on Windows the usual places of MinGW, MSYS2 and LLVM, then the PATH; MSVC also through vswhere (forge loads the
+    // Finds the compilers as forge does (build/toolchain.c): first the portable toolchains next to forge (Toolchains/w64devkit/bin, Toolchains/<name>/bin,
+    // Toolchains/tcc, Toolchains/watcom - then the same in the old Toolchain/), on Windows the usual places of MinGW, MSYS2 and LLVM, then the PATH; MSVC also through vswhere (forge loads the
     // environment of the newest Visual Studio). An own compiler in toolchain.json ("kind" and "compiler") goes first for its kind. Each one found is asked
     // for its version and its machine (gcc/clang -dumpmachine, tcc -v, cl's banner).
     class ToolchainScan {
@@ -67,18 +67,47 @@ namespace SparkApp {
             return "linux"
         }
 
-        // Toolchain/ next to forge (undefined: forge was not found)
+        // Toolchains/ next to forge: the portable toolchains, shared by the users of the machine - where forge toolchain-setup puts them (undefined: forge
+        // was not found)
         public static string Root(Workbench bench) {
             var forge = bench.services.forgePath
             if (forge == undefined) { return undefined }
-            return IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchain")
+            return IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchains")
+        }
+
+        // The folders of the portable toolchains forge looks in: Toolchains/, then Toolchain/ (where fire kept them before; only read).
+        public static List<string> Roots(Workbench bench) {
+            var roots = new List<string>()
+            var forge = bench.services.forgePath
+            if (forge == undefined) { return roots }
+            roots.Add(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchains"))
+            roots.Add(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchain"))
+            return roots
+        }
+
+        // Why the downloads cannot go into Toolchains/ ("" when they can): a file is written to it and taken away again (a folder that is not there yet is
+        // made and taken away again) - an installation that does not let users write there says so in the panel (nothing goes anywhere else).
+        public static string WriteProblem(Workbench bench) {
+            var root = ToolchainScan.Root(bench)
+            if (root == undefined) { return I18n.Text("spark", "build.noForge") }
+            try {
+                var made = !IO.Directory.Exists(root)
+                if (made) { IO.Directory.CreateDirectory(root) }
+                var probe = IO.Path.Combine(root, ".spark-write-test")
+                IO.File.WriteAllText(probe, "")
+                IO.File.Delete(probe)
+                if (made) { IO.Directory.Delete(root, true) }
+            } catch (Exception e) {
+                return I18n.Format("spark", "toolchains.notWritable", "folder", root)
+            }
+            return ""
         }
 
         // The rows of the page, in its order: TinyCC, GCC, Clang, MSVC (Windows, or when it is there), Open Watcom (when it is there or can be
         // downloaded; not with `machineOnly`). `custom`: [kind, path] of an own compiler (undefined: the one of toolchain.json).
         public static List<ToolchainInfo> Detect(Workbench bench, List<string> custom = undefined, bool machineOnly = false) {
             var rows = new List<ToolchainInfo>(Owns.Values)
-            var root = ToolchainScan.Root(bench)
+            var roots = ToolchainScan.Roots(bench)
             if (custom == undefined) { custom = SetupActions.CustomCompiler(bench) }
             var windows = ToolchainScan.IsWindows
             var x64 = ToolchainScan.IsX64()
@@ -110,7 +139,7 @@ namespace SparkApp {
                     r.Path = custom[1]
                     r.Custom = true
                 } else {
-                    r.Path = ToolchainScan.Find(r.Kind, root)
+                    r.Path = ToolchainScan.Find(r.Kind, roots)
                 }
                 if (r.Installed) { ToolchainScan.Ask(r) }
             }
@@ -155,9 +184,22 @@ namespace SparkApp {
             return ""
         }
 
-        // The folders forge looks in before the PATH (nbSearchDirectories).
-        public static List<string> Folders(string root) {
+        // The folders forge looks in before the PATH (nbSearchDirectories): those of each folder of portable toolchains (Roots), then the usual places.
+        public static List<string> Folders(List<string> roots) {
             var dirs = new List<string>()
+            foreach (root in roots) { ToolchainScan.FoldersOf(root, dirs) }
+            if (ToolchainScan.IsWindows) {
+                var known = new List<string>(["C:/w64devkit/bin"])
+                var home = Environment.Get("USERPROFILE")
+                if (home != undefined && home != "") { known.Add(IO.Path.Combine(IO.Path.Combine(home, "w64devkit"), "bin")) }
+                foreach (k in ["C:/msys64/ucrt64/bin", "C:/msys64/mingw64/bin", "C:/mingw64/bin", "C:/MinGW/bin", "C:/Program Files/LLVM/bin"]) { known.Add(k) }
+                foreach (k in known) { if (IO.Directory.Exists(k)) { dirs.Add(k) } }
+            }
+            return dirs
+        }
+
+        // The bin folders of one folder of portable toolchains (w64devkit first, the others by name; Open Watcom's binnt64/binl64, TinyCC at its top).
+        static undefined FoldersOf(string root, List<string> dirs) {
             if (root != undefined && IO.Directory.Exists(root)) {
                 var w64 = IO.Path.Combine(IO.Path.Combine(root, "w64devkit"), "bin")
                 if (IO.Directory.Exists(w64)) { dirs.Add(w64) }
@@ -182,21 +224,14 @@ namespace SparkApp {
                     if (IO.Directory.Exists(bin)) { dirs.Add(bin) }
                 }
             }
-            if (ToolchainScan.IsWindows) {
-                var known = new List<string>(["C:/w64devkit/bin"])
-                var home = Environment.Get("USERPROFILE")
-                if (home != undefined && home != "") { known.Add(IO.Path.Combine(IO.Path.Combine(home, "w64devkit"), "bin")) }
-                foreach (k in ["C:/msys64/ucrt64/bin", "C:/msys64/mingw64/bin", "C:/mingw64/bin", "C:/MinGW/bin", "C:/Program Files/LLVM/bin"]) { known.Add(k) }
-                foreach (k in known) { if (IO.Directory.Exists(k)) { dirs.Add(k) } }
-            }
-            return dirs
         }
 
-        // The compiler of a kind: the folders of forge, the PATH; MSVC through vswhere; Open Watcom also in WATCOM and its usual place.
-        public static string Find(string kind, string root) {
+        // The compiler of a kind: the folders of forge (`roots`: the folders of portable toolchains), the PATH; MSVC through vswhere; Open Watcom also in
+        // WATCOM and its usual place.
+        public static string Find(string kind, List<string> roots) {
             var program = ToolchainScan.ProgramOf(kind)
             var exe = ToolchainScan.IsWindows ? program + ".exe" : program
-            foreach (d in ToolchainScan.Folders(root)) {
+            foreach (d in ToolchainScan.Folders(roots)) {
                 var f = IO.Path.Combine(d, exe)
                 if (IO.File.Exists(f)) { return f }
             }
@@ -362,7 +397,8 @@ namespace SparkApp {
     // badges of the recommended ones, what it is like - and two columns of choices, Build and Publish ("Automatic" on top), a Test for those that are
     // there (forge toolchaintest; the result in the row) and in the dialog a Download for those forge can bring now. Below: "Download the chosen ones
     // that are missing", what the choice comes to, Refresh and an own compiler (its path into toolchain.json: "kind" and "compiler", which forge takes
-    // for that kind). Save writes the choice into Toolchain/toolchain.json next to forge.
+    // for that kind). Save writes the choice into the user's toolchain.json (the folder "fire" of the configuration: SetupActions.MachineFile); the
+    // downloads go to Toolchains/ next to forge - when that folder cannot be written the panel says so above the table and offers no download.
     class ToolchainPanel : UI.StackPanel {
         Workbench bench
         public ToolchainChoice choice
@@ -383,6 +419,8 @@ namespace SparkApp {
         List<UI.Button> marks
         public List<UI.Button> actions
         public UI.CheckBox downloadBox
+        // why the downloads cannot go into Toolchains/ ("" they can; shown in red above the table)
+        public UI.Label writeProblem
         public UI.Label buildSummary
         public UI.Label publishSummary
         UI.StackPanel customRow
@@ -478,9 +516,20 @@ namespace SparkApp {
             this.frame.Pen = new Pen(UI.Theme.FromRgb(this.Tone("line")), 1)
             this.frame.Padding = new UI.Thickness(12, 8, 12, 4)
             this.frame.SetChild(this.table)
-            this.Add(this.frame)
-            // the downloads (where forge can bring one)
+            // the downloads (where forge can bring one) - into Toolchains/ next to forge, which must be writable (the setup of fire gives users write access)
             var offers = false
+            var anyDownload = false
+            foreach (r in this.choice.rows) { if (r.Installable) { anyDownload = true } }
+            var problem = anyDownload ? ToolchainScan.WriteProblem(this.bench) : ""
+            this.writeProblem = ToolchainPanel.Text(problem, this.Tone("bad"))
+            this.writeProblem.WordWrap = true
+            this.writeProblem.Visible = problem != ""
+            this.Add(this.writeProblem)
+            this.Add(this.frame)
+            if (problem != "") {
+                this.choice.download = false
+                foreach (b in this.actions) { if (b.Visible && b.Text == I18n.Text("spark", "toolchains.get")) { b.Enabled = false } }
+            }
             // (only the compilers of Build and Publish: the 16-bit one is never chosen here)
             foreach (r in this.choice.rows) { if (r.Machine && r.Installable && ToolchainPanel.Kinds().Contains(r.Kind)) { offers = true } }
             this.downloadBox = new UI.CheckBox(I18n.Text("spark", "toolchains.downloadMissing"), 0, 0, this.choice.download)
@@ -490,6 +539,7 @@ namespace SparkApp {
                 this.ShowChoice()
             }
             this.downloadBox.Visible = offers
+            this.downloadBox.Enabled = problem == ""
             this.Add(this.downloadBox)
             // what the choice comes to
             var box = new UI.Border(0, 0, -1, -1)
@@ -786,7 +836,7 @@ namespace SparkApp {
             if (!always && !this.Changed()) { return }
             var why = SetupActions.SaveMachineChoice(this.bench, this.choice.build, this.choice.publish, this.custom[0], this.custom[1])
             if (why != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
-            else { this.bench.Status(I18n.Text("spark", "toolchains.saved")) }
+            else { this.bench.Status(I18n.Format("spark", "toolchains.saved", "file", SetupActions.MachineFile(this.bench))) }
         }
     }
 

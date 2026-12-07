@@ -76,6 +76,7 @@ static const char* const fmChoicesDock[] = { "Left", "Top", "Right", "Bottom", N
 static const char* const fmChoicesScroll[] = { "Disabled", "Auto", "Visible", NULL };
 static const char* const fmChoicesStretch[] = { "None", "Fill", "Uniform", "UniformToFill", NULL };
 static const char* const fmChoicesBackdrop[] = { "None", "Mica", "Acrylic", "Blur", "Transparent", NULL };
+static const char* const fmChoicesStartupPosition[] = { "Default", "ParentCenter", "ScreenCenter", "Minimized", "Maximized", NULL };
 static const char* const fmChoicesColumnKind[] = { "Auto", "Text", "Number", "Integer", "Bool", NULL };
 
 #define FM_P(n, k) { n, k, NULL, NULL, NULL, NULL, NULL }
@@ -487,6 +488,7 @@ static const char* fmBuiltInConverterKeys = "Not, IsEmpty, NotEmpty, Text";
 /* RootProperties (RootPrefix "UIRoot.") */
 static const FmPropDef fmRootProperties[] = {
     { "UIRoot.WindowBackdrop", PK_Enum, "WindowBackdrop", "Backdrop", fmChoicesBackdrop, NULL, NULL },
+    { "UIRoot.StartupPosition", PK_Enum, "StartupPosition", "StartupPosition", fmChoicesStartupPosition, NULL, NULL },
     FM_PF("UIRoot.WindowBackground", PK_Color, "WindowBackground"),
     FM_PF("UIRoot.Dark", PK_Bool, "Dark"),
     FM_PF("UIRoot.Accent", PK_Int, "Accent"),

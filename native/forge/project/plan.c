@@ -36,7 +36,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     if (s->icon) pnPathProp(o, "icon", s->icon);
     PN_S("version", s->version); PN_S("fileVersion", s->fileVersion);
     if (s->defines) pnStrs(o, "defines", s->defines);
-    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("stripping", s->stripping);
+    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
     PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace);

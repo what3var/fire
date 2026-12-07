@@ -495,7 +495,7 @@ class F1Tests {
         var home = SparkShots.Home("floatlayout")
         var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
         w.askFirstStart = false
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         w.panelOutline.Float(100, 120)
         Testing.Assert.IsTrue(w.panelOutline.isFloating)
@@ -508,7 +508,7 @@ class F1Tests {
         w.settings.Save()
         var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
         again.askFirstStart = false
-        again.Begin(new string[0])
+        SparkShots.BeginFull(again)
         SparkShots.Settle(again)
         Testing.Assert.IsTrue(again.panelOutline.isFloating, again.settings.Json("spark.layout"))
         var g = SparkApp.Workbench.FrameOf(again.panelOutline)
@@ -524,7 +524,7 @@ class F1Tests {
         again.settings.Save()
         var third = new SparkApp.MainWindow(new SparkApp.Settings(home))
         third.askFirstStart = false
-        third.Begin(new string[0])
+        SparkShots.BeginFull(third)
         Testing.Assert.IsFalse(third.panelOutline.isFloating)
         Testing.Assert.AreEqual(UI.Dock.Right, third.panelOutline.side)
     }

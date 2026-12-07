@@ -449,8 +449,9 @@ kernel of the circuits package was measured this way.
 
 ## 5. The C++ toolchain (for users)
 
-A native build and the natives of packages need a C++ compiler on the machine. fire looks for one in this order: the toolchain chosen for the machine (`Toolchain\toolchain.json` next to
-the program), the portable toolchains in `Toolchain\` next to the program (**w64devkit** first), well-known places (w64devkit, MSYS2, MinGW, LLVM) and the PATH (`g++`, `clang++`, `cl`).
+A native build and the natives of packages need a C++ compiler on the machine. fire looks for one in this order: the toolchain chosen (the user's `toolchain.json` in `%APPDATA%\fire` or
+`~/.config/fire`, else `Toolchains\toolchain.json` next to the program), the portable toolchains in `Toolchains\` next to the program (**w64devkit** first; then
+the `Toolchain\` of older versions), well-known places (w64devkit, MSYS2, MinGW, LLVM) and the PATH (`g++`, `clang++`, `cl`).
 
 The same file keeps the compiler chosen for **building** and the one for **publishing** (`"build"`, `"publish"`: `tcc`, `gcc`, `clang`, `msvc` or `auto`; spark:
 *Tools > Options > Compilers* and the setup wizard). A native build of a program that names no toolchain itself (project, target, `fire.native.json`, `--toolchain`) uses
@@ -463,8 +464,8 @@ names is not replaced - then the build reports that it compiles only C. The nati
 When there is none, nothing fails silently - the user is told *why* a compiler is needed ("The package 'x' contains native code (C++) ..." or "A native build translates the program to
 C++ ...") and offered:
 
-* **Install the toolchain automatically** (Windows x64): the portable w64devkit (a GCC, about 80 MB) is downloaded from its GitHub release and unpacked to `Toolchain\w64devkit\` next to the
-  program. Nothing is installed on the system; it is configured automatically (the machine toolchain is set to it).
+* **Install the toolchain automatically** (Windows x64): the portable w64devkit (a GCC, about 80 MB) is downloaded from its GitHub release and unpacked to `Toolchains\w64devkit\` next to the
+  program (the archive is kept in the user's cache, `%LOCALAPPDATA%\fire\downloads`). Nothing is installed on the system; it is configured automatically (the machine toolchain is set to it).
 * **Change the toolchain...** (editor): the toolchain settings open (*Tools > Toolchain Settings > Toolchain*); afterwards the operation is tried again, and the question comes again if there is still none.
   The settings have **Detect** (finds a toolchain on the machine, w64devkit first) and **Test** (compiles and runs a small program with the toolchain as set up).
 * **Cancel**: stops the operation.

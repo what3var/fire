@@ -25585,6 +25585,7 @@ FIRE_BRIDGE_NATIVE(windows, 52, "__GRPHWinWindowOp")
 FIRE_BRIDGE_NATIVE(windows, 53, "__GRPHWinSetTitle")
 FIRE_BRIDGE_NATIVE(windows, 54, "__GRPHWinSetCaption")
 FIRE_BRIDGE_NATIVE(windows, 55, "__GRPHWinUserRegistry")
+FIRE_BRIDGE_NATIVE(windows, 56, "__GRPHWinClass")
 FIRE_BRIDGE_NATIVE(reflection, 0, "__refl_class_name")
 FIRE_BRIDGE_NATIVE(reflection, 1, "__refl_class_info")
 FIRE_BRIDGE_NATIVE(reflection, 2, "__refl_members")
@@ -48522,8 +48523,39 @@ static const char* nbEffectiveCCompiler(FcCtx* c, const NbToolchain* t) { return
 /* ---- ToolchainSetup ---- */
 /* AppContext.BaseDirectory: the folder of forge-c (set by main) */
 static const char* nbBaseDirectory = ".";
-/* Toolchain/ next to the program */
-static const char* nbToolchainRoot(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchain"); }
+/* Toolchains/ next to the program: the portable toolchains, shared by the users of the machine (the setup gives users write access to it) */
+static const char* nbToolchainRoot(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchains"); }
+/* Toolchain/ next to the program: where fire kept them before - still looked in (read only) */
+static const char* nbToolchainRootOld(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchain"); }
+/* The folder "fire" of the user's configuration (spark's settings are in its spark/): %APPDATA%\fire on Windows, else $XDG_CONFIG_HOME/fire or ~/.config/fire;
+ * NULL without a home. */
+static const char* nbUserConfigDir(FcCtx* c) {
+    const char* xdg = getenv("XDG_CONFIG_HOME");
+    const char* home = getenv("HOME");
+#ifdef _WIN32
+    const char* appData = getenv("APPDATA");
+    if (appData && *appData) return nbCombine(c, appData, "fire");
+    if (!home || !*home) home = getenv("USERPROFILE");
+#endif
+    if (xdg && *xdg && nbIsRooted(xdg)) return nbCombine(c, xdg, "fire");
+    if (home && *home) return nbCombine(c, nbCombine(c, home, ".config"), "fire");
+    return NULL;
+}
+/* toolchain.json of the user - the choice of the compilers (spark's toolchain panel, forge toolchain-setup write it); NULL without a home */
+static const char* nbUserToolchainFile(FcCtx* c) {
+    const char* dir = nbUserConfigDir(c);
+    return dir ? nbCombine(c, dir, "toolchain.json") : NULL;
+}
+/* toolchain.json to read: the user's, else the one of the machine next to forge (Toolchains/, else the old Toolchain/) - only read, never written */
+static const char* nbMachineToolchainFile(FcCtx* c) {
+    const char* user = nbUserToolchainFile(c);
+    const char* shared = nbCombine(c, nbToolchainRoot(c), "toolchain.json");
+    const char* old = nbCombine(c, nbToolchainRootOld(c), "toolchain.json");
+    if (user && nbFileExists(user)) return user;
+    if (nbFileExists(shared)) return shared;
+    if (nbFileExists(old)) return old;
+    return user ? user : shared;
+}
 #ifdef _WIN32
 static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* WatcomToolchain.CompilerFolders (Windows) */
 #define NB_EXE ".exe"
@@ -48532,11 +48564,7 @@ static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* WatcomTo
 #define NB_EXE ""
 #endif
 static int nbCmpOrdinalIgnoreCase(const void* a, const void* b) { return fcCmpIgnoreCase(a, b); }
-/* The bin folders of the toolchains to look in before the PATH: the portable ones next to the program (Directory.GetDirectories: in the order of the file system,
- * here by name). */
-static FcList* nbSearchDirectories(FcCtx* c) {
-    FcList* r = fcListNew(c);
-    const char* root = nbToolchainRoot(c);
+static void nbSearchRoot(FcCtx* c, FcList* r, const char* root) {
     const char* w64 = nbCombine(c, root, "w64devkit");
     const char* w = nbCombine(c, w64, "bin");
     DIR* d;
@@ -48568,6 +48596,13 @@ static FcList* nbSearchDirectories(FcCtx* c) {
             if (nbDirExists(bin)) fcListAdd(c, r, (void*)bin);
         }
     }
+}
+/* The bin folders of the toolchains to look in before the PATH: the portable ones next to the program - Toolchains/, then the old Toolchain/
+ * (Directory.GetDirectories: in the order of the file system, here by name). */
+static FcList* nbSearchDirectories(FcCtx* c) {
+    FcList* r = fcListNew(c);
+    nbSearchRoot(c, r, nbToolchainRoot(c));
+    nbSearchRoot(c, r, nbToolchainRootOld(c));
 #ifdef _WIN32
     {
         /* (Windows: the well-known places of MinGW, MSYS2 and LLVM) */
@@ -48633,6 +48668,7 @@ static const char* nbWatcomLocate(FcCtx* c, const NbToolchain* t) {
     if ((found = nbFindProgram(c, name)) != NULL) return found;
     if (env && *env && (found = nbWatcomCompilerIn(c, env, name)) != NULL) return found;
     if ((found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRoot(c), "watcom"), name)) != NULL) return found;
+    if ((found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRootOld(c), "watcom"), name)) != NULL) return found;
 #ifdef _WIN32
     return nbWatcomCompilerIn(c, "C:/WATCOM", name);
 #else
@@ -48907,7 +48943,7 @@ static NbMachine nbMachineLoad(FcCtx* c, const char* file) {
     const char* b;
     const char* p;
     int i;
-    if (!file) file = nbCombine(c, nbToolchainRoot(c), "toolchain.json");
+    if (!file) file = nbMachineToolchainFile(c);
     if (!nbFileExists(file) || !(json = nbReadJson(c, file)) || json->kind != FJ_OBJ) return m;
     if (fcJsonGet(json, "kind") || fcJsonGet(json, "compiler") || fcJsonGet(json, "extends")) {
         NbToolchain* def = nbToolchainFromJson(c, json);
@@ -53797,7 +53833,7 @@ static bool tsProvide(FcCtx* c, bool watcom);   /* (tools/setup.c: the download,
 static const char* nbToolchainRequestMessage(FcCtx* c, const char* reason, bool watcom) {
     bool canInstall = watcom ? tsWatcomCanInstall() : tsW64CanInstall();
     if (watcom)
-        return fcFmt(c, "%s\n\nThis target is built with Open Watcom v2, and it was not found on this machine (on the PATH, in %%WATCOM%%, in Toolchain\\watcom or /opt/watcom).\n\n%s", reason,
+        return fcFmt(c, "%s\n\nThis target is built with Open Watcom v2, and it was not found on this machine (on the PATH, in %%WATCOM%%, in Toolchains\\watcom or /opt/watcom).\n\n%s", reason,
             canInstall ? fcFmt(c, "fire can download the portable Open Watcom (about 150 MB) and keep it in '%s'. Nothing is installed on the system; it is only used by fire.", nbCombine(c, nbToolchainRoot(c), "watcom"))
                        : "Install Open Watcom v2 (open-watcom.github.io) and set WATCOM to its folder.");
     return fcFmt(c, "%s\n\nA C++ toolchain (compiler) is needed for that, and none was found on this machine.\n\n%s", reason,
@@ -56319,6 +56355,7 @@ static const char* const fmChoicesDock[] = { "Left", "Top", "Right", "Bottom", N
 static const char* const fmChoicesScroll[] = { "Disabled", "Auto", "Visible", NULL };
 static const char* const fmChoicesStretch[] = { "None", "Fill", "Uniform", "UniformToFill", NULL };
 static const char* const fmChoicesBackdrop[] = { "None", "Mica", "Acrylic", "Blur", "Transparent", NULL };
+static const char* const fmChoicesStartupPosition[] = { "Default", "ParentCenter", "ScreenCenter", "Minimized", "Maximized", NULL };
 static const char* const fmChoicesColumnKind[] = { "Auto", "Text", "Number", "Integer", "Bool", NULL };
 
 #define FM_P(n, k) { n, k, NULL, NULL, NULL, NULL, NULL }
@@ -56730,6 +56767,7 @@ static const char* fmBuiltInConverterKeys = "Not, IsEmpty, NotEmpty, Text";
 /* RootProperties (RootPrefix "UIRoot.") */
 static const FmPropDef fmRootProperties[] = {
     { "UIRoot.WindowBackdrop", PK_Enum, "WindowBackdrop", "Backdrop", fmChoicesBackdrop, NULL, NULL },
+    { "UIRoot.StartupPosition", PK_Enum, "StartupPosition", "StartupPosition", fmChoicesStartupPosition, NULL, NULL },
     FM_PF("UIRoot.WindowBackground", PK_Color, "WindowBackground"),
     FM_PF("UIRoot.Dark", PK_Bool, "Dark"),
     FM_PF("UIRoot.Accent", PK_Int, "Accent"),
@@ -64449,6 +64487,7 @@ typedef struct PjSettings {
     const char* typeChecking; const char* globalJobs; const char* stackTrace;
     FcList* arguments;             /* NULL: not set */
     const char* port; int baud;
+    const char* windowClass;       /* "shared" (the default: the program's name) or "instance" (the name and two random numbers) - Window.DefaultClass */
 } PjSettings;
 
 typedef struct PjReference { const char* project; const char* package; const char* version; } PjReference;
@@ -64814,12 +64853,13 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->arguments = pjStrList(j, v, "arguments", path);
     s->port = pjStr(j, v, "port", path);
     s->baud = pjInt(j, v, "baud", path, FC_NULL_INT);
+    s->windowClass = pjStr(j, v, "windowClass", path);
     return s;
 }
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
         && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
-        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->arguments && !s->port && s->baud == FC_NULL_INT;
+        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass;
 }
 
 /* ProjectSettings.Merge(high, low) */
@@ -64832,6 +64872,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
+    PJ_PICK(windowClass);
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
         if (s && s->defines) for (i = 0; i < s->defines->count; i++) if (!fcListHasStr(defines, (const char*)s->defines->items[i])) fcListAdd(c, defines, s->defines->items[i]);
@@ -64871,6 +64912,8 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->stripping && !(strlen(s->stripping) == 1 && s->stripping[0] >= '0' && s->stripping[0] <= '3') && !pjIn(pjStrippings, 4, pjLower(c, s->stripping)))
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.stripping '%s' is not one of: 0, 1, 2, 3, %s.", s->stripping, pjNames(c, pjStrippings, 4)));
     if (s->optimize && !pjIn(pjOptimizations, 2, pjLower(c, s->optimize))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.optimize '%s' is not one of: %s.", s->optimize, pjNames(c, pjOptimizations, 2)));
+    if (s->windowClass && !streq0(pjLower(c, s->windowClass), "shared") && !streq0(pjLower(c, s->windowClass), "instance"))
+        fcListAdd(c, problems, (void*)fcFmt(c, "settings.windowClass '%s' is not one of: shared, instance.", s->windowClass));
     if (s->baud != FC_NULL_INT && s->baud <= 0) fcListAdd(c, problems, (void*)"settings.baud must be a positive number (e.g. 115200).");
     if (s->defines)
         for (i = 0; i < s->defines->count; i++) {
@@ -67681,6 +67724,9 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fcSetAdd(&L->nativeImports, "print");
     /* ConditionalSymbols.For(target, Engine, floatWidth, EffectiveDefines(), intWidth) and the toolchain */
     if (plan->settings->defines) for (i = 0; i < plan->settings->defines->count; i++) if (!fcListHasStr(defines, (const char*)plan->settings->defines->items[i])) fcListAdd(c, defines, plan->settings->defines->items[i]);
+    /* "windowClass": "instance" - the symbol windowclass_instance: Window.DefaultClass of the package windows is the program's name and two random
+     * numbers, so the windows of two instances are not grouped (docs/ui/windows.md) */
+    if (plan->settings->windowClass && streq0(pjLower(c, plan->settings->windowClass), "instance")) fcListAdd(c, defines, (void*)"windowclass_instance");
     if (t) {
         for (i = 0; i < t->symbolCount; i++) fcSymbolsAdd(c, c->symbols, t->symbols[i]);
         fcSymbolsAdd(c, c->symbols, "native");
@@ -71119,7 +71165,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
     if (s->defines) for (i = 0; i < s->defines->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "define=%s", (const char*)s->defines->items[i]));
-    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
+    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
     PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
@@ -71420,7 +71466,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     if (s->icon) pnPathProp(o, "icon", s->icon);
     PN_S("version", s->version); PN_S("fileVersion", s->fileVersion);
     if (s->defines) pnStrs(o, "defines", s->defines);
-    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("stripping", s->stripping);
+    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
     PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace);
@@ -76892,8 +76938,10 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
 /* ---- native/forge/tools/setup.c ---- */
 /* native/forge/tools/setup.c - the toolchains forge downloads (Phase D 5, commit 044bb27b): src/fire.Native/ToolchainSetup.cs (InstallW64devkit, FindDownloadUrl,
  * SaveMachineToolchain), WatcomSetup (Install, Unpack, FindRoot), TinyccSetup.cs (Install, Verify, Unpack, FindRoot) and DownloadTransfer.cs (Fetch: the progress
- * lines, the check of the length). The same sources, the same checksum (TinyCC), the same folders (Toolchain/ next to forge-c: w64devkit/, watcom/, tcc/,
- * toolchain.json). The download goes through the system, not a TLS of forge-c's own: on Windows WinHTTP (loaded when it is needed), on POSIX http:// over a
+ * lines, the check of the length). The same sources, the same checksum (TinyCC). The toolchains go to Toolchains/ next to forge-c (w64devkit/, watcom/, tcc/:
+ * shared by the users of the machine - the setup of fire gives users write access to it; one that cannot be written is an error, nothing goes elsewhere), the
+ * archives and what is unpacked on the way to the user's downloads folder (tsDownloads), toolchain.json to the user's folder of fire (nbUserToolchainFile;
+ * Toolchains/toolchain.json and the old Toolchain/ are only read). The download goes through the system, not a TLS of forge-c's own: on Windows WinHTTP (loaded when it is needed), on POSIX http:// over a
  * socket (with http_proxy) and https:// with the program curl (or wget) of the machine. The archives: a zip is unpacked by forge-c (the reader of .fpk,
  * project/fpk.c), the 7z of w64devkit unpacks itself (it is a program for Windows, as in C#).
  *
@@ -76908,6 +76956,38 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
 #define TS_TCC_VERSION "0.9.27"
 #define TS_TCC_SHA_WIN64 "34a721949a2583fdff725312da092fa0f5f1f284b702e6f811c6954714faabb2"
 #define TS_TCC_SHA_WIN32 "02e2bfe8c272a549b15e4bfa4507bd7e05304692af1761db6c1e8e88af675651"
+
+/* The user's folder for downloads (made): %LOCALAPPDATA%\fire\downloads on Windows, ~/Library/Caches/fire/downloads on macOS, else
+ * $XDG_CACHE_HOME/fire/downloads or ~/.cache/fire/downloads; without a home the temp folder. */
+static const char* tsDownloads(FcCtx* c) {
+    const char* xdg = getenv("XDG_CACHE_HOME");
+    const char* home = getenv("HOME");
+    const char* base = NULL;
+    const char* dir;
+#ifdef _WIN32
+    const char* local = getenv("LOCALAPPDATA");
+    if (local && *local) base = local;
+#endif
+#ifdef __APPLE__
+    if (!base && home && *home) base = nbCombine(c, home, "Library/Caches");
+#endif
+    if (!base && xdg && *xdg && nbIsRooted(xdg)) base = xdg;
+    if (!base && home && *home) base = nbCombine(c, home, ".cache");
+    if (!base) return nbTempPath(c);
+    dir = nbCombine(c, nbCombine(c, base, "fire"), "downloads");
+    nbMkdirs(c, dir);
+    return nbDirExists(dir) ? fcFmt(c, "%s/", dir) : nbTempPath(c);
+}
+/* Can the folder of the toolchains be written (made when it is not there)? NULL, or the error that says why not and what to do. */
+static const char* tsWritable(FcCtx* c, const char* dir) {
+    const char* probe;
+    FILE* f;
+    nbMkdirs(c, dir);
+    probe = nbCombine(c, dir, fcFmt(c, ".fire-write-test-%s", nbGuid(c)));
+    if (nbDirExists(dir) && (f = fopen(probe, "wb")) != NULL) { fclose(f); remove(probe); return NULL; }
+    return fcFmt(c, "The folder of the toolchains '%s' cannot be written. The toolchains are shared by the users of this machine and live next to forge; "
+                 "give users write access to it (the setup of fire does that: reinstall, or run the setup as administrator) or install fire to a folder you can write.", dir);
+}
 
 /* where the lines of the work go (ToolchainProvider.Log / the log of the setup) */
 typedef void (*TsLog)(const char* line);
@@ -77240,7 +77320,7 @@ static const char* tsFetchText(FcCtx* c, const char* url) {
     if (error) { fcBufFree(&b); return NULL; }
     return fcBufDone(c, &b);
 #else
-    const char* file = fcFmt(c, "%sfire-download-%s.json", nbTempPath(c), nbGuid(c));
+    const char* file = fcFmt(c, "%sfire-download-%s.json", tsDownloads(c), nbGuid(c));
     const char* text = NULL;
     if (!tsFetch(c, url, file, NULL)) text = fgReadText(c, file);
     remove(file);
@@ -77299,14 +77379,17 @@ static bool tsMove(FcCtx* c, const char* from, const char* to) {
     return true;
 }
 
-/* ---- ToolchainSetup.SaveMachineToolchain: toolchain.json with the toolchain (System.Text.Json, null left out, indented), its build/publish kept ---- */
+/* ---- ToolchainSetup.SaveMachineToolchain: toolchain.json with the toolchain (System.Text.Json, null left out, indented), its build/publish kept - the user's
+ *      (nbUserToolchainFile; the file it is read from may be the machine's next to forge) ---- */
 static void tsSaveMachineToolchain(FcCtx* c, const char* gpp) {
-    const char* file = nbCombine(c, nbToolchainRoot(c), "toolchain.json");
-    FcJson* old = nbFileExists(file) ? nbReadJson(c, file) : NULL;
+    const char* from = nbMachineToolchainFile(c);
+    const char* user = nbUserToolchainFile(c);
+    const char* file = user ? user : nbCombine(c, nbToolchainRoot(c), "toolchain.json");
+    FcJson* old = nbFileExists(from) ? nbReadJson(c, from) : NULL;
     FcBuf b = {0};
     static const char* const keep[2] = { "build", "publish" };
     int i;
-    nbMkdirs(c, nbToolchainRoot(c));
+    nbMkdirs(c, nbDirName(c, file));
     fcBufStr(&b, "{\n  \"Extends\": \"gcc\",\n  \"Kind\": \"gcc\",\n  \"Compiler\": ");
     fjEscape(&b, gpp, false);
     fcBufStr(&b, ",\n  \"Std\": \"c\\u002B\\u002B17\",\n  \"Optimization\": \"-O2\",\n  \"Args\": [\n    \"-Wall\",\n    \"-Wextra\"\n  ]");
@@ -77346,12 +77429,12 @@ static const char* tsW64Url(FcCtx* c) {
 static const char* tsInstallW64devkit(FcCtx* c, const char* archive, TsLog log, const char** error) {
     const char* root = nbToolchainRoot(c);
     const char* dir = nbCombine(c, root, "w64devkit");
-    const char* temp = archive ? archive : fcFmt(c, "%sfire-w64devkit-%s.7z.exe", nbTempPath(c), nbGuid(c));
+    const char* temp = archive ? archive : fcFmt(c, "%sfire-w64devkit-%s.7z.exe", tsDownloads(c), nbGuid(c));
     const char* gpp;
     const char* failure = NULL;
     NbRunResult run;
     if (!tsW64CanInstall()) { *error = "The portable toolchain (w64devkit) can only be downloaded on Windows (x64). Install a C++ compiler with your system's package manager."; return NULL; }
-    nbMkdirs(c, root);
+    if ((*error = tsWritable(c, root)) != NULL) return NULL;
     if (!archive) {
         const char* url = tsW64Url(c);
         tsLogf(log, c, "Downloading %s ...", url);
@@ -77393,10 +77476,10 @@ static const char* tsWatcomFindRoot(FcCtx* c, const char* dir) {
     }
     return NULL;
 }
-/* WatcomSetup.Unpack: the folder of the archive with h/ and the compilers becomes Toolchain/watcom; NULL with *error */
+/* WatcomSetup.Unpack: the folder of the archive with h/ and the compilers becomes Toolchains/watcom; NULL with *error */
 static const char* tsWatcomUnpack(FcCtx* c, const char* zip, TsLog log, const char** error) {
     const char* directory = nbCombine(c, nbToolchainRoot(c), "watcom");
-    const char* temp = nbCombine(c, nbDirName(c, fcFullPath(c, ".", directory)), fcFmt(c, ".watcom-unpack-%s", nbGuid(c)));
+    const char* temp = fcFmt(c, "%swatcom-unpack-%s", tsDownloads(c), nbGuid(c));
     const char* failure;
     const char* root;
     const char* owcc;
@@ -77431,11 +77514,11 @@ static const char* tsWatcomUnpack(FcCtx* c, const char* zip, TsLog log, const ch
     return directory;
 }
 static const char* tsInstallWatcom(FcCtx* c, const char* archive, TsLog log, const char** error) {
-    const char* zip = archive ? archive : fcFmt(c, "%sfire-watcom-%s.zip", nbTempPath(c), nbGuid(c));
+    const char* zip = archive ? archive : fcFmt(c, "%sfire-watcom-%s.zip", tsDownloads(c), nbGuid(c));
     const char* failure;
     const char* done;
     if (!tsWatcomCanInstall()) { *error = "The portable Open Watcom can only be downloaded on Windows or Linux (x64). Install Open Watcom v2 yourself and set WATCOM."; return NULL; }
-    nbMkdirs(c, nbToolchainRoot(c));
+    if ((*error = tsWritable(c, nbToolchainRoot(c))) != NULL) return NULL;
     if (!archive) {
         tsLogf(log, c, "Downloading %s ...", TS_WATCOM_URL);
         if ((failure = tsFetch(c, TS_WATCOM_URL, zip, log)) != NULL) { remove(zip); *error = fcFmt(c, "Installing Open Watcom failed: %s", failure); return NULL; }
@@ -77476,7 +77559,7 @@ static const char* tsTccFindRoot(FcCtx* c, const char* dir) {
 }
 static const char* tsTccUnpack(FcCtx* c, const char* zip, TsLog log, const char** error) {
     const char* target = nbCombine(c, nbToolchainRoot(c), "tcc");
-    const char* temp = nbCombine(c, nbDirName(c, fcFullPath(c, ".", target)), fcFmt(c, ".tcc-unpack-%s", nbGuid(c)));
+    const char* temp = fcFmt(c, "%stcc-unpack-%s", tsDownloads(c), nbGuid(c));
     const char* failure;
     const char* root;
     const char* compiler;
@@ -77493,12 +77576,12 @@ static const char* tsTccUnpack(FcCtx* c, const char* zip, TsLog log, const char*
 static const char* tsInstallTinycc(FcCtx* c, const char* archive, TsLog log, const char** error) {
     const char* url = tsIsX64() ? "https://download.savannah.gnu.org/releases/tinycc/tcc-" TS_TCC_VERSION "-win64-bin.zip" : "https://download.savannah.gnu.org/releases/tinycc/tcc-" TS_TCC_VERSION "-win32-bin.zip";
     const char* sha = tsIsX64() ? TS_TCC_SHA_WIN64 : TS_TCC_SHA_WIN32;
-    const char* zip = archive ? archive : fcFmt(c, "%sfire-tcc-%s.zip", nbTempPath(c), nbGuid(c));
+    const char* zip = archive ? archive : fcFmt(c, "%sfire-tcc-%s.zip", tsDownloads(c), nbGuid(c));
     const char* failure = NULL;
     const char* done;
     /* (CanInstall: Windows, and the hash of its zip pinned; --archive checks and unpacks a zip on any machine - the test of the setup) */
     if (!tsIsWindows() && !archive) { *error = "The portable TinyCC is only for Windows. Install tcc with the package manager (e.g. sudo apt install tcc)."; return NULL; }
-    nbMkdirs(c, nbToolchainRoot(c));
+    if ((*error = tsWritable(c, nbToolchainRoot(c))) != NULL) return NULL;
     if (!archive) {
         tsLogf(log, c, "Downloading %s ...", url);
         failure = tsFetch(c, url, zip, log);
@@ -78193,7 +78276,7 @@ static bool cfProbe(const char* cache, const char* flags, int* state) {
  *   wine                              wine (with mingw: programs for Windows run here)
  *   asan, tsan                        gcc builds and runs a program with AddressSanitizer / ThreadSanitizer
  *   nosanitize                        the run has no --sanitize (a crash, a limit of the memory: a sanitizer takes the signals and the allocator itself)
- *   watcom                            Open Watcom (owcc), found as a build finds it: the PATH, WATCOM, the folder Toolchain/watcom, /opt/watcom (C:\WATCOM)
+ *   watcom                            Open Watcom (owcc), found as a build finds it: the PATH, WATCOM, the folder Toolchains/watcom (or the old Toolchain/watcom), /opt/watcom (C:\WATCOM)
  *   env:NAME                          the environment variable NAME is set (not empty) - a server of the machine, a folder
  *   file:PATH                         the file or folder exists
  *   <program>                         any other word: a program on the PATH (gcc, tcc, clang, Xvfb, qemu-system-i386, ...) */
@@ -79780,7 +79863,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
  *   <folder>/libfireforge.so, libfirevm.so (+ .key; fireforge.dll, firevm.dll)   libforge and libfirevm (`build-embed`, Phase D 8): the package script loads
  *                                 libfirevm, a C host may link both. Built here from the sources of this forge-c (native/forge is not in the folder) and
  *                                 stamped with the key the forge of the folder computes, so that it takes them as they are.
- * Packages/ (the store) and Toolchain/ are made by forge at run time. The VM and Prebuilt/ are built by the forge of the folder itself (it finds its
+ * Packages/ (the store) and Toolchains/ are made by forge at run time. The VM and Prebuilt/ are built by the forge of the folder itself (it finds its
  * tables in native/tables next to it - forge.c), which checks the layout on the way. They are built for this machine: a distribution for Windows is made on
  * Windows (forge-c.exe from MinGW/w64devkit or cl), one for Linux on Linux. */
 
@@ -89163,7 +89246,7 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stderr), _O_BINARY);
 #endif
     {
-        /* (the builder, Phase D 2: Toolchain/ next to the program - AppContext.BaseDirectory -, the files of the runtime in native/ next to the tables) */
+        /* (the builder, Phase D 2: Toolchains/ next to the program - AppContext.BaseDirectory -, the files of the runtime in native/ next to the tables) */
         char exeBuf[4096], tablesBuf[4096];
         const char* root = getenv("FIRE_NATIVE_ROOT");
         const char* slash;

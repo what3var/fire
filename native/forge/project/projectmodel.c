@@ -15,6 +15,7 @@ typedef struct PjSettings {
     const char* typeChecking; const char* globalJobs; const char* stackTrace;
     FcList* arguments;             /* NULL: not set */
     const char* port; int baud;
+    const char* windowClass;       /* "shared" (the default: the program's name) or "instance" (the name and two random numbers) - Window.DefaultClass */
 } PjSettings;
 
 typedef struct PjReference { const char* project; const char* package; const char* version; } PjReference;
@@ -380,12 +381,13 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->arguments = pjStrList(j, v, "arguments", path);
     s->port = pjStr(j, v, "port", path);
     s->baud = pjInt(j, v, "baud", path, FC_NULL_INT);
+    s->windowClass = pjStr(j, v, "windowClass", path);
     return s;
 }
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
         && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
-        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->arguments && !s->port && s->baud == FC_NULL_INT;
+        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass;
 }
 
 /* ProjectSettings.Merge(high, low) */
@@ -398,6 +400,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
+    PJ_PICK(windowClass);
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
         if (s && s->defines) for (i = 0; i < s->defines->count; i++) if (!fcListHasStr(defines, (const char*)s->defines->items[i])) fcListAdd(c, defines, s->defines->items[i]);
@@ -437,6 +440,8 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->stripping && !(strlen(s->stripping) == 1 && s->stripping[0] >= '0' && s->stripping[0] <= '3') && !pjIn(pjStrippings, 4, pjLower(c, s->stripping)))
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.stripping '%s' is not one of: 0, 1, 2, 3, %s.", s->stripping, pjNames(c, pjStrippings, 4)));
     if (s->optimize && !pjIn(pjOptimizations, 2, pjLower(c, s->optimize))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.optimize '%s' is not one of: %s.", s->optimize, pjNames(c, pjOptimizations, 2)));
+    if (s->windowClass && !streq0(pjLower(c, s->windowClass), "shared") && !streq0(pjLower(c, s->windowClass), "instance"))
+        fcListAdd(c, problems, (void*)fcFmt(c, "settings.windowClass '%s' is not one of: shared, instance.", s->windowClass));
     if (s->baud != FC_NULL_INT && s->baud <= 0) fcListAdd(c, problems, (void*)"settings.baud must be a positive number (e.g. 115200).");
     if (s->defines)
         for (i = 0; i < s->defines->count; i++) {

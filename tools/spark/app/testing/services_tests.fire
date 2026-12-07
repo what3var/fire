@@ -710,18 +710,72 @@ class ServicesTests {
         Testing.Assert.IsTrue(again.OpenDialog == undefined)
     }
 
+    [Test "the start without a file: the small mode without a document, the welcome dialog over it in a window of its own (in the middle of the main window); closed or a file chosen - small, a project - the full mode. FIRE_SPARK_SHOTS=<folder> writes spark-start-small.png"]
+    undefined StartWithoutAFile() {
+        var home = SparkShots.Home("startsmall")
+        I18n.Culture = "en"
+        var file = SparkShots.Sample("StartSmall.fire", "print(2)\n")
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        // (the stamp is that of this spark: no assistant)
+        var probe = new Spark.Services.FirstStart(w.settings.Store, "0.1.0")
+        probe.Done()
+        w.settings.AddRecent(file)
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(w.IsSmall)
+        Testing.Assert.AreEqual(0, w.open.Count)
+        Testing.Assert.AreEqual(0, w.dock.Documents().Count)
+        SparkApp.WelcomeDialog d = w.OpenDialog
+        Testing.Assert.IsTrue(d != undefined, "no welcome dialog")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(d.windowHost != undefined, "the welcome dialog has no window")
+        Testing.Assert.IsTrue(d.windowHost.window.Owner == w.window)
+        Testing.Assert.IsTrue(d.windowHost.window.StartupPosition == StartupPosition.ParentCenter)
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-start-small.png"), w.UIRoot.framebuffer.ToPng()) }
+        // closed: small, nothing open
+        d.Press("cancel")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.IsSmall)
+        Testing.Assert.AreEqual(0, w.open.Count)
+        // a file (a recent one): its editor, small
+        w.ShowWelcome()
+        d = w.OpenDialog
+        d.rows[1].Click()
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsTrue(w.IsSmall)
+        Testing.Assert.AreEqual("StartSmall.fire", w.ActiveDocument.doc.Title)
+        // a solution (Open...): the full mode, its explorer
+        var sln = Fixture.Solution("startsmall")
+        w.ShowWelcome()
+        d = w.OpenDialog
+        w.answer = sln
+        d.rows[0].Click()
+        w.answer = undefined
+        Testing.Assert.IsFalse(w.IsSmall)
+        Testing.Assert.IsTrue(w.explorer.IsOpen)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return explorer.plans > 0 }, 60000), "the plan: " + w.explorer.problem)
+        // a start with a single file: small, no welcome dialog
+        var one = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        string args[] = new string[1]
+        args[0] = file
+        one.Begin(args)
+        Testing.Assert.IsTrue(one.IsSmall)
+        Testing.Assert.IsTrue(one.OpenDialog == undefined)
+        Testing.Assert.AreEqual(1, one.open.Count)
+    }
+
     [Test "the layout of the panels is saved and restored"]
     undefined Layout() {
         var home = SparkShots.Home("layout")
         var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
         w.askFirstStart = false
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         w.panelDevices.Hide()
         w.dock.SetSideSize(UI.Dock.Left, 300)
         w.SaveLayoutIfChanged()
         var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
         again.askFirstStart = false
-        again.Begin(new string[0])
+        SparkShots.BeginFull(again)
         Testing.Assert.IsTrue(again.panelDevices.isHidden)
         Testing.Assert.AreEqual(300, again.dock.leftSize)
         again.ResetPanels()

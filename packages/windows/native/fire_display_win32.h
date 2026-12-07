@@ -145,6 +145,8 @@ typedef struct FireDw32Window {
     int fsSizeW, fsSizeH;  /* a size the program asked for in full screen (0: none) - given afterwards */
     int caption[FIRE_CAPTION_MAX * 5], captionCount;   /* Window.SetTitleBarAreas (FIRE_STYLE_CUSTOMCAPTION): kind, x, y, w, h in framebuffer pixels */
     int fbW, fbH;          /* the size of the last frame (the framebuffer: the areas of the title bar are in its pixels) */
+    int startPos, startX, startY, startState;   /* before it opens (Window.StartupPosition): where its frame goes (startPos 0: where Windows puts it) and how it shows */
+    WCHAR* cls;            /* Window.WindowClass as the AppUserModelID of the window (NULL: none - the program's own identity); given again to a window made anew */
 } FireDw32Window;
 
 /* The window style for w->style: a popup without frame and title bar, or the usual window - also for a title bar of the program's own (CUSTOMCAPTION: the
@@ -712,6 +714,51 @@ static void fire_dw32_darkTitle(FireDw32Window* w) {
     if (lib->DwmSetWindowAttribute(w->hwnd, 20, &dark, sizeof dark) != S_OK) lib->DwmSetWindowAttribute(w->hwnd, 19, &dark, sizeof dark);
 }
 
+/* ---- Window.WindowClass: the AppUserModelID of the window (the task bar groups windows by it) - the property store of the window (shell32
+ *      SHGetPropertyStoreForWindow, PKEY_AppUserModel_ID), in C without the headers of the shell (TinyCC has none) ---- */
+typedef struct FireW32PropKey { FireOleGuid fmtid; DWORD pid; } FireW32PropKey;
+typedef struct FireW32PropVariant {
+    unsigned short vt, r1, r2, r3;
+    union { WCHAR* pwszVal; struct { ULONG n; void* p; } ca; double d; long long ll; } v;
+} FireW32PropVariant;
+typedef struct FireW32PropStore FireW32PropStore;
+typedef struct FireW32PropStoreVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(FireW32PropStore*, const FireOleGuid*, void**);
+    ULONG (STDMETHODCALLTYPE *AddRef)(FireW32PropStore*);
+    ULONG (STDMETHODCALLTYPE *Release)(FireW32PropStore*);
+    HRESULT (STDMETHODCALLTYPE *GetCount)(FireW32PropStore*, DWORD*);
+    HRESULT (STDMETHODCALLTYPE *GetAt)(FireW32PropStore*, DWORD, FireW32PropKey*);
+    HRESULT (STDMETHODCALLTYPE *GetValue)(FireW32PropStore*, const FireW32PropKey*, FireW32PropVariant*);
+    HRESULT (STDMETHODCALLTYPE *SetValue)(FireW32PropStore*, const FireW32PropKey*, const FireW32PropVariant*);
+    HRESULT (STDMETHODCALLTYPE *Commit)(FireW32PropStore*);
+} FireW32PropStoreVtbl;
+struct FireW32PropStore { const FireW32PropStoreVtbl* vtbl; };
+/* (the window's own AppUserModelID; without one - cls NULL - it is taken away: the window has the identity of the program again) */
+static void fire_dw32_applyClass(FireDw32Window* w) {
+    static HRESULT (WINAPI *getStore)(HWND, const FireOleGuid*, void**);
+    static int tried;
+    static const FireOleGuid iidStore = { 0x886d8eeb, 0x8cf2, 0x4446, { 0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99 } };
+    static const FireW32PropKey keyId = { { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 5 };
+    FireW32PropStore* store = NULL;
+    FireW32PropVariant v;
+    if (!tried) { tried = 1; fire_dw32_proc(LoadLibraryW(L"shell32.dll"), "SHGetPropertyStoreForWindow", &getStore); }
+    if (getStore == NULL || w->hwnd == NULL) return;
+    if (getStore(w->hwnd, &iidStore, (void**)&store) != S_OK || store == NULL) return;
+    memset(&v, 0, sizeof v);
+    if (w->cls != NULL && w->cls[0]) { v.vt = 31 /* VT_LPWSTR */; v.v.pwszVal = w->cls; }
+    store->vtbl->SetValue(store, &keyId, &v);
+    store->vtbl->Commit(store);
+    store->vtbl->Release(store);
+}
+/* Window.WindowClass (UTF-8; "" or NULL: none). */
+static void fire_dw32_setClass(FireDw32Window* w, const char* cls) {
+    free(w->cls);
+    w->cls = cls != NULL && cls[0] ? fire_dw32_wide(cls) : NULL;
+    if (w->hwnd != NULL) fire_dw32_applyClass(w);
+}
+/* Window.WindowHandle: the HWND; 0 before it is made (a window made anew - DirectComposition gone - gets another one). */
+static long long fire_dw32_handle(FireDw32Window* w) { return (long long)(intptr_t)w->hwnd; }
+
 /* Makes the OS window (`ex`: WS_EX_NOREDIRECTIONBITMAP for DirectComposition) with its outer size at (x, y) - CW_USEDEFAULT: where Windows puts it - and what belongs
  * to it: the dark title bar, what other programs drop. 0: it failed. */
 static void fire_dw32_applyInputShape(FireDw32Window* w);
@@ -723,6 +770,7 @@ static int fire_dw32_create(FireDw32Window* w, DWORD ex, int x, int y, int ow, i
     if (w->hwnd == NULL) return 0;
     if (w->icon != NULL) { SendMessageW(w->hwnd, WM_SETICON, ICON_BIG, (LPARAM)w->icon); SendMessageW(w->hwnd, WM_SETICON, ICON_SMALL, (LPARAM)w->icon); }
     if (w->inputRects != NULL) fire_dw32_applyInputShape(w);
+    if (w->cls != NULL) fire_dw32_applyClass(w);
     fire_dw32_darkTitle(w);
     /* what other programs drop: OLE (positions while it is dragged, files and text) on this thread */
     w->oleDrop = 0;
@@ -765,7 +813,7 @@ static void fire_dw32_toGdi(FireDw32Window* w) {
 
 static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int height, int vsync) {
     FireW32* lib = fire_dw32_lib();
-    int ow, oh, dcomp;
+    int ow, oh, dcomp, x, y;
     if (width <= 0 || height <= 0) return 0;
     fire_display_queueInit(&w->queue);
     w->vsync = vsync;
@@ -775,11 +823,14 @@ static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int h
     fire_dw32_outer(w, width, height, &ow, &oh);
     /* (DirectComposition: decided before the window is made - its style depends on it) */
     dcomp = fire_dcomp_available();
-    if (!fire_dw32_create(w, dcomp ? 0x00200000u /* WS_EX_NOREDIRECTIONBITMAP */ : 0, CW_USEDEFAULT, CW_USEDEFAULT, ow, oh)) return 0;
+    /* (where it goes: the place asked for before it opened - Window.StartupPosition -, else where Windows puts it) */
+    x = w->startPos ? w->startX : CW_USEDEFAULT;
+    y = w->startPos ? w->startY : CW_USEDEFAULT;
+    if (!fire_dw32_create(w, dcomp ? 0x00200000u /* WS_EX_NOREDIRECTIONBITMAP */ : 0, x, y, ow, oh)) return 0;
     if (dcomp && !fire_dcomp_open(&w->dc, w->hwnd)) {
         /* (a window without a bitmap of GDI shows nothing without DirectComposition: made anew without) */
         fire_dw32_destroy(w);
-        if (!fire_dw32_create(w, 0, CW_USEDEFAULT, CW_USEDEFAULT, ow, oh)) return 0;
+        if (!fire_dw32_create(w, 0, x, y, ow, oh)) return 0;
     }
     /* the client area at the asked size on the window's own screen (its scale may differ from the primary one's) */
     if (lib->GetDpiForWindow != NULL) {
@@ -789,7 +840,7 @@ static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int h
         SetWindowPos(w->hwnd, NULL, 0, 0, ow, oh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     w->winW = width; w->winH = height;
-    ShowWindow(w->hwnd, SW_SHOW);
+    ShowWindow(w->hwnd, w->startState == FIRE_WINOP_MAXIMIZE ? SW_SHOWMAXIMIZED : w->startState == FIRE_WINOP_MINIMIZE ? SW_SHOWMINIMIZED : SW_SHOW);
     UpdateWindow(w->hwnd);
 #ifdef FIRE_DISPLAY_HAS_SELFTEST
     fire_display_selftest(&w->queue, width, height);
@@ -1076,6 +1127,35 @@ static int fire_dw32_position(FireDw32Window* w, int* r) {
     RECT rc;
     if (w->hwnd == NULL || !GetWindowRect(w->hwnd, &rc)) return 0;
     r[0] = rc.left; r[1] = rc.top;
+    return 1;
+}
+
+/* The outer size of the window (its frame with Windows' invisible borders, as GetWindowRect and SetPosition count). */
+static int fire_dw32_frameSize(FireDw32Window* w, int* r) {
+    RECT rc;
+    if (w->hwnd == NULL || !GetWindowRect(w->hwnd, &rc)) return 0;
+    r[0] = rc.right - rc.left; r[1] = rc.bottom - rc.top;
+    return 1;
+}
+
+/* Before the window opens: where its frame goes and how it shows (ShowWindow with SW_SHOWMAXIMIZED / SW_SHOWMINIMIZED) - both taken. */
+static int fire_dw32_prepare(FireDw32Window* w, int hasPos, int x, int y, int state) {
+    int took = 0;
+    if (hasPos) { w->startPos = 1; w->startX = x; w->startY = y; took |= 1; }
+    if (state == FIRE_WINOP_MAXIMIZE || state == FIRE_WINOP_MINIMIZE) { w->startState = state; took |= 2; }
+    return took;
+}
+
+/* The work area of the monitor the mouse is on (MonitorFromPoint: no window needed). */
+static int fire_dw32_pointerWorkArea(int* r) {
+    MONITORINFO mi;
+    POINT p;
+    HMONITOR m;
+    if (!GetCursorPos(&p)) return 0;
+    m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+    mi.cbSize = sizeof mi;
+    if (m == NULL || !GetMonitorInfoW(m, &mi)) return 0;
+    r[0] = mi.rcWork.left; r[1] = mi.rcWork.top; r[2] = mi.rcWork.right - mi.rcWork.left; r[3] = mi.rcWork.bottom - mi.rcWork.top;
     return 1;
 }
 

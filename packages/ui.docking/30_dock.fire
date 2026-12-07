@@ -1387,6 +1387,8 @@ namespace UI.Docking {
                 hosted.window = new Window(hosted.framebuffer, title)
                 // (a tool window: no button of its own in the task bar)
                 hosted.window.ShowInTaskbar = false
+                // (the group of the main window: a class of its own goes with it - Window.WindowClass)
+                if (main.window.WindowClass != Window.DefaultClass) { hosted.window.WindowClass = main.window.WindowClass }
                 var at = main.window.Position()
                 if (at[0] >= 0) {
                     var s = main.scaling

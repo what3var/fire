@@ -103,6 +103,10 @@ namespace SparkApp {
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
         public bool askFirstStart = true
         Spark.Services.FirstStart firstStart
+        // the welcome dialog comes at the start (after the assistant when that came): spark started without a file - nothing, a project or a solution
+        bool welcomeAtStart = false
+        // the full mode was prepared once (its floating windows, the saved layout - PrepareFull)
+        bool fullPrepared = false
         // the layout as it was saved last (it is saved when it changed, every few cycles)
         string savedLayout = ""
         public OpenDocument active
@@ -115,6 +119,8 @@ namespace SparkApp {
         public any answer
         public List<string> said
         public string themeChoice = "system"
+        // the material behind the main window (the setting spark.backdrop: "mica", the default, "acrylic" or "none" - Tools > Options)
+        public string backdropChoice = "mica"
         defined int cycle = 0
 
         construct(Settings settings = undefined) : base() {
@@ -163,6 +169,7 @@ namespace SparkApp {
             string culture = this.settings.Get("spark", "culture", "")
             if (culture != "") { I18n.Culture = culture }
             this.themeChoice = this.settings.Get("spark", "theme", "system")
+            this.backdropChoice = this.settings.Get("spark", "backdrop", "mica")
             this.ApplyTheme()
             var root = this.UIRoot
             root.onResize = func (int w, int h) on this => { this.Resized(w, h) }
@@ -218,7 +225,9 @@ namespace SparkApp {
             } catch (Exception e) { }
         }
 
-        // The start (E4): one file - the small mode with only that file; a project or a solution, or nothing - the full mode (the welcome page).
+        // The start (E4): one file - the small mode with only that file; a project or a solution - the full mode (the welcome page); nothing - the small
+        // mode without a document and the welcome dialog over it (modal, centred on the main window): what is chosen there decides - a project or a
+        // solution (new, opened, recent) switches to the full mode (Explorer.Open), a file (new, opened, recent) or closing it stays small.
         public undefined Begin(string args[]) {
             string first = ""
             for (var i = 0; i < args.length; i = i + 1) {
@@ -234,13 +243,27 @@ namespace SparkApp {
                 this.OpenPath(first)
                 return
             }
+            this.welcomeAtStart = true
+            if (first == "") {
+                this.SetSmallMode(true)
+                this.CheckFirstStart()
+                return
+            }
             this.SetSmallMode(false)
-            // floating panels in windows of their own (the setting spark.separateWindows; the default: frames in the main window)
+            this.OpenWelcome()
+            this.explorer.Open(first)
+            this.CheckFirstStart()
+        }
+
+        // The first time the full mode comes (at the start with a project, or later from the small mode: a project opened, Full Mode): the floating panels in
+        // windows of their own (the setting spark.separateWindows; the default: frames in the main window), the layout that was saved and the welcome page.
+        undefined PrepareFull() {
+            if (this.fullPrepared) { return }
+            this.fullPrepared = true
             this.dock.SeparateWindows = this.settings.Get("spark", "separateWindows", false)
             this.RestoreLayout()
-            this.OpenWelcome()
-            if (first != "") { this.explorer.Open(first) }
-            this.CheckFirstStart()
+            // (the welcome page, when nothing is open yet - a project opened from the welcome dialog shows it beside its explorer, as a start with one)
+            if (this.open.Count == 0) { this.OpenWelcome() }
         }
 
         // ---- the first start (E9: again after every update) ----
@@ -267,7 +290,7 @@ namespace SparkApp {
         // The assistant ended or was skipped: the stamp is kept (it comes again after the next update).
         public undefined FirstStartDone() {
             if (this.firstStart != undefined) { this.firstStart.Done() }
-            if (this.askFirstStart && !this.small) { this.ShowWelcomeAtStart() }
+            if (this.askFirstStart && this.welcomeAtStart) { this.ShowWelcomeAtStart() }
         }
 
         // ---- dialogs ----
@@ -400,15 +423,34 @@ namespace SparkApp {
 
         // ---- look ----
 
-        // spark's colours on Mica (E5; Windows 11 - Windows 10 gives acrylic, Linux and macOS an opaque window): dark or light after the system, or as
-        // the user chose (View > Theme). The windows of the dialogs keep acrylic (DialogHost), menus and popups their acrylic surfaces.
+        // The material of a choice of spark.backdrop: "acrylic", "none" (opaque), else Mica.
+        public static Backdrop BackdropOf(string choice) {
+            if (choice == "acrylic") { return Backdrop.Acrylic }
+            if (choice == "none") { return Backdrop.None }
+            return Backdrop.Mica
+        }
+
+        // spark's colours on the material the user chose (spark.backdrop, Tools > Options; Mica by default - Windows 11; Windows 10 gives acrylic, Linux
+        // and macOS an opaque window): dark or light after the system, or as the user chose (View > Theme). The bars follow the material
+        // (UI.SparkTheme.ApplyMaterial); the panels in windows of their own take it too, the windows of the dialogs keep acrylic (DialogHost), menus and
+        // popups their acrylic surfaces.
         undefined ApplyTheme() {
             var dark = SystemTheme.Current().dark
             if (this.themeChoice == "dark") { dark = true }
             if (this.themeChoice == "light") { dark = false }
             var root = this.UIRoot
             if (!dark) { root.Dark = false }
-            UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Mica)
+            var material = Workbench.BackdropOf(this.backdropChoice)
+            UI.SparkTheme.ApplyMaterial(root, dark, material)
+            if (this.dock != undefined) {
+                foreach (h in this.dock.hosts) {
+                    UI.Docking.FloatHost hosted = h
+                    if (hosted.root != undefined && hosted.root.window != undefined) {
+                        hosted.root.WindowBackdrop = material
+                        hosted.root.Invalidate()
+                    }
+                }
+            }
             defined int shell = dark ? UI.SparkTheme.Shell() : 0xEDE8EF
             defined int face = dark ? UI.SparkTheme.Panel() : 0xFFFFFF
             defined int line = dark ? UI.SparkTheme.Border() : 0xD6CFDA
@@ -453,6 +495,13 @@ namespace SparkApp {
         public undefined SetTheme(string choice) {
             this.themeChoice = choice
             this.settings.Set("spark", "theme", choice)
+            this.ApplyTheme()
+        }
+
+        // The material behind the main window: "mica", "acrylic" or "none" - kept in spark.backdrop, shown at once.
+        public undefined SetBackdrop(string choice) {
+            this.backdropChoice = choice
+            this.settings.Set("spark", "backdrop", choice)
             this.ApplyTheme()
         }
 
@@ -537,8 +586,9 @@ namespace SparkApp {
                 this.panelSolution.Hide()
                 this.panelOutline.Hide()
             } else {
-                this.panelOutline.Show()
+                // (in this order: hidden in the small mode, they come back as tabs in the order of the start - Solution Explorer, Outline)
                 this.panelSolution.Show()
+                this.panelOutline.Show()
                 this.panelSolution.Activate()
             }
             this.panelErrors.Show()
@@ -551,6 +601,7 @@ namespace SparkApp {
                 w.CustomTitleBar = true
                 this.UIRoot.ResizeBorder = 5
             }
+            if (!small) { this.PrepareFull() }
             foreach (d in this.open) { d.shownVersion = -1 }
             this.titleVersion = -1
             this.titleShown = undefined
@@ -1675,6 +1726,13 @@ namespace SparkApp {
                 string theme = this.settings.Get("spark", "theme", "system")
                 if (theme != this.themeChoice) {
                     this.themeChoice = theme
+                    this.ApplyTheme()
+                }
+            }
+            if (key == "" || key == "backdrop") {
+                string backdrop = this.settings.Get("spark", "backdrop", "mica")
+                if (backdrop != this.backdropChoice) {
+                    this.backdropChoice = backdrop
                     this.ApplyTheme()
                 }
             }

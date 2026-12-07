@@ -473,7 +473,7 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stderr), _O_BINARY);
 #endif
     {
-        /* (the builder, Phase D 2: Toolchain/ next to the program - AppContext.BaseDirectory -, the files of the runtime in native/ next to the tables) */
+        /* (the builder, Phase D 2: Toolchains/ next to the program - AppContext.BaseDirectory -, the files of the runtime in native/ next to the tables) */
         char exeBuf[4096], tablesBuf[4096];
         const char* root = getenv("FIRE_NATIVE_ROOT");
         const char* slash;

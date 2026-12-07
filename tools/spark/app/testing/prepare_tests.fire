@@ -7,7 +7,7 @@
 
 class Prep {
     // A main window with the assistant (a fresh home), the look of the screenshots when they are written; its toolchain choice goes into a file of
-    // the test (not the Toolchain/toolchain.json next to forge).
+    // the test (not the toolchain.json of the user).
     public static SparkApp.MainWindow Window(string name, string theme, bool assistant) {
         var home = SparkShots.Home(name)
         I18n.Culture = "en"
@@ -97,6 +97,9 @@ class PrepareTests {
         w.Begin(new string[0])
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.FirstStartDialog)
         Testing.Assert.AreEqual(1, w.DialogWindowCount)
+        // (spark started without a file: small, nothing open - the welcome dialog decides after the assistant)
+        Testing.Assert.IsTrue(w.IsSmall)
+        Testing.Assert.AreEqual(0, w.open.Count)
         var order = new WindowOrder(w)
         w.dialogWindowHook = func (SparkApp.DialogHost h) on order => { this.Show(h) }
         // the cycle shows the assistant; its Closed asks for the welcome dialog - its window waits for the next cycle, the assistant's is gone

@@ -165,8 +165,39 @@ static const char* nbEffectiveCCompiler(FcCtx* c, const NbToolchain* t) { return
 /* ---- ToolchainSetup ---- */
 /* AppContext.BaseDirectory: the folder of forge-c (set by main) */
 static const char* nbBaseDirectory = ".";
-/* Toolchain/ next to the program */
-static const char* nbToolchainRoot(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchain"); }
+/* Toolchains/ next to the program: the portable toolchains, shared by the users of the machine (the setup gives users write access to it) */
+static const char* nbToolchainRoot(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchains"); }
+/* Toolchain/ next to the program: where fire kept them before - still looked in (read only) */
+static const char* nbToolchainRootOld(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchain"); }
+/* The folder "fire" of the user's configuration (spark's settings are in its spark/): %APPDATA%\fire on Windows, else $XDG_CONFIG_HOME/fire or ~/.config/fire;
+ * NULL without a home. */
+static const char* nbUserConfigDir(FcCtx* c) {
+    const char* xdg = getenv("XDG_CONFIG_HOME");
+    const char* home = getenv("HOME");
+#ifdef _WIN32
+    const char* appData = getenv("APPDATA");
+    if (appData && *appData) return nbCombine(c, appData, "fire");
+    if (!home || !*home) home = getenv("USERPROFILE");
+#endif
+    if (xdg && *xdg && nbIsRooted(xdg)) return nbCombine(c, xdg, "fire");
+    if (home && *home) return nbCombine(c, nbCombine(c, home, ".config"), "fire");
+    return NULL;
+}
+/* toolchain.json of the user - the choice of the compilers (spark's toolchain panel, forge toolchain-setup write it); NULL without a home */
+static const char* nbUserToolchainFile(FcCtx* c) {
+    const char* dir = nbUserConfigDir(c);
+    return dir ? nbCombine(c, dir, "toolchain.json") : NULL;
+}
+/* toolchain.json to read: the user's, else the one of the machine next to forge (Toolchains/, else the old Toolchain/) - only read, never written */
+static const char* nbMachineToolchainFile(FcCtx* c) {
+    const char* user = nbUserToolchainFile(c);
+    const char* shared = nbCombine(c, nbToolchainRoot(c), "toolchain.json");
+    const char* old = nbCombine(c, nbToolchainRootOld(c), "toolchain.json");
+    if (user && nbFileExists(user)) return user;
+    if (nbFileExists(shared)) return shared;
+    if (nbFileExists(old)) return old;
+    return user ? user : shared;
+}
 #ifdef _WIN32
 static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* WatcomToolchain.CompilerFolders (Windows) */
 #define NB_EXE ".exe"
@@ -175,11 +206,7 @@ static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* WatcomTo
 #define NB_EXE ""
 #endif
 static int nbCmpOrdinalIgnoreCase(const void* a, const void* b) { return fcCmpIgnoreCase(a, b); }
-/* The bin folders of the toolchains to look in before the PATH: the portable ones next to the program (Directory.GetDirectories: in the order of the file system,
- * here by name). */
-static FcList* nbSearchDirectories(FcCtx* c) {
-    FcList* r = fcListNew(c);
-    const char* root = nbToolchainRoot(c);
+static void nbSearchRoot(FcCtx* c, FcList* r, const char* root) {
     const char* w64 = nbCombine(c, root, "w64devkit");
     const char* w = nbCombine(c, w64, "bin");
     DIR* d;
@@ -211,6 +238,13 @@ static FcList* nbSearchDirectories(FcCtx* c) {
             if (nbDirExists(bin)) fcListAdd(c, r, (void*)bin);
         }
     }
+}
+/* The bin folders of the toolchains to look in before the PATH: the portable ones next to the program - Toolchains/, then the old Toolchain/
+ * (Directory.GetDirectories: in the order of the file system, here by name). */
+static FcList* nbSearchDirectories(FcCtx* c) {
+    FcList* r = fcListNew(c);
+    nbSearchRoot(c, r, nbToolchainRoot(c));
+    nbSearchRoot(c, r, nbToolchainRootOld(c));
 #ifdef _WIN32
     {
         /* (Windows: the well-known places of MinGW, MSYS2 and LLVM) */
@@ -276,6 +310,7 @@ static const char* nbWatcomLocate(FcCtx* c, const NbToolchain* t) {
     if ((found = nbFindProgram(c, name)) != NULL) return found;
     if (env && *env && (found = nbWatcomCompilerIn(c, env, name)) != NULL) return found;
     if ((found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRoot(c), "watcom"), name)) != NULL) return found;
+    if ((found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRootOld(c), "watcom"), name)) != NULL) return found;
 #ifdef _WIN32
     return nbWatcomCompilerIn(c, "C:/WATCOM", name);
 #else
@@ -550,7 +585,7 @@ static NbMachine nbMachineLoad(FcCtx* c, const char* file) {
     const char* b;
     const char* p;
     int i;
-    if (!file) file = nbCombine(c, nbToolchainRoot(c), "toolchain.json");
+    if (!file) file = nbMachineToolchainFile(c);
     if (!nbFileExists(file) || !(json = nbReadJson(c, file)) || json->kind != FJ_OBJ) return m;
     if (fcJsonGet(json, "kind") || fcJsonGet(json, "compiler") || fcJsonGet(json, "extends")) {
         NbToolchain* def = nbToolchainFromJson(c, json);

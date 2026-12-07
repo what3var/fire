@@ -357,6 +357,11 @@
     "system": "System",
     "dark": "Ciemny",
     "light": "Jasny",
+    "backdrop": "Tło okna",
+    "backdropMica": "Mica",
+    "backdropAcrylic": "Akryl",
+    "backdropNone": "Brak (nieprzezroczyste)",
+    "backdropOnlyWindows": "Tylko w systemie Windows: gdzie indziej okno główne jest nieprzezroczyste.",
     "tabSize": "Szerokość tabulatora",
     "general": "Ogólne",
     "notLoaded": "Rozszerzenie {name} nie jest wczytane: nie można pokazać jego strony.",
@@ -757,12 +762,13 @@
     "test": "Testuj",
     "testTip": "Kompiluje i uruchamia nim mały program (forge toolchaintest)",
     "get": "Pobierz",
-    "getTip": "Pobiera go obok forge (Toolchain/, ok. {size} MB) - nic nie jest instalowane w systemie",
+    "getTip": "Pobiera go obok forge (Toolchains/, ok. {size} MB) - nic nie jest instalowane w systemie",
+    "notWritable": "Nie można zapisywać w folderze zestawów: {folder}. Nic nie może zostać pobrane. Nadaj użytkownikom prawo zapisu (instalator fire to robi) albo zainstaluj fire w folderze, w którym możesz zapisywać.",
     "testing": "testowanie ...",
     "testOk": "działa",
     "testFailed": "test nie powiódł się: {reason}",
     "downloadMissing": "Pobierz wybrane zestawy, których brakuje",
-    "downloadMissingTip": "Są pobierane obok forge (Toolchain/) - nic nie jest instalowane w systemie",
+    "downloadMissingTip": "Są pobierane obok forge (Toolchains/) - nic nie jest instalowane w systemie",
     "summary": {
       "line": "{purpose}: {name} ({why})",
       "none": "{purpose}: brak kompilatora - zainstaluj jakiś (zob. wiersze)"
@@ -783,8 +789,8 @@
     "customRemove": "Usuń",
     "customMissing": "Plik {path} nie istnieje.",
     "customUnknown": "{name} nie jest żadnym z kompilatorów znanych forge (gcc, clang, cl, tcc, owcc).",
-    "hint": "Własny zestaw projektu ma pierwszeństwo (Projekt > Właściwości > Natywne i zestaw, \"toolchain\" w fire.native.json, forge --toolchain), potem ten wybór. TinyCC kompiluje tylko C: program z natywnymi częściami w C++ trafia do następnego kompilatora. Wybór jest zapisany w Toolchain/toolchain.json obok forge.",
-    "saved": "Wybór kompilatorów został zapisany (Toolchain/toolchain.json)."
+    "hint": "Własny zestaw projektu ma pierwszeństwo (Projekt > Właściwości > Natywne i zestaw, \"toolchain\" w fire.native.json, forge --toolchain), potem ten wybór. TinyCC kompiluje tylko C: program z natywnymi częściami w C++ trafia do następnego kompilatora. Wybór jest zapisany w Twoim własnym toolchain.json (w folderze fire Twoich ustawień).",
+    "saved": "Wybór kompilatorów został zapisany ({file})."
   },
   "prepare": {
     "title": "Przygotowanie spark",

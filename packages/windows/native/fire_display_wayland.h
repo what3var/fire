@@ -303,6 +303,7 @@ typedef struct FireDwlWindow {
     pthread_mutex_t lock;
     FireDisplayQueue queue;
     int dark;                /* the look of the title bar */
+    char cls[256];           /* Window.WindowClass: the app_id of the toplevel ("": the program's name, fire_display_appId) */
 } FireDwlWindow;
 
 /* ---- the windows of this program: the clipboard uses the one that has the keyboard ---- */
@@ -1279,7 +1280,7 @@ static int fire_dwl_open(FireDwlWindow* w, const char* title, int width, int hei
     w->toplevel = fire_dwl_new(l, w->xdgSurface, 1, &fire_wlXdgToplevel);
     l->addListener(w->toplevel, (FireWlVoid*)(void*)&fire_dwlToplevelListener, w);
     FIRE_WL_REQ(l, w->toplevel, 2, w->title);
-    FIRE_WL_REQ(l, w->toplevel, 3, fire_display_appId());   /* set_app_id: the program's name (its desktop entry <name>.desktop) */
+    FIRE_WL_REQ(l, w->toplevel, 3, w->cls[0] ? w->cls : fire_display_appId());   /* set_app_id: Window.WindowClass, by default the program's name (its desktop entry <name>.desktop) */
     w->csd = fire_dwl_ownTitleBar() && !w->frameless;
     if (w->decoMgr != NULL) {
         w->deco = fire_dwl_new1(l, w->decoMgr, 1, &fire_wlDeco, w->toplevel);
@@ -1455,6 +1456,20 @@ static int fire_dwl_setFullscreen(FireDwlWindow* w, int on) {
 }
 static int fire_dwl_fullscreen(FireDwlWindow* w) { return w->fullscreen && !w->maxFull; }
 /* Window.Title: xdg_toplevel.set_title (the task bar, the switcher), and fire's own title bar shows it. */
+/* Window.WindowClass: set_app_id anew (xdg_toplevel allows it at any time; the compositor may regroup the window). Before the toplevel exists: kept. */
+static void fire_dwl_setClass(FireDwlWindow* w, const char* cls) {
+    pthread_mutex_lock(&w->lock);
+    snprintf(w->cls, sizeof w->cls, "%s", cls ? cls : "");
+    if (w->d != NULL && w->toplevel != NULL) {
+        FIRE_WL_REQ(w->l, w->toplevel, 3, w->cls[0] ? w->cls : fire_display_appId());
+        w->l->flush(w->d);
+    }
+    pthread_mutex_unlock(&w->lock);
+}
+/* Window.WindowHandle: Wayland has no number for a window - the address of the wl_surface proxy of the window's connection, opaque (only for code of the same
+ * process that talks to that connection); 0 before it is made. */
+static long long fire_dwl_handle(FireDwlWindow* w) { return (long long)(intptr_t)w->surface; }
+
 static void fire_dwl_setTitle(FireDwlWindow* w, const char* title) {
     char* copy = (char*)fire_display_copyBytes(title ? title : "", strlen(title ? title : ""));
     if (copy == NULL) return;

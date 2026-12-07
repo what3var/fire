@@ -14,7 +14,7 @@
  *   <folder>/libfireforge.so, libfirevm.so (+ .key; fireforge.dll, firevm.dll)   libforge and libfirevm (`build-embed`, Phase D 8): the package script loads
  *                                 libfirevm, a C host may link both. Built here from the sources of this forge-c (native/forge is not in the folder) and
  *                                 stamped with the key the forge of the folder computes, so that it takes them as they are.
- * Packages/ (the store) and Toolchain/ are made by forge at run time. The VM and Prebuilt/ are built by the forge of the folder itself (it finds its
+ * Packages/ (the store) and Toolchains/ are made by forge at run time. The VM and Prebuilt/ are built by the forge of the folder itself (it finds its
  * tables in native/tables next to it - forge.c), which checks the layout on the way. They are built for this machine: a distribution for Windows is made on
  * Windows (forge-c.exe from MinGW/w64devkit or cl), one for Linux on Linux. */
 

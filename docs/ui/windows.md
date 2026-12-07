@@ -135,6 +135,41 @@ The program can size the window itself: `ui.SetSize(width, height)` (logical pix
 interface out anew - for a window that is as big as what it shows (the assistant's bubble grows with its text; with `window.Position()` and `SetPosition` its
 bottom stays where it was).
 
+## Where a window opens
+
+`window.StartupPosition` (also `ui.StartupPosition` on the root, and `UIRoot.StartupPosition="..."` on `<Window>` in the markup) says how a window comes onto
+the screen when it is first shown (`Show`, `Run`, `Tick`):
+
+| value | the window opens |
+|---|---|
+| `StartupPosition.Default` | where the desktop puts it (the default) |
+| `StartupPosition.ParentCenter` | centred on `window.Owner` - without an owner, or where the desktop does not say where it is, as `ScreenCenter` |
+| `StartupPosition.ScreenCenter` | centred in the work area (without the task bar and panels) of the monitor the owner is on - without an owner the one the mouse is on |
+| `StartupPosition.Minimized` | minimized |
+| `StartupPosition.Maximized` | maximized |
+
+```fire
+var dialog = new Window(new Framebuffer(480, 300), "Options")
+dialog.Owner = mainWindow
+dialog.StartupPosition = StartupPosition.ParentCenter
+dialog.Show(true)
+```
+
+Set it before the window is shown; later it changes nothing (`SetPosition`, `Maximize` move it then). A centred window is kept inside the work area: one larger
+than it opens at its top left corner. `window.Owner` is only looked at - the owner is not kept open or closed by the dialog. The place is computed by
+`Window.StartupPlacement(position, width, height, ownerRect, workArea)` - a function without a display, which the tests of `ui` check - from what the
+desktop says: `owner.Position()` and `owner.Size()`, `owner.WorkArea()` (the monitor the owner is on) or `window.PointerWorkArea()` (the monitor the mouse
+is on - asked also before the window opens). The display takes the place (and the minimized or maximized state) before it shows the window, so it does not
+jump after it appeared: Windows creates the window there (`SW_SHOWMAXIMIZED`/`SW_SHOWMINIMIZED`), X11 moves it before it is mapped (`_NET_WM_STATE`
+maximized and `WM_HINTS` iconic on the window before the window manager takes it), macOS sets its frame instead of centring it.
+
+**Wayland** does not let a program place its windows and does not say where they are: `ParentCenter` and `ScreenCenter` are `Default` there - the
+compositor places the window (GNOME and KDE put a new window in the middle of the screen or where there is room); `Maximized` comes with its first
+configure, `Minimized` is asked of the compositor (which may ignore it before the window is shown). A window on the thread of a manager that was started
+(`Show` without `Run`) learns the owner's place only after a cycle: until then `ParentCenter` centres on the screen.
+
+spark's dialogs in windows of their own (the welcome dialog, the assistant of the first start) open `ParentCenter` over the main window.
+
 ## A title bar of your own
 
 `window.Frameless = true` takes away the frame and title bar of the desktop; the program draws its own. `UI.TitleBar` is such a bar (in markup
@@ -236,6 +271,46 @@ Alt+Tab follow (a frameless window still sets it: the task bar shows it). spark 
 | macOS | `setTitle:` |
 | Browser | `document.title` (the window of the page's canvas) |
 | headless, DOS | kept (a window opened later takes it) |
+
+## The class and the handle of a window
+
+`window.WindowHandle` is the handle of the window in the window system - for native code of the program (an API of the system that takes a window):
+
+| Display | `WindowHandle` |
+| --- | --- |
+| Windows | the `HWND` |
+| X11 | the `Window` (XID) |
+| Wayland | Wayland has no number for a window: the address of the window's `wl_surface` proxy - **opaque**, only for native code of the same process (each window of fire has its own connection) |
+| macOS | the address of the `NSWindow` (what AppKit takes; `windowNumber` is a message to it) |
+| headless | the window's number in the process (from 1) |
+| Browser, DOS | 0 |
+
+It is 0 before the native window exists - it opens when the window is first shown - and after `Close()`; it can change when the window is made anew
+(it moves to the thread of a manager; on Windows when DirectComposition goes away).
+
+`window.WindowClass` is what the desktop groups windows by and finds the program's entry with. It can be set at any time, also while the window is open:
+
+| Display | `WindowClass` |
+| --- | --- |
+| X11 | `WM_CLASS` (`res_name` and `res_class` both); set again while the window is open |
+| Wayland | `xdg_toplevel.set_app_id` (again while it is open: the compositor may regroup the window) |
+| Windows | the **AppUserModelID of the window** (its property store, `PKEY_AppUserModel_ID`) - the task bar groups windows by it. The class of the Win32 window (`RegisterClass`) is internal and stays fire's. With the shared default the window gets no AppUserModelID of its own and keeps the identity of the program (pinned shortcuts and jump lists stay with it); a class that is set - also the program's name - becomes the window's AppUserModelID |
+| macOS | nothing: the Dock groups the windows by the program (its bundle) |
+| headless, Browser, DOS | kept |
+
+Without it a window takes **`Window.DefaultClass`**, made once per process: the program's name (`Window.ProgramName`, the file name of the program
+without `.exe` - `fire` in the VM under `forge run`), which is what forge writes as `StartupWMClass` into the desktop entry of a program for Linux
+([projects](../tools/projects.md#desktop-entry-and-file-types-linux)). The project setting **`"windowClass": "instance"`** makes it the name and two
+random numbers (`spark-48213-90127`): every running instance of the program has its own class, so the desktop does not group the windows of two
+instances together - without any agreement between the processes. The default is `"shared"`. forge passes it as the symbol `windowclass_instance`
+(`#if windowclass_instance`), in the VM and in a native build.
+
+The price of `"instance"`: on Linux the desktop can no longer match the windows to the program's desktop entry (`StartupWMClass`, the `app_id`), so they
+get no icon from it - the program sets its icon itself (`window.SetIcon`; spark does that for its main window, its dialogs and the splash screen). On
+Windows the windows leave the group of the pinned shortcut of the program.
+
+A `UI.Root` forwards both (`root.WindowHandle`, `root.WindowClass`; a root without a window keeps the class and has the handle 0). The floating panels
+of a dock manager in windows of their own take the class of the main window when that was given one.
 
 ## Full screen
 

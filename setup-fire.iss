@@ -55,7 +55,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Dirs]
 Name: "{app}\Packages"; Permissions: users-modify
-Name: "{app}\Toolchain"; Permissions: users-modify
+; the portable toolchains (forge toolchain-setup, spark's Toolchains page) for every user of the machine; the choice of the compilers is in each
+; user's toolchain.json (APPDATA\fire)
+Name: "{app}\Toolchains"; Permissions: users-modify
 
 [Files]
 ; spark-fire: the native spark and everything it needs - forge, fire and its variants, ember, native\, Source\, Prebuilt\ (forge-c package-dist), the

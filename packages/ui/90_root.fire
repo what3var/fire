@@ -223,6 +223,39 @@ namespace UI {
             }
         }
 
+        // (0: Default - inside Root the name StartupPosition is the property)
+        StartupPosition startupPosition = 0!StartupPosition
+
+        // How the window comes onto the screen when it is first shown (Window.StartupPosition): Default (the desktop decides), ParentCenter (centred on
+        // window.Owner), ScreenCenter (centred in the work area of the monitor), Minimized, Maximized. Set before the window is shown; a root without a window
+        // keeps it. In the markup `<Window ... UIRoot.StartupPosition="ScreenCenter">`. docs/ui/windows.md.
+        public StartupPosition StartupPosition {
+            get { return this.window != undefined ? this.window.StartupPosition : this.startupPosition }
+            set {
+                this.startupPosition = value
+                if (this.window != undefined) { this.window.StartupPosition = value }
+            }
+        }
+
+        // (a root without a window: the class it keeps)
+        string windowClass = undefined
+
+        // The handle of the window in the window system (Window.WindowHandle: HWND, the XID of X11, the NSWindow, Wayland's wl_surface - opaque); 0 before
+        // it opens and without a window.
+        public int WindowHandle { get { return this.window != undefined ? this.window.WindowHandle : 0 } }
+
+        // The class of the window (Window.WindowClass: X11 WM_CLASS, Wayland app_id, the AppUserModelID on Windows); Window.DefaultClass unless it is set.
+        public string WindowClass {
+            get {
+                if (this.window != undefined) { return this.window.WindowClass }
+                return this.windowClass != undefined ? this.windowClass : Window.DefaultClass
+            }
+            set {
+                this.windowClass = value
+                if (this.window != undefined) { this.window.WindowClass = value }
+            }
+        }
+
         // Does the desktop draw a material behind the window now (the background of the interface is translucent)? A container that only fills the
         // background of the theme (a dock manager, the band of tabs) leaves it out then, so that the material shows.
         public bool BackdropShown() {

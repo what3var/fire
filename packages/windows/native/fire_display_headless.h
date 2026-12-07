@@ -60,7 +60,12 @@ typedef struct FireDhlWindow {
     int fullscreen, savedW, savedH;   /* Window.Fullscreen: on, and the size to go back to */
     int winState, minFrom;        /* Window.Maximize/Minimize: 1 maximized, 2 minimized (only the state: there is no screen), and the state a Restore of a minimized window gives */
     char* title;                  /* Window.Title (kept: there is no title bar) */
+    int posSet, posX, posY;       /* Window.SetPosition: noted (Position says it back once it was set) */
+    char cls[256];                /* Window.WindowClass (kept: there is no desktop) */
 } FireDhlWindow;
+static void fire_dhl_setClass(FireDhlWindow* w, const char* cls) { snprintf(w->cls, sizeof w->cls, "%s", cls ? cls : ""); }
+/* Window.WindowHandle: the window's number in this process (from 1), while it is open */
+static long long fire_dhl_handle(FireDhlWindow* w) { return w->open ? (long long)w->id : 0; }
 
 static void fire_dhl_threadDone(void) {}
 
@@ -131,7 +136,7 @@ static void fire_dhl_screen(int* width, int* height) {
 }
 /* (no screen: the style is given as asked, the position is only noted, the desktop is the whole screen of fire_dhl_screen) */
 static int fire_dhl_setStyle(FireDhlWindow* w, int flags) { (void)w; return flags; }
-static void fire_dhl_move(FireDhlWindow* w, int x, int y) { (void)w; (void)x; (void)y; }
+static void fire_dhl_move(FireDhlWindow* w, int x, int y) { w->posSet = 1; w->posX = x; w->posY = y; }
 static int fire_dhl_beginMove(FireDhlWindow* w) { (void)w; return 0; }
 /* Minimize, maximize, restore: only the state (a test reads it back) - Restore of a minimized window brings back the state before (maximized stays maximized,
  * as on the desktops); a resize from an edge does nothing. */
@@ -143,7 +148,16 @@ static int fire_dhl_windowOp(FireDhlWindow* w, int op) {
 }
 static void fire_dhl_setInputShape(FireDhlWindow* w, const int* rects, int count, int fbW, int fbH) { (void)w; (void)rects; (void)count; (void)fbW; (void)fbH; }
 static void fire_dhl_setIcon(FireDhlWindow* w, const uint32_t* rgba, int width, int height) { (void)w; (void)rgba; (void)width; (void)height; }
-static int fire_dhl_position(FireDhlWindow* w, int* r) { (void)w; (void)r; return 0; }
+static int fire_dhl_position(FireDhlWindow* w, int* r) {
+    if (!w->posSet) return 0;
+    r[0] = w->posX; r[1] = w->posY;
+    return 1;
+}
+static int fire_dhl_frameSize(FireDhlWindow* w, int* r) {
+    if (!w->open) return 0;
+    r[0] = w->winW; r[1] = w->winH;
+    return 1;
+}
 static int fire_dhl_workArea(FireDhlWindow* w, int* r) { (void)w; r[0] = 0; r[1] = 0; fire_dhl_screen(&r[2], &r[3]); return 1; }
 /* Window.Fullscreen: the window takes the size of the screen (a resize event, as a desktop sends it) and gets its size back afterwards. A host's window keeps the
  * size the host gives it (the host's view is its screen): only the state is noted. */

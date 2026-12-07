@@ -604,7 +604,7 @@ Kommentaren und Kommas am Ende und mit `"globalJobs"` (der Vorgabewert für ein 
 als `<build>`, das Programm als `<programm>`), den Schlüssel des Programm-Caches (`none`: nicht gecacht) und jede Datei des Ordners mit ihrem SHA-256 - also
 Befehlszeilen, Dateimenge und Cache-Schlüssel. Die Optionen sind die von `cgen` und `tc:<toolchain>` (sonst der Build-Compiler der Maschine), `quick`, `quick1`,
 `nosplit`. forge-c findet die Dateien der Laufzeit, die das C#-forge als Ressourcen trägt, in `native/` (`FIRE_NATIVE_ROOT`, sonst neben dem Ordner der
-Tabellen), `Toolchain/` (toolchain.json, portable Compiler) neben sich wie forge.
+Tabellen), `Toolchains/` (portable Compiler; das alte `Toolchain/` wird noch gelesen) neben sich wie forge, `toolchain.json` beim Benutzer.
 
 ### Stand
 
@@ -1106,7 +1106,7 @@ Stand 23.11.2026, `native/forge/tools/setup.c` (von `src/fire.Native/ToolchainSe
 kein Compiler da ist, bietet forge-c wie das C#-forge an, einen zu laden (`ConsoleToolchainPrompt`: nur mit einem Terminal, "Fix automatically? [F]ix / [C]ancel (f): ")
 - w64devkit unter Windows x64 (`InstallW64devkit`: die neueste Version über die API von GitHub, sonst v2.0.0, das 7z entpackt sich selbst mit `-y -o<Toolchain>`,
 danach `toolchain.json` wie `SaveMachineToolchain`), Open Watcom unter Windows und Linux x64 für seine Ziele (`WatcomSetup.Install`: `ow_portable_v2_stable.zip`,
-`Unpack` mit `FindRoot`, die Rechte von `binl64`/`binl`). Dieselben Quellen, dieselben Ordner (`Toolchain/` neben forge-c), dieselben Meldungen und Zeilen
+`Unpack` mit `FindRoot`, die Rechte von `binl64`/`binl`). Dieselben Quellen, dieselben Ordner (`Toolchains/` neben forge-c - C#: noch `Toolchain/`; die Archive im Cache des Benutzers, `toolchain.json` in seiner Konfiguration), dieselben Meldungen und Zeilen
 ("Downloading... n% (m MB)"). Das portable TinyCC (`TinyccSetup`: die Zips von savannah mit ihrem festen SHA-256, nur Windows) fragt das C#-forge nicht an - das tut
 das Setup von spark; forge-c hat dafür `toolchain-setup`:
 

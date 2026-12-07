@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "instance",
+  "type": "exe",
+  "entry": "main.fire",
+  "settings": { "subsystem": "console", "windowClass": "instance" }
+}

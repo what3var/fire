@@ -66,6 +66,7 @@
 #define FIRE_DISPLAY_START_DRAG 1
 #define FIRE_DISPLAY_CAN_START_DRAG 1
 #define FIRE_DISPLAY_CAPTION 1
+#define FIRE_DISPLAY_CLASS 1
 
 enum { FIRE_DD_NONE = 0, FIRE_DD_HEADLESS = 1, FIRE_DD_KIND_X11 = 2, FIRE_DD_KIND_WAYLAND = 3, FIRE_DD_KIND_WIN32 = 4, FIRE_DD_KIND_COCOA = 5, FIRE_DD_KIND_WEB = 6 };
 
@@ -320,6 +321,63 @@ static int fire_display_workArea(FireDisplayWindow* w, int* r) {
     FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
 #undef FIRE_DD_B
     return 0;
+}
+
+/* The size of the window on the screen (width, height in screen pixels: with the frame on Windows and macOS, the content on X11); 0 where the display does not
+ * say (Wayland, the browser). */
+static int fire_display_frameSize(FireDisplayWindow* w, int* r) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: return fire_dhl_frameSize(&w->u.hl, r);
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_frameSize(&w->u.x11, r);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_frameSize(&w->u.w32, r);)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_frameSize(&w->u.ns, r);)
+        default: (void)r; return 0;
+    }
+}
+/* Before the window opens (Window.StartupPosition): where it opens (`hasPos`: x, y - its top left corner in screen pixels, as fire_display_move) and how
+ * (`state`: FIRE_WINOP_MINIMIZE, FIRE_WINOP_MAXIMIZE; 0 as usual). The answer says what the display took: 1 the position, 2 the state - what it does not take
+ * the bridge asks for after the opening (Wayland: the compositor places its windows; its maximize comes with the first configure all the same). */
+static int fire_display_prepare(FireDisplayWindow* w, int hasPos, int x, int y, int state) {
+    switch (w->kind) {
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_prepare(&w->u.x11, hasPos, x, y, state);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_prepare(&w->u.w32, hasPos, x, y, state);)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_prepare(&w->u.ns, hasPos, x, y, state);)
+        default: (void)hasPos; (void)x; (void)y; (void)state; return 0;
+    }
+}
+/* Window.WindowClass (UTF-8; "": the default of the display - the program's name): X11 WM_CLASS, Wayland app_id, Windows the AppUserModelID of the window; macOS
+ * and the browser have no such thing. Before the window opens it is kept and the window is made with it. */
+static void fire_display_setClass(FireDisplayWindow* w, const char* cls) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: fire_dhl_setClass(&w->u.hl, cls); return;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: fire_dx11_setClass(&w->u.x11, cls); return;)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: fire_dwl_setClass(&w->u.wl, cls); return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_setClass(&w->u.w32, cls); return;)
+        default: (void)cls; return;
+    }
+}
+/* Window.WindowHandle: the system's handle of the window - HWND, the XID of X11, the NSWindow, Wayland's wl_surface (opaque), headless its number; 0 before it
+ * is open and in the browser. */
+static long long fire_display_handle(FireDisplayWindow* w) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: return fire_dhl_handle(&w->u.hl);
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_handle(&w->u.x11);)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: return fire_dwl_handle(&w->u.wl);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_handle(&w->u.w32);)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_handle(&w->u.ns);)
+        default: return 0;
+    }
+}
+/* The work area (x, y, w, h in screen pixels, without the task bar and panels) of the monitor the mouse is on - without a window (Window.StartupPosition asks it
+ * before its window opens); 0 where the display does not say (Wayland, the browser). */
+static int fire_display_pointerWorkArea(int* r) {
+    switch (fire_display_kind()) {
+        case FIRE_DD_HEADLESS: r[0] = 0; r[1] = 0; fire_dhl_screen(&r[2], &r[3]); return 1;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_pointerWorkArea(r);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_pointerWorkArea(r);)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_pointerWorkArea(r);)
+        default: (void)r; return 0;
+    }
 }
 
 static double fire_display_scale(FireDisplayWindow* w) {

@@ -335,6 +335,9 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     fcSetAdd(&L->nativeImports, "print");
     /* ConditionalSymbols.For(target, Engine, floatWidth, EffectiveDefines(), intWidth) and the toolchain */
     if (plan->settings->defines) for (i = 0; i < plan->settings->defines->count; i++) if (!fcListHasStr(defines, (const char*)plan->settings->defines->items[i])) fcListAdd(c, defines, plan->settings->defines->items[i]);
+    /* "windowClass": "instance" - the symbol windowclass_instance: Window.DefaultClass of the package windows is the program's name and two random
+     * numbers, so the windows of two instances are not grouped (docs/ui/windows.md) */
+    if (plan->settings->windowClass && streq0(pjLower(c, plan->settings->windowClass), "instance")) fcListAdd(c, defines, (void*)"windowclass_instance");
     if (t) {
         for (i = 0; i < t->symbolCount; i++) fcSymbolsAdd(c, c->symbols, t->symbols[i]);
         fcSymbolsAdd(c, c->symbols, "native");

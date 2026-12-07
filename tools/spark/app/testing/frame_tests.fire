@@ -102,6 +102,13 @@ class SparkShots {
         return host.root.framebuffer.ToPng()
     }
 
+    // The start without a file, then the full mode (as the menu's Full Mode or a project opened from the welcome dialog): spark starts small without a
+    // file (Workbench.Begin) - the tests of the full mode start so.
+    public static undefined BeginFull(SparkApp.MainWindow w) {
+        w.Begin(new string[0])
+        w.SetSmallMode(false)
+    }
+
     // keys as the display sends them: [24, key, scancode, mods, repeat]
     public static undefined Key(UI.Root root, defined int key, defined int mods = 0) { root.Dispatch([24, key, 0, mods, false]) }
 }
@@ -113,7 +120,7 @@ class FrameTests {
     [Test]
     undefined MainWindowFromTheMarkup() {
         var w = SparkShots.Make("main")
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         var dock = w.dock
         Testing.Assert.AreEqual(4, dock.topStrips.strips.Count)
@@ -137,7 +144,7 @@ class FrameTests {
     [Test]
     undefined OpensAFileInTheCodeEditor() {
         var w = SparkShots.Make("open")
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         var path = SparkShots.Sample("hello.fire", "// hello\nvar x = 1\nprint(\"x is \" + x)\n")
         Testing.Assert.IsTrue(w.OpenPath(path))
         SparkShots.Settle(w)
@@ -252,9 +259,52 @@ class FrameTests {
     }
 
     [Test]
+    undefined BackdropChoice() {
+        // the material behind the main window (Tools > Options, spark.backdrop): Mica by default; Acrylic and None change the window's backdrop and the
+        // bars over it (UI.SparkTheme.ApplyMaterial); kept for the next start
+        var home = SparkShots.Home("backdrop")
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w.askFirstStart = false
+        SparkShots.BeginFull(w)
+        var root = w.UIRoot
+        Testing.Assert.AreEqual("mica", w.backdropChoice)
+        Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Mica)
+        w.SetBackdrop("acrylic")
+        Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Acrylic)
+        // (the bars: the tint of the acrylic with BarAlpha - where the desktop gave acrylic or nothing; Mica given instead would be its own alphas)
+        var given = w.window.Backdrop
+        if (given != Backdrop.Mica) {
+            Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(root.theme.bar, 0) >> 24) & 255)
+            Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.theme.barTray, 0) >> 24) & 255)
+        }
+        w.SetBackdrop("none")
+        Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.None)
+        Testing.Assert.IsTrue(root.theme.bar == undefined && root.theme.barTray == undefined, "opaque bars without a material")
+        Testing.Assert.AreEqual("none", w.settings.Get("spark", "backdrop", "mica"))
+        w.SetBackdrop("mica")
+        Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Mica)
+        Testing.Assert.IsTrue(root.theme.bar != undefined)
+        // the dialog: the choice is there (only Windows lets it be chosen); OK takes it
+        w.Options(w)
+        SparkApp.SettingsDialog d = w.OpenDialog
+        Testing.Assert.AreEqual(0, d.backdrop.SelectedIndex)
+        Testing.Assert.AreEqual(Environment.Platform == "windows", d.backdrop.Enabled)
+        d.backdrop.SelectedIndex = 1
+        d.Press("ok")
+        if (Environment.Platform == "windows") { Testing.Assert.AreEqual("acrylic", w.backdropChoice) }
+        else { Testing.Assert.AreEqual("mica", w.backdropChoice) }
+        // the next start takes it
+        w.SetBackdrop("acrylic")
+        w.settings.Save()
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        Testing.Assert.AreEqual("acrylic", again.backdropChoice)
+        Testing.Assert.IsTrue(again.UIRoot.WindowBackdrop == Backdrop.Acrylic)
+    }
+
+    [Test]
     undefined MenusByKeyboard() {
         var w = SparkShots.Make("keys")
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         var root = w.UIRoot
         var bar = w.menu
@@ -581,7 +631,7 @@ class SparkTitleBarTests {
             w.UIRoot.theme.font = "DejaVu Sans"
             w.UIRoot.theme.fontSize = 13
         }
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.window.CustomTitleBar)
         Testing.Assert.IsFalse(w.window.Frameless)

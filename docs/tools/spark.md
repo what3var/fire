@@ -93,7 +93,9 @@ syntax colours.
   was entered) and every own file with the counts beside each line - hot lines in
   orange, lines with code that never ran in red (*Only what never ran* lists just those); a click on a line opens it in the editor.
 - **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine, on pages chosen at the left like the
-  project properties. *General*: the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
+  project properties. *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
+opaque; shown at once, kept in `spark.backdrop`; only Windows has these materials - elsewhere the choice is shown but cannot be made, and the window is
+opaque; the dialogs keep acrylic, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
   *Run > Run Engine*), the assistant and the MCP server on or off, the ESP-IDF folder, and a button that runs the setup wizard again. *Compilers*: a grid with
   one row per C/C++ toolchain - the ones found with their version and path, the ones fire can download marked "not installed - download (size)", the others
   with how to get them (Linux: the package manager, e.g. `sudo apt install tcc` / `g++`) - and two columns of radio buttons: **Build** (spark's Build, Run,
@@ -101,7 +103,9 @@ syntax colours.
   recommended compiler when it is there, else the best one there: for Build **TinyCC** (fast, barely optimised, C only), for Publish **GCC** (slow, proven,
   optimised; on Windows w64devkit, without it Visual C++ when that is found). *Download missing toolchains (TCC/GCC)* (on by default, only where fire can
   download one: Windows - the TinyCC zip, checked by its SHA-256, and w64devkit) makes *Apply* download the chosen ones that are not there, in the progress
-  window of the setup. The choice is kept in `Toolchain/toolchain.json` next to spark (`"build"`, `"publish"`: `tcc`, `gcc`, `clang`, `msvc` or `auto`).
+  window of the setup, into `Toolchains/` next to forge (shared by the users of the machine; when the folder cannot be written the page says so in red above
+  the table and offers no download). The choice is kept in the user's own `toolchain.json` (`%APPDATA%\fire`, `~/.config/fire`; `"build"`, `"publish"`:
+  `tcc`, `gcc`, `clang`, `msvc` or `auto`) - forge reads it first, then a `toolchain.json` in `Toolchains/` (or the old `Toolchain/`) next to forge.
   A project's own toolchain goes first (*Project Properties > Native & Toolchain*, `toolchain` in `fire.native.json`, a target that names one, `--toolchain`);
   both dialogs say so. Debug, Release and Performance stay the build *modes* - the compiler no longer depends on them. TinyCC compiles only C: when a
   program has natives in C++ and Build is TinyCC (chosen or automatic), the build hands it to the next compiler (GCC, else Clang or MSVC) and the build log
@@ -109,6 +113,14 @@ syntax colours.
   -O0 or -O1.
 - **Setup wizard** (at the first start, *? > Setup Wizard*): its page *Compilers* is the same grid with the same checkbox (and, on Windows, Open Watcom for
   the old PC targets); Start saves the choice and downloads what it lists.
+- **The start** (the spark written in fire, `tools/spark`): `spark <file>` opens the file in the **small mode** (one document: spark's own title bar
+  with the ☰ menu, the editor, output and runtime - no menus, strips or solution explorer). `spark <project | solution | folder>` starts in the **full
+  mode** with its solution explorer and the welcome page. `spark` alone starts **small, without a document**, and shows the **welcome dialog** over it -
+  modal, in a window of its own in the middle of the main window: a project or a solution chosen there (*New project*, *Open...*, a recent one) switches
+  to the full mode; a file (*New script*, *New biscuit*, a recent file) or closing the dialog stays in the small mode (☰ > *Full Mode* switches by hand).
+  At the first start (and after an update) the setup wizard comes first, then the welcome dialog (*Options > General* switches the welcome dialog off).
+  The dialogs of spark that have a window of their own open in the middle of the main window (`StartupPosition.ParentCenter`,
+  [windows](../ui/windows.md#where-a-window-opens); on Wayland the compositor places them).
 - **Panels:** Output, Build log, Error list, Solution Explorer, Test Explorer ([testing](testing.md)), Todo ([notes](notes.md)), Devices
   ([devices](../devices/README.md)), Properties, Runtime. All of them dock, float or auto-hide; *View > Reset Layout* brings the start layout back.
 

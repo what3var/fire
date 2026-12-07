@@ -108,8 +108,13 @@ typedef struct FireDnsWindow {
     int fsSizeW, fsSizeH;  /* a size the program asked for in full screen (0: none) */
     int maxFull;           /* Maximize of a frameless window: over the whole frame of its screen, the menu bar and the Dock hidden until the mouse goes there */
     FireNSRect maxFrame;   /* the frame of the window before */
+    int startPos, startX, startY;   /* before it opens (Window.StartupPosition): its top left corner (fire's screen pixels; startPos 0: centred, as before) */
     FireDisplayQueue queue;
 } FireDnsWindow;
+/* Window.WindowHandle: the NSWindow (its address - what the APIs of AppKit take; windowNumber is a message to it); 0 before it is made. Window.WindowClass has
+ * no meaning on macOS: the Dock groups the windows of a program by the program (its bundle). */
+static long long fire_dns_handle(FireDnsWindow* w) { return (long long)(intptr_t)w->window; }
+static double fire_dns_primaryHeight(void);
 static int g_fireDnsMaxFull = 0;   /* how many windows are maximized that way (the presentation options are the program's, not a window's) */
 
 static FireDnsWindow* fire_dns_of(FireId obj) {
@@ -463,7 +468,12 @@ static int fire_dns_open(FireDnsWindow* w, const char* title, int width, int hei
     w->delegate = FIRE_NS0(FireId, FIRE_NS0(FireId, (FireId)(void*)fire_dns_delegateClass, "alloc"), "init");
     fire_dns_setIvar(w->delegate, w);
     FIRE_NS(void, (FireId, FireSel, FireId), w->window, "setDelegate:", w->delegate);
-    FIRE_NS0(void, w->window, "center");
+    if (w->startPos) {
+        /* (the place asked for before it opened - Window.StartupPosition) */
+        FireNSPoint p;
+        p.x = w->startX; p.y = fire_dns_primaryHeight() - w->startY;
+        FIRE_NS(void, (FireId, FireSel, FireNSPoint), w->window, "setFrameTopLeftPoint:", p);
+    } else FIRE_NS0(void, w->window, "center");
     FIRE_NS(void, (FireId, FireSel, FireId), w->window, "makeKeyAndOrderFront:", (FireId)NULL);
     w->scale = FIRE_NS0(double, w->window, "backingScaleFactor");
     objc_autoreleasePoolPop(pool);
@@ -734,6 +744,42 @@ static int fire_dns_position(FireDnsWindow* w, int* r) {
     if (w->window == NULL) return 0;
     f = fire_dns_rect(w->window, "frame");
     r[0] = (int)f.origin.x; r[1] = (int)(fire_dns_primaryHeight() - (f.origin.y + f.size.height));
+    return 1;
+}
+
+/* The size of the window's frame (points). */
+static int fire_dns_frameSize(FireDnsWindow* w, int* r) {
+    FireNSRect f;
+    if (w->window == NULL) return 0;
+    f = fire_dns_rect(w->window, "frame");
+    r[0] = (int)f.size.width; r[1] = (int)f.size.height;
+    return 1;
+}
+
+/* Before the window opens: where it goes (instead of centred); minimized and maximized come after the opening (miniaturize:, zoom:). */
+static int fire_dns_prepare(FireDnsWindow* w, int hasPos, int x, int y, int state) {
+    (void)state;
+    if (!hasPos) return 0;
+    w->startPos = 1; w->startX = x; w->startY = y;
+    return 1;
+}
+
+/* The visible frame of the screen the mouse is on (NSEvent.mouseLocation; else the main screen), from the top left. */
+static int fire_dns_pointerWorkArea(int* r) {
+    FireId screens = FIRE_NS0(FireId, FIRE_CLS("NSScreen"), "screens");
+    FireId screen = NULL;
+    FireNSPoint m = FIRE_NS0(FireNSPoint, FIRE_CLS("NSEvent"), "mouseLocation");
+    FireNSRect v;
+    unsigned long n = screens != NULL ? FIRE_NS0(unsigned long, screens, "count") : 0, i;
+    for (i = 0; i < n && screen == NULL; i++) {
+        FireId s = FIRE_NS(FireId, (FireId, FireSel, unsigned long), screens, "objectAtIndex:", i);
+        FireNSRect f = fire_dns_rect(s, "frame");
+        if (m.x >= f.origin.x && m.y >= f.origin.y && m.x < f.origin.x + f.size.width && m.y < f.origin.y + f.size.height) screen = s;
+    }
+    if (screen == NULL) screen = FIRE_NS0(FireId, FIRE_CLS("NSScreen"), "mainScreen");
+    if (screen == NULL) return 0;
+    v = fire_dns_rect(screen, "visibleFrame");
+    r[0] = (int)v.origin.x; r[1] = (int)(fire_dns_primaryHeight() - (v.origin.y + v.size.height)); r[2] = (int)v.size.width; r[3] = (int)v.size.height;
     return 1;
 }
 

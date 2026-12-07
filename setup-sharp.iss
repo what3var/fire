@@ -111,6 +111,9 @@ Name: "assistant";     Description: "The assistant: a small helper with a local 
 [Dirs]
 Name: "{app}\Assistant"; Permissions: users-modify
 Name: "{app}\Packages"; Permissions: users-modify
+; the portable toolchains of forge (forge toolchain-setup) for every user of the machine; Toolchain\ stays for spark-sharp, whose own downloads
+; (src/fire.Tooling, ToolchainSetup.Root) still go there - forge reads both
+Name: "{app}\Toolchains"; Permissions: users-modify
 Name: "{app}\Toolchain"; Permissions: users-modify
 
 [Files]

@@ -1,0 +1,22 @@
+title: Fensterklasse (Window.DefaultClass) nach der Projekteinstellung "windowClass": ohne sie (shared) der Name des Programms, "instance" der Name und zwei Zufallszahlen - in der VM und nativ; der Plan zeigt die Einstellung, ein anderer Wert ist ein Fehler
+# (docs/ui/windows.md "The class of a window", docs/tools/projects.md; das Symbol windowclass_instance, native/forge/project/linkplan.c)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+cd $CASE/shared
+forge bytecode shared.fireproj -o $OUT/shared.fbc
+vm $OUT/shared.fbc
+expect-text "shared\n"
+cd $CASE/instance
+forge projectplan instance.fireproj
+contains "setting windowClass=instance"
+forge bytecode instance.fireproj -o $OUT/instance.fbc
+vm $OUT/instance.fbc
+expect-text "instance ok\n"
+forge build instance.fireproj --engine native -o $OUT/bin/instance
+run $OUT/bin/instance
+expect-text "instance ok\n"
+# ein Wert, den es nicht gibt
+sh mkdir -p $OUT/bad && cp $CASE/instance/main.fire $OUT/bad/main.fire && sed 's/"windowClass": "instance"/"windowClass": "own"/' $CASE/instance/instance.fireproj > $OUT/bad/bad.fireproj
+cd $OUT/bad
+forge! bytecode bad.fireproj -o $OUT/bad.fbc
+contains "settings.windowClass 'own' is not one of: shared, instance."

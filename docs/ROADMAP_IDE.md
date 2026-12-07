@@ -872,7 +872,7 @@ Ende-zu-Ende `tests/spark/debugger`):
   Toolchain, Ausführen: version, author, description, license, mode, floatWidth, intWidth, defines, output, engine, target, toolchain, linkage,
   optimize, port, baud, subsystem, globalJobs, arguments), an Ort und Stelle zurückgeschrieben (`JsonText`, neu `RemoveMember`: ein leerer Wert
   geht samt Komma und Zeile, Kommentare bleiben). **Toolchains** (Extras > Toolchains): die C-Compiler der Maschine, die Wahl für Build und
-  Veröffentlichen (`Toolchain/toolchain.json` neben forge), *Testen* (`forge toolchaintest`), eine portable Toolchain holen (`forge toolchain-setup
+  Veröffentlichen (`toolchain.json` des Benutzers; die portablen Toolchains in `Toolchains/` neben forge), *Testen* (`forge toolchaintest`), eine portable Toolchain holen (`forge toolchain-setup
   tcc|w64devkit|watcom`); **Extras > Standardpakete** (`forge install-standard`); die Ausgabe im Build-Log.
 * **`ui.code`**: `OnMarker`, `DebugLine`, `Markers.LinesWith`/`Clear` öffentlich (die Sichtbarkeit seit der Sprachänderung); `spark.api`: alle
   `CommandIds` öffentlich, neu `Continue`.
@@ -1452,7 +1452,11 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
 * **E3** `ui.code` als allgemeines Package. Zusätzlich: das normale `UI.TextArea` bekommt den besseren Puffer (Piece Table, Zeilenindex), und das
   **Textrendering von `ui` wird allgemein verbessert** (Hinting, Shaping/Kerning, Rückfallschriften, Subpixel/Gamma) - eine eigene Spur in F0.
 * **E4** Reihenfolge wie F3/F4. Neu: ein **Single-Document-Modus** - mit einer einzelnen Datei gestartet lädt spark nur das Nötigste an Leisten und
-  Panels (Editor, Ausgabe, Ausführen); sobald ein Projekt oder eine Solution geladen wird, kommt der Rest nach (F1).
+  Panels (Editor, Ausgabe, Ausführen); sobald ein Projekt oder eine Solution geladen wird, kommt der Rest nach (F1). **Ohne Argumente** (7.12.2026)
+  startet spark ebenfalls klein, ohne Dokument, und zeigt den Willkommensdialog modal in der Mitte des Hauptfensters (`Window.StartupPosition`,
+  `ParentCenter` für alle Dialoge mit eigenem Fenster; Wayland: der Compositor entscheidet): ein Projekt oder eine Solution dort (neu, öffnen, zuletzt)
+  schaltet in den vollen Modus (Layout, Willkommensseite beim ersten Wechsel: `Workbench.PrepareFull`), eine Datei oder Schließen bleibt klein. Mit
+  Projekt/Solution als Argument voll, mit einer Datei klein wie bisher; der Assistent des ersten Starts kommt weiter vor dem Willkommensdialog.
 * **E5** gleiche Anordnung und Tasten; Menüs und Symbolleisten werden vielleicht neu gegliedert (der Benutzer legt das noch fest). Die **Designfarben
   von spark werden übernommen**; der Hintergrund ist **Acryl** (Material `Backdrop.Acrylic` von `ui`), nicht die alte Hintergrundfarbe.
 * **E6** Linux, dann Windows, dann macOS.

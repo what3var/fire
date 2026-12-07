@@ -284,7 +284,7 @@ class F2DebugTests {
     [Test "F10 in the full mode: the menus without a debug session, Step Over with one (also before the program is paused), an open menu takes it"]
     undefined F10InTheFullMode() {
         var w = SparkShots.Make("debug-f10")
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         var bar = w.menu
         Testing.Assert.IsFalse(w.IsSmall)
@@ -322,7 +322,7 @@ class F2DebugTests {
     [Test "the Build Log in a window of its own (its strip's Build Window): it floats, the layout keeps it, again it docks at its edge"]
     undefined BuildWindow() {
         var w = SparkShots.Make("debug-buildwindow")
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         var p = w.panelBuildLog
         Testing.Assert.IsFalse(p.isFloating)

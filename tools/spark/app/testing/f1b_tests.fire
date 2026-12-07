@@ -135,7 +135,7 @@ class F1bTests {
         var home = SparkShots.Home("floatgroups")
         var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
         w.askFirstStart = false
-        w.Begin(new string[0])
+        SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         // a frame with three tabs
         w.panelOutline.Float(90, 110)
@@ -158,7 +158,7 @@ class F1bTests {
         w.settings.Save()
         var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
         again.askFirstStart = false
-        again.Begin(new string[0])
+        SparkShots.BeginFull(again)
         SparkShots.Settle(again)
         var pane = again.panelOutline.Pane()
         Testing.Assert.IsTrue(again.panelOutline.isFloating, again.settings.Json("spark.layout"))
