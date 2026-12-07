@@ -255,7 +255,7 @@ blurred desktop (`root.BackdropShown()`; the dock manager and the band of tabs l
 light look) at `BarAlpha` (`0x80`) and `TrayAlpha` (`0x40`). `UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Mica)` chooses the material - spark's main
 window lies on **Mica**, the windows of its dialogs keep acrylic. Over Mica the shell and the bars are open (`MicaBarAlpha` 0: the band at the top is Mica, as in
 the programs of Windows 11) and the panel of the tool strips and the status bar are a layer over it, as WinUI's `LayerFillColorDefault`: `MicaLayerDark`
-`#3C3544` at `0x4C` (30 %), `MicaLayerLight` white at `0x80` (50 %). What the desktop gave counts: Mica asked on Windows 10 gives acrylic and the bars of
+`#1E1A22` (the frame colour `#3C3544` halved, for contrast) at `0x4C` (30 %), `MicaLayerLight` white at `0x80` (50 %). What the desktop gave counts: Mica asked on Windows 10 gives acrylic and the bars of
 acrylic; where it gives nothing (Linux, macOS, transparency off) every bar is opaque in the colours above. The other colours of
 spark are there for programs: `UI.SparkTheme.AccentText()` (`#FF479A`), `TextDim()`, `LineNumber()`, `HeaderText()`, `RowHover()`, `RowPressed()`, `Separator()`,
 the fire colours `Magenta()`, `Purple()`, `WineRed()`, `Orange()`, `Yellow()`, `Comment()`, and `Error()`, `Warning()`, `AcrylicTint()`.
