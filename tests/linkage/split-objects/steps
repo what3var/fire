@@ -17,7 +17,7 @@ forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
 contains "unit fire_program_program_Item.c: "
 lacks "unit fire_program_program_Item.c: from the object cache"
 contains "unit fire_program_core_List.c: from the object cache"
-contains "unit fire_program_linq_LinqWhereEnumerator.c: from the object cache"
+contains "unit fire_program_linq_Linq.c: from the object cache"
 count "from the object cache" >=20
 run $OUT/p/cli
 expect ../cli/cli.expected

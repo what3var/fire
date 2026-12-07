@@ -11,6 +11,7 @@ lacks "multiple definition"
 run $OUT/static/cli
 expect ../cli/cli.expected
 forge build ../cli/cli.fire --engine native --toolchain gcc --linkage shared -o $OUT/shared/cli
-contains "fire_mjson_fire_program_pkg_json_"
+contains "libfire_mjson_"
+contains "_fire_program_pkg_json_Json.o"
 run $OUT/shared/cli
 expect ../cli/cli.expected
