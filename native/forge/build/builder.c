@@ -1589,12 +1589,17 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
  * The icon and the version info of the program's settings (`icon`, `version`, `name`, ... - #icon, #version, ... of a file) go the same way: forge writes
  * them as fire_project.rc into the build folder (build/peres.c nbPeProjectRc) and compiles it with the same resource compiler, last of the resources -
  * what the program's own resources define wins (nbPeOwnResources: their version info, their icon group 1; the generated .rc then leaves that out). Only
- * where no resource compiler is found (or the toolchain has none) are they written after the link, with UpdateResource on Windows (nbApplyPeMetadata). */
+ * where no resource compiler is found (or the toolchain has none) are they written after the link, with UpdateResource on Windows (nbApplyPeMetadata).
+ * The icons of the project's file types (`fileTypes`: the .ico of each, else its .png) go into the same fire_project.rc, each an icon group with the ID of
+ * the type (`iconId`, else 101 + its index: `program.exe,-<ID>` in the registry) - an ID the own resources give an icon group keeps theirs. Without a
+ * resource compiler they are not written (UpdateResource writes only the icon and the version info). */
 typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */ } NbResources;
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
 /* (build/peres.c) */
-static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, const char* workDir, FcBuf* log);
-static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1);
+typedef struct NbPeTypeIcon NbPeTypeIcon;
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log);
+static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1, FcDict* iconIds);
+static FcList* nbTypeIconsFor(FcCtx* c, const NbBuild* b, FcDict* ownIds, FcBuf* log);
 /* (build/desktop.c: the desktop entry of a program with a window for Linux) */
 static void nbDesktopEntry(FcCtx* c, const NbBuild* b, const char* exe, const FcAsmInfo* info, const FgTarget* target, FcBuf* log);
 /* A tool of the toolchain: next to the compiler, with the compiler's prefix when it has one (x86_64-w64-mingw32-gcc: x86_64-w64-mingw32-windres), else on the
@@ -1698,11 +1703,12 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
                 streq0(kind, "msvc") ? "rc.exe" : streq0(kind, "clang") ? "llvm-rc or windres" : "windres");
             return r;
         }
-        nbPeOwnResources(c, files, &ownVersion, &ownIcon);
+        FcDict* ownIds = fcDictNew(c, FC_KEY_STR);
+        nbPeOwnResources(c, files, &ownVersion, &ownIcon, ownIds);
         if (ownVersion) fcBufStr(&r.log, "The Win32 resources of the program have version info: the project's is not written.\n");
         if (ownIcon && info->iconPath && *info->iconPath) fcBufStr(&r.log, "The Win32 resources of the program have the icon 1: the project's icon is not written.\n");
         r.project = true;
-        if ((generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, workDir, &r.log)) != NULL) {
+        if ((generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, nbTypeIconsFor(c, b, ownIds, &r.log), workDir, &r.log)) != NULL) {
             const char* out = nbCombine(c, workDir, streq0(rcKind, "rc") ? "fire_project.res" : "fire_project.o");
             /* (llvm-rc does not take the #pragma code_page of the file: UTF-8 by /C 65001) */
             if (streq0(rcKind, "rc")) fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "%s/I \"%s\" /FO \"%s\" \"%s\"", streq0(kind, "msvc") ? "/nologo " : "/C 65001 ", workDir, out, generated)));

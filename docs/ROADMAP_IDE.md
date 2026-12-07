@@ -1228,13 +1228,17 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
   `Linker.ApplySettings`): `project/linkplan.c` reicht jetzt `subsystem` (`"gui"`), `name`, `codename`, `description`, `author`, `comments`,
   `icon`, `version` und `fileversion` an den Linker, `build/peres.c` nimmt auch ein `.fireproj`/`.firesln` (Test `tests/ide/project-pe-resources`).
   `tools/spark/app/spark.fireproj` ist ein Desktop-Programm (`"subsystem": "gui"`) mit der Flamme des C#-spark (`Assets/spark.ico`); das Fenster
-  bekommt sie über `Window.SetIcon` (`Assets/spark-64.png`). Die Symbole der Dateitypen (IDs 101-111) bringt `Assets/filetypes/fileicons.rc` als Win32-Resource mit;
-  das Projekt-Icon kommt dazu als Gruppe 1 - seit der erzeugten `fire_project.rc` beim Binden (rc.exe, windres, llvm-rc; auch beim Cross-Build von Linux),
-  `build/peres.c` schreibt es nur noch ohne Ressourcen-Compiler nach dem Binden. Unter Linux schreibt forge neben spark `spark.desktop`, die Symbole und
-  `spark-mime.xml` (die `fileTypes` von spark.fireproj); die Dateitypen richtet spark dort für den Benutzer in `~/.local/share` ein (Assistent, Extras > Optionen).
-  Die Dateitypen wählt man einzeln (unter Windows und Linux): ein Häkchen je Typ, in Gruppen (Code, Projekte, Modelle & Dokumente, Markdown nur "Öffnen
-  mit" und anfangs nicht angehakt); registriert wird, was angehakt ist, der Rest, den spark geschrieben hat, kommt heraus; die Wahl steht in den
-  Einstellungen (`spark.fileTypes`, `FileTypes.fire`).
+  bekommt sie über `Window.SetIcon` (`Assets/spark-64.png`). Die Dateitypen stehen an **einer** Stelle: `fileTypes` in spark.fireproj (je Typ `id`,
+  `group`, Erweiterungen, MIME-Typ, `progId` und `iconId` des C#-spark, die Symbole als `.png` für Linux und `.ico` für Windows). forge schreibt die Symbole
+  unter Windows als Gruppen 103-111 in die erzeugte `fire_project.rc` (`spark.exe,-<iconId>`; `Assets/filetypes/fileicons.rc` bringt nur noch 101 und 102 mit,
+  die kein Typ hat), das Projekt-Icon als Gruppe 1 - beim Binden (rc.exe, windres, llvm-rc; auch beim Cross-Build von Linux), `build/peres.c` schreibt nur
+  das Projekt-Icon und die Versionsinfo ohne Ressourcen-Compiler nach dem Binden. Unter Linux schreibt forge neben spark `spark.desktop`, die Symbole und
+  `spark-mime.xml`. Und forge legt die Liste in jedes Programm des Projekts (Ressource `fire:fileTypes`, auch in der VM): `FileTypes.fire` liest sie mit
+  `Setup.FileType.Declared()` und hat keine eigene Liste mehr - unter Windows registriert es daraus (ProgID, DefaultIcon, open-Befehl, OpenWithProgids,
+  `openWithOnly`), unter Linux richtet es die Dateien von forge für den Benutzer in `~/.local/share` ein (Assistent, Extras > Optionen).
+  Die Dateitypen wählt man einzeln (unter Windows und Linux): ein Häkchen je Typ, in den Gruppen der Deklaration (Code, Projekte, Modelle, Dokumente;
+  Markdown nur "Öffnen mit" und anfangs nicht angehakt); registriert wird, was angehakt ist, der Rest, den spark geschrieben hat, kommt heraus; die Wahl
+  steht in den Einstellungen (`spark.fileTypes`, die `id`s). Offen: unter Windows von Hand prüfen (Explorer: Symbole und Doppelklick; ein Bau mit msvc).
 * **Material Icons**: `Assets/spark-icons.ttf` mit 60 Symbolen der Material Design Icons (Apache 2.0, `Assets/icons/LICENSE-MaterialDesignIcons.txt`),
   denen des C#-spark und denen der Entwürfe, als Glyphen ab U+E000; `Assets/icons/make-icons.py` erzeugt die Schrift aus `@mdi/js` mit fontTools. `UI.Geometry.Glyph(font,
   text)` ist ein Symbol aus einer Schrift (`Geometry.DrawSymbol`, von `UI.Button` und den Werkzeugleisten benutzt): es skaliert, behält seine Löcher

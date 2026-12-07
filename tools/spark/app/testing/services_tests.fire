@@ -6,6 +6,7 @@
 #import "filesystem"
 #import "process"
 #import "windows"
+#import "setup"
 
 class Fixture {
     // A solution S with the program App: main.fire uses the class Greeter of greeter.fire.
@@ -407,30 +408,51 @@ class ServicesTests {
         Testing.Assert.IsFalse(last.OpenDialog is of SparkApp.FirstStartDialog)
     }
 
-    [Test "the file types spark registers on Windows: each extension once, the icon IDs of Assets/filetypes/fileicons.rc (kept stable: spark.exe,-<ID>), Markdown only in Open with; spark.fireproj declares the same extensions (Linux); on macOS nothing is written and the assistant and the settings do not offer it"]
+    [Test "the file types spark registers come from spark.fireproj (fileTypes, put into spark by forge: Setup.FileType.Declared()): each extension once, the icon IDs of the C# spark (kept stable: spark.exe,-<ID>), Markdown only in Open with, the groups of the choice; on macOS nothing is written and the assistant and the settings do not offer it"]
     undefined FileTypesTable() {
         var all = SparkApp.FileTypes.All()
+        Testing.Assert.AreEqual(9, all.Count)
         var seen = new List<string>()
+        var icons = new List<int>()
         foreach (t in all) {
-            Testing.Assert.IsFalse(seen.Contains(t.Extension), t.Extension)
-            seen.Add(t.Extension)
-            Testing.Assert.IsTrue(t.IconId >= 101 && t.IconId <= 111, t.Extension)
-            Testing.Assert.IsTrue(I18n.Text("spark", "filetypes." + t.TextKey) != "", t.TextKey)
-            Testing.Assert.AreEqual(t.Extension == ".md", t.OpenWithOnly)
+            foreach (x in t.Extensions) {
+                Testing.Assert.IsFalse(seen.Contains(x), x)
+                seen.Add(x)
+            }
+            Testing.Assert.IsTrue(t.IconId >= 103 && t.IconId <= 111, t.Id)
+            Testing.Assert.IsFalse(icons.Contains(t.IconId), t.Id)
+            icons.Add(t.IconId)
+            Testing.Assert.IsTrue(I18n.Has("spark", "filetypes." + t.Id), t.Id)
+            Testing.Assert.AreEqual(SparkApp.FileTypes.TextOf(t), I18n.Text("spark", "filetypes." + t.Id))
+            Testing.Assert.IsTrue(t.ProgId != "" && t.MimeType != "", t.Id)
+            Testing.Assert.AreEqual(t.Id == "markdown", t.OpenWithOnly)
         }
-        Testing.Assert.AreEqual(10, all.Count)
+        Testing.Assert.AreEqual(10, seen.Count)
+        // (the names of the C# spark's installer: a type it registered stays spark's)
+        Testing.Assert.AreEqual("script", all[0].Id)
+        Testing.Assert.AreEqual("firescript.fire", all[0].ProgId)
         Testing.Assert.AreEqual(104, all[0].IconId)
+        Testing.Assert.AreEqual("text/x-fire", all[0].MimeType)
+        Testing.Assert.AreEqual("text/plain", all[0].SubClassOf)
+        Testing.Assert.AreEqual("spark.exe,-104", SparkApp.FileTypes.IconOf("spark.exe", all[0]))
+        Testing.Assert.AreEqual("firemarkdown.md", SparkApp.FileTypes.Of("markdown").ProgId)
+        Testing.Assert.AreEqual(108, SparkApp.FileTypes.Of("markdown").IconId)
+        Testing.Assert.AreEqual(103, SparkApp.FileTypes.Of("project").IconId)
         // the choice: a key per type (.fire and .script are one), each in one group; ticked at first all but Markdown; kept as "a,b" ("-": none)
         var keys = SparkApp.FileTypes.Keys()
         Testing.Assert.AreEqual(9, keys.Count)
+        var groups = SparkApp.FileTypes.Groups()
+        Testing.Assert.AreEqual("code,projects,models,documents", SparkApp.FileTypes.ChoiceText(groups))
+        Testing.Assert.AreEqual("solution,project", SparkApp.FileTypes.ChoiceText(SparkApp.FileTypes.KeysOf("projects")))
         var grouped = new List<string>()
-        foreach (g in SparkApp.FileTypes.Groups()) {
-            Testing.Assert.IsTrue(I18n.Text("spark", "filetypes.group." + g) != "", g)
+        foreach (g in groups) {
+            Testing.Assert.IsTrue(I18n.Has("spark", "filetypes.group." + g), g)
             foreach (k in SparkApp.FileTypes.KeysOf(g)) { Testing.Assert.IsFalse(grouped.Contains(k), k); grouped.Add(k) }
         }
         Testing.Assert.AreEqual(keys.Count, grouped.Count)
         foreach (k in keys) { Testing.Assert.IsTrue(grouped.Contains(k), k) }
         Testing.Assert.AreEqual(".fire, .script", SparkApp.FileTypes.Extensions("script"))
+        Testing.Assert.AreEqual("", SparkApp.FileTypes.Extensions("unknown"))
         var first = SparkApp.FileTypes.DefaultChoice()
         Testing.Assert.AreEqual(8, first.Count)
         Testing.Assert.IsFalse(first.Contains("markdown"))
@@ -440,16 +462,34 @@ class ServicesTests {
         Testing.Assert.IsTrue(SparkApp.FileTypes.ParseChoice("") == undefined)
         List<string> parsed = SparkApp.FileTypes.ParseChoice("mesh, markdown,unknown,mesh")
         Testing.Assert.AreEqual("mesh,markdown", SparkApp.FileTypes.ChoiceText(parsed))
+        // (spark.fireproj is the one list: its ids and icon IDs are those spark reads; Assets/filetypes/fileicons.rc keeps only 101 and 102, which no type has)
         var app = IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "tools/spark/app")
         if (!IO.Directory.Exists(app)) { app = IO.Directory.GetCurrentDirectory() }
-        var rc = IO.File.ReadAllText(IO.Path.Combine(app, "Assets/filetypes/fileicons.rc"))
-        foreach (t in all) { Testing.Assert.IsTrue(Fixture.Has(rc, " " + t.IconId + "\n") || Fixture.Has(rc, " " + t.IconId + "\r"), "" + t.IconId) }
-        // (spark.fireproj declares the same extensions for Linux: forge writes spark.desktop and spark-mime.xml from them)
         var proj = IO.File.ReadAllText(IO.Path.Combine(app, "spark.fireproj"))
+        var rc = IO.File.ReadAllText(IO.Path.Combine(app, "Assets/filetypes/fileicons.rc"))
         foreach (t in all) {
-            Testing.Assert.IsTrue(Fixture.Has(proj, "\"" + t.Extension + "\""), t.Extension)
-            Testing.Assert.IsTrue(Fixture.Has(proj, "\"" + t.MimeType + "\""), t.MimeType)
+            Testing.Assert.IsTrue(Fixture.Has(proj, "\"id\": \"" + t.Id + "\""), t.Id)
+            Testing.Assert.IsTrue(Fixture.Has(proj, "\"iconId\": " + t.IconId + " "), t.Id)
+            Testing.Assert.IsFalse(Fixture.Has(rc, " " + t.IconId + "\n") || Fixture.Has(rc, " " + t.IconId + "\r"), "" + t.IconId)
         }
+        // types of another declaration (Override): the groups in their order, a type without a group last and without a caption, a type without an icon the
+        // first icon of the program, the name where spark has no text
+        var other = Setup.FileType.Parse("fire fileTypes 1\nid=b\textensions=.b1 .b2\tmimeType=application/x-b\tname=Bee\\tfiles\tprogId=app.b\ticonId=0\tgroup=\topenWithOnly=false\nid=a\textensions=.a\tmimeType=text/x-a\tname=Ay\tprogId=app.a\ticonId=101\tgroup=g\topenWithOnly=true\n")
+        Testing.Assert.AreEqual(2, other.Count)
+        SparkApp.FileTypes.Override = take other
+        Testing.Assert.AreEqual("g,", SparkApp.FileTypes.ChoiceText(SparkApp.FileTypes.Groups()))
+        Testing.Assert.AreEqual("b", SparkApp.FileTypes.ChoiceText(SparkApp.FileTypes.KeysOf("")))
+        Testing.Assert.AreEqual("Bee\tfiles", SparkApp.FileTypes.TextOf(SparkApp.FileTypes.Of("b")))
+        Testing.Assert.AreEqual(".b1, .b2", SparkApp.FileTypes.Extensions("b"))
+        Testing.Assert.AreEqual("C:\\spark.exe,0", SparkApp.FileTypes.IconOf("C:\\spark.exe", SparkApp.FileTypes.Of("b")))
+        Testing.Assert.AreEqual("C:\\spark.exe,-101", SparkApp.FileTypes.IconOf("C:\\spark.exe", SparkApp.FileTypes.Of("a")))
+        Testing.Assert.AreEqual("b", SparkApp.FileTypes.ChoiceText(SparkApp.FileTypes.DefaultChoice()))
+        var choice = new SparkApp.FileTypeChoice(SparkApp.FileTypes.DefaultChoice(), true)
+        Testing.Assert.AreEqual(2, choice.Boxes.Count)
+        Testing.Assert.AreEqual("a,b", SparkApp.FileTypes.ChoiceText(choice.Keys))
+        Testing.Assert.AreEqual("b", SparkApp.FileTypes.ChoiceText(choice.Selected()))
+        SparkApp.FileTypes.Override = undefined
+        Testing.Assert.AreEqual(9, SparkApp.FileTypes.All().Count)
         if (Environment.Platform != "windows" && Environment.Platform != "linux") {
             Testing.Assert.IsFalse(SparkApp.FileTypes.Available)
             Testing.Assert.IsFalse(SparkApp.FileTypes.IsRegistered())

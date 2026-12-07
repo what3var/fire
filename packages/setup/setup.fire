@@ -98,6 +98,105 @@ namespace Setup {
         private static string Unescape(string s) { return s.Replace("%0A", "\n").Replace("%0D", "\r").Replace("%7C", "|").Replace("%25", "%") }
     }
 
+    /// <summary>A file type the program declares: the `fileTypes` of its project file (docs/tools/projects.md "File types"). forge puts them into the
+    /// program when it builds it - the virtual machine, a packed file and a native build alike - and `Declared()` reads them; what a program does with them is
+    /// its own (spark registers them for the user: on Windows in the registry, with the icons forge put into the program as `program.exe,-<IconId>`; on
+    /// Linux with the desktop entry and the MIME types forge wrote next to it).
+    ///
+    ///     foreach (t in Setup.FileType.Declared()) { print(t.Id + ": " + t.ExtensionText() + " " + t.MimeType) }
+    /// </summary>
+    class FileType {
+        /// The key of the type (`id`; default the first extension without its dot).
+        public string Id = ""
+        /// The extensions, with the dot (".fire").
+        public List<string> Extensions = new List<string>()
+        /// The MIME type ("text/x-fire").
+        public string MimeType = ""
+        /// The name of the type ("fire script"; "": none).
+        public string Name = ""
+        /// The ProgID on Windows (`progId`; default <project name>.<id>).
+        public string ProgId = ""
+        /// The ID of the icon group of the type in the program on Windows (`iconId`; default 101 + the index of the type, when it has an icon; 0: none).
+        public defined int IconId = 0
+        /// Where the program shows the type (`group`; "": none).
+        public string Group = ""
+        /// The type it is a kind of ("text/plain"; "": none).
+        public string SubClassOf = ""
+        /// The program is only offered for the type ("Open with"), never made its program: a type the system knows already.
+        public bool OpenWithOnly = false
+
+        /// The extensions as one text: ".fire, .script".
+        public string ExtensionText() {
+            var r = ""
+            foreach (x in this.Extensions) { r = r == "" ? x : r + ", " + x }
+            return r
+        }
+
+        /// The name of the resource forge writes the file types into.
+        public static string ResourceName() { return "fire:fileTypes" }
+
+        /// The file types of the running program, in the order of its project file (empty: it declares none - or it was not built from a project).
+        public static List<FileType> Declared() {
+            int count = __ResourceCall(0, 0)
+            for (int i = count - 1; i >= 0; i--) {
+                var r = new Resource(i)
+                if (r.Name() == Setup.FileType.ResourceName()) { return Setup.FileType.Parse(r.Text()) }
+            }
+            return new List<FileType>()
+        }
+
+        /// The file types of the text forge writes (the line "fire fileTypes 1", then a line per type of tab-separated name=value fields; in a value a
+        /// backslash, a tab, a line feed and a carriage return are written \\, \t, \n, \r). A text of another format, unknown fields: left out.
+        public static List<FileType> Parse(string text) {
+            var r = new List<FileType>()
+            if (text == undefined) { return r }
+            var lines = text.Replace("\r\n", "\n").Split("\n")
+            if (lines.length == 0 || lines[0] != "fire fileTypes 1") { return r }
+            for (int i = 1; i < lines.length; i++) {
+                if (lines[i] == "") { continue }
+                var t = new Setup.FileType()
+                foreach (field in lines[i].Split("\t")) {
+                    var eq = field.IndexOf("=")
+                    if (eq <= 0) { continue }
+                    var name = field.Substring(0, eq)
+                    var value = Setup.FileType.Unescape(field.Substring(eq + 1))
+                    if (name == "id") { t.Id = value }
+                    else if (name == "extensions") { foreach (x in value.Split(" ")) { if (x != "") { t.Extensions.Add(x) } } }
+                    else if (name == "mimeType") { t.MimeType = value }
+                    else if (name == "name") { t.Name = value }
+                    else if (name == "progId") { t.ProgId = value }
+                    else if (name == "iconId") { t.IconId = Setup.FileType.NumberOf(value) }
+                    else if (name == "group") { t.Group = value }
+                    else if (name == "subClassOf") { t.SubClassOf = value }
+                    else if (name == "openWithOnly") { t.OpenWithOnly = value == "true" }
+                }
+                if (t.Id != "") { r.Add(take t) }
+            }
+            return r
+        }
+
+        private static defined int NumberOf(string text) {
+            if (text == "" || text.length > 9) { return 0 }
+            for (int i = 0; i < text.length; i++) {
+                if (!text[i].IsDigit()) { return 0 }
+            }
+            return text.ToInt()
+        }
+        private static string Unescape(string s) {
+            if (s.IndexOf("\\") < 0) { return s }
+            var r = ""
+            for (int i = 0; i < s.length; i++) {
+                var ch = s.Substring(i, 1)
+                if (ch == "\\" && i + 1 < s.length) {
+                    var e = s.Substring(i + 1, 1)
+                    i = i + 1
+                    if (e == "t") { r = r + "\t" } else if (e == "n") { r = r + "\n" } else if (e == "r") { r = r + "\r" } else { r = r + e }
+                } else { r = r + ch }
+            }
+            return r
+        }
+    }
+
     /// <summary>The system a plan is made for: the platform, PATH, the fields of os-release and the environment variables (for the %VARIABLES% of the
     /// typical places of a tool). `Current()` is this machine; a test makes one with a fake os-release and PATH.</summary>
     class HostInfo {

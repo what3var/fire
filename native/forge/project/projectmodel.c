@@ -30,10 +30,17 @@ typedef struct PjNative {
 
 typedef struct PjPublish { bool enabled; FcList* targets; const char* engine; const char* mode; const char* target; const char* toolchain; int clean /* -1 */; } PjPublish;
 
-/* a file type of the program (`fileTypes`, docs/tools/projects.md "Desktop entry and file types (Linux)"): its extensions (with the dot), its MIME type,
- * its name, its icon (a .png or .ico, a full path; NULL: none), the type it is a kind of (sub-class-of; NULL: none) and whether the program is only offered
- * for it (`openWithOnly`: a type the system knows already - not declared, not made the program's default) */
-typedef struct PjFileType { FcList* extensions; const char* mimeType; const char* name; const char* icon; const char* subClassOf; bool openWithOnly; } PjFileType;
+/* a file type of the program (`fileTypes`, docs/tools/projects.md "File types"): its extensions (with the dot), its MIME type, its name, its icon for Linux
+ * (`icon`: a .png or .ico, a full path; of a list the first .png, else the first .ico; NULL: none) and for Windows (`winIcon`: of the list the first .ico,
+ * else the first .png - wrapped into an icon group), the type it is a kind of (sub-class-of; NULL: none), whether the program is only offered for it
+ * (`openWithOnly`: a type the system knows already - not declared, not made the program's default), and what the program and Windows know it by: `id` (the
+ * key of the type; NULL: the first extension without the dot), `progId` (the ProgID on Windows; NULL: <project name>.<id>), `iconId` (the ID of its icon
+ * group in the program on Windows, `program.exe,-<ID>`; 0: not set - 101 + its index when it has an icon) and `group` (where a program shows it; NULL: none).
+ * pjFileTypeId / pjFileTypeProgId / pjFileTypeIconId give the values with their defaults. */
+typedef struct PjFileType {
+    FcList* extensions; const char* mimeType; const char* name; const char* icon; const char* winIcon; const char* subClassOf; bool openWithOnly;
+    const char* id; const char* progId; int iconId; const char* group;
+} PjFileType;
 
 typedef struct PjProject {
     int format; const char* name; int type /* 0 exe, 1 library */; const char* import; FcList* files; FcList* exclude; const char* entry; FcList* references /* PjReference* */;
@@ -649,8 +656,30 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
             }
             t->mimeType = pjStr(&j, e, "mimeType", at);
             t->name = pjStr(&j, e, "name", at);
-            t->icon = pjStr(&j, e, "icon", at);
-            if (t->icon && *t->icon) t->icon = pjFull(c, t->icon, fcDirectoryName(c, full));
+            /* icon: a file, or a list of files (the best one per platform: a .png for Linux, an .ico for Windows) */
+            {
+                FjValue* iv = pjProp(e, "icon");
+                FcList* icons = iv && iv->kind == FJK_ARRAY ? pjStrList(&j, e, "icon", at) : NULL;
+                const char* single = iv && iv->kind == FJK_ARRAY ? NULL : pjStr(&j, e, "icon", at);
+                const char* png = NULL;
+                const char* ico = NULL;
+                const char* other = NULL;
+                if (single) { icons = fcListNew(c); fcListAdd(c, icons, (void*)single); }
+                for (k = 0; icons && k < icons->count; k++) {
+                    const char* f = (const char*)icons->items[k];
+                    if (!f || !*f) continue;
+                    f = pjFull(c, f, fcDirectoryName(c, full));
+                    if (nbEndsWithI(f, ".png")) { if (!png) png = f; }
+                    else if (nbEndsWithI(f, ".ico")) { if (!ico) ico = f; }
+                    else if (!other) other = f;   /* (pjProjectValidate says it is no .png or .ico) */
+                }
+                t->icon = png ? png : ico ? ico : other;
+                t->winIcon = ico ? ico : png ? png : other;
+            }
+            t->id = pjStr(&j, e, "id", at);
+            t->progId = pjStr(&j, e, "progId", at);
+            t->iconId = pjInt(&j, e, "iconId", at, 0);
+            t->group = pjStr(&j, e, "group", at);
             t->subClassOf = pjStr(&j, e, "subClassOf", at);
             t->openWithOnly = pjBool(&j, e, "openWithOnly", at, 0) == 1;
             fcListAdd(c, p->fileTypes, t);
@@ -724,6 +753,67 @@ static bool pjIsReservedImport(const char* s) {
     for (i = 0; i < sizeof pjReservedImportNames / sizeof pjReservedImportNames[0]; i++) if (pjIEq(pjReservedImportNames[i], s)) return true;
     return false;
 }
+/* the values of a file type with their defaults (PjFileType): the id - the first extension without its dot -, the ProgID - <project name>.<id>, what a
+ * ProgID cannot have as '_' -, the ID of its icon group - 101 + its index in `fileTypes` when it has an icon; 0: none */
+static const char* pjFileTypeId(FcCtx* c, const PjFileType* t) {
+    const char* x;
+    (void)c;
+    if (t->id && *t->id) return t->id;
+    x = t->extensions->count > 0 ? (const char*)t->extensions->items[0] : NULL;
+    return x && *x ? (x[0] == '.' ? x + 1 : x) : "file";
+}
+static const char* pjFileTypeProgId(FcCtx* c, const PjProject* p, const PjFileType* t) {
+    char* r;
+    char* q;
+    if (t->progId && *t->progId) return t->progId;
+    r = (char*)fcFmt(c, "%s.%s", p->name && *p->name ? p->name : "fire", pjFileTypeId(c, t));
+    for (q = r; *q; q++) if ((unsigned char)*q >= 0x80 || !(isalnum((unsigned char)*q) || *q == '.' || *q == '_' || *q == '-')) *q = '_';
+    if (isdigit((unsigned char)r[0])) r = (char*)fcFmt(c, "_%s", r);
+    if (strlen(r) > 39) r[39] = 0;
+    return r;
+}
+static int pjFileTypeIconId(const PjFileType* t, int index) {
+    if (t->iconId != 0) return t->iconId;
+    return t->winIcon && *t->winIcon ? 101 + index : 0;
+}
+/* The file types as the running program reads them (Setup.FileType.Declared(), docs/tools/projects.md "File types"): a resource of the program named
+ * PJ_FILETYPES_RESOURCE, UTF-8 text - the line "fire fileTypes 1", then a line per type of tab-separated name=value fields (id, extensions - blank-separated -,
+ * mimeType, name, progId, iconId, group, subClassOf, openWithOnly); in a value \ tab, line feed and carriage return are written \\, \t, \n, \r.
+ * NULL: the project declares none. */
+#define PJ_FILETYPES_RESOURCE "fire:fileTypes"
+static void pjFileTypeField(FcBuf* b, const char* name, const char* value, bool first) {
+    const char* q;
+    if (!first) fcBufChar(b, '\t');
+    fcBufStr(b, name);
+    fcBufChar(b, '=');
+    for (q = value ? value : ""; *q; q++) {
+        if (*q == '\\') fcBufStr(b, "\\\\");
+        else if (*q == '\t') fcBufStr(b, "\\t");
+        else if (*q == '\n') fcBufStr(b, "\\n");
+        else if (*q == '\r') fcBufStr(b, "\\r");
+        else fcBufChar(b, *q);
+    }
+}
+static const char* pjFileTypesData(FcCtx* c, const PjProject* p) {
+    FcBuf b = {0};
+    int i;
+    if (!p || !p->fileTypes || p->fileTypes->count == 0) return NULL;
+    fcBufStr(&b, "fire fileTypes 1\n");
+    for (i = 0; i < p->fileTypes->count; i++) {
+        const PjFileType* t = (const PjFileType*)p->fileTypes->items[i];
+        pjFileTypeField(&b, "id", pjFileTypeId(c, t), true);
+        pjFileTypeField(&b, "extensions", fgJoin(c, t->extensions, " "), false);
+        pjFileTypeField(&b, "mimeType", t->mimeType, false);
+        pjFileTypeField(&b, "name", t->name, false);
+        pjFileTypeField(&b, "progId", pjFileTypeProgId(c, p, t), false);
+        pjFileTypeField(&b, "iconId", fcFmt(c, "%d", pjFileTypeIconId(t, i)), false);
+        pjFileTypeField(&b, "group", t->group, false);
+        pjFileTypeField(&b, "subClassOf", t->subClassOf, false);
+        pjFileTypeField(&b, "openWithOnly", t->openWithOnly ? "true" : "false", false);
+        fcBufChar(&b, '\n');
+    }
+    return fcBufDone(c, &b);
+}
 /* FireProject.Validate */
 /* (gxSparkValidate: a file of the project) */
 static bool pjExistsBelow(void* dir, const char* rel) {
@@ -762,6 +852,18 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
             }
             if (t->icon && *t->icon && !nbEndsWithI(t->icon, ".png") && !nbEndsWithI(t->icon, ".ico"))
                 fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the icon '%s' is no .png or .ico.", i, t->icon));
+            if (t->iconId != 0 && (t->iconId < 2 || t->iconId > 32767))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: 'iconId' %d is not the ID of an icon (2 to 32767; 1 is the icon of the program).", i, t->iconId));
+            if (t->id && (!*t->id || strpbrk(t->id, " \t,;=\\/\"")))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the id '%s' is not a key (no blanks, no , ; = / \\ \").", i, t->id));
+            if (t->progId && (!*t->progId || strlen(t->progId) > 39 || strpbrk(t->progId, " \t\\/\"") || isdigit((unsigned char)t->progId[0])))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: '%s' is not a ProgID (at most 39 characters, no blanks or slashes, not starting with a digit).", i, t->progId));
+            for (k = 0; k < i; k++) {
+                const PjFileType* o = (const PjFileType*)p->fileTypes->items[k];
+                int a = pjFileTypeIconId(t, i), b = pjFileTypeIconId(o, k);
+                if (pjIEq(pjFileTypeId(c, o), pjFileTypeId(c, t))) fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the id '%s' is that of fileTypes[%d] (give one of them an 'id').", i, pjFileTypeId(c, t), k));
+                if (a != 0 && a == b) fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the icon ID %d is that of fileTypes[%d] (give one of them another 'iconId').", i, a, k));
+            }
         }
     if (p->type == PJ_LIBRARY) {
         const char* import = pjImportName(c, p);

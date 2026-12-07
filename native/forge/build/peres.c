@@ -186,15 +186,75 @@ static void nbPeRcString(FcBuf* out, const char* fc8) {
     fcBufChar(out, '"');
 }
 static int nbPeClip16(int v) { return v < 0 ? 0 : v > 65535 ? 65535 : v; }
-/* Writes <workDir>/fire_project.rc (and the images of the icon beside it) with what is asked for: `version` the VERSIONINFO, `icon` the icon of the
- * settings. Returns the path of the .rc, NULL when there is nothing to write (the log says why when the icon cannot be read). */
-static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, const char* workDir, FcBuf* log) {
+/* The icon of a file type (`fileTypes`, PjFileType.winIcon) as the images of an icon group: an .ico as it is (nbPeReadIconImages), a .png wrapped as the one
+ * image of the group (an ICO may hold a PNG image; 256 and more pixels are written 0 in the directory, as for any PNG image of 256). NULL: *error says why. */
+static FcList* nbPeTypeIconImages(FcCtx* c, const char* path, const char** error) {
+    static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+    size_t n = 0;
+    uint8_t* f;
+    uint8_t* copy;
+    NbPeIcon* x;
+    FcList* images;
+    uint32_t w, h;
+    if (!nbFileExists(path)) { *error = fcFmt(c, "the icon '%s' was not found", path); return NULL; }
+    if (!nbEndsWithI(path, ".png")) return nbPeReadIconImages(c, path, error);
+    f = fbReadFile(path, &n);
+    if (!f || n < 24 || memcmp(f, sig, 8) != 0 || memcmp(f + 12, "IHDR", 4) != 0) { free(f); *error = fcFmt(c, "'%s' is not a PNG file", path); return NULL; }
+    w = ((uint32_t)f[16] << 24) | ((uint32_t)f[17] << 16) | ((uint32_t)f[18] << 8) | f[19];
+    h = ((uint32_t)f[20] << 24) | ((uint32_t)f[21] << 16) | ((uint32_t)f[22] << 8) | f[23];
+    x = (NbPeIcon*)fcAlloc(c, sizeof *x);
+    x->width = (uint8_t)(w >= 256 ? 0 : w);
+    x->height = (uint8_t)(h >= 256 ? 0 : h);
+    x->colorCount = 0;
+    x->planes = 1;
+    x->bitCount = 32;
+    copy = (uint8_t*)fcAlloc(c, n + 1);
+    memcpy(copy, f, n);
+    free(f);
+    x->data = copy;
+    x->size = (uint32_t)n;
+    images = fcListNew(c);
+    fcListAdd(c, images, x);
+    return images;
+}
+/* the images of an icon group as raw RT_ICON resources from `first` on (files <stem><k>.bin beside the .rc) and the group itself (<stem>.bin, RT_GROUP_ICON
+ * `group`); the next free image ID */
+static int nbPeRcIconGroup(FcCtx* c, FcBuf* rc, FcList* images, int first, int group, const char* stem, const char* workDir) {
+    uint8_t* data;
+    size_t n;
+    int i;
+    for (i = 0; i < images->count; i++) {
+        const NbPeIcon* image = (const NbPeIcon*)images->items[i];
+        const char* name = fcFmt(c, "%s%d.bin", stem, i + 1);
+        nbWriteBytes(c, nbCombine(c, workDir, name), image->data, image->size);
+        fcBufFmt(rc, "%d 3 \"%s\"\n", first + i, name);
+    }
+    n = nbPeBuildGroupIcon(images, first, &data);
+    nbWriteBytes(c, nbCombine(c, workDir, fcFmt(c, "%s.bin", stem)), data, n);
+    free(data);
+    fcBufFmt(rc, "%d 14 \"%s.bin\"\n", group, stem);
+    return first + images->count;
+}
+/* An icon of a file type for the generated .rc (build/builder.c nbResourcesFor): the ID of its group, the file, the MIME type (for the log) */
+struct NbPeTypeIcon { int id; const char* path; const char* what; };   /* (the typedef: build/builder.c) */
+/* Writes <workDir>/fire_project.rc (and the images of the icons beside it) with what is asked for: `version` the VERSIONINFO, `icon` the icon of the
+ * settings, `typeIcons` (NbPeTypeIcon*, NULL: none) the icons of the file types - each an icon group with its ID (101, ...: `program.exe,-101`), its images
+ * after those of the program's icon. Returns the path of the .rc, NULL when there is nothing to write (the log says why when an icon cannot be read). */
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log) {
     NbPeVersionInfo v;
     FcList* images = NULL;
+    FcList* groups = fcListNew(c);   /* (pairs: NbPeTypeIcon*, its images) */
     FcBuf rc = {0};
     const char* path = nbCombine(c, workDir, "fire_project.rc");
     int i;
     if (!info) return NULL;
+    for (i = 0; typeIcons && i < typeIcons->count; i++) {
+        const NbPeTypeIcon* t = (const NbPeTypeIcon*)typeIcons->items[i];
+        const char* error = NULL;
+        FcList* x = nbPeTypeIconImages(c, t->path, &error);
+        if (!x) fcBufFmt(log, "The icon of the file type %s: %s - not written into the program.\n", t->what, error);
+        else if (x->count > 0) { fcListAdd(c, groups, (void*)t); fcListAdd(c, groups, x); }
+    }
     v = nbPeVersionInfoOf(info);
     if (icon && info->iconPath && *info->iconPath) {
         const char* error = NULL;
@@ -202,23 +262,22 @@ static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, 
         else if (!(images = nbPeReadIconImages(c, info->iconPath, &error))) fcBufFmt(log, "Could not write the icon into the program: %s\n", error);
         else if (images->count == 0) images = NULL;
     }
-    if (!version && !images) return NULL;
-    fcBufStr(&rc, "// Generated by forge: the icon and the version info of the program's settings (docs/tools/projects.md \"Win32 resources\").\n"
+    if (!version && !images && groups->count == 0) return NULL;
+    fcBufStr(&rc, "// Generated by forge: the icon and the version info of the program's settings and the icons of its file types (docs/tools/projects.md \"Win32 resources\").\n"
         "#pragma code_page(65001)\nLANGUAGE 0, 0\n");
-    if (images) {
-        uint8_t* data;
-        size_t n;
-        fcBufFmt(&rc, "\n// the icon (%d images): RT_ICON %d.. and its group 1 (RT_GROUP_ICON)\n", images->count, NB_PE_RC_ICON_BASE);
-        for (i = 0; i < images->count; i++) {
-            const NbPeIcon* image = (const NbPeIcon*)images->items[i];
-            const char* name = fcFmt(c, "fire_project_icon%d.bin", i + 1);
-            nbWriteBytes(c, nbCombine(c, workDir, name), image->data, image->size);
-            fcBufFmt(&rc, "%d 3 \"%s\"\n", NB_PE_RC_ICON_BASE + i, name);
+    {
+        int next = NB_PE_RC_ICON_BASE;
+        if (images) {
+            fcBufFmt(&rc, "\n// the icon (%d images): RT_ICON %d.. and its group 1 (RT_GROUP_ICON)\n", images->count, NB_PE_RC_ICON_BASE);
+            next = nbPeRcIconGroup(c, &rc, images, next, 1, "fire_project_icon", workDir);
         }
-        n = nbPeBuildGroupIcon(images, NB_PE_RC_ICON_BASE, &data);
-        nbWriteBytes(c, nbCombine(c, workDir, "fire_project_icon.bin"), data, n);
-        free(data);
-        fcBufStr(&rc, "1 14 \"fire_project_icon.bin\"\n");
+        for (i = 0; i < groups->count; i += 2) {
+            const NbPeTypeIcon* t = (const NbPeTypeIcon*)groups->items[i];
+            FcList* x = (FcList*)groups->items[i + 1];
+            fcBufFmt(&rc, "\n// the icon of the file type %s (%d image%s): RT_ICON %d.., its group %d\n", t->what, x->count, x->count == 1 ? "" : "s", next, t->id);
+            next = nbPeRcIconGroup(c, &rc, x, next, t->id, fcFmt(c, "fire_project_type%d_", t->id), workDir);
+        }
+        if (groups->count > 0) fcBufFmt(log, "The icons of the file types (%d): icon groups in fire_project.rc.\n", groups->count / 2);
     }
     if (version) {
         const char* keys[9];
@@ -253,7 +312,7 @@ static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, 
  * anything is compiled. A .res is read as it is (its resource headers). A .rc is read lightly, not preprocessed: the word VERSIONINFO, and an ICON
  * statement (an ID at the start of a line, then ICON) whose ID is 1 - the number, or a name that a #define of the .rc or of a file it #includes with
  * quotes (resource.h, found next to the including file) makes 1. Comments and strings are skipped; a .rc in UTF-16 (with its BOM) is read as well. */
-typedef struct NbRcScan { FcCtx* c; FcDict* defines; bool version, icon1; int depth; } NbRcScan;
+typedef struct NbRcScan { FcCtx* c; FcDict* defines; bool version, icon1; int depth; FcDict* iconIds; /* the numeric IDs of their icon groups ("101") */ } NbRcScan;
 static bool nbRcIdent(int ch) { return isalnum(ch) || ch == '_'; }
 static long nbRcNumber(const char* t, bool* ok) {
     char* end;
@@ -324,6 +383,7 @@ static void nbRcScanText(NbRcScan* s, const char* text, const char* dir) {
                     id = fcStrN(s->c, to, strcspn(to, ")"));
                 }
                 if (ok && n == 1) s->icon1 = true;
+                if (ok && s->iconIds) fcSetAdd(s->iconIds, fcFmt(s->c, "%ld", n));
             }
             if (wordsOnLine == 1) lineFirst = word;
             continue;
@@ -369,16 +429,19 @@ static void nbResScanFile(NbRcScan* s, const char* path) {
         if (q + 4 <= end && d[q] == 0xFF && d[q + 1] == 0xFF) name = d[q + 2] | (d[q + 3] << 8);
         if (type == 16) s->version = true;
         if (type == 14 && name == 1) s->icon1 = true;
+        if (type == 14 && name >= 0 && s->iconIds) fcSetAdd(s->iconIds, fcFmt(s->c, "%d", name));
         at = (end + dataSize + 3) & ~(size_t)3;
     }
     free(d);
 }
-/* the program's own resources (the files of the build action win32Resource): *version / *icon1 when they define them */
-static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1) {
+/* the program's own resources (the files of the build action win32Resource): *version / *icon1 when they define them, and the numeric IDs of their icon
+ * groups into iconIds (NULL: not wanted) - an icon of a file type with such an ID is left out of the generated .rc: the program's own wins */
+static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1, FcDict* iconIds) {
     NbRcScan s;
     int i;
     memset(&s, 0, sizeof s);
     s.c = c;
+    s.iconIds = iconIds;
     for (i = 0; files && i < files->count; i++) {
         const char* file = (const char*)files->items[i];
         s.defines = fcDictNew(c, FC_KEY_STR);   /* (each .rc is compiled on its own) */

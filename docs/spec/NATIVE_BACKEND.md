@@ -1302,6 +1302,24 @@ ohnehin brauchen). Geprüft: `tests/linkage/win32-resources` (die Pläne für ms
 Zeichenketten der Versionsinfo, das Projekt mit eigener `VERSIONINFO` und `ICON 1`); **auf Windows von Hand**: ein Bau mit msvc (rc.exe), das Symbol des
 Programms und der Dateitypen von spark.exe im Explorer, die Versionsinfo in den Eigenschaften der Datei.
 
+**Die Symbole der Dateitypen** (`fileTypes` des Projekts, `docs/tools/projects.md` "File types") kommen in dieselbe `fire_project.rc`: `nbTypeIconsFor`
+(`build/desktop.c`) nimmt von jedem Typ mit einem Symbol für Windows (`PjFileType.winIcon`: aus `icon` - einer Datei oder einer Liste - die erste `.ico`, sonst
+die erste `.png`) die ID seiner Gruppe (`pjFileTypeIconId`: `iconId`, sonst 101 + sein Index); `nbPeProjectRc` schreibt je Typ die Bilder als rohe `RT_ICON`
+hinter denen des Programmsymbols (32001 + n ...) und die Gruppe mit der ID des Typs (`104 14 "fire_project_type104_.bin"`). Eine `.png` wird als einziges Bild
+einer Gruppe eingepackt (`nbPeTypeIconImages`: eine ICO darf PNG-Bilder halten; 256 Pixel und mehr stehen im Verzeichnis als 0). Eine ID, der die eigenen
+Ressourcen ein `ICON` geben (`nbPeOwnResources` sammelt jetzt alle numerischen IDs ihrer Gruppen, auch über `#define`-Namen und aus einer `.res`), behält
+deren Symbol - der Typ wird ausgelassen, mit einer Zeile im Log. Ohne Ressourcen-Compiler schreibt `nbApplyPeMetadata` sie nicht (nur Symbol und
+Versionsinfo). spark: die Typen in `tools/spark/app/spark.fireproj` mit den IDs 103-111 des C#-spark, `Assets/filetypes/fileicons.rc` nur noch 101 und 102.
+
+**Die Dateitypen im Programm.** Jedes Programm eines Projekts mit `fileTypes` (keine Bibliothek) bekommt die Liste als Ressource `fire:fileTypes`
+(`pjFileTypesData`, `project/projectmodel.c`; `pjLink` in `project/linkplan.c` hängt sie hinter die Ressourcen der Quellen) - in der VM, einer gepackten Datei
+und einem nativen Bau gleich, weil alle drei die Ressourcen-Tabelle des übersetzten Programms tragen. Gelesen wird sie mit `Setup.FileType.Declared()`
+(`packages/setup`: sucht über `__ResourceCall(0, 0)`, die Zahl der Ressourcen, die mit dem Namen `fire:fileTypes`). Text: `fire fileTypes 1`, dann je Typ eine
+Zeile mit tabulatorgetrennten Feldern `name=wert` (id, extensions, mimeType, name, progId, iconId, group, subClassOf, openWithOnly; `\\ \t \n \r` maskiert).
+Keine Änderung an Sprache, Laufzeit oder Bytecode. Geprüft: `tests/linkage/filetypes-win32` (die Gruppen 104/102 mit ihren Bildern, eine eingepackte PNG,
+die eigene Gruppe 110 gewinnt, die Daten in einem MinGW-Bau, in einem Linux-Bau und in der VM); spark: `forge test tools/spark/app/spark.fireproj`
+(FileTypesTable liest die Typen aus der Deklaration).
+
 ### Desktop-Eintrag und Dateitypen (Linux)
 
 Ein Programm mit Fenster (`"subsystem": "gui"`) eines Projekts, gebaut für ein Linux-Ziel, bekommt neben sich, was ein Linux-Desktop zum Zeigen und Starten

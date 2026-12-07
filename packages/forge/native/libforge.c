@@ -50812,12 +50812,17 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
  * The icon and the version info of the program's settings (`icon`, `version`, `name`, ... - #icon, #version, ... of a file) go the same way: forge writes
  * them as fire_project.rc into the build folder (build/peres.c nbPeProjectRc) and compiles it with the same resource compiler, last of the resources -
  * what the program's own resources define wins (nbPeOwnResources: their version info, their icon group 1; the generated .rc then leaves that out). Only
- * where no resource compiler is found (or the toolchain has none) are they written after the link, with UpdateResource on Windows (nbApplyPeMetadata). */
+ * where no resource compiler is found (or the toolchain has none) are they written after the link, with UpdateResource on Windows (nbApplyPeMetadata).
+ * The icons of the project's file types (`fileTypes`: the .ico of each, else its .png) go into the same fire_project.rc, each an icon group with the ID of
+ * the type (`iconId`, else 101 + its index: `program.exe,-<ID>` in the registry) - an ID the own resources give an icon group keeps theirs. Without a
+ * resource compiler they are not written (UpdateResource writes only the icon and the version info). */
 typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */ } NbResources;
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
 /* (build/peres.c) */
-static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, const char* workDir, FcBuf* log);
-static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1);
+typedef struct NbPeTypeIcon NbPeTypeIcon;
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log);
+static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1, FcDict* iconIds);
+static FcList* nbTypeIconsFor(FcCtx* c, const NbBuild* b, FcDict* ownIds, FcBuf* log);
 /* (build/desktop.c: the desktop entry of a program with a window for Linux) */
 static void nbDesktopEntry(FcCtx* c, const NbBuild* b, const char* exe, const FcAsmInfo* info, const FgTarget* target, FcBuf* log);
 /* A tool of the toolchain: next to the compiler, with the compiler's prefix when it has one (x86_64-w64-mingw32-gcc: x86_64-w64-mingw32-windres), else on the
@@ -50921,11 +50926,12 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
                 streq0(kind, "msvc") ? "rc.exe" : streq0(kind, "clang") ? "llvm-rc or windres" : "windres");
             return r;
         }
-        nbPeOwnResources(c, files, &ownVersion, &ownIcon);
+        FcDict* ownIds = fcDictNew(c, FC_KEY_STR);
+        nbPeOwnResources(c, files, &ownVersion, &ownIcon, ownIds);
         if (ownVersion) fcBufStr(&r.log, "The Win32 resources of the program have version info: the project's is not written.\n");
         if (ownIcon && info->iconPath && *info->iconPath) fcBufStr(&r.log, "The Win32 resources of the program have the icon 1: the project's icon is not written.\n");
         r.project = true;
-        if ((generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, workDir, &r.log)) != NULL) {
+        if ((generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, nbTypeIconsFor(c, b, ownIds, &r.log), workDir, &r.log)) != NULL) {
             const char* out = nbCombine(c, workDir, streq0(rcKind, "rc") ? "fire_project.res" : "fire_project.o");
             /* (llvm-rc does not take the #pragma code_page of the file: UTF-8 by /C 65001) */
             if (streq0(rcKind, "rc")) fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "%s/I \"%s\" /FO \"%s\" \"%s\"", streq0(kind, "msvc") ? "/nologo " : "/C 65001 ", workDir, out, generated)));
@@ -54077,15 +54083,75 @@ static void nbPeRcString(FcBuf* out, const char* fc8) {
     fcBufChar(out, '"');
 }
 static int nbPeClip16(int v) { return v < 0 ? 0 : v > 65535 ? 65535 : v; }
-/* Writes <workDir>/fire_project.rc (and the images of the icon beside it) with what is asked for: `version` the VERSIONINFO, `icon` the icon of the
- * settings. Returns the path of the .rc, NULL when there is nothing to write (the log says why when the icon cannot be read). */
-static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, const char* workDir, FcBuf* log) {
+/* The icon of a file type (`fileTypes`, PjFileType.winIcon) as the images of an icon group: an .ico as it is (nbPeReadIconImages), a .png wrapped as the one
+ * image of the group (an ICO may hold a PNG image; 256 and more pixels are written 0 in the directory, as for any PNG image of 256). NULL: *error says why. */
+static FcList* nbPeTypeIconImages(FcCtx* c, const char* path, const char** error) {
+    static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+    size_t n = 0;
+    uint8_t* f;
+    uint8_t* copy;
+    NbPeIcon* x;
+    FcList* images;
+    uint32_t w, h;
+    if (!nbFileExists(path)) { *error = fcFmt(c, "the icon '%s' was not found", path); return NULL; }
+    if (!nbEndsWithI(path, ".png")) return nbPeReadIconImages(c, path, error);
+    f = fbReadFile(path, &n);
+    if (!f || n < 24 || memcmp(f, sig, 8) != 0 || memcmp(f + 12, "IHDR", 4) != 0) { free(f); *error = fcFmt(c, "'%s' is not a PNG file", path); return NULL; }
+    w = ((uint32_t)f[16] << 24) | ((uint32_t)f[17] << 16) | ((uint32_t)f[18] << 8) | f[19];
+    h = ((uint32_t)f[20] << 24) | ((uint32_t)f[21] << 16) | ((uint32_t)f[22] << 8) | f[23];
+    x = (NbPeIcon*)fcAlloc(c, sizeof *x);
+    x->width = (uint8_t)(w >= 256 ? 0 : w);
+    x->height = (uint8_t)(h >= 256 ? 0 : h);
+    x->colorCount = 0;
+    x->planes = 1;
+    x->bitCount = 32;
+    copy = (uint8_t*)fcAlloc(c, n + 1);
+    memcpy(copy, f, n);
+    free(f);
+    x->data = copy;
+    x->size = (uint32_t)n;
+    images = fcListNew(c);
+    fcListAdd(c, images, x);
+    return images;
+}
+/* the images of an icon group as raw RT_ICON resources from `first` on (files <stem><k>.bin beside the .rc) and the group itself (<stem>.bin, RT_GROUP_ICON
+ * `group`); the next free image ID */
+static int nbPeRcIconGroup(FcCtx* c, FcBuf* rc, FcList* images, int first, int group, const char* stem, const char* workDir) {
+    uint8_t* data;
+    size_t n;
+    int i;
+    for (i = 0; i < images->count; i++) {
+        const NbPeIcon* image = (const NbPeIcon*)images->items[i];
+        const char* name = fcFmt(c, "%s%d.bin", stem, i + 1);
+        nbWriteBytes(c, nbCombine(c, workDir, name), image->data, image->size);
+        fcBufFmt(rc, "%d 3 \"%s\"\n", first + i, name);
+    }
+    n = nbPeBuildGroupIcon(images, first, &data);
+    nbWriteBytes(c, nbCombine(c, workDir, fcFmt(c, "%s.bin", stem)), data, n);
+    free(data);
+    fcBufFmt(rc, "%d 14 \"%s.bin\"\n", group, stem);
+    return first + images->count;
+}
+/* An icon of a file type for the generated .rc (build/builder.c nbResourcesFor): the ID of its group, the file, the MIME type (for the log) */
+struct NbPeTypeIcon { int id; const char* path; const char* what; };   /* (the typedef: build/builder.c) */
+/* Writes <workDir>/fire_project.rc (and the images of the icons beside it) with what is asked for: `version` the VERSIONINFO, `icon` the icon of the
+ * settings, `typeIcons` (NbPeTypeIcon*, NULL: none) the icons of the file types - each an icon group with its ID (101, ...: `program.exe,-101`), its images
+ * after those of the program's icon. Returns the path of the .rc, NULL when there is nothing to write (the log says why when an icon cannot be read). */
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log) {
     NbPeVersionInfo v;
     FcList* images = NULL;
+    FcList* groups = fcListNew(c);   /* (pairs: NbPeTypeIcon*, its images) */
     FcBuf rc = {0};
     const char* path = nbCombine(c, workDir, "fire_project.rc");
     int i;
     if (!info) return NULL;
+    for (i = 0; typeIcons && i < typeIcons->count; i++) {
+        const NbPeTypeIcon* t = (const NbPeTypeIcon*)typeIcons->items[i];
+        const char* error = NULL;
+        FcList* x = nbPeTypeIconImages(c, t->path, &error);
+        if (!x) fcBufFmt(log, "The icon of the file type %s: %s - not written into the program.\n", t->what, error);
+        else if (x->count > 0) { fcListAdd(c, groups, (void*)t); fcListAdd(c, groups, x); }
+    }
     v = nbPeVersionInfoOf(info);
     if (icon && info->iconPath && *info->iconPath) {
         const char* error = NULL;
@@ -54093,23 +54159,22 @@ static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, 
         else if (!(images = nbPeReadIconImages(c, info->iconPath, &error))) fcBufFmt(log, "Could not write the icon into the program: %s\n", error);
         else if (images->count == 0) images = NULL;
     }
-    if (!version && !images) return NULL;
-    fcBufStr(&rc, "// Generated by forge: the icon and the version info of the program's settings (docs/tools/projects.md \"Win32 resources\").\n"
+    if (!version && !images && groups->count == 0) return NULL;
+    fcBufStr(&rc, "// Generated by forge: the icon and the version info of the program's settings and the icons of its file types (docs/tools/projects.md \"Win32 resources\").\n"
         "#pragma code_page(65001)\nLANGUAGE 0, 0\n");
-    if (images) {
-        uint8_t* data;
-        size_t n;
-        fcBufFmt(&rc, "\n// the icon (%d images): RT_ICON %d.. and its group 1 (RT_GROUP_ICON)\n", images->count, NB_PE_RC_ICON_BASE);
-        for (i = 0; i < images->count; i++) {
-            const NbPeIcon* image = (const NbPeIcon*)images->items[i];
-            const char* name = fcFmt(c, "fire_project_icon%d.bin", i + 1);
-            nbWriteBytes(c, nbCombine(c, workDir, name), image->data, image->size);
-            fcBufFmt(&rc, "%d 3 \"%s\"\n", NB_PE_RC_ICON_BASE + i, name);
+    {
+        int next = NB_PE_RC_ICON_BASE;
+        if (images) {
+            fcBufFmt(&rc, "\n// the icon (%d images): RT_ICON %d.. and its group 1 (RT_GROUP_ICON)\n", images->count, NB_PE_RC_ICON_BASE);
+            next = nbPeRcIconGroup(c, &rc, images, next, 1, "fire_project_icon", workDir);
         }
-        n = nbPeBuildGroupIcon(images, NB_PE_RC_ICON_BASE, &data);
-        nbWriteBytes(c, nbCombine(c, workDir, "fire_project_icon.bin"), data, n);
-        free(data);
-        fcBufStr(&rc, "1 14 \"fire_project_icon.bin\"\n");
+        for (i = 0; i < groups->count; i += 2) {
+            const NbPeTypeIcon* t = (const NbPeTypeIcon*)groups->items[i];
+            FcList* x = (FcList*)groups->items[i + 1];
+            fcBufFmt(&rc, "\n// the icon of the file type %s (%d image%s): RT_ICON %d.., its group %d\n", t->what, x->count, x->count == 1 ? "" : "s", next, t->id);
+            next = nbPeRcIconGroup(c, &rc, x, next, t->id, fcFmt(c, "fire_project_type%d_", t->id), workDir);
+        }
+        if (groups->count > 0) fcBufFmt(log, "The icons of the file types (%d): icon groups in fire_project.rc.\n", groups->count / 2);
     }
     if (version) {
         const char* keys[9];
@@ -54144,7 +54209,7 @@ static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, 
  * anything is compiled. A .res is read as it is (its resource headers). A .rc is read lightly, not preprocessed: the word VERSIONINFO, and an ICON
  * statement (an ID at the start of a line, then ICON) whose ID is 1 - the number, or a name that a #define of the .rc or of a file it #includes with
  * quotes (resource.h, found next to the including file) makes 1. Comments and strings are skipped; a .rc in UTF-16 (with its BOM) is read as well. */
-typedef struct NbRcScan { FcCtx* c; FcDict* defines; bool version, icon1; int depth; } NbRcScan;
+typedef struct NbRcScan { FcCtx* c; FcDict* defines; bool version, icon1; int depth; FcDict* iconIds; /* the numeric IDs of their icon groups ("101") */ } NbRcScan;
 static bool nbRcIdent(int ch) { return isalnum(ch) || ch == '_'; }
 static long nbRcNumber(const char* t, bool* ok) {
     char* end;
@@ -54215,6 +54280,7 @@ static void nbRcScanText(NbRcScan* s, const char* text, const char* dir) {
                     id = fcStrN(s->c, to, strcspn(to, ")"));
                 }
                 if (ok && n == 1) s->icon1 = true;
+                if (ok && s->iconIds) fcSetAdd(s->iconIds, fcFmt(s->c, "%ld", n));
             }
             if (wordsOnLine == 1) lineFirst = word;
             continue;
@@ -54260,16 +54326,19 @@ static void nbResScanFile(NbRcScan* s, const char* path) {
         if (q + 4 <= end && d[q] == 0xFF && d[q + 1] == 0xFF) name = d[q + 2] | (d[q + 3] << 8);
         if (type == 16) s->version = true;
         if (type == 14 && name == 1) s->icon1 = true;
+        if (type == 14 && name >= 0 && s->iconIds) fcSetAdd(s->iconIds, fcFmt(s->c, "%d", name));
         at = (end + dataSize + 3) & ~(size_t)3;
     }
     free(d);
 }
-/* the program's own resources (the files of the build action win32Resource): *version / *icon1 when they define them */
-static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1) {
+/* the program's own resources (the files of the build action win32Resource): *version / *icon1 when they define them, and the numeric IDs of their icon
+ * groups into iconIds (NULL: not wanted) - an icon of a file type with such an ID is left out of the generated .rc: the program's own wins */
+static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1, FcDict* iconIds) {
     NbRcScan s;
     int i;
     memset(&s, 0, sizeof s);
     s.c = c;
+    s.iconIds = iconIds;
     for (i = 0; files && i < files->count; i++) {
         const char* file = (const char*)files->items[i];
         s.defines = fcDictNew(c, FC_KEY_STR);   /* (each .rc is compiled on its own) */
@@ -64395,10 +64464,17 @@ typedef struct PjNative {
 
 typedef struct PjPublish { bool enabled; FcList* targets; const char* engine; const char* mode; const char* target; const char* toolchain; int clean /* -1 */; } PjPublish;
 
-/* a file type of the program (`fileTypes`, docs/tools/projects.md "Desktop entry and file types (Linux)"): its extensions (with the dot), its MIME type,
- * its name, its icon (a .png or .ico, a full path; NULL: none), the type it is a kind of (sub-class-of; NULL: none) and whether the program is only offered
- * for it (`openWithOnly`: a type the system knows already - not declared, not made the program's default) */
-typedef struct PjFileType { FcList* extensions; const char* mimeType; const char* name; const char* icon; const char* subClassOf; bool openWithOnly; } PjFileType;
+/* a file type of the program (`fileTypes`, docs/tools/projects.md "File types"): its extensions (with the dot), its MIME type, its name, its icon for Linux
+ * (`icon`: a .png or .ico, a full path; of a list the first .png, else the first .ico; NULL: none) and for Windows (`winIcon`: of the list the first .ico,
+ * else the first .png - wrapped into an icon group), the type it is a kind of (sub-class-of; NULL: none), whether the program is only offered for it
+ * (`openWithOnly`: a type the system knows already - not declared, not made the program's default), and what the program and Windows know it by: `id` (the
+ * key of the type; NULL: the first extension without the dot), `progId` (the ProgID on Windows; NULL: <project name>.<id>), `iconId` (the ID of its icon
+ * group in the program on Windows, `program.exe,-<ID>`; 0: not set - 101 + its index when it has an icon) and `group` (where a program shows it; NULL: none).
+ * pjFileTypeId / pjFileTypeProgId / pjFileTypeIconId give the values with their defaults. */
+typedef struct PjFileType {
+    FcList* extensions; const char* mimeType; const char* name; const char* icon; const char* winIcon; const char* subClassOf; bool openWithOnly;
+    const char* id; const char* progId; int iconId; const char* group;
+} PjFileType;
 
 typedef struct PjProject {
     int format; const char* name; int type /* 0 exe, 1 library */; const char* import; FcList* files; FcList* exclude; const char* entry; FcList* references /* PjReference* */;
@@ -65014,8 +65090,30 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
             }
             t->mimeType = pjStr(&j, e, "mimeType", at);
             t->name = pjStr(&j, e, "name", at);
-            t->icon = pjStr(&j, e, "icon", at);
-            if (t->icon && *t->icon) t->icon = pjFull(c, t->icon, fcDirectoryName(c, full));
+            /* icon: a file, or a list of files (the best one per platform: a .png for Linux, an .ico for Windows) */
+            {
+                FjValue* iv = pjProp(e, "icon");
+                FcList* icons = iv && iv->kind == FJK_ARRAY ? pjStrList(&j, e, "icon", at) : NULL;
+                const char* single = iv && iv->kind == FJK_ARRAY ? NULL : pjStr(&j, e, "icon", at);
+                const char* png = NULL;
+                const char* ico = NULL;
+                const char* other = NULL;
+                if (single) { icons = fcListNew(c); fcListAdd(c, icons, (void*)single); }
+                for (k = 0; icons && k < icons->count; k++) {
+                    const char* f = (const char*)icons->items[k];
+                    if (!f || !*f) continue;
+                    f = pjFull(c, f, fcDirectoryName(c, full));
+                    if (nbEndsWithI(f, ".png")) { if (!png) png = f; }
+                    else if (nbEndsWithI(f, ".ico")) { if (!ico) ico = f; }
+                    else if (!other) other = f;   /* (pjProjectValidate says it is no .png or .ico) */
+                }
+                t->icon = png ? png : ico ? ico : other;
+                t->winIcon = ico ? ico : png ? png : other;
+            }
+            t->id = pjStr(&j, e, "id", at);
+            t->progId = pjStr(&j, e, "progId", at);
+            t->iconId = pjInt(&j, e, "iconId", at, 0);
+            t->group = pjStr(&j, e, "group", at);
             t->subClassOf = pjStr(&j, e, "subClassOf", at);
             t->openWithOnly = pjBool(&j, e, "openWithOnly", at, 0) == 1;
             fcListAdd(c, p->fileTypes, t);
@@ -65089,6 +65187,67 @@ static bool pjIsReservedImport(const char* s) {
     for (i = 0; i < sizeof pjReservedImportNames / sizeof pjReservedImportNames[0]; i++) if (pjIEq(pjReservedImportNames[i], s)) return true;
     return false;
 }
+/* the values of a file type with their defaults (PjFileType): the id - the first extension without its dot -, the ProgID - <project name>.<id>, what a
+ * ProgID cannot have as '_' -, the ID of its icon group - 101 + its index in `fileTypes` when it has an icon; 0: none */
+static const char* pjFileTypeId(FcCtx* c, const PjFileType* t) {
+    const char* x;
+    (void)c;
+    if (t->id && *t->id) return t->id;
+    x = t->extensions->count > 0 ? (const char*)t->extensions->items[0] : NULL;
+    return x && *x ? (x[0] == '.' ? x + 1 : x) : "file";
+}
+static const char* pjFileTypeProgId(FcCtx* c, const PjProject* p, const PjFileType* t) {
+    char* r;
+    char* q;
+    if (t->progId && *t->progId) return t->progId;
+    r = (char*)fcFmt(c, "%s.%s", p->name && *p->name ? p->name : "fire", pjFileTypeId(c, t));
+    for (q = r; *q; q++) if ((unsigned char)*q >= 0x80 || !(isalnum((unsigned char)*q) || *q == '.' || *q == '_' || *q == '-')) *q = '_';
+    if (isdigit((unsigned char)r[0])) r = (char*)fcFmt(c, "_%s", r);
+    if (strlen(r) > 39) r[39] = 0;
+    return r;
+}
+static int pjFileTypeIconId(const PjFileType* t, int index) {
+    if (t->iconId != 0) return t->iconId;
+    return t->winIcon && *t->winIcon ? 101 + index : 0;
+}
+/* The file types as the running program reads them (Setup.FileType.Declared(), docs/tools/projects.md "File types"): a resource of the program named
+ * PJ_FILETYPES_RESOURCE, UTF-8 text - the line "fire fileTypes 1", then a line per type of tab-separated name=value fields (id, extensions - blank-separated -,
+ * mimeType, name, progId, iconId, group, subClassOf, openWithOnly); in a value \ tab, line feed and carriage return are written \\, \t, \n, \r.
+ * NULL: the project declares none. */
+#define PJ_FILETYPES_RESOURCE "fire:fileTypes"
+static void pjFileTypeField(FcBuf* b, const char* name, const char* value, bool first) {
+    const char* q;
+    if (!first) fcBufChar(b, '\t');
+    fcBufStr(b, name);
+    fcBufChar(b, '=');
+    for (q = value ? value : ""; *q; q++) {
+        if (*q == '\\') fcBufStr(b, "\\\\");
+        else if (*q == '\t') fcBufStr(b, "\\t");
+        else if (*q == '\n') fcBufStr(b, "\\n");
+        else if (*q == '\r') fcBufStr(b, "\\r");
+        else fcBufChar(b, *q);
+    }
+}
+static const char* pjFileTypesData(FcCtx* c, const PjProject* p) {
+    FcBuf b = {0};
+    int i;
+    if (!p || !p->fileTypes || p->fileTypes->count == 0) return NULL;
+    fcBufStr(&b, "fire fileTypes 1\n");
+    for (i = 0; i < p->fileTypes->count; i++) {
+        const PjFileType* t = (const PjFileType*)p->fileTypes->items[i];
+        pjFileTypeField(&b, "id", pjFileTypeId(c, t), true);
+        pjFileTypeField(&b, "extensions", fgJoin(c, t->extensions, " "), false);
+        pjFileTypeField(&b, "mimeType", t->mimeType, false);
+        pjFileTypeField(&b, "name", t->name, false);
+        pjFileTypeField(&b, "progId", pjFileTypeProgId(c, p, t), false);
+        pjFileTypeField(&b, "iconId", fcFmt(c, "%d", pjFileTypeIconId(t, i)), false);
+        pjFileTypeField(&b, "group", t->group, false);
+        pjFileTypeField(&b, "subClassOf", t->subClassOf, false);
+        pjFileTypeField(&b, "openWithOnly", t->openWithOnly ? "true" : "false", false);
+        fcBufChar(&b, '\n');
+    }
+    return fcBufDone(c, &b);
+}
 /* FireProject.Validate */
 /* (gxSparkValidate: a file of the project) */
 static bool pjExistsBelow(void* dir, const char* rel) {
@@ -65127,6 +65286,18 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
             }
             if (t->icon && *t->icon && !nbEndsWithI(t->icon, ".png") && !nbEndsWithI(t->icon, ".ico"))
                 fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the icon '%s' is no .png or .ico.", i, t->icon));
+            if (t->iconId != 0 && (t->iconId < 2 || t->iconId > 32767))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: 'iconId' %d is not the ID of an icon (2 to 32767; 1 is the icon of the program).", i, t->iconId));
+            if (t->id && (!*t->id || strpbrk(t->id, " \t,;=\\/\"")))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the id '%s' is not a key (no blanks, no , ; = / \\ \").", i, t->id));
+            if (t->progId && (!*t->progId || strlen(t->progId) > 39 || strpbrk(t->progId, " \t\\/\"") || isdigit((unsigned char)t->progId[0])))
+                fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: '%s' is not a ProgID (at most 39 characters, no blanks or slashes, not starting with a digit).", i, t->progId));
+            for (k = 0; k < i; k++) {
+                const PjFileType* o = (const PjFileType*)p->fileTypes->items[k];
+                int a = pjFileTypeIconId(t, i), b = pjFileTypeIconId(o, k);
+                if (pjIEq(pjFileTypeId(c, o), pjFileTypeId(c, t))) fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the id '%s' is that of fileTypes[%d] (give one of them an 'id').", i, pjFileTypeId(c, t), k));
+                if (a != 0 && a == b) fcListAdd(c, problems, (void*)fcFmt(c, "fileTypes[%d]: the icon ID %d is that of fileTypes[%d] (give one of them another 'iconId').", i, a, k));
+            }
         }
     if (p->type == PJ_LIBRARY) {
         const char* import = pjImportName(c, p);
@@ -67677,6 +67848,18 @@ FIRE_NATIVE(37, "__SbCall", 0)
         r->size = n;
         fcListAdd(c, compiled->resources, r);
     }
+    /* the file types the program declares (`fileTypes`): a resource of their data after those of the sources, read with Setup.FileType.Declared() - in the
+     * VM, a packed file and a native build alike (docs/tools/projects.md "File types") */
+    if (plan->project && plan->project->project->type != PJ_LIBRARY) {
+        const char* data = pjFileTypesData(c, plan->project->project);
+        if (data) {
+            FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
+            r->name = PJ_FILETYPES_RESOURCE;
+            r->data = (const uint8_t*)data;
+            r->size = strlen(data);
+            fcListAdd(c, compiled->resources, r);
+        }
+    }
     for (i = 0; i < c->customUnits->count; i++) fcListAdd(c, compiled->customUnits, c->customUnits->items[i]);
     if (t)
         FC_DICT_EACH(&L->nativeImports, e)
@@ -70219,6 +70402,33 @@ static void nbDesktopEntry(FcCtx* c, const NbBuild* b, const char* exe, const Fc
     nbWriteText(c, desktop, fcBufDone(c, &d));
     fcBufFmt(log, "Desktop entry: %s.desktop%s%s next to the program.\n", name, iconFile ? ", the icon" : "", declared > 0 ? fcFmt(c, ", %s-mime.xml (%d file types)", name, declared) : "");
 }
+
+/* ---- Windows: the icons of the file types (build/builder.c nbResourcesFor, build/peres.c nbPeProjectRc) ----
+ * Of each type of the project with an icon for Windows (PjFileType.winIcon: its .ico, else its .png): the ID of its icon group (pjFileTypeIconId) and the
+ * file - not where the program's own resources give an icon group that ID (ownIds; the log says so). NbPeTypeIcon*, NULL: none. */
+static FcList* nbTypeIconsFor(FcCtx* c, const NbBuild* b, FcDict* ownIds, FcBuf* log) {
+    const PjProject* p = pjNbProject(b);
+    FcList* out;
+    int i;
+    if (!p || !p->fileTypes || p->fileTypes->count == 0) return NULL;
+    out = fcListNew(c);
+    for (i = 0; i < p->fileTypes->count; i++) {
+        const PjFileType* t = (const PjFileType*)p->fileTypes->items[i];
+        int id = pjFileTypeIconId(t, i);
+        NbPeTypeIcon* x;
+        if (id == 0 || !t->winIcon || !*t->winIcon) continue;
+        if (ownIds && fcDictHas(ownIds, fcFmt(c, "%d", id))) {
+            fcBufFmt(log, "The Win32 resources of the program have the icon %d: the icon of the file type %s is not written.\n", id, t->mimeType ? t->mimeType : pjFileTypeId(c, t));
+            continue;
+        }
+        x = (NbPeTypeIcon*)fcAlloc(c, sizeof *x);
+        x->id = id;
+        x->path = t->winIcon;
+        x->what = t->mimeType ? t->mimeType : pjFileTypeId(c, t);
+        fcListAdd(c, out, x);
+    }
+    return out;
+}
 /* ---- (native/forge/build/desktop.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/publisher.c ---- */
 /* native/forge/project/publisher.c - Publish (Phase D 3, commit de45e7e4): src/fire.Compiler/ProjectPublisher.cs (Publish, PublishOne, Companions, the stamps
@@ -70990,6 +71200,9 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         const PjFileType* t = (const PjFileType*)p->project->fileTypes->items[i];
         pjDumpLine(d, "  ", "fileType", fcFmt(c, "%s %s%s%s", t->mimeType ? t->mimeType : "-", fgJoin(c, t->extensions, ","), t->openWithOnly ? " openWithOnly" : "",
             t->icon && *t->icon ? fcFmt(c, " %s", pjDumpPath(d, t->icon)) : ""));
+        /* (what the program and Windows know it by: id, ProgID, the ID of its icon group and the icon of it; its group) */
+        pjDumpLine(d, "  ", "fileTypeId", fcFmt(c, "%s %s %d%s%s", pjFileTypeId(c, t), pjFileTypeProgId(c, p->project, t), pjFileTypeIconId(t, i),
+            t->winIcon && *t->winIcon ? fcFmt(c, " %s", pjDumpPath(d, t->winIcon)) : "", t->group ? fcFmt(c, " group=%s", t->group) : ""));
     }
     {
         FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL);

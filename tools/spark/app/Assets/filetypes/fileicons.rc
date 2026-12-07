@@ -1,32 +1,14 @@
-// The icons of fire's file types in spark.exe: Win32 resources (build action win32Resource in spark.fireproj - forge compiles this file with the resource
-// compiler of the toolchain, rc.exe, windres or llvm-rc, and links it into spark.exe; any other target leaves it out). Taken over from
-// src/fire.Editor/fileicons.rc (the C# spark).
+// The icons 101 and 102 of spark.exe: Win32 resources (build action win32Resource in spark.fireproj - forge compiles this file with the resource compiler of
+// the toolchain, rc.exe, windres or llvm-rc, and links it into spark.exe; any other target leaves it out). Taken over from src/fire.Editor/fileicons.rc
+// (the C# spark), where they were the first of its icons; no file type has them.
 //
-// The icons have numeric IDs, not names: a file type's DefaultIcon in the registry addresses an icon as "spark.exe,-<ID>" (never by a name). spark writes
-// them for the user (Tools > Settings, the assistant of the first start: FileTypes.fire), so keep these IDs as they are - a file type registered by an
-// older spark keeps its icon. The icon of the program itself is not here: it is the project's setting "icon" (Assets/spark.ico), which forge writes as the
-// icon group 1 (the lowest ID: Explorer and the window class take that one) behind these (build/peres.c).
+// The icons of fire's file types (103 ... 111) are not here any more: they are the `icon`s of the `fileTypes` in spark.fireproj, which forge writes into
+// spark.exe as the icon groups of their `iconId` (docs/tools/projects.md "File types") - the IDs of the C# spark, kept: a file type registered by an
+// older spark keeps its icon ("spark.exe,-104" in the registry). An ID defined here would win over the icon of a file type with the same ID. The icon of
+// the program itself is not here either: it is the project's setting "icon" (Assets/spark.ico), which forge writes as the icon group 1 (build/peres.c).
 
 #define IDI_FIRE         101
 #define IDI_FIREAPP      102
-#define IDI_FIREPROJ     103
-#define IDI_FIRESCRIPT   104
-#define IDI_FIRESLN      105
-#define IDI_FIREXML      106
-#define IDI_FIREBISCUIT  107
-#define IDI_MARKDOWN     108
-#define IDI_CANVAS       109
-#define IDI_BLOCKS       110
-#define IDI_MESH         111
 
 IDI_FIRE         ICON "fire.ico"
 IDI_FIREAPP      ICON "fireapp.ico"
-IDI_FIREPROJ     ICON "fireproj.ico"
-IDI_FIRESCRIPT   ICON "firescript.ico"
-IDI_FIRESLN      ICON "firesln.ico"
-IDI_FIREXML      ICON "firexml.ico"
-IDI_FIREBISCUIT  ICON "biscuit.ico"
-IDI_MARKDOWN     ICON "md.ico"
-IDI_CANVAS       ICON "xmd.ico"
-IDI_BLOCKS       ICON "blocks.ico"
-IDI_MESH         ICON "mesh.ico"

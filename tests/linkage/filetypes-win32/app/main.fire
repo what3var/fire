@@ -1,0 +1,6 @@
+#import "setup"
+
+// the file types of the project file, as forge put them into the program (Setup.FileType.Declared())
+foreach (t in Setup.FileType.Declared()) {
+    print(t.Id + " [" + t.ExtensionText() + "] " + t.MimeType + " " + t.ProgId + " " + t.IconId + " group=" + t.Group + " open-with-only=" + t.OpenWithOnly + " name=" + t.Name)
+}

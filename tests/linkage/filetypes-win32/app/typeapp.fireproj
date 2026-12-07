@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "typeapp",
+  "type": "exe",
+  "entry": "main.fire",
+  // the program's own icon 110 (own.rc): it wins over the icon of the file type with that ID
+  "buildActions": { "own.rc": "win32Resource" },
+  // the file types: an .ico (with a .png for Linux) with its own ID and ProgID, a .png wrapped into an icon group with the default ID (101 + its index: 102),
+  // a type without an icon (only "Open with"), a type whose ID the own resources have
+  "fileTypes": [
+    { "id": "doc", "group": "documents", "extensions": [ ".tdoc", "tdoc2" ], "mimeType": "application/x-typeapp-doc", "name": "Type\tApp \\ document",
+      "icon": [ "type.png", "doc.ico" ], "progId": "TypeApp.Document", "iconId": 104 },
+    { "extension": ".tpic", "mimeType": "image/x-typeapp-pic", "name": "Type App picture", "icon": "type.png" },
+    { "extension": ".txt", "mimeType": "text/plain", "openWithOnly": true },
+    { "id": "own", "extension": ".town", "mimeType": "application/x-typeapp-own", "icon": "type.png", "iconId": 110 }
+  ],
+  "settings": { "icon": "doc.ico", "name": "Type App" }
+}

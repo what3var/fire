@@ -234,6 +234,9 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         const PjFileType* t = (const PjFileType*)p->project->fileTypes->items[i];
         pjDumpLine(d, "  ", "fileType", fcFmt(c, "%s %s%s%s", t->mimeType ? t->mimeType : "-", fgJoin(c, t->extensions, ","), t->openWithOnly ? " openWithOnly" : "",
             t->icon && *t->icon ? fcFmt(c, " %s", pjDumpPath(d, t->icon)) : ""));
+        /* (what the program and Windows know it by: id, ProgID, the ID of its icon group and the icon of it; its group) */
+        pjDumpLine(d, "  ", "fileTypeId", fcFmt(c, "%s %s %d%s%s", pjFileTypeId(c, t), pjFileTypeProgId(c, p->project, t), pjFileTypeIconId(t, i),
+            t->winIcon && *t->winIcon ? fcFmt(c, " %s", pjDumpPath(d, t->winIcon)) : "", t->group ? fcFmt(c, " group=%s", t->group) : ""));
     }
     {
         FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL);

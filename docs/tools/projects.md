@@ -206,9 +206,16 @@ cache (a changed icon or version builds the program again).
 **What the project's own `.rc`/`.res` say wins.** forge looks at them before it compiles anything: a `.res` by its resource headers, a `.rc` lightly (not
 preprocessed) - the word `VERSIONINFO`, and an `ICON` statement whose ID is `1` (the number, or a name that a `#define` in the `.rc` or in a file it
 `#include`s with quotes, like `resource.h`, makes 1; comments and strings do not count). If they have version info, the generated `.rc` has none; if they
-have an icon group 1, it has no icon (a line in the log for each); the other icons of the resources (`101`, `102`, ...) stay as they are. spark itself
-works this way: `tools/spark/app/Assets/filetypes/fileicons.rc` brings the icons of fire's file types (`spark.exe,-101` ... `-111`), `Assets/spark.ico`
-(the setting `icon`) the icon of the program.
+have an icon group 1, it has no icon (a line in the log for each); the other icons of the resources (`101`, `102`, ...) stay as they are.
+
+**The icons of the file types** the project declares ([File types](#file-types), below) go into the same `fire_project.rc`: each type with an icon becomes
+an icon group with the ID of the type (`iconId`, else 101 + its index in `fileTypes`) - what the registry names as `program.exe,-<ID>`. Of the type's icons
+Windows takes the `.ico` (all its images), else the `.png`, wrapped as the one image of an icon group (an ICO may hold PNG images; 256 pixels and more are
+written as 0 in the directory, as Windows expects). Their images follow those of the program's icon (RT_ICON 32001 and up). An ID that the project's own
+resources give an `ICON` (by number or `#define`d name, as above) keeps theirs: the type's icon is left out, with a line in the log. Without a resource
+compiler the icons of the file types are not written (`UpdateResource` after the link writes only the icon and the version info). spark itself works this
+way: the `fileTypes` of `tools/spark/app/spark.fireproj` bring the icons of fire's file types (`spark.exe,-103` ... `-111`, the IDs of the C# spark),
+`Assets/filetypes/fileicons.rc` only the two icons no type has (`101`, `102`), `Assets/spark.ico` (the setting `icon`) the icon of the program.
 
 Only when no resource compiler is there (msvc without `rc.exe`, MinGW without `windres`, clang without `llvm-rc`/`windres`, tcc, Open Watcom) the log says
 `No resource compiler for '<toolchain>' ...` and the icon and version info are written into the program after the link with the resource API of Windows
@@ -234,23 +241,53 @@ Whatever installs the program elsewhere writes these three keys anew: `Exec`/`Tr
 `StartupWMClass` is `<name>` because the window class (X11 `WM_CLASS`) and the `app_id` (Wayland) of fire's windows are the file name of the program: the
 desktop matches a running window to its entry and shows the right icon.
 
-**`fileTypes`** (top level of the project) declares the file types of the program:
+The file types come from the declaration `fileTypes` ([File types](#file-types)); a type with `openWithOnly` is only listed in `MimeType=` (not declared
+in the `-mime.xml`, no icon, never made the program's default). Of a type's icons Linux takes the `.png`, else the images of the `.ico`.
+
+**`desktopEntry`** (top level): `false` writes nothing; `{ "categories": [ "Development", "IDE" ] }` sets `Categories` (default `Utility`). Console
+programs, single files (no project), other targets and dry runs write nothing.
+
+### File types
+
+**`fileTypes`** (top level of the project) declares the file types of the program - one list for every system:
 
 ```json
 "fileTypes": [
-  { "extensions": [ ".fire", ".script" ], "mimeType": "text/x-fire", "name": "fire script", "subClassOf": "text/plain", "icon": "Assets/filetypes/firescript.png" },
+  { "id": "script", "group": "code", "extensions": [ ".fire", ".script" ], "mimeType": "text/x-fire", "name": "fire script", "subClassOf": "text/plain",
+    "icon": [ "Assets/filetypes/firescript.png", "Assets/filetypes/firescript.ico" ], "progId": "firescript.fire", "iconId": 104 },
   { "extension": ".md", "mimeType": "text/markdown", "openWithOnly": true }
 ]
 ```
 
-`extension` (or a list `extensions`, the dot may be left out), `mimeType` (required), `name` (the description of the type), `icon` (a `.png` or `.ico`,
-relative to the project file), `subClassOf` (the MIME type it is a kind of: `text/plain` lets text editors open it), `openWithOnly` (a type the system
-already knows: the program is only listed for it in `MimeType=`, the type is not declared in the `-mime.xml`, gets no icon and is not made the program's
-default). For now only the Linux output uses the declaration; Windows takes its file associations from the program (spark: `FileTypes.fire` and the icons
-of `fileicons.rc`).
+| field | |
+|---|---|
+| `extension` / `extensions` | the extension(s) of the type (the dot may be left out) - required |
+| `mimeType` | its MIME type - required |
+| `name` | the description of the type (Linux: the comment of the MIME type) |
+| `icon` | a `.png` or `.ico` relative to the project file, or a list of them: Linux takes the first `.png` (else the `.ico`), Windows the first `.ico` (else the `.png`) |
+| `subClassOf` | the MIME type it is a kind of (`text/plain` lets text editors open it) |
+| `openWithOnly` | a type the system already knows: the program is only offered for it ("Open with"), never made its program, the type is not declared anew |
+| `id` | the key of the type for the program (default: the first extension without the dot); unique |
+| `progId` | the ProgID on Windows (default `<project name>.<id>`; at most 39 characters, no blanks or slashes) |
+| `iconId` | the ID of the type's icon group in the program on Windows, `program.exe,-<iconId>` (2 to 32767; default 101 + the index of the type, when it has an icon); unique |
+| `group` | where the program shows the type (free text; spark: the caption in its choice of file types) |
 
-**`desktopEntry`** (top level): `false` writes nothing; `{ "categories": [ "Development", "IDE" ] }` sets `Categories` (default `Utility`). Console
-programs, single files (no project), other targets and dry runs write nothing.
+forge uses the declaration three ways: for Linux it writes the desktop entry, the icons and the `-mime.xml` next to the program ([above](#desktop-entry-and-file-types-linux));
+for Windows it writes the icons into the program ([Win32 resources](#win32-resources)); and **it puts the list into every program it builds from the project**
+- the virtual machine (`forge run`, `forge test`, spark's *Run*), a packed file and a native build for any target alike - as a resource named
+`fire:fileTypes` after those of the sources. The program reads it with `Setup.FileType.Declared()` (`#import "setup"`, [setup](../stdlib/setup.md)): a
+`Setup.FileType` per type in the order of the file, with `Id`, `Extensions`, `MimeType`, `Name`, `ProgId`, `IconId` (0: no icon), `Group`, `SubClassOf`,
+`OpenWithOnly` - the defaults filled in. A program that was not built from a project, or whose project declares none, gets an empty list. The resource is
+text (UTF-8): the line `fire fileTypes 1`, then a line per type of tab-separated `name=value` fields (`id`, `extensions` blank-separated, `mimeType`, `name`,
+`progId`, `iconId`, `group`, `subClassOf`, `openWithOnly`; `\\`, `\t`, `\n`, `\r` in a value) - `Setup.FileType.Parse(text)` reads it. Why a resource:
+it is there wherever the program runs (also in the VM, where there is no `.exe` with icons and no `.desktop` next to it), needs no new part of the language
+or the runtime (`Resource` is the existing table of embedded files), and is the same data on every system.
+
+What the program does with the list is its own: forge registers nothing. spark registers the types the user chooses (*Tools > Options*, the assistant of the
+first start; `tools/spark/app/FileTypes.fire`) - on Windows in `HKEY_CURRENT_USER\Software\Classes`: per type the ProgID `progId` with the text of the type,
+`DefaultIcon` `spark.exe,-<iconId>`, `shell\open\command`, each extension's `OpenWithProgids` and - unless `openWithOnly`, and only where no other program has
+it - its default; on Linux it installs what forge wrote next to it for the chosen MIME types. The keys of its choice are the `id`s, its groups the `group`s.
+`forge projectplan` shows the types (`fileType <mime> <extensions> ...`, `fileTypeId <id> <progId> <iconId> <Windows icon> group=<group>`).
 
 ### Publish
 

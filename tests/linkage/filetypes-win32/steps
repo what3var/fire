@@ -1,0 +1,47 @@
+title: Dateitypen eines Projekts (fileTypes) fuer Windows und im Programm: ihre Symbole als Symbolgruppen mit ihren IDs in der erzeugten fire_project.rc (.ico wie sie ist, .png eingepackt, die eigene .rc gewinnt), die Liste als Ressource fire:fileTypes, gelesen mit Setup.FileType.Declared() - in der VM, einem Linux-Bau und einem MinGW-Bau
+# (docs/tools/projects.md "File types", docs/spec/NATIVE_BACKEND.md "Win32-Ressourcen"; msvc nur geplant, Explorer nur von Hand unter Windows)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+# (ein windres, das nichts tut: der Plan fuer gcc mit der erzeugten fire_project.rc)
+sh mkdir -p $OUT/bin && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/cl && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/rc && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/windres && chmod +x $OUT/bin/cl $OUT/bin/rc $OUT/bin/windres
+env PATH=$OUT/bin:$PATH
+cd app
+# die Typen mit ihren Werten und Voreinstellungen im Plan des Projekts: id, ProgID, ID der Symbolgruppe, das Symbol fuer Windows
+forge projectplan typeapp.fireproj
+contains "fileType application/x-typeapp-doc .tdoc,.tdoc2 type.png"
+contains "fileTypeId doc TypeApp.Document 104 doc.ico group=documents"
+contains "fileTypeId tpic typeapp.tpic 102 type.png"
+contains "fileTypeId txt typeapp.txt 0"
+contains "fileTypeId own typeapp.own 110 type.png"
+# die Symbole in fire_project.rc: 104 (.ico) und 102 (.png), 110 hat die eigene .rc
+forge buildplan t:windows+tc:msvc typeapp.fireproj
+contains "The icons of the file types (2): icon groups in fire_project.rc."
+contains "The Win32 resources of the program have the icon 110: the icon of the file type application/x-typeapp-own is not written."
+contains "fire_project.rc"
+forge buildplan t:windows+tc:gcc typeapp.fireproj
+contains "The icons of the file types (2): icon groups in fire_project.rc."
+forge buildplan t:linux+tc:gcc typeapp.fireproj
+lacks "icons of the file types"
+# die Liste im Programm: in der VM ...
+forge run typeapp.fireproj
+expect typeapp.expected
+# ... und in einem nativen Bau fuer Linux
+forge build typeapp.fireproj --engine native -o $OUT/linux/typeapp
+run $OUT/linux/typeapp
+expect typeapp.expected
+when x86_64-w64-mingw32-gcc x86_64-w64-mingw32-windres x86_64-w64-mingw32-objdump strings
+# ein Bau mit MinGW: die Gruppen 1 (das Programm), 104 (3 Bilder der .ico), 102 (die eingepackte PNG), 110 (die eigene) - und die Liste im Programm
+forge build typeapp.fireproj --engine native -t windows --config $CASE/../win32-resources/mingw-c.json --toolchain mingw-c -o $OUT/w/typeapp.exe
+contains "The icons of the file types (2): icon groups in fire_project.rc."
+sh x86_64-w64-mingw32-windres -i $OUT/w/typeapp.exe -O rc > $OUT/w/res.rc
+sh grep -q '^1 14 ' $OUT/w/res.rc
+sh grep -q '^104 14 ' $OUT/w/res.rc
+sh grep -q '^102 14 ' $OUT/w/res.rc
+sh grep -q '^110 14 ' $OUT/w/res.rc
+sh ! grep -q '^101 14 ' $OUT/w/res.rc
+# (die Bilder: das Programm 3 ab 32001, der Typ 104 3 ab 32004, der Typ 102 eine PNG mit 32007 - die eigene .rc zaehlt ab 1)
+sh grep -q '^32006 3 ' $OUT/w/res.rc && grep -q '^32007 3 ' $OUT/w/res.rc && ! grep -q '^32008 3 ' $OUT/w/res.rc
+sh x86_64-w64-mingw32-windres -i $OUT/w/typeapp.exe -O res -o $OUT/w/res.res && python3 -I $CASE/checkres.py $OUT/w/res.res $CASE/app/type.png
+sh grep -c 'fire fileTypes 1' $OUT/w/typeapp.exe
+sh grep -q 'TypeApp.Document' $OUT/w/typeapp.exe
+end

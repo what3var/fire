@@ -311,3 +311,30 @@ static void nbDesktopEntry(FcCtx* c, const NbBuild* b, const char* exe, const Fc
     nbWriteText(c, desktop, fcBufDone(c, &d));
     fcBufFmt(log, "Desktop entry: %s.desktop%s%s next to the program.\n", name, iconFile ? ", the icon" : "", declared > 0 ? fcFmt(c, ", %s-mime.xml (%d file types)", name, declared) : "");
 }
+
+/* ---- Windows: the icons of the file types (build/builder.c nbResourcesFor, build/peres.c nbPeProjectRc) ----
+ * Of each type of the project with an icon for Windows (PjFileType.winIcon: its .ico, else its .png): the ID of its icon group (pjFileTypeIconId) and the
+ * file - not where the program's own resources give an icon group that ID (ownIds; the log says so). NbPeTypeIcon*, NULL: none. */
+static FcList* nbTypeIconsFor(FcCtx* c, const NbBuild* b, FcDict* ownIds, FcBuf* log) {
+    const PjProject* p = pjNbProject(b);
+    FcList* out;
+    int i;
+    if (!p || !p->fileTypes || p->fileTypes->count == 0) return NULL;
+    out = fcListNew(c);
+    for (i = 0; i < p->fileTypes->count; i++) {
+        const PjFileType* t = (const PjFileType*)p->fileTypes->items[i];
+        int id = pjFileTypeIconId(t, i);
+        NbPeTypeIcon* x;
+        if (id == 0 || !t->winIcon || !*t->winIcon) continue;
+        if (ownIds && fcDictHas(ownIds, fcFmt(c, "%d", id))) {
+            fcBufFmt(log, "The Win32 resources of the program have the icon %d: the icon of the file type %s is not written.\n", id, t->mimeType ? t->mimeType : pjFileTypeId(c, t));
+            continue;
+        }
+        x = (NbPeTypeIcon*)fcAlloc(c, sizeof *x);
+        x->id = id;
+        x->path = t->winIcon;
+        x->what = t->mimeType ? t->mimeType : pjFileTypeId(c, t);
+        fcListAdd(c, out, x);
+    }
+    return out;
+}

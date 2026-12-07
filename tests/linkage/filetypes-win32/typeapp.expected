@@ -1,0 +1,4 @@
+doc [.tdoc, .tdoc2] application/x-typeapp-doc TypeApp.Document 104 group=documents open-with-only=False name=Type	App \ document
+tpic [.tpic] image/x-typeapp-pic typeapp.tpic 102 group= open-with-only=False name=Type App picture
+txt [.txt] text/plain typeapp.txt 0 group= open-with-only=True name=
+own [.town] application/x-typeapp-own typeapp.own 110 group= open-with-only=False name=

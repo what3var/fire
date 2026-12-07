@@ -32,6 +32,18 @@ on Linux where `statx` gives it (ext4, btrfs, xfs, tmpfs, ...). Elsewhere it is 
 the owner of the file change - the assistant then comes once more, which does no harm. An update that writes the file anew changes the modification time
 anyway; one that keeps the time (a copy that preserves it) still changes the creation time where the system has one, and a new version number in any case.
 
+## The program's file types: `Setup.FileType`
+
+```fire
+foreach (t in Setup.FileType.Declared()) { print(t.Id + " " + t.ExtensionText() + " " + t.ProgId + " " + t.IconId) }
+```
+
+`Declared()` is the list `fileTypes` of the project the program was built from ([projects](../tools/projects.md#file-types)): forge puts it into the
+program as the resource `fire:fileTypes` - in the VM, a packed file and a native build alike. Each `Setup.FileType` has `Id`, `Extensions` (a `List<string>`
+with the dots), `MimeType`, `Name`, `ProgId`, `IconId` (the icon group in the program on Windows, `program.exe,-<IconId>`; 0: none), `Group`, `SubClassOf`,
+`OpenWithOnly` and `ExtensionText()` (".fire, .script"); the defaults of the declaration are filled in. A program without them (no project, none declared)
+gets an empty list. `Parse(text)` reads the text of the resource (`ResourceName()`). Registering the types is the program's own work (spark: `FileTypes.fire`).
+
 ## Find a tool: `Setup.Tools.Find`
 
 ```fire

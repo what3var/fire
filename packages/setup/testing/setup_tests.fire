@@ -255,3 +255,34 @@ class ToolTests {
         ToolTests.Remove(bin)
     }
 }
+
+class FileTypeTests {
+    [Test "Setup.FileType: the text forge writes (a line per type, tab-separated fields, escapes) read back; a program without fileTypes declares none"]
+    undefined Parse() {
+        var text = "fire fileTypes 1\nid=script\textensions=.fire .script\tmimeType=text/x-fire\tname=fire \\\\ script\\tone\tprogId=firescript.fire\ticonId=104\tgroup=code\tsubClassOf=text/plain\topenWithOnly=false\tlater=ignored\r\n"
+            + "id=markdown\textensions=.md\tmimeType=text/markdown\tname=\tprogId=app.markdown\ticonId=0\tgroup=\tsubClassOf=\topenWithOnly=true\n\nno fields here\n"
+        var all = Setup.FileType.Parse(text)
+        Testing.Assert.AreEqual(2, all.Count)
+        var t = all[0]
+        Testing.Assert.AreEqual("script", t.Id)
+        Testing.Assert.AreEqual(2, t.Extensions.Count)
+        Testing.Assert.AreEqual(".fire, .script", t.ExtensionText())
+        Testing.Assert.AreEqual("text/x-fire", t.MimeType)
+        Testing.Assert.AreEqual("fire \\ script\tone", t.Name)
+        Testing.Assert.AreEqual("firescript.fire", t.ProgId)
+        Testing.Assert.AreEqual(104, t.IconId)
+        Testing.Assert.AreEqual("code", t.Group)
+        Testing.Assert.AreEqual("text/plain", t.SubClassOf)
+        Testing.Assert.IsFalse(t.OpenWithOnly)
+        Testing.Assert.AreEqual(0, all[1].IconId)
+        Testing.Assert.IsTrue(all[1].OpenWithOnly)
+        Testing.Assert.AreEqual("", all[1].Group)
+        // another format, nothing: no types
+        Testing.Assert.AreEqual(0, Setup.FileType.Parse("fire fileTypes 2\nid=x\n").Count)
+        Testing.Assert.AreEqual(0, Setup.FileType.Parse("").Count)
+        Testing.Assert.AreEqual(0, Setup.FileType.Parse(undefined).Count)
+        Testing.Assert.AreEqual("fire:fileTypes", Setup.FileType.ResourceName())
+        // (the library's tests are no program of a project with fileTypes)
+        Testing.Assert.AreEqual(0, Setup.FileType.Declared().Count)
+    }
+}

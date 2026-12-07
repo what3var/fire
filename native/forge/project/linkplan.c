@@ -502,6 +502,18 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
         r->size = n;
         fcListAdd(c, compiled->resources, r);
     }
+    /* the file types the program declares (`fileTypes`): a resource of their data after those of the sources, read with Setup.FileType.Declared() - in the
+     * VM, a packed file and a native build alike (docs/tools/projects.md "File types") */
+    if (plan->project && plan->project->project->type != PJ_LIBRARY) {
+        const char* data = pjFileTypesData(c, plan->project->project);
+        if (data) {
+            FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
+            r->name = PJ_FILETYPES_RESOURCE;
+            r->data = (const uint8_t*)data;
+            r->size = strlen(data);
+            fcListAdd(c, compiled->resources, r);
+        }
+    }
     for (i = 0; i < c->customUnits->count; i++) fcListAdd(c, compiled->customUnits, c->customUnits->items[i]);
     if (t)
         FC_DICT_EACH(&L->nativeImports, e)
