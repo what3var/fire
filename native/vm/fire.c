@@ -3,6 +3,7 @@
  *   cc -O2 native/vm/fire.c -o fire -lm -lpthread -ldl   (gcc, clang, tcc; Windows: -lws2_32; one file that includes everything - no build system)
  *   fire run [--stats] [--debug <spec>] <program.fbc> [--] [<arguments>]   runs a program (written by `forge bytecode`); what follows it is the program's
  *   fire [--stats] [--debug <spec>] a.fbc [b.fbc ...] [-- <arguments>]      runs the programs one after the other in this process
+ *   fire exec [--pause-at-exit] [--report-exit] [--name <text>] [--] <program> [<arguments>]   another program in this console, a pause at its end (vm_exec.c)
  *   fire help | fire version
  *   (with FIRE_VM_LIBRARY: libfirevm, no main - native/abi/fire_embed.h, implemented in vm_embed.c, docs/spec/EMBED.md)
  *
@@ -368,6 +369,9 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
 #include "vm_embed.c"
 
 #ifndef FIRE_VM_LIBRARY
+/* `fire exec`: another program in this console, with a pause at its end (spark's Debug of a console program) */
+#include "vm_exec.c"
+
 /* ---- the payload of a packed program (`forge build --engine vm`, written by src/fire.Compiler/CVmPacker.cs) ----
  *
  *   [this executable] [entry 0] [entry 1] ... [index] [footer]
@@ -581,6 +585,10 @@ static void vmUsage(FILE* to) {
           "\n"
           "  fire run [<options>] <program.fbc> [--] [<arguments>]   runs a program; the arguments after it are the program's (Environment.Args)\n"
           "  fire [<options>] <program.fbc>... [-- <arguments>]      runs the programs one after the other in this process\n"
+          "  fire exec [--pause-at-exit] [--report-exit] [--name <text>] [--] <program> [<arguments>]\n"
+          "                   runs another program in this console and ends with its exit code; --pause-at-exit: at its end\n"
+          "                   '<name> exited with code N.' and the console waits for a key (POSIX: a line of stdin);\n"
+          "                   --report-exit: first the line \\x1E'fire-exec-exit <code>' on stdout (for an IDE)\n"
           "  fire help | fire version\n"
           "\n"
           "options:\n"
@@ -739,6 +747,7 @@ int main(int argc, char** argv) {
         printf("fire %s (the VM in C, docs/spec/VM_C.md): program files of format 1, int %d, float %d, %s\n", FIRE_VM_VERSION, VM_INT_WIDTH, VM_FLOAT_WIDTH, vmPkgRid());
         return 0;
     }
+    if (argc >= 2 && strcmp(argv[1], "exec") == 0) return vmExec(argc, argv);
     if (argc >= 2 && strcmp(argv[1], "run") == 0) {
         /* fire run [options] x.fbc [--] a b: one program, Environment.Args are a b (the runtime leaves out the first of its list: the program) */
         int at, rest;
