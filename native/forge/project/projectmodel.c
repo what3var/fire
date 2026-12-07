@@ -434,8 +434,10 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
 }
 
 /* ---- FileBuildActions (ProjectPublish.cs) ---- */
-enum { PJ_ACT_BUILD, PJ_ACT_IGNORE, PJ_ACT_COPY, PJ_ACT_COPYALWAYS };
-static const char* const pjActionNames[] = { "build", "ignore", "copy", "copyAlways" };
+/* (win32Resource - spark shows it as "Win32-Resource", which is read as well: a .rc compiled with the resource compiler of the toolchain, a .res as it is,
+ * linked into a program for Windows - build/builder.c nbResourcesFor; not compiled as a source, not copied, ignored for other targets) */
+enum { PJ_ACT_BUILD, PJ_ACT_IGNORE, PJ_ACT_COPY, PJ_ACT_COPYALWAYS, PJ_ACT_WIN32RESOURCE };
+static const char* const pjActionNames[] = { "build", "ignore", "copy", "copyAlways", "win32Resource" };
 static int pjActionParse(FcCtx* c, const char* text) {   /* -1: no action */
     FcBuf b = {0};
     const char* t = pjTrim(c, text ? text : "");
@@ -448,6 +450,7 @@ static int pjActionParse(FcCtx* c, const char* text) {   /* -1: no action */
     if (streq0(s, "ignore") || streq0(s, "none") || streq0(s, "exclude")) return PJ_ACT_IGNORE;
     if (streq0(s, "copy") || streq0(s, "copyifnewer")) return PJ_ACT_COPY;
     if (streq0(s, "copyalways")) return PJ_ACT_COPYALWAYS;
+    if (streq0(s, "win32resource")) return PJ_ACT_WIN32RESOURCE;
     return -1;
 }
 static bool pjIsPattern(const char* text) { return strchr(text, '*') || strchr(text, '?'); }
@@ -700,7 +703,7 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
         for (i = 0; i < p->buildActionKeys->count; i++)
             if (pjActionParse(c, (const char*)p->buildActionValues->items[i]) < 0)
                 fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", p->buildActionValues->items[i] ? (const char*)p->buildActionValues->items[i] : "",
-                    (const char*)p->buildActionKeys->items[i], pjNames(c, pjActionNames, 4)));
+                    (const char*)p->buildActionKeys->items[i], pjNames(c, pjActionNames, 5)));
     if (p->publish) pjPublishValidate(c, p->publish, problems);
     if (p->type == PJ_LIBRARY) {
         const char* import = pjImportName(c, p);

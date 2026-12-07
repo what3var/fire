@@ -9,6 +9,7 @@ typedef struct PjLoaded {
     PjProject* project; bool inSolution;
     FcList* files; FcList* problems; FcList* testFiles; FcList* contentFiles; FcList* folders; PjFolderMap* folderMap;
     FcList* copyFiles /* PjCopyItem* */; FcList* ignoredFiles; FcDict* fileSet;
+    FcList* win32Resources;   /* the files of the build action win32Resource (full paths, in the order of the content): linked into a program for Windows */
 } PjLoaded;
 typedef struct PjWorkspace { FcCtx* c; FcDict* byPath; FcList* all /* PjLoaded*, the order of byPath */; FcList* members; PjSolution* solution; } PjWorkspace;
 
@@ -30,6 +31,7 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
     l->folders = pjFolders(c, map);
     l->copyFiles = fcListNew(c);
     l->ignoredFiles = fcListNew(c);
+    l->win32Resources = fcListNew(c);
     if (p->buildActionKeys && p->buildActionKeys->count > 0)
         for (i = 0; i < l->contentFiles->count; i++) {
             const char* file = (const char*)l->contentFiles->items[i];
@@ -40,6 +42,7 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
                 item->source = file; item->relativePath = rel; item->always = action == PJ_ACT_COPYALWAYS;
                 fcListAdd(c, l->copyFiles, item);
             } else if (action == PJ_ACT_IGNORE) fcListAdd(c, l->ignoredFiles, (void*)file);
+            else if (action == PJ_ACT_WIN32RESOURCE) fcListAdd(c, l->win32Resources, (void*)file);
         }
 }
 /* LoadedProject.BuildContentFiles: the content without the files of undecided folders */

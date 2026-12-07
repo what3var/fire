@@ -38,7 +38,8 @@ Ein **Projekt**:
 | `references` | wie geschrieben: `{"project", "path" (aufgelöst), "name", "import" (des Ziels, null wenn nicht ladbar), "exists"}` oder `{"package", "version"}` |
 | `files`, `testFiles` | die Quellen (die Muster und Ausschlüsse ausgewertet, die Generatoren der Packages mitgezählt), die Dateien der Tests (`testing/`) |
 | `contentFiles`, `copyFiles`, `ignoredFiles` | was keine Quelle ist; was neben das Programm kopiert wird (`{"path", "target", "always"}`); was die Build-Aktionen auslassen |
-| `buildActions` | die Build-Aktionen wie geschrieben (Muster -> `build`/`ignore`/`copy`/`copyAlways`) |
+| `win32Resources` | die Dateien der Build-Aktion `win32Resource` (`.rc`/`.res`, für ein Programm für Windows) |
+| `buildActions` | die Build-Aktionen wie geschrieben (Muster -> `build`/`ignore`/`copy`/`copyAlways`/`win32Resource`) |
 | `folders` | die Ordner: `{"path", "state": included/undecided/excluded, "reason"}` |
 | `ownSettings` | die Einstellungen der Projektdatei (nur die gesetzten) |
 | `generators`, `spark` | die Teile der Projektdatei wie geschrieben (oder null) |

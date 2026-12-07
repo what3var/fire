@@ -728,7 +728,7 @@ Projekte und Solutions ([ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md#phase-d---backe
 `src/fire.Project`, `src/fire.Package.Manager` und den Projektteilen von `src/fire.Compiler`: das Laden von `.fireproj`/`.firesln` (System.Text.Json mit den Optionen
 von `FireProject`/`FireSolution`: Namen in jeder Schreibung, Kommentare, Kommas am Ende, die Meldungen des Deserialisierers samt Pfad und Position), die Dateien eines
 Projekts (Muster, `exclude`, die Einstiegsdatei zuletzt, Markup zuerst, `testing/`, `templates/`), die Ordner (eingeschlossen, unentschieden, ausgeschlossen - mit
-`.gitignore`), die Build-Aktionen (`buildActions`: Copy, CopyAlways, Ignore), die Bauordnung (`BuildOrder`), das Startprojekt, der `BuildPlan` mit den Bibliotheken
+`.gitignore`), die Build-Aktionen (`buildActions`: Copy, CopyAlways, Ignore; dazu Win32Resource - Ressourcen eines Programms für Windows, NATIVE_BACKEND.md), die Bauordnung (`BuildOrder`), das Startprojekt, der `BuildPlan` mit den Bibliotheken
 und den Natives der Projekte, der Linker mit einem Plan (die Einstellungen vor den Tags, `#import` der Bibliotheken, ihre Namensräume, die Natives der Projekte im
 Overlay des Stores, eine Bibliothek ohne Einstiegspunkt), `ProjectBuilder.Check`/`PackLibrary`, das Paketformat `.fpk` (schreiben und lesen) und Publish. Dazu
 (20.11.2026) die **Engine `vm`** (`build/cvm.c`: `CVm.cs` 1:1 und `CVmPayload.Append` - ein Programm, das die VM in C trägt, für eine Datei und für Projekte, mit

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "name": "resapp",
+  "type": "exe",
+  "entry": "main.fire",
+  // the Win32 resources: a .rc (compiled with the toolchain's resource compiler) and the .res files of res/ (linked as they are)
+  "buildActions": {
+    "res/app.rc": "win32Resource",
+    "res/*.res": "Win32-Resource"
+  }
+}

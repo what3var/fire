@@ -271,6 +271,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     const char* identity = fgGeneratorIdentity;
     const char* quickLine = NULL;
     const char* includes;         /* (the object cache: what the units include - nbIncludesHash) */
+    NbResources resources;        /* the Win32 resources of a project (nbResourcesFor): compiled before the link, linked with the program */
     bool gui, linkedOk = true, built;
     long long watch = nbNowMs(), compileWatch;
     int i, k;
@@ -455,6 +456,10 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     for (i = plan->libraries->count - 1; i >= 0; i--) fcListAdd(c, libraries, (void*)fgLibraryFile(c, (FgStaticLibrary*)plan->libraries->items[i], ext));
     if (config->stats && !shared && nsMapOptions(c, kind, "x")) statsMap = nsMapFileOf(c, exe);
+    resources = nbResourcesFor(c, b, releaseToolchain, target, workDir);
+    fcOut8(&log, fcBufDone(c, &resources.log));
+    if (resources.error) { r.error = resources.error; goto failed; }
+    if (b->dryRun) for (i = 0; i < resources.commands->count; i++) fcListAdd(c, commands, resources.commands->items[i]);
     {
         /* (the program gets the defines of the units its packages have, as with linkage "source"; its C compiled to an object of its own - side by side with
          * the libraries -, then linked with them: gcc and clang; a split program each unit apart, as with linkage "source" - in a quick build the natives of
@@ -482,6 +487,8 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             if (shared && !dll && k == programCommands->count - 1) args = fcFmt(c, "%s -rdynamic -Wl,-rpath,$ORIGIN", args);
             /* (`--stats`: the map of the program - the code of the library modules is counted by the library it comes from) */
             if (statsMap) args = k == programCommands->count - 1 ? fcFmt(c, "%s %s", args, nsMapOptions(c, kind, statsMap)) : fcFmt(c, "%s -ffunction-sections", args);
+            /* (the Win32 resources of the project: with the link) */
+            if (k == programCommands->count - 1) args = nbLinkArgsWithResources(c, kind, args, resources.objects);
             k2->exe = cmd->exe; k2->args = args;
             /* (a unit's object in the object cache - not with the map of --stats: other flags) */
             if (!statsMap) { k2->objKey = cmd->objKey; k2->obj = cmd->obj; }
@@ -634,6 +641,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         }
         watch -= longest;   /* (the program's C was compiled side by side with the libraries: its longest part counts) */
     }
+    if (linkedOk && !nbRunResources(c, &resources, workDir, &log)) { r.error = resources.error; goto failed; }
     if (linkedOk) {
         NbRunResult run;
         fcBufFmt(&log, "%s %s\n", programLink->exe, programLink->args);
@@ -644,7 +652,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
     built = linkedOk && nbFileExists(exe);
-    if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, &log);
+    if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
     if (built && config->stats) {
         if (shared) fcBufStr(&log, "--stats: not with linkage \"shared\" (the libraries are not in the program) - use static or source.\n");
         else nbWriteStats(c, target, exe, workDir, cFile, statsMap, plan->funcs, &log);

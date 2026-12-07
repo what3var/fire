@@ -149,6 +149,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnPaths(o, "testFiles", p->testFiles);
     pnPaths(o, "contentFiles", p->contentFiles);
     pnPaths(o, "ignoredFiles", p->ignoredFiles);
+    pnPaths(o, "win32Resources", p->win32Resources);
     pkWName(w, "copyFiles");
     pkWStart(w, '[');
     for (i = 0; i < p->copyFiles->count; i++) {

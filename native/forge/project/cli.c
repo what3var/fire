@@ -228,6 +228,7 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         pjDumpLine(d, "  ", "copy", fcFmt(c, "%s %s", item->relativePath, item->always ? "always" : "newer"));
     }
     for (i = 0; i < p->ignoredFiles->count; i++) pjDumpLine(d, "  ", "ignored", pjDumpPath(d, (const char*)p->ignoredFiles->items[i]));
+    for (i = 0; i < p->win32Resources->count; i++) pjDumpLine(d, "  ", "win32Resource", pjDumpPath(d, (const char*)p->win32Resources->items[i]));
     {
         FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL);
         const PjPublish* pub = p->project->publish;

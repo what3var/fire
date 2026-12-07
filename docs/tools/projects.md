@@ -154,7 +154,8 @@ is the `.gitignore`'s business.
   "data/cache/**": "ignore",       // the last pattern that matches decides; a file's own entry goes before every pattern
   "settings.ini": "copyAlways",    // copied on every build and publish
   "legacy/old.fire": "ignore",     // a source that is not compiled
-  "scripts/plugin.fire": "copy"    // a source that is not compiled but shipped next to the program (to be loaded at run time)
+  "scripts/plugin.fire": "copy",   // a source that is not compiled but shipped next to the program (to be loaded at run time)
+  "res/app.rc": "win32Resource"    // Win32 resources: compiled and linked into the program for Windows
 }
 ```
 
@@ -164,6 +165,7 @@ is the `.gitignore`'s business.
 | `ignore` | **not** compiled | not copied, shown pale |
 | `copy` | not compiled, copied | copied when newer (or of another size) than the copy there |
 | `copyAlways` | not compiled, copied | copied on every build |
+| `win32Resource` (spark: *Win32-Resource*) | not compiled | a `.rc` or `.res` linked into the program for Windows (below); not copied |
 
 A copied file keeps its path below the project: `data/levels/one.txt` lands as `<program folder>/data/levels/one.txt` (the copy gets the time of the original).
 *Build*, *Build Solution*, *Build virtual* and the native runs in spark and `forge build` copy them next to the program; the *Copy* files of the libraries a
@@ -171,6 +173,31 @@ program references are copied with it (the program's own win when the paths are 
 action does not change resources: `new Resource("data/logo.png")` embeds the file whatever its action is - the code asks for it (a resource with *Copy* is then
 in the program and next to it). In spark the action is set in the *Properties* of a file or with *Build Action* in its context menu, also for several files at
 once (`FileBuildActions`, `src/fire.Project/ProjectPublish.cs`).
+
+#### Win32 resources
+
+`win32Resource` (also written `Win32-Resource`, as spark shows it) gives a program for Windows resources of its own: icons with fixed IDs (the icons of file
+types, `program.exe,-101`), version info, string tables, a manifest. A native build for a Windows target (`-t windows`, MinGW, msvc, clang) compiles each
+`.rc` with the resource compiler of the toolchain and links the result into the program; a `.res` is linked as it is:
+
+| toolchain | a `.rc` | a `.res` |
+|---|---|---|
+| msvc | `rc.exe /nologo /I <folder of the .rc> /FO <build>/fire_res<n>_<name>.res`, the `.res` after `/link` | linked as it is (a copy in the build folder) |
+| gcc (MinGW) | `windres` next to the C compiler with its prefix (`x86_64-w64-mingw32-windres`) to a COFF object | through `windres --input-format=res` to a COFF object |
+| clang | `llvm-rc` next to clang (else `windres`) | linked as it is |
+
+Files and icons a `.rc` names are found next to it (`/I`, `-I` of its folder). The resource compiler not found is an error of the build; the outputs lie in the
+build folder (the program cache covers them: a changed `.rc` or `.res` builds the program again - the object cache of the units does not look at them). Only the
+resources of the project that is the program are linked, not those of the libraries it references. Any other target (Linux, macOS, a board) leaves them out
+with a line in the log (`Win32 resources (1): not for the target 'linux' - left out.`), no error; so do toolchains that cannot link them (tcc, Open Watcom,
+`custom`).
+
+The icon and version info of the project's settings (`icon`, `version`, `fileVersion`, ...; written into the program after the link on Windows) and the
+program's own resources go together: **what the `.rc` says wins**. Version info is written only when the resources have none; the project's `icon` becomes
+the icon group 1 (the icon of the program: Explorer shows the group with the lowest ID, the window class loads 1) with its images behind those of the
+resources, unless the resources have a group 1 of their own - then that one stays and the log says so. The other icons of the resources (`101`, `102`, ...)
+stay as they are. spark itself works this way: `tools/spark/app/Assets/filetypes/fileicons.rc` brings the icons of fire's file types (`spark.exe,-101` ...
+`-111`), `Assets/spark.ico` (the setting `icon`) the icon of the program.
 
 ### Publish
 

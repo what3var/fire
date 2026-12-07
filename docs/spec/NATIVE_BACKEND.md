@@ -1258,6 +1258,29 @@ bei `files` ist `-o` ein Ordner. `fire.Compiler native ...` erzeugt weiter nur d
 **Tools > Toolchain Settings...** (Seiten links: *Build* mit der Standard-Engine, *Target* mit Plattform/Includes/Defines/Einsprung, *Toolchain* mit Compiler und Argumenten; speichert `fire.native.json` neben dem Skript bzw. Projekt; auch erreichbar über *Project Properties > Native & Toolchain*), **Run > Build** (immer nativ),
 und **Build** folgt dem `engine` der Konfiguration.
 
+### Win32-Ressourcen (Build-Aktion `win32Resource`)
+
+Ein Projekt markiert `.rc`- und `.res`-Dateien mit der Build-Aktion `win32Resource` (spark: *Win32-Resource*; `docs/tools/projects.md` "Win32 resources").
+Ein nativer Bau für ein Windows-Ziel (`target->platform == "windows"`) übersetzt jede `.rc` mit dem Ressourcen-Compiler der Toolchain und gibt das Ergebnis dem
+Binden mit (`build/builder.c`: `nbResourcesFor`, `nbRunResources`, `nbLinkArgsWithResources`; linkage `source` in `nbBuild`, `static`/`shared` in
+`nbBuildStatic`):
+
+* **msvc**: `rc /nologo /I "<Ordner der .rc>" /FO "<build>/fire_res<n>_<name>.res" "<datei.rc>"`; die `.res` (auch eine fertige, in den Bauordner kopiert)
+  hinter `/link` des Bindens - link.exe nimmt sie, wie sie ist. Eine Antwortdatei (`@datei`, NATIVE_SPLIT 8) nimmt die lange Zeile wie sonst.
+* **gcc** (MinGW): `windres` neben dem C-Compiler mit dessen Präfix (`x86_64-w64-mingw32-windres`), `--input-format=rc|res --output-format=coff` zu
+  `fire_res<n>_<name>.res.o`, das als Objekt mitgebunden wird.
+* **clang**: `llvm-rc` neben clang (`/I`, `/FO` zu einer `.res`, die lld-link nimmt), sonst `windres` wie bei gcc.
+* tcc, Open Watcom, `custom` und jedes andere Ziel: eine Zeile im Log, kein Fehler. Ein fehlender Ressourcen-Compiler ist ein Fehler des Baus (ein Trockenlauf,
+  `forge buildplan`, plant mit dem Namen des Werkzeugs).
+
+Die Ressourcen werden nacheinander vor dem Binden übersetzt (`rc`/`windres` brauchen Millisekunden) - bei linkage `source` vor dem Schlüssel des
+Programm-Caches, der so ihre Ausgaben im Bauordner mit hasht; der Objekt-Cache der Einheiten sieht sie nicht (`.res` und `.o` zählen in `nbObjectSource` nicht
+zu dem, was die Einheiten einbinden). Danach schreibt `nbApplyPeMetadata` (`build/peres.c`, nur unter Windows) wie bisher Versionsinfo und Symbol des
+Projekts - mit eigenen Ressourcen aber ohne etwas davon zu ersetzen: `RT_VERSION` nur, wenn die Ressourcen keine haben; das Symbol des Projekts als Gruppe 1
+mit Bildern hinter dem höchsten `RT_ICON` der Ressourcen, außer die Ressourcen haben selbst eine Gruppe 1; die übrigen Gruppen (`101` ... der Dateitypen
+von spark) bleiben. Ohne eigene Ressourcen bleibt alles wie zuvor. Geprüft: `tests/linkage/win32-resources` (die Pläne für msvc, MinGW und clang, ein Bau mit
+MinGW, Linux lässt sie weg); **auf Windows von Hand**: ein Bau mit msvc (rc.exe), das Symbol des Programms und der Dateitypen von spark.exe im Explorer.
+
 ### Ausführen und Debuggen aus spark (ROADMAP 8.7)
 
 Neben der Modus-Box steht die **Engine-Box** (*VM* / *Native*, auch **Run > Engine: VM / Native**). Die Wahl gilt für das Projekt des aktiven Dokuments

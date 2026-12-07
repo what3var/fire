@@ -148,8 +148,8 @@ static FcList* nbPeReadIconImages(FcCtx* c, const char* icoPath, const char** er
     free(f);
     return images;
 }
-/* BuildGroupIconResource: the directory of the images with the ids 1..N in place of their offsets */
-static size_t nbPeBuildGroupIcon(FcList* images, uint8_t** out) {
+/* BuildGroupIconResource: the directory of the images with the ids first..first+N-1 (1..N) in place of their offsets */
+static size_t nbPeBuildGroupIcon(FcList* images, int first, uint8_t** out) {
     NbPeW w = { NULL, 0, 0 };
     int i;
     nbPe16(&w, 0);
@@ -160,7 +160,7 @@ static size_t nbPeBuildGroupIcon(FcList* images, uint8_t** out) {
         nbPeByte(&w, img->width); nbPeByte(&w, img->height); nbPeByte(&w, img->colorCount); nbPeByte(&w, 0);
         nbPe16(&w, img->planes); nbPe16(&w, img->bitCount);
         nbPe32(&w, img->size);
-        nbPe16(&w, (unsigned)(i + 1));
+        nbPe16(&w, (unsigned)(i + first));
     }
     *out = w.p;
     return w.len;
@@ -187,7 +187,11 @@ static void nbPeSetSubsystem(const char* exePath, int subsystem) {
 }
 /* NativeBuilder.ApplyPeMetadata: version info and icon into a Windows program the toolchain made - with the Win32 resource API, so only on Windows (any other
  * platform leaves the file alone, as the C# forge does). PeResourceEditor.SetVersionInfo (RT_VERSION 1), SetIcon (the old images removed, the new ones as 1..N, the
- * group under the names it had, else 1); a failure of the API is the line of the log and the program stays as it was. */
+ * group under the names it had, else 1); a failure of the API is the line of the log and the program stays as it was.
+ * A program with Win32 resources of its own (ownResources: the build action win32Resource of the project, build/builder.c nbResourcesFor) keeps them - what
+ * the .rc says wins: version info only when it has none (RT_VERSION), the icon of the project's settings only when it has no icon group 1 - then as the group
+ * 1 (the icon of the program: Explorer shows the group with the lowest id, the window class loads 1) with its images behind the program's own (the ids after
+ * the highest RT_ICON), the other groups and images (the icons of file types, spark.exe,-101 ...) left alone. */
 #ifdef _WIN32
 typedef struct NbPeNames { FcCtx* c; FcList* names; } NbPeNames;
 static BOOL CALLBACK nbPeCollectName(HMODULE module, LPCSTR type, LPSTR name, LONG_PTR param) {
@@ -214,24 +218,46 @@ static const char* nbPeLastError(FcCtx* c, const char* what) {
     buf[n] = 0;
     return n ? fcFmt(c, "%s.", buf) : what;
 }
-static const char* nbPeWrite(FcCtx* c, const char* exe, const NbPeVersionInfo* v, FcList* images) {
+static const char* nbPeWrite(FcCtx* c, const char* exe, const NbPeVersionInfo* v, FcList* images, bool ownResources, FcBuf* log) {
     HANDLE h;
     uint8_t* data;
     size_t n;
-    int i;
+    int i, first = 1;
     FcList* oldGroups = images ? nbPeResourceNames(c, exe, RT_GROUP_ICON) : NULL;
     FcList* oldIcons = images ? nbPeResourceNames(c, exe, RT_ICON) : NULL;
+    bool version = true;
+    if (ownResources) {
+        /* (the program's own resources win: their version info, their icon 1; the project's icon behind their images) */
+        if (nbPeResourceNames(c, exe, RT_VERSION)->count > 0) { version = false; fcBufStr(log, "The Win32 resources of the program have version info: the project's is not written.\n"); }
+        if (images) {
+            bool hasOne = false;
+            for (i = 0; i < oldGroups->count; i++) if ((uintptr_t)oldGroups->items[i] == 1) hasOne = true;
+            for (i = 0; i < oldIcons->count; i++) if ((int)(uintptr_t)oldIcons->items[i] >= first) first = (int)(uintptr_t)oldIcons->items[i] + 1;
+            if (hasOne) { images = NULL; fcBufStr(log, "The Win32 resources of the program have the icon 1: the project's icon is not written.\n"); }
+        }
+        if (!version && !images) return "";   /* (nothing to write) */
+    }
     if (!(h = BeginUpdateResourceA(exe, FALSE))) return nbPeLastError(c, fcFmt(c, "BeginUpdateResource for '%s' failed.", exe));
-    n = nbPeBuildVersionInfo(c, v, &data);
-    if (!UpdateResourceA(h, RT_VERSION, MAKEINTRESOURCEA(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), data, (DWORD)n)) { free(data); EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
-    free(data);
-    if (images) {
+    if (version) {
+        n = nbPeBuildVersionInfo(c, v, &data);
+        if (!UpdateResourceA(h, RT_VERSION, MAKEINTRESOURCEA(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), data, (DWORD)n)) { free(data); EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
+        free(data);
+    }
+    if (images && ownResources) {
+        for (i = 0; i < images->count; i++) {
+            const NbPeIcon* image = (const NbPeIcon*)images->items[i];
+            if (!UpdateResourceA(h, RT_ICON, MAKEINTRESOURCEA(first + i), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), (void*)image->data, image->size)) { EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
+        }
+        n = nbPeBuildGroupIcon(images, first, &data);
+        if (!UpdateResourceA(h, RT_GROUP_ICON, MAKEINTRESOURCEA(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), data, (DWORD)n)) { free(data); EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
+        free(data);
+    } else if (images) {
         for (i = 0; i < oldIcons->count; i++) UpdateResourceA(h, RT_ICON, (LPCSTR)oldIcons->items[i], MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), NULL, 0);
         for (i = 0; i < images->count; i++) {
             const NbPeIcon* image = (const NbPeIcon*)images->items[i];
             if (!UpdateResourceA(h, RT_ICON, MAKEINTRESOURCEA(i + 1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), (void*)image->data, image->size)) { EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
         }
-        n = nbPeBuildGroupIcon(images, &data);
+        n = nbPeBuildGroupIcon(images, 1, &data);
         if (oldGroups->count == 0) fcListAdd(c, oldGroups, (void*)MAKEINTRESOURCEA(1));
         for (i = 0; i < oldGroups->count; i++)
             if (!UpdateResourceA(h, RT_GROUP_ICON, (LPCSTR)oldGroups->items[i], MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), data, (DWORD)n)) { free(data); EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
@@ -241,7 +267,7 @@ static const char* nbPeWrite(FcCtx* c, const char* exe, const NbPeVersionInfo* v
     return NULL;
 }
 #endif
-static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, const FgTarget* target, FcBuf* log) {
+static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, const FgTarget* target, bool ownResources, FcBuf* log) {
 #ifdef _WIN32
     NbPeVersionInfo v;
     FcList* images = NULL;
@@ -252,10 +278,10 @@ static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, 
         if (!nbFileExists(info->iconPath)) fcBufFmt(log, "Icon '%s' not found: the program keeps the default icon.\n", info->iconPath);
         else if (!(images = nbPeReadIconImages(c, info->iconPath, &error))) { fcBufFmt(log, "Could not write version info/icon into the program: %s\n", error); return; }
     }
-    if ((error = nbPeWrite(c, exe, &v, images)) != NULL) { fcBufFmt(log, "Could not write version info/icon into the program: %s\n", error); return; }
+    if ((error = nbPeWrite(c, exe, &v, images, ownResources, log)) != NULL) { if (*error) fcBufFmt(log, "Could not write version info/icon into the program: %s\n", error); return; }
     fcBufStr(log, "Version info and icon written into the program.\n");
 #else
-    (void)c; (void)exe; (void)info; (void)log;
+    (void)c; (void)exe; (void)info; (void)ownResources; (void)log;
     if (!streq0(target->name, "windows")) return;
 #endif
 }
@@ -298,7 +324,7 @@ static void nbDumpPeResources(FcCtx* c, const char* path, const char* prelude, c
         if (!nbFileExists(linked->asmInfo->iconPath)) { fcBufStr(out, "icon not found\n"); return; }
         if (!(images = nbPeReadIconImages(c, linked->asmInfo->iconPath, &error))) { fcBufStr(out, "error "); fcOut8(out, error); fcBufChar(out, '\n'); return; }
         for (i = 0; i < images->count; i++) nbHexLine(out, fcFmt(c, "image %d", i + 1), ((NbPeIcon*)images->items[i])->data, ((NbPeIcon*)images->items[i])->size);
-        n = nbPeBuildGroupIcon(images, &data);
+        n = nbPeBuildGroupIcon(images, 1, &data);
         nbHexLine(out, "group", data, n);
         free(data);
     }

@@ -49,6 +49,14 @@ static FcLinked* pjNbLink(FcCtx* c, const NbBuild* b, const FgOptions* o, FcNati
     linked = pjLink(c, &in, registry);
     return linked;
 }
+/* the Win32 resources of the build (the build action win32Resource, build/builder.c nbResourcesFor): those of the project the program is - not of the
+ * libraries it references; NULL: no project (a file, the files of the command line) */
+static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    (void)c;
+    if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
+    return plan->project->win32Resources;
+}
 /* the plan linked for the VM (a plugin's bytecode, build/plugin.c): with its store (the natives of its projects) */
 static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, FcStore** store) {
     PjLinkIn in;

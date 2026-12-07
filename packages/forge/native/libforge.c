@@ -50427,7 +50427,8 @@ static void nbProgramCacheStore(FcCtx* c, const FgTarget* target, const char* ke
 static bool nbObjectCacheOn(void) { const char* e = getenv("FIRE_PROGRAM_CACHE"); return !(e && streq0(e, "0")); }
 static const char* nbObjectCacheFolder(FcCtx* c, const FgTarget* target) { return nbCombine(c, nbCombine(c, nbNativeCacheRoot(c), target->name), "objects"); }
 static bool nbObjectSource(const char* name) {
-    return nbEndsWithI(name, ".c") || nbEndsWithI(name, ".cpp") || nbEndsWithI(name, ".o") || nbEndsWithI(name, ".obj") || nbEndsWithI(name, ".rsp") || streq0(name, "fire_program.h");
+    return nbEndsWithI(name, ".c") || nbEndsWithI(name, ".cpp") || nbEndsWithI(name, ".o") || nbEndsWithI(name, ".obj") || nbEndsWithI(name, ".rsp") || nbEndsWithI(name, ".res")
+        || streq0(name, "fire_program.h");   /* (.res: the Win32 resources of the program - nbResourcesFor) */
 }
 /* The hash of what the units of a build folder include: every file in it but the sources (.c, .cpp), the objects and the header of the program. */
 static const char* nbIncludesHash(FcCtx* c, const char* workDir) {
@@ -50644,7 +50645,7 @@ static bool nbCompileUnits(FcCtx* c, FcList* commands, FcList* units, const char
 /* ---- Build (linkage "source") ---- */
 /* (build/provider.c, build/peres.c, build/bootimage.c) */
 static NbToolchain* nbToolchainRequire(FcCtx* c, NbToolchain* wanted, const char* reason);
-static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, const FgTarget* target, FcBuf* log);
+static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, const FgTarget* target, bool ownResources, FcBuf* log);
 static const char* nbAfterLink(FcCtx* c, const NbToolchain* toolchain, const FgTarget* target, const char* exe);
 typedef struct NbResult { bool ok; const char* output; const char* log; const char* error; bool config; } NbResult;   /* error: the diagnostic of a failed build (NULL: none); config: of the configuration (E7003) */
 typedef struct NbBuild {
@@ -50801,6 +50802,120 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
     return r;
 }
 
+/* ---- Win32 resources: the files of the build action win32Resource of a project (docs/tools/projects.md "Build actions") ----
+ * A program for Windows gets them linked in: a .rc compiled by the resource compiler of the toolchain - msvc: rc.exe (to a .res, which cl hands to the linker),
+ * gcc (MinGW): windres next to the C compiler with its prefix (x86_64-w64-mingw32-windres; to a COFF object), clang: llvm-rc next to clang (a .res for
+ * lld-link), else windres -, a .res linked as it is (gcc: through windres to a COFF object). The outputs are in the build folder (fire_res<i>_<name>.res /
+ * .res.o: the key of the program cache covers them; the object cache does not look at them - nbObjectSource). The program's own resources and the icon and
+ * version info of the project's settings: nbApplyPeMetadata (build/peres.c). Another target, or a toolchain that cannot link them (tcc, watcom, custom):
+ * a line in the log, no error. */
+typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; } NbResources;
+static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
+/* A tool of the toolchain: next to the compiler, with the compiler's prefix when it has one (x86_64-w64-mingw32-gcc: x86_64-w64-mingw32-windres), else on the
+ * PATH (NULL: not found) */
+static const char* nbToolBeside(FcCtx* c, const char* compiler, const char* tool) {
+    const char* prefix = "";
+    if (compiler) {
+        const char* dir = nbDirName(c, compiler);
+        const char* file = nbFileName(compiler);
+        const char* ext = nbEndsWithI(file, ".exe") ? ".exe" : "";
+        const char* stem = *ext ? fcStrN(c, file, strlen(file) - 4) : file;
+        static const char* const drivers[] = { "-gcc", "-g++", "-cc", "-c++", "-clang", "-clang++" };
+        const char* found;
+        int i;
+        for (i = 0; i < 6; i++) if (fcEndsWith(stem, drivers[i])) prefix = fcStrN(c, stem, strlen(stem) - strlen(drivers[i]) + 1);
+        if (*dir && nbFileExists(found = nbCombine(c, dir, fcFmt(c, "%s%s%s", prefix, tool, ext)))) return found;
+        if (*prefix && (found = nbFindProgram(c, fcFmt(c, "%s%s", prefix, tool))) != NULL) return found;
+        if (*prefix) return NULL;   /* (a cross toolchain: not the windres of the machine) */
+    }
+    return nbFindProgram(c, tool);
+}
+static const char* nbWindresFor(FcCtx* c, const NbToolchain* t) {
+    const char* cc = nbFindC(c, t);
+    return nbToolBeside(c, cc ? cc : nbEffectiveCCompiler(c, t), "windres");
+}
+/* The resources of the build: the commands that compile them (to run before the link) and the files the link gets. */
+static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain* t, const FgTarget* target, const char* workDir) {
+    NbResources r;
+    FcList* files = pjNbWin32Resources(c, b);
+    const char* kind = nbKind(t);
+    const char* rc = NULL;          /* the resource compiler (NULL: not found) */
+    const char* rcKind = NULL;      /* "rc" (rc.exe, llvm-rc: a .res) or "windres" (a COFF object) */
+    int i;
+    memset(&r, 0, sizeof r);
+    r.commands = fcListNew(c);
+    r.objects = fcListNew(c);
+    fcBufStr(&r.log, "");
+    if (!files || files->count == 0) return r;
+    if (!streq0(target->platform, "windows")) {
+        fcBufFmt(&r.log, "Win32 resources (%d): not for the target '%s' - left out.\n", files->count, target->name);
+        return r;
+    }
+    if (streq0(kind, "msvc")) { rcKind = "rc"; rc = nbFindProgram(c, "rc"); if (!rc && b->dryRun) rc = "rc"; }
+    else if (streq0(kind, "clang")) {
+        const char* cc = nbFindC(c, t);
+        if ((rc = nbToolBeside(c, cc ? cc : nbEffectiveCCompiler(c, t), "llvm-rc")) != NULL) rcKind = "rc";
+        else if ((rc = nbWindresFor(c, t)) != NULL) rcKind = "windres";
+        else if (b->dryRun) { rc = "llvm-rc"; rcKind = "rc"; }
+    } else if (streq0(kind, "gcc")) { rcKind = "windres"; rc = nbWindresFor(c, t); if (!rc && b->dryRun) rc = "windres"; }
+    else {
+        fcBufFmt(&r.log, "Win32 resources (%d): the toolchain '%s' does not link them - left out (build with msvc, MinGW or clang).\n", files->count, kind);
+        return r;
+    }
+    for (i = 0; i < files->count; i++) {
+        const char* file = (const char*)files->items[i];
+        const char* name = fcBaseName(file);
+        const char* stem = fcFmt(c, "fire_res%d_%s", i + 1, nbChangeExtension(c, name, ""));
+        bool isRc = nbEndsWithI(file, ".rc");
+        const char* out;
+        if (!isRc && !nbEndsWithI(file, ".res")) { fcBufFmt(&r.log, "Win32 resource '%s': not a .rc or .res file - left out.\n", file); continue; }
+        if (!rc) {
+            r.error = fcFmt(c, "The resource compiler for '%s' was not found (%s): the Win32 resources of the project (%s) cannot be compiled.", kind,
+                streq0(kind, "msvc") ? "rc.exe of the Windows SDK - a developer prompt of Visual Studio" : streq0(kind, "clang") ? "llvm-rc or windres" : "windres of MinGW", name);
+            return r;
+        }
+        if (streq0(rcKind, "rc")) {
+            out = nbCombine(c, workDir, fcFmt(c, "%s.res", stem));
+            if (isRc) fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "%s/I \"%s\" /FO \"%s\" \"%s\"", streq0(kind, "msvc") ? "/nologo " : "", nbDirName(c, file), out, file)));
+            else if (!b->dryRun && !nbCopyFile(c, file, out)) { r.error = fcFmt(c, "The Win32 resource '%s' cannot be read.", file); return r; }
+        } else {
+            out = nbCombine(c, workDir, fcFmt(c, "%s.o", stem));
+            fcListAdd(c, r.commands, nbCommand(c, rc, isRc ? fcFmt(c, "--input-format=rc --output-format=coff -I \"%s\" -i \"%s\" -o \"%s\"", nbDirName(c, file), file, out)
+                : fcFmt(c, "--input-format=res --output-format=coff -i \"%s\" -o \"%s\"", file, out)));
+        }
+        fcListAdd(c, r.objects, (void*)out);
+    }
+    if (r.objects->count > 0) fcBufFmt(&r.log, "Win32 resources: %d linked into the program.\n", r.objects->count);
+    return r;
+}
+/* Runs the commands of the resources (one after the other: a resource compiler is quick); false: one failed (r->error says so). */
+static bool nbRunResources(FcCtx* c, NbResources* r, const char* workDir, FcBuf* log) {
+    int i;
+    for (i = 0; i < r->commands->count; i++) {
+        NbCommand* k = (NbCommand*)r->commands->items[i];
+        NbRunResult run;
+        fcBufFmt(log, "%s %s\n", k->exe, k->args);
+        run = nbRun(k->exe, k->args, workDir);
+        nbAppendRun(log, &run);
+        if (!run.ok) { r->error = "The resource compiler reported errors in the Win32 resources of the project (see the build log)."; return false; }
+    }
+    return true;
+}
+/* The arguments of the link with the resources: msvc after /link (link.exe takes a .res as it is), the others among the inputs. */
+static const char* nbLinkArgsWithResources(FcCtx* c, const char* kind, const char* args, FcList* objects) {
+    FcBuf b = {0};
+    const char* at;
+    int i;
+    if (!objects || objects->count == 0) return args;
+    fcBufStr(&b, "");
+    for (i = 0; i < objects->count; i++) fcBufFmt(&b, " \"%s\"", (const char*)objects->items[i]);
+    if (streq0(kind, "msvc")) {
+        if ((at = strstr(args, " /link")) != NULL) return fcFmt(c, "%.*s /link%s%s", (int)(at - args), args, fcBufDone(c, &b), at + 6);
+        return fcFmt(c, "%s /link%s", args, fcBufDone(c, &b));
+    }
+    return fcFmt(c, "%s%s", args, fcBufDone(c, &b));
+}
+
 /* NativeBuilder.Build for linkage "source": translate and build. output is the program, or the folder for a toolchain that only writes files. */
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r = { false, output, "", NULL };
@@ -50895,6 +51010,8 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         FcList* unitObjects = NULL;
         FcList* unitCommands = NULL;
         FcList* sourceCommands;
+        FcList* planned;
+        NbResources resources;
         int sideBySide = 0, i;
         const char* cacheKey;
         const char* mapFile = NULL;
@@ -50960,10 +51077,27 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             with->exe = last->exe; with->args = fcFmt(c, "%s %s", last->args, mapOptions);
             sourceCommands->items[sourceCommands->count - 1] = with;
         }
+        /* (the Win32 resources of a project: compiled first - the key below covers what they became -, linked with the program) */
+        resources = nbResourcesFor(c, b, toolchain, target, workDir);
+        fcOut8(&log, fcBufDone(c, &resources.log));
+        if (resources.objects->count > 0 && sourceCommands->count > 0) {
+            NbCommand* last = (NbCommand*)sourceCommands->items[sourceCommands->count - 1];
+            NbCommand* with = (NbCommand*)fcAlloc(c, sizeof *with);
+            with->exe = last->exe; with->args = nbLinkArgsWithResources(c, kind, last->args, resources.objects);
+            sourceCommands->items[sourceCommands->count - 1] = with;
+        }
+        planned = fcListNew(c);
+        for (i = 0; i < resources.commands->count; i++) fcListAdd(c, planned, resources.commands->items[i]);
+        for (i = 0; i < sourceCommands->count; i++) fcListAdd(c, planned, sourceCommands->items[i]);
+        if (!b->dryRun && (resources.error || !nbRunResources(c, &resources, workDir, &log))) {
+            if (!b->keepSources) nbDeleteTree(c, workDir);
+            r.output = exe; r.log = fcBufDone(c, &log); r.error = resources.error;
+            return r;
+        }
         /* (the same files and commands as a program built before: that program - ProgramCache) */
-        cacheKey = nbProgramCacheKey(c, toolchain, target, workDir, exe, sourceCommands, config->stats, sideBySide, config->quick);
+        cacheKey = nbProgramCacheKey(c, toolchain, target, workDir, exe, planned, config->stats, sideBySide, config->quick);
         if (b->dryRun) {
-            nbWritePlan(c, b->plan, toolchain, fcBufDone(c, &log), sourceCommands, cacheKey, workDir, exe);
+            nbWritePlan(c, b->plan, toolchain, fcBufDone(c, &log), planned, cacheKey, workDir, exe);
             if (!b->keepSources) nbDeleteTree(c, workDir);
             r.ok = true; r.output = exe; r.log = "";
             return r;
@@ -50995,7 +51129,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         }
         built = ok && nbFileExists(exe);
         if (built && compiled && cacheKey) nbProgramCacheStore(c, target, cacheKey, exe);
-        if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, &log);
+        if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
         if (built && config->stats) nbWriteStats(c, target, exe, workDir, cppFile, mapFile, program.funcs, &log);
         if (built) { const char* after = nbAfterLink(c, toolchain, target, exe); if (after) fcBufFmt(&log, "%s\n", after); }   /* (a target without an operating system: its disk image) */
         if (!b->keepSources) nbDeleteTree(c, workDir);
@@ -51283,6 +51417,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     const char* identity = fgGeneratorIdentity;
     const char* quickLine = NULL;
     const char* includes;         /* (the object cache: what the units include - nbIncludesHash) */
+    NbResources resources;        /* the Win32 resources of a project (nbResourcesFor): compiled before the link, linked with the program */
     bool gui, linkedOk = true, built;
     long long watch = nbNowMs(), compileWatch;
     int i, k;
@@ -51467,6 +51602,10 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     for (i = plan->libraries->count - 1; i >= 0; i--) fcListAdd(c, libraries, (void*)fgLibraryFile(c, (FgStaticLibrary*)plan->libraries->items[i], ext));
     if (config->stats && !shared && nsMapOptions(c, kind, "x")) statsMap = nsMapFileOf(c, exe);
+    resources = nbResourcesFor(c, b, releaseToolchain, target, workDir);
+    fcOut8(&log, fcBufDone(c, &resources.log));
+    if (resources.error) { r.error = resources.error; goto failed; }
+    if (b->dryRun) for (i = 0; i < resources.commands->count; i++) fcListAdd(c, commands, resources.commands->items[i]);
     {
         /* (the program gets the defines of the units its packages have, as with linkage "source"; its C compiled to an object of its own - side by side with
          * the libraries -, then linked with them: gcc and clang; a split program each unit apart, as with linkage "source" - in a quick build the natives of
@@ -51494,6 +51633,8 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             if (shared && !dll && k == programCommands->count - 1) args = fcFmt(c, "%s -rdynamic -Wl,-rpath,$ORIGIN", args);
             /* (`--stats`: the map of the program - the code of the library modules is counted by the library it comes from) */
             if (statsMap) args = k == programCommands->count - 1 ? fcFmt(c, "%s %s", args, nsMapOptions(c, kind, statsMap)) : fcFmt(c, "%s -ffunction-sections", args);
+            /* (the Win32 resources of the project: with the link) */
+            if (k == programCommands->count - 1) args = nbLinkArgsWithResources(c, kind, args, resources.objects);
             k2->exe = cmd->exe; k2->args = args;
             /* (a unit's object in the object cache - not with the map of --stats: other flags) */
             if (!statsMap) { k2->objKey = cmd->objKey; k2->obj = cmd->obj; }
@@ -51646,6 +51787,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         }
         watch -= longest;   /* (the program's C was compiled side by side with the libraries: its longest part counts) */
     }
+    if (linkedOk && !nbRunResources(c, &resources, workDir, &log)) { r.error = resources.error; goto failed; }
     if (linkedOk) {
         NbRunResult run;
         fcBufFmt(&log, "%s %s\n", programLink->exe, programLink->args);
@@ -51656,7 +51798,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
     built = linkedOk && nbFileExists(exe);
-    if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, &log);
+    if (built) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
     if (built && config->stats) {
         if (shared) fcBufStr(&log, "--stats: not with linkage \"shared\" (the libraries are not in the program) - use static or source.\n");
         else nbWriteStats(c, target, exe, workDir, cFile, statsMap, plan->funcs, &log);
@@ -53847,8 +53989,8 @@ static FcList* nbPeReadIconImages(FcCtx* c, const char* icoPath, const char** er
     free(f);
     return images;
 }
-/* BuildGroupIconResource: the directory of the images with the ids 1..N in place of their offsets */
-static size_t nbPeBuildGroupIcon(FcList* images, uint8_t** out) {
+/* BuildGroupIconResource: the directory of the images with the ids first..first+N-1 (1..N) in place of their offsets */
+static size_t nbPeBuildGroupIcon(FcList* images, int first, uint8_t** out) {
     NbPeW w = { NULL, 0, 0 };
     int i;
     nbPe16(&w, 0);
@@ -53859,7 +54001,7 @@ static size_t nbPeBuildGroupIcon(FcList* images, uint8_t** out) {
         nbPeByte(&w, img->width); nbPeByte(&w, img->height); nbPeByte(&w, img->colorCount); nbPeByte(&w, 0);
         nbPe16(&w, img->planes); nbPe16(&w, img->bitCount);
         nbPe32(&w, img->size);
-        nbPe16(&w, (unsigned)(i + 1));
+        nbPe16(&w, (unsigned)(i + first));
     }
     *out = w.p;
     return w.len;
@@ -53886,7 +54028,11 @@ static void nbPeSetSubsystem(const char* exePath, int subsystem) {
 }
 /* NativeBuilder.ApplyPeMetadata: version info and icon into a Windows program the toolchain made - with the Win32 resource API, so only on Windows (any other
  * platform leaves the file alone, as the C# forge does). PeResourceEditor.SetVersionInfo (RT_VERSION 1), SetIcon (the old images removed, the new ones as 1..N, the
- * group under the names it had, else 1); a failure of the API is the line of the log and the program stays as it was. */
+ * group under the names it had, else 1); a failure of the API is the line of the log and the program stays as it was.
+ * A program with Win32 resources of its own (ownResources: the build action win32Resource of the project, build/builder.c nbResourcesFor) keeps them - what
+ * the .rc says wins: version info only when it has none (RT_VERSION), the icon of the project's settings only when it has no icon group 1 - then as the group
+ * 1 (the icon of the program: Explorer shows the group with the lowest id, the window class loads 1) with its images behind the program's own (the ids after
+ * the highest RT_ICON), the other groups and images (the icons of file types, spark.exe,-101 ...) left alone. */
 #ifdef _WIN32
 typedef struct NbPeNames { FcCtx* c; FcList* names; } NbPeNames;
 static BOOL CALLBACK nbPeCollectName(HMODULE module, LPCSTR type, LPSTR name, LONG_PTR param) {
@@ -53913,24 +54059,46 @@ static const char* nbPeLastError(FcCtx* c, const char* what) {
     buf[n] = 0;
     return n ? fcFmt(c, "%s.", buf) : what;
 }
-static const char* nbPeWrite(FcCtx* c, const char* exe, const NbPeVersionInfo* v, FcList* images) {
+static const char* nbPeWrite(FcCtx* c, const char* exe, const NbPeVersionInfo* v, FcList* images, bool ownResources, FcBuf* log) {
     HANDLE h;
     uint8_t* data;
     size_t n;
-    int i;
+    int i, first = 1;
     FcList* oldGroups = images ? nbPeResourceNames(c, exe, RT_GROUP_ICON) : NULL;
     FcList* oldIcons = images ? nbPeResourceNames(c, exe, RT_ICON) : NULL;
+    bool version = true;
+    if (ownResources) {
+        /* (the program's own resources win: their version info, their icon 1; the project's icon behind their images) */
+        if (nbPeResourceNames(c, exe, RT_VERSION)->count > 0) { version = false; fcBufStr(log, "The Win32 resources of the program have version info: the project's is not written.\n"); }
+        if (images) {
+            bool hasOne = false;
+            for (i = 0; i < oldGroups->count; i++) if ((uintptr_t)oldGroups->items[i] == 1) hasOne = true;
+            for (i = 0; i < oldIcons->count; i++) if ((int)(uintptr_t)oldIcons->items[i] >= first) first = (int)(uintptr_t)oldIcons->items[i] + 1;
+            if (hasOne) { images = NULL; fcBufStr(log, "The Win32 resources of the program have the icon 1: the project's icon is not written.\n"); }
+        }
+        if (!version && !images) return "";   /* (nothing to write) */
+    }
     if (!(h = BeginUpdateResourceA(exe, FALSE))) return nbPeLastError(c, fcFmt(c, "BeginUpdateResource for '%s' failed.", exe));
-    n = nbPeBuildVersionInfo(c, v, &data);
-    if (!UpdateResourceA(h, RT_VERSION, MAKEINTRESOURCEA(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), data, (DWORD)n)) { free(data); EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
-    free(data);
-    if (images) {
+    if (version) {
+        n = nbPeBuildVersionInfo(c, v, &data);
+        if (!UpdateResourceA(h, RT_VERSION, MAKEINTRESOURCEA(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), data, (DWORD)n)) { free(data); EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
+        free(data);
+    }
+    if (images && ownResources) {
+        for (i = 0; i < images->count; i++) {
+            const NbPeIcon* image = (const NbPeIcon*)images->items[i];
+            if (!UpdateResourceA(h, RT_ICON, MAKEINTRESOURCEA(first + i), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), (void*)image->data, image->size)) { EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
+        }
+        n = nbPeBuildGroupIcon(images, first, &data);
+        if (!UpdateResourceA(h, RT_GROUP_ICON, MAKEINTRESOURCEA(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), data, (DWORD)n)) { free(data); EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
+        free(data);
+    } else if (images) {
         for (i = 0; i < oldIcons->count; i++) UpdateResourceA(h, RT_ICON, (LPCSTR)oldIcons->items[i], MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), NULL, 0);
         for (i = 0; i < images->count; i++) {
             const NbPeIcon* image = (const NbPeIcon*)images->items[i];
             if (!UpdateResourceA(h, RT_ICON, MAKEINTRESOURCEA(i + 1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), (void*)image->data, image->size)) { EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
         }
-        n = nbPeBuildGroupIcon(images, &data);
+        n = nbPeBuildGroupIcon(images, 1, &data);
         if (oldGroups->count == 0) fcListAdd(c, oldGroups, (void*)MAKEINTRESOURCEA(1));
         for (i = 0; i < oldGroups->count; i++)
             if (!UpdateResourceA(h, RT_GROUP_ICON, (LPCSTR)oldGroups->items[i], MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), data, (DWORD)n)) { free(data); EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }
@@ -53940,7 +54108,7 @@ static const char* nbPeWrite(FcCtx* c, const char* exe, const NbPeVersionInfo* v
     return NULL;
 }
 #endif
-static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, const FgTarget* target, FcBuf* log) {
+static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, const FgTarget* target, bool ownResources, FcBuf* log) {
 #ifdef _WIN32
     NbPeVersionInfo v;
     FcList* images = NULL;
@@ -53951,10 +54119,10 @@ static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, 
         if (!nbFileExists(info->iconPath)) fcBufFmt(log, "Icon '%s' not found: the program keeps the default icon.\n", info->iconPath);
         else if (!(images = nbPeReadIconImages(c, info->iconPath, &error))) { fcBufFmt(log, "Could not write version info/icon into the program: %s\n", error); return; }
     }
-    if ((error = nbPeWrite(c, exe, &v, images)) != NULL) { fcBufFmt(log, "Could not write version info/icon into the program: %s\n", error); return; }
+    if ((error = nbPeWrite(c, exe, &v, images, ownResources, log)) != NULL) { if (*error) fcBufFmt(log, "Could not write version info/icon into the program: %s\n", error); return; }
     fcBufStr(log, "Version info and icon written into the program.\n");
 #else
-    (void)c; (void)exe; (void)info; (void)log;
+    (void)c; (void)exe; (void)info; (void)ownResources; (void)log;
     if (!streq0(target->name, "windows")) return;
 #endif
 }
@@ -53997,7 +54165,7 @@ static void nbDumpPeResources(FcCtx* c, const char* path, const char* prelude, c
         if (!nbFileExists(linked->asmInfo->iconPath)) { fcBufStr(out, "icon not found\n"); return; }
         if (!(images = nbPeReadIconImages(c, linked->asmInfo->iconPath, &error))) { fcBufStr(out, "error "); fcOut8(out, error); fcBufChar(out, '\n'); return; }
         for (i = 0; i < images->count; i++) nbHexLine(out, fcFmt(c, "image %d", i + 1), ((NbPeIcon*)images->items[i])->data, ((NbPeIcon*)images->items[i])->size);
-        n = nbPeBuildGroupIcon(images, &data);
+        n = nbPeBuildGroupIcon(images, 1, &data);
         nbHexLine(out, "group", data, n);
         free(data);
     }
@@ -64358,8 +64526,10 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
 }
 
 /* ---- FileBuildActions (ProjectPublish.cs) ---- */
-enum { PJ_ACT_BUILD, PJ_ACT_IGNORE, PJ_ACT_COPY, PJ_ACT_COPYALWAYS };
-static const char* const pjActionNames[] = { "build", "ignore", "copy", "copyAlways" };
+/* (win32Resource - spark shows it as "Win32-Resource", which is read as well: a .rc compiled with the resource compiler of the toolchain, a .res as it is,
+ * linked into a program for Windows - build/builder.c nbResourcesFor; not compiled as a source, not copied, ignored for other targets) */
+enum { PJ_ACT_BUILD, PJ_ACT_IGNORE, PJ_ACT_COPY, PJ_ACT_COPYALWAYS, PJ_ACT_WIN32RESOURCE };
+static const char* const pjActionNames[] = { "build", "ignore", "copy", "copyAlways", "win32Resource" };
 static int pjActionParse(FcCtx* c, const char* text) {   /* -1: no action */
     FcBuf b = {0};
     const char* t = pjTrim(c, text ? text : "");
@@ -64372,6 +64542,7 @@ static int pjActionParse(FcCtx* c, const char* text) {   /* -1: no action */
     if (streq0(s, "ignore") || streq0(s, "none") || streq0(s, "exclude")) return PJ_ACT_IGNORE;
     if (streq0(s, "copy") || streq0(s, "copyifnewer")) return PJ_ACT_COPY;
     if (streq0(s, "copyalways")) return PJ_ACT_COPYALWAYS;
+    if (streq0(s, "win32resource")) return PJ_ACT_WIN32RESOURCE;
     return -1;
 }
 static bool pjIsPattern(const char* text) { return strchr(text, '*') || strchr(text, '?'); }
@@ -64624,7 +64795,7 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
         for (i = 0; i < p->buildActionKeys->count; i++)
             if (pjActionParse(c, (const char*)p->buildActionValues->items[i]) < 0)
                 fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", p->buildActionValues->items[i] ? (const char*)p->buildActionValues->items[i] : "",
-                    (const char*)p->buildActionKeys->items[i], pjNames(c, pjActionNames, 4)));
+                    (const char*)p->buildActionKeys->items[i], pjNames(c, pjActionNames, 5)));
     if (p->publish) pjPublishValidate(c, p->publish, problems);
     if (p->type == PJ_LIBRARY) {
         const char* import = pjImportName(c, p);
@@ -65833,6 +66004,7 @@ typedef struct PjLoaded {
     PjProject* project; bool inSolution;
     FcList* files; FcList* problems; FcList* testFiles; FcList* contentFiles; FcList* folders; PjFolderMap* folderMap;
     FcList* copyFiles /* PjCopyItem* */; FcList* ignoredFiles; FcDict* fileSet;
+    FcList* win32Resources;   /* the files of the build action win32Resource (full paths, in the order of the content): linked into a program for Windows */
 } PjLoaded;
 typedef struct PjWorkspace { FcCtx* c; FcDict* byPath; FcList* all /* PjLoaded*, the order of byPath */; FcList* members; PjSolution* solution; } PjWorkspace;
 
@@ -65854,6 +66026,7 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
     l->folders = pjFolders(c, map);
     l->copyFiles = fcListNew(c);
     l->ignoredFiles = fcListNew(c);
+    l->win32Resources = fcListNew(c);
     if (p->buildActionKeys && p->buildActionKeys->count > 0)
         for (i = 0; i < l->contentFiles->count; i++) {
             const char* file = (const char*)l->contentFiles->items[i];
@@ -65864,6 +66037,7 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
                 item->source = file; item->relativePath = rel; item->always = action == PJ_ACT_COPYALWAYS;
                 fcListAdd(c, l->copyFiles, item);
             } else if (action == PJ_ACT_IGNORE) fcListAdd(c, l->ignoredFiles, (void*)file);
+            else if (action == PJ_ACT_WIN32RESOURCE) fcListAdd(c, l->win32Resources, (void*)file);
         }
 }
 /* LoadedProject.BuildContentFiles: the content without the files of undecided folders */
@@ -68784,6 +68958,14 @@ static FcLinked* pjNbLink(FcCtx* c, const NbBuild* b, const FgOptions* o, FcNati
     linked = pjLink(c, &in, registry);
     return linked;
 }
+/* the Win32 resources of the build (the build action win32Resource, build/builder.c nbResourcesFor): those of the project the program is - not of the
+ * libraries it references; NULL: no project (a file, the files of the command line) */
+static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    (void)c;
+    if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
+    return plan->project->win32Resources;
+}
 /* the plan linked for the VM (a plugin's bytecode, build/plugin.c): with its store (the natives of its projects) */
 static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, FcStore** store) {
     PjLinkIn in;
@@ -70150,6 +70332,7 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         pjDumpLine(d, "  ", "copy", fcFmt(c, "%s %s", item->relativePath, item->always ? "always" : "newer"));
     }
     for (i = 0; i < p->ignoredFiles->count; i++) pjDumpLine(d, "  ", "ignored", pjDumpPath(d, (const char*)p->ignoredFiles->items[i]));
+    for (i = 0; i < p->win32Resources->count; i++) pjDumpLine(d, "  ", "win32Resource", pjDumpPath(d, (const char*)p->win32Resources->items[i]));
     {
         FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL);
         const PjPublish* pub = p->project->publish;
@@ -70479,6 +70662,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnPaths(o, "testFiles", p->testFiles);
     pnPaths(o, "contentFiles", p->contentFiles);
     pnPaths(o, "ignoredFiles", p->ignoredFiles);
+    pnPaths(o, "win32Resources", p->win32Resources);
     pkWName(w, "copyFiles");
     pkWStart(w, '[');
     for (i = 0; i < p->copyFiles->count; i++) {

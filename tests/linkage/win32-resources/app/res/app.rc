@@ -1,0 +1,10 @@
+// The Win32 resources of the test program (build action win32Resource): an icon of a file type with a fixed ID and a string the test looks for.
+#define IDI_FILE 101
+#define IDS_CHECK 1
+
+IDI_FILE ICON "file.ico"
+
+STRINGTABLE
+BEGIN
+    IDS_CHECK "FireResourceCheck"
+END

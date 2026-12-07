@@ -1,0 +1,58 @@
+title: Build-Aktion win32Resource: .rc und .res eines Programms fuer Windows - geplant fuer msvc (rc /FO, die .res hinter /link; linkage static auch), MinGW (windres zu COFF), clang (llvm-rc oder windres); Linux laesst sie weg; mit MinGW gebaut liegen Symbol, Zeichenketten und Versionsinfo in .rsrc
+# (docs/tools/projects.md "Win32 resources", docs/spec/NATIVE_BACKEND.md "Win32-Ressourcen"; msvc nur geplant - rc.exe und cl laufen hier nicht, auf Windows von Hand zu pruefen)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/bin && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/cl && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/rc && chmod +x $OUT/bin/cl $OUT/bin/rc
+env PATH=$OUT/bin:$PATH
+cd app
+# die Build-Aktion im Plan des Projekts (auch geschrieben als Win32-Resource)
+forge projectplan app.fireproj
+contains "win32Resource"
+contains "res/app.rc"
+contains "res/version.res"
+# msvc: rc /nologo /I <Ordner> /FO <build>/fire_res1_app.res, eine fertige .res kopiert; beide hinter /link vor den Bibliotheken
+forge buildplan t:windows+tc:msvc app.fireproj
+contains "Win32 resources: 2 linked into the program."
+contains "/rc /nologo /I \""
+contains "/FO \"<build>/fire_res1_app.res\""
+contains "/app/res/app.rc\""
+contains "/link \"<build>/fire_res1_app.res\" \"<build>/fire_res2_version.res\" advapi32.lib"
+lacks "fire_res2_version.res\" \"/"
+lacks "fire_res1_app.rc"
+# msvc, linkage static (build/linkage.c): ebenso hinter /link des Programms
+forge buildplan t:windows+tc:msvc+static app.fireproj
+contains "/FO \"<build>/fire_res1_app.res\""
+contains "/link \"<build>/fire_res1_app.res\" \"<build>/fire_res2_version.res\" advapi32.lib"
+# MinGW (gcc): windres zu COFF-Objekten, die mitgebunden werden
+forge buildplan t:windows+tc:gcc app.fireproj
+contains "--input-format=rc --output-format=coff -I \""
+contains "-o \"<build>/fire_res1_app.o\""
+contains "--input-format=res --output-format=coff -i \""
+contains "\"<build>/fire_res1_app.o\" \"<build>/fire_res2_version.o\""
+# clang: llvm-rc (sonst windres) neben clang
+forge buildplan t:windows+tc:clang app.fireproj
+contains "Win32 resources: 2 linked into the program."
+contains "fire_res1_app."
+# jedes andere Ziel: eine Zeile, kein Fehler, kein Ressourcen-Compiler
+forge buildplan t:linux+tc:gcc app.fireproj
+contains "Win32 resources (2): not for the target 'linux' - left out."
+lacks "fire_res1"
+forge build app.fireproj --engine native -o $OUT/linux/resapp
+contains "not for the target 'linux' - left out"
+run $OUT/linux/resapp
+expect-text "resources linked\n"
+when x86_64-w64-mingw32-gcc x86_64-w64-mingw32-windres x86_64-w64-mingw32-objdump strings
+# ein Bau mit MinGW (windres neben x86_64-w64-mingw32-gcc): .rsrc mit dem Symbol 101, der Zeichenkette der .rc und der Versionsinfo der .res
+# (mingw-c.json: nur der C-Compiler - das Programm hat keine Natives in C++, so reicht MinGW ohne g++)
+forge build app.fireproj --engine native -t windows --config $CASE/mingw-c.json --toolchain mingw-c -o $OUT/w/resapp.exe
+contains "x86_64-w64-mingw32-windres"
+contains "Win32 resources: 2 linked into the program."
+sh x86_64-w64-mingw32-objdump -h $OUT/w/resapp.exe | grep -q '\.rsrc'
+sh strings -el $OUT/w/resapp.exe | grep -q FireResourceCheck
+sh strings -el $OUT/w/resapp.exe | grep -q FireVersionCheck
+sh x86_64-w64-mingw32-windres -i $OUT/w/resapp.exe -O rc | grep -q '^101 14 '
+# linkage shared: das Programm bekommt sie ebenso (build/linkage.c)
+forge build app.fireproj --engine native -t windows --config $CASE/mingw-c.json --toolchain mingw-c --linkage shared -o $OUT/ws/resapp.exe
+contains "Win32 resources: 2 linked into the program."
+sh strings -el $OUT/ws/resapp.exe | grep -q FireResourceCheck
+end

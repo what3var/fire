@@ -1,0 +1,1 @@
+{ "toolchains": { "mingw-c": { "kind": "gcc", "compiler": "x86_64-w64-mingw32-gcc", "cCompiler": "x86_64-w64-mingw32-gcc", "std": "c11", "cStd": "c11", "optimization": "-O2" } } }
