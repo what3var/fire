@@ -1,6 +1,8 @@
 # Das C des Programms in mehreren Dateien (Konzept)
 
-Status: **Phase 1 umgesetzt** (Stand, Entscheidungen und Messungen: [7. Umsetzung von Phase 1](#7-umsetzung-von-phase-1)); Phase 2-4 offen. Ein natives
+Status: **Phase 1 umgesetzt** (Stand, Entscheidungen und Messungen: [7. Umsetzung von Phase 1](#7-umsetzung-von-phase-1)), in forge-c dazu msvc, die
+Libraries von linkage `static`/`shared` in Einheiten und **Phase 2** (Cache der Objekte, Namen aus dem Inhalt, Einheiten Klasse für Klasse:
+[8.](#8-msvc-libraries-in-einheiten-und-phase-2-forge-c)); Phase 3-4 offen. Ein natives
 Programm mit linkage `source` (der Standard) ist **eine** C-Datei, `fire_program.c` ([Natives Backend (AOT): fire -> C](NATIVE_BACKEND.md)), oder - bei
 `"split"` - mehrere Übersetzungseinheiten, die der C-Compiler auf mehreren Kernen übersetzt. Dieses Dokument war das Konzept dafür; die Messungen in 1. sind
 der Versuch von vorher mit dem von Hand (mit einem Skript) geteilten C des Assistenten.
@@ -253,7 +255,7 @@ Auch `NativeBuilder` liest die Datei: `CompilerCommand` sucht `// fire-link: ...
 |---|---|---|
 | gcc, clang (Linux, macOS) | ja | `-c` je Einheit nebeneinander, dann binden; lange Befehle über `@datei` |
 | MinGW (auch von Linux aus) | ja | Windows begrenzt die Befehlszeile auf 32 KB: Antwortdatei (`@datei`) für das Binden |
-| msvc | ja | `cl /c` je Einheit (oder `/MP`), `link`; Antwortdateien. Hier nicht zu testen |
+| msvc | ja (forge-c) | `cl /c` je Einheit nebeneinander, `cl` bindet die Objekte; Antwortdateien; Debug mit `/Z7` (8.). Hier nur als Plan geprüft |
 | Emscripten (wasm) | ja | `emcc -c` je Einheit, dann `emcc` bindet (wie die Module von `static`) |
 | ESP-IDF (`files`, Komponente) | ja | die Komponente listet alle Einheiten in `SRCS`; ninja von `idf.py` übersetzt nebeneinander - von selbst |
 | FreeRTOS-Simulator, eigene Boards (`files`) | ja, wenn ihr Bausystem Dateien listet | |
@@ -420,10 +422,11 @@ die eigene Zeile zurück. gcc warnt in einer Einheit über die Wächter, die der
 ### Modus und Builder
 
 `"split": "auto"` (Standard) | `"on"` | `"off"` in `fire.native.json`, `--split` (build, native, test), `FIRE_SPLIT=1/0` vor beiden. `auto` teilt mit gcc, clang
-(auch MinGW) und Emscripten, wenn das C mindestens 2 MB hat (`ProgramSplit.AutoMinBytes`, etwa 50 000 Zeilen); TinyCC, Open Watcom, `custom` und kleine
-Programme bleiben eine Datei. `on` teilt, wo die Toolchain es kann (gcc, clang, TinyCC, Emscripten, `files` - dann listet die ESP-IDF-Komponente alle
-Einheiten); msvc noch nicht (hier nicht zu prüfen). **Publish** (`ProjectPublisher`) bleibt eine Datei, wenn `fire.native.json` nichts sagt: kleiner, und der
-Compiler sieht das ganze Programm (siehe Größe) - außer als [Schnellbuild](#schnellbuild) (`--quick`, der Hase in spark). Nie geteilt: linkage `static`/`shared`/`plugin`, `FIRE_MODULES=1`, die Zeigerkonvention (Watcom), `--stats`.
+(auch MinGW), msvc (forge-c, 8.) und Emscripten, wenn das C mindestens 2 MB hat (`ProgramSplit.AutoMinBytes`, etwa 50 000 Zeilen); TinyCC, Open Watcom, `custom`
+und kleine Programme bleiben eine Datei. `on` teilt, wo die Toolchain es kann (gcc, clang, msvc, TinyCC, Emscripten, `files` - dann listet die
+ESP-IDF-Komponente alle Einheiten). **Publish** (`ProjectPublisher`) bleibt eine Datei, wenn `fire.native.json` nichts sagt: kleiner, und der
+Compiler sieht das ganze Programm (siehe Größe) - außer als [Schnellbuild](#schnellbuild) (`--quick`, der Hase in spark). Nie geteilt: linkage `plugin`,
+`FIRE_MODULES=1`, die Zeigerkonvention (Watcom), `--stats`; mit linkage `static`/`shared` wird das Programm geteilt und in forge-c auch jede große Library (8.).
 `forge native` schreibt die Einheiten nur mit `on`/`FIRE_SPLIT=1` (`auto` kennt den Compiler nicht).
 
 Der Builder übersetzt jede Einheit mit `-c` (die teuersten zuerst, `FIRE_BUILD_JOBS` zugleich, sonst die Kerne), dann ein Befehl, der bindet (mit Natives in
@@ -533,5 +536,133 @@ und weniger Einbetten). Für einen Test, der nur starten und ein paar Klicks tun
 
 ### Offen
 
-Die Größe (LTO, Phase 4, oder weniger Kopien: die Feld-Helfer einer Einheit `static` nur, wo sie eingebettet werden); ein Kopf je Einheit (heute ist der
-gemeinsame Kopf beim Assistenten 0,8 MB Deklarationen); msvc; Phase 2 (Objekt-Cache, Namen aus dem Inhalt) und 3.
+Die Größe (LTO, Phase 4, oder weniger Kopien: die Feld-Helfer einer Einheit `static` nur, wo sie eingebettet werden); Phase 3. msvc, der Kopf je Einheit
+und Phase 2: siehe 8.
+
+## 8. msvc, Libraries in Einheiten und Phase 2 (forge-c)
+
+Was nach Phase 1 in forge-c (native/forge) dazukam - der Anlass: spark (`tools/spark/app/spark.fireproj`, linkage `shared`) brauchte mit msvc auf Windows
+etwa 35 Minuten, weil msvc nie teilte (linkage `shared` fällt mit msvc auf `static` zurück: das Programm eine C-Datei, jedes Modul eine, `ui` 14 MB).
+
+### `FIRE_BUILD_TIMES` in forge-c
+
+`FIRE_BUILD_TIMES=1` schreibt auf die Fehlerausgabe (`[build-times] ...`): das Frontend, Frontend und Generator zusammen, je Einheit und je Modul die Wand- und die
+**CPU-Zeit** des Compilers (POSIX: `wait4`, Windows: `GetProcessTimes`), das Binden, je Lauf nebeneinander die Summe, die längste Kette und wie viele Einheiten aus
+dem Cache der Objekte kamen.
+
+### msvc teilt
+
+`auto` und `on` teilen jetzt auch mit msvc (`fgSplitToolchainCan`, `fgSplitAutoToolchain`): `cl /c` je Einheit nebeneinander (`/Fo:<einheit>.obj`, `/Tc`), dann
+ein `cl`, das nur die Objekte bindet (ohne `/Tc`, ohne `/Fo`). cl kennt kein `__OPTIMIZE__`: ein optimierender Bau definiert für die Einheiten
+`/DFIRE_SPLIT_OPTIMIZE` (der Kopf setzt damit `FIRE_SPLIT_INLINE`). Ein Debug-Build übersetzt die Einheiten mit `/Z7` statt `/Zi` (die Debug-Informationen im
+Objekt - nebeneinander schrieben sonst alle dieselbe `vc*.pdb`, C1041), gebunden mit `/Zi`. Ist eine Befehlszeile länger als 30 000 Zeichen, geht sie über
+eine Antwortdatei (`@datei`) an cl, link und lib. Mit linkage `static` (auch `shared`, das bei msvc `static` wird) werden die großen Module wie unten in
+Einheiten übersetzt und mit `lib.exe` archiviert. Geprüft ist hier nur der Plan (`tests/linkage/msvc-plan`, ein `cl`, das nichts tut, auf dem PATH);
+**auf Windows mit MSVC von Hand zu prüfen**: ein Bau von spark mit `--toolchain msvc` (cold, warm, nach einer Zeile), ein Debug-Build, ein Bau mit `--quick`.
+
+### Die Libraries in Einheiten (linkage `static` und `shared`)
+
+Ein Modul, dessen C mindestens 2 M Zeichen hat und das keine eigenen Natives in C hat (deren Deklarationen gingen in den Kopf), wird mit `static` wie mit
+`shared` geteilt wie ein Programm; die Einheiten liegen im Ordner der Library im Cache, werden nebeneinander mit allen anderen Ketten übersetzt und dann
+gebunden (`shared`, `-Wl,-soname`) bzw. archiviert (`static`: `ar`, `lib.exe`). Ihre Symbole sind `hidden` und tragen das Präfix des Moduls (`mui_`), zwei
+Archive treffen sich beim Binden also nicht. `FIRE_SPLIT=1` (`on`) teilt jedes Modul, gleich wie groß (für die Tests), `--split off` keines; der Stempel im
+Schlüssel der Library sagt `|split` bzw. `|split-on`. Nicht geteilt: DLLs (MinGW `shared`) und Module mit eigenen Natives (bei spark `pkg:circuits`, 8 MB C:
+240 s in einer Einheit, die längste Kette eines kalten Baus). Die JSON-Engine (`FIRE_JSON_IMPLEMENTATION`) steht in Einheit 0 ihres Moduls, nicht im Kopf.
+
+### Phase 2: der Cache der Objekte und stabile Einheiten
+
+**Der Cache der Objekte** (`build/builder.c`, `objects/` im Cache der Libraries je Ziel): jede Einheit eines geteilten Programms und einer Library in Einheiten
+hat einen Schlüssel - SHA-256 über den Text der Einheit, den Kopf daneben (`fire_program.h`), alles, was die Einheiten des Bauordners einbinden (Runtime,
+Plattform, Header der Packages: jede Datei außer den Quellen, Objekten und dem Kopf), den Befehl (die Ordner neutral), den Namen der Einheit und den Compiler
+(`ToolchainStamp`, Größe und Zeit des Programms). Ist das Objekt da, wird es kopiert statt übersetzt (`[build-times] unit ...: from the object cache`); sonst
+übersetzt und abgelegt (über eine temporäre Datei und `rename`, zwei Bauten zugleich stören sich nicht). Nicht für Debug-Builds (ihre Debug-Informationen
+nennen die Ordner), `custom` und Watcom. `FIRE_PROGRAM_CACHE=0` schaltet ihn mit dem Cache der Programme ab; `FIRE_OBJECT_CACHE_MB` (Standard 2048) ist seine
+Größe, die zuletzt benutzten bleiben (ein Treffer erneuert die Zeit der Datei).
+
+Damit der Cache trifft, darf eine Änderung in einer Klasse nur deren Einheit ändern. Drei Dinge dafür (nur im geteilten Programm - **die eine Datei bleibt Byte
+für Byte, wie sie war**):
+
+1. **Namen aus dem Inhalt** (`psStableNames`, gen/split.c): ein Durchgang über den ganzen Text vor dem Teilen benennt um, was der Generator in der Reihenfolge
+   nummeriert, in der er es findet - jeder Bezeichner außerhalb von Strings, Zeichen und Kommentaren, nicht in den Natives:
+   * eine Funktion `fN` (mit allem, was ihren Namen trägt: `kFI_fN`, `fN_c`, `fN_t`, `FR_fN`, `HT_fN_k`, `C_fN_k`, ...) heißt
+     `fs_<modul>_<Klasse>__<Member>_<i>` (wie die exportierten Namen der Module, `fx_<modul>_<Klasse>__<Member>_<i>`): `i` zählt gleiche Namen in der
+     Reihenfolge ihrer Schlüssel (Quelle, erste Zeile) - Überladungen, Lambdas einer Klasse (`<Klasse>__lambda_<i>`); eine spezialisierte Kopie trägt einen
+     Hash ihrer Argumente (`__List__Add_sxxxxxxxx`). Im Modul bleibt das Präfix davor (`mui_fs_...`).
+   * ein String `K<i>` (und `K<i>_d`) heißt `K_<hash seiner Zeichen>`;
+   * ein Typargument `ta_N` (mit `tah_N`, `tai_N`, `taa_N`) heißt nach dem Text des Typs und dem, was ihn hält (`ta_h<hash>`); eine Liste `tl_N` nach ihren
+     (umbenannten) Typargumenten, `tio_N` nach seinen Namen.
+   Zwei gleiche Hashes bekämen ihre Nummer dazu (nie zwei gleiche Namen). Das Programm tut dasselbe, nur seine Symbole heißen anders.
+2. **Ein Kopf, der sich selten ändert**: `fire_program.h` hat nur noch die Schalter, `fire_rt.h`, die Typen, `#define`s, Gruppen (`#if`) und die Prototypen der
+   Natives - und die Deklarationen, die er selbst nennt. Jede Einheit bekommt die Prototypen und `extern`-Deklarationen, die sie benutzt (die ihrer Helfer mit),
+   sortiert, und die `static inline` Helfer, die sie benutzt, mit ihren Prototypen (ohne Optimierung: deren `FIRE_PS`-Deklarationen; die Einheit, die sie einmal
+   definiert, alle). Ein neuer String oder eine neue Funktion ändert so die Einheiten, die sie benutzen, nicht den Kopf (beim Assistenten waren das 0,8 MB, die
+   jede Einheit las; bei spark jetzt 29 KB).
+3. **Einheiten Klasse für Klasse** mit Grenzen und Namen aus Modul und Klasse: die Funktionen sind nach (Modul, Quelle, erste Zeile, Klasse, Art) sortiert; eine
+   Klasse (mit ihren Lambdas und Kopien) mit mindestens den Kosten einer Einheit steht allein (`fire_program_<modul>_<Klasse>.c`; eine sehr große in Stücken,
+   geschnitten hinter einem Member, dessen Hash es sagt: `..._<Klasse>__<Member>.c`), kleine Klassen kommen zusammen, bis die Einheit die halben Kosten hat und
+   der Hash von Modul und Klasse es sagt (oder die vollen Kosten erreicht sind); ein neues Modul beginnt eine Einheit, sobald die laufende die halben Kosten hat.
+   Die Helfer ebenso, in ihrer Reihenfolge, geschnitten nach dem Hash ihres Namens (ab den Kosten einer Einheit, höchstens das Dreifache), benannt nach dem
+   ersten (`fire_program_h_<name>.c`). Eine neue Funktion verschiebt so nur die Grenzen ihrer Einheit. Ein Name, der zweimal vorkäme, bekommt `_2`; ein sehr
+   langer wird mit einem Hash gekürzt.
+
+Was bleibt: die Klassen-Ids (Zahlen in den Verteilern und Deskriptoren) hängen von der Reihenfolge der Klassen ab - eine neue Klasse ändert die Helfer-Einheiten
+und Einheit 0; die `#line` hinter einer eingefügten Zeile ändern sich (richtig so) - in den Einheiten derselben Quelle; Einheit 0 (alle Daten, alle Strings)
+ändert sich mit jedem neuen String (sie ist billig: Daten, kaum Code).
+
+**Die Kosten einer Einheit**: das Programm 600 KB (`FIRE_SPLIT_UNIT_KB`), eine Library das Doppelte - fest, nicht mehr ein Viertel der Library (dann hing
+jede Grenze an der Größe des Ganzen, und `ui` bestand aus vier Einheiten von 3-9 MB). Eine erste Fassung mit kleineren Einheiten (eine Klasse ab einem Viertel
+der Kosten allein, jedes Modul eine neue Einheit) gab spark 102 Einheiten im Programm statt 22 und 47 % mehr CPU-Zeit fürs Programm (607 s statt 413 s): jede
+Einheit liest die Runtime (`fire_rt.h`, 0,8 MB) und übersetzt die `static inline` Helfer, die sie benutzt, noch einmal - eine leere Einheit kostet mit -O2 etwa
+1 s. Mit den Grenzen oben sind es 26 Einheiten und dieselbe CPU-Zeit wie vorher.
+
+### Messungen (spark)
+
+spark (`tools/spark/app/spark.fireproj`: das Programm 10 500 Zeilen fire, mit ui, ui.code, circuits, markdown, ... als Libraries), gcc 13.3, 4 vCPUs,
+`FIRE_BUILD_JOBS=4`, **mit Last von außen** (zwei andere Agenten bauten und testeten; Last 5-9 - die Wand-Zeiten sind darum nur grob vergleichbar, die
+CPU-Zeiten und die Zahl der Einheiten belastbar). "vorher" ist forge-c vor diesen Änderungen (nur mit den Zeilen von `FIRE_BUILD_TIMES`), die Wand-Zeit die
+des ganzen `forge build`, CPU die Summe von forge und allen Compilern (user). "eine Zeile": in `tools/spark/app/Rename.fire` (`Renamer.CheckName`) eine
+Bedingung mit einem neuen String erweitert bzw. eine Zeile mit einem neuen String eingefügt.
+
+| linkage `shared` | vorher | nachher |
+|---|---:|---:|
+| kalt (alle Libraries neu): Wand / CPU | 22 min 54 s / 33 min 0 s | 17 min 3 s / 32 min 20 s |
+| davon Frontend und Generator | 71 s | 68 s |
+| Programm: Einheiten / CPU der Compiler | 22 / 413 s | 26 / 409 s |
+| Libraries: Ketten / CPU der Compiler | 80 / 1529 s | 93 / 1493 s |
+| längste Kette | `ui`, eine Einheit von 9 MB: 348 s (CPU 165 s) | `pkg:circuits` (eigene Natives: eine Datei, 8 MB): 242 s (CPU 134 s) |
+| ohne Änderung (Libraries im Cache) | 7 min 3 s (CPU der Compiler 443 s: alle 22 Einheiten) | **26 s** (alle 26 Einheiten aus dem Cache) |
+| eine Zeile geändert | 3 min 46 s (CPU 401 s: alle 22 Einheiten) | **52 s** (1 Einheit übersetzt, CPU 28 s) |
+| eine Zeile eingefügt | (wie geändert) | **51 s** (2 Einheiten: die der Klasse und Einheit 0 mit dem neuen String) |
+
+Ohne Änderung und nach einer Zeile bleibt der Generator (~22 s) der größte Teil; die eine Einheit, die sich ändert, ist hier 1,5 MB groß (die Klasse
+`Renamer` mit kleinen Klassen von `Player` an) und braucht 28 s. Der kalte Bau ist CPU-gebunden (32 min CPU auf 4 Kernen): er wird durch die Teilung nicht
+billiger, nur gleichmäßiger - die längste Kette ist jetzt eine Library, die nicht geteilt wird (`pkg:circuits`, offen).
+
+Mit linkage `static` - so baut msvc spark (`shared` fällt dort auf `static` zurück) - und `--split off` als Ersatz für msvc bisher (keine Teilung; gcc statt
+cl, msvc selbst ist hier nicht zu messen):
+
+| linkage `static` | `--split off` (wie msvc bisher) | geteilt (`auto`, wie msvc jetzt) |
+|---|---:|---:|
+| kalt: Wand / CPU | 10 min 33 s / 28 min 44 s | 11 min 52 s / 32 min 2 s |
+| längste Kette | das Programm, eine Datei von 19 MB: 512 s (CPU 383 s) | `pkg:circuits`: 173 s (CPU 130 s) |
+| danach | `ui`, eine Datei von 14 MB: 305 s (CPU 229 s) | die Einheit `MainWindowMarkupBase` des Programms: 126 s (CPU 92 s) |
+| ohne Änderung | das ganze Programm neu (CPU 383 s, eine Kette) | **33 s** (alle 26 Einheiten aus dem Cache) |
+| eine Zeile geändert / eingefügt | ebenso | **59 s** (1 bzw. 2 Einheiten übersetzt) |
+
+Auf 4 Kernen ist der kalte Bau in beiden Fällen durch die CPU begrenzt (40 Module nebeneinander): geteilt kostet er 11 % mehr CPU, die Wand-Zeit gewinnt
+nichts. Was die Teilung ändert, ist die **längste Kette** (512 s -> 173 s): auf einem Rechner mit mehr Kernen (Wand ~ max(CPU / Kerne, längste Kette)) und
+mit einem langsameren Compiler (cl /O2) bestimmt sie die Wand-Zeit - bei 8 Kernen etwa 8,5 min gegen 4 min mit gcc. Der größte Gewinn ist der Bau danach:
+ohne Änderung oder nach einer Zeile eine halbe bis eine Minute statt des ganzen Programms.
+
+Tests: `tests/linkage/split-objects` (ein geteiltes Programm, eine Zeile mit einem neuen String in einer Klasse geändert: deren Einheit wird übersetzt, mindestens
+20 andere kommen aus dem Cache, die Ausgabe bleibt), `tests/linkage/split-libraries` (`static` und `shared` mit `FIRE_SPLIT=1`: jede Library in Einheiten),
+`tests/linkage/msvc-plan` (die Befehle mit msvc).
+
+Die native Gruppe mit `FIRE_SPLIT=1` (forge-c, `conformance native -j 1 --engine native`, gcc, Einheiten von 16 KB; die Fälle ab 3810 und die mit ui und
+Http-Seiten ab 3216 mit 128 KB, weil jedes Programm in Hunderte Einheiten zerfällt und ein Fall mit ui so 5 Minuten braucht): von 571 Fällen 564 mit
+denselben Ausgaben, 3 nicht gelaufen (MySQL, SQL Server, Postgres ohne Server). Abweichend nur
+die vier Prüfungen der Form des C (`cgen`: 4710, 4720, 4730, 4740 - sie suchen `static ... f*_c`, geteilt heißen die Funktionen `fs_...` und sind nicht
+`static`; ebenso vor diesen Änderungen, ohne `FIRE_SPLIT` gleich). Gefunden und behoben: mit Einheiten von 16 KB hatte ein Programm mit Http 66 KB
+Thread-lokalen Speicher (jede Einheit, die `unitFactor`/`unitConvert` aus fire_rt.h ausgibt, hat ihren eigenen Cache von 1,4 KB), glibc nimmt ihn vom
+Stack, und der Poll-Thread mit 64 KB startete nicht (`could not start a thread`); `fire_thread_start` (POSIX) versucht es dann mit der Standardgröße. Offen:
+diese Caches einmal je Programm statt je Einheit.

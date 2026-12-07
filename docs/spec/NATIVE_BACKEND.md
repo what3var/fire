@@ -1321,7 +1321,8 @@ echten ESP-IDF und Windows.
 **`FIRE_BUILD_TIMES=1`** schreibt die Zeit jeder Phase eines Baus auf die Fehlerausgabe (`[build-times] phase: N ms`, `fire.Native.BuildTimes`): das Frontend
 (Präprozessor mit Imports und Preludes, Parsen, Namen, Typen, Bytecode, das Binden), jede Runde des C-Generators (mit der Zahl der Funktionen), das Zusammensetzen
 der Datei, das Schreiben der Dateien und jeden Befehl des Compilers, dazu die Größe des C (Zeilen, KB, Funktionen); mit linkage `static` das Übersetzen der Module
-(nebeneinander) und das des Programms. Ohne die Variable wird nichts gemessen.
+(nebeneinander) und das des Programms. Ohne die Variable wird nichts gemessen. forge-c nennt je Einheit und je Modul auch die **CPU-Zeit** des Compilers
+(`wait4`, `GetProcessTimes`), je Lauf nebeneinander die Summe, die längste Kette und die Einheiten aus dem Cache der Objekte (NATIVE_SPLIT.md, 8.).
 
 **Der Cache der Programme** (linkage `source`, `NativeBuilder.ProgramCache`): ein Bau, dessen Dateien und Befehle genau die eines früheren sind, nimmt dessen Programm,
 statt das C noch einmal zu übersetzen - ein Bau ohne Änderung, nach einem Clean, ein Programm, das wieder gestartet wird. Der Schlüssel ist der SHA-256 über jede
@@ -1366,6 +1367,10 @@ nach geschätzten Kosten geschnitten) und `fire_natives_<import>.c` (die Natives
 * Der Assistent (gcc, 4 Kerne, mit Last): -O2 274 s -> 114 s, -O0 72 s -> 19 s für den Compiler; das Programm wird größer (-O2 10,3 -> 14,4 MB), weil jede
   Einheit die Runtime-Funktionen und Feld-Helfer, die sie nicht einbettet, selbst hat. Docking: -O2 126 s -> 70 s, -O0 34 s -> 14 s. Zahlen, Entscheidungen
   und was offen ist (Größe: LTO): NATIVE_SPLIT.md, Abschnitt 7.
+* forge-c (NATIVE_SPLIT.md, Abschnitt 8): auch msvc teilt (`cl /c` je Einheit, `/Z7` im Debug-Build); die Einheiten sind Klassen
+  (`fire_program_<modul>_<Klasse>.c`, die Helfer `fire_program_h_<name>.c`), die Namen im geteilten C kommen aus dem Inhalt (`fs_<modul>_<Klasse>__<Member>_<i>`,
+  `K_<hash>`, `ta_h<hash>`), jede Einheit hat die Deklarationen, die sie benutzt, und der **Cache der Objekte** übersetzt nach einer kleinen Änderung nur die
+  Einheiten, die sich geändert haben (spark: ein Bau ohne Änderung ~25 s statt 7 min, nach einer Zeile 1-2 von 26 Einheiten übersetzt, ~50 s).
 
 #### Ziel `esp32`: Run und Debug auf dem Board (ROADMAP 8.6)
 
@@ -1832,10 +1837,14 @@ Ein Debug-Build mit `static` debuggt wie sonst: jede Funktion einer Library hat 
   2 M Zeichen C). Die Einheiten rufen die Natives ihrer Einheiten über `fire_cu_<funktion>` - `fire_cn_` sind die Thunks, die die Libraries rufen
   (`SharedNativeThunks`). Die JSON-Engine steht in der Einheit 0 nur, wenn sie nicht in einer Library steht. Nicht geteilt: DLLs (Windows) und die Aufrufe über
   Zeiger.
-* **Große Libraries** von `shared` (Linux/macOS) werden auch geteilt: ab 2 M Zeichen und ohne eigene Natives in C (deren Deklarationen gehen in den Kopf) in
-  höchstens etwa vier Einheiten (`FG_LIBRARY_UNITS`: eine feste Zahl, nicht die Kerne - derselbe Schlüssel, dasselbe C); die Einheiten liegen im Ordner der
-  Library im Cache, ihre Symbole über die Einheiten sind `hidden` (nicht über die Library hinaus sichtbar). Der Schlüssel sagt `|split`. Bei `spark` sind das
-  `ui`, `pkg:ui.code`, `pkg:markdown`. Mit `static` bleibt eine Library eine Datei (die versteckten Namen zweier Archive träfen sich beim Binden).
+* **Große Libraries** von `shared` und `static` (auch mit msvc und MinGW; nicht als DLL) werden auch geteilt: ab 2 M Zeichen (`FIRE_SPLIT=1`: jede) und ohne
+  eigene Natives in C (deren Deklarationen gingen in den Kopf), Klasse für Klasse wie das Programm (docs/spec/NATIVE_SPLIT.md, 8.); die Einheiten liegen im
+  Ordner der Library im Cache, ihre Symbole über die Einheiten sind `hidden` und tragen das Präfix des Moduls (zwei Archive treffen sich beim Binden nicht).
+  `shared` bindet die Objekte zur Library, `static` archiviert sie (`ar`, `lib.exe`). Der Schlüssel sagt `|split` (`|split-on`). Bei `spark` sind das `core`,
+  `ui`, `pkg:ui.code`, `pkg:markdown`, `pkg:circuits.ui`, `spark.services`, ...; `pkg:circuits` (eigene Natives) bleibt eine Datei.
+* **Der Cache der Objekte** (docs/spec/NATIVE_SPLIT.md, 8.): jede Einheit des Programms und der Libraries nach ihrem Inhalt in `objects/` des Caches; ein Bau
+  nach einer kleinen Änderung übersetzt nur die Einheiten, deren Text sich geändert hat (die Namen des geteilten C kommen dafür aus dem Inhalt, die Einheiten
+  sind Klassen). `FIRE_PROGRAM_CACHE=0` schaltet ihn ab, `FIRE_OBJECT_CACHE_MB` begrenzt ihn (2048).
 * **Nebeneinander**: die Libraries, die nicht im Cache sind, ihre Einheiten, die Units der Packages und die Einheiten des Programms laufen in einem Pool von
   BuildJobs Compilern (`FIRE_BUILD_JOBS`, sonst die Kerne), die teuersten (nach der Größe ihres C) zuerst; eine geteilte Library wird gebunden, wenn alle ihre
   Einheiten da sind, das Programm zuletzt. Das Protokoll hat die Zeilen jeder Library zusammen in der Reihenfolge des Plans und „compiled side by side in … ms“.
