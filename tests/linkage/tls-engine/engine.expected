@@ -2,4 +2,4 @@ available True
 handshake True True
 answer echo 10002 hello engine
 closed InvalidHandle
-untrusted 15
+untrusted Certificate
