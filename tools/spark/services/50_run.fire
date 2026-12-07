@@ -350,9 +350,15 @@ namespace Spark.Services {
     ///     run.WriteLine("input for the program")
     ///     run.Stop()
     ///
-    /// `State`: "idle", "building", "running", "ended" (the program ended: ExitCode), "failed" (it did not build or start: Failure).</summary>
+    /// `State`: "idle", "building", "running", "ended" (the program ended: ExitCode), "failed" (it did not build or start: Failure).
+    ///
+    /// The program is the user's (Job.ConsoleProgram): a console program gets a console window of its own - on Windows inside `fire exec
+    /// --pause-at-exit`, which keeps the window open at its end ("... exited with code N. Press any key ...") - and one with a window (the output
+    /// "subsystem" of the build: gui) none at all.</summary>
     class RunClient : IPumped {
         public string ForgePath = undefined
+        /// The platform the program runs on (Environment.Platform; the tests set "windows" to see the start there).
+        public string Platform = Environment.Platform
         /// The VM when forge does not name one (undefined: Tools.Vm()).
         string VmPath = undefined
         /// A project of a solution (`-p`); undefined: its startup project.
@@ -390,6 +396,9 @@ namespace Spark.Services {
         private bool stopped = false
         private List<Diagnostic> diagnostics
         private string ownFile = undefined
+        // the subsystem the build named ("gui", "console"; undefined: StartProgram - a console program)
+        private string subsystem = undefined
+        private Job lastProgram = undefined
 
         construct() {
             this.BuildArguments = new List<string>()
@@ -485,6 +494,7 @@ namespace Spark.Services {
             this.crash.Clear()
             this.stopped = false
             this.target = IO.Path.GetFullPath(fbc)
+            this.subsystem = undefined
             return this.Launch(this.target, vm, new List<string>())
         }
 
@@ -509,6 +519,7 @@ namespace Spark.Services {
             }
             var fbc = r.Output("program")
             if (fbc == undefined) { fbc = this.ProgramFile }
+            this.subsystem = r.Output("subsystem")
             this.Launch(fbc, r.Output("vm"), r.OutputsOf("library"))
         }
 
@@ -543,6 +554,8 @@ namespace Spark.Services {
             if (Environment.Platform == "windows") { separator = ";" }
             if (folders.Count > 0) { this.program.Variables["FIRE_PKG_PATH"] = separator.Join(folders) }
             foreach (pair in this.Variables) { this.program.Variables[pair.Key] = pair.Value }
+            this.program.ConsoleProgram(this.subsystem == "gui", this.Platform, vm, IO.Path.GetFileNameWithoutExtension(this.target))
+            this.lastProgram = this.program
             this.program.OnOutput = func (string line) on this => { Out(line) }
             this.program.OnError = func (string line) on this => { Err(line) }
             if (!this.program.Start()) {
@@ -597,6 +610,9 @@ namespace Spark.Services {
 
         /// Whether Stop ended the last run.
         public bool Stopped { get { return this.stopped } }
+
+        /// The job of the last program that was started (its command line, Hidden, NewConsole, Pauses - for the tests); undefined: none yet.
+        public Job LastProgram { get { return this.lastProgram } }
 
         public bool Pump() {
             var busy = this.build.Pump()

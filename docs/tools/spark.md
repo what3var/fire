@@ -32,7 +32,18 @@ syntax colours.
   Start runs, for a single script in spark's settings; native programs are debugged the same way, an ESP32 over its serial port ([targets](../targets/README.md)).
   The virtual machine is the VM in C: forge compiles the program file (`forge bytecode --report json`), spark runs `fire run x.fbc` as a child process - its
   output in the *Output* panel, the line below it is its input, *Stop* ends it - and debugs it like a native program; a crash of the program does not take
-  spark with it. (The C# VM, inside spark and as the project `fire.Runtime` with its graphics `fire.Terminal`, is gone with milestone M1,
+  spark with it. **Console windows (Windows):** every helper spark starts - forge (build, plan, test, serve, templates), the VM as a tool, git,
+  the toolchain tests, the builds of extensions and of Setup/Prepare, `idf.py` - runs hidden (`ProcessOptions.Hidden`; `Process.Run` has no window
+  either, `Process.WindowMode`), and forge without a console window starts its compilers and linkers without one too. Only the user's program gets a
+  window: a **console program** a console window of its own (`ProcessOptions.NewConsole`), a program with a window (`#noconsole`, `subsystem: gui` -
+  the output `subsystem` of `forge bytecode`, the PE header of a native program) none at all, also when the VM runs it. Its output and input stay in the
+  *Output* panel. At the end of a console program - under **Debug and under Run (Ctrl+F5)** alike - the window stays open as in Visual Studio:
+  `<program> exited with code N.` / `Press any key to close this window . . .`; spark starts the program inside `fire exec --pause-at-exit
+  --report-exit` ([VM_C.md](../spec/VM_C.md#das-programm-fire-schritt-7)), which runs the VM or the native program, passes its exit code (also 70 after
+  `Fatal error: ...`) and its streams through and reports the end on stdout - spark ends the run there, the window waits for the key on its own (a key,
+  not a modifier alone; *Stop* while the program runs closes the window with it). The text is English (it comes from `fire exec`, not from spark).
+  While the program runs, the CPU and memory of the runtime panel are those of `fire exec`, not of the program. **Linux and macOS:** spark opens no
+  terminal window - the program's lines are in the *Output* panel, so there is nothing to keep open and no pause. (The C# VM, inside spark and as the project `fire.Runtime` with its graphics `fire.Terminal`, is gone with milestone M1,
   [VM_C.md](../spec/VM_C.md#spark-auf-der-c-vm-schritt-9).)
 - **The start project:** *Start* runs the **start project** of the solution from every file that belongs to the solution - a file of any of its projects
   (also of a library), a project file, the solution file, the notes; without a solution the project itself. Only a script that belongs to no project runs

@@ -14,6 +14,50 @@ class ProcessTests {
         return "sh"
     }
 
+    [Test "WindowMode: Hidden, NewConsole, hidden without a console when every stream is redirected, else inherited"]
+    undefined WindowModes() {
+        var o = new ProcessOptions()
+        Testing.Assert.IsTrue(!o.Hidden)
+        Testing.Assert.IsTrue(!o.NewConsole)
+        Testing.Assert.AreEqual("inherit", Process.WindowMode(o))
+        o.RedirectOutput = true
+        Testing.Assert.AreEqual("inherit", Process.WindowMode(o))
+        o.RedirectInput = true
+        Testing.Assert.AreEqual("inherit", Process.WindowMode(o), "stderr is still this program's")
+        o.RedirectError = true
+        Testing.Assert.AreEqual("hiddenWithoutConsole", Process.WindowMode(o))
+        o.RedirectError = false
+        o.MergeError = true
+        Testing.Assert.AreEqual("hiddenWithoutConsole", Process.WindowMode(o))
+        o.NewConsole = true
+        Testing.Assert.AreEqual("console", Process.WindowMode(o))
+        o.Hidden = true
+        Testing.Assert.AreEqual("hidden", Process.WindowMode(o), "Hidden wins")
+        var plain = new ProcessOptions()
+        plain.Hidden = true
+        Testing.Assert.AreEqual("hidden", Process.WindowMode(plain))
+    }
+
+    [Test "A hidden start and a start with a console of its own run as any other (POSIX: no window to change)"]
+    undefined HiddenStart() {
+        var options = new ProcessOptions()
+        options.Hidden = true
+        options.RedirectOutput = true
+        var p = Process.Start(ProcessTests.ShellName(), ProcessTests.ShellArgs("echo hidden; exit 5", "echo hidden& exit /b 5"), options)
+        var reader = new IO.TextReader(p.StandardOutput)
+        Testing.Assert.AreEqual("hidden", reader.ReadLine().Trim())
+        Testing.Assert.IsTrue(p.WaitForExit(10000))
+        Testing.Assert.AreEqual(5, p.ExitCode)
+        p.Close()
+        var console = new ProcessOptions()
+        console.NewConsole = true
+        console.MergeError = true
+        console.RedirectInput = true
+        var r = Process.Run(ProcessTests.ShellName(), ProcessTests.ShellArgs("echo a; echo b >&2", "echo a& echo b 1>&2"), console)
+        Testing.Assert.AreEqual(0, r.ExitCode)
+        Testing.Assert.IsTrue(r.Output.Contains("a") && r.Output.Contains("b"), r.Output)
+    }
+
     [Test "Run gives the exit code, the output and the error"]
     undefined Run() {
         var r = Process.Run(ProcessTests.ShellName(), ProcessTests.ShellArgs("echo out; echo err >&2; exit 3", "echo out& echo err 1>&2& exit /b 3"))

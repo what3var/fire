@@ -34,6 +34,13 @@ class ProcessOptions {
     public bool RedirectError = false
     /// The standard error goes into the standard output (one stream, in the order the process wrote them).
     public bool MergeError = false
+    /// Starts it without a window (a helper that works in the background - a compiler, git, a server on stdio). Windows: a console program gets no
+    /// console window (CREATE_NO_WINDOW), a program with a window is told to start hidden (SW_HIDE); the standard streams that are not redirected are
+    /// those of this program. POSIX: nothing changes (a process has no window of its own there). See WindowMode for what happens without it.
+    public bool Hidden = false
+    /// Windows: a console program gets a console window of its own (CREATE_NEW_CONSOLE) - also when this program has a console it could share; a
+    /// program with a window gets none either way. Hidden wins over it. POSIX: nothing changes (no terminal window is opened).
+    public bool NewConsole = false
 
     construct() { }
 }
@@ -181,14 +188,30 @@ class Process {
         return Process.Of(h, options)
     }
 
-    // the redirections of the options as the flags of the natives
+    // the redirections and the window of the options as the flags of the natives
     private static defined int FlagsOf(ProcessOptions options) {
         var flags = 0
         if (options.RedirectInput) { flags = flags | 1 }
         if (options.RedirectOutput) { flags = flags | 2 }
         if (options.RedirectError) { flags = flags | 4 }
         if (options.MergeError) { flags = flags | 2 | 8 }
+        var mode = Process.WindowMode(options)
+        if (mode == "hidden") { flags = flags | 32 }
+        if (mode == "console") { flags = flags | 64 }
+        if (mode == "hiddenWithoutConsole") { flags = flags | 128 }
         return flags
+    }
+
+    /// How a process started with `options` gets a window on Windows (POSIX: always "inherit" in effect - processes have no windows there):
+    /// "hidden" (ProcessOptions.Hidden: no console window, SW_HIDE), "console" (NewConsole: a console window of its own), "hiddenWithoutConsole"
+    /// (neither, but every standard stream is redirected: when this program has no console window - a program with a window of its own such as an
+    /// IDE - the process gets none either, instead of an empty console window popping up; Process.Run is always so), "inherit" (the rest: it shares
+    /// the console of this program, or gets a new one when this program has none - the default of Windows).
+    public static string WindowMode(ProcessOptions options) {
+        if (options.Hidden) { return "hidden" }
+        if (options.NewConsole) { return "console" }
+        if (options.RedirectInput && (options.MergeError || (options.RedirectOutput && options.RedirectError))) { return "hiddenWithoutConsole" }
+        return "inherit"
     }
 
     // a Process for a handle of the natives, with the streams the options redirected
@@ -201,7 +224,8 @@ class Process {
         return p
     }
 
-    /// Runs `file` to its end and gives its exit code and everything it wrote (standard input: nothing). `timeout` (milliseconds or a TimeSpan): it is ended after that
+    /// Runs `file` to its end and gives its exit code and everything it wrote (standard input: nothing; on Windows no console window pops up when
+    /// this program has none - WindowMode "hiddenWithoutConsole", unless the options say Hidden or NewConsole). `timeout` (milliseconds or a TimeSpan): it is ended after that
     /// time (Kill) and a ProcessException is thrown.
     public static ProcessResult Run(string file, any args = undefined, ProcessOptions options = undefined, any timeout = undefined) {
         if (options == undefined) { options = new ProcessOptions() }

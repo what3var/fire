@@ -149,6 +149,16 @@ class F2Tests {
         Testing.Assert.IsFalse(w.runner.debugging)
         Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "b 2"), w.output.Text)
         Testing.Assert.AreEqual(2, w.debugger.stops)
+        // the windows of the launches: the user's program (Run and Debug) a console of its own - on Windows inside `fire exec --pause-at-exit` -
+        // forge and the other helpers none
+        Testing.Assert.IsTrue(w.services.run.LastProgram.NewConsole)
+        Testing.Assert.IsFalse(w.services.run.LastProgram.Hidden)
+        Testing.Assert.AreEqual(Environment.Platform == "windows", w.services.run.LastProgram.Pauses)
+        Testing.Assert.IsTrue(w.debugger.run.LastProgram.NewConsole)
+        Testing.Assert.IsFalse(w.debugger.run.LastProgram.Hidden)
+        Testing.Assert.AreEqual(Environment.Platform == "windows", w.debugger.run.LastProgram.Pauses)
+        var helper = new Spark.Services.Job("forge")
+        Testing.Assert.IsTrue(helper.Hidden)
     }
 
     [Test "an unhandled exception stops the program in the debugger (the Exceptions panel has it); ignored, the throw gives undefined and the program ends; with Break on unhandled off it ends at once"]

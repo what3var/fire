@@ -727,6 +727,8 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             frLog(fcFmt(c, "%s (%zu bytes)", full, bytes.len));
             fcBufFree(&bytes);
             frOutput("program", full);
+            /* (the subsystem of the program - #noconsole, settings.subsystem: an IDE runs a program with a window without a console window around the VM) */
+            frOutput("subsystem", linked->asmInfo && linked->asmInfo->gui ? "gui" : "console");
             for (i = 0; i < libraries->count; i++) frOutput("library", fcFullPath(c, ".", (const char*)libraries->items[i]));
             fcBufStr(&log, "");
             vm = nvLocate(c, linked->intWidth, linked->floatWidth, &log, &error);

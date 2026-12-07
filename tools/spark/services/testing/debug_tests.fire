@@ -302,6 +302,44 @@ class DebugTests {
     [Test "a native debug build under the debugger: the same session"]
     undefined Native() { DebugTests.Session("native", "tcp") }
 
+    [Test "Debug of a console program on Windows: inside `fire exec --pause-at-exit` (framed over stdio and tcp), the session, the output and the exit code; Stop ends it"]
+    undefined ConsolePause() {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.Write(dir, "calc.fire", "print(\"one\")\nvar x = 2\nprint(\"two\")\nterminate(5)\n")
+        foreach (transport in ["stdio", "tcp"]) {
+            var run = new Spark.Services.DebugRun()
+            run.Platform = "windows"
+            run.Transport = transport
+            var got = new Got()
+            run.OnOutput = func (string line) on got => { log.Add(line) }
+            run.OnStopped = func (Spark.Services.DebugThread t) on got => { count = count + 1 }
+            run.Client.SetBreakpoints(file, [3])
+            Testing.Assert.IsTrue(run.Start(file))
+            Testing.Assert.IsTrue(run.Until(func () on got => { return count >= 1 }, 240000), "no stop: " + run.State + " " + run.Failure)
+            Testing.Assert.AreEqual(3, run.Client.Main.Line)
+            Testing.Assert.IsTrue(run.LastProgram.Pauses)
+            Testing.Assert.AreEqual("exec", run.LastProgram.CommandLine()[1])
+            run.Client.Continue()
+            Testing.Assert.IsTrue(run.Wait(60000), "the end: " + run.State)
+            Testing.Assert.AreEqual("ended", run.State, run.Failure)
+            Testing.Assert.AreEqual(5, run.ExitCode)
+            Testing.Assert.AreEqual("one|two", "|".Join(got.log))
+        }
+        // Stop while it runs: fire exec and the program end (no pause left behind)
+        var loop = DebugTests.Write(dir, "loop.fire", "#import \"time\"\nprint(\"started\")\nwhile (true) { Sleep(10) }\n")
+        var r2 = new Spark.Services.DebugRun()
+        r2.Platform = "windows"
+        var got2 = new Got()
+        r2.OnOutput = func (string line) on got2 => { log.Add(line) }
+        Testing.Assert.IsTrue(r2.Start(loop))
+        Testing.Assert.IsTrue(r2.Until(func () on got2 => { return log.Contains("started") }, 60000), r2.State + " " + r2.Failure)
+        r2.Stop()
+        Testing.Assert.IsTrue(r2.Wait(20000), "stop")
+        Testing.Assert.AreEqual("ended", r2.State)
+        Testing.Assert.IsTrue(r2.Stopped)
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "Stop ends a program under the debugger; a program that does not build fails with its diagnostics"]
     undefined StopAndBroken() {
         var dir = FakeServe.Folder()
