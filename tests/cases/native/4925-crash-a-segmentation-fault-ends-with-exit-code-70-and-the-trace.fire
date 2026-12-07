@@ -1,0 +1,16 @@
+#extern "libc.so.6"
+extern int memset(int p, int c, int n)
+
+class Crash {
+    public static undefined Now(int at) {
+        print("before the crash")
+        memset(at, 0, 8)
+        print("not reached")
+    }
+    public static undefined Via() { Crash.Now(16) }
+}
+Crash.Via()
+//# note: the segmentation fault comes from memset of the C library of Linux at the address 16
+//# needs: linux nosanitize
+//# windows: not run - the library is libc.so.6, a name of Linux
+//# name: Absturz: a segmentation fault (in a function of a native library) is reported by the last-resort handler - 'Fatal error:', the fire stack trace, exit code 70 (docs/spec/STACKTRACE.md; VM and native the same)

@@ -744,7 +744,10 @@ ohne formatierte Zeilen.
   dann mit allen Argumenten, der Dispatcher einer Methode mit Standardwerten bekommt dafür die Liste des Aufrufers; ein Lambda trägt `nreq` und `dflt`
   (`callLam` füllt auf). Ein Aufruf aus der Sprache (`callLamU`) eines Lambdas, dessen `on`-Ziel zerstört ist, ist die `DestroyedException` des Objekts, bevor
   der Rumpf läuft (SPEC 4.2; die VM in `OP_Call` ebenso) - ein Ziel in einem anderen Thread geht wie bisher zuerst an `lamCallAtHome`. Was die Laufzeit selbst
-  aufruft (`callLam`: Probes, Rückrufe) prüft das nicht; eine Benutzung von `this` oder eines Members im Rumpf wirft dort.
+  aufruft - der Handler einer Probe (`probeRun`), der Rückruf eines Natives (`fire_cbLam`/`fire_cbCall`) - wird bei zerstörtem `on`-Ziel stillschweigend
+  übersprungen (`lamTargetGone`): kein Aufruf, keine Ausnahme, das Ergebnis `undefined` (ein übersprungener `changing`-Handler bricht nichts ab); die VM
+  geht durch dieselben Funktionen. Die Jobs von `await` und eines Ziels in einem anderen Thread (`callLam`) sind Aufrufe der Sprache und bleiben, wie sie
+  sind. (Ausblick: eine Meldung solcher übersprungener Rückrufe kann später kommen.)
 
 * **Ausnahmen** (SPEC 7): `throw` (auch als Ausdruck), `try`/`catch` (nach Typ, `catch (e)`, mehrere Klauseln, `catch` ohne `try`), `finally` auf
   jedem Weg (normal, `break`, `continue`, `return`, Ausnahme, aus dem `catch` heraus), Weiterwerfen, `e.resume(wert)` an der Wurfstelle, auch aus

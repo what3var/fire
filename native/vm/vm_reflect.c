@@ -242,7 +242,7 @@ static Value vmReflMembers(Vm* vm, Value name, OwnList* list) {
 static int vmReflCmp(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
 static Value vmReflClasses(Vm* vm, OwnList* list) {
     FbMap* m = &vm->prog->classByName;
-    const char** names = (const char**)malloc((m->count + 1) * sizeof(char*));
+    const char** names = (const char**)fire_malloc((m->count + 1) * sizeof(char*));
     uint32_t n = 0;
     Value r;
     if (!names) outOfMemory();
@@ -443,7 +443,7 @@ static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Va
     retain(oldValue);
     /* (a snapshot of the entries: a handler may add or silence probes) */
     n = node->n;
-    snapshot = (ProbeEntry*)malloc((n + 1) * sizeof(ProbeEntry));
+    snapshot = (ProbeEntry*)fire_malloc((n + 1) * sizeof(ProbeEntry));
     if (!snapshot) outOfMemory();
     memcpy(snapshot, node->entries, n * sizeof(ProbeEntry));
     for (i = 0; i < n; i++) {
@@ -591,11 +591,11 @@ static Value vmReflNew(Vm* vm, Value cname, Value args, OwnList* list) {
     vm->copyMask = 0;
     {   /* (vmCallNested, with the record being constructed while its constructor runs, like `new`) */
         int i;
-        if (vm->sp + (uint32_t)argc + 64 > VM_STACK) fatal("Stack overflow: the operand stack is full.");
+        if (!vmRoom(vm, argc)) { vm->copyMask = mask; return Undef(); }
         for (i = 0; i < argc; i++) vm->stack[vm->sp++] = items[i];
         vmPushCall(vm, ctor, argc, 0, o, FR_CTOR);
         if (c->flags & VC_RECORD) {
-            RecInit* ri = (RecInit*)malloc(sizeof(RecInit));
+            RecInit* ri = (RecInit*)fire_malloc(sizeof(RecInit));
             if (!ri) outOfMemory();
             ri->o = asObj(o); ri->next = g_recInit; g_recInit = ri;
             vm->frames[vm->nframes - 1].recInit = ri;

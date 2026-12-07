@@ -1,0 +1,34 @@
+class R {
+    public static int depth = 0
+    public static int Deep(int n) {
+        R.depth = n
+        return R.Deep(n + 1) + 1
+    }
+    public static int Twice(int n) {
+        try {
+            return R.Deep(0)
+        } catch (StackOverflowException e) {
+            // (the handler runs on top of the deep stack: its own calls have the rest of it)
+            print("caught at depth " + (R.depth > 1000) + ": " + e.message)
+            print("the handler can call: " + R.Small(10))
+            return -1
+        }
+    }
+    public static int Small(int n) { return n == 0 ? 0 : 1 + R.Small(n - 1) }
+}
+for (int round = 0; round < 3; round++) {
+    try {
+        print(R.Deep(0))
+    } catch (StackOverflowException e) {
+        var lines = e.StackTrace.Split("\n")
+        print("round " + round + ": " + e.message + " / " + lines[0] + " / " + (lines.length > 10))
+    }
+}
+print(R.Twice(0))
+try {
+    R.Deep(0)
+} catch (Exception e) {
+    print("as an Exception: " + e.message)
+}
+print("end")
+//# name: calls nested too deeply are the catchable StackOverflowException (VM: its frames, native: the guard of the C stack) - again and again, in its catch block calls go on, and it is an Exception (docs/language/14-exceptions.md; VM and native the same)

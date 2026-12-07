@@ -1,0 +1,28 @@
+class Row {
+    public string name = "row"
+    public any Watcher() { return func (any o, any n) on this => print("  " + name + " saw " + o + " -> " + n) }
+    public any Guard() { return func (any o, any n) on this => false }
+}
+class Cell { public int v = 1 }
+var c = new Cell()
+var row = new Row()
+any w = row.Watcher()
+any g = row.Guard()
+probe c.v changed w
+probe c.v changing g
+c.v = 2
+print("while the row lives, its guard cancels: v " + c.v)
+delete row
+c.v = 3
+print("the row destroyed, both are skipped: v " + c.v)
+var row2 = new Row()
+row2.name = "two"
+var w2 = func (any n) on row2 => print("  " + name + " got " + n)
+probe c.v changed w2
+c.v = 4
+delete row2
+c.v = 5
+print("v " + c.v)
+try { w2(6) } catch (DestroyedException e) { print("called from the language: " + e.message) }
+print("end")
+//# name: a lambda the runtime calls itself (a probe's handler) whose 'on' target is destroyed is skipped silently - not run, no exception; a 'changing' handler skipped cancels nothing; called from the language it is the DestroyedException (SPEC 4.2; VM and native the same)

@@ -14,7 +14,7 @@ static VmEmbedNote* g_vmEmbedNote = NULL;
 
 static char* vmEmbedDup(const char* s) {
     size_t n = strlen(s ? s : "");
-    char* d = (char*)malloc(n + 1);
+    char* d = (char*)fire_malloc(n + 1);
     if (d) memcpy(d, s ? s : "", n + 1);
     return d;
 }
@@ -66,7 +66,7 @@ struct FireRun { int status, exitCode; VmEmbedText out, err; char* text[6]; };
 
 FIRE_EMBED_API int fire_embed_version(void) { return FIRE_EMBED_VERSION; }
 
-FIRE_EMBED_API FireVm* fire_vm_new(void) { return (FireVm*)calloc(1, sizeof(FireVm)); }
+FIRE_EMBED_API FireVm* fire_vm_new(void) { return (FireVm*)fire_calloc(1, sizeof(FireVm)); }
 FIRE_EMBED_API void fire_vm_free(FireVm* vm) { if (vm) { free(vm->pkgPath); free(vm); } }
 FIRE_EMBED_API void fire_vm_set_package_path(FireVm* vm, const char* folders) {
     if (!vm) return;
@@ -83,7 +83,7 @@ static void vmEmbedAppend(VmEmbedText* t, const char* data, size_t n) {
         size_t cap = t->cap ? t->cap : 256;
         char* p;
         while (cap < t->len + n + 1) cap *= 2;
-        if (!(p = (char*)realloc(t->p, cap))) return;
+        if (!(p = (char*)fire_realloc(t->p, cap))) return;
         t->p = p; t->cap = cap;
     }
     memcpy(t->p + t->len, data, n);
@@ -133,7 +133,7 @@ static void vmEmbedClose(FILE* f, VmEmbedSink* s) {
 #endif
 
 FIRE_EMBED_API FireRun* fire_vm_run(FireVm* vm, const char* name, const uint8_t* program, size_t length, int argc, const char* const* argv) {
-    FireRun* r = (FireRun*)calloc(1, sizeof(FireRun));
+    FireRun* r = (FireRun*)fire_calloc(1, sizeof(FireRun));
     VmEmbedNote note;
     VmEmbedSink outSink, errSink;
     FILE* out = NULL;
@@ -144,8 +144,8 @@ FIRE_EMBED_API FireRun* fire_vm_run(FireVm* vm, const char* name, const uint8_t*
     if (!r) return NULL;
     if (!vm || !program) { r->status = FIRE_RUN_NOT_LOADED; r->exitCode = 2; r->text[FIRE_RUN_LOAD_ERROR] = vmEmbedDup(!vm ? "no VM (fire_vm_new)" : "no program"); return r; }
     if (!name || !*name) name = "program.fbc";
-    bytes = (uint8_t*)malloc(length ? length : 1);
-    args = (char**)calloc((size_t)(argc > 0 ? argc : 0) + 2, sizeof(char*));
+    bytes = (uint8_t*)fire_malloc(length ? length : 1);
+    args = (char**)fire_calloc((size_t)(argc > 0 ? argc : 0) + 2, sizeof(char*));
     if (!bytes || !args) { free(bytes); free(args); r->status = FIRE_RUN_NOT_LOADED; r->exitCode = 2; return r; }
     if (length) memcpy(bytes, program, length);
     /* (Environment.Args: the runtime leaves out the first - the program) */

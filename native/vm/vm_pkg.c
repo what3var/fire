@@ -76,11 +76,11 @@ static void vmPkgNoteThread(void) { g_vmPkgThread = pthread_self(); }
 typedef struct VmPkgWordsBack { Buf* buf; uint64_t* words; struct VmPkgWordsBack* next; } VmPkgWordsBack;
 typedef struct VmPkgArena { void** blocks; uint32_t n, cap; VmPkgWordsBack* back; } VmPkgArena;
 static void* vmPkgAlloc(VmPkgArena* a, size_t bytes) {
-    void* p = malloc(bytes ? bytes : 1);
+    void* p = fire_malloc(bytes ? bytes : 1);
     if (!p) outOfMemory();
     if (a->n == a->cap) {
         uint32_t cap = a->cap ? a->cap * 2 : 8;
-        void** grown = (void**)realloc(a->blocks, cap * sizeof(void*));
+        void** grown = (void**)fire_realloc(a->blocks, cap * sizeof(void*));
         if (!grown) outOfMemory();
         a->blocks = grown; a->cap = cap;
     }
@@ -98,7 +98,7 @@ static void vmPkgWordsBack(VmPkgArena* a) {
 static int64_t vmPkgLambdaHandle(Value v) {
     if (g_vmPkgLamCount == g_vmPkgLamCap) {
         uint32_t cap = g_vmPkgLamCap ? g_vmPkgLamCap * 2 : 16;
-        Value* grown = (Value*)realloc(g_vmPkgLams, cap * sizeof(Value));
+        Value* grown = (Value*)fire_realloc(g_vmPkgLams, cap * sizeof(Value));
         if (!grown) outOfMemory();
         g_vmPkgLams = grown; g_vmPkgLamCap = cap;
     }
@@ -268,15 +268,15 @@ static int32_t vmHostCallLambda(int64_t handle, const fire_val* args, int32_t ar
     int32_t i;
     if (vmPkgOnVmThread()) return vmPkgRunLambda(handle, args, argc);
     /* another thread: the arguments are copied (strings, arrays and buffers deep), the VM runs it at its next safe point */
-    p = (VmPkgPosted*)calloc(1, sizeof(VmPkgPosted));
+    p = (VmPkgPosted*)fire_calloc(1, sizeof(VmPkgPosted));
     if (!p) return 1;
     p->handle = handle;
     p->argc = argc < 16 ? argc : 16;
-    p->args = (fire_val*)calloc((size_t)(p->argc ? p->argc : 1), sizeof(fire_val));
+    p->args = (fire_val*)fire_calloc((size_t)(p->argc ? p->argc : 1), sizeof(fire_val));
     for (i = 0; i < p->argc; i++) {
         fire_val v = args[i];
         size_t bytes = v.kind == FIRE_STRING ? (size_t)v.length * 2 : v.kind == FIRE_BUFFER ? (size_t)v.length : v.kind == FIRE_WORDS ? (size_t)v.length * 8 : 0;
-        if (bytes) { void* copy = malloc(bytes); if (copy) memcpy(copy, v.v.p, bytes); v.v.p = copy; }
+        if (bytes) { void* copy = fire_malloc(bytes); if (copy) memcpy(copy, v.v.p, bytes); v.v.p = copy; }
         else if (v.kind == FIRE_ARRAY) { v.kind = FIRE_UNDEFINED; v.length = 0; }   /* (an array of a callback from another thread: not carried) */
         p->args[i] = v;
     }
@@ -449,7 +449,7 @@ static void* vmPkgSym(void* h, const char* name) {
 }
 static void* vmPkgExport(VmPkgLib* lib, const char* name) { return lib && lib->handle ? vmPkgSym(lib->handle, name) : NULL; }
 
-static char* vmPkgDup(const char* s) { size_t n = strlen(s) + 1; char* r = (char*)malloc(n); if (!r) outOfMemory(); memcpy(r, s, n); return r; }
+static char* vmPkgDup(const char* s) { size_t n = strlen(s) + 1; char* r = (char*)fire_malloc(n); if (!r) outOfMemory(); memcpy(r, s, n); return r; }
 
 /* The library of this file name: loaded now if it is not yet (a failure is remembered: `failure` says why). */
 static VmPkgLib* vmPkgLoad(const char* file) {
@@ -462,7 +462,7 @@ static VmPkgLib* vmPkgLoad(const char* file) {
     void (*setHost)(const fire_host*);
     int i;
     for (lib = g_vmLibs; lib; lib = lib->next) if (strcmp(lib->file, file) == 0) return lib;
-    lib = (VmPkgLib*)calloc(1, sizeof(VmPkgLib));
+    lib = (VmPkgLib*)fire_calloc(1, sizeof(VmPkgLib));
     if (!lib) outOfMemory();
     lib->file = vmPkgDup(file);
     lib->next = g_vmLibs;
@@ -498,8 +498,8 @@ static VmPkgLib* vmPkgLoad(const char* file) {
     if (setHost) setHost(vmPkgHost());
     lib->nfn = count();
     if (lib->nfn < 0) lib->nfn = 0;
-    lib->names = (const char**)calloc((size_t)lib->nfn + 1, sizeof(char*));
-    lib->arity = (int*)calloc((size_t)lib->nfn + 1, sizeof(int));
+    lib->names = (const char**)fire_calloc((size_t)lib->nfn + 1, sizeof(char*));
+    lib->arity = (int*)fire_calloc((size_t)lib->nfn + 1, sizeof(int));
     if (!lib->names || !lib->arity) outOfMemory();
     for (i = 0; i < lib->nfn; i++) { lib->names[i] = nameOf(i); lib->arity[i] = arityOf(i); }
     return lib;

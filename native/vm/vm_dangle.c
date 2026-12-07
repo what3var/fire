@@ -67,13 +67,13 @@ static void vmDgNote(Vm* vm, Value x, Value holder, const char* field) {
     /* (a holder that dies with the same scope is no problem: a local list of local objects) */
     if (vmDgDiesWith(h, scope)) return;
     if (!g_vmDgTable) {
-        g_vmDgTable = (VmDgEntry**)calloc(VM_DG_BUCKETS, sizeof(VmDgEntry*));
+        g_vmDgTable = (VmDgEntry**)fire_calloc(VM_DG_BUCKETS, sizeof(VmDgEntry*));
         if (!g_vmDgTable) outOfMemory();
     }
     b = vmDgHash(t);
     for (e = g_vmDgTable[b]; e && e->target != t; e = e->next) {}
     if (!e) {
-        e = (VmDgEntry*)calloc(1, sizeof(VmDgEntry));
+        e = (VmDgEntry*)fire_calloc(1, sizeof(VmDgEntry));
         if (!e) outOfMemory();
         e->target = t;
         e->next = g_vmDgTable[b];
@@ -195,7 +195,7 @@ void fire_vmDangling(Obj* o, OwnList* owner) {
             if (r->holder.kind == K_Class && r->field) { size_t k = strlen(key); snprintf(key + k, sizeof key - k, ".%s", r->field); }
             for (s = vm->dgSeen; s && strcmp(s->key, key) != 0; s = s->next) {}
             if (s) continue;
-            s = (VmDgSeen*)malloc(sizeof(VmDgSeen));
+            s = (VmDgSeen*)fire_malloc(sizeof(VmDgSeen));
             if (!s || !(s->key = strdup(key))) outOfMemory();
             s->next = vm->dgSeen;
             vm->dgSeen = s;

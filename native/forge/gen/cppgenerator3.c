@@ -477,6 +477,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         if (framed) fgMemberAdd(g, members, "uint32_t", "ACCB", "g_acc.top"); else fcBufStr(&decl, "    uint32_t const ACCB = g_acc.top;\n");
     }
     if (f->kind == FK_FireBody) fcBufStr(&pre, "    (void)args;\n");
+    /* the guards at the entry (docs/spec/STACKTRACE.md section 14): the stack in its reserve (StackOverflowException) or an OutOfMemoryException pending */
+    if (!fgIsTop(f)) fcBufFmt(&pre, "    if (FIRE_STACK_LOW()) { fire_guardTrip(); return %s; }\n", UndefReturnOf(f->cabi));
     if (!fgIsTop(f) && g->usesThreads) fcBufFmt(&pre, "    if (FIRE_UNLIKELY(pollSignals())) return %s;\n", UndefReturnOf(f->cabi));
     if (!fgIsTop(f) && g->usesThreads && fgHasSelf(f) && f->kind == FK_Method) fcBufFmt(&pre, "    if (FIRE_SELF_LOST(self)) { destroyedError(self); return %s; }\n", UndefReturnOf(f->cabi));
     if (f->kind == FK_Lambda) {

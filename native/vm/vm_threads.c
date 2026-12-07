@@ -24,13 +24,14 @@ typedef struct VmFireStart { fire_atomic32 started; char* trailer; } VmFireStart
 
 /* ---- strands ---- */
 static Vm* vmStrandNew(Vm* top, uint32_t sharedCount) {
-    Vm* vm = (Vm*)malloc(sizeof(Vm));
+    Vm* vm = (Vm*)fire_malloc(sizeof(Vm));
     if (!vm) outOfMemory();
     *vm = *top;   /* (what belongs to the program: prog, descriptors, class ids, argv) */
-    vm->stack = (Value*)malloc(VM_STACK * sizeof(Value));
-    vm->frames = (VmFrame*)calloc(VM_FRAMES, sizeof(VmFrame));
+    vm->stack = (Value*)fire_malloc(VM_STACK * sizeof(Value));
+    vm->frames = (VmFrame*)fire_calloc(VM_FRAMES, sizeof(VmFrame));
     if (!vm->stack || !vm->frames) outOfMemory();
     vm->sp = 0; vm->nframes = 0;
+    vm->frameLimit = VM_FRAMES_SOFT; vm->spLimit = VM_SP_SOFT;
     vm->freeScopes = NULL;
     vm->pinned = NULL;
     vm->dbg = NULL;   /* (the debugger: its own, vm_debug.c) */
@@ -215,7 +216,7 @@ static Value vmMsgFn(Value self, const Value* args, OwnList* list) {
     int32_t base;
     if (!vm) return Undef();
     g_argIn = NULL;
-    if (vm->sp + (uint32_t)argc + 64 > VM_STACK) fatal("Stack overflow: the operand stack is full.");
+    if (!vmRoom(vm, argc)) return Undef();
     for (i = 0; i < argc; i++) vm->stack[vm->sp++] = args[2 + i];
     vmPushCall(vm, m, argc, 0, self, FR_NESTED);
     {   /* what came with the message (its unclaimed arguments - m.own of the runtime, the argument list of a job) is the call's: the method keeps what it

@@ -426,6 +426,11 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
 #define FIRE_THREAD_VARS(X) \
     FIRE_DEBUG_THREAD_VARS(X) \
     FIRE_SLOT_THREAD_VARS(X) \
+    X(uintptr_t, g_stackLimit, 0)       /* the guards (FIRE_STACK_LOW): a call whose stack pointer is below this address trips them - the reserve of the stack \
+                                         * begins there (0: no check on this strand; UINTPTR_MAX: a guard is pending, the next call or safe point trips it) */ \
+    X(uintptr_t, g_stackSoft, 0)        /* ... where the StackOverflowException is thrown (g_stackLimit while none is being handled) */ \
+    X(uintptr_t, g_stackHard, 0)        /* ... while one is being handled: the last part of the reserve, for the catch block - below it the program ends */ \
+    X(uint8_t, g_guard, 0)              /* the guards of this strand (FIRE_GUARD_*): a stack overflow is being handled, an OutOfMemoryException is pending */ \
     X(UnwindState, g_unwind, FIRE_ZERO_INIT) \
     X(Pool, g_pool, FIRE_ZERO_INIT) \
     X(Handler*, g_handlers, NULL) \
@@ -587,6 +592,10 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_traceTrailer FIRE_TLV(g_traceTrailer)
 #define g_traceStartAt FIRE_TLV(g_traceStartAt)
 #define g_traceNat FIRE_TLV(g_traceNat)
+#define g_stackLimit FIRE_TLV(g_stackLimit)
+#define g_stackSoft FIRE_TLV(g_stackSoft)
+#define g_stackHard FIRE_TLV(g_stackHard)
+#define g_guard FIRE_TLV(g_guard)
 #if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
 #define g_slotCache FIRE_TLV(g_slotCache)
 #define g_domReader FIRE_TLV(g_domReader)
@@ -611,6 +620,84 @@ FIRE_THREAD_VARS(FIRE_X)
 #define fire_strandAttach() ((void)0)   /* (a thread of a package that calls into the runtime: nothing to do here - see FIRE_TASK_STATE) */
 #define fire_strandDetach() ((void)0)
 #endif
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * The guards (docs/spec/STACKTRACE.md section 14, VM_C.md "Die Wächter"): what would end the process becomes an exception where the program can still go on,
+ * and a crash that cannot be turned into one is reported with the fire stack trace and a fixed exit code.
+ *  * StackOverflowException: every fire function compares the stack pointer with g_stackLimit at its entry (FIRE_STACK_LOW, generated) - the limit is a
+ *    margin above the low end of the strand's stack (the system thread's, a task's coroutine). The first time it is passed, the exception is thrown and the
+ *    limit goes down to g_stackHard: the catch block runs on top of the deep stack and has the margin between them. When a catch block ends the limit is the
+ *    soft one again; passing the hard one while a stack overflow is being handled ends the program (fire_crash). The VM in C counts its frames as well.
+ *  * OutOfMemoryException: a block of memory (FIRE_OOM_RESERVE) is held from the start. An allocation of the runtime that fails gives it back and tries again;
+ *    if that works, the exception is pending on the strand (g_guard) and thrown at its next safe point - the entry of a fire function, a loop's jump back
+ *    with threads, the VM's calls and jumps back - where the runtime is in a state it can unwind from. The block is taken again when a catch block ends.
+ *    An allocation too large to ever succeed (an array of a billion elements) throws at once where the program asks for it.
+ *  * The crash handler (fire_guardInit): SIGSEGV, SIGBUS, SIGFPE, SIGILL on POSIX (on a stack of its own, sigaltstack), a vectored exception handler on
+ *    Windows. It writes `Fatal error: <what>` and the fire stack trace as far as it can be read (else the raw return addresses) to stderr and ends the
+ *    process with FIRE_CRASH_EXIT.
+ * Only where the platform has what it takes (Linux, macOS, the BSDs, Windows; gcc, clang, MSVC, TinyCC); FIRE_NO_GUARDS leaves them out. */
+#define FIRE_CRASH_EXIT 70   /* the exit code of a crash (EX_SOFTWARE of sysexits.h) - spark reports it as one */
+enum { FIRE_GUARD_SO = 1, FIRE_GUARD_OOM = 2, FIRE_GUARD_FRAMES = 4, FIRE_GUARD_RESERVE = 8 };
+#if !defined(FIRE_NO_GUARDS) && !defined(FIRE_LIBRARY) && !defined(__cplusplus) && !defined(__EMSCRIPTEN__) && !defined(FIRE_GREEN_THREADS) \
+    && !defined(FIRE_TLS_STRUCT) && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(_WIN32)) \
+    && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER) || defined(__TINYC__))
+#define FIRE_GUARDS 1
+#endif
+#ifdef FIRE_GUARDS
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#define FIRE_SP() ((uintptr_t)_AddressOfReturnAddress())
+#elif (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__) || defined(__aarch64__))
+/* (the stack pointer itself: __builtin_frame_address(0) would make every function set up a frame pointer - fib(38) 50 % slower) */
+static inline uintptr_t fire_spNow(void) {
+    uintptr_t sp;
+#if defined(__x86_64__)
+    __asm__("movq %%rsp, %0" : "=r"(sp));
+#elif defined(__i386__)
+    __asm__("movl %%esp, %0" : "=r"(sp));
+#else
+    __asm__("mov %0, sp" : "=r"(sp));
+#endif
+    return sp;
+}
+#define FIRE_SP() fire_spNow()
+#else
+#define FIRE_SP() ((uintptr_t)__builtin_frame_address(0))
+#endif
+/* (generated at the entry of every fire function: true when its stack is in the reserve or a guard is pending - then it calls fire_guardTrip and returns) */
+#define FIRE_STACK_LOW() FIRE_UNLIKELY(FIRE_SP() < g_stackLimit)
+#ifndef FIRE_OOM_RESERVE
+#define FIRE_OOM_RESERVE (1024u * 1024u)
+#endif
+FIRE_COLD FIRE_RT_FN void* fire_mallocSlow(size_t n);
+FIRE_COLD FIRE_RT_FN void* fire_callocSlow(size_t count, size_t size);
+FIRE_COLD FIRE_RT_FN void* fire_reallocSlow(void* p, size_t n);
+/* The allocations of the runtime: on failure the reserve is given back and the allocation tried again (see above). */
+FIRE_FN void* fire_malloc(size_t n) { void* p = malloc(n); return FIRE_LIKELY(p != NULL) ? p : fire_mallocSlow(n); }
+FIRE_FN void* fire_calloc(size_t count, size_t size) { void* p = calloc(count, size); return FIRE_LIKELY(p != NULL) ? p : fire_callocSlow(count, size); }
+FIRE_FN void* fire_realloc(void* q, size_t n) { void* p = realloc(q, n); return FIRE_LIKELY(p != NULL) ? p : fire_reallocSlow(q, n); }
+#else
+#define FIRE_SP() ((uintptr_t)0)
+#define FIRE_STACK_LOW() 0
+#define fire_malloc malloc
+#define fire_calloc calloc
+#define fire_realloc realloc
+#endif
+/* The guards of the calling strand: the bounds of its stack (`low`, `size` bytes above it - NULL: those of the system thread it runs on). */
+FIRE_RT_FN void fire_stackGuardSet(const void* low, size_t size);
+/* At the start of the program (the generated fire_init, the VM's main): the stack of the main thread, the reserve, the crash handler. */
+FIRE_RT_FN void fire_guardInit(void);
+/* A guard tripped (FIRE_STACK_LOW at a function's entry, a safe point): throws the pending OutOfMemoryException or the StackOverflowException (the result
+ * of the throw: what a `resume` gave, else undefined with the unwinding started), or ends the program at the hard limit. */
+FIRE_RT_FN Value fire_guardTrip(void);
+/* A catch block ended (throwValueR): the stack limit is the soft one again, the reserve is taken again. */
+FIRE_RT_FN void fire_guardCaught(void);
+/* The end of the program after a crash the runtime noticed itself (the hard limit of the stack, memory that is gone with the reserve): `Fatal error: what`,
+ * the fire stack trace, FIRE_CRASH_EXIT. */
+FIRE_NORETURN FIRE_RT_FN void fire_crash(const char* what);
+/* The OutOfMemoryException where the program asked for a block that cannot be had (an array, a buffer, a string of that size): thrown, the result is that
+ * of the throw. */
+FIRE_RT_FN Value fire_oomThrow(void);
 
 /* A run-time error that the language reports as an exception (see the exceptions section): the exception is thrown, or - when the program has no exceptions
  * at all - it ends the program. */
@@ -869,7 +956,15 @@ FIRE_FN void unitDimOrder(int* order) {
 /* The text printed after a number: nothing for a unit without dimensions. */
 FIRE_FN const char* unitSuffix(uint32_t u) { return unitIsUnitless(u) ? "" : g_ud[u].name; }
 
-FIRE_NORETURN FIRE_COLD FIRE_FN void outOfMemory(void) { fatal("Out of memory."); }
+/* Memory that cannot be had any more, where the runtime cannot go on without it (and the reserve did not help - it is used up, or the strand could not
+ * take the exception): a native program ends as after a crash (fire_crash); the VM ends the script (fatal). */
+FIRE_NORETURN FIRE_COLD FIRE_FN void outOfMemory(void) {
+#if defined(FIRE_GUARDS) && !defined(FIRE_VM)
+    fire_crash("Out of memory (the reserve for the OutOfMemoryException is used up).");
+#else
+    fatal("Out of memory.");
+#endif
+}
 
 typedef struct fire_TextBuf { char buf[384]; size_t n; } fire_TextBuf;
 FIRE_FN void fire_put(fire_TextBuf* t, const char* text) { for (; *text && t->n + 1 < sizeof t->buf; text++) t->buf[t->n++] = *text; }
@@ -909,7 +1004,7 @@ FIRE_FN char* unitBuildName(const int32_t* dims, double scale, const char* displ
             fire_put(&t, ")");
         }
     }
-    out = (char*)malloc(t.n + 1);
+    out = (char*)fire_malloc(t.n + 1);
     if (!out) outOfMemory();
     memcpy(out, t.buf, t.n);
     out[t.n] = 0;
@@ -921,7 +1016,7 @@ FIRE_FN void unitsInit(const UnitInit* init, uint32_t count, const UnitConvFn* t
     g_unitTo = to;
     g_unitFrom = from;
     g_udCap = count + 32;
-    g_ud = (UnitDef*)malloc(sizeof(UnitDef) * g_udCap);
+    g_ud = (UnitDef*)fire_malloc(sizeof(UnitDef) * g_udCap);
     if (!g_ud) outOfMemory();
     for (i = 0; i < count; i++) {
         memcpy(g_ud[i].dims, init[i].dims, sizeof g_ud[i].dims);
@@ -941,7 +1036,7 @@ FIRE_FN uint32_t unitAppend(const int32_t* dims, double scale, const char* displ
     if (FIRE_UNLIKELY(g_udCount >= FIRE_UNIT_MAX)) fatal("Too many units.");
     if (g_udCount == g_udCap) {
         g_udCap = g_udCap ? g_udCap * 2 : 32;
-        g_ud = (UnitDef*)realloc(g_ud, sizeof(UnitDef) * g_udCap);
+        g_ud = (UnitDef*)fire_realloc(g_ud, sizeof(UnitDef) * g_udCap);
         if (!g_ud) outOfMemory();
     }
     d = &g_ud[g_udCount];
@@ -1212,7 +1307,7 @@ FIRE_FN char* unitRenderTerms(const UnitTerms* terms) {
         for (k = 0; k < terms->n; k++)
             if (terms->t[k].exp < 0) { fire_put(&t, first ? "/" : "*"); first = false; fire_put(&t, terms->t[k].sym); if (terms->t[k].exp != -1) { snprintf(tmp, sizeof tmp, "^%d", -terms->t[k].exp); fire_put(&t, tmp); } }
     }
-    out = (char*)malloc(t.n + 1);
+    out = (char*)fire_malloc(t.n + 1);
     if (!out) outOfMemory();
     memcpy(out, t.buf, t.n);
     out[t.n] = 0;
@@ -1308,7 +1403,7 @@ FIRE_FN uint32_t unitInternText(const int32_t* dims, double scale, const char* d
     uint32_t before = g_udCount, id = unitIntern(dims, scale, display);
     if (id == before && g_udCount == before + 1) {
         size_t l = strlen(display);
-        char* copy = (char*)malloc(l + 1);
+        char* copy = (char*)fire_malloc(l + 1);
         if (!copy) outOfMemory();
         memcpy(copy, display, l + 1);
         g_ud[id].display = copy;
@@ -1743,7 +1838,7 @@ FIRE_COLD FIRE_FN void slotRefill(uint32_t want) {
         uint32_t seg = next >> FIRE_SLOT_SEG_SHIFT;
         if (FIRE_UNLIKELY(seg >= FIRE_SLOT_SEGS)) { fire_mutex_unlock(&g_slotM); fatal("Too many objects, arrays and buffers at once."); }
         if (!g_slots.seg[seg]) {
-            SlotEntry* e = (SlotEntry*)calloc(FIRE_SLOT_SEG, sizeof(SlotEntry));
+            SlotEntry* e = (SlotEntry*)fire_calloc(FIRE_SLOT_SEG, sizeof(SlotEntry));
             if (!e) { fire_mutex_unlock(&g_slotM); outOfMemory(); }
             g_slots.seg[seg] = e;   /* (a thread reads it only for a slot it got after this, through the mutex or a Value handed over after it) */
         }
@@ -1758,7 +1853,7 @@ FIRE_COLD FIRE_FN void slotSpill(uint32_t keep) {
     while (g_slotCache.n > keep) {
         if (g_slots.nfree == g_slots.freedCap) {
             uint32_t cap = g_slots.freedCap ? g_slots.freedCap * 2 : 256;
-            uint32_t* freed = (uint32_t*)realloc(g_slots.freed, cap * sizeof(uint32_t));
+            uint32_t* freed = (uint32_t*)fire_realloc(g_slots.freed, cap * sizeof(uint32_t));
             if (!freed) { fire_mutex_unlock(&g_slotM); outOfMemory(); }
             g_slots.freed = freed;
             g_slots.freedCap = cap;
@@ -1812,11 +1907,11 @@ extern FIRE_RT_DATA SlotTable g_slots;
 
 FIRE_COLD FIRE_FN uint32_t slotGrow(void) {
     uint32_t cap = g_slots.cap ? g_slots.cap * 2 : 256;
-    SlotEntry* e = (SlotEntry*)realloc(g_slots.e, cap * sizeof(SlotEntry));
+    SlotEntry* e = (SlotEntry*)fire_realloc(g_slots.e, cap * sizeof(SlotEntry));
     FireGen* born;
     if (!e) outOfMemory();
     g_slots.e = e;   /* (the new entries are written when they are handed out - slotAcquire: pages of the table that no slot reached yet stay untouched) */
-    born = (FireGen*)realloc(g_slots.born, cap * sizeof(FireGen));
+    born = (FireGen*)fire_realloc(g_slots.born, cap * sizeof(FireGen));
     if (!born) outOfMemory();
     g_slots.born = born;
     g_slots.cap = cap;
@@ -1847,7 +1942,7 @@ FIRE_FN void slotRelease(Owned* o) {
     slotBornSet(slot, slotGenGet(slot));
     if (g_slots.nfree == g_slots.freedCap) {
         uint32_t cap = g_slots.freedCap ? g_slots.freedCap * 2 : 256;
-        uint32_t* freed = (uint32_t*)realloc(g_slots.freed, cap * sizeof(uint32_t));
+        uint32_t* freed = (uint32_t*)fire_realloc(g_slots.freed, cap * sizeof(uint32_t));
         if (!freed) outOfMemory();
         g_slots.freed = freed;
         g_slots.freedCap = cap;
@@ -2137,8 +2232,8 @@ FIRE_FN void refShare(Value v) { if (isRef(v) && !(refOf(v)->type & R_SHARED) &&
 
 FIRE_COLD FIRE_FN void poolGrow(void) {
     uint32_t cap = g_pool.cap ? g_pool.cap * 2 : 256;
-    Ref** items = (Ref**)realloc(g_pool.items, cap * sizeof(Ref*));
-    if (!items) fatal("Out of memory.");
+    Ref** items = (Ref**)fire_realloc(g_pool.items, cap * sizeof(Ref*));
+    if (!items) outOfMemory();
     g_pool.items = items;
     g_pool.cap = cap;
 }
@@ -3134,7 +3229,7 @@ FIRE_FN uint32_t fieldPtrId(FireFieldPtr* d) {
         if (d->id != 0) { fire_mutex_unlock(&g_registryM); return d->id; }
         if (g_fieldPtrCount == g_fieldPtrCap) {
             uint32_t cap = g_fieldPtrCap ? g_fieldPtrCap * 2 : 16;
-            FireFieldPtr** items = (FireFieldPtr**)malloc(cap * sizeof(FireFieldPtr*));
+            FireFieldPtr** items = (FireFieldPtr**)fire_malloc(cap * sizeof(FireFieldPtr*));
             if (!items) outOfMemory();
             if (g_fieldPtrCount) memcpy(items, g_fieldPtrs, g_fieldPtrCount * sizeof(FireFieldPtr*));
             g_fieldPtrs = items;
@@ -3146,7 +3241,7 @@ FIRE_FN uint32_t fieldPtrId(FireFieldPtr* d) {
 #else
         if (g_fieldPtrCount == g_fieldPtrCap) {
             uint32_t cap = g_fieldPtrCap ? g_fieldPtrCap * 2 : 16;
-            FireFieldPtr** items = (FireFieldPtr**)realloc(g_fieldPtrs, cap * sizeof(FireFieldPtr*));
+            FireFieldPtr** items = (FireFieldPtr**)fire_realloc(g_fieldPtrs, cap * sizeof(FireFieldPtr*));
             if (!items) outOfMemory();
             g_fieldPtrs = items;
             g_fieldPtrCap = cap;
@@ -3173,8 +3268,8 @@ FIRE_FN void fire_traceRelease(struct FireTrace* t);
 typedef struct ObjExt { OwnList owned; TArgs targs; struct FireTrace* trace; } ObjExt;
 FIRE_FN ObjExt* objExt(Obj* o) {
     if (FIRE_UNLIKELY(!o->ext)) {
-        o->ext = (ObjExt*)malloc(sizeof(ObjExt));
-        if (FIRE_UNLIKELY(!o->ext)) fatal("Out of memory.");
+        o->ext = (ObjExt*)fire_malloc(sizeof(ObjExt));
+        if (FIRE_UNLIKELY(!o->ext)) outOfMemory();
         ownListInit(&o->ext->owned, 0, &o->h);
         o->ext->targs = NULL;
         o->ext->trace = NULL;
@@ -3440,14 +3535,14 @@ FIRE_FN void ownUnlink(Owned* o) {
     o->owner = NULL;
 }
 
-FIRE_NORETURN FIRE_COLD FIRE_FN void allocFailed(void) { fatal("Out of memory."); }
+FIRE_NORETURN FIRE_COLD FIRE_FN void allocFailed(void) { outOfMemory(); }
 
 /* `new`: the object belongs to `owner` (the innermost scope of the creator, or - for `field = new X()` - the object that gets it). */
 /* The bytes of a block: a header of `head` bytes and `count` elements of `elem` bytes - computed wide. A block that does not fit a size_t (16-bit DOS: 64 KB)
  * is an error, never a smaller block. (On 32 and 64 bits the compiler drops the check where it cannot happen.) */
 FIRE_FN size_t blockSize(size_t head, uint32_t count, size_t elem) {
     uint64_t n = (uint64_t)head + (uint64_t)count * (uint64_t)elem;
-    if (FIRE_UNLIKELY(n > (uint64_t)SIZE_MAX - 8)) fatal("Out of memory: a block larger than this machine can address at once (64 KB in real mode).");
+    if (FIRE_UNLIKELY(n > (uint64_t)SIZE_MAX - 8)) return SIZE_MAX;   /* (more than this machine can address at once - 64 KB in real mode: the allocation fails) */
     return (size_t)n;
 }
 
@@ -3473,7 +3568,7 @@ FIRE_FN void* dataAlloc(size_t head, uint32_t count, size_t elem) {
         if (p != NULL || n > (uint64_t)SIZE_MAX - 8) return p;
     }
 #endif
-    return malloc(blockSize(head, count, elem));
+    return fire_malloc(blockSize(head, count, elem));
 }
 FIRE_FN void dataFree(void* p) {
 #ifdef FIRE_CC_BIG_FREE
@@ -3491,7 +3586,7 @@ FIRE_FN void* dataAllocZero(size_t head, uint32_t count, size_t elem) {
     if (p) dataZero((char*)p + head, (uint32_t)((uint64_t)count * elem));
     return p;
 #else
-    return calloc(1, blockSize(head, count, elem));
+    return fire_calloc(1, blockSize(head, count, elem));
 #endif
 }
 /* Fills / copies the data of an array or a buffer - also more than a size_t holds (the dialect of a compiler with huge blocks does it in steps: FIRE_CC_ZERO,
@@ -3532,7 +3627,7 @@ typedef struct ObjPool { void* free[FIRE_OBJ_POOL_MAX / 8u + 1u]; char* bump; ch
 extern FIRE_RT_DATA ObjPool g_objPool;
 FIRE_COLD FIRE_FN void* objPoolRefill(size_t n) {
     size_t size = g_objPool.next ? g_objPool.next : (size_t)16384u;
-    char* block = (char*)malloc(size);
+    char* block = (char*)fire_malloc(size);
     if (FIRE_UNLIKELY(!block)) return NULL;
     if (size < (size_t)1048576u) g_objPool.next = size * 2u; else g_objPool.next = size;
     /* (the rest of the old block goes to the free lists - the bump pointer only moves on) */
@@ -3555,7 +3650,7 @@ FIRE_FN void* objMemAlloc(size_t n) {
         if (FIRE_LIKELY((size_t)(g_objPool.end - g_objPool.bump) >= n)) { p = g_objPool.bump; g_objPool.bump += n; return p; }
         return objPoolRefill(n);
     }
-    return malloc(n);
+    return fire_malloc(n);
 }
 FIRE_FN void objMemFree(void* p, size_t n) {
     if (FIRE_LIKELY(n <= FIRE_OBJ_POOL_MAX)) {
@@ -3567,7 +3662,7 @@ FIRE_FN void objMemFree(void* p, size_t n) {
     free(p);
 }
 #else
-#define objMemAlloc(n) malloc(n)
+#define objMemAlloc(n) fire_malloc(n)
 #define objMemFree(p, n) free(p)
 #endif
 /* The bytes of an object (what objMemAlloc got for it). */
@@ -3747,12 +3842,12 @@ FIRE_FN void destroyLeaf(Owned* o) {
     }
     if (g_zombies.nleaves == g_zombies.capLeaves && g_zombies.nleaves >= FIRE_ZOMBIE_FEW) {
         uint32_t cap = g_zombies.capLeaves * 2;
-        Owned** more = (Owned**)realloc(g_zombies.more, cap * sizeof(Owned*));
+        Owned** more = (Owned**)fire_realloc(g_zombies.more, cap * sizeof(Owned*));
         if (!more) allocFailed();
         g_zombies.more = more;
         g_zombies.capLeaves = cap;
     } else if (g_zombies.nleaves == FIRE_ZOMBIE_FEW && !g_zombies.more) {
-        Owned** more = (Owned**)malloc(4 * FIRE_ZOMBIE_FEW * sizeof(Owned*));
+        Owned** more = (Owned**)fire_malloc(4 * FIRE_ZOMBIE_FEW * sizeof(Owned*));
         if (!more) allocFailed();
         memcpy(more, g_zombies.few, FIRE_ZOMBIE_FEW * sizeof(Owned*));
         g_zombies.more = more;
@@ -3912,7 +4007,7 @@ FIRE_FN void registerTemp(Ref* r, OwnList* list) {
 }
 
 FIRE_FN Str* allocStr(uint32_t length, OwnList* list) {
-    Str* s = (Str*)malloc(blockSize(sizeof(Str), length + 1, sizeof(fire_char16)));
+    Str* s = (Str*)fire_malloc(blockSize(sizeof(Str), length + 1, sizeof(fire_char16)));
     fire_char16* d;
     if (FIRE_UNLIKELY(!s)) allocFailed();
     s->h.type = R_Str;
@@ -3933,7 +4028,7 @@ FIRE_FN Value strCross(Value v) {
 #ifdef FIRE_STR_CROSS
     if (v.kind == K_String && refOf(v)->rc != IMMORTAL) {
         const Str* src = strOf(v);
-        Str* c = (Str*)malloc(blockSize(sizeof(Str), src->length + 1, sizeof(fire_char16)));
+        Str* c = (Str*)fire_malloc(blockSize(sizeof(Str), src->length + 1, sizeof(fire_char16)));
         fire_char16* d;
         if (FIRE_UNLIKELY(!c)) allocFailed();
         c->h.type = R_Str;
@@ -3964,11 +4059,11 @@ FIRE_FN void strCrossAt(Value* p) {
 }
 
 /* A new array; it belongs to `list` (the innermost scope of the creator, or the object that it is assigned to directly). */
-FIRE_FN Arr* allocArr(uint32_t length, OwnList* list) {
+FIRE_FN Arr* allocArrOr(uint32_t length, OwnList* list, bool soft) {
     Arr* a = (Arr*)dataAlloc(FIRE_HDR(Arr), length, sizeof(Value));
     Value* items;
     uint32_t i;
-    if (FIRE_UNLIKELY(!a)) allocFailed();
+    if (FIRE_UNLIKELY(!a)) { if (soft) return NULL; allocFailed(); }
     a->h.okind = O_Array;
     a->h.flags = 0;
     a->length = length;
@@ -3981,10 +4076,11 @@ FIRE_FN Arr* allocArr(uint32_t length, OwnList* list) {
     ownLink(list, &a->h);
     return a;
 }
+FIRE_FN Arr* allocArr(uint32_t length, OwnList* list) { return allocArrOr(length, list, false); }
 
 /* (a lambda without a count, an owner or a place in the pool: allocLam, and the copies for another thread) */
 FIRE_FN Lam* allocLamBare(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, const Value*)) {
-    Lam* l = (Lam*)malloc(blockSize(FIRE_HDR(Lam), ncaps, sizeof(Value)));
+    Lam* l = (Lam*)fire_malloc(blockSize(FIRE_HDR(Lam), ncaps, sizeof(Value)));
     if (FIRE_UNLIKELY(!l)) allocFailed();
     l->h.type = R_Lam;
     l->o.prev = l->o.next = NULL;
@@ -4120,8 +4216,9 @@ FIRE_FN Value callLamV(Value callee, int argc, const Value* args, OwnList* list)
     return l->fn(callee, args);
 }
 /* `f(args)` of the generated code: a lambda whose owner ended is the DestroyedException "Access to a destroyed lambda." (docs/ROADMAP_TASKS.md step 8), a
- * lambda whose `on` target is destroyed the DestroyedException "Access to a destroyed object." (SPEC 4.2). What the runtime keeps and calls itself (a probe, a job, a callback: callLam) is called as it is - like the VM, which checks only the calls of the
- * language. */
+ * lambda whose `on` target is destroyed the DestroyedException "Access to a destroyed object." (SPEC 4.2). What the runtime keeps and calls itself (a probe,
+ * a callback of a native: probeRun, fire_cbLam) is not called at all when its `on` target is destroyed (lamTargetGone); the jobs of `await` and of a target
+ * in another thread (callLam) are called as they are. */
 #ifdef FIRE_THREADS
 FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* list);
 #endif
@@ -4134,6 +4231,11 @@ FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list)
     /* (bound with `on` to an object that is destroyed: the call is the DestroyedException of the object - SPEC 4.2; the VM: OP_Call) */
     if (FIRE_UNLIKELY(callee.kind == K_Lambda && lamOf(callee)->on.kind == K_Class && !leafAlive(lamOf(callee)->on))) return destroyedError(lamOf(callee)->on);
     return callLamV(callee, argc, args, list);
+}
+/* A lambda that the runtime calls itself (a probe's handler, a callback of a native) bound with `on` to an object that is destroyed: it is skipped - not
+ * called at all, its result undefined, no exception (SPEC 4.2; the VM the same, it goes through probeRun and fire_cbCall too). */
+FIRE_FN bool lamTargetGone(Value lam) {
+    return lam.kind == K_Lambda && lamOf(lam)->on.kind == K_Class && !leafAlive(lamOf(lam)->on);
 }
 /* A lambda that the runtime or a native calls (a probe, a job, a callback): in a debug build the VM runs it nested - no stops inside. */
 #ifdef FIRE_NO_GIL
@@ -4387,10 +4489,10 @@ FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat
 FIRE_FN bool hostLittle(void) { uint16_t one = 1; return *(uint8_t*)&one == 1; }
 
 /* A buffer of `length` elements of `elem` bytes (1: a byte buffer; FIRE_WORD_ELEM: a buffer of machine words), all 0. The data is aligned for a word. */
-FIRE_FN Buf* allocBufOf(uint32_t length, uint8_t elem, OwnList* list) {
+FIRE_FN Buf* allocBufOr(uint32_t length, uint8_t elem, OwnList* list, bool soft) {
     size_t head = (sizeof(Buf) + 7u) & ~(size_t)7u;
     Buf* b = (Buf*)dataAllocZero(head, length, elem);
-    if (FIRE_UNLIKELY(!b)) allocFailed();
+    if (FIRE_UNLIKELY(!b)) { if (soft) return NULL; allocFailed(); }
     b->h.okind = O_Buffer;
     b->h.flags = 0;
     b->length = length;
@@ -4401,6 +4503,7 @@ FIRE_FN Buf* allocBufOf(uint32_t length, uint8_t elem, OwnList* list) {
     ownLink(list, &b->h);
     return b;
 }
+FIRE_FN Buf* allocBufOf(uint32_t length, uint8_t elem, OwnList* list) { return allocBufOr(length, elem, list, false); }
 FIRE_FN Buf* allocBuf(uint32_t length, OwnList* list) { return allocBufOf(length, 1, list); }
 /* A copy of a buffer (its elements, its byte order) owned by `list`. */
 FIRE_FN Buf* bufCopy(const Buf* src, OwnList* list) {
@@ -4414,7 +4517,7 @@ FIRE_FN Buf* bufCopy(const Buf* src, OwnList* list) {
 /* A buffer value over memory of the caller (the virtual machine hands its byte buffers to a package library without copying): the natives read and write the
  * bytes in place. The memory is not ours: it is neither freed nor moved while the call runs. */
 FIRE_FN Buf* allocBufExternal(uint8_t* data, uint32_t length, OwnList* list) {
-    Buf* b = (Buf*)malloc(sizeof(Buf));
+    Buf* b = (Buf*)fire_malloc(sizeof(Buf));
     if (FIRE_UNLIKELY(!b)) allocFailed();
     b->h.okind = O_Buffer;
     b->h.flags = 0;
@@ -5007,7 +5110,7 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
             if (a0.kind != K_Array) return fireError("ArgumentException", "Join expects a List or an array.");
             items = arrOf(a0);
             for (i = 0; i < items->length; i++) total += strOf(arrItems(items)[i])->length + (i > 0 ? len : 0);
-            if (total > 0x7FFFFFFF) fatal("The joined text is too long.");
+            if (total > 0x7FFFFFFF) return fireError("OutOfMemoryException", "The joined text is longer than a string can be.");
             r = allocStr((uint32_t)total, list);
             d = strChars(r);
             for (i = 0; i < items->length; i++) {
@@ -5150,12 +5253,12 @@ typedef struct FireEnvList { FireEnvPair* items; uint32_t count, cap; char** arg
 FIRE_FN void fire_envAddArg(const char* utf8, void* ctx) {
     FireEnvList* l = (FireEnvList*)ctx;
     size_t n = strlen(utf8);
-    char* copy = (char*)malloc(n + 1);
+    char* copy = (char*)fire_malloc(n + 1);
     if (copy == NULL) return;
     memcpy(copy, utf8, n + 1);
     if (l->argCount == l->argCap) {
         uint32_t cap = l->argCap ? l->argCap * 2 : 8;
-        char** grown = (char**)realloc(l->args, sizeof(char*) * cap);
+        char** grown = (char**)fire_realloc(l->args, sizeof(char*) * cap);
         if (grown == NULL) { free(copy); return; }
         l->args = grown;
         l->argCap = cap;
@@ -5166,14 +5269,14 @@ FIRE_FN void fire_envAddVar(const char* name, size_t nameLen, const char* value,
     FireEnvList* l = (FireEnvList*)ctx;
     size_t vn = strlen(value);
     FireEnvPair p;
-    p.name = (char*)malloc(nameLen + 1);
-    p.value = (char*)malloc(vn + 1);
+    p.name = (char*)fire_malloc(nameLen + 1);
+    p.value = (char*)fire_malloc(vn + 1);
     if (p.name == NULL || p.value == NULL) { free(p.name); free(p.value); return; }
     memcpy(p.name, name, nameLen); p.name[nameLen] = 0;
     memcpy(p.value, value, vn + 1);
     if (l->count == l->cap) {
         uint32_t cap = l->cap ? l->cap * 2 : 32;
-        FireEnvPair* grown = (FireEnvPair*)realloc(l->items, sizeof(FireEnvPair) * cap);
+        FireEnvPair* grown = (FireEnvPair*)fire_realloc(l->items, sizeof(FireEnvPair) * cap);
         if (grown == NULL) { free(p.name); free(p.value); return; }
         l->items = grown;
         l->cap = cap;
@@ -5232,7 +5335,7 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
             char* value;
             Value r;
             if (!fire_envName(a, name, sizeof name)) { snprintf(text, sizeof text, "Environment.Get: '%s' is not a name of an environment variable.", name); return fireError("ArgumentException", text); }
-            value = (char*)malloc(FIRE_ENV_VALUE_MAX);
+            value = (char*)fire_malloc(FIRE_ENV_VALUE_MAX);
             if (value == NULL) return Undef();
             n = fire_plat_getenv(name, value, FIRE_ENV_VALUE_MAX);
             r = n < 0 ? Undef() : newStrFromUtf8((const uint8_t*)value, (size_t)n, list);
@@ -5245,7 +5348,7 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
             if (b.kind != K_String) return fireError("ArgumentException", "Environment.Set: the value must be a string (or undefined to remove the variable).");
             {
                 uint32_t cap = strOf(b)->length * 4 + 4;
-                char* value = (char*)malloc(cap);
+                char* value = (char*)fire_malloc(cap);
                 if (value == NULL) return Undef();
                 strToUtf8(b, value, cap);
                 fire_plat_setenv(name, value);
@@ -5367,11 +5470,11 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
         if (v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) return formatKindError(specV, "Int/Float/Word", v.kind);
         d = v.kind == K_Word ? (double)wordReal(v) : (double)toR(v);
         prec = hasNumber ? (int)number : (spec->length == 1 ? 2 : -1);
-        if (prec < 0) fatal("Unknown format specifier.");
+        if (prec < 0) return fireError("ArgumentException", "Unknown format specifier.");
         if (isnan(d)) n = snprintf(text, sizeof text, "NaN");
         else if (isinf(d)) n = snprintf(text, sizeof text, "%s", d < 0 ? "-Infinity" : "Infinity");
         else n = snprintf(text, sizeof text, "%.*f", prec, FIRE_CC_FIXED(d, prec));
-        if (n < 0 || n >= (int)sizeof text) fatal("The formatted number is too long.");
+        if (n < 0 || n >= (int)sizeof text) return fireError("ArgumentException", "The formatted number is too long.");
         wn = widenAscii(text, (uint32_t)n, wide);
         return newStrFrom(wide, wn, list);
     }
@@ -5384,7 +5487,7 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
         if (v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) return formatKindError(specV, "Int/Float/Word", v.kind);
         d = v.kind == K_Word ? (double)wordReal(v) : (double)toR(v);
         prec = hasNumber ? (int)number : (spec->length == 1 ? 6 : -1);
-        if (prec < 0) fatal("Unknown format specifier.");
+        if (prec < 0) return fireError("ArgumentException", "Unknown format specifier.");
         if (isnan(d)) n = snprintf(text, sizeof text, "NaN");
         else if (isinf(d)) n = snprintf(text, sizeof text, "%s", d < 0 ? "-Infinity" : "Infinity");
         else {
@@ -5392,7 +5495,7 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
             char* e = raw;
             int digits, i;
             int rn = snprintf(raw, sizeof raw, first == 'E' ? "%.*E" : "%.*e", prec, d);
-            if (rn < 0 || rn >= (int)sizeof raw - 4) fatal("The formatted number is too long.");
+            if (rn < 0 || rn >= (int)sizeof raw - 4) return fireError("ArgumentException", "The formatted number is too long.");
             while (*e && *e != 'E' && *e != 'e') e++;
             n = (int)(e - raw);
             memcpy(text, raw, (size_t)n);
@@ -5487,7 +5590,7 @@ FIRE_FN bool unitSqrt(uint32_t u, uint32_t* out) {
         bool simple = l > 2 && strcmp(x->display + l - 2, "^2") == 0;
         for (k = 0; simple && k + 2 < l; k++) if (x->display[k] == '/' || x->display[k] == '*' || x->display[k] == '^') simple = false;
         if (simple) {
-            display = (char*)malloc(l - 1);
+            display = (char*)fire_malloc(l - 1);
             if (!display) outOfMemory();
             memcpy(display, x->display, l - 2);
             display[l - 2] = 0;
@@ -5789,7 +5892,7 @@ FIRE_FN TArgs internTArgsN(const TArg* const* items, uint32_t n) {
     fire_mutex_lock(&g_targsM);
     if ((found = findTArgs(FIRE_TARGS_HEAD(), items, n)) != NULL) { fire_mutex_unlock(&g_targsM); return found; }
 #endif
-    e = (fire_TArgsEntry*)malloc(sizeof(fire_TArgsEntry) + (n > 0 ? n - 1 : 0) * sizeof(const TArg*));
+    e = (fire_TArgsEntry*)fire_malloc(sizeof(fire_TArgsEntry) + (n > 0 ? n - 1 : 0) * sizeof(const TArg*));
     if (FIRE_UNLIKELY(!e)) allocFailed();
     e->n = n;
     for (i = 0; i < n; i++) e->a[i] = items[i];
@@ -5918,15 +6021,15 @@ extern FIRE_RT_DATA int g_stackTrace;
 /* A trace for a stack of `total` frames (the caller fills frames[0..n), see fire_traceSlot). */
 FIRE_FN FireTrace* fire_traceNew(uint32_t total, const char* trailer) {
     uint32_t n = total > FIRE_TRACE_MAX ? FIRE_TRACE_MAX : total;
-    FireTrace* t = (FireTrace*)malloc(sizeof(FireTrace) + (n > 0 ? n - 1 : 0) * sizeof(FireTraceFrame));
-    if (FIRE_UNLIKELY(!t)) fatal("Out of memory.");
+    FireTrace* t = (FireTrace*)fire_malloc(sizeof(FireTrace) + (n > 0 ? n - 1 : 0) * sizeof(FireTraceFrame));
+    if (FIRE_UNLIKELY(!t)) outOfMemory();
     t->refs.v = 1;
     t->n = n;
     t->omitted = total - n;
     t->trailer = NULL;
     if (trailer) {
         size_t len = strlen(trailer);
-        t->trailer = (char*)malloc(len + 1);
+        t->trailer = (char*)fire_malloc(len + 1);
         if (t->trailer) memcpy(t->trailer, trailer, len + 1);
     }
     t->next = NULL;
@@ -5989,7 +6092,7 @@ FIRE_FN void fire_traceAdd(FireTraceText* b, const char* s, size_t len) {
         size_t cap = b->cap ? b->cap * 2 : 256;
         char* p;
         while (cap < b->n + len + 1) cap *= 2;
-        p = (char*)realloc(b->p, cap);
+        p = (char*)fire_realloc(b->p, cap);
         if (!p) return;
         b->p = p; b->cap = cap;
     }
@@ -6113,9 +6216,9 @@ FIRE_FN Value fire_traceStr(const char* utf8, OwnList* list) {
     size_t n = strlen(utf8), i = 0;
     uint32_t k = 0;
     fire_char16 small[256];
-    fire_char16* d = n <= 256 ? small : (fire_char16*)malloc(n * sizeof(fire_char16));
+    fire_char16* d = n <= 256 ? small : (fire_char16*)fire_malloc(n * sizeof(fire_char16));
     Value r;
-    if (!d) fatal("Out of memory.");
+    if (!d) outOfMemory();
     while (i < n) {
         uint32_t c = (unsigned char)utf8[i++];
         if (c >= 0xC0 && c < 0xE0 && i < n) c = ((c & 0x1F) << 6) | ((unsigned char)utf8[i++] & 0x3F);
@@ -6252,6 +6355,7 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
             }
             saved = h->prev;
             h->fn(h->ctx, (uint32_t)found, exception);
+            if (FIRE_UNLIKELY(g_guard != 0)) fire_guardCaught();   /* (the catch block ended: the limit of the stack, the memory reserve back) */
             g_pending = pending.prev;
             if (h->info->hasFinally && g_handlers == &fin) g_handlers = fin.prev;   /* the catch block was left with its finally still armed */
             if (g_unwind.active && g_unwind.kind == UW_RESUME && g_unwind.token == pending.token) {
@@ -6326,6 +6430,9 @@ FIRE_FN void fire_cbDefer(Value exception) {
 FIRE_FN Value fire_cbLam(Value lam, int argc, const Value* args, OwnList* list) {
 #ifndef FIRE_VM
     const FireFnInfo* nat = g_traceNat;
+#endif
+    if (FIRE_UNLIKELY(lamTargetGone(lam))) return Undef();   /* (its `on` target is destroyed: skipped, SPEC 4.2) */
+#ifndef FIRE_VM
     if (FIRE_UNLIKELY(nat != NULL) && g_traceTop != NULL) {
         FireTFrame nf;
         Value r;
@@ -6561,7 +6668,7 @@ FIRE_FN ProbeNode* probeNodeOf(Obj* o, bool create) {
     ProbeNode* p;
     for (p = g_probeNodes; p; p = p->next) if (p->obj == o) return p;
     if (!create) return NULL;
-    p = (ProbeNode*)calloc(1, sizeof(ProbeNode));
+    p = (ProbeNode*)fire_calloc(1, sizeof(ProbeNode));
     if (!p) allocFailed();
     p->obj = o;
     p->next = g_probeNodes;
@@ -6595,13 +6702,13 @@ FIRE_FN int64_t probeAddEntryFull(Obj* o, const char* member, bool changing, Val
     ProbeEntry* e;
     if (node->n == node->cap) {
         node->cap = node->cap ? node->cap * 2 : 4;
-        node->entries = (ProbeEntry*)realloc(node->entries, node->cap * sizeof(ProbeEntry));
+        node->entries = (ProbeEntry*)fire_realloc(node->entries, node->cap * sizeof(ProbeEntry));
         if (!node->entries) allocFailed();
     }
     e = &node->entries[node->n++];
     e->id = g_probeNextId++;
     e->member = NULL;
-    if (member) { size_t l = strlen(member); e->member = (char*)malloc(l + 1); if (!e->member) allocFailed(); memcpy(e->member, member, l + 1); }
+    if (member) { size_t l = strlen(member); e->member = (char*)fire_malloc(l + 1); if (!e->member) allocFailed(); memcpy(e->member, member, l + 1); }
     e->changing = changing;
     e->handler = lamKeep(handler);
     retain(handler);
@@ -6640,6 +6747,7 @@ FIRE_FN Value probeRun(const ProbeEntry* e, Value obj, const char* name, Value o
     else if (np == 2) { args[0] = oldValue; args[1] = newValue; argc = 2; }
     else if (np == 3) { args[0] = obj; args[1] = oldValue; args[2] = newValue; argc = 3; }
     else { args[0] = obj; args[1] = strFromUtf8(name, list); args[2] = oldValue; args[3] = newValue; argc = 4; }
+    if (FIRE_UNLIKELY(lamTargetGone(handler))) return Undef();   /* (its `on` target is destroyed: skipped - a `changing` handler then cancels nothing; SPEC 4.2) */
     retain(handler);   /* a handler that silences itself must stay alive until it returns */
     r = callLam(handler, argc, args, list);
     release(handler);
@@ -7006,7 +7114,7 @@ FIRE_FN bool arrIsReal(const ArrTyped* t, uint32_t i) { return t->real && (t->re
 FIRE_FN void arrSetReal(ArrTyped* t, uint32_t i, uint32_t length, bool real) {
     if (!t->real) {
         if (!real) return;
-        t->real = (uint8_t*)calloc((length + 7) / 8, 1);
+        t->real = (uint8_t*)fire_calloc((length + 7) / 8, 1);
         if (FIRE_UNLIKELY(!t->real)) allocFailed();
     }
     if (real) t->real[i >> 3] |= (uint8_t)(1u << (i & 7)); else t->real[i >> 3] &= (uint8_t)~(1u << (i & 7));
@@ -7105,7 +7213,7 @@ FIRE_FN Value arrElemGet(Arr* a, uint32_t i) {
 }
 
 FIRE_FN ArrTyped* arrTypedNew(uint8_t elem, uint32_t unit, uint8_t flags, Value unitText) {
-    ArrTyped* t = (ArrTyped*)calloc(1, sizeof(ArrTyped));
+    ArrTyped* t = (ArrTyped*)fire_calloc(1, sizeof(ArrTyped));
     if (FIRE_UNLIKELY(!t)) allocFailed();
     t->elem = elem; t->unit = unit; t->flags = flags; t->unitText = unitText;
     t->own = AT_SELF;
@@ -7341,13 +7449,19 @@ FIRE_COLD FIRE_FN Value sizeError(int64_t n, bool buffer) {
     else snprintf(text, sizeof text, "Invalid array size %lld.", (long long)n);
     return fireError("ArgumentException", text);
 }
+/* A size above 2147483647 elements (`new int[3000000000]`): more than an array or a buffer can hold - the OutOfMemoryException (docs/language/14-exceptions.md). */
+FIRE_COLD FIRE_FN Value sizeTooLarge(int64_t n, bool buffer) {
+    char text[120];
+    snprintf(text, sizeof text, "%s of %lld elements is larger than one can be (at most 2147483647).", buffer ? "A byte buffer" : "An array", (long long)n);
+    return fireError("OutOfMemoryException", text);
+}
 /* `word a[] = new int[n]`, `new word[n]`, `word a[n]` (NewArray right before TypeArray): n zero words at once. */
 FIRE_FN Value newWordBuffer(Value size, OwnList* list) {
     if (size.kind == K_Word) size = Int((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
     if (FIRE_UNLIKELY(size.kind == K_Int && size.i < 0)) return sizeError(size.i, false);
     if (FIRE_UNLIKELY(size.kind != K_Int)) return kindError("An array size must be an int, not %s.", size.kind);   /* (the VM's ArgumentException, OpNewArray) */
-    if (size.i > 0x7FFFFFFF) fatal("A buffer size must be a non-negative int.");
-    return BufV(allocBufOf((uint32_t)size.i, FIRE_WORD_ELEM, list));
+    if (size.i > 0x7FFFFFFF) return sizeTooLarge(size.i, false);
+    { Buf* b = allocBufOr((uint32_t)size.i, FIRE_WORD_ELEM, list, true); return b ? BufV(b) : fire_oomThrow(); }
 }
 
 /* `int[8] a[] = new int[n]` (NewArray right before TypeArray): the packed array made at once - header, ArrTyped and the numbers in one block. */
@@ -7359,15 +7473,18 @@ FIRE_FN Value newTypedArray(Value size, uint8_t elem, uint32_t unit, uint8_t fla
     if (size.kind == K_Word) size = Int((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
     if (FIRE_UNLIKELY(size.kind == K_Int && size.i < 0)) return sizeError(size.i, false);
     if (FIRE_UNLIKELY(size.kind != K_Int)) return kindError("An array size must be an int, not %s.", size.kind);   /* (the VM's ArgumentException, OpNewArray) */
-    if (size.i > 0x7FFFFFFF) fatal("An array size must be a non-negative int.");
+    if (size.i > 0x7FFFFFFF) return sizeTooLarge(size.i, false);
     if (flags & (TU_DIMONLY | TU_ANY)) {   /* (keeps Values, see arrMakeTyped) */
-        Value r = ArrV(allocArr((uint32_t)size.i, list));
+        Arr* va = allocArrOr((uint32_t)size.i, list, true);
+        Value r;
+        if (!va) return fire_oomThrow();
+        r = ArrV(va);
         typeArray(r, elem, 1, unit, flags, unitText, 1);
         return r;
     }
     length = (uint32_t)size.i;
     a = (Arr*)dataAlloc(head + 1, length, arrElemSize(elem));
-    if (FIRE_UNLIKELY(!a)) allocFailed();
+    if (FIRE_UNLIKELY(!a)) return fire_oomThrow();
     a->h.okind = O_Array;
     a->h.flags = 0;
     a->length = length;
@@ -7419,7 +7536,7 @@ FIRE_FN Arr* packedCopy(const Arr* src, OwnList* list) {
     a->typed = t;
     dataCopy(t->data, s->data, (uint32_t)((uint64_t)src->length * arrElemSize(s->elem)));
     if (s->real) {
-        t->real = (uint8_t*)malloc((src->length + 7) / 8);
+        t->real = (uint8_t*)fire_malloc((src->length + 7) / 8);
         if (FIRE_UNLIKELY(!t->real)) allocFailed();
         memcpy(t->real, s->real, (src->length + 7) / 8);
     }
@@ -7444,7 +7561,7 @@ FIRE_FN bool arrCopyTyped(Arr* dst, const Arr* src) {
     t->own |= AT_DATA;
     t->packed = 1;
     if (s->real) {
-        t->real = (uint8_t*)malloc((src->length + 7) / 8);
+        t->real = (uint8_t*)fire_malloc((src->length + 7) / 8);
         if (FIRE_UNLIKELY(!t->real)) allocFailed();
         memcpy(t->real, s->real, (src->length + 7) / 8);
     }
@@ -7703,7 +7820,7 @@ FIRE_FN Value ptrRead(Value p) {
 /* `p - q` for two pointers into the same array, buffer, variable or field: the number of elements between them. */
 FIRE_FN Value ptrDiff(Value a, Value b) {
     if (a.kind != b.kind || (a.kind == K_PtrVar || a.kind == K_PtrField ? a.p != b.p : (ptrSlot(a) != ptrSlot(b) || FIRE_VGEN(a) != FIRE_VGEN(b))))
-        fatal("Pointer difference ('ptr1 - ptr2') needs two pointers into the same array or the same variable.");
+        return fireError("ArgumentException", "Pointer difference ('ptr1 - ptr2') needs two pointers into the same array or the same variable.");
     if (a.kind == K_PtrVar) return Int((int64_t)FIRE_UNIT_OFFSET(a) - (int64_t)FIRE_UNIT_OFFSET(b));
     if (a.kind == K_PtrField) return Int((int64_t)(int16_t)a.reserved - (int64_t)(int16_t)b.reserved);
     return Int((int64_t)(((intptr_t)ptrAddr(a) - (intptr_t)ptrAddr(b)) / (a.kind == K_PtrByte ? (intptr_t)1 : (intptr_t)sizeof(Value))));
@@ -7830,7 +7947,7 @@ FIRE_FN bool bytesArg(Value v, const char* what, FireBytes* out) {
         uint32_t i;
         if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return false; }
         a = arrOf(v);
-        t = (TempBytes*)malloc(sizeof(TempBytes) + (size_t)a->length + 1);
+        t = (TempBytes*)fire_malloc(sizeof(TempBytes) + (size_t)a->length + 1);
         if (FIRE_UNLIKELY(!t)) allocFailed();
         bytes = (uint8_t*)(t + 1);
         for (i = 0; i < a->length; i++) {
@@ -7905,7 +8022,7 @@ FIRE_FN bool wordsArg(Value v, const char* what, FireWords* out) {
             FireWord* words;
             size_t head = (sizeof(TempBytes) + 7u) & ~(size_t)7u;
             uint32_t i;
-            t = (TempBytes*)malloc(blockSize(head + 1, b->length, sizeof(FireWord)));
+            t = (TempBytes*)fire_malloc(blockSize(head + 1, b->length, sizeof(FireWord)));
             if (FIRE_UNLIKELY(!t)) allocFailed();
             words = (FireWord*)(void*)((uint8_t*)t + head);
             for (i = 0; i < b->length; i++) words[i] = (FireWord)bufWordGet(b, i);
@@ -7928,7 +8045,7 @@ FIRE_FN bool wordsArg(Value v, const char* what, FireWords* out) {
         uint32_t i;
         if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return false; }
         a = arrOf(v);
-        t = (TempBytes*)malloc(blockSize(head + 1, a->length, sizeof(FireWord)));
+        t = (TempBytes*)fire_malloc(blockSize(head + 1, a->length, sizeof(FireWord)));
         if (FIRE_UNLIKELY(!t)) allocFailed();
         words = (FireWord*)(void*)((uint8_t*)t + head);
         for (i = 0; i < a->length; i++) {
@@ -7958,13 +8075,15 @@ FIRE_FN Value newArray(Value size, OwnList* list) {
     if (size.kind == K_Word) size = Int((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
     if (FIRE_UNLIKELY(size.kind == K_Int && size.i < 0)) return sizeError(size.i, false);
     if (FIRE_UNLIKELY(size.kind != K_Int)) return kindError("An array size must be an int, not %s.", size.kind);   /* (the VM's ArgumentException, OpNewArray) */
-    if (size.i > 0x7FFFFFFF) fatal("An array size must be a non-negative int.");
-    return ArrV(allocArr((uint32_t)size.i, list));
+    if (size.i > 0x7FFFFFFF) return sizeTooLarge(size.i, false);
+    { Arr* a = allocArrOr((uint32_t)size.i, list, true); return a ? ArrV(a) : fire_oomThrow(); }
 }
 
 /* ---- The conversions of strings, chars, bytes and buffers (SPEC 8.10) -------------------------------------------------- */
-FIRE_FN void checkCharWidth(Value width) {
-    if (FIRE_UNLIKELY(width.kind != K_Int || width.i < 1 || width.i > 4)) fatal("Invalid character width (allowed: 1-4 bytes per character).");
+/* (false: not a width - the ArgumentException is thrown) */
+FIRE_FN bool checkCharWidth(Value width) {
+    if (FIRE_UNLIKELY(width.kind != K_Int || width.i < 1 || width.i > 4)) { fireError("ArgumentException", "Invalid character width (allowed: 1-4 bytes per character)."); return false; }
+    return true;
 }
 FIRE_FN void writeCodeUnit(uint8_t* dest, uint32_t value, int width, bool little) {
     int b;
@@ -7989,7 +8108,7 @@ FIRE_FN Value strToUnicode(Value text, Value width, OwnList* list) {
     const Str* s;
     Buf* b;
     uint32_t i;
-    checkCharWidth(width);
+    if (!checkCharWidth(width)) return Undef();
     s = strOf(text);
     b = allocBuf(s->length * (uint32_t)width.i, list);
     for (i = 0; i < s->length; i++) writeCodeUnit(b->data + i * (uint32_t)width.i, s->data[i], (int)width.i, b->little);
@@ -7998,7 +8117,7 @@ FIRE_FN Value strToUnicode(Value text, Value width, OwnList* list) {
 /* `char.ToUnicode(width)` */
 FIRE_FN Value charToUnicode(Value c, Value width, OwnList* list) {
     Buf* b;
-    checkCharWidth(width);
+    if (!checkCharWidth(width)) return Undef();
     b = allocBuf((uint32_t)width.i, list);
     writeCodeUnit(b->data, (uint32_t)c.i, (int)width.i, b->little);
     return BufV(b);
@@ -8025,9 +8144,9 @@ FIRE_FN Value bufToUnicode(Value v, Value width, OwnList* list) {
     Str* r;
     fire_char16* d;
     if (!ownedOf(v)) return destroyedError(v);
-    checkCharWidth(width);
+    if (!checkCharWidth(width)) return Undef();
     b = bufOf(v);
-    if (FIRE_UNLIKELY((uint32_t)bufSize(b) % (uint32_t)width.i != 0)) fatal("The buffer size is not a multiple of the character width.");
+    if (FIRE_UNLIKELY((uint32_t)bufSize(b) % (uint32_t)width.i != 0)) return fireError("ArgumentException", "The buffer size is not a multiple of the character width.");
     count = (uint32_t)bufSize(b) / (uint32_t)width.i;
     r = allocStr(count, list);
     d = strChars(r);
@@ -8038,9 +8157,9 @@ FIRE_FN Value bufToUnicode(Value v, Value width, OwnList* list) {
 FIRE_FN Value bufToUnicodeChar(Value v, Value width) {
     Buf* b;
     if (!ownedOf(v)) return destroyedError(v);
-    checkCharWidth(width);
+    if (!checkCharWidth(width)) return Undef();
     b = bufOf(v);
-    if (FIRE_UNLIKELY((uint32_t)bufSize(b) < (uint32_t)width.i)) fatal("The buffer is too small for the character width.");
+    if (FIRE_UNLIKELY((uint32_t)bufSize(b) < (uint32_t)width.i)) return fireError("ArgumentException", "The buffer is too small for the character width.");
     return Char(readCodeUnit(b->data, (int)width.i, b->little));
 }
 /* `buffer.ToLittleEndian()` / `ToBigEndian()`: a copy, mirrored as one block when the order differs. A buffer of words: a byte buffer with each word in that
@@ -8256,8 +8375,8 @@ FIRE_FN Value newBuffer(Value size, OwnList* list) {
     if (size.kind == K_Word) size = Int((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
     if (FIRE_UNLIKELY(size.kind == K_Int && size.i < 0)) return sizeError(size.i, true);
     if (FIRE_UNLIKELY(size.kind != K_Int)) return kindError("A byte buffer size must be an int, not %s.", size.kind);   /* (the VM's ArgumentException, MakeBuffer) */
-    if (size.i > 0x7FFFFFFF) fatal("A buffer size must be a non-negative int.");
-    return BufV(allocBuf((uint32_t)size.i, list));
+    if (size.i > 0x7FFFFFFF) return sizeTooLarge(size.i, true);
+    { Buf* b = allocBufOr((uint32_t)size.i, 1, list, true); return b ? BufV(b) : fire_oomThrow(); }
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -8265,7 +8384,7 @@ FIRE_FN Value newBuffer(Value size, OwnList* list) {
  * --------------------------------------------------------------------------------------------------------------------- */
 
 FIRE_FN OwnList* newPartsList(Owned* holder) {
-    OwnList* parts = (OwnList*)malloc(sizeof(OwnList));
+    OwnList* parts = (OwnList*)fire_malloc(sizeof(OwnList));
     if (FIRE_UNLIKELY(!parts)) allocFailed();
     ownListInit(parts, 0, holder);
     return parts;
@@ -8287,8 +8406,9 @@ FIRE_FN Value newJagged(const int64_t* sizes, int ranks, OwnList* list) {
     for (i = 0; i < ranks; i++)
         if (FIRE_UNLIKELY(sizes[i] < 0)) return sizeError(sizes[i], false);
     for (i = 0; i < ranks; i++)
-        if (sizes[i] > 0x7FFFFFFF) fatal("An array size must be a non-negative int.");
-    outer = allocArr((uint32_t)sizes[0], list);
+        if (sizes[i] > 0x7FFFFFFF) return sizeTooLarge(sizes[i], false);
+    outer = allocArrOr((uint32_t)sizes[0], list, true);
+    if (!outer) return fire_oomThrow();
     if (ranks > 1 && outer->length > 0) {
         outer->parts = newPartsList(&outer->h);
         fillJagged(outer, sizes, ranks, 1, outer->parts);
@@ -8497,7 +8617,7 @@ FIRE_FN void accKeep(Value self, Value obj, Value v, OwnList* const* lists, int 
     if (!track || !objOwns(asObj(self), o)) return;
     if (g_acc.top == g_acc.cap) {
         g_acc.cap = g_acc.cap ? g_acc.cap * 2 : 16;
-        g_acc.items = (AccEntry*)realloc(g_acc.items, g_acc.cap * sizeof(AccEntry));
+        g_acc.items = (AccEntry*)fire_realloc(g_acc.items, g_acc.cap * sizeof(AccEntry));
         if (!g_acc.items) allocFailed();
     }
     g_acc.items[g_acc.top].o = o;
@@ -8577,7 +8697,7 @@ typedef struct OwnedStack { Owned** items; size_t count, cap; } OwnedStack;
 FIRE_FN void ownedStackPush(OwnedStack* s, Owned* o) {
     if (s->count == s->cap) {
         s->cap = s->cap ? s->cap * 2 : 64;
-        s->items = (Owned**)realloc(s->items, s->cap * sizeof(Owned*));
+        s->items = (Owned**)fire_realloc(s->items, s->cap * sizeof(Owned*));
         if (!s->items) allocFailed();
     }
     s->items[s->count++] = o;
@@ -9025,8 +9145,8 @@ FIRE_FN uint32_t copyMapHash(const void* p) { return (uint32_t)(((uintptr_t)p >>
 FIRE_FN void copyMapFree(CopyMap* m) { free((void*)m->from); free(m->to); m->from = NULL; m->to = NULL; m->cap = m->count = 0; }
 FIRE_FN void copyMapGrow(CopyMap* m) {
     uint32_t newCap = m->cap ? m->cap * 2 : 32, i;
-    const void** nf = (const void**)calloc(newCap, sizeof(void*));
-    Value* nt = (Value*)malloc(newCap * sizeof(Value));
+    const void** nf = (const void**)fire_calloc(newCap, sizeof(void*));
+    Value* nt = (Value*)fire_malloc(newCap * sizeof(Value));
     if (!nf || !nt) allocFailed();
     for (i = 0; i < m->cap; i++)
         if (m->from[i]) {
@@ -9074,7 +9194,7 @@ FIRE_FN void* fire_growPush(void* items, uint32_t* count, uint32_t* cap, size_t 
         uint32_t next = *cap ? *cap * 2 : 16;
         if (FIRE_UNLIKELY((uint64_t)next * elem > (uint64_t)SIZE_MAX)) allocFailed();   /* (a 16-bit size_t: a list larger than 64 KB) */
         *cap = next;
-        items = realloc(items, (size_t)next * elem);
+        items = fire_realloc(items, (size_t)next * elem);
         if (!items) allocFailed();
     }
     return items;
@@ -9384,7 +9504,7 @@ FIRE_FN Value externResultString(const char* utf8, OwnList* list) {
     Value r;
     if (!utf8) return Undef();
     n = strlen(utf8);
-    wide = (fire_char16*)malloc((n + 1) * sizeof(fire_char16) * 2);
+    wide = (fire_char16*)fire_malloc((n + 1) * sizeof(fire_char16) * 2);
     if (!wide) allocFailed();
     len = utf8ToUtf16(utf8, wide, (uint32_t)((n + 1) * 2));
     r = newStrFrom(wide, len, list);
@@ -9402,7 +9522,7 @@ FIRE_FN void externStringInit(ExternString* e, Value v) {
     if (v.kind == K_Undefined) return;
     if (v.kind != K_String) fatal("An extern function was called with an argument that is not a string.");
     s = strOf(v);
-    p = (char*)malloc(blockSize(1, s->length, 4));
+    p = (char*)fire_malloc(blockSize(1, s->length, 4));
     if (!p) allocFailed();
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -9695,8 +9815,8 @@ FIRE_FN void ptrMapGrow(PtrMap* m) {
     uint32_t i;
     m->cap = old.cap ? old.cap * 2 : 16;
     m->count = 0;
-    m->keys = (void**)calloc(m->cap, sizeof(void*));
-    m->vals = (void**)calloc(m->cap, sizeof(void*));
+    m->keys = (void**)fire_calloc(m->cap, sizeof(void*));
+    m->vals = (void**)fire_calloc(m->cap, sizeof(void*));
     if (!m->keys || !m->vals) allocFailed();
     for (i = 0; i < old.cap; i++) if (old.keys[i]) ptrMapPut(m, old.keys[i], old.vals[i]);
     free(old.keys);
@@ -9839,7 +9959,7 @@ FIRE_FN void lentQuiet(void) { if (!g_natDom) lentStoreSC(&g_lentRd->seen, 0); }
 FIRE_FN void lentJoin(void) {
     LentReader* r;
     if (g_lentRd) return;
-    r = (LentReader*)calloc(1, sizeof(LentReader));
+    r = (LentReader*)fire_calloc(1, sizeof(LentReader));
     if (!r) allocFailed();
     fire_mutex_lock(&g_lentM);
     r->next = g_lentReaders;
@@ -9954,7 +10074,7 @@ FIRE_FN bool lentRetire(Obj* o) {
     while (fired) { LentWatch* next = fired->next; fire_mutex_unlock(&g_lentM); lentWatchFire(fired); fire_mutex_lock(&g_lentM); fired = next; }
 #ifdef FIRE_NO_GIL
     {
-        LentGrave* g = (LentGrave*)malloc(sizeof(LentGrave));
+        LentGrave* g = (LentGrave*)fire_malloc(sizeof(LentGrave));
         if (!g) { fire_mutex_unlock(&g_lentM); allocFailed(); }
 #ifdef FIRE_SLOTS   /* (#performance: no handles - nothing is checked) */
         {
@@ -10002,7 +10122,7 @@ FIRE_FN bool bufRetire(Owned* o) {
     uint32_t n;
     if (!fire_atomic_loadAcquire(&g_lentReaderN)) return false;   /* (no fire strand runs: nobody can be in an access) */
     if (g_isThread && !(o->flags & 64) && !fire_atomic_loadAcquire(&g_lentCount)) return false;   /* (64: F_SHARED. A thread's own buffer is no other thread's - but a lent record may hold one) */
-    g = (LentGrave*)malloc(sizeof(LentGrave));
+    g = (LentGrave*)fire_malloc(sizeof(LentGrave));
     if (!g) allocFailed();
 #ifdef FIRE_SLOTS
     {
@@ -10929,6 +11049,7 @@ FIRE_FN void taskEntry(void* p) {
     FireTask* t = (FireTask*)p;
     fire_strandAttach();
     t->state = fire_curTask;
+    fire_stackGuardSet(t->coro && t->coro->base ? t->coro->stackLow : NULL, t->coro && t->coro->base ? t->coro->stackSize : 0);   /* (the coroutine's stack) */
     taskHomeMask();
     t->fn(t->arg);
     t->state = NULL;   /* (the strand was let go of at the end of the function) */
@@ -10936,7 +11057,7 @@ FIRE_FN void taskEntry(void* p) {
 }
 /* Starts a task that runs fn(arg) (stackBytes 0: the default). */
 FIRE_FN void taskSpawn(void (*fn)(void*), void* arg, uint32_t stackBytes) {
-    FireTask* t = (FireTask*)calloc(1, sizeof(FireTask));
+    FireTask* t = (FireTask*)fire_calloc(1, sizeof(FireTask));
     if (!t) allocFailed();
     t->fn = fn;
     t->arg = arg;
@@ -11112,7 +11233,7 @@ typedef struct CancelNode {
 typedef struct TokFrame { CancelNode* node; Handler* handlers; struct TokFrame* prev; } TokFrame;
 extern FIRE_RT_DATA fire_mutex g_cancelM;
 FIRE_FN CancelNode* cancelNew(void) {
-    CancelNode* n = (CancelNode*)calloc(1, sizeof(CancelNode));
+    CancelNode* n = (CancelNode*)fire_calloc(1, sizeof(CancelNode));
     if (!n) allocFailed();
     fire_atomic_store(&n->refs, 1);
     return n;
@@ -11182,7 +11303,7 @@ FIRE_FN void fire_untilPush(const Value* limits, uint32_t n, bool forFire) {
     }
     if (forFire) { cancelRelease(g_fireToken); g_fireToken = node; return; }
     {
-        TokFrame* f = (TokFrame*)malloc(sizeof(TokFrame));
+        TokFrame* f = (TokFrame*)fire_malloc(sizeof(TokFrame));
         if (!f) allocFailed();
         f->node = node;
         f->handlers = g_handlers;
@@ -11392,7 +11513,7 @@ FIRE_FN char* fire_traceThreadLine(void) {
     g_traceStartAt = NULL;
     snprintf(text, sizeof text, "in thread 'Fire #%u', started at %s", (unsigned)fire_atomic_add(&g_traceThreads, 1) + 1u, at);
     n = strlen(text);
-    r = (char*)malloc(n + 1);
+    r = (char*)fire_malloc(n + 1);
     if (r) memcpy(r, text, n + 1);
     return r;
 }
@@ -11408,6 +11529,9 @@ FIRE_FN void threadEntry(ThreadStart st) {
 #endif
     g_isThread = 1;
     g_isFire = 1;
+#ifndef FIRE_TASKS
+    fire_stackGuardSet(NULL, 0);   /* (a system thread of its own; a task has its coroutine's stack - taskEntry) */
+#endif
 #ifdef FIRE_NO_GIL
     g_domReader = 1;
 #endif
@@ -11522,8 +11646,8 @@ FIRE_FN bool fire_groupCall(Value lam, int argc, const Value* args) {
     FireTask* t;
     int i;
     if (!fire_curTask || fire_curTask != g_homeState || taskRunning() || argc > 8) return false;
-    c = (GroupCall*)calloc(1, sizeof(GroupCall));
-    t = (FireTask*)calloc(1, sizeof(FireTask));
+    c = (GroupCall*)fire_calloc(1, sizeof(GroupCall));
+    t = (FireTask*)fire_calloc(1, sizeof(FireTask));
     if (!c || !t) allocFailed();
     c->lam = lamKeep(lam);
     retain(lam);
@@ -11622,11 +11746,11 @@ FIRE_FN void fire_dedicateCaught(Handler* h) {
 /* `fire`: starts the thread that runs `fn(args)`; `travel` (may be null) holds the copies of the `taking` values. A dedicated one (`fire dedicated`) is a
  * system thread of its own, not a task of the pool. */
 FIRE_FN void fireThreadStart(void (*fn)(const Value*), const Value* args, uint32_t n, OwnList* travel, bool dedicated) {
-    ThreadStart* boxed = (ThreadStart*)malloc(sizeof(ThreadStart));
+    ThreadStart* boxed = (ThreadStart*)fire_malloc(sizeof(ThreadStart));
     uint32_t i;
     if (!boxed) allocFailed();
     boxed->fn = fn;
-    boxed->args = (Value*)malloc((n ? n : 1) * sizeof(Value));
+    boxed->args = (Value*)fire_malloc((n ? n : 1) * sizeof(Value));
     boxed->n = n;
     boxed->travel = travel;
     boxed->token = g_fireToken;   /* (`fire ... until x`: the thread follows it; a thread never follows its caller) */
@@ -11652,7 +11776,7 @@ FIRE_FN void fireThreadDedicated(void (*fn)(const Value*), const Value* args, ui
 
 /* The list that carries the copies for a new thread from the spawner to the thread. */
 FIRE_FN OwnList* newTravel(void) {
-    OwnList* l = (OwnList*)malloc(sizeof(OwnList));
+    OwnList* l = (OwnList*)fire_malloc(sizeof(OwnList));
     if (!l) allocFailed();
     ownListInit(l, 0, NULL);
     return l;
@@ -11683,7 +11807,7 @@ extern FIRE_RT_DATA PtrMap g_mailboxes;   /* Obj* -> Mailbox* */
 FIRE_FN void mailboxPush(Mailbox* b, Msg m) {
     if (b->count == b->cap) {
         uint32_t cap = b->cap ? b->cap * 2 : 8, i;
-        Msg* items = (Msg*)malloc(cap * sizeof(Msg));
+        Msg* items = (Msg*)fire_malloc(cap * sizeof(Msg));
         if (!items) allocFailed();
         for (i = 0; i < b->count; i++) items[i] = b->items[(b->head + i) % b->cap];
         free(b->items);
@@ -11709,7 +11833,7 @@ FIRE_FN Mailbox* mailboxOf(Obj* o) {
 }
 FIRE_FN void markActor(Value v) {
     Obj* o = asObj(v);
-    Mailbox* b = (Mailbox*)calloc(1, sizeof(Mailbox));
+    Mailbox* b = (Mailbox*)fire_calloc(1, sizeof(Mailbox));
     if (!b) allocFailed();
     o->h.flags |= 8;
     b->home = fire_strandKey();
@@ -11724,7 +11848,7 @@ FIRE_FN bool actorPost(Value self, MsgFn fn, const Value* args, uint32_t n, Acto
     uint32_t i;
     if (!b) return false;
     m.fn = fn;
-    m.args = (Value*)malloc((n ? n : 1) * sizeof(Value));
+    m.args = (Value*)fire_malloc((n ? n : 1) * sizeof(Value));
     m.n = n;
     m.own = NULL;
     m.reply = reply;
@@ -11735,7 +11859,7 @@ FIRE_FN bool actorPost(Value self, MsgFn fn, const Value* args, uint32_t n, Acto
         retain(m.args[i]);
         /* an unclaimed argument (a `new`, a call result, a copy - it travels in the argument list of the call) belongs to the message until it runs */
         if (o && o->owner && o->owner->mark == AL_MARK) {
-            if (!m.own) { m.own = (OwnList*)malloc(sizeof(OwnList)); if (!m.own) allocFailed(); *m.own = scopeList(0xFFFFFFFFu); }
+            if (!m.own) { m.own = (OwnList*)fire_malloc(sizeof(OwnList)); if (!m.own) allocFailed(); *m.own = scopeList(0xFFFFFFFFu); }
             ownUnlink(o);
             ownLink(m.own, o);
         }
@@ -11792,7 +11916,7 @@ FIRE_FN void sectionYieldEnd(int32_t held);
 /* `await a.M()` from another strand: the message with a way back; this strand waits (a task parks) until the home ran it. Returns the result like a call
  * (the caller adopts it), or throws the exception of the method here. */
 FIRE_FN Value actorAwait(Value self, MsgFn fn, const Value* args, uint32_t n) {
-    ActorReply* reply = (ActorReply*)malloc(sizeof(ActorReply));
+    ActorReply* reply = (ActorReply*)fire_malloc(sizeof(ActorReply));
     int32_t held;
     bool ok, failed;
     Value r;
@@ -11880,7 +12004,7 @@ FIRE_FN Value complCopy(Value v, OwnList* owner) {
     return deepCopy(v, owner);
 }
 FIRE_FN Value fire_completion_new(void) {
-    ComplNode* n = (ComplNode*)calloc(1, sizeof(ComplNode));
+    ComplNode* n = (ComplNode*)fire_calloc(1, sizeof(ComplNode));
     if (!n) allocFailed();
     fire_atomic_store(&n->refs, 1);
     n->value = Undef();
@@ -12024,9 +12148,9 @@ FIRE_FN void fdPollLoop(void* arg) {
         for (w = p->head; w; w = w->next) n++;
         if (n > cap) {
             uint32_t c = n * 2;
-            fire_pollfd* nf = (fire_pollfd*)realloc(fds, c * sizeof(fire_pollfd));
-            FdWaiter** nw = (FdWaiter**)realloc(who, c * sizeof(FdWaiter*));
-            if (!nf || !nw) { fire_mutex_unlock(&p->m); fatal("Out of memory."); }
+            fire_pollfd* nf = (fire_pollfd*)fire_realloc(fds, c * sizeof(fire_pollfd));
+            FdWaiter** nw = (FdWaiter**)fire_realloc(who, c * sizeof(FdWaiter*));
+            if (!nf || !nw) { fire_mutex_unlock(&p->m); outOfMemory(); }
             fds = nf; who = nw; cap = c;
         }
         memset(fds, 0, n * sizeof(fire_pollfd));
@@ -12389,7 +12513,7 @@ FIRE_FN void reqPush(Req r) {
     fire_mutex_lock(&g_reqM);
     if (g_reqs.count == g_reqs.cap) {
         uint32_t cap = g_reqs.cap ? g_reqs.cap * 2 : 8, i;
-        Req* items = (Req*)malloc(cap * sizeof(Req));
+        Req* items = (Req*)fire_malloc(cap * sizeof(Req));
         if (!items) { fire_mutex_unlock(&g_reqM); allocFailed(); }
         for (i = 0; i < g_reqs.count; i++) items[i] = g_reqs.items[(g_reqs.head + i) % g_reqs.cap];
         free(g_reqs.items);
@@ -12487,7 +12611,7 @@ FIRE_FN bool fire_sectionDone(void* ctx) { return fire_atomic_loadAcquire(&((Sec
 /* One side lets go of the request (the last one frees it). */
 FIRE_FN void sectionReqDrop(SectionReq* r) { if (fire_atomic_addAcqRel(&r->refs, (uint32_t)-1) == 1) free(r); }
 FIRE_FN void sectionAcquire(void) {
-    SectionReq* r = (SectionReq*)malloc(sizeof(SectionReq));
+    SectionReq* r = (SectionReq*)fire_malloc(sizeof(SectionReq));
     Req q;
     if (!r) allocFailed();
     fire_atomic_store(&r->granted, 0); fire_atomic_store(&r->done, 0); fire_atomic_store(&r->refs, 2);
@@ -12587,7 +12711,7 @@ FIRE_FN bool threadRecPostCall(ThreadRec* owner, struct JobReq* j) {
     return true;
 }
 FIRE_FN void threadRecBegin(void) {
-    ThreadRec* r = (ThreadRec*)calloc(1, sizeof(ThreadRec));
+    ThreadRec* r = (ThreadRec*)fire_calloc(1, sizeof(ThreadRec));
     if (!r) allocFailed();
     fire_mutex_init(&r->m);
     fire_atomic_store(&r->refs, 1);
@@ -12636,7 +12760,7 @@ FIRE_FN void threadRecEnd(void) {
 }
 /* Asks the owner of an original for its section (false: the owner has ended - nothing to wait for). */
 FIRE_FN SectionReq* threadRecAsk(ThreadRec* owner) {
-    SectionReq* q = (SectionReq*)malloc(sizeof(SectionReq));
+    SectionReq* q = (SectionReq*)fire_malloc(sizeof(SectionReq));
     if (!q) allocFailed();
     fire_atomic_store(&q->granted, 0); fire_atomic_store(&q->done, 0); fire_atomic_store(&q->refs, 2);
     fire_mutex_lock(&owner->m);
@@ -12774,7 +12898,7 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
         if (!ok) { copyMapFree(&all); return false; }
     }
     copyMapFree(&all);
-    items = (AwaitItem*)calloc(n, sizeof(AwaitItem));
+    items = (AwaitItem*)fire_calloc(n, sizeof(AwaitItem));
     if (!items) allocFailed();
     fire_atomic_store(&group.pending, n - 1);
     for (i = 0; i + 1 < n; i++) {
@@ -12857,7 +12981,7 @@ FIRE_FN JobReq* jobMakeEx(Value lam, const Value* args, uint32_t n, bool onTarge
     }
     for (i = onTarget ? 1 : 0; i + asIs < n; i++)
         if (args[i].kind == K_Class && !noCopyFree(args[i], "fire global")) return NULL;
-    j = (JobReq*)malloc(sizeof(JobReq));
+    j = (JobReq*)fire_malloc(sizeof(JobReq));
     if (!j) allocFailed();
     j->lam = lam.kind == K_Lambda && lamOf(lam)->home ? lam : lamKeep(lam);   /* (a call at home: the lambda stays the caller's) */
     j->reply = reply;
@@ -12874,8 +12998,8 @@ FIRE_FN JobReq* jobMakeEx(Value lam, const Value* args, uint32_t n, bool onTarge
 #endif
     retain(lam);
     j->n = n;
-    j->args = (Value*)malloc((n ? n : 1) * sizeof(Value));
-    j->holder = (OwnList*)malloc(sizeof(OwnList));
+    j->args = (Value*)fire_malloc((n ? n : 1) * sizeof(Value));
+    j->holder = (OwnList*)fire_malloc(sizeof(OwnList));
     if (!j->args || !j->holder) allocFailed();
     ownListInit(j->holder, 0, NULL);
     for (i = 0; i < n; i++) {
@@ -12954,7 +13078,7 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
 }
 FIRE_FN Value awaitReplyOf(ActorReply* reply);
 FIRE_FN ActorReply* replyNew(void) {
-    ActorReply* reply = (ActorReply*)malloc(sizeof(ActorReply));
+    ActorReply* reply = (ActorReply*)fire_malloc(sizeof(ActorReply));
     if (!reply) allocFailed();
     fire_atomic_store(&reply->done, 0);
     fire_atomic_store(&reply->claim, 0);
@@ -13167,7 +13291,7 @@ FIRE_FN void originAdd(Obj* copy, Obj* original) {
     slot = ptrMapFind(&g_copiesOf, original);
     if (slot) copies = (PtrVec*)*slot;
     else {
-        copies = (PtrVec*)calloc(1, sizeof(PtrVec));
+        copies = (PtrVec*)fire_calloc(1, sizeof(PtrVec));
         if (!copies) allocFailed();
         ptrMapPut(&g_copiesOf, original, copies);
     }
@@ -13630,13 +13754,13 @@ FIRE_FN Value globalsCall(Value self, MsgFn fn, const Value* args, uint32_t n, c
         if (mainGlobalsKind(args[i], o && al && o->owner == al) == 2) { g_pendingTake = NULL; mainNeedsWord(NULL, name); return Undef(); }
     }
     g_pendingTake = NULL;
-    j = (JobReq*)malloc(sizeof(JobReq));
+    j = (JobReq*)fire_malloc(sizeof(JobReq));
     if (!j) allocFailed();
     j->lam = Undef();
     j->fn = fn;
     j->n = n + 1;
-    j->args = (Value*)malloc((n + 1) * sizeof(Value));
-    j->holder = (OwnList*)malloc(sizeof(OwnList));
+    j->args = (Value*)fire_malloc((n + 1) * sizeof(Value));
+    j->holder = (OwnList*)fire_malloc(sizeof(OwnList));
     if (!j->args || !j->holder) allocFailed();
     ownListInit(j->holder, 0, NULL);
     j->args[0] = self;
@@ -13697,9 +13821,9 @@ FIRE_FN Value fire_chan_new(Value cap) {
     int64_t c = cap.kind == K_Int ? cap.i : 16;
     if (c < 1) return fireError("ArgumentException", "The capacity of a channel must be at least 1.");
     if (c > 1 << 24) c = 1 << 24;
-    n = (ChanNode*)calloc(1, sizeof(ChanNode));
+    n = (ChanNode*)fire_calloc(1, sizeof(ChanNode));
     if (!n) allocFailed();
-    n->buf = (Value*)malloc((size_t)c * sizeof(Value));
+    n->buf = (Value*)fire_malloc((size_t)c * sizeof(Value));
     if (!n->buf) allocFailed();
     n->cap = (uint32_t)c;
     n->room = n->cap;
@@ -13742,7 +13866,7 @@ FIRE_FN void chanPushAny(ChanNode* n, Value v) {
     if (fire_atomic_loadAcquire(&n->closed)) { fire_mutex_unlock(&n->m); return; }
     if (n->n == n->room) {
         uint32_t room = n->room * 2, i;
-        Value* buf = (Value*)malloc((size_t)room * sizeof(Value));
+        Value* buf = (Value*)fire_malloc((size_t)room * sizeof(Value));
         if (!buf) { fire_mutex_unlock(&n->m); allocFailed(); }
         for (i = 0; i < n->n; i++) buf[i] = n->buf[(n->head + i) % n->room];
         free(n->buf);
@@ -13773,7 +13897,7 @@ FIRE_FN Value fire_chan_watch(Value v, Value h, Value text) {
     if (v.kind != K_Class && v.kind != K_Array && v.kind != K_Buffer && v.kind != K_Lambda) return Int(0);
     if (v.kind != K_Class || !leafAlive(v) || !recordDesc(v) || !n) return Int(2);
     lentMark(v);
-    w = (LentWatch*)malloc(sizeof(LentWatch));
+    w = (LentWatch*)fire_malloc(sizeof(LentWatch));
     if (!w) allocFailed();
     fire_atomic_add(&n->refs, 1);
     w->node = n;
@@ -14079,7 +14203,7 @@ FIRE_FN void adoptTravel(OwnList* into) {
 
 /* The end of a thread whose global scope has to live on (the exception that is on its way to the main program belongs to it). */
 FIRE_FN void graveyardAdd(OwnList* list) {
-    OwnList* heap = (OwnList*)malloc(sizeof(OwnList));
+    OwnList* heap = (OwnList*)fire_malloc(sizeof(OwnList));
     Owned* o;
     if (!heap) allocFailed();
     *heap = *list;
@@ -14252,7 +14376,7 @@ FIRE_COLD FIRE_FN bool pollSlow(bool loop) {
 /* A safe point for the signals (function entry, after a native function that waits): now and then the GIL is offered to the other threads, and the signals are
  * looked at - not the queue (ATTN_SECT). True when a leave/an exception is unwinding because of it. */
 FIRE_FN bool pollSignals(void) {
-    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); }
+    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_OOM)) { fire_guardTrip(); return g_unwind.active != 0; } }
     if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask & ~(uint32_t)ATTN_SECT))) return false;
     return pollSlow(false);
 }
@@ -14281,7 +14405,7 @@ FIRE_FN bool pollSignals(void) {
 
 /* A loop's jump back: like pollSignals, and the main program serves its queue there (ATTN_SECT is in its mask only in the mode `safepoints`). */
 FIRE_FN bool pollLoop(void) {
-    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); }
+    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_OOM)) { fire_guardTrip(); return g_unwind.active != 0; } }
     if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask))) return false;
     return pollSlow(true);
 }
@@ -15020,8 +15144,8 @@ static int32_t firePluginExcId(const char* name) {
     uint32_t i;
     const char** grown;
     for (i = 0; i < g_excCount; i++) if (strcmp(g_excNames[i], name) == 0) return (int32_t)i;
-    grown = (const char**)malloc((g_excCount + 1) * sizeof *grown);
-    if (!grown) fatal("out of memory");
+    grown = (const char**)fire_malloc((g_excCount + 1) * sizeof *grown);
+    if (!grown) outOfMemory();
     if (g_excCount) memcpy(grown, g_excNames, g_excCount * sizeof *grown);
     grown[g_excCount] = name;
     g_excNames = grown;   /* (the old table stays: another thread may read it) */
@@ -15035,8 +15159,8 @@ static uint8_t firePluginEnum(const FireEnum* e) {
     FireEnum* grown;
     for (i = 0; i < g_enumCount; i++) if (strcmp(g_enums[i].name, e->name) == 0) return (uint8_t)(i + 1);
     if (g_enumCount >= 255) fatal("too many enums");
-    grown = (FireEnum*)malloc((g_enumCount + 1) * sizeof *grown);
-    if (!grown) fatal("out of memory");
+    grown = (FireEnum*)fire_malloc((g_enumCount + 1) * sizeof *grown);
+    if (!grown) outOfMemory();
     if (g_enumCount) memcpy(grown, g_enums, g_enumCount * sizeof *grown);
     grown[g_enumCount] = *e;
     g_enums = grown;
@@ -15094,8 +15218,8 @@ static void firePluginUnits(const FirePlugin* p) {
                 c[n] = -1;
                 if (from[n] < 0 || (uint32_t)from[n] >= p->nconv || from[n] >= 64) continue;
                 if (conv[from[n]] < 0) {
-                    UnitConvFn* to = (UnitConvFn*)malloc((hostConv + 1) * sizeof *to);
-                    UnitConvFn* back = (UnitConvFn*)malloc((hostConv + 1) * sizeof *back);
+                    UnitConvFn* to = (UnitConvFn*)fire_malloc((hostConv + 1) * sizeof *to);
+                    UnitConvFn* back = (UnitConvFn*)fire_malloc((hostConv + 1) * sizeof *back);
                     if (!to || !back) outOfMemory();
                     if (hostConv) { memcpy(to, g_unitTo, hostConv * sizeof *to); memcpy(back, g_unitFrom, hostConv * sizeof *back); }
                     to[hostConv] = p->convTo[from[n]];
@@ -15112,7 +15236,7 @@ static void firePluginUnits(const FirePlugin* p) {
     }
     /* the units a text may name: those of the plugin the program does not know by that symbol */
     if (p->ntext) {
-        TextUnit* text = (TextUnit*)malloc((g_textUnitCount + p->ntext) * sizeof *text);
+        TextUnit* text = (TextUnit*)fire_malloc((g_textUnitCount + p->ntext) * sizeof *text);
         uint32_t n = g_textUnitCount;
         if (!text) outOfMemory();
         if (n) memcpy(text, g_textUnits, n * sizeof *text);
@@ -15193,9 +15317,9 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
     for (i = 0; i < p->nenums; i++) p->enumMap[i + 1] = firePluginEnum(&p->enums[i]);
     /* its arrays of a class: the program's entry of the same name, a new one for what the program does not have (the table copied - it is the program's) */
     if (p->narr > 0) {
-        ArrClass* t = (ArrClass*)malloc((g_arrClassCount + p->narr) * sizeof(ArrClass));
+        ArrClass* t = (ArrClass*)fire_malloc((g_arrClassCount + p->narr) * sizeof(ArrClass));
         uint32_t n = g_arrClassCount, k, j;
-        if (!t) fatal("out of memory");
+        if (!t) outOfMemory();
         if (n > 0) memcpy(t, g_arrClasses, n * sizeof(ArrClass));
         p->arrMap[0] = 0;
         for (k = 0; k < p->narr; k++) {
@@ -15208,17 +15332,17 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
     }
     /* its classes: the next ids */
     base = g_classDescCount;
-    rows = (FireClassDesc*)calloc(base + p->nclasses + 1, sizeof *rows);
-    if (!rows) fatal("out of memory");
+    rows = (FireClassDesc*)fire_calloc(base + p->nclasses + 1, sizeof *rows);
+    if (!rows) outOfMemory();
     if (base) memcpy(rows, g_classDescs, base * sizeof *rows);
     *p->base = base;
     p->fillClasses(rows + base);
     for (i = 0; i < p->nclasses; i++) {
         /* the catch types of the program an object of the class is (by the names of its chain) */
-        int32_t* types = (int32_t*)malloc((g_excStatic + 1) * sizeof *types);
+        int32_t* types = (int32_t*)fire_malloc((g_excStatic + 1) * sizeof *types);
         uint32_t n = 0;
         const char* const* c;
-        if (!types) fatal("out of memory");
+        if (!types) outOfMemory();
         for (j = 1; j < g_excStatic; j++)
             for (c = rows[base + i].isa; c && *c; c++) if (strcmp(*c, g_excNames[j]) == 0) { types[n++] = (int32_t)j; break; }
         types[n] = -1;
@@ -15227,16 +15351,16 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
     g_classDescs = rows;   /* (the old table stays: another thread may read it) */
     g_classDescCount = base + p->nclasses;
     if (p->rfRows) {
-        const void** rf = (const void**)malloc((g_pluginRfCount + p->nclasses) * sizeof *rf);
-        if (!rf) fatal("out of memory");
+        const void** rf = (const void**)fire_malloc((g_pluginRfCount + p->nclasses) * sizeof *rf);
+        if (!rf) outOfMemory();
         if (g_pluginRfCount) memcpy(rf, g_pluginRf, g_pluginRfCount * sizeof *rf);
         for (i = 0; i < p->nclasses; i++) rf[g_pluginRfCount + i] = p->rfRows[i];
         g_pluginRf = rf;
         g_pluginRfCount += p->nclasses;
     }
     if (p->nexts) {
-        FireExtTable* ext = (FireExtTable*)malloc((g_extCount + p->nexts) * sizeof *ext);
-        if (!ext) fatal("out of memory");
+        FireExtTable* ext = (FireExtTable*)fire_malloc((g_extCount + p->nexts) * sizeof *ext);
+        if (!ext) outOfMemory();
         if (g_extCount) memcpy(ext, g_extTables, g_extCount * sizeof *ext);
         for (i = 0; i < p->nexts; i++) { ext[g_extCount + i].cls = p->extClasses[i]; ext[g_extCount + i].members = p->extTables[i]; }
         g_extTables = ext;   /* (the old array stays: another thread may read it) */
@@ -15358,6 +15482,513 @@ FIRE_FN void hoistFromP(const Value* v, OwnList* from, OwnList* to) { hoistFrom(
 FIRE_FN void transferTreeP(const Value* v, OwnList* const* lists, int n) { transferTree(*v, lists, n); }
 FIRE_FN void finishArgsP(const Value* result, OwnList* al) { finishArgs(*result, al); }
 FIRE_FN void claimToListP(const Value* v, OwnList* from, OwnList* to) { claimToList(*v, from, to); }
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * The guards (see "The guards" near the top): the stack limit, the memory reserve, the crash handler. In the one translation unit with the runtime's state.
+ * --------------------------------------------------------------------------------------------------------------------- */
+#if defined(FIRE_RT_IMPLEMENTATION) && !defined(FIRE_LIBRARY) && !defined(__cplusplus)
+#ifdef FIRE_VM
+/* The VM in C: the frames of its program as the trace of a crash (vm_trace.c), the end of a stack overflow it counted in frames (vm_core.c). */
+void fire_vmCrashTrace(void (*put)(const char* text));
+void fire_vmGuardCaught(void);
+#endif
+#ifdef FIRE_GUARDS
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <signal.h>
+#include <unistd.h>
+#include <sys/resource.h>
+#if !defined(__APPLE__)
+/* (the file asks for POSIX 2008 only: sigaltstack and its flag are XSI) */
+int sigaltstack(const stack_t* ss, stack_t* old);
+#ifndef SS_DISABLE
+#if defined(__linux__)
+#define SS_DISABLE 2
+#else
+#define SS_DISABLE 4
+#endif
+#endif
+#endif
+#if defined(__GLIBC__) || defined(__APPLE__)
+#include <execinfo.h>
+#define FIRE_GUARD_BACKTRACE 1
+#endif
+#if !defined(__APPLE__) && !defined(__TINYC__)
+#include <pthread.h>
+#if defined(__FreeBSD__) || defined(__OpenBSD__)
+#include <pthread_np.h>
+#endif
+#elif defined(__APPLE__)
+#include <pthread.h>
+#endif
+#endif
+/* The reserve: one block held from the start, given back when an allocation fails (g_oomLock: who changes it). */
+static void* g_oomReserve = NULL;
+static fire_atomic32 g_oomLock;
+static void fire_oomLockTake(void) { while (fire_atomic_exchange(&g_oomLock, 1) != 0) { } }
+static void fire_oomLockGive(void) { fire_atomic_store(&g_oomLock, 0); }
+/* Gives the reserve back (true: there was one). */
+static bool fire_reserveDrop(void) {
+    void* r;
+    fire_oomLockTake();
+    r = g_oomReserve;
+    g_oomReserve = NULL;
+    fire_oomLockGive();
+    if (!r) return false;
+    free(r);
+    return true;
+}
+/* Takes the reserve again (true: it is held). */
+static bool fire_reserveTake(void) {
+    void* r;
+    bool held;
+    fire_oomLockTake();
+    held = g_oomReserve != NULL;
+    fire_oomLockGive();
+    if (held) return true;
+    r = malloc(FIRE_OOM_RESERVE);
+    if (!r) return false;
+    memset(r, 0xA5, FIRE_OOM_RESERVE);   /* (touched: the pages are the program's, not only promised) */
+    fire_oomLockTake();
+    if (!g_oomReserve) { g_oomReserve = r; r = NULL; }
+    fire_oomLockGive();
+    free(r);
+    return true;
+}
+/* An allocation that worked only with the reserve: the OutOfMemoryException is pending on this strand - its next function entry or safe point throws it
+ * (a strand of a package that is not attached to the runtime has none: the reserve is gone without an exception). */
+static void fire_oomAfter(bool got) {
+    if (!got) { fire_reserveTake(); return; }   /* (too large even with the reserve: the caller fails as it did before - the reserve is taken again) */
+#if defined(FIRE_TASK_STATE)
+    if (!fire_curTask) return;
+#endif
+    g_guard |= FIRE_GUARD_OOM;
+    g_stackLimit = UINTPTR_MAX;   /* (every entry of a fire function trips) */
+    g_tick = 0;                   /* (the next safe point of a loop or a function with threads looks at the guards) */
+}
+void* fire_mallocSlow(size_t n) {
+    void* p;
+    if (n == 0 || !fire_reserveDrop()) return NULL;
+    p = malloc(n);
+    fire_oomAfter(p != NULL);
+    return p;
+}
+void* fire_callocSlow(size_t count, size_t size) {
+    void* p;
+    if (count == 0 || size == 0 || !fire_reserveDrop()) return NULL;
+    p = calloc(count, size);
+    fire_oomAfter(p != NULL);
+    return p;
+}
+void* fire_reallocSlow(void* q, size_t n) {
+    void* p;
+    if (n == 0 || !fire_reserveDrop()) return NULL;
+    p = realloc(q, n);
+    fire_oomAfter(p != NULL);
+    return p;
+}
+
+/* ---- The crash report: written without the allocator and without stdio (the state of either may be what crashed) ---- */
+static void fire_crashPut(const char* text) {
+    size_t n = strlen(text);
+#if defined(_WIN32)
+    DWORD written;
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), text, (DWORD)n, &written, NULL);
+#else
+    while (n > 0) {
+        ssize_t w = write(2, text, n);
+        if (w <= 0) break;
+        text += w;
+        n -= (size_t)w;
+    }
+#endif
+}
+static void fire_crashNum(char* out, uint64_t v, unsigned base, int minDigits) {
+    char tmp[24];
+    int n = 0, i;
+    do { unsigned d = (unsigned)(v % base); tmp[n++] = (char)(d < 10 ? '0' + d : 'a' + d - 10); v /= base; } while (v != 0 || n < minDigits);
+    for (i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+    out[n] = 0;
+}
+#ifndef FIRE_VM
+/* One frame of the trace: `   at Store.Find (main.fire:2)`, as fire_traceFormat writes it. */
+static void fire_crashFrame(const FireFnInfo* fn, int32_t line) {
+    char num[24];
+    const char* file = fn ? fn->file : NULL;
+    fire_crashPut("   at ");
+    fire_crashPut(fn && fn->name ? fn->name : "?");
+    fire_crashPut(" (");
+    if (!file) fire_crashPut("prelude");
+    else if (FIRE_TRACE_IS_NATIVE(file)) fire_crashPut(file + 1);
+    else {
+        fire_crashPut(file);
+        if (line < 0) line = -line;
+        if (g_stackTrace == FIRE_TRACE_LINES && line > 0) { fire_crashNum(num, (uint64_t)line, 10, 1); fire_crashPut(":"); fire_crashPut(num); }
+    }
+    fire_crashPut(")\n");
+}
+#endif
+static volatile int g_crashFrames = 0;   /* (the frames written: none - the raw addresses follow) */
+#ifndef FIRE_VM
+/* The native build: the chain of the frames of this strand (g_traceTop) - at most the 48 innermost and the 16 outermost, like a trace. */
+static void fire_crashFireFrames(void) {
+    const FireTFrame* f;
+    uint32_t total = 0, i = 0;
+    char num[24];
+    for (f = g_traceTop; f && total < 100000000u; f = f->prev) if (f->fn) total++;
+    for (f = g_traceTop; f; f = f->prev) {
+        if (!f->fn) continue;
+        if (total <= FIRE_TRACE_MAX || i < FIRE_TRACE_INNER || i >= total - FIRE_TRACE_OUTER) { fire_crashFrame(f->fn, f->line); g_crashFrames++; }
+        else if (i == FIRE_TRACE_INNER) {
+            fire_crashNum(num, (uint64_t)(total - FIRE_TRACE_MAX), 10, 1);
+            fire_crashPut("   ... "); fire_crashPut(num); fire_crashPut(" more frames ...\n");
+        }
+        i++;
+    }
+}
+#else
+static void fire_crashVmFrame(const char* text) { fire_crashPut(text); g_crashFrames++; }
+#endif
+/* The raw return addresses of the C stack, where the fire frames cannot be had (`#stacktrace off`, a crash outside fire code). */
+static void fire_crashRaw(void) {
+#if defined(FIRE_GUARD_BACKTRACE)
+    void* frames[64];
+    int n = backtrace(frames, 64);
+    fire_crashPut("   (no fire stack trace; the native frames:)\n");
+    backtrace_symbols_fd(frames, n, 2);
+#elif defined(_WIN32)
+    void* frames[64];
+    USHORT n = CaptureStackBackTrace(0, 64, frames, NULL), i;
+    char num[24];
+    fire_crashPut("   (no fire stack trace; the native frames:)\n");
+    for (i = 0; i < n; i++) {
+        HMODULE mod = NULL;
+        char name[MAX_PATH];
+        fire_crashPut("   at 0x");
+        fire_crashNum(num, (uint64_t)(uintptr_t)frames[i], 16, 1);
+        fire_crashPut(num);
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)frames[i], &mod) && mod
+            && GetModuleFileNameA(mod, name, sizeof name)) {
+            const char* base = name;
+            const char* c;
+            for (c = name; *c; c++) if (*c == '\\' || *c == '/') base = c + 1;
+            fire_crashPut(" ("); fire_crashPut(base); fire_crashPut("+0x");
+            fire_crashNum(num, (uint64_t)((uintptr_t)frames[i] - (uintptr_t)mod), 16, 1);
+            fire_crashPut(num); fire_crashPut(")");
+        }
+        fire_crashPut("\n");
+    }
+#else
+    fire_crashPut("   (no fire stack trace)\n");
+#endif
+}
+/* The trace of the crash: the fire frames as far as they can be read, else the raw addresses. A fault while they are read (a frame that is not there any
+ * more) ends the report there (the handler is entered again: fire_crashEnter). */
+static volatile int g_crashStage = 0;
+static void fire_crashTrace(void) {
+    g_crashStage = 2;
+    if (g_stackTrace != FIRE_TRACE_OFF) {
+#ifdef FIRE_VM
+        fire_vmCrashTrace(fire_crashVmFrame);
+#else
+        fire_crashFireFrames();
+#endif
+    }
+    g_crashStage = 3;
+    if (!g_crashFrames) fire_crashRaw();
+}
+/* The output of the program so far goes first, if stdout can be had without waiting (the crash may have happened inside stdio). */
+static void fire_crashFlush(void) {
+#if defined(_WIN32)
+    fflush(stdout);
+#else
+    if (ftrylockfile(stdout) == 0) { fflush(stdout); funlockfile(stdout); }
+#endif
+}
+/* (tell: not from a signal or an exception of Windows - only then does the debugger hear of the end; its lock and allocator may be what crashed, and the
+ * debugger sees the end anyway when the connection closes, with the exit code of the process) */
+FIRE_NORETURN static void fire_crashEnd(bool tell) {
+#ifdef FIRE_DEBUG
+    if (tell && g_dbgArmed) fire_dbgExited(FIRE_CRASH_EXIT);
+#else
+    (void)tell;
+#endif
+#if defined(_WIN32)
+    TerminateProcess(GetCurrentProcess(), FIRE_CRASH_EXIT);
+#endif
+    _exit(FIRE_CRASH_EXIT);
+}
+void fire_crash(const char* what) {
+    g_crashStage = 1;
+    fire_crashFlush();
+    fire_crashPut("Fatal error: ");
+    fire_crashPut(what);
+    fire_crashPut("\n");
+    fire_crashTrace();
+    fire_crashEnd(true);
+}
+/* (a second fault inside the report: what was written stays, the process ends) */
+static bool fire_crashEnter(void) {
+    if (g_crashStage == 0) { g_crashStage = 1; return true; }
+    if (g_crashStage == 2 && !g_crashFrames) { g_crashStage = 3; fire_crashPut("   (the fire stack trace could not be read)\n"); fire_crashRaw(); }
+    else fire_crashPut("   (the rest of the stack trace could not be read)\n");
+    fire_crashEnd(false);
+    return false;
+}
+/* Does the fault lie in the last part of the stack of this strand (below the soft limit, within a megabyte): a stack overflow the entry checks did not see
+ * (deep recursion in the runtime or in C, a frame larger than the reserve). */
+static bool fire_crashOnStack(uintptr_t at) {
+    uintptr_t soft = g_stackSoft;
+    return soft != 0 && soft != UINTPTR_MAX && at < soft && at + 1024u * 1024u > soft;
+}
+#if defined(_WIN32)
+static LONG WINAPI fire_crashVeh(EXCEPTION_POINTERS* e) {
+    const char* what;
+    char num[24];
+    DWORD code = e->ExceptionRecord->ExceptionCode;
+    uintptr_t at = 0;
+    switch (code) {
+        case EXCEPTION_ACCESS_VIOLATION:
+            at = e->ExceptionRecord->NumberParameters >= 2 ? (uintptr_t)e->ExceptionRecord->ExceptionInformation[1] : 0;
+            what = fire_crashOnStack(at) ? "Stack overflow (EXCEPTION_ACCESS_VIOLATION on the stack)" : "Access violation (EXCEPTION_ACCESS_VIOLATION)";
+            break;
+        case EXCEPTION_STACK_OVERFLOW: what = "Stack overflow (EXCEPTION_STACK_OVERFLOW)"; break;
+        case EXCEPTION_IN_PAGE_ERROR: what = "Bus error (EXCEPTION_IN_PAGE_ERROR)"; break;
+        case EXCEPTION_DATATYPE_MISALIGNMENT: what = "Bus error (EXCEPTION_DATATYPE_MISALIGNMENT)"; break;
+        case EXCEPTION_ILLEGAL_INSTRUCTION: what = "Illegal instruction (EXCEPTION_ILLEGAL_INSTRUCTION)"; break;
+        case EXCEPTION_PRIV_INSTRUCTION: what = "Illegal instruction (EXCEPTION_PRIV_INSTRUCTION)"; break;
+        case EXCEPTION_INT_DIVIDE_BY_ZERO: what = "Arithmetic error (EXCEPTION_INT_DIVIDE_BY_ZERO)"; break;
+        case EXCEPTION_INT_OVERFLOW: what = "Arithmetic error (EXCEPTION_INT_OVERFLOW)"; break;
+        case EXCEPTION_ARRAY_BOUNDS_EXCEEDED: what = "Access violation (EXCEPTION_ARRAY_BOUNDS_EXCEEDED)"; break;
+        default: return EXCEPTION_CONTINUE_SEARCH;   /* (anything else - a C++ exception, a breakpoint - is not a crash of ours) */
+    }
+    if (!fire_crashEnter()) return EXCEPTION_CONTINUE_SEARCH;
+    fire_crashFlush();
+    fire_crashPut("Fatal error: ");
+    fire_crashPut(what);
+    if (code == EXCEPTION_ACCESS_VIOLATION) { fire_crashNum(num, (uint64_t)at, 16, 1); fire_crashPut(" at address 0x"); fire_crashPut(num); }
+    fire_crashPut("\n");
+    fire_crashTrace();
+    fire_crashEnd(false);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#else
+#ifndef SA_ONSTACK
+#define SA_ONSTACK 0x08000000
+#endif
+#ifndef SA_NODEFER
+#define SA_NODEFER 0x40000000
+#endif
+static void fire_crashSignal(int sig, siginfo_t* info, void* context) {
+    const char* what;
+    char num[24];
+    uintptr_t at = info ? (uintptr_t)info->si_addr : 0;
+    (void)context;
+    if (!fire_crashEnter()) return;
+    switch (sig) {
+        case SIGSEGV: what = fire_crashOnStack(at) ? "Stack overflow (SIGSEGV on the stack)" : "Segmentation fault (SIGSEGV)"; break;
+        case SIGBUS: what = fire_crashOnStack(at) ? "Stack overflow (SIGBUS on the stack)" : "Bus error (SIGBUS)"; break;
+        case SIGFPE: what = "Arithmetic error (SIGFPE)"; break;
+        case SIGILL: what = "Illegal instruction (SIGILL)"; break;
+        default: what = "Signal"; break;
+    }
+    fire_crashFlush();
+    fire_crashPut("Fatal error: ");
+    fire_crashPut(what);
+    if (sig == SIGSEGV || sig == SIGBUS) { fire_crashNum(num, (uint64_t)at, 16, 1); fire_crashPut(" at address 0x"); fire_crashPut(num); }
+    fire_crashPut("\n");
+    fire_crashTrace();
+    fire_crashEnd(false);
+}
+#endif
+/* The stack of a system thread: its lowest usable address and size (false: not known). */
+static bool fire_stackOfThread(uintptr_t* low, size_t* size, bool mainThread) {
+    uintptr_t here = FIRE_SP();
+#if defined(_WIN32)
+    MEMORY_BASIC_INFORMATION mbi;
+    (void)mainThread;
+    if (!VirtualQuery((LPCVOID)here, &mbi, sizeof mbi) || !mbi.AllocationBase) return false;
+    *low = (uintptr_t)mbi.AllocationBase + 3u * 4096u;   /* (the guard pages at the end of the reservation) */
+    *size = here > *low ? here - *low : 0;
+    return true;
+#else
+    if (mainThread) {
+        /* (the main thread: the limit of its stack below the place where the program started - what lies above, the arguments and the environment, is small) */
+        struct rlimit rl;
+        size_t limit = 8u * 1024u * 1024u;
+        if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < (rlim_t)1024u * 1024u * 1024u) limit = (size_t)rl.rlim_cur;
+        if (limit < 256u * 1024u) return false;
+        limit -= 128u * 1024u;
+        *low = here - limit;
+        *size = limit;
+        return true;
+    }
+#if defined(__APPLE__)
+    {
+        pthread_t self = pthread_self();
+        uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(self);
+        size_t n = pthread_get_stacksize_np(self);
+        if (!top || n == 0) return false;
+        *low = top - n + 4096u;
+        *size = n;
+        return true;
+    }
+#elif defined(__TINYC__)
+    return false;
+#else
+    {
+        pthread_attr_t attr;
+        void* addr = NULL;
+        size_t n = 0;
+#if defined(__FreeBSD__) || defined(__OpenBSD__)
+        pthread_attr_init(&attr);
+        if (pthread_attr_get_np(pthread_self(), &attr) != 0) { pthread_attr_destroy(&attr); return false; }
+#else
+        extern int pthread_getattr_np(pthread_t, pthread_attr_t*);
+        if (pthread_getattr_np(pthread_self(), &attr) != 0) return false;
+#endif
+        if (pthread_attr_getstack(&attr, &addr, &n) != 0 || !addr || n == 0) { pthread_attr_destroy(&attr); return false; }
+        pthread_attr_destroy(&attr);
+        *low = (uintptr_t)addr + 4096u;
+        *size = n;
+        return true;
+    }
+#endif
+#endif
+}
+static void fire_stackGuardBounds(uintptr_t low, size_t size) {
+    size_t soft = size / 8, hard;
+    if (size < 128u * 1024u) { g_stackSoft = g_stackHard = 0; if (!(g_guard & FIRE_GUARD_OOM)) g_stackLimit = 0; return; }
+    if (soft < 32u * 1024u) soft = 32u * 1024u;
+    if (soft > 256u * 1024u) soft = 256u * 1024u;
+    hard = soft / 4;
+    if (hard < 16u * 1024u) hard = 16u * 1024u;
+    g_stackSoft = low + soft;
+    g_stackHard = low + hard;
+    if (!(g_guard & FIRE_GUARD_OOM)) g_stackLimit = (g_guard & FIRE_GUARD_SO) ? g_stackHard : g_stackSoft;
+}
+static bool g_guardsOn = false;
+/* A system thread that runs fire code gets a stack of its own for the crash handler too (the stack of a signal is per thread). */
+static void fire_guardThreadAltStack(void) {
+#if !defined(_WIN32)
+    if (g_guardsOn) {
+        stack_t ss, old;
+        if (sigaltstack(NULL, &old) == 0 && (old.ss_flags & SS_DISABLE)) {
+            void* p = malloc(64 * 1024);
+            if (!p) return;
+            memset(&ss, 0, sizeof ss);
+            ss.ss_sp = p;
+            ss.ss_size = 64 * 1024;
+            if (sigaltstack(&ss, NULL) != 0) free(p);   /* (kept for the life of the thread) */
+        }
+    }
+#endif
+}
+void fire_stackGuardSet(const void* low, size_t size) {
+    uintptr_t l;
+    size_t n;
+#if defined(FIRE_TASK_STATE)
+    if (!fire_curTask) return;
+#endif
+    fire_guardThreadAltStack();
+    if (low) { fire_stackGuardBounds((uintptr_t)low, size); return; }
+    if (fire_stackOfThread(&l, &n, false)) fire_stackGuardBounds(l, n);
+#if defined(_WIN32)
+    { ULONG guarantee = 64u * 1024u; SetThreadStackGuarantee(&guarantee); }   /* (room for the handler of a stack overflow) */
+#endif
+}
+/* The crash handler: on a stack of its own (sigaltstack), so that it runs after a stack overflow too. */
+void fire_guardInit(void) {
+    uintptr_t low;
+    size_t size;
+    if (g_guardsOn) return;
+#if defined(FIRE_TASK_STATE)
+    fire_strandAttach();   /* (the main program's strand holds the bounds: it gets its state here, before fire_threadsInit) */
+#endif
+    if (fire_stackOfThread(&low, &size, true)) fire_stackGuardBounds(low, size);
+    fire_reserveTake();
+    {
+        const char* off = getenv("FIRE_NO_CRASH_HANDLER");   /* (a debugger or a sanitizer that wants the signals itself) */
+        if (off && *off && *off != '0') return;
+    }
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    return;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+    return;
+#endif
+#endif
+    g_guardsOn = true;
+#if defined(_WIN32)
+    { ULONG guarantee = 64u * 1024u; SetThreadStackGuarantee(&guarantee); }
+    AddVectoredExceptionHandler(0, fire_crashVeh);
+#else
+    {
+        static char altStack[64 * 1024];
+        stack_t ss;
+        struct sigaction sa;
+        int i;
+        static const int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL };
+#if defined(FIRE_GUARD_BACKTRACE)
+        { void* warm[2]; backtrace(warm, 2); }   /* (the first call loads what it needs - not in the handler) */
+#endif
+        memset(&ss, 0, sizeof ss);
+        ss.ss_sp = altStack;
+        ss.ss_size = sizeof altStack;
+        ss.ss_flags = 0;
+        sigaltstack(&ss, NULL);
+        memset(&sa, 0, sizeof sa);
+        sa.sa_sigaction = fire_crashSignal;
+        sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+        sigemptyset(&sa.sa_mask);
+        for (i = 0; i < 4; i++) sigaction(sigs[i], &sa, NULL);
+    }
+#endif
+}
+Value fire_oomThrow(void) { return fireError("OutOfMemoryException", "Out of memory."); }
+Value fire_guardTrip(void) {
+    if (g_guard & FIRE_GUARD_OOM) {
+        g_guard = (uint8_t)((g_guard & ~FIRE_GUARD_OOM) | FIRE_GUARD_RESERVE);
+        g_stackLimit = (g_guard & FIRE_GUARD_SO) ? g_stackHard : g_stackSoft;
+        return fire_oomThrow();
+    }
+    if (FIRE_SP() >= g_stackLimit) return Undef();
+    if (g_guard & FIRE_GUARD_SO) fire_crash("Stack overflow: the stack ran out while a StackOverflowException was being handled.");
+    g_guard |= FIRE_GUARD_SO;
+    g_stackLimit = g_stackHard;
+    return fireError("StackOverflowException", "Stack overflow: the calls are nested too deeply.");
+}
+void fire_guardCaught(void) {
+    if (g_guard & FIRE_GUARD_SO) {
+        g_guard &= (uint8_t)~FIRE_GUARD_SO;
+        if (!(g_guard & FIRE_GUARD_OOM)) g_stackLimit = g_stackSoft;
+    }
+#ifdef FIRE_VM
+    if (g_guard & FIRE_GUARD_FRAMES) { g_guard &= (uint8_t)~FIRE_GUARD_FRAMES; fire_vmGuardCaught(); }
+#endif
+    if ((g_guard & FIRE_GUARD_RESERVE) && fire_reserveTake()) g_guard &= (uint8_t)~FIRE_GUARD_RESERVE;
+}
+#else
+/* (no guards on this platform: the checks are constants, the program ends as before) */
+void fire_stackGuardSet(const void* low, size_t size) { (void)low; (void)size; }
+void fire_guardInit(void) { }
+Value fire_oomThrow(void) { return fireError("OutOfMemoryException", "Out of memory."); }
+Value fire_guardTrip(void) { return Undef(); }
+void fire_guardCaught(void) {
+#ifdef FIRE_VM
+    if (g_guard & FIRE_GUARD_FRAMES) { g_guard &= (uint8_t)~FIRE_GUARD_FRAMES; fire_vmGuardCaught(); }
+#endif
+}
+void fire_crash(const char* what) {
+    fflush(stdout);
+    fprintf(stderr, "Fatal error: %s\n", what);
+    fire_tracePrintHere();
+    fflush(stderr);
+    fire_plat_exit(FIRE_CRASH_EXIT);
+}
+#endif
+#endif
 
 FIRE_END
 

@@ -389,6 +389,25 @@ gebaut - danach keine Meldung (vorher: 25 Fälle mit Lecks der Einheiten, 2 mit 
 in einem Thread - zweimal in einem Prozess, `CVmSanitized` baut `fire` mit `-fsanitize=address` aus den Quellen, die forge trägt) und
 `FIRE_TESTS_ONLY=linkage FIRE_TESTS_FILTER=plugin` (das Programm mit Kit und Meter und das mit einem Plugin in einem Thread je zweimal in einem Prozess).
 
+### Die Wächter
+
+Speicher, Stack und Absturz wie im nativen Build (docs/spec/STACKTRACE.md, Abschnitt 14; fire_rt.h "The guards"): `fire.c` ruft am Anfang von `main`
+`fire_guardInit` (die Grenzen des C-Stacks des Haupt-Threads, die Reserve von 1 MB, der Handler der Signale bzw. der Vectored Exception Handler), ein
+Strang der VM bekommt die Grenzen seines Stacks in `threadEntry`/`taskEntry`. Die VM selbst zählt:
+
+* **Frames und Operandenstapel**: `vm->frameLimit` (`VM_FRAMES_SOFT` = `VM_FRAMES` - 512) und `vm->spLimit` (`VM_SP_SOFT` = `VM_STACK` - 8192) prüft
+  `vmPushCall`; wer aus C fire-Code laufen lässt (`vmLamThunk`, `vmCallNested`, `vmMsgFn`, die Reflection), fragt `vmRoom` (statt des früheren `fatal`
+  "operand stack is full"). Darüber - oder wenn der C-Stack unter seine weiche Grenze kommt (`FIRE_STACK_LOW`, geschachtelte Läufe) - wirft
+  `vmGuardTrip` die `StackOverflowException`; ab dann gelten die harten Grenzen (`VM_FRAMES_HARD` = `VM_FRAMES` - 16, `VM_SP_HARD`), bis ein `catch`
+  endet (`fire_vmGuardCaught`). Erreicht ein Aufruf die harte Grenze, während die Ausnahme behandelt wird, oder `VM_FRAMES` selbst, ist es ein Absturz
+  (`fire_crash`). Der Trace der Ausnahme lässt den eben angelegten Frame aus (`vm->traceSkip`, nur für ihren eigenen Trace - ein Wurf im `catch` danach
+  zeigt wieder den ganzen Stack).
+* **Speicher**: die Runtime meldet eine `OutOfMemoryException` an (`fire_mallocSlow`); `vmPushCall` sieht sie über `FIRE_STACK_LOW` (die Grenze ist
+  dann `UINTPTR_MAX`) und wirft sie am nächsten Aufruf. `new T[n]` und Puffer werfen sofort. Ein `outOfMemory()` der Runtime, das nicht anders kann,
+  bleibt in der VM ein `fatal` (beendet das Skript, wie L6), nativ ist es ein Absturz.
+* **Absturz**: der Handler schreibt die Frames der VM dieses Threads (`fire_vmCrashTrace` in `vm_trace.c`, ohne Allokator, die Zeile, die jeder Frame
+  zuletzt synchronisiert hat) und beendet den Prozess mit Exit-Code 70 - anders als ein `fatal` nicht nur das Skript.
+
 ### Rückrufe ohne Kontext (VM_SPIKE, Punkt 1)
 
 Gelöst mit den beiden Wegen, die der Spike vorschlug:

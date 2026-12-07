@@ -486,7 +486,8 @@
     "noInput": "No hay ningún programa en ejecución que pueda recibir la entrada.",
     "failed": "El programa no se inició: {reason}",
     "stopped": "El programa se detuvo.",
-    "ended": "El programa terminó con el código de salida {code}."
+    "ended": "El programa terminó con el código de salida {code}.",
+    "crashed": "El programa se bloqueó (código de salida {code}): {reason}"
   },
   "build": {
     "starting": "Compilando {file} ...",

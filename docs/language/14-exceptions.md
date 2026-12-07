@@ -134,6 +134,8 @@ The runtime reports its errors as exceptions of the standard library:
 | `DestroyedException` | using (also printing) an object, array, buffer or lambda that was destroyed, or one that was handed over to a thread; `Take...` of a destroyed one |
 | `UnitMismatchException` | units of different dimensions (`5mm + 2kg`) |
 | `OverflowException` | a converted number does not fit into its declared unit |
+| `OutOfMemoryException` | the memory ran out (an array, a string, a list that grows); an array or a byte buffer of more than 2147483647 elements, a joined text longer than a string can be - see [Memory and stack](#running-out-of-memory-or-stack) |
+| `StackOverflowException` | the calls are nested too deeply (a recursion without end) - see [Memory and stack](#running-out-of-memory-or-stack) |
 | `CancelledException`, `TimeoutException` | a cancelled task at its next wait; a time limit ran out (`until 2s`, `Wait(limit)`; a `TimeoutException` is a `CancelledException`) - see [Threads and actors](15-threads-and-actors.md#cancellation-until) |
 | `Assertion` | a check of a test did not hold (`Testing.Assert`, Testing: forge test (`docs/tools/testing.md`)) - thrown by tests, never by the runtime |
 
@@ -209,6 +211,55 @@ Unhandled exception of type 'NotFound': not found: b
 - `StackTrace` and `Frames` are not fields: reflection, JSON and `==` do not see them, a copy of the exception (`taking`, the end of a thread, a
   `Completion`) has the same trace.
 
+## Running out of memory or stack
+
+Memory that runs out and calls that are nested too deeply are exceptions like the others - in the VM and in a native program alike:
+
+```fire
+class R {
+    public static int Deep(int n) { return R.Deep(n + 1) + 1 }
+}
+try {
+    R.Deep(0)
+} catch (StackOverflowException e) {
+    print(e.message)               // Stack overflow: the calls are nested too deeply.
+}
+try {
+    var big = new int[3000000000]
+} catch (OutOfMemoryException e) {
+    print(e.message)               // An array of 3000000000 elements is larger than one can be (at most 2147483647).
+}
+```
+
+- **`OutOfMemoryException`** ("Out of memory."): the runtime keeps a reserve of memory (1 MB). When an allocation fails, it gives the reserve back
+  and tries once more, so that the program can still throw, catch and handle the exception; once a `catch` block has ended, the reserve is taken again.
+  An allocation of the program's own size (`new int[n]`, a buffer) throws at once; memory that runs out somewhere else in the runtime throws at the
+  next call of a function or the next safe point (the jump back of a loop). When even the reserve does not suffice, the program ends like a crash (below).
+- **`StackOverflowException`**: the VM counts its frames and its operand stack; a native program checks at the entry of each function whether the
+  stack of its thread is nearly used up (the last eighth, at least 32 KB, at most 256 KB). Its trace shows the 48 innermost and the 16 outermost frames.
+  The `catch` block runs on top of the deep stack - with a smaller reserve for its own calls; once it has ended, the full limit is back. A stack that
+  runs out while a `StackOverflowException` is being handled ends the program like a crash.
+- Both are `Exception`s: `catch (Exception e)` catches them too. A program that wants to go on after one should not do much in the `catch` block itself.
+
+## Crashes
+
+A fault that is no exception of the language - a segmentation fault in a library of C (`extern`, a package's native), an illegal instruction, a
+division of the hardware, the end of the reserves above - ends the program. Before it ends, its last-resort handler writes on the error output what
+happened and the stack of fire functions where it happened (raw addresses of the machine when the fire stack cannot be read), and ends the process with
+the **exit code 70**:
+
+```
+Fatal error: Segmentation fault (SIGSEGV) at address 0x10
+   at Crash.Now (main.fire:7)
+   at Crash.Via (main.fire:10)
+   at <main> (main.fire:12)
+```
+
+The output the program wrote before goes out first. The exit code 70 is the same in the VM and in a native program (Linux, macOS, the BSDs, Windows);
+spark reports such an end as a crash with its reason and the innermost frame. A crash cannot be caught. `terminate(70)` ends a program with the same
+code, but without the line `Fatal error:`. The environment variable `FIRE_NO_CRASH_HANDLER=1` leaves the faults to the system (for a debugger of C or a
+core dump). Details: docs/spec/STACKTRACE.md ("Die Wächter").
+
 ## Exceptions and ownership
 
 When an exception leaves a block or a method, the objects of that scope are destroyed as usual (destructors run) before the exception is caught.
@@ -226,6 +277,10 @@ A lambda that a native function calls back - an event handler of a window during
 does not jump through the native function: the native finishes, its other callbacks do not run, and then **the call of the native throws the
 exception** (the same object). So `try { win.Tick() } catch (e) { ... }` catches what a handler threw. A callback that runs where nobody waits for it (at a
 safe point, from another thread) has its exception printed on the error output, and the program goes on. Details: SPEC 8.1.4 (docs/spec/SPEC.md).
+
+A callback bound with `on` to an object that is destroyed in the meantime (a handler of a row that was closed) is **skipped**: it does not run, nothing
+is thrown, and the native or the probe gets `undefined` as its result. Called from the program itself, the same lambda throws the `DestroyedException`
+(SPEC 4.2).
 
 ## Exercises
 

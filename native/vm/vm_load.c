@@ -105,7 +105,7 @@ static const char* vmName(VmProgram* p, const char* s) { return fbIntern(&p->int
 
 /* An immortal string of the program (a constant): the runtime never counts it (IMMORTAL), the program frees it when it is unloaded. */
 static Value vmConstStr(VmProgram* p, const fire_char16* d, uint32_t n) {
-    Str* s = (Str*)malloc(sizeof(Str) + (n + 1) * sizeof(fire_char16));
+    Str* s = (Str*)fire_malloc(sizeof(Str) + (n + 1) * sizeof(fire_char16));
     fire_char16* chars;
     if (!s) vmOom();
     s->h.rc = IMMORTAL;
@@ -117,7 +117,7 @@ static Value vmConstStr(VmProgram* p, const fire_char16* d, uint32_t n) {
     s->data = chars;
     if (p->nstrs == p->capStrs) {
         p->capStrs = p->capStrs ? p->capStrs * 2 : 256;
-        p->strs = (Str**)realloc(p->strs, p->capStrs * sizeof(Str*));
+        p->strs = (Str**)fire_realloc(p->strs, p->capStrs * sizeof(Str*));
         if (!p->strs) vmOom();
     }
     p->strs[p->nstrs++] = s;
@@ -126,7 +126,7 @@ static Value vmConstStr(VmProgram* p, const fire_char16* d, uint32_t n) {
 static Value vmConstStrUtf8(VmProgram* p, const char* s) {
     fire_char16 small[256];
     uint32_t n = (uint32_t)strlen(s);
-    fire_char16* d = n + 2 < 256 ? small : (fire_char16*)malloc((n + 2) * sizeof(fire_char16));
+    fire_char16* d = n + 2 < 256 ? small : (fire_char16*)fire_malloc((n + 2) * sizeof(fire_char16));
     Value v;
     n = utf8ToUtf16(s, d, n + 2);
     v = vmConstStr(p, d, n);
@@ -167,7 +167,7 @@ static Value rdConstant(VmReader* r, const char** name) {
             Value v;
             if (n > 0x3FFFFFFF) rdFail(r, "a string is too long");
             b = rdNeed(r, (size_t)n * 2);
-            if (n > 256) d = (fire_char16*)malloc(n * sizeof(fire_char16));
+            if (n > 256) d = (fire_char16*)fire_malloc(n * sizeof(fire_char16));
             for (i = 0; i < n; i++) d[i] = (fire_char16)(b[2 * i] | (b[2 * i + 1] << 8));
             v = vmConstStr(r->p, d, n);
             if (d != small) free(d);
@@ -191,7 +191,7 @@ static VmProto* rdProto(VmReader* r) {
     f = (VmProto*)vmAlloc(a, sizeof(VmProto));
     if (r->nprotos == r->capProtos) {
         r->capProtos = r->capProtos ? r->capProtos * 2 : 1024;
-        r->protos = (VmProto**)realloc(r->protos, r->capProtos * sizeof(VmProto*));
+        r->protos = (VmProto**)fire_realloc(r->protos, r->capProtos * sizeof(VmProto*));
         if (!r->protos) vmOom();
     }
     r->protos[r->nprotos++] = f;   /* (its number is taken where it begins, as the writer counted) */
@@ -235,7 +235,7 @@ static VmChunk* rdChunk(VmReader* r) {
     c = (VmChunk*)vmAlloc(a, sizeof(VmChunk));
     if (r->nchunks == r->capChunks) {
         r->capChunks = r->capChunks ? r->capChunks * 2 : 1024;
-        r->chunks = (VmChunk**)realloc(r->chunks, r->capChunks * sizeof(VmChunk*));
+        r->chunks = (VmChunk**)fire_realloc(r->chunks, r->capChunks * sizeof(VmChunk*));
         if (!r->chunks) vmOom();
     }
     r->chunks[r->nchunks++] = c;
@@ -285,8 +285,8 @@ static VmChunk* rdChunk(VmReader* r) {
     }
     n = rdCount(r);                             /* DebugLocalNames (the debugger, vm_debug.c): depth -1 = the DeclareLocal at the offset, depth 0 = a parameter */
     if (n) {
-        int64_t* e = (int64_t*)malloc(2 * (size_t)n * sizeof(int64_t));
-        const char** names = (const char**)malloc((size_t)n * sizeof(char*));
+        int64_t* e = (int64_t*)fire_malloc(2 * (size_t)n * sizeof(int64_t));
+        const char** names = (const char**)fire_malloc((size_t)n * sizeof(char*));
         uint32_t k, maxDecl = 0, maxLocal = 0;
         if (!e || !names) vmOom();
         for (k = 0; k < n; k++) {
@@ -504,7 +504,7 @@ static void rdEnums(VmReader* r, FireEnum** out, uint32_t* count) {
  * names of the program that loads it (they are interned there: a name compares by its pointer); NULL: a program of its own. */
 static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, char* error, size_t errorCap) {
     VmReader r;
-    VmProgram* volatile p = (VmProgram*)calloc(1, sizeof(VmProgram));
+    VmProgram* volatile p = (VmProgram*)fire_calloc(1, sizeof(VmProgram));
     uint32_t n, i, flags;
     if (!p) vmOom();
     memset(&r, 0, sizeof r);

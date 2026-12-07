@@ -434,7 +434,8 @@
     "noInput": "No program is running that could take the input.",
     "failed": "The program did not start: {reason}",
     "stopped": "The program was stopped.",
-    "ended": "The program ended with exit code {code}."
+    "ended": "The program ended with exit code {code}.",
+    "crashed": "The program crashed (exit code {code}): {reason}"
   },
   "build": {
     "starting": "Building {file} ...",

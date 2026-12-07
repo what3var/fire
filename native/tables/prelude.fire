@@ -703,6 +703,18 @@ class MissingMemberException : Exception {
     construct(string message) { this.message = message }
 }
 
+// The memory ran out (docs/spec/STACKTRACE.md section 14): the runtime keeps a reserve for it - the exception, its catch block and its stack trace
+// use it; it is taken again when the catch block ends
+class OutOfMemoryException : Exception {
+    construct(string message) { this.message = message }
+}
+
+// The calls are nested too deeply (a recursion without end): thrown at the entry of the call that would leave too little stack; the catch block
+// runs on what is left of it
+class StackOverflowException : Exception {
+    construct(string message) { this.message = message }
+}
+
 // A whole number that does not fit any more (converted into the finer unit of a declaration: `int a : nm = 9000000000km`)
 class OverflowException : Exception {
     construct(string message) { this.message = message }

@@ -1,0 +1,36 @@
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+// RLIMIT_AS (9 on Linux): the address space of the process at most 1 GB - the list below then runs out of memory
+var lim = malloc(16)
+getrlimit(9, lim)
+sscanf("1000000000", "%ld", lim)
+print(setrlimit(9, lim))
+var items = new List<string>()
+var s = "x"
+try {
+    for (int i = 0; i < 100000000; i++) {
+        items.Add(s + i)
+    }
+    print("all there")
+} catch (OutOfMemoryException e) {
+    print("caught: " + e.message + " " + (items.Count > 1000))
+}
+items = new List<string>()
+for (int i = 0; i < 1000; i++) { items.Add(s + i) }
+print("after: " + items.Count)
+try {
+    for (int i = 0; i < 100000000; i++) {
+        items.Add(s + i)
+    }
+} catch (OutOfMemoryException e) {
+    print("again: " + e.message)
+}
+items = new List<string>()
+print("end")
+//# note: the limit of the address space comes from setrlimit of the C library of Linux; a sanitizer has its own allocator (it ends the program)
+//# needs: linux nosanitize
+//# windows: not run - setrlimit of libc.so.6, a name of Linux
+//# name: memory that runs out is the catchable OutOfMemoryException (the reserve is given back for the handler and taken again afterwards: a second time works too; VM and native the same)

@@ -633,7 +633,7 @@ static Value vmLamThunk(Value lam, const Value* args) {
     VmProto* p = vmLamProto(l);
     int i, argc = (int)l->nparams;
     int32_t base;
-    if (vm->sp + (uint32_t)argc + 64 > VM_STACK) fatal("Stack overflow: the operand stack is full.");
+    if (!vmRoom(vm, argc)) return Undef();
     for (i = 0; i < argc; i++) vm->stack[vm->sp++] = args[i];
     vmPushCall(vm, p, argc, 0, l->on, FR_NESTED);
     vmLamEnter(vm, l);
@@ -1446,7 +1446,7 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             vmPushCall(vm, ctor, (int)argc, op == OP_NewObjectOwned ? 1 : 0, o, FR_CTOR);
             if (c->flags & VC_RECORD) {
-                RecInit* ri = (RecInit*)malloc(sizeof(RecInit));
+                RecInit* ri = (RecInit*)fire_malloc(sizeof(RecInit));
                 if (!ri) outOfMemory();
                 ri->o = asObj(o); ri->next = g_recInit; g_recInit = ri;
                 vm->frames[vm->nframes - 1].recInit = ri;
@@ -2037,7 +2037,7 @@ static void vmRun(Vm* vm, int32_t base) {
         /* ---- exceptions ---- */
         case OP_RegisterHandler: {
             VmHandlerT* t = &fr->chunk->handlers[U16(ip)];
-            VmHandlerRec* r = (VmHandlerRec*)malloc(sizeof(VmHandlerRec));
+            VmHandlerRec* r = (VmHandlerRec*)fire_malloc(sizeof(VmHandlerRec));
             ip += 2;
             if (!r) outOfMemory();
             if (!t->resolved) vmResolveHandler(vm, t);

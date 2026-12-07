@@ -1,0 +1,14 @@
+class R {
+    public static int Deep(int n) {
+        return R.Deep(n + 1) + 1
+    }
+}
+try {
+    R.Deep(0)
+} catch (StackOverflowException e) {
+    print("caught: " + e.message)
+    // (the handler runs on top of the deep stack: calls without end there run out of the rest)
+    R.Deep(0)
+}
+print("not reached")
+//# name: Absturz: a stack overflow while a StackOverflowException is handled ends the program - 'Fatal error:', the stack trace, exit code 70 (docs/spec/STACKTRACE.md; VM and native the same)
