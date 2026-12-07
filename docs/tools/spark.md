@@ -202,6 +202,9 @@ points clicked in a 2D view, *Extrude* pulls faces out to a body, *Mirror* copie
 ## More
 
 - [Projects and solutions](projects.md), [templates](templates.md) (*File > New*), [git](git.md), [notes](notes.md)
+- The look: spark's colours, dark or light (*View > Theme*); on Windows 11 the main window lies on Mica - the title and menu bar open on it, panels and
+  editors opaque -, on Windows 10 on acrylic, on Linux and macOS it is opaque. Dialogs in windows of their own and the menus keep acrylic
+  ([the look of spark](../ui/styling.md#the-look-of-spark)).
 - *Tools > Package Manager (ember)* - it runs `ember find --json`, `ember list --json`, `ember install`, `ember remove` ([ember](ember.md)), *Tools > Toolchain Settings* (the targets and toolchains of `fire.native.json`), *Tools > Options*, *Tools > Open the Standard Libraries (Source)*
 - The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; its codecs and drawing area are `src/fire.Imaging`, the images of
   spark only - a program draws with the C library of `graphics`), the packet viewer (`.fplog`) of the device traces

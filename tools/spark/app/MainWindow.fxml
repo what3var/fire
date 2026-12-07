@@ -1,7 +1,7 @@
 <!-- The main window of spark (docs/spark/README.md): the title bar of the small mode, the menus and tool strips of the full mode, the dock manager with
      the panels, the documents and the status bar. The code behind is MainWindow.fire (class SparkApp.MainWindow); what changes with the open documents
      (the tools of the active editor, the recent files) is filled in from there. All texts come from the i18n domain "spark" (i18n/spark.<culture>.json). -->
-<Window Class="MainWindowMarkup" namespace="SparkApp" Title="spark" Width="1280" Height="800" UIRoot.WindowBackdrop="Acrylic">
+<Window Class="MainWindowMarkup" namespace="SparkApp" Title="spark" Width="1280" Height="800" UIRoot.WindowBackdrop="Mica">
   <DockPanel Name="frame" Width="1280" Height="800">
     <!-- the small mode (E4): one bar at the top - app, menu, save/undo/redo | the pill with the selectors of the document and its name | the tools of
          the document and the buttons of the window -->

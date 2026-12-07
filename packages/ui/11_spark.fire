@@ -2,7 +2,9 @@ namespace UI {
     // The colours of spark, the IDE of fire (taken from the C# spark: src/fire.Editor/Theme/EditorTheme.cs, App/App.axaml, MainWindow/MainWindow.axaml),
     // as a look of `ui`: `UI.SparkTheme.Apply(root)`. spark has only a dark look; `dark: false` gives the light look of `ui` with spark's accent.
     // With `acrylic` (the default) the window gets Backdrop.Acrylic: where the desktop gives it, the background of the interface (the shell colour) is
-    // translucent over the blurred desktop - panels, editors and lists stay opaque (docs/ROADMAP_IDE.md, E5).
+    // translucent over the blurred desktop - panels, editors and lists stay opaque (docs/ROADMAP_IDE.md, E5). `ApplyMaterial(root, dark, Backdrop.Mica)`
+    // gives Mica instead (spark's main window): the shell and the bars on top lie open on it, the panel of the tool strips and the status bar are a light
+    // layer over it (as Windows 11 lays its "layer" over Mica).
     class SparkTheme {
         // the accent of fire: docking tabs, active buttons, the focus frame of text fields
         static defined int Accent() { return 0xB70052 }
@@ -36,12 +38,17 @@ namespace UI {
 
         // spark's look for the root: its colours (dark, or the light look with spark's accent), and acrylic behind the window where the desktop gives it.
         public static undefined Apply(Root root, bool dark = true, bool acrylic = true) {
+            if (acrylic) { UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Acrylic) }
+            else { UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.None) }
+        }
+
+        // spark's look with the material `material` behind the window (Backdrop.Mica for the main window, Acrylic for the windows of dialogs, None: opaque).
+        public static undefined ApplyMaterial(Root root, bool dark, Backdrop material) {
             root.accent = UI.SparkTheme.Accent()
             root.Dark = dark
             if (dark) { UI.SparkTheme.PaintDark(root.theme) }
-            if (acrylic) { root.WindowBackdrop = Backdrop.Acrylic }
-            else { root.WindowBackdrop = Backdrop.None }
-            UI.SparkTheme.PaintBars(root.theme, dark, acrylic)
+            root.WindowBackdrop = material
+            UI.SparkTheme.PaintBars(root, dark, material)
             root.Invalidate()
         }
 
@@ -50,20 +57,44 @@ namespace UI {
         public static defined int BarAlpha = 0x80
         public static defined int TrayAlpha = 0x40
 
-        // The bars of spark over the acrylic (Theme.bar, Theme.barTray): the tint of the acrylic (dark) or white (light) with alpha, so that they darken or
-        // lighten the material instead of covering it; without acrylic opaque as before.
-        static undefined PaintBars(Theme t, bool dark, bool acrylic) {
-            if (!acrylic) {
+        // Over Mica (Windows 11; much denser than acrylic, only tinted by the wallpaper): the title bar, the menu bar and the tool strips leave it as it
+        // is (alpha 0 - the band at the top is Mica, as in the programs of Windows 11), the panel of the tool strips and the status bar are a layer
+        // (LayerFillColorDefault of WinUI: #3A3A3A at 30 % dark, white at 50 % light; dark in spark's border colour so that it leans to its panels).
+        public static defined int MicaBarAlpha = 0
+        public static defined int MicaLayerDark = 0x3C3544
+        public static defined int MicaLayerDarkAlpha = 0x4C
+        public static defined int MicaLayerLight = 0xFFFFFF
+        public static defined int MicaLayerLightAlpha = 0x80
+
+        // The bars of spark over the material (Theme.bar, Theme.barTray): over acrylic (and blur) the tint of the acrylic (dark) or white (light) with
+        // alpha, so that they darken or lighten the material instead of covering it; over Mica see MicaBarAlpha; without a material opaque as before
+        // (Root.BarBack gives the opaque colours wherever the desktop shows no material: Linux, macOS, transparency off). What the desktop gave counts
+        // (Window.Backdrop): Mica asked on Windows 10 gives acrylic - and the bars of acrylic.
+        static undefined PaintBars(Root root, bool dark, Backdrop material) {
+            var t = root.theme
+            if (material == Backdrop.None || material == Backdrop.Transparent) {
                 t.bar = undefined
                 t.barTray = undefined
                 return
             }
+            var given = material
+            if (root.window != undefined) {
+                var has = root.window.Backdrop
+                if (has == Backdrop.Mica || has == Backdrop.Acrylic || has == Backdrop.Blur) { given = has }
+            }
             defined int tint = dark ? UI.SparkTheme.AcrylicTint() : 0xFFFFFF
             var color = UI.Theme.FromRgb(tint) & 0xFFFFFF
-            if (t.bar == undefined) { t.bar = new SolidBrush(color) }
-            if (t.barTray == undefined) { t.barTray = new SolidBrush(color) }
-            UI.Theme.Paint(t.bar, color + UI.SparkTheme.BarAlpha * 0x1000000)
-            UI.Theme.Paint(t.barTray, color + UI.SparkTheme.TrayAlpha * 0x1000000)
+            defined int barColor = color + UI.SparkTheme.BarAlpha * 0x1000000
+            defined int trayColor = color + UI.SparkTheme.TrayAlpha * 0x1000000
+            if (given == Backdrop.Mica) {
+                barColor = color + UI.SparkTheme.MicaBarAlpha * 0x1000000
+                if (dark) { trayColor = (UI.Theme.FromRgb(UI.SparkTheme.MicaLayerDark) & 0xFFFFFF) + UI.SparkTheme.MicaLayerDarkAlpha * 0x1000000 }
+                else { trayColor = (UI.Theme.FromRgb(UI.SparkTheme.MicaLayerLight) & 0xFFFFFF) + UI.SparkTheme.MicaLayerLightAlpha * 0x1000000 }
+            }
+            if (t.bar == undefined) { t.bar = new SolidBrush(barColor) }
+            if (t.barTray == undefined) { t.barTray = new SolidBrush(trayColor) }
+            UI.Theme.Paint(t.bar, barColor)
+            UI.Theme.Paint(t.barTray, trayColor)
         }
 
         // The dark colours of spark into a theme (the brushes and pens stay the same objects).

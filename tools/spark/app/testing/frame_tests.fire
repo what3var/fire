@@ -485,40 +485,69 @@ class FrameTests {
         SparkShots.Settle(w)
     }
 
-    // The bars over the acrylic (Theme.bar, Theme.barTray) without a desktop: FIRE_SPARK_ACRYLIC=<folder> writes the main window with its alpha
-    // (spark-acrylic-<look>.png; the background of the window as the acrylic leaves it, the shell colour at alpha 0x40) - to be laid over a blurred
-    // picture. Without the variable it only checks that the bars are translucent while a material is shown and opaque without.
+    // The bars over Mica (the main window; Theme.bar, Theme.barTray) without a desktop: FIRE_SPARK_MICA=<folder> writes the main window with its alpha
+    // (spark-mica-<mode>-<look>.png; the background of the window as Mica leaves it: the shell colour at alpha 0) - to be laid over a picture of Mica.
+    // Without the variable it only checks that the bars are translucent while a material is shown and opaque without.
     [Test]
-    undefined AcrylicBars() {
-        var w = SparkShots.Make("acrylic")
+    undefined MicaBars() {
+        var w = SparkShots.Make("mica")
         var root = w.UIRoot
         root.Transparency = true
         w.SetTheme("dark")
         w.Begin(new string[0])
+        Testing.Assert.AreEqual(Backdrop.Mica, root.WindowBackdrop)
         // (headless: the window gets Backdrop.Transparent for any material once it is open - one frame opens it)
         root.window.Cycle()
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(root.BackdropShown())
-        Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(w.dock.topStrips.strips[0].BackBrush(root), 0) >> 24) & 255)
-        Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
-        var folder = Environment.Get("FIRE_SPARK_ACRYLIC")
+        // the title bar, the menu bar and the tool strips leave Mica as it is; the panel of the tool strips and the status bar are a layer over it
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(w.dock.topStrips.strips[0].BackBrush(root), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.panel, root.theme.bar), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerDarkAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
+        w.SetTheme("light")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerLightAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
+        // the small mode's title bar: Mica too (its buttons flat on it)
+        w.SetSmallMode(true)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(w.titleBar.Background, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(w.hamburger.Background, 0) >> 24) & 255)
+        w.SetSmallMode(false)
+        w.SetTheme("dark")
+        var folder = Environment.Get("FIRE_SPARK_MICA")
         if (folder != undefined && folder != "") {
             if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            var path = SparkShots.Sample("MeinSkript.fire", "// spark on Mica\nclass Gruss {\n    string name\n    construct(string name) { this.name = name }\n}\n")
+            // (a window of its own per look: dark and light as spark starts with them)
             foreach (look in ["dark", "light"]) {
-                w.SetTheme(look)
-                root.theme.font = "DejaVu Sans"
-                root.theme.fontSize = 13
-                root.WindowBackground = new SolidBrush((UI.Theme.ColorOf(root.theme.back, 0) & 0xFFFFFF) + 0x40 * 0x1000000)
-                root.Invalidate()
-                SparkShots.Settle(w)
-                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-acrylic-" + look + ".png"), root.framebuffer.ToPng())
+                var v = SparkShots.Make("mica-" + look)
+                var vr = v.UIRoot
+                vr.Transparency = true
+                vr.theme.font = "DejaVu Sans"
+                vr.theme.fontSize = 13
+                v.SetTheme(look)
+                v.Begin(new string[0])
+                vr.window.Cycle()
+                v.OpenPath(path)
+                vr.WindowBackground = new SolidBrush(UI.Theme.ColorOf(vr.theme.back, 0) & 0xFFFFFF)
+                foreach (mode in ["full", "small"]) {
+                    v.SetSmallMode(mode == "small")
+                    vr.Invalidate()
+                    SparkShots.Settle(v)
+                    IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-mica-" + mode + "-" + look + ".png"), vr.framebuffer.ToPng())
+                }
             }
-            root.WindowBackground = undefined
         }
+        // without a material (Linux, macOS, transparency off): every bar opaque, the small mode's title bar in the shell colour
         root.Transparency = false
         SparkShots.Settle(w)
         Testing.Assert.IsFalse(root.BackdropShown())
         Testing.Assert.AreEqual(255, (UI.Theme.ColorOf(w.dock.topStrips.strips[0].BackBrush(root), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(255, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
+        w.SetSmallMode(true)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(UI.SparkTheme.Shell()), UI.Theme.ColorOf(w.titleBar.Background, 0))
+        w.SetSmallMode(false)
     }
 }
 
@@ -643,6 +672,9 @@ class SparkTitleBarTests {
         Testing.Assert.AreEqual("Welcome", wd.windowHost.window.Title)
         Testing.Assert.AreEqual(720, wd.windowHost.root.width)
         Testing.Assert.AreEqual(580, wd.windowHost.root.height)
+        // the main window lies on Mica, the window of a dialog keeps acrylic
+        Testing.Assert.AreEqual(Backdrop.Mica, root.WindowBackdrop)
+        Testing.Assert.AreEqual(Backdrop.Acrylic, wd.windowHost.root.WindowBackdrop)
         // (the band's colour taken right - 0xRRGGBB - for a dialog that keeps the bar)
         Testing.Assert.AreEqual(UI.Theme.FromRgb(0x332D39), UI.Theme.ColorOf(wd.titleBar.Background, 0))
         // Escape in its window cancels it, the window closes and goes with the next cycle

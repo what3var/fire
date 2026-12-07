@@ -207,6 +207,18 @@ class SparkThemeTests {
         Testing.Assert.IsFalse(root.Dark)
         Testing.Assert.AreEqual(UI.Theme.FromRgb(0xB70052), UI.Theme.ColorOf(root.theme.accent, 0))
         Testing.Assert.AreEqual(Backdrop.None, root.WindowBackdrop)
+        Testing.Assert.IsTrue(root.theme.bar == undefined)
+        // acrylic: the bars in spark's tint, over Mica (spark's main window) the bars open and a layer for the tray of the tool strips
+        UI.SparkTheme.Apply(root)
+        Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(root.theme.bar, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.theme.barTray, 0) >> 24) & 255)
+        UI.SparkTheme.ApplyMaterial(root, true, Backdrop.Mica)
+        Testing.Assert.AreEqual(Backdrop.Mica, root.WindowBackdrop)
+        Testing.Assert.AreEqual(0, (UI.Theme.ColorOf(root.theme.bar, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerDarkAlpha, (UI.Theme.ColorOf(root.theme.barTray, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(UI.SparkTheme.MicaLayerDark) & 0xFFFFFF, UI.Theme.ColorOf(root.theme.barTray, 0) & 0xFFFFFF)
+        UI.SparkTheme.ApplyMaterial(root, false, Backdrop.Mica)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerLightAlpha, (UI.Theme.ColorOf(root.theme.barTray, 0) >> 24) & 255)
     }
 
     [Test]

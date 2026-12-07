@@ -51,6 +51,8 @@ namespace SparkApp {
         // work for the next cycle (host.Post)
         List posted
         public bool small = false
+        // the colour of the small mode's title bar without a material behind the window (TitleSurface)
+        Brush titleShell
         defined int untitled = 0
         public FireLanguage fireLanguage
         Spark.ILanguage plainLanguage
@@ -382,29 +384,54 @@ namespace SparkApp {
 
         // ---- look ----
 
-        // spark's colours on acrylic (E5): dark or light after the system, or as the user chose (View > Theme).
+        // spark's colours on Mica (E5; Windows 11 - Windows 10 gives acrylic, Linux and macOS an opaque window): dark or light after the system, or as
+        // the user chose (View > Theme). The windows of the dialogs keep acrylic (DialogHost), menus and popups their acrylic surfaces.
         undefined ApplyTheme() {
             var dark = SystemTheme.Current().dark
             if (this.themeChoice == "dark") { dark = true }
             if (this.themeChoice == "light") { dark = false }
             var root = this.UIRoot
             if (!dark) { root.Dark = false }
-            UI.SparkTheme.Apply(root, dark, true)
+            UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Mica)
             defined int shell = dark ? UI.SparkTheme.Shell() : 0xEDE8EF
             defined int face = dark ? UI.SparkTheme.Panel() : 0xFFFFFF
             defined int line = dark ? UI.SparkTheme.Border() : 0xD6CFDA
-            this.titleBar.Background = new SolidBrush(UI.Theme.FromRgb(shell))
+            this.titleShell = new SolidBrush(UI.Theme.FromRgb(shell))
+            this.titleBar.Background = undefined
+            this.TitleSurface()
             this.pill.Background = new SolidBrush(UI.Theme.FromRgb(face))
             this.pill.Pen = new Pen(UI.Theme.FromRgb(line), 1)
-            // the buttons of the title bar are flat on it (the look of the concept)
-            foreach (b in [this.hamburger, this.titleSave, this.titleUndo, this.titleRedo]) {
-                b.Background = new SolidBrush(UI.Theme.FromRgb(shell))
-                b.Pen = new Pen(UI.Theme.FromRgb(shell), 1)
-            }
             this.menuThemeSystem.IsChecked = this.themeChoice == "system"
             this.menuThemeDark.IsChecked = this.themeChoice == "dark"
             this.menuThemeLight.IsChecked = this.themeChoice == "light"
             root.Invalidate()
+        }
+
+        // The surface of the small mode's title bar: the shell colour - over the material of the window that of the bars (Theme.bar: Mica shows
+        // through). Its buttons are flat on it (the look of the concept). Again each cycle: the material comes and goes with the transparency.
+        undefined TitleSurface() {
+            var back = this.UIRoot.BarBack(this.titleShell, this.UIRoot.theme.bar)
+            if (this.titleBar.Background == back) { return }
+            this.titleBar.Background = back
+            foreach (b in [this.hamburger, this.titleSave, this.titleUndo, this.titleRedo]) {
+                b.Background = back
+                b.Pen = new Pen(UI.Theme.ColorOf(back, 0), 1)
+            }
+            this.TitleToolsSurface()
+            this.titleBar.Invalidate()
+        }
+
+        // The commands of the document right in the small mode's title bar: on the material the bar's surface, opaque their strip's own panel colour.
+        undefined TitleToolsSurface() {
+            Brush back = undefined
+            if (this.titleBar.Background != this.titleShell) { back = this.titleBar.Background }
+            foreach (c in this.titleTools.children) {
+                if (c is of UI.Docking.ToolStrip) {
+                    UI.Docking.ToolStrip strip = c
+                    strip.Background = back
+                    strip.Invalidate()
+                }
+            }
         }
 
         public undefined SetTheme(string choice) {
@@ -435,6 +462,7 @@ namespace SparkApp {
                 lambda work = this.posted.TakeAt(0)
                 try { work() } catch (Exception e) { this.HandlerFailed(new Spark.Services.HandlerFault("spark: post", e)) }
             }
+            this.TitleSurface()
             this.SyncTools()
             this.SyncPanelTools()
             this.SyncPanels()
@@ -1096,6 +1124,7 @@ namespace SparkApp {
             commands.Filled = false
             this.FillStrip(commands, tools.Commands(), false)
             this.titleTools.Add(commands)
+            this.TitleToolsSurface()
         }
 
         // The buttons of a toolbar (its items stay where they are: a click finds its item again by the id - in the toolbar of the active editor, or

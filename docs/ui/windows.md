@@ -340,8 +340,11 @@ brush of its own, copied with its alpha. A figure on the desktop takes `Backdrop
 draws is seen. (A colour from 0 to 255 is an index of the palette: `0` is black, not transparent - `UI.Color.Transparent()` is the transparent one.)
 
 **The window itself** can get a material of the desktop: `ui.WindowBackdrop = Backdrop.Mica` (Windows 11), `Backdrop.Acrylic`, `Backdrop.Blur`
-(Windows, macOS, KDE) or `Backdrop.Transparent`. The desktop gives what it can (`window.Backdrop` tells what it gave); where it gives something, the
-background of the interface becomes see-through while panels and controls stay as they are. A window from markup sets it on its root element:
+(Windows, macOS, KDE) or `Backdrop.Transparent`. The desktop gives what it can (`window.Backdrop` tells what it gave: Mica on Windows 11, acrylic on
+Windows 10 from 1803 on, else blur - Mica -> Acrylic -> Blur -> Transparent); where it gives something, the background of the interface becomes see-through
+while panels and controls stay as they are: over Mica - dense, only tinted by the wallpaper - the background of the theme is left out entirely, over acrylic it
+covers it at alpha `0x40`, over blur at `0x80`. Bars that should be translucent over the material take `theme.bar` and `theme.barTray` (`root.BarBack`;
+spark's values: [the look of spark](styling.md#the-look-of-spark)). A window from markup sets it on its root element:
 `<Window ... UIRoot.WindowBackdrop="Acrylic">` (in code `window.UIRoot.WindowBackdrop = Backdrop.Acrylic`).
 
 The effects are drawn by the C library of `graphics` (`Renderer.FillRoundRect`, `DrawRoundRect`, `DrawShadow`, `Blur`, `DrawMaterial` - usable by

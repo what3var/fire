@@ -1335,6 +1335,9 @@ liefert und Avalonia-Gerüst entfällt) plus die Arbeit in forge-c.
   `src/fire.UI.Markup` gleich; `libforge.c` neu erzeugt).
 * `UI.SparkTheme` (E5): die Farben des C#-spark (`EditorTheme.cs`, `App.axaml`, `MainWindow.axaml`) - spark hat nur dunkel, hell ist das helle `ui`
   mit spark-Akzent -, Hintergrund `Backdrop.Acrylic`; `Root.BackdropShown()`, DockManager und Tab-Band lassen das Material durch.
+  Später: das **Hauptfenster auf Mica** (`UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Mica)`; Windows 10 gibt Acryl, Linux/macOS deckend) -
+  Titel- und Menüleiste offen auf Mica (`MicaBarAlpha` 0), Leiste der Werkzeugleisten und Statusleiste eine leichte Schicht (`MicaLayerDark` `#3C3544`
+  bei 30 %, hell Weiß bei 50 %, wie `LayerFillColorDefault` von WinUI); Dialogfenster, Menüs und Popups bleiben Acryl.
 * Schwebende Werkzeugfenster als **echte Fenster** (`DockManager.SeparateWindows`, abschaltbar, Standard aus): eigene Wurzel je Fenster an `UI.Root.Attach`,
   Aussehen übernommen, Andocken per Knopf/Doppelklick, Schließen versteckt die Werkzeuge; Elemente melden Änderungen an ihre jetzige Wurzel
   (`Root.TouchedElement`), damit sie zwischen Wurzeln wandern können.

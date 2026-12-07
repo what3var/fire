@@ -10,7 +10,7 @@ namespace UI {
     // the window loses its frame (Window.Frameless). `MakeFrameless` false: the program decides itself. With `ResizeBorder` the root lets the edges resize a
     // window the program resizes itself (Root.ResizeBorder; not on Windows with KeepDesktopFrame - there the desktop does it).
     //
-    // The look: `BarHeight` is its height (also maximized; an explicit Height wins), `Background` its surface (with alpha over the acrylic of the window;
+    // The look: `BarHeight` is its height (also maximized; an explicit Height wins), `Background` its surface (with alpha over the material of the window;
     // undefined: the surface of a menu bar, so that a menu bar below and the title bar are one surface), `Foreground` the colour of the buttons' symbols.
     //
     // The buttons: `CanMinimize`, `CanMaximize`, `CanClose` switch each off; what happens to a button that is off follows the system (`ButtonRule`): Windows
@@ -337,7 +337,7 @@ namespace UI {
         }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
-            // the surface: Background, else that of a menu bar (over the acrylic of the window its translucent bar colour) - the two are one surface
+            // the surface: Background, else that of a menu bar (over the material of the window its translucent bar colour) - the two are one surface
             if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
                 var back = this.Background
                 if (back == undefined) { back = root.BarBack(root.theme.panel, root.theme.bar) }

@@ -250,6 +250,12 @@ where the accent is light (yellow, orange, light green) - by the WCAG contrast r
 editors `#242028` (`panel`, `inputBack`, `scrollTrack`), header bands `#2B2631` (`face`), the hover `#38323F`, the frames `#3C3544`, the text `#F4F0F2`, dimmed text
 `#7E7388`, the scroll thumb `#4A4252`; pressed faces and selected rows are the accent over the panel (35 % and 45 %). spark has only a dark look - `dark: false` gives
 the light look of `ui` with spark's accent. With `acrylic` the window gets `Backdrop.Acrylic`: where the desktop gives it, the shell colour is translucent over the
-blurred desktop (`root.BackdropShown()`; the dock manager and the band of tabs leave their background out then), panels and editors stay opaque. The other colours of
+blurred desktop (`root.BackdropShown()`; the dock manager and the band of tabs leave their background out then), panels and editors stay opaque; the bars
+(`theme.bar`: title bar, menu bar, tool strips - `theme.barTray`: the panel of the tool strips, the status bar) are spark's tint `AcrylicTint()` (white in the
+light look) at `BarAlpha` (`0x80`) and `TrayAlpha` (`0x40`). `UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Mica)` chooses the material - spark's main
+window lies on **Mica**, the windows of its dialogs keep acrylic. Over Mica the shell and the bars are open (`MicaBarAlpha` 0: the band at the top is Mica, as in
+the programs of Windows 11) and the panel of the tool strips and the status bar are a layer over it, as WinUI's `LayerFillColorDefault`: `MicaLayerDark`
+`#3C3544` at `0x4C` (30 %), `MicaLayerLight` white at `0x80` (50 %). What the desktop gave counts: Mica asked on Windows 10 gives acrylic and the bars of
+acrylic; where it gives nothing (Linux, macOS, transparency off) every bar is opaque in the colours above. The other colours of
 spark are there for programs: `UI.SparkTheme.AccentText()` (`#FF479A`), `TextDim()`, `LineNumber()`, `HeaderText()`, `RowHover()`, `RowPressed()`, `Separator()`,
 the fire colours `Magenta()`, `Purple()`, `WineRed()`, `Orange()`, `Yellow()`, `Comment()`, and `Error()`, `Warning()`, `AcrylicTint()`.

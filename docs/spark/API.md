@@ -332,6 +332,13 @@ Redo | the pill with the selectors and the file name | the document's tools and 
 click maximizes, the edges resize it), the editor, the output group, Runtime | Devices and Properties. Without a file, or with a project or a
 solution, it starts in the **full mode** with the welcome page; *View > Small Mode* and *☰ > Full Mode* switch.
 
+The main window lies on **Mica** (Windows 11; `UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Mica)` in `Workbench.ApplyTheme`): its title bar (both
+modes), the menu bar, the tool strips and the band of the document tabs are open on it, the panel of the tool strips and the status bar a light layer,
+panels and editors opaque ([the look of spark](../ui/styling.md#the-look-of-spark)). Windows 10 gives acrylic instead; Linux and macOS an opaque window in the
+same colours. The windows of the dialogs (`DialogHost`: welcome, first start) keep the desktop's frame and acrylic, menus and popups their acrylic surfaces.
+`FrameTests.MicaBars` checks the bars; `FIRE_SPARK_MICA=<folder>` writes the window with its alpha (`spark-mica-<full|small>-<dark|light>.png`) to lay
+over a picture of Mica.
+
 ## Not yet
 
 * The frame since F1, track 9: a fault of a handler shows in *Output* with its trace; F2, Shift+F12 and the highlighting of the name at the caret
