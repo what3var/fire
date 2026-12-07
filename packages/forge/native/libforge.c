@@ -51059,7 +51059,7 @@ typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
 /* (build/peres.c) */
 typedef struct NbPeTypeIcon NbPeTypeIcon;
-static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log);
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log, const char** iconsRes);
 static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1, FcDict* iconIds);
 static FcList* nbTypeIconsFor(FcCtx* c, const NbBuild* b, FcDict* ownIds, FcBuf* log);
 /* (build/desktop.c: the desktop entry of a program with a window for Linux) */
@@ -51160,6 +51160,7 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
     if (info) {
         bool ownVersion = false, ownIcon = false;
         const char* generated;
+        const char* iconsRes = NULL;
         if (!found && !(rc && r.objects->count > 0)) {
             fcBufFmt(&r.log, "No resource compiler for '%s' (%s): the icon and version info of the program are written after the link (Windows only).\n", kind,
                 streq0(kind, "msvc") ? "rc.exe" : streq0(kind, "clang") ? "llvm-rc or windres" : "windres");
@@ -51170,13 +51171,25 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
         if (ownVersion) fcBufStr(&r.log, "The Win32 resources of the program have version info: the project's is not written.\n");
         if (ownIcon && info->iconPath && *info->iconPath) fcBufStr(&r.log, "The Win32 resources of the program have the icon 1: the project's icon is not written.\n");
         r.project = true;
-        if ((generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, nbTypeIconsFor(c, b, ownIds, &r.log), workDir, &r.log)) != NULL) {
+        generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, nbTypeIconsFor(c, b, ownIds, &r.log), workDir, &r.log, &iconsRes);
+        if (generated) {
             const char* out = nbCombine(c, workDir, streq0(rcKind, "rc") ? "fire_project.res" : "fire_project.o");
             /* (llvm-rc does not take the #pragma code_page of the file: UTF-8 by /C 65001) */
             if (streq0(rcKind, "rc")) fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "%s/I \"%s\" /FO \"%s\" \"%s\"", streq0(kind, "msvc") ? "/nologo " : "/C 65001 ", workDir, out, generated)));
             else fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "--input-format=rc --output-format=coff -I \"%s\" -i \"%s\" -o \"%s\"", workDir, generated, out)));
             fcListAdd(c, r.objects, (void*)out);
-            fcBufStr(&r.log, "The icon and version info of the program: fire_project.rc, compiled with the resources.\n");
+            fcBufStr(&r.log, "The version info of the program: fire_project.rc, compiled with the resources.\n");
+        }
+        if (iconsRes) {
+            /* (the icons as a .res forge wrote: rc.exe does not take raw icon resources from a .rc - build/peres.c; link.exe and lld take the .res, windres
+             * makes COFF of it) */
+            if (streq0(rcKind, "rc")) fcListAdd(c, r.objects, (void*)iconsRes);
+            else {
+                const char* out = nbCombine(c, workDir, "fire_project_icons.o");
+                fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "--input-format=res --output-format=coff -i \"%s\" -o \"%s\"", iconsRes, out)));
+                fcListAdd(c, r.objects, (void*)out);
+            }
+            fcBufStr(&r.log, "The icons of the program: fire_project_icons.res, linked with the resources.\n");
         }
     }
     return r;
@@ -54359,36 +54372,55 @@ static FcList* nbPeTypeIconImages(FcCtx* c, const char* path, const char** error
     fcListAdd(c, images, x);
     return images;
 }
-/* the images of an icon group as raw RT_ICON resources from `first` on (files <stem><k>.bin beside the .rc) and the group itself (<stem>.bin, RT_GROUP_ICON
- * `group`); the next free image ID */
-static int nbPeRcIconGroup(FcCtx* c, FcBuf* rc, FcList* images, int first, int group, const char* stem, const char* workDir) {
+/* ---- the icons as a .res written by forge (fire_project_icons.res) ----
+ * rc.exe does not take raw RT_ICON/RT_GROUP_ICON resources from a .rc (`<id> 3 "file"` is read as an ICON statement: RC2169 "not in 2.03 format"), so the
+ * images and their groups are not in the .rc but in a .res that forge writes itself: link.exe and lld take it as it is, windres turns it into COFF. A .res is
+ * an empty first entry, then per resource a 32-byte header (DataSize, HeaderSize, TYPE 0xFFFF+id, NAME 0xFFFF+id, DataVersion, MemoryFlags, LanguageId,
+ * Version, Characteristics) and the data, each padded to 4 bytes. */
+typedef struct NbResOut { uint8_t* p; size_t len, cap; } NbResOut;
+static void nbResBytes(NbResOut* o, const void* d, size_t n) {
+    if (o->len + n + 4 > o->cap) { o->cap = (o->len + n + 4) * 2 + 256; o->p = (uint8_t*)realloc(o->p, o->cap); }
+    if (n) memcpy(o->p + o->len, d, n);
+    o->len += n;
+}
+static void nbResU16(NbResOut* o, unsigned v) { uint8_t b[2] = { (uint8_t)v, (uint8_t)(v >> 8) }; nbResBytes(o, b, 2); }
+static void nbResU32(NbResOut* o, uint32_t v) { uint8_t b[4] = { (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24) }; nbResBytes(o, b, 4); }
+static void nbResEntry(NbResOut* o, int type, int id, unsigned memoryFlags, const void* data, size_t n) {
+    static const uint8_t zero[4] = { 0, 0, 0, 0 };
+    nbResU32(o, (uint32_t)n); nbResU32(o, 32);
+    nbResU16(o, 0xFFFF); nbResU16(o, (unsigned)type); nbResU16(o, 0xFFFF); nbResU16(o, (unsigned)id);
+    nbResU32(o, 0); nbResU16(o, memoryFlags); nbResU16(o, 0); nbResU32(o, 0); nbResU32(o, 0);
+    nbResBytes(o, data, n);
+    if (n % 4) nbResBytes(o, zero, 4 - n % 4);
+}
+/* the images of an icon group as RT_ICON resources from `first` on and the group itself (RT_GROUP_ICON `group`) into the .res; the next free image ID */
+static int nbPeResIconGroup(NbResOut* res, FcList* images, int first, int group) {
     uint8_t* data;
     size_t n;
     int i;
     for (i = 0; i < images->count; i++) {
         const NbPeIcon* image = (const NbPeIcon*)images->items[i];
-        const char* name = fcFmt(c, "%s%d.bin", stem, i + 1);
-        nbWriteBytes(c, nbCombine(c, workDir, name), image->data, image->size);
-        fcBufFmt(rc, "%d 3 \"%s\"\n", first + i, name);
+        nbResEntry(res, 3, first + i, 0x1010, image->data, image->size);
     }
     n = nbPeBuildGroupIcon(images, first, &data);
-    nbWriteBytes(c, nbCombine(c, workDir, fcFmt(c, "%s.bin", stem)), data, n);
+    nbResEntry(res, 14, group, 0x1030, data, n);
     free(data);
-    fcBufFmt(rc, "%d 14 \"%s.bin\"\n", group, stem);
     return first + images->count;
 }
 /* An icon of a file type for the generated .rc (build/builder.c nbResourcesFor): the ID of its group, the file, the MIME type (for the log) */
 struct NbPeTypeIcon { int id; const char* path; const char* what; };   /* (the typedef: build/builder.c) */
-/* Writes <workDir>/fire_project.rc (and the images of the icons beside it) with what is asked for: `version` the VERSIONINFO, `icon` the icon of the
- * settings, `typeIcons` (NbPeTypeIcon*, NULL: none) the icons of the file types - each an icon group with its ID (101, ...: `program.exe,-101`), its images
- * after those of the program's icon. Returns the path of the .rc, NULL when there is nothing to write (the log says why when an icon cannot be read). */
-static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log) {
+/* Writes what is asked for: `version` the VERSIONINFO into <workDir>/fire_project.rc, `icon` the icon of the settings and `typeIcons` (NbPeTypeIcon*, NULL:
+ * none) the icons of the file types - each an icon group with its ID (101, ...: `program.exe,-101`), its images after those of the program's icon - into
+ * <workDir>/fire_project_icons.res (*iconsRes, NULL: no icon). Returns the path of the .rc, NULL when there is no version info to write (the log says why
+ * when an icon cannot be read). */
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log, const char** iconsRes) {
     NbPeVersionInfo v;
     FcList* images = NULL;
     FcList* groups = fcListNew(c);   /* (pairs: NbPeTypeIcon*, its images) */
     FcBuf rc = {0};
     const char* path = nbCombine(c, workDir, "fire_project.rc");
     int i;
+    *iconsRes = NULL;
     if (!info) return NULL;
     for (i = 0; typeIcons && i < typeIcons->count; i++) {
         const NbPeTypeIcon* t = (const NbPeTypeIcon*)typeIcons->items[i];
@@ -54404,24 +54436,24 @@ static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, 
         else if (!(images = nbPeReadIconImages(c, info->iconPath, &error))) fcBufFmt(log, "Could not write the icon into the program: %s\n", error);
         else if (images->count == 0) images = NULL;
     }
-    if (!version && !images && groups->count == 0) return NULL;
-    fcBufStr(&rc, "// Generated by forge: the icon and the version info of the program's settings and the icons of its file types (docs/tools/projects.md \"Win32 resources\").\n"
-        "#pragma code_page(65001)\nLANGUAGE 0, 0\n");
-    {
+    if (images || groups->count > 0) {
+        NbResOut res = { NULL, 0, 0 };
         int next = NB_PE_RC_ICON_BASE;
-        if (images) {
-            fcBufFmt(&rc, "\n// the icon (%d images): RT_ICON %d.. and its group 1 (RT_GROUP_ICON)\n", images->count, NB_PE_RC_ICON_BASE);
-            next = nbPeRcIconGroup(c, &rc, images, next, 1, "fire_project_icon", workDir);
-        }
+        nbResEntry(&res, 0, 0, 0, NULL, 0);
+        if (images) next = nbPeResIconGroup(&res, images, next, 1);
         for (i = 0; i < groups->count; i += 2) {
             const NbPeTypeIcon* t = (const NbPeTypeIcon*)groups->items[i];
-            FcList* x = (FcList*)groups->items[i + 1];
-            fcBufFmt(&rc, "\n// the icon of the file type %s (%d image%s): RT_ICON %d.., its group %d\n", t->what, x->count, x->count == 1 ? "" : "s", next, t->id);
-            next = nbPeRcIconGroup(c, &rc, x, next, t->id, fcFmt(c, "fire_project_type%d_", t->id), workDir);
+            next = nbPeResIconGroup(&res, (FcList*)groups->items[i + 1], next, t->id);
         }
-        if (groups->count > 0) fcBufFmt(log, "The icons of the file types (%d): icon groups in fire_project.rc.\n", groups->count / 2);
+        if (groups->count > 0) fcBufFmt(log, "The icons of the file types (%d): icon groups in fire_project_icons.res.\n", groups->count / 2);
+        *iconsRes = nbCombine(c, workDir, "fire_project_icons.res");
+        nbWriteBytes(c, *iconsRes, res.p, res.len);
+        free(res.p);
     }
-    if (version) {
+    if (!version) return NULL;
+    fcBufStr(&rc, "// Generated by forge: the version info of the program's settings (docs/tools/projects.md \"Win32 resources\"; the icons: fire_project_icons.res).\n"
+        "#pragma code_page(65001)\nLANGUAGE 0, 0\n");
+    {
         const char* keys[9];
         const char* values[9];
         int n = 0;

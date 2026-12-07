@@ -1604,7 +1604,7 @@ typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
 /* (build/peres.c) */
 typedef struct NbPeTypeIcon NbPeTypeIcon;
-static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log);
+static const char* nbPeProjectRc(FcCtx* c, const FcAsmInfo* info, bool version, bool icon, FcList* typeIcons, const char* workDir, FcBuf* log, const char** iconsRes);
 static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1, FcDict* iconIds);
 static FcList* nbTypeIconsFor(FcCtx* c, const NbBuild* b, FcDict* ownIds, FcBuf* log);
 /* (build/desktop.c: the desktop entry of a program with a window for Linux) */
@@ -1705,6 +1705,7 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
     if (info) {
         bool ownVersion = false, ownIcon = false;
         const char* generated;
+        const char* iconsRes = NULL;
         if (!found && !(rc && r.objects->count > 0)) {
             fcBufFmt(&r.log, "No resource compiler for '%s' (%s): the icon and version info of the program are written after the link (Windows only).\n", kind,
                 streq0(kind, "msvc") ? "rc.exe" : streq0(kind, "clang") ? "llvm-rc or windres" : "windres");
@@ -1715,13 +1716,25 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
         if (ownVersion) fcBufStr(&r.log, "The Win32 resources of the program have version info: the project's is not written.\n");
         if (ownIcon && info->iconPath && *info->iconPath) fcBufStr(&r.log, "The Win32 resources of the program have the icon 1: the project's icon is not written.\n");
         r.project = true;
-        if ((generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, nbTypeIconsFor(c, b, ownIds, &r.log), workDir, &r.log)) != NULL) {
+        generated = nbPeProjectRc(c, info, !ownVersion, !ownIcon, nbTypeIconsFor(c, b, ownIds, &r.log), workDir, &r.log, &iconsRes);
+        if (generated) {
             const char* out = nbCombine(c, workDir, streq0(rcKind, "rc") ? "fire_project.res" : "fire_project.o");
             /* (llvm-rc does not take the #pragma code_page of the file: UTF-8 by /C 65001) */
             if (streq0(rcKind, "rc")) fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "%s/I \"%s\" /FO \"%s\" \"%s\"", streq0(kind, "msvc") ? "/nologo " : "/C 65001 ", workDir, out, generated)));
             else fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "--input-format=rc --output-format=coff -I \"%s\" -i \"%s\" -o \"%s\"", workDir, generated, out)));
             fcListAdd(c, r.objects, (void*)out);
-            fcBufStr(&r.log, "The icon and version info of the program: fire_project.rc, compiled with the resources.\n");
+            fcBufStr(&r.log, "The version info of the program: fire_project.rc, compiled with the resources.\n");
+        }
+        if (iconsRes) {
+            /* (the icons as a .res forge wrote: rc.exe does not take raw icon resources from a .rc - build/peres.c; link.exe and lld take the .res, windres
+             * makes COFF of it) */
+            if (streq0(rcKind, "rc")) fcListAdd(c, r.objects, (void*)iconsRes);
+            else {
+                const char* out = nbCombine(c, workDir, "fire_project_icons.o");
+                fcListAdd(c, r.commands, nbCommand(c, rc, fcFmt(c, "--input-format=res --output-format=coff -i \"%s\" -o \"%s\"", iconsRes, out)));
+                fcListAdd(c, r.objects, (void*)out);
+            }
+            fcBufStr(&r.log, "The icons of the program: fire_project_icons.res, linked with the resources.\n");
         }
     }
     return r;
