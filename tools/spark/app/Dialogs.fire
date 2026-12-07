@@ -164,6 +164,8 @@ namespace SparkApp {
 
         public bool Accept(string result) { return true }
         public undefined Closed(string result) { }
+        // Every cycle of the dialog's own window (DialogHost; the tests call it themselves): work that goes on while it is open.
+        public undefined Tick() { }
 
         // Was a button pressed that closed it (or was it cancelled)?
         public bool IsClosed { get { return this.closed } }
@@ -195,7 +197,8 @@ namespace SparkApp {
     // The window of a dialog with a window of its own (SparkDialog.OwnWindow): the desktop's usual frame and title bar (the dialog's title; no minimize and
     // maximize), spark's look (dark or light, the font, the acrylic of spark's windows behind it), the dialog fills it - without its own title bar and
     // border. Escape and Enter as in the main window; closing it with the frame cancels. Run shows it modal (Window.Show(true): the main window takes no
-    // input meanwhile) in the middle of the main window; until then - the tests, a script - it only exists, and the dialog is pressed as any other.
+    // input meanwhile) in the middle of the main window; until then - the tests, a script - it only exists, and the dialog is pressed as any other. The
+    // window leaves the desktop when the DialogHost goes (Workbench.RunDialogWindows drops it right after Run, before the next dialog's window comes).
     class DialogHost {
         public Framebuffer framebuffer
         public Window window
@@ -235,6 +238,7 @@ namespace SparkApp {
                 this.dialog.Height = rh
             }
             this.root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.dialog.PreviewKey(this.root, key, mod) }
+            this.root.onTick = func () on this => { if (!this.dialog.IsClosed) { this.dialog.Tick() } }
             // in the middle of the main window (a third from its top), where the desktop says where that is
             var at = bench.window.Position()
             if (at[0] != -1 || at[1] != -1) {
@@ -1004,8 +1008,10 @@ namespace SparkApp {
     // (ToolchainPanel, as Tools > Toolchains: the choice for Build and Publish, a test, a portable toolchain to download); the assistant of
     // docs/ai/assistant.md (off unless switched on; its character and model go into assistant.json, which packages/assistant reads - the model itself
     // only after asking, when the assistant is poked); on Windows the file types (fire's files opened with spark.exe, their icons - FileTypes: the
-    // registry of the user; the installer does not do it); the summary, with the standard packages to install now. Finish applies everything, Skip
-    // nothing; both keep the stamp.
+    // registry of the user; the installer does not do it); the summary, with "prepare spark now". Finish applies everything and then - on a page of
+    // its own (PreparePanel) - runs what the first use would otherwise do lazily (SetupRun: the chosen portable toolchains, the standard packages,
+    // their native libraries for this machine, the plugins of ext/), with Cancel, and Retry / Continue anyway for a step that failed; when it is
+    // through the assistant closes and the welcome dialog comes. Skip applies nothing; both keep the stamp.
     class FirstStartDialog : SparkDialog {
         // the pages in their order and the one that is shown
         public List<UI.StackPanel> pages
@@ -1017,6 +1023,18 @@ namespace SparkApp {
         public UI.Button back
         public UI.Button next
         public UI.Button finish
+        public UI.Button skip
+        // the buttons of the preparation: Cancel, Retry and Continue anyway (a step failed), Continue (it ended with problems or was cancelled)
+        public UI.Button stop
+        public UI.Button retry
+        public UI.Button skipStep
+        public UI.Button proceed
+        // the preparation after Finish (undefined: not begun) and its page
+        public SetupRun run
+        public PreparePanel prepare
+        // the steps instead of the plan (the tests)
+        public List<SetupStep> stepsForTests
+        bool applied = false
         public TileChoice culture
         public TileChoice theme
         public UI.Label gitState
@@ -1067,9 +1085,27 @@ namespace SparkApp {
             band.SetChild(head)
             var foot = new UI.DockPanel(0, 0, -1, -1)
             foot.LastChildFill = false
-            var skip = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.skip"), this, "cancel"))
-            skip.Dock = UI.Dock.Left
-            foot.Add(skip)
+            this.skip = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.skip"), this, "cancel"))
+            this.skip.Dock = UI.Dock.Left
+            foot.Add(this.skip)
+            this.stop = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "prepare.cancel"), this, "stop"))
+            this.stop.Dock = UI.Dock.Left
+            this.stop.Visible = false
+            foot.Add(this.stop)
+            this.proceed = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "prepare.continue"), this, "done"))
+            this.proceed.Dock = UI.Dock.Right
+            this.proceed.Visible = false
+            foot.Add(this.proceed)
+            this.skipStep = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "prepare.skipStep"), this, "skipStep"))
+            this.skipStep.Width = 170
+            this.skipStep.Dock = UI.Dock.Right
+            this.skipStep.Visible = false
+            foot.Add(this.skipStep)
+            this.retry = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "prepare.retry"), this, "retry"))
+            this.retry.Dock = UI.Dock.Right
+            this.retry.Margin = new UI.Thickness(0, 0, 10, 0)
+            this.retry.Visible = false
+            foot.Add(this.retry)
             this.finish = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.finish"), this, "ok"))
             this.finish.Dock = UI.Dock.Right
             foot.Add(this.finish)
@@ -1117,8 +1153,11 @@ namespace SparkApp {
             // the compilers
             p = this.Page("toolchains")
             p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.toolchainsIntro"), true))
-            this.toolchains = new ToolchainPanel(bench)
-            p.Add(this.toolchains)
+            this.toolchains = new ToolchainPanel(bench, true)
+            // (the page has a fixed height: the table scrolls where a machine has more rows than fit - MSVC, an own compiler)
+            var scroll = new UI.ScrollViewer(0, 0, -1, 380)
+            scroll.SetContent(this.toolchains)
+            p.Add(scroll)
             // the assistant
             p = this.Page("assistant")
             p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.intro"), true))
@@ -1151,8 +1190,13 @@ namespace SparkApp {
             p = this.Page("summary")
             this.summary = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
             p.Add(this.summary)
-            this.standard = new UI.CheckBox(I18n.Text("spark", "first.standard"), 0, 0, false)
+            this.standard = new UI.CheckBox(I18n.Text("spark", "first.standard"), 0, 0, true)
+            this.standard.OnChange = func () on this => { this.Summarize() }
             p.Add(this.standard)
+            // the preparation after Finish (not one of the pages: shown instead of them)
+            this.prepare = new PreparePanel(bench)
+            this.prepare.Visible = false
+            this.AddElement(this.prepare)
             this.ShowPage(0)
         }
 
@@ -1199,7 +1243,8 @@ namespace SparkApp {
         // The page of the given name (language, look, git, toolchains, assistant, filetypes - Windows only -, summary).
         public UI.StackPanel PageNamed(string name) { return this.pages[this.pageNames.IndexOf(name)] }
 
-        // Back and Next turn the pages (the dialog stays); Finish and Skip close it.
+        // Back and Next turn the pages (the dialog stays); Skip closes it. Finish applies the choices and begins the preparation (the dialog stays until
+        // it is through; nothing to do: it closes). Cancel, Retry, Continue anyway steer the preparation; Continue closes after it.
         public override bool Accept(string result) {
             if (result == "back") {
                 this.ShowPage(this.page - 1)
@@ -1209,7 +1254,85 @@ namespace SparkApp {
                 this.ShowPage(this.page + 1)
                 return false
             }
+            if (result == "ok") {
+                if (this.run != undefined) { return false }
+                this.Apply("ok")
+                return !this.BeginPrepare()
+            }
+            if (result == "stop" || result == "retry" || result == "skipStep") {
+                if (this.run != undefined) {
+                    if (result == "stop") { this.run.Cancel() }
+                    if (result == "retry") { this.run.Retry() }
+                    if (result == "skipStep") { this.run.Skip() }
+                }
+                this.Tick()
+                return false
+            }
+            return result == "done"
+        }
+
+        // The steps of the preparation: the downloads the choice of the compilers needs, then - with "prepare now" - the standard packages, their
+        // native libraries, the plugins whose build is not current. Nothing without forge.
+        public List<SetupStep> Plan() {
+            var out = new List<SetupStep>(Owns.Values)
+            if (!this.bench.services.HasForge) { return out }
+            foreach (id in this.toolchains.choice.Downloads()) { out.Add(SetupRun.Download(id)) }
+            if (this.standard.IsChecked) {
+                out.Add(SetupRun.Standard())
+                out.Add(SetupRun.Libraries())
+                foreach (s in SetupRun.PluginSteps(this.bench)) { out.Add(s) }
+            }
+            return out
+        }
+
+        // Begins the preparation on its page; false when there is nothing to do.
+        bool BeginPrepare() {
+            var run = this.bench.setup.NewRun(false)
+            if (this.stepsForTests != undefined) {
+                foreach (s in this.stepsForTests) { run.Add(copy s) }
+            } else {
+                foreach (s in this.Plan()) { run.Add(s) }
+            }
+            if (run.steps.Count == 0) { return false }
+            this.run = run
+            for (var k = 0; k < this.pages.Count; k = k + 1) { this.pages[k].Visible = false }
+            this.prepare.Visible = true
+            this.step.Text = I18n.Text("spark", "prepare.title")
+            this.counter.Text = ""
+            this.skip.Visible = false
+            this.back.Visible = false
+            this.next.Visible = false
+            this.finish.Visible = false
+            run.Start()
+            this.Tick()
             return true
+        }
+
+        // While the preparation runs: its work is pumped (the assistant's window runs modal - the main window's cycle waits), the page and the
+        // buttons follow it; when it went through the assistant closes.
+        public override undefined Tick() {
+            var run = this.run
+            if (run == undefined || this.IsClosed) { return }
+            if (this.windowHost != undefined && this.windowHost.running && run.Running) { this.bench.services.Drain() }
+            this.prepare.Show(run)
+            var stopped = run.finished && !run.Succeeded
+            this.stop.Visible = run.Running && !run.waiting
+            this.retry.Visible = run.waiting
+            this.skipStep.Visible = run.waiting
+            this.proceed.Visible = stopped
+            this.defaultResult = run.waiting ? "retry" : (stopped ? "done" : "")
+            this.Invalidate()
+            if (run.Succeeded) { this.Press("done") }
+        }
+
+        // Escape while it prepares: Cancel (the dialog stays and says what was done).
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (this.run != undefined && this.run.Running && key == UI.Keys.Escape) {
+                this.Press("stop")
+                return true
+            }
+            if (this.run != undefined && key == UI.Keys.Enter && this.defaultResult == "") { return true }
+            return base.PreviewKey(root, key, mod)
         }
 
         // The lines of the summary: what Finish does.
@@ -1219,9 +1342,7 @@ namespace SparkApp {
             var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
             this.summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.look", "culture", cultures[UI.M.Max(0, this.culture.SelectedIndex)], "theme", looks[UI.M.Max(0, this.theme.SelectedIndex)]), false))
             this.summary.Add(FirstStartDialog.Text(this.gitState.Text, false))
-            var build = this.toolchains.Chosen(this.toolchains.build)
-            var publish = this.toolchains.Chosen(this.toolchains.publish)
-            this.summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.compilers", "build", build, "publish", publish), false))
+            this.summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.compilers", "build", this.CompilerName(true), "publish", this.CompilerName(false)), false))
             if (this.assistantOn.IsChecked) {
                 var names = new List<string>(["Sparky", "Flint", "Wick"])
                 var m = I18n.Text("spark", this.model.SelectedIndex == 1 ? "first.summary.stronger" : "first.summary.fits")
@@ -1232,6 +1353,17 @@ namespace SparkApp {
             if (this.fileTypesOn != undefined) {
                 this.summary.Add(FirstStartDialog.Text(I18n.Text("spark", this.fileTypesOn.IsChecked ? "first.summary.fileTypesOn" : "first.summary.fileTypesOff"), false))
             }
+            // what Finish then does (the preparation)
+            var titles = new List<string>()
+            foreach (s in this.Plan()) { titles.Add(s.Title) }
+            this.summary.Add(FirstStartDialog.Text(titles.Count == 0 ? I18n.Text("spark", "first.summary.nothingToPrepare") : I18n.Format("spark", "first.summary.prepare", "steps", "; ".Join(titles)), false))
+        }
+
+        // What a column of the compilers comes to (its name; "none").
+        string CompilerName(bool forBuild) {
+            var kind = this.toolchains.choice.Effective(forBuild)[0]
+            var r = this.toolchains.choice.Row(kind)
+            return r == undefined ? I18n.Text("spark", "first.summary.noCompiler") : r.Name
         }
 
         // Runs the plan (the system asks for the rights); what came is shown.
@@ -1274,9 +1406,12 @@ namespace SparkApp {
             return ""
         }
 
-        public override undefined Closed(string result) {
+        // Finish ("ok"): the choices are applied (once) - before the preparation, which builds for the compilers chosen here.
+        undefined Apply(string result) {
+            if (this.applied) { return }
             var b = this.bench
             if (result == "ok") {
+                this.applied = true
                 string c = SettingsDialog.Cultures()[UI.M.Max(0, this.culture.SelectedIndex)]
                 string t = SettingsDialog.Themes()[UI.M.Max(0, this.theme.SelectedIndex)]
                 // (the compilers only when they were changed: toolchain.json belongs to the machine)
@@ -1287,7 +1422,6 @@ namespace SparkApp {
                     var why = FirstStartDialog.WriteAssistant(b, FirstStartDialog.Characters()[UI.M.Max(0, this.character.SelectedIndex)], FirstStartDialog.Models()[UI.M.Max(0, this.model.SelectedIndex)])
                     if (why != "") { b.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
                 }
-                if (this.standard.IsChecked) { b.setup.InstallStandard() }
                 if (this.fileTypesOn != undefined && this.fileTypesOn.IsChecked) {
                     var failed = FileTypes.Register(FileTypes.Program())
                     if (failed != "") { b.Status(I18n.Format("spark", "settings.fileTypesFailed", "reason", failed)) }
@@ -1295,7 +1429,14 @@ namespace SparkApp {
                 if (t != b.themeChoice) { b.SetTheme(t) }
                 if (c != b.settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             }
-            b.FirstStartDone()
+        }
+
+        // Closed - after the preparation, by Skip, or by the frame or Escape (a preparation that still runs is cancelled): the stamp is kept and the
+        // welcome dialog follows (Workbench.RunDialogWindows shows its window after this one has gone).
+        public override undefined Closed(string result) {
+            this.Apply(result)
+            if (this.run != undefined && this.run.Running) { this.run.Cancel() }
+            this.bench.FirstStartDone()
         }
     }
 

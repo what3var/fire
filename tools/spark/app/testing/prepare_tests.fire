@@ -1,0 +1,330 @@
+// The toolchains (Tools > Toolchains and the compilers page of the first-start assistant: one ToolchainPanel), the preparation after the assistant's
+// Finish (SetupRun on the PreparePanel: the step that runs, the log, Cancel, Retry and Continue anyway) and the order of the dialog windows (the
+// assistant's window is gone before the welcome dialog's comes). FIRE_SPARK_SHOTS=<folder> writes spark-toolchains-page-<theme>.png,
+// spark-toolchains-dialog-<theme>.png and spark-prepare-<theme>.png.
+#import "testing"
+#import "filesystem"
+
+class Prep {
+    // A main window with the assistant (a fresh home), the look of the screenshots when they are written; its toolchain choice goes into a file of
+    // the test (not the Toolchain/toolchain.json next to forge).
+    public static SparkApp.MainWindow Window(string name, string theme, bool assistant) {
+        var home = SparkShots.Home(name)
+        I18n.Culture = "en"
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w.askFirstStart = assistant
+        var shots = Prep.Shots()
+        w.UIRoot.theme.font = shots != "" ? "DejaVu Sans" : ""
+        w.UIRoot.theme.fontSize = shots != "" ? 13 : 14
+        w.UIRoot.Transparency = false
+        w.UIRoot.Glass = false
+        w.SetTheme(theme)
+        w.setup.machineFile = IO.Path.Combine(home, "toolchain.json")
+        return w
+    }
+
+    public static string Shots() {
+        var f = Environment.Get("FIRE_SPARK_SHOTS")
+        return f == undefined ? "" : f
+    }
+
+    public static undefined Shot(SparkApp.MainWindow w, SparkApp.SparkDialog d, string name) {
+        var folder = Prep.Shots()
+        if (folder == "") { return }
+        if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+        SparkShots.Settle(w)
+        IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".png"), SparkShots.DialogPicture(w, d))
+    }
+
+    // A step that works (forge help), one that cannot start (a program that is not there).
+    public static SparkApp.SetupStep Good(string key) { return new SparkApp.SetupStep(key, "Good " + key, ["help"]) }
+    public static SparkApp.SetupStep Bad(string key) {
+        return new SparkApp.SetupStep(key, "Bad " + key, ["x"], IO.Path.Combine(IO.Path.GetTempPath(), "spark-no-such-program", "nothing"))
+    }
+
+    // The assistant's preparation pumped (as its window's cycle would) until `what` holds.
+    public static bool Until(SparkApp.MainWindow w, SparkApp.FirstStartDialog d, string what) {
+        var probe = new PrepProbe(d, what)
+        return w.services.RunUntil(func () on probe => { return this.Holds() }, 60000)
+    }
+
+    public static bool Has(string text, string part) { return text.IndexOf(part) >= 0 }
+}
+
+class PrepProbe {
+    SparkApp.FirstStartDialog d
+    string what = ""
+
+    construct(SparkApp.FirstStartDialog d, string what) {
+        this.d = d
+        this.what = what
+    }
+
+    public bool Holds() {
+        var d = this.d
+        if (!d.IsClosed) { d.Tick() }
+        if (this.what == "closed") { return d.IsClosed }
+        if (this.what == "waiting") { return d.run.waiting }
+        return d.run.finished
+    }
+}
+
+// Records the dialog windows as Workbench.RunDialogWindows shows them (instead of their modal loop) and answers them.
+class WindowOrder {
+    SparkApp.MainWindow w
+    public List<string> seen
+
+    construct(SparkApp.MainWindow w) {
+        this.w = w
+        this.seen = new List<string>()
+    }
+
+    public undefined Show(SparkApp.DialogHost h) {
+        var kind = h.dialog is of SparkApp.FirstStartDialog ? "first" : (h.dialog is of SparkApp.WelcomeDialog ? "welcome" : "other")
+        // the dialog windows there while this one is shown (its own among them)
+        this.seen.Add(kind + ":" + this.w.DialogWindowCount)
+        h.dialog.Press("cancel")
+    }
+}
+
+class PrepareTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the order of the dialog windows: the assistant's window goes as soon as it is answered, the welcome dialog comes after it as a window of its own (not while the assistant's is still there)"]
+    undefined DialogWindowsOneAfterTheOther() {
+        var w = Prep.Window("order", "dark", true)
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.FirstStartDialog)
+        Testing.Assert.AreEqual(1, w.DialogWindowCount)
+        var order = new WindowOrder(w)
+        w.dialogWindowHook = func (SparkApp.DialogHost h) on order => { this.Show(h) }
+        // the cycle shows the assistant; its Closed asks for the welcome dialog - its window waits for the next cycle, the assistant's is gone
+        w.Cycle()
+        Testing.Assert.AreEqual("first:1", SparkShots.Join(order.seen))
+        Testing.Assert.AreEqual(1, w.DialogWindowCount)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.WelcomeDialog)
+        Testing.Assert.IsTrue(w.settings.Store.Has("setup.stamp"))
+        // the next cycle: the welcome dialog, alone
+        w.Cycle()
+        Testing.Assert.AreEqual("first:1,welcome:1", SparkShots.Join(order.seen))
+        Testing.Assert.AreEqual(0, w.DialogWindowCount)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        w.Cycle()
+        Testing.Assert.AreEqual(2, order.seen.Count)
+        w.dialogWindowHook = undefined
+    }
+
+    [Test "the assistant's Finish prepares on a page of its own: the step that runs, its log; a step that fails waits for Retry or Continue anyway (the log opens); at the end with a failure Continue closes it, then the welcome dialog. FIRE_SPARK_SHOTS writes spark-prepare-dark.png and -light.png"]
+    undefined PrepareAfterFinish() {
+        foreach (theme in ["dark", "light"]) {
+            var w = Prep.Window("prepare-" + theme, theme, true)
+            w.Begin(new string[0])
+            SparkApp.FirstStartDialog d = w.OpenDialog
+            Testing.Assert.IsTrue(d != undefined)
+            Testing.Assert.IsTrue(d.standard.IsChecked, "prepare now is the default")
+            d.stepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
+            d.stepsForTests.Add(Prep.Good("one"))
+            d.stepsForTests.Add(Prep.Bad("two"))
+            d.stepsForTests.Add(Prep.Good("three"))
+            d.Press("ok")
+            // the page of the preparation instead of the pages; Cancel instead of Back, Next, Finish, Skip
+            Testing.Assert.IsFalse(d.IsClosed)
+            Testing.Assert.IsTrue(d.run != undefined && d.run.Running)
+            Testing.Assert.IsTrue(d.prepare.Visible)
+            foreach (p in d.pages) { Testing.Assert.IsFalse(p.Visible) }
+            Testing.Assert.IsTrue(d.stop.Visible && !d.finish.Visible && !d.back.Visible && !d.skip.Visible)
+            Testing.Assert.AreEqual("Preparing spark", d.step.Text)
+            Testing.Assert.AreEqual(3, d.prepare.titles.Count)
+            Testing.Assert.IsTrue(Prep.Until(w, d, "waiting"), "the failing step did not stop the run")
+            Testing.Assert.AreEqual("done", d.run.steps[0].State)
+            Testing.Assert.AreEqual("failed", d.run.steps[1].State)
+            Testing.Assert.AreEqual("waiting", d.run.steps[2].State)
+            Testing.Assert.IsTrue(d.retry.Visible && d.skipStep.Visible && !d.stop.Visible && !d.proceed.Visible)
+            Testing.Assert.AreEqual("retry", d.defaultResult)
+            Testing.Assert.IsTrue(d.prepare.logView.Visible, "the log did not open on the failure")
+            Testing.Assert.IsTrue(Prep.Has(d.prepare.logView.Text, "> Good one") && Prep.Has(d.prepare.logView.Text, "> Bad two"), d.prepare.logView.Text)
+            Testing.Assert.IsTrue(d.prepare.lines[1].Text != "")
+            Prep.Shot(w, d, "spark-prepare-" + theme)
+            // Retry: it fails again
+            d.Press("retry")
+            Testing.Assert.IsTrue(Prep.Until(w, d, "waiting"))
+            Testing.Assert.AreEqual("failed", d.run.steps[1].State)
+            // Continue anyway: the next step, then the end with a failure - the dialog stays, Continue closes it
+            d.Press("skipStep")
+            Testing.Assert.IsTrue(Prep.Until(w, d, "finished"))
+            Testing.Assert.AreEqual("done", d.run.steps[2].State)
+            Testing.Assert.AreEqual(1, d.run.Failures)
+            Testing.Assert.IsFalse(d.IsClosed)
+            Testing.Assert.IsTrue(d.proceed.Visible && !d.retry.Visible && !d.stop.Visible)
+            Testing.Assert.AreEqual("done", d.defaultResult)
+            d.Press(d.defaultResult)
+            Testing.Assert.IsTrue(d.IsClosed)
+            Testing.Assert.IsTrue(w.settings.Store.Has("setup.stamp"))
+            Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.WelcomeDialog, "no welcome dialog after the preparation")
+            w.OpenDialog.Press("cancel")
+        }
+    }
+
+    [Test "the preparation that goes through closes the assistant by itself, then the welcome dialog; Cancel stops it (the steps that wait are left) and the dialog says so until Continue"]
+    undefined PrepareThroughAndCancel() {
+        var w = Prep.Window("prepare-through", "dark", true)
+        w.Begin(new string[0])
+        SparkApp.FirstStartDialog d = w.OpenDialog
+        d.stepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
+        d.stepsForTests.Add(Prep.Good("one"))
+        d.stepsForTests.Add(Prep.Good("two"))
+        d.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the assistant did not close after the preparation")
+        Testing.Assert.IsTrue(d.run.Succeeded)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.WelcomeDialog)
+        w.OpenDialog.Press("cancel")
+
+        var c = Prep.Window("prepare-cancel", "dark", true)
+        c.Begin(new string[0])
+        SparkApp.FirstStartDialog e = c.OpenDialog
+        e.stepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
+        e.stepsForTests.Add(Prep.Good("one"))
+        e.stepsForTests.Add(Prep.Good("two"))
+        e.Press("ok")
+        e.Press("stop")
+        Testing.Assert.IsTrue(e.run.finished && e.run.cancelled)
+        Testing.Assert.AreEqual("cancelled", e.run.steps[0].State)
+        Testing.Assert.AreEqual("skipped", e.run.steps[1].State)
+        Testing.Assert.IsFalse(e.IsClosed)
+        Testing.Assert.IsTrue(e.proceed.Visible && !e.stop.Visible)
+        Testing.Assert.IsTrue(Prep.Has(e.prepare.headline.Text, "ancel"), e.prepare.headline.Text)
+        e.Press("done")
+        Testing.Assert.IsTrue(c.OpenDialog is of SparkApp.WelcomeDialog)
+        c.OpenDialog.Press("cancel")
+
+        // nothing to prepare: Finish closes at once
+        var n = Prep.Window("prepare-nothing", "dark", true)
+        n.Begin(new string[0])
+        SparkApp.FirstStartDialog f = n.OpenDialog
+        f.standard.IsChecked = false
+        f.toolchains.choice.download = false
+        Testing.Assert.AreEqual(0, f.Plan().Count)
+        f.Press("ok")
+        Testing.Assert.IsTrue(f.IsClosed)
+        Testing.Assert.IsTrue(n.OpenDialog is of SparkApp.WelcomeDialog)
+        n.OpenDialog.Press("cancel")
+    }
+
+    [Test "the plan of the preparation: with prepare now the standard packages and their native libraries (forge install-standard, forge pkglib --all graphics+windows); without, only the downloads the compilers need"]
+    undefined PreparePlan() {
+        var w = Prep.Window("plan", "dark", true)
+        w.Begin(new string[0])
+        SparkApp.FirstStartDialog d = w.OpenDialog
+        if (!w.services.HasForge) {
+            Testing.Assert.AreEqual(0, d.Plan().Count)
+            d.Press("cancel")
+            return
+        }
+        d.toolchains.choice.download = false
+        var plan = d.Plan()
+        Testing.Assert.IsTrue(plan.Count >= 2)
+        Testing.Assert.AreEqual("standard", plan[0].Key)
+        Testing.Assert.AreEqual("install-standard", plan[0].Arguments[0])
+        Testing.Assert.AreEqual("libraries", plan[1].Key)
+        Testing.Assert.AreEqual("pkglib --all graphics+windows", plan[1].Arguments[0] + " " + plan[1].Arguments[1] + " " + plan[1].Arguments[2])
+        for (var i = 2; i < plan.Count; i = i + 1) { Testing.Assert.IsTrue(plan[i].Key.StartsWith("ext:"), plan[i].Key) }
+        // the summary says what Finish will do
+        while (d.pageNames[d.page] != "summary") { d.Press("next") }
+        var last = d.summary.children[d.summary.children.Count - 1].Text
+        Testing.Assert.IsTrue(Prep.Has(last, "Finish then does"), last)
+        d.standard.IsChecked = false
+        Testing.Assert.AreEqual(0, d.Plan().Count)
+        // (IsChecked from the program does not call OnChange: the page again)
+        d.Press("back")
+        d.Press("next")
+        last =d.summary.children[d.summary.children.Count - 1].Text
+        Testing.Assert.AreEqual("Finish then has nothing to prepare.", last)
+        d.Press("cancel")
+        w.OpenDialog.Press("cancel")
+    }
+
+    [Test "the toolchains: one panel in the assistant and in Tools > Toolchains - a row per compiler with its state (version, machine, path; to download; missing), the recommended ones, Build and Publish columns with Automatic; a choice, a test and an own compiler go into toolchain.json. FIRE_SPARK_SHOTS writes spark-toolchains-page-<theme>.png and spark-toolchains-dialog-<theme>.png"]
+    undefined ToolchainsPanelAndDialog() {
+        foreach (theme in ["dark", "light"]) {
+            // the page of the assistant
+            var a = Prep.Window("toolchains-page-" + theme, theme, true)
+            a.Begin(new string[0])
+            SparkApp.FirstStartDialog f = a.OpenDialog
+            while (f.pageNames[f.page] != "toolchains") { f.Press("next") }
+            Testing.Assert.IsTrue(f.toolchains.assistant)
+            Prep.Shot(a, f, "spark-toolchains-page-" + theme)
+            f.Press("cancel")
+            a.OpenDialog.Press("cancel")
+
+            // the dialog
+            var w = Prep.Window("toolchains-" + theme, theme, false)
+            w.Begin(new string[0])
+            w.Toolchains(w)
+            SparkApp.ToolchainDialog d = w.OpenDialog
+            Testing.Assert.IsTrue(d != undefined, "Tools > Toolchains did not open")
+            var p = d.panel
+            Testing.Assert.IsFalse(p.assistant)
+            var kinds = new List<string>()
+            foreach (r in p.choice.rows) { kinds.Add(r.Kind) }
+            Testing.Assert.IsTrue(kinds.Contains("tcc") && kinds.Contains("gcc") && kinds.Contains("clang"), SparkShots.Join(kinds))
+            if (Environment.Platform != "windows") { Testing.Assert.IsFalse(kinds.Contains("msvc")) }
+            Testing.Assert.AreEqual(p.choice.rows.Count, p.states.Count)
+            Testing.Assert.AreEqual("tcc", p.choice.Recommended(true))
+            Testing.Assert.AreEqual("gcc", p.choice.Recommended(false))
+            foreach (r in p.choice.rows) {
+                Testing.Assert.IsTrue(r.StateText() != "", r.Kind)
+                if (r.Installed) { Testing.Assert.IsTrue(r.Path != "", r.Kind) }
+            }
+            Testing.Assert.AreEqual("auto", p.Chosen(true))
+            Testing.Assert.IsTrue(Prep.Has(p.buildSummary.Text, "Build"), p.buildSummary.Text)
+            Prep.Shot(w, d, "spark-toolchains-dialog-" + theme)
+            var gcc = p.choice.Row("gcc")
+            if (gcc != undefined && gcc.Installed) {
+                // a choice: the radios of the column follow, the summary says it
+                p.Pick(true, "gcc")
+                Testing.Assert.AreEqual("gcc", p.Chosen(true))
+                Testing.Assert.IsTrue(Prep.Has(p.buildSummary.Text, gcc.Name), p.buildSummary.Text)
+                Testing.Assert.IsTrue(p.Changed())
+                p.Pick(true, "auto")
+                Testing.Assert.AreEqual("auto", p.Chosen(true))
+                p.Pick(false, "gcc")
+                // Test: forge toolchaintest gcc, the result into the row
+                if (w.services.HasForge) {
+                    p.Test("gcc")
+                    var setup = w.setup
+                    Testing.Assert.IsTrue(w.services.RunUntil(func () on setup => { return this.tests.Get("gcc") != "running" }, 120000), "the test did not end")
+                    string result = w.setup.tests.Get("gcc")
+                    Testing.Assert.IsTrue(result == "ok" || result.StartsWith("failed:"), result)
+                    p.Poll(w.UIRoot)
+                    var at = kinds.IndexOf("gcc")
+                    Testing.Assert.IsTrue(Prep.Has(p.states[at].Text, result == "ok" ? "works" : "the test failed"), p.states[at].Text)
+                }
+                // an own compiler: its kind by its name, the row shows it, OK writes it
+                p.UseCustom("\"" + gcc.Path + "\"")
+                Testing.Assert.AreEqual("gcc", p.custom[0])
+                Testing.Assert.IsTrue(p.choice.Row("gcc").Custom)
+                p.UseCustom(IO.Path.Combine(IO.Path.GetTempPath(), "spark-no-such-compiler", "gcc"))
+                Testing.Assert.IsTrue(Prep.Has(p.customProblem.Text, "spark-no-such-compiler"), p.customProblem.Text)
+                p.choice.download = false
+                d.Press("ok")
+                var json = IO.File.ReadAllText(w.setup.machineFile)
+                Testing.Assert.IsTrue(Prep.Has(json, "\"build\": \"auto\"") && Prep.Has(json, "\"publish\": \"gcc\""), json)
+                Testing.Assert.IsTrue(Prep.Has(json, "\"kind\": \"gcc\"") && Prep.Has(json, "\"compiler\""), json)
+                // the dialog again: the choice and the own compiler as they were saved
+                w.Toolchains(w)
+                SparkApp.ToolchainDialog again = w.OpenDialog
+                Testing.Assert.AreEqual("gcc", again.panel.Chosen(false))
+                Testing.Assert.AreEqual("gcc", again.panel.custom[0])
+                Testing.Assert.IsFalse(again.panel.Changed())
+                // the own compiler taken out
+                again.panel.UseCustom("")
+                again.Press("ok")
+                json = IO.File.ReadAllText(w.setup.machineFile)
+                Testing.Assert.IsFalse(Prep.Has(json, "\"compiler\""), json)
+            } else {
+                d.Press("cancel")
+            }
+        }
+    }
+}
