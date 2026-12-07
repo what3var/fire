@@ -3,7 +3,7 @@
     A publish of spark makes two folders side by side (docs/BUILDING.md, "Publishing"):
 
       <publish folder>/spark-sharp/   the C# spark as before: spark self-contained, with forge, fire, ember, native/, Source/, Prebuilt/ (src/ForgeDist.targets),
-                                      Help and Assistant - what setup.iss packs
+                                      Help and Assistant - what setup-sharp.iss packs
       <publish folder>/spark-fire/    the spark written in fire (tools/spark, docs/ROADMAP_IDE.md), built natively by the forge of src/ember for this machine,
                                       with the same forge, fire, ember, native/, Source/ and Prebuilt/ next to it, its extensions as sources (ext/, api/ - the
                                       plugins among them are built on the machine when they are first needed) and the documentation (docs/, Help > Documentation)

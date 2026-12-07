@@ -45,7 +45,7 @@ Commands for fire itself (phase D steps 6 to 8 of [ROADMAP_C_PORT.md](../ROADMAP
 | Command | What it does |
 | --- | --- |
 | `forge-c conformance [<group>\|<group>/<case>...] [--filter t] [-j n] [--engine vm\|native\|all]` | runs the cases of `tests/cases` - in the VM in C, and the group native as native programs - and compares them with what they expect: the core of the test program `fire.Testing` without .NET ([testing](testing.md#the-cases-as-files-testscases)); exit code 0 when all are right |
-| `forge-c package-dist <folder> [--dry-run] [--no-embed]` | the forge/VM part of an installation without .NET: forge-c (as `forge`), the VM `fire` with its variants, `native/` (tables, runtime, the sources of the VM and of forge), `Source/` (the standard packages), `Prebuilt/` (their libraries for this machine) and libforge/libfirevm as shared libraries (`build-embed`) - what the build and the publish of spark put next to it (`src/ForgeDist.targets`, with ember) and `setup.iss` installs; `native/forge/package-dist.sh <folder>` builds forge-c with `cc` first |
+| `forge-c package-dist <folder> [--dry-run] [--no-embed]` | the forge/VM part of an installation without .NET: forge-c (as `forge`), the VM `fire` with its variants, `native/` (tables, runtime, the sources of the VM and of forge), `Source/` (the standard packages), `Prebuilt/` (their libraries for this machine) and libforge/libfirevm as shared libraries (`build-embed`) - what the build and the publish of spark put next to it (`src/ForgeDist.targets`, with ember) and `setup-sharp.iss` / `setup-fire.iss` install; `native/forge/package-dist.sh <folder>` builds forge-c with `cc` first |
 | `forge-c build-embed <folder>` | libforge and libfirevm as shared libraries ([EMBED.md](../spec/EMBED.md)): for a C host, and libfirevm for the package `script` |
 | `forge-c amalgamate <file.c> [--check]` | libforge as one C file - `native/forge/forge.c` with everything it includes. `packages/forge/native/libforge.c` is this file: the package [forge](../packages/forge.md) carries it and forge links it into a program that imports forge. `--check` says whether the file is current (exit 1 when not); run it after a change below `native/forge` |
 
@@ -119,7 +119,7 @@ forge build hello.fire -o hello && ./hello a b      # Environment.Args: a b - ev
 * **Exit code**: 0; 1 for an exception nothing caught (its text on stderr); the code of `terminate(code)`; 2 when the file is damaged.
 * **`#intwidth`/`#floatwidth`**: the VM of the program's widths is packed (`fire-i32`, `fire-f32`, `fire-i32-f32`, `fire-i16`, `fire-i16-f32`).
 * **Where forge gets `fire`**: `FIRE_VM_EXE` (a file; its variants next to it), else next to forge (the build of forge, spark and the tests compiles it
-  there - `src/FireVm.targets`, `forge build-vm` - and spark's publish folder, which `setup.iss` packs, carries it), else forge compiles it now with a
+  there - `src/FireVm.targets`, `forge build-vm` - and spark's publish folder, which `setup-sharp.iss` and `setup-fire.iss` pack, carries it), else forge compiles it now with a
   C compiler of this machine (gcc, clang, tcc, cl - the one that builds the natives of packages) into `<LocalApplicationData>/fire/vm/<rid>/`, once per
   version of its sources. A `fire` next to forge counts when its stamp (`fire.key`) names the sources this forge carries.
 * **`#noconsole`**, icon and version (Windows): set in the copy of `fire.exe` before the program goes behind it, as for the .NET runtime.

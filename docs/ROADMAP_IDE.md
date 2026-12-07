@@ -1228,8 +1228,8 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
   `Linker.ApplySettings`): `project/linkplan.c` reicht jetzt `subsystem` (`"gui"`), `name`, `codename`, `description`, `author`, `comments`,
   `icon`, `version` und `fileversion` an den Linker, `build/peres.c` nimmt auch ein `.fireproj`/`.firesln` (Test `tests/ide/project-pe-resources`).
   `tools/spark/app/spark.fireproj` ist ein Desktop-Programm (`"subsystem": "gui"`) mit der Flamme des C#-spark (`Assets/spark.ico`); das Fenster
-  bekommt sie über `Window.SetIcon` (`Assets/spark-64.png`). Offen: die Symbole der Dateitypen (`fileicons.res`, IDs 101-111 für `setup.iss`) -
-  forge schreibt nur eine Icon-Gruppe.
+  bekommt sie über `Window.SetIcon` (`Assets/spark-64.png`). Die Symbole der Dateitypen (IDs 101-111) bringt `Assets/filetypes/fileicons.rc` als Win32-Resource mit;
+  peres schreibt das Projekt-Icon dazu als Gruppe 1.
 * **Material Icons**: `Assets/spark-icons.ttf` mit 60 Symbolen der Material Design Icons (Apache 2.0, `Assets/icons/LICENSE-MaterialDesignIcons.txt`),
   denen des C#-spark und denen der Entwürfe, als Glyphen ab U+E000; `Assets/icons/make-icons.py` erzeugt die Schrift aus `@mdi/js` mit fontTools. `UI.Geometry.Glyph(font,
   text)` ist ein Symbol aus einer Schrift (`Geometry.DrawSymbol`, von `UI.Button` und den Werkzeugleisten benutzt): es skaliert, behält seine Löcher
@@ -1311,7 +1311,7 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
 
 ### Phase F6 - Ablösung (F-M6: kein .NET mehr)
 
-* Installer (`setup.iss` packt das native spark), Prüfung unter Windows und macOS, die Dokumentation (`docs/tools/spark.md`, die Bilder).
+* Installer (`setup-fire.iss` packt das native spark aus `spark-fire/`, `setup-sharp.iss` das C#-spark), Prüfung unter Windows und macOS, die Dokumentation (`docs/tools/spark.md`, die Bilder).
 * Entfernen: `src/fire.Editor`, `fire.Tooling`, `fire.Project`, `fire.UI.Markup`, `fire.Git`, `fire.Imaging`, `fire.Device.Manager`, `fire.Testing`
   (seine Prüfungen sind dann fire-Tests und `tests/spark`), `fire.Benchmarks` (misst `fire`; wird ein Skript), `fire.sln` und die `.targets`.
 
