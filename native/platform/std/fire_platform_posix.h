@@ -137,7 +137,10 @@ static inline fire_thread* fire_thread_start(fire_thread_fn fn, void* arg, uint3
     box->arg = arg;
     pthread_attr_init(&attr);
     if (stackBytes) pthread_attr_setstacksize(&attr, stackBytes < 65536 ? 65536 : stackBytes);
-    if (pthread_create(&t->t, &attr, fire_thread_trampoline, box) != 0) { fputs("fire runtime error: could not start a thread.\n", stderr); fire_plat_exit(1); }
+    /* (glibc takes the static thread-local storage from the stack: a small stack fails with EINVAL once the TLS is larger - a split program has a cache per
+     * unit for every static inline function with one - so then the default size) */
+    if (pthread_create(&t->t, &attr, fire_thread_trampoline, box) != 0
+        && (!stackBytes || pthread_create(&t->t, NULL, fire_thread_trampoline, box) != 0)) { fputs("fire runtime error: could not start a thread.\n", stderr); fire_plat_exit(1); }
     pthread_attr_destroy(&attr);
     return t;
 }
