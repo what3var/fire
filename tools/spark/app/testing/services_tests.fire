@@ -415,7 +415,7 @@ class ServicesTests {
             }
             if (folder != undefined && folder != "") {
                 SparkShots.Settle(s)
-                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-first-" + (i + 1) + ".png"), s.UIRoot.framebuffer.ToPng())
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-first-" + (i + 1) + ".png"), SparkShots.DialogPicture(s, d))
             }
             if (i < d.pages.Count - 1) { d.Press("next") }
         }
@@ -455,12 +455,12 @@ class ServicesTests {
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
         if (folder != undefined && folder != "") {
             SparkShots.Settle(w)
-            IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-dark.png"), w.UIRoot.framebuffer.ToPng())
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-dark.png"), SparkShots.DialogPicture(w, d))
             d.Press("cancel")
             w.SetTheme("light")
             w.ShowWelcome()
             SparkShots.Settle(w)
-            IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-light.png"), w.UIRoot.framebuffer.ToPng())
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-light.png"), SparkShots.DialogPicture(w, w.OpenDialog))
             // Polish and Russian: the diacritics and the Cyrillic letters in the font (spark-welcome-pl.png, spark-welcome-ru.png)
             foreach (c in ["pl", "ru"]) {
                 SparkApp.WelcomeDialog open = w.OpenDialog
@@ -468,7 +468,7 @@ class ServicesTests {
                 w.SetCulture(c)
                 w.ShowWelcome()
                 SparkShots.Settle(w)
-                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-" + c + ".png"), w.UIRoot.framebuffer.ToPng())
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-" + c + ".png"), SparkShots.DialogPicture(w, w.OpenDialog))
             }
             d = w.OpenDialog
             d.Press("cancel")

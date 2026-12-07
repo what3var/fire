@@ -151,7 +151,8 @@ namespace UI {
         }
 
         // What the parts of the bar are for the desktop (Window.SetTitleBarAreas): groups of five - kind (TitleBarArea: 0 the program's, 1 drag, 2 minimize,
-        // 3 maximize, 4 close), x, y, width, height. The bar drags; what takes the mouse in it is the program's; the buttons that are on are the desktop's.
+        // 3 maximize, 4 close), x, y, width, height in pixels of the framebuffer (the layout is logical: with a scale - 150 % on Windows - each edge is
+        // converted, Renderer.Px). The bar drags; what takes the mouse in it is the program's; the buttons that are on are the desktop's.
         public int[] Areas(Root root) {
             var list = new List()
             this.AddArea(list, 1, this.ax, this.ay, this.actualWidth, this.actualHeight)
@@ -175,11 +176,19 @@ namespace UI {
         }
 
         undefined AddArea(List list, defined int kind, defined int x, defined int y, defined int w, defined int h) {
+            var r = this.host == undefined ? undefined : this.host.renderer
             list.Add(kind)
-            list.Add(x)
-            list.Add(y)
-            list.Add(w)
-            list.Add(h)
+            if (r == undefined) {
+                list.Add(x)
+                list.Add(y)
+                list.Add(w)
+                list.Add(h)
+                return
+            }
+            list.Add(r.Px(x))
+            list.Add(r.Px(y))
+            list.Add(r.Px(x + w) - r.Px(x))
+            list.Add(r.Px(y + h) - r.Px(y))
         }
 
         // The elements in the bar that take the mouse themselves: holes in the drag area (the program's).
@@ -263,7 +272,11 @@ namespace UI {
                 return
             }
             this.lastAction = "move"
-            if (root.window != undefined) { root.window.BeginMove() }
+            if (root.window != undefined) {
+                root.window.BeginMove()
+                // (the desktop moves the window and keeps the release: the bar holds no press any more - else the pointer would stay with it)
+                root.ReleasePress()
+            }
         }
 
         public override undefined MouseMove(Root root, defined int px, defined int py) {
@@ -347,7 +360,8 @@ namespace UI {
                 var enabled = this.ButtonOn(root, kind)
                 var hot = enabled && (kind == this.hotButton || kind == this.pressedButton)
                 if (hot) {
-                    if (kind == 2) { r.FillRect(bx, ay, this.ButtonWidth, this.actualHeight, new SolidBrush(0xFFC42B1C)) }
+                    // (the red of Windows' close button, #C42B1C - a colour of the renderer is r + g*256 + b*65536, UI.Color.Rgb)
+                    if (kind == 2) { r.FillRect(bx, ay, this.ButtonWidth, this.actualHeight, new SolidBrush(UI.Color.Rgb(0xC4, 0x2B, 0x1C))) }
                     else { r.FillRect(bx, ay, this.ButtonWidth, this.actualHeight, theme.faceHover) }
                 }
                 var cx = bx + this.ButtonWidth / 2

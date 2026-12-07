@@ -90,8 +90,10 @@ namespace SparkApp {
         defined int watchToolsShown = -1
         public UI.Docking.ToolStrip buildStrip
         defined int buildToolsShown = -1
-        // the dialog that is open (a popup of the root: it belongs to the root)
+        // the dialog that is open (a popup of the root: it belongs to the root; or the content of a window of its own, SparkDialog.OwnWindow)
         SparkDialog dialog
+        // the windows of the dialogs with a window of their own (one is open at a time; a closed one goes at the next cycle)
+        List<DialogHost> dialogHosts
         // the progress of downloads and installations (a popup of the root while it is shown; Hide destroys it, the next work makes a new one)
         ProgressPopup progress
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
@@ -131,6 +133,7 @@ namespace SparkApp {
             this.extensionRows = new List<Extension>()
             this.pendingFactory = new PendingFactory()
             this.posted = new List(Owns.Values)
+            this.dialogHosts = new List<DialogHost>(Owns.Values)
             this.said = new List<string>()
             this.diagnostics = new List<Spark.Diagnostic>(Owns.Values)
             this.errorRows = new List<ErrorRow>(Owns.Values)
@@ -165,11 +168,9 @@ namespace SparkApp {
             this.window.SetIcon(SparkApp.MainWindow.Icon())
             this.window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.window) })
             // spark draws its title bar itself (the full mode: captionBar on the surface of the menu bar; the small mode: titleBar), the window keeps the
-            // rest of the desktop's frame; the flame in the bar
+            // rest of the desktop's frame; the flame in the bar. Only the main window: the dialogs in windows of their own (open, save, message boxes - and
+            // spark's welcome dialog and assistant) have the desktop's frame and title bar (Dialogs.DialogWindow.OwnTitleBar stays false).
             this.window.CustomTitleBar = true
-            // the dialogs in windows of their own (open, save, message boxes) draw theirs as well
-            Dialogs.DialogWindow.OwnTitleBar = true
-            Dialogs.DialogWindow.TitleBarHeight = 34
             var flame = SparkApp.MainWindow.Icon()
             flame.TakeTo(this.captionIcon)
             this.captionIcon.Source = flame
@@ -267,10 +268,17 @@ namespace SparkApp {
 
         // ---- dialogs ----
 
-        // Shows one of spark's dialogs in the middle of the window (one at a time: an open one is closed first, as if cancelled).
+        // Shows one of spark's dialogs in the middle of the window (one at a time: an open one is closed first, as if cancelled). A dialog with a window of
+        // its own (SparkDialog.OwnWindow) gets it (DialogHost) and is modal over the main window from the next cycle on - Begin shows the welcome dialog
+        // before spark's loop runs; the tests and a script, which never run that loop, find it open and press it all the same.
         public undefined ShowDialog(SparkDialog d) {
             var root = this.UIRoot
             if (this.OpenDialog != undefined) { this.dialog.Press("cancel") }
+            if (d.OwnWindow) {
+                this.dialogHosts.Add(new DialogHost(this, d))
+                this.dialog = d
+                return
+            }
             var x = UI.M.Max(0, (root.width - d.Width) / 2)
             var y = UI.M.Max(0, (root.height - d.Height) / 3)
             root.ShowPopup(d, x, y, true)
@@ -280,9 +288,37 @@ namespace SparkApp {
 
         public undefined CloseDialog(SparkDialog d) {
             var root = this.UIRoot
-            if (root.IsPopup(d)) { root.ClosePopup(d) }
+            var host = d.windowHost
+            if (host != undefined && host is alive) { host.Close() }
+            else if (root.IsPopup(d)) { root.ClosePopup(d) }
             if (this.dialog == d) { this.dialog = undefined }
             root.Invalidate()
+        }
+
+        // The dialog windows that wait, each modal (Window.Show(true), DialogHost.Run) - only while the main window's manager runs: the program's loop,
+        // not the tests, a script or the cycles before it (their dialogs stay open until they are pressed). At the end of the cycle; a dialog that the
+        // Closed of another opens (the welcome dialog after the assistant) follows right after it.
+        undefined RunDialogWindows() {
+            var manager = this.window.Manager
+            if (manager == undefined || !manager.IsRunning) { return }
+            for (var i = 0; i < this.dialogHosts.Count; i = i + 1) {
+                DialogHost h = this.dialogHosts[i]
+                if (h.shown || h.window.IsClosed) { continue }
+                h.Run()
+            }
+        }
+
+        // The windows of the dialogs that closed go (not one whose modal loop still runs: its Show(true) returns first).
+        undefined DropDialogHosts() {
+            var i = 0
+            while (i < this.dialogHosts.Count) {
+                DialogHost h = this.dialogHosts[i]
+                if (h.window.IsClosed && !h.running) {
+                    this.dialogHosts.RemoveAt(i)
+                    continue
+                }
+                i = i + 1
+            }
         }
 
         // ---- progress of downloads and installations (ProgressPopup) ----
@@ -333,7 +369,13 @@ namespace SparkApp {
         public SparkDialog OpenDialog {
             get {
                 if (this.dialog == undefined) { return undefined }
-                if (!(this.dialog is alive) || !this.UIRoot.IsPopup(this.dialog)) { return undefined }
+                if (!(this.dialog is alive)) { return undefined }
+                var host = this.dialog.windowHost
+                if (host != undefined) {
+                    if (!(host is alive) || host.window.IsClosed) { return undefined }
+                    return this.dialog
+                }
+                if (!this.UIRoot.IsPopup(this.dialog)) { return undefined }
                 return this.dialog
             }
         }
@@ -383,6 +425,7 @@ namespace SparkApp {
         // What runs once per cycle of the window (also from the tests): the posted work, the tools of the active editor, the state of the commands.
         public undefined Cycle() {
             this.cycle = this.cycle + 1
+            this.DropDialogHosts()
             this.services.Drain()
             this.settings.Poll()
             this.disk.Poll()
@@ -398,6 +441,7 @@ namespace SparkApp {
             this.generators.Poll()
             this.SyncCommands()
             if (this.extensionsDirty) { this.FillExtensionRows() }
+            if (this.dialogHosts.Count > 0) { this.RunDialogWindows() }
         }
 
         public undefined Post(lambda work) { this.posted.Add(take work) }

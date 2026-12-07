@@ -94,6 +94,14 @@ class SparkShots {
         return out
     }
 
+    // The picture of a dialog (PNG): of its own window (SparkDialog.OwnWindow: the welcome dialog, the assistant), else of the main window it floats in.
+    public static any DialogPicture(SparkApp.MainWindow w, SparkApp.SparkDialog d) {
+        var host = d.windowHost
+        if (host == undefined) { return w.UIRoot.framebuffer.ToPng() }
+        host.root.Draw()
+        return host.root.framebuffer.ToPng()
+    }
+
     // keys as the display sends them: [24, key, scancode, mods, repeat]
     public static undefined Key(UI.Root root, defined int key, defined int mods = 0) { root.Dispatch([24, key, 0, mods, false]) }
 }
@@ -622,12 +630,29 @@ class SparkTitleBarTests {
         root.Dispatch([8, 1, cx, cy])
         root.Dispatch([11, 1, cx, cy])
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
-        // the welcome dialog: the bar in the colour of its band, the title left to the band
+        // the welcome dialog: a window of its own with the desktop's frame and title (no title bar of spark's, no colour of its band up there), the
+        // dialog fills it; the main window keeps its own bar
         w.ShowWelcome()
         SparkShots.Settle(w)
         SparkApp.WelcomeDialog wd = w.OpenDialog
-        Testing.Assert.IsFalse(wd.caption.Visible)
-        Testing.Assert.AreEqual(0x332D39, UI.Theme.ColorOf(wd.titleBar.Background, 0) & 0xFFFFFF)
-        wd.Press("cancel")
+        Testing.Assert.IsTrue(wd.windowHost != undefined, "the welcome dialog has no window")
+        Testing.Assert.IsFalse(root.IsPopup(wd))
+        Testing.Assert.IsFalse(wd.titleBar.Visible)
+        Testing.Assert.IsFalse(wd.windowHost.window.CustomTitleBar)
+        Testing.Assert.IsFalse(wd.windowHost.window.Frameless)
+        Testing.Assert.AreEqual("Welcome", wd.windowHost.window.Title)
+        Testing.Assert.AreEqual(720, wd.windowHost.root.width)
+        Testing.Assert.AreEqual(580, wd.windowHost.root.height)
+        // (the band's colour taken right - 0xRRGGBB - for a dialog that keeps the bar)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x332D39), UI.Theme.ColorOf(wd.titleBar.Background, 0))
+        // Escape in its window cancels it, the window closes and goes with the next cycle
+        var host = wd.windowHost
+        SparkShots.Key(host.root, 27)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsTrue(host.window.IsClosed)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(host is alive)
+        // the dialogs of the package (open, save, message boxes): the desktop's title bar too
+        Testing.Assert.IsFalse(Dialogs.DialogWindow.OwnTitleBar)
     }
 }

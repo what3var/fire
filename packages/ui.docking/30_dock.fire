@@ -528,6 +528,8 @@ namespace UI.Docking {
                 if (own != undefined) {
                     if (own.root.window != undefined && !this.manager.Positions(own)) {
                         own.root.window.BeginMove()
+                        // (the desktop keeps the release)
+                        root.ReleasePress()
                         return
                     }
                     this.pressedPart = 1

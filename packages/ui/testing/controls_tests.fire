@@ -973,6 +973,76 @@ class TitleBarTests {
         Testing.Assert.AreEqual(0, a[15])
     }
 
+    [Test "the areas are pixels of the framebuffer: with a scale (150 %) the logical layout is converted - else the desktop's hit test missed the buttons"]
+    undefined AreasInPixelsOfTheFramebuffer() {
+        var root = Shots.Root(400, 100)
+        root.SetScale(1.5)
+        var bar = new UI.TitleBar(0, 0, 400, -1)
+        root.Add(bar)
+        root.Draw()
+        Testing.Assert.AreEqual(600, root.framebuffer.Width())
+        int a[] = bar.Areas(root)
+        // the bar: 400 x 32 logical = 600 x 48 pixels; close: the last 46 logical = 69 pixels
+        Testing.Assert.AreEqual(600, a[3])
+        Testing.Assert.AreEqual(48, a[4])
+        Testing.Assert.AreEqual(4, a[a.length - 5])
+        Testing.Assert.AreEqual(600 - 69, a[a.length - 4])
+        Testing.Assert.AreEqual(69, a[a.length - 2])
+        Testing.Assert.AreEqual(600, a[a.length - 4] + a[a.length - 2])
+    }
+
+    [Test "close under the pointer is red (#C42B1C - a colour of the renderer is r + g*256 + b*65536, the literal was blue); the light goes when the pointer leaves the window"]
+    undefined CloseLightsRedAndGoesWithTheLeave() {
+        var root = Shots.Root(400, 100)
+        var bar = new UI.TitleBar(0, 0, 400, -1)
+        root.Add(bar)
+        root.Draw()
+        var r = new Renderer(root.framebuffer)
+        root.Dispatch([9, 400 - 10, 4])
+        root.Draw()
+        Testing.Assert.AreEqual(0xC42B1C, UI.Theme.RgbOf(r.GetPixel(400 - 4, 2)))
+        // minimize: the hover face of the theme
+        root.Dispatch([9, 400 - 46 * 3 + 4, 4])
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.faceHover, 0)), UI.Theme.RgbOf(r.GetPixel(400 - 46 * 3 + 2, 2)))
+        Testing.Assert.IsFalse(UI.Theme.RgbOf(r.GetPixel(400 - 4, 2)) == 0xC42B1C)
+        // the pointer leaves the window (EventType.MouseLeave): nothing stays lit
+        root.Dispatch([14])
+        root.Draw()
+        Testing.Assert.IsTrue(root.hoverElement == undefined)
+        Testing.Assert.IsFalse(UI.Theme.RgbOf(r.GetPixel(400 - 46 * 3 + 2, 2)) == UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.faceHover, 0)))
+    }
+
+    [Test "a button with a face of its own (Background: a flat button in a title bar, a tile) answers the pointer too - lighter on a dark face, darker on a light one, more while pressed"]
+    undefined ButtonWithItsOwnFaceHovers() {
+        var root = Shots.Root(200, 60)
+        var dark = new UI.Button("Dark", 0, 0, 100, 40)
+        dark.Background = new SolidBrush(UI.Color.Rgb(40, 30, 50))
+        dark.Pen = new Pen(UI.Color.Rgb(40, 30, 50), 1)
+        var light = new UI.Button("Light", 100, 0, 100, 40)
+        light.Background = new SolidBrush(UI.Color.Rgb(240, 240, 240))
+        light.Pen = new Pen(UI.Color.Rgb(240, 240, 240), 1)
+        root.Add(dark)
+        root.Add(light)
+        root.Draw()
+        var r = new Renderer(root.framebuffer)
+        Testing.Assert.AreEqual(0x281E32, UI.Theme.RgbOf(r.GetPixel(4, 4)))
+        root.Dispatch([9, 10, 10])
+        root.Draw()
+        var hot = r.GetPixel(4, 4)
+        Testing.Assert.IsTrue(UI.Theme.Luminance(UI.Theme.RgbOf(hot)) > UI.Theme.Luminance(0x281E32), "not lighter")
+        root.Dispatch([8, 1, 10, 10])
+        root.Draw()
+        Testing.Assert.IsTrue(UI.Theme.Luminance(UI.Theme.RgbOf(r.GetPixel(4, 4))) > UI.Theme.Luminance(UI.Theme.RgbOf(hot)), "not lighter while pressed")
+        root.Dispatch([11, 1, 10, 10])
+        root.Dispatch([9, 110, 10])
+        root.Draw()
+        Testing.Assert.AreEqual(0x281E32, UI.Theme.RgbOf(r.GetPixel(4, 4)))
+        Testing.Assert.IsTrue(UI.Theme.Luminance(UI.Theme.RgbOf(r.GetPixel(104, 4))) < UI.Theme.Luminance(0xF0F0F0), "not darker")
+        // the colour helpers: a colour of the renderer as 0xRRGGBB
+        Testing.Assert.AreEqual(0x123456, UI.Theme.RgbOf(UI.Theme.FromRgb(0x123456)))
+    }
+
     [Test]
     undefined MovesTheDialogItIsIn() {
         var root = Shots.Root(400, 300)

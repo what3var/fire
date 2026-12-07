@@ -177,7 +177,8 @@ into the work area. `window.CustomTitleBar = true` (in a `UI.TitleBar`: `KeepDes
 The bar is the program's - as high as it likes (`BarHeight`, also maximized: the caption of the desktop gets narrow then, the program's does not), in
 the colour it likes (`Background`; undefined: the surface of a menu bar, so that the bar and a `MenuBar` below are one surface), with anything in it (a
 menu bar, a search box: what takes the mouse stays the program's). The bar tells the desktop which parts move the window and where its buttons are
-(`window.SetTitleBarAreas(areas)`: groups of `TitleBarArea` kind, x, y, width, height; `UI.TitleBar` gives them whenever its layout changes).
+(`window.SetTitleBarAreas(areas)`: groups of `TitleBarArea` kind, x, y, width, height in pixels of the framebuffer; `UI.TitleBar` gives them whenever
+its layout changes, converted from its logical layout - at 150 % the close button of a 1280 wide window ends at pixel 1920, not 1280).
 
 | | Windows | X11 | Wayland | macOS |
 |---|---|---|---|---|
@@ -185,10 +186,25 @@ menu bar, a search box: what takes the mouse stays the program's). The bar tells
 | moving, double click, window menu | `WM_NCHITTEST` says `HTCAPTION` over the bar: Windows moves, snaps, maximizes, opens the window menu | `BeginMove` (`_NET_WM_MOVERESIZE`) | `xdg_toplevel.move` | `BeginMove` |
 | resizing | the frame's edges (`HTTOP` on the top edge) | `Root.ResizeBorder` (`BeginResize`) | the same | the window's own edges |
 | maximized | the work area | `_NET_WM_STATE_MAXIMIZED_*` (the work area) | `set_maximized` | the visible frame of the screen (menu bar and Dock stay) |
-| the buttons | `HTMINBUTTON`, `HTMAXBUTTON` (the snap layouts of Windows 11 appear over it), `HTCLOSE`; the mouse over them comes to the program as its own moves and clicks | drawn and run by the bar | the same | the same |
+| the buttons | `HTMINBUTTON`, `HTMAXBUTTON` (the snap layouts of Windows 11 appear over it), `HTCLOSE`; the mouse over them comes to the program as its own moves and clicks (a press captures the mouse: the release comes wherever it is let go) | drawn and run by the bar | the same | the same |
+| the pointer leaves | one `MouseLeave` when it leaves the client area and the bar together (Windows tracks the two apart: going from one to the other is no leave) | `LeaveNotify` | `wl_pointer.leave` | the tracking area |
 
 `window.ResizedByProgram` says whether the program resizes the window at its edges (frameless, or `CustomTitleBar` except on Windows); `UI.Root`
 asks it. Only X11 and headless are tried; the Windows part is compiled with MinGW, macOS not compiled.
+
+**Windows' own buttons under the bar.** With a backdrop (`Backdrop.Acrylic`, `Mica`: the frame is extended into the whole client area, or the window is
+translucent) DWM draws its caption buttons - minimize, maximize, close - at the top right of the window, under the program's bar, and they shine through
+a translucent bar. DWM draws them only for a window with a window menu (`WS_SYSMENU`), so a window with its own title bar and a backdrop has none: the
+style that keeps everything else (snapping, the snap layouts over `HTMAXBUTTON`, the animations, the shadow) - Firefox does the same for its bar over Mica.
+The window menu is then the program's - Windows' own menu (`GetSystemMenu`) at Alt+Space, at a right click on the bar and when the task bar asks for it;
+the command goes to the window as Windows' would (`WM_SYSCOMMAND`). Not taken: `SetWindowThemeAttribute` with `WTNCA_NOSYSMENU` (documented only for the
+menu of the icon, not for DWM's buttons over an extended frame) and an opaque strip under the buttons (it covers the material). Without a backdrop the
+window keeps `WS_SYSMENU` (its opaque client area covers DWM's buttons). `CanClose = false` also refuses `SC_CLOSE` itself (Alt+F4, the task bar), with or
+without the window menu.
+
+`UI.Root` takes `MouseLeave`: the element under the pointer loses its hover (a button of the bar its light), unless a button is held. After
+`Window.BeginMove` - the desktop moves the window and keeps the release - `UI.TitleBar` gives the press back (`Root.ReleasePress`), so the moves after it
+light the buttons again.
 
 ### Buttons that are off
 
@@ -205,7 +221,7 @@ menu; `UI.TitleBar` has the same three and passes them on. What becomes of a but
 A program's `Close()` always works. A `UI.TitleBar` inside a floating element (a dialog the program shows over its window, `Root.ShowPopup`) moves that
 element inside the window instead of the window, has only close (it closes the element, or runs `OnClose`) and leaves the window alone.
 `Dialogs.DialogWindow.OwnTitleBar = true` gives the dialogs of the dialogs package (open, save, message boxes - real windows, modal with `Show(true)`) such
-a bar as well, with the title and close.
+a bar as well, with the title and close (off by default; spark leaves it off: only its main window has its own bar, its dialog windows the desktop's).
 
 ## The title
 
