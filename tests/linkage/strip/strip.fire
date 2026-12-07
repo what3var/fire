@@ -14,4 +14,4 @@ try { print(Reflect.Call(d, N.Of("Wa", "g"), [])) } catch (ReflectionException e
 try { any g = Reflect.New(N.Of("Gho", "st"), []); print("ghost " + g.b) } catch (ReflectionException e) { print("new: " + e.message) }
 var l = new List()
 l.Add(1); l.Add(2)
-print("lib " + Reflect.Call(l, N.Of("Index", "Of"), [2]))
+try { print("lib " + Reflect.Call(l, N.Of("Index", "Of"), [2])) } catch (ReflectionException e) { print("lib: " + e.message) }

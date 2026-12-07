@@ -1,0 +1,4 @@
+// (another program with the same libraries: it reaches List.IndexOf - its own library of core)
+var l = new List()
+l.Add(1); l.Add(2)
+print("index " + l.IndexOf(2))

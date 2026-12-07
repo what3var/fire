@@ -247,7 +247,7 @@ static void RegisterKeptTargets(FgGen* g) {
 static int StrippedMethod(FgGen* g, const FcRtClass* rc, const FcMemberMeta* m) {
     FcList* protos;
     int i, mine = 0;
-    if (g->strip == 0 || LibraryRole || !streq0(m->kind, "method") || !(protos = (FcList*)fcDictGet(rc->methods, m->name))) return -1;
+    if (g->strip == 0 || (LibraryRole && !g->demand) || !streq0(m->kind, "method") || !(protos = (FcList*)fcDictGet(rc->methods, m->name))) return -1;
     for (i = 0; i < protos->count; i++) {
         FcProto* p = (FcProto*)protos->items[i];
         if (p->paramCount != m->paramNames->count || p->isStatic != m->isStatic || (Modular && !OwnsProto(g, p))) continue;

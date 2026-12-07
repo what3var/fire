@@ -357,7 +357,7 @@ einziger Aufruf eines `__refl_*` erzeugte **jede** Klasse des Programms mit alle
 * **Tabellen** (C): gleiche Zweige der Feldhelfer einmal, `fp_` nur bei genommener Adresse, Reflection- und Proben-Tabellen ohne die geerbten Mitglieder jeder Klasse, Namenslisten einmal.
 * **`[Keep]`** vor Klassen und Mitgliedern (nicht vererbt; SPEC 5.12 erlaubt Attribute jetzt auch vor Klassen ausdrücklich).
 * **Stufen des Weglassens** (`"stripping"` in `fire.native.json` und in den Einstellungen des Projekts, `--stripping` auf der Befehlszeile; Zahl oder Name; ersetzt `"trim"`,
-  das als Alias bleibt: `"all"` = 0, `"reflection"` = 1, `"reached"` = 3, `--keep-all` = 0): **0** `none` (alles, wie die VM; ein Debug-Build immer), **1** `protected` (jede Klasse
+  das als Alias bleibt: `"all"` = 0, `"reflection"` = 1, `"reached"` = 3, `--keep-all` = 0): **0** `none` (alles, wie die VM; seit 12/2026 strippt auch ein Debug-Build mit Stufe 3, `--keep-all` ist der volle Build), **1** `protected` (jede Klasse
   und jeder öffentliche Member; ein privater oder geschützter nur, wenn erreicht - die Regel einer vorgebauten Library), **2** `methods` (jede Klasse mit Konstruktoren, Feldern und
   Properties; eine Methode nur, wenn benutzt - mit ihrer Beschreibung in den Reflection-Tabellen), **3** `all` (der Standard: nur das Erreichte). In jeder Stufe bleiben
   **Namen, die das Programm als Literal an die Reflection gibt** (`Reflect.New("Dog")`, `Reflect.Call(o, "Bark")`, `Type.Named("X")`, `Reflect.Get(o, "f")` - jeder Text der

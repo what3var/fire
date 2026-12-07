@@ -17,7 +17,7 @@ static FcList* Served(FgGen* g) {
     int i;
     if (!Modular) return g->classList;
     l = fcListNew(g->c);
-    for (i = 0; i < g->classList->count; i++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[i]; if (IsOwnClass(g, c->rc)) fcListAdd(g->c, l, c); }
+    for (i = 0; i < g->classList->count; i++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[i]; if (IsOwnClass(g, c->rc) && fgDemandsClass(g, c->rc->name)) fcListAdd(g->c, l, c); }
     ext = ExtServed(g);
     for (i = 0; i < ext->count; i++) fcListAdd(g->c, l, ext->items[i]);
     return l;
@@ -159,7 +159,8 @@ static FcList* TableMethodsOf(FgGen* g, const FgClassInfo* cls) {
         /* (a private method only when the module's own code calls it by that name: on an object of a class derived from its class in another module) */
         for (i = 0; i < protos->count; i++) {
             FcProto* p = (FcProto*)protos->items[i];
-            if (!p->isStatic && OwnsProto(g, p) && (p->access != ACC_Private || !LibraryRole || KeepsPrivate(g, rc, name) || fgAnyDispatcherNamed(g, g->dispatchers, name))) fcListAdd(g->c, mine, p);
+            if (!p->isStatic && OwnsProto(g, p) && (p->access != ACC_Private || !LibraryRole || KeepsPrivate(g, rc, name) || fgAnyDispatcherNamed(g, g->dispatchers, name))
+                && fgDemandsProto(g, p)) fcListAdd(g->c, mine, p);
         }
         if (mine->count == 0) continue;
         counts = fgArgCounts(g, mine);

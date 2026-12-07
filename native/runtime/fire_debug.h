@@ -40,6 +40,9 @@ typedef struct DbgProgram {
     const char* target;
     const int32_t* lines; int32_t nlines;   /* the lines with code (source, line pairs): the profiler reports those that never ran too */
     const DbgGlobal* statics; int32_t nstatics;   /* the static fields ("Class.field", its slot) - the names of `evaluate` */
+    /* what stripping left out of the build (a debug build strips like a release build, docs/spec/NATIVE_BACKEND.md "Größe des Programms"): the static
+     * fields ("Class.field") and the classes ("Class") of the program that are not in it - `evaluate` says so instead of "unknown name" */
+    const char* const* stripped; int32_t nstripped;
 } DbgProgram;
 
 /* The frame of a running fire function (on the C stack of its wrapper). `vars` points to the addresses of its variables, `thisSlot` to its `this` (null: none). */
@@ -1609,6 +1612,16 @@ static bool dbgEvLiteral(DbgEval* c, DbgEv* out) {
     }
     return false;
 }
+/* Did stripping leave out the static field `cls.field` (field NULL: the class `cls`)? A field of a class that is left out is too. */
+static bool dbgEvStripped(const char* cls, const char* field) {
+    int32_t i;
+    size_t n = strlen(cls);
+    for (i = 0; i < g_dbgProg->nstripped; i++) {
+        const char* s = g_dbgProg->stripped[i];
+        if (s && strncmp(s, cls, n) == 0 && (s[n] == 0 || (field && s[n] == '.' && strcmp(s + n + 1, field) == 0))) return true;
+    }
+    return false;
+}
 /* `name` is no variable: Class.field, a static field (by the class that declares it). */
 static void dbgEvQualified(DbgEval* c, const char* name, DbgEv* out) {
     const char* back = c->p;
@@ -1617,6 +1630,7 @@ static void dbgEvQualified(DbgEval* c, const char* name, DbgEv* out) {
         dbgEvRefuse(c);
         if (c->error) return;
         if (dbgEvStatic(name, field, out)) return;
+        if (dbgEvStripped(name, field)) { char member[140]; snprintf(member, sizeof member, "%s.%s", name, field); dbgEvFail(c, "%s is not in the program (stripped) - build with --keep-all", member, NULL); return; }
         dbgEvFail(c, "unknown name '%s.%s'", name, field);
         return;
     }
