@@ -252,6 +252,9 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     const char* volatile output = NULL;
     volatile bool upToDate = false;
     const char* volatile key = NULL;
+    const char* volatile bumped = NULL;   /* versionAutoIncrement: the new version (written back once the build succeeded) */
+    const NbToolchain* volatile keyToolchain = NULL;   /* (what the key of the stamp was made of: made again after the version is written) */
+    volatile int keyQuick = -1;
     NbConfig* volatile config = NULL;
     const FgTarget* volatile target = NULL;
     FcList* diagnostics = fcListNew(c);
@@ -288,6 +291,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
             key = pjStampKey(c, plan, "package", modeName, NULL, NULL, output, NULL, -1);
             upToDate = !options->rebuild && pjIsUpToDate(c, project, "package", key, output);
             if (!upToDate) {
+                bumped = pjAutoVersion(c, plan);
                 pjLog(fcFmt(c, "%s: packing the library (a library is published as its package)", project->project->name));
                 output = pjPackLibrary(c, po, plan, NULL, prelude, storeRoot, true);
             }
@@ -311,6 +315,8 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
             key = pjStampKey(c, plan, engine, modeName, target, toolchain, output, config, options->quick);
             upToDate = !options->rebuild && pjIsUpToDate(c, project, pjStampName(c, engine, target->name, modeName), key, output);
             if (!upToDate) {
+                bumped = pjAutoVersion(c, plan);
+                keyToolchain = toolchain; keyQuick = options->quick;
                 pjLog(fcFmt(c, "%s: building natively for %s (%s, %s%s)", project->project->name, target->name, modeName, nbKind(toolchain),
                     options->quick >= 0 ? fcFmt(c, ", %s", nbQuickLabel(c, options->quick, nbKind(toolchain))) : ""));
                 nbMkdirs(c, files ? pjFull(c, output, ".") : fcDirectoryName(c, pjFull(c, output, ".")));
@@ -362,6 +368,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
                 PjLinkIn in;
                 const char* volatile vmError = NULL;
                 volatile bool broken = false;
+                bumped = pjAutoVersion(c, plan);
                 nvRefuseDotnet(c);
                 nvStoreRoot = storeRoot;
                 pjLog(fcFmt(c, "%s: building a program with the virtual machine (%s)", project->project->name, modeName));
@@ -406,6 +413,14 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     if (failed) return failed;
     if (upToDate) pjLog(fcFmt(c, "%s: %s is up to date (not built again)", project->project->name, pjRelative(c, project->project->directory, pjFull(c, output, "."))));
     else {
+        if (bumped) {
+            if (pjWriteProjectVersion(c, project->project->filePath, bumped)) {
+                pjLog(fcFmt(c, "%s: version %s (versionAutoIncrement, written into %s)", project->project->name, bumped, nbFileName(project->project->filePath)));
+                /* (the key of the stamp holds the settings and the project file: made again of both as they are now - the next publish without a change is
+                 * up to date and takes no number) */
+                key = pjStampKey(c, plan, project->project->type == PJ_LIBRARY ? "package" : engine, modeName, target, keyToolchain, output, config, keyQuick);
+            } else pjLog(fcFmt(c, "%s: warning: the version %s could not be written into %s", project->project->name, bumped, project->project->filePath));
+        }
         pjWriteStamp(c, project, project->project->type == PJ_LIBRARY ? "package" : pjStampName(c, engine, target ? target->name : "vm", modeName), key, output);
         pjLog(fcFmt(c, "%s: built %s", project->project->name, output));
     }

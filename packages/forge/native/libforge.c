@@ -64586,6 +64586,7 @@ typedef struct PjSettings {
     FcList* arguments;             /* NULL: not set */
     const char* port; int baud;
     const char* windowClass;       /* "shared" (the default: the program's name) or "instance" (the name and two random numbers) - Window.DefaultClass */
+    const char* versionAutoIncrement;   /* "build" or "patch": publish and pack raise that number of `version` and write it back (pjAutoVersion) */
 } PjSettings;
 
 typedef struct PjReference { const char* project; const char* package; const char* version; } PjReference;
@@ -64952,12 +64953,14 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->port = pjStr(j, v, "port", path);
     s->baud = pjInt(j, v, "baud", path, FC_NULL_INT);
     s->windowClass = pjStr(j, v, "windowClass", path);
+    s->versionAutoIncrement = pjStr(j, v, "versionAutoIncrement", path);
     return s;
 }
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
         && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
-        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass;
+        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass
+        && !s->versionAutoIncrement;
 }
 
 /* ProjectSettings.Merge(high, low) */
@@ -64970,7 +64973,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
-    PJ_PICK(windowClass);
+    PJ_PICK(windowClass); PJ_PICK(versionAutoIncrement);
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
         if (s && s->defines) for (i = 0; i < s->defines->count; i++) if (!fcListHasStr(defines, (const char*)s->defines->items[i])) fcListAdd(c, defines, s->defines->items[i]);
@@ -65012,6 +65015,8 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->optimize && !pjIn(pjOptimizations, 2, pjLower(c, s->optimize))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.optimize '%s' is not one of: %s.", s->optimize, pjNames(c, pjOptimizations, 2)));
     if (s->windowClass && !streq0(pjLower(c, s->windowClass), "shared") && !streq0(pjLower(c, s->windowClass), "instance"))
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.windowClass '%s' is not one of: shared, instance.", s->windowClass));
+    if (s->versionAutoIncrement && !streq0(pjLower(c, s->versionAutoIncrement), "build") && !streq0(pjLower(c, s->versionAutoIncrement), "patch"))
+        fcListAdd(c, problems, (void*)fcFmt(c, "settings.versionAutoIncrement '%s' is not one of: build, patch.", s->versionAutoIncrement));
     if (s->baud != FC_NULL_INT && s->baud <= 0) fcListAdd(c, problems, (void*)"settings.baud must be a positive number (e.g. 115200).");
     if (s->defines)
         for (i = 0; i < s->defines->count; i++) {
@@ -67155,6 +67160,71 @@ static const char* pjPackageVersion(FcCtx* c, const char* version) {
     if (parts->count == 2 && pjAllDigits((const char*)parts->items[0]) && pjAllDigits((const char*)parts->items[1])) return fcFmt(c, "%s.0", version);
     if (parts->count == 1 && pjAllDigits((const char*)parts->items[0])) return fcFmt(c, "%s.0.0", version);
     return "1.0.0";
+}
+/* ---- versionAutoIncrement: the number after a publish or a pack (docs/tools/projects.md "The version") ----
+ * "build" raises the fourth number of `version` (major.minor.patch.build: 1.2.3 -> 1.2.3.1 -> 1.2.3.2 - the version of the package stays 1.2.3, the
+ * version info of a program for Windows shows all four), "patch" the third (1.2.3 -> 1.2.4, a build number goes back to 0: 1.2.3.5 -> 1.2.4.0 - the
+ * package gets a new version). The number lives in the project file: forge writes the new one into `settings.version` in place (the rest of the file
+ * stays as it is) once the build has succeeded - a release is reproducible from the committed project, and a failed build takes no number. */
+static const char* pjNextVersion(FcCtx* c, const char* version, const char* kind) {
+    FcList* parts = fgSplit(c, version, '.');
+    long n[4] = { 0, 0, 0, 0 };
+    int count = parts->count, i;
+    if (count < 1 || count > 4) return NULL;
+    for (i = 0; i < count; i++) {
+        const char* p = (const char*)parts->items[i];
+        if (!pjAllDigits(p) || strlen(p) > 9) return NULL;
+        n[i] = strtol(p, NULL, 10);
+    }
+    if (fcAsciiIEq(kind, "patch")) {
+        n[2]++;
+        if (count == 4) n[3] = 0;
+        return count == 4 ? fcFmt(c, "%ld.%ld.%ld.%ld", n[0], n[1], n[2], n[3]) : fcFmt(c, "%ld.%ld.%ld", n[0], n[1], n[2]);
+    }
+    n[3] = count == 4 ? n[3] + 1 : 1;
+    return fcFmt(c, "%ld.%ld.%ld.%ld", n[0], n[1], n[2], n[3]);
+}
+/* the new version for this build when the project asks for one (else NULL): set into the plan's settings, so that the package and the program carry
+ * it; the project must write its own `settings.version` (forge writes the number back there) */
+static const char* pjAutoVersion(FcCtx* c, PjPlan* plan) {
+    const PjSettings* own = plan->project->project->settings;
+    const char* next;
+    if (!plan->settings->versionAutoIncrement) return NULL;
+    if (!own || !own->version)
+        pjThrow(c, fcFmt(c, "%s: settings.versionAutoIncrement needs the project's own settings.version (\"version\": \"1.0.0\") - forge raises it there.", plan->project->project->name));
+    if (!(next = pjNextVersion(c, own->version, plan->settings->versionAutoIncrement)))
+        pjThrow(c, fcFmt(c, "%s: settings.version '%s' is not one to raise - versionAutoIncrement needs numbers: major.minor.patch or major.minor.patch.build.", plan->project->project->name, own->version));
+    plan->settings->version = next;
+    return next;
+}
+/* `settings.version` of the project file replaced by `version`, in place (comments, order, spaces and line ends stay); false: not written */
+static bool pjWriteProjectVersion(FcCtx* c, const char* path, const char* version) {
+    const char* text = pjReadAllText(c, path);
+    FjError error;
+    FjValue* root;
+    FjValue* v;
+    const unsigned char* bytes;
+    size_t n = 0, end, rawN = 0;
+    uint8_t* raw;
+    bool bom;
+    FcBuf b = {0};
+    bool ok;
+    if (!text || !(root = fjParse(c, text, &error, NULL)) || !(v = fjProp(fjProp(root, "settings"), "version")) || v->kind != FJK_STRING) return false;
+    raw = fbReadFile(path, &rawN);
+    bom = raw && rawN >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF;
+    free(raw);
+    bytes = fjBytes(c, text, &n);
+    if (v->start >= n || bytes[v->start] != '"') return false;
+    for (end = v->start + 1; end < n && bytes[end] != '"'; end++) if (bytes[end] == '\\') end++;
+    if (end >= n) return false;
+    if (bom && !(n >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)) fcBufStr(&b, "\xEF\xBB\xBF");
+    else fcBufStr(&b, "");
+    fcBufPut(&b, (const char*)bytes, v->start);
+    fcBufFmt(&b, "\"%s\"", version);
+    fcBufPut(&b, (const char*)bytes + end + 1, n - end - 1);
+    ok = nbWriteBytes(c, path, b.p, b.len);
+    fcBufFree(&b);
+    return ok;
 }
 static const char* pjPackagePathFor(FcCtx* c, const PjPlan* plan, const char* outputDirectory) {
     const char* dir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, plan->project->project->directory, "bin"), ".");
@@ -70205,8 +70275,13 @@ static int pjBuildMain(PjBuildArgs* a, const char* prelude, const char* storeRoo
                 } else if (plan->project->project->type == PJ_LIBRARY && !fcAsciiIEq(a->linkage ? a->linkage : (plan->settings->linkage ? plan->settings->linkage : ""), "plugin")) {
                     /* (a library with linkage "plugin" - `--linkage plugin` or its settings - is built as a plugin: its classes for a program to load, as spark
                      * builds an extension from its sources; without it a library is packed) */
+                    const char* bumped = pjAutoVersion(c, plan);   /* (versionAutoIncrement: a pack takes the next number - written back once it is packed) */
                     const char* package = pjPackLibrary(c, &po, plan, a->output, prelude, storeRoot, false);
                     fcBufFmt(&out, "%s (package, import \"%s\")\n", package, pjImportName(c, plan->project->project));
+                    if (bumped) {
+                        if (pjWriteProjectVersion(c, plan->project->project->filePath, bumped)) fcBufFmt(&out, "%s: version %s (versionAutoIncrement)\n", plan->project->project->name, bumped);
+                        else fcBufFmt(&err, "warning: the version %s could not be written into %s\n", bumped, plan->project->project->filePath);
+                    }
                 } else {
                     const char* error = NULL;
                     result = pjBuildProgram(c, &po, a, plan, prelude, storeRoot, &out, &err, false, &error);
@@ -70829,6 +70904,9 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     const char* volatile output = NULL;
     volatile bool upToDate = false;
     const char* volatile key = NULL;
+    const char* volatile bumped = NULL;   /* versionAutoIncrement: the new version (written back once the build succeeded) */
+    const NbToolchain* volatile keyToolchain = NULL;   /* (what the key of the stamp was made of: made again after the version is written) */
+    volatile int keyQuick = -1;
     NbConfig* volatile config = NULL;
     const FgTarget* volatile target = NULL;
     FcList* diagnostics = fcListNew(c);
@@ -70865,6 +70943,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
             key = pjStampKey(c, plan, "package", modeName, NULL, NULL, output, NULL, -1);
             upToDate = !options->rebuild && pjIsUpToDate(c, project, "package", key, output);
             if (!upToDate) {
+                bumped = pjAutoVersion(c, plan);
                 pjLog(fcFmt(c, "%s: packing the library (a library is published as its package)", project->project->name));
                 output = pjPackLibrary(c, po, plan, NULL, prelude, storeRoot, true);
             }
@@ -70888,6 +70967,8 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
             key = pjStampKey(c, plan, engine, modeName, target, toolchain, output, config, options->quick);
             upToDate = !options->rebuild && pjIsUpToDate(c, project, pjStampName(c, engine, target->name, modeName), key, output);
             if (!upToDate) {
+                bumped = pjAutoVersion(c, plan);
+                keyToolchain = toolchain; keyQuick = options->quick;
                 pjLog(fcFmt(c, "%s: building natively for %s (%s, %s%s)", project->project->name, target->name, modeName, nbKind(toolchain),
                     options->quick >= 0 ? fcFmt(c, ", %s", nbQuickLabel(c, options->quick, nbKind(toolchain))) : ""));
                 nbMkdirs(c, files ? pjFull(c, output, ".") : fcDirectoryName(c, pjFull(c, output, ".")));
@@ -70939,6 +71020,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
                 PjLinkIn in;
                 const char* volatile vmError = NULL;
                 volatile bool broken = false;
+                bumped = pjAutoVersion(c, plan);
                 nvRefuseDotnet(c);
                 nvStoreRoot = storeRoot;
                 pjLog(fcFmt(c, "%s: building a program with the virtual machine (%s)", project->project->name, modeName));
@@ -70983,6 +71065,14 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     if (failed) return failed;
     if (upToDate) pjLog(fcFmt(c, "%s: %s is up to date (not built again)", project->project->name, pjRelative(c, project->project->directory, pjFull(c, output, "."))));
     else {
+        if (bumped) {
+            if (pjWriteProjectVersion(c, project->project->filePath, bumped)) {
+                pjLog(fcFmt(c, "%s: version %s (versionAutoIncrement, written into %s)", project->project->name, bumped, nbFileName(project->project->filePath)));
+                /* (the key of the stamp holds the settings and the project file: made again of both as they are now - the next publish without a change is
+                 * up to date and takes no number) */
+                key = pjStampKey(c, plan, project->project->type == PJ_LIBRARY ? "package" : engine, modeName, target, keyToolchain, output, config, keyQuick);
+            } else pjLog(fcFmt(c, "%s: warning: the version %s could not be written into %s", project->project->name, bumped, project->project->filePath));
+        }
         pjWriteStamp(c, project, project->project->type == PJ_LIBRARY ? "package" : pjStampName(c, engine, target ? target->name : "vm", modeName), key, output);
         pjLog(fcFmt(c, "%s: built %s", project->project->name, output));
     }
@@ -71263,7 +71353,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
     if (s->defines) for (i = 0; i < s->defines->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "define=%s", (const char*)s->defines->items[i]));
-    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
+    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
     PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
@@ -71564,7 +71654,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     if (s->icon) pnPathProp(o, "icon", s->icon);
     PN_S("version", s->version); PN_S("fileVersion", s->fileVersion);
     if (s->defines) pnStrs(o, "defines", s->defines);
-    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("stripping", s->stripping);
+    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
     PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace);

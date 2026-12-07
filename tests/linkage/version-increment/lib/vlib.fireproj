@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "name": "VLib",
+  "type": "library",
+  // the build number goes up with every pack (versionAutoIncrement)
+  "settings": {
+    "version": "1.2.3",
+    "versionAutoIncrement": "build",
+    "description": "tests/linkage/version-increment"
+  }
+}

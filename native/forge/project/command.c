@@ -638,8 +638,13 @@ static int pjBuildMain(PjBuildArgs* a, const char* prelude, const char* storeRoo
                 } else if (plan->project->project->type == PJ_LIBRARY && !fcAsciiIEq(a->linkage ? a->linkage : (plan->settings->linkage ? plan->settings->linkage : ""), "plugin")) {
                     /* (a library with linkage "plugin" - `--linkage plugin` or its settings - is built as a plugin: its classes for a program to load, as spark
                      * builds an extension from its sources; without it a library is packed) */
+                    const char* bumped = pjAutoVersion(c, plan);   /* (versionAutoIncrement: a pack takes the next number - written back once it is packed) */
                     const char* package = pjPackLibrary(c, &po, plan, a->output, prelude, storeRoot, false);
                     fcBufFmt(&out, "%s (package, import \"%s\")\n", package, pjImportName(c, plan->project->project));
+                    if (bumped) {
+                        if (pjWriteProjectVersion(c, plan->project->project->filePath, bumped)) fcBufFmt(&out, "%s: version %s (versionAutoIncrement)\n", plan->project->project->name, bumped);
+                        else fcBufFmt(&err, "warning: the version %s could not be written into %s\n", bumped, plan->project->project->filePath);
+                    }
                 } else {
                     const char* error = NULL;
                     result = pjBuildProgram(c, &po, a, plan, prelude, storeRoot, &out, &err, false, &error);

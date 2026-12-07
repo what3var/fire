@@ -68,7 +68,7 @@ library (a project without `files` then also takes the files of their patterns, 
 ([Generators in a package](../packages/generators.md)); both go into the package.
 
 **Settings** (all optional): `subsystem` (`console`/`gui`), `mode` (`debug`/`release`/`performance`), `floatWidth` (32/64), `intWidth` (16/32/64, default 64; the width of `word` is not a setting of the project - it is the target's, `wordWidth` of a target in `fire.native.json`, SPEC 8.10a), `name`, `codename`, `description`, `author`, `license`
-(a library that is packed), `comments`, `icon`, `version`, `fileVersion` (the assembly information), `defines` (symbols for `#if`), `engine` (`vm`/`native`), `target`, `toolchain`, `linkage` (`source`, the default, `static`: every library and package of a native build becomes a static library in the user-wide cache and is built only once, or `shared` on Linux, macOS and Windows (MinGW): the same as shared libraries (DLLs) next to the program - such a program can load fire plugins -, or `plugin`: the project's own classes become a fire plugin that a program with `shared` loads with `Library.Load` (`<output>.so`/`.dll` and `<output>.fireplugin` for the VM; `--host <program>` names the program it is built for) - docs/spec/NATIVE_BACKEND.md "Getrennte Übersetzung" and "Plugins"; `--linkage` on the command line wins), `stripping` (how much a native build leaves out of what the program does not reach: `0`-`3` or `none`, `protected`, `methods`, `all` - the default 3; a number or a name, docs/spec/NATIVE_BACKEND.md "Größe des Programms"; `--stripping` and `--keep-all` on the command line win, the project wins over `fire.native.json`), `optimize` (`speed` or `size`: the direction of a native build - the flags of the C compiler and what the runtime embeds; default the target's, size for the Open Watcom targets; `--optimize` on the command line wins, the project wins over `fire.native.json`), `globalJobs` (when the main program runs the `fire global` jobs and lets in the sections of its threads by itself: `safepoints`, the default, `sleep` or `sync` - docs/spec/THREADING_DESIGN.md section 7, the same in the VM and a native build; `--global-jobs` on the command line wins, the project wins over `#globaljobs`/`#nosync` in the source and over `"globalJobs"` in `fire.native.json`), `output`, `arguments` (what a run of the program gets as
+(a library that is packed), `comments`, `icon`, `version`, `fileVersion` (the assembly information), `versionAutoIncrement` (`build` or `patch`: publish and pack raise that number of `version` - [The version](#the-version)), `defines` (symbols for `#if`), `engine` (`vm`/`native`), `target`, `toolchain`, `linkage` (`source`, the default, `static`: every library and package of a native build becomes a static library in the user-wide cache and is built only once, or `shared` on Linux, macOS and Windows (MinGW): the same as shared libraries (DLLs) next to the program - such a program can load fire plugins -, or `plugin`: the project's own classes become a fire plugin that a program with `shared` loads with `Library.Load` (`<output>.so`/`.dll` and `<output>.fireplugin` for the VM; `--host <program>` names the program it is built for) - docs/spec/NATIVE_BACKEND.md "Getrennte Übersetzung" and "Plugins"; `--linkage` on the command line wins), `stripping` (how much a native build leaves out of what the program does not reach: `0`-`3` or `none`, `protected`, `methods`, `all` - the default 3; a number or a name, docs/spec/NATIVE_BACKEND.md "Größe des Programms"; `--stripping` and `--keep-all` on the command line win, the project wins over `fire.native.json`), `optimize` (`speed` or `size`: the direction of a native build - the flags of the C compiler and what the runtime embeds; default the target's, size for the Open Watcom targets; `--optimize` on the command line wins, the project wins over `fire.native.json`), `globalJobs` (when the main program runs the `fire global` jobs and lets in the sections of its threads by itself: `safepoints`, the default, `sleep` or `sync` - docs/spec/THREADING_DESIGN.md section 7, the same in the VM and a native build; `--global-jobs` on the command line wins, the project wins over `#globaljobs`/`#nosync` in the source and over `"globalJobs"` in `fire.native.json`), `output`, `arguments` (what a run of the program gets as
 `Environment.Args`, e.g. `["input.txt", "--verbose"]`; `forge run app.fireproj -- a b` replaces them), `windowClass` (`shared`, the default, or
 `instance`: the class of the program's windows - `Window.DefaultClass` - is the program's name, or the name and two random numbers so that the windows of
 two running instances are not grouped; with `instance` the desktop of Linux no longer matches the windows to the desktop entry and its icon - the
@@ -76,6 +76,34 @@ program sets its icon itself; [windows](../ui/windows.md#the-class-and-the-handl
 console: Run and Debug on an ESP32 in spark, see [Natives Backend (AOT): fire -> C](../spec/NATIVE_BACKEND.md); default: the only USB serial port, 115200; in spark: *Project properties > Native & Toolchain > Board
 (ESP32)*, a list of the serial ports of the machine and of the usual baud rates, "auto"/empty writes no key). Paths are relative to the
 file that holds them.
+
+### The version
+
+`settings.version` is `major.minor.patch` or `major.minor.patch.build`. A package takes the first three (`Name-1.2.3.fpk`, the version ember compares), the version
+information of a program for Windows (`FILEVERSION`/`PRODUCTVERSION`, the `.rc` of a native build) all four - it is written only when the version has four numbers
+(`fileVersion`, when it is set, for the file version). The standard packages are all `1.0.0`; what tells an installed one from a newer one is the content of its sources
+(`forge install-standard`, [forge](forge.md)), not the number.
+
+**`"versionAutoIncrement"`** raises a number of the version by itself:
+
+| Value | Raises | Example |
+| --- | --- | --- |
+| `"build"` | the fourth number (a missing one becomes 1); the package version stays | `1.2.3` -> `1.2.3.1` -> `1.2.3.2` |
+| `"patch"` | the third number (a fourth goes back to 0); the package gets a new version | `1.2.3` -> `1.2.4`, `1.2.3.5` -> `1.2.4.0` |
+
+- **When:** when forge **publishes** the project (`forge publish`, *Publish* in spark) and builds something - a publish that is up to date takes no number - and when it
+  **packs** a library (`forge build lib.fireproj`). Not on `build`/`run`/`test` of a program, not on a debug run: those happen many times a day and would change the
+  project file with every one.
+- **Where the number lives:** in the project file. forge writes the new version into the project's own `settings.version` **in place** (comments, order, spaces and
+  line ends stay) once the build has succeeded; a failed build takes no number. The project needs its own `settings.version` (an error says so); the setting itself may
+  come from the solution.
+- **Why in the project file:** the version of a published program or package is then part of the committed source - the release commit carries it, and a build of that
+  commit gives the same number. A counter in `obj/` would be lost with *Clean* and differ between machines; a number from the date or from git would not be what the
+  project says. The price is a change of the project file per release (not per build), which is what a release changes anyway.
+
+```json
+"settings": { "version": "1.4.0.17", "versionAutoIncrement": "build" }
+```
 
 ### Precedence
 
