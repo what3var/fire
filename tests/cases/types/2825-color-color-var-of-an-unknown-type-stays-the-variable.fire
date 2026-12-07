@@ -1,0 +1,13 @@
+// SPEC 4.1.1 "Color Color" for 'var' locals: where the type of the initializer is not known when the local is declared (here a conditional), the
+// local is the variable in `Mode.I` - `Mode.On` is looked up on the value, not in the enum.
+enum Mode { Off, On }
+
+class Use {
+    public static undefined Run(bool first) {
+        var Mode = first ? Mode.On : Mode.Off
+        print(Mode)
+        try { print(Mode.On) } catch (ArgumentException e) { print("the value has no member On") }
+    }
+}
+
+Use.Run(true)

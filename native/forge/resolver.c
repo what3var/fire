@@ -344,6 +344,7 @@ typedef struct FcResolverScope {
     FcDict captureNames;
     FcDict knownClasses;     /* name -> fc8 */
     FcDict declTypes;        /* name -> FcTypeRef*: the type written for a local or parameter (no array, not 'var'): the rule of "Color Color" */
+    FcDict varTypes;         /* name -> fc8: the type of a 'var' local as its initializer shows it (InitializerTypeName), resolved: "Color Color" */
 } FcResolverScope;
 typedef struct FcArrayDecl { FcTypeRef* type; int rank; } FcArrayDecl;
 
@@ -412,6 +413,7 @@ static FcResolverScope* fcScopeNew(FcResolver* r, FcResolverScope* parent, bool 
     fcDictInit(R_, &s->captureNames, FC_KEY_STR);
     fcDictInit(R_, &s->knownClasses, FC_KEY_STR);
     fcDictInit(R_, &s->declTypes, FC_KEY_STR);
+    fcDictInit(R_, &s->varTypes, FC_KEY_STR);
     return s;
 }
 
@@ -1348,6 +1350,12 @@ static const char* TryResolveStaticMemberAccess(FcResolver* r, FcMemberExpr* me)
 static bool IsChainRoot(FcResolver* r, const char* name);
 static bool IsVariableName(FcResolver* r, const char* name);
 static bool ColorColorRoot(FcResolver* r, const char* root, int line);
+/* a type as it is written, resolved to its full name - NULL: none to compare in "Color Color" (`var`, an array, a generic, a pointer, a lambda) */
+static const char* PlainTypeName(FcResolver* r, FcTypeRef* tr) {
+    if (tr == NULL || tr->baseName == NULL || streq0(tr->baseName, FC_INFERRED_MARKER) || tr->arrayRank > 0 || tr->pointerDepth > 0 || tr->lambdaSignature != NULL
+        || tr->typeArgCount > 0 || (tr->typeArgs && tr->typeArgs->count > 0)) return NULL;
+    return fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName));
+}
 static const char* InNamespacesFrom(FcResolver* r, const char* dotted, FcKnown known, int line);
 static const char* InNamespaces(FcResolver* r, const char* dotted, FcKnown known, int line) {
     const char* dot;
@@ -1411,8 +1419,8 @@ static bool IsChainRoot(FcResolver* r, const char* name) {
         }
     return false;
 }
-/* The type a chain root has (IsChainRoot: the local or parameter, else the field or property of the class) as it is written, resolved to its full
- * name - NULL: none to compare (`var`, an array, a generic, a pointer, a lambda, no type written). */
+/* The type a chain root has (IsChainRoot: the local or parameter - a 'var' one as its initializer showed it -, else the field or property of the class), resolved to its full
+ * name - NULL: none to compare (a `var` of an unknown type, an array, a generic, a pointer, a lambda, no type written). */
 static const char* ChainRootTypeName(FcResolver* r, const char* name) {
     FcResolverScope* s;
     FcDict* visited = fcDictNew(R_, FC_KEY_PTR);
@@ -1421,7 +1429,11 @@ static const char* ChainRootTypeName(FcResolver* r, const char* name) {
     bool found = false;
     int i;
     for (s = r->current; s != NULL && !found; s = s->parent)
-        if (!s->isGlobal && fcDictHas(&s->slots, name)) { tr = (FcTypeRef*)fcDictGet(&s->declTypes, name); found = true; }
+        if (!s->isGlobal && fcDictHas(&s->slots, name)) {
+            if (fcDictHas(&s->varTypes, name)) return (const char*)fcDictGet(&s->varTypes, name);
+            tr = (FcTypeRef*)fcDictGet(&s->declTypes, name);
+            found = true;
+        }
     for (cd = r->currentClass; cd != NULL && !found && fcSetAdd(visited, cd); cd = GetBaseClassDecl(r, cd))
         for (i = 0; i < cd->members->count && !found; i++) {
             FcStmt* m = (FcStmt*)cd->members->items[i];
@@ -1432,9 +1444,78 @@ static const char* ChainRootTypeName(FcResolver* r, const char* name) {
             }
             if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) { tr = ((FcPropertyDecl*)m)->type; found = true; }
         }
-    if (tr == NULL || tr->baseName == NULL || streq0(tr->baseName, FC_INFERRED_MARKER) || tr->arrayRank > 0 || tr->pointerDepth > 0 || tr->lambdaSignature != NULL
-        || tr->typeArgCount > 0 || (tr->typeArgs && tr->typeArgs->count > 0)) return NULL;
-    return fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName));
+    return PlainTypeName(r, tr);
+}
+/* a member (field, property or method) of a class or its bases as it is declared, NULL: none - and not of a generic class (its types may be the
+ * class's own type parameters) */
+static FcStmt* MemberDeclInClassChain(FcResolver* r, const char* className, const char* name) {
+    FcDict* visited = fcDictNew(R_, FC_KEY_PTR);
+    FcClassDecl* cd;
+    int i;
+    for (cd = (FcClassDecl*)fcDictGet(&r->classes, className); cd != NULL && fcSetAdd(visited, cd); cd = GetBaseClassDecl(r, cd)) {
+        if (cd->typeParams && cd->typeParams->count > 0) return NULL;
+        for (i = 0; i < cd->members->count; i++) {
+            FcStmt* m = (FcStmt*)cd->members->items[i];
+            if ((m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name)) || (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name))
+                || (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, name)))
+                return m;
+        }
+    }
+    return NULL;
+}
+/* the type of a member's value (a field or property; `call`: the return type of a method), NULL: none to tell */
+static const char* MemberTypeName(FcResolver* r, FcStmt* m, bool call) {
+    if (m == NULL) return NULL;
+    if (call) return m->kind == SK_MethodDecl && !(((FcMethodDecl*)m)->typeParams && ((FcMethodDecl*)m)->typeParams->count > 0) ? PlainTypeName(r, ((FcMethodDecl*)m)->returnType) : NULL;
+    if (m->kind == SK_FieldDecl) return ((FcFieldDecl*)m)->arrayRanks && ((FcFieldDecl*)m)->arrayRanks->count > 0 ? NULL : PlainTypeName(r, ((FcFieldDecl*)m)->type);
+    if (m->kind == SK_PropertyDecl) return PlainTypeName(r, ((FcPropertyDecl*)m)->type);
+    return NULL;
+}
+/* "Color Color" for a 'var' local (SPEC 4.1.1): the type of its initializer where it is known without the type checker - `new T(...)`, a cast
+ * `x!T`, a value of an enum, a variable, field or property with a written type (or a 'var' local known so), a call of a method with a written
+ * return type, a member of those (a field, property or method of a class with a written type). The initializer is resolved already (its refs tell
+ * a static member and a value of an enum). NULL: not known here - the local stays a variable in `E.I`. */
+static const char* InitializerTypeName(FcResolver* r, FcExpr* e, int depth) {
+    if (e == NULL || depth > 8) return NULL;
+    switch (e->kind) {
+        case EK_NewExpr: {
+            FcNewExpr* ne = (FcNewExpr*)e;
+            return ne->typeArgs && ne->typeArgs->count > 0 ? NULL : PlainTypeName(r, ne->classRef);
+        }
+        case EK_TypeCoerceExpr: return PlainTypeName(r, ((FcTypeCoerceExpr*)e)->targetClass);
+        case EK_IdentifierExpr: {
+            FcResolvedRef* ref = (FcResolvedRef*)fcDictGet(&r->refs, e);
+            const char* name = ((FcIdentifierExpr*)e)->name;
+            if (ref && ref->kind != RR_Local && ref->kind != RR_ImplicitThisMember && ref->kind != RR_StaticMember) return NULL;
+            return IsChainRoot(r, name) ? ChainRootTypeName(r, name) : NULL;
+        }
+        case EK_MemberExpr: case EK_CallExpr: {
+            bool call = e->kind == EK_CallExpr;
+            FcExpr* callee = call ? ((FcCallExpr*)e)->callee : e;
+            FcResolvedRef* ref;
+            FcMemberExpr* me;
+            const char* owner;
+            if (call && callee->kind == EK_IdentifierExpr) {   /* a method of this class: M(...) */
+                FcStmt* m;
+                if (r->currentClass == NULL || IsVariableName(r, ((FcIdentifierExpr*)callee)->name)) return NULL;
+                m = MemberDeclInClassChain(r, r->currentClass->name, ((FcIdentifierExpr*)callee)->name);
+                return m && m->kind == SK_MethodDecl && (((FcMethodDecl*)m)->isStatic || !r->inStaticMethod) ? MemberTypeName(r, m, true) : NULL;
+            }
+            if (callee->kind != EK_MemberExpr) return NULL;
+            me = (FcMemberExpr*)callee;
+            ref = (FcResolvedRef*)fcDictGet(&r->refs, me);
+            if (ref && ref->kind == RR_EnumMember && !call) {
+                const char* dotted = DottedName(r, me->target);
+                return dotted ? InNamespacesFrom(r, dotted, K(r, kIsEnum), me->h.line) : NULL;
+            }
+            if (ref && ref->kind == RR_StaticMember) owner = ref->className;
+            else if (ref) return NULL;
+            else owner = InitializerTypeName(r, me->target, depth + 1);
+            if (owner == NULL || !fcDictHas(&r->classes, owner)) return NULL;
+            return MemberTypeName(r, MemberDeclInClassChain(r, owner, me->name), call);
+        }
+        default: return NULL;
+    }
 }
 /* The rule of "Color Color" (C# 12.8.7.2, SPEC 4.1.1): `E.I` where E is a variable, parameter, field or property AND the name of a type, and E's type IS
  * that type - then both meanings stand, and what follows decides (ColorColorKeeps): a member of the type (a static member, a value of the enum, a type
@@ -1691,6 +1772,7 @@ static void Define(FcResolver* r, const char* name, int line, bool isReadonly, c
         fcDictRemove(&cur->widths, name);
         fcDictRemove(&cur->arrayDecls, name);
         fcDictRemove(&cur->declTypes, name);
+        fcDictRemove(&cur->varTypes, name);
     }
     fcDictPut(&cur->slots, name, FC_IVAL(fcDictCount(&cur->slots)));
     if (arrayElem != NULL && arrayRank == 0) fcDictPut(&cur->declTypes, name, arrayElem);
@@ -1882,6 +1964,7 @@ static void ResolveStmtCore(FcResolver* r, FcStmt* stmt) {
         case SK_VarDeclStmt: {
             FcVarDeclStmt* vd = (FcVarDeclStmt*)stmt;
             const char* declaredClass;
+            const char* varType;
             if (vd->initializer) ResolveExprAllowTake(r, vd->initializer);
             if (vd->type) ValidateTypeRef(r, vd->type, vd->h.line);
             ValidateNonNull(r, vd->type, vd->arrayRanks->count, vd->h.line);
@@ -1898,9 +1981,12 @@ static void ResolveStmtCore(FcResolver* r, FcStmt* stmt) {
                 int64_t size = ((FcLiteralExpr*)vd->arrayRanks->items[0])->value.i;
                 RERR(vd->h.line, "'%s[%" PRId64 "]' expects %" PRId64 " elements, but the array literal initializer has %d", vd->name, size, size, ((FcArrayLiteralExpr*)vd->initializer)->elements->count);
             }
+            /* (a 'var' local: the type of its initializer where it is known - "Color Color", SPEC 4.1.1; told before the local exists) */
+            varType = vd->arrayRanks->count == 0 && (vd->type == NULL || fcTrIsInferred(vd->type)) ? InitializerTypeName(r, vd->initializer, 0) : NULL;
             Define(r, vd->name, vd->h.line, vd->isReadonly, vd->type ? fcUnitDemandOf(R_, vd->type) : NULL, false,
                 vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0),
                 vd->type, vd->arrayRanks->count);
+            if (varType != NULL) fcDictPut(&r->current->varTypes, vd->name, (void*)varType);
             if ((declaredClass = KnownClassOf(r, vd->type, vd->initializer, vd->arrayRanks->count > 0)) != NULL) fcDictPut(&r->current->knownClasses, vd->name, (void*)declaredClass);
             break;
         }

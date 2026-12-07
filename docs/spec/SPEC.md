@@ -635,8 +635,11 @@ rule C# calls "Color Color" (C# spec 12.8.7.2, "Identical simple names and type 
   resolved), both meanings stand. `I` decides: when `I` is a **member of the type** - a value of the enum, `Name`/`Parse`/`IsDefined`/`Values` of an
   enum, a static field, property or method of the class (or of a base), or a type inside it (`E.T.I`, a class or enum `E.T`) - `E` is the type;
   otherwise `E` is the variable or member and `I` a member of its value.
-- The type must be **written** in the declaration: a `var` local, an array, a generic type (`List<int> List`), a pointer or a lambda type does not
-  take part. A member whose type is another type (`Shade Color` next to a class `Color`) is the member only: `Color.Count()` looks in `Shade`, not in
+- The type is the one **written** in the declaration. A `var` local takes part when the type of its initializer is known where it is declared
+  (as in C#, which takes the inferred type): `new T(...)`, a cast `x!T`, a value of an enum (`var Mode = Mode.Off`), a variable, field or property
+  with a known type, a call of a method with a written return type (`T.Make()`, `box.Make()`, `Make()`), and a field, property or method of such a
+  value. Where it is not known there - a conditional, an operator, an index, a generic method, a lambda call - the `var` local is the variable.
+  An array, a generic type (`List<int> List`), a pointer or a lambda type does not take part. A member whose type is another type (`Shade Color` next to a class `Color`) is the member only: `Color.Count()` looks in `Shade`, not in
   `Color` (as in C#: no fallback to the type).
 - fire forbids a static and an instance member of the same name in one class, so the choice by `I` is never ambiguous.
 
@@ -655,11 +658,18 @@ class Brush {
     public Color Color = new Color()
     public int Show() { return Color.value + Color.Red.value }   // Color.value: the field's object; Color.Red: the static member of the type
 }
+class Use {
+    public static string Start() {
+        var StartupPosition = StartupPosition.ParentCenter          // a 'var' of a value of the enum: the enum's type
+        return StartupPosition.Name(StartupPosition)                // "ParentCenter"
+    }
+}
 ```
 
 The resolver makes the choice (forge `native/forge/resolver.c`, `ColorColorKeeps`): the bytecode - and with it the VM and the native backend, which is
 generated from the bytecode - and the type checker read the same `E.I`. Changed in December 2026 (DECISIONS.md D17); before, a variable or member
-always hid the type, and instance code wrote `0!StartupPosition` for the first value of the enum.
+always hid the type, and instance code wrote `0!StartupPosition` for the first value of the enum. `var` locals take part since December 2026 too
+(`InitializerTypeName`).
 
 ### 4.2 Lambdas
 

@@ -28,6 +28,13 @@ class Window {
         return Color.Twice() + Color.Count() + Color.Red.value + Color.made
     }
     public static int Mix(Color Color) { return Color.value + Color.Count() }
+    // 'var' locals whose initializer shows the type (SPEC 4.1.1)
+    public static string Vars(bool first) {
+        var StartupPosition = 2!StartupPosition
+        var Color = new Color(4)
+        var other = first ? StartupPosition.Default : StartupPosition.ParentCenter
+        return StartupPosition.Name(StartupPosition) + " " + (Color.Twice() + Color.Count()) + " " + StartupPosition.Name(other)
+    }
 }
 
 var w = new Window()
@@ -35,4 +42,5 @@ print(w.Place())
 print(w.StartupPosition == StartupPosition.ScreenCenter)
 print(w.Paint())
 print(Window.Mix(new Color(5)))
+print(Window.Vars(true))
 //# name: Color Color in a native build: an enum and a class with members of their names - the type where a member of the type follows, else the member

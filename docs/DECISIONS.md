@@ -25,13 +25,18 @@ war ein Mitglied des Property-Werts, die Pakete schrieben `0!StartupPosition` un
   `Name`/`Parse`/`IsDefined`/`Values` des Enums, ein statisches Feld, eine statische Property oder Methode der Klasse oder ihrer Basis, ein Typ darin
   `E.T.I`) macht `E` zum Typ, alles andere zur Variable.
 * **Bedingung wie in C#:** nur der gleiche Typ. Ein Mitglied eines anderen Typs (`Shade Color` neben der Klasse `Color`) bleibt das Mitglied, es gibt
-  keinen Rückfall auf den Typ. Abweichung: der Typ muss geschrieben sein - `var`, Arrays, generische Typen, Zeiger und Lambda-Typen nehmen nicht teil
-  (der Resolver kennt den Typ eines `var` nicht; C# nimmt den abgeleiteten Typ).
+  keinen Rückfall auf den Typ. Arrays, generische Typen, Zeiger und Lambda-Typen nehmen nicht teil.
+* **`var` wie in C#, soweit der Typ bestimmbar ist** (Entscheidung des Benutzers): der Resolver leitet den Typ des Initialisierers leicht ab, wo er an
+  der Deklaration feststeht - `new T(...)`, ein Cast `x!T`, ein Enum-Wert, eine Variable/ein Feld/eine Property mit bekanntem Typ, ein Aufruf einer
+  Methode mit geschriebenem Rückgabetyp und ein Mitglied davon (`InitializerTypeName`; die Referenzen des schon aufgelösten Initialisierers sagen,
+  was statisch und was ein Enum-Wert ist). Sonst (Bedingung, Operator, Index, generische Methode, Lambda) bleibt die `var`-Variable die Variable.
+  Verworfen: die Entscheidung über `E.I` bei `var`-Wurzeln in die Typprüfung zu verschieben - die Referenzen für den Bytecode entstehen im Resolver,
+  das hätte eine zweite Auflösung nach der Typprüfung gebraucht.
 * **Eindeutig**, weil fire statische und Instanzmitglieder gleichen Namens in einer Klasse verbietet (`E4076`).
 * **Umgesetzt:** der Resolver entscheidet (`native/forge/resolver.c`: `ColorColorRoot`, `ColorColorKeeps`) und hinterlässt die Wahl in den Referenzen,
   die der Bytecode-Compiler liest (VM und nativer Generator folgen, er erzeugt C aus dem Bytecode); die Typprüfung liest die als Typ gelesenen Wurzeln
   (`FcResolveResult.colorColor`, `IsColorColorRoot`), die Vervollständigung von spark bietet nach `Color.` beides an (`svColorColor`). SPEC 4.1.1;
-  Tests `tests/cases/types/2820`-`2823`, `tests/cases/native/4940`. Die Umgehungen in `packages/windows` und `packages/ui` sind entfernt.
+  Tests `tests/cases/types/2820`-`2825`, `tests/cases/native/4940`. Die Umgehungen in `packages/windows` und `packages/ui` sind entfernt.
 
 ### D16. `replace this.f = v`: der alte Wert geht, wenn er dem Objekt gehört (D1)
 

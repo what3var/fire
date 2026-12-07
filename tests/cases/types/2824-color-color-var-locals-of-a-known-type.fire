@@ -1,0 +1,59 @@
+// SPEC 4.1.1 "Color Color" for 'var' locals: the local takes part when the type of its initializer is known where it is declared (`new T(...)`, a
+// cast, a value of an enum, a variable or member with a written type, a call with a written return type) - as in C#. Where it is not known, the
+// local is the variable.
+enum Mode { Off, On }
+
+class Color {
+    public int value = 0
+    construct(int v) { this.value = v }
+    public static Color Of(int v) { return new Color(v) }
+    public static int Max() { return 255 }
+    public int Plus(int n) { return this.value + n }
+}
+
+class Box {
+    public Color color = new Color(7)
+    public Color Make() { return new Color(9) }
+    public static Mode Start() { return Mode.On }
+}
+
+class Use {
+    public static undefined Run() {
+        // new T(...): Color.Max() is the type's, Color.Plus the variable's
+        var Color = new Color(5)
+        print(Color.Plus(Color.Max()))
+        // a value of an enum
+        var Mode = Mode.Off
+        print(Mode == Mode.Off)
+        print(Mode.Name(Mode))
+    }
+    public static undefined Cast() {
+        var Mode = 1!Mode
+        print(Mode.Name(Mode))
+    }
+    public static undefined Calls() {
+        // a static call with a written return type
+        var Mode = Box.Start()
+        print(Mode == Mode.On)
+        // a member and a method of a variable with a written type
+        Box box = new Box()
+        var Color = box.color
+        print(Color.Plus(Color.Max()))
+    }
+    public static undefined Method() {
+        var box = new Box()
+        var Color = box.Make()
+        print(Color.Plus(Color.Of(1).value))
+    }
+    public static undefined Copy() {
+        Color c = new Color(2)
+        var Color = c
+        print(Color.Plus(Color.Max()))
+    }
+}
+
+Use.Run()
+Use.Cast()
+Use.Calls()
+Use.Method()
+Use.Copy()

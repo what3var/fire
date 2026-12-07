@@ -82,7 +82,9 @@ The same holds for `T` in generic code when the type argument is an enum (`List<
 A class may name a property (or field, parameter, local) after its enum type - `public StartupPosition StartupPosition`. Inside the class
 `StartupPosition.Default` is still the value of the enum, and `StartupPosition` alone (or `StartupPosition == ...`) is the property: a name that is a
 variable *of that very type* and the type leaves `E.I` to the type when `I` is a member of the type, as in C# ("Color Color", SPEC 4.1.1). The same
-goes for a class: in `Color Color`, `Color.Red` (static) is the class's, `Color.value` the object's.
+goes for a class: in `Color Color`, `Color.Red` (static) is the class's, `Color.value` the object's. A `var` local counts when its value shows the
+type where it is declared (`var StartupPosition = StartupPosition.Default`, `var Color = new Color()`); with a value whose type is only known later
+(`var Mode = on ? Mode.On : Mode.Off`) it is the variable.
 
 ### `switch` over an enum
 

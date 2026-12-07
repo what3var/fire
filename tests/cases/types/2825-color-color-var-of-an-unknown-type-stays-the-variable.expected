@@ -1,0 +1,4 @@
+//# modes: Release
+//# name: types: Color Color - a var local of a type not known at its declaration stays the variable
+On
+the value has no member On
